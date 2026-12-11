@@ -3,8 +3,8 @@
   <?ifndef HasCraftFontLicences ?>
   <?define HasCraftFontLicences=0 ?>
   <?endif?>
-  <Package Name="TuraWord" Manufacturer="Learning Machines LLC" Version="$(var.Version)" UpgradeCode="075497F9-E861-45D0-9C7F-A74F8C34E6BA" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="TuraWord word processor" Manufacturer="Learning Machines LLC" />
+  <Package Name="TuraWord" Manufacturer="Turacoz" Version="$(var.Version)" UpgradeCode="DD52C7D9-5169-42F6-97EE-DA7273F252F6" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="TuraWord word processor" Manufacturer="Turacoz" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
          (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
@@ -13,9 +13,9 @@
 
     <Icon Id="WordcraftIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="WordcraftIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/wordcraft" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/wordcraft" />
-    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/atulteotia-turacoz/turaword" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/atulteotia-turacoz/turaword/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/atulteotia-turacoz/turaword/issues" />
 
     <!-- Installer UI (#198): WixUI_Minimal is welcome + license, progress, then a finish page so
          people can see the install worked. Its dialogs and bitmaps are WiX's own
@@ -58,7 +58,7 @@
     </ComponentGroup>
     <?endif?>
     <ComponentGroup Id="WordcraftFiles" Directory="INSTALLFOLDER">
-      <Component Id="WordcraftApp" Guid="855DCEC6-9285-444F-9382-9654B83B34F6">
+      <Component Id="WordcraftApp" Guid="941AF17F-4069-4B15-AAF9-6B6C4CEFE927">
         <File Id="WordcraftExe" Source="$(var.BinDir)\wordcraft.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="TuraWord" Description="TuraWord word processor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="WordcraftIcon.ico" IconIndex="0" />
         </File>
@@ -74,7 +74,7 @@
            makes it the default (File › Options › General opens that page). Nothing here sets an
            extension's default: the installer never takes over .docx from another app. Markdown and
            plain text are only "Open with" candidates. Removed again on uninstall. -->
-      <Component Id="WordcraftFileTypes" Guid="EFF89E6A-F9B8-49F9-B3AE-E243347484B4">
+      <Component Id="WordcraftFileTypes" Guid="7D7088AD-7774-4BCE-9F61-CA80EC580C0E">
         <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="TuraWord" Value="Software\TuraWord\Capabilities" Type="string" KeyPath="yes" />
         <RegistryValue Root="HKMU" Key="Software\TuraWord\Capabilities" Name="ApplicationName" Value="TuraWord" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\TuraWord\Capabilities" Name="ApplicationDescription" Value="Write and design documents; open and save Word files." Type="string" />

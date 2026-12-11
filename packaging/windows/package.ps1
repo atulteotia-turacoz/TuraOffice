@@ -4,10 +4,13 @@
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
-    wordcraft-<version>-windows-<arch>.msi            installer (WiX v5), one dual-scope package: for the
+    turaword-<version>-windows-<arch>.msi             installer (WiX v5), one dual-scope package: for the
                                                       current user by default, no admin rights (#39);
                                                       "Everyone on this computer" installs per machine
-    wordcraft-<version>-windows-<arch>-portable.zip   wordcraft.exe + wordcraft-cli.exe
+    turaword-<version>-windows-<arch>-portable.zip    wordcraft.exe + wordcraft-cli.exe
+
+  Both names are the ones the in-app updater looks for, `<app id>-<version>-windows-<arch>.msi`
+  and `...-portable.zip` with the app id `turaword` (UPDATE_APP in crates/ui-egui/src/lib.rs).
 
   The binaries link the C runtime statically (+crt-static), so neither the MSI nor the portable
   zip needs the Visual C++ redistributable. Signing is delegated to sign.ps1 (skipped with a
@@ -71,8 +74,17 @@ if ($Nightly) {
   return
 }
 
+# The fonts and translations in libs/ are compiled in, so the installed app needs nothing from the
+# checkout. .cargo/config.toml points cargo at them already; setting them here as well lets the font
+# licences below be found, and the *_REQUIRED switches fail a build that would otherwise ship
+# without its fonts or translations.
+if (-not $env:CRAFT_FONTS_DIR) { $env:CRAFT_FONTS_DIR = Join-Path $Root 'libs\craft-fonts' }
+if (-not $env:CRAFT_I18N_DIR) { $env:CRAFT_I18N_DIR = Join-Path $Root 'libs\craft-i18n' }
+
 if (-not $SkipBuild) {
   $env:WORDCRAFT_BUILD_CHANNEL = 'stable'
+  $env:CRAFT_FONTS_REQUIRED = '1'
+  $env:CRAFT_I18N_REQUIRED = '1'
 
   # Static CRT: no VC++ redistributable needed. Scoped to the target so host build scripts and
   # proc-macros are unaffected.
@@ -162,8 +174,8 @@ $rtf = '{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fswiss\fcharset0 Tahoma;}}\vi
 
 # One MSI from one dual-scope source (see wordcraft.wxs and install-policy.wxi): per user by default into
 # %LOCALAPPDATA%\Programs\Turacoz\TuraWord (#39), per machine into Program Files\Turacoz on request.
-# The plain name is the one every sibling app, the launcher and the shared windows-arm64 workflow expect.
-$Msi = Join-Path $Dist "wordcraft-$Version-windows-$Arch.msi"
+# The name is the one the in-app updater picks for this platform (see the synopsis).
+$Msi = Join-Path $Dist "turaword-$Version-windows-$Arch.msi"
 Invoke-Native "wix build" {
   wix build (Join-Path $PSScriptRoot 'wordcraft.wxs') -arch $Arch `
     -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
@@ -181,7 +193,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 & (Join-Path $PSScriptRoot 'sign.ps1') $Msi
 
 # ---- portable zip ------------------------------------------------------------------------------
-$Portable = Join-Path $TargetDir "windows-package\wordcraft-$Version-windows-$Arch-portable"
+$Portable = Join-Path $TargetDir "windows-package\turaword-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
 Copy-Item (Join-Path $Stage '*.exe') $Portable
@@ -195,12 +207,12 @@ if ($env:CRAFT_FONTS_DIR) {
     Copy-Item $ofl.FullName (Join-Path $Portable "OFL-$($ofl.Directory.Name).txt")
   }
 }
-$Zip = Join-Path $Dist "wordcraft-$Version-windows-$Arch-portable.zip"
+$Zip = Join-Path $Dist "turaword-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
 Compress-Archive -Path $Portable -DestinationPath $Zip
 
 # Smoke-test the CLI when this machine can run it. An ARM64 build made on an x64 runner can't run
-# here; .github/workflows/windows-arm64.yml installs and runs it on ARM64 instead.
+# here, so it is skipped.
 $HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
   Invoke-Native 'wordcraft-cli --version' { & (Join-Path $Stage 'wordcraft-cli.exe') --version }
