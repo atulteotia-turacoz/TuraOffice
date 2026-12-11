@@ -1,6 +1,7 @@
 //! Command implementations, one module per area. Each module exposes `specs()`.
 
 pub mod accessibility;
+pub mod account;
 pub mod addins;
 pub mod asian_layout;
 pub mod block_authors;
@@ -129,6 +130,7 @@ pub fn registry() -> Registry {
     v.extend(protect::specs());
     v.extend(speech::specs());
     v.extend(controls::specs());
+    v.extend(account::specs());
     Registry::new(v)
 }
 

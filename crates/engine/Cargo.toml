@@ -30,6 +30,8 @@ wordcraft-pdf = { workspace = true }
 wordcraft-formats = { workspace = true }
 # The built-in speech recogniser for Dictate (a stub in the browser).
 wordcraft-speech = { workspace = true }
+# Sign-in through the account server (an always-unavailable stub in the browser).
+wordcraft-account = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -66,6 +68,7 @@ libc = { workspace = true }
 rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
 
 [dev-dependencies]
+wordcraft-account = { workspace = true, features = ["test-support"] }
 wordcraft-doc = { workspace = true, features = ["test-support"] }
 wordcraft-formats = { workspace = true, features = ["test-support"] }
 encoding_rs = { workspace = true }

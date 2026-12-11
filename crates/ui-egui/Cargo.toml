@@ -24,6 +24,8 @@ wordcraft-fonts = { workspace = true }
 wordcraft-layout = { workspace = true }
 wordcraft-render = { workspace = true }
 wordcraft-engine = { workspace = true }
+# The account client's rules and messages for the Sign-in dialog.
+wordcraft-account = { workspace = true }
 wordcraft-zotero = { workspace = true }
 # Dictate: the built-in speech recogniser and its model store (a stub in the browser).
 wordcraft-speech = { workspace = true }
@@ -66,6 +68,7 @@ wordcraft-speech = { workspace = true, features = ["microphone"] }
 js-sys = "0.3"
 
 [dev-dependencies]
+wordcraft-account = { workspace = true, features = ["test-support"] }
 cfb = { workspace = true }
 # Producer tests simulate a globally exhausted IME revision allocator through the engine's
 # explicit test-support feature; production builds of this crate never enable it.

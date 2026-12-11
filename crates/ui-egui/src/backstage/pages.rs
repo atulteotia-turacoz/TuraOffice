@@ -237,3 +237,93 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
         let _ = app.run("share.coauthorDisconnect", json!({}));
     }
 }
+
+/// File › Account: who is signed in, the display name, Change password and Sign out; or Sign in
+/// and Create account while signed out. Every button runs an `account.*` command.
+pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
+    heading(ui, "Account");
+    let server = match wordcraft_engine::account::server(&app.session) {
+        Ok(s) => s,
+        Err(e) => {
+            error_line(ui, tl!(&e));
+            return;
+        }
+    };
+    let st = wordcraft_engine::account::status(&server);
+    let busy = !st["busy"].is_null();
+    let _ = Text::new(crate::i18n::fmt(tl!("Account server: {server}"), &[("server", &server)])).show(ui);
+    if busy {
+        let _ = Text::new(label("Waiting for the account server…")).show(ui);
+    }
+    if let Some(e) = st["error"].as_str() {
+        error_line(ui, tl!(e));
+    }
+    if let Some(n) = st["notice"].as_str() {
+        let _ = Text::new(tl!(n).to_string()).show(ui);
+    }
+    let Some(user) = wordcraft_engine::account::user(&server) else {
+        let _ = Text::new(label(
+            "You are not signed in. TuraWord works fully without an account; signing in puts your account's name on comments and tracked changes.",
+        ))
+        .show(ui);
+        let _ = Row::new().gap(Gap::Section).show(ui, |ui, _| {
+            if clicked(&Button::new(label("Sign in…")).id_salt("account-sign-in").enabled(!busy).show(ui)) {
+                let _ = crate::dialogs::open(app, "signIn", &json!({}));
+            }
+            if clicked(&Button::new(label("Create account…")).id_salt("account-create").enabled(!busy).show(ui)) {
+                let _ = crate::dialogs::open(app, "signIn", &json!({"create": true}));
+            }
+        });
+        return;
+    };
+    subheading(ui, "Signed in");
+    let _ = Text::new(format!("{} ({})", user.display_name, user.email)).show(ui);
+    let fields = &mut app.backstage_state.account;
+    let name = fields.display_name.get_or_insert_with(|| user.display_name.clone());
+    let mut save_name = false;
+    let _ = Field::new(label("Display name:")).show(ui, |ui, _| {
+        save_name |= TextField::new(label("Display name:"), Bind::bound(name)).show(ui).submitted;
+    });
+    let name = name.trim().to_string();
+    let changed = name != user.display_name;
+    save_name |= clicked(&Button::new(label("Save name")).id_salt("account-save-name").enabled(!busy && changed).show(ui));
+    if save_name && !busy && changed {
+        let r = app.run("account.update", json!({"displayName": name}));
+        app.backstage_state.account.error = r.err();
+    }
+    subheading(ui, "Change password");
+    let fields = &mut app.backstage_state.account;
+    let _ = Field::new(label("Current password:")).show(ui, |ui, _| {
+        TextField::new(label("Current password:"), Bind::bound(&mut fields.old_password)).masked().show(ui);
+    });
+    let _ = Field::new(label("New password:")).show(ui, |ui, _| {
+        TextField::new(label("New password:"), Bind::bound(&mut fields.new_password)).masked().show(ui);
+    });
+    let _ = Field::new(label("Confirm new password:")).show(ui, |ui, _| {
+        TextField::new(label("Confirm new password:"), Bind::bound(&mut fields.confirm)).masked().show(ui);
+    });
+    if let Some(e) = &fields.error {
+        error_line(ui, e);
+    }
+    let ready = !fields.old_password.is_empty() && !fields.new_password.is_empty();
+    if clicked(&Button::new(label("Change password")).id_salt("account-change-password").enabled(!busy && ready).show(ui)) {
+        let fields = &mut app.backstage_state.account;
+        if fields.new_password != fields.confirm {
+            fields.error = Some(tl!("The passwords don't match.").to_string());
+        } else {
+            let params = json!({"oldPassword": fields.old_password, "newPassword": fields.new_password});
+            fields.old_password.clear();
+            fields.new_password.clear();
+            fields.confirm.clear();
+            let r = app.run("account.changePassword", params);
+            app.backstage_state.account.error = r.err();
+        }
+    }
+    subheading(ui, "Sign out");
+    let _ =
+        Text::new(label("Signing out ends this session on the server and forgets it on this computer. Your documents stay as they are.")).show(ui);
+    if clicked(&Button::new(label("Sign out")).id_salt("account-sign-out").enabled(!busy).show(ui)) {
+        app.backstage_state.account = super::AccountFields::default();
+        let _ = app.run("account.signOut", json!({}));
+    }
+}

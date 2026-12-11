@@ -10,6 +10,7 @@ This guide covers the features added in December 2026. For each one it says wher
 | Add-in store address | Insert › Add-ins › Get Add-ins: type the address of your store, then pick Use This Store | Before installing add-ins from your server |
 | Installed add-ins folder | macOS: ~/Library/Application Support/TuraWord/add-ins/. Windows: %APPDATA%\TuraWord\add-ins\. Linux: ~/.config/wordcraft/add-ins/ | To see or copy add-ins by hand |
 | Your user name (used by Block Authors) | File › Options › General › User name | Before blocking paragraphs |
+| Sign in | Title bar › Sign in (signed in: your initials › Account settings…, Sign out), or File › Account. The server address is File › Options › General › Account server | To have your account's name on comments and tracked changes. Needs a running account server (docs/account-server.md); everything else works signed out |
 | Interface unit (inches or centimetres) | File › Options › Advanced › Measurement units | Envelope and label sizes use it |
 
 ## 2. Add-ins: Translate, grammar checkers, pictures, handwriting

@@ -188,6 +188,7 @@ impl Session {
             order: vec![document_id],
             untitled_count: 1,
             coauthor: None,
+            account_seen: 0,
         }
     }
 }

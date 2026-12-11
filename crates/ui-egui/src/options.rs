@@ -362,6 +362,14 @@ impl PreferencesModel for OptionsModel<'_> {
                         RowSpec::new("general.initials", tl!("Initials:"), RowKind::Text(&app.session.initials)).placeholder(&s.initials_hint),
                     ],
                 ),
+                GroupSpec::new(
+                    Some(tl!("Account")),
+                    vec![RowSpec::new("general.accountServer", tl!("Account server:"), RowKind::Text(&app.session.prefs.account_server))
+                        .placeholder(wordcraft_account::DEFAULT_SERVER)
+                        .help(tl!(
+                            "Where Sign in sends your email and password: https://, or http:// to this computer only. Empty: the server on this computer. TURAWORD_ACCOUNT_SERVER overrides it."
+                        ))],
+                ),
             ],
         )
         .footnote(tl!("New comments and tracked changes are recorded under this name and these initials."));
@@ -638,8 +646,12 @@ impl PreferencesModel for OptionsModel<'_> {
             ("general.userName", Text(t)) => {
                 if !wordcraft_engine::cmd::protect::enforced(&self.app.session.doc) {
                     self.app.session.author = t;
+                    // Typed here: signing in leaves it alone.
+                    self.app.session.prefs.own_user_name = true;
                 }
             }
+            // Kept as typed; Sign in checks it (https://, or http:// to this computer).
+            ("general.accountServer", Text(t)) => self.app.session.prefs.account_server = t.trim().to_string(),
             ("general.initials", Text(t)) => {
                 let t: String = t.chars().take(MAX_INITIALS_CHARS).collect();
                 self.options(json!({"initials": t}));

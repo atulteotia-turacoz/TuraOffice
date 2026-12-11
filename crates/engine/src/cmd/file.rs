@@ -33,6 +33,8 @@ pub fn normalize_author(name: &str) -> Result<String, CmdError> {
 pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
     super::protect::check_user_name(s)?;
     s.author = normalize_author(p::req_str(v, "name")?)?;
+    // The person's own choice: signing in no longer replaces it (`crate::account::sync_author`).
+    s.prefs.own_user_name = true;
     let mut r = sel_result(s)?;
     if let Some(o) = r.as_object_mut() {
         o.insert("name".into(), json!(s.author));

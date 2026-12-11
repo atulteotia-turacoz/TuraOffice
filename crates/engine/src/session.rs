@@ -291,6 +291,8 @@ pub struct Session {
     /// belongs to one document ([`crate::coauthor`]) and stays with the session when another
     /// document is active.
     pub(crate) coauthor: Option<Box<crate::coauthor::sync::Live>>,
+    /// The account change ([`crate::account::generation`]) this session's author last followed.
+    pub(crate) account_seen: u64,
 }
 
 impl Session {

@@ -118,6 +118,7 @@ impl WordApp {
             font_notice_seen: Vec::new(),
             font_notices: false,
             packs_rt: Default::default(),
+            account_rt: Default::default(),
             control: None,
             capture_token: 0,
             screenshot: None,
@@ -339,6 +340,7 @@ impl WordApp {
         }
         updates_ui::tick(self, ctx);
         crate::language_packs::tick(self);
+        crate::account_ui::tick(self, ctx);
         crate::addin_proofing::tick(self, ctx);
         coauthor_tick(self, ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the

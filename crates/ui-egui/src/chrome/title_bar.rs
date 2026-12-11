@@ -258,16 +258,39 @@ fn qat_menu(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
 /// Search and the account, at the end of the bar; returns the rect they took. In a narrow window they give way by
 /// `step` (#5886, as the old bar's fit): at 2 the search shows its magnifier alone.
 fn trailing(app: &mut WordApp, ui: &mut Ui, step: usize) -> Option<egui::Rect> {
-    let mut rects = vec![super::search::show(app, ui, step >= 2)];
-    let initials: String = app.session.user_initials().chars().take(2).collect();
-    let out = Avatar::new(app.session.author.clone())
+    let rects = vec![super::search::show(app, ui, step >= 2), account(app, ui)];
+    super::union(rects)
+}
+
+/// The account button: "Sign in" while signed out (opens the Sign-in dialog); the account's initials
+/// while signed in, opening the account menu (name, email, Account settings…, Sign out). Returns its
+/// rect.
+fn account(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
+    let server = wordcraft_engine::account::server(&app.session).unwrap_or_default();
+    let Some(user) = wordcraft_engine::account::user(&server) else {
+        let out = Button::new(tl!("Sign in").to_string())
+            .id_salt("title-sign-in")
+            .tooltip(TooltipSpec::new(tl!("Sign in to your TuraWord account").to_string()))
+            .show(ui);
+        if craft::ui::contract::clicked(&out) {
+            let _ = crate::dialogs::open(app, "signIn", &json!({}));
+        }
+        return out.response.rect;
+    };
+    let initials: String = user.initials.chars().take(2).collect();
+    let out = Avatar::new(user.display_name.clone())
         .initials(initials)
         .pressable(true)
-        .tooltip(TooltipSpec::new(format!("{} — {}", app.session.author, tl!("set your name in File › Options"))))
+        .tooltip(TooltipSpec::new(format!("{} — {}", user.display_name, tl!("Account"))))
         .show(ui);
-    if out.clicked {
-        let _ = app.run("ui.backstage", json!({"value": true, "page": "options", "pane": "general"}));
-    }
-    rects.push(out.response.rect);
-    super::union(rects)
+    Menu::new(tl!("Account").to_string()).opened_by(&out.response, Trigger::Click).show(ui, |ui, _| {
+        MenuItem::heading(user.display_name.clone()).show(ui);
+        MenuItem::heading(user.email.clone()).show(ui);
+        Divider::horizontal().show(ui);
+        MenuItem::command(CommandRef::with_params("ui.backstage", json!({"value": true, "page": "account"})))
+            .label(tl!("Account settings…").to_string())
+            .show(ui);
+        MenuItem::command(CommandRef::with_params("account.signOut", json!({}))).label(tl!("Sign out").to_string()).show(ui);
+    });
+    out.response.rect
 }
