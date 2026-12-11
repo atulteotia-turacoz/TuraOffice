@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::WordApp;
 
+pub(crate) mod account;
 pub(crate) mod addins;
 mod advanced_layout;
 mod bookmarks;
@@ -99,6 +100,7 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
         "addins" | "translate" | "onlinePictures" | "addinIssues" => addins::open(app, name, params, parent),
         "customizeKeyboard" => customize_keyboard::open(app, name, params, parent),
         "coauthor" => coauthor::open(app, name, params, parent),
+        "signIn" => account::open(app, name, params, parent),
         "customizeRibbon" | "customizeQuickAccess" => dialogs_ribbon::open(app, name, params, parent),
         "macros" => macros::open(app, name, params, parent),
         "controlProperties" => dialogs_controls::open(app, name, params, parent),

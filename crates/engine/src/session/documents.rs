@@ -308,6 +308,8 @@ impl Session {
             order: _,
             untitled_count: _,
             coauthor: _,
+            // The account the author follows is the app's, not a document's.
+            account_seen: _,
             #[cfg(not(target_arch = "wasm32"))]
                 recovery: _,
         } = self;

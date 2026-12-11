@@ -30,7 +30,7 @@ use crate::WordApp;
 pub(crate) use thumbs::TemplateThumbs;
 
 /// The side menu: page id, label and icon (#1714).
-const PAGES: [(&str, &str, &str); 12] = [
+const PAGES: [(&str, &str, &str); 13] = [
     ("home", "Home", "homeFolder"),
     ("new", "New", "blankPage"),
     ("open", "Open", "open"),
@@ -42,6 +42,7 @@ const PAGES: [(&str, &str, &str); 12] = [
     ("export", "Export", "export"),
     ("share", "Share", "share"),
     ("close", "Close", "close"),
+    ("account", "Account", "user"),
     ("options", "Options", "options"),
 ];
 
@@ -110,6 +111,19 @@ pub(crate) struct BackstageState {
     personal: Option<PersonalListing>,
     /// The New page's search text.
     pub(crate) query: String,
+    /// The Account page's fields.
+    pub(crate) account: AccountFields,
+}
+
+/// What the Account page's fields hold between passes. The passwords are cleared once sent.
+#[derive(Default)]
+pub(crate) struct AccountFields {
+    pub(crate) display_name: Option<String>,
+    pub(crate) old_password: String,
+    pub(crate) new_password: String,
+    pub(crate) confirm: String,
+    /// A mistake caught before sending (the new passwords don't match).
+    pub(crate) error: Option<String>,
 }
 
 impl BackstageState {
@@ -231,6 +245,7 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
         "recover" => pages::recovery(ui, app),
         "print" | "export" => pages::export(ui, app),
         "share" => pages::share(ui, app),
+        "account" => pages::account(ui, app),
         "options" => crate::options::page(app, ui),
         _ => home::home(ui, app),
     }
@@ -353,7 +368,7 @@ pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
 
 /// The Backstage pages that work while no document is open (#1129).
 fn works_without_document(page: &str) -> bool {
-    matches!(page, "home" | "new" | "open" | "options")
+    matches!(page, "home" | "new" | "open" | "account" | "options")
 }
 
 /// The built-in templates in gallery order: display label and the `file.new` template id.

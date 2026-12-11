@@ -31,6 +31,7 @@ macro_rules! tl {
 
 pub mod a11y;
 pub mod a11y_pane;
+mod account_ui;
 pub mod backstage;
 pub mod canvas;
 pub mod caret_glide;
@@ -460,6 +461,8 @@ pub struct WordApp {
     pub(crate) font_notices: bool,
     /// Language pack installs, the missing-pack bar ([`language_packs`]).
     pub(crate) packs_rt: language_packs::Runtime,
+    /// The account as the window last saw it (`account_ui`).
+    pub(crate) account_rt: account_ui::Runtime,
     /// The control channel's requests and replies, once a host started it.
     pub(crate) control: Option<craft::automation::control::ControlChannel>,
     /// The last screenshot token handed out; tokens start at 1.

@@ -1070,6 +1070,8 @@ fn main() -> ExitCode {
     wordcraft_addins::install(None);
     // share.coauthorConnect: the WebSocket client.
     wordcraft_coauthor::install();
+    // account.*: the session token lives in the operating system's keychain, shared with the app.
+    wordcraft_engine::account::use_keychain();
     if let Some(source) = wordcraft_engine::packs::index_override() {
         eprintln!("wordcraft-cli: Language packs come from a test source: {source}");
     }

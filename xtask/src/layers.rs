@@ -40,6 +40,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("fonts", Class::Layer(1)),
     // The built-in speech recogniser for Dictate (Whisper through candle, the model store, the microphone).
     ("speech", Class::Layer(1)),
+    // The account client: the account server's API, the server address rules, the token in the keychain.
+    ("account", Class::Layer(1)),
     ("layout", Class::Layer(2)),
     ("docx", Class::Layer(2)),
     ("docbin", Class::Layer(2)),
@@ -59,6 +61,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("coauthor-server", Class::Exempt),
+    ("turaword-account-server", Class::Exempt),
     ("xtask", Class::Exempt),
 ];
 

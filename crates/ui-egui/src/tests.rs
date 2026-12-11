@@ -2039,7 +2039,7 @@ fn the_ribbon_boxes_name_themselves_for_a_screen_reader() {
 }
 
 /// All title-bar inputs have accessible names. Clicking the title opens Rename Document, and
-/// clicking Account opens Backstage options.
+/// clicking Sign in opens the Sign-in dialog.
 #[test]
 fn title_and_account_buttons_work() {
     use egui::accesskit::Role;
@@ -2054,7 +2054,7 @@ fn title_and_account_buttons_work() {
         (Role::Button, "Undo History"),
         (Role::Button, "Customize Quick Access Toolbar"),
         (Role::Button, "Document1 \u{2014} Not saved"),
-        (Role::Button, "TuraWord User"),
+        (Role::Button, "Sign in"),
     ] {
         assert!(h.query_by_role_and_label(role, label).is_some(), "title bar missing {role:?} {label:?}");
     }
@@ -2102,12 +2102,57 @@ fn title_and_account_buttons_work() {
     assert!(h.state().dialog_host.open_dialogs().is_empty());
     assert_eq!(h.state().title_stem(), long_name.trim());
 
-    h.get_by_role_and_label(Role::Button, "TuraWord User").click();
+    // Signed out, the account button signs in: it opens the Sign-in dialog, whose password field is
+    // a password field.
+    h.get_by_role_and_label(Role::Button, "Sign in").click();
     h.run_steps(2);
-    assert!(h.state().ui.backstage);
-    assert_eq!(h.state().ui.backstage_page, "options");
-    assert_eq!(h.state().ui.options_pane, "general");
-    assert!(h.query_by_label("User name:").is_some());
+    assert!(h.state().dialog_host.open_dialogs().iter().any(|d| d.key.as_deref() == Some("signIn")), "the Sign-in dialog is open");
+    assert!(h.query_by_role_and_label(Role::PasswordInput, "Password:").is_some(), "the password field is not a password field");
+    assert!(h.query_by_label("Email:").is_some());
+}
+
+/// Signing in puts the account's initials on the title bar's account button and its name on new
+/// comments and changes; signing out brings Sign in back.
+#[test]
+fn signing_in_and_out_changes_the_account_button() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use wordcraft_account::Api as _;
+    use wordcraft_engine::account;
+    // This test's own account: tests beside it stay signed out.
+    account::isolate_this_thread();
+    let api = wordcraft_account::fake::FakeApi::new();
+    api.register("ada@example.com", "correct horse", "Ada Lovelace").unwrap();
+    let fake = api.clone();
+    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn wordcraft_account::Api>)));
+    account::set_vault(std::sync::Arc::new(wordcraft_account::MemoryVault::new()));
+    account::reset();
+    let mut h = harness(app());
+    h.run_steps(2);
+    assert!(h.query_by_role_and_label(Role::Button, "Sign in").is_some());
+    let server = account::server(&h.state().session).unwrap();
+    let wait = |signed_in: bool| {
+        for _ in 0..500 {
+            if account::user(&server).is_some() == signed_in && account::status(&server)["busy"].is_null() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    wait(true);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Ada Lovelace").is_some(), "the account button doesn't show the account");
+    assert!(h.query_by_role_and_label(Role::Button, "Sign in").is_none());
+    assert_eq!(h.state().session.author, "Ada Lovelace");
+    assert_eq!(h.state().session.user_initials(), "AL");
+    h.state_mut().run("account.signOut", json!({})).unwrap();
+    wait(false);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Sign in").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Ada Lovelace").is_none());
+    account::set_api(None);
+    account::reset();
 }
 
 /// A pointer drag on a pane's resize edge leaves no keyboard focus behind, so Ctrl and

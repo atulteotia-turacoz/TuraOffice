@@ -192,6 +192,12 @@ Speech recognition (Home › Voice › Dictate, crates/speech)
   are not part of TuraWord: they are downloaded only when the person asks, after a dialog naming the size, the
   source and the licence, pinned to one revision and checked by SHA-256.
 
+Accounts (Sign in, crates/account and apps/turaword-account-server)
+- keyring and keyring-core (the operating system's keychain) — MIT OR Apache-2.0, from crates.io.
+- axum, tokio and tokio-postgres (the account server) — MIT (axum, tokio) and MIT OR Apache-2.0
+  (tokio-postgres), from crates.io.
+- argon2 (password hashing, RustCrypto) — MIT OR Apache-2.0, from crates.io.
+
 No Microsoft, Adobe, Avid or Autodesk icons, images, templates or artwork are included.
 
 Bundled egui font icons

@@ -1,0 +1,33 @@
+[package]
+name = "turaword-account-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraWord's account server: sign-up, sign-in and bearer sessions over a small HTTP JSON API, backed by PostgreSQL"
+
+[[bin]]
+name = "turaword-account-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+# HTTP: axum on tokio (both MIT).
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+# PostgreSQL, with no compile-time checks against a live database (MIT OR Apache-2.0).
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+# Password hashing: argon2id (MIT OR Apache-2.0).
+argon2 = { version = "0.5", features = ["std"] }
+# Session tokens: 32 bytes from the OS RNG, base64url, stored only as SHA-256.
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+base64 = { workspace = true }
+
+[dev-dependencies]
+# The app's own client drives the server in the integration tests.
+wordcraft-account = { workspace = true, features = ["test-support"] }

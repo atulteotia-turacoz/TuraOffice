@@ -38,6 +38,12 @@ Quick Access|Toolbar|Redo|edit.redo
 Quick Access|Toolbar|Repeat|edit.repeat
 Quick Access|Toolbar|AutoSave|file.autosave
 Title Bar|Search|Search (Tell Me)|tools.search
+Title Bar|Account|Sign In|account.signIn
+File|Backstage|Account|account.status
+File|Account|Sign Out|account.signOut
+File|Account|Create Account|account.register
+File|Account|Change Password|account.changePassword
+File|Account|Account Name|account.update
 Home|Clipboard|Paste|edit.paste
 Home|Clipboard|Paste Keep Text Only|edit.pasteText
 Home|Clipboard|Paste Merge Formatting|edit.pasteMerge

@@ -847,6 +847,8 @@ fn main() -> eframe::Result {
         wordcraft_addins::install(None);
         // File › Share › Co-author on a server…: the WebSocket client.
         wordcraft_coauthor::install();
+        // Sign in: the session token lives in the operating system's keychain.
+        wordcraft_engine::account::use_keychain();
         // A region chosen in File › Options replaces the system's for the first blank
         // document too (#838).
         if !sample && app.session.prefs.region.is_some() {

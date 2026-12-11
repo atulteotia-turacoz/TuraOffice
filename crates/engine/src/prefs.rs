@@ -77,6 +77,13 @@ pub struct Prefs {
     /// The add-in store on the person's own server (Insert › Get Add-ins): the address of the folder holding its
     /// `index.json`, `https://` (or `http://` to this computer). Empty: no store.
     pub addin_store_url: String,
+    /// The account server (File › Options › General › Account server): `https://`, or `http://` to
+    /// this computer. Empty: [`wordcraft_account::DEFAULT_SERVER`]. `TURAWORD_ACCOUNT_SERVER`
+    /// overrides it.
+    pub account_server: String,
+    /// The person typed their own user name in File › Options: signing in leaves the name and
+    /// initials alone instead of taking the account's display name.
+    pub own_user_name: bool,
 }
 
 /// What Paste keeps of what it pastes (Home › Paste › Set Default Paste).
@@ -127,6 +134,8 @@ impl Default for Prefs {
             paste_within: PasteMode::Keep,
             paste_from_elsewhere: PasteMode::Keep,
             addin_store_url: String::new(),
+            account_server: String::new(),
+            own_user_name: false,
         }
     }
 }
