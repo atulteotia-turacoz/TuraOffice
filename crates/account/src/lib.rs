@@ -1,0 +1,312 @@
+//! TuraWord's account client.
+//!
+//! The app never talks to the database: it signs in through the account server
+//! (`apps/turaword-account-server`, `docs/account-server.md`) over HTTPS (plain HTTP only to this
+//! computer). This crate has:
+//!
+//! * [`check_server`]: the server address rules;
+//! * [`Api`]: the server's API, over HTTP ([`HttpApi`]) or, for tests, in memory
+//!   (`fake::FakeApi`, feature `test-support`);
+//! * [`Vault`]: where the session token is kept between runs: the operating system's keychain
+//!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token is never written to a file or a log.
+//!
+//! In the browser there is no HTTP client here: every call answers [`Error::Unavailable`].
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+#[cfg(feature = "test-support")]
+pub mod fake;
+#[cfg(not(target_arch = "wasm32"))]
+mod http;
+#[cfg(not(target_arch = "wasm32"))]
+mod keychain;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use http::HttpApi;
+#[cfg(not(target_arch = "wasm32"))]
+pub use keychain::KeychainVault;
+
+/// The server used when none is set: one on this computer.
+pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8787";
+/// The environment variable that overrides the server address.
+pub const SERVER_ENV: &str = "TURAWORD_ACCOUNT_SERVER";
+/// How long one request may take before it gives up.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// The shortest password the server accepts, in characters.
+pub const MIN_PASSWORD_CHARS: usize = 8;
+
+/// A signed-in user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct User {
+    pub id: i64,
+    pub email: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub initials: String,
+}
+
+/// A session token. Its `Debug` hides it, and its memory is wiped when it is dropped.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(Zeroizing<String>);
+
+impl Token {
+    pub fn new(s: impl Into<String>) -> Token {
+        Token(Zeroizing::new(s.into()))
+    }
+    /// The token itself, for the `Authorization` header and the keychain only.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Token(<hidden>)")
+    }
+}
+
+/// Why an account request failed. The messages are English keys the UI translates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// No connection to the server (refused, no route, a name that doesn't resolve).
+    Unreachable(String),
+    /// The server didn't answer in [`TIMEOUT`].
+    Timeout,
+    /// Sign-in refused: the email or the password is wrong (the server doesn't say which).
+    WrongLogin,
+    /// The session ended or there is none.
+    NotSignedIn,
+    /// Too many attempts; the server's message.
+    RateLimited(String),
+    /// The server refused the request; its message (a password too short, an email taken…).
+    Rejected(String),
+    /// The server failed or answered something unexpected.
+    Server(String),
+    /// The address or the input is not acceptable before anything is sent.
+    Invalid(String),
+    /// Accounts are not available here (the browser).
+    Unavailable,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Unreachable(_) => f.write_str("Can't reach the account server. Check the address and your connection, and try again."),
+            Error::Timeout => f.write_str("The account server didn't answer in time. Try again later."),
+            Error::WrongLogin => f.write_str("The email or password is wrong."),
+            Error::NotSignedIn => f.write_str("You are not signed in, or the session has ended. Sign in again."),
+            Error::RateLimited(m) | Error::Rejected(m) | Error::Server(m) | Error::Invalid(m) => f.write_str(m),
+            Error::Unavailable => f.write_str("Accounts aren't available in the browser."),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The account server's API.
+pub trait Api: Send + Sync {
+    fn register(&self, email: &str, password: &str, display_name: &str) -> Result<User, Error>;
+    fn login(&self, email: &str, password: &str) -> Result<(Token, User), Error>;
+    fn logout(&self, token: &Token) -> Result<(), Error>;
+    fn me(&self, token: &Token) -> Result<User, Error>;
+    fn update(&self, token: &Token, display_name: &str) -> Result<User, Error>;
+    fn change_password(&self, token: &Token, old: &str, new: &str) -> Result<(), Error>;
+}
+
+/// An [`Api`] for a place with no HTTP client (the browser): every call is [`Error::Unavailable`].
+pub struct NoApi;
+
+impl Api for NoApi {
+    fn register(&self, _: &str, _: &str, _: &str) -> Result<User, Error> {
+        Err(Error::Unavailable)
+    }
+    fn login(&self, _: &str, _: &str) -> Result<(Token, User), Error> {
+        Err(Error::Unavailable)
+    }
+    fn logout(&self, _: &Token) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+    fn me(&self, _: &Token) -> Result<User, Error> {
+        Err(Error::Unavailable)
+    }
+    fn update(&self, _: &Token, _: &str) -> Result<User, Error> {
+        Err(Error::Unavailable)
+    }
+    fn change_password(&self, _: &Token, _: &str, _: &str) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+}
+
+/// The API of the server at `server` (an address [`check_server`] accepted).
+pub fn http_api(server: &str) -> Box<dyn Api> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Box::new(HttpApi::new(server))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = server;
+        Box::new(NoApi)
+    }
+}
+
+/// Where the session token is kept between runs, one per server address.
+pub trait Vault: Send + Sync {
+    fn get(&self, server: &str) -> Result<Option<Token>, String>;
+    fn put(&self, server: &str, token: &Token) -> Result<(), String>;
+    /// Already gone is success.
+    fn remove(&self, server: &str) -> Result<(), String>;
+}
+
+/// Tokens in memory only: for tests, and for a run that should not stay signed in.
+#[derive(Default)]
+pub struct MemoryVault {
+    tokens: Mutex<HashMap<String, Token>>,
+}
+
+impl MemoryVault {
+    pub fn new() -> MemoryVault {
+        MemoryVault::default()
+    }
+    /// How many tokens are held.
+    pub fn len(&self) -> usize {
+        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl Vault for MemoryVault {
+    fn get(&self, server: &str) -> Result<Option<Token>, String> {
+        Ok(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).get(server).cloned())
+    }
+    fn put(&self, server: &str, token: &Token) -> Result<(), String> {
+        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).insert(server.to_string(), token.clone());
+        Ok(())
+    }
+    fn remove(&self, server: &str) -> Result<(), String> {
+        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).remove(server);
+        Ok(())
+    }
+}
+
+/// Whether `host` (a name or an address, IPv6 without brackets) is this computer.
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Checks a server address and gives it back normalised (scheme and host lowercased, no trailing
+/// `/`). `https://` is required, except plain `http://` to this computer (localhost, 127.0.0.0/8,
+/// ::1). No user name, password, query or fragment.
+pub fn check_server(url: &str) -> Result<String, String> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://").ok_or_else(|| "The server address must start with https://".to_string())?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "https" && scheme != "http" {
+        return Err("The server address must start with https://".into());
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(i) => rest.split_at(i),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.contains('@') || rest.contains(['?', '#']) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Enter a server address like https://accounts.example.com".into());
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split_once(']').map(|(h, _)| h).ok_or_else(|| "Enter a server address like https://accounts.example.com".to_string())?,
+        None => authority.rsplit_once(':').map_or(authority, |(h, port)| if port.chars().all(|c| c.is_ascii_digit()) { h } else { authority }),
+    };
+    if host.is_empty() {
+        return Err("Enter a server address like https://accounts.example.com".into());
+    }
+    if scheme == "http" && !is_loopback_host(host) {
+        return Err("Use https:// for an account server on another computer; plain http:// is only for this computer.".into());
+    }
+    Ok(format!("{scheme}://{}{}", authority.to_ascii_lowercase(), path.trim_end_matches('/')))
+}
+
+/// The server to use: `TURAWORD_ACCOUNT_SERVER` when set (`env`), else the setting, else
+/// [`DEFAULT_SERVER`].
+pub fn resolve_server(setting: &str, env: Option<String>) -> Result<String, String> {
+    let chosen = env.filter(|e| !e.trim().is_empty()).unwrap_or_else(|| setting.to_string());
+    if chosen.trim().is_empty() { Ok(DEFAULT_SERVER.to_string()) } else { check_server(&chosen) }
+}
+
+/// The checks the server makes on an email, made first so a slip is caught without a round trip.
+pub fn check_email(email: &str) -> Result<(), Error> {
+    let e = email.trim();
+    match e.split_once('@') {
+        Some((local, domain)) if !local.is_empty() && !domain.is_empty() && !e.contains(char::is_whitespace) => Ok(()),
+        _ => Err(Error::Invalid("Enter a valid email address.".into())),
+    }
+}
+
+/// A new password: at least [`MIN_PASSWORD_CHARS`] characters.
+pub fn check_new_password(password: &str) -> Result<(), Error> {
+    if password.chars().count() < MIN_PASSWORD_CHARS { Err(Error::Invalid("The password must be at least 8 characters.".into())) } else { Ok(()) }
+}
+
+/// A display name: not empty once trimmed, at most 100 characters.
+pub fn check_display_name(name: &str) -> Result<(), Error> {
+    let n = name.trim();
+    if n.is_empty() {
+        Err(Error::Invalid("Enter a display name.".into()))
+    } else if n.chars().count() > 100 {
+        Err(Error::Invalid("The display name is too long.".into()))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_http_only_reaches_this_computer() {
+        for ok in [
+            "http://127.0.0.1:8787",
+            "http://localhost:8787/",
+            "http://[::1]:8787",
+            "https://accounts.example.com",
+            "HTTPS://Accounts.Example.com/api/",
+        ] {
+            assert!(check_server(ok).is_ok(), "{ok}");
+        }
+        assert_eq!(check_server("HTTPS://Accounts.Example.com/api/").as_deref(), Ok("https://accounts.example.com/api"));
+        for bad in [
+            "http://accounts.example.com",
+            "http://192.168.1.5:8787",
+            "http://127.0.0.1.example.com",
+            "ftp://localhost",
+            "accounts.example.com",
+            "https://user:pw@accounts.example.com",
+            "https://accounts.example.com/?x=1",
+            "https://",
+        ] {
+            assert!(check_server(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_environment_wins_over_the_setting() {
+        assert_eq!(resolve_server("", None).as_deref(), Ok(DEFAULT_SERVER));
+        assert_eq!(resolve_server("https://a.example", None).as_deref(), Ok("https://a.example"));
+        assert_eq!(resolve_server("https://a.example", Some("https://b.example".into())).as_deref(), Ok("https://b.example"));
+        assert!(resolve_server("", Some("http://b.example".into())).is_err());
+    }
+
+    #[test]
+    fn a_token_never_shows_in_debug_output() {
+        let t = Token::new("very-secret-token");
+        assert!(!format!("{t:?}").contains("very-secret"));
+    }
+}
