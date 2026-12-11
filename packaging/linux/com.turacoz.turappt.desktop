@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=TuraPPT
+GenericName=Presentation
+Comment=Create and present slide decks
+Exec=turappt %F
+TryExec=turappt
+Icon=com.turacoz.turappt
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.turacoz.turappt
+Categories=Office;Presentation;
+MimeType=application/x-turappt;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.presentationml.template;application/vnd.openxmlformats-officedocument.presentationml.slideshow;application/vnd.ms-powerpoint;
+Keywords=presentation;slides;slide show;deck;pptx;keynote;powerpoint;

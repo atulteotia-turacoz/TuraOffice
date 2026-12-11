@@ -1,0 +1,81 @@
+{
+  "id": "turappt",
+  "name": "TuraPPT",
+  "upgradeCode": "6F9C69E7-7825-40D2-BF26-C274DA676425",
+  "sources": [
+    "turappt.wxs"
+  ],
+  "icon": "assets/app-icon/turappt.ico",
+  "localization": [],
+  "extensions": [
+    "UI"
+  ],
+  "payloads": [
+    "NOTICE",
+    "turappt-cli.exe",
+    "turappt.exe"
+  ],
+  "registry": [
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe",
+      "FriendlyAppName",
+      "TuraPPT"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe\\shell\\open\\command",
+      "",
+      "\"[#TurapptExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe\\SupportedTypes",
+      ".turappt",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe\\SupportedTypes",
+      ".pptx",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe\\SupportedTypes",
+      ".potx",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\turappt.exe\\SupportedTypes",
+      ".ppsx",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.pptx\\OpenWithProgids",
+      "TuraPPT.Presentation",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.potx\\OpenWithProgids",
+      "TuraPPT.Presentation",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\.ppsx\\OpenWithProgids",
+      "TuraPPT.Presentation",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\turappt.exe",
+      "",
+      "[#TurapptExe]"
+    ]
+  ],
+  "mode": "dualScope"
+}

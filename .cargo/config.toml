@@ -1,0 +1,7 @@
+# Fonts and interface translations are vendored under third_party/ so builds need no network.
+[env]
+CRAFT_FONTS_DIR = { value = "third_party/craft-fonts", relative = true }
+CRAFT_I18N_DIR = { value = "third_party/craft-i18n", relative = true }
+
+[alias]
+xtask = "run --package xtask --"

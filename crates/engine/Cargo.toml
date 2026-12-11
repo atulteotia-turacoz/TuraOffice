@@ -1,0 +1,44 @@
+[package]
+name = "turappt-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT engine: sessions, undo history, selection, the command registry every frontend dispatches through, and pointer tools"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-mime = { workspace = true }
+# Tells EMF from WMF when a picture is inserted (#2392).
+craft-metafile = { workspace = true }
+turappt-geom = { workspace = true }
+turappt-color = { workspace = true }
+turappt-model = { workspace = true }
+turappt-fonts = { workspace = true }
+turappt-text = { workspace = true }
+turappt-render = { workspace = true }
+turappt-pdf = { workspace = true }
+turappt-format = { workspace = true }
+turappt-pptx = { workspace = true }
+turappt-ppt = { workspace = true }
+turappt-media = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+i_overlay = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+image = { workspace = true }
+chrono = { workspace = true }
+unicode-properties = { workspace = true }
+
+[dev-dependencies]
+turappt-anim = { workspace = true }
+memory-stats = "1.2.0"
+zip = { workspace = true }
+craft-metafile = { workspace = true, features = ["write"] }
+
+# The browser clock for comment timestamps (wasm has no std::time::SystemTime).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+

@@ -1,0 +1,18 @@
+[package]
+name = "turappt-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT document model: presentations, masters, layouts, slides, shapes, text, themes, transitions, animations"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-drawingml = { workspace = true }
+turappt-geom = { workspace = true }
+turappt-color = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+unicode-segmentation = { workspace = true }
