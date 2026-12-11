@@ -1,79 +1,132 @@
 # Releasing TuraWord
 
-1. On a branch, bump the version with `cargo xtask version set 0.2.0`, then open and
-   merge a pull request into `main` (the one source of truth is
-   `[workspace.package] version`; the app shows it in `--version` and About, with the commit from
-   `WORDCRAFT_BUILD_SHA`).
-2. Merge `main` into `release` and push. `.github/workflows/release.yml` builds:
+TuraWord ships a macOS disk image (`.dmg`) and a Windows installer (`.msi`) with a portable zip.
+`.github/workflows/release.yml` builds and publishes them when a version tag is pushed. Signing is
+optional: without certificates the packages still build and install, and people see the warnings
+described at the end of this page.
 
-| Platform | Artifacts | Signing |
+## Build locally
+
+Everything the app needs (fonts, translations, icons and libraries) is in `libs/` and `assets/` and
+is compiled into the binaries, so a packaged app does not need the checkout at run time.
+`.cargo/config.toml` points the build at `libs/craft-fonts` and `libs/craft-i18n`; the packaging
+scripts also set `CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1`, so a build that would miss
+them fails instead.
+
+### macOS
+
+Needs Rust stable and the Command Line Tools (`codesign`, `hdiutil`, `lipo`, `plutil`); full Xcode
+is only needed for notarization (`xcrun notarytool` and `stapler`).
+
+```sh
+packaging/macos/package.sh --arch aarch64     # Apple silicon only
+rustup target add x86_64-apple-darwin
+packaging/macos/package.sh --arch universal   # Apple silicon and Intel in one app
+```
+
+The output goes to `dist/release/` (set `DIST` to change it):
+
+- `turaword-<version>-macos-<arch>.dmg`: `TuraWord.app` on a drag-to-Applications disk image;
+- `wordcraft-cli-<version>-macos-<arch>.zip`: the command-line tool on its own.
+
+Without `MACOS_SIGN_IDENTITY` the app is signed ad hoc. `--skip-build` repackages the binaries
+already in `target/`.
+
+### Windows
+
+Needs Rust stable with the MSVC toolchain, the Windows SDK (`rc.exe`, and `signtool.exe` for
+signing) and WiX v5 with its UI and Util extensions:
+
+```powershell
+dotnet tool install --global wix --version 5.0.2
+wix extension add -g WixToolset.UI.wixext/5.0.2
+wix extension add -g WixToolset.Util.wixext/5.0.2
+pwsh packaging/windows/package.ps1 -Arch x64
+```
+
+The output goes to `dist\release\`:
+
+- `turaword-<version>-windows-x64.msi`: the installer. It installs for the current user by default
+  with no administrator rights, or for everyone on the computer if chosen;
+- `turaword-<version>-windows-x64-portable.zip`: `wordcraft.exe` and `wordcraft-cli.exe`, to run
+  without installing.
+
+## Cut a release
+
+1. Set the version in one place, `[workspace.package] version` in the root `Cargo.toml`
+   (`cargo xtask version set 0.21.0`), and commit it.
+2. Tag that commit and push the tag:
+
+   ```sh
+   git tag v0.21.0 && git push origin v0.21.0
+   ```
+
+The tag must be `v` followed by exactly the version in `Cargo.toml`; the workflow stops otherwise.
+It then:
+
+| Job | Runner | Produces |
 |---|---|---|
-| macOS | universal `TuraWord.app` in a `.dmg`, universal CLI zip | Developer ID + notarization (`APPLE_*` secrets) |
-| Windows | x64, x86 and arm64 `.msi` (one dual-scope package: per-user by default, needs no admin rights; "Everyone on this computer" installs per machine) + portable `.zip` | Azure Trusted Signing (`AZURE_*` secrets) |
-| Linux | x86_64 and aarch64 `.AppImage` (+ `.zsync` for AppImageUpdate), `.flatpak` bundle, `.deb`, `.rpm`, `.tar.gz`; Flathub manifest | checksums |
-| Linux riscv64 | `.tar.gz` (cross-compiled on `ubuntu-24.04`, glibc >= 2.39; CLI smoke-tested under QEMU) | checksums |
-| FreeBSD | x86_64 `.tar.gz` | checksums |
-| Web | `wordcraft-web-<version>.zip` (static site: `index.html`, wasm, glue) | none |
+| `version` | ubuntu | checks the tag against `Cargo.toml` |
+| `macos` | `macos-14` | `turaword-<version>-macos-universal.dmg`, `wordcraft-cli-<version>-macos-universal.zip` |
+| `windows` | `windows-latest` | `turaword-<version>-windows-x64.msi`, `turaword-<version>-windows-x64-portable.zip` |
+| `release` | ubuntu | `SHA256SUMS.txt`; creates the GitHub Release for the tag, or updates it, and uploads everything |
 
-3. The run drafts a GitHub Release `TuraWord v<version>` with `SHA256SUMS.txt`; review and publish it.
+A version with a pre-release part (`0.21.0-rc.1`) is published as a pre-release. Running the
+workflow by hand (Actions › Release › Run workflow) builds the packages as workflow artifacts;
+give it an existing tag to publish that release again.
 
-Signing secrets live in the repository's `release` environment (deployment branch: `release` only),
-synced from the release manager's machine. On the release branch, the shared workflow fails the
-macOS and Windows jobs if their signing credentials are missing. Local packaging can still
-produce unsigned builds with a warning.
+### What the updater needs
 
-The supervised nightly signer does not sign from `release`: it runs on `refs/heads/nightly-signer`,
-which only ever fast-forwards to reviewed main commits, and the `release` environment trusts both
-branches. Everything that can reach it is the trust closure: all of `.github/` and `packaging/`,
-including `packaging/env.sh`, which `packaging/macos/import-cert.sh` sources with the Apple keys.
-Stable releases still come only from `refs/heads/release`.
+The app's updater (`libs/craft-libs/crates/update`, set up by `UPDATE_APP` in
+`crates/ui-egui/src/lib.rs`) reads the latest release of `atulteotia-turacoz/turaword` and picks
+the file named `<app id>-<version>-<os>-<arch>` with the app id `turaword`: on a Mac
+`…-macos-universal.dmg` (then `-macos-aarch64`, `-macos-x86_64`), on Windows
+`…-windows-x64.msi` or `…-windows-x64-portable.zip`. It checks each download against
+`SHA256SUMS.txt`. Do not rename these files, and keep `packaging/macos/package.sh`,
+`packaging/windows/package.ps1` and the workflow in step with `UPDATE_APP` if the app id changes.
 
-Local packaging: `packaging/macos/package.sh --arch universal`, `packaging/windows/package.ps1`,
-`packaging/linux/package.sh` (then `packaging/linux/flatpak-bundle.sh` for the Flatpak), `packaging/web/package.sh`.
+An update is offered whenever a newer release has a matching file. Installing it inside the app
+also needs signed builds: on Windows the updater only installs over a copy with a valid
+Authenticode signature, and on macOS it only installs a bundle with a Developer ID signature from
+the team the updater expects. Otherwise the prompt opens the release page for a manual download.
 
-A scheduled dry run runs on `main` nightly at 03:00 UTC. It builds every release target except
-macOS, without signing, entering the `release` environment, pushing Flatpak images or making a
-draft release. Manual dispatch uses the normal release path (`dry-run` is false).
+## Signing secrets
 
-## The Nightly channel
+Add these as repository secrets (Settings › Secrets and variables › Actions). Each set is
+optional. The compile steps never see them: a later step signs the binaries already built.
 
-A separate **Nightly** channel exists beside the release above. Its producer and signer are
-**enabled for supervised manual runs only** (no schedule, no automatic dispatch) and its signing
-policy is installed; it is not the release dry run above.
+| Platform | Secrets | Effect |
+|---|---|---|
+| macOS | `APPLE_CERTIFICATE` (base64 of the Developer ID Application `.p12`), `APPLE_CERTIFICATE_PASSWORD` | signs the app, the CLI and the DMG with Developer ID and the hardened runtime |
+| macOS | `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), `APPLE_TEAM_ID` | with the certificate, also notarizes and staples the app and the DMG |
+| Windows | `WINDOWS_CERTIFICATE` (base64 `.pfx`), `WINDOWS_CERTIFICATE_PASSWORD` | Authenticode-signs both exes and the MSI |
+| Windows | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE` | the same through Azure Trusted Signing, used when there is no certificate file |
 
-What the channel is:
+`packaging/macos/import-cert.sh` and `packaging/windows/sign.ps1` do the work; both print a warning
+and carry on unsigned when their secrets are missing.
 
-- A build channel: `WORDCRAFT_BUILD_CHANNEL=nightly-v1` (with `WORDCRAFT_VERSION`, `WORDCRAFT_BUILD_SHA`
-  and `WORDCRAFT_BUILD_DATE`) compiles a `TuraWord Nightly` build with its own version line,
-  Windows identity and icon. Unset or `stable` stays the ordinary build.
-- The Launcher protocol: `--launch-profile nightly-v1 --profile-root <abs> -- files`, with
-  `--version` answered in both plain and profile form before any state is read. A Nightly build
-  without a profile is refused (it never falls back to the stable data).
-- Its own data: preferences, window place, logs, recovery, fonts, templates, the dictionary, the
-  suite font store and any control tokens live under that profile, which may not overlap stable
-  data, the shared font store or an installation.
-- Packaging: `packaging/linux/nightly.sh --arch x86_64` (plus the Arch handoff in
-  `packaging/linux/nightly-arch-tar.sh`), `packaging/windows/package.ps1 -Arch x64 -Nightly
-  -BuildOnly`, `packaging/macos/nightly.sh --arch aarch64` with `nightly-sign.sh` and
-  `nightly-verify.sh` for the trusted step, and `packaging/nightly-icons.py` for its icons.
-- Qualification: `.github/workflows/nightly-build.yml` builds and checks all three unsigned
-  archives on the `full-ci` label or on dispatch, with no secrets;
-  `packaging/nightly-tests.py` runs the synthetic suites in Packaging lint.
+## What people see without signing
 
-Every packaged Linux format ships one launcher (`packaging/linux/nightly-launcher.sh`) that starts
-the binary the channel's way, because a Nightly build refuses to run without a profile:
-`wordcraft --launch-profile nightly-v1 --profile-root "${XDG_DATA_HOME:-$HOME/.local/share}/wordcraft-nightly" -- "$@"`.
-That launcher is the deb/rpm `/usr/bin/wordcraft-nightly` wrapper (real binary in
-`/usr/lib/wordcraft-nightly/`), the AppImage `AppRun` (a script, not a symlink, calling
-`usr/bin/wordcraft`), the Arch `bin/wordcraft-nightly` launcher (real binary in
-`bin/.wordcraft-nightly/`), the plain tar's `bin/wordcraft` (real binary in `lib/wordcraft-nightly/`), which the Flatpak
-bundle also installs. The app-owned Nightly tar's `wordcraft` is craft-common-actions' shared
-template instead (`packaging/linux/nightly-tar-launch.sh`, #363 rendered for this app), starting
-`wordcraft-bin` beside it with
-`--profile-root ${XDG_DATA_HOME:-$HOME/.local/share}/com.turacoz.turaword.nightly`, and asking a
-bare `--version`/`-V` in the Launcher's form. `XDG_DATA_HOME` keeps the profile on the app's own data directory inside the
-Flatpak sandbox (`~/.var/app/com.turacoz.turaword.nightly/data/wordcraft-nightly`), which
-persists; the sandbox's home is discarded. Redirecting `XDG_*` alone is refused: the build's root
-validator derives the stable boundary from it, so the profile would sit inside it. The launcher
-passes an already-supplied Launcher form (`--launch-profile`, and `--version`/`-V`) straight
-through, so the ArtCraft Launcher's own root is used and its version check opens no window.
+**macOS.** The app is signed ad hoc and not notarized, so Gatekeeper blocks the first launch:
+"TuraWord" can't be opened because Apple cannot check it for malicious software (on older macOS,
+"…from an unidentified developer"). To open it once:
+
+- in Finder, right-click (or Control-click) `TuraWord.app`, choose **Open**, then **Open** again
+  in the dialog; or
+- after the blocked attempt, open **System Settings › Privacy & Security**, scroll to Security
+  and click **Open Anyway** next to the message about TuraWord, then confirm. On macOS 15 and later
+  this is the only way.
+
+macOS remembers the choice; later launches open normally.
+
+**Windows.** The MSI and the exes have no publisher, so Microsoft Defender SmartScreen shows
+"Windows protected your PC". Click **More info**, then **Run anyway**. Installing for everyone on
+the computer then shows "Publisher: Unknown" in the administrator prompt. Browsers may also warn
+that the download is uncommon; keep it.
+
+## Other packaging scripts
+
+`packaging/linux/package.sh` (with `packaging/linux/flatpak-bundle.sh`), `packaging/web/package.sh`
+and `packaging/freebsd/package.sh` still build locally, but the release workflow does not run them yet. The
+`nightly*` scripts in `packaging/` belong to a nightly channel that no workflow uses;
+`packaging/nightly-tests.py` keeps their tests.
