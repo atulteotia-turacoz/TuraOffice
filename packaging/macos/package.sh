@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
-#   $DIST/wordcraft-<version>-macos-<arch>.dmg          TuraWord.app on a drag-to-Applications DMG
+#   $DIST/turaword-<version>-macos-<arch>.dmg           TuraWord.app on a drag-to-Applications DMG
 #   $DIST/wordcraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#
+# The DMG's name is the one the in-app updater looks for: `<app id>-<version>-<os>-<arch>.dmg`
+# with the app id `turaword` (UPDATE_APP in crates/ui-egui/src/lib.rs). Keep them in step.
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
 #
@@ -23,7 +26,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch) ARCH="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -36,11 +39,20 @@ esac
 
 # Keep in sync with LSMinimumSystemVersion in Info.plist.in.
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# The fonts and translations in libs/ are compiled into the binaries, so the app needs nothing
+# from the checkout at run time. .cargo/config.toml points cargo at them already; exporting them
+# here too lets copy_docs find the font licences, and the *_REQUIRED switches make a release
+# build fail instead of quietly shipping an English-only app without its fonts.
+export CRAFT_FONTS_DIR="${CRAFT_FONTS_DIR:-$ROOT/libs/craft-fonts}"
+export CRAFT_I18N_DIR="${CRAFT_I18N_DIR:-$ROOT/libs/craft-i18n}"
+export CRAFT_FONTS_REQUIRED=1
+export CRAFT_I18N_REQUIRED=1
+export WORDCRAFT_BUILD_CHANNEL=stable
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 SHORT_VERSION="${VERSION%%-*}"
 WORK="$CARGO_TARGET_DIR/macos-package"
 APP="$WORK/TuraWord.app"
-DMG="$DIST/wordcraft-$VERSION-macos-$ARCH.dmg"
+DMG="$DIST/turaword-$VERSION-macos-$ARCH.dmg"
 CLI_ZIP="$DIST/wordcraft-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
@@ -117,9 +129,9 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/wordcraft" "$APP/Contents/MacOS/TuraWord"
-# The CLI rides in the bundle too: ArtCraft Launcher offers TuraWord to AI agents only when it
-# finds `wordcraft-cli` beside the app's executable, and `wordcraft-cli mcp` opens the app from
-# there (`open -a`). The CLI zip below still ships it on its own.
+# The CLI rides in the bundle too, so `TuraWord.app/Contents/MacOS/wordcraft-cli` is there for
+# agents and scripts, and `wordcraft-cli mcp` opens the app from there (`open -a`). The CLI zip
+# below still ships it on its own.
 cp "$WORK/bin/wordcraft-cli" "$APP/Contents/MacOS/wordcraft-cli"
 cp "$ROOT/assets/app-icon/wordcraft.icns" "$APP/Contents/Resources/TuraWord.icns"
 # Licences of the embedded craft-fonts fonts (only when built with CRAFT_FONTS_DIR).
