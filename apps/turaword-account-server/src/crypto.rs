@@ -67,6 +67,68 @@ fn hash_bytes(bytes: &[u8]) -> TokenHash {
     Sha256::digest(bytes).into()
 }
 
+/// The SHA-256 of an invite code's canonical form: what the database keeps.
+pub type CodeHash = [u8; 32];
+
+/// The symbols of an invite code: digits and capitals without 0, O, 1 and I, which are easy to
+/// mistake for one another. 32 symbols, 5 bits each.
+pub const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/// Random symbols in a code: 16 × 5 = 80 bits from the operating system.
+pub const CODE_SYMBOLS: usize = 16;
+/// What every code starts with, so it is recognisable; it carries no randomness.
+pub const CODE_PREFIX: &str = "TURA";
+
+/// A new invite code: (what the admin is shown once, `TURA-XXXX-XXXX-XXXX-XXXX`; what the database
+/// keeps).
+pub fn new_invite_code() -> Result<(String, CodeHash), String> {
+    let mut bytes = [0u8; CODE_SYMBOLS * 5 / 8];
+    getrandom::fill(&mut bytes).map_err(|e| format!("no random numbers: {e}"))?;
+    // 80 bits read five at a time, most significant first.
+    let mut acc: u128 = 0;
+    for b in bytes {
+        acc = (acc << 8) | u128::from(b);
+    }
+    let symbols: String = (0..CODE_SYMBOLS)
+        .map(|i| {
+            let shift = 5 * (CODE_SYMBOLS - 1 - i);
+            let at = usize::try_from((acc >> shift) & 0x1f).unwrap_or(0);
+            char::from(CODE_ALPHABET[at])
+        })
+        .collect();
+    let hash = invite_hash(&symbols);
+    Ok((format_invite(&symbols), hash))
+}
+
+/// `TURA-` and the symbols in groups of four.
+fn format_invite(symbols: &str) -> String {
+    let mut out = String::from(CODE_PREFIX);
+    for (i, c) in symbols.chars().enumerate() {
+        if i % 4 == 0 {
+            out.push('-');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The canonical symbols of a typed code: case, spaces and dashes don't matter, and the `TURA`
+/// prefix may be left out. `None` for anything that can't be a code.
+pub fn normalize_invite(typed: &str) -> Option<String> {
+    let s: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '-' && *c != '_').flat_map(char::to_uppercase).collect();
+    let s = if s.len() == CODE_PREFIX.len() + CODE_SYMBOLS { s.strip_prefix(CODE_PREFIX)?.to_string() } else { s };
+    (s.len() == CODE_SYMBOLS && s.bytes().all(|b| CODE_ALPHABET.contains(&b))).then_some(s)
+}
+
+/// The stored hash of canonical symbols ([`normalize_invite`]).
+pub fn invite_hash(symbols: &str) -> CodeHash {
+    hash_bytes(symbols.as_bytes())
+}
+
+/// The stored hash of a typed code, or `None` when it can't be a code.
+pub fn typed_invite_hash(typed: &str) -> Option<CodeHash> {
+    normalize_invite(typed).map(|s| invite_hash(&s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +163,26 @@ mod tests {
         assert_eq!(token_hash("short"), None);
         assert_eq!(token_hash(&"!".repeat(43)), None);
         assert_eq!(token_hash(&format!("{t1}A")), None);
+    }
+
+    #[test]
+    fn invite_codes_are_random_readable_and_forgiving_to_type() {
+        let (code, hash) = new_invite_code().unwrap();
+        let (other, other_hash) = new_invite_code().unwrap();
+        assert_ne!(code, other);
+        assert_ne!(hash, other_hash);
+        assert!(code.starts_with("TURA-"));
+        assert_eq!(code.len(), 4 + 4 * 5);
+        assert!(!code[5..].contains(['0', 'O', '1', 'I']), "{code}");
+        // Typed in lower case, with spaces, without the prefix or the dashes: the same code.
+        let symbols: String = code[5..].chars().filter(|c| *c != '-').collect();
+        for typed in [code.clone(), code.to_lowercase(), format!("  {} ", code.replace('-', " ")), symbols.clone(), symbols.to_lowercase()] {
+            assert_eq!(typed_invite_hash(&typed), Some(hash), "{typed:?}");
+        }
+        // The stored value is not the code.
+        assert_ne!(hash.as_slice(), code.as_bytes());
+        for bad in ["", "TURA", "TURA-0000-0000-0000-0000", &code[..code.len() - 1], &format!("{code}X"), "TURA-ABCD-EFGH-JKLM-NPQ!"] {
+            assert_eq!(typed_invite_hash(bad), None, "{bad:?}");
+        }
     }
 }

@@ -16,7 +16,7 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use wordcraft_account::{Api, Error, MemoryVault, Token, User, Vault};
+use wordcraft_account::{AdminUser, Api, Error, Invite, MemoryVault, NewInvite, SignupMode, Token, User, Vault};
 use zeroize::Zeroizing;
 
 use crate::Session;
@@ -44,6 +44,15 @@ struct State {
     restored: Option<String>,
     /// Bumped whenever the signed-in user changes.
     generation: u64,
+    /// Whether the last failure was a bad invite code (the dialog puts it by the code field).
+    bad_invite: bool,
+    /// Who may sign up on the server, as it last said: (server, mode).
+    signup: Option<(String, SignupMode)>,
+    /// Administrators: the invites and accounts as last fetched.
+    invites: Option<Vec<Invite>>,
+    users: Option<Vec<AdminUser>>,
+    /// A new invite's code, until [`take_fresh_code`] (the window shows it once).
+    fresh_code: Option<Zeroizing<String>>,
 }
 
 fn fresh() -> Mutex<State> {
@@ -59,6 +68,11 @@ fn fresh() -> Mutex<State> {
         notice: None,
         restored: None,
         generation: 1,
+        bad_invite: false,
+        signup: None,
+        invites: None,
+        users: None,
+        fresh_code: None,
     })
 }
 
@@ -126,6 +140,11 @@ pub fn reset() {
     s.error = None;
     s.notice = None;
     s.restored = None;
+    s.bad_invite = false;
+    s.signup = None;
+    s.invites = None;
+    s.users = None;
+    s.fresh_code = None;
     s.generation += 1;
 }
 
@@ -153,11 +172,35 @@ pub fn server(session: &Session) -> Result<String, String> {
 /// A request, with what it needs. Passwords are wiped from memory when it is dropped.
 pub enum Op {
     Restore,
-    SignIn { email: String, password: Zeroizing<String> },
-    Register { email: String, password: Zeroizing<String>, display_name: String },
+    SignIn {
+        email: String,
+        password: Zeroizing<String>,
+    },
+    Register {
+        email: String,
+        password: Zeroizing<String>,
+        display_name: String,
+        invite_code: Option<Zeroizing<String>>,
+    },
     SignOut,
-    Update { display_name: String },
-    ChangePassword { old: Zeroizing<String>, new: Zeroizing<String> },
+    Update {
+        display_name: String,
+    },
+    ChangePassword {
+        old: Zeroizing<String>,
+        new: Zeroizing<String>,
+    },
+    /// Asks the server who may sign up.
+    Signup,
+    /// Administrators.
+    CreateInvite(NewInvite),
+    ListInvites,
+    RevokeInvite(i64),
+    ListUsers,
+    SetDisabled {
+        id: i64,
+        disabled: bool,
+    },
 }
 
 impl Op {
@@ -170,6 +213,13 @@ impl Op {
             Op::SignOut => "signOut",
             Op::Update { .. } => "update",
             Op::ChangePassword { .. } => "changePassword",
+            Op::Signup => "signup",
+            Op::CreateInvite(_) => "invites.create",
+            Op::ListInvites => "invites.list",
+            Op::RevokeInvite(_) => "invites.revoke",
+            Op::ListUsers => "users.list",
+            Op::SetDisabled { disabled: true, .. } => "users.disable",
+            Op::SetDisabled { disabled: false, .. } => "users.enable",
         }
     }
 }
@@ -181,6 +231,9 @@ enum Outcome {
     SignedOut(Option<String>),
     Updated(User),
     PasswordChanged,
+    Signup(SignupMode),
+    Invites(Vec<Invite>, Option<Zeroizing<String>>),
+    Users(Vec<AdminUser>),
 }
 
 /// Runs `op` against `server` without holding the state's lock.
@@ -210,8 +263,8 @@ fn perform(op: &Op, api: &dyn Api, vault: &dyn Vault, server: &str, token: Optio
             let notice = keep(&token);
             Ok(Outcome::SignedIn(token, user, notice))
         }
-        Op::Register { email, password, display_name } => {
-            api.register(email, password, display_name)?;
+        Op::Register { email, password, display_name, invite_code } => {
+            api.register(email, password, display_name, invite_code.as_ref().map(|c| c.as_str()))?;
             let (token, user) = api.login(email, password)?;
             let notice = keep(&token);
             Ok(Outcome::SignedIn(token, user, notice))
@@ -238,6 +291,32 @@ fn perform(op: &Op, api: &dyn Api, vault: &dyn Vault, server: &str, token: Optio
             let t = token.ok_or(Error::NotSignedIn)?;
             api.change_password(&t, old, new).map(|()| Outcome::PasswordChanged)
         }
+        Op::Signup => api.signup_mode().map(Outcome::Signup),
+        Op::CreateInvite(new) => {
+            let t = token.ok_or(Error::NotSignedIn)?;
+            let made = api.create_invite(&t, new)?;
+            // The list again, so it shows the new invite; a failure there leaves it to the next look.
+            let list = api.list_invites(&t).unwrap_or_else(|_| vec![made.invite.clone()]);
+            Ok(Outcome::Invites(list, Some(made.code)))
+        }
+        Op::ListInvites => {
+            let t = token.ok_or(Error::NotSignedIn)?;
+            api.list_invites(&t).map(|l| Outcome::Invites(l, None))
+        }
+        Op::RevokeInvite(id) => {
+            let t = token.ok_or(Error::NotSignedIn)?;
+            api.revoke_invite(&t, *id)?;
+            api.list_invites(&t).map(|l| Outcome::Invites(l, None))
+        }
+        Op::ListUsers => {
+            let t = token.ok_or(Error::NotSignedIn)?;
+            api.list_users(&t).map(Outcome::Users)
+        }
+        Op::SetDisabled { id, disabled } => {
+            let t = token.ok_or(Error::NotSignedIn)?;
+            api.set_user_disabled(&t, *id, *disabled)?;
+            api.list_users(&t).map(Outcome::Users)
+        }
     }
 }
 
@@ -249,6 +328,7 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
         s.restored = Some(server.to_string());
     }
     let signed_in_before = s.user.is_some();
+    let user_before = s.user.as_ref().map(|u| u.id);
     match result {
         Ok(Outcome::SignedIn(token, user, notice)) => {
             s.server = Some(server.to_string());
@@ -271,6 +351,14 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
         }
         Ok(Outcome::Updated(user)) => s.user = Some(user),
         Ok(Outcome::PasswordChanged) => s.notice = Some("Your password is changed. Your other sessions are signed out.".into()),
+        Ok(Outcome::Signup(mode)) => s.signup = Some((server.to_string(), mode)),
+        Ok(Outcome::Invites(list, code)) => {
+            s.invites = Some(list);
+            if code.is_some() {
+                s.fresh_code = code;
+            }
+        }
+        Ok(Outcome::Users(list)) => s.users = Some(list),
         Err(e) => {
             if e == Error::NotSignedIn && op != "restore" {
                 // The session ended on the server: signed out here too.
@@ -278,11 +366,18 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
                 s.user = None;
                 let _ = s.vault.remove(server);
             }
+            s.bad_invite = e == Error::BadInvite;
             s.error = Some(e.to_string());
             if !matches!(e, Error::Unreachable(_) | Error::Timeout) || op != "restore" {
                 log::info!("account: {op} failed: {e}");
             }
         }
+    }
+    if s.user.as_ref().map(|u| u.id) != user_before {
+        // Another account (or none): what the last one could see as an administrator goes.
+        s.invites = None;
+        s.users = None;
+        s.fresh_code = None;
     }
     if signed_in_before || s.user.is_some() {
         s.generation += 1;
@@ -303,9 +398,10 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
         };
         let token = s.token.clone().filter(|_| s.server.as_deref() == Some(server));
         s.busy = Some(op.name());
-        // A look for the saved sign-in keeps what the last request said.
-        if !matches!(op, Op::Restore) {
+        // A look for the saved sign-in or the sign-up mode keeps what the last request said.
+        if !matches!(op, Op::Restore | Op::Signup) {
             s.error = None;
+            s.bad_invite = false;
             s.notice = None;
         }
         (api, s.vault.clone(), token, s.background.clone())
@@ -351,12 +447,64 @@ pub fn status(server: &str) -> Value {
     let user = s.user.as_ref().filter(|_| s.server.as_deref() == Some(server));
     json!({
         "signedIn": user.is_some(),
-        "user": user.map(|u| json!({"id": u.id, "email": u.email, "displayName": u.display_name, "initials": u.initials})),
+        "user": user.map(|u| json!({"id": u.id, "email": u.email, "displayName": u.display_name, "initials": u.initials, "isAdmin": u.is_admin})),
         "server": server,
         "busy": s.busy,
         "error": s.error,
+        "errorKind": s.error.as_ref().map(|_| if s.bad_invite { "badInvite" } else { "other" }),
         "notice": s.notice,
+        "signup": s.signup.as_ref().filter(|(at, _)| at == server).map(|(_, m)| m.name()),
         "available": !cfg!(target_arch = "wasm32"),
+    })
+}
+
+/// Who may sign up on `server`, as it last said (`None`: not asked yet, or it didn't answer).
+pub fn signup_mode(server: &str) -> Option<SignupMode> {
+    let s = state();
+    s.signup.as_ref().filter(|(at, _)| at == server).map(|(_, m)| *m)
+}
+
+/// The invites as last fetched, while an administrator of `server` is signed in.
+pub fn invites(server: &str) -> Option<Vec<Invite>> {
+    let s = state();
+    s.invites.clone().filter(|_| s.server.as_deref() == Some(server) && s.user.as_ref().is_some_and(|u| u.is_admin))
+}
+
+/// The accounts as last fetched, while an administrator of `server` is signed in.
+pub fn users(server: &str) -> Option<Vec<AdminUser>> {
+    let s = state();
+    s.users.clone().filter(|_| s.server.as_deref() == Some(server) && s.user.as_ref().is_some_and(|u| u.is_admin))
+}
+
+/// The code of the invite made last, once: the next call has nothing. Only the window (which
+/// shows it) and `account.invites.create` (which returns it) take it.
+pub fn take_fresh_code() -> Option<Zeroizing<String>> {
+    state().fresh_code.take()
+}
+
+/// An invite as commands report it (never a code: the server doesn't keep them).
+pub fn invite_json(i: &Invite) -> Value {
+    json!({
+        "id": i.id,
+        "label": i.label,
+        "createdBy": i.created_by,
+        "createdAt": i.created_at,
+        "expiresAt": i.expires_at,
+        "maxUses": i.max_uses,
+        "uses": i.uses,
+        "status": i.status,
+    })
+}
+
+/// An account as commands report it to administrators.
+pub fn admin_user_json(u: &AdminUser) -> Value {
+    json!({
+        "id": u.id,
+        "email": u.email,
+        "displayName": u.display_name,
+        "isAdmin": u.is_admin,
+        "disabled": u.disabled,
+        "createdAt": u.created_at,
     })
 }
 

@@ -124,6 +124,42 @@ pub(crate) struct AccountFields {
     pub(crate) confirm: String,
     /// A mistake caught before sending (the new passwords don't match).
     pub(crate) error: Option<String>,
+    /// Administrators: the invite and user lists.
+    pub(crate) admin: AdminFields,
+}
+
+/// The Invites and users section of the Account page (administrators only).
+pub(crate) struct AdminFields {
+    pub(crate) uses: String,
+    pub(crate) days: String,
+    pub(crate) label: String,
+    /// The new invite's code, shown until Done or leaving the account; never kept anywhere else.
+    pub(crate) fresh_code: Option<String>,
+    /// The lists were asked for (once each; Refresh asks again).
+    pub(crate) asked_invites: bool,
+    pub(crate) asked_users: bool,
+    /// The request this section started and is waiting for, to announce how it ended.
+    pub(crate) pending: Option<&'static str>,
+    /// A control to give the focus on the next pass.
+    pub(crate) focus: Option<&'static str>,
+    /// A mistake in the invite settings, or how the last request failed.
+    pub(crate) error: Option<String>,
+}
+
+impl Default for AdminFields {
+    fn default() -> Self {
+        AdminFields {
+            uses: "1".into(),
+            days: "7".into(),
+            label: String::new(),
+            fresh_code: None,
+            asked_invites: false,
+            asked_users: false,
+            pending: None,
+            focus: None,
+            error: None,
+        }
+    }
 }
 
 impl BackstageState {

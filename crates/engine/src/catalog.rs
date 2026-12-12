@@ -44,6 +44,13 @@ File|Account|Sign Out|account.signOut
 File|Account|Create Account|account.register
 File|Account|Change Password|account.changePassword
 File|Account|Account Name|account.update
+File|Account|Sign-up Mode|account.signup
+File|Account|Create Invite|account.invites.create
+File|Account|Invites|account.invites.list
+File|Account|Revoke Invite|account.invites.revoke
+File|Account|Users|account.users.list
+File|Account|Disable User|account.users.disable
+File|Account|Enable User|account.users.enable
 Home|Clipboard|Paste|edit.paste
 Home|Clipboard|Paste Keep Text Only|edit.pasteText
 Home|Clipboard|Paste Merge Formatting|edit.pasteMerge

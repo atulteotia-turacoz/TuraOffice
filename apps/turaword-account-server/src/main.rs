@@ -63,6 +63,16 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
+        if !cfg.command.is_empty() {
+            let mut out = std::io::stdout();
+            return match turaword_account_server::cli::run(&store, &cfg.command, &mut turaword_account_server::cli::ask_password, &mut out).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         let listener = match tokio::net::TcpListener::bind(cfg.listen).await {
             Ok(l) => l,
             Err(e) => {
@@ -73,8 +83,9 @@ fn main() -> ExitCode {
         if cfg.allow_public_http {
             log::warn!("serving plain HTTP on {}: make sure only an HTTPS reverse proxy reaches it", cfg.listen);
         }
-        log::info!("listening on http://{} (database connected)", cfg.listen);
-        match turaword_account_server::serve(listener, Arc::new(App::new(store, Limits::default())), shutdown()).await {
+        log::info!("listening on http://{} (database connected; sign-up: {})", cfg.listen, cfg.signup.name());
+        let app = App::new(store, Limits::default()).with_signup(cfg.signup);
+        match turaword_account_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "server failed: {e}");

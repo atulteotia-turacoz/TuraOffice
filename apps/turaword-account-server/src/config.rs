@@ -9,21 +9,73 @@ use std::path::Path;
 /// Where the server listens when nothing says otherwise.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 
-pub const USAGE: &str = "usage: turaword-account-server [--config FILE] [--listen ADDR] [--allow-public-http]
+pub const USAGE: &str = "usage: turaword-account-server [--config FILE] [--listen ADDR] [--allow-public-http] [--signup MODE]
+       turaword-account-server [--config FILE] COMMAND ...
 
-  --config FILE        read TURAWORD_DATABASE_URL and TURAWORD_ACCOUNT_LISTEN from a KEY=VALUE file
-                       (its values win over the environment)
+  --config FILE        read TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN and TURAWORD_SIGNUP from a
+                       KEY=VALUE file (its values win over the environment)
   --listen ADDR        the address to listen on (default 127.0.0.1:8787, or TURAWORD_ACCOUNT_LISTEN)
   --allow-public-http  allow listening on an address other than loopback; put the server behind
                        HTTPS (a reverse proxy) when you do
+  --signup MODE        who may create an account: invite (the default: with an invite code), open
+                       (anyone) or closed (nobody); or TURAWORD_SIGNUP
+
+Without a COMMAND the server serves the API. Commands (they apply the migrations, change the
+database and exit; passwords are read from standard input, never from the command line):
+
+  admin create --email E [--name N]   create an administrator account
+  admin grant --email E               make an account an administrator
+  admin revoke --email E              take the administrator role away
+  invite create [--uses N] [--expires 7d|12h] [--label L]
+                                      make an invite code (printed once)
+  invite list                         list the invites
+  invite revoke ID                    revoke an invite
+  user list                           list the accounts
+  user disable --email E              disable an account and end its sessions
+  user enable --email E               enable it again
+  user reset-password --email E       set a new password and end the account's sessions
 
 TURAWORD_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
+
+/// Who may create an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signup {
+    /// With an invite code an administrator made (the default).
+    Invite,
+    /// Anyone.
+    Open,
+    /// Nobody: accounts are made with the command line only.
+    Closed,
+}
+
+impl Signup {
+    pub fn parse(s: &str) -> Result<Signup, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "invite" => Ok(Signup::Invite),
+            "open" => Ok(Signup::Open),
+            "closed" => Ok(Signup::Closed),
+            other => Err(format!("`{other}` is not a sign-up mode: use invite, open or closed")),
+        }
+    }
+
+    /// `invite`, `open` or `closed`, as `GET /v1/signup` says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Signup::Invite => "invite",
+            Signup::Open => "open",
+            Signup::Closed => "closed",
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Config {
     pub database_url: String,
     pub listen: SocketAddr,
     pub allow_public_http: bool,
+    pub signup: Signup,
+    /// A command and its arguments; empty to serve.
+    pub command: Vec<String>,
 }
 
 impl std::fmt::Debug for Config {
@@ -32,6 +84,8 @@ impl std::fmt::Debug for Config {
             .field("database_url", &"<hidden>")
             .field("listen", &self.listen)
             .field("allow_public_http", &self.allow_public_http)
+            .field("signup", &self.signup)
+            .field("command", &self.command)
             .finish()
     }
 }
@@ -77,13 +131,21 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let mut file: Option<String> = None;
     let mut listen: Option<String> = None;
     let mut allow_public_http = false;
+    let mut signup: Option<String> = None;
+    let mut command = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--config" => file = Some(it.next().ok_or("--config needs a file")?.clone()),
             "--listen" => listen = Some(it.next().ok_or("--listen needs an address")?.clone()),
+            "--signup" => signup = Some(it.next().ok_or("--signup needs invite, open or closed")?.clone()),
             "--allow-public-http" => allow_public_http = true,
             "-h" | "--help" => return Err(USAGE.to_string()),
+            cmd if !cmd.starts_with('-') => {
+                // The command and everything after it.
+                command.push(cmd.to_string());
+                command.extend(it.by_ref().cloned());
+            }
             other => return Err(format!("unknown argument `{other}`\n\n{USAGE}")),
         }
     }
@@ -97,21 +159,26 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let get = |k: &str| from_file.get(k).cloned().or_else(|| env(k)).filter(|v| !v.trim().is_empty());
     let database_url = get("TURAWORD_DATABASE_URL").ok_or_else(|| format!("TURAWORD_DATABASE_URL is not set\n\n{USAGE}"))?;
     let listen = parse_listen(&listen.or_else(|| get("TURAWORD_ACCOUNT_LISTEN")).unwrap_or_else(|| DEFAULT_LISTEN.to_string()))?;
-    if !loopback(listen.ip()) && !allow_public_http {
+    let signup = match signup.or_else(|| get("TURAWORD_SIGNUP")) {
+        Some(m) => Signup::parse(&m)?,
+        None => Signup::Invite,
+    };
+    if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http })
+    Ok(Config { database_url, listen, allow_public_http, signup, command })
 }
 
 #[cfg(unix)]
 fn warn_if_readable_by_others(path: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
     if let Ok(m) = std::fs::metadata(path)
-        && m.permissions().mode() & 0o077 != 0
+        && m.permissions().mode() & 0o007 != 0
     {
-        log::warn!("{} can be read by other users; it holds the database password (chmod 600 it)", path.display());
+        // The group may read it (the service's group, as install.sh sets it up); everyone else not.
+        log::warn!("{} can be read by every user; it holds the database password (chmod 600 or 640 it)", path.display());
     }
 }
 
@@ -143,6 +210,24 @@ mod tests {
         assert!(from_args(&args(&["--listen", "0.0.0.0:8787", "--allow-public-http"]), &env).is_ok());
         assert!(from_args(&args(&["--listen", "localhost:9000"]), &env).is_ok());
         assert!(from_args(&args(&["--listen", "[::1]:9000"]), &env).is_ok());
+    }
+
+    #[test]
+    fn signup_defaults_to_invites_and_a_command_takes_the_rest() {
+        let env = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        let c = from_args(&[], &env).unwrap();
+        assert_eq!(c.signup, Signup::Invite);
+        assert!(c.command.is_empty());
+        assert_eq!(from_args(&args(&["--signup", "OPEN"]), &env).unwrap().signup, Signup::Open);
+        assert!(from_args(&args(&["--signup", "maybe"]), &env).is_err());
+        let env2 = |k: &str| match k {
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAWORD_SIGNUP" => Some("closed".to_string()),
+            _ => None,
+        };
+        assert_eq!(from_args(&[], &env2).unwrap().signup, Signup::Closed);
+        let c = from_args(&args(&["invite", "create", "--uses", "3", "--label", "x"]), &env).unwrap();
+        assert_eq!(c.command, args(&["invite", "create", "--uses", "3", "--label", "x"]));
     }
 
     #[test]

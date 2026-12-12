@@ -27,6 +27,8 @@ argon2 = { version = "0.5", features = ["std"] }
 getrandom = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }
+# Dates in the command line's lists.
+chrono = { workspace = true }
 
 [dev-dependencies]
 # The app's own client drives the server in the integration tests.

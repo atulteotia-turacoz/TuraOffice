@@ -2122,7 +2122,7 @@ fn signing_in_and_out_changes_the_account_button() {
     // This test's own account: tests beside it stay signed out.
     account::isolate_this_thread();
     let api = wordcraft_account::fake::FakeApi::new();
-    api.register("ada@example.com", "correct horse", "Ada Lovelace").unwrap();
+    api.register("ada@example.com", "correct horse", "Ada Lovelace", None).unwrap();
     let fake = api.clone();
     account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn wordcraft_account::Api>)));
     account::set_vault(std::sync::Arc::new(wordcraft_account::MemoryVault::new()));
@@ -2151,6 +2151,99 @@ fn signing_in_and_out_changes_the_account_button() {
     h.run_steps(3);
     assert!(h.query_by_role_and_label(Role::Button, "Sign in").is_some());
     assert!(h.query_by_role_and_label(Role::Button, "Ada Lovelace").is_none());
+    account::set_api(None);
+    account::reset();
+}
+
+/// A fake account server for this test's own account (tests beside it stay signed out).
+fn fake_account_server() -> wordcraft_account::fake::FakeApi {
+    use wordcraft_engine::account;
+    account::isolate_this_thread();
+    let api = wordcraft_account::fake::FakeApi::new();
+    let fake = api.clone();
+    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn wordcraft_account::Api>)));
+    account::set_vault(std::sync::Arc::new(wordcraft_account::MemoryVault::new()));
+    account::reset();
+    api
+}
+
+/// Steps the window until `done` holds (account requests finish on a thread of their own).
+fn step_until(h: &mut egui_kittest::Harness<'_, WordApp>, mut done: impl FnMut(&egui_kittest::Harness<'_, WordApp>) -> bool) -> bool {
+    for _ in 0..400 {
+        h.step();
+        if done(h) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    false
+}
+
+/// File › Account shows Invites and users to an administrator of the account server only, and a
+/// new invite's code once, with a button that copies it.
+#[test]
+fn the_invites_section_is_for_administrators_only() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    use wordcraft_engine::account;
+    let api = fake_account_server();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    api.add_user("root@example.com", "root password", "Root Admin", true);
+    let mut a = app();
+    a.run("ui.backstage", json!({"value": true, "page": "account"})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 1400.0)).build_eframe(|_| a);
+    h.run_steps(2);
+    let server = account::server(&h.state().session).unwrap();
+    let idle = |server: &str| account::status(server)["busy"].is_null();
+
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    assert!(step_until(&mut h, |h| idle(&server) && h.query_by_role_and_label(Role::Button, "Sign out").is_some()), "Ada's account page");
+    h.run_steps(3);
+    assert!(h.query_by_label("Invites and users").is_none(), "a user who isn't an administrator sees the admin section");
+    assert!(h.query_by_role_and_label(Role::Button, "Create invite").is_none());
+
+    h.state_mut().run("account.signOut", json!({})).unwrap();
+    assert!(step_until(&mut h, |_| idle(&server) && account::user(&server).is_none()));
+    h.state_mut().run("account.signIn", json!({"email": "root@example.com", "password": "root password"})).unwrap();
+    assert!(step_until(&mut h, |h| idle(&server) && h.query_by_label_contains("ada@example.com").is_some()), "the administrator's lists load");
+    assert!(h.query_by_label("Invites and users").is_some());
+    h.get_by_role_and_label(Role::Button, "Create invite").click();
+    assert!(step_until(&mut h, |h| idle(&server) && h.query_by_role_and_label(Role::Button, "Copy code").is_some()), "the new code shows");
+    assert!(h.query_by_label_contains("TURA-FAKE-CODE").is_some());
+    // Shown once: the engine no longer has it.
+    assert!(account::take_fresh_code().is_none());
+    h.get_by_role_and_label(Role::Button, "Done").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("TURA-FAKE-CODE").is_none());
+    assert!(h.query_all_by_label_contains("0 of 1 used").next().is_some(), "the new invite is listed");
+    account::set_api(None);
+    account::reset();
+}
+
+/// Create account has an Invite code field when the server's sign-up is by invite, and none when
+/// anyone may sign up.
+#[test]
+fn create_account_asks_for_an_invite_code_when_the_server_needs_one() {
+    use egui_kittest::kittest::Queryable;
+    use wordcraft_engine::account;
+    let api = fake_account_server();
+    api.set_signup(wordcraft_account::SignupMode::Invite);
+    let mut h = harness(app());
+    h.run_steps(2);
+    let server = account::server(&h.state().session).unwrap();
+    let _ = crate::dialogs::open(h.state_mut(), "signIn", &json!({"create": true}));
+    assert!(step_until(&mut h, |h| h.query_by_label("Invite code:").is_some()), "no Invite code field in invite mode");
+
+    let id = craft::ui::dialog::dialog_id("signIn");
+    h.state_mut().dialog_host.close_by_id(id);
+    h.run_steps(2);
+    account::reset();
+    api.set_signup(wordcraft_account::SignupMode::Open);
+    let _ = crate::dialogs::open(h.state_mut(), "signIn", &json!({"create": true}));
+    assert!(step_until(&mut h, |_| account::signup_mode(&server).is_some()), "the dialog asks the server");
+    h.run_steps(3);
+    assert!(h.query_by_label("Email:").is_some());
+    assert!(h.query_by_label("Invite code:").is_none(), "an Invite code field where anyone may sign up");
     account::set_api(None);
     account::reset();
 }

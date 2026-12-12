@@ -319,11 +319,246 @@ pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
             app.backstage_state.account.error = r.err();
         }
     }
+    if user.is_admin {
+        admin_section(ui, app, &server, busy, user.id);
+    } else {
+        // Someone else signed in here since: nothing of an administrator's stays.
+        app.backstage_state.account.admin = super::AdminFields::default();
+    }
     subheading(ui, "Sign out");
     let _ =
         Text::new(label("Signing out ends this session on the server and forgets it on this computer. Your documents stay as they are.")).show(ui);
     if clicked(&Button::new(label("Sign out")).id_salt("account-sign-out").enabled(!busy).show(ui)) {
         app.backstage_state.account = super::AccountFields::default();
         let _ = app.run("account.signOut", json!({}));
+    }
+}
+
+/// Gives `out` the focus when the section asked for it by `id`.
+fn take_focus(app: &mut WordApp, id: &'static str, out: &egui::Response) {
+    if app.backstage_state.account.admin.focus == Some(id) {
+        app.backstage_state.account.admin.focus = None;
+        out.request_focus();
+    }
+}
+
+/// Runs an admin command for the section, to announce when it ends.
+fn admin_run(app: &mut WordApp, what: &'static str, command: &str, params: serde_json::Value) {
+    match app.run(command, params) {
+        Ok(r) => {
+            app.backstage_state.account.admin.pending = Some(what);
+            app.backstage_state.account.admin.error = None;
+            // Done at once (no background thread): the code came in the result.
+            if let Some(code) = r.get("code").and_then(serde_json::Value::as_str) {
+                app.backstage_state.account.admin.fresh_code = Some(code.to_string());
+            }
+        }
+        Err(e) => app.backstage_state.account.admin.error = Some(e),
+    }
+}
+
+/// A date as the account server gave it (Unix seconds), as `2026-12-19`.
+fn day(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(secs, 0).map_or_else(String::new, |d| d.format("%Y-%m-%d").to_string())
+}
+
+fn invite_status(status: &str) -> String {
+    match status {
+        "active" => tl!("Active"),
+        "used" => tl!("Used up"),
+        "expired" => tl!("Expired"),
+        "revoked" => tl!("Revoked"),
+        other => other,
+    }
+    .to_string()
+}
+
+/// File › Account › Invites and users: administrators make invite codes, revoke them, and disable
+/// or enable accounts. Every button runs an `account.invites.*` or `account.users.*` command; a
+/// result that arrives later is announced.
+fn admin_section(ui: &mut Ui, app: &mut WordApp, server: &str, busy: bool, me: i64) {
+    use wordcraft_engine::account;
+    subheading(ui, "Invites and users");
+    let _ = Text::new(label(
+        "New accounts on this server need an invite code. Make one for each person (or one for several), send it to them, and they enter it in Create account.",
+    ))
+    .show(ui);
+    // What a request this section started came to.
+    if let Some(what) = app.backstage_state.account.admin.pending
+        && !busy
+    {
+        app.backstage_state.account.admin.pending = None;
+        let st = account::status(server);
+        let message = if let Some(e) = st["error"].as_str() {
+            app.backstage_state.account.admin.error = Some(tl!(e).to_string());
+            tl!(e).to_string()
+        } else {
+            match what {
+                "create" => {
+                    if let Some(code) = account::take_fresh_code() {
+                        app.backstage_state.account.admin.fresh_code = Some(code.to_string());
+                    }
+                    app.backstage_state.account.admin.focus = Some("account-invite-copy");
+                    tl!("Invite created. Copy the code now: it won't be shown again.").to_string()
+                }
+                "revoke" => {
+                    app.backstage_state.account.admin.focus = Some("account-admin-refresh");
+                    tl!("Invite revoked").to_string()
+                }
+                "disable" => tl!("Account disabled and signed out").to_string(),
+                "enable" => tl!("Account enabled").to_string(),
+                _ => String::new(),
+            }
+        };
+        if !message.is_empty() {
+            crate::announce::say(app, message, ui.ctx());
+        }
+    }
+    // The lists, once each when the section first shows (one request at a time).
+    if !busy {
+        let fields = &mut app.backstage_state.account.admin;
+        if !fields.asked_invites {
+            fields.asked_invites = true;
+            let _ = app.run("account.invites.list", json!({}));
+        } else if !fields.asked_users {
+            fields.asked_users = true;
+            let _ = app.run("account.users.list", json!({}));
+        }
+    }
+
+    subheading(ui, "Create an invite");
+    let fields = &mut app.backstage_state.account.admin;
+    let _ = Field::new(label("Uses:")).show(ui, |ui, _| {
+        TextField::new(label("Uses:"), Bind::bound(&mut fields.uses))
+            .description(tl!("How many accounts the code may create, 1 to 1000.").to_string())
+            .show(ui);
+    });
+    let _ = Field::new(label("Expires after (days):")).show(ui, |ui, _| {
+        TextField::new(label("Expires after (days):"), Bind::bound(&mut fields.days))
+            .description(tl!("1 to 365 days; leave it empty for a code that never expires.").to_string())
+            .show(ui);
+    });
+    let _ = Field::new(label("Label:")).show(ui, |ui, _| {
+        TextField::new(label("Label:"), Bind::bound(&mut fields.label))
+            .description(tl!("Who the invite is for, to recognise it in the list.").to_string())
+            .show(ui);
+    });
+    let create = Button::new(label("Create invite")).id_salt("account-invite-create").enabled(!busy).show(ui);
+    take_focus(app, "account-invite-create", &create);
+    if clicked(&create) {
+        let fields = &app.backstage_state.account.admin;
+        let uses = fields.uses.trim().parse::<i64>().ok().filter(|u| (1..=1000).contains(u));
+        let days = match fields.days.trim() {
+            "" => Some(None),
+            d => d.parse::<i64>().ok().filter(|d| (1..=365).contains(d)).map(Some),
+        };
+        match (uses, days) {
+            (Some(uses), Some(days)) => {
+                let params = json!({"uses": uses, "expiresDays": days, "label": fields.label.trim()});
+                app.backstage_state.account.admin.fresh_code = None;
+                admin_run(app, "create", "account.invites.create", params);
+            }
+            (None, _) => app.backstage_state.account.admin.error = Some(tl!("Uses must be a whole number from 1 to 1000.").to_string()),
+            (_, None) => {
+                app.backstage_state.account.admin.error =
+                    Some(tl!("Expires after must be a whole number of days from 1 to 365, or empty.").to_string())
+            }
+        }
+    }
+    if let Some(code) = app.backstage_state.account.admin.fresh_code.clone() {
+        let _ = Text::new(crate::i18n::fmt(tl!("New invite code: {code}"), &[("code", &code)])).show(ui);
+        let _ = Text::new(label("This code won't be shown again. Copy it now and send it to the person you're inviting.")).show(ui);
+        let _ = Row::new().gap(Gap::Tight).show(ui, |ui, _| {
+            let copy = Button::new(label("Copy code")).id_salt("account-invite-copy").show(ui);
+            take_focus(app, "account-invite-copy", &copy);
+            if clicked(&copy) {
+                ui.ctx().copy_text(code.clone());
+                crate::announce::say(app, tl!("Invite code copied").to_string(), ui.ctx());
+            }
+            if clicked(&Button::new(label("Done")).id_salt("account-invite-done").description(tl!("Hides the code").to_string()).show(ui)) {
+                app.backstage_state.account.admin.fresh_code = None;
+                app.backstage_state.account.admin.focus = Some("account-invite-create");
+            }
+        });
+    }
+    if let Some(e) = &app.backstage_state.account.admin.error {
+        error_line(ui, e);
+    }
+
+    subheading(ui, "Invites");
+    match account::invites(server) {
+        None => {
+            let _ = Text::new(label("Loading the invites…")).show(ui);
+        }
+        Some(list) if list.is_empty() => {
+            let _ = Text::new(label("No invites yet.")).show(ui);
+        }
+        Some(list) => {
+            for i in &list {
+                let name = if i.label.is_empty() { tl!("(no label)").to_string() } else { i.label.clone() };
+                let expires =
+                    i.expires_at.map_or_else(|| tl!("never expires").to_string(), |e| crate::i18n::fmt(tl!("expires {date}"), &[("date", &day(e))]));
+                let line = crate::i18n::fmt(
+                    tl!("Invite {id}: {label}, {uses} of {max} used, {expires}, {status}"),
+                    &[
+                        ("id", &i.id.to_string()),
+                        ("label", &name),
+                        ("uses", &i.uses.to_string()),
+                        ("max", &i.max_uses.to_string()),
+                        ("expires", &expires),
+                        ("status", &invite_status(&i.status)),
+                    ],
+                );
+                let _ = Row::new().gap(Gap::Section).show(ui, |ui, _| {
+                    let _ = Text::new(line.clone()).show(ui);
+                    let revoke = Button::new(label("Revoke"))
+                        .id_salt(("account-invite-revoke", i.id))
+                        .description(line.clone())
+                        .enabled(!busy && i.status == "active")
+                        .show(ui);
+                    if clicked(&revoke) {
+                        admin_run(app, "revoke", "account.invites.revoke", json!({"id": i.id}));
+                    }
+                });
+            }
+        }
+    }
+
+    subheading(ui, "Users");
+    match account::users(server) {
+        None => {
+            let _ = Text::new(label("Loading the users…")).show(ui);
+        }
+        Some(list) => {
+            for u in &list {
+                let role = if u.is_admin { tl!("administrator") } else { tl!("user") };
+                let state = if u.disabled { tl!("disabled") } else { tl!("active") };
+                let line = crate::i18n::fmt(
+                    tl!("{name} ({email}), {role}, {state}, since {date}"),
+                    &[("name", &u.display_name), ("email", &u.email), ("role", role), ("state", state), ("date", &day(u.created_at))],
+                );
+                let _ = Row::new().gap(Gap::Section).show(ui, |ui, _| {
+                    let _ = Text::new(line.clone()).show(ui);
+                    if u.id == me {
+                        let _ = Text::new(label("(you)")).show(ui);
+                        return;
+                    }
+                    let (word, what, command) =
+                        if u.disabled { ("Enable", "enable", "account.users.enable") } else { ("Disable", "disable", "account.users.disable") };
+                    // One id for both words, so the focus stays on the button when it flips.
+                    let toggle = Button::new(label(word)).id_salt(("account-user-toggle", u.id)).description(line.clone()).enabled(!busy).show(ui);
+                    if clicked(&toggle) {
+                        admin_run(app, what, command, json!({"id": u.id}));
+                    }
+                });
+            }
+        }
+    }
+    let refresh = Button::new(label("Refresh lists")).id_salt("account-admin-refresh").enabled(!busy).show(ui);
+    take_focus(app, "account-admin-refresh", &refresh);
+    if clicked(&refresh) {
+        let fields = &mut app.backstage_state.account.admin;
+        fields.asked_invites = false;
+        fields.asked_users = false;
     }
 }

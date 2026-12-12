@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::{Api, Error, TIMEOUT, Token, User};
+use zeroize::Zeroizing;
+
+use crate::{AdminUser, Api, CreatedInvite, Error, Invite, NewInvite, SignupMode, TIMEOUT, Token, User};
 
 /// The largest answer read, in bytes.
 const MAX_ANSWER: u64 = 64 * 1024;
@@ -77,8 +79,9 @@ impl HttpApi {
             200..=299 => Ok(v),
             401 if login => Err(Error::WrongLogin),
             401 => Err(Error::NotSignedIn),
+            403 if v.get("code").and_then(Value::as_str) == Some("invalid_invite") => Err(Error::BadInvite),
             429 => Err(Error::RateLimited(message().unwrap_or_else(|| "Too many attempts. Wait a while and try again.".into()))),
-            400 | 403 | 409 | 413 | 422 => Err(Error::Rejected(message().unwrap_or_else(|| "The account server refused the request.".into()))),
+            400 | 403 | 404 | 409 | 413 | 422 => Err(Error::Rejected(message().unwrap_or_else(|| "The account server refused the request.".into()))),
             _ => Err(Error::Server(message().unwrap_or_else(|| format!("The account server answered with status {status}.")))),
         }
     }
@@ -91,14 +94,35 @@ fn network(e: ureq::Error) -> Error {
     }
 }
 
-fn user(v: &Value) -> Result<User, Error> {
+fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, Error> {
     serde_json::from_value(v.clone()).map_err(|_| Error::Server("The account server answered something unexpected.".into()))
 }
 
+fn user(v: &Value) -> Result<User, Error> {
+    parse(v)
+}
+
 impl Api for HttpApi {
-    fn register(&self, email: &str, password: &str, display_name: &str) -> Result<User, Error> {
-        let v =
-            self.expect("POST", "/v1/register", None, Some(json!({"email": email, "password": password, "display_name": display_name})), false)?;
+    fn signup_mode(&self) -> Result<SignupMode, Error> {
+        let (status, v) = self.call("GET", "/v1/signup", None, None)?;
+        match status {
+            200 => v
+                .get("mode")
+                .and_then(Value::as_str)
+                .and_then(SignupMode::parse)
+                .ok_or_else(|| Error::Server("The account server answered something unexpected.".into())),
+            // A server from before invites: anyone could sign up.
+            404 => Ok(SignupMode::Open),
+            _ => Err(Error::Server(format!("The account server answered with status {status}."))),
+        }
+    }
+
+    fn register(&self, email: &str, password: &str, display_name: &str, invite_code: Option<&str>) -> Result<User, Error> {
+        let mut body = json!({"email": email, "password": password, "display_name": display_name});
+        if let Some(code) = invite_code.map(str::trim).filter(|c| !c.is_empty()) {
+            body["invite_code"] = json!(code);
+        }
+        let v = self.expect("POST", "/v1/register", None, Some(body), false)?;
         user(&v["user"])
     }
 
@@ -126,5 +150,33 @@ impl Api for HttpApi {
 
     fn change_password(&self, token: &Token, old: &str, new: &str) -> Result<(), Error> {
         self.expect("POST", "/v1/password", Some(token), Some(json!({"old": old, "new": new})), false).map(|_| ())
+    }
+
+    fn create_invite(&self, token: &Token, invite: &NewInvite) -> Result<CreatedInvite, Error> {
+        let body = json!({"uses": invite.uses, "expires_days": invite.expires_days, "label": invite.label});
+        let v = self.expect("POST", "/v1/admin/invites", Some(token), Some(body), false)?;
+        let code = v
+            .get("code")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| Error::Server("The account server sent no invite code.".into()))?;
+        Ok(CreatedInvite { code: Zeroizing::new(code.to_string()), invite: parse(&v["invite"])? })
+    }
+
+    fn list_invites(&self, token: &Token) -> Result<Vec<Invite>, Error> {
+        parse(&self.expect("GET", "/v1/admin/invites", Some(token), None, false)?["invites"])
+    }
+
+    fn revoke_invite(&self, token: &Token, id: i64) -> Result<Invite, Error> {
+        parse(&self.expect("POST", &format!("/v1/admin/invites/{id}/revoke"), Some(token), None, false)?["invite"])
+    }
+
+    fn list_users(&self, token: &Token) -> Result<Vec<AdminUser>, Error> {
+        parse(&self.expect("GET", "/v1/admin/users", Some(token), None, false)?["users"])
+    }
+
+    fn set_user_disabled(&self, token: &Token, id: i64, disabled: bool) -> Result<AdminUser, Error> {
+        let action = if disabled { "disable" } else { "enable" };
+        parse(&self.expect("POST", &format!("/v1/admin/users/{id}/{action}"), Some(token), None, false)?["user"])
     }
 }

@@ -50,7 +50,97 @@ pub struct User {
     pub display_name: String,
     #[serde(default)]
     pub initials: String,
+    /// An administrator of the account server: may make invites and disable accounts.
+    #[serde(default)]
+    pub is_admin: bool,
 }
+
+/// Who may create an account on a server (`GET /v1/signup`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignupMode {
+    /// With an invite code.
+    Invite,
+    /// Anyone.
+    Open,
+    /// Nobody.
+    Closed,
+}
+
+impl SignupMode {
+    /// `invite`, `open` or `closed`.
+    pub fn name(self) -> &'static str {
+        match self {
+            SignupMode::Invite => "invite",
+            SignupMode::Open => "open",
+            SignupMode::Closed => "closed",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SignupMode> {
+        match s {
+            "invite" => Some(SignupMode::Invite),
+            "open" => Some(SignupMode::Open),
+            "closed" => Some(SignupMode::Closed),
+            _ => None,
+        }
+    }
+}
+
+/// An invite as administrators see it; the code itself is shown only once ([`CreatedInvite`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Invite {
+    pub id: i64,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub created_by: Option<i64>,
+    /// Seconds since 1970 (UTC).
+    pub created_at: i64,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    pub max_uses: i32,
+    pub uses: i32,
+    /// `active`, `revoked`, `expired` or `used`.
+    pub status: String,
+}
+
+/// An account as administrators see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdminUser {
+    pub id: i64,
+    pub email: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    pub disabled: bool,
+    /// Seconds since 1970 (UTC).
+    pub created_at: i64,
+}
+
+/// An invite to make.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewInvite {
+    /// How many accounts it may create, 1 to 1000.
+    pub uses: i32,
+    /// Days until it expires (1 to 365); `None` never.
+    pub expires_days: Option<u32>,
+    pub label: String,
+}
+
+/// A new invite and its code, which the server shows this once. `Debug` hides the code.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CreatedInvite {
+    pub code: Zeroizing<String>,
+    pub invite: Invite,
+}
+
+impl std::fmt::Debug for CreatedInvite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedInvite").field("code", &"<hidden>").field("invite", &self.invite).finish()
+    }
+}
+
+/// The server's one answer to an invite code it can't use (the same words as the server's).
+pub const BAD_INVITE: &str = "The invite code isn't valid. Check it, or ask for a new one.";
 
 /// A session token. Its `Debug` hides it, and its memory is wiped when it is dropped.
 #[derive(Clone, PartialEq, Eq)]
@@ -87,6 +177,9 @@ pub enum Error {
     RateLimited(String),
     /// The server refused the request; its message (a password too short, an email taken…).
     Rejected(String),
+    /// The invite code is unknown, mistyped, revoked, expired or used up (the server doesn't say
+    /// which).
+    BadInvite,
     /// The server failed or answered something unexpected.
     Server(String),
     /// The address or the input is not acceptable before anything is sent.
@@ -101,6 +194,7 @@ impl std::fmt::Display for Error {
             Error::Unreachable(_) => f.write_str("Can't reach the account server. Check the address and your connection, and try again."),
             Error::Timeout => f.write_str("The account server didn't answer in time. Try again later."),
             Error::WrongLogin => f.write_str("The email or password is wrong."),
+            Error::BadInvite => f.write_str(BAD_INVITE),
             Error::NotSignedIn => f.write_str("You are not signed in, or the session has ended. Sign in again."),
             Error::RateLimited(m) | Error::Rejected(m) | Error::Server(m) | Error::Invalid(m) => f.write_str(m),
             Error::Unavailable => f.write_str("Accounts aren't available in the browser."),
@@ -112,19 +206,35 @@ impl std::error::Error for Error {}
 
 /// The account server's API.
 pub trait Api: Send + Sync {
-    fn register(&self, email: &str, password: &str, display_name: &str) -> Result<User, Error>;
+    /// Who may create an account on the server.
+    fn signup_mode(&self) -> Result<SignupMode, Error>;
+    /// Creates an account; `invite_code` is needed when the server's sign-up is by invite.
+    fn register(&self, email: &str, password: &str, display_name: &str, invite_code: Option<&str>) -> Result<User, Error>;
     fn login(&self, email: &str, password: &str) -> Result<(Token, User), Error>;
     fn logout(&self, token: &Token) -> Result<(), Error>;
     fn me(&self, token: &Token) -> Result<User, Error>;
     fn update(&self, token: &Token, display_name: &str) -> Result<User, Error>;
     fn change_password(&self, token: &Token, old: &str, new: &str) -> Result<(), Error>;
+    /// Administrators: makes an invite; its code is in the answer and nowhere else.
+    fn create_invite(&self, token: &Token, invite: &NewInvite) -> Result<CreatedInvite, Error>;
+    /// Administrators: every invite, newest first.
+    fn list_invites(&self, token: &Token) -> Result<Vec<Invite>, Error>;
+    /// Administrators: revokes an invite.
+    fn revoke_invite(&self, token: &Token, id: i64) -> Result<Invite, Error>;
+    /// Administrators: every account.
+    fn list_users(&self, token: &Token) -> Result<Vec<AdminUser>, Error>;
+    /// Administrators: disables an account (ending its sessions) or enables it again.
+    fn set_user_disabled(&self, token: &Token, id: i64, disabled: bool) -> Result<AdminUser, Error>;
 }
 
 /// An [`Api`] for a place with no HTTP client (the browser): every call is [`Error::Unavailable`].
 pub struct NoApi;
 
 impl Api for NoApi {
-    fn register(&self, _: &str, _: &str, _: &str) -> Result<User, Error> {
+    fn signup_mode(&self) -> Result<SignupMode, Error> {
+        Err(Error::Unavailable)
+    }
+    fn register(&self, _: &str, _: &str, _: &str, _: Option<&str>) -> Result<User, Error> {
         Err(Error::Unavailable)
     }
     fn login(&self, _: &str, _: &str) -> Result<(Token, User), Error> {
@@ -140,6 +250,21 @@ impl Api for NoApi {
         Err(Error::Unavailable)
     }
     fn change_password(&self, _: &Token, _: &str, _: &str) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+    fn create_invite(&self, _: &Token, _: &NewInvite) -> Result<CreatedInvite, Error> {
+        Err(Error::Unavailable)
+    }
+    fn list_invites(&self, _: &Token) -> Result<Vec<Invite>, Error> {
+        Err(Error::Unavailable)
+    }
+    fn revoke_invite(&self, _: &Token, _: i64) -> Result<Invite, Error> {
+        Err(Error::Unavailable)
+    }
+    fn list_users(&self, _: &Token) -> Result<Vec<AdminUser>, Error> {
+        Err(Error::Unavailable)
+    }
+    fn set_user_disabled(&self, _: &Token, _: i64, _: bool) -> Result<AdminUser, Error> {
         Err(Error::Unavailable)
     }
 }
@@ -252,6 +377,21 @@ pub fn check_email(email: &str) -> Result<(), Error> {
 /// A new password: at least [`MIN_PASSWORD_CHARS`] characters.
 pub fn check_new_password(password: &str) -> Result<(), Error> {
     if password.chars().count() < MIN_PASSWORD_CHARS { Err(Error::Invalid("The password must be at least 8 characters.".into())) } else { Ok(()) }
+}
+
+/// An invite's settings: 1 to 1000 uses, an expiry of 1 to 365 days, a label of at most 100
+/// characters.
+pub fn check_new_invite(invite: &NewInvite) -> Result<(), Error> {
+    if !(1..=1000).contains(&invite.uses) {
+        return Err(Error::Invalid("An invite allows 1 to 1000 uses.".into()));
+    }
+    if invite.expires_days.is_some_and(|d| d == 0 || d > 365) {
+        return Err(Error::Invalid("An invite lasts 1 to 365 days.".into()));
+    }
+    if invite.label.trim().chars().count() > 100 {
+        return Err(Error::Invalid("The label is too long.".into()));
+    }
+    Ok(())
 }
 
 /// A display name: not empty once trimmed, at most 100 characters.
