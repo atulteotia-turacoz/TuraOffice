@@ -1,0 +1,15 @@
+# TuraWord account server: HTTPS on DOMAIN, forwarded to the server on loopback.
+# install.sh writes this to /etc/caddy/turaword.caddy with DOMAIN replaced. Caddy gets and renews
+# the certificate on its own (ports 80 and 443 must be reachable and DOMAIN must point here).
+DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:8787
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	log {
+		output file /var/log/caddy/turaword-access.log
+	}
+}
