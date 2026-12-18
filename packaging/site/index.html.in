@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<!--
+  TuraWord's download page. turaword-site-update renders it to /var/www/turaword/index.html:
+  it fills in the placeholders (upper-case names between at signs) and keeps each IF/END block
+  only when that slot's file or setting exists. Plain HTML and CSS: the page runs no scripts.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TuraWord: write, edit and share documents</title>
+  <meta name="description" content="TuraWord is a word processor for macOS, Windows and the browser. It opens and saves .docx files and exports PDF.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="./">
+      <img src="logo.svg" alt="" width="32" height="32">
+      <span>TuraWord</span>
+    </a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#download">Download</a></li>
+        <!-- IF web -->
+        <li><a href="app/">Open in browser</a></li>
+        <!-- END web -->
+        <!-- IF account -->
+        <li><a href="#account">Account</a></li>
+        <!-- END account -->
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="wrap hero-row">
+    <div class="hero-text">
+      <p class="eyebrow">Version @VERSION@</p>
+      <h1>Your documents, on every computer you use.</h1>
+      <p class="lead">TuraWord is a full word processor for macOS, Windows and the web. Open and save
+        <strong>.docx</strong>, track changes, comment, and export PDF. Install it once, and it tells
+        you when a new version is out.</p>
+      <div class="actions">
+        <a class="button primary" href="#download">Install TuraWord</a>
+        <!-- IF web -->
+        <a class="button secondary" href="app/">Open in your browser</a>
+        <!-- END web -->
+      </div>
+      <p class="note">Free to install. Works offline. No account needed to write.</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="window">
+        <div class="window-bar"><span></span><span></span><span></span></div>
+        <div class="ribbon"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="page">
+          <b class="h"></b>
+          <b></b><b></b><b class="short"></b>
+          <b></b><b></b><b class="short"></b>
+          <b class="tbl"></b>
+        </div>
+      </div>
+      <img class="hero-logo" src="logo.svg" alt="" width="112" height="112">
+    </div>
+  </div>
+</section>
+
+<section id="download" class="band" aria-labelledby="download-title">
+  <div class="wrap">
+    <h2 id="download-title">Install TuraWord</h2>
+    <p class="section-lead">Pick your computer. Every file is checked against the published
+      <!-- IF sums --><a href="@SUMS_HREF@">SHA-256 checksums</a><!-- END sums --><!-- IF nosums -->checksums<!-- END nosums -->.</p>
+
+    <!-- IF none -->
+    <p class="empty" role="status">No release has been published on this server yet. Check back soon.</p>
+    <!-- END none -->
+
+    <ul class="cards">
+      <!-- IF mac -->
+      <li class="card">
+        <h3><span class="os os-mac" aria-hidden="true"></span>macOS</h3>
+        <p>macOS 11 or later, Apple silicon and Intel in one app.</p>
+        <a class="button primary" href="@MAC_HREF@" download>Download for Mac</a>
+        <p class="meta">.dmg · @MAC_SIZE@</p>
+      </li>
+      <!-- END mac -->
+      <!-- IF win -->
+      <li class="card">
+        <h3><span class="os os-win" aria-hidden="true"></span>Windows</h3>
+        <p>Windows 10 or 11, 64-bit. Installs for you alone, no administrator needed.</p>
+        <a class="button primary" href="@WIN_HREF@" download>Download for Windows</a>
+        <p class="meta">.msi · @WIN_SIZE@
+          <!-- IF winzip -->· or the <a href="@WINZIP_HREF@" download>portable zip</a> (@WINZIP_SIZE@)<!-- END winzip --></p>
+      </li>
+      <!-- END win -->
+      <!-- IF deb -->
+      <li class="card">
+        <h3><span class="os os-linux" aria-hidden="true"></span>Linux</h3>
+        <p>Ubuntu, Debian and other .deb-based systems.</p>
+        <a class="button primary" href="@DEB_HREF@" download>Download .deb</a>
+        <p class="meta">.deb · @DEB_SIZE@
+          <!-- IF rpm -->· or <a href="@RPM_HREF@" download>.rpm</a> (@RPM_SIZE@)<!-- END rpm --></p>
+      </li>
+      <!-- END deb -->
+      <!-- IF web -->
+      <li class="card">
+        <h3><span class="os os-web" aria-hidden="true"></span>Browser</h3>
+        <p>Nothing to install. Runs in current Chrome, Edge, Firefox and Safari.</p>
+        <a class="button secondary" href="app/">Open TuraWord on the web</a>
+        <p class="meta">Files stay on your computer</p>
+      </li>
+      <!-- END web -->
+    </ul>
+
+    <!-- IF cli -->
+    <p class="extra">Automating documents? Get the <a href="@CLI_HREF@" download>command-line tool for macOS</a> (@CLI_SIZE@):
+      convert files and run TuraWord commands from scripts.</p>
+    <!-- END cli -->
+    <!-- IF release -->
+    <p class="extra"><a href="@NOTES_HREF@">What's new in @VERSION@</a> · <a href="downloads/">All versions</a></p>
+    <!-- END release -->
+  </div>
+</section>
+
+<section id="install" class="wrap steps" aria-labelledby="install-title">
+  <h2 id="install-title">Three steps to start writing</h2>
+  <ol class="step-list">
+    <li>
+      <h3>Download</h3>
+      <p>Choose your computer above. The download takes a minute.</p>
+    </li>
+    <li>
+      <h3>Install</h3>
+      <p><strong>Mac:</strong> open the .dmg and drag TuraWord to Applications.<br>
+        <strong>Windows:</strong> open the .msi and follow the steps.</p>
+    </li>
+    <li>
+      <h3>Open</h3>
+      <p>Start TuraWord from Applications or the Start menu, then create a document or open a .docx.</p>
+    </li>
+  </ol>
+  <!-- IF unsigned -->
+  <details class="help">
+    <summary>Your computer says it can't check the app?</summary>
+    <p>This build is not yet signed by Apple or Microsoft, so the first launch asks you to confirm.</p>
+    <p><strong>Mac:</strong> in Finder, Control-click TuraWord in Applications, choose <em>Open</em>, then
+      <em>Open</em> again. On macOS 15 and later, open <em>System Settings › Privacy &amp; Security</em>
+      and click <em>Open Anyway</em> next to the message about TuraWord.</p>
+    <p><strong>Windows:</strong> if SmartScreen appears, click <em>More info</em>, then <em>Run anyway</em>.</p>
+    <p>You only do this once.</p>
+  </details>
+  <!-- END unsigned -->
+</section>
+
+<section id="features" class="band alt" aria-labelledby="features-title">
+  <div class="wrap">
+    <h2 id="features-title">Everything a document needs</h2>
+    <ul class="features">
+      <li><h3>Opens your files</h3><p>.docx, .doc, .odt, .rtf, Markdown, HTML and plain text, with layout kept page for page.</p></li>
+      <li><h3>Review together</h3><p>Comments, tracked changes, compare and combine, and live co-authoring on your own server.</p></li>
+      <li><h3>Looks right in print</h3><p>Styles, tables, headers, footnotes, citations and tables of contents. Export PDF in one step.</p></li>
+      <li><h3>Proofing built in</h3><p>Spelling, grammar and hyphenation for dozens of languages, all on your computer.</p></li>
+      <li><h3>Made for every user</h3><p>Full keyboard control, screen-reader support and high-contrast themes.</p></li>
+      <li><h3>Yours to automate</h3><p>A command-line tool and an automation interface for scripts and agents.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- IF account -->
+<section id="account" class="wrap steps" aria-labelledby="account-title">
+  <h2 id="account-title">Sign in with your TuraWord account</h2>
+  <p class="section-lead">An account keeps your settings with you. Sign-up is by invitation: ask your
+    administrator for an invite code.</p>
+  <ol class="step-list">
+    <li><h3>Open the account page</h3><p>In TuraWord choose <em>File › Account</em>.</p></li>
+    <li><h3>Check the server</h3><p>If you are asked for a server, use<br><code>@ACCOUNT_URL@</code></p></li>
+    <li><h3>Sign in or create an account</h3><p>Enter your email and password, or your invite code to create an account.</p></li>
+  </ol>
+  <p class="extra">Sign-in is available in the desktop apps. The browser version works without an account.</p>
+</section>
+<!-- END account -->
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <p><img src="logo.svg" alt="" width="20" height="20"> TuraWord @VERSION@</p>
+    <p>@UPDATED@</p>
+  </div>
+</footer>
+</body>
+</html>

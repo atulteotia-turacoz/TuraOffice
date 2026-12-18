@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish the latest TuraWord release on the download site
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turaword-site-update
+# It writes only the web root; the rest of the system stays read-only to it.
+ProtectSystem=strict
+ReadWritePaths=/var/www/turaword
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
