@@ -1,6 +1,6 @@
 //! Transitions and the animation timing tree.
 
-use crate::anim::{AnimClass, AnimStart, Animation, BuildRole, TextBuild, Transition, build_filled, paragraph_build_roles};
+use crate::anim::{AnimClass, AnimStart, Animation, BuildRole, TextBuild, TextUnit, Transition, build_filled, paragraph_build_roles};
 use crate::{Shape, ShapeId, ShapeKind};
 
 use super::shapes::IdMap;
@@ -352,6 +352,7 @@ fn entrance_of(effect: &str) -> &str {
         "pinwheelOut" => "pinwheel",
         "spiralOut" => "spiralIn",
         "whipOut" => "whip",
+        "dropOut" => "drop",
         other => other,
     }
 }
@@ -382,6 +383,36 @@ fn sampled(n: u32, out: bool, f: impl Fn(f64) -> String) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// How far above its place Drop's shape is at progress `p`, in slide heights: a fall from a slide
+/// above, a bounce of a twentieth of the slide, then rest.
+pub(crate) fn drop_fall(p: f64) -> f64 {
+    let p = if p.is_finite() { p.clamp(0.0, 1.0) } else { 1.0 };
+    if p < 0.455 {
+        let f = p / 0.455;
+        1.0 - f * f
+    } else if p < 0.767 {
+        0.05 * (std::f64::consts::PI * (p - 0.455) / 0.312).sin()
+    } else {
+        0.0
+    }
+}
+
+/// Drop's tilt in degrees at progress `p`: −45 while it falls, swung to 45 and back level.
+pub(crate) fn drop_tilt(p: f64) -> f64 {
+    let p = if p.is_finite() { p.clamp(0.0, 1.0) } else { 1.0 };
+    if p < 0.455 {
+        -45.0
+    } else {
+        let f = (p - 0.455) / 0.545;
+        if f < 0.699 { -45.0 + 90.0 * f / 0.699 } else { 45.0 * (1.0 - (f - 0.699) / 0.301) }
+    }
+}
+
+/// `v` with its sign, for a formula such as `#ppt_y-0.2`.
+fn signed(v: f64) -> String {
+    if v < 0.0 { format!("{v:.4}") } else { format!("+{v:.4}") }
+}
+
 /// The behaviours of an entrance (`out` false) or of the exit that plays it backwards: the
 /// properties PowerPoint animates for the effect (`ppt_x`, `ppt_y`, `ppt_w`, `ppt_h`,
 /// `style.rotation`) and its fade or reveal filter.
@@ -402,7 +433,24 @@ fn enter_or_leave(w: &mut Writer, ids: &mut Ids, e: &Eff, dur: u32, effect: &str
         "zoom" | "grow" | "expand" | "spinner" => {
             prop(w, ids, "ppt_w", "0", "#ppt_w");
             prop(w, ids, "ppt_h", "0", "#ppt_h");
+            // Zoom › Slide Center grows out of the middle of the slide.
+            if effect == "zoom" && option == "slideCenter" {
+                prop(w, ids, "ppt_x", "0.5", "#ppt_x");
+                prop(w, ids, "ppt_y", "0.5", "#ppt_y");
+            }
             fade(w, ids);
+        }
+        // Drop leaves tilting a quarter of a right angle and falling off the bottom of the slide.
+        "drop" if out => {
+            anim_prop(w, ids, e, dur, "style.rotation", "0", "45");
+            anim_prop(w, ids, e, dur, "ppt_y", "#ppt_y", "#ppt_y+1");
+        }
+        // Drop falls in from above the slide tilted, swings level and bounces once.
+        "drop" => {
+            let keys_y = sampled(20, false, |p| format!("#ppt_y{}", signed(-drop_fall(p))));
+            let keys_r = sampled(20, false, |p| n(drop_tilt(p)));
+            anim_keys(w, ids, e, dur, "ppt_y", &keys_y);
+            anim_keys(w, ids, e, dur, "style.rotation", &keys_r);
         }
         "float" | "rise" if out => {
             // Float Up leaves upward, Float Down and Sink Down downward.
@@ -670,6 +718,9 @@ fn behaviors(w: &mut Writer, x: &mut Exp, ids: &mut Ids, e: &Eff) {
                 .clone()
                 .filter(|p| !p.trim().is_empty() && p.chars().all(|c| c.is_ascii() && c != '"' && c != '<' && c != '&'))
                 .unwrap_or_else(|| {
+                    if a.effect == "loops" {
+                        return crate::anim::LOOPS_PATH.to_string();
+                    }
                     match a.option.as_str() {
                         "up" => "M 0 0 L 0 -0.25 E",
                         "right" => "M 0 0 L 0.25 0 E",
@@ -738,6 +789,24 @@ fn effect_par(w: &mut Writer, x: &mut Exp, ids: &mut Ids, e: &Eff, first_in_clic
     w.open("p:stCondLst", &[]);
     w.tag("p:cond").attr("delay", a.delay_ms.min(3_600_000)).empty();
     w.close();
+    // Animate text by word or by letter, with the delay between them as a share of the duration
+    // (`p:tmPct`, 10000 = 10%) or in milliseconds (`p:tmAbs`).
+    let unit = match a.unit() {
+        TextUnit::Word => Some("wd"),
+        TextUnit::Letter => Some("lt"),
+        TextUnit::All => None,
+    };
+    if let Some(kind) = unit {
+        w.tag("p:iterate").attr("type", kind).open();
+        match a.text_unit_delay_ms {
+            Some(ms) => w.tag("p:tmAbs").attr("val", ms.min(3_600_000)).empty(),
+            None => {
+                let pct = if a.text_unit_delay.is_finite() { a.text_unit_delay.clamp(0.0, 10.0) } else { crate::anim::DEFAULT_UNIT_DELAY };
+                w.tag("p:tmPct").attr("val", (pct * 100_000.0).round() as i64).empty();
+            }
+        }
+        w.close();
+    }
     w.open("p:childTnLst", &[]);
     behaviors(w, x, ids, e);
     w.close();
@@ -856,7 +925,8 @@ pub fn timing(w: &mut Writer, x: &mut Exp, anims: &[Animation], shapes: &[Shape]
         let Some(&shape) = by_id.get(&a.shape) else { continue };
         let text_sp = matches!(shape.kind, ShapeKind::Shape) && shape.text.is_some();
         let is_text_sp = matches!(shape.kind, ShapeKind::Shape) && shape.text.as_ref().is_some_and(|t| !t.is_empty());
-        let text = shape.text.as_ref().filter(|_| a.text_build == TextBuild::ByParagraph && is_text_sp);
+        let sequence = a.sequence();
+        let text = shape.text.as_ref().filter(|_| matches!(sequence, TextBuild::ByParagraph | TextBuild::AllAtOnce) && is_text_sp);
         let no_roles = Vec::new();
         let roles = match text {
             Some(t) => roles_of.entry(a.shape).or_insert_with(|| paragraph_build_roles(t)),
@@ -889,6 +959,9 @@ pub fn timing(w: &mut Writer, x: &mut Exp, anims: &[Animation], shapes: &[Shape]
                         tops += 1;
                         if tops == 1 {
                             a.start
+                        } else if sequence == TextBuild::AllAtOnce {
+                            // All at Once: every paragraph starts with the first.
+                            AnimStart::WithPrevious
                         } else if a.start == AnimStart::OnClick {
                             AnimStart::OnClick
                         } else {

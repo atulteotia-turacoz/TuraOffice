@@ -205,8 +205,14 @@ pub struct Shape3d {
     pub contour: f64,
     pub z: f64,
     pub material: String,
-    /// `a:extrusionClr` / `a:contourClr` XML, kept as is.
-    pub colors: String,
+    /// Depth and contour colours: the colour element inside `a:extrusionClr` / `a:contourClr`
+    /// (`<a:srgbClr …/>`, `<a:schemeClr …>…</a:schemeClr>`); `None`: Automatic (the shape's fill).
+    pub depth_color: Option<String>,
+    pub contour_color: Option<String>,
+    /// Lighting ▸ Angle: the light rig turned about the view axis (`a:lightRig/a:rot@rev`), degrees.
+    pub light_angle: f64,
+    /// 3-D Rotation ▸ Perspective: the camera's field of view (`a:camera@fov`) in degrees, when set.
+    pub fov: Option<f64>,
 }
 
 impl Default for Shape3d {
@@ -222,7 +228,10 @@ impl Default for Shape3d {
             contour: 0.0,
             z: 0.0,
             material: "warmMatte".into(),
-            colors: String::new(),
+            depth_color: None,
+            contour_color: None,
+            light_angle: 0.0,
+            fov: None,
         }
     }
 }
@@ -250,6 +259,7 @@ impl Shape3d {
         let root = &doc.root;
         if let Some(cam) = root.path(&["scene3d", "camera"]) {
             s.camera = known(cam.attr("prst"), ALL_CAMERAS, "orthographicFront");
+            s.fov = num(cam, "fov").map(|v| (v / ANGLE).clamp(0.0, MAX_FOV));
             if let Some(rot) = cam.child("rot") {
                 let d = |n| num(rot, n).unwrap_or(0.0) / ANGLE;
                 s.rot = Some((d("lon"), d("lat"), d("rev")));
@@ -258,6 +268,7 @@ impl Shape3d {
         if let Some(l) = root.path(&["scene3d", "lightRig"]) {
             s.light = known(l.attr("rig"), ALL_LIGHTS, "threePt");
             s.light_dir = known(l.attr("dir"), LIGHT_DIRS, "t");
+            s.light_angle = l.child("rot").and_then(|r| num(r, "rev")).map_or(0.0, |v| (v / ANGLE).rem_euclid(360.0));
         }
         if let Some(sp) = root.child("sp3d") {
             let pt = |n, lo: f64| (num(sp, n).unwrap_or(0.0) / EMU).clamp(lo, MAX_PT);
@@ -273,7 +284,12 @@ impl Shape3d {
             }
             // Colours are re-serialized by the XML writer (escaped); only `a:`-prefixed ones,
             // since they are written back inside our own `a:sp3d`.
-            s.colors = sp.elements().filter(|c| (c.is("extrusionClr") || c.is("contourClr")) && c.prefix() == "a").map(|c| c.to_xml()).collect();
+            let color = |name: &str| {
+                let holder = sp.elements().find(|c| c.is(name) && c.prefix() == "a")?;
+                holder.elements().find(|c| c.prefix() == "a" && COLOR_ELEMENTS.contains(&c.local())).map(|c| c.to_xml())
+            };
+            s.depth_color = color("extrusionClr");
+            s.contour_color = color("contourClr");
         }
         s
     }
@@ -296,6 +312,9 @@ impl Shape3d {
         }
         let e = |pt: f64| (pt * EMU).round() as i64;
         let mut x = format!("<a:scene3d><a:camera prst=\"{}\"", self.camera);
+        if let Some(fov) = self.fov {
+            x += &format!(" fov=\"{}\"", (fov.clamp(0.0, MAX_FOV) * ANGLE).round() as i64);
+        }
         match self.rot {
             Some((rx, ry, rz)) => {
                 let a = |d: f64| (d.rem_euclid(360.0) * ANGLE).round() as i64 % 21_600_000;
@@ -303,7 +322,14 @@ impl Shape3d {
             }
             None => x += "/>",
         }
-        x += &format!("<a:lightRig rig=\"{}\" dir=\"{}\"/></a:scene3d><a:sp3d", self.light, self.light_dir);
+        x += &format!("<a:lightRig rig=\"{}\" dir=\"{}\"", self.light, self.light_dir);
+        if self.light_angle != 0.0 {
+            let rev = (self.light_angle.rem_euclid(360.0) * ANGLE).round() as i64 % 21_600_000;
+            x += &format!("><a:rot lat=\"0\" lon=\"0\" rev=\"{rev}\"/></a:lightRig>");
+        } else {
+            x += "/>";
+        }
+        x += "</a:scene3d><a:sp3d";
         if self.z != 0.0 {
             x += &format!(" z=\"{}\"", e(self.z));
         }
@@ -322,20 +348,31 @@ impl Shape3d {
                 x += &format!("<a:{tag} w=\"{}\" h=\"{}\" prst=\"{}\"/>", e(b.w), e(b.h), b.preset);
             }
         }
-        x += &self.colors;
+        if let Some(c) = &self.depth_color {
+            x += &format!("<a:extrusionClr>{c}</a:extrusionClr>");
+        }
+        if let Some(c) = &self.contour_color {
+            x += &format!("<a:contourClr>{c}</a:contourClr>");
+        }
         x += "</a:sp3d>";
         Some(x)
     }
 
-    /// Applies `{camera?, rotX?, rotY?, rotZ?, z?, bevelTop?, bevelTopW?, bevelTopH?, bevelBottom?,
-    /// bevelBottomW?, bevelBottomH?, depth?, contour?, material?, lighting?, lightAngle?}`.
+    /// Applies `{camera?, rotX?, rotY?, rotZ?, perspective?, z?, bevelTop?, bevelTopW?, bevelTopH?,
+    /// bevelBottom?, bevelBottomW?, bevelBottomH?, depth?, depthColor?, contour?, contourColor?,
+    /// material?, lighting?, lightAngle?}`. A colour is as `shape.fill` takes it; `null` is
+    /// Automatic.
     pub fn apply(&mut self, p: &Value) {
         let f = |k: &str| p.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
         let pick = |k: &str, list: &[&str]| p.get(k).and_then(Value::as_str).filter(|v| list.contains(v)).map(str::to_string);
         if let Some(c) = pick("camera", CAMERAS) {
             self.camera = c;
-            // A preset sets its own angles.
+            // A preset sets its own angles and field of view.
             self.rot = None;
+            self.fov = None;
+        }
+        if let Some(v) = f("perspective") {
+            self.fov = Some(v.clamp(0.0, MAX_FOV));
         }
         let (rx, ry, rz) = (f("rotX"), f("rotY"), f("rotZ"));
         if rx.is_some() || ry.is_some() || rz.is_some() {
@@ -376,7 +413,72 @@ impl Shape3d {
         if let Some(l) = pick("lighting", LIGHTS) {
             self.light = l;
         }
+        if let Some(a) = f("lightAngle") {
+            self.light_angle = a.rem_euclid(360.0);
+        }
+        for (key, slot) in [("depthColor", &mut self.depth_color), ("contourColor", &mut self.contour_color)] {
+            match p.get(key) {
+                None => {}
+                Some(Value::Null) => *slot = None,
+                Some(v) => {
+                    if let Some(xml) = crate::cmd::color_value(v).as_ref().and_then(color_xml) {
+                        *slot = Some(xml);
+                    }
+                }
+            }
+        }
     }
+
+    /// Whether the camera is a perspective one (3-D Rotation ▸ Perspective applies to it).
+    pub fn perspective(&self) -> bool {
+        self.camera.starts_with("perspective") || self.camera.starts_with("legacyPerspective")
+    }
+}
+
+/// Widest field of view PowerPoint takes (3-D Rotation ▸ Perspective), in degrees.
+const MAX_FOV: f64 = 180.0;
+
+/// The colour elements a depth or contour colour may be (`EG_ColorChoice`).
+const COLOR_ELEMENTS: &[&str] = &["scrgbClr", "srgbClr", "hslClr", "sysClr", "schemeClr", "prstClr"];
+
+/// `c` as a DrawingML colour element: an RGB or theme colour with its transforms.
+pub fn color_xml(c: &turappt_model::ColorRef) -> Option<String> {
+    use turappt_model::style::ColorBase;
+    let (tag, val) = match &c.base {
+        ColorBase::Rgb { rgb } => ("srgbClr", format!("{:02X}{:02X}{:02X}", rgb.r, rgb.g, rgb.b)),
+        ColorBase::Scheme { slot } => ("schemeClr", slot.xml_name().to_string()),
+        _ => return None,
+    };
+    let mods: String = c
+        .mods
+        .iter()
+        .map(|m| match m.value() {
+            Some(v) => format!("<a:{} val=\"{v}\"/>", m.xml_name()),
+            None => format!("<a:{}/>", m.xml_name()),
+        })
+        .collect();
+    Some(if mods.is_empty() { format!("<a:{tag} val=\"{val}\"/>") } else { format!("<a:{tag} val=\"{val}\">{mods}</a:{tag}>") })
+}
+
+/// Whether a text body's 3-D XML (`a:bodyPr`'s `a:scene3d`, `a:sp3d`, `a:flatTx`) keeps the text
+/// flat: 3-D Rotation ▸ Keep text flat.
+pub fn keeps_text_flat(raw: Option<&str>) -> bool {
+    raw.is_some_and(|r| r.contains("flatTx"))
+}
+
+/// A text body's 3-D XML with Keep text flat on (its own `a:sp3d` replaced by `a:flatTx`) or off.
+pub fn with_flat_text(raw: Option<&str>, flat: bool) -> Option<String> {
+    let raw = raw.unwrap_or("");
+    let cut = ["sp3d", "flatTx"].iter().filter_map(|tag| raw.find(&format!("<a:{tag}"))).min().unwrap_or(raw.len());
+    let (scene, rest) = raw.split_at(cut);
+    let out = if flat {
+        format!("{scene}<a:flatTx/>")
+    } else if rest.starts_with("<a:flatTx") {
+        scene.to_string()
+    } else {
+        raw.to_string()
+    };
+    (!out.is_empty()).then_some(out)
 }
 
 /// Sets a shape's 3-D settings on its effects, keeping `bevel` (the top bevel's preset) in step.
@@ -428,5 +530,37 @@ mod tests {
         assert_eq!(Shape3d::parse(&s.to_xml().expect("3-D")), s);
         // Not XML at all: defaults.
         assert_eq!(Shape3d::parse("<a:scene3d><a:camera"), Shape3d::default());
+    }
+
+    /// Depth and contour colours, the lighting angle and the perspective are fields that survive
+    /// a write and a read, and `apply` sets them.
+    #[test]
+    fn colours_lighting_angle_and_perspective_round_trip() {
+        let mut s = Shape3d::default();
+        s.apply(&serde_json::json!({"camera": "perspectiveFront", "depth": 12.0, "contour": 2.0, "depthColor": "#C00000", "contourColor": {"scheme": "accent2", "lumMod": 75000}, "lightAngle": 370.0, "perspective": 80.0, "material": "metal"}));
+        assert_eq!(s.depth_color.as_deref(), Some(r#"<a:srgbClr val="C00000"/>"#));
+        assert_eq!(s.contour_color.as_deref(), Some(r#"<a:schemeClr val="accent2"><a:lumMod val="75000"/></a:schemeClr>"#));
+        assert_eq!((s.light_angle, s.fov, s.material.as_str()), (10.0, Some(80.0), "metal"));
+        assert!(s.perspective());
+        let xml = s.to_xml().expect("3-D");
+        assert!(xml.contains(r#"fov="4800000""#) && xml.contains(r#"<a:rot lat="0" lon="0" rev="600000"/></a:lightRig>"#), "{xml}");
+        assert_eq!(Shape3d::parse(&xml), s);
+        // Automatic again, and a new preset drops the field of view.
+        s.apply(&serde_json::json!({"depthColor": null, "camera": "isometricTopUp"}));
+        assert_eq!((s.depth_color.as_deref(), s.fov), (None, None));
+        assert!(!s.to_xml().expect("3-D").contains("extrusionClr"));
+    }
+
+    #[test]
+    fn keep_text_flat_swaps_the_body_sp3d_for_flat_tx() {
+        assert_eq!(with_flat_text(None, true).as_deref(), Some("<a:flatTx/>"));
+        let raw = r#"<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d extrusionH="12700"/>"#;
+        let flat = with_flat_text(Some(raw), true).expect("flat");
+        assert!(flat.ends_with("</a:scene3d><a:flatTx/>") && !flat.contains("sp3d"), "{flat}");
+        assert!(keeps_text_flat(Some(&flat)));
+        let off = with_flat_text(Some(&flat), false).expect("the scene stays");
+        assert!(!keeps_text_flat(Some(&off)) && off.ends_with("</a:scene3d>"), "{off}");
+        assert_eq!(with_flat_text(Some("<a:flatTx/>"), false), None);
+        assert_eq!(with_flat_text(Some(raw), false).as_deref(), Some(raw), "nothing to undo");
     }
 }

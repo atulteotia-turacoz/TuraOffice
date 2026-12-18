@@ -941,3 +941,212 @@
 	Motion Paths	Percorsi di movimento
 	As One Object	Come oggetto unico
 	By Paragraph	Per paragrafo
+	Inside End	Estremità interna
+	Inside Base	Base interna
+	Outside End	Estremità esterna
+	Best Fit	Adattamento ottimale
+	Above	Sopra
+	Below	Sotto
+	Data Callout	Fumetto dati
+	Error Bars	Barre di errore
+	Standard Error	Errore standard
+	Standard Deviation	Deviazione standard
+	Fixed Value	Valore fisso
+	Plus	Più
+	Minus	Meno
+	Cap	Terminazione
+	No Cap	Senza terminazione
+	Drop Lines	Linee di proiezione
+	High-Low Lines	Linee di massimo e minimo
+	Up/Down Bars	Barre rialzo/ribasso
+	1 Spoke	1 raggio
+	2 Spokes	2 raggi
+	3 Spokes	3 raggi
+	4 Point Star	Stella a 4 punte
+	4 Spokes	4 raggi
+	5 Point Star	Stella a 5 punte
+	6 Point Star	Stella a 6 punte
+	8 Point Star	Stella a 8 punte
+	8 Spokes	8 raggi
+	Across	In larghezza
+	Appear	Comparsa
+	Arcs	Archi
+	Basic Swivel	Girevole semplice
+	Basic Zoom	Zoom semplice
+	Bean	Fagiolo
+	Blinds	Veneziane
+	Blink	Lampeggio
+	Bold Flash	Lampo in grassetto
+	Bold Reveal	Rivelazione in grassetto
+	Boomerang	Boomerang
+	Bounce	Rimbalzo
+	Bounce Left	Rimbalzo a sinistra
+	Bounce Right	Rimbalzo a destra
+	Box	Rettangolo
+	Box In	Rettangolo verso l'interno
+	Box Out	Rettangolo verso l'esterno
+	Brush Color	Colore pennello
+	Buzz Saw	Sega circolare
+	Center Revolve	Rivoluzione centrale
+	Circle In	Cerchio verso l'interno
+	Circle Out	Cerchio verso l'esterno
+	Clockwise	Senso orario
+	Color Pulse	Impulso di colore
+	Complementary Color	Colore complementare
+	Complementary Color 2	Colore complementare 2
+	Contract	Contrazione
+	Contrasting Color	Colore a contrasto
+	Counterclockwise	Senso antiorario
+	Credits	Titoli di coda
+	Crescent Moon	Mezzaluna
+	Curve Down	Curva verso il basso
+	Curve Up	Curva verso l'alto
+	Curved Square	Quadrato curvo
+	Curved X	X curva
+	Curvy Left	Ondulato a sinistra
+	Curvy Right	Ondulato a destra
+	Curvy Star	Stella curva
+	Custom Path	Percorso personalizzato
+	Decaying Wave	Onda smorzata
+	Diagonal Down Right	Diagonale in basso a destra
+	Diagonal Up Right	Diagonale in alto a destra
+	Diamond In	Rombo verso l'interno
+	Diamond Out	Rombo verso l'esterno
+	Disappear	Scomparsa
+	Dissolve In	Dissolvi in entrata
+	Dissolve Out	Dissolvi in uscita
+	Drop	Caduta
+	Equal Triangle	Triangolo equilatero
+	Fade	Dissolvenza
+	Figure 8 Four	Otto quadruplo
+	Fill Color	Colore riempimento
+	Float	Fluttuazione
+	Float In	Fluttuazione in entrata
+	Float Out	Fluttuazione in uscita
+	Fly In	Volo in entrata
+	Fly Out	Volo in uscita
+	Football	Pallone ovale
+	From Bottom	Dal basso
+	From Bottom-Left	Dal basso a sinistra
+	From Bottom-Right	Dal basso a destra
+	From Left	Da sinistra
+	From Right	Da destra
+	From Top	Dall'alto
+	From Top-Left	Dall'alto a sinistra
+	From Top-Right	Dall'alto a destra
+	Funnel	Imbuto
+	Grow & Turn	Ingrandimento e rotazione
+	Grow With Color	Ingrandimento con colore
+	Grow/Shrink	Ingrandimento/Riduzione
+	Heartbeat	Battito cardiaco
+	Horizontal Figure 8	Otto orizzontale
+	Horizontal In	Orizzontale verso l'interno
+	Horizontal Out	Orizzontale verso l'esterno
+	In	Verso l'interno
+	In From Screen Center	Verso l'interno dal centro dello schermo
+	In Slightly	Leggermente verso l'interno
+	In To Screen Center	Verso l'interno fino al centro dello schermo
+	Inverted Square	Quadrato invertito
+	Inverted Triangle	Triangolo invertito
+	Left Down	Sinistra e giù
+	Left Up	Sinistra e su
+	Line Color	Colore linea
+	Loop de Loop	Looping
+	Loops	Anelli
+	Neutron	Neutrone
+	Object Center	Centro oggetto
+	Object Color	Colore oggetto
+	Out	Verso l'esterno
+	Out From Screen Bottom	Verso l'esterno dal fondo dello schermo
+	Out Slightly	Leggermente verso l'esterno
+	Out To Screen Bottom	Verso l'esterno fino al fondo dello schermo
+	Parallelogram	Parallelogramma
+	Peanut	Arachide
+	Peek In	Sbirciata in entrata
+	Peek Out	Sbirciata in uscita
+	Pinwheel	Girandola
+	Plus In	Più verso l'interno
+	Plus Out	Più verso l'esterno
+	Pointy Star	Stella appuntita
+	Pulse	Impulso
+	Random Bars	Barre casuali
+	Right Down	Destra e giù
+	Right Triangle	Triangolo rettangolo
+	Right Up	Destra e su
+	Rise Up	Ascesa
+	S Curve 1	Curva a S 1
+	S Curve 2	Curva a S 2
+	Shimmer	Luccichio
+	Shrink & Turn	Riduzione e rotazione
+	Sine Wave	Onda sinusoidale
+	Sink Down	Affondamento
+	Slide Center	Centro diapositiva
+	Spin	Rotazione
+	Spinner	Trottola
+	Spiral In	Spirale verso l'interno
+	Spiral Left	Spirale a sinistra
+	Spiral Out	Spirale verso l'esterno
+	Spiral Right	Spirale a destra
+	Spring	Molla
+	Stairs Down	Scala discendente
+	Stretchy	Elastico
+	Strips	Strisce
+	Swivel	Girevole
+	Swoosh	Svolazzo
+	Teardrop	Goccia
+	Teeter	Altalena
+	To Bottom	Verso il basso
+	To Bottom-Left	Verso il basso a sinistra
+	To Bottom-Right	Verso il basso a destra
+	To Left	Verso sinistra
+	To Right	Verso destra
+	To Top	Verso l'alto
+	To Top-Left	Verso l'alto a sinistra
+	To Top-Right	Verso l'alto a destra
+	Trapezoid	Trapezio
+	Turn Down	Svolta verso il basso
+	Turn Down Right	Svolta in basso a destra
+	Turn Up	Svolta verso l'alto
+	Turn Up Right	Svolta in alto a destra
+	Turns	Svolte
+	Vanishing Point	Punto di fuga
+	Vertical Figure 8	Otto verticale
+	Vertical In	Verticale verso l'interno
+	Vertical Out	Verticale verso l'esterno
+	Wedge	Cuneo
+	Wheel	Ruota
+	Whip	Frusta
+	Wipe	Tendina
+	Zigzag	Zigzag
+	All at Once	Tutto insieme
+	Animate Text	Anima testo
+	By Word	Per parola
+	By Letter	Per lettera
+	Summary Zoom	Zoom di riepilogo
+	Section Zoom	Zoom di sezione
+	Slide Zoom	Zoom di diapositiva
+	No Sections	Nessuna sezione
+	No Slides	Nessuna diapositiva
+	Table Style	Stile tabella
+	Chart Type	Tipo di grafico
+	Diagram Style	Stile diagramma
+	Light Style 1	Stile chiaro 1
+	Light Style 2	Stile chiaro 2
+	Medium Style 2	Stile medio 2
+	Medium Style 4	Stile medio 4
+	Dark Style 1	Stile scuro 1
+	No Style, No Grid	Nessuno stile, nessuna griglia
+	No Style, Table Grid	Nessuno stile, griglia tabella
+	Depth color	Colore profondità
+	Contour color	Colore contorno
+	Keep text flat	Mantieni testo piatto
+	Do not rotate text	Non ruotare il testo
+	Relative to original picture size	Relativo alle dimensioni originali dell'immagine
+	Text reflection	Riflesso testo
+	Tight	Stretto
+	Half	Metà
+	Dash type	Tipo tratteggio
+	Lock Aspect Ratio	Blocca proporzioni
+	Reset Picture Size	Reimposta dimensioni immagine
+	Text 3-D	Testo 3D
+	Do Not Rotate Text	Non ruotare il testo

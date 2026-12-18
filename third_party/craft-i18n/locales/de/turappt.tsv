@@ -867,6 +867,24 @@
 	Exponential	Exponentiell
 	Linear Forecast	Lineare Prognose
 	Moving Average	Gleitender Durchschnitt
+	Inside End	Innerhalb Ende
+	Inside Base	Innerhalb Basis
+	Outside End	Außerhalb Ende
+	Best Fit	Optimale Anpassung
+	Above	Oben
+	Below	Unten
+	Data Callout	Datenlegende
+	Error Bars	Fehlerindikatoren
+	Standard Error	Standardfehler
+	Standard Deviation	Standardabweichung
+	Fixed Value	Fester Wert
+	Plus	Plus
+	Minus	Minus
+	Cap	Abschluss
+	No Cap	Kein Abschluss
+	Drop Lines	Bezugslinien
+	High-Low Lines	Spannweitenlinien
+	Up/Down Bars	Pos./neg. Abweichungsbalken
 	Chart Data Sheet	Diagrammdatenblatt
 	Edit Chart Data Cell	Diagrammdatenzelle bearbeiten
 	Insert Chart Category	Diagrammkategorie einfügen
@@ -948,3 +966,194 @@
 	By Paragraph	Nach Absatz
 	Diagram	Schaubild
 	Decorative Text style {n}	Ziertext {n}
+	1 Spoke	1 Speiche
+	2 Spokes	2 Speichen
+	3 Spokes	3 Speichen
+	4 Point Star	Stern mit 4 Zacken
+	4 Spokes	4 Speichen
+	5 Point Star	Stern mit 5 Zacken
+	6 Point Star	Stern mit 6 Zacken
+	8 Point Star	Stern mit 8 Zacken
+	8 Spokes	8 Speichen
+	Across	Quer
+	Appear	Erscheinen
+	Arcs	Bögen
+	Basic Swivel	Einfaches Drehen
+	Basic Zoom	Einfacher Zoom
+	Bean	Bohne
+	Blinds	Jalousie
+	Blink	Blinken
+	Bold Flash	Fett aufblitzen
+	Bold Reveal	Fett hervorheben
+	Boomerang	Bumerang
+	Bounce	Abprallen
+	Bounce Left	Nach links abprallen
+	Bounce Right	Nach rechts abprallen
+	Box	Rechteck
+	Box In	Rechteck nach innen
+	Box Out	Rechteck nach außen
+	Brush Color	Pinselfarbe
+	Buzz Saw	Kreissäge
+	Center Revolve	Um die Mitte drehen
+	Circle In	Kreis nach innen
+	Circle Out	Kreis nach außen
+	Clockwise	Im Uhrzeigersinn
+	Color Pulse	Farbpuls
+	Complementary Color	Komplementärfarbe
+	Complementary Color 2	Komplementärfarbe 2
+	Contract	Zusammenziehen
+	Contrasting Color	Kontrastfarbe
+	Counterclockwise	Gegen den Uhrzeigersinn
+	Credits	Abspann
+	Crescent Moon	Mondsichel
+	Curve Down	Bogen nach unten
+	Curve Up	Bogen nach oben
+	Curved Square	Gerundetes Quadrat
+	Curved X	Geschwungenes X
+	Curvy Left	Wellen nach links
+	Curvy Right	Wellen nach rechts
+	Curvy Star	Geschwungener Stern
+	Custom Path	Benutzerdefinierter Pfad
+	Decaying Wave	Abklingende Welle
+	Diagonal Down Right	Diagonal nach rechts unten
+	Diagonal Up Right	Diagonal nach rechts oben
+	Diamond In	Raute nach innen
+	Diamond Out	Raute nach außen
+	Disappear	Verschwinden
+	Dissolve In	Einblenden mit Auflösen
+	Dissolve Out	Ausblenden mit Auflösen
+	Drop	Fallen
+	Equal Triangle	Gleichseitiges Dreieck
+	Fade	Verblassen
+	Figure 8 Four	Vierfache Acht
+	Fill Color	Füllfarbe
+	Float	Schweben
+	Float In	Hereinschweben
+	Float Out	Hinausschweben
+	Fly In	Hereinfliegen
+	Fly Out	Hinausfliegen
+	Football	Footballform
+	From Bottom	Von unten
+	From Bottom-Left	Von links unten
+	From Bottom-Right	Von rechts unten
+	From Left	Von links
+	From Right	Von rechts
+	From Top	Von oben
+	From Top-Left	Von links oben
+	From Top-Right	Von rechts oben
+	Funnel	Trichter
+	Grow & Turn	Wachsen und drehen
+	Grow With Color	Mit Farbe wachsen
+	Grow/Shrink	Vergrößern/Verkleinern
+	Heartbeat	Herzschlag
+	Horizontal Figure 8	Liegende Acht
+	Horizontal In	Horizontal nach innen
+	Horizontal Out	Horizontal nach außen
+	In	Nach innen
+	In From Screen Center	Von der Bildschirmmitte
+	In Slightly	Leicht nach innen
+	In To Screen Center	Zur Bildschirmmitte
+	Inverted Square	Umgekehrtes Quadrat
+	Inverted Triangle	Umgekehrtes Dreieck
+	Left Down	Links nach unten
+	Left Up	Links nach oben
+	Line Color	Linienfarbe
+	Loop de Loop	Looping
+	Loops	Schleifen
+	Neutron	Neutronenbahn
+	Object Center	Objektmitte
+	Object Color	Objektfarbe
+	Out	Nach außen
+	Out From Screen Bottom	Vom unteren Bildschirmrand
+	Out Slightly	Leicht nach außen
+	Out To Screen Bottom	Zum unteren Bildschirmrand
+	Parallelogram	Parallelogramm
+	Peanut	Erdnuss
+	Peek In	Hereinblitzen
+	Peek Out	Hinausblitzen
+	Pinwheel	Windrad
+	Plus In	Plus nach innen
+	Plus Out	Plus nach außen
+	Pointy Star	Spitzer Stern
+	Pulse	Pulsieren
+	Random Bars	Zufällige Balken
+	Right Down	Rechts nach unten
+	Right Triangle	Rechtwinkliges Dreieck
+	Right Up	Rechts nach oben
+	Rise Up	Aufsteigen
+	S Curve 1	S-Kurve 1
+	S Curve 2	S-Kurve 2
+	Shimmer	Schimmern
+	Shrink & Turn	Verkleinern und drehen
+	Sine Wave	Sinuswelle
+	Sink Down	Absinken
+	Slide Center	Foliemitte
+	Spin	Drehen
+	Spinner	Kreisel
+	Spiral In	Spirale herein
+	Spiral Left	Spirale nach links
+	Spiral Out	Spirale hinaus
+	Spiral Right	Spirale nach rechts
+	Spring	Feder
+	Stairs Down	Treppe abwärts
+	Stretchy	Dehnen
+	Strips	Streifen
+	Swivel	Schwenken
+	Swoosh	Schwung
+	Teardrop	Tropfen
+	Teeter	Wippen
+	To Bottom	Nach unten
+	To Bottom-Left	Nach links unten
+	To Bottom-Right	Nach rechts unten
+	To Left	Nach links
+	To Right	Nach rechts
+	To Top	Nach oben
+	To Top-Left	Nach links oben
+	To Top-Right	Nach rechts oben
+	Trapezoid	Trapez
+	Turn Down	Nach unten biegen
+	Turn Down Right	Nach rechts unten biegen
+	Turn Up	Nach oben biegen
+	Turn Up Right	Nach rechts oben biegen
+	Turns	Biegungen
+	Vanishing Point	Fluchtpunkt
+	Vertical Figure 8	Stehende Acht
+	Vertical In	Vertikal nach innen
+	Vertical Out	Vertikal nach außen
+	Wedge	Keil
+	Wheel	Rad
+	Whip	Peitsche
+	Wipe	Wischen
+	Zigzag	Zickzack
+	All at Once	Alle gleichzeitig
+	Animate Text	Text animieren
+	By Word	Nach Wort
+	By Letter	Nach Buchstabe
+	Summary Zoom	Zusammenfassungszoom
+	Section Zoom	Abschnittszoom
+	Slide Zoom	Folienzoom
+	No Sections	Keine Abschnitte
+	No Slides	Keine Folien
+	Table Style	Tabellenformat
+	Chart Type	Diagrammtyp
+	Diagram Style	Schaubildformat
+	Light Style 1	Hell 1
+	Light Style 2	Hell 2
+	Medium Style 2	Mittel 2
+	Medium Style 4	Mittel 4
+	Dark Style 1	Dunkel 1
+	No Style, No Grid	Keine Formatvorlage, kein Raster
+	No Style, Table Grid	Keine Formatvorlage, Tabellenraster
+	Depth color	Tiefenfarbe
+	Contour color	Konturfarbe
+	Keep text flat	Text flach halten
+	Do not rotate text	Text nicht drehen
+	Relative to original picture size	Relativ zur ursprünglichen Bildgröße
+	Text reflection	Textspiegelung
+	Tight	Eng
+	Half	Halb
+	Dash type	Strichtyp
+	Lock Aspect Ratio	Seitenverhältnis sperren
+	Reset Picture Size	Bildgröße zurücksetzen
+	Text 3-D	Text-3D
+	Do Not Rotate Text	Text nicht drehen

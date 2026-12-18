@@ -209,3 +209,44 @@ fn empty_locks_element_is_unlocked() {
     let q = turappt_pptx::import(&rezip(&es)).expect("import");
     assert!(!find(&q.slides[0], "A").locked);
 }
+
+/// Lock aspect ratio (`noChangeAspect`) is written for a locked shape and read back; a picture is
+/// locked by default (PowerPoint writes it so), and one saved unlocked comes back unlocked.
+#[test]
+fn lock_aspect_ratio_round_trips() {
+    let mut p = defaults::new_presentation(None);
+    let img = p.add_media("image1.png", "image/png", png()).expect("media");
+    let mut a = shape(&mut p, "Aspect", 0.0);
+    a.lock_aspect = Some(true);
+    let b = shape(&mut p, "Free", 100.0);
+    let mut pic = shape(&mut p, "Pic", 200.0);
+    pic.kind = ShapeKind::Picture { fill: PictureFill { media: img, ..Default::default() } };
+    let mut loose = shape(&mut p, "Loose pic", 300.0);
+    loose.kind = ShapeKind::Picture { fill: PictureFill { media: img, ..Default::default() } };
+    loose.lock_aspect = Some(false);
+    if let Some(s) = p.slides.first_mut() {
+        std::sync::Arc::make_mut(s).shapes = vec![a, b, pic, loose];
+    }
+    let bytes = turappt_pptx::export(&p).expect("export");
+    let es = entries(&bytes);
+    let xml = String::from_utf8(es.iter().find(|(n, _)| n == "ppt/slides/slide1.xml").expect("slide1").1.clone()).expect("utf8");
+    let locks_of = |name: &str| {
+        let i = xml.find(&format!("name=\"{name}\"")).expect("name");
+        let rest = &xml[i..];
+        // The shape's non-visual properties end where its `p:nvPr` starts.
+        let end = rest.find("<p:nvPr").expect("end");
+        rest[..end].to_string()
+    };
+    assert!(locks_of("Aspect").contains(r#"<a:spLocks noChangeAspect="1"/>"#), "{}", locks_of("Aspect"));
+    assert!(!locks_of("Free").contains("noChangeAspect"));
+    assert!(locks_of("Pic").contains(r#"noChangeAspect="1""#));
+    assert!(!locks_of("Loose pic").contains("noChangeAspect"));
+    let q = turappt_pptx::import(&bytes).expect("import");
+    let s = &q.slides[0];
+    assert_eq!(find(s, "Aspect").lock_aspect, Some(true));
+    assert!(find(s, "Aspect").keeps_aspect() && !find(s, "Aspect").locked, "Lock aspect ratio isn't Lock");
+    assert_eq!(find(s, "Free").lock_aspect, None);
+    assert!(find(s, "Pic").keeps_aspect());
+    assert_eq!(find(s, "Loose pic").lock_aspect, Some(false));
+    assert!(!find(s, "Loose pic").keeps_aspect());
+}

@@ -3,8 +3,8 @@
 //! `format.textOutline`, `format.textEffects`).
 
 use craft::i18n::Word;
-use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
-use craft::ui::display::{Shade, Text};
+use craft::ui::choice::Segmented;
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::form::FieldDecimals;
 use craft::ui::runtime::env::UnitKind;
 use craft::ui::sections::Section;
@@ -17,6 +17,10 @@ use super::{TRANSPARENCY_DECIMALS, fill_transparency_to_apply, number, radios, s
 use crate::SlideApp;
 use crate::panels::color_row::color_row;
 use crate::panels::{cref_param, effect_presets, run};
+
+/// The text outline's dash types: the shape outline's.
+const TEXT_DASHES: &[(&str, &str)] =
+    &[("Solid", "solid"), ("Round dot", "sysDot"), ("Dash", "dash"), ("Dash dot", "dashDot"), ("Long dash", "lgDash")];
 
 /// The props of the shape's first run (its first paragraph's end props when it has no run).
 pub(crate) fn first_run_props(sh: &Shape) -> RunProps {
@@ -85,6 +89,14 @@ pub(super) fn fill_and_outline(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
         if let Some(width) = number(ui, "Width", line.width.unwrap_or(0.75), 0.25, UnitKind::Points) {
             run(app, "format.textOutline", json!({"width": width.max(0.0)}));
         }
+        let dash = match &line.dash {
+            Some(turappt_model::style::Dash::Preset { name }) => name.as_str(),
+            Some(turappt_model::style::Dash::Custom { .. }) => "",
+            None => "solid",
+        };
+        if let Some(dash) = super::select(ui, "Dash type", dash, TEXT_DASHES) {
+            run(app, "format.textOutline", json!({"dash": dash}));
+        }
     });
 }
 
@@ -140,5 +152,48 @@ pub(super) fn effects(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
             }
         }
     });
-    Text::new(Word::plain(tl!("Reflection, soft edges and 3-D on text are not drawn yet."))).shade(Shade::Muted).show(ui);
+    Section::fixed(Word::plain(tl!("Reflection"))).id_salt((sh.id.0, "text-reflection")).show(ui, |ui, _| {
+        let entries = [
+            Entry::new("none", Word::plain("None")),
+            Entry::new("tight", Word::plain("Tight")),
+            Entry::new("half", Word::plain("Half")),
+            Entry::new("full", Word::plain("Full")),
+        ];
+        let current = match props.reflection.as_ref().map(|reflection| reflection.end_pos) {
+            None => "none",
+            Some(0.35) => "tight",
+            Some(0.55) => "half",
+            Some(0.9) => "full",
+            Some(_) => "",
+        };
+        if let Some(value) = Segmented::new(Word::plain("Text reflection"), Bind::given(current), &entries).show(ui).events.committed() {
+            run(app, "format.textEffects", json!({"reflection": value}));
+        }
+        let Some(reflection) = &props.reflection else { return };
+        for (label, value, range, unit, key, scale) in [
+            ("Transparency", (1.0 - reflection.start_alpha) * 100.0, 0.0..=100.0, UnitKind::Percent, "transparency", 0.01),
+            ("Size", reflection.end_pos * 100.0, 0.0..=100.0, UnitKind::Percent, "size", 0.01),
+            ("Distance", reflection.dist, 0.0..=100.0, UnitKind::Points, "dist", 1.0),
+            ("Blur", reflection.blur, 0.0..=100.0, UnitKind::Points, "blur", 1.0),
+        ] {
+            if let Some(shown) = slider(ui, label, value, range, unit, FieldDecimals::Fixed(0))
+                && (shown - value).abs() > 0.01
+            {
+                run(app, "format.textEffects", json!({"reflectionProps": {key: shown * scale}}));
+            }
+        }
+    });
+    Section::fixed(Word::plain(tl!("Soft Edges"))).id_salt((sh.id.0, "text-soft-edges")).show(ui, |ui, _| {
+        let radius = props.soft_edge.unwrap_or(0.0);
+        if let Some(value) = effect_presets::soft_edge_row(ui, radius) {
+            run(app, "format.textEffects", json!({"softEdges": value}));
+        }
+        if let Some(value) = slider(ui, "Size", radius, 0.0..=50.0, UnitKind::Points, FieldDecimals::Fixed(0))
+            && (value - radius).abs() > 0.01
+        {
+            run(app, "format.textEffects", json!({"softEdges": value}));
+        }
+    });
+    let raw = sh.text.as_ref().and_then(|text| text.body.raw3d.as_deref()).filter(|raw| raw.contains("scene3d") || raw.contains("sp3d"));
+    super::effects::three_d_options(app, ui, super::effects::ThreeD::Text, sh, raw);
 }

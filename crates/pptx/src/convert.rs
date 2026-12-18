@@ -1330,6 +1330,11 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
         category_levels: c.category_levels.clone(),
         inclusive_quartiles: c.inclusive_quartiles,
         up_down_bars: c.up_down_bars,
+        hi_low_lines: c.hi_low_lines,
+        drop_lines: c.drop_lines,
+        label_pos: c.label_pos.clone(),
+        label_callout: c.label_callout,
+        data_range: c.data_range.clone(),
         bin_count: c.bin_count,
         bin_size: c.bin_size,
         data_table: c.data_table.map(|t| cd_chart::ChartDataTable {
@@ -1429,6 +1434,11 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
         category_levels: c.category_levels,
         inclusive_quartiles: c.inclusive_quartiles,
         up_down_bars: c.up_down_bars,
+        hi_low_lines: c.hi_low_lines,
+        drop_lines: c.drop_lines,
+        label_pos: c.label_pos,
+        label_callout: c.label_callout,
+        data_range: c.data_range,
         bin_count: c.bin_count,
         bin_size: c.bin_size,
         raw: c.raw,
@@ -1573,6 +1583,23 @@ fn text_build_to(b: dm_anim::TextBuild) -> cp_anim::TextBuild {
         dm_anim::TextBuild::ByParagraph => cp_anim::TextBuild::ByParagraph,
         dm_anim::TextBuild::ByWord => cp_anim::TextBuild::ByWord,
         dm_anim::TextBuild::ByLetter => cp_anim::TextBuild::ByLetter,
+        dm_anim::TextBuild::AllAtOnce => cp_anim::TextBuild::AllAtOnce,
+    }
+}
+
+fn text_unit_to(u: dm_anim::TextUnit) -> cp_anim::TextUnit {
+    match u {
+        dm_anim::TextUnit::All => cp_anim::TextUnit::All,
+        dm_anim::TextUnit::Word => cp_anim::TextUnit::Word,
+        dm_anim::TextUnit::Letter => cp_anim::TextUnit::Letter,
+    }
+}
+
+fn text_unit_from(u: cp_anim::TextUnit) -> dm_anim::TextUnit {
+    match u {
+        cp_anim::TextUnit::All => dm_anim::TextUnit::All,
+        cp_anim::TextUnit::Word => dm_anim::TextUnit::Word,
+        cp_anim::TextUnit::Letter => dm_anim::TextUnit::Letter,
     }
 }
 
@@ -1582,6 +1609,7 @@ fn text_build_from(b: cp_anim::TextBuild) -> dm_anim::TextBuild {
         cp_anim::TextBuild::ByParagraph => dm_anim::TextBuild::ByParagraph,
         cp_anim::TextBuild::ByWord => dm_anim::TextBuild::ByWord,
         cp_anim::TextBuild::ByLetter => dm_anim::TextBuild::ByLetter,
+        cp_anim::TextBuild::AllAtOnce => dm_anim::TextBuild::AllAtOnce,
     }
 }
 
@@ -1610,6 +1638,9 @@ fn animation_to(a: &dm_anim::Animation) -> cp_anim::Animation {
         smooth_end: a.smooth_end,
         bounce_end: a.bounce_end,
         auto_reverse: a.auto_reverse,
+        text_unit: text_unit_to(a.text_unit),
+        text_unit_delay: a.text_unit_delay,
+        text_unit_delay_ms: a.text_unit_delay_ms,
     }
 }
 
@@ -1638,6 +1669,9 @@ fn animation_from(a: cp_anim::Animation) -> dm_anim::Animation {
         smooth_end: a.smooth_end,
         bounce_end: a.bounce_end,
         auto_reverse: a.auto_reverse,
+        text_unit: text_unit_from(a.text_unit),
+        text_unit_delay: a.text_unit_delay,
+        text_unit_delay_ms: a.text_unit_delay_ms,
     }
 }
 
@@ -1886,6 +1920,7 @@ fn shape_to(s: &turappt_model::Shape) -> craft_pptx::Shape {
         text: s.text.as_ref().map(text_body_to),
         hidden: s.hidden,
         locked: s.locked,
+        lock_aspect: s.lock_aspect,
         text_box: s.text_box,
         descr: s.descr.clone(),
         title: s.title.clone(),
@@ -1919,6 +1954,7 @@ fn shape_from(s: craft_pptx::Shape) -> turappt_model::Shape {
         text: s.text.map(text_body_from),
         hidden: s.hidden,
         locked: s.locked,
+        lock_aspect: s.lock_aspect,
         text_box: s.text_box,
         descr: s.descr,
         title: s.title,

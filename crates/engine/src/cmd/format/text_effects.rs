@@ -53,9 +53,16 @@ pub(super) fn text_outline(s: &mut Session, p: &Value) -> Result<Value> {
     let c = color_param(p, "color");
     let width = f64_param(p, "width").map(|w| w.clamp(0.0, 1584.0));
     let transparency = transparency_param("format.textOutline", p, "transparency")?;
+    let dash = match str_param(p, "dash") {
+        None => None,
+        Some(d) if turappt_model::style::Dash::PRESETS.contains(&d) => {
+            Some((d != "solid").then(|| turappt_model::style::Dash::Preset { name: d.to_string() }))
+        }
+        Some(d) => return Err(bad("format.textOutline", format!("unknown dash `{d}`"))),
+    };
     let remove = p.get("none").and_then(Value::as_bool) == Some(true)
         || p.get("color").is_some_and(Value::is_null)
-        || c.is_none() && width.is_none() && transparency.is_none();
+        || c.is_none() && width.is_none() && transparency.is_none() && dash.is_none();
     format_run(s, &move |r| {
         if remove {
             r.outline = None;
@@ -72,6 +79,9 @@ pub(super) fn text_outline(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(w) = width {
             line.width = Some(w);
+        }
+        if let Some(d) = &dash {
+            line.dash.clone_from(d);
         }
         if let Some(t) = transparency
             && let Some(turappt_model::Fill::Solid { color }) = &mut line.fill
@@ -99,13 +109,37 @@ pub(super) fn text_fill(s: &mut Session, p: &Value) -> Result<Value> {
     format_run(s, &move |r| r.fill = Some(fill.clone()))
 }
 
-/// Format Shape › Text Options › Text Effects: the text's outer shadow and glow (the two text
-/// effects the renderer draws).
+/// Format Shape › Text Options › Text Effects: the text's outer shadow, glow, reflection and soft
+/// edges.
 pub(super) fn text_effects(s: &mut Session, p: &Value) -> Result<Value> {
     let id = "format.textEffects";
-    let keys = ["shadow", "shadowProps", "glow", "glowProps", "reset"];
+    let keys = ["shadow", "shadowProps", "glow", "glowProps", "reflection", "reflectionProps", "softEdges", "reset"];
     if !keys.iter().any(|k| p.get(*k).is_some()) {
-        return Err(bad(id, "give `shadow`, `shadowProps`, `glow`, `glowProps` or `reset`"));
+        return Err(bad(id, "give `shadow`, `shadowProps`, `glow`, `glowProps`, `reflection`, `reflectionProps`, `softEdges` or `reset`"));
+    }
+    let reflection = match p.get("reflection") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(v)) => Some(match v.as_str() {
+            "none" => None,
+            "tight" => Some(text_reflection(0.35, 0.0)),
+            "half" => Some(text_reflection(0.55, 4.0)),
+            "full" => Some(text_reflection(0.9, 4.0)),
+            other => return Err(bad(id, format!("`reflection` {other} isn't none, tight, half or full"))),
+        }),
+        Some(v) => return Err(bad(id, format!("`reflection` {v} isn't none, tight, half or full"))),
+    };
+    let soft_edges = match p.get("softEdges") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_f64().filter(|r| r.is_finite()) {
+            Some(r) => Some((r > 0.0).then(|| r.min(100.0))),
+            None => return Err(bad(id, "`softEdges` is a size in points or null")),
+        },
+    };
+    let refl_props = p.get("reflectionProps").filter(|v| v.is_object()).cloned();
+    if let Some(props) = &refl_props {
+        transparency_param(id, props, "transparency")?;
     }
     let reset = p.get("reset").and_then(Value::as_bool) == Some(true);
     let shadow = match p.get("shadow") {
@@ -135,6 +169,30 @@ pub(super) fn text_effects(s: &mut Session, p: &Value) -> Result<Value> {
         if reset {
             r.shadow = None;
             r.glow = None;
+            r.reflection = None;
+            r.soft_edge = None;
+        }
+        if let Some(x) = &reflection {
+            r.reflection.clone_from(x);
+        }
+        if let Some(x) = soft_edges {
+            r.soft_edge = x;
+        }
+        if let Some(v) = &refl_props {
+            let mut x = r.reflection.clone().unwrap_or_else(|| text_reflection(0.55, 4.0));
+            if let Some(t) = num(v, "transparency") {
+                x.start_alpha = (1.0 - t).clamp(0.0, 1.0);
+            }
+            if let Some(z) = num(v, "size") {
+                x.end_pos = z.clamp(0.0, 1.0);
+            }
+            if let Some(d) = num(v, "dist") {
+                x.dist = d.clamp(0.0, 100.0);
+            }
+            if let Some(b) = num(v, "blur") {
+                x.blur = b.clamp(0.0, 100.0);
+            }
+            r.reflection = Some(x);
         }
         if let Some(sh) = &shadow {
             r.shadow.clone_from(sh);
@@ -177,6 +235,42 @@ pub(super) fn text_effects(s: &mut Session, p: &Value) -> Result<Value> {
             r.glow = (g.radius > 0.0).then_some(g);
         }
     })
+}
+
+/// A reflection variation for text: half transparent at the text, faded out after `size` of its
+/// height, `dist` points below it.
+fn text_reflection(size: f64, dist: f64) -> turappt_model::style::Reflection {
+    turappt_model::style::Reflection { blur: 0.5, start_alpha: 0.5, end_alpha: 0.0, end_pos: size, dist, ..Default::default() }
+}
+
+/// Text Effects ▸ 3-D Format and 3-D Rotation for the text (`a:bodyPr`'s `a:scene3d` and
+/// `a:sp3d`). Text with 3-D of its own is no longer kept flat; removing it keeps a Keep text flat.
+pub(super) fn text_3d(s: &mut Session, p: &Value) -> Result<Value> {
+    if !p.as_object().is_some_and(|o| !o.is_empty()) {
+        return Err(bad("format.text3d", "give a 3-D setting (camera, depth, bevelTop…) or `reset`"));
+    }
+    let p = p.clone();
+    format_body(s, &move |b| {
+        use crate::cmd::three_d::{Shape3d, keeps_text_flat};
+        let flat = keeps_text_flat(b.raw3d.as_deref());
+        let mut s3 = b.raw3d.as_deref().map(Shape3d::parse).unwrap_or_default();
+        if p.get("reset").and_then(Value::as_bool) == Some(true) {
+            s3 = Shape3d::default();
+        }
+        s3.apply(&p);
+        b.raw3d = s3.to_xml().or_else(|| flat.then(|| "<a:flatTx/>".to_string()));
+    })
+}
+
+/// Format Shape ▸ Text Box ▸ Do not rotate text (`a:bodyPr upright`).
+pub(super) fn upright(s: &mut Session, p: &Value) -> Result<Value> {
+    let on = match p.get("on") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("format.upright", "`on` must be true or false")),
+    };
+    // Off is the file format's default: leave the attribute out.
+    format_body(s, &move |b| b.upright = on.then_some(true))
 }
 
 /// Accent 1 at 60% transparency, PowerPoint's first glow variation.
@@ -295,3 +389,7 @@ pub(super) fn case(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(())
     })
 }
+
+#[cfg(test)]
+#[path = "text_effects_tests.rs"]
+mod tests;

@@ -357,7 +357,7 @@ fn series(w: &mut Writer, c: &Chart, s: &Series, i: usize, kind: ChartType, g: G
     }
     point_fills(w, s, g);
     if let Some(d) = s.data_labels {
-        data_labels(w, c, d);
+        data_labels(w, c, d, kind);
     }
     // After labels, before the category and value caches (ECMA-376 series content order).
     if matches!(g, Group::Bar | Group::Line | Group::Area | Group::Scatter) {
@@ -367,7 +367,8 @@ fn series(w: &mut Writer, c: &Chart, s: &Series, i: usize, kind: ChartType, g: G
     }
     let n = c.categories.len().max(s.values.len()).min(MAX_CACHE_POINTS);
     let last = n + 1;
-    if let Some(e) = &s.error_bars {
+    // Pie, doughnut, radar and stock series take no error bars (`c:errBars` is not in their schema).
+    if let Some(e) = s.error_bars.as_ref().filter(|_| matches!(g, Group::Bar | Group::Line | Group::Area | Group::Scatter | Group::Bubble)) {
         error_bars(w, e, g);
     }
     if matches!(g, Group::Scatter | Group::Bubble) {
@@ -461,24 +462,64 @@ fn trendline(w: &mut Writer, t: &Trendline) {
     w.close();
 }
 
-fn data_labels(w: &mut Writer, c: &Chart, show: bool) {
+/// The Office 2013 chart namespace (`c15`), where a data label's shape is kept.
+const NS_C15: &str = "http://schemas.microsoft.com/office/drawing/2012/chart";
+
+/// `c:dLbls` of a plot group or series of type `kind`: the values shown or not, at the chart's
+/// label position when the type takes it, and as callouts (category and value in a callout
+/// shape, PowerPoint's Data Callout).
+fn data_labels(w: &mut Writer, c: &Chart, show: bool, kind: ChartType) {
     w.open("c:dLbls", &[]);
+    let callout = show && c.label_callout;
+    if callout {
+        // A white box with a grey outline, as PowerPoint's Data Callout starts.
+        w.open("c:spPr", &[]);
+        w.open("a:solidFill", &[]);
+        w.tag("a:schemeClr").attr("val", "bg1").empty();
+        w.close();
+        w.open("a:ln", &[]);
+        w.open("a:solidFill", &[]);
+        w.tag("a:schemeClr").attr("val", "tx1").open();
+        w.tag("a:lumMod").attr("val", 25000).empty();
+        w.tag("a:lumOff").attr("val", 75000).empty();
+        w.close();
+        w.close();
+        w.close();
+        w.close();
+    }
     tx_pr(w, c);
+    if show && let Some(pos) = c.label_pos.as_deref().filter(|p| kind.label_positions().contains(p)) {
+        w.tag("c:dLblPos").attr("val", pos).empty();
+    }
     for (n, v) in [
         ("c:showLegendKey", false),
         ("c:showVal", show),
-        ("c:showCatName", false),
+        ("c:showCatName", callout),
         ("c:showSerName", false),
         ("c:showPercent", false),
         ("c:showBubbleSize", false),
     ] {
         w.tag(n).attr("val", if v { 1 } else { 0 }).empty();
     }
+    if callout {
+        w.open("c:extLst", &[]);
+        w.tag("c:ext").attr("uri", "{CE6537A1-D6FC-4f65-9D91-7224C49458BB}").attr("xmlns:c15", NS_C15).open();
+        w.open("c15:spPr", &[]);
+        w.tag("a:prstGeom").attr("prst", "wedgeRectCallout").open();
+        w.empty("a:avLst", &[]);
+        w.close();
+        w.close();
+        w.close();
+        w.close();
+    }
     w.close();
 }
 
 const AX_CAT: u32 = 50_001;
 const AX_VAL: u32 = 50_002;
+/// A combo chart's secondary axes.
+const AX_CAT2: u32 = 50_003;
+const AX_VAL2: u32 = 50_004;
 
 fn axes(w: &mut Writer, c: &Chart, g: Group) {
     let horizontal = c.kind.horizontal() && g == Group::Bar;
@@ -569,6 +610,59 @@ fn axes(w: &mut Writer, c: &Chart, g: Group) {
     w.tag("c:crossAx").attr("val", AX_CAT).empty();
     w.tag("c:crosses").attr("val", "autoZero").empty();
     w.tag("c:crossBetween").attr("val", if g == Group::Area || g == Group::Scatter { "midCat" } else { "between" }).empty();
+    if let Some(u) = c.y_major.filter(|v| v.is_finite() && *v > 0.0) {
+        w.tag("c:majorUnit").attr("val", fmt_num(u)).empty();
+    }
+    w.close();
+}
+
+/// A combo chart's secondary axes: a hidden category axis and the value axis on the right (on top
+/// of a bar chart), crossing at the categories' far end, as PowerPoint writes them.
+fn secondary_axes(w: &mut Writer, c: &Chart, horizontal: bool) {
+    w.open("c:catAx", &[]);
+    w.tag("c:axId").attr("val", AX_CAT2).empty();
+    w.open("c:scaling", &[]);
+    w.tag("c:orientation").attr("val", if c.cat_reversed { "maxMin" } else { "minMax" }).empty();
+    w.close();
+    w.tag("c:delete").attr("val", 1).empty();
+    w.tag("c:axPos").attr("val", if horizontal { "l" } else { "b" }).empty();
+    w.tag("c:majorTickMark").attr("val", "out").empty();
+    w.tag("c:minorTickMark").attr("val", "none").empty();
+    w.tag("c:tickLblPos").attr("val", "nextTo").empty();
+    w.tag("c:crossAx").attr("val", AX_VAL2).empty();
+    w.tag("c:crosses").attr("val", "autoZero").empty();
+    w.tag("c:auto").attr("val", 1).empty();
+    w.tag("c:lblAlgn").attr("val", "ctr").empty();
+    w.tag("c:lblOffset").attr("val", 100).empty();
+    w.tag("c:noMultiLvlLbl").attr("val", 0).empty();
+    w.close();
+    w.open("c:valAx", &[]);
+    w.tag("c:axId").attr("val", AX_VAL2).empty();
+    w.open("c:scaling", &[]);
+    w.tag("c:orientation").attr("val", "minMax").empty();
+    if let Some(m) = c.y2_max.filter(|v| v.is_finite()) {
+        w.tag("c:max").attr("val", fmt_num(m)).empty();
+    }
+    if let Some(m) = c.y2_min.filter(|v| v.is_finite()) {
+        w.tag("c:min").attr("val", fmt_num(m)).empty();
+    }
+    w.close();
+    w.tag("c:delete").attr("val", u8::from(c.y2_hidden)).empty();
+    w.tag("c:axPos").attr("val", if horizontal { "t" } else { "r" }).empty();
+    match c.y2_format.as_deref().filter(|f| !f.is_empty()) {
+        Some(f) => w.tag("c:numFmt").attr("formatCode", f).attr("sourceLinked", 0).empty(),
+        None => w.tag("c:numFmt").attr("formatCode", "General").attr("sourceLinked", 1).empty(),
+    }
+    w.tag("c:majorTickMark").attr("val", "out").empty();
+    w.tag("c:minorTickMark").attr("val", "none").empty();
+    w.tag("c:tickLblPos").attr("val", "nextTo").empty();
+    tx_pr(w, c);
+    w.tag("c:crossAx").attr("val", AX_CAT2).empty();
+    w.tag("c:crosses").attr("val", "max").empty();
+    w.tag("c:crossBetween").attr("val", "between").empty();
+    if let Some(u) = c.y2_major.filter(|v| v.is_finite() && *v > 0.0) {
+        w.tag("c:majorUnit").attr("val", fmt_num(u)).empty();
+    }
     w.close();
 }
 
@@ -590,7 +684,8 @@ fn series_points(c: &Chart, s: &Series, g: Group) -> usize {
     }
 }
 
-fn plot_group(w: &mut Writer, c: &Chart, kind: ChartType, list: &[(usize, &Series)]) {
+/// One plot group of `kind` holding the series in `list`, on the secondary axes when `secondary`.
+fn plot_group(w: &mut Writer, c: &Chart, kind: ChartType, list: &[(usize, &Series)], secondary: bool) {
     let g = group_of(kind);
     let grouping = if kind.percent() {
         "percentStacked"
@@ -642,7 +737,24 @@ fn plot_group(w: &mut Writer, c: &Chart, kind: ChartType, list: &[(usize, &Serie
         series(w, c, s, *i, kind, g);
     }
     if c.data_labels {
-        data_labels(w, c, true);
+        data_labels(w, c, true, kind);
+    }
+    // Drop lines, high-low lines and up/down bars, in the schema's order (after the labels).
+    if c.drop_lines && matches!(g, Group::Line | Group::Area) {
+        w.empty("c:dropLines", &[]);
+    }
+    if g == Group::Line {
+        if c.hi_low_lines {
+            w.empty("c:hiLowLines", &[]);
+        }
+        // Between the group's first and last series: a group of one has none.
+        if c.up_down_bars && list.len() >= 2 {
+            w.open("c:upDownBars", &[]);
+            w.tag("c:gapWidth").attr("val", 150).empty();
+            w.empty("c:upBars", &[]);
+            w.empty("c:downBars", &[]);
+            w.close();
+        }
     }
     match g {
         Group::Bar => {
@@ -679,8 +791,9 @@ fn plot_group(w: &mut Writer, c: &Chart, kind: ChartType, list: &[(usize, &Serie
         _ => {}
     }
     if !matches!(g, Group::Pie | Group::Doughnut) {
-        w.tag("c:axId").attr("val", AX_CAT).empty();
-        w.tag("c:axId").attr("val", AX_VAL).empty();
+        let (cat, val) = if secondary { (AX_CAT2, AX_VAL2) } else { (AX_CAT, AX_VAL) };
+        w.tag("c:axId").attr("val", cat).empty();
+        w.tag("c:axId").attr("val", val).empty();
     }
     w.close();
 }
@@ -763,10 +876,21 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
 /// with are dropped, as the workbook they pointed into is not written. `workbook_rel` is the
 /// relationship id of the embedded workbook package (`c:externalData`).
 pub fn chart_xml_with_workbook(c: &Chart, workbook_rel: &str) -> Vec<u8> {
+    chart_xml_with_workbook_at(c, workbook_rel, None)
+}
+
+/// [`chart_xml_with_workbook`] with the block's corner (the cell left of the first series name)
+/// at `corner` instead of `Sheet1!$A$1`: the series' formulas point into an embedded workbook
+/// whose cells were updated where the chart's data already was.
+pub fn chart_xml_with_workbook_at(c: &Chart, workbook_rel: &str, corner: Option<&super::range::SheetRange>) -> Vec<u8> {
     let mut c = c.clone();
-    for s in &mut c.series {
-        s.refs = Default::default();
+    let rows = c.series.iter().map(|s| s.values.len()).chain(std::iter::once(c.categories.len())).max().unwrap_or(0);
+    let a1 = super::range::SheetRange { sheet: "Sheet1".into(), c0: 0, r0: 0, c1: 0, r1: 0 };
+    let corner = corner.unwrap_or(&a1);
+    for (i, s) in c.series.iter_mut().enumerate() {
+        s.refs = super::range::series_formulas(corner, i, rows);
     }
+    c.data_range = None;
     build_chart(&c, Some(workbook_rel))
 }
 
@@ -798,29 +922,35 @@ fn build_chart(c: &Chart, workbook_rel: Option<&str>) -> Vec<u8> {
         k => k,
     };
     if c.kind == ChartType::Combo {
-        // One plot group per series type, sharing the axes.
-        let mut kinds: Vec<ChartType> = vec![];
-        for s in &c.series {
+        // One plot group per series type and value axis: the primary axes' groups, then those on
+        // the secondary axes.
+        let group_kind = |s: &Series| {
             let k = s.kind.unwrap_or(main);
-            let k = if matches!(group_of(k), Group::Pie | Group::Doughnut | Group::Scatter | Group::Bubble) { ChartType::Column } else { k };
-            if !kinds.contains(&k) {
-                kinds.push(k);
+            if matches!(group_of(k), Group::Pie | Group::Doughnut | Group::Scatter | Group::Bubble) { ChartType::Column } else { k }
+        };
+        let mut groups: Vec<(ChartType, bool)> = vec![];
+        for s in &c.series {
+            let key = (group_kind(s), s.secondary_axis);
+            if !groups.contains(&key) {
+                groups.push(key);
             }
         }
-        for k in kinds {
-            let list: Vec<(usize, &Series)> = indexed
-                .iter()
-                .filter(|(_, s)| {
-                    let sk = s.kind.unwrap_or(main);
-                    let sk =
-                        if matches!(group_of(sk), Group::Pie | Group::Doughnut | Group::Scatter | Group::Bubble) { ChartType::Column } else { sk };
-                    sk == k
-                })
-                .copied()
-                .collect();
-            plot_group(&mut w, c, k, &list);
+        // PowerPoint needs a primary group: a chart all on the secondary axis is written on the primary.
+        let any_primary = groups.iter().any(|(_, sec)| !sec);
+        groups.sort_by_key(|(_, sec)| *sec && any_primary);
+        for (k, sec) in &groups {
+            let list: Vec<(usize, &Series)> =
+                indexed.iter().filter(|(_, s)| group_kind(s) == *k && (s.secondary_axis && any_primary) == (*sec && any_primary)).copied().collect();
+            if list.is_empty() {
+                continue;
+            }
+            plot_group(&mut w, c, *k, &list, *sec && any_primary);
         }
         axes(&mut w, c, Group::Bar);
+        if any_primary && groups.iter().any(|(_, sec)| *sec) {
+            let horizontal = c.series.iter().any(|s| group_kind(s).horizontal());
+            secondary_axes(&mut w, c, horizontal);
+        }
     } else {
         if !matches!(
             c.kind,
@@ -845,7 +975,7 @@ fn build_chart(c: &Chart, workbook_rel: Option<&str>) -> Vec<u8> {
         ) {
             log::warn!("pptx: {} chart written as a column chart", c.kind.label());
         }
-        plot_group(&mut w, c, main, &indexed);
+        plot_group(&mut w, c, main, &indexed, false);
         let g = group_of(main);
         if !matches!(g, Group::Pie | Group::Doughnut) {
             axes(&mut w, c, g);
@@ -1096,12 +1226,17 @@ pub fn build_chartex(c: &Chart) -> Vec<u8> {
     }
     w.close();
     if !matches!(c.kind, ChartType::Treemap | ChartType::Sunburst | ChartType::RegionMap) {
-        w.tag("cx:axis").attr("id", "0").open();
+        // A deleted axis is kept, hidden (`hidden="1"`), as PowerPoint writes it.
+        fn axis(w: &mut Writer, id: &str, hidden: bool) {
+            let t = w.tag("cx:axis").attr("id", id);
+            if hidden { t.attr("hidden", 1).open() } else { t.open() }
+        }
+        axis(&mut w, "0", c.x_hidden);
         w.tag("cx:catScaling").attr("gapWidth", if matches!(c.kind, ChartType::Histogram | ChartType::Pareto) { "0" } else { "0.5" }).empty();
         w.empty("cx:tickLabels", &[]);
         w.close();
         if c.kind != ChartType::Funnel {
-            w.tag("cx:axis").attr("id", "1").open();
+            axis(&mut w, "1", c.y_hidden);
             w.empty("cx:valScaling", &[]);
             if c.gridlines {
                 w.empty("cx:majorGridlines", &[]);

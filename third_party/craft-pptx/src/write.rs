@@ -1,6 +1,7 @@
 //! PPTX export: [`Presentation`] → package.
 
 pub(crate) mod chart;
+mod chart_book;
 mod shapes;
 mod timing;
 
@@ -285,15 +286,19 @@ impl<'a> Exp<'a> {
         if preserved {
             self.pkg.xml_part(&name, CT_CHART, xml);
             chart::write_kept(&mut self.pkg, &name, c, &mut self.n_kept);
-        } else if let Some(book) = chart::chart_workbook(c) {
-            // An edited or new chart gets a workbook of its current data, so PowerPoint's Edit
-            // Data opens it; a workbook the chart was read with is stale and is not written.
+        } else if let Some((book, corner)) =
+            chart_book::updated_workbook(c).map(|(b, at)| (b, Some(at))).or_else(|| chart::chart_workbook(c).map(|b| (b, None)))
+        {
+            // An edited chart that came with a workbook keeps it, its data cells updated where
+            // they were (other sheets, formulas and formatting survive); an edited chart without
+            // one, or one that can't be updated, and a new chart get a workbook of their data, so
+            // PowerPoint's Edit Data opens it.
             self.n_book += 1;
             let book_name = format!("ppt/embeddings/Microsoft_Excel_Worksheet{}.xlsx", self.n_book);
             self.pkg.binary(&book_name, crate::mime_for(&book_name), book);
             let mut rels = RelsOut::default();
             let id = rels.add_new("package", &craft_opc::relative(&name, &book_name), false);
-            self.pkg.xml_part(&name, CT_CHART, chart::chart_xml_with_workbook(c, &id));
+            self.pkg.xml_part(&name, CT_CHART, chart::chart_xml_with_workbook_at(c, &id, corner.as_ref()));
             self.pkg.rels(&name, &rels);
         } else {
             self.pkg.xml_part(&name, CT_CHART, xml);

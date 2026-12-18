@@ -237,15 +237,44 @@ pub enum AnimStart {
     AfterPrevious,
 }
 
-/// Text build: as one object, all at once by paragraph, or by paragraph level.
+/// Effect Options › Sequence: the text animated as one object with its shape, every paragraph
+/// at once, or paragraph by paragraph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TextBuild {
     #[default]
     AsOne,
     ByParagraph,
+    /// Older documents only: read as [`TextBuild::AsOne`] animated [`TextUnit::Word`] by word
+    /// ([`Animation::sequence`], [`Animation::unit`]); nothing writes it now.
     ByWord,
+    /// Older documents only: read as [`TextBuild::AsOne`] animated by letter.
     ByLetter,
+    /// Every paragraph on its own, all starting together (`bldP build="p"`, later paragraphs With
+    /// Previous): the shape itself stays in place, as in a by-paragraph build.
+    AllAtOnce,
+}
+
+/// Effect dialog › Animate text: the whole text at once, word by word or letter by letter
+/// (PowerPoint's `p:iterate type="wd"` / `"lt"`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextUnit {
+    #[default]
+    All,
+    Word,
+    Letter,
+}
+
+/// PowerPoint's default delay between words or letters: 10% of the effect's duration.
+pub const DEFAULT_UNIT_DELAY: f64 = 0.1;
+
+fn is_all(u: &TextUnit) -> bool {
+    *u == TextUnit::All
+}
+
+fn is_default_unit_delay(d: &f64) -> bool {
+    (*d - DEFAULT_UNIT_DELAY).abs() < 1e-12
 }
 
 /// Most paragraphs a by-paragraph build animates separately; later ones follow the last of them.
@@ -288,6 +317,49 @@ pub fn paragraph_build_roles(text: &crate::text::TextBody) -> Vec<BuildRole> {
         .collect()
 }
 
+/// The text of a paragraph as the layout shapes it, character for character: its runs' text in
+/// order (a field run holds its value).
+pub fn paragraph_text(p: &crate::text::Paragraph) -> String {
+    p.runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+/// The word or letter each character of `text` belongs to, by character index, and how many
+/// there are: a word is a stretch between white space, a letter any character other than white
+/// space. White space belongs to none. [`TextUnit::All`] makes the whole text one unit.
+pub fn text_units(text: &str, unit: TextUnit) -> (Vec<Option<u32>>, usize) {
+    let mut out = Vec::with_capacity(text.len());
+    let mut n: u32 = 0;
+    let mut in_word = false;
+    for c in text.chars() {
+        let space = c.is_whitespace();
+        let id = match unit {
+            TextUnit::All => (!space).then_some(0),
+            TextUnit::Letter if space => None,
+            TextUnit::Letter => {
+                n = n.saturating_add(1);
+                Some(n - 1)
+            }
+            TextUnit::Word if space => {
+                in_word = false;
+                None
+            }
+            TextUnit::Word => {
+                if !in_word {
+                    n = n.saturating_add(1);
+                    in_word = true;
+                }
+                Some(n - 1)
+            }
+        };
+        out.push(id);
+    }
+    let count = match unit {
+        TextUnit::All => usize::from(out.iter().any(Option::is_some)),
+        _ => n as usize,
+    };
+    (out, count)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Animation {
@@ -324,6 +396,47 @@ pub struct Animation {
     pub smooth_end: f64,
     pub bounce_end: f64,
     pub auto_reverse: bool,
+    /// Animate text: all at once, by word or by letter.
+    #[serde(skip_serializing_if = "is_all")]
+    pub text_unit: TextUnit,
+    /// Delay between words or letters as a share of the duration (0.1 = 10%, PowerPoint's
+    /// `p:tmPct`).
+    #[serde(skip_serializing_if = "is_default_unit_delay")]
+    pub text_unit_delay: f64,
+    /// The delay in milliseconds instead (`p:tmAbs`), when the file gives it so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_unit_delay_ms: Option<u32>,
+}
+
+impl Animation {
+    /// Effect Options › Sequence, with an older document's by-word or by-letter build read as
+    /// one object.
+    pub fn sequence(&self) -> TextBuild {
+        match self.text_build {
+            TextBuild::ByWord | TextBuild::ByLetter => TextBuild::AsOne,
+            b => b,
+        }
+    }
+
+    /// Animate text, with an older document's by-word or by-letter build read as such.
+    pub fn unit(&self) -> TextUnit {
+        match (self.text_unit, self.text_build) {
+            (TextUnit::All, TextBuild::ByWord) => TextUnit::Word,
+            (TextUnit::All, TextBuild::ByLetter) => TextUnit::Letter,
+            (u, _) => u,
+        }
+    }
+
+    /// Seconds between one word's (or letter's) start and the next's.
+    pub fn unit_gap_secs(&self) -> f64 {
+        match self.text_unit_delay_ms {
+            Some(ms) => f64::from(ms) / 1000.0,
+            None => {
+                let pct = if self.text_unit_delay.is_finite() { self.text_unit_delay.clamp(0.0, 10.0) } else { DEFAULT_UNIT_DELAY };
+                pct * f64::from(self.duration_ms) / 1000.0
+            }
+        }
+    }
 }
 
 impl Default for Animation {
@@ -352,6 +465,9 @@ impl Default for Animation {
             smooth_end: 0.0,
             bounce_end: 0.0,
             auto_reverse: false,
+            text_unit: TextUnit::All,
+            text_unit_delay: DEFAULT_UNIT_DELAY,
+            text_unit_delay_ms: None,
         }
     }
 }
@@ -371,7 +487,7 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("wheel", "Wheel", AnimClass::Entrance, 21, 2000, &["1", "2", "3", "4", "8"]),
     ("randomBars", "Random Bars", AnimClass::Entrance, 14, 500, &["horz", "vert"]),
     ("grow", "Grow & Turn", AnimClass::Entrance, 31, 1000, &[]),
-    ("zoom", "Zoom", AnimClass::Entrance, 53, 500, &["in", "out"]),
+    ("zoom", "Zoom", AnimClass::Entrance, 53, 500, &["objectCenter", "slideCenter"]),
     ("swivel", "Swivel", AnimClass::Entrance, 45, 2000, &["horz", "vert"]),
     ("bounce", "Bounce", AnimClass::Entrance, 26, 2000, &[]),
     ("blinds", "Blinds", AnimClass::Entrance, 3, 500, &["horz", "vert"]),
@@ -400,6 +516,7 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("pinwheel", "Pinwheel", AnimClass::Entrance, 35, 2000, &[]),
     ("spiralIn", "Spiral In", AnimClass::Entrance, 15, 1000, &[]),
     ("whip", "Whip", AnimClass::Entrance, 41, 1250, &[]),
+    ("drop", "Drop", AnimClass::Entrance, 38, 1000, &[]),
     ("pulse", "Pulse", AnimClass::Emphasis, 26, 500, &[]),
     ("colorPulse", "Color Pulse", AnimClass::Emphasis, 27, 250, &[]),
     ("teeter", "Teeter", AnimClass::Emphasis, 32, 1000, &[]),
@@ -434,7 +551,7 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("wheelOut", "Wheel", AnimClass::Exit, 21, 2000, &["1", "2", "3", "4", "8"]),
     ("randomBarsOut", "Random Bars", AnimClass::Exit, 14, 500, &["horz", "vert"]),
     ("shrinkTurn", "Shrink & Turn", AnimClass::Exit, 31, 1000, &[]),
-    ("zoomOut", "Zoom", AnimClass::Exit, 53, 500, &["in", "out"]),
+    ("zoomOut", "Zoom", AnimClass::Exit, 53, 500, &["objectCenter", "slideCenter"]),
     ("swivelOut", "Swivel", AnimClass::Exit, 45, 2000, &["horz", "vert"]),
     ("bounceOut", "Bounce", AnimClass::Exit, 26, 2000, &[]),
     ("dissolveOut", "Dissolve Out", AnimClass::Exit, 9, 500, &[]),
@@ -462,6 +579,7 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("pinwheelOut", "Pinwheel", AnimClass::Exit, 35, 2000, &[]),
     ("spiralOut", "Spiral Out", AnimClass::Exit, 15, 1000, &[]),
     ("whipOut", "Whip", AnimClass::Exit, 41, 1250, &[]),
+    ("dropOut", "Drop", AnimClass::Exit, 38, 1000, &[]),
     ("lines", "Lines", AnimClass::Path, 42, 2000, &["down", "up", "right", "left"]),
     ("arcs", "Arcs", AnimClass::Path, 37, 2000, &["down", "up", "right", "left"]),
     ("turns", "Turns", AnimClass::Path, 50, 2000, &["down", "downRight", "up", "upRight"]),
@@ -509,6 +627,7 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("peanut", "Peanut", AnimClass::Path, 27, 2000, &[]),
     ("neutron", "Neutron", AnimClass::Path, 29, 2000, &[]),
     ("curvyLeft", "Curvy Left", AnimClass::Path, 48, 2000, &[]),
+    ("curvyRight", "Curvy Right", AnimClass::Path, 61, 2000, &[]),
     ("pointyStar", "Pointy Star", AnimClass::Path, 19, 2000, &[]),
     ("curvedX", "Curved X", AnimClass::Path, 21, 2000, &[]),
     ("curvyStar", "Curvy Star", AnimClass::Path, 23, 2000, &[]),
@@ -553,7 +672,7 @@ pub fn animation_category(effect: &str, class: AnimClass) -> &'static str {
             | "collapse" | "floatOut" | "shrinkTurn" | "sinkDown" | "spinnerOut" | "stretchy" => "Moderate",
             "basicSwivel" | "boomerang" | "bounce" | "credits" | "curveUp" | "flip" | "floatEffect" | "pinwheel" | "spiralIn" | "whip"
             | "basicSwivelOut" | "boomerangOut" | "bounceOut" | "creditsOut" | "curveDown" | "flipOut" | "floatEffectOut" | "pinwheelOut"
-            | "spiralOut" | "whipOut" => "Exciting",
+            | "spiralOut" | "whipOut" | "drop" | "dropOut" => "Exciting",
             _ => "Basic",
         },
     }
@@ -574,6 +693,11 @@ pub fn animation_amounts(effect: &str) -> &'static [(f64, &'static str)] {
 pub fn animation_takes_color(effect: &str) -> bool {
     matches!(effect, "fillColor" | "lineColor" | "fontColor" | "objectColor" | "colorPulse" | "brushColor" | "growWithColor")
 }
+
+/// The Animations gallery's Loops path, in slide fractions from the shape's position. Loops
+/// shares motion-path preset 61 with Curvy Right (we haven't seen what PowerPoint writes for the
+/// gallery's Loops), so a preset-61 path reads back as Loops only when it is this path.
+pub const LOOPS_PATH: &str = "M 0 0 C 0.1 -0.1 0.2 0.1 0.1 0.1 C 0 0.1 0.1 -0.1 0.25 0 E";
 
 /// The path of a Turns or Shapes motion path for one of its options, in slide fractions from the
 /// shape's position (`None` for other effects).
@@ -771,6 +895,7 @@ pub fn preset_path(effect: &str) -> Option<String> {
         "peanut" => polar(0.1, |a| 0.7 + 0.3 * (2.0 * a).cos().abs()),
         "neutron" => polar(0.1, |a| 0.35 + 0.65 * (3.0 * a).cos().abs()),
         "curvyLeft" => poly(64, false, |t| (-0.25 * t, 0.06 * (3.0 * PI * t).sin())),
+        "curvyRight" => poly(64, false, |t| (0.25 * t, 0.06 * (3.0 * PI * t).sin())),
         "pointyStar" => star(4, 0.12, 0.03),
         "curvedX" => poly(96, true, |t| {
             let a = TAU * t;
@@ -823,6 +948,31 @@ mod option_label_tests {
                 assert!(!transition_option_label(id, o).is_empty(), "{id}/{o}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod text_unit_tests {
+    use super::*;
+
+    #[test]
+    fn words_and_letters_skip_white_space() {
+        let (w, n) = text_units("Hi  there\u{b}you", TextUnit::Word);
+        assert_eq!(n, 3);
+        assert_eq!(w, vec![Some(0), Some(0), None, None, Some(1), Some(1), Some(1), Some(1), Some(1), None, Some(2), Some(2), Some(2)]);
+        let (l, n) = text_units("a b", TextUnit::Letter);
+        assert_eq!((l, n), (vec![Some(0), None, Some(1)], 2));
+        assert_eq!(text_units("  ", TextUnit::All).1, 0);
+    }
+
+    #[test]
+    fn older_by_word_builds_read_as_one_object_by_word() {
+        let a = Animation { text_build: TextBuild::ByWord, ..Default::default() };
+        assert_eq!((a.sequence(), a.unit()), (TextBuild::AsOne, TextUnit::Word));
+        let a = Animation { text_build: TextBuild::ByParagraph, text_unit: TextUnit::Letter, duration_ms: 2000, ..Default::default() };
+        assert_eq!((a.sequence(), a.unit()), (TextBuild::ByParagraph, TextUnit::Letter));
+        assert!((a.unit_gap_secs() - 0.2).abs() < 1e-9);
+        assert!((Animation { text_unit_delay_ms: Some(50), ..a }.unit_gap_secs() - 0.05).abs() < 1e-9);
     }
 }
 

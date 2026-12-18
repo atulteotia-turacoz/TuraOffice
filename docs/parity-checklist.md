@@ -2,7 +2,7 @@
 
 > **Generated:** 2026-10-14 (bullets/numbering remain D after empty-line marker review; summary by `cargo xtask parity`; rows re-scored by the 2026-10-14 community PR wave, duplicate Thesaurus, AutoCorrect, Artistic effects and Corrections rows folded; Preview in editor re-scored 2026-10-13; earlier rows re-scored 2026-10-10 against PowerPoint for Mac 16.113.4; video/animated GIF row re-scored 2026-10-11, #171) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
-> **Last updated:** 2026-12-18 · Charts: Edit chart data (a sheet with rows and series added and deleted, saved with a fresh embedded workbook) and Chart elements (Add Chart Element: axes, axis titles, title, labels, data table, gridlines, legend, trendline) move from P to D.
+> **Last updated:** 2026-12-18 · Charts: Chart elements gain data label places and callouts, error bars, drop and high-low lines and up/down bars, and Edit chart data updates the embedded workbook in place (both stay D). Earlier: Edit chart data (a sheet with rows and series added and deleted, saved with a fresh embedded workbook) and Chart elements (Add Chart Element: axes, axis titles, title, labels, data table, gridlines, legend, trendline) move from P to D.
 >
 > **Previously (2026-11-09):** Legacy `.ppt` import (#239): the row moves from M to P and lists what the import leaves out, as `docs/gaps.md` does. Files 76% → 78%.
 >
@@ -60,7 +60,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Application shell | Ribbon with Home/Insert/Draw/Design/Transitions/Animations/Slide Show/Review/View tabs | P0 | D |
 | Application shell | Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design) | P0 | P |
 | Application shell | Quick Access toolbar / title bar commands | P1 | D |
-| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands, with gallery submenus for themes, variants, layouts, shape and picture styles, WordArt, transitions and animations; no Zoom slide picker) | P1 | P |
+| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands, with gallery submenus for themes, variants, layouts, shape, picture, table and diagram styles, chart types, decorative text, transitions and animations, and Insert › Zoom's slide and section pickers; no Chart Style submenu) | P1 | P |
 | Application shell | Command palette / Tell me search | P1 | D |
 | Application shell | Keyboard shortcuts for every common command | P0 | D |
 | Application shell | Status bar (slide counter, notes, comments, views, zoom) | P0 | D |
@@ -187,8 +187,8 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Tables | Keyboard navigation between cells | P0 | D |
 | Charts | Insert chart (column, bar, line, area, pie, doughnut, scatter) | P0 | D |
 | Charts | Other chart types (radar, stock, combo, waterfall, funnel, treemap, sunburst, histogram, box) | P2 | P |
-| Charts | Edit chart data (sheet: rows, series, names, values; saved to the caches and a fresh embedded workbook; bubble sizes and treemap levels not in the sheet) | P0 | D |
-| Charts | Chart elements (title, legend, labels, axes, axis titles, gridlines, data table, trendline; no data label positions, error bars or up/down bars in the menu) | P1 | D |
+| Charts | Edit chart data (sheet: rows, series, names, values; saved to the caches and the embedded workbook, updated in place when its series run down columns, else a fresh one; bubble sizes and treemap levels not in the sheet) | P0 | D |
+| Charts | Chart elements (title, legend, labels with places and callouts, axes, axis titles, gridlines, data table, trendline, error bars, drop and high-low lines, up/down bars; label places chart-wide, not per series) | P1 | D |
 | Charts | Chart styles and colours | P2 | P |
 | SmartArt | Insert SmartArt (lists, processes, cycles, hierarchy) | P1 | P |
 | SmartArt | Text pane and layout switching | P2 | P |
@@ -216,7 +216,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Transitions | Transition sounds | P2 | D |
 | Transitions | Morph | P1 | D |
 | Animations | Entrance, emphasis, exit effects | P0 | D |
-| Animations | Motion paths (63 of PowerPoint's 64 presets, Curvy Right missing, and Custom Path; no edit points) | P1 | P |
+| Animations | Motion paths (PowerPoint's 64 presets and Custom Path; no edit points) | P1 | P |
 | Animations | Effect options, start (on click/with/after), duration, delay | P0 | D |
 | Animations | Animation pane (reorder, timing) | P0 | P |
 | Animations | By-paragraph text builds | P1 | D |

@@ -1,6 +1,6 @@
 # Transitions and animations: parity with PowerPoint
 
-> **Last reviewed:** 2026-10-14 · **Last updated:** 2026-12-18 · **Change:** major (165 of 168 gallery effects, non-rectangular reveals, Effect Options amounts and colours; previous: trivial, animation Effect Options translate stored codes into readable labels; previous: minor, going back in the show reverses the left slide's transition, #1531; previous: minor, Animation Pane ▸ Play From plays from the selected effect; previous: community PR wave 2026-10-14: interactive-deck triggers, canvas preview, the Animation Pane timeline, repeat and bounce end round-trip; duplicated rows and headers folded; previous: major, transitions measured frame by frame against PowerPoint for Windows' video export) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
+> **Last reviewed:** 2026-10-14 · **Last updated:** 2026-12-18 · **Change:** major (168 of 168 gallery effects with Drop and Curvy Right; text animated by word or letter and Sequence › All at Once; text colour and bold effects act on the letters; previous: major, 165 of 168 gallery effects, non-rectangular reveals, Effect Options amounts and colours; previous: trivial, animation Effect Options translate stored codes into readable labels; previous: minor, going back in the show reverses the left slide's transition, #1531; previous: minor, Animation Pane ▸ Play From plays from the selected effect; previous: community PR wave 2026-10-14: interactive-deck triggers, canvas preview, the Animation Pane timeline, repeat and bounce end round-trip; duplicated rows and headers folded; previous: major, transitions measured frame by frame against PowerPoint for Windows' video export) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
 Transitions and animations are what make a deck a presentation, and the part of PowerPoint people
 notice first when it's missing. Scores roll up into [target-app-parity.md](target-app-parity.md)
@@ -48,7 +48,7 @@ perspective-correct subdivided meshes.
 | Morph: `!!` name forcing, pictures, 3-D models, ink | yes | names partly; no 3-D or ink |
 | Frame-by-frame comparison with PowerPoint | | done (Windows, 2026-10-13); headless frames: `turappt-cli render-transition` |
 
-## Animations: 165 of 168 gallery effects
+## Animations: 168 of 168 gallery effects
 
 PowerPoint 365's More Effects lists 40 entrances, 24 emphases, 40 exits and 64 motion paths (plus
 Play, Pause and Stop for media). `crates/model/src/anim.rs` `ANIMATIONS` (and its twin in
@@ -59,13 +59,25 @@ group them.
 
 | Class | PowerPoint (More Effects) | TuraPPT | Missing |
 |---|---:|---:|---|
-| Entrance | 40 | 39 | Drop |
+| Entrance | 40 | 40 | none |
 | Emphasis | 24 | 24 | none |
-| Exit | 40 | 39 | Drop |
-| Motion paths | 64 presets + custom | 63 + Custom Path | Curvy Right (our gallery's Loops sits on its preset id, 61) |
+| Exit | 40 | 40 | none |
+| Motion paths | 64 presets + custom | 64 + Custom Path, plus our own Loops | none |
 | Media (Play, Pause, Stop) | 3 (+ Seek) | 3 | Seek, bookmarks as triggers |
 
-Added in the 2026-12-18 pass: Plus, Wedge, Basic Zoom (6 options), Center Revolve, Compress,
+Drop and Curvy Right (second 2026-12-18 pass). Drop falls in from a slide's height above, tilted
+−45°, swings through +45° and lands level with a small bounce; its exit tilts to 45° and falls a
+slide's height. Both are written with preset id 38 and these behaviours; the id comes from the
+behaviour of LibreOffice's effect tables (entrance 38 "falling in", exit 38 "swish"), not from a
+file saved by PowerPoint, so it is unverified. Files whose exit preset 38 was PowerPoint's legacy
+Swish now open as Drop › Out. Curvy Right is preset 61, a wave to the right. Our gallery's Loops
+was given preset 61 too, and PowerPoint's 64 paths leave it no id of its own: Loops is still
+written as preset 61, but with its own path, and preset 61 reads back as Loops only when its path
+is that path (`LOOPS_PATH`); any other path under 61 is Curvy Right
+(`preset_61_reads_as_loops_only_with_the_loops_path`). A PowerPoint user opening our Loops sees
+Curvy Right's name on a looping path.
+
+Added in the first 2026-12-18 pass: Plus, Wedge, Basic Zoom (6 options), Center Revolve, Compress,
 Stretch (5 options), Basic Swivel, Boomerang, Credits, Curve Up, Flip, Float, Pinwheel, Spiral In
 and Whip as entrances, with their exits (Collapse, Stretchy, Curve Down, Spiral Out and the
 mirrored rest); Complementary Color 2, Contrasting Color, Grow With Color, Shimmer, Blink, Bold
@@ -92,18 +104,38 @@ fades or rectangle wipes.
 Still approximate, and not measured against PowerPoint frame by frame (the transitions were;
 the effects have not been): PowerPoint's 3-D effects (Flip, Basic Swivel, Boomerang, Pinwheel,
 Swivel) are flat scales and turns; Strips is a diagonal wipe, not PowerPoint's saw-toothed edge;
-Brush Color, Font Color, Grow With Color and Bold Reveal tint or pulse the whole shape rather than
-recolouring or bolding its letters; Shimmer and Wave are whole-shape wobbles. Legacy effects that
+Bold Flash and Bold Reveal draw the letters with the fake-bold stroke, not the family's bold face
+(so the text does not reflow, which PowerPoint's does); Shimmer and Wave are whole-shape wobbles. Legacy effects that
 PowerPoint 365 no longer lists (Crawl In, Flash Once, Random Effects, Color Typewriter, Ease In,
 Fold, Glide, Light Speed, Magnify, Sling, Swish, Thread, Thin Line, Unfold, Zip, Change Font /
 Size / Style, Color Blend, Color Wave, Blast, Vertical Grow, Style Emphasis…) open as Fade or
 Pulse: their preset id is kept on save, their behaviours are rewritten as Fade/Pulse.
 
+Text colour effects: on a shape with text, Font Color, Brush Color and Grow With Color move each
+run's colour toward the effect's colour (a run keeps its own colour as the start), and Bold Flash
+and Bold Reveal make the letters bold; the shape's fill is left alone. Without text they still
+tint the shape. With Animate Text by word or letter they act word by word or letter by letter.
+
+Text animated by word or by letter (Effect Options › Animate Text, `animation.options
+{animateText: all|byWord|byLetter, textDelay: percent, textDelayMs: ms}`): each word or letter
+plays the effect on its own, the next starting the delay later (10% of the duration by default,
+as in PowerPoint), so a step lasts the duration plus the delays. Saved as PowerPoint's
+`p:iterate type="wd"|"lt"` with `p:tmPct` (or `p:tmAbs`) on the effect, and read back. Words are
+runs of non-blank characters, letters every non-blank character, counted per paragraph; with By
+Paragraph the paragraphs step and each plays word by word. The rest of the shape follows the
+first unit in and the last unit out. Limits: units are moved, faded, sized and turned about each
+letter's middle, but the effects' clips, masks (Wipe, Circle…) and motion paths still act on the
+paragraph or shape as a whole; WordArt-warped text, 3-D text and text reflections animate as a
+whole; field text (slide numbers, dates) is counted from the stored text, so a field's units can
+be off by the difference in length. Sequence › All at Once (`textBuild: allAtOnce`) plays every
+paragraph of the text at the same time, written as PowerPoint writes it (`bldP build="p"` with
+the paragraphs after the first With Previous) and read back as All at Once, not By Paragraph.
+
 | Animation feature | PowerPoint | TuraPPT |
 |---|---|---|
 | Start On Click / With Previous / After Previous, duration, delay | yes | yes |
-| Effect Options (direction, sequence by paragraph) | yes | yes; every gallery option has a readable label while retaining its stored code. Headed Direction / Spokes / Shape, Amount (Spin: Quarter, Half, Full, Two Spins; Grow/Shrink: Smaller, Larger, Huge with Both / Horizontal / Vertical; Transparency 25–100%), Color (theme accents and the ten standard colours for Fill, Line, Font, Object and Brush Color, Color Pulse and Grow With Color) and Sequence (As One Object, By Paragraph; shown for shapes with text). `animation.options {amount, color}`; amounts and Grow/Shrink's direction now read back from PPTX. Missing: Sequence › All at Once, More Colors…, Zoom's Object Center / Slide Center (stored as In/Out) |
-| Effect dialog: sound, after-animation dim/hide, animate text by word/letter, smooth start/end, bounce end, repeat, rewind | yes | partly; repeat, bounce end and rewind round-trip |
+| Effect Options (direction, sequence by paragraph) | yes | yes; every gallery option has a readable label while retaining its stored code, translated through the catalog with the effect names. Headed Direction / Spokes / Shape / Vanishing Point, Amount (Spin: Quarter, Half, Full, Two Spins; Grow/Shrink: Smaller, Larger, Huge with Both / Horizontal / Vertical; Transparency 25–100%), Color (theme accents and the ten standard colours for Fill, Line, Font, Object and Brush Color, Color Pulse and Grow With Color), Sequence (As One Object, All at Once, By Paragraph; shown for shapes with text) and Animate Text (All at Once, By Word, By Letter). Zoom's Vanishing Point is Object Center / Slide Center (subtypes 16 / 528, taken from Basic Zoom's codes, not checked against a PowerPoint file; older files' In/Out still play). `animation.options {amount, color, textBuild, animateText, textDelay}`. Missing: More Colors… |
+| Effect dialog: sound, after-animation dim/hide, animate text by word/letter, smooth start/end, bounce end, repeat, rewind | yes | partly; animate text by word/letter and its delay (through Effect Options and `animation.options`, there is no Effect dialog), repeat, bounce end and rewind round-trip |
 | By-paragraph text builds, sub-bullets follow parents | yes | yes; builds edited in PowerPoint (own start per paragraph, other effects in between, by 2nd-level paragraphs) import as one effect per paragraph and keep their clicks (#844) |
 | Triggers (on click of a shape) | yes | yes; played in the show: a step per click, the sequence starts over after its last step, a click completes a playing step. Separate click steps, mixed starts and paragraph builds survive PPTX save (`trigger_steps.rs`) |
 | Triggers on a media bookmark | yes | no |
@@ -121,7 +153,7 @@ Pulse: their preset id is kept on save, their behaviours are rewritten as Fade/P
 | Work | Hours |
 |---|---|
 | Effect dialog depth | 3–5 |
-| Drop and Curvy Right; 3-D and letter-level fidelity of the effects above; Sequence › All at Once; frame comparison with PowerPoint | 3–5 |
+| Check Drop's preset id and Zoom's Vanishing Point subtypes against files saved by PowerPoint; per-letter clips, masks and paths; 3-D fidelity of the effects above; frame comparison with PowerPoint | 3–5 |
 | Transition sounds: the rest of PowerPoint's built-in list (Applause, Arrow, Bomb…) | 1 |
 | Morph across pictures, `!!` names | 2–4 |
 | Cloth, paper and particle transitions as real meshes (Curtains, Peel Off, Page Curl, Airplane, Origami, Vortex, Shred, Honeycomb) | 4–8 |
@@ -131,6 +163,7 @@ Pulse: their preset id is kept on save, their behaviours are rewritten as Fade/P
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | major | 168 of 168: Drop (entrance and exit, preset 38, unverified) and Curvy Right (preset 61; Loops keeps 61 and is told apart by its path). Animate Text by word or letter with its delay (`p:iterate`), Sequence › All at Once (`bldP build="p"`, later paragraphs With Previous), Zoom's Object Center / Slide Center, Font/Brush Color, Grow With Color, Bold Flash and Bold Reveal on the letters; effect names and options through `tl!` |
 | 2026-12-18 | major | Effects 64 → 165 of PowerPoint 365's 168 (Drop ×2 and Curvy Right missing), grouped Basic/Subtle/Moderate/Exciting in Add Animation and the gallery; non-rectangular reveals drawn as such; Lines/Arcs/Turns/Shapes written with PowerPoint's per-direction preset ids; Effect Options gain Amount and Color; per-effect PPTX round-trip test |
 | 2026-10-30 | trivial | Animation Effect Options show readable, effect-aware labels for all gallery option codes; stored values and command parameters stay unchanged |
 | 2026-10-29 | minor | Going back in the show plays the transition of the slide being left, reversed, instead of the previous slide's entrance transition (#1531); new row in the transition features. Scores unchanged |

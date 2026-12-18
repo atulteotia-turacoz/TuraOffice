@@ -31,7 +31,8 @@ struct SizeSpec {
     pub(crate) rot: Option<f64>,
     scale_w: Option<f64>,
     scale_h: Option<f64>,
-    lock: bool,
+    /// `None`: each shape's own Lock aspect ratio.
+    lock: Option<bool>,
 }
 
 impl SizeSpec {
@@ -67,8 +68,8 @@ fn in_range(v: Option<f64>, key: &str, lo: f64, hi: f64) -> Result<Option<f64>> 
 
 fn size_spec(p: &Value) -> Result<SizeSpec> {
     let lock = match p.get("lockAspect") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(bad(SIZE_POS, "`lockAspect` must be true or false")),
     };
     Ok(SizeSpec {
@@ -88,8 +89,9 @@ fn norm_deg(r: f64) -> f64 {
     if r < 0.0 { r + 360.0 } else { r }
 }
 
-/// Width wins when both sides are set with the aspect locked, matching `shape.resize`.
-fn apply_size(x: &mut turappt_geom::Xfrm, spec: SizeSpec) {
+/// Width wins when both sides are set with the aspect locked, matching `shape.resize`. `locked`:
+/// the shape's own Lock aspect ratio, used when the call doesn't say.
+fn apply_size(x: &mut turappt_geom::Xfrm, spec: SizeSpec, locked: bool) {
     let ar = if x.h > 0.0 { x.w / x.h } else { 1.0 };
     let mut nw = x.w;
     let mut nh = x.h;
@@ -105,7 +107,7 @@ fn apply_size(x: &mut turappt_geom::Xfrm, spec: SizeSpec) {
     if let Some(h) = spec.h {
         nh = h;
     }
-    if spec.lock && (spec.width_set() || spec.height_set()) {
+    if spec.lock.unwrap_or(locked) && (spec.width_set() || spec.height_set()) {
         if spec.width_set() {
             nh = if ar > 0.0 { nw / ar } else { nh };
         } else {
@@ -128,16 +130,16 @@ fn apply_size(x: &mut turappt_geom::Xfrm, spec: SizeSpec) {
 pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
     let spec = size_spec(p)?;
     if !spec.any() {
-        let (x, y, w, h, rot) = {
+        let (x, y, w, h, rot, lock) = {
             let st = s.doc()?;
             let id = targets(s, p)?.first().copied().ok_or_else(|| bad(SIZE_POS, "nothing selected"))?;
             let sh = st.shape(id).ok_or_else(|| bad(SIZE_POS, "no such shape"))?;
             let x = xfrm_of(&st.doc, &st.selection, sh);
-            (x.x, x.y, x.w, x.h, x.rot)
+            (x.x, x.y, x.w, x.h, x.rot, sh.keeps_aspect())
         };
         s.ui_requests.push(crate::UiRequest::Dialog {
             id: "sizePosition".into(),
-            params: json!({"x": x, "y": y, "w": w, "h": h, "rot": rot, "scaleW": 100.0, "scaleH": 100.0, "lockAspect": false}),
+            params: json!({"x": x, "y": y, "w": w, "h": h, "rot": rot, "scaleW": 100.0, "scaleH": 100.0, "lockAspect": lock}),
         });
         return Ok(Value::Null);
     }
@@ -152,7 +154,7 @@ pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
             st.shape(*id).is_some_and(|sh| {
                 let mut x = xfrm_of(&st.doc, &st.selection, sh);
                 let before = x;
-                apply_size(&mut x, spec);
+                apply_size(&mut x, spec, sh.keeps_aspect());
                 x != before
             })
         })
@@ -161,8 +163,9 @@ pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(Value::Null);
     }
     edit_geometry(s, p, SIZE_POS, |sh| {
+        let locked = sh.keeps_aspect();
         if let Some(x) = sh.xfrm.as_mut() {
-            apply_size(x, spec);
+            apply_size(x, spec, locked);
         }
         Ok(())
     })
@@ -331,5 +334,83 @@ mod size_position_tests {
         s.execute("edit.select", &json!({"ids": []})).unwrap();
         let err = s.execute("shape.sizePosition", &json!({})).unwrap_err();
         assert!(err.to_string().contains("nothing selected"), "{err}");
+    }
+
+    /// Lock aspect ratio is saved on the shape: a width alone, a corner drag and the size dialog's
+    /// seed all keep the proportions, and the lock is undoable.
+    #[test]
+    fn lock_aspect_ratio_is_saved_on_the_shape_and_honoured_when_resizing() {
+        use crate::{Mods, PointerEvent, PointerKind};
+        let (mut s, id) = deck();
+        let shape = |s: &Session| s.doc().unwrap().shape(turappt_model::ShapeId(id)).unwrap().clone();
+        assert!(!shape(&s).keeps_aspect(), "a drawn shape starts unlocked");
+        s.execute("shape.resize", &json!({"w": 300.0})).unwrap();
+        assert_eq!(geom(&mut s, id), (40.0, 50.0, 300.0, 100.0, 0.0), "unlocked: only the width changes");
+        s.execute("shape.lockAspect", &json!({"on": true})).unwrap();
+        assert_eq!(shape(&s).lock_aspect, Some(true));
+        assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label, "Lock Aspect Ratio");
+        // A width alone, with no `lockAspect`, follows the shape's lock.
+        s.execute("shape.resize", &json!({"w": 150.0})).unwrap();
+        assert_eq!(geom(&mut s, id), (40.0, 50.0, 150.0, 50.0, 0.0));
+        s.execute("shape.sizePosition", &json!({"h": 100.0})).unwrap();
+        assert_eq!(geom(&mut s, id), (40.0, 50.0, 300.0, 100.0, 0.0));
+        // The dialog opens with the shape's lock ticked.
+        s.execute("shape.sizePosition", &json!({})).unwrap();
+        match s.ui_requests.last().unwrap() {
+            crate::UiRequest::Dialog { params, .. } => assert_eq!(params["lockAspect"], true),
+            other => panic!("expected a dialog, got {other:?}"),
+        }
+        // Dragging the bottom-right corner keeps the 3:1 proportions.
+        s.prefs.smart_guides = false;
+        s.prefs.snap_to_grid = false;
+        let ev = |kind, x: f64, y: f64| PointerEvent { kind, x, y, mods: Mods::default(), tol: 3.0, pressure: None };
+        s.pointer(ev(PointerKind::Down, 340.0, 150.0)).unwrap();
+        s.pointer(ev(PointerKind::Drag, 400.0, 150.0)).unwrap();
+        s.pointer(ev(PointerKind::Drag, 640.0, 160.0)).unwrap();
+        s.pointer(ev(PointerKind::Up, 640.0, 160.0)).unwrap();
+        let (_, _, w, h, _) = geom(&mut s, id);
+        assert!(w > 300.0 && (w / h - 3.0).abs() < 1e-6, "locked corner drag keeps 3:1, got {w} x {h}");
+        // Toggling without `on` unlocks; undo brings the lock back.
+        s.execute("shape.lockAspect", &json!({})).unwrap();
+        assert_eq!(shape(&s).lock_aspect, Some(false));
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(shape(&s).lock_aspect, Some(true));
+        assert!(s.execute("shape.lockAspect", &json!({"on": "yes"})).is_err());
+    }
+
+    /// A PNG `w` × `h` pixels at 96 dpi.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// Pictures keep their aspect by default; Size ▸ Reset puts one back at its original size, and
+    /// a crop shrinks that original to the part shown.
+    #[test]
+    fn pictures_lock_their_aspect_and_reset_to_their_original_size() {
+        let (mut s, _) = deck();
+        let data = crate::cmd::base64_encode(&png(80, 40));
+        let id = s.execute("insert.picture", &json!({"data": data, "name": "a.png", "rect": [10.0, 20.0, 300.0, 100.0]})).unwrap()["id"]
+            .as_u64()
+            .unwrap() as u32;
+        let shape = |s: &Session| s.doc().unwrap().shape(turappt_model::ShapeId(id)).unwrap().clone();
+        assert!(shape(&s).keeps_aspect() && shape(&s).lock_aspect.is_none(), "a picture is locked by its kind");
+        let original = |s: &Session| crate::cmd::shape::picture_original_size(&s.doc().unwrap().doc, &shape(s));
+        assert_eq!(original(&s), Some((60.0, 30.0)), "80 x 40 px at 96 dpi");
+        s.execute("shape.rotate", &json!({"deg": 30.0})).unwrap();
+        s.execute("picture.resetSize", &json!({})).unwrap();
+        let (x, y, w, h, rot) = geom(&mut s, id);
+        assert_eq!((w, h, rot), (60.0, 30.0, 0.0));
+        assert_eq!((x, y), (10.0, 20.0), "the top-left corner stays");
+        s.execute("picture.crop", &json!({"right": 0.5})).unwrap();
+        assert_eq!(original(&s), Some((30.0, 30.0)), "half of it is shown");
+        // Unlocked, a width alone leaves the height.
+        s.execute("shape.lockAspect", &json!({"on": false})).unwrap();
+        s.execute("shape.resize", &json!({"w": 90.0})).unwrap();
+        assert_eq!(geom(&mut s, id).3, 30.0);
+        // Not a picture: nothing to reset.
+        let (mut t, _) = deck();
+        assert!(t.execute("picture.resetSize", &json!({})).is_err());
     }
 }

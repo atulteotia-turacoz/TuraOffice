@@ -129,7 +129,7 @@ pub fn text_frame(st: &DocState, t: &TextSel) -> Option<(turappt_text::TextLayou
     let x = xfrm_of(&st.doc, &st.selection, sh);
     let tr = turappt_render::shape_geometry(sh, x.w, x.h).text_rect;
     let l = lay(sh, body, tr);
-    let m = turappt_render::text_transform(x.affine(), tr, l.rotation);
+    let m = turappt_render::text_transform(turappt_render::text_xfrm(&x, sh).affine(), tr, l.rotation);
     Some((l, m))
 }
 
@@ -175,7 +175,7 @@ pub fn caret_line(st: &DocState, t: &TextSel) -> Option<(turappt_geom::Point, tu
     // After End on a wrapped line the caret is drawn at that line's end.
     let aff = if t.at_line_end() { turappt_text::Affinity::Upstream } else { turappt_text::Affinity::Downstream };
     let (cx, top, bot) = l.caret_drawn(turappt_text::Pos { para: t.caret.0, ch: t.caret.1 }, aff)?;
-    let m = turappt_render::text_transform(x.affine(), geo.text_rect, l.rotation);
+    let m = turappt_render::text_transform(turappt_render::text_xfrm(&x, sh).affine(), geo.text_rect, l.rotation);
     Some((m * turappt_geom::Point::new(cx, top), m * turappt_geom::Point::new(cx, bot)))
 }
 

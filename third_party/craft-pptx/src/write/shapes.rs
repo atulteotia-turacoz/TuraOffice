@@ -185,8 +185,10 @@ fn nv_pr(w: &mut Writer, x: &mut Exp, o: &mut Out, s: &Shape) {
 
 /// Locking attributes. Lock writes the full set PowerPoint writes for the element's kind (and
 /// reads back as locked): see `read::shapes::is_locked`.
-/// `aspect`: also `noChangeAspect` (pictures).
-fn locks(w: &mut Writer, tag: &str, s: &Shape, aspect: bool) {
+/// `picture`: the element locks a picture, whose aspect is locked unless the shape says otherwise;
+/// `noChangeAspect` is written when the shape's aspect ratio is locked.
+fn locks(w: &mut Writer, tag: &str, s: &Shape, picture: bool) {
+    let aspect = s.lock_aspect.unwrap_or(picture);
     if !aspect && s.ph.is_none() && !s.locked {
         return;
     }
@@ -362,7 +364,7 @@ pub fn shape(w: &mut Writer, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, 
             cnvpr(w, x, o, id, s);
             let st = start.and_then(|(sid, site)| cx.ids.get(sid).map(|i| (i, site)));
             let en = end.and_then(|(sid, site)| cx.ids.get(sid).map(|i| (i, site)));
-            if st.is_none() && en.is_none() && !s.locked {
+            if st.is_none() && en.is_none() && !s.locked && s.lock_aspect != Some(true) {
                 w.empty("p:cNvCxnSpPr", &[]);
             } else {
                 w.open("p:cNvCxnSpPr", &[]);
@@ -656,7 +658,7 @@ fn sp(w: &mut Writer, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, math: bool) 
     if s.text_box {
         cnv = cnv.a("txBox", "1");
     }
-    let lock = s.ph.is_some() || s.locked;
+    let lock = s.ph.is_some() || s.locked || s.lock_aspect == Some(true);
     if lock {
         w.tag("p:cNvSpPr").list(cnv).open();
         locks(w, "a:spLocks", s, false);

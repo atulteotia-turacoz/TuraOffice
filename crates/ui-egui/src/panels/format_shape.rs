@@ -33,7 +33,8 @@ pub(crate) const TRANSPARENCY_DECIMALS: FieldDecimals = FieldDecimals::Fixed(1);
 #[derive(Default)]
 pub struct FormatPaneState {
     scale_base: HashMap<(u64, u32), (f64, f64)>,
-    lock_aspect: bool,
+    /// Size ▸ Relative to original picture size turned off (it starts on, as in PowerPoint).
+    not_relative_to_original: bool,
     centre_origin: bool,
 }
 
@@ -608,6 +609,9 @@ fn text_box_section(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
             &[("Horizontal", "horizontal"), ("Rotate all text 90°", "rotate90"), ("Rotate all text 270°", "rotate270"), ("Stacked", "stacked")],
         ) {
             run(app, "format.direction", json!({"dir": dir}));
+        }
+        if let Some(on) = checkbox(ui, tl!("Do not rotate text"), body.upright == Some(true)) {
+            run(app, "format.upright", json!({"on": on}));
         }
         let autofit = match body.autofit {
             Some(AutoFit::Shrink { .. }) => "shrink",

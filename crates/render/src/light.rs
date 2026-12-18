@@ -60,6 +60,21 @@ fn rig(name: &str) -> (Vec<(f64, f64, f64)>, f64, [f64; 3]) {
     }
 }
 
+/// The light rig's own turn about the view axis in degrees (`a:lightRig/a:rot@rev`), 0 without one.
+/// Modelled as turning the rig's lights the way its direction does (not measured).
+fn rig_angle(raw: &str) -> f64 {
+    let Some(i) = raw.find("lightRig") else { return 0.0 };
+    let rest = raw.get(i..).unwrap_or("");
+    // Only the rig's own `a:rot`: up to the rig's end.
+    let end = rest.find("/>").filter(|e| !rest.get(..*e).unwrap_or("").contains('>')).unwrap_or_else(|| rest.find("lightRig>").unwrap_or(rest.len()));
+    let body = rest.get(..end).unwrap_or("");
+    body.find("rot ")
+        .and_then(|j| value_after(body.get(j..)?, "rev=\""))
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(0.0, |v| (v / 60000.0).rem_euclid(360.0))
+}
+
 /// The rig direction (`dir`) turns the lights about the view axis.
 fn dir_turn(d: &str) -> f64 {
     match d {
@@ -79,7 +94,8 @@ impl Lighting {
     /// when unset.
     pub fn from_raw(raw: &str) -> Lighting {
         let rig_name = value_after(raw, "rig=\"").unwrap_or("threePt");
-        let turn = dir_turn(value_after(raw, " dir=\"").unwrap_or("t"));
+        // Lighting ▸ Angle (`a:lightRig/a:rot@rev`) turns the rig further about the view axis.
+        let turn = dir_turn(value_after(raw, " dir=\"").unwrap_or("t")) + rig_angle(raw);
         let material = value_after(raw, "prstMaterial=\"").unwrap_or("warmMatte");
         let (lights, ambient, tint) = rig(rig_name);
         let (dk, ak, specular, shininess) = match material {

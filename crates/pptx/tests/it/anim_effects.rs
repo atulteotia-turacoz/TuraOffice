@@ -135,3 +135,104 @@ fn the_model_and_file_format_effect_tables_agree() {
         assert_eq!(turappt_model::anim::preset_path(a.0), craft_pptx::anim::preset_path(a.0), "{}", a.0);
     }
 }
+
+/// Drop is PowerPoint's preset 38 (entrance and exit), Curvy Right motion path 61, and Zoom's
+/// Slide Center subtype 528, growing out of the slide's middle.
+#[test]
+fn drop_curvy_right_and_zoom_slide_center_are_written_as_powerpoint_writes_them() {
+    let p = deck(|id| {
+        [
+            ("drop", AnimClass::Entrance, ""),
+            ("dropOut", AnimClass::Exit, ""),
+            ("curvyRight", AnimClass::Path, ""),
+            ("zoom", AnimClass::Entrance, "slideCenter"),
+        ]
+        .into_iter()
+        .map(|(effect, class, option)| Animation {
+            shape: id,
+            class,
+            effect: effect.into(),
+            option: option.into(),
+            duration_ms: 1000,
+            ..Default::default()
+        })
+        .collect()
+    });
+    let xml = slide_xml(&p);
+    for (id, class, sub) in [(38, "entr", 0), (38, "exit", 0), (61, "path", 0), (53, "entr", 528)] {
+        assert!(xml.contains(&format!("presetID=\"{id}\" presetClass=\"{class}\" presetSubtype=\"{sub}\"")), "preset {id} {class} in {xml}");
+    }
+    assert!(xml.contains("<p:strVal val=\"0.5\"/>"), "Slide Center starts at the slide's middle");
+    let got = round(&p);
+    let names: Vec<(&str, &str)> = got.iter().map(|a| (a.effect.as_str(), a.option.as_str())).collect();
+    assert_eq!(names, [("drop", ""), ("dropOut", ""), ("curvyRight", ""), ("zoom", "slideCenter")]);
+}
+
+/// A preset-61 path PowerPoint drew is Curvy Right; only the gallery's own Loops path reads as Loops.
+#[test]
+fn preset_61_reads_as_loops_only_with_the_loops_path() {
+    let p = deck(|id| {
+        vec![
+            Animation { shape: id, class: AnimClass::Path, effect: "loops".into(), duration_ms: 2000, ..Default::default() },
+            Animation {
+                shape: id,
+                class: AnimClass::Path,
+                effect: "curvyRight".into(),
+                path: Some("M 0 0 C 0.05 -0.05 0.1 0.05 0.15 0 E".into()),
+                duration_ms: 2000,
+                ..Default::default()
+            },
+        ]
+    });
+    let got = round(&p);
+    assert_eq!(got.iter().map(|a| a.effect.as_str()).collect::<Vec<_>>(), ["loops", "curvyRight"]);
+}
+
+/// Animate text by word or letter is PowerPoint's `p:iterate` with its delay; Sequence › All at
+/// Once is a paragraph build whose later paragraphs start with the first.
+#[test]
+fn text_by_word_letter_and_all_at_once_survive_a_save() {
+    use turappt_model::anim::{TextBuild, TextUnit};
+    let mut p = deck(|id| {
+        vec![
+            Animation { shape: id, effect: "fade".into(), text_unit: TextUnit::Word, text_unit_delay: 0.25, duration_ms: 1000, ..Default::default() },
+            Animation {
+                shape: id,
+                effect: "fly".into(),
+                option: "b".into(),
+                text_unit: TextUnit::Letter,
+                text_unit_delay_ms: Some(50),
+                ..Default::default()
+            },
+            Animation { shape: id, class: AnimClass::Exit, effect: "fadeOut".into(), text_build: TextBuild::AllAtOnce, ..Default::default() },
+        ]
+    });
+    let sl = std::sync::Arc::make_mut(&mut p.slides[0]);
+    sl.shapes[0].text = Some(turappt_model::TextBody::from_text("One two\nThree\nFour"));
+    let xml = slide_xml(&p);
+    assert!(xml.contains("<p:iterate type=\"wd\"><p:tmPct val=\"25000\"/></p:iterate>"), "{xml}");
+    assert!(xml.contains("<p:iterate type=\"lt\"><p:tmAbs val=\"50\"/></p:iterate>"), "{xml}");
+    assert!(xml.contains("build=\"p\""), "{xml}");
+    assert_eq!(xml.matches("nodeType=\"withEffect\"").count(), 2, "the later two paragraphs start with the first: {xml}");
+    let got = round(&p);
+    assert_eq!(got.len(), 3, "{got:#?}");
+    assert_eq!((got[0].text_unit, got[0].text_unit_delay), (TextUnit::Word, 0.25));
+    assert_eq!((got[1].text_unit, got[1].text_unit_delay_ms), (TextUnit::Letter, Some(50)));
+    assert_eq!((got[2].text_build, got[2].paragraph), (TextBuild::AllAtOnce, None));
+}
+
+/// Zoom's options were In and Out before they became Object Center and Slide Center: an older
+/// document's In (which plays as Object Center does) is saved as Object Center, and its Out (a
+/// shrink from four times the size) is kept.
+#[test]
+fn older_zoom_in_and_out_survive_a_save() {
+    let p = deck(|id| {
+        ["in", "out"]
+            .into_iter()
+            .map(|option| Animation { shape: id, effect: "zoom".into(), option: option.into(), duration_ms: 500, ..Default::default() })
+            .collect()
+    });
+    let got = round(&p);
+    let options: Vec<&str> = got.iter().map(|a| a.option.as_str()).collect();
+    assert_eq!(options, ["objectCenter", "out"]);
+}

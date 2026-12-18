@@ -1,7 +1,7 @@
 //! Chart Design commands beyond the type: the data sheet cell by cell (Edit Data's grid, for the
 //! CLI and MCP as much as the dialog) and the elements of Add Chart Element.
 
-use turappt_model::chart::{ChartType, DataTable, Trendline, TrendlineType};
+use turappt_model::chart::{ChartType, DataTable, ErrorBars, Trendline, TrendlineType};
 use turappt_model::chart_data::SheetError;
 
 use super::{Chart, Result, Session, ShapeKind, Value, bad, bool_param, edit_shapes, json, str_param, usize_param};
@@ -120,6 +120,155 @@ fn takes_trendline(k: ChartType) -> bool {
     )
 }
 
+/// Data labels as Add Chart Element sets them: on or off, at a place, or as callouts.
+#[derive(Clone, Debug, PartialEq)]
+enum Labels {
+    Off,
+    On,
+    At(&'static str),
+    Callout,
+}
+
+/// `dataLabels`: a bool, or a place by PowerPoint's name or the file's (`insideEnd`, `inEnd`).
+fn labels_param(p: &Value, cmd: &str) -> Result<Option<Labels>> {
+    let Some(v) = p.get("dataLabels") else { return Ok(None) };
+    let named = |t: &str| -> Option<Labels> {
+        Some(match t.to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
+            "none" | "off" => Labels::Off,
+            "show" | "on" => Labels::On,
+            "center" | "centre" | "ctr" => Labels::At("ctr"),
+            "insideend" | "inend" => Labels::At("inEnd"),
+            "insidebase" | "inbase" => Labels::At("inBase"),
+            "outsideend" | "outend" => Labels::At("outEnd"),
+            "bestfit" => Labels::At("bestFit"),
+            "above" | "t" | "top" => Labels::At("t"),
+            "below" | "b" | "bottom" => Labels::At("b"),
+            "left" | "l" => Labels::At("l"),
+            "right" | "r" => Labels::At("r"),
+            "callout" | "datacallout" => Labels::Callout,
+            _ => return None,
+        })
+    };
+    match v {
+        Value::Bool(true) => Ok(Some(Labels::On)),
+        Value::Bool(false) | Value::Null => Ok(Some(Labels::Off)),
+        Value::String(t) => named(t).map(Some).ok_or_else(|| {
+            bad(
+                cmd,
+                format!(
+                    "`dataLabels` is true, false, center, insideEnd, insideBase, outsideEnd, bestFit, above, below, left, right or callout, not {t}"
+                ),
+            )
+        }),
+        v => Err(bad(cmd, format!("`dataLabels` is a bool or a place, not {v}"))),
+    }
+}
+
+/// Error bars as Add Chart Element sets them: the kind, and the amount, direction and end style
+/// (`None` keeps what the bars have, or the kind's default).
+#[derive(Clone, Debug, Default)]
+struct ErrorBarParams {
+    /// `Some(None)` removes the bars.
+    kind: Option<Option<&'static str>>,
+    amount: Option<f64>,
+    direction: Option<&'static str>,
+    end_cap: Option<bool>,
+    plus: Option<Vec<Option<f64>>>,
+    minus: Option<Vec<Option<f64>>>,
+}
+
+impl ErrorBarParams {
+    fn parse(p: &Value, cmd: &str) -> Result<ErrorBarParams> {
+        let kind = match p.get("errorBars") {
+            None => None,
+            Some(Value::Null | Value::Bool(false)) => Some(None),
+            Some(Value::String(t)) => Some(match t.to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
+                "none" => None,
+                "standarderror" | "stderr" => Some("stdErr"),
+                "percentage" | "percent" => Some("percentage"),
+                "standarddeviation" | "stddev" => Some("stdDev"),
+                "fixed" | "fixedvalue" | "fixedval" => Some("fixedVal"),
+                "custom" | "cust" => Some("cust"),
+                _ => return Err(bad(cmd, format!("`errorBars` is none, standardError, percentage, standardDeviation, fixed or custom, not {t}"))),
+            }),
+            Some(v) => return Err(bad(cmd, format!("`errorBars` is a type name or null, not {v}"))),
+        };
+        let amount = match p.get("errorAmount") {
+            None => None,
+            Some(v) => Some(v.as_f64().filter(|a| a.is_finite() && *a >= 0.0).ok_or_else(|| bad(cmd, "`errorAmount` is a number of 0 or more"))?),
+        };
+        let direction = match p.get("errorDirection").map(|v| v.as_str().map(str::to_ascii_lowercase)) {
+            None => None,
+            Some(Some(d)) if d == "both" => Some("both"),
+            Some(Some(d)) if d == "plus" => Some("plus"),
+            Some(Some(d)) if d == "minus" => Some("minus"),
+            Some(_) => return Err(bad(cmd, "`errorDirection` is both, plus or minus")),
+        };
+        let end_cap = match p.get("errorEndStyle").map(|v| v.as_str().map(|t| t.to_ascii_lowercase().replace(['-', '_', ' '], ""))) {
+            None => None,
+            Some(Some(t)) if t == "cap" => Some(true),
+            Some(Some(t)) if t == "nocap" => Some(false),
+            Some(_) => return Err(bad(cmd, "`errorEndStyle` is cap or noCap")),
+        };
+        let amounts = |key: &str| -> Result<Option<Vec<Option<f64>>>> {
+            match p.get(key) {
+                None => Ok(None),
+                Some(Value::Array(a)) => {
+                    Ok(Some(a.iter().take(turappt_model::chart_data::MAX_SHEET_ROWS).map(|v| v.as_f64().filter(|x| x.is_finite())).collect()))
+                }
+                Some(_) => Err(bad(cmd, format!("`{key}` is a list of amounts (null for none)"))),
+            }
+        };
+        Ok(ErrorBarParams { kind, amount, direction, end_cap, plus: amounts("errorPlus")?, minus: amounts("errorMinus")? })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.kind.is_none()
+            && self.amount.is_none()
+            && self.direction.is_none()
+            && self.end_cap.is_none()
+            && self.plus.is_none()
+            && self.minus.is_none()
+    }
+
+    /// `bars` as these params leave them; `None` when they remove them.
+    fn applied(&self, bars: Option<&ErrorBars>) -> Option<ErrorBars> {
+        let mut e = match self.kind {
+            Some(None) => return None,
+            // A new kind starts from PowerPoint's amount for it (5 %, one standard deviation, 1).
+            Some(Some(k)) => {
+                let keep = bars.cloned().unwrap_or_default();
+                let value = match k {
+                    "percentage" => 5.0,
+                    _ => 1.0,
+                };
+                ErrorBars { val_type: k.to_string(), value, ..keep }
+            }
+            None => bars.cloned()?,
+        };
+        if let Some(a) = self.amount {
+            e.value = a;
+        }
+        if let Some(d) = self.direction {
+            e.bar_type = d.to_string();
+        }
+        if let Some(c) = self.end_cap {
+            e.end_cap = c;
+        }
+        if let Some(v) = &self.plus {
+            e.plus = v.clone();
+        }
+        if let Some(v) = &self.minus {
+            e.minus = v.clone();
+        }
+        Some(e)
+    }
+}
+
+fn is_line(k: ChartType) -> bool {
+    matches!(k, ChartType::Line | ChartType::LineMarkers | ChartType::StackedLine)
+}
+
 /// The Add Chart Element keys of `chart.options`, applied to one chart.
 pub(super) struct Elements {
     category_axis: Option<bool>,
@@ -131,6 +280,11 @@ pub(super) struct Elements {
     legend_overlay: Option<bool>,
     trendline: Option<Option<Trendline>>,
     series: Option<usize>,
+    labels: Option<Labels>,
+    error_bars: ErrorBarParams,
+    high_low_lines: Option<bool>,
+    drop_lines: Option<bool>,
+    secondary_axis: Option<bool>,
 }
 
 /// An optional text key: absent is `None`, null or `""` clears, a string sets.
@@ -173,6 +327,11 @@ impl Elements {
             legend_overlay: bool_param(p, "legendOverlay"),
             trendline,
             series: usize_param(p, "series"),
+            labels: labels_param(p, cmd)?,
+            error_bars: ErrorBarParams::parse(p, cmd)?,
+            high_low_lines: bool_param(p, "highLowLines"),
+            drop_lines: bool_param(p, "dropLines"),
+            secondary_axis: bool_param(p, "secondaryAxis"),
         })
     }
 
@@ -198,6 +357,10 @@ impl Elements {
         if let Some(v) = self.legend_overlay {
             c.legend_overlay = v;
         }
+        self.apply_labels(c, cmd)?;
+        self.apply_error_bars(c, cmd)?;
+        self.apply_lines(c, cmd)?;
+        self.apply_secondary_axis(c, cmd)?;
         if let Some(kind) = &self.trendline {
             if self.series.is_some_and(|i| i >= c.series.len()) {
                 return Err(bad(cmd, "no such series"));
@@ -221,6 +384,91 @@ impl Elements {
             if kind.is_some() && touched == 0 {
                 return Err(bad(cmd, "this chart type takes no trendline"));
             }
+        }
+        Ok(())
+    }
+}
+
+impl Elements {
+    /// `dataLabels`: on, off, at a place the chart type takes, or as callouts.
+    fn apply_labels(&self, c: &mut Chart, cmd: &str) -> Result<()> {
+        let Some(l) = &self.labels else { return Ok(()) };
+        if let Labels::At(pos) = l
+            && !c.series.iter().any(|s| c.series_kind(s).label_positions().contains(pos))
+        {
+            return Err(bad(cmd, format!("a {} chart has no `{pos}` data label position", c.kind.label())));
+        }
+        c.data_labels = *l != Labels::Off;
+        // The chart-wide setting wins over each series' own, as the menu means it.
+        for s in &mut c.series {
+            s.data_labels = None;
+        }
+        match l {
+            Labels::Off => c.label_callout = false,
+            Labels::On => {}
+            Labels::At(pos) => {
+                c.label_pos = Some((*pos).to_string());
+                c.label_callout = false;
+            }
+            Labels::Callout => c.label_callout = true,
+        }
+        Ok(())
+    }
+
+    /// `errorBars` and the amount, direction and end style keys, on `series` or every series
+    /// that takes error bars.
+    fn apply_error_bars(&self, c: &mut Chart, cmd: &str) -> Result<()> {
+        let e = &self.error_bars;
+        if e.is_empty() {
+            return Ok(());
+        }
+        if self.series.is_some_and(|i| i >= c.series.len()) {
+            return Err(bad(cmd, "no such series"));
+        }
+        let kinds: Vec<ChartType> = c.series.iter().map(|s| c.series_kind(s)).collect();
+        let mut touched = 0;
+        for (i, s) in c.series.iter_mut().enumerate() {
+            if self.series.is_some_and(|only| only != i) || !kinds.get(i).copied().is_some_and(ChartType::takes_error_bars) {
+                continue;
+            }
+            if e.kind.is_none() && s.error_bars.is_none() {
+                continue;
+            }
+            s.error_bars = e.applied(s.error_bars.as_ref());
+            touched += 1;
+        }
+        if touched == 0 && e.kind != Some(None) {
+            let why = if e.kind.is_none() { "the chart has no error bars to change" } else { "this chart type takes no error bars" };
+            return Err(bad(cmd, why));
+        }
+        Ok(())
+    }
+
+    /// `secondaryAxis`: a combo chart's series `series` on the secondary value axis or back.
+    fn apply_secondary_axis(&self, c: &mut Chart, cmd: &str) -> Result<()> {
+        let Some(v) = self.secondary_axis else { return Ok(()) };
+        if c.kind != ChartType::Combo {
+            return Err(bad(cmd, "only a combo chart's series go on a secondary axis"));
+        }
+        let i = self.series.ok_or_else(|| bad(cmd, "`secondaryAxis` needs `series`"))?;
+        c.series.get_mut(i).ok_or_else(|| bad(cmd, "no such series"))?.secondary_axis = v;
+        Ok(())
+    }
+
+    /// `highLowLines` and `dropLines` (line charts; drop lines on area charts too).
+    fn apply_lines(&self, c: &mut Chart, cmd: &str) -> Result<()> {
+        let kinds: Vec<ChartType> = c.series.iter().map(|s| c.series_kind(s)).collect();
+        if let Some(v) = self.high_low_lines {
+            if v && !kinds.iter().any(|k| is_line(*k)) {
+                return Err(bad(cmd, "high-low lines need a line chart"));
+            }
+            c.hi_low_lines = v;
+        }
+        if let Some(v) = self.drop_lines {
+            if v && !kinds.iter().any(|k| is_line(*k) || matches!(k, ChartType::Area | ChartType::StackedArea)) {
+                return Err(bad(cmd, "drop lines need a line or area chart"));
+            }
+            c.drop_lines = v;
         }
         Ok(())
     }

@@ -41,6 +41,8 @@ fn visible_change(s: &AnimState) -> bool {
         || s.mask.is_some()
         || s.tint.is_some()
         || s.text_desaturation > 0.0
+        || s.text_color.is_some_and(|(_, a)| a > 0.0)
+        || s.text_bold.is_some_and(|b| b > 0.0)
 }
 
 #[test]
@@ -126,4 +128,84 @@ fn amounts_and_colours_drive_the_emphasis() {
     // Contrasting Colour turns the hue half way round.
     let c = crate::effects::turn_hue(turappt_model::Rgba::rgb(255, 0, 0), 180.0);
     assert_eq!((c.r, c.g, c.b), (0, 255, 255));
+}
+
+fn text_slide(text: &str, a: Animation) -> Slide {
+    let mut s = slide(a);
+    s.shapes[0].text = Some(turappt_model::TextBody::from_text(text));
+    s
+}
+
+/// Drop falls in from a slide above, tilted, and lands level in place; its exit falls away.
+#[test]
+fn drop_falls_from_above_and_lands_level() {
+    let start = state("drop", AnimClass::Entrance, "", 0.001);
+    assert!(start.offset_y < -0.9 * H && (start.rotate + 45.0).abs() < 1e-9, "{start:?}");
+    let end = state("drop", AnimClass::Entrance, "", 0.999);
+    assert!(end.offset_y.abs() < 1.0 && end.rotate.abs() < 1.0, "{end:?}");
+    let leaving = state("dropOut", AnimClass::Exit, "", 0.5);
+    assert!(leaving.offset_y > 0.0 && leaving.rotate > 0.0, "{leaving:?}");
+}
+
+/// Zoom › Slide Center grows out of the middle of the slide; Object Center in place.
+#[test]
+fn zoom_slide_center_starts_at_the_slides_middle() {
+    let s = state("zoom", AnimClass::Entrance, "slideCenter", 0.01);
+    // The shape's centre is at (400, 250); the slide's at (480, 270).
+    assert!(s.offset_x > 70.0 && s.offset_y > 15.0, "{s:?}");
+    let o = state("zoom", AnimClass::Entrance, "objectCenter", 0.01);
+    assert_eq!((o.offset_x, o.offset_y), (0.0, 0.0));
+}
+
+/// Font Color, Brush Color and Grow With Color recolour the letters of a shape with text, not
+/// its fill; Bold Reveal makes them bold.
+#[test]
+fn text_emphasis_acts_on_the_letters() {
+    for effect in ["fontColor", "brushColor", "growWithColor", "boldReveal"] {
+        let a = Animation { shape: ShapeId(1), class: AnimClass::Emphasis, effect: effect.into(), duration_ms: 1000, ..Default::default() };
+        let st = Timeline::new(&text_slide("Hello", a), W, H).state(ShapeId(1), None, 0, 0.5);
+        assert!(st.tint.is_none(), "{effect} tints the fill: {st:?}");
+        if effect == "boldReveal" {
+            assert_eq!(st.text_bold, Some(1.0));
+        } else {
+            assert!(st.text_color.is_some_and(|(_, a)| a > 0.0), "{effect}: {st:?}");
+        }
+    }
+}
+
+/// By letter: each letter starts a tenth of the duration after the one before; the shape follows
+/// the first letter in and the last letter out.
+#[test]
+fn text_by_letter_staggers_the_letters() {
+    use turappt_model::anim::TextUnit;
+    let a = Animation { shape: ShapeId(1), effect: "fade".into(), text_unit: TextUnit::Letter, duration_ms: 1000, ..Default::default() };
+    let tl = Timeline::new(&text_slide("abcd e", a.clone()), W, H);
+    // Five letters: 1 s, then four gaps of 0.1 s.
+    assert!((tl.step_duration(0) - 1.4).abs() < 1e-9, "{}", tl.step_duration(0));
+    let units = tl.unit_states(ShapeId(1), 0, 0.25, &[]);
+    assert_eq!(units.len(), 5);
+    assert!(units[0].state.visible && (units[0].state.opacity - 1.0).abs() < 1e-9, "the shape fades with the first letter");
+    assert!(units[2].state.visible && units[2].state.opacity < 0.5);
+    assert!(!units[4].state.visible, "the last letter starts at 0.4 s");
+    assert!(tl.unit_states(ShapeId(1), 1, 0.0, &[]).iter().all(|u| u.state.visible && (u.state.opacity - 1.0).abs() < 1e-9));
+    // Out: the shape stays until the last word has gone.
+    let out = Animation { class: AnimClass::Exit, effect: "fadeOut".into(), text_unit: TextUnit::Word, ..a };
+    let tl = Timeline::new(&text_slide("one two three", out), W, H);
+    assert!(tl.state(ShapeId(1), None, 0, 1.05).visible);
+    let units = tl.unit_states(ShapeId(1), 0, 1.05, &[]);
+    assert!(!units[0].state.visible || units[0].state.opacity < 1e-6, "the first word has gone: {units:?}");
+    assert!(units[2].state.visible && units[2].state.opacity > 0.9, "{units:?}");
+}
+
+/// Sequence › All at Once: every paragraph starts together, in one step.
+#[test]
+fn all_at_once_starts_every_paragraph_together() {
+    use turappt_model::anim::TextBuild;
+    let a = Animation { shape: ShapeId(1), effect: "fade".into(), text_build: TextBuild::AllAtOnce, duration_ms: 1000, ..Default::default() };
+    let tl = Timeline::new(&text_slide("one\ntwo\nthree", a), W, H);
+    assert_eq!(tl.steps(), 1);
+    assert_eq!(tl.paragraph_targets(ShapeId(1)), [0, 1, 2]);
+    let starts: Vec<f64> = tl.effects().iter().map(|e| e.start).collect();
+    assert_eq!(starts, [0.0, 0.0, 0.0]);
+    assert!(tl.state(ShapeId(1), None, 0, 0.0).visible, "the shape itself stays");
 }

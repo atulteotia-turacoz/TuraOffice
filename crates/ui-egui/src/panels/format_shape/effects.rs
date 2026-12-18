@@ -2,7 +2,7 @@
 
 use craft::i18n::Word;
 use craft::ui::buttons::Button;
-use craft::ui::choice::Segmented;
+use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::form::{Field, FieldDecimals, SliderField};
 use craft::ui::pickers::Select;
@@ -11,7 +11,7 @@ use craft::ui::sections::Section;
 use craft::ui::text::NumberField;
 use egui::Ui;
 use serde_json::json;
-use turappt_engine::cmd::three_d::{BEVELS, CAMERAS, LIGHTS, MATERIALS, Shape3d};
+use turappt_engine::cmd::three_d::{BEVELS, CAMERAS, LIGHTS, MATERIALS, Shape3d, keeps_text_flat};
 
 use crate::SlideApp;
 use crate::panels::color_row::color_row;
@@ -97,7 +97,7 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &turappt_model::Shape) {
             run(app, "shape.effects", json!({"softEdges": value}));
         }
     });
-    three_d_options(app, ui, sh.id.0, fx.raw3d.as_deref());
+    three_d_options(app, ui, ThreeD::Shape, sh, fx.raw3d.as_deref());
     if Button::new(Word::plain(tl!("Reset Effects"))).show(ui).clicked() {
         run(app, "shape.effects", json!({"reset": true}));
     }
@@ -130,49 +130,93 @@ fn preset_label(name: &str) -> String {
     out
 }
 
-fn three_d_combo(app: &mut SlideApp, ui: &mut Ui, label: &'static str, key: &str, current: &str, options: &[&str]) {
-    let entries: Vec<_> = options.iter().map(|&option| Entry::new(option.to_owned(), preset_label(option))).collect();
-    let mut output =
-        Field::new(Word::plain(label)).show(ui, |ui, _| Select::new(Word::plain(label), Bind::given(current.to_owned()), &entries).show(ui));
-    if let Some(value) = output.settle(|_, out| out.events.committed().cloned()).flatten() {
-        run(app, "shape.effects", json!({"threeD": {key: value}}));
+/// Where the 3-D controls write: a shape's own 3-D (`shape.effects {threeD}`) or its text's
+/// (`format.text3d`, Text Effects).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ThreeD {
+    Shape,
+    Text,
+}
+
+impl ThreeD {
+    fn run(self, app: &mut SlideApp, key: &str, value: serde_json::Value) {
+        match self {
+            ThreeD::Shape => run(app, "shape.effects", json!({"threeD": {key: value}})),
+            ThreeD::Text => run(app, "format.text3d", json!({key: value})),
+        }
     }
 }
 
-fn three_d_number(app: &mut SlideApp, ui: &mut Ui, label: &'static str, value: f64, unit: UnitKind, key: &str) {
+fn three_d_combo(app: &mut SlideApp, ui: &mut Ui, target: ThreeD, label: &'static str, key: &str, current: &str, options: &[&str]) {
+    let entries: Vec<_> = options.iter().map(|&option| Entry::new(option.to_owned(), preset_label(option))).collect();
     let mut output = Field::new(Word::plain(label))
-        .id_salt(key)
+        .id_salt((key, target == ThreeD::Text))
+        .show(ui, |ui, _| Select::new(Word::plain(label), Bind::given(current.to_owned()), &entries).show(ui));
+    if let Some(value) = output.settle(|_, out| out.events.committed().cloned()).flatten() {
+        target.run(app, key, json!(value));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn three_d_number(app: &mut SlideApp, ui: &mut Ui, target: ThreeD, label: &'static str, value: f64, unit: UnitKind, key: &str, enabled: bool) {
+    let mut output = Field::new(Word::plain(label))
+        .id_salt((key, target == ThreeD::Text))
+        .enabled(enabled)
         .show(ui, |ui, _| NumberField::new(Word::plain(label), Bind::given(Some(value))).unit_kind(unit).show(ui));
     if let Some(value) = output.settle(|_, out| out.events.committed().copied().flatten()).flatten() {
-        run(app, "shape.effects", json!({"threeD": {key: value}}));
+        target.run(app, key, json!(value));
     }
 }
 
-fn three_d_options(app: &mut SlideApp, ui: &mut Ui, shape_id: u32, raw: Option<&str>) {
+/// A depth or contour colour: a colour, or Automatic (the shape's own fill colour).
+fn three_d_color(app: &mut SlideApp, ui: &mut Ui, target: ThreeD, shape_id: u32, label: &'static str, key: &'static str) {
+    let id = format!("shape:{shape_id}:{key}:{}", if target == ThreeD::Text { "text" } else { "shape" });
+    color_row(app, ui, &id, label, Some("Automatic"), |app, color| {
+        target.run(app, key, color.as_ref().map_or(serde_json::Value::Null, cref_param));
+    });
+}
+
+/// 3-D Format and 3-D Rotation for a shape (`ThreeD::Shape`, with Keep text flat) or for its text.
+pub(super) fn three_d_options(app: &mut SlideApp, ui: &mut Ui, target: ThreeD, sh: &turappt_model::Shape, raw: Option<&str>) {
+    let shape_id = sh.id.0;
     let shape = raw.map(Shape3d::parse).unwrap_or_default();
     let bevels: Vec<_> = std::iter::once("none").chain(BEVELS.iter().copied()).collect();
-    Section::fixed(Word::plain(tl!("3-D Format"))).id_salt((shape_id, "threeDFormat")).show(ui, |ui, _| {
+    let salt = |name: &'static str| (shape_id, name, target == ThreeD::Text);
+    Section::fixed(Word::plain(tl!("3-D Format"))).id_salt(salt("threeDFormat")).show(ui, |ui, _| {
         for (label, key, bevel) in [("Top bevel", "bevelTop", &shape.top), ("Bottom bevel", "bevelBottom", &shape.bottom)] {
-            three_d_combo(app, ui, label, key, bevel.as_ref().map_or("none", |bevel| bevel.preset.as_str()), &bevels);
+            three_d_combo(app, ui, target, label, key, bevel.as_ref().map_or("none", |bevel| bevel.preset.as_str()), &bevels);
             if let Some(bevel) = bevel {
-                three_d_number(app, ui, "Width", bevel.w, UnitKind::Points, &format!("{key}W"));
-                three_d_number(app, ui, "Height", bevel.h, UnitKind::Points, &format!("{key}H"));
+                three_d_number(app, ui, target, "Width", bevel.w, UnitKind::Points, &format!("{key}W"), true);
+                three_d_number(app, ui, target, "Height", bevel.h, UnitKind::Points, &format!("{key}H"), true);
             }
         }
-        three_d_number(app, ui, "Depth", shape.depth, UnitKind::Points, "depth");
-        three_d_number(app, ui, "Contour", shape.contour, UnitKind::Points, "contour");
-        three_d_combo(app, ui, "Material", "material", &shape.material, MATERIALS);
-        three_d_combo(app, ui, "Lighting", "lighting", &shape.light, LIGHTS);
+        three_d_color(app, ui, target, shape_id, "Depth color", "depthColor");
+        three_d_number(app, ui, target, "Depth", shape.depth, UnitKind::Points, "depth", true);
+        three_d_color(app, ui, target, shape_id, "Contour color", "contourColor");
+        three_d_number(app, ui, target, "Contour", shape.contour, UnitKind::Points, "contour", true);
+        three_d_combo(app, ui, target, "Material", "material", &shape.material, MATERIALS);
+        three_d_combo(app, ui, target, "Lighting", "lighting", &shape.light, LIGHTS);
+        three_d_number(app, ui, target, "Angle", shape.light_angle, UnitKind::Degrees, "lightAngle", true);
     });
-    Section::fixed(Word::plain(tl!("3-D Rotation"))).id_salt((shape_id, "threeDRotation")).show(ui, |ui, _| {
-        three_d_combo(app, ui, "Presets", "camera", &shape.camera, CAMERAS);
+    Section::fixed(Word::plain(tl!("3-D Rotation"))).id_salt(salt("threeDRotation")).show(ui, |ui, _| {
+        three_d_combo(app, ui, target, "Presets", "camera", &shape.camera, CAMERAS);
         let (rx, ry, rz) = shape.rot.unwrap_or((0.0, 0.0, 0.0));
         for (label, value, key) in [("X Rotation", rx, "rotX"), ("Y Rotation", ry, "rotY"), ("Z Rotation", rz, "rotZ")] {
-            three_d_number(app, ui, label, value, UnitKind::Degrees, key);
+            three_d_number(app, ui, target, label, value, UnitKind::Degrees, key, true);
         }
-        three_d_number(app, ui, "Distance from ground", shape.z, UnitKind::Points, "z");
+        // PowerPoint's default field of view for a perspective camera reads 45°.
+        let perspective = shape.perspective();
+        let fov = shape.fov.unwrap_or(if perspective { 45.0 } else { 0.0 });
+        three_d_number(app, ui, target, "Perspective", fov, UnitKind::Degrees, "perspective", perspective);
+        if target == ThreeD::Shape {
+            let flat = keeps_text_flat(sh.text.as_ref().and_then(|t| t.body.raw3d.as_deref()));
+            if let Some(on) = Checkbox::new(Bind::given(flat)).label(Word::plain(tl!("Keep text flat"))).show(ui).events.committed() {
+                run(app, "shape.effects", json!({"threeD": {"keepTextFlat": *on}}));
+            }
+        }
+        three_d_number(app, ui, target, "Distance from ground", shape.z, UnitKind::Points, "z", true);
         if Button::new(Word::plain(tl!("Reset 3-D"))).enabled(raw.is_some()).show(ui).clicked() {
-            run(app, "shape.effects", json!({"threeD": {"reset": true}}));
+            target.run(app, "reset", json!(true));
         }
     });
 }

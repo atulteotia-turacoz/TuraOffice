@@ -3,7 +3,7 @@
 
 use turappt_anim::Timeline;
 use turappt_model::ShapeId;
-use turappt_render::{ParaState, ShapeState};
+use turappt_render::{ParaState, ShapeState, TextUnitState};
 
 /// How long the finished sequence stays on the canvas before the editor draws the slide at rest.
 pub const HOLD_SECS: f64 = 0.45;
@@ -13,6 +13,7 @@ pub fn shape_state(tl: &Timeline, id: ShapeId, step: usize, t: f64) -> ShapeStat
     let a = tl.state(id, None, step, t);
     ShapeState {
         paras: tl.paragraph_targets(id).into_iter().map(|p| (p, ParaState::from(tl.state(id, Some(p), step, t)))).collect(),
+        units: tl.unit_states(id, step, t, &[]).into_iter().map(TextUnitState::from).collect(),
         ..ShapeState::from(a)
     }
 }

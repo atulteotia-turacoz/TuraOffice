@@ -6,7 +6,7 @@ use super::raster::Image;
 use super::slide::{SlidePart, needs_filters, output_size};
 use super::stroke::{arrowheads, head_trims, stroke, trim_ends};
 use super::text_draw::{
-    desaturate_layout, draw_animated_layout, draw_text, line_bounds, preview_empty_bullets, prompt_body, text_transform, text_warp,
+    desaturate_layout, draw_animated_layout_units, draw_text, line_bounds, preview_empty_bullets, prompt_body, text_transform, text_warp,
 };
 use super::*;
 
@@ -1099,9 +1099,12 @@ impl Renderer {
         if let Some(body) = &s.text
             && !skip_text
         {
+            // Upright, flat or turned by its own 3-D scene (crate::text3d).
+            let frame = crate::text3d::frame(rctx, s, &resolve::xfrm(rctx, s), m, w, h);
             // Text in a group is set at the shape's size on the slide, in points: a group's
             // child-coordinate scale sizes and places the box, never the type (#233's twin).
-            let (tw, th, m) = self.text_space(m, depth, w, h);
+            let (tw, th, m) = self.text_space(frame.m, depth, w, h);
+            let fix = frame.m.inverse() * m;
             let text_geo;
             let geo = if (tw, th) == (w, h) {
                 geo
@@ -1126,6 +1129,7 @@ impl Renderer {
                     preview_empty_bullets(&mut l);
                 }
                 desaturate_layout(&mut l, st, rctx);
+                crate::text_units::animate_layout_text(&mut l, st);
                 let tm = text_transform(m, tr, l.rotation);
                 for b in l.lines.iter().filter_map(line_bounds) {
                     // Glyphs reach a little past their carets and line box (italics, swashes).
@@ -1134,7 +1138,11 @@ impl Renderer {
                 }
                 match text_warp(rctx, s, tr).filter(|_| l.rotation == 0.0) {
                     Some(w) => warp::draw(ctx, &l, tr, m, &st.paras, &w),
-                    None => draw_animated_layout(ctx, &l, tr, m, &st.paras, st.text_desaturation),
+                    None => {
+                        crate::text3d::draw_depth(ctx, rctx, s, &l, tr, &frame, fix, &st.paras, w, h);
+                        let units = crate::text_units::GlyphUnits::new(body, &st.units);
+                        draw_animated_layout_units(ctx, &l, tr, m, &st.paras, st.text_desaturation, units.as_ref())
+                    }
                 }
             } else if f.opts.edit && s.ph.is_some() {
                 let kind = s.ph_type().unwrap_or(PhType::Body);

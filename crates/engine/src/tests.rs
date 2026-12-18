@@ -4082,13 +4082,17 @@ fn damaged_native_file_opens_as_repaired_copy() {
 fn motion_path_presets_have_paths_ids_and_round_trip() {
     use turappt_model::anim::{ANIMATIONS, AnimClass, preset_path};
     let paths: Vec<_> = ANIMATIONS.iter().filter(|a| a.2 == AnimClass::Path).collect();
-    // Preset ids identify the effect when PowerPoint's file is read back: no two share one.
-    let mut ids: Vec<u32> = paths.iter().map(|a| a.3).collect();
+    // Preset ids identify the effect when PowerPoint's file is read back: no two share one, except
+    // our own Loops, which has no PowerPoint id and shares Curvy Right's (61); the path tells them
+    // apart, checked by the round trip below.
+    let mut ids: Vec<u32> = paths.iter().filter(|a| a.0 != "loops").map(|a| a.3).collect();
     ids.sort_unstable();
     let n = ids.len();
     ids.dedup();
     assert_eq!(ids.len(), n, "duplicate motion-path preset ids");
     assert!(n >= 40, "{n} motion paths");
+    let shared: Vec<&str> = paths.iter().filter(|a| a.3 == 61).map(|a| a.0).collect();
+    assert_eq!(shared, ["loops", "curvyRight"]);
     let mut s = session();
     let id = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 50, 50]})).unwrap()["id"].clone();
     s.execute("animation.set", &json!({"ids": [id], "effect": "heart", "class": "path"})).unwrap();
@@ -4099,6 +4103,14 @@ fn motion_path_presets_have_paths_ids_and_round_trip() {
     let b = back.slides.iter().flat_map(|sl| &sl.animations).next().unwrap();
     assert_eq!((b.effect.as_str(), b.class), ("heart", AnimClass::Path));
     assert!(b.path.as_deref().is_some_and(|p| p.contains('L')));
+    // Loops and Curvy Right, both preset 61, each read back as themselves.
+    for effect in ["loops", "curvyRight"] {
+        s.execute("animation.set", &json!({"ids": [id], "effect": effect, "class": "path"})).unwrap();
+        let p = s.doc().unwrap().doc.as_ref().clone();
+        let back = turappt_pptx::import(&turappt_pptx::export(&p).unwrap()).unwrap();
+        let b = back.slides.iter().flat_map(|sl| &sl.animations).next().unwrap();
+        assert_eq!(b.effect, effect);
+    }
 }
 
 /// Bullets and Numbering dialog: numbering takes a colour and a size like bullets do, and sizes

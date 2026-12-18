@@ -75,6 +75,7 @@ pub(crate) fn exit_base(effect: &str) -> &str {
         "pinwheelOut" => "pinwheel",
         "spiralOut" => "spiralIn",
         "whipOut" => "whip",
+        "dropOut" => "drop",
         other => other,
     }
 }
@@ -224,10 +225,27 @@ impl EffectSpec {
                 st.opacity = e;
             }
             "zoom" => {
+                // Object Center grows in place; Slide Center grows out of the slide's middle.
+                // ("out" is an older documents' Zoom, shrinking from four times the size.)
                 let s = if o == "out" { 1.0 + 3.0 * q } else { e };
                 st.scale_x = s;
                 st.scale_y = s;
                 st.opacity = e;
+                if o == "slideCenter" {
+                    st.offset_x = (sw / 2.0 - (x + w / 2.0)) * q;
+                    st.offset_y = (sh / 2.0 - (y + h / 2.0)) * q;
+                }
+            }
+            // Drop leaves tilting and falling off the bottom of the slide.
+            "drop" if exit => {
+                let t = 1.0 - p;
+                st.rotate = 45.0 * t;
+                st.offset_y = (sh - y) * t * t;
+            }
+            // Drop falls in from a slide above, tilted, swings level and bounces once.
+            "drop" => {
+                st.offset_y = -drop_fall(p) * sh;
+                st.rotate = drop_tilt(p);
             }
             "swivel" => {
                 let s = e * (q * 2.5 * PI).cos();
@@ -424,13 +442,21 @@ impl EffectSpec {
                 let a = self.amount.filter(|a| a.is_finite()).unwrap_or(0.5).clamp(0.0, 1.0);
                 st.opacity = 1.0 - a * e;
             }
-            "objectColor" | "fillColor" | "lineColor" | "fontColor" => st.tint = Some(cur.lerp(target, e)),
+            // Font Color and Brush Color recolour the letters of a shape with text (each run from
+            // its own colour); without text they tint the shape, as before.
+            "fontColor" | "brushColor" if self.has_text => st.text_color = Some((target, e)),
+            "objectColor" | "fillColor" | "lineColor" | "fontColor" | "brushColor" => st.tint = Some(cur.lerp(target, e)),
             "complementaryColor" => st.tint = Some(cur.lerp(Rgba::rgba(255 - cur.r, 255 - cur.g, 255 - cur.b, cur.a), e)),
             "underline" | "boldFlash" => {
                 st.scale_x = 1.0 + 0.04 * bump;
                 st.scale_y = st.scale_x;
                 if self.effect == "boldFlash" {
-                    st.tint = Some(cur.lerp(Rgba::rgba(0, 0, 0, cur.a), 0.3 * bump));
+                    // The letters flash bold; a shape without text darkens instead.
+                    if self.has_text {
+                        st.text_bold = Some(if bump > 0.5 { 1.0 } else { 0.0 });
+                    } else {
+                        st.tint = Some(cur.lerp(Rgba::rgba(0, 0, 0, cur.a), 0.3 * bump));
+                    }
                 }
             }
             "wave" => {
@@ -443,9 +469,12 @@ impl EffectSpec {
             "growWithColor" => {
                 st.scale_x = 1.0 + 0.1 * bump;
                 st.scale_y = st.scale_x;
-                st.tint = Some(cur.lerp(target, e));
+                if self.has_text {
+                    st.text_color = Some((target, e));
+                } else {
+                    st.tint = Some(cur.lerp(target, e));
+                }
             }
-            "brushColor" => st.tint = Some(cur.lerp(target, e)),
             "shimmer" => {
                 let w = (4.0 * PI * p).sin() * bump;
                 st.scale_x = 1.0 + 0.05 * w;
@@ -453,6 +482,8 @@ impl EffectSpec {
             }
             // Gone for the effect's length, back when it ends.
             "blink" => st.visible = !(p > 0.0 && p < 1.0),
+            // The letters turn bold while it plays; a shape without text pulses darker.
+            "boldReveal" if self.has_text => st.text_bold = Some(if p > 0.0 && p < 1.0 { 1.0 } else { 0.0 }),
             "boldReveal" => {
                 st.scale_x = 1.0 + 0.03 * bump;
                 st.scale_y = st.scale_x;
@@ -470,6 +501,31 @@ impl EffectSpec {
             None => (0.0, 0.0),
         };
         AnimState { offset_x: fx * self.slide_w, offset_y: fy * self.slide_h, ..Default::default() }
+    }
+}
+
+/// How far above its place Drop's shape is at progress `p`, in slide heights: a fall from a slide
+/// above, a bounce of a twentieth of the slide, then rest (the PPTX writer keys the same curve).
+pub(crate) fn drop_fall(p: f64) -> f64 {
+    let p = if p.is_finite() { p.clamp(0.0, 1.0) } else { 1.0 };
+    if p < 0.455 {
+        let f = p / 0.455;
+        1.0 - f * f
+    } else if p < 0.767 {
+        0.05 * (PI * (p - 0.455) / 0.312).sin()
+    } else {
+        0.0
+    }
+}
+
+/// Drop's tilt in degrees at progress `p`: −45 while it falls, swung to 45 and back level.
+pub(crate) fn drop_tilt(p: f64) -> f64 {
+    let p = if p.is_finite() { p.clamp(0.0, 1.0) } else { 1.0 };
+    if p < 0.455 {
+        -45.0
+    } else {
+        let f = (p - 0.455) / 0.545;
+        if f < 0.699 { -45.0 + 90.0 * f / 0.699 } else { 45.0 * (1.0 - (f - 0.699) / 0.301) }
     }
 }
 

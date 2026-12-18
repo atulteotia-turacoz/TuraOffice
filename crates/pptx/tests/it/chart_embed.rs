@@ -48,6 +48,11 @@ fn without_workbook(bytes: &[u8]) -> Vec<u8> {
 
 /// Add an embedded workbook and point the chart part at it, the way PowerPoint writes a chart.
 fn with_workbook(bytes: &[u8]) -> Vec<u8> {
+    with_workbook_bytes(bytes, WORKBOOK)
+}
+
+/// [`with_workbook`] with `book` as the workbook's bytes.
+fn with_workbook_bytes(bytes: &[u8], book: &[u8]) -> Vec<u8> {
     let bytes = without_workbook(bytes);
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -85,7 +90,7 @@ fn with_workbook(bytes: &[u8]) -> Vec<u8> {
     out.start_file(rels, opts).expect("rels");
     out.write_all(rels_xml).expect("rels bytes");
     out.start_file(EMBED, opts).expect("embed");
-    out.write_all(WORKBOOK).expect("workbook");
+    out.write_all(book).expect("workbook");
     out.finish().expect("finish").into_inner()
 }
 
@@ -470,4 +475,156 @@ fn hidden_axes_and_the_data_table_round_trip() {
     }
     let again = chart_of(&turappt_pptx::export(&q).expect("export"));
     assert!(!again.x_hidden && !again.y_hidden && again.data_table.is_none());
+}
+
+/// A workbook as Excel saves a chart's: the data on `Sheet1` in a table, a total beside it, a
+/// second sheet whose formula reads the data, styles, and a calculation chain.
+fn rich_workbook() -> Vec<u8> {
+    let sheet1 = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
+        r#"<dimension ref="A1:D5"/><sheetData>"#,
+        r#"<row r="1" spans="1:4"><c r="B1" s="1" t="s"><v>0</v></c><c r="D1" t="s"><v>1</v></c></row>"#,
+        r#"<row r="2" spans="1:4"><c r="A2" t="s"><v>2</v></c><c r="B2" s="2"><v>4.2</v></c><c r="D2"><f>SUM(B2:B5)</f><v>14.3</v></c></row>"#,
+        r#"<row r="3" spans="1:4"><c r="A3" t="s"><v>3</v></c><c r="B3" s="2"><v>2.8</v></c></row>"#,
+        r#"<row r="4" spans="1:4"><c r="A4" t="s"><v>4</v></c><c r="B4" s="2"><v>3.6</v></c></row>"#,
+        r#"<row r="5" spans="1:4"><c r="A5" t="s"><v>5</v></c><c r="B5" s="2"><v>4.7</v></c></row>"#,
+        r#"</sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>"#
+    );
+    let sheet2 = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+        r#"<row r="1"><c r="A1"><f>Sheet1!B2*2</f><v>8.4</v></c><c r="B1" t="s"><v>6</v></c></row>"#,
+        r#"</sheetData></worksheet>"#
+    );
+    let table = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="Table1" displayName="Table1" ref="A1:B5" totalsRowShown="0">"#,
+        r#"<autoFilter ref="A1:B5"/><tableColumns count="2"><tableColumn id="1" name="Column1"/><tableColumn id="2" name="Series 1"/></tableColumns>"#,
+        r#"<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>"#
+    );
+    let strings = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="7" uniqueCount="7">"#,
+        r#"<si><t>Series 1</t></si><si><t>Total</t></si><si><t>Q1</t></si><si><t>Q2</t></si><si><t>Q3</t></si><si><t>Q4</t></si><si><t>Notes kept</t></si></sst>"#
+    );
+    let workbook = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
+        r#"<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/></sheets><calcPr calcId="191029"/></workbook>"#
+    );
+    let wb_rels = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>"#,
+        r#"<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>"#,
+        r#"<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#,
+        r#"<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>"#,
+        r#"<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/>"#,
+        r#"</Relationships>"#
+    );
+    let styles = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts>"#,
+        r#"<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>"#,
+        r#"<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>"#,
+        r#"<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"#,
+        r#"<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>"#,
+        r#"<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>"#,
+        r#"</styleSheet>"#
+    );
+    let types = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>"#,
+        r#"<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>"#,
+        r#"<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#,
+        r#"<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#,
+        r#"<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>"#,
+        r#"<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>"#,
+        r#"<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>"#,
+        r#"<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/>"#,
+        r#"</Types>"#
+    );
+    let root_rels = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+    );
+    let sheet_rels = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>"#
+    );
+    let chain = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="D2" i="1"/><c r="A1" i="2"/></calcChain>"#;
+    let parts: Vec<(String, Vec<u8>)> = [
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", root_rels),
+        ("xl/workbook.xml", workbook),
+        ("xl/_rels/workbook.xml.rels", wb_rels),
+        ("xl/worksheets/sheet1.xml", sheet1),
+        ("xl/worksheets/_rels/sheet1.xml.rels", sheet_rels),
+        ("xl/worksheets/sheet2.xml", sheet2),
+        ("xl/tables/table1.xml", table),
+        ("xl/styles.xml", styles),
+        ("xl/sharedStrings.xml", strings),
+        ("xl/calcChain.xml", chain),
+    ]
+    .iter()
+    .map(|(n, d)| (n.to_string(), d.as_bytes().to_vec()))
+    .collect();
+    parts_to_zip(&parts)
+}
+
+/// Edit Data on a chart with an embedded workbook updates the workbook in place: the other
+/// sheet and its formula, the formula beside the data, the styles and the shared strings survive;
+/// the data cells take the new values, a new series gets a column, a deleted row is emptied, the
+/// table covers the new block and Excel recalculates on opening (the calculation chain goes).
+#[test]
+fn edit_data_updates_the_embedded_workbook_in_place() {
+    let src = with_workbook_bytes(&chart_pptx(), &rich_workbook());
+    let mut p = turappt_pptx::import(&src).expect("import");
+    let slide = Arc::make_mut(p.slides.get_mut(0).expect("slide"));
+    let chart = slide.shapes.iter_mut().find_map(|s| match &mut s.kind {
+        ShapeKind::Chart(c) if s.name == "Pie" => Some(c),
+        _ => None,
+    });
+    let chart = chart.expect("pie");
+    assert_eq!(chart.data_range.as_deref(), Some("Sheet1!$A$1:$B$5"));
+    // Edit Data: a new value, a series added, the last row deleted.
+    chart.set_cell(1, 1, "9.5").expect("cell");
+    chart.insert_series(usize::MAX, "Costs & fees").expect("series");
+    chart.set_cell(2, 2, "1.25").expect("cell");
+    chart.remove_category(3).expect("row");
+    chart.raw = None;
+    let saved = parts(&turappt_pptx::export(&p).expect("export"));
+    let book = workbook_parts(&saved, "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx");
+    let part = |name: &str| book.iter().find(|(n, _)| n == name).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("no {name} in the workbook"));
+    // The second sheet, its formula and the shared strings are as they were.
+    assert!(part("xl/worksheets/sheet2.xml").contains("<f>Sheet1!B2*2</f>"));
+    assert!(part("xl/sharedStrings.xml").contains("<t>Notes kept</t>"));
+    assert!(part("xl/styles.xml").contains(r#"formatCode="0.00""#));
+    let workbook = part("xl/workbook.xml");
+    assert!(workbook.contains(r#"<sheet name="Summary" sheetId="2" r:id="rId2"/>"#) && workbook.contains(r#"fullCalcOnLoad="1""#), "{workbook}");
+    let sheet = part("xl/worksheets/sheet1.xml");
+    // The formula beside the data survives; the data cells hold the new values, styles kept.
+    assert!(sheet.contains("<f>SUM(B2:B5)</f>"), "{sheet}");
+    assert!(sheet.contains(r#"<c r="B2" s="2"><v>9.5</v></c>"#), "{sheet}");
+    assert!(sheet.contains(r#"<c r="C1" t="inlineStr"><is><t>Costs &amp; fees</t></is></c>"#), "{sheet}");
+    assert!(sheet.contains(r#"<c r="C3"><v>1.25</v></c>"#), "{sheet}");
+    // The deleted row's cells are emptied (styled ones keep their style).
+    assert!(sheet.contains(r#"<c r="B5" s="2"/>"#) && !sheet.contains(r#"<c r="A5""#), "{sheet}");
+    let table = part("xl/tables/table1.xml");
+    assert!(table.contains(r#"ref="A1:C4""#) && table.contains(r#"<tableColumns count="3">"#), "{table}");
+    assert!(table.contains(r#"<tableColumn id="3" name="Costs &amp; fees"/>"#) && table.contains("TableStyleMedium2"), "{table}");
+    assert!(!book.iter().any(|(n, _)| n == "xl/calcChain.xml"));
+    assert!(!part("[Content_Types].xml").contains("calcChain") && !part("xl/_rels/workbook.xml.rels").contains("calcChain"));
+    // The chart's formulas point at the block.
+    let xml = text_of(&saved, "ppt/charts/chart1.xml");
+    assert!(
+        xml.contains("<c:f>Sheet1!$C$1</c:f>") && xml.contains("<c:f>Sheet1!$C$2:$C$4</c:f>") && xml.contains("<c:f>Sheet1!$A$2:$A$4</c:f>"),
+        "{xml}"
+    );
+    // Reopened, the chart reads the same data and knows the new block.
+    let again = chart_of(&parts_to_zip(&saved));
+    assert_eq!(again.data_range.as_deref(), Some("Sheet1!$A$1:$C$4"));
+    assert_eq!(again.series.len(), 2);
+    assert_eq!(again.series[0].values, [Some(9.5), Some(2.8), Some(3.6)]);
 }

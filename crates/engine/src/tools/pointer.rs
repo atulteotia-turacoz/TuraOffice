@@ -612,8 +612,10 @@ impl Session {
         Ok(out)
     }
 
-    pub(super) fn is_picture(&self, id: ShapeId) -> bool {
-        self.active().and_then(|d| d.shape(id)).is_some_and(|s| matches!(s.kind, ShapeKind::Picture { .. } | ShapeKind::Media(_)))
+    /// Whether dragging a corner handle keeps shape `id`'s proportions: its Lock aspect ratio
+    /// (on by default for pictures and videos).
+    pub(super) fn keeps_aspect(&self, id: ShapeId) -> bool {
+        self.active().and_then(|d| d.shape(id)).is_some_and(turappt_model::Shape::keeps_aspect)
     }
 }
 

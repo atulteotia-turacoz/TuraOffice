@@ -42,6 +42,39 @@ pub(super) fn picture_adjust(s: &mut Session, p: &Value) -> Result<Value> {
     })
 }
 
+/// A picture's original size in points: its image's own size (as inserted at 100 %), of the part
+/// its crop shows. Size ▸ Relative to original picture size scales against it; `None` for
+/// anything else, and for an image whose size can't be read.
+pub fn original_size(doc: &turappt_model::Presentation, sh: &turappt_model::Shape) -> Option<(f64, f64)> {
+    let turappt_model::ShapeKind::Picture { fill } = &sh.kind else { return None };
+    let id = fill.artistic.as_ref().map_or(fill.media, |a| a.original);
+    let bytes = fill.svg.and_then(|svg| doc.media(svg)).or_else(|| doc.media(id))?;
+    let (w, h) = crate::cmd::insert::natural_size(&bytes.data)?;
+    let [l, t, r, b] = fill.crop.map(|v| if v.is_finite() { v.clamp(-10.0, 0.99) } else { 0.0 });
+    let (w, h) = (w * (1.0 - l - r).max(0.01), h * (1.0 - t - b).max(0.01));
+    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then_some((w, h))
+}
+
+/// Size ▸ Reset: a picture back to its original size (of the part its crop shows), unturned, its
+/// top-left corner where it was.
+pub(super) fn picture_reset_size(s: &mut Session, p: &Value) -> Result<Value> {
+    let sizes: std::collections::HashMap<turappt_model::ShapeId, (f64, f64)> = {
+        let st = s.doc()?;
+        super::targets(s, p)?.into_iter().filter_map(|id| st.shape(id).and_then(|sh| original_size(&st.doc, sh)).map(|z| (id, z))).collect()
+    };
+    if sizes.is_empty() {
+        return Err(super::bad("picture.resetSize", "select a picture whose size can be read"));
+    }
+    edit_geometry(s, p, "picture.resetSize", |sh| {
+        if let (Some((w, h)), Some(x)) = (sizes.get(&sh.id), sh.xfrm.as_mut()) {
+            x.w = super::clamp_side(*w);
+            x.h = super::clamp_side(*h);
+            x.rot = 0.0;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn picture_reset(s: &mut Session, p: &Value) -> Result<Value> {
     edit_shapes(s, p, "picture.reset", |sh| {
         if let turappt_model::ShapeKind::Picture { fill } = &mut sh.kind {

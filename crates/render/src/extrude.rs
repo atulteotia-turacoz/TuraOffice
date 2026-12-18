@@ -54,15 +54,38 @@ fn color_in(raw: &str, name: &str) -> Option<ColorRef> {
     let body = raw.get(j..)?;
     let end = body.find(&format!("/a:{name}")).or_else(|| body.find(&format!("/{name}"))).unwrap_or(body.len());
     let body = body.get(..end)?;
-    if let Some(k) = body.find("srgbClr ") {
+    let base = if let Some(k) = body.find("srgbClr ") {
         let v = attr(body.get(k..)?, "val")?;
         let n = u32::from_str_radix(v, 16).ok()?;
-        Some(ColorRef::rgb(Rgba::rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)))
-    } else if let Some(k) = body.find("schemeClr ") {
-        SchemeSlot::from_xml(attr(body.get(k..)?, "val")?).map(ColorRef::scheme)
+        ColorRef::rgb(Rgba::rgb((n >> 16) as u8, (n >> 8) as u8, n as u8))
     } else {
-        None
+        let k = body.find("schemeClr ")?;
+        SchemeSlot::from_xml(attr(body.get(k..)?, "val")?).map(ColorRef::scheme)?
+    };
+    Some(with_mods(base, body))
+}
+
+/// `c` with the tint, shade and luminance transforms written inside its element (a theme colour
+/// picked lighter or darker), in order.
+fn with_mods(mut c: ColorRef, body: &str) -> ColorRef {
+    use turappt_color::ColorTransform as T;
+    let mut rest = body;
+    while let Some(i) = rest.find("<a:") {
+        let tag = rest.get(i + 3..).unwrap_or("");
+        let name: String = tag.chars().take_while(|ch| ch.is_ascii_alphabetic()).collect();
+        let val = tag.get(..tag.find('>').unwrap_or(tag.len())).and_then(|t| attr(t, "val")).and_then(|v| v.parse::<i32>().ok());
+        let op = match (name.as_str(), val) {
+            ("tint", Some(v)) => Some(T::Tint(v)),
+            ("shade", Some(v)) => Some(T::Shade(v)),
+            ("lumMod", Some(v)) => Some(T::LumMod(v)),
+            ("lumOff", Some(v)) => Some(T::LumOff(v)),
+            ("satMod", Some(v)) => Some(T::SatMod(v)),
+            _ => None,
+        };
+        c.mods.extend(op);
+        rest = rest.get(i + 3..).unwrap_or("");
     }
+    c
 }
 
 /// A 3-D contour: a band of `width` points around the shape's outline (`a:sp3d contourW`,

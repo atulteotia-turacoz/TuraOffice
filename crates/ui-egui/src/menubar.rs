@@ -9,9 +9,11 @@
 //! - Enabled and checked follow the command states the ribbon shows, read each frame. A modal
 //!   dialog greys every item, as the ribbon's commands are refused then.
 //! - Galleries are submenus over the same commands their ribbon galleries run: Format › Theme,
-//!   Theme Variants, Slide Layout, Shape Style and Picture Style; Insert › New Slide with Layout and
-//!   Decorative Text; Slide Show › Transition and Animation. Slide Layout follows the open presentation's
-//!   layouts.
+//!   Theme Variants, Slide Layout, Shape Style, Picture Style, Table Style, Chart Type and Diagram
+//!   Style; Insert › New Slide with Layout, Decorative Text and Zoom; Slide Show › Transition and
+//!   Animation. Slide Layout follows the open presentation's layouts, Insert › Zoom its slides and
+//!   sections. Table Style, Chart Type and Diagram Style are greyed unless a table, chart or diagram is
+//!   selected.
 //! - The desktop app installs it ([`SlideApp::install_menu_bar`]); off macOS, and in tests and the
 //!   browser, nothing is installed and nothing here runs.
 
@@ -37,6 +39,9 @@ pub(crate) struct NativeMenus {
     built: Option<Inputs>,
     /// The keymap generation the shortcuts were last read from.
     keys: Option<u64>,
+    /// Insert › Zoom's slides and sections, and the presentation and revision they were read from,
+    /// so a large deck's titles are not read every frame.
+    zoom: Option<((u64, u64), ZoomTargets)>,
 }
 
 /// What the menus' structure depends on.
@@ -47,12 +52,22 @@ pub(crate) struct Inputs {
     documents: Vec<(String, bool)>,
     /// The front presentation's slide layouts, by name, for the layout submenus.
     layouts: Vec<String>,
+    /// The front presentation's slides and sections, for Insert › Zoom.
+    zoom: ZoomTargets,
+}
+
+/// What Insert › Zoom offers: the front presentation's slides (numbered, with their titles) and
+/// its sections, by name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ZoomTargets {
+    pub(crate) slides: Vec<String>,
+    pub(crate) sections: Vec<String>,
 }
 
 impl NativeMenus {
     /// A driver for `menu`, with no menus built yet.
     pub(crate) fn new(menu: NativeMenu) -> NativeMenus {
-        NativeMenus { menu, model: Tracked::new(MenuBar::new(Vec::new())), built: None, keys: None }
+        NativeMenus { menu, model: Tracked::new(MenuBar::new(Vec::new())), built: None, keys: None, zoom: None }
     }
 }
 
@@ -186,6 +201,99 @@ fn animations_submenu() -> Node {
     submenu("Animation", items)
 }
 
+/// A greyed row standing for an empty list (`english` says what is missing); `command` is the
+/// list's command, marked so the menus never run it.
+fn none_row(command: &'static str, english: &'static str) -> Node {
+    Node::Item(Item::new(CommandRef::with_params(command, json!({"unavailable": true})), label(english)).english(english).enabled(false))
+}
+
+/// Insert › Zoom: Summary Zoom over the sections' first slides, Section Zoom › each section and
+/// Slide Zoom › each slide, as the ribbon's Zoom picker inserts them.
+fn zoom_submenu(zoom: &ZoomTargets) -> Node {
+    let summary = if zoom.sections.is_empty() {
+        // A summary zoom from the menu starts a part at each section: with none there is nothing
+        // to summarize (the ribbon's picker chooses the slides instead).
+        Node::Item(
+            Item::new(CommandRef::with_params("insert.zoom", json!({"kind": "summary", "unavailable": true})), label("Summary Zoom"))
+                .english("Summary Zoom")
+                .enabled(false),
+        )
+    } else {
+        with("insert.zoom", json!({"kind": "summary"}), "Summary Zoom")
+    };
+    let sections: Vec<Node> = if zoom.sections.is_empty() {
+        vec![none_row("insert.zoom", "No Sections")]
+    } else {
+        // Section names and slide titles are the presentation's own text: shown as written.
+        zoom.sections
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                Node::Item(Item::new(CommandRef::with_params("insert.zoom", json!({"kind": "section", "sections": [index]})), name.clone()))
+            })
+            .collect()
+    };
+    let slides: Vec<Node> = zoom
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, name)| Node::Item(Item::new(CommandRef::with_params("insert.zoom", json!({"kind": "slide", "slides": [index]})), name.clone())))
+        .collect();
+    let slides = if slides.is_empty() { vec![none_row("insert.zoom", "No Slides")] } else { slides };
+    submenu("Zoom", vec![summary, submenu("Section Zoom", sections), submenu("Slide Zoom", slides)])
+}
+
+/// Format › Table Style: the Table Styles gallery's styles, a submenu per family.
+fn table_styles_submenu() -> Node {
+    let styles = turappt_model::table::table_styles();
+    let mut items: Vec<Node> = Vec::new();
+    let mut families: Vec<(String, Vec<Node>)> = Vec::new();
+    for (id, name) in &styles {
+        let node = named("table.style", json!({ "style": id }), name);
+        match id.split_once('-') {
+            // `light1-accent2`: the family is the name before " - Accent".
+            Some(_) => {
+                let family = name.split(" - ").next().unwrap_or(name).to_string();
+                match families.iter_mut().find(|(f, _)| *f == family) {
+                    Some((_, nodes)) => nodes.push(node),
+                    None => families.push((family, vec![node])),
+                }
+            }
+            None => items.push(node),
+        }
+    }
+    items.push(Node::Separator);
+    for (family, nodes) in families {
+        items.push(Node::submenu(label(&family), nodes).english(family));
+    }
+    submenu("Table Style", items)
+}
+
+/// Format › Chart Type: Change Chart Type's types, as the Chart Design tab lists them. (The app
+/// has no chart style gallery to offer beside it.)
+fn chart_types_submenu() -> Node {
+    use turappt_model::chart::ChartType;
+    let mut types: Vec<Node> = ChartType::MAIN.iter().map(|kind| named("chart.type", json!({ "type": format!("{kind:?}") }), kind.label())).collect();
+    types.push(Node::Separator);
+    types.extend(
+        ChartType::OFFICE_2016
+            .iter()
+            .filter(|kind| !ChartType::MAIN.contains(kind))
+            .map(|kind| named("chart.type", json!({ "type": format!("{kind:?}") }), kind.label())),
+    );
+    submenu("Chart Type", types)
+}
+
+/// Format › Diagram Style: the Diagram Styles and Change Colors menus of the Diagram tab.
+fn diagram_styles_submenu() -> Node {
+    use turappt_engine::cmd::smartart::{COLORS, STYLES};
+    let mut items: Vec<Node> = STYLES.iter().map(|(id, name)| named("smartArt.style", json!({ "style": id }), name)).collect();
+    items.push(Node::Separator);
+    let colors = COLORS.iter().map(|(id, name)| named("smartArt.colors", json!({ "colors": id }), name)).collect();
+    items.push(submenu("Change Colors", colors));
+    submenu("Diagram Style", items)
+}
+
 /// The file name a recent path shows in File › Open Recent.
 fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path).to_owned()
@@ -193,8 +301,8 @@ fn file_name(path: &str) -> String {
 
 /// PowerPoint for Mac's menus over this app's commands. `recent` lists the recent files, newest
 /// first; `documents` the open presentations by name, the one in front marked; `layouts` the front
-/// presentation's slide layouts.
-pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[String]) -> MenuBar {
+/// presentation's slide layouts; `zoom` its slides and sections.
+pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[String], zoom: &ZoomTargets) -> MenuBar {
     let recent_items: Vec<Node> = if recent.is_empty() {
         vec![Node::Item(Item::new(CommandRef::new("app.openRecent"), label("No Recent Files")).english("No Recent Files").enabled(false))]
     } else {
@@ -338,6 +446,7 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[
             Node::Separator,
             dialog("hyperlink", "Hyperlink…"),
             dialog("action", "Action…"),
+            zoom_submenu(zoom),
             dialog("comment", "New Comment"),
         ],
     );
@@ -402,6 +511,9 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[
             pane("format", "Shape…"),
             shape_styles_submenu(),
             picture_styles_submenu(),
+            table_styles_submenu(),
+            chart_types_submenu(),
+            diagram_styles_submenu(),
             item("shape.sizePosition", "Size and Position…"),
             dialog("altText", "Alt Text…"),
             Node::Separator,
@@ -551,7 +663,8 @@ impl SlideApp {
         if self.menu_bar.is_some() {
             return;
         }
-        let bar = mac_layout(&model(&self.ui.recent, &self.document_names(), &self.layout_names()), &LayoutOptions::new(APP_NAME)).bar;
+        let bar =
+            mac_layout(&model(&self.ui.recent, &self.document_names(), &self.layout_names(), &zoom_targets(self)), &LayoutOptions::new(APP_NAME)).bar;
         if let Some(menu) = craft::menu::mac::install(ctx, &bar) {
             self.menu_bar = Some(NativeMenus::new(menu));
         }
@@ -594,15 +707,21 @@ impl SlideApp {
         if self.menu_bar.is_none() {
             return;
         }
+        let stamp = self.session.active().map(|state| (state.uid, state.revision));
+        let cached = self.menu_bar.as_ref().and_then(|menus| menus.zoom.as_ref()).filter(|(at, _)| Some(*at) == stamp).map(|(_, zoom)| zoom.clone());
+        let zoom = cached.unwrap_or_else(|| zoom_targets(self));
         let inputs = Inputs {
             lang: crate::i18n::current().code(),
             recent: self.ui.recent.clone(),
             documents: self.document_names(),
             layouts: self.layout_names(),
+            zoom,
         };
+        let selected = selected_kinds(self);
         let Some(menus) = self.menu_bar.as_mut() else { return };
+        menus.zoom = stamp.map(|at| (at, inputs.zoom.clone()));
         if menus.built.as_ref() != Some(&inputs) {
-            menus.model = Tracked::new(model(&inputs.recent, &inputs.documents, &inputs.layouts));
+            menus.model = Tracked::new(model(&inputs.recent, &inputs.documents, &inputs.layouts, &inputs.zoom));
             menus.built = Some(inputs);
             menus.keys = None;
         }
@@ -618,8 +737,13 @@ impl SlideApp {
             if command.id == "app.openRecent" && command.params.is_null() {
                 return ItemState::default().enabled(false);
             }
-            // A layout submenu's "No Layouts" row runs nothing.
-            if command.params.get("noLayouts").is_some() {
+            // A layout submenu's "No Layouts" row, and the other rows standing for an empty list,
+            // run nothing.
+            if command.params.get("noLayouts").is_some() || command.params.get("unavailable").is_some() {
+                return ItemState::default().enabled(false);
+            }
+            // Table, chart and diagram styles apply to a selected table, chart or diagram only.
+            if !selected.allows(&command.id) {
                 return ItemState::default().enabled(false);
             }
             let resolved = commands::resolve(ctx, command.clone());
@@ -633,6 +757,57 @@ impl SlideApp {
             log::info!("menu bar: {} keeps {:?}; {} {}", clash.command.id, clash.shortcut, clash.system, clash.resolution);
         }
     }
+}
+
+/// Insert › Zoom's slides ("3. Results", or "3" for a slide without a title) and sections of the
+/// front presentation.
+fn zoom_targets(app: &SlideApp) -> ZoomTargets {
+    let Some(state) = app.session.active() else { return ZoomTargets::default() };
+    let doc = &state.doc;
+    let slides = doc
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(index, slide)| {
+            let title = slide.title();
+            let title: String = title.lines().next().unwrap_or("").trim().chars().take(60).collect();
+            if title.is_empty() { (index + 1).to_string() } else { format!("{}. {title}", index + 1) }
+        })
+        .collect();
+    let sections = doc.sections.iter().map(|section| section.name.clone()).collect();
+    ZoomTargets { slides, sections }
+}
+
+/// What kinds of object the selection holds, for the style submenus.
+#[derive(Clone, Copy, Debug, Default)]
+struct SelectedKinds {
+    table: bool,
+    chart: bool,
+}
+
+impl SelectedKinds {
+    /// Whether the menus may offer `command` for this selection (diagram commands check their own).
+    fn allows(self, command: &str) -> bool {
+        match command {
+            "table.style" => self.table,
+            "chart.type" => self.chart,
+            _ => true,
+        }
+    }
+}
+
+fn selected_kinds(app: &SlideApp) -> SelectedKinds {
+    let mut kinds = SelectedKinds::default();
+    if let Some(state) = app.session.active() {
+        for shape in state.selected_shapes() {
+            match shape.kind {
+                turappt_model::ShapeKind::Table(_) => kinds.table = true,
+                turappt_model::ShapeKind::Chart(_) => kinds.chart = true,
+                _ => {}
+            }
+        }
+    }
+    kinds
 }
 
 #[cfg(test)]

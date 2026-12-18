@@ -37,12 +37,17 @@ pub fn needs_filters(pres: &Presentation, slide: &Slide) -> bool {
     any
 }
 
-/// Does the shape's text have a shadow or glow (on a run, in its paragraph's `defRPr`, in its list
+/// Does the shape's text have a shadow, glow, reflection or soft edges (on a run, in its paragraph's `defRPr`, in its list
 /// style, or in the master's or presentation's text styles it inherits)? Such text is blurred,
 /// which needs filters.
 fn text_has_effects(rctx: &Ctx, s: &Shape) -> bool {
     use turappt_model::text::{ListStyle, RunProps};
-    let fx = |r: &RunProps| r.shadow.as_ref().is_some_and(|s| !s.inner) || r.glow.as_ref().is_some_and(|g| g.radius > 0.0);
+    let fx = |r: &RunProps| {
+        r.shadow.as_ref().is_some_and(|s| !s.inner)
+            || r.glow.as_ref().is_some_and(|g| g.radius > 0.0)
+            || r.reflection.is_some()
+            || r.soft_edge.is_some_and(|e| e > 0.0)
+    };
     let styled = |l: &ListStyle| l.levels.iter().flatten().any(|lv| fx(&lv.run));
     let Some(t) = &s.text else { return false };
     t.paragraphs.iter().any(|p| p.runs.iter().any(|r| fx(&r.props)) || fx(&p.end_props) || fx(&p.def_props))

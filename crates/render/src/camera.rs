@@ -110,8 +110,27 @@ pub fn from_raw(raw: &str) -> Option<Camera> {
         (None, Some(p)) => Camera { lat: p.1, lon: p.2, rev: p.3, dist: p.4 },
         (None, None) => return None,
     };
+    let cam = Camera { dist: with_fov(cam.dist, attr(open, "fov")), ..cam };
     let flat = [cam.lat, cam.lon, cam.rev].iter().all(|a| (a.rem_euclid(360.0)).min(360.0 - a.rem_euclid(360.0)) < 1e-6);
     (!flat).then_some(cam)
+}
+
+/// 3-D Rotation ▸ Perspective (`a:camera@fov`, 60000ths of a degree) on a perspective camera at
+/// `dist` shape sizes: a wider field of view brings the camera closer, as a lens would. The
+/// fitted distances are taken as PowerPoint's default of 45°; 0° is no perspective at all. Not
+/// fitted to PowerPoint's renders.
+fn with_fov(dist: f64, fov: Option<&str>) -> f64 {
+    let Some(fov) = fov.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).map(|v| (v / 60000.0).clamp(0.0, 179.0)) else {
+        return dist;
+    };
+    if dist <= 0.0 {
+        return dist;
+    }
+    if fov < 0.5 {
+        return 0.0;
+    }
+    let half = |deg: f64| (deg.to_radians() / 2.0).tan();
+    dist * half(45.0) / half(fov)
 }
 
 /// Where a point of the shape (relative to its centre) lands.

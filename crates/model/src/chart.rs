@@ -134,6 +134,41 @@ impl ChartType {
     pub fn percent(self) -> bool {
         matches!(self, ChartType::PercentColumn | ChartType::PercentBar)
     }
+
+    /// Whether series of this type can carry error bars (PowerPoint offers none on pie,
+    /// doughnut, radar, stock, surface or the Office 2016 types).
+    pub fn takes_error_bars(self) -> bool {
+        matches!(
+            self,
+            ChartType::Column
+                | ChartType::StackedColumn
+                | ChartType::PercentColumn
+                | ChartType::Bar
+                | ChartType::StackedBar
+                | ChartType::PercentBar
+                | ChartType::Line
+                | ChartType::LineMarkers
+                | ChartType::StackedLine
+                | ChartType::Area
+                | ChartType::StackedArea
+                | ChartType::Scatter
+                | ChartType::Bubble
+        )
+    }
+
+    /// The data label positions (`c:dLblPos`) a chart of this type takes, as PowerPoint offers
+    /// them: a stacked bar has no room past its end, area, doughnut and radar charts take none.
+    pub fn label_positions(self) -> &'static [&'static str] {
+        match self {
+            ChartType::Column | ChartType::Bar => &["ctr", "inEnd", "inBase", "outEnd"],
+            ChartType::StackedColumn | ChartType::PercentColumn | ChartType::StackedBar | ChartType::PercentBar => &["ctr", "inEnd", "inBase"],
+            ChartType::Line | ChartType::LineMarkers | ChartType::StackedLine | ChartType::Scatter | ChartType::Bubble => {
+                &["ctr", "l", "r", "t", "b"]
+            }
+            ChartType::Pie => &["ctr", "inEnd", "outEnd", "bestFit"],
+            _ => &[],
+        }
+    }
 }
 
 /// `c:trendlineType`: the six trendlines DrawingML charts store.
@@ -392,6 +427,26 @@ pub struct Chart {
     /// the first and last series, hollow when the price rose.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub up_down_bars: bool,
+    /// A line chart's high-low lines (`c:hiLowLines`): at each category, from its lowest point to
+    /// its highest. A stock chart always has them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hi_low_lines: bool,
+    /// Drop lines (`c:dropLines`) of a line or area chart: from each point down to the category axis.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drop_lines: bool,
+    /// Where the data labels sit (`c:dLblPos`): `ctr`, `inEnd`, `inBase`, `outEnd`, `bestFit`,
+    /// `t`, `b`, `l` or `r`. `None`: the chart type's default place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_pos: Option<String>,
+    /// Data callouts: each label shows its category and value in a callout shape (the label
+    /// shape `wedgeRectCallout` of Office 2013's `c15:spPr`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub label_callout: bool,
+    /// The block of the embedded workbook the series were read from, as `Sheet1!$A$1:$C$5`: the
+    /// corner left of the first series name to the last value. Only for a sheet laid out one
+    /// series per column (names in the top row, categories in the left column); `None` otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_range: Option<String>,
     /// A histogram's bin count (`cx:binCount`); with neither this nor `bin_size` the bins are
     /// automatic (Scott's rule, as Excel does).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -531,6 +586,11 @@ impl Default for Chart {
             category_levels: vec![],
             inclusive_quartiles: false,
             up_down_bars: false,
+            hi_low_lines: false,
+            drop_lines: false,
+            label_pos: None,
+            label_callout: false,
+            data_range: None,
             bin_count: None,
             bin_size: None,
             raw: None,

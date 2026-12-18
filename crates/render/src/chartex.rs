@@ -49,7 +49,8 @@ fn funnel(
     value_label: &dyn Fn(f64) -> String,
 ) {
     let n = vals.len().max(1);
-    let gutter = c.categories.iter().map(|n| n.chars().count()).max().unwrap_or(0) as f64 * base * 0.55 + base;
+    // A hidden category axis (`cx:axis hidden="1"`) takes its labels and their room away.
+    let gutter = if c.x_hidden { 0.0 } else { c.categories.iter().map(|n| n.chars().count()).max().unwrap_or(0) as f64 * base * 0.55 + base };
     let plot = Rect::new(area.x0 + gutter.min(area.width() * 0.4), area.y0, area.x1, area.y1);
     let max = vals.iter().copied().fold(0.0, f64::max).max(1e-9);
     let band = plot.height() / n as f64;
@@ -61,7 +62,7 @@ fn funnel(
         ctx.set_transform(m);
         ctx.set_paint(color(series_color(rctx, c, 0), 1.0));
         ctx.fill_rect(&r);
-        if let Some(name) = c.categories.get(i) {
+        if let Some(name) = c.categories.get(i).filter(|_| !c.x_hidden) {
             label(
                 ctx,
                 rctx,

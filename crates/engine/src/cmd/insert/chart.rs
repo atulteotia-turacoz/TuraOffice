@@ -240,12 +240,10 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
             c.legend = l.as_str().map(String::from);
         }
         elements.apply(c, "chart.options")?;
-        if let Some(v) = bool_param(p, "dataLabels") {
-            c.data_labels = v;
-            // A series' own setting would otherwise keep overriding the chart-wide switch.
-            for series in &mut c.series {
-                series.data_labels = None;
-            }
+        // Up/down bars join a stock chart's open and close, or a line chart's first and last series.
+        let lines = c.series.iter().filter(|s| matches!(c.series_kind(s), ChartType::Line | ChartType::LineMarkers | ChartType::StackedLine)).count();
+        if p.get("upDownBars") == Some(&Value::Bool(true)) && c.kind != ChartType::Stock && lines < 2 {
+            return Err(bad("chart.options", "up/down bars need a stock chart or a line chart with two or more series"));
         }
         if let Some(v) = bool_param(p, "gridlines") {
             c.gridlines = v;

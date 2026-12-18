@@ -46,7 +46,7 @@ pub use mesh::{MeshVertex, layer_mesh};
 pub use morph::{MorphFrame, MorphPath, MorphText, morph_crop, morph_frame, morph_pairs, morph_xfrm};
 pub use path::{MotionPath, default_path};
 pub use show::{LinkJump, ShowAction, ShowState, looping, safe_url, show_order};
-pub use timeline::{EffectTiming, Sequence, StepStamp, Timeline, TriggerPlay};
+pub use timeline::{EffectTiming, Sequence, StepStamp, Timeline, TriggerPlay, UnitState};
 pub use transition::{DEFAULT_ASPECT, Layer, Source, transition_frame, transition_layers, uses_slide_parts};
 
 /// Animation state of one shape (or one paragraph of a shape's text) at one moment of the show.
@@ -70,6 +70,13 @@ pub struct AnimState {
     /// A reveal shape on top of `clip` (circle, plus, wedge, wheel, blinds…), see [`Mask`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<Mask>,
+    /// The text's colour moving toward a colour: (colour, share of the way from each run's own
+    /// colour). Font Color, Brush Color and Grow With Color act on the letters, not the fill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<(Rgba, f64)>,
+    /// The text drawn bold (from 0.5): Bold Reveal and Bold Flash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_bold: Option<f64>,
 }
 
 impl Default for AnimState {
@@ -86,6 +93,8 @@ impl Default for AnimState {
             tint: None,
             text_desaturation: 0.0,
             mask: None,
+            text_color: None,
+            text_bold: None,
         }
     }
 }
@@ -120,6 +129,8 @@ impl AnimState {
             text_desaturation: self.text_desaturation + (1.0 - self.text_desaturation) * d.text_desaturation,
             // Two reveal shapes at once can't be intersected as polygons: the later effect's wins.
             mask: d.mask.or(self.mask),
+            text_color: d.text_color.or(self.text_color),
+            text_bold: d.text_bold.or(self.text_bold),
         }
     }
     /// Replace any non-finite number with its neutral value and clamp opacity and clip.
@@ -139,9 +150,38 @@ impl AnimState {
             let b = f(c[3], 1.0).clamp(0.0, 1.0);
             [l, t, r.max(l), b.max(t)]
         });
+        self.text_color = self.text_color.map(|(c, a)| (c, f(a, 0.0).clamp(0.0, 1.0)));
+        self.text_bold = self.text_bold.map(|b| f(b, 0.0).clamp(0.0, 1.0));
         // A reveal that shows everything is no reveal.
         self.mask = self.mask.map(Mask::sanitized).filter(|m| m.progress < 1.0);
         self
+    }
+}
+
+impl AnimState {
+    /// What a word or letter does on top of `body`, the state of its shape (or paragraph) under the
+    /// same effect: the difference of their moves, turns and sizes, the share of the opacity left,
+    /// and its own text colour and weight. Reveal clips and masks stay with the shape.
+    pub fn relative_to(&self, body: &AnimState) -> AnimState {
+        let ratio = |x: f64, y: f64| if y.abs() > 1e-6 { x / y } else { 1.0 };
+        let per = |y: f64| if y.abs() > 1e-6 { y } else { 1.0 };
+        AnimState {
+            visible: self.visible,
+            opacity: if body.opacity > 1e-6 { (self.opacity / body.opacity).clamp(0.0, 1.0) } else { self.opacity },
+            offset_x: (self.offset_x - body.offset_x) / per(body.scale_x),
+            offset_y: (self.offset_y - body.offset_y) / per(body.scale_y),
+            scale_x: ratio(self.scale_x, body.scale_x),
+            scale_y: ratio(self.scale_y, body.scale_y),
+            rotate: self.rotate - body.rotate,
+            clip: None,
+            tint: None,
+            text_desaturation: 0.0,
+            mask: None,
+            // A unit that hasn't started yet keeps the text's own colour and weight.
+            text_color: self.text_color.or(body.text_color.map(|(c, _)| (c, 0.0))),
+            text_bold: self.text_bold.or(body.text_bold.map(|_| 0.0)),
+        }
+        .sanitized()
     }
 }
 

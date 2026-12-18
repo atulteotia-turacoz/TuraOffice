@@ -71,7 +71,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .iter()
                 .zip(&paints)
                 .enumerate()
-                .map(|(i, (a, paint))| GalleryItem { key: i, label: a.1.into(), face: GalleryFace::Paint(&**paint) })
+                .map(|(i, (a, paint))| GalleryItem { key: i, label: tl!(a.1).into(), face: GalleryFace::Paint(&**paint) })
                 .collect();
             let mut more_pick = None;
             let mut more = |ui: &mut Ui, cx: &mut BodyCx<'_>| {
@@ -86,7 +86,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     more_selected,
                     |i| {
                         let a = all[i];
-                        Tile::new(a.1).thumb(ThumbAspect::new(1, 1), move |cx, r| paint_anim_tile(cx, r, a.2))
+                        Tile::new(tl!(a.1)).thumb(ThumbAspect::new(1, 1), move |cx, r| paint_anim_tile(cx, r, a.2))
                     },
                 ) {
                     more_pick = Some(index);
@@ -106,7 +106,8 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             }
             let effect_rows = cur.as_ref().map(|c| animation_effect_rows(&c.effect, c.class, Some(c.option.as_str()))).unwrap_or_default();
             let effect = cur.as_ref().map(|c| c.effect.as_str()).unwrap_or_default();
-            let build = cur.as_ref().map(|c| text_build_id(c.text_build));
+            let build = cur.as_ref().map(|c| text_build_id(c.sequence()));
+            let unit = cur.as_ref().map(|c| text_unit_id(c.unit()));
             let button = Button::new(tl!("Effect\nOptions"))
                 .icon(Icon::EffectOptions.id())
                 .arrangement(Arrangement::Stacked)
@@ -125,7 +126,8 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     MenuItem::heading(tl!(option_heading(effect))).show(ui);
                 }
                 for &(option, on) in &effect_rows {
-                    if MenuItem::new(animation_option_label(effect, option)).radio_mark(on).show(ui).ran {
+                    let label = animation_option_label(effect, option);
+                    if MenuItem::new(tl!(&label).to_owned()).radio_mark(on).show(ui).ran {
                         let _ = app.run("animation.options", json!({"option": option}));
                     }
                 }
@@ -149,10 +151,28 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 }
                 if has_text {
                     MenuItem::heading(tl!("Sequence")).show(ui);
-                    for (id, on) in marked_options(&["asOne", "byParagraph"], build) {
-                        let label = if id == "byParagraph" { "By Paragraph" } else { "As One Object" };
+                    for (id, on) in marked_options(&["asOne", "allAtOnce", "byParagraph"], build) {
+                        let label = match id {
+                            "byParagraph" => "By Paragraph",
+                            "allAtOnce" => "All at Once",
+                            _ => "As One Object",
+                        };
                         if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
                             let _ = app.run("animation.options", json!({"textBuild": id}));
+                        }
+                    }
+                    // PowerPoint keeps Animate Text in its Effect dialog; there is no such dialog
+                    // here yet, so it sits under Sequence (the delay is `animation.options`'
+                    // `textDelay`, 10% by default).
+                    MenuItem::heading(tl!("Animate Text")).show(ui);
+                    for (id, on) in marked_options(&["all", "byWord", "byLetter"], unit) {
+                        let label = match id {
+                            "byWord" => "By Word",
+                            "byLetter" => "By Letter",
+                            _ => "All at Once",
+                        };
+                        if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
+                            let _ = app.run("animation.options", json!({"animateText": id}));
                         }
                     }
                 }
@@ -177,7 +197,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     MenuItem::heading(title.replace('&', "&&")).show(ui);
                     for a in all.iter().skip(at).take(count) {
                         // An effect's name shows as written: `&&` keeps its ampersand from marking a mnemonic.
-                        if MenuItem::new(a.1.replace('&', "&&")).show(ui).ran {
+                        if MenuItem::new(tl!(a.1).replace('&', "&&")).show(ui).ran {
                             let _ = app.run("animation.add", json!({"effect": a.0, "class": a.2.xml()}));
                         }
                     }
@@ -338,6 +358,7 @@ fn option_heading(effect: &str) -> &'static str {
     match effect {
         "wheel" | "wheelOut" => "Spokes",
         "shapes" | "shape" | "shapeOut" => "Shape",
+        "zoom" | "zoomOut" => "Vanishing Point",
         _ => "Direction",
     }
 }
@@ -364,7 +385,8 @@ pub(super) fn animation_effect_rows(effect: &str, class: AnimClass, current: Opt
     marked_options(opts, current)
 }
 
-fn animation_option_label(effect: &str, option: &str) -> String {
+/// The English label of an Effect Options row (the catalog key its translation is looked up by).
+pub(super) fn animation_option_label(effect: &str, option: &str) -> String {
     let direction = match option {
         "b" => Some("From Bottom"),
         "lb" => Some("From Bottom-Left"),
@@ -413,6 +435,8 @@ fn animation_option_label(effect: &str, option: &str) -> String {
         ("wheel" | "wheelOut", n) => format!("{n} Spokes"),
         ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "in") => format!("{} In", title_first(effect.trim_end_matches("Out"))),
         ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "out") => format!("{} Out", title_first(effect.trim_end_matches("Out"))),
+        ("zoom" | "zoomOut", "objectCenter") => "Object Center".into(),
+        ("zoom" | "zoomOut", "slideCenter") => "Slide Center".into(),
         ("zoom" | "zoomOut", "in") => "Zoom In".into(),
         ("zoom" | "zoomOut", "out") => "Zoom Out".into(),
         ("strips" | "stripsOut", "lu") => "Left Up".into(),
@@ -446,9 +470,19 @@ fn title_first(value: &str) -> String {
 pub(super) fn text_build_id(build: turappt_model::anim::TextBuild) -> &'static str {
     match build {
         turappt_model::anim::TextBuild::ByParagraph => "byParagraph",
+        turappt_model::anim::TextBuild::AllAtOnce => "allAtOnce",
         turappt_model::anim::TextBuild::ByWord => "byWord",
         turappt_model::anim::TextBuild::ByLetter => "byLetter",
         turappt_model::anim::TextBuild::AsOne => "asOne",
+    }
+}
+
+/// The `animateText` id of Animate Text's setting.
+pub(super) fn text_unit_id(unit: turappt_model::anim::TextUnit) -> &'static str {
+    match unit {
+        turappt_model::anim::TextUnit::Word => "byWord",
+        turappt_model::anim::TextUnit::Letter => "byLetter",
+        turappt_model::anim::TextUnit::All => "all",
     }
 }
 

@@ -59,7 +59,8 @@ fn known_dialog(id: &str) -> bool {
 fn every_item_runs_a_command_the_app_knows() {
     let session = Session::with_new();
     let engine: Vec<&str> = session.commands().iter().map(|row| row.id).collect();
-    let bar = model(&["/decks/Plan.pptx".into()], &[("Plan".into(), true)], &["Title Slide".into(), "Blank".into()]);
+    let zoom = ZoomTargets { slides: vec!["1. Plan".into(), "2".into()], sections: vec!["Intro".into()] };
+    let bar = model(&["/decks/Plan.pptx".into()], &[("Plan".into(), true)], &["Title Slide".into(), "Blank".into()], &zoom);
     let items = bar.items();
     assert!(items.len() > 150, "PowerPoint's menus are long: {}", items.len());
     for it in items {
@@ -209,7 +210,104 @@ fn gallery_submenus_list_themes_layouts_transitions_animations_and_styles() {
 #[test]
 fn layout_submenus_follow_the_front_presentation() {
     // No presentation: the layout submenus show one greyed row.
-    let bar = model(&[], &[], &[]);
+    let bar = model(&[], &[], &[], &ZoomTargets::default());
     let rows = submenu_items(&bar, "Slide Layout");
     assert!(matches!(&rows[..], [Node::Item(it)] if !it.enabled), "{rows:?}");
+    // No slides or sections: Insert › Zoom's lists show one greyed row each, Summary Zoom is greyed.
+    for list in ["Section Zoom", "Slide Zoom"] {
+        let rows = submenu_items(&bar, list);
+        assert!(matches!(&rows[..], [Node::Item(it)] if !it.enabled), "{list}: {rows:?}");
+    }
+    assert!(!find(&bar, &CommandRef::with_params("insert.zoom", json!({"kind": "summary", "unavailable": true}))).enabled);
+}
+
+#[test]
+fn insert_zoom_lists_the_slides_and_sections_and_inserts_the_zoom_chosen() {
+    let mut session = Session::with_new();
+    for _ in 0..2 {
+        session.execute("slide.new", &json!({})).unwrap();
+    }
+    let (mut h, synced, events) = installed(session);
+    let bar = shown(&synced);
+    // Three slides, each a Slide Zoom; no sections yet, so no summary.
+    for index in 0..3 {
+        find(&bar, &CommandRef::with_params("insert.zoom", json!({"kind": "slide", "slides": [index]})));
+    }
+    assert!(!find(&bar, &CommandRef::with_params("insert.zoom", json!({"kind": "summary", "unavailable": true}))).enabled);
+    // A section appears in Section Zoom and turns Summary Zoom on.
+    h.state_mut().run("section.add", json!({"name": "Results", "at": 1})).unwrap();
+    h.run();
+    let bar = shown(&synced);
+    let sections = h.state().session.active().unwrap().doc.sections.len();
+    let results = (0..sections).find(|i| h.state().session.active().unwrap().doc.sections[*i].name == "Results").unwrap();
+    let section = find(&bar, &CommandRef::with_params("insert.zoom", json!({"kind": "section", "sections": [results]}))).clone();
+    assert_eq!(section.label, "Results");
+    assert!(find(&bar, &CommandRef::with_params("insert.zoom", json!({"kind": "summary"}))).enabled);
+    // A slide's title shows in its row once typed.
+    let shapes = |h: &egui_kittest::Harness<'static, SlideApp>| {
+        let state = h.state().session.active().unwrap();
+        state.doc.slides[state.selection.slide].shapes.len()
+    };
+    let before = shapes(&h);
+    events.lock().unwrap().push(Event::Click(CommandRef::with_params("insert.zoom", json!({"kind": "slide", "slides": [2]}))));
+    h.run();
+    assert_eq!(shapes(&h), before + 1, "Insert › Zoom › Slide Zoom › 3 inserted one zoom");
+}
+
+#[test]
+fn table_chart_and_diagram_style_submenus_run_their_gallery_commands() {
+    let (mut h, synced, events) = installed(Session::with_new());
+    let bar = shown(&synced);
+    // Every table style, chart type and diagram style and colour is offered.
+    for (id, _) in turappt_model::table::table_styles() {
+        find(&bar, &CommandRef::with_params("table.style", json!({"style": id})));
+    }
+    for kind in turappt_model::chart::ChartType::MAIN {
+        find(&bar, &CommandRef::with_params("chart.type", json!({"type": format!("{kind:?}")})));
+    }
+    for (id, _) in turappt_engine::cmd::smartart::STYLES {
+        find(&bar, &CommandRef::with_params("smartArt.style", json!({"style": id})));
+    }
+    for (id, _) in turappt_engine::cmd::smartart::COLORS {
+        find(&bar, &CommandRef::with_params("smartArt.colors", json!({"colors": id})));
+    }
+    // Nothing selected: the styles are greyed.
+    let banded = CommandRef::with_params("table.style", json!({"style": "medium2-accent2"}));
+    let pie = CommandRef::with_params("chart.type", json!({"type": "Pie"}));
+    let outline = CommandRef::with_params("smartArt.style", json!({"style": "outline"}));
+    assert!(!find(&bar, &banded).enabled && !find(&bar, &pie).enabled && !find(&bar, &outline).enabled);
+
+    // A table: Table Style applies to it.
+    let table = h.state_mut().run("insert.table", json!({"rows": 2, "cols": 2})).unwrap()["id"].as_u64().unwrap();
+    h.run();
+    assert!(find(&shown(&synced), &banded).enabled);
+    assert!(!find(&shown(&synced), &pie).enabled, "no chart selected");
+    events.lock().unwrap().push(Event::Click(banded));
+    h.run();
+    let shape = |h: &egui_kittest::Harness<'static, SlideApp>, id: u64| {
+        let state = h.state().session.active().unwrap();
+        state.doc.slides[state.selection.slide].shapes.iter().find(|s| u64::from(s.id.0) == id).cloned().unwrap()
+    };
+    assert!(matches!(&shape(&h, table).kind, turappt_model::ShapeKind::Table(t) if t.style == "medium2-accent2"), "Format › Table Style");
+
+    // A chart: Chart Type changes it.
+    let chart = h.state_mut().run("insert.chart", json!({"type": "Column"})).unwrap()["id"].as_u64().unwrap();
+    h.run();
+    assert!(find(&shown(&synced), &pie).enabled);
+    events.lock().unwrap().push(Event::Click(pie));
+    h.run();
+    assert!(
+        matches!(&shape(&h, chart).kind, turappt_model::ShapeKind::Chart(c) if c.kind == turappt_model::chart::ChartType::Pie),
+        "Format › Chart Type"
+    );
+
+    // A diagram: Diagram Style and Change Colors restyle it.
+    let diagram = h.state_mut().run("insert.smartArt", json!({"kind": "process", "items": ["Plan", "Build"]})).unwrap()["id"].as_u64().unwrap();
+    h.run();
+    assert!(find(&shown(&synced), &outline).enabled);
+    events.lock().unwrap().push(Event::Click(outline));
+    events.lock().unwrap().push(Event::Click(CommandRef::with_params("smartArt.colors", json!({"colors": "accent2"}))));
+    h.run();
+    let d = shape(&h, diagram).diagram.unwrap();
+    assert_eq!((d.style.as_str(), d.colors.as_str()), ("outline", "accent2"), "Format › Diagram Style");
 }

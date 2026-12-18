@@ -431,8 +431,9 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
         (false, false) => clamp_soft(label_w(false, (min, max, step)), base * 1.5, area.width() * 0.3),
     };
     let gutter_r = second.filter(|_| !c.y2_hidden).map(|sc| clamp_soft(label_w(true, sc), base * 1.5, area.width() * 0.3)).unwrap_or(0.0);
-    // A data table takes the category labels' place under the plot, its series names left of it.
-    let table = if horiz || boxes.is_some() { None } else { TableLayout::of(c, base, area) };
+    // A data table takes the category labels' place under the plot, its series names left of it;
+    // on a horizontal bar chart it goes under the value labels.
+    let table = if boxes.is_some() { None } else { TableLayout::of(c, base, area) };
     let plot = plot_rect(c, area, base, horiz, (gutter, gutter_r), table.as_ref());
     if let Some(f) = &c.plot_fill {
         crate::paint::fill_path(ctx, rctx, f, None, &plot.to_path(0.1), plot, m, turappt_geom::preset::FillMode::Norm, 1.0, rctx.pres);
@@ -486,7 +487,7 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
     // own tick labels in place of category names.
     let xscale = if horiz { None } else { value_x_scale(c, (plot.width() / (base * 2.5)).floor().clamp(2.0, 12.0) as usize) };
     let to_x = |v: f64| xscale.map(|(lo, hi, _)| plot.x0 + (v - lo) / positive_span(hi - lo) * plot.width());
-    if !c.x_hidden && table.is_none() {
+    if !c.x_hidden && (table.is_none() || horiz) {
         draw_category_labels(
             ctx,
             &CategoryLabelDrawing { rctx, chart: c, transform: m, area, plot, horiz, band, slot: &slot, xscale, base, text_color: text_col },
@@ -525,6 +526,11 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
         for i in 0..ncat {
             crate::radar::stock_marks(ctx, rctx, c, m, plot.x0 + band * (i as f64 + 0.5), band, i, &|v| to_axis(false, v));
         }
+    }
+    // A line chart's drop lines, high-low lines and up/down bars, under its lines.
+    if !horiz {
+        let extras = crate::chart_marks::LineExtras { plot, band, ncat, slot: &slot, to_axis: &to_axis, zero };
+        crate::chart_marks::draw_line_extras(ctx, c, m, &extras);
     }
     draw_lines(
         ctx,
@@ -580,6 +586,7 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
     ctx.set_stroke(kurbo::Stroke::new(0.75));
     ctx.stroke_path(&ax);
     if let Some(t) = &table {
+        let columns = TableColumns { horiz, ncat, band, slot: &slot, base };
         draw_data_table(
             ctx,
             &TableDrawing {
@@ -589,12 +596,38 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
                 layout: t,
                 left: area.x0,
                 plot,
-                band,
-                slot: &slot,
+                columns: &columns,
                 keys: &legend_items,
                 text_color: text_col,
             },
         );
+    }
+}
+
+/// Where a data table's category columns go.
+struct TableColumns<'a> {
+    horiz: bool,
+    ncat: usize,
+    band: f64,
+    slot: &'a dyn Fn(usize) -> f64,
+    base: f64,
+}
+
+impl TableColumns<'_> {
+    /// Category `i`'s column, its left edge and width: under its bars, or on a horizontal bar
+    /// chart (whose categories run up the side) the plot's width shared out in order.
+    fn column(&self, plot: Rect, i: usize) -> (f64, f64) {
+        if self.horiz {
+            let share = plot.width() / self.ncat.max(1) as f64;
+            (plot.x0 + share * i as f64, share)
+        } else {
+            (plot.x0 + self.band * (self.slot)(i), self.band)
+        }
+    }
+
+    /// The table's top edge: under the plot, or under a bar chart's value labels.
+    fn top(&self, plot: Rect) -> f64 {
+        if self.horiz { plot.y1 + self.base * 1.6 } else { plot.y1 }
     }
 }
 
@@ -643,24 +676,24 @@ struct TableDrawing<'a, 'ctx> {
     /// Where the series names start.
     left: f64,
     plot: Rect,
-    band: f64,
-    slot: &'a dyn Fn(usize) -> f64,
+    columns: &'a TableColumns<'a>,
     keys: &'a [(String, Paint, Option<(Rgba, f64)>)],
     text_color: Rgba,
 }
 
 /// A data table under the plot: each category's column lines up with its bars or points.
 fn draw_data_table(ctx: &mut RenderContext, draw: &TableDrawing<'_, '_>) {
-    let TableDrawing { rctx, chart: c, transform: m, layout: t, left, plot, band, slot, keys, text_color } = *draw;
+    let TableDrawing { rctx, chart: c, transform: m, layout: t, left, plot, columns: cols, keys, text_color } = *draw;
+    let top = cols.top(plot);
+    let columns = |i: usize| cols.column(plot, i);
     let (size, h) = (t.size, t.row_height);
-    let top = plot.y1;
     let bottom = top + t.height();
     let cell = |text: &str, r: Rect, align: Align, ctx: &mut RenderContext| {
         label(ctx, rctx, m, text, r, LabelStyle { size, align, anchor: Anchor::Middle, col: text_color, bold: false });
     };
     for (i, name) in c.categories.iter().enumerate() {
-        let x = plot.x0 + band * slot(i);
-        cell(name, Rect::new(x, top, x + band, top + h), Align::Center, ctx);
+        let (x, w) = columns(i);
+        cell(name, Rect::new(x, top, x + w, top + h), Align::Center, ctx);
     }
     for (row, s) in c.series.iter().enumerate() {
         let y = top + h * (row + 1) as f64;
@@ -675,8 +708,8 @@ fn draw_data_table(ctx: &mut RenderContext, draw: &TableDrawing<'_, '_>) {
         cell(&s.name, Rect::new(name_x, y, plot.x0 - size * 0.3, y + h), Align::Left, ctx);
         for (i, v) in s.values.iter().enumerate() {
             let Some(v) = v else { continue };
-            let x = plot.x0 + band * slot(i);
-            cell(&c.data_label(s, *v), Rect::new(x, y, x + band, y + h), Align::Center, ctx);
+            let (x, w) = columns(i);
+            cell(&c.data_label(s, *v), Rect::new(x, y, x + w, y + h), Align::Center, ctx);
         }
     }
     let (horizontal, vertical, outline) = t.borders;
@@ -692,8 +725,8 @@ fn draw_data_table(ctx: &mut RenderContext, draw: &TableDrawing<'_, '_>) {
     if vertical {
         let n = c.categories.len().max(c.series.iter().map(|s| s.values.len()).max().unwrap_or(0));
         for i in 0..n {
-            for edge in [slot(i), slot(i) + 1.0] {
-                let x = plot.x0 + band * edge;
+            let (x, w) = columns(i);
+            for x in [x, x + w] {
                 p.move_to((x, top));
                 p.line_to((x, bottom));
             }
@@ -718,7 +751,11 @@ fn draw_data_table(ctx: &mut RenderContext, draw: &TableDrawing<'_, '_>) {
 /// are taken off.
 fn plot_rect(c: &Chart, area: Rect, base: f64, horiz: bool, (gutter, gutter_r): (f64, f64), table: Option<&TableLayout>) -> Rect {
     if horiz {
-        return Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6));
+        return match table {
+            // The value labels, then the table, under the plot; the series names left of it.
+            Some(t) => Rect::new(area.x0 + gutter.max(t.name_width), area.y0, area.x1, (area.y1 - t.height() - base * 1.6).max(area.y0 + 1.0)),
+            None => Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6)),
+        };
     }
     match table {
         Some(t) => Rect::new(area.x0 + gutter.max(t.name_width), area.y0, area.x1 - gutter_r, (area.y1 - t.height()).max(area.y0 + 1.0)),
@@ -1125,6 +1162,8 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
         let mut pts = vec![];
         // Each point's own value (not the stacked total), for its data label.
         let mut values = vec![];
+        // Each point's category, for a callout's text.
+        let mut cats = vec![];
         // Whether the series has any x value, found once rather than per point.
         let any_x = s.x_values.iter().flatten().next().is_some();
         for i in 0..ncat {
@@ -1155,6 +1194,7 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
             }
             pts.push(Point::new(x, to_axis(sec, v)));
             values.push(own);
+            cats.push(i);
         }
         if pts.is_empty() {
             continue;
@@ -1186,15 +1226,22 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
         // just above it, as bars do theirs (#2066). Area series keep none (theirs sit inside the
         // area), and scatter and bubble series, which also come here, are left as they were.
         if matches!(kind, ChartType::Line | ChartType::LineMarkers | ChartType::StackedLine) && c.series_data_labels(s) {
-            let gap = base * 0.3 + 3.5;
-            for (q, v) in pts.iter().zip(&values) {
+            for ((q, v), cat) in pts.iter().zip(&values).zip(&cats) {
+                let text = c.data_label(s, *v);
+                if c.label_callout {
+                    let text = crate::chart_marks::callout_text(c, *cat, &text);
+                    let call = crate::chart_marks::Callout { text: &text, at: *q, below: c.label_pos.as_deref() == Some("b") };
+                    crate::chart_marks::draw_callout(ctx, rctx, m, &call, base, draw.text_color);
+                    continue;
+                }
+                let lb = crate::chart_marks::point_label_box(*q, c.label_pos.as_deref(), base);
                 label(
                     ctx,
                     rctx,
                     m,
-                    &c.data_label(s, *v),
-                    Rect::new(q.x - 40.0, q.y - gap - base * 1.4, q.x + 40.0, q.y - gap),
-                    LabelStyle { size: base * 0.9, align: Align::Center, anchor: Anchor::Bottom, col: draw.text_color, bold: false },
+                    &text,
+                    lb.rect,
+                    LabelStyle { size: base * 0.9, align: lb.align, anchor: lb.anchor, col: draw.text_color, bold: false },
                 );
             }
         }
@@ -1315,25 +1362,28 @@ fn draw_bars(ctx: &mut RenderContext, draw: &BarDrawing<'_, '_>) -> Vec<(f64, f6
                     }
                 }
                 if let Some(t) = bar_data_label(c, s, i) {
-                    let lr = if horiz {
-                        Rect::new(r.x1 + 2.0, r.y0, r.x1 + 40.0, r.y1)
+                    let negative = b <= 0.0 && a < 0.0;
+                    if c.label_callout {
+                        // Above the bar's end (beside it on a horizontal bar chart: above its middle).
+                        let at = match (horiz, negative) {
+                            (true, _) => Point::new(r.center().x, r.y0),
+                            (false, false) => Point::new(r.center().x, r.y0),
+                            (false, true) => Point::new(r.center().x, r.y1),
+                        };
+                        let text = crate::chart_marks::callout_text(c, i, &t);
+                        let call = crate::chart_marks::Callout { text: &text, at, below: negative && !horiz };
+                        crate::chart_marks::draw_callout(ctx, rctx, m, &call, base, text_col);
                     } else {
-                        Rect::new(r.x0 - 10.0, r.y0 - base * 1.4, r.x1 + 10.0, r.y0)
-                    };
-                    label(
-                        ctx,
-                        rctx,
-                        m,
-                        &t,
-                        lr,
-                        LabelStyle {
-                            size: base * 0.9,
-                            align: if horiz { Align::Left } else { Align::Center },
-                            anchor: if horiz { Anchor::Middle } else { Anchor::Bottom },
-                            col: text_col,
-                            bold: false,
-                        },
-                    );
+                        let lb = crate::chart_marks::bar_label_box(r, horiz, negative, c.label_pos.as_deref(), base);
+                        label(
+                            ctx,
+                            rctx,
+                            m,
+                            &t,
+                            lb.rect,
+                            LabelStyle { size: base * 0.9, align: lb.align, anchor: lb.anchor, col: text_col, bold: false },
+                        );
+                    }
                 }
             }
         }
@@ -1393,22 +1443,30 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
         ctx.stroke_path(&p);
         if c.series_data_labels(s) {
             let mid = a0 + sweep / 2.0;
-            let lp = Point::new(cen.x + r * 0.65 * mid.cos(), cen.y + r * 0.65 * mid.sin());
-            label(
-                ctx,
-                rctx,
-                m,
-                &c.data_label(s, *v),
-                Rect::new(lp.x - 30.0, lp.y - 10.0, lp.x + 30.0, lp.y + 10.0),
-                LabelStyle {
-                    size: base,
-                    align: Align::Center,
-                    anchor: Anchor::Middle,
-                    // On the slices themselves: white, unless the chart's text was given a colour.
-                    col: if c.text_color.is_some() { text_col } else { Rgba::WHITE },
-                    bold: false,
-                },
-            );
+            let pos = c.label_pos.as_deref();
+            let k = crate::chart_marks::pie_label_radius(pos);
+            let lp = Point::new(cen.x + r * k * mid.cos(), cen.y + r * k * mid.sin());
+            let text = c.data_label(s, *v);
+            if c.label_callout {
+                // Outside the slice, pointing at its edge.
+                let edge = Point::new(cen.x + r * 0.9 * mid.cos(), cen.y + r * 0.9 * mid.sin());
+                let text = crate::chart_marks::callout_text(c, i, &text);
+                let call = crate::chart_marks::Callout { text: &text, at: edge, below: mid.sin() > 0.0 };
+                crate::chart_marks::draw_callout(ctx, rctx, m, &call, base, text_col);
+            } else {
+                // On the slices themselves: white, unless the chart's text was given a colour; outside
+                // them, the chart's text colour.
+                let outside = k > 1.0;
+                let col = if c.text_color.is_some() || outside { text_col } else { Rgba::WHITE };
+                label(
+                    ctx,
+                    rctx,
+                    m,
+                    &text,
+                    Rect::new(lp.x - 30.0, lp.y - 10.0, lp.x + 30.0, lp.y + 10.0),
+                    LabelStyle { size: base, align: Align::Center, anchor: Anchor::Middle, col, bold: false },
+                );
+            }
         }
         a0 += sweep;
     }

@@ -153,6 +153,8 @@ fn place(out: &mut Placed, rctx: &Ctx, fields: &SlideFields, s: &Shape, parent: 
         _ => {
             let Some(body) = s.text.as_ref().filter(|b| !b.is_empty()) else { return };
             // Placed space is slide points, so `m` is also the shape's transform relative to them.
+            // Text that doesn't rotate with the shape is placed upright.
+            let m = parent * crate::text_xfrm(&x, s).affine();
             let (tw, th, tm) = text_space(m, m, depth, x.w, x.h);
             let tr = shape_geometry(s, tw, th).text_rect;
             place_text(out, rctx, fields, s.id, s, body, tr, tm);

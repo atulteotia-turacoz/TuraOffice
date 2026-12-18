@@ -49,7 +49,7 @@ pub(crate) use layout::LAYOUT_PASSES;
 pub use layout::layout;
 #[cfg(test)]
 use layout::layout_scaled;
-pub use run::{Dash, Deco, DecoLine, GlyphRun, RunEffects, TextShadow, UPRIGHT_CENTRE};
+pub use run::{Dash, Deco, DecoLine, GlyphRun, RunEffects, TextReflection, TextShadow, UPRIGHT_CENTRE};
 #[cfg(test)]
 use shape::{SUB_SUPER, caps_char, is_upright, shaping_features};
 #[cfg(test)]

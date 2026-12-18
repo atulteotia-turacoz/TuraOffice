@@ -148,8 +148,9 @@ impl PictureParts {
     }
 }
 
-/// Natural size of an image in points (96 dpi), fitted inside the slide.
-fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
+/// An image's own size in points (96 dpi pixels; a metafile's frame; an SVG's root size), when its
+/// header tells it.
+pub(crate) fn natural_size(bytes: &[u8]) -> Option<(f64, f64)> {
     // A metafile's frame gives its size in points; the raster reader can't read EMF or WMF, so
     // without it every metafile would take the 4:3 fallback size below, whatever its frame.
     let metafile = has_frame_in_points(bytes)
@@ -158,16 +159,18 @@ fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
         .filter(|pic| pic.has_size())
         .map(|pic| (f64::from(pic.width), f64::from(pic.height)));
     let svg = turappt_render::svg_natural_size(bytes).map(|(w, h)| (w * 0.75, h * 0.75));
-    let (w, h) = metafile
-        .or(svg)
-        .or_else(|| {
-            image::ImageReader::new(std::io::Cursor::new(bytes))
-                .with_guessed_format()
-                .ok()
-                .and_then(|r| r.into_dimensions().ok())
-                .map(|(w, h)| (w as f64 * 0.75, h as f64 * 0.75))
-        })
-        .unwrap_or((288.0, 216.0));
+    metafile.or(svg).or_else(|| {
+        image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|r| r.into_dimensions().ok())
+            .map(|(w, h)| (w as f64 * 0.75, h as f64 * 0.75))
+    })
+}
+
+/// Natural size of an image in points (96 dpi), fitted inside the slide.
+fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
+    let (w, h) = natural_size(bytes).unwrap_or((288.0, 216.0));
     let size = s.active().map(|d| d.doc.slide_size).unwrap_or(turappt_model::defaults::WIDE);
     let k = (size.width * 0.9 / w.max(1.0)).min(size.height * 0.9 / h.max(1.0)).min(1.0);
     (w * k, h * k)

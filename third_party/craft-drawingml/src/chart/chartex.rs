@@ -180,5 +180,14 @@ pub fn chartex_from(root: &El) -> Option<Chart> {
     c.vary_colors = matches!(c.kind, ChartType::Funnel | ChartType::Treemap | ChartType::Sunburst | ChartType::Waterfall);
     // Waterfall, histogram and box charts have a value axis with gridlines by default.
     c.gridlines = matches!(c.kind, ChartType::Waterfall | ChartType::Histogram | ChartType::Pareto | ChartType::BoxWhisker);
+    // `cx:axis hidden="1"`: the category axis is id 0 and the value axis id 1, as PowerPoint numbers them.
+    let hidden = |id: &str| {
+        ch.child(Local("plotArea"))
+            .into_iter()
+            .flat_map(|p| p.children(Local("axis")))
+            .any(|a| a.attr_local("id") == Some(id) && a.attr_local("hidden").and_then(value::to_bool) == Some(true))
+    };
+    c.x_hidden = hidden("0");
+    c.y_hidden = hidden("1");
     Some(c)
 }

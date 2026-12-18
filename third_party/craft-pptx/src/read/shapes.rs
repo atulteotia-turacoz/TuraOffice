@@ -135,6 +135,11 @@ fn is_locked(l: &El) -> bool {
     set.iter().all(|a| l.attr_local(a).and_then(value::to_bool) == Some(true))
 }
 
+/// Lock aspect ratio: a locking element's `noChangeAspect`, when it has one.
+fn no_change_aspect(l: &El) -> Option<bool> {
+    l.attr_local("noChangeAspect").and_then(value::to_bool)
+}
+
 /// Common non-visual properties (`p:nvSpPr`, `p:nvPicPr`…).
 fn base(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, nv: Option<&El>) -> Shape {
     let c = nv.and_then(|n| n.child(Local("cNvPr")));
@@ -154,9 +159,15 @@ fn base(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, nv: Option<&El>) -> Shape {
                 "cNvSpPr" => {
                     s.text_box = e.attr_local("txBox").and_then(value::to_bool).unwrap_or(false);
                     s.locked = e.child(Local("spLocks")).is_some_and(is_locked);
+                    s.lock_aspect = e.child(Local("spLocks")).and_then(no_change_aspect).filter(|on| *on);
                 }
                 "cNvPicPr" | "cNvGrpSpPr" | "cNvCxnSpPr" | "cNvGraphicFramePr" => {
-                    s.locked = e.elements().find(|l| l.local().ends_with("Locks")).is_some_and(is_locked);
+                    let locks = e.elements().find(|l| l.local().ends_with("Locks"));
+                    s.locked = locks.is_some_and(is_locked);
+                    let aspect = locks.and_then(no_change_aspect);
+                    // A picture keeps its aspect by default (`None`): one without `noChangeAspect` is
+                    // unlocked.
+                    s.lock_aspect = if e.local() == "cNvPicPr" { (aspect != Some(true)).then_some(false) } else { aspect.filter(|on| *on) };
                 }
                 "nvPr" => {
                     if let Some(ph) = e.child(Local("ph")) {

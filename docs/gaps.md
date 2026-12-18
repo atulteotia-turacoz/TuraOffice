@@ -24,10 +24,10 @@ revision history.
 | 4 | Print: no printer properties (trays, print quality) or live print progress | Feature | | 1–2 | [file-format-parity.md](file-format-parity.md) |
 | 5 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
 | 6 | Two-display presenting is untried on a real projector (tested with simulated displays) | Hardware | B | 1–2 | [slideshow-parity.md](slideshow-parity.md) |
-| 7 | Animations: 165 of PowerPoint 365's 168 gallery effects (Drop and Curvy Right missing); 3-D and letter-level effects approximate; Sequence › All at Once, by word/letter | Feature | B (pane) | 3–6 | [animation-parity.md](animation-parity.md) |
-| 8 | Charts: Excel's workbook editing behind Edit Data, data label positions, error bars and up/down bars in the menu, combo secondary axis on save | Feature | | 4–8 | [parity-checklist.md](parity-checklist.md) |
-| 9 | Format Shape pane: the controls the model lacks (saved lock aspect ratio, text reflection and 3-D, 3-D colours and lighting angle) | UI/UX | B | 3–5 | [ui-parity.md](ui-parity.md) |
-| 10 | Native macOS menu bar: no Insert › Zoom slide picker or table, chart and SmartArt style submenus | UI/UX | | 1–2 | [ui-parity.md](ui-parity.md) |
+| 7 | Animations: 168 of 168 gallery effects; Drop's preset id and Zoom's Vanishing Point subtypes unchecked against PowerPoint files; 3-D effects flat; per-letter clips, masks and paths act on the whole text | Feature | B (pane) | 3–5 | [animation-parity.md](animation-parity.md) |
+| 8 | Charts: Edit Data is a sheet, not Excel (the embedded workbook is updated in place only when its series run down columns); data label places are chart-wide, not per series or per point; a horizontal combo's secondary axis is not drawn | Feature | | 2–4 | [parity-checklist.md](parity-checklist.md) |
+| 9 | Format Shape pane: bevels and contours on text's own 3-D are not drawn (its camera, depth and colours are) | UI/UX | | 1–2 | [ui-parity.md](ui-parity.md) |
+| 10 | Native macOS menu bar: no Chart Style submenu (the app has no chart style gallery yet; Format › Chart Type stands in) | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
 | 11 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
 
 ## Stability
@@ -157,17 +157,31 @@ Detail in [file-format-parity.md](file-format-parity.md).
   `crates/engine/src/cmd/insert/chart_edit.rs`). An edited or new chart is saved with its
   `c:cat`/`c:val`/`c:tx` caches and a fresh embedded workbook (`ppt/embeddings/
   Microsoft_Excel_WorksheetN.xlsx`, one `Sheet1` laid out as the series formulas say,
-  `c:externalData`), so PowerPoint's Edit Data opens the current data; the workbook the chart
-  was read with is not updated in place (its other sheets, formulas and formatting are lost once
-  the chart is edited), and bubble charts and the `chartex` types are still saved without one.
+  `c:externalData`), so PowerPoint's Edit Data opens the current data. Since 2026-12-18 a chart
+  read with a workbook whose series run down columns (names in one row, values under them,
+  categories in the column to the left) keeps that workbook: its cells are updated in place
+  (values, series names, categories; rows and columns past the new block emptied), a table over
+  the block is resized with its column names, the calculation chain is dropped and Excel told to
+  recalculate on open, so other sheets, formulas, styles and shared strings survive
+  (`third_party/craft-pptx/src/write/chart_book.rs`, `crates/pptx/tests/it/chart_embed.rs`).
+  Other layouts (series in rows, gaps, several areas) still get a fresh workbook, and bubble
+  charts and the `chartex` types are still saved without one.
   Chart Design › Add Chart Element sets axes, axis titles, chart title, data labels (on or off),
   data table (with or without legend keys), major and minor gridlines, legend position and
   trendlines (linear, exponential, linear forecast, moving average) through `chart.options`;
   hidden axes are now written `c:delete` (the value axis used to come back shown), and data
-  tables are modelled (`Chart.data_table`), drawn under the plot of column, line and area charts
-  (not bar charts yet) and survive an edit. Still missing: data label positions, error bars,
-  up/down bars and lines in the menu (the model reads and writes error bars and up/down bars);
-  treemap and sunburst outer levels and bubble sizes are not in the sheet.
+  tables are modelled (`Chart.data_table`), drawn under the plot of column, line, area and
+  (under the value labels) bar charts and survive an edit. Add Chart Element also has, as in
+  PowerPoint: Data Labels › Center, Inside End, Inside Base, Outside End, Best Fit, Left, Right,
+  Above, Below (the places the chart's types take) and Data Callout; Error Bars › Standard
+  Error, Percentage, Standard Deviation, Fixed Value with direction and end style (custom
+  amounts and per-point plus/minus values through `chart.options` only); Lines › Drop Lines and
+  High-Low Lines; Up/Down Bars on line charts of two or more series. All are drawn, saved
+  (`c:dLblPos`, the c15 callout shape, `c:errBars`, `c:dropLines`, `c:hiLowLines`,
+  `c:upDownBars`) and read back (`crates/pptx/tests/it/chart_elements.rs`). Still missing: label
+  places are chart-wide (PowerPoint sets them per series and per point), only the rectangular
+  callout shape is modelled, and treemap and sunburst outer levels and bubble sizes are not in
+  the sheet.
   `chartex` parts (waterfall, funnel, treemap, sunburst, histogram, Pareto,
   box & whisker) are read, drawn, inserted, edited and saved as `chartEx` (kept unchanged, else
   written from the model, with a plain chart fallback). Waterfalls float and total, funnels,
@@ -181,12 +195,15 @@ Detail in [file-format-parity.md](file-format-parity.md).
   (`corpus_charts.rs`) and are drawn: linear, exponential, logarithmic, polynomial, power and
   moving average, with forecast and the equation and R² label. A moving average is drawn with
   neither label. A combo chart's secondary value axis is read (`y2_*`,
-  `Series.secondary_axis`) and is not written back when the chart is rebuilt.
+  `Series.secondary_axis`), set per series with `chart.options` `secondaryAxis`, and written
+  back when the chart is rebuilt (a second plot group on axes of its own, series order kept);
+  it is drawn on vertical charts only. `chartex` axes can be hidden (`cx:axis hidden`), and a
+  funnel with its category axis hidden drops its names.
   An unchanged chart's embedded workbook survives save (#335). The workbook and other retained chart parts
   also survive `.turappt` save/reopen (`crates/engine/tests/it/chart_native.rs`), with binary
   payloads in bounded ZIP entries sharing the media load budget (`crates/format` tests).
 - **Impact:** most business decks have charts; editing their data is routine.
-- **Estimate:** 4–8 h. The data grid and the elements, the beta blockers, are done.
+- **Estimate:** 2–4 h. The data grid and the elements, the beta blockers, are done.
 
 ### SmartArt editing is shallow
 - **Evidence:** a SmartArt graphic keeps its outline (`Shape.diagram`) and has a Text Pane, Add
@@ -206,14 +223,19 @@ Detail in [file-format-parity.md](file-format-parity.md).
 Animations ▸ Preview and the pane's Play All play the current slide's animations on the editor
 canvas (Escape or a click stops them); with an effect selected the pane's button reads Play From
 and starts at that effect. The pane has an advanced timeline with draggable bars
-(`crates/ui-egui/src/panels/animtimeline.rs`). The gallery holds 165 of the 168 effects PowerPoint
+(`crates/ui-egui/src/panels/animtimeline.rs`). The gallery holds all 168 effects PowerPoint
 365's More Effects lists, grouped as PowerPoint groups them, each played in the show, saved as
 PowerPoint's own `p:timing` and read back as itself (`crates/pptx/tests/it/anim_effects.rs`);
-Effect Options offer direction, amount, colour and sequence. Still open: Drop (entrance and exit)
-and the Curvy Right path; 3-D effects (Flip, Swivel, Boomerang, Pinwheel) are flat
-approximations and text effects (Brush Color, Bold Reveal) act on the whole shape; Sequence › All
-at Once and animating text by word or letter; no frame comparison with PowerPoint yet. Detail in
-[animation-parity.md](animation-parity.md). 3–6 h; the pane is a **beta blocker**.
+Effect Options offer direction, amount, colour, Sequence (As One Object, All at Once, By
+Paragraph) and Animate Text (all at once, by word, by letter, saved as `p:iterate`); Font Color,
+Brush Color, Grow With Color, Bold Flash and Bold Reveal act on the letters. Still open: Drop's
+preset id (38) and Zoom's Object Center / Slide Center subtypes come from LibreOffice's tables
+and Basic Zoom's codes, not from files saved by PowerPoint; our Loops shares Curvy Right's preset
+61 and is told apart by its path; 3-D effects (Flip, Swivel, Boomerang, Pinwheel) are flat
+approximations; a word or letter fades, moves, grows and turns on its own but clips, masks and
+motion paths act on the whole text, and warped or 3-D text animates as a whole; no frame
+comparison with PowerPoint yet. Detail in [animation-parity.md](animation-parity.md). 3–5 h; the
+pane is a **beta blocker**.
 
 ### Interactive decks: media-action links, audio-triggered effects and click boxes
 - **Evidence:** the slide show plays click-triggered animations, keeps each slide's state across
@@ -300,18 +322,20 @@ agile encryption), ink to text and math beyond Ink to Shape (6–10 h), 3-D mode
 
 Detail in [ui-parity.md](ui-parity.md).
 
-- **Native macOS menu bar: the last submenus.** The ten menus, the app menu and the gallery
-  submenus (Format › Theme, Theme Variants, Slide Layout, Shape Style, Picture Style; Insert ›
-  New Slide with Layout, WordArt; Slide Show › Transition, Animation) are in, over the ribbon's
-  commands. Left: Insert › Zoom's slide picker and table, chart and SmartArt style submenus. 1–2 h.
-- **Format Shape pane: what the model lacks.** Shape Options (Fill & Line with gradient lines,
-  line transparency and arrow width and length; Effects; Size & Properties with the Text Box) and
-  Text Options (Text Fill & Outline, Text Effects: shadow and glow, Text Box with text direction)
-  are in, through commands. Left, each needing the model or the renderer first: Lock aspect ratio
-  saved on the shape (`noChangeAspect`; the pane keeps it for the session), reflection, soft edges
-  and 3-D on text (not drawn), a dashed text outline (not drawn), 3-D depth and contour colours,
-  lighting angle and perspective, Do not rotate text, a picture's Relative to original picture
-  size and Reset. 3–5 h. **Beta blocker.**
+- **Native macOS menu bar: Chart Style.** The ten menus, the app menu and the gallery
+  submenus (Format › Theme, Theme Variants, Slide Layout, Shape Style, Picture Style, Table Style,
+  Chart Type, Diagram Style with Change Colors; Insert › New Slide with Layout, Decorative Text,
+  Zoom with Summary Zoom and a submenu of the sections and of the slides; Slide Show › Transition,
+  Animation) are in, over the ribbon's commands. Left: a Chart Style submenu, which needs a chart
+  style gallery first (chart palettes are not saved to PPTX either). 2–4 h.
+- **Format Shape pane: text 3-D bevels.** Shape Options and Text Options are in, through
+  commands, with Lock aspect ratio saved on the shape (`noChangeAspect`, honoured by resize
+  handles and `shape.resize`), reflection, soft edges, a dashed outline and 3-D on text (drawn),
+  3-D depth and contour colours, lighting angle, perspective and Keep text flat, Do not rotate
+  text, and a picture's Relative to original picture size and Reset. Left: bevels and contours on
+  text's own 3-D are not drawn (the text is turned by its camera and given stepped depth in its
+  depth colour); soft edges on text blur inward and outward; a reflection follows the first
+  reflecting run and is not drawn on warped text. 1–2 h.
 - **File tab depth** (#76 landed the Backstage): no online templates, cloud places,
   video/GIF/CD exports or document protection. 4–8 h for the parts that need no cloud.
 - **Window chrome** (#71 macOS controls misaligned, #26 GNOME title bar, #41 system light/dark).
@@ -383,6 +407,9 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Charts: data label places and callouts, error bars, drop and high-low lines and up/down bars in Add Chart Element, drawn and round-tripped; combo secondary axis written on save; data tables on bar charts; hidden `chartex` axes; Edit Data updates the embedded workbook in place when its series run down columns. Row 8 shrinks to the sheet-not-Excel and per-series label places (2–4 h) |
+| 2026-12-18 | minor | Format Shape pane: Lock aspect ratio saved on the shape (`shape.lockAspect`, `noChangeAspect` read and written, honoured when resizing), reflection, soft edges, dashed outlines and 3-D on text drawn (`format.textEffects`, `format.textOutline {dash}`, `format.text3d`), 3-D depth and contour colours, lighting angle, perspective and Keep text flat, Do not rotate text (`format.upright`), Relative to original picture size and Reset (`picture.resetSize`); macOS menu bar: Insert › Zoom with its slide and section pickers, Format › Table Style, Chart Type and Diagram Style. Row 9 shrinks to text bevels (1–2 h, no longer a beta blocker), row 10 to a Chart Style submenu |
+| 2026-12-18 | minor | Animations: 168 of 168 gallery effects (Drop, Curvy Right); Animate Text by word or letter and Sequence › All at Once, saved as PowerPoint saves them; Zoom's Object Center / Slide Center; text colour and bold effects on the letters; effect names translated. Row 7 shrinks to checks against PowerPoint files and per-letter fidelity (3–5 h) |
 | 2026-12-18 | minor | Animations: 165 of PowerPoint 365's 168 gallery effects (64 before), grouped Basic/Subtle/Moderate/Exciting; non-rectangular reveals; Effect Options amount and colour; per-effect PPTX round-trip. Row 7 shrinks to Drop, Curvy Right and fidelity (3–6 h) |
 | 2026-12-18 | minor | Charts: Edit Data's sheet adds and deletes rows and series and keeps each series' formatting; `chart.sheet`, `chart.cell`, `chart.insert`/`deleteCategory` and `chart.insert`/`deleteSeries` edit it headless; edited and new charts are saved with a fresh embedded workbook; Chart Design › Add Chart Element (axes, axis titles, title, data labels, data table, gridlines, legend, trendline), hidden axes written, data tables modelled and drawn. Row 8 shrinks to what is left and is no longer a beta blocker |
 | 2026-12-18 | minor | Format Shape pane: Shape Options and Text Options (Text Fill & Outline, Text Effects, Text Box) over new `format.textFill` and `format.textEffects`, a wider `format.textOutline` and `shape.line` (gradient line, transparency, arrow width and length); Print: Pure Black and White, Print Comments, Scale to Fit Paper and High Quality; macOS menu bar gallery submenus. Rows 4, 9 and 10 shrink to what is left |

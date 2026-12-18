@@ -474,6 +474,10 @@ pub struct Shape {
     pub text: Option<TextBody>,
     pub hidden: bool,
     pub locked: bool,
+    /// Lock aspect ratio (`a:spLocks`/`a:picLocks` `noChangeAspect`); `None`: the kind's default
+    /// (on for pictures, off for everything else).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock_aspect: Option<bool>,
     /// Text box (`txBox="1"`): no fill, autosize, wrap off by default.
     pub text_box: bool,
     /// Alt text.
@@ -509,6 +513,7 @@ impl Default for Shape {
             text: None,
             hidden: false,
             locked: false,
+            lock_aspect: None,
             text_box: false,
             descr: String::new(),
             title: String::new(),

@@ -16,6 +16,8 @@ pub struct GlyphRun {
     /// Slant because the family has no italic face.
     pub fake_italic: bool,
     pub outline: Option<(Rgba, f64)>,
+    /// The outline's dashes and gaps in multiples of its width (`a:ln/a:prstDash`); `None`: solid.
+    pub outline_dash: Option<Arc<[f64]>>,
     /// Paragraph and character range this run covers (for hyperlinks, selection colours).
     pub para: usize,
     pub chars: (usize, usize),
@@ -47,12 +49,25 @@ impl GlyphRun {
     }
 }
 
-/// A text run's shadow and glow, colours resolved.
+/// A text run's shadow, glow, reflection and soft edges, colours resolved.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RunEffects {
     pub shadow: Option<TextShadow>,
     /// Glow colour (with its alpha) and radius in points.
     pub glow: Option<(Rgba, f64)>,
+    pub reflection: Option<TextReflection>,
+    /// Soft edges radius in points.
+    pub soft_edge: Option<f64>,
+}
+
+/// A reflection of the text below it: its opacity where it starts, the share of the text's height
+/// it fades out over, and its distance and blur in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextReflection {
+    pub start_alpha: f64,
+    pub size: f64,
+    pub dist: f64,
+    pub blur: f64,
 }
 
 /// An outer shadow: colour (with its alpha), blur radius and offset in points.

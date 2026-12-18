@@ -941,3 +941,212 @@
 	Motion Paths	Caminhos de movimento
 	As One Object	Como um objeto
 	By Paragraph	Por parágrafo
+	Inside End	Extremidade interna
+	Inside Base	Base interna
+	Outside End	Extremidade externa
+	Best Fit	Melhor ajuste
+	Above	Acima
+	Below	Abaixo
+	Data Callout	Texto explicativo de dados
+	Error Bars	Barras de erros
+	Standard Error	Erro padrão
+	Standard Deviation	Desvio padrão
+	Fixed Value	Valor fixo
+	Plus	Mais
+	Minus	Menos
+	Cap	Com terminação
+	No Cap	Sem terminação
+	Drop Lines	Linhas de projeção
+	High-Low Lines	Linhas de máximo e mínimo
+	Up/Down Bars	Barras de alta/baixa
+	1 Spoke	1 raio
+	2 Spokes	2 raios
+	3 Spokes	3 raios
+	4 Point Star	Estrela de 4 pontas
+	4 Spokes	4 raios
+	5 Point Star	Estrela de 5 pontas
+	6 Point Star	Estrela de 6 pontas
+	8 Point Star	Estrela de 8 pontas
+	8 Spokes	8 raios
+	Across	Transversal
+	Appear	Aparecer
+	Arcs	Arcos
+	Basic Swivel	Rodopio básico
+	Basic Zoom	Zoom básico
+	Bean	Feijão
+	Blinds	Persianas
+	Blink	Piscar
+	Bold Flash	Lampejo em negrito
+	Bold Reveal	Revelar em negrito
+	Boomerang	Bumerangue
+	Bounce	Quicar
+	Bounce Left	Quicar para a esquerda
+	Bounce Right	Quicar para a direita
+	Box	Caixa
+	Box In	Caixa para dentro
+	Box Out	Caixa para fora
+	Brush Color	Cor do pincel
+	Buzz Saw	Serra circular
+	Center Revolve	Girar pelo centro
+	Circle In	Círculo para dentro
+	Circle Out	Círculo para fora
+	Clockwise	Sentido horário
+	Color Pulse	Pulso de cor
+	Complementary Color	Cor complementar
+	Complementary Color 2	Cor complementar 2
+	Contract	Contrair
+	Contrasting Color	Cor contrastante
+	Counterclockwise	Sentido anti-horário
+	Credits	Créditos
+	Crescent Moon	Lua crescente
+	Curve Down	Curva para baixo
+	Curve Up	Curva para cima
+	Curved Square	Quadrado curvo
+	Curved X	X curvo
+	Curvy Left	Ondulado para a esquerda
+	Curvy Right	Ondulado para a direita
+	Curvy Star	Estrela ondulada
+	Custom Path	Caminho personalizado
+	Decaying Wave	Onda decrescente
+	Diagonal Down Right	Diagonal para baixo e à direita
+	Diagonal Up Right	Diagonal para cima e à direita
+	Diamond In	Losango para dentro
+	Diamond Out	Losango para fora
+	Disappear	Desaparecer
+	Dissolve In	Entrar dissolvendo
+	Dissolve Out	Sair dissolvendo
+	Drop	Cair
+	Equal Triangle	Triângulo equilátero
+	Fade	Esmaecer
+	Figure 8 Four	Quatro oitos
+	Fill Color	Cor de preenchimento
+	Float	Flutuar
+	Float In	Entrar flutuando
+	Float Out	Sair flutuando
+	Fly In	Entrar voando
+	Fly Out	Sair voando
+	Football	Bola de futebol americano
+	From Bottom	De baixo
+	From Bottom-Left	De baixo à esquerda
+	From Bottom-Right	De baixo à direita
+	From Left	Da esquerda
+	From Right	Da direita
+	From Top	De cima
+	From Top-Left	De cima à esquerda
+	From Top-Right	De cima à direita
+	Funnel	Funil
+	Grow & Turn	Ampliar e girar
+	Grow With Color	Ampliar com cor
+	Grow/Shrink	Ampliar/Reduzir
+	Heartbeat	Batimento cardíaco
+	Horizontal Figure 8	Oito horizontal
+	Horizontal In	Horizontal para dentro
+	Horizontal Out	Horizontal para fora
+	In	Para dentro
+	In From Screen Center	Para dentro, do centro da tela
+	In Slightly	Levemente para dentro
+	In To Screen Center	Para dentro, até o centro da tela
+	Inverted Square	Quadrado invertido
+	Inverted Triangle	Triângulo invertido
+	Left Down	Esquerda e para baixo
+	Left Up	Esquerda e para cima
+	Line Color	Cor da linha
+	Loop de Loop	Looping
+	Loops	Laços
+	Neutron	Nêutron
+	Object Center	Centro do objeto
+	Object Color	Cor do objeto
+	Out	Para fora
+	Out From Screen Bottom	Para fora, da parte inferior da tela
+	Out Slightly	Levemente para fora
+	Out To Screen Bottom	Para fora, até a parte inferior da tela
+	Parallelogram	Paralelogramo
+	Peanut	Amendoim
+	Peek In	Espiar para dentro
+	Peek Out	Espiar para fora
+	Pinwheel	Cata-vento
+	Plus In	Sinal de mais para dentro
+	Plus Out	Sinal de mais para fora
+	Pointy Star	Estrela pontiaguda
+	Pulse	Pulsar
+	Random Bars	Barras aleatórias
+	Right Down	Direita e para baixo
+	Right Triangle	Triângulo retângulo
+	Right Up	Direita e para cima
+	Rise Up	Subir
+	S Curve 1	Curva em S 1
+	S Curve 2	Curva em S 2
+	Shimmer	Cintilar
+	Shrink & Turn	Reduzir e girar
+	Sine Wave	Onda senoidal
+	Sink Down	Afundar
+	Slide Center	Centro do slide
+	Spin	Girar
+	Spinner	Pião
+	Spiral In	Entrar em espiral
+	Spiral Left	Espiral para a esquerda
+	Spiral Out	Sair em espiral
+	Spiral Right	Espiral para a direita
+	Spring	Mola
+	Stairs Down	Escada para baixo
+	Stretchy	Elástico
+	Strips	Faixas
+	Swivel	Rodopio
+	Swoosh	Rasante
+	Teardrop	Lágrima
+	Teeter	Balançar
+	To Bottom	Para baixo
+	To Bottom-Left	Para baixo à esquerda
+	To Bottom-Right	Para baixo à direita
+	To Left	Para a esquerda
+	To Right	Para a direita
+	To Top	Para cima
+	To Top-Left	Para cima à esquerda
+	To Top-Right	Para cima à direita
+	Trapezoid	Trapézio
+	Turn Down	Virar para baixo
+	Turn Down Right	Virar para baixo e à direita
+	Turn Up	Virar para cima
+	Turn Up Right	Virar para cima e à direita
+	Turns	Voltas
+	Vanishing Point	Ponto de fuga
+	Vertical Figure 8	Oito vertical
+	Vertical In	Vertical para dentro
+	Vertical Out	Vertical para fora
+	Wedge	Cunha
+	Wheel	Roda
+	Whip	Chicote
+	Wipe	Varrer
+	Zigzag	Zigue-zague
+	All at Once	Tudo de uma vez
+	Animate Text	Animar texto
+	By Word	Por palavra
+	By Letter	Por letra
+	Summary Zoom	Zoom de resumo
+	Section Zoom	Zoom de seção
+	Slide Zoom	Zoom de slide
+	No Sections	Nenhuma seção
+	No Slides	Nenhum slide
+	Table Style	Estilo de tabela
+	Chart Type	Tipo de gráfico
+	Diagram Style	Estilo do diagrama
+	Light Style 1	Estilo claro 1
+	Light Style 2	Estilo claro 2
+	Medium Style 2	Estilo médio 2
+	Medium Style 4	Estilo médio 4
+	Dark Style 1	Estilo escuro 1
+	No Style, No Grid	Sem estilo, sem grade
+	No Style, Table Grid	Sem estilo, grade da tabela
+	Depth color	Cor da profundidade
+	Contour color	Cor do contorno
+	Keep text flat	Manter o texto plano
+	Do not rotate text	Não girar o texto
+	Relative to original picture size	Em relação ao tamanho original da imagem
+	Text reflection	Reflexo do texto
+	Tight	Justo
+	Half	Metade
+	Dash type	Tipo de traço
+	Lock Aspect Ratio	Bloquear proporção
+	Reset Picture Size	Redefinir tamanho da imagem
+	Text 3-D	3D do texto
+	Do Not Rotate Text	Não girar o texto

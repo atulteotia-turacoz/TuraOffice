@@ -19,6 +19,13 @@ pub struct ShapeState {
     pub mask: Option<turappt_anim::Mask>,
     /// Per-paragraph states of by-paragraph text builds (paragraph index, state).
     pub paras: Vec<(usize, ParaState)>,
+    /// The text's colour moving toward a colour: (colour, share of the way from each run's own).
+    pub text_color: Option<(Rgba, f64)>,
+    /// The text drawn bold (from 0.5).
+    pub text_bold: Option<f64>,
+    /// Words and letters animated on their own (text animated by word or letter), relative to
+    /// their paragraph.
+    pub units: Vec<TextUnitState>,
 }
 
 impl Default for ShapeState {
@@ -34,6 +41,9 @@ impl Default for ShapeState {
             text_desaturation: 0.0,
             mask: None,
             paras: vec![],
+            text_color: None,
+            text_bold: None,
+            units: vec![],
         }
     }
 }
@@ -51,6 +61,9 @@ impl From<turappt_anim::AnimState> for ShapeState {
             text_desaturation: state.text_desaturation,
             mask: state.mask,
             paras: Vec::new(),
+            text_color: state.text_color,
+            text_bold: state.text_bold,
+            units: Vec::new(),
         }
     }
 }
@@ -63,11 +76,42 @@ pub struct ParaState {
     /// Translation in shape-local points.
     pub offset: Vec2,
     pub text_desaturation: f64,
+    /// The paragraph's text colour change, over the shape's (see [`ShapeState::text_color`]).
+    pub text_color: Option<(Rgba, f64)>,
+    pub text_bold: Option<f64>,
 }
 
 impl Default for ParaState {
     fn default() -> Self {
-        ParaState { visible: true, opacity: 1.0, offset: Vec2::ZERO, text_desaturation: 0.0 }
+        ParaState { visible: true, opacity: 1.0, offset: Vec2::ZERO, text_desaturation: 0.0, text_color: None, text_bold: None }
+    }
+}
+
+/// One word or letter of a shape's text animated on its own, relative to its paragraph: shown or
+/// not, its opacity, a move in shape-local points, a size and turn about the middle of each of its
+/// letters, and its own text colour and weight.
+#[derive(Clone, Copy, Debug)]
+pub struct TextUnitState {
+    pub para: usize,
+    /// Whether `index` counts the paragraph's words or its letters
+    /// ([`turappt_model::anim::text_units`]).
+    pub unit: turappt_model::anim::TextUnit,
+    pub index: u32,
+    pub state: ParaState,
+    pub scale: (f64, f64),
+    pub rotate: f64,
+}
+
+impl From<turappt_anim::UnitState> for TextUnitState {
+    fn from(u: turappt_anim::UnitState) -> Self {
+        TextUnitState {
+            para: u.para,
+            unit: u.unit,
+            index: u.index,
+            state: ParaState::from(u.state),
+            scale: (u.state.scale_x, u.state.scale_y),
+            rotate: u.state.rotate,
+        }
     }
 }
 
@@ -78,6 +122,8 @@ impl From<turappt_anim::AnimState> for ParaState {
             opacity: state.opacity,
             offset: Vec2::new(state.offset_x, state.offset_y),
             text_desaturation: state.text_desaturation,
+            text_color: state.text_color,
+            text_bold: state.text_bold,
         }
     }
 }

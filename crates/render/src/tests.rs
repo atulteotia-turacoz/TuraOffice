@@ -1324,6 +1324,20 @@ fn effect_text(set: impl Fn(&mut turappt_model::text::RunProps)) -> Presentation
     deck_with(vec![sh])
 }
 
+/// Text reflection and soft edges blur, so a slide with them is drawn without worker threads:
+/// with them it panicked (vello_cpu has no filters there) and the slide came out blank.
+#[test]
+fn text_reflection_and_soft_edges_need_filters() {
+    let reflect = effect_text(|p| p.reflection = Some(turappt_model::style::Reflection::default()));
+    let soft = effect_text(|p| p.soft_edge = Some(4.0));
+    for deck in [&reflect, &soft] {
+        assert!(needs_filters(deck, &deck.slides[0]));
+        let img = render_slide(deck, 0, &RenderOpts { scale: 1.0, threads: 4, ..Default::default() });
+        let ink = img.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] < 100 && p[1] < 100 && p[2] < 100).count();
+        assert!(ink > 300, "the text is drawn, not a blank slide ({ink} dark pixels)");
+    }
+}
+
 /// Text whose glow comes only from its paragraph's `defRPr` needs the filters too: drawn on the
 /// worker threads it panicked (vello_cpu has no filters there) and the slide came out blank.
 #[test]
@@ -3560,4 +3574,74 @@ fn metafile_scaled_viewport_places_each_sub_picture_in_its_half() {
     assert!(red(img.get_pixel(50, 50)), "red circle in the left half: {:?}", img.get_pixel(50, 50));
     assert!(blue(img.get_pixel(150, 50)), "blue circle in the right half: {:?}", img.get_pixel(150, 50));
     assert!(img.get_pixel(100, 50)[3] < 128, "the circles don't meet in the middle: {:?}", img.get_pixel(100, 50));
+}
+
+/// Renders `c` alone on a slide, 960 × 540.
+fn chart_image(c: &Chart) -> crate::raster::Image {
+    let sh =
+        Shape { id: ShapeId(626), xfrm: Some(Xfrm::new(0.0, 0.0, 960.0, 540.0)), kind: ShapeKind::Chart(Box::new(c.clone())), ..Default::default() };
+    render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() })
+}
+
+/// A line chart's up/down bars, high-low lines and drop lines are drawn: dark marks the plain
+/// chart doesn't have, and the down bars filled dark.
+#[test]
+fn line_chart_draws_up_down_bars_and_lines() {
+    let dark = |img: &crate::raster::Image| {
+        (0..540).flat_map(|y| (0..960).map(move |x| (x, y))).filter(|&(x, y)| img.pixel(x, y)[..3].iter().all(|v| (0x30..0x50).contains(v))).count()
+    };
+    let plain = Chart::sample(ChartType::Line);
+    let mut extras = plain.clone();
+    extras.up_down_bars = true;
+    extras.hi_low_lines = true;
+    extras.drop_lines = true;
+    let (a, b) = (chart_image(&plain), chart_image(&extras));
+    assert!(dark(&b) > dark(&a) + 500, "{} vs {}", dark(&b), dark(&a));
+}
+
+/// A horizontal bar chart draws its data table under the value labels (it used to draw none).
+#[test]
+fn bar_chart_draws_its_data_table() {
+    let plain = Chart::sample(ChartType::Bar);
+    let mut table = plain.clone();
+    table.data_table = Some(turappt_model::chart::DataTable::default());
+    let (a, b) = (chart_image(&plain), chart_image(&table));
+    // The table's borders run across the chart, under the plot: rows of ink no bar reaches.
+    let ruled =
+        |img: &crate::raster::Image| (300..530).filter(|&y| (40..920).filter(|&x| img.pixel(x, y)[..3] != [255, 255, 255]).count() > 760).count();
+    assert_eq!(ruled(&a), 0);
+    assert!(ruled(&b) >= 3, "{}", ruled(&b));
+}
+
+/// Data labels move with their place, and data callouts draw boxes the plain labels don't.
+#[test]
+fn data_label_places_and_callouts_are_drawn() {
+    let mut out_end = Chart::sample(ChartType::Column);
+    out_end.data_labels = true;
+    out_end.label_pos = Some("outEnd".into());
+    let mut in_base = out_end.clone();
+    in_base.label_pos = Some("inBase".into());
+    let mut callout = out_end.clone();
+    callout.label_callout = true;
+    let (a, b, c) = (chart_image(&out_end), chart_image(&in_base), chart_image(&callout));
+    let differ = |x: &crate::raster::Image, y: &crate::raster::Image| {
+        (0..540).flat_map(|r| (0..960).map(move |q| (q, r))).filter(|&(q, r)| x.pixel(q, r) != y.pixel(q, r)).count()
+    };
+    assert!(differ(&a, &b) > 200 && differ(&a, &c) > 200);
+    // A pie's labels outside the slices are in the text colour, not white on the slice.
+    let mut pie = Chart::sample(ChartType::Pie);
+    pie.data_labels = true;
+    let mut outside = pie.clone();
+    outside.label_pos = Some("outEnd".into());
+    assert!(differ(&chart_image(&pie), &chart_image(&outside)) > 200);
+}
+
+/// A funnel with its category axis hidden draws no category names: its bars take the room.
+#[test]
+fn a_funnel_hides_its_category_axis() {
+    let shown = Chart::sample(ChartType::Funnel);
+    let mut hidden = shown.clone();
+    hidden.x_hidden = true;
+    let (a, b) = (chart_image(&shown), chart_image(&hidden));
+    assert!((0..540).flat_map(|y| (0..960).map(move |x| (x, y))).any(|(x, y)| a.pixel(x, y) != b.pixel(x, y)));
 }

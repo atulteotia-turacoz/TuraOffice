@@ -1,7 +1,8 @@
 use super::geometry::{blur, color, pre_translate, scale_of};
 use super::opts::{ParaState, ShapeState};
+use super::text_units::GlyphUnits;
 use super::{
-    Affine, Arc, BezPath, Ctx, FontDb, HashMap, Opts, PhType, Rect, RenderContext, Rgba, Shape, TextBody, Vec2, colr, paint, peniko, resolve,
+    Affine, Arc, BezPath, Ctx, FontDb, HashMap, Opts, PhType, Point, Rect, RenderContext, Rgba, Shape, TextBody, Vec2, colr, paint, peniko, resolve,
 };
 
 /// The prompt shown in an empty placeholder, formatted like its content would be.
@@ -158,6 +159,19 @@ pub(crate) fn draw_animated_layout(
     paras: &[(usize, ParaState)],
     text_desaturation: f64,
 ) {
+    draw_animated_layout_units(ctx, l, tr, m, paras, text_desaturation, None);
+}
+
+/// [`draw_animated_layout`] with words and letters animated on their own (`units`).
+pub(crate) fn draw_animated_layout_units(
+    ctx: &mut RenderContext,
+    l: &turappt_text::TextLayout,
+    tr: Rect,
+    m: Affine,
+    paras: &[(usize, ParaState)],
+    text_desaturation: f64,
+    units: Option<&GlyphUnits>,
+) {
     let para = |i: usize| paras.iter().find(|(p, _)| *p == i).map(|(_, s)| *s).unwrap_or_default();
     let m = text_transform(m, tr, l.rotation);
     let lines_of = LineIndex::new(l);
@@ -173,12 +187,13 @@ pub(crate) fn draw_animated_layout(
     for d in l.decos.iter().filter(|d| d.behind) {
         deco(ctx, d);
     }
+    text_reflection(ctx, l, m, &para);
     // Text shadows, then glows, under all the text.
     for pass in [TextEffect::Shadow, TextEffect::Glow] {
         for run in &l.runs {
             let ps = para(run.para);
             if ps.visible && ps.opacity > 0.001 {
-                text_effect(ctx, run, pass, m * Affine::translate(ps.offset), ps.opacity);
+                text_effect(ctx, run, pass, m * Affine::translate(ps.offset), ps.opacity, units);
             }
         }
     }
@@ -192,13 +207,30 @@ pub(crate) fn draw_animated_layout(
         }
         let m = m * Affine::translate(ps.offset);
         let desaturation = combined_desaturation(text_desaturation, ps.text_desaturation);
+        // Soft edges: the letters' edges fade over the radius. Approximated by blurring the run
+        // across its edges (PowerPoint fades them inwards only, so letters here look a little
+        // fuller).
+        let soft = run.effects.and_then(|fx| fx.soft_edge).filter(|r| *r > 0.0);
+        if let Some(r) = soft {
+            ctx.set_transform(Affine::IDENTITY);
+            ctx.push_layer(None, None, None, None, Some(blur(r * 0.25 * scale_of(m))));
+        }
         // A gradient fill starts over on every line and spans that line's text (from its top to
         // its bottom, from its first to its last character), as in PowerPoint.
         let mut grads: Vec<(usize, peniko::Gradient)> = Vec::new();
-        for (gid, x, y) in &run.glyphs {
-            let at = m * glyph_place(run, *gid, *x, *y);
+        for (gi, (gid, x, y)) in run.glyphs.iter().enumerate() {
+            // A word or letter animated on its own: shown or not, faded, moved, sized and turned
+            // about its middle, recoloured or bold.
+            let look = units.and_then(|u| u.look(run, gi));
+            if look.is_some_and(|l| !l.visible || l.opacity <= 0.001) {
+                continue;
+            }
+            let own = look.map_or(Affine::IDENTITY, |l| l.place(run, *gid, *x, *y));
+            let at = m * own * glyph_place(run, *gid, *x, *y);
+            let opacity = ps.opacity * look.map_or(1.0, |l| l.opacity);
+            let (paint, bold) = look.map_or((run.color, run.fake_bold), |l| l.paint(run));
             let Some(g) = run.gradient.as_ref().filter(|g| !g.stops.is_empty()) else {
-                draw_glyph_with(ctx, run, *gid, at, ps.opacity, None, desaturation);
+                draw_glyph_look(ctx, run, *gid, at, None, Ink { color: paint, bold, opacity, desaturation });
                 continue;
             };
             let li = lines_of.line_at(run.para, *y);
@@ -209,12 +241,49 @@ pub(crate) fn draw_animated_layout(
                 grads.push((li, paint::gradient(&g.shape, stops, bounds, run.alpha * ps.opacity)));
             }
             let fill = grads.iter().find(|(i, _)| *i == li).map(|(_, g)| (g, Affine::translate((-*x, -*y))));
-            draw_glyph_with(ctx, run, *gid, at, ps.opacity, fill, desaturation);
+            draw_glyph_look(ctx, run, *gid, at, fill, Ink { color: paint, bold, opacity, desaturation });
+        }
+        if soft.is_some() {
+            ctx.pop_layer();
         }
     }
     for d in l.decos.iter().filter(|d| !d.behind) {
         deco(ctx, d);
     }
+}
+
+/// Text reflections: the runs that have one, mirrored below the text's last line and fading out
+/// over the reflection's size (a share of the text's height), as PowerPoint draws them. `m` is the
+/// text's own transform (after [`text_transform`]). The first reflecting run's settings apply to
+/// the whole text.
+fn text_reflection(ctx: &mut RenderContext, l: &turappt_text::TextLayout, m: Affine, para: &dyn Fn(usize) -> ParaState) {
+    let Some(rf) = l.runs.iter().find_map(|r| r.effects.and_then(|fx| fx.reflection)) else { return };
+    let Some(bounds) = l.lines.iter().filter_map(line_bounds).reduce(|a, b| a.union(b)) else { return };
+    let (bottom, height) = (bounds.y1, bounds.height().max(1e-6));
+    let mirror = m * Affine::translate((0.0, 2.0 * bottom + rf.dist)) * Affine::scale_non_uniform(1.0, -1.0);
+    ctx.set_transform(Affine::IDENTITY);
+    ctx.push_layer(None, None, Some(rf.start_alpha as f32), None, Some(blur(rf.blur * 0.5 * scale_of(m))));
+    for run in l.runs.iter().filter(|r| r.effects.is_some_and(|fx| fx.reflection.is_some())) {
+        let ps = para(run.para);
+        if !ps.visible || ps.opacity <= 0.001 {
+            continue;
+        }
+        let at = mirror * Affine::translate(ps.offset);
+        for (gid, x, y) in &run.glyphs {
+            draw_glyph_with(ctx, run, *gid, at * glyph_place(run, *gid, *x, *y), ps.opacity, None, 0.0);
+        }
+    }
+    // Fade from the text's foot down over `size` of its height.
+    let top = bottom + rf.dist;
+    ctx.set_transform(m);
+    ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestIn)), None, None, None);
+    let grad = peniko::Gradient::new_linear(Point::new(0.0, top), Point::new(0.0, top + height * rf.size.max(0.01)))
+        .with_stops([(0.0, peniko::Color::from_rgba8(0, 0, 0, 255)), (1.0, peniko::Color::from_rgba8(0, 0, 0, 0))].as_slice());
+    ctx.set_paint(grad);
+    let pad = height;
+    ctx.fill_rect(&Rect::new(bounds.x0 - pad, bottom - pad, bounds.x1 + pad, top + height + pad));
+    ctx.pop_layer();
+    ctx.pop_layer();
 }
 
 /// Where glyph `gid` of `run` with its pen at (`x`, `y`) is drawn, in text space: there, turned a
@@ -357,7 +426,7 @@ enum TextEffect {
 }
 
 /// Draw `run`'s shadow or glow (if it has one) under its glyphs, placed by `m`.
-fn text_effect(ctx: &mut RenderContext, run: &turappt_text::GlyphRun, which: TextEffect, m: Affine, opacity: f64) {
+fn text_effect(ctx: &mut RenderContext, run: &turappt_text::GlyphRun, which: TextEffect, m: Affine, opacity: f64, units: Option<&GlyphUnits>) {
     let Some(fx) = run.effects else { return };
     let k = run.size / run.face.upem.max(1.0);
     let skew = if run.fake_italic { Affine::new([1.0, 0.0, -0.2, 1.0, 0.0, 0.0]) } else { Affine::IDENTITY };
@@ -376,13 +445,15 @@ fn text_effect(ctx: &mut RenderContext, run: &turappt_text::GlyphRun, which: Tex
     ctx.set_transform(Affine::IDENTITY);
     ctx.push_layer(None, None, Some(alpha as f32), None, Some(blur(sigma)));
     ctx.set_paint(color(c.with_alpha(255), 1.0));
-    for (gid, x, y) in &run.glyphs {
+    for (gi, (gid, x, y)) in run.glyphs.iter().enumerate() {
         let path = glyph(&run.face, *gid);
-        if path.elements().is_empty() {
+        let look = units.and_then(|u| u.look(run, gi));
+        if path.elements().is_empty() || look.is_some_and(|l| !l.visible || l.opacity <= 0.001) {
             continue;
         }
+        let own = look.map_or(Affine::IDENTITY, |l| l.place(run, *gid, *x, *y));
         // The offset is in slide space: a shadow falls the same way whatever the text's rotation.
-        let at = pre_translate(m * glyph_place(run, *gid, *x, *y), offset * px) * skew * Affine::scale(k);
+        let at = pre_translate(m * own * glyph_place(run, *gid, *x, *y), offset * px) * skew * Affine::scale(k);
         ctx.set_transform(at);
         ctx.fill_path(&path);
         if grow > 0.0 {
@@ -409,8 +480,25 @@ fn draw_glyph_with(
     fill: Option<(&peniko::Gradient, Affine)>,
     desaturation: f64,
 ) {
+    draw_glyph_look(ctx, run, gid, at, fill, Ink { color: run.color, bold: run.fake_bold, opacity, desaturation });
+}
+
+/// How a glyph is inked: its colour, drawn heavier or not, its opacity and how much its own
+/// palette (emoji) is desaturated.
+#[derive(Clone, Copy)]
+struct Ink {
+    color: Rgba,
+    bold: bool,
+    opacity: f64,
+    desaturation: f64,
+}
+
+/// [`draw_glyph_with`] in `ink`'s colour and weight (a word or letter recoloured or made bold by
+/// its own animation).
+fn draw_glyph_look(ctx: &mut RenderContext, run: &turappt_text::GlyphRun, gid: u32, at: Affine, fill: Option<(&peniko::Gradient, Affine)>, ink: Ink) {
+    let Ink { color: run_color, bold: fake_bold, opacity, desaturation } = ink;
     let alpha = run.alpha * opacity;
-    if (alpha <= 0.0 || run.color.a == 0) && run.outline.is_none() {
+    if (alpha <= 0.0 || run_color.a == 0) && run.outline.is_none() {
         return;
     }
     let k = run.size / run.face.upem.max(1.0);
@@ -419,7 +507,7 @@ fn draw_glyph_with(
     if alpha > 0.0
         && run.outline.is_none()
         && run.face.is_color()
-        && colr::paint(ctx, &run.face, gid, at, k, colr::Colors { foreground: run.color, opacity: alpha, desaturation })
+        && colr::paint(ctx, &run.face, gid, at, k, colr::Colors { foreground: run_color, opacity: alpha, desaturation })
     {
         return;
     }
@@ -436,18 +524,31 @@ fn draw_glyph_with(
         ctx.set_paint_transform((skew * Affine::scale(k)).inverse() * to_text);
         ctx.fill_path(&path);
         ctx.reset_paint_transform();
-    } else if alpha > 0.0 && run.color.a > 0 {
-        ctx.set_paint(color(run.color, alpha));
+    } else if alpha > 0.0 && run_color.a > 0 {
+        ctx.set_paint(color(run_color, alpha));
         ctx.fill_path(&path);
-        if run.fake_bold {
+        if fake_bold {
             ctx.set_stroke(kurbo::Stroke::new(run.face.upem * 0.025).with_join(kurbo::Join::Round));
             ctx.stroke_path(&path);
         }
     }
     if let Some((oc, ow)) = run.outline {
         ctx.set_paint(color(oc, opacity));
-        ctx.set_stroke(kurbo::Stroke::new(ow / k.max(1e-9)).with_join(kurbo::Join::Round));
+        ctx.set_stroke(outline_stroke(run, ow / k.max(1e-9), &path));
         ctx.stroke_path(&path);
+    }
+}
+
+/// The stroke of a text outline `width` wide (in the path's units) round glyph `path`: solid, or
+/// cut into the run's dashes, each a multiple of the width as on a shape's outline.
+pub(crate) fn outline_stroke(run: &turappt_text::GlyphRun, width: f64, path: &BezPath) -> kurbo::Stroke {
+    let stroke = kurbo::Stroke::new(width.max(0.0)).with_join(kurbo::Join::Round);
+    match run.outline_dash.as_deref() {
+        Some(pattern) if width > 0.0 => {
+            let pat = crate::stroke::limit_dash_count(path, pattern.iter().map(|v| v * width).collect());
+            if pat.is_empty() { stroke } else { stroke.with_dashes(0.0, pat) }
+        }
+        _ => stroke,
     }
 }
 

@@ -39,7 +39,7 @@ use paragraph::{
     align, align_to, anchor, autofit, bullets, columns, direction, level, line_spacing, margins, numbering, paragraph, paragraph_dialog, rtl, wrap,
 };
 use ruler::{ruler, tabs};
-use text_effects::{case, text_effects, text_fill, text_outline, text_shadow, text_warp};
+use text_effects::{case, text_3d, text_effects, text_fill, text_outline, text_shadow, text_warp, upright};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -143,7 +143,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Outline",
             ["Shape Format", "Decorative Text Styles"],
             None,
-            "{color?, width?: pt, transparency?: 0..1, none?: true} — a color outlines the text (keeping its width); {}, {color: null} or {none: true} removes the outline; width or transparency alone edit the outline the text has (a dark 1 outline when it has none)",
+            "{color?, width?: pt, transparency?: 0..1, dash?: solid|sysDot|sysDash|dash|dashDot|lgDash|lgDashDot|lgDashDotDot, none?: true} — a color outlines the text (keeping its width); {}, {color: null} or {none: true} removes the outline; width, transparency or dash alone edit the outline the text has (a dark 1 outline when it has none)",
             has_text_or_shapes,
             text_outline
         ),
@@ -161,9 +161,27 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Effects",
             ["Format Shape", "Text Effects"],
             None,
-            "{shadow?: none|outer, shadowProps?: {color?, transparency?: 0..1, blur?: pt, dist?: pt, dir?: deg}, glow?: none|{color?, radius?: pt}, glowProps?: {color?, transparency?: 0..1, radius?: pt (0 removes the glow)}, reset?: true} (at least one key) — the text's outer shadow and glow; the *Props keys adjust the current effect, adding a default one when there is none",
+            "{shadow?: none|outer, shadowProps?: {color?, transparency?: 0..1, blur?: pt, dist?: pt, dir?: deg}, glow?: none|{color?, radius?: pt}, glowProps?: {color?, transparency?: 0..1, radius?: pt (0 removes the glow)}, reflection?: none|tight|half|full, reflectionProps?: {transparency?: 0..1, size?: 0..1, dist?: pt, blur?: pt}, softEdges?: pt|null (0 or null removes them), reset?: true} (at least one key) — the text's outer shadow, glow, reflection and soft edges; the *Props keys adjust the current effect, adding a default one when there is none",
             has_text_or_shapes,
             text_effects
+        ),
+        cmd!(
+            "format.text3d",
+            "Text 3-D",
+            ["Format Shape", "Text Effects"],
+            None,
+            "{camera?, rotX?, rotY?, rotZ?: deg, perspective?: deg, z?: pt, bevelTop?: none|circle|…, bevelTopW?, bevelTopH?: pt, bevelBottom?, bevelBottomW?, bevelBottomH?, depth?: pt, depthColor?: color|null, contour?: pt, contourColor?: color|null, material?, lighting?, lightAngle?: deg, reset?: true} — Text Effects ▸ 3-D Format and 3-D Rotation for the text itself (`a:bodyPr` `a:scene3d`/`a:sp3d`); reset removes it",
+            has_text_or_shapes,
+            text_3d
+        ),
+        cmd!(
+            "format.upright",
+            "Do Not Rotate Text",
+            ["Format Shape", "Text Box"],
+            None,
+            "{on?: bool (default true)} — the text stays upright when the shape is rotated (`a:bodyPr upright`)",
+            has_text_or_shapes,
+            upright
         ),
         cmd!(
             "format.textWarp",

@@ -427,3 +427,81 @@ fn text_options_fill_outline_effects_and_text_box() -> TestResult {
     assert_eq!(h.state().ui.format_tab, "fill");
     Ok(())
 }
+
+fn selected_text_body(h: &Harness<'_, SlideApp>) -> TestResult<turappt_model::text::BodyProps> {
+    Ok(selected_shape(h)?.text.ok_or("no text")?.body)
+}
+
+/// Text Options › Text Effects has Reflection, Soft Edges and 3-D for the text; Text Box has
+/// Do not rotate text; Effects › 3-D Rotation has Keep text flat. Each runs its command.
+#[test]
+fn text_reflection_3d_upright_and_keep_text_flat_run_their_commands() -> TestResult {
+    let mut session = Session::with_new();
+    session.execute("slide.new", &json!({"layout": "blank"}))?;
+    let result = session.execute("shape.insert", &json!({"preset": "rect", "rect": [40.0, 40.0, 240.0, 80.0], "text": "Hello"}))?;
+    session.execute("edit.select", &json!({"ids": [result["id"]]}))?;
+    let mut h = pane(session);
+    h.state_mut().ui.format_tab = "textEffects".into();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::RadioGroup, "Text reflection").get_by_role_and_label(Role::RadioButton, "Tight").click();
+    h.run_steps(3);
+    assert!(first_run(&h)?.reflection.is_some(), "Tight gives the text a reflection");
+    assert!(h.query_by_role_and_label(Role::Slider, "Blur").is_some(), "with its own sliders");
+    for label in ["Depth color", "Contour color", "Material", "Lighting", "Angle", "Perspective"] {
+        assert!(h.query_all_by_label(label).next().is_some(), "the text's 3-D has {label}");
+    }
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Keep text flat").is_none(), "Keep text flat belongs to the shape's 3-D");
+
+    h.state_mut().ui.format_tab = "text".into();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::CheckBox, "Do not rotate text").click();
+    h.run_steps(3);
+    assert_eq!(selected_text_body(&h)?.upright, Some(true));
+
+    h.state_mut().ui.format_tab = "effects".into();
+    h.run_steps(3);
+    let undo = undo_len(&h)?;
+    h.get_by_role_and_label(Role::CheckBox, "Keep text flat").click();
+    h.run_steps(3);
+    assert!(turappt_engine::cmd::three_d::keeps_text_flat(selected_text_body(&h)?.raw3d.as_deref()));
+    assert_eq!(undo_len(&h)?, undo + 1);
+    Ok(())
+}
+
+/// Size: Lock aspect ratio is saved on the shape; a picture shows Relative to original picture
+/// size and a Reset that puts it back at its original size.
+#[test]
+fn lock_aspect_ratio_and_reset_picture_size_run_their_commands() -> TestResult {
+    let mut session = Session::with_new();
+    session.execute("slide.new", &json!({"layout": "blank"}))?;
+    let id = rectangle(&mut session)?;
+    session.execute("edit.select", &json!({"ids": [id]}))?;
+    let mut h = pane(session);
+    h.state_mut().ui.format_tab = "size".into();
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Relative to original picture size").is_none(), "pictures only");
+    h.get_by_role_and_label(Role::CheckBox, "Lock aspect ratio").click();
+    h.run_steps(3);
+    assert_eq!(selected_shape(&h)?.lock_aspect, Some(true));
+
+    let mut session = Session::with_new();
+    session.execute("slide.new", &json!({"layout": "blank"}))?;
+    let result = session.execute("insert.picture", &json!({"data": picture_data(), "name": "generated.png", "rect": [40.0, 40.0, 300.0, 120.0]}))?;
+    session.execute("edit.select", &json!({"ids": [result["id"]]}))?;
+    let mut h = pane(session);
+    h.state_mut().ui.format_tab = "size".into();
+    h.run_steps(3);
+    assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Relative to original picture size").accesskit_node().toggled(), Some(Toggled::True));
+    assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Lock aspect ratio").accesskit_node().toggled(), Some(Toggled::True));
+    // The ribbon has a Reset of its own: the pane's sits by Relative to original picture size.
+    let near = h.get_by_role_and_label(Role::CheckBox, "Relative to original picture size").rect().center().y;
+    let reset = h
+        .query_all_by_role_and_label(Role::Button, "Reset")
+        .min_by(|a, b| (a.rect().center().y - near).abs().total_cmp(&(b.rect().center().y - near).abs()))
+        .ok_or("no Reset")?;
+    reset.click();
+    h.run_steps(3);
+    let xfrm = selected_shape(&h)?.xfrm.ok_or("no box")?;
+    assert_eq!((xfrm.w, xfrm.h), (1.5, 1.5), "2 x 2 px at 96 dpi");
+    Ok(())
+}

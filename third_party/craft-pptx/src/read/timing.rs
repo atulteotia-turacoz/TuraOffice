@@ -1,6 +1,6 @@
 //! Slide transitions (`p:transition`) and animations (`p:timing`).
 
-use crate::anim::{AnimClass, AnimStart, Animation, BuildRole, TextBuild, Transition, build_filled, paragraph_build_roles};
+use crate::anim::{AnimClass, AnimStart, Animation, BuildRole, TextBuild, TextUnit, Transition, build_filled, paragraph_build_roles};
 use crate::{Shape, ShapeKind, TextBody, find_shape, find_shape_mut};
 
 use super::shapes::IdCtx;
@@ -311,6 +311,23 @@ pub fn animations(imp: &mut Imp, part: &Part, ctx: &IdCtx, timing: &El, shapes: 
         if let Some(m) = c.find(Local("animMotion")) {
             a.path = m.attr_local("path").map(String::from);
         }
+        // Loops and Curvy Right share preset 61: the gallery's own Loops path tells them apart.
+        if a.effect == "curvyRight" && a.path.as_deref().is_some_and(is_loops_path) {
+            a.effect = "loops".into();
+        }
+        // Animate text by word or letter (`p:iterate`), the delay a share of the duration or in ms.
+        if let Some(it) = c.child(Local("iterate")) {
+            a.text_unit = match it.attr_local("type") {
+                Some("wd") => TextUnit::Word,
+                Some("lt") => TextUnit::Letter,
+                _ => TextUnit::All,
+            };
+            if let Some(v) = it.child(Local("tmPct")).and_then(|t| t.attr_local("val")).and_then(value::to_f64).filter(|v| v.is_finite()) {
+                a.text_unit_delay = (v / 100_000.0).clamp(0.0, 10.0);
+            } else if let Some(ms) = it.child(Local("tmAbs")).and_then(|t| ms_attr(t, "val")) {
+                a.text_unit_delay_ms = Some(ms);
+            }
+        }
         if let Some(r) = c.find(Local("animRot")) {
             a.amount = r.attr_local("by").and_then(value::to_f64).map(|v| v / 60_000.0);
             // The turn's sign is Spin's direction; a clockwise one keeps the default option.
@@ -361,8 +378,11 @@ pub fn animations(imp: &mut Imp, part: &Part, ctx: &IdCtx, timing: &El, shapes: 
         let build = run.first().is_some_and(|r| r.3);
         let text = effects.first().and_then(|a| find_shape(shapes, a.shape)).and_then(|s| s.text.as_ref());
         match (effects.first(), text) {
-            (Some(first), Some(text)) if build && plays_as_build(&effects, text) => {
+            (Some(first), Some(text)) if build && plays_as_build(&effects, text, false) => {
                 anims.push(Animation { text_build: TextBuild::ByParagraph, paragraph: None, ..(*first).clone() });
+            }
+            (Some(first), Some(text)) if build && effects.len() > 1 && plays_as_build(&effects, text, true) => {
+                anims.push(Animation { text_build: TextBuild::AllAtOnce, paragraph: None, ..(*first).clone() });
             }
             _ => anims.extend(effects.into_iter().cloned()),
         }
@@ -373,8 +393,9 @@ pub fn animations(imp: &mut Imp, part: &Part, ctx: &IdCtx, timing: &El, shapes: 
 /// Are `effects` (paragraph effects of one shape, in file order) what a by-paragraph build of the
 /// first one plays: one effect per paragraph the build animates, in paragraph order, later top
 /// paragraphs on click (after previous when the build doesn't start on click), deeper ones with
-/// their parent, all with the same settings?
-fn plays_as_build(effects: &[&Animation], text: &TextBody) -> bool {
+/// their parent, all with the same settings? With `all_at_once`, every later paragraph starts with
+/// the first (Effect Options › Sequence › All at Once).
+fn plays_as_build(effects: &[&Animation], text: &TextBody, all_at_once: bool) -> bool {
     let roles = paragraph_build_roles(text);
     let expected = roles.iter().enumerate().filter(|(i, r)| match r {
         BuildRole::Top => true,
@@ -389,6 +410,7 @@ fn plays_as_build(effects: &[&Animation], text: &TextBody) -> bool {
         let Some(a) = effects.get(k) else { return false };
         let start_ok = match role {
             BuildRole::Top if k == 0 => true,
+            BuildRole::Top if all_at_once => a.start == AnimStart::WithPrevious,
             BuildRole::Top if first.start == AnimStart::OnClick => a.start == AnimStart::OnClick,
             BuildRole::Top => a.start == AnimStart::AfterPrevious,
             _ => a.start == AnimStart::WithPrevious,
@@ -399,4 +421,12 @@ fn plays_as_build(effects: &[&Animation], text: &TextBody) -> bool {
         matched = k + 1;
     }
     matched == effects.len()
+}
+
+/// Is `path` the gallery's Loops path (numbers compared, spacing ignored)?
+fn is_loops_path(path: &str) -> bool {
+    let nums = |s: &str| -> Vec<String> { s.split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()).map(String::from).collect() };
+    let (a, b) = (nums(path), nums(crate::anim::LOOPS_PATH));
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|(x, y)| x == y || matches!((x.parse::<f64>(), y.parse::<f64>()), (Ok(p), Ok(q)) if (p - q).abs() < 1e-6))
 }

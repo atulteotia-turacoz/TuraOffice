@@ -160,6 +160,8 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
         })
         .collect();
     let primary_val = primary_value_axis(pa, &val_map);
+    // Each series' `c:order`, to put a combo chart's series back in order across its groups.
+    let mut orders: Vec<Option<u32>> = vec![];
     for g in pa.elements() {
         let name = g.local();
         if !name.ends_with("Chart") {
@@ -169,11 +171,20 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
         if name == "stockChart" {
             c.up_down_bars = g.child(Local("upDownBars")).is_some();
         }
+        if matches!(name, "lineChart" | "line3DChart" | "areaChart" | "area3DChart") {
+            c.drop_lines |= g.child(Local("dropLines")).is_some();
+        }
+        if matches!(name, "lineChart" | "line3DChart") {
+            c.hi_low_lines |= g.child(Local("hiLowLines")).is_some();
+            c.up_down_bars |= g.child(Local("upDownBars")).is_some();
+        }
+        read_label_placement(g, &mut c);
         let group_labels = read_group_settings(g, &mut c);
         kinds.push(kind);
         let val_axis = group_value_axis(&val_map, g);
         let secondary = val_axis.is_some() && val_axis != primary_val;
         for s in g.children(Local("ser")).take(1000) {
+            orders.push(s.child(Local("order")).and_then(|o| o.attr_local("val")).and_then(value::to_u32_lossy));
             let needs_categories = c.categories.is_empty();
             let ser = read_series(s, g, (kind, secondary, group_labels), &mut c.categories, &mut budget);
             if needs_categories && !c.categories.is_empty() {
@@ -190,7 +201,13 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
         c.title = c.series.first().map(|s| s.name.clone()).filter(|n| !n.is_empty());
     }
     let first = *kinds.first()?;
-    c.kind = if kinds.iter().any(|k| *k != first) { ChartType::Combo } else { first };
+    // Groups of one type on two value axes are a combo chart too (PowerPoint's custom combination).
+    c.kind = if kinds.iter().any(|k| *k != first) || c.series.iter().any(|s| s.secondary_axis) { ChartType::Combo } else { first };
+    if c.kind == ChartType::Combo && orders.len() == c.series.len() && orders.iter().all(Option::is_some) {
+        let mut by_order: Vec<(Option<u32>, Series)> = orders.into_iter().zip(std::mem::take(&mut c.series)).collect();
+        by_order.sort_by_key(|(o, _)| *o);
+        c.series = by_order.into_iter().map(|(_, s)| s).collect();
+    }
     if c.kind != ChartType::Combo {
         for s in &mut c.series {
             s.kind = None;
@@ -212,7 +229,24 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
     });
     let (val_ax, cat_ax) = read_axes(&mut c, pa, &primary_val);
     read_text_styles(&mut c, root, ch, val_ax, cat_ax);
+    c.data_range = super::range::data_range(&c).map(|r| r.formula());
     Some(c)
+}
+
+/// The data labels' place (`c:dLblPos`) and callout shape, from a plot group's labels or its
+/// series' labels, the first found.
+fn read_label_placement(g: &El, c: &mut Chart) {
+    let labels = || g.child(Local("dLbls")).into_iter().chain(g.children(Local("ser")).take(1000).filter_map(|s| s.child(Local("dLbls"))));
+    if c.label_pos.is_none() {
+        c.label_pos = labels()
+            .find_map(|d| d.child(Local("dLblPos")).and_then(|p| p.attr_local("val")))
+            .filter(|p| matches!(*p, "ctr" | "inEnd" | "inBase" | "outEnd" | "bestFit" | "t" | "b" | "l" | "r"))
+            .map(str::to_string);
+    }
+    // PowerPoint's Data Callout: the labels' shape (Office 2013's `c15:spPr`) is a callout.
+    c.label_callout |= labels().any(|d| {
+        d.find_all(Local("prstGeom")).take(64).any(|p| p.attr_local("prst").is_some_and(|v| v.ends_with("Callout") && v.starts_with("wedge")))
+    });
 }
 
 /// A group's value axis: its vertical one when it has two (scatter), else its one.

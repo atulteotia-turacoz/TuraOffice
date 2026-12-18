@@ -9,7 +9,7 @@ use serde_json::json;
 use turappt_anim::{Click, HitShape, Layer, LinkJump, ShowAction, ShowState, Source, StepStamp, Timeline, TriggerPlay};
 use turappt_model::text::Hyperlink;
 use turappt_model::{Presentation, ShapeId};
-use turappt_render::{ParaState, PlacedLink, PlacedShape, RenderOpts, ShapeState};
+use turappt_render::{ParaState, PlacedLink, PlacedShape, RenderOpts, ShapeState, TextUnitState};
 
 use crate::SlideApp;
 
@@ -566,6 +566,7 @@ fn state_for(tl: &Timeline, id: ShapeId, step: usize, t: f64, plays: &[TriggerPl
     let a = tl.state_ordered(id, None, step, t, plays, stamps);
     ShapeState {
         paras: tl.paragraph_targets(id).into_iter().map(|p| (p, ParaState::from(tl.state_ordered(id, Some(p), step, t, plays, stamps)))).collect(),
+        units: tl.unit_states(id, step, t, plays).into_iter().map(TextUnitState::from).collect(),
         ..ShapeState::from(a)
     }
 }

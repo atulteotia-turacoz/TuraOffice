@@ -11,6 +11,7 @@ mod bevel;
 mod camera;
 pub mod canvas;
 mod chart;
+mod chart_marks;
 mod chartex;
 mod colr;
 mod extrude;
@@ -31,6 +32,7 @@ mod placed;
 mod radar;
 mod ramp;
 mod table;
+mod text3d;
 mod transition;
 mod warp;
 
@@ -71,12 +73,13 @@ mod renderer;
 mod slide;
 mod stroke;
 mod text_draw;
+mod text_units;
 
 use geometry::shade;
 pub use geometry::{camera_turn, crop_dest, parse_path, shape_geometry};
 pub(crate) use geometry::{color, scale_of};
 use opts::SlideFields;
-pub use opts::{ParaState, RenderOpts, ShapeState};
+pub use opts::{ParaState, RenderOpts, ShapeState, TextUnitState};
 pub use raster::{Image, MAX_SIDE, dpi_for_scale, image_dpi};
 #[cfg(test)]
 use renderer::RENDERER;
@@ -92,6 +95,7 @@ use text_draw::preview_empty_bullets;
 pub(crate) use text_draw::{draw_glyph, fill_deco, glyph, glyph_place};
 pub(crate) use text_draw::{draw_layout, draw_text};
 pub use text_draw::{text_transform, text_warp};
+pub use text3d::text_xfrm;
 
 #[cfg(test)]
 mod tests;
@@ -107,6 +111,9 @@ mod tests_placed_group;
 
 #[cfg(test)]
 mod tests_reveal;
+
+#[cfg(test)]
+mod tests_text3d;
 
 #[cfg(test)]
 mod mt_tests {

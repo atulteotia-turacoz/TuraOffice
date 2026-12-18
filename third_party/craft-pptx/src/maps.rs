@@ -298,8 +298,11 @@ const SUBTYPES: &[(&str, &[(&str, u32)])] = &[
     ("strips", &[("lu", 9), ("ru", 3), ("ld", 12), ("rd", 6)]),
     ("split", SPLIT),
     ("splitOut", SPLIT),
-    ("zoom", INOUT),
-    ("zoomOut", INOUT),
+    // Zoom's Vanishing Point: Object Center and Slide Center, the codes Basic Zoom's In and In From
+    // Screen Center use (not yet checked against a file PowerPoint saved). Older documents' In and
+    // Out are still written: In as Object Center (they play alike), Out as 32.
+    ("zoom", ZOOM_CENTER),
+    ("zoomOut", ZOOM_CENTER),
     ("box", INOUT),
     ("circle", INOUT),
     ("diamond", INOUT),
@@ -382,6 +385,7 @@ const DIR8: &[(&str, u32)] = &[("b", 4), ("lb", 12), ("l", 8), ("lt", 9), ("t", 
 const DIR4: &[(&str, u32)] = &[("b", 4), ("l", 8), ("t", 1), ("r", 2)];
 const SPLIT: &[(&str, u32)] = &[("horzIn", 21), ("horzOut", 42), ("vertIn", 26), ("vertOut", 37)];
 const INOUT: &[(&str, u32)] = &[("in", 16), ("out", 32)];
+const ZOOM_CENTER: &[(&str, u32)] = &[("objectCenter", 16), ("slideCenter", 528), ("in", 16), ("out", 32)];
 const INOUT_SHAPE: &[(&str, u32)] = &[("circleIn", 16), ("circleOut", 32)];
 const HV: &[(&str, u32)] = &[("horz", 10), ("vert", 5)];
 const WHEEL: &[(&str, u32)] = &[("1", 1), ("2", 2), ("3", 3), ("4", 4), ("8", 8)];
@@ -394,9 +398,10 @@ pub fn subtype_from_option(effect: &str, option: &str) -> Option<u32> {
     SUBTYPES.iter().find(|(e, _)| *e == effect).and_then(|(_, m)| m.iter().find(|(o, _)| *o == option)).map(|(_, s)| *s)
 }
 
-/// Our effect id for a preset (first match in [`ANIMATIONS`]).
+/// Our effect id for a preset (first match in [`ANIMATIONS`]). Preset 61 is Curvy Right: Loops,
+/// which we write with the same id, reads back as itself only by its path (see the timing reader).
 pub fn effect_for_preset(class: AnimClass, preset: u32) -> Option<&'static str> {
-    ANIMATIONS.iter().find(|a| a.2 == class && a.3 == preset && a.0 != "customPath").map(|a| a.0)
+    ANIMATIONS.iter().find(|a| a.2 == class && a.3 == preset && !matches!(a.0, "customPath" | "loops")).map(|a| a.0)
 }
 
 /// Effect used for presets we don't know.
@@ -495,6 +500,17 @@ mod tests {
         assert_eq!(option_from_subtype("fade", 0), "");
         assert_eq!(effect_for_preset(AnimClass::Entrance, 2), Some("fly"));
         assert_eq!(effect_for_preset(AnimClass::Emphasis, 8), Some("spin"));
+        assert_eq!(option_from_subtype("zoom", 528), "slideCenter");
+        assert_eq!(subtype_from_option("zoomOut", "objectCenter"), Some(16));
+    }
+
+    /// Drop is preset 38 in both classes; Curvy Right is motion path 61.
+    #[test]
+    fn drop_and_curvy_right_have_their_presets() {
+        assert_eq!(effect_for_preset(AnimClass::Entrance, 38), Some("drop"));
+        assert_eq!(effect_for_preset(AnimClass::Exit, 38), Some("dropOut"));
+        let a = crate::Animation { class: AnimClass::Path, effect: "curvyRight".into(), ..Default::default() };
+        assert_eq!(preset_for(&a), 61);
     }
 
     /// PowerPoint's own ids: Darken is 24 and Desaturate 25 (read back from its saved file).

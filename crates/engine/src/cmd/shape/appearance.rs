@@ -477,10 +477,19 @@ pub(super) fn effects(s: &mut Session, p: &Value) -> Result<Value> {
     let shadow_props = p.get("shadowProps").filter(|v| v.is_object()).cloned();
     let glow_props = p.get("glowProps").filter(|v| v.is_object()).cloned();
     let refl_props = p.get("reflectionProps").filter(|v| v.is_object()).cloned();
+    let keep_flat = three_d.and_then(|t| t.get("keepTextFlat")).and_then(Value::as_bool);
     edit_shapes(s, p, "shape.effects", |sh| {
         if reset {
             sh.effects = None;
             return Ok(());
+        }
+        // 3-D Rotation ▸ Keep text flat lives on the text body (`a:flatTx`).
+        if let Some(flat) = keep_flat {
+            let raw = sh.text.as_ref().and_then(|t| t.body.raw3d.clone());
+            let next = crate::cmd::three_d::with_flat_text(raw.as_deref(), flat);
+            if next != raw {
+                sh.text.get_or_insert_with(Default::default).body.raw3d = next;
+            }
         }
         let e = sh.effects.get_or_insert_with(Effects::default);
         if let Some(sw) = &shadow {

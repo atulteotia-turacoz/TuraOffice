@@ -97,3 +97,90 @@ fn chart_elements_are_set_and_refused() {
     assert!(p.execute("chart.options", &json!({"id": pie, "trendline": "linear"})).is_err());
     assert_eq!(chart_of(&p, pie).kind, ChartType::Pie);
 }
+
+/// Add Chart Element › Data Labels: a place the chart type takes, callouts, and off again.
+#[test]
+fn data_label_positions_and_callouts() {
+    let (mut s, id) = chart("column");
+    s.execute("chart.options", &json!({"id": id, "dataLabels": "insideBase"})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(c.data_labels && !c.label_callout);
+    assert_eq!(c.label_pos.as_deref(), Some("inBase"));
+    s.execute("chart.options", &json!({"id": id, "dataLabels": "callout"})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(c.data_labels && c.label_callout);
+    s.execute("chart.options", &json!({"id": id, "dataLabels": false})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(!c.data_labels && !c.label_callout);
+    // A column chart has no "above"; a line chart has no "inside end"; unknown names are refused.
+    assert!(s.execute("chart.options", &json!({"id": id, "dataLabels": "above"})).is_err());
+    assert!(s.execute("chart.options", &json!({"id": id, "dataLabels": "middle"})).is_err());
+    let (mut l, line) = chart("line");
+    assert!(l.execute("chart.options", &json!({"id": line, "dataLabels": "insideEnd"})).is_err());
+    l.execute("chart.options", &json!({"id": line, "dataLabels": "below"})).unwrap();
+    assert_eq!(chart_of(&l, line).label_pos.as_deref(), Some("b"));
+    let (mut p, pie) = chart("pie");
+    p.execute("chart.options", &json!({"id": pie, "dataLabels": "bestFit"})).unwrap();
+    assert_eq!(chart_of(&p, pie).label_pos.as_deref(), Some("bestFit"));
+}
+
+/// Add Chart Element › Error Bars: each kind with its default amount, then the amount,
+/// direction and end style; one series only; none on a pie.
+#[test]
+fn error_bars_are_set_changed_and_refused() {
+    let (mut s, id) = chart("column");
+    s.execute("chart.options", &json!({"id": id, "errorBars": "percentage"})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(c.series.iter().all(|x| x.error_bars.as_ref().is_some_and(|e| e.val_type == "percentage" && e.value == 5.0 && e.end_cap)));
+    s.execute("chart.options", &json!({"id": id, "errorAmount": 10, "errorDirection": "plus", "errorEndStyle": "noCap", "series": 1})).unwrap();
+    let c = chart_of(&s, id);
+    let e = c.series[1].error_bars.clone().unwrap();
+    assert_eq!((e.value, e.bar_type.as_str(), e.end_cap), (10.0, "plus", false));
+    assert_eq!(c.series[0].error_bars.as_ref().map(|e| e.value), Some(5.0));
+    s.execute("chart.options", &json!({"id": id, "errorBars": "standardDeviation"})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(c.series.iter().all(|x| x.error_bars.as_ref().is_some_and(|e| e.val_type == "stdDev" && e.value == 1.0)));
+    assert_eq!(c.series[1].error_bars.as_ref().map(|e| e.bar_type.as_str()), Some("plus"), "the direction stays");
+    s.execute("chart.options", &json!({"id": id, "errorBars": "custom", "errorPlus": [1, 2, null, 4], "errorMinus": [0.5], "series": 0})).unwrap();
+    let e = chart_of(&s, id).series[0].error_bars.clone().unwrap();
+    assert_eq!((e.val_type.as_str(), e.plus.len(), e.minus), ("cust", 4, vec![Some(0.5)]));
+    s.execute("chart.options", &json!({"id": id, "errorBars": "none"})).unwrap();
+    assert!(chart_of(&s, id).series.iter().all(|x| x.error_bars.is_none()));
+    // Nothing to change, a bad amount or direction, a pie: refused.
+    assert!(s.execute("chart.options", &json!({"id": id, "errorAmount": 2})).is_err());
+    assert!(s.execute("chart.options", &json!({"id": id, "errorBars": "fixed", "errorAmount": -1})).is_err());
+    assert!(s.execute("chart.options", &json!({"id": id, "errorBars": "fixed", "errorDirection": "up"})).is_err());
+    let (mut p, pie) = chart("pie");
+    assert!(p.execute("chart.options", &json!({"id": pie, "errorBars": "standardError"})).is_err());
+}
+
+/// Add Chart Element › Lines and Up/Down Bars on a line chart; refused where they don't apply.
+#[test]
+fn line_chart_lines_and_up_down_bars() {
+    let (mut s, id) = chart("line");
+    s.execute("chart.options", &json!({"id": id, "highLowLines": true, "dropLines": true, "upDownBars": true})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(c.hi_low_lines && c.drop_lines && c.up_down_bars);
+    s.execute("chart.options", &json!({"id": id, "highLowLines": false, "upDownBars": false})).unwrap();
+    let c = chart_of(&s, id);
+    assert!(!c.hi_low_lines && c.drop_lines && !c.up_down_bars);
+    let (mut col, cid) = chart("column");
+    assert!(col.execute("chart.options", &json!({"id": cid, "highLowLines": true})).is_err());
+    assert!(col.execute("chart.options", &json!({"id": cid, "upDownBars": true})).is_err());
+    let (mut a, aid) = chart("area");
+    a.execute("chart.options", &json!({"id": aid, "dropLines": true})).unwrap();
+    assert!(a.execute("chart.options", &json!({"id": aid, "highLowLines": true})).is_err());
+}
+
+/// A combo chart's series goes on the secondary axis and back; other charts refuse.
+#[test]
+fn combo_series_move_to_the_secondary_axis() {
+    let (mut s, id) = chart("combo");
+    s.execute("chart.options", &json!({"id": id, "secondaryAxis": true, "series": 2})).unwrap();
+    assert_eq!(chart_of(&s, id).series.iter().map(|x| x.secondary_axis).collect::<Vec<_>>(), [false, false, true]);
+    s.execute("chart.options", &json!({"id": id, "secondaryAxis": false, "series": 2})).unwrap();
+    assert!(chart_of(&s, id).series.iter().all(|x| !x.secondary_axis));
+    assert!(s.execute("chart.options", &json!({"id": id, "secondaryAxis": true})).is_err());
+    let (mut c, col) = chart("column");
+    assert!(c.execute("chart.options", &json!({"id": col, "secondaryAxis": true, "series": 0})).is_err());
+}

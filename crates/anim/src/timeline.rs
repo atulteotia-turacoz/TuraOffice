@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use turappt_model::anim::{BuildRole, TextBuild, paragraph_build_roles};
+use turappt_model::anim::{BuildRole, TextBuild, TextUnit, paragraph_build_roles, paragraph_text, text_units};
 use turappt_model::style::Fill;
 use turappt_model::{AnimClass, AnimStart, Animation, ColorScheme, Rgba, SchemeSlot, Shape, ShapeId, Slide, Xfrm};
 
@@ -91,6 +91,49 @@ struct Effect {
     /// per paragraph.
     spec: Arc<EffectSpec>,
     after: After,
+    /// Animated by word or letter: the words or letters in the order they start.
+    units: Option<Arc<UnitPlan>>,
+}
+
+/// The words or letters an effect animates one after another.
+#[derive(Clone, Debug)]
+struct UnitPlan {
+    unit: TextUnit,
+    /// (paragraph, word or letter index within it), in start order.
+    list: Vec<(usize, u32)>,
+    /// Seconds between one unit's start and the next's.
+    gap: f64,
+    /// One unit's span (the effect's span without the stagger).
+    one_span: f64,
+}
+
+/// What one word or letter of a shape's text does, relative to its shape and paragraph: see
+/// [`Timeline::unit_states`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitState {
+    pub para: usize,
+    /// Whether `index` counts words or letters of the paragraph ([`turappt_model::anim::text_units`]).
+    pub unit: TextUnit,
+    pub index: u32,
+    pub state: AnimState,
+}
+
+/// Most words or letters one effect staggers; later ones start with the last of them.
+const MAX_UNITS: usize = 20_000;
+
+impl Effect {
+    /// The timing the shape (or paragraph) itself follows: the first word's for an effect animated
+    /// by word or letter, the last word's for an exit, so the shape stays while any word does.
+    fn body_timing(&self) -> Cow<'_, EffectTiming> {
+        match &self.units {
+            None => Cow::Borrowed(&self.timing),
+            Some(plan) => {
+                let last = plan.gap * plan.list.len().saturating_sub(1) as f64;
+                let start = self.timing.start + if self.timing.class == AnimClass::Exit { last } else { 0.0 };
+                Cow::Owned(EffectTiming { start, span: plan.one_span, ..self.timing.clone() })
+            }
+        }
+    }
 }
 
 /// A slide's animations laid out in time.
@@ -180,6 +223,51 @@ fn default_scheme() -> Option<ColorScheme> {
     turappt_model::theme::builtin_color_schemes().into_iter().next()
 }
 
+/// How the `k`th paragraph of a build starts: the first as the effect does; By Paragraph's others
+/// on a click each when the effect starts on one, else with the one before; All at Once's with
+/// the first.
+fn paragraph_start(k: usize, all_at_once: bool, start: AnimStart) -> AnimStart {
+    if k == 0 {
+        start
+    } else if !all_at_once && start == AnimStart::OnClick {
+        AnimStart::OnClick
+    } else {
+        AnimStart::WithPrevious
+    }
+}
+
+/// What happens after the effect (`Animation::after`).
+fn after_of(after: Option<&str>) -> After {
+    match after {
+        Some("hide") => After::Hide,
+        Some("hideOnNextClick") => After::HideOnNextClick,
+        Some(c) => Rgba::from_hex(c).map(After::Dim).unwrap_or(After::None),
+        None => After::None,
+    }
+}
+
+/// The words or letters an effect on paragraph `para` (`None`: the whole text) of `t` staggers:
+/// its paragraph's and those that follow it in a build (`roles`). `None` for fewer than two.
+fn unit_plan(t: &turappt_model::TextBody, roles: &[BuildRole], para: Option<usize>, a: &Animation, span: f64) -> Option<Arc<UnitPlan>> {
+    let unit = a.unit();
+    let mut list = Vec::new();
+    for (i, p) in t.paragraphs.iter().enumerate() {
+        let ours = match para {
+            None => true,
+            Some(o) => i == o || roles.get(i) == Some(&BuildRole::Member(o)),
+        };
+        if !ours {
+            continue;
+        }
+        let n = text_units(&paragraph_text(p), unit).1;
+        list.extend((0..n).map(|u| (i, u as u32)).take(MAX_UNITS.saturating_sub(list.len())));
+    }
+    (list.len() > 1).then(|| {
+        let gap = finite_or(a.unit_gap_secs(), 0.0).clamp(0.0, 3600.0);
+        Arc::new(UnitPlan { unit, list, gap, one_span: span })
+    })
+}
+
 impl Timeline {
     /// Build the timeline of `slide` (slide size in points). Placeholders without their own box
     /// get a centred default box; colours resolve against the default theme.
@@ -250,9 +338,11 @@ impl Timeline {
                 }
                 let shape = shapes.get(&a.shape).copied();
                 // Paragraph targets of this animation.
-                let paras: Arc<Vec<Option<usize>>> = match (a.paragraph, a.text_build) {
+                let sequence = a.sequence();
+                let all_at_once = sequence == TextBuild::AllAtOnce;
+                let paras: Arc<Vec<Option<usize>>> = match (a.paragraph, sequence) {
                     (Some(p), _) => Arc::new(vec![Some(p as usize)]),
-                    (None, TextBuild::ByParagraph) => {
+                    (None, TextBuild::ByParagraph | TextBuild::AllAtOnce) => {
                         let cached = para_cache.entry(a.shape).or_insert_with(|| {
                             let mut v: Vec<Option<usize>> = vec![];
                             if let Some(t) = shape.and_then(|s| s.text.as_ref()) {
@@ -286,21 +376,22 @@ impl Timeline {
                 let until_next_click = a.repeat == u32::MAX;
                 let iterations = if until_next_click || a.repeat <= 1 { 1.0 } else { (a.repeat as f64).min(MAX_ITERATIONS) };
                 let span = dur * if a.auto_reverse { 2.0 } else { 1.0 } * iterations;
-                let after = match a.after.as_deref() {
-                    Some("hide") => After::Hide,
-                    Some("hideOnNextClick") => After::HideOnNextClick,
-                    Some(c) => Rgba::from_hex(c).map(After::Dim).unwrap_or(After::None),
-                    None => After::None,
-                };
+                let after = after_of(a.after.as_deref());
                 let mut first_start = 0.0;
+                let unit = a.unit();
+                let roles = match (unit, shape.and_then(|s| s.text.as_ref())) {
+                    (TextUnit::Word | TextUnit::Letter, Some(t)) => Some((t, paragraph_build_roles(t))),
+                    _ => None,
+                };
                 for (k, para) in paras.iter().enumerate() {
-                    let mode = if k == 0 {
-                        a.start
-                    } else if a.start == AnimStart::OnClick {
-                        AnimStart::OnClick
-                    } else {
-                        AnimStart::WithPrevious
+                    // The words or letters this (paragraph) effect staggers: its paragraph's and those
+                    // that follow it in a build, or the whole text's.
+                    let units = roles.as_ref().and_then(|(t, roles)| unit_plan(t, roles, *para, a, span));
+                    let span = match &units {
+                        Some(plan) => span + plan.gap * plan.list.len().saturating_sub(1) as f64,
+                        None => span,
                     };
+                    let mode = paragraph_start(k, all_at_once, a.start);
                     let first_of_seq = steps.is_empty();
                     let mode = if first_of_seq && matches!(seq, Sequence::Trigger(_)) { AnimStart::OnClick } else { mode };
                     match mode {
@@ -321,7 +412,13 @@ impl Timeline {
                             group_begin = max_end;
                         }
                     }
-                    let start = if k > 0 && a.start != AnimStart::OnClick { first_start + k as f64 * PARAGRAPH_STAGGER } else { group_begin + delay };
+                    let start = if k > 0 && all_at_once {
+                        first_start
+                    } else if k > 0 && a.start != AnimStart::OnClick {
+                        first_start + k as f64 * PARAGRAPH_STAGGER
+                    } else {
+                        group_begin + delay
+                    };
                     if k == 0 {
                         first_start = start;
                     }
@@ -351,6 +448,7 @@ impl Timeline {
                         },
                         spec: Arc::clone(&spec),
                         after: after.clone(),
+                        units,
                     });
                 }
             }
@@ -530,7 +628,7 @@ impl Timeline {
             };
             let cur = st.tint.unwrap_or(base_color);
             let revert = e.timing.rewind || e.timing.auto_reverse;
-            match status(&e.timing, pstep, pt) {
+            match status(&e.body_timing(), pstep, pt) {
                 Status::NotStarted => {}
                 Status::Active(p) => {
                     if e.timing.class == AnimClass::Entrance || e.timing.class == AnimClass::Exit {
@@ -560,10 +658,57 @@ impl Timeline {
         st.sanitized()
     }
 
+    /// What the words and letters of `shape`'s text do under effects animated by word or by letter,
+    /// relative to the state of the shape and paragraph they sit in ([`AnimState::relative_to`]),
+    /// in Animation Pane order (a later effect's state composed over an earlier one's). Empty when
+    /// no effect on the shape animates text by word or letter. Playheads as [`Timeline::state_ordered`].
+    pub fn unit_states(&self, shape: ShapeId, step: usize, t: f64, triggers: &[TriggerPlay]) -> Vec<UnitState> {
+        let mine = self.index.by_shape.get(&shape).map_or(&[][..], Vec::as_slice);
+        let base_color = self.index.color.get(&shape).copied().unwrap_or(Rgba::rgb(0x15, 0x60, 0x82));
+        let mut out: Vec<UnitState> = Vec::new();
+        let mut at: HashMap<(usize, TextUnit, u32), usize> = HashMap::new();
+        for e in mine.iter().filter_map(|&i| self.effects.get(i)) {
+            let Some(plan) = &e.units else { continue };
+            let (pstep, pt) = match e.timing.sequence {
+                Sequence::Main => (step, t),
+                Sequence::Trigger(tr) => triggers.iter().find(|p| p.trigger == tr).map(|p| (p.step, p.t)).unwrap_or((0, 0.0)),
+            };
+            let body = effect_alone(e, &e.body_timing(), pstep, pt, base_color);
+            for (k, &(para, index)) in plan.list.iter().enumerate() {
+                let timing = EffectTiming { start: e.timing.start + plan.gap * k as f64, span: plan.one_span, ..e.timing.clone() };
+                let rel = effect_alone(e, &timing, pstep, pt, base_color).relative_to(&body);
+                match at.get(&(para, plan.unit, index)).and_then(|&i| out.get_mut(i)) {
+                    Some(u) => u.state = u.state.compose(&rel).sanitized(),
+                    None => {
+                        at.insert((para, plan.unit, index), out.len());
+                        out.push(UnitState { para, unit: plan.unit, index, state: rel });
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// State on the "play everything" clock (Animation Pane ▸ Play All, preview).
     pub fn state_at(&self, shape: ShapeId, para: Option<usize>, time: f64) -> AnimState {
         let (s, t) = self.locate(time);
         self.state(shape, para, s, t)
+    }
+}
+
+/// The state effect `e` alone gives its target when it follows `timing` (a word's or the shape's).
+fn effect_alone(e: &Effect, timing: &EffectTiming, step: usize, t: f64, cur: Rgba) -> AnimState {
+    let revert = timing.rewind || timing.auto_reverse;
+    match status(timing, step, t) {
+        Status::NotStarted if timing.class == AnimClass::Entrance => AnimState::hidden(),
+        Status::NotStarted => AnimState::default(),
+        Status::Active(p) => e.spec.eval(p, cur),
+        Status::Done => match timing.class {
+            AnimClass::Entrance if revert => AnimState::hidden(),
+            AnimClass::Exit if !revert => AnimState::hidden(),
+            AnimClass::Emphasis | AnimClass::Path if !revert => e.spec.end_state(cur),
+            _ => AnimState::default(),
+        },
     }
 }
 

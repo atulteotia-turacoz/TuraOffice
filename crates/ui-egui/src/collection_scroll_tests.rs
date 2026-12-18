@@ -134,9 +134,16 @@ fn no_collection_shares_a_scrolling_body() {
     open_tab_menus(&mut h, "Chart Design");
     h.get_by_label("Add Chart Element").click();
     h.run_steps(3);
-    for row in ["Axes", "Axis Titles", "Chart Title", "Data Labels", "Data Table", "Gridlines", "Legend", "Trendline"] {
+    for row in ["Axes", "Axis Titles", "Chart Title", "Data Labels", "Data Table", "Error Bars", "Gridlines", "Legend", "Trendline"] {
         assert!(h.query_by_label(row).is_some(), "Add Chart Element ▸ {row}");
     }
+    // A column chart's labels go where columns take them, or in callouts.
+    h.get_by_label("Data Labels").hover();
+    h.run_steps(3);
+    for row in ["Center", "Inside End", "Inside Base", "Outside End", "Data Callout"] {
+        assert!(h.query_by_label(row).is_some(), "Add Chart Element ▸ Data Labels ▸ {row}");
+    }
+    assert!(h.query_by_label("Best Fit").is_none(), "only pies fit their labels");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     let opening = Opening("the chartData dialog over a chart".into());

@@ -24,7 +24,8 @@ pub use appearance::quick_style_for;
 use appearance::{adjust, change, effects, fill, line, picture_props, quick_style, smooth_corners};
 pub use freeform::freeform_path;
 use freeform::{connect, freeform, ink_to_shape, sites};
-use picture::{crop, media_options, picture_adjust, picture_change, picture_reset};
+pub use picture::original_size as picture_original_size;
+use picture::{crop, media_options, picture_adjust, picture_change, picture_reset, picture_reset_size};
 use size::{clamp_pos, clamp_side, flip, rotate, size_position};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -66,7 +67,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_selection,
             move_by
         ),
-        cmd!("shape.resize", "Size", ["Shape Format", "Size"], None, "{w?: pt, h?: pt, lockAspect?: bool, ids?}", has_selection, resize),
+        cmd!(
+            "shape.resize",
+            "Size",
+            ["Shape Format", "Size"],
+            None,
+            "{w?: pt, h?: pt, lockAspect?: bool (default: the shape's Lock aspect ratio), ids?}",
+            has_selection,
+            resize
+        ),
         cmd!("shape.setBounds", "Position and Size", [], None, "{x, y, w, h, ids?}", has_selection, set_bounds),
         cmd!(
             "shape.rotate",
@@ -82,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Size and Position…",
             ["Shape Format", "Size"],
             None,
-            "{x?, y?: pt, w?, h?: pt, rot?: deg, scaleW?, scaleH?: percent of the current size (100 = unchanged), lockAspect?: bool, ids?} — with none of those keys, opens the dialog",
+            "{x?, y?: pt, w?, h?: pt, rot?: deg, scaleW?, scaleH?: percent of the current size (100 = unchanged), lockAspect?: bool (default: the shape's Lock aspect ratio), ids?} — with none of those keys, opens the dialog",
             has_selection,
             size_position
         ),
@@ -121,7 +130,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shape Effects",
             ["Shape Format", "Shape Styles"],
             None,
-            "{shadow?: none|outer|inner|perspective|{color, blur, dist, dir}, glow?: none|{color, radius}, softEdges?: pt, reflection?: none|tight|half|full, bevel?: none|circle|…, threeD?: {camera?: preset, rotX?, rotY?, rotZ?: deg, z?: pt, bevelTop?, bevelBottom?: none|circle|…, bevelTopW?, bevelTopH?, bevelBottomW?, bevelBottomH?, depth?, contour?: pt, material?, lighting?, reset?: true}, shadowProps?: {color?, transparency?: 0..1, size?: 0.01..2 (1 = 100%), blur?: pt, dist?: pt, dir?: deg}, glowProps?: {color?, transparency?, radius?: pt}, reflectionProps?: {transparency?, size?: 0..1, dist?: pt, blur?: pt}, reset?, ids?} (at least one key) (the *Props keys adjust the current effect, adding a default one when there is none)",
+            "{shadow?: none|outer|inner|perspective|{color, blur, dist, dir}, glow?: none|{color, radius}, softEdges?: pt, reflection?: none|tight|half|full, bevel?: none|circle|…, threeD?: {camera?: preset, rotX?, rotY?, rotZ?: deg, perspective?: deg (field of view), z?: pt, bevelTop?, bevelBottom?: none|circle|…, bevelTopW?, bevelTopH?, bevelBottomW?, bevelBottomH?, depth?, contour?: pt, depthColor?, contourColor?: color|null (Automatic), material?, lighting?, lightAngle?: deg, keepTextFlat?: bool, reset?: true}, shadowProps?: {color?, transparency?: 0..1, size?: 0.01..2 (1 = 100%), blur?: pt, dist?: pt, dir?: deg}, glowProps?: {color?, transparency?, radius?: pt}, reflectionProps?: {transparency?, size?: 0..1, dist?: pt, blur?: pt}, reset?, ids?} (at least one key) (the *Props keys adjust the current effect, adding a default one when there is none)",
             has_selection,
             effects
         ),
@@ -154,6 +163,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_selection,
             lock
         ),
+        cmd!(
+            "shape.lockAspect",
+            "Lock Aspect Ratio",
+            ["Format Shape", "Size & Properties"],
+            None,
+            "{on?: bool (default: toggle), ids?} — saved on the shape (`noChangeAspect`); resizing it, by its handles or a width or height alone, keeps its proportions",
+            has_selection,
+            lock_aspect
+        ),
         cmd!("shape.setDefault", "Set as Default Shape", [], None, "{}", has_selection, set_default),
         cmd!(
             "picture.crop",
@@ -181,6 +199,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{ids?} (discards the picture's formatting: adjustments, artistic effect, crop, transparency, picture-style effects and outline; the frame shape from Change Shape or Crop to Shape, the size and the position stay)",
             has_selection,
             picture_reset
+        ),
+        cmd!(
+            "picture.resetSize",
+            "Reset Picture Size",
+            ["Format Shape", "Size & Properties"],
+            None,
+            "{ids?} — Size ▸ Reset: the picture at its original size (of the part its crop shows), unturned",
+            has_selection,
+            picture_reset_size
         ),
         cmd!(
             "picture.change",
@@ -217,8 +244,10 @@ fn move_by(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn resize(s: &mut Session, p: &Value) -> Result<Value> {
     let (w, h) = (f64_param(p, "w").map(|v| v.max(0.0)), f64_param(p, "h").map(|v| v.max(0.0)));
-    let lock = bool_or(p, "lockAspect", false);
+    let lock_param = p.get("lockAspect").and_then(Value::as_bool);
     edit_geometry(s, p, "shape.resize", |sh| {
+        // Without `lockAspect`, the shape's own Lock aspect ratio decides.
+        let lock = lock_param.unwrap_or_else(|| sh.keeps_aspect());
         if let Some(x) = sh.xfrm.as_mut() {
             let ar = if x.h > 0.0 { x.w / x.h } else { 1.0 };
             let (cx, cy) = (x.x + x.w / 2.0, x.y + x.h / 2.0);
@@ -406,6 +435,27 @@ fn lock(s: &mut Session, p: &Value) -> Result<Value> {
     edit_shapes(s, p, "shape.lock", |sh| {
         let to = v.unwrap_or(!sh.locked);
         set_locked(sh, to, 0);
+        Ok(())
+    })
+}
+
+/// Lock aspect ratio on or off (toggled from the first target's state without `on`).
+fn lock_aspect(s: &mut Session, p: &Value) -> Result<Value> {
+    let on = match p.get("on") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(bad("shape.lockAspect", "`on` must be true or false")),
+    };
+    let to = match on {
+        Some(on) => on,
+        None => {
+            let st = s.doc()?;
+            let first = targets(s, p)?.first().copied().and_then(|id| st.shape(id).map(turappt_model::Shape::keeps_aspect));
+            !first.unwrap_or(false)
+        }
+    };
+    edit_shapes(s, p, "shape.lockAspect", |sh| {
+        sh.lock_aspect = Some(to);
         Ok(())
     })
 }

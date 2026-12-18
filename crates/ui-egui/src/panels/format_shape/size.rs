@@ -2,6 +2,7 @@
 
 use craft::behavior::Mixed;
 use craft::i18n::Word;
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::form::Field;
@@ -33,17 +34,22 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &turappt_model::Shape, ui
         Unit::Pixels => UnitKind::Pixels,
     };
     let lengths = LengthUnits::new(UnitKind::Points, shown, 96.0);
-    let (base_w, base_h) = *app.format_pane.scale_base.entry((uid, sh.id.0)).or_insert((x.w, x.h));
-    let locked = app.format_pane.lock_aspect;
+    // A picture's scale is relative to its original size unless that option is off; any other
+    // shape's to its size when first shown.
+    let original = turappt_engine::cmd::shape::picture_original_size(&state.doc, sh);
+    let relative = original.is_some() && !app.format_pane.not_relative_to_original;
+    let (base_w, base_h) = match original.filter(|_| relative) {
+        Some(size) => size,
+        None => *app.format_pane.scale_base.entry((uid, sh.id.0)).or_insert((x.w, x.h)),
+    };
+    // Lock aspect ratio is the shape's own (saved with it); resizing leaves it to the shape.
+    let locked = sh.keeps_aspect();
+    let picture = matches!(sh.kind, turappt_model::ShapeKind::Picture { .. });
 
     Section::fixed(Word::plain(tl!("Size"))).id_salt((uid, sh.id.0, "size")).show(ui, |ui, _| {
         for (label, value, key) in [("Height", x.h, "h"), ("Width", x.w, "w")] {
             if let Some(value) = number(ui, label, value, Some(lengths), UnitKind::Points, true) {
-                let mut params = json!({key: value});
-                if locked {
-                    params["lockAspect"] = json!(true);
-                }
-                run(app, "shape.resize", params);
+                run(app, "shape.resize", json!({key: value}));
             }
         }
         if let Some(value) = number(ui, "Rotation", x.rot, None, UnitKind::Degrees, true) {
@@ -52,15 +58,26 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &turappt_model::Shape, ui
         for (label, value, base, key) in [("Scale Height", x.h, base_h, "h"), ("Scale Width", x.w, base_w, "w")] {
             let percent = if base > 0.0 { value / base * 100.0 } else { 100.0 };
             if let Some(value) = number(ui, label, percent, None, UnitKind::Percent, single) {
-                let mut params = json!({key: base * value / 100.0});
-                if locked {
-                    params["lockAspect"] = json!(true);
-                }
-                run(app, "shape.sizePosition", params);
+                run(app, "shape.sizePosition", json!({key: base * value / 100.0}));
             }
         }
         if let Some(value) = Checkbox::new(Bind::given(locked)).label(Word::plain(tl!("Lock aspect ratio"))).show(ui).events.committed() {
-            app.format_pane.lock_aspect = *value;
+            run(app, "shape.lockAspect", json!({"on": *value}));
+        }
+        if picture {
+            let enabled = single && original.is_some();
+            if let Some(value) = Checkbox::new(Bind::given(relative))
+                .label(Word::plain(tl!("Relative to original picture size")))
+                .enabled(enabled)
+                .show(ui)
+                .events
+                .committed()
+            {
+                app.format_pane.not_relative_to_original = !*value;
+            }
+            if Button::new(Word::plain(tl!("Reset"))).enabled(enabled).show(ui).clicked() {
+                run(app, "picture.resetSize", json!({}));
+            }
         }
     });
     Section::fixed(Word::plain(tl!("Position"))).id_salt((uid, sh.id.0, "position")).show(ui, |ui, _| {

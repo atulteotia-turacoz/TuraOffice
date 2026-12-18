@@ -245,7 +245,7 @@ pub fn range_underlines(
     let Some(l) = layout_for(st, &TextSel { shape: id, ..Default::default() }) else { return vec![] };
     let x = xfrm_of(&st.doc, &st.selection, sh);
     let tr = turappt_render::shape_geometry(sh, x.w, x.h).text_rect;
-    let m = turappt_render::text_transform(x.affine(), tr, l.rotation);
+    let m = turappt_render::text_transform(turappt_render::text_xfrm(&x, sh).affine(), tr, l.rotation);
     let mut out = vec![];
     for &(para, a, b) in ranges {
         for (x0, x1, y) in l.composition_underlines(turappt_text::Pos { para, ch: a }, turappt_text::Pos { para, ch: b }) {

@@ -220,7 +220,14 @@ pub fn rich_deck() -> Presentation {
             duration_ms: 2000,
             ..Default::default()
         },
-        Animation { shape: ids[6], effect: "zoom".into(), option: "in".into(), trigger: Some(ids[3]), duration_ms: 500, ..Default::default() },
+        Animation {
+            shape: ids[6],
+            effect: "zoom".into(),
+            option: "objectCenter".into(),
+            trigger: Some(ids[3]),
+            duration_ms: 500,
+            ..Default::default()
+        },
     ];
     s.comments = vec![Comment {
         author: "Ada".into(),

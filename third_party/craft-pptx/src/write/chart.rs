@@ -2,7 +2,7 @@
 //! fresh names, and the workbook an edited or new chart gets in their place.
 
 use craft_drawingml::chart::write::sidecar_part;
-pub(crate) use craft_drawingml::chart::write::{chart_xml, chart_xml_with_workbook, chartex_part};
+pub(crate) use craft_drawingml::chart::write::{chart_xml, chart_xml_with_workbook_at, chartex_part};
 use craft_xml::Writer;
 
 use crate::chart::{Chart, ChartType};
@@ -122,7 +122,7 @@ fn column_name(mut i: usize) -> String {
 }
 
 /// The embedded workbook (`.xlsx`) PowerPoint's Edit Data opens for an edited or new chart: one
-/// sheet, `Sheet1`, laid out the way [`chart_xml_with_workbook`] points the series at it. Row 1
+/// sheet, `Sheet1`, laid out the way [`chart_xml_with_workbook_at`] points the series at it. Row 1
 /// holds the series names from column B; column A the categories (a scatter chart's X values)
 /// from row 2; each series' values sit under its name. `None` for charts whose data has no such
 /// grid (bubble sizes, the Office 2016 types) or too many cells.

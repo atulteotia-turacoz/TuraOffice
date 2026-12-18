@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use turappt_model::anim::{ANIMATIONS, AnimClass, AnimStart, Animation, TextBuild, animation_info};
+use turappt_model::anim::{ANIMATIONS, AnimClass, AnimStart, Animation, TextBuild, TextUnit, animation_info};
 
 use super::{
     CommandSpec, always, bad, bool_or, bool_param, cmd, has_selection, has_slide, id_param, ok, opt_usize_param, str_param, targets, usize_param,
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Effect Options",
             ["Animations", "Animation"],
             None,
-            "{option?, textBuild?: asOne|byParagraph|byWord|byLetter, amount?: number (Spin degrees, Grow/Shrink scale where 1.5 is 150%, Transparency 0–1), color?: #RRGGBB|accent1… (Fill, Line, Font, Object and Brush Color, Color Pulse, Grow With Color), path?: [[x,y],…] or OOXML string, closed?: bool, index?}",
+            "{option?, textBuild?: asOne|allAtOnce|byParagraph (Sequence; byWord|byLetter set animateText), animateText?: all|byWord|byLetter, textDelay?: percent of the duration between words or letters (10 = 10%), textDelayMs?: ms between them instead, amount?: number (Spin degrees, Grow/Shrink scale where 1.5 is 150%, Transparency 0–1), color?: #RRGGBB|accent1… (Fill, Line, Font, Object and Brush Color, Color Pulse, Grow With Color), path?: [[x,y],…] or OOXML string, closed?: bool, index?}",
             has_slide,
             options
         ),
@@ -274,7 +274,7 @@ pub fn default_path(effect: &str, option: &str) -> String {
         "arcs" => format!("M 0 0 C {} {} {} {} {dx} {dy} E", dx * 0.1 + dy * 0.5, dy * 0.1 - dx * 0.5, dx * 0.9 + dy * 0.5, dy * 0.9 - dx * 0.5),
         // Turns and Shapes take their option's own path (Turn Up Right, a hexagon…).
         "turns" | "shapes" => turappt_model::anim::option_path(effect, option).unwrap_or_default(),
-        "loops" => "M 0 0 C 0.1 -0.1 0.2 0.1 0.1 0.1 C 0 0.1 0.1 -0.1 0.25 0 E".into(),
+        "loops" => turappt_model::anim::LOOPS_PATH.into(),
         other => turappt_model::anim::preset_path(other).unwrap_or_else(|| format!("M 0 0 L {dx} {dy} E")),
     }
 }
@@ -443,12 +443,39 @@ fn timing(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn options(s: &mut Session, p: &Value) -> Result<Value> {
     let option = str_param(p, "option").map(String::from);
-    let build_mode = str_param(p, "textBuild").map(|b| match b {
-        "byParagraph" => TextBuild::ByParagraph,
-        "byWord" => TextBuild::ByWord,
-        "byLetter" => TextBuild::ByLetter,
-        _ => TextBuild::AsOne,
-    });
+    // Sequence; the older "byWord" and "byLetter" builds mean one object animated by word or letter.
+    let (build_mode, mut unit) = match str_param(p, "textBuild") {
+        None => (None, None),
+        Some("byParagraph") => (Some(TextBuild::ByParagraph), None),
+        Some("allAtOnce") => (Some(TextBuild::AllAtOnce), None),
+        Some("asOne") => (Some(TextBuild::AsOne), None),
+        Some("byWord") => (Some(TextBuild::AsOne), Some(TextUnit::Word)),
+        Some("byLetter") => (Some(TextBuild::AsOne), Some(TextUnit::Letter)),
+        Some(other) => return Err(bad("animation.options", format!("`textBuild` `{other}` is not asOne, allAtOnce or byParagraph"))),
+    };
+    match str_param(p, "animateText") {
+        None => {}
+        Some("all" | "allAtOnce") => unit = Some(TextUnit::All),
+        Some("byWord" | "word") => unit = Some(TextUnit::Word),
+        Some("byLetter" | "letter") => unit = Some(TextUnit::Letter),
+        Some(other) => return Err(bad("animation.options", format!("`animateText` `{other}` is not all, byWord or byLetter"))),
+    }
+    let delay = match p.get("textDelay") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|v| v.is_finite() && (0.0..=1000.0).contains(v))
+                .ok_or_else(|| bad("animation.options", "`textDelay` must be a percentage from 0 to 1000"))?
+                / 100.0,
+        ),
+    };
+    let delay_ms = match p.get("textDelayMs") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64().filter(|v| *v <= 600_000).ok_or_else(|| bad("animation.options", "`textDelayMs` must be whole milliseconds up to 600000"))?
+                as u32,
+        ),
+    };
     let path = path_param(p, slide_extent(s)?)?;
     let amount = match p.get("amount") {
         None | Some(Value::Null) => None,
@@ -490,6 +517,20 @@ fn options(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(b) = build_mode {
             a.text_build = b;
+        }
+        if let Some(u) = unit {
+            a.text_unit = u;
+            // An older document's by-word or by-letter build gives way to the new setting.
+            if matches!(a.text_build, TextBuild::ByWord | TextBuild::ByLetter) {
+                a.text_build = TextBuild::AsOne;
+            }
+        }
+        if let Some(d) = delay {
+            a.text_unit_delay = d;
+            a.text_unit_delay_ms = None;
+        }
+        if let Some(ms) = delay_ms {
+            a.text_unit_delay_ms = Some(ms);
         }
     })
 }
@@ -886,6 +927,32 @@ mod tests {
         s.execute("animation.options", &json!({"color": "accent2"})).unwrap();
         assert!(last(&mut s)["color"].is_null(), "Pulse takes no colour");
         assert!(s.execute("animation.options", &json!({"color": "not a colour"})).is_err());
+    }
+
+    /// Effect Options › Sequence › All at Once and Animate Text by word or letter, with the delay
+    /// between them; the older byWord value means one object animated by word.
+    #[test]
+    fn options_set_the_sequence_and_animate_text() {
+        let mut s = Session::with_new();
+        let id = shape(&mut s);
+        let last = |s: &mut Session| s.execute("animation.get", &json!({})).unwrap().as_array().unwrap().last().cloned().unwrap();
+        s.execute("animation.set", &json!({"effect": "fade", "ids": [id]})).unwrap();
+        s.execute("animation.options", &json!({"textBuild": "allAtOnce"})).unwrap();
+        assert_eq!(last(&mut s)["textBuild"], "allAtOnce");
+        s.execute("animation.options", &json!({"animateText": "byLetter", "textDelay": 25})).unwrap();
+        let a = last(&mut s);
+        assert_eq!((a["textBuild"].as_str(), a["textUnit"].as_str(), a["textUnitDelay"].as_f64()), (Some("allAtOnce"), Some("letter"), Some(0.25)));
+        s.execute("animation.options", &json!({"textBuild": "byWord"})).unwrap();
+        let a = last(&mut s);
+        assert_eq!((a["textBuild"].as_str(), a["textUnit"].as_str()), (Some("asOne"), Some("word")));
+        s.execute("animation.options", &json!({"textDelayMs": 50})).unwrap();
+        assert_eq!(last(&mut s)["textUnitDelayMs"], 50);
+        s.execute("animation.options", &json!({"animateText": "all"})).unwrap();
+        assert!(last(&mut s).get("textUnit").is_none(), "all at once is the default and isn't written");
+        for bad_params in [json!({"textBuild": "sideways"}), json!({"animateText": "byPage"}), json!({"textDelay": -5}), json!({"textDelayMs": 1.5})]
+        {
+            assert!(s.execute("animation.options", &bad_params).is_err(), "{bad_params}");
+        }
     }
 
     /// Turns and Shapes follow their option: Turn Up Right goes up first, a hexagon has six sides.

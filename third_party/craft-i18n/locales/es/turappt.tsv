@@ -940,3 +940,212 @@
 	Motion Paths	Trayectorias de movimiento
 	As One Object	Como un solo objeto
 	By Paragraph	Por párrafo
+	Inside End	Extremo interno
+	Inside Base	Base interna
+	Outside End	Extremo externo
+	Best Fit	Ajuste óptimo
+	Above	Encima
+	Below	Debajo
+	Data Callout	Llamada de datos
+	Error Bars	Barras de error
+	Standard Error	Error estándar
+	Standard Deviation	Desviación estándar
+	Fixed Value	Valor fijo
+	Plus	Más
+	Minus	Menos
+	Cap	Remate
+	No Cap	Sin remate
+	Drop Lines	Líneas de proyección
+	High-Low Lines	Líneas de máximos y mínimos
+	Up/Down Bars	Barras ascendentes/descendentes
+	1 Spoke	1 radio
+	2 Spokes	2 radios
+	3 Spokes	3 radios
+	4 Point Star	Estrella de 4 puntas
+	4 Spokes	4 radios
+	5 Point Star	Estrella de 5 puntas
+	6 Point Star	Estrella de 6 puntas
+	8 Point Star	Estrella de 8 puntas
+	8 Spokes	8 radios
+	Across	A lo ancho
+	Appear	Aparecer
+	Arcs	Arcos
+	Basic Swivel	Pivote básico
+	Basic Zoom	Zoom básico
+	Bean	Judía
+	Blinds	Persianas
+	Blink	Parpadear
+	Bold Flash	Destello en negrita
+	Bold Reveal	Revelar en negrita
+	Boomerang	Bumerán
+	Bounce	Rebotar
+	Bounce Left	Rebote a la izquierda
+	Bounce Right	Rebote a la derecha
+	Box	Cuadro
+	Box In	Cuadro hacia dentro
+	Box Out	Cuadro hacia fuera
+	Brush Color	Color de pincel
+	Buzz Saw	Sierra circular
+	Center Revolve	Giro central
+	Circle In	Círculo hacia dentro
+	Circle Out	Círculo hacia fuera
+	Clockwise	Sentido horario
+	Color Pulse	Pulso de color
+	Complementary Color	Color complementario
+	Complementary Color 2	Color complementario 2
+	Contract	Contraer
+	Contrasting Color	Color de contraste
+	Counterclockwise	Sentido antihorario
+	Credits	Créditos
+	Crescent Moon	Luna creciente
+	Curve Down	Curva hacia abajo
+	Curve Up	Curva hacia arriba
+	Curved Square	Cuadrado curvo
+	Curved X	X curva
+	Curvy Left	Ondulado a la izquierda
+	Curvy Right	Ondulado a la derecha
+	Curvy Star	Estrella curva
+	Custom Path	Trayectoria personalizada
+	Decaying Wave	Onda amortiguada
+	Diagonal Down Right	Diagonal hacia abajo a la derecha
+	Diagonal Up Right	Diagonal hacia arriba a la derecha
+	Diamond In	Rombo hacia dentro
+	Diamond Out	Rombo hacia fuera
+	Disappear	Desaparecer
+	Dissolve In	Disolución de entrada
+	Dissolve Out	Disolución de salida
+	Drop	Caer
+	Equal Triangle	Triángulo equilátero
+	Fade	Desvanecer
+	Figure 8 Four	Ocho cuádruple
+	Fill Color	Color de relleno
+	Float	Flotar
+	Float In	Flotar hacia dentro
+	Float Out	Flotar hacia fuera
+	Fly In	Volar hacia dentro
+	Fly Out	Volar hacia fuera
+	Football	Balón ovalado
+	From Bottom	Desde abajo
+	From Bottom-Left	Desde abajo a la izquierda
+	From Bottom-Right	Desde abajo a la derecha
+	From Left	Desde la izquierda
+	From Right	Desde la derecha
+	From Top	Desde arriba
+	From Top-Left	Desde arriba a la izquierda
+	From Top-Right	Desde arriba a la derecha
+	Funnel	Embudo
+	Grow & Turn	Aumentar y girar
+	Grow With Color	Aumentar con color
+	Grow/Shrink	Aumentar/Reducir
+	Heartbeat	Latido
+	Horizontal Figure 8	Ocho horizontal
+	Horizontal In	Horizontal hacia dentro
+	Horizontal Out	Horizontal hacia fuera
+	In	Hacia dentro
+	In From Screen Center	Hacia dentro desde el centro de la pantalla
+	In Slightly	Ligeramente hacia dentro
+	In To Screen Center	Hacia dentro al centro de la pantalla
+	Inverted Square	Cuadrado invertido
+	Inverted Triangle	Triángulo invertido
+	Left Down	Izquierda y abajo
+	Left Up	Izquierda y arriba
+	Line Color	Color de línea
+	Loop de Loop	Rizo
+	Loops	Bucles
+	Neutron	Neutrón
+	Object Center	Centro del objeto
+	Object Color	Color del objeto
+	Out	Hacia fuera
+	Out From Screen Bottom	Hacia fuera desde la parte inferior de la pantalla
+	Out Slightly	Ligeramente hacia fuera
+	Out To Screen Bottom	Hacia fuera a la parte inferior de la pantalla
+	Parallelogram	Paralelogramo
+	Peanut	Cacahuete
+	Peek In	Asomar hacia dentro
+	Peek Out	Asomar hacia fuera
+	Pinwheel	Molinete
+	Plus In	Signo más hacia dentro
+	Plus Out	Signo más hacia fuera
+	Pointy Star	Estrella puntiaguda
+	Pulse	Pulso
+	Random Bars	Barras aleatorias
+	Right Down	Derecha y abajo
+	Right Triangle	Triángulo rectángulo
+	Right Up	Derecha y arriba
+	Rise Up	Ascender
+	S Curve 1	Curva en S 1
+	S Curve 2	Curva en S 2
+	Shimmer	Centelleo
+	Shrink & Turn	Reducir y girar
+	Sine Wave	Onda sinusoidal
+	Sink Down	Hundir
+	Slide Center	Centro de la diapositiva
+	Spin	Girar
+	Spinner	Peonza
+	Spiral In	Espiral hacia dentro
+	Spiral Left	Espiral a la izquierda
+	Spiral Out	Espiral hacia fuera
+	Spiral Right	Espiral a la derecha
+	Spring	Muelle
+	Stairs Down	Escalera descendente
+	Stretchy	Elástico
+	Strips	Franjas
+	Swivel	Pivotar
+	Swoosh	Vuelo rasante
+	Teardrop	Lágrima
+	Teeter	Balancear
+	To Bottom	Hacia abajo
+	To Bottom-Left	Hacia abajo a la izquierda
+	To Bottom-Right	Hacia abajo a la derecha
+	To Left	Hacia la izquierda
+	To Right	Hacia la derecha
+	To Top	Hacia arriba
+	To Top-Left	Hacia arriba a la izquierda
+	To Top-Right	Hacia arriba a la derecha
+	Trapezoid	Trapecio
+	Turn Down	Giro hacia abajo
+	Turn Down Right	Giro hacia abajo a la derecha
+	Turn Up	Giro hacia arriba
+	Turn Up Right	Giro hacia arriba a la derecha
+	Turns	Giros
+	Vanishing Point	Punto de fuga
+	Vertical Figure 8	Ocho vertical
+	Vertical In	Vertical hacia dentro
+	Vertical Out	Vertical hacia fuera
+	Wedge	Cuña
+	Wheel	Rueda
+	Whip	Látigo
+	Wipe	Barrido
+	Zigzag	Zigzag
+	All at Once	Todo a la vez
+	Animate Text	Animar texto
+	By Word	Por palabra
+	By Letter	Por letra
+	Summary Zoom	Zoom de resumen
+	Section Zoom	Zoom de sección
+	Slide Zoom	Zoom de diapositiva
+	No Sections	Sin secciones
+	No Slides	Sin diapositivas
+	Table Style	Estilo de tabla
+	Chart Type	Tipo de gráfico
+	Diagram Style	Estilo de diagrama
+	Light Style 1	Estilo claro 1
+	Light Style 2	Estilo claro 2
+	Medium Style 2	Estilo medio 2
+	Medium Style 4	Estilo medio 4
+	Dark Style 1	Estilo oscuro 1
+	No Style, No Grid	Sin estilo, sin cuadrícula
+	No Style, Table Grid	Sin estilo, cuadrícula de tabla
+	Depth color	Color de profundidad
+	Contour color	Color de contorno
+	Keep text flat	Mantener el texto plano
+	Do not rotate text	No girar el texto
+	Relative to original picture size	Relativo al tamaño original de la imagen
+	Text reflection	Reflejo del texto
+	Tight	Ajustado
+	Half	Medio
+	Dash type	Tipo de guion
+	Lock Aspect Ratio	Bloquear relación de aspecto
+	Reset Picture Size	Restablecer tamaño de imagen
+	Text 3-D	Texto 3D
+	Do Not Rotate Text	No girar el texto
