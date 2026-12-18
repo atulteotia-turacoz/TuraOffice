@@ -8,6 +8,10 @@
 //!   and Tab to the window); a key equivalent reaches the window as the key press it was.
 //! - Enabled and checked follow the command states the ribbon shows, read each frame. A modal
 //!   dialog greys every item, as the ribbon's commands are refused then.
+//! - Galleries are submenus over the same commands their ribbon galleries run: Format › Theme,
+//!   Theme Variants, Slide Layout, Shape Style and Picture Style; Insert › New Slide with Layout and
+//!   Decorative Text; Slide Show › Transition and Animation. Slide Layout follows the open presentation's
+//!   layouts.
 //! - The desktop app installs it ([`SlideApp::install_menu_bar`]); off macOS, and in tests and the
 //!   browser, nothing is installed and nothing here runs.
 
@@ -41,6 +45,8 @@ pub(crate) struct Inputs {
     lang: &'static str,
     recent: Vec<String>,
     documents: Vec<(String, bool)>,
+    /// The front presentation's slide layouts, by name, for the layout submenus.
+    layouts: Vec<String>,
 }
 
 impl NativeMenus {
@@ -78,14 +84,117 @@ fn menu(english: &'static str, role: MenuRole, children: Vec<Node>) -> Menu {
     Menu::new(label(english), children).english(english).role(role)
 }
 
+/// A gallery entry: `english` is a name from the app's own lists (a theme, a transition, an effect),
+/// shown in the interface language when the catalog has it.
+fn named(id: &'static str, params: Value, english: &str) -> Node {
+    Node::Item(Item::new(CommandRef::with_params(id, params), label(english)).english(english))
+}
+
+/// Format › Theme: the built-in themes, then Browse for Themes….
+fn themes_submenu() -> Node {
+    let mut items: Vec<Node> =
+        turappt_model::theme::builtin_themes().iter().map(|theme| named("design.theme", json!({"name": theme.name}), &theme.name)).collect();
+    items.push(Node::Separator);
+    items.push(item("app.browseThemeDialog", "Browse for Themes…"));
+    submenu("Theme", items)
+}
+
+/// The theme's four colour variants (Design › Variants).
+fn variants_submenu() -> Node {
+    let items = (0..4)
+        .map(|index| {
+            let english = format!("Variant {}", index + 1);
+            let shown = crate::i18n::fmt(&label("Variant {n}"), &[("n", (index + 1).to_string().as_str())]);
+            Node::Item(Item::new(CommandRef::with_params("design.variant", json!({ "index": index })), shown).english(english))
+        })
+        .collect();
+    submenu("Theme Variants", items)
+}
+
+/// A slide layout submenu running `command` with each of the front presentation's layouts.
+fn layouts_submenu(english: &'static str, command: &'static str, layouts: &[String]) -> Node {
+    let items: Vec<Node> = if layouts.is_empty() {
+        vec![Node::Item(
+            Item::new(CommandRef::with_params(command, json!({"noLayouts": true})), label("No Layouts")).english("No Layouts").enabled(false),
+        )]
+    } else {
+        // A layout's name is the presentation's own text: shown as written, never translated.
+        layouts.iter().map(|name| Node::Item(Item::new(CommandRef::with_params(command, json!({ "layout": name })), name.clone()))).collect()
+    };
+    submenu(english, items)
+}
+
+/// Shape Style: the theme's quick styles, as the ribbon's Shape Styles gallery numbers them.
+fn shape_styles_submenu() -> Node {
+    let items = (0..42)
+        .map(|index| {
+            let english = format!("Quick Style {}", index + 1);
+            let shown = crate::i18n::fmt(&label("Quick Style {n}"), &[("n", (index + 1).to_string().as_str())]);
+            Node::Item(Item::new(CommandRef::with_params("shape.quickStyle", json!({ "index": index })), shown).english(english))
+        })
+        .collect();
+    submenu("Shape Style", items)
+}
+
+/// Picture Style: the picture style gallery.
+fn picture_styles_submenu() -> Node {
+    let mut items: Vec<Node> =
+        turappt_engine::cmd::picture_style::STYLES.iter().map(|(id, name)| named("picture.style", json!({ "style": id }), name)).collect();
+    items.push(Node::Separator);
+    items.push(with("picture.style", json!({"style": "none"}), "No Picture Style"));
+    submenu("Picture Style", items)
+}
+
+/// Insert › Decorative Text: its styles.
+fn word_art_submenu() -> Node {
+    let items = (0..6)
+        .map(|style| {
+            let english = format!("Decorative Text style {}", style + 1);
+            let shown = crate::i18n::fmt(&label("Decorative Text style {n}"), &[("n", (style + 1).to_string().as_str())]);
+            Node::Item(Item::new(CommandRef::with_params("insert.wordArt", json!({ "style": style })), shown).english(english))
+        })
+        .collect();
+    submenu("Decorative Text", items)
+}
+
+/// Slide Show › Transition: the transitions by category, as the Transitions gallery groups them.
+fn transitions_submenu() -> Node {
+    let list = turappt_model::anim::TRANSITIONS;
+    let mut items: Vec<Node> = Vec::new();
+    for category in ["Subtle", "Exciting", "Dynamic Content"] {
+        let group: Vec<Node> = list.iter().filter(|t| t.2 == category).map(|t| named("transition.set", json!({"kind": t.0}), t.1)).collect();
+        if !group.is_empty() {
+            items.push(Node::submenu(label(category), group).english(category));
+        }
+    }
+    submenu("Transition", items)
+}
+
+/// Slide Show › Animation: Add Animation's effects by class.
+fn animations_submenu() -> Node {
+    use turappt_model::anim::{ANIMATIONS, AnimClass};
+    let mut items: Vec<Node> = Vec::new();
+    for (class, english) in
+        [(AnimClass::Entrance, "Entrance"), (AnimClass::Emphasis, "Emphasis"), (AnimClass::Exit, "Exit"), (AnimClass::Path, "Motion Paths")]
+    {
+        let group: Vec<Node> =
+            ANIMATIONS.iter().filter(|a| a.2 == class).map(|a| named("animation.add", json!({"effect": a.0, "class": a.2.xml()}), a.1)).collect();
+        if !group.is_empty() {
+            items.push(Node::submenu(label(english), group).english(english));
+        }
+    }
+    submenu("Animation", items)
+}
+
 /// The file name a recent path shows in File › Open Recent.
 fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(path).to_owned()
 }
 
 /// PowerPoint for Mac's menus over this app's commands. `recent` lists the recent files, newest
-/// first; `documents` the open presentations by name, the one in front marked.
-pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar {
+/// first; `documents` the open presentations by name, the one in front marked; `layouts` the front
+/// presentation's slide layouts.
+pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[String]) -> MenuBar {
     let recent_items: Vec<Node> = if recent.is_empty() {
         vec![Node::Item(Item::new(CommandRef::new("app.openRecent"), label("No Recent Files")).english("No Recent Files").enabled(false))]
     } else {
@@ -186,6 +295,7 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar 
         MenuRole::Other,
         vec![
             item("slide.new", "New Slide"),
+            layouts_submenu("New Slide with Layout", "slide.new", layouts),
             item("slide.duplicate", "Duplicate Slide"),
             item("app.reuseSlidesDialog", "Reuse Slides…"),
             dialog("outline", "Slides from Outline…"),
@@ -212,7 +322,7 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar 
             ),
             dialog("table", "Table…"),
             item("insert.chart", "Chart"),
-            dialog("smartart", "SmartArt…"),
+            dialog("smartart", "Diagram…"),
             Node::Separator,
             item("app.insertPictureDialog", "Picture from File…"),
             item("insert.photoAlbum", "Photo Album…"),
@@ -224,7 +334,7 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar 
             dialog("dateTime", "Date & Time…"),
             dialog("symbol", "Symbol…"),
             dialog("equation", "Equation…"),
-            with("insert.wordArt", json!({"style": 0}), "WordArt"),
+            word_art_submenu(),
             Node::Separator,
             dialog("hyperlink", "Hyperlink…"),
             dialog("action", "Action…"),
@@ -290,12 +400,17 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar 
             item("format.painter", "Format Painter"),
             Node::Separator,
             pane("format", "Shape…"),
+            shape_styles_submenu(),
+            picture_styles_submenu(),
             item("shape.sizePosition", "Size and Position…"),
             dialog("altText", "Alt Text…"),
             Node::Separator,
+            layouts_submenu("Slide Layout", "slide.layout", layouts),
             item("slide.reset", "Reset Slide"),
             pane("background", "Slide Background…"),
             item("design.hideBackgroundGraphics", "Hide Background Graphics"),
+            themes_submenu(),
+            variants_submenu(),
             dialog("themeColors", "Theme Colors…"),
             dialog("themeFonts", "Theme Fonts…"),
             dialog("slideSize", "Slide Size…"),
@@ -398,7 +513,9 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)]) -> MenuBar 
             item("show.swapDisplays", "Swap Displays"),
             item("show.end", "End Show"),
             Node::Separator,
+            transitions_submenu(),
             item("transition.applyAll", "Apply Transition to All Slides"),
+            animations_submenu(),
             item("animation.preview", "Preview Animations"),
             item("animation.painter", "Animation Painter"),
             item("animation.clear", "Remove All Animations"),
@@ -434,10 +551,18 @@ impl SlideApp {
         if self.menu_bar.is_some() {
             return;
         }
-        let bar = mac_layout(&model(&self.ui.recent, &self.document_names()), &LayoutOptions::new(APP_NAME)).bar;
+        let bar = mac_layout(&model(&self.ui.recent, &self.document_names(), &self.layout_names()), &LayoutOptions::new(APP_NAME)).bar;
         if let Some(menu) = craft::menu::mac::install(ctx, &bar) {
             self.menu_bar = Some(NativeMenus::new(menu));
         }
+    }
+
+    /// The front presentation's slide layouts (its first master's), for the layout submenus.
+    fn layout_names(&self) -> Vec<String> {
+        self.session
+            .active()
+            .and_then(|state| state.doc.masters.first().map(|master| master.layouts.iter().map(|layout| layout.name.clone()).collect()))
+            .unwrap_or_default()
     }
 
     /// The open presentations' names and which is in front, for the Window menu.
@@ -469,10 +594,15 @@ impl SlideApp {
         if self.menu_bar.is_none() {
             return;
         }
-        let inputs = Inputs { lang: crate::i18n::current().code(), recent: self.ui.recent.clone(), documents: self.document_names() };
+        let inputs = Inputs {
+            lang: crate::i18n::current().code(),
+            recent: self.ui.recent.clone(),
+            documents: self.document_names(),
+            layouts: self.layout_names(),
+        };
         let Some(menus) = self.menu_bar.as_mut() else { return };
         if menus.built.as_ref() != Some(&inputs) {
-            menus.model = Tracked::new(model(&inputs.recent, &inputs.documents));
+            menus.model = Tracked::new(model(&inputs.recent, &inputs.documents, &inputs.layouts));
             menus.built = Some(inputs);
             menus.keys = None;
         }
@@ -486,6 +616,10 @@ impl SlideApp {
         apply_state(&mut menus.model, |command| {
             // Open Recent's "No Recent Files" row opens nothing.
             if command.id == "app.openRecent" && command.params.is_null() {
+                return ItemState::default().enabled(false);
+            }
+            // A layout submenu's "No Layouts" row runs nothing.
+            if command.params.get("noLayouts").is_some() {
                 return ItemState::default().enabled(false);
             }
             let resolved = commands::resolve(ctx, command.clone());

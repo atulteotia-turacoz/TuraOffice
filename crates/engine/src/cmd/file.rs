@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: turappt|pptx} → {data: base64}", has_doc, save_bytes_cmd),
-        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|turappt|outline|txt|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts|outline (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, grayscale? (pdf), vector?: bool (pdf; true: shapes and text as vector graphics; false: each slide a picture at dpi), transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
+        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|turappt|outline|txt|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts|outline (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, grayscale? (pdf), blackAndWhite?: bool (pdf; Pure Black and White: black text and lines, white fills and backgrounds, grey pictures), comments?: bool (pdf; a page of each slide's comments after it), scaleToFit?: bool (pdf; full-page slides on the paper, as large as fits), highQuality?: bool (pdf; effects at 300 dpi unless dpi is given), vector?: bool (pdf; true: shapes and text as vector graphics; false: each slide a picture at dpi), transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
             query "file.info",
             "Info",
@@ -452,10 +452,11 @@ pub(crate) fn outline_txt_bytes(text: &str) -> Vec<u8> {
 }
 
 /// Paper sizes for notes and handouts, for the UI's Print page.
-pub use turappt_pdf::{OutlineLine, PAPERS, outline_plan, paper_size};
+pub use turappt_pdf::{FIT_MARGIN, OutlineLine, PAPERS, comment_plan, outline_plan, paper_size, pure_black_and_white};
 
 /// PDF options from command params: `{layout: slides|notes|handouts|outline, perPage, dpi, slides,
-/// includeHidden, textLayer, frame, grayscale, paper: letter|a4|legal|a3, orientation: portrait|landscape}` for a presentation of `count` slides. `slides` is a list of
+/// includeHidden, textLayer, frame, grayscale, blackAndWhite, comments, scaleToFit, highQuality,
+/// paper: letter|a4|legal|a3, orientation: portrait|landscape}` for a presentation of `count` slides. `slides` is a list of
 /// 0-based indices or a range as typed in PowerPoint's Print page (`"1-3, 5"`, 1-based).
 pub fn pdf_options(p: &Value, count: usize) -> Result<turappt_pdf::PdfOptions> {
     let mut o = turappt_pdf::PdfOptions { layout: turappt_pdf::PageLayout::Slides, ..Default::default() };
@@ -471,7 +472,9 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<turappt_pdf::PdfOptions> {
         }
         _ => turappt_pdf::PageLayout::Slides,
     };
-    o.dpi = f64_or(p, "dpi", o.dpi).clamp(36.0, 600.0);
+    // High Quality: soft effects (shadows, glows, blurs) and pictured slides at 300 dpi.
+    let dpi = if bool_or(p, "highQuality", false) { o.dpi.max(300.0) } else { o.dpi };
+    o.dpi = f64_or(p, "dpi", dpi).clamp(36.0, 600.0);
     o.slides = match p.get("slides") {
         Some(Value::Array(a)) => Some(a.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).filter(|i| *i < count).collect()),
         Some(Value::String(text)) if !text.trim().is_empty() => Some(parse_slide_range(text, count)?),
@@ -481,6 +484,9 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<turappt_pdf::PdfOptions> {
     o.text_layer = bool_or(p, "textLayer", true);
     o.frame_slides = bool_or(p, "frame", true);
     o.grayscale = bool_or(p, "grayscale", false);
+    o.black_and_white = bool_or(p, "blackAndWhite", false);
+    o.comments = bool_or(p, "comments", false);
+    o.scale_to_fit = bool_or(p, "scaleToFit", false);
     o.vector = bool_or(p, "vector", true);
     let landscape = match str_param(p, "orientation").unwrap_or("portrait") {
         "portrait" => false,

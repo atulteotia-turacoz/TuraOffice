@@ -371,6 +371,42 @@ fn chart_axis_titles_are_drawn() {
     assert!(ink(&titled, bottom) > ink(&bare, bottom) + 30, "category axis title");
 }
 
+/// A data table takes the category labels' place under the plot (names on the left, a value
+/// under each column); a hidden category axis gives its room back to the plot.
+#[test]
+fn data_tables_and_hidden_category_axes_are_drawn() {
+    let draw = |table: bool, x_hidden: bool| {
+        let mut c = Chart::sample(ChartType::Column);
+        c.title = None;
+        c.legend = None;
+        c.series[0].fill = Some(turappt_model::style::Fill::solid(ColorRef::rgb(turappt_color::Rgba::rgb(255, 0, 0))));
+        c.data_table = table.then(turappt_model::chart::DataTable::default);
+        c.x_hidden = x_hidden;
+        let sh = Shape { id: ShapeId(626), xfrm: Some(Xfrm::new(0.0, 0.0, 960.0, 540.0)), kind: ShapeKind::Chart(Box::new(c)), ..Default::default() };
+        render_slide(&deck_with(vec![sh]), 0, &RenderOpts { scale: 1.0, ..Default::default() })
+    };
+    // The plot's bottom: the lowest row a red column reaches (right of the table's red legend key).
+    let floor = |img: &Image| (0..540).rev().find(|y| (150..960).any(|x| img.pixel(x, *y)[..3] == [255, 0, 0])).unwrap();
+    // The table's first row starts with the first series' key.
+    let key = |img: &Image, below: u32| (below..540).any(|y| (0..150).any(|x| img.pixel(x, y)[..3] == [255, 0, 0]));
+    let ink = |img: &Image, r: (u32, u32, u32, u32)| {
+        (r.0..r.2).flat_map(|x| (r.1..r.3).map(move |y| (x, y))).filter(|(x, y)| img.pixel(*x, *y)[0] < 160).count()
+    };
+    let plain = draw(false, false);
+    let tabled = draw(true, false);
+    let hidden = draw(false, true);
+    let (base, with_table, without_axis) = (floor(&plain), floor(&tabled), floor(&hidden));
+    assert!(with_table + 60 < base, "the table makes room under the plot: {with_table} vs {base}");
+    assert!(without_axis > base + 5, "a hidden axis gives its room to the plot: {without_axis} vs {base}");
+    assert!(key(&tabled, with_table + 3) && !key(&plain, base + 3), "legend keys in the table");
+    // Series names in the table's first column, below the plot's left edge.
+    let names = (5, with_table + 20, 110, 530);
+    assert!(ink(&tabled, names) > ink(&plain, names) + 60, "series names: {} vs {}", ink(&tabled, names), ink(&plain, names));
+    // No category labels under a hidden axis.
+    assert_eq!(ink(&hidden, (100, without_axis + 3, 950, 540)), 0);
+    assert!(ink(&plain, (100, base + 3, 950, 540)) > 30);
+}
+
 #[test]
 fn column_series_draw_their_pattern_fill_and_no_fill_with_their_outline() {
     // Three column series, as PowerPoint draws them: a red-on-yellow pattern, no fill with a blue

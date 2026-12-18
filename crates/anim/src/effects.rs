@@ -6,6 +6,7 @@ use turappt_model::{AnimClass, Rgba, Xfrm};
 
 use crate::AnimState;
 use crate::easing::{bounce_out, ease, smooth};
+use crate::mask::{Mask, MaskKind};
 use crate::path::{MotionPath, default_path};
 
 /// Everything an effect needs besides its progress.
@@ -59,6 +60,21 @@ pub(crate) fn exit_base(effect: &str) -> &str {
         "sinkDown" => "rise",
         "spinnerOut" => "spinner",
         "contract" => "expand",
+        "plusOut" => "plus",
+        "wedgeOut" => "wedge",
+        "basicZoomOut" => "basicZoom",
+        "centerRevolveOut" => "centerRevolve",
+        "collapse" => "compress",
+        "stretchy" => "stretch",
+        "basicSwivelOut" => "basicSwivel",
+        "boomerangOut" => "boomerang",
+        "creditsOut" => "credits",
+        "curveDown" => "curveUp",
+        "flipOut" => "flip",
+        "floatEffectOut" => "floatEffect",
+        "pinwheelOut" => "pinwheel",
+        "spiralOut" => "spiralIn",
+        "whipOut" => "whip",
         other => other,
     }
 }
@@ -79,6 +95,10 @@ pub(crate) fn emphasis_persists(effect: &str) -> bool {
             | "lineColor"
             | "fillColor"
             | "fontColor"
+            | "complementaryColor2"
+            | "contrastingColor"
+            | "growWithColor"
+            | "brushColor"
     )
 }
 
@@ -137,7 +157,13 @@ impl EffectSpec {
         };
         match self.effect.as_str() {
             "appear" => st.visible = p > 0.0,
-            "fade" | "dissolve" | "randomBars" | "blinds" | "checkerboard" | "wheel" => st.opacity = e,
+            "fade" => st.opacity = e,
+            "dissolve" => st.mask = Some(Mask::new(MaskKind::Dissolve, e)),
+            "randomBars" => st.mask = Some(Mask::new(MaskKind::RandomBars { horizontal: o != "vert" }, e)),
+            "blinds" => st.mask = Some(Mask::new(MaskKind::Blinds { horizontal: o != "vert" }, e)),
+            "checkerboard" => st.mask = Some(Mask::new(MaskKind::Checkerboard { down: o == "down" }, e)),
+            "wheel" => st.mask = Some(Mask::new(MaskKind::Wheel { spokes: o.parse().unwrap_or(1) }, e)),
+            "wedge" => st.mask = Some(Mask::new(MaskKind::Wedge, e)),
             "fly" => {
                 let o = if o.is_empty() { "b" } else { o };
                 if o.contains('l') {
@@ -163,10 +189,11 @@ impl EffectSpec {
             }
             "split" => {
                 let horz = o.starts_with("horz");
-                // "In" closes from the edges: approximated with the centre reveal plus a fade.
-                st.clip = if horz { center_clip(e, false, true) } else { center_clip(e, true, false) };
                 if o.ends_with("In") {
-                    st.opacity = e;
+                    // The two edges close in on the middle.
+                    st.mask = Some(Mask::new(MaskKind::Split { horizontal: horz, inward: true }, e));
+                } else {
+                    st.clip = if horz { center_clip(e, false, true) } else { center_clip(e, true, false) };
                 }
             }
             "wipe" => {
@@ -177,16 +204,18 @@ impl EffectSpec {
                     _ => [0.0, 1.0 - e, 1.0, 1.0],
                 });
             }
-            "shape" | "circle" | "box" | "diamond" | "expandClip" => {
-                let round = matches!(self.effect.as_str(), "circle" | "diamond")
-                    || o.starts_with("circle")
-                    || o.starts_with("diamond")
-                    || o.starts_with("plus");
-                let f = if round { (e * std::f64::consts::SQRT_2).min(1.0) } else { e };
-                st.clip = center_clip(f, true, true);
-                if o.ends_with("In") || o == "in" {
-                    st.opacity = e;
-                }
+            "shape" | "circle" | "box" | "diamond" | "plus" => {
+                // Shape's options name the shape and the way it goes ("circleIn"); the others' just
+                // the way ("in"). In closes from the edges toward the middle; Out opens from it.
+                let inward = o.ends_with("In") || o == "in";
+                let name = if self.effect == "shape" { o.trim_end_matches("In").trim_end_matches("Out") } else { self.effect.as_str() };
+                let kind = match name {
+                    "box" => MaskKind::Box { inward },
+                    "diamond" => MaskKind::Diamond { inward },
+                    "plus" => MaskKind::Plus { inward },
+                    _ => MaskKind::Circle { inward },
+                };
+                st.mask = Some(Mask::new(kind, e));
             }
             "grow" => {
                 st.scale_x = e;
@@ -234,12 +263,14 @@ impl EffectSpec {
                 }
             },
             "strips" => {
-                st.clip = Some(match o {
-                    "ru" => [0.0, q, e, 1.0],
-                    "ld" => [q, 0.0, 1.0, e],
-                    "rd" => [0.0, 0.0, e, e],
-                    _ => [q, q, 1.0, 1.0],
-                });
+                // A diagonal wipe from the corner opposite the direction it moves in.
+                let (right, bottom) = match o {
+                    "ru" => (false, true),
+                    "ld" => (true, false),
+                    "rd" => (false, false),
+                    _ => (true, true),
+                };
+                st.mask = Some(Mask::new(MaskKind::Strips { right, bottom }, e));
             }
             "expand" => {
                 st.scale_x = 0.3 + 0.7 * e;
@@ -249,6 +280,98 @@ impl EffectSpec {
                 st.rotate = 360.0 * q;
                 st.scale_x = 0.5 + 0.5 * e;
                 st.scale_y = 0.5 + 0.5 * e;
+                st.opacity = e;
+            }
+            "basicZoom" => {
+                // From nothing, from four times the size, or a little smaller or larger; two
+                // options start at the slide's centre or below its bottom edge.
+                let s = match o {
+                    "out" | "outBottom" => 1.0 + 3.0 * q,
+                    "inSlightly" => 1.0 - 0.3 * q,
+                    "outSlightly" => 1.0 + 0.3 * q,
+                    _ => e,
+                };
+                st.scale_x = s;
+                st.scale_y = s;
+                if o == "inCenter" {
+                    st.offset_x = (sw / 2.0 - (x + w / 2.0)) * q;
+                    st.offset_y = (sh / 2.0 - (y + h / 2.0)) * q;
+                }
+                if o == "outBottom" {
+                    st.offset_y = (sh - y + h) * q;
+                }
+            }
+            "centerRevolve" => {
+                // Round a point below the shape into place.
+                let a = PI * q;
+                st.offset_x = -0.6 * w * a.sin();
+                st.offset_y = 0.6 * h * (1.0 - a.cos());
+                st.opacity = e;
+            }
+            "compress" => {
+                st.scale_x = 1.0 + q;
+                st.opacity = e;
+            }
+            "stretch" => match o {
+                "t" | "b" => {
+                    st.scale_y = e;
+                    st.offset_y = if o == "t" { -h / 2.0 * q } else { h / 2.0 * q };
+                }
+                "l" | "r" => {
+                    st.scale_x = e;
+                    st.offset_x = if o == "l" { -w / 2.0 * q } else { w / 2.0 * q };
+                }
+                _ => st.scale_x = e,
+            },
+            "basicSwivel" => {
+                let s = (2.5 * PI * q).cos();
+                if o == "vert" {
+                    st.scale_y = s;
+                } else {
+                    st.scale_x = s;
+                }
+            }
+            "boomerang" => {
+                st.offset_x = 0.3 * sw * q * (PI * e / 2.0).cos();
+                st.offset_y = -0.1 * sh * (PI * e).sin();
+                st.rotate = -90.0 * q;
+                st.scale_x = e;
+                st.opacity = e;
+            }
+            // The closing credits of a film: up from below the slide, and on up off its top.
+            "credits" => st.offset_y = if exit { -(y + h) * q } else { (sh - y) * q },
+            "curveUp" => {
+                st.offset_x = -0.15 * sw * q;
+                st.offset_y = 0.2 * sh * q * q;
+                st.scale_x = 1.0 + 0.5 * q;
+                st.scale_y = st.scale_x;
+                st.opacity = e;
+            }
+            "flip" => {
+                st.scale_y = (PI * q).cos();
+                st.opacity = e;
+            }
+            "floatEffect" => {
+                st.offset_y = 0.15 * sh * q;
+                st.rotate = -15.0 * q;
+                st.opacity = e;
+            }
+            "pinwheel" => {
+                st.rotate = 720.0 * q;
+                st.scale_x = e;
+                st.scale_y = e;
+                st.opacity = e;
+            }
+            "spiralIn" => {
+                let (r, a) = (0.6 * q, 2.5 * PI * q);
+                st.offset_x = r * sw * a.cos();
+                st.offset_y = -r * sh * a.sin();
+                st.scale_x = e;
+                st.scale_y = e;
+            }
+            "whip" => {
+                st.offset_x = 0.6 * sw * q * q - 0.05 * sw * (PI * e).sin();
+                st.scale_x = 0.3 + 0.7 * e;
                 st.opacity = e;
             }
             _ => st.opacity = e,
@@ -314,6 +437,27 @@ impl EffectSpec {
                 st.offset_y = -0.02 * self.slide_h * bump;
                 st.scale_y = 1.0 + 0.05 * bump;
             }
+            // A third of the way round the colour wheel, or half of it.
+            "complementaryColor2" => st.tint = Some(cur.lerp(turn_hue(cur, 120.0), e)),
+            "contrastingColor" => st.tint = Some(cur.lerp(turn_hue(cur, 180.0), e)),
+            "growWithColor" => {
+                st.scale_x = 1.0 + 0.1 * bump;
+                st.scale_y = st.scale_x;
+                st.tint = Some(cur.lerp(target, e));
+            }
+            "brushColor" => st.tint = Some(cur.lerp(target, e)),
+            "shimmer" => {
+                let w = (4.0 * PI * p).sin() * bump;
+                st.scale_x = 1.0 + 0.05 * w;
+                st.scale_y = 1.0 - 0.05 * w;
+            }
+            // Gone for the effect's length, back when it ends.
+            "blink" => st.visible = !(p > 0.0 && p < 1.0),
+            "boldReveal" => {
+                st.scale_x = 1.0 + 0.03 * bump;
+                st.scale_y = st.scale_x;
+                st.tint = Some(cur.lerp(Rgba::rgba(0, 0, 0, cur.a), 0.2 * bump));
+            }
             _ => {}
         }
         st
@@ -327,6 +471,42 @@ impl EffectSpec {
         };
         AnimState { offset_x: fx * self.slide_w, offset_y: fy * self.slide_h, ..Default::default() }
     }
+}
+
+/// `c` with its hue turned by `degrees` (saturation, lightness and alpha kept).
+pub(crate) fn turn_hue(c: Rgba, degrees: f64) -> Rgba {
+    let (r, g, b) = (c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d <= 1e-9 {
+        return c;
+    }
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let h = if max == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    } * 60.0;
+    let h = (h + if degrees.is_finite() { degrees } else { 0.0 }).rem_euclid(360.0) / 360.0;
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let channel = |t: f64| {
+        let t = t.rem_euclid(1.0);
+        let v = if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        };
+        (v.clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    Rgba::rgba(channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0), c.a)
 }
 
 /// Interpolate toward a gray of the same luma, retaining the source alpha.

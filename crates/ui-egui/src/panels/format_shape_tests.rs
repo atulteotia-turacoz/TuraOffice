@@ -357,3 +357,73 @@ fn typed_picture_values_apply_to_every_selected_picture_once() -> TestResult {
     }
     Ok(())
 }
+
+fn selected_shape(h: &Harness<'_, SlideApp>) -> TestResult<turappt_model::Shape> {
+    let state = h.state().session.active().ok_or("no active document")?;
+    Ok(state.selected_shapes().first().map(|s| (*s).clone()).ok_or("no selected shape")?)
+}
+
+fn first_run(h: &Harness<'_, SlideApp>) -> TestResult<turappt_model::text::RunProps> {
+    Ok(super::format_shape::text_options::first_run_props(&selected_shape(h)?))
+}
+
+/// Line: a gradient line, its own transparency, and an arrowhead's width and length one at a
+/// time, each one undo step through `shape.line`.
+#[test]
+fn the_line_takes_a_gradient_a_transparency_and_arrow_widths_and_lengths() -> TestResult {
+    let mut h = fill_pane(None)?;
+    let undo = undo_len(&h)?;
+    h.get_by_role_and_label(Role::RadioButton, "Gradient line").click();
+    h.run_steps(3);
+    assert_eq!(undo_len(&h)?, undo + 1);
+    let line = selected_shape(&h)?.line.ok_or("a line")?;
+    assert!(matches!(line.fill, Some(Fill::Gradient(_))), "{line:?}");
+    assert!(h.query_by_role_and_label(Role::Group, "Line gradient").is_some(), "the line's gradient editor shows");
+    assert!(h.query_by_role_and_label(Role::Slider, "Line transparency").is_some(), "the line has a transparency of its own");
+    // The arrow size choices appear once the line has an arrowhead.
+    h.state_mut().session.execute("shape.line", &json!({"tail": "triangle"}))?;
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::ComboBox, "End arrow width").is_some());
+    assert!(h.query_by_role_and_label(Role::ComboBox, "End arrow length").is_some());
+    Ok(())
+}
+
+/// Shape Options and Text Options: Text Options has Text Fill & Outline, Text Effects and Text
+/// Box; Text Fill's No fill and Text Outline's Solid line run the text commands.
+#[test]
+fn text_options_fill_outline_effects_and_text_box() -> TestResult {
+    let mut session = Session::with_new();
+    session.execute("slide.new", &json!({"layout": "blank"}))?;
+    let result = session.execute("shape.insert", &json!({"preset": "rect", "rect": [40.0, 40.0, 240.0, 80.0], "text": "Hello"}))?;
+    session.execute("edit.select", &json!({"ids": [result["id"]]}))?;
+    let mut h = pane(session);
+    h.get_by_role_and_label(Role::RadioButton, "Text Options").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.format_tab, "textFill", "Text Options opens on Text Fill & Outline");
+    let undo = undo_len(&h)?;
+    h.get_by_role_and_label(Role::RadioGroup, "Text fill type").get_by_role_and_label(Role::RadioButton, "Gradient fill").click();
+    h.run_steps(3);
+    assert!(matches!(first_run(&h)?.fill, Some(Fill::Gradient(_))), "Gradient fill gives the text a gradient");
+    assert!(h.query_by_role_and_label(Role::Group, "Text gradient").is_some());
+    h.get_by_role_and_label(Role::RadioGroup, "Text outline type").get_by_role_and_label(Role::RadioButton, "Solid line").click();
+    h.run_steps(3);
+    assert!(first_run(&h)?.outline.is_some(), "Solid line outlines the text");
+    assert!(h.query_by_role_and_label(Role::Slider, "Outline transparency").is_some());
+    assert_eq!(undo_len(&h)?, undo + 2, "one undo step each");
+    // Text Effects: an outer shadow, then its distance.
+    h.get_by_role_and_label(Role::RadioButton, "Text Effects").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::RadioButton, "Outer shadow").click();
+    h.run_steps(3);
+    assert!(first_run(&h)?.shadow.is_some(), "Outer shadow gives the text a shadow");
+    assert!(h.query_by_role_and_label(Role::Slider, "Distance").is_some());
+    // Text Box: the text direction.
+    h.get_by_role_and_label(Role::RadioButton, "Text Box").click();
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::ComboBox, "Text direction").is_some());
+    // Back to Shape Options: Fill & Line.
+    h.get_by_role_and_label(Role::RadioButton, "Shape Options").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.format_tab, "fill");
+    Ok(())
+}

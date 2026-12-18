@@ -16,6 +16,7 @@
 mod easing;
 mod effects;
 mod interact;
+mod mask;
 mod mesh;
 mod morph;
 mod path;
@@ -28,6 +29,8 @@ mod transition_geom;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_effects;
+#[cfg(test)]
 mod tests_interact;
 #[cfg(test)]
 mod transition_tests;
@@ -38,6 +41,7 @@ pub use turappt_model::Rgba;
 pub use easing::ease;
 pub use effects::desaturate_color;
 pub use interact::{Click, HitShape, Target};
+pub use mask::{Mask, MaskKind};
 pub use mesh::{MeshVertex, layer_mesh};
 pub use morph::{MorphFrame, MorphPath, MorphText, morph_crop, morph_frame, morph_pairs, morph_xfrm};
 pub use path::{MotionPath, default_path};
@@ -63,6 +67,9 @@ pub struct AnimState {
     pub tint: Option<Rgba>,
     #[serde(default)]
     pub text_desaturation: f64,
+    /// A reveal shape on top of `clip` (circle, plus, wedge, wheel, blinds…), see [`Mask`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Mask>,
 }
 
 impl Default for AnimState {
@@ -78,6 +85,7 @@ impl Default for AnimState {
             clip: None,
             tint: None,
             text_desaturation: 0.0,
+            mask: None,
         }
     }
 }
@@ -110,6 +118,8 @@ impl AnimState {
             clip,
             tint: d.tint.or(self.tint),
             text_desaturation: self.text_desaturation + (1.0 - self.text_desaturation) * d.text_desaturation,
+            // Two reveal shapes at once can't be intersected as polygons: the later effect's wins.
+            mask: d.mask.or(self.mask),
         }
     }
     /// Replace any non-finite number with its neutral value and clamp opacity and clip.
@@ -129,6 +139,8 @@ impl AnimState {
             let b = f(c[3], 1.0).clamp(0.0, 1.0);
             [l, t, r.max(l), b.max(t)]
         });
+        // A reveal that shows everything is no reveal.
+        self.mask = self.mask.map(Mask::sanitized).filter(|m| m.progress < 1.0);
         self
     }
 }

@@ -35,7 +35,7 @@ establish correct native Wayland/browser paste behavior.
 | Element | PowerPoint for Mac | TuraPPT | Gap |
 |---|---|---|---|
 | Title bar: AutoSave, Home, Save, Undo/Redo, document title, Share, search | yes | yes, plus Export; no Share (cloud) | #71 macOS window controls misaligned |
-| Native macOS menu bar (File, Edit, View, Insert, Format, Arrange, Tools, Slide Show, Window, Help) | yes | yes: the app menu (About, Preferences, Services, Hide, Quit with the unsaved-changes prompt) and the ten menus, about 190 items over the ribbon's commands, dialogs and panes, Open Recent and the open presentations in Window; shortcuts from the keymap, greyed and checked as the ribbon shows them | Gallery picks (a named theme, layout, transition or effect) stay on the ribbon: PowerPoint's menus open their galleries. Insert › Zoom needs its slide picker, so it is ribbon-only |
+| Native macOS menu bar (File, Edit, View, Insert, Format, Arrange, Tools, Slide Show, Window, Help) | yes | yes: the app menu (About, Preferences, Services, Hide, Quit with the unsaved-changes prompt) and the ten menus over the ribbon's commands, dialogs and panes, Open Recent and the open presentations in Window; shortcuts from the keymap, greyed and checked as the ribbon shows them. Gallery submenus over the galleries' commands: Format › Theme (the built-in themes, Browse for Themes…), Theme Variants, Slide Layout (the front presentation's layouts), Shape Style (the 42 quick styles), Picture Style (24); Insert › New Slide with Layout, WordArt (6 styles); Slide Show › Transition (by category) and Animation (Entrance, Emphasis, Exit, Motion Paths) | Insert › Zoom needs its slide picker, so it is ribbon-only; no table, chart or SmartArt style submenus; menu items are text, not the galleries' pictures |
 | Menu-bar items with a TuraPPT equivalent | 217 app-specific items | 128 matched by name (59%, heuristic lower bound) | See [target-app-parity.md](target-app-parity.md) |
 | Ribbon tabs: Home, Insert, Draw, Design, Transitions, Animations, Slide Show, Record, Review, View | 10 | 10 | Record tab is a placeholder |
 | Colour menus: theme and standard colours, hex field, Eyedropper | yes (plus a More Colors dialog) | yes: theme and standard colours, hex field and an Eyedropper that takes the colour drawn under the pointer on the slide (#367) | More Colors dialog; Eyedropper only takes colours from the slide, not the rest of the screen |
@@ -81,7 +81,7 @@ menu colours taken from the theme tokens (menu `chrome`, page `card`).
 
 | Pane / dialog | PowerPoint | TuraPPT |
 |---|---|---|
-| Format Shape / Picture / Text pane (Fill & Line, Effects, Size & Properties, Picture, Text Box) | full | partial: fill (solid transparency follows the selection), gradient editor, picture/texture fill (source, tile, offsets, scale, alignment, mirror, transparency, rotate with shape), pattern fill (gallery of the 48 presets PowerPoint offers, foreground and background colors), slide background fill, line (dash, compound, cap, join, begin/end arrows and sizes), shadow/glow/reflection details (colour, transparency, blur, angle, distance, size), soft edges, 3-D format and rotation (bevels, depth, contour, material, lighting, camera presets, X/Y/Z rotation), size (lock aspect ratio) |
+| Format Shape / Picture / Text pane (Shape Options: Fill & Line, Effects, Size & Properties, Picture; Text Options: Text Fill & Outline, Text Effects, Text Box) | full | partial: Shape Options and Text Options as in PowerPoint. Fill (solid transparency follows the selection), gradient editor, picture/texture fill (source, tile, offsets, scale, alignment, mirror, transparency, rotate with shape), pattern fill (gallery of the 48 presets PowerPoint offers, foreground and background colors), slide background fill; line: no, solid, gradient (stops, angle) or automatic, colour, transparency, width, dash, compound, cap, join, begin/end arrow type, width and length; shadow/glow/reflection details (colour, transparency, blur, angle, distance, size), soft edges, 3-D format and rotation (bevels, depth, contour, material, lighting, camera presets, X/Y/Z rotation, distance from ground); size, rotation, scale, position, Text Box and alt text under Size & Properties; Text Fill (no, solid with transparency, gradient), Text Outline (colour, width, transparency), Text Effects (outer shadow: colour, transparency, blur, angle, distance; glow: size, colour, transparency); Text Box (vertical alignment, text direction, autofit, margins, wrap, columns). Every control is a command (`shape.fill`, `shape.line`, `shape.effects`, `format.textFill`, `format.textOutline`, `format.textEffects`, `format.direction`…). Not yet: lock aspect ratio saved on the shape (the pane keeps it for the session), reflection, soft edges and 3-D on text and a dashed text outline (not drawn), 3-D depth and contour colours, lighting angle, perspective, Do not rotate text, Relative to original picture size |
 | Slide Master | Insert Layout, Rename, Delete, Preserve, Insert Placeholder, Title and Footers | Insert Layout, Rename, Delete, Insert Placeholder, and Preserve, Title and Footers checkboxes (`master.preserve`, `master.placeholders`). A master thumbnail selects the master |
 | Format Background pane | yes | yes: solid transparency; picture transparency, tile, offset, scale, alignment and mirror; Apply to All copies a picture. Stretch insets and rotate-with-shape are command parameters |
 | Selection Pane | front-most first, groups fold, drag to restack, Bring Forward / Send Backward arrows, Show All / Hide All, eye, padlock (Lock), rename in place | same: drag restacks among siblings (a child stays in its group), Ctrl+click toggles, Shift+click selects a run, arrows / Home / End / F2 / Esc in the list, right-click menu |
@@ -201,20 +201,21 @@ consistency is open (#73, #56).
 
 | Work | Hours |
 |---|---|
-| Native macOS menu bar: the rest of PowerPoint's menu items (gallery submenus, Zoom) | 2–4 |
-| Format Shape pane depth | 6–10 |
+| Native macOS menu bar: Insert › Zoom's slide picker; table, chart and SmartArt style submenus | 1–2 |
+| Format Shape pane: lock aspect ratio in the model, text reflection and 3-D, 3-D colours and lighting angle | 3–5 |
 | Missing dialogs (Print, Insert Object and the rest of PowerPoint's ~60) | 4–8 |
 | Window chrome and system appearance (#41, #71) | 3–5 |
 | Arrange All (New Window is one extra window) | 2–3 |
 | Edit points UI, crop depth | 3–6 |
 | Multiple windows | 3–5 |
 | A screenshot comparison pass on the most-used tabs | 2–4 |
-| **Total** | **~26–46** |
+| **Total** | **~22–39** |
 
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Format Shape pane: Shape Options and Text Options (Text Fill & Outline, Text Effects, Text Box with text direction), gradient lines, line transparency, arrow width and length; macOS menu bar gallery submenus (themes, variants, layouts, quick and picture styles, WordArt, transitions, animations). Estimates re-totalled (~22–39 h) |
 | 2026-12-18 | trivial | Close asks before discarding changes from every path (#60); the font list's faces beyond Regular, Bold and Italic can be picked (#69) |
 | 2026-11-30 | trivial | Nonblocking file pickers (#2120 / #2040): async-only host support, cancellation without retries and cross-document Reuse Slides view/selection restoration; existing blocking-picker scope documented; scores unchanged |
 | 2026-11-10 | trivial | Change File Type and Save As export every slide as PNG or JPEG (#2019); scores unchanged |

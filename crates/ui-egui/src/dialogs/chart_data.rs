@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use craft::i18n::Word;
 use craft::table::ui::grid::{CellAt, CellGrid, GridModel, GridState, LineIndex};
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, PaintUi, Show as _, ShowContainer as _, clicked};
+use craft::ui::contract::{Bind, PaintUi, Props as _, Show as _, ShowContainer as _, clicked};
 use craft::ui::dialog::DialogHost;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamLayout, ParamResult};
@@ -82,12 +82,15 @@ pub(crate) fn open(app: &crate::SlideApp, ctx: &egui::Context, _params: &Value) 
                 .close_unchanged(true)
         });
     };
-    let mut cells: Vec<Vec<String>> = vec![std::iter::once(String::new()).chain(chart.series.iter().map(|series| series.name.clone())).collect()];
-    for (at, category) in chart.categories.iter().enumerate() {
-        let values = chart.series.iter().map(|series| series.values.get(at).copied().flatten().map(|value| value.to_string()).unwrap_or_default());
-        cells.push(std::iter::once(category.clone()).chain(values).collect());
-    }
-    let fields = DialogFields::from_pairs([("id", FieldValue::Int(i64::from(id.0))), ("grid", FieldValue::Json(json!(cells)))]);
+    let cells = chart.sheet();
+    // Each column's series before the edit, so a series keeps its formatting wherever it moves.
+    let origin: Vec<Option<usize>> = (0..chart.series.len()).map(Some).collect();
+    let fields = DialogFields::from_pairs([
+        ("id", FieldValue::Int(i64::from(id.0))),
+        ("grid", FieldValue::Json(json!(cells))),
+        ("origin", FieldValue::Json(json!(origin))),
+        ("x", FieldValue::Bool(chart.sheet_has_x_values())),
+    ]);
     let state = Arc::new(Mutex::new(GridState::default()));
     let grid = Param::custom("grid", Word::plain("Chart data"), move |ui, fields, custom| {
         Stack::new()
@@ -107,6 +110,8 @@ pub(crate) fn open(app: &crate::SlideApp, ctx: &egui::Context, _params: &Value) 
                     changed |= *cell != edit.text;
                     *cell = edit.text;
                 }
+                let mut origin = origin_value(fields);
+                let active = state.selection.active().copied();
                 Row::new().show(ui, |ui, _| {
                     if clicked(&Button::new(Word::plain(tl!("+ Row"))).show(ui)) {
                         model.cells.push(vec![String::new(); model.columns.count() as usize]);
@@ -117,10 +122,33 @@ pub(crate) fn open(app: &crate::SlideApp, ctx: &egui::Context, _params: &Value) 
                         for row in &mut model.cells {
                             row.push(String::new());
                         }
+                        origin.push(None);
+                    }
+                    // The row or series of the selected cell; the header row and the category
+                    // column stay.
+                    let row = active.map(|a| a.row as usize).filter(|r| *r > 0 && *r < model.cells.len());
+                    if clicked(&Button::new(Word::plain(tl!("Delete Row"))).enabled(row.is_some()).show(ui))
+                        && let Some(r) = row
+                    {
+                        model.cells.remove(r);
+                        changed = true;
+                    }
+                    let column = active.map(|a| a.column as usize).filter(|c| *c > 0 && *c <= origin.len());
+                    if clicked(&Button::new(Word::plain(tl!("Delete Series"))).enabled(column.is_some()).show(ui))
+                        && let Some(c) = column
+                    {
+                        for row in &mut model.cells {
+                            if c < row.len() {
+                                row.remove(c);
+                            }
+                        }
+                        origin.remove(c - 1);
+                        changed = true;
                     }
                 });
                 if changed {
                     fields.set("grid", FieldValue::Json(json!(model.cells)));
+                    fields.set("origin", FieldValue::Json(json!(origin)));
                 }
             })
             .output
@@ -140,21 +168,60 @@ pub(crate) fn open(app: &crate::SlideApp, ctx: &egui::Context, _params: &Value) 
     })
 }
 
+/// Each series column's place before the edit (`None` for a series the sheet added).
+fn origin_value(fields: &DialogFields) -> Vec<Option<usize>> {
+    fields.get("origin").and_then(|value| serde_json::to_value(value).ok()).and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+}
+
+/// The sheet as `chart.data` params: categories (or a scatter chart's X values) from the first
+/// column, a series per further column with the series it came from, so it keeps its formatting.
+/// A value cell that is not a number is refused.
+pub(crate) fn sheet_params(id: i64, cells: &[Vec<String>], origin: &[Option<usize>], x: bool) -> Result<Value, String> {
+    let number = |text: &str| turappt_model::chart_data::parse_cell(text).map_err(|e| e.to_string());
+    let first: Vec<String> = cells.iter().skip(1).map(|row| row.first().cloned().unwrap_or_default()).collect();
+    let mut series = Vec::new();
+    for (at, name) in cells.first().into_iter().flatten().skip(1).enumerate() {
+        let values = cells.iter().skip(1).map(|row| number(row.get(at + 1).map_or("", String::as_str))).collect::<Result<Vec<_>, _>>()?;
+        // A column added outside the sheet's own buttons counts as new.
+        let from = origin.get(at).copied().flatten();
+        series.push(json!({"name": name, "values": values, "from": from}));
+    }
+    let mut params = json!({"id": id, "series": series});
+    if x {
+        params["xValues"] = json!(first.iter().map(|t| number(t)).collect::<Result<Vec<_>, _>>()?);
+    } else {
+        params["categories"] = json!(first);
+    }
+    Ok(params)
+}
+
 /// Applies the confirmed sheet to its chart, returning any command refusal to the held form.
 pub(crate) fn finish(app: &mut crate::SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
     let Some(id) = result.fields.int("id") else { return Ok(()) };
     let cells = grid_value(&result.fields)?;
-    let categories: Vec<_> = cells.iter().skip(1).map(|row| row.first().cloned().unwrap_or_default()).collect();
-    let series: Vec<_> = cells
-        .first()
-        .into_iter()
-        .flatten()
-        .skip(1)
-        .enumerate()
-        .map(|(at, name)| {
-            let values: Vec<_> = cells.iter().skip(1).map(|row| row.get(at + 1).and_then(|cell| cell.trim().parse::<f64>().ok())).collect();
-            json!({"name": name, "values": values})
-        })
-        .collect();
-    app.run("chart.data", json!({"id": id, "categories": categories, "series": series})).map(|_| ())
+    let x = result.fields.bool("x") == Some(true);
+    let params = sheet_params(id, &cells, &origin_value(&result.fields), x)?;
+    app.run("chart.data", params).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cells(rows: &[&[&str]]) -> Vec<Vec<String>> {
+        rows.iter().map(|r| r.iter().map(ToString::to_string).collect()).collect()
+    }
+
+    #[test]
+    fn the_sheet_becomes_chart_data_with_each_series_origin() {
+        let sheet = cells(&[&["", "B", "New"], &["Q1", "1,000", ""], &["Q2", "50%", "3"]]);
+        let p = sheet_params(7, &sheet, &[Some(1), None], false).unwrap();
+        assert_eq!(p["categories"], json!(["Q1", "Q2"]));
+        assert_eq!(p["series"][0], json!({"name": "B", "values": [1000.0, 0.5], "from": 1}));
+        assert_eq!(p["series"][1], json!({"name": "New", "values": [null, 3.0], "from": null}));
+        assert!(sheet_params(7, &cells(&[&["", "A"], &["Q1", "lots"]]), &[Some(0)], false).unwrap_err().contains("lots"));
+        let scatter = sheet_params(7, &cells(&[&["", "Y"], &["1.5", "2"]]), &[Some(0)], true).unwrap();
+        assert_eq!(scatter["xValues"], json!([1.5]));
+        assert!(scatter.get("categories").is_none());
+    }
 }

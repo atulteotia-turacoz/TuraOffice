@@ -2,6 +2,7 @@
 
 mod effects;
 mod size;
+pub(crate) mod text_options;
 
 use craft::behavior::Mixed;
 use std::collections::HashMap;
@@ -59,17 +60,31 @@ pub(super) fn fill_transparency_to_apply(shown_percent: f32, seed_percent: f32) 
     Some(f64::from(shown) / 100.0)
 }
 
+/// The Text Options tabs (Text Fill & Outline, Text Effects, Text Box); every other tab is one of
+/// the Shape Options.
+pub(crate) const TEXT_TABS: [&str; 3] = ["textFill", "textEffects", "text"];
+
+/// PowerPoint's two groups of tabs: Shape Options (Fill & Line, Effects, Size & Properties, and
+/// Picture for a picture) and Text Options (Text Fill & Outline, Text Effects, Text Box).
 fn format_tabs(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
-    let mut entries: Vec<_> = [
-        ("fill", Icon::ShapeFill, "Fill & Line"),
-        ("effects", Icon::ShapeEffects, "Effects"),
-        ("size", Icon::SlideSize, "Size & Properties"),
-        ("text", Icon::TextBox, "Text Options"),
-    ]
-    .into_iter()
-    .map(|(tab, icon, label)| Entry::new(tab.to_owned(), Word::plain(tl!(label))).icon(IconSpec::svg(icon.id())))
-    .collect();
-    if matches!(sh.kind, ShapeKind::Picture { .. }) {
+    let text_options = TEXT_TABS.contains(&app.ui.format_tab.as_str());
+    let groups = [Entry::new("shape".to_owned(), Word::plain(tl!("Shape Options"))), Entry::new("text".to_owned(), Word::plain(tl!("Text Options")))];
+    let current = if text_options { "text" } else { "shape" }.to_owned();
+    if let Some(picked) = Segmented::new(Word::plain("Format pane options"), Bind::given(current), &groups).show(ui).events.committed() {
+        app.ui.format_tab = if picked == "text" { "textFill" } else { "fill" }.to_owned();
+    }
+    let tabs: &[(&str, Icon, &str)] = if text_options {
+        &[
+            ("textFill", Icon::TextFill, "Text Fill & Outline"),
+            ("textEffects", Icon::TextEffects, "Text Effects"),
+            ("text", Icon::TextBox, "Text Box"),
+        ]
+    } else {
+        &[("fill", Icon::ShapeFill, "Fill & Line"), ("effects", Icon::ShapeEffects, "Effects"), ("size", Icon::SlideSize, "Size & Properties")]
+    };
+    let mut entries: Vec<_> =
+        tabs.iter().map(|(tab, icon, label)| Entry::new((*tab).to_owned(), Word::plain(tl!(*label))).icon(IconSpec::svg(icon.id()))).collect();
+    if !text_options && matches!(sh.kind, ShapeKind::Picture { .. }) {
         entries.push(Entry::new("picture".to_owned(), Word::plain(tl!("Picture"))).icon(IconSpec::svg(Icon::Picture.id())));
     }
     Segmented::new(Word::plain("Format options"), Bind::bound(&mut app.ui.format_tab), &entries).show(ui);
@@ -121,8 +136,34 @@ fn slider_field(
     unit: UnitKind,
     decimals: FieldDecimals,
 ) -> Option<f64> {
-    let mut field = Field::new(Word::plain(crate::i18n::t(label))).layout(FieldLayout::Beside).id_salt(label).show(ui, |ui, _| {
-        SliderField::new(Word::plain(crate::i18n::t(label)), Bind::given(value), range.clone())
+    slider_field_named(ui, label, label, value, range, unit, decimals)
+}
+
+/// A slider shown as `label` whose control is named `name`, so two "Transparency" sliders in one
+/// tab (the fill's and the line's) tell apart for a screen reader.
+pub(super) fn slider_named(
+    ui: &mut Ui,
+    label: &'static str,
+    name: &'static str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    unit: UnitKind,
+    decimals: FieldDecimals,
+) -> Option<f64> {
+    slider_field_named(ui, label, name, Mixed::Same(value), range, unit, decimals)
+}
+
+fn slider_field_named(
+    ui: &mut Ui,
+    label: &'static str,
+    name: &'static str,
+    value: Mixed<f64>,
+    range: std::ops::RangeInclusive<f64>,
+    unit: UnitKind,
+    decimals: FieldDecimals,
+) -> Option<f64> {
+    let mut field = Field::new(Word::plain(crate::i18n::t(label))).layout(FieldLayout::Beside).id_salt(name).show(ui, |ui, _| {
+        SliderField::new(Word::plain(crate::i18n::t(name)), Bind::given(value), range.clone())
             .layout(SliderFieldLayout::Inline)
             .unit_kind(unit)
             .field_decimals(decimals)
@@ -261,8 +302,16 @@ pub(super) fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
         Divider::horizontal().show(ui);
         match app.ui.format_tab.as_str() {
             "effects" => effects::tab(app, ui, &sh),
-            "size" => size::tab(app, ui, &sh, uid),
-            "text" => text_tab(app, ui, &sh),
+            "size" => {
+                size::tab(app, ui, &sh, uid);
+                // PowerPoint's Size & Properties also holds the Text Box settings.
+                if sh.text.is_some() {
+                    text_box_section(app, ui, &sh);
+                }
+            }
+            "textFill" => text_options::fill_and_outline(app, ui, &sh),
+            "textEffects" => text_options::effects(app, ui, &sh),
+            "text" => text_box_section(app, ui, &sh),
             "picture" => picture_tab(app, ui, &sh),
             _ => {
                 Section::fixed(Word::plain(tl!("Fill"))).id_salt("shape-fill").show(ui, |ui, _| fill_options(app, ui, &sh));
@@ -349,27 +398,59 @@ fn fill_options(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
     }
 }
 
+/// The line's kind as the Line section's radio buttons name it.
+pub(super) fn line_kind(line: Option<&turappt_model::style::Line>) -> &'static str {
+    match line.map(|line| line.fill.as_ref()) {
+        None => "auto",
+        Some(Some(Fill::None)) => "none",
+        Some(Some(Fill::Gradient(_))) => "gradient",
+        Some(_) => "solid",
+    }
+}
+
+/// Percent transparency of a solid or gradient line (its first stop), as `shape.line`'s
+/// `transparency` writes it.
+pub(super) fn line_transparency_percent(line: Option<&turappt_model::style::Line>) -> f64 {
+    match line.and_then(|line| line.fill.as_ref()) {
+        Some(Fill::Solid { color }) => (1.0 - color.alpha()) * 100.0,
+        Some(Fill::Gradient(g)) => g.stops.first().map_or(0.0, |stop| (1.0 - stop.color.alpha()) * 100.0),
+        _ => 0.0,
+    }
+}
+
 fn line_options(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
-    let none = matches!(sh.line.as_ref().and_then(|line| line.fill.as_ref()), Some(Fill::None));
-    let kind = if none {
-        "none"
-    } else if sh.line.is_some() {
-        "solid"
-    } else {
-        "auto"
-    };
-    if let Some(picked) = radios(ui, "Line type", kind, &[("No line", "none"), ("Solid line", "solid"), ("Automatic", "auto")]) {
+    let kind = line_kind(sh.line.as_ref());
+    if let Some(picked) =
+        radios(ui, "Line type", kind, &[("No line", "none"), ("Solid line", "solid"), ("Gradient line", "gradient"), ("Automatic", "auto")])
+    {
         let params = match picked.as_str() {
             "none" => json!({"none": true}),
             "solid" => json!({"color": "tx1", "width": 1}),
+            "gradient" => json!({"gradient": {"stops": [[0, "accent1"], [1, {"scheme": "accent1", "lumMod": 50000}]], "angle": 0}}),
             _ => json!({"reset": true}),
         };
         run(app, "shape.line", params);
     }
-    color_row(app, ui, &format!("shape:{}:line", sh.id.0), "Color", Some("No Outline"), |app, pick| {
-        let params = pick.map_or_else(|| json!({"none": true}), |color| json!({"color": cref_param(&color)}));
-        run(app, "shape.line", params);
-    });
+    if kind == "gradient" {
+        if let Some(Fill::Gradient(gradient)) = sh.line.as_ref().and_then(|line| line.fill.as_ref())
+            && let Some(changed) = crate::fillui::gradient_editor(app, ui, "Line gradient", gradient)
+        {
+            run(app, "shape.line", json!({"gradient": crate::fillui::gradient_json(&changed)}));
+        }
+    } else {
+        color_row(app, ui, &format!("shape:{}:line", sh.id.0), "Color", Some("No Outline"), |app, pick| {
+            let params = pick.map_or_else(|| json!({"none": true}), |color| json!({"color": cref_param(&color)}));
+            run(app, "shape.line", params);
+        });
+    }
+    if kind != "none" {
+        let seed = line_transparency_percent(sh.line.as_ref());
+        if let Some(shown) = slider_named(ui, "Transparency", "Line transparency", seed, 0.0..=100.0, UnitKind::Percent, TRANSPARENCY_DECIMALS)
+            && let Some(value) = fill_transparency_to_apply(shown as f32, seed as f32)
+        {
+            run(app, "shape.line", json!({"transparency": value}));
+        }
+    }
     let width = sh.line.as_ref().and_then(|line| line.width).unwrap_or(0.75);
     if let Some(value) = number(ui, "Width", width, 0.25, UnitKind::Points) {
         run(app, "shape.line", json!({"width": value.max(0.0)}));
@@ -422,13 +503,17 @@ fn line_details(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
     };
     line_choice(app, ui, "Join type", "join", join, &[("Round", "round"), ("Bevel", "bevel"), ("Miter", "miter")]);
     let arrows = [("None", "none"), ("Arrow", "triangle"), ("Open Arrow", "arrow"), ("Stealth", "stealth"), ("Diamond", "diamond"), ("Oval", "oval")];
-    let sizes = [("Small", "sm"), ("Medium", "med"), ("Large", "lg")];
-    for (label, key, size_label, size_key, end) in
-        [("Begin arrow", "head", "Begin size", "headSize", &line.head), ("End arrow", "tail", "End size", "tailSize", &line.tail)]
-    {
+    let widths = [("Narrow", "sm"), ("Medium", "med"), ("Wide", "lg")];
+    let lengths = [("Short", "sm"), ("Medium", "med"), ("Long", "lg")];
+    for (label, key, end, width_label, length_label, width_key, length_key) in [
+        ("Begin arrow", "head", &line.head, "Begin arrow width", "Begin arrow length", "headWidth", "headLength"),
+        ("End arrow", "tail", &line.tail, "End arrow width", "End arrow length", "tailWidth", "tailLength"),
+    ] {
         line_choice(app, ui, label, key, end.as_ref().map_or("none", |end| end.kind.as_str()), &arrows);
+        // PowerPoint's nine arrow sizes: a width and a length of its own.
         if let Some(end) = end {
-            line_choice(app, ui, size_label, size_key, &end.w, &sizes);
+            line_choice(app, ui, width_label, width_key, &end.w, &widths);
+            line_choice(app, ui, length_label, length_key, &end.len, &lengths);
         }
     }
 }
@@ -495,16 +580,9 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, picture: &turappt_model
     }
 }
 
-fn text_tab(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
-    use turappt_model::text::{Anchor, AutoFit};
-    Section::fixed(Word::plain(tl!("Text Fill"))).id_salt("text-fill").show(ui, |ui, _| {
-        color_row(app, ui, &format!("shape:{}:text-fill", sh.id.0), "Color", None, |app, pick| {
-            if let Some(color) = pick {
-                run(app, "format.color", json!({"color": cref_param(&color)}));
-            }
-        });
-        text_transparency_slider(app, ui, sh);
-    });
+/// Text Box: vertical alignment, text direction, autofit, margins, wrapping and columns.
+fn text_box_section(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
+    use turappt_model::text::{Anchor, AutoFit, TextDir};
     let body = sh.text.as_ref().map(|text| text.body.clone()).unwrap_or_default();
     Section::fixed(Word::plain(tl!("Text Box"))).id_salt("text-box").show(ui, |ui, _| {
         let anchor = match body.anchor.unwrap_or(Anchor::Top) {
@@ -516,6 +594,20 @@ fn text_tab(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
         };
         if let Some(anchor) = choice_buttons(ui, "Vertical alignment", anchor, &[("Top", "top"), ("Middle", "middle"), ("Bottom", "bottom")]) {
             run(app, "format.anchor", json!({"anchor": anchor}));
+        }
+        let direction = match body.vert {
+            Some(TextDir::Vertical | TextDir::EaVertical | TextDir::MongolianVertical) => "rotate90",
+            Some(TextDir::Vertical270) => "rotate270",
+            Some(TextDir::Stacked | TextDir::StackedRtl) => "stacked",
+            _ => "horizontal",
+        };
+        if let Some(dir) = select(
+            ui,
+            "Text direction",
+            direction,
+            &[("Horizontal", "horizontal"), ("Rotate all text 90°", "rotate90"), ("Rotate all text 270°", "rotate270"), ("Stacked", "stacked")],
+        ) {
+            run(app, "format.direction", json!({"dir": dir}));
         }
         let autofit = match body.autofit {
             Some(AutoFit::Shrink { .. }) => "shrink",

@@ -59,8 +59,21 @@ pub fn print_params(bs: &Backstage, slides: &[usize]) -> Value {
         "frame": bs.print_frame,
         "paper": bs.print_paper,
         "orientation": if bs.print_landscape { "landscape" } else { "portrait" },
-        "grayscale": bs.print_grayscale,
+        "grayscale": bs.print_color == "grayscale",
+        "blackAndWhite": bs.print_color == "bw",
+        "comments": bs.print_comments,
+        "scaleToFit": bs.print_scale_to_fit && bs.print_layout == "slides",
+        "highQuality": bs.print_high_quality,
     })
+}
+
+/// The Print page's Color choices, by id.
+pub(crate) const COLORS: [(&str, &str); 3] = [("color", "Color"), ("grayscale", "Grayscale"), ("bw", "Pure Black and White")];
+
+/// Whether the chosen paper applies: notes, handouts and the outline, and full-page slides scaled
+/// to fit it.
+fn uses_paper(bs: &Backstage) -> bool {
+    bs.print_layout != "slides" || bs.print_scale_to_fit
 }
 
 /// The `file.print` params for the Print page's settings: the pages as [`print_params`], and the
@@ -129,9 +142,10 @@ fn print_now(app: &mut SlideApp, bs: &Backstage, slides: &[usize]) {
     }
 }
 
-/// The printed page size in points: the slide size for full-page slides, else the chosen paper.
+/// The printed page size in points: the slide size for full-page slides (unless they are scaled
+/// to fit the paper), else the chosen paper.
 pub fn print_page_size(bs: &Backstage, doc: &turappt_model::Presentation) -> (f32, f32) {
-    if bs.print_layout == "slides" {
+    if !uses_paper(bs) {
         return (doc.slide_size.width as f32, doc.slide_size.height as f32);
     }
     let (w, h) = turappt_engine::cmd::file::paper_size(bs.print_paper, bs.print_landscape).unwrap_or((612.0, 792.0));
@@ -231,23 +245,36 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
                 Field::new(tl!("Print layout")).show(ui, |ui, _| {
                     Select::new(tl!("Print layout"), Bind::bound(&mut bs.print_layout), &layouts).show(ui);
                 });
+                let paper_on = uses_paper(bs);
                 let paper: Vec<_> = turappt_engine::cmd::file::PAPERS.iter().map(|(id, label, _)| Entry::new(*id, *label)).collect();
                 Field::new(tl!("Paper size")).show(ui, |ui, _| {
-                    Select::new(tl!("Paper size"), Bind::bound(&mut bs.print_paper), &paper).enabled(bs.print_layout != "slides").show(ui);
+                    Select::new(tl!("Paper size"), Bind::bound(&mut bs.print_paper), &paper).enabled(paper_on).show(ui);
                 });
                 let orientations = [Entry::new(false, "Portrait Orientation"), Entry::new(true, "Landscape Orientation")];
                 Field::new(tl!("Orientation")).show(ui, |ui, _| {
-                    Select::new(tl!("Orientation"), Bind::bound(&mut bs.print_landscape), &orientations)
-                        .enabled(bs.print_layout != "slides")
-                        .show(ui);
+                    Select::new(tl!("Orientation"), Bind::bound(&mut bs.print_landscape), &orientations).enabled(paper_on).show(ui);
                 });
-                let colors = [Entry::new(false, "Color"), Entry::new(true, "Grayscale")];
+                let colors: Vec<_> = COLORS.iter().map(|(id, label)| Entry::new(*id, *label)).collect();
                 Field::new(tl!("Color")).show(ui, |ui, _| {
-                    Select::new(tl!("Color"), Bind::bound(&mut bs.print_grayscale), &colors).show(ui);
+                    Select::new(tl!("Color"), Bind::bound(&mut bs.print_color), &colors).show(ui);
                 });
             });
             range_changed |= Checkbox::new(Bind::bound(&mut bs.print_hidden)).label(tl!("Print Hidden Slides")).show(ui).value().is_some();
             Checkbox::new(Bind::bound(&mut bs.print_frame)).label(tl!("Frame Slides")).show(ui);
+            Checkbox::new(Bind::bound(&mut bs.print_comments))
+                .label(tl!("Print Comments"))
+                .enabled(bs.print_layout != "outline")
+                .tooltip(tl!("A page of each slide's comments follows the slide"))
+                .show(ui);
+            Checkbox::new(Bind::bound(&mut bs.print_scale_to_fit))
+                .label(tl!("Scale to Fit Paper"))
+                .enabled(bs.print_layout == "slides")
+                .tooltip(tl!("Full-page slides fill the chosen paper instead of a page the slide's own size"))
+                .show(ui);
+            Checkbox::new(Bind::bound(&mut bs.print_high_quality))
+                .label(tl!("High Quality"))
+                .tooltip(tl!("Shadows, glows and soft edges at 300 dpi"))
+                .show(ui);
             if Link::new("Edit Header & Footer").show(ui).clicked() {
                 let _ = app.run("app.dialog", json!({"id": "headerFooter"}));
             }
@@ -270,27 +297,74 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
     });
 }
 
-/// A page index addresses chunks of the filtered order, never slide identities.
+/// One page of the print preview: slides (a chunk of the filtered order, never slide identities)
+/// or lines of text (the outline, a slide's comments).
+enum PreviewPage<'a> {
+    Slides(&'a [usize]),
+    Lines(Vec<turappt_engine::cmd::file::OutlineLine>),
+}
+
+/// The preview's pages in print order: the outline's own plan, or the slide pages, each followed
+/// by its slides' comment pages when Print Comments is on.
+fn preview_pages<'a>(bs: &Backstage, doc: &turappt_model::Presentation, slides: &'a [usize], page: (f32, f32)) -> Vec<PreviewPage<'a>> {
+    let page = (f64::from(page.0), f64::from(page.1));
+    let layout = bs.print_layout;
+    if layout == "outline" {
+        // The outline flows by text height, so its pages are the PDF's own plan.
+        return turappt_engine::cmd::file::outline_plan(doc, slides, page).into_iter().map(PreviewPage::Lines).collect();
+    }
+    let per = if matches!(layout, "slides" | "notes") { 1 } else { per_page(layout) };
+    let mut out = Vec::new();
+    // [4, 0, 2, 3] at two per page gives [4, 0], [2, 3].
+    for chunk in slides.chunks(per) {
+        out.push(PreviewPage::Slides(chunk));
+        if bs.print_comments {
+            for &i in chunk {
+                out.extend(turappt_engine::cmd::file::comment_plan(doc, i, page).into_iter().map(PreviewPage::Lines));
+            }
+        }
+    }
+    out
+}
+
+/// The deck the preview draws: Pure Black and White rewrites it (kept while it is unchanged).
+fn preview_doc(bs: &mut Backstage, doc: Arc<turappt_model::Presentation>) -> Arc<turappt_model::Presentation> {
+    if bs.print_color != "bw" {
+        return doc;
+    }
+    let key = Arc::as_ptr(&doc) as usize;
+    match &bs.print_bw_doc {
+        Some((k, bw)) if *k == key => bw.clone(),
+        _ => {
+            let bw = Arc::new(turappt_engine::cmd::file::pure_black_and_white(&doc));
+            bs.print_bw_doc = Some((key, bw.clone()));
+            bw
+        }
+    }
+}
+
 fn preview(ui: &mut Ui, bs: &mut Backstage, doc: Arc<turappt_model::Presentation>, slides: &[usize]) {
     let layout = bs.print_layout;
     let per = if matches!(layout, "slides" | "notes" | "outline") { 1 } else { per_page(layout) };
-    let mut pages = slides.chunks(per);
     let (pw, ph) = print_page_size(bs, &doc);
-    // The outline flows by text height, so its pages are the PDF's own plan.
-    let outline = (layout == "outline").then(|| turappt_engine::cmd::file::outline_plan(&doc, slides, (f64::from(pw), f64::from(ph))));
-    let count = outline.as_ref().map_or(pages.len(), Vec::len);
+    let pages = preview_pages(bs, &doc, slides, (pw, ph));
+    let count = pages.len();
     let last = count.saturating_sub(1);
     bs.preview_page = bs.preview_page.min(last);
     let index = bs.preview_page;
-    // [4, 0, 2, 3] at two per page gives [4, 0], [2, 3]; index 1 paints 2 then 3.
-    let on_page = pages.nth(index).unwrap_or_default();
-    let outline_page = outline.as_ref().and_then(|o| o.get(index));
+    let (on_page, text_page): (&[usize], Option<&[turappt_engine::cmd::file::OutlineLine]>) = match pages.get(index) {
+        Some(PreviewPage::Slides(v)) => (v, None),
+        Some(PreviewPage::Lines(lines)) => (&[], Some(lines)),
+        None => (&[], None),
+    };
+    let fit = layout == "slides" && bs.print_scale_to_fit;
     let frame = bs.print_frame || layout != "slides";
     let thumbs = thumbnails(ui.ctx());
-    let source = DeckThumbs::new(doc.clone(), false);
+    let shown = preview_doc(bs, doc.clone());
+    let source = DeckThumbs::new(shown, bs.print_color != "color");
     let paint_page = |cx: &ContentPainterCx<'_>, area: Rect| {
         cx.surface(area, SurfaceKind::Canvas, Corners::All);
-        if on_page.is_empty() && outline_page.is_none() {
+        if on_page.is_empty() && text_page.is_none() {
             return;
         }
         let shadow_offset = vec2(2.0, 3.0);
@@ -310,19 +384,31 @@ fn preview(ui: &mut Ui, bs: &mut Backstage, doc: Arc<turappt_model::Presentation
                 }
             }
         };
-        match layout {
-            "outline" => {
-                for line in outline_page.into_iter().flatten() {
-                    let size = line.size as f32 * scale;
-                    let runs = [DocRun::new(line.text.clone(), FontRef::proportional(), size.max(1.0), DataColor::new(Color32::from_gray(30)))];
-                    let galley = cx.layout(&DocText::new(&runs));
-                    let at = page.min + vec2(line.x as f32 * scale, (line.baseline - line.size) as f32 * scale);
-                    cx.clipped(page, |cx| cx.with_draw(|draw| draw.galley(at, &galley)));
-                }
+        if let Some(lines) = text_page {
+            for line in lines {
+                let size = line.size as f32 * scale;
+                let runs = [DocRun::new(line.text.clone(), FontRef::proportional(), size.max(1.0), DataColor::new(Color32::from_gray(30)))];
+                let galley = cx.layout(&DocText::new(&runs));
+                let at = page.min + vec2(line.x as f32 * scale, (line.baseline - line.size) as f32 * scale);
+                cx.clipped(page, |cx| cx.with_draw(|draw| draw.galley(at, &galley)));
             }
+            return;
+        }
+        match layout {
+            // The outline's pages are all text pages.
+            "outline" => {}
             "slides" => {
                 if let Some(i) = on_page.first() {
-                    draw_slide(*i, page);
+                    // Scaled to fit: the slide on the paper inside its margin, as the PDF places it.
+                    let rect = if fit {
+                        let margin = turappt_engine::cmd::file::FIT_MARGIN as f32 * scale;
+                        let room = page.shrink(margin);
+                        let width = room.width().min(room.height() / aspect.max(0.01));
+                        Rect::from_center_size(page.center(), vec2(width, width * aspect))
+                    } else {
+                        page
+                    };
+                    draw_slide(*i, rect);
                 }
             }
             "notes" => {

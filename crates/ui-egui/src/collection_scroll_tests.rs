@@ -130,6 +130,15 @@ fn no_collection_shares_a_scrolling_body() {
     }
     // Chart Data shows its sheet only over a selected chart.
     select(&mut h, shapes[4]);
+    // Chart Design ▸ Add Chart Element lists the selected chart's elements.
+    open_tab_menus(&mut h, "Chart Design");
+    h.get_by_label("Add Chart Element").click();
+    h.run_steps(3);
+    for row in ["Axes", "Axis Titles", "Chart Title", "Data Labels", "Data Table", "Gridlines", "Legend", "Trendline"] {
+        assert!(h.query_by_label(row).is_some(), "Add Chart Element ▸ {row}");
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     let opening = Opening("the chartData dialog over a chart".into());
     dialog(&mut h, "ui.dialog.open", json!({"id": "chartData"})).unwrap_or_else(|error| panic!("chartData: {error}"));
     h.run_steps(3);

@@ -489,7 +489,7 @@ fn axes(w: &mut Writer, c: &Chart, g: Group) {
         w.open("c:scaling", &[]);
         w.tag("c:orientation").attr("val", "minMax").empty();
         w.close();
-        w.tag("c:delete").attr("val", 0).empty();
+        w.tag("c:delete").attr("val", u8::from(c.x_hidden)).empty();
         w.tag("c:axPos").attr("val", "b").empty();
         if let Some(t) = &c.axis_titles.0 {
             title(w, t, c);
@@ -512,7 +512,7 @@ fn axes(w: &mut Writer, c: &Chart, g: Group) {
         w.open("c:scaling", &[]);
         w.tag("c:orientation").attr("val", if c.cat_reversed { "maxMin" } else { "minMax" }).empty();
         w.close();
-        w.tag("c:delete").attr("val", 0).empty();
+        w.tag("c:delete").attr("val", u8::from(c.x_hidden)).empty();
         w.tag("c:axPos").attr("val", cat_pos).empty();
         if let Some(t) = &c.axis_titles.0 {
             title(w, t, c);
@@ -547,7 +547,7 @@ fn axes(w: &mut Writer, c: &Chart, g: Group) {
         w.tag("c:min").attr("val", fmt_num(m)).empty();
     }
     w.close();
-    w.tag("c:delete").attr("val", 0).empty();
+    w.tag("c:delete").attr("val", u8::from(c.y_hidden)).empty();
     w.tag("c:axPos").attr("val", val_pos).empty();
     if c.gridlines {
         w.empty("c:majorGridlines", &[]);
@@ -754,6 +754,23 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
             }
         }
     }
+    (build_chart(c, None), false)
+}
+
+/// The chart part written from the model and linked to a workbook laid out the way the series'
+/// formulas are made up when a file gives none (categories in column A from row 2, series `i`'s
+/// name in row 1 and its values below it, in column `i + 1`): the formulas the chart was read
+/// with are dropped, as the workbook they pointed into is not written. `workbook_rel` is the
+/// relationship id of the embedded workbook package (`c:externalData`).
+pub fn chart_xml_with_workbook(c: &Chart, workbook_rel: &str) -> Vec<u8> {
+    let mut c = c.clone();
+    for s in &mut c.series {
+        s.refs = Default::default();
+    }
+    build_chart(&c, Some(workbook_rel))
+}
+
+fn build_chart(c: &Chart, workbook_rel: Option<&str>) -> Vec<u8> {
     let mut w = Writer::document();
     w.tag("c:chartSpace").attr("xmlns:c", NS_C).attr("xmlns:a", NS_A).attr("xmlns:r", NS_R).open();
     w.tag("c:date1904").attr("val", u8::from(c.date_1904)).empty();
@@ -875,8 +892,13 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
         sp_pr(&mut w, Some(f), None);
     }
     tx_pr(&mut w, c);
+    if let Some(id) = workbook_rel {
+        w.tag("c:externalData").attr("r:id", id).open();
+        w.tag("c:autoUpdate").attr("val", 0).empty();
+        w.close();
+    }
     w.close();
-    (w.into_bytes(), false)
+    w.into_bytes()
 }
 
 /// The relationship ids of an unchanged chart that [`write_kept`] writes back: external ones, and

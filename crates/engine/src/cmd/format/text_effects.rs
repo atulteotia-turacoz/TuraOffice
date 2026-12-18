@@ -1,10 +1,16 @@
 use super::{
-    Line, Result, Session, Value, bad, color_param, current_run, ed, edit_shapes, f64_or, format_body, format_run, json, ok, on_param, str_param,
+    Line, Result, Session, Value, bad, color_param, current_run, ed, edit_shapes, f64_param, format_body, format_run, json, ok, on_param, str_param,
 };
 
 pub(super) fn text_shadow(s: &mut Session, p: &Value) -> Result<Value> {
     let v = on_param(p, Some(current_run(s).shadow.is_some()));
-    let sh = turappt_model::style::Shadow {
+    let sh = default_text_shadow();
+    format_run(s, &move |r| r.shadow = if v { Some(sh.clone()) } else { None })
+}
+
+/// The shadow Text Shadow and Format Shape › Text Effects › Shadow › Outer give text.
+fn default_text_shadow() -> turappt_model::style::Shadow {
+    turappt_model::style::Shadow {
         color: turappt_model::ColorRef::rgb(turappt_color::Rgba::BLACK).with(turappt_color::ColorTransform::Alpha(43000)),
         blur: 3.0,
         dist: 2.0,
@@ -16,14 +22,166 @@ pub(super) fn text_shadow(s: &mut Session, p: &Value) -> Result<Value> {
         ky: 0.0,
         align: String::new(),
         rotate_with_shape: false,
-    };
-    format_run(s, &move |r| r.shadow = if v { Some(sh.clone()) } else { None })
+    }
 }
 
+/// `c` with its alpha set to `a` (0–1); fully opaque drops the transform.
+fn with_alpha(mut c: turappt_model::ColorRef, a: f64) -> turappt_model::ColorRef {
+    c.mods.retain(|m| !matches!(m, turappt_color::ColorTransform::Alpha(_)));
+    if a < 1.0 {
+        c.mods.push(turappt_color::ColorTransform::Alpha((a.clamp(0.0, 1.0) * 100_000.0).round() as i32));
+    }
+    c
+}
+
+/// A transparency param (0–1), refusing what isn't a number.
+fn transparency_param(id: &str, p: &Value, key: &str) -> Result<Option<f64>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .filter(|t| t.is_finite())
+            .map(|t| Some(t.clamp(0.0, 1.0)))
+            .ok_or_else(|| bad(id, format!("`{key}` must be a number from 0 to 1"))),
+    }
+}
+
+/// Text Outline: `{color}` outlines the text (keeping a width it has), `{}`, `{color: null}` or
+/// `{none: true}` removes the outline, and `width` or `transparency` alone edit the outline the
+/// text has (giving it the text colour's dark 1 outline when it has none).
 pub(super) fn text_outline(s: &mut Session, p: &Value) -> Result<Value> {
     let c = color_param(p, "color");
-    let w = f64_or(p, "width", 0.75);
-    format_run(s, &move |r| r.outline = c.clone().map(|c| Line::solid(c, w)))
+    let width = f64_param(p, "width").map(|w| w.clamp(0.0, 1584.0));
+    let transparency = transparency_param("format.textOutline", p, "transparency")?;
+    let remove = p.get("none").and_then(Value::as_bool) == Some(true)
+        || p.get("color").is_some_and(Value::is_null)
+        || c.is_none() && width.is_none() && transparency.is_none();
+    format_run(s, &move |r| {
+        if remove {
+            r.outline = None;
+            return;
+        }
+        let mut line = r.outline.clone().unwrap_or_else(|| Line::solid(turappt_model::ColorRef::scheme(turappt_model::SchemeSlot::Tx1), 0.75));
+        if let Some(c) = &c {
+            // A new colour keeps the transparency the outline had.
+            let alpha = match &line.fill {
+                Some(turappt_model::Fill::Solid { color }) => color.alpha(),
+                _ => 1.0,
+            };
+            line.fill = Some(turappt_model::Fill::solid(with_alpha(c.clone(), alpha.min(c.alpha()))));
+        }
+        if let Some(w) = width {
+            line.width = Some(w);
+        }
+        if let Some(t) = transparency
+            && let Some(turappt_model::Fill::Solid { color }) = &mut line.fill
+        {
+            *color = with_alpha(color.clone(), 1.0 - t);
+        }
+        r.outline = Some(line);
+    })
+}
+
+/// Text Fill: `{none: true}` (No Fill), `{color}` (Solid Fill) or `{gradient}` (Gradient Fill, as
+/// `shape.fill` takes it), on the selected text or the selected shapes' text.
+pub(super) fn text_fill(s: &mut Session, p: &Value) -> Result<Value> {
+    let fill = if p.get("none").and_then(Value::as_bool) == Some(true) {
+        turappt_model::Fill::None
+    } else if let Some(g) = p.get("gradient").filter(|v| !v.is_null()) {
+        let g = crate::cmd::shape::gradient_param(g)
+            .ok_or_else(|| bad("format.textFill", "`gradient` needs at least two stops: {stops: [[pos, color], …]}"))?;
+        turappt_model::Fill::Gradient(g)
+    } else if let Some(c) = color_param(p, "color") {
+        turappt_model::Fill::solid(c)
+    } else {
+        return Err(bad("format.textFill", "give `none: true`, `color` or `gradient`"));
+    };
+    format_run(s, &move |r| r.fill = Some(fill.clone()))
+}
+
+/// Format Shape › Text Options › Text Effects: the text's outer shadow and glow (the two text
+/// effects the renderer draws).
+pub(super) fn text_effects(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = "format.textEffects";
+    let keys = ["shadow", "shadowProps", "glow", "glowProps", "reset"];
+    if !keys.iter().any(|k| p.get(*k).is_some()) {
+        return Err(bad(id, "give `shadow`, `shadowProps`, `glow`, `glowProps` or `reset`"));
+    }
+    let reset = p.get("reset").and_then(Value::as_bool) == Some(true);
+    let shadow = match p.get("shadow") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(v)) if v == "none" => Some(None),
+        Some(Value::String(v)) if v == "outer" => Some(Some(default_text_shadow())),
+        Some(v) => return Err(bad(id, format!("`shadow` {v} isn't none or outer"))),
+    };
+    let glow = match p.get("glow") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(v)) if v == "none" => Some(None),
+        Some(Value::Object(o)) => Some(Some(turappt_model::style::Glow {
+            color: o.get("color").and_then(crate::cmd::color_value).unwrap_or_else(default_glow_color),
+            radius: o.get("radius").and_then(Value::as_f64).filter(|r| r.is_finite()).unwrap_or(5.0).clamp(0.0, 150.0),
+        })),
+        Some(v) => return Err(bad(id, format!("`glow` {v} isn't none or {{color, radius}}"))),
+    };
+    let shadow_props = p.get("shadowProps").filter(|v| v.is_object()).cloned();
+    let glow_props = p.get("glowProps").filter(|v| v.is_object()).cloned();
+    for props in [&shadow_props, &glow_props].into_iter().flatten() {
+        transparency_param(id, props, "transparency")?;
+    }
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+    format_run(s, &move |r| {
+        if reset {
+            r.shadow = None;
+            r.glow = None;
+        }
+        if let Some(sh) = &shadow {
+            r.shadow.clone_from(sh);
+        }
+        if let Some(g) = &glow {
+            r.glow = g.clone().filter(|g| g.radius > 0.0);
+        }
+        if let Some(v) = &shadow_props {
+            let mut x = r.shadow.clone().filter(|x| !x.inner).unwrap_or_else(default_text_shadow);
+            if let Some(c) = v.get("color").and_then(crate::cmd::color_value) {
+                let a = x.color.alpha();
+                x.color = with_alpha(c, a);
+            }
+            if let Some(t) = num(v, "transparency") {
+                x.color = with_alpha(x.color.clone(), 1.0 - t.clamp(0.0, 1.0));
+            }
+            if let Some(b) = num(v, "blur") {
+                x.blur = b.clamp(0.0, 100.0);
+            }
+            if let Some(d) = num(v, "dist") {
+                x.dist = d.clamp(0.0, 200.0);
+            }
+            if let Some(d) = num(v, "dir") {
+                x.dir = d.rem_euclid(360.0);
+            }
+            r.shadow = Some(x);
+        }
+        if let Some(v) = &glow_props {
+            let mut g = r.glow.clone().unwrap_or(turappt_model::style::Glow { color: default_glow_color(), radius: 5.0 });
+            if let Some(c) = v.get("color").and_then(crate::cmd::color_value) {
+                let a = g.color.alpha();
+                g.color = with_alpha(c, a);
+            }
+            if let Some(t) = num(v, "transparency") {
+                g.color = with_alpha(g.color.clone(), 1.0 - t.clamp(0.0, 1.0));
+            }
+            if let Some(radius) = num(v, "radius") {
+                g.radius = radius.clamp(0.0, 150.0);
+            }
+            r.glow = (g.radius > 0.0).then_some(g);
+        }
+    })
+}
+
+/// Accent 1 at 60% transparency, PowerPoint's first glow variation.
+fn default_glow_color() -> turappt_model::ColorRef {
+    turappt_model::ColorRef::scheme(turappt_model::SchemeSlot::Accent1).with(turappt_color::ColorTransform::Alpha(40000))
 }
 
 pub(super) fn text_warp(s: &mut Session, p: &Value) -> Result<Value> {

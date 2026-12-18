@@ -59,7 +59,7 @@ fn known_dialog(id: &str) -> bool {
 fn every_item_runs_a_command_the_app_knows() {
     let session = Session::with_new();
     let engine: Vec<&str> = session.commands().iter().map(|row| row.id).collect();
-    let bar = model(&["/decks/Plan.pptx".into()], &[("Plan".into(), true)]);
+    let bar = model(&["/decks/Plan.pptx".into()], &[("Plan".into(), true)], &["Title Slide".into(), "Blank".into()]);
     let items = bar.items();
     assert!(items.len() > 150, "PowerPoint's menus are long: {}", items.len());
     for it in items {
@@ -145,4 +145,71 @@ fn open_recent_lists_the_recent_files_and_opens_only_those() {
     assert_eq!(item.label, "Q3 Plan.pptx");
     let refused = h.state_mut().run("app.openRecent", json!({"path": "/elsewhere/other.pptx"}));
     assert!(refused.unwrap_err().contains("not in the Recent list"));
+}
+
+/// The submenu titled `english` anywhere in the menus.
+fn submenu_items(bar: &MenuBar, english: &str) -> Vec<Node> {
+    fn walk(nodes: &[Node], english: &str) -> Option<Vec<Node>> {
+        nodes.iter().find_map(|node| match node {
+            Node::Submenu { english: Some(e), children, .. } if e == english => Some(children.clone()),
+            Node::Submenu { children, .. } => walk(children, english),
+            _ => None,
+        })
+    }
+    bar.menus.iter().find_map(|m| walk(&m.children, english)).unwrap_or_else(|| panic!("no submenu {english}"))
+}
+
+#[test]
+fn gallery_submenus_list_themes_layouts_transitions_animations_and_styles() {
+    let (mut h, synced, events) = installed(Session::with_new());
+    let bar = shown(&synced);
+    // Themes: every built-in theme, by name.
+    for theme in turappt_model::theme::builtin_themes() {
+        find(&bar, &CommandRef::with_params("design.theme", json!({"name": theme.name})));
+    }
+    // The open presentation's layouts, in Format › Slide Layout and Insert › New Slide with Layout.
+    let layouts: Vec<String> = h.state().session.active().unwrap().doc.masters[0].layouts.iter().map(|l| l.name.clone()).collect();
+    assert!(!layouts.is_empty());
+    for name in &layouts {
+        find(&bar, &CommandRef::with_params("slide.layout", json!({"layout": name})));
+        find(&bar, &CommandRef::with_params("slide.new", json!({"layout": name})));
+    }
+    // Transitions by category, animations by class, quick styles, picture styles and WordArt.
+    let transitions = submenu_items(&bar, "Transition");
+    assert!(transitions.iter().any(|n| matches!(n, Node::Submenu { english: Some(e), .. } if e == "Exciting")));
+    for t in turappt_model::anim::TRANSITIONS {
+        find(&bar, &CommandRef::with_params("transition.set", json!({"kind": t.0})));
+    }
+    for class in ["Entrance", "Emphasis", "Exit", "Motion Paths"] {
+        assert!(!submenu_items(&bar, class).is_empty(), "{class}");
+    }
+    let fade = turappt_model::anim::ANIMATIONS.iter().find(|a| a.0 == "fade").unwrap();
+    find(&bar, &CommandRef::with_params("animation.add", json!({"effect": "fade", "class": fade.2.xml()})));
+    find(&bar, &CommandRef::with_params("shape.quickStyle", json!({"index": 41})));
+    find(&bar, &CommandRef::with_params("picture.style", json!({"style": "metalFrame"})));
+    find(&bar, &CommandRef::with_params("insert.wordArt", json!({"style": 5})));
+    find(&bar, &CommandRef::with_params("design.variant", json!({"index": 3})));
+
+    // Choosing them runs the gallery's command.
+    let theme = turappt_model::theme::builtin_themes().into_iter().last().unwrap().name;
+    events.lock().unwrap().push(Event::Click(CommandRef::with_params("design.theme", json!({"name": theme}))));
+    h.run();
+    assert_eq!(h.state().session.active().unwrap().doc.masters[0].theme.name, theme, "Format › Theme applied the theme");
+    events.lock().unwrap().push(Event::Click(CommandRef::with_params("transition.set", json!({"kind": "push"}))));
+    h.run();
+    let kind = h.state().session.active().unwrap().doc.slides[0].transition.as_ref().map(|t| t.kind.clone());
+    assert_eq!(kind.as_deref(), Some("push"), "Slide Show › Transition set the slide's transition");
+    let before = h.state().session.active().unwrap().doc.slides.len();
+    let last = layouts.last().unwrap().clone();
+    events.lock().unwrap().push(Event::Click(CommandRef::with_params("slide.new", json!({"layout": last}))));
+    h.run();
+    assert_eq!(h.state().session.active().unwrap().doc.slides.len(), before + 1, "Insert › New Slide with Layout added a slide");
+}
+
+#[test]
+fn layout_submenus_follow_the_front_presentation() {
+    // No presentation: the layout submenus show one greyed row.
+    let bar = model(&[], &[], &[]);
+    let rows = submenu_items(&bar, "Slide Layout");
+    assert!(matches!(&rows[..], [Node::Item(it)] if !it.enabled), "{rows:?}");
 }

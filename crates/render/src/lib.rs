@@ -106,6 +106,9 @@ mod tests_effect_holes;
 mod tests_placed_group;
 
 #[cfg(test)]
+mod tests_reveal;
+
+#[cfg(test)]
 mod mt_tests {
     use super::*;
 

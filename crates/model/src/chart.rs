@@ -360,6 +360,12 @@ pub struct Chart {
     pub y_format: Option<String>,
     /// The value axis is deleted (`c:delete`): no labels, though gridlines may stay.
     pub y_hidden: bool,
+    /// The category (horizontal) axis is deleted (`c:catAx/c:delete`): no category labels.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub x_hidden: bool,
+    /// A data table under the plot (`c:dTable`): the values in a grid, one row per series.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_table: Option<DataTable>,
     /// The category axis runs backwards (`c:orientation val="maxMin"`): right to left, or on a
     /// horizontal bar chart top to bottom (the default puts the first category at the bottom).
     pub cat_reversed: bool,
@@ -403,6 +409,24 @@ pub struct Chart {
     /// The PPTX writer clears this before comparing modelled state. Native saves keep it too.
     #[serde(skip_serializing_if = "ChartKept::is_empty")]
     pub kept: ChartKept,
+}
+
+/// A chart's data table (`c:dTable`): which borders it draws and whether each row starts with
+/// its series' legend key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DataTable {
+    pub show_keys: bool,
+    pub horizontal_border: bool,
+    pub vertical_border: bool,
+    pub outline: bool,
+}
+
+impl Default for DataTable {
+    /// PowerPoint's "Data Table with Legend Keys": every border and the keys.
+    fn default() -> Self {
+        DataTable { show_keys: true, horizontal_border: true, vertical_border: true, outline: true }
+    }
 }
 
 /// One legend entry's own text (`c:legendEntry/c:txPr`): what it sets wins over the legend's.
@@ -494,6 +518,8 @@ impl Default for Chart {
             y_log_base: None,
             y_format: None,
             y_hidden: false,
+            x_hidden: false,
+            data_table: None,
             cat_reversed: false,
             y2_min: None,
             y2_max: None,

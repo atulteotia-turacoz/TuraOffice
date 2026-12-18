@@ -1,6 +1,6 @@
 # Transitions and animations: parity with PowerPoint
 
-> **Last reviewed:** 2026-10-14 · **Last updated:** 2026-10-30 · **Change:** trivial (animation Effect Options translate stored codes into readable labels; previous: minor, going back in the show reverses the left slide's transition, #1531; previous: minor, Animation Pane ▸ Play From plays from the selected effect; previous: community PR wave 2026-10-14: interactive-deck triggers, canvas preview, the Animation Pane timeline, repeat and bounce end round-trip; duplicated rows and headers folded; previous: major, transitions measured frame by frame against PowerPoint for Windows' video export) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
+> **Last reviewed:** 2026-10-14 · **Last updated:** 2026-12-18 · **Change:** major (165 of 168 gallery effects, non-rectangular reveals, Effect Options amounts and colours; previous: trivial, animation Effect Options translate stored codes into readable labels; previous: minor, going back in the show reverses the left slide's transition, #1531; previous: minor, Animation Pane ▸ Play From plays from the selected effect; previous: community PR wave 2026-10-14: interactive-deck triggers, canvas preview, the Animation Pane timeline, repeat and bounce end round-trip; duplicated rows and headers folded; previous: major, transitions measured frame by frame against PowerPoint for Windows' video export) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
 Transitions and animations are what make a deck a presentation, and the part of PowerPoint people
 notice first when it's missing. Scores roll up into [target-app-parity.md](target-app-parity.md)
@@ -48,24 +48,61 @@ perspective-correct subdivided meshes.
 | Morph: `!!` name forcing, pictures, 3-D models, ink | yes | names partly; no 3-D or ink |
 | Frame-by-frame comparison with PowerPoint | | done (Windows, 2026-10-13); headless frames: `turappt-cli render-transition` |
 
-## Animations: 64 of ~190 effects
+## Animations: 165 of 168 gallery effects
 
-| Class | PowerPoint (gallery + More Effects) | TuraPPT | Missing (examples) |
+PowerPoint 365's More Effects lists 40 entrances, 24 emphases, 40 exits and 64 motion paths (plus
+Play, Pause and Stop for media). `crates/model/src/anim.rs` `ANIMATIONS` (and its twin in
+`third_party/craft-pptx/src/anim.rs`) holds them with PowerPoint's preset ids;
+`animation_category` files each under Basic / Subtle / Moderate / Exciting (Basic / Lines &
+Curves / Special for paths), which is how Add Animation's submenus and the gallery's More list
+group them.
+
+| Class | PowerPoint (More Effects) | TuraPPT | Missing |
 |---|---:|---:|---|
-| Entrance | ~50 | 24 | Plus, Wedge, Basic Zoom, Center Revolve, Compress, Stretch, Boomerang, Credits, Curve Up, Drop, Flip, Float, Pinwheel, Spiral In, Whip, Ascend, Descend, Unfold |
-| Emphasis | ~25 | 17 | Brush Color, Bold Reveal, Contrasting Color, Flicker, Grow With Color, Shimmer, Blink |
-| Exit | ~50 | 14 | Mirrors of the missing entrance effects, plus Blinds, Box, Checkerboard, Circle, Diamond, Peek Out, Strips as exits |
-| Motion paths | 64 presets + custom | 40 + Custom Path (Lines, Arcs, Turns, Loops, Basic shapes such as stars, heart, moon, teardrop; Lines & Curves such as zigzag, waves, S curves, spirals, bounces; Special such as figure 8, bean, peanut, neutron) | Remaining ~24 presets (some Basic shapes, Lines & Curves variants) |
+| Entrance | 40 | 39 | Drop |
+| Emphasis | 24 | 24 | none |
+| Exit | 40 | 39 | Drop |
+| Motion paths | 64 presets + custom | 63 + Custom Path | Curvy Right (our gallery's Loops sits on its preset id, 61) |
 | Media (Play, Pause, Stop) | 3 (+ Seek) | 3 | Seek, bookmarks as triggers |
 
-By how often people use them, the effects present cover nearly all real decks (Appear, Fade, Fly
-In, Wipe, Zoom, Float In, Grow/Shrink, Pulse, Spin, motion lines): weighted, ~85% of use; by count,
-~34%.
+Added in the 2026-12-18 pass: Plus, Wedge, Basic Zoom (6 options), Center Revolve, Compress,
+Stretch (5 options), Basic Swivel, Boomerang, Credits, Curve Up, Flip, Float, Pinwheel, Spiral In
+and Whip as entrances, with their exits (Collapse, Stretchy, Curve Down, Spiral Out and the
+mirrored rest); Complementary Color 2, Contrasting Color, Grow With Color, Shimmer, Blink, Bold
+Reveal and Brush Color as emphases; Pointy Star, Curved X, Curvy Star, Buzz Saw, Figure 8 Four,
+Inverted Triangle, Inverted Square and Curvy Left as paths, and Turns' four PowerPoint variants
+(Turn Down, Turn Down Right, Turn Up, Turn Up Right).
+
+End to end, each effect has: its model row and group; playback in the show and the canvas preview
+(`crates/anim/src/effects.rs`); PPTX write as PowerPoint's own `p:timing` (preset id, subtype and
+`p:anim`/`p:animEffect`/`p:animScale`/`p:animRot`/`p:animClr`/`p:set` behaviours) and read back as
+itself (`crates/pptx/tests/it/anim_effects.rs`: every effect and every option reads back
+unchanged; only Circle and the non-circle Shape options, which PowerPoint stores under one id
+and subtype, read back as Shape › Circle); a place in the Animations gallery, its More list and
+Add Animation. Lines, Arcs, Turns, Shapes and Float Down are now written as PowerPoint writes
+them, one preset per direction or shape (Lines Left is preset 35, Shapes › Hexagon preset 4…),
+instead of one preset with a subtype PowerPoint doesn't use.
+
+Reveals that aren't rectangles are drawn as such: Circle, Box, Diamond and Plus (In closes from
+the edges, Out opens from the middle), Split In, Wedge, Wheel's spokes, Blinds, Checkerboard,
+Random Bars, Dissolve and diagonal Strips clip the shape to the reveal's outline
+(`crates/anim/src/mask.rs`, drawn by `crates/render/src/renderer.rs`); before, most of them were
+fades or rectangle wipes.
+
+Still approximate, and not measured against PowerPoint frame by frame (the transitions were;
+the effects have not been): PowerPoint's 3-D effects (Flip, Basic Swivel, Boomerang, Pinwheel,
+Swivel) are flat scales and turns; Strips is a diagonal wipe, not PowerPoint's saw-toothed edge;
+Brush Color, Font Color, Grow With Color and Bold Reveal tint or pulse the whole shape rather than
+recolouring or bolding its letters; Shimmer and Wave are whole-shape wobbles. Legacy effects that
+PowerPoint 365 no longer lists (Crawl In, Flash Once, Random Effects, Color Typewriter, Ease In,
+Fold, Glide, Light Speed, Magnify, Sling, Swish, Thread, Thin Line, Unfold, Zip, Change Font /
+Size / Style, Color Blend, Color Wave, Blast, Vertical Grow, Style Emphasis…) open as Fade or
+Pulse: their preset id is kept on save, their behaviours are rewritten as Fade/Pulse.
 
 | Animation feature | PowerPoint | TuraPPT |
 |---|---|---|
 | Start On Click / With Previous / After Previous, duration, delay | yes | yes |
-| Effect Options (direction, sequence by paragraph) | yes | yes; every gallery option has a readable label while retaining its stored code |
+| Effect Options (direction, sequence by paragraph) | yes | yes; every gallery option has a readable label while retaining its stored code. Headed Direction / Spokes / Shape, Amount (Spin: Quarter, Half, Full, Two Spins; Grow/Shrink: Smaller, Larger, Huge with Both / Horizontal / Vertical; Transparency 25–100%), Color (theme accents and the ten standard colours for Fill, Line, Font, Object and Brush Color, Color Pulse and Grow With Color) and Sequence (As One Object, By Paragraph; shown for shapes with text). `animation.options {amount, color}`; amounts and Grow/Shrink's direction now read back from PPTX. Missing: Sequence › All at Once, More Colors…, Zoom's Object Center / Slide Center (stored as In/Out) |
 | Effect dialog: sound, after-animation dim/hide, animate text by word/letter, smooth start/end, bounce end, repeat, rewind | yes | partly; repeat, bounce end and rewind round-trip |
 | By-paragraph text builds, sub-bullets follow parents | yes | yes; builds edited in PowerPoint (own start per paragraph, other effects in between, by 2nd-level paragraphs) import as one effect per paragraph and keep their clicks (#844) |
 | Triggers (on click of a shape) | yes | yes; played in the show: a step per click, the sequence starts over after its last step, a click completes a playing step. Separate click steps, mixed starts and paragraph builds survive PPTX save (`trigger_steps.rs`) |
@@ -84,16 +121,17 @@ In, Wipe, Zoom, Float In, Grow/Shrink, Pulse, Spin, motion lines): weighted, ~85
 | Work | Hours |
 |---|---|
 | Effect dialog depth | 3–5 |
-| The remaining ~126 effects (most are parameter variations of existing ones) | 3–6 |
+| Drop and Curvy Right; 3-D and letter-level fidelity of the effects above; Sequence › All at Once; frame comparison with PowerPoint | 3–5 |
 | Transition sounds: the rest of PowerPoint's built-in list (Applause, Arrow, Bomb…) | 1 |
 | Morph across pictures, `!!` names | 2–4 |
 | Cloth, paper and particle transitions as real meshes (Curtains, Peel Off, Page Curl, Airplane, Origami, Vortex, Shred, Honeycomb) | 4–8 |
-| **Total** | **~14–26** (the Transitions and Animations rows of the feature table; part of the Features dimension's 140–240 h) |
+| **Total** | **~14–25** (the Transitions and Animations rows of the feature table; part of the Features dimension's 140–240 h) |
 
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | major | Effects 64 → 165 of PowerPoint 365's 168 (Drop ×2 and Curvy Right missing), grouped Basic/Subtle/Moderate/Exciting in Add Animation and the gallery; non-rectangular reveals drawn as such; Lines/Arcs/Turns/Shapes written with PowerPoint's per-direction preset ids; Effect Options gain Amount and Color; per-effect PPTX round-trip test |
 | 2026-10-30 | trivial | Animation Effect Options show readable, effect-aware labels for all gallery option codes; stored values and command parameters stay unchanged |
 | 2026-10-29 | minor | Going back in the show plays the transition of the slide being left, reversed, instead of the previous slide's entrance transition (#1531); new row in the transition features. Scores unchanged |
 | 2026-10-22 | minor | Animation Pane ▸ Play From: with an effect selected, the preview starts at that effect on the play-all clock; the row says yes and the estimate drops to ~14–26 h |

@@ -82,6 +82,8 @@ pub struct Exp<'a> {
     n_chartex: u32,
     /// Parts kept from an unchanged chart (`ppt/…/keptN.ext`).
     n_kept: u32,
+    /// Workbooks written for edited or new charts (`Microsoft_Excel_WorksheetN.xlsx`).
+    n_book: u32,
     pub slide_parts: HashMap<SlideId, String>,
     pub table_styles: Vec<String>,
     /// The ids in `table_styles`, for checking membership without a scan.
@@ -280,11 +282,24 @@ impl<'a> Exp<'a> {
         self.n_chart += 1;
         let name = format!("ppt/charts/chart{}.xml", self.n_chart);
         let (xml, preserved) = chart::chart_xml(c);
-        self.pkg.xml_part(&name, CT_CHART, xml);
         if preserved {
+            self.pkg.xml_part(&name, CT_CHART, xml);
             chart::write_kept(&mut self.pkg, &name, c, &mut self.n_kept);
-        } else if !c.kept.parts.is_empty() {
-            log::warn!("pptx: chart data changed; the embedded workbook was not written back");
+        } else if let Some(book) = chart::chart_workbook(c) {
+            // An edited or new chart gets a workbook of its current data, so PowerPoint's Edit
+            // Data opens it; a workbook the chart was read with is stale and is not written.
+            self.n_book += 1;
+            let book_name = format!("ppt/embeddings/Microsoft_Excel_Worksheet{}.xlsx", self.n_book);
+            self.pkg.binary(&book_name, crate::mime_for(&book_name), book);
+            let mut rels = RelsOut::default();
+            let id = rels.add_new("package", &craft_opc::relative(&name, &book_name), false);
+            self.pkg.xml_part(&name, CT_CHART, chart::chart_xml_with_workbook(c, &id));
+            self.pkg.rels(&name, &rels);
+        } else {
+            self.pkg.xml_part(&name, CT_CHART, xml);
+            if !c.kept.parts.is_empty() {
+                log::warn!("pptx: chart data changed; the embedded workbook was not written back");
+            }
         }
         o.rels.add_new("chart", &craft_opc::relative(&o.name, &name), false)
     }
@@ -584,6 +599,7 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
         n_tags: 0,
         n_chartex: 0,
         n_kept: 0,
+        n_book: 0,
         slide_parts: HashMap::new(),
         table_styles: vec![],
         table_style_set: Default::default(),

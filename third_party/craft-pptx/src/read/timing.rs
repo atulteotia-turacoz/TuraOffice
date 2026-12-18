@@ -267,12 +267,14 @@ pub fn animations(imp: &mut Imp, part: &Part, ctx: &IdCtx, timing: &El, shapes: 
         let Some(file_id) = tgt.attr_local("spid").and_then(value::to_u32_lossy) else { continue };
         let Some(shape) = ctx.lookup(file_id) else { continue };
         let paragraph = tgt.path(&[Local("txEl"), Local("pRg")]).and_then(|p| p.attr_local("st").and_then(value::to_u32_lossy));
-        let effect = maps::effect_for_preset(class, preset).unwrap_or_else(|| maps::fallback_effect(class));
-        // PowerPoint writes Float Down as its own preset (47), not as Float with a direction.
-        let (effect, option) = match (class, preset) {
-            (AnimClass::Entrance, 47) => ("float", "d".to_string()),
-            (AnimClass::Exit, 47) => ("floatOut", "d".to_string()),
-            _ => (effect, maps::option_from_subtype(effect, sub)),
+        // PowerPoint writes Float Down and each Lines, Arcs, Turns and Shapes path as a preset of
+        // its own, not as one effect with a direction.
+        let (effect, option) = match maps::variant_for_preset(class, preset) {
+            Some((effect, option)) => (effect, option.to_string()),
+            None => {
+                let effect = maps::effect_for_preset(class, preset).unwrap_or_else(|| maps::fallback_effect(class));
+                (effect, maps::option_from_subtype(effect, sub))
+            }
         };
         let start = match c.attr_local("nodeType") {
             Some("clickEffect") => AnimStart::OnClick,
@@ -311,11 +313,33 @@ pub fn animations(imp: &mut Imp, part: &Part, ctx: &IdCtx, timing: &El, shapes: 
         }
         if let Some(r) = c.find(Local("animRot")) {
             a.amount = r.attr_local("by").and_then(value::to_f64).map(|v| v / 60_000.0);
+            // The turn's sign is Spin's direction; a clockwise one keeps the default option.
             if a.effect == "spin" && a.amount.is_some_and(|v| v < 0.0) {
                 a.option = "counterClockwise".into();
+                a.amount = a.amount.map(f64::abs);
             }
         } else if let Some(s) = c.find(Local("animScale")).and_then(|s| s.child(Local("by"))) {
-            a.amount = s.attr_local("x").and_then(value::to_f64).map(|v| v / 100_000.0);
+            let x = s.attr_local("x").and_then(value::to_f64).map(|v| v / 100_000.0);
+            let y = s.attr_local("y").and_then(value::to_f64).map(|v| v / 100_000.0);
+            a.amount = x;
+            // Grow/Shrink's direction is the side it leaves at 100%.
+            if a.effect == "growShrink" {
+                let unit = |v: Option<f64>| v.is_some_and(|v| (v - 1.0).abs() < 1e-6);
+                (a.option, a.amount) = match (unit(x), unit(y)) {
+                    (true, false) => ("vert".into(), y),
+                    (false, true) => ("horz".into(), x),
+                    _ => ("both".into(), x),
+                };
+            }
+        } else if a.effect == "transparency"
+            && let Some(v) = c
+                .find_all(Local("set"))
+                .find(|s| s.find(Local("attrName")).is_some_and(|n| n.text().trim() == "style.opacity"))
+                .and_then(|s| s.path(&[Local("to"), Local("strVal")]))
+                .and_then(|v| v.attr_local("val").and_then(value::to_f64))
+        {
+            // Transparency sets the opacity it keeps: 0.25 is 75% transparent.
+            a.amount = Some((1.0 - v).clamp(0.0, 1.0));
         }
         if let Some(clr) = c.find(Local("animClr")).and_then(|x| x.child(Local("to"))) {
             a.color = dml::color(clr);

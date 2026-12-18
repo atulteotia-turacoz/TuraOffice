@@ -23,9 +23,33 @@ fn chart_pptx() -> Vec<u8> {
     turappt_pptx::export(&p).expect("export")
 }
 
+/// `bytes` without the workbook the writer gives a new chart: as a file whose chart has none.
+fn without_workbook(bytes: &[u8]) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).expect("entry");
+        let name = f.name().to_string();
+        let mut data = vec![];
+        f.read_to_end(&mut data).expect("read");
+        if name.starts_with("ppt/embeddings/") || name.starts_with("ppt/charts/_rels/") {
+            continue;
+        }
+        if name.starts_with("ppt/charts/chart") {
+            let xml = String::from_utf8(data).expect("chart xml");
+            data = xml.replace(r#"<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>"#, "").into_bytes();
+        }
+        out.start_file(&name, opts).expect("start");
+        out.write_all(&data).expect("write");
+    }
+    out.finish().expect("finish").into_inner()
+}
+
 /// Add an embedded workbook and point the chart part at it, the way PowerPoint writes a chart.
 fn with_workbook(bytes: &[u8]) -> Vec<u8> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+    let bytes = without_workbook(bytes);
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("zip");
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default();
     let mut chart_part = None;
@@ -120,8 +144,14 @@ fn an_unchanged_chart_keeps_its_embedded_workbook() {
     assert!(xml.contains("externalData"), "{xml}");
 }
 
+/// The entries of the `.xlsx` at `name` in `parts`, by name.
+fn workbook_parts(parts: &[(String, Vec<u8>)], name: &str) -> Vec<(String, String)> {
+    let book = parts.iter().find(|(n, _)| n == name).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("no {name}"));
+    self::parts(&book).into_iter().map(|(n, d)| (n, String::from_utf8_lossy(&d).into_owned())).collect()
+}
+
 #[test]
-fn an_edited_chart_does_not_write_a_stale_workbook() {
+fn an_edited_chart_writes_a_fresh_workbook_not_the_stale_one() {
     let src = with_workbook(&chart_pptx());
     let mut p = turappt_pptx::import(&src).expect("import");
     let slide = Arc::make_mut(p.slides.get_mut(0).expect("slide"));
@@ -132,14 +162,62 @@ fn an_edited_chart_does_not_write_a_stale_workbook() {
     let chart = chart.expect("pie");
     let value = chart.series.get_mut(0).and_then(|s| s.values.get_mut(0)).expect("value");
     *value = Some(99.0);
+    chart.series[0].name = "Sales & Returns".into();
     let saved = parts(&turappt_pptx::export(&p).expect("export"));
-    assert!(saved.iter().all(|(n, _)| !n.starts_with("ppt/embeddings/")), "a stale workbook was written after the chart changed");
-    let xml = saved
-        .iter()
-        .find(|(n, _)| n.starts_with("ppt/charts/chart") && n.ends_with(".xml"))
-        .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
-        .expect("chart xml");
-    assert!(!xml.contains("externalData"), "{xml}");
+    assert!(saved.iter().all(|(_, d)| d != WORKBOOK), "a stale workbook was written after the chart changed");
+    let books: Vec<&String> = saved.iter().map(|(n, _)| n).filter(|n| n.starts_with("ppt/embeddings/")).collect();
+    assert_eq!(books, ["ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"]);
+    let xml = text_of(&saved, "ppt/charts/chart1.xml");
+    assert!(xml.contains(r#"<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>"#), "{xml}");
+    // The series' formulas point into the new sheet, and its caches hold the edited data.
+    assert!(xml.contains("<c:f>Sheet1!$B$1</c:f>") && xml.contains("<c:f>Sheet1!$B$2:$B$5</c:f>") && xml.contains("<c:v>99</c:v>"), "{xml}");
+    let rels = text_of(&saved, "ppt/charts/_rels/chart1.xml.rels");
+    assert!(
+        rels.contains(r#"Id="rId1""#) && rels.contains("relationships/package") && rels.contains("../embeddings/Microsoft_Excel_Worksheet1.xlsx"),
+        "{rels}"
+    );
+    let types = text_of(&saved, "[Content_Types].xml");
+    assert!(types.contains(r#"Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet""#), "{types}");
+
+    let book = workbook_parts(&saved, "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx");
+    let part = |name: &str| book.iter().find(|(n, _)| n == name).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("no {name} in the workbook"));
+    assert!(part("[Content_Types].xml").contains("spreadsheetml.sheet.main+xml"));
+    assert!(part("_rels/.rels").contains("xl/workbook.xml"));
+    assert!(part("xl/workbook.xml").contains(r#"<sheet name="Sheet1" sheetId="1" r:id="rId1"/>"#));
+    let sheet = part("xl/worksheets/sheet1.xml");
+    let strings = part("xl/sharedStrings.xml");
+    assert!(strings.contains("<t>Sales &amp; Returns</t>") && strings.contains("<t>Q1</t>"), "{strings}");
+    assert!(
+        sheet.contains(r#"<c r="B2"><v>99</v></c>"#) && sheet.contains(r#"<c r="B1" t="s">"#) && sheet.contains(r#"<c r="A5" t="s">"#),
+        "{sheet}"
+    );
+    assert!(sheet.contains(r#"<dimension ref="A1:B5"/>"#), "{sheet}");
+
+    // Reopened, the chart keeps the new workbook; saved again unchanged, it is carried over.
+    let again = chart_of(&parts_to_zip(&saved));
+    let kept = again.kept.parts.iter().find(|p| p.name.ends_with(".xlsx")).expect("workbook kept on reopen");
+    let resaved = parts(&turappt_pptx::export(&turappt_pptx::import(&parts_to_zip(&saved)).expect("import")).expect("export"));
+    assert!(resaved.iter().any(|(n, d)| n.starts_with("ppt/embeddings/") && *d == kept.bytes), "the fresh workbook is kept by an unchanged save");
+}
+
+#[test]
+fn a_new_chart_is_saved_with_a_workbook_of_its_data() {
+    let saved = parts(&chart_pptx());
+    let book = workbook_parts(&saved, "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx");
+    let sheet = book.iter().find(|(n, _)| n == "xl/worksheets/sheet1.xml").map(|(_, d)| d.as_str()).expect("sheet");
+    // The pie sample: Q1…Q4 with one series.
+    assert!(sheet.contains(r#"<c r="B2"><v>4.2</v></c>"#) && sheet.contains(r#"<c r="B5"><v>4.7</v></c>"#), "{sheet}");
+    assert!(text_of(&saved, "ppt/charts/chart1.xml").contains("c:externalData"));
+}
+
+fn parts_to_zip(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in parts {
+        out.start_file(name, opts).expect("start");
+        out.write_all(data).expect("write");
+    }
+    out.finish().expect("finish").into_inner()
 }
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
@@ -204,7 +282,7 @@ fn kept_chart_parts_never_collide_with_written_parts() {
     pic.kind = ShapeKind::Picture { fill: turappt_model::style::PictureFill { media: img, ..Default::default() } };
     slide.shapes.push(pic);
     p.slides.push(Arc::new(slide));
-    let base = turappt_pptx::export(&p).expect("export");
+    let base = without_workbook(&turappt_pptx::export(&p).expect("export"));
     assert!(parts(&base).iter().any(|(n, d)| n == "ppt/media/image1.png" && *d == picture));
 
     // The chart's own relationships reach the slide picture's part and a drawing whose
@@ -354,4 +432,42 @@ fn a_chart_past_the_point_budget_is_saved_whole() {
         .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
         .expect("chart xml");
     assert!(xml.contains("externalData") && xml.contains("c:pie"), "{xml}");
+}
+
+/// Add Chart Element's axes and data table survive a save: hidden axes are written `c:delete`
+/// (the value axis' used to be written shown), the data table `c:dTable` with its borders.
+#[test]
+fn hidden_axes_and_the_data_table_round_trip() {
+    let mut p = defaults::new_presentation(None);
+    p.slides.clear();
+    let layout = defaults::layout_of_kind(&p, LayoutType::Blank).unwrap_or_default();
+    let mut slide = defaults::new_slide(&mut p, layout).expect("slide");
+    let mut c = Chart::sample(ChartType::Column);
+    c.x_hidden = true;
+    c.y_hidden = true;
+    c.data_table = Some(turappt_model::chart::DataTable { show_keys: false, ..Default::default() });
+    let mut shape =
+        Shape { id: ShapeId(p.alloc_id().expect("id")), name: "Pie".into(), xfrm: Some(Xfrm::new(40.0, 40.0, 400.0, 300.0)), ..Default::default() };
+    shape.kind = ShapeKind::Chart(Box::new(c));
+    slide.shapes.push(shape);
+    p.slides.push(Arc::new(slide));
+    let bytes = turappt_pptx::export(&p).expect("export");
+    let xml = text_of(&parts(&bytes), "ppt/charts/chart1.xml");
+    assert_eq!(xml.matches(r#"<c:delete val="1"/>"#).count(), 2, "{xml}");
+    assert!(xml.contains("<c:dTable><c:showHorzBorder/><c:showVertBorder/><c:showOutline/></c:dTable>"), "{xml}");
+    let back = chart_of(&bytes);
+    assert!(back.x_hidden && back.y_hidden);
+    assert_eq!(back.data_table, Some(turappt_model::chart::DataTable { show_keys: false, ..Default::default() }));
+
+    // Shown again, they are written shown.
+    let mut shown = back.clone();
+    shown.raw = None;
+    (shown.x_hidden, shown.y_hidden, shown.data_table) = (false, false, None);
+    let mut q = turappt_pptx::import(&bytes).expect("import");
+    let slide = Arc::make_mut(q.slides.get_mut(0).expect("slide"));
+    if let Some(sh) = slide.shapes.iter_mut().find(|s| s.name == "Pie") {
+        sh.kind = ShapeKind::Chart(Box::new(shown));
+    }
+    let again = chart_of(&turappt_pptx::export(&q).expect("export"));
+    assert!(!again.x_hidden && !again.y_hidden && again.data_table.is_none());
 }

@@ -2,7 +2,9 @@
 
 > **Generated:** 2026-10-14 (bullets/numbering remain D after empty-line marker review; summary by `cargo xtask parity`; rows re-scored by the 2026-10-14 community PR wave, duplicate Thesaurus, AutoCorrect, Artistic effects and Corrections rows folded; Preview in editor re-scored 2026-10-13; earlier rows re-scored 2026-10-10 against PowerPoint for Mac 16.113.4; video/animated GIF row re-scored 2026-10-11, #171) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
-> **Last updated:** 2026-11-09 · Legacy `.ppt` import (#239): the row moves from M to P and lists what the import leaves out, as `docs/gaps.md` does. Files 76% → 78%.
+> **Last updated:** 2026-12-18 · Charts: Edit chart data (a sheet with rows and series added and deleted, saved with a fresh embedded workbook) and Chart elements (Add Chart Element: axes, axis titles, title, labels, data table, gridlines, legend, trendline) move from P to D.
+>
+> **Previously (2026-11-09):** Legacy `.ppt` import (#239): the row moves from M to P and lists what the import leaves out, as `docs/gaps.md` does. Files 76% → 78%.
 >
 > **Previously (2026-11-04):** Slide-size scaling now includes default-size table text and table content on masters/layouts; slide-size row remains D. Summary scores unchanged.
 >
@@ -17,8 +19,8 @@ The summary between `<!-- SUMMARY -->
 
 | Priority | Features | Done | Partial | Missing | Parity |
 |---|---|---|---|---|---|
-| P0 | 72 | 63 | 9 | 0 | 94% |
-| P1 | 65 | 45 | 20 | 0 | 85% |
+| P0 | 72 | 64 | 8 | 0 | 94% |
+| P1 | 65 | 46 | 19 | 0 | 85% |
 | P2 | 54 | 18 | 25 | 11 | 56% |
 
 | Area | Parity |
@@ -33,7 +35,7 @@ The summary between `<!-- SUMMARY -->
 | Arrange | 100% |
 | Text | 86% |
 | Tables | 97% |
-| Charts | 65% |
+| Charts | 90% |
 | SmartArt | 50% |
 | Pictures | 64% |
 | Media | 67% |
@@ -46,7 +48,7 @@ The summary between `<!-- SUMMARY -->
 | Automation (✱) | 100% |
 | Platforms (✱) | 67% |
 
-Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design), Format Shape pane, Edit chart data, Crop (and crop to shape, aspect ratio), Paste image from clipboard (fails on Windows, #1414, re-test after the 2026-11-01 OS-clipboard fix), Audio/video playback in the show (WMA/WMV not decodable yet), Animation pane (reorder, timing), Presenter view (notes, next slide, timer), macOS, Windows, Linux builds.
+Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design), Format Shape pane, Crop (and crop to shape, aspect ratio), Paste image from clipboard (fails on Windows, #1414, re-test after the 2026-11-01 OS-clipboard fix), Audio/video playback in the show (WMA/WMV not decodable yet), Animation pane (reorder, timing), Presenter view (notes, next slide, timer), macOS, Windows, Linux builds.
 
 **Headless: 0 yes, 0 no (window 0, os 0, engine-gap 0), 0 partial, 191 unknown.** The rows name no command ids yet, so none can be `yes`. A row may add a fifth `Headless` cell, `no (<reach>)` or `partial (<reach>)` with a reach of `window`, `os` or `engine-gap`; a row without one is `unknown`.
 
@@ -58,7 +60,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Application shell | Ribbon with Home/Insert/Draw/Design/Transitions/Animations/Slide Show/Review/View tabs | P0 | D |
 | Application shell | Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design) | P0 | P |
 | Application shell | Quick Access toolbar / title bar commands | P1 | D |
-| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands; gallery picks stay on the ribbon) | P1 | P |
+| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands, with gallery submenus for themes, variants, layouts, shape and picture styles, WordArt, transitions and animations; no Zoom slide picker) | P1 | P |
 | Application shell | Command palette / Tell me search | P1 | D |
 | Application shell | Keyboard shortcuts for every common command | P0 | D |
 | Application shell | Status bar (slide counter, notes, comments, views, zoom) | P0 | D |
@@ -78,7 +80,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Files | Export slides as PNG/JPEG | P0 | D |
 | Files | Export outline / RTF | P2 | D |
 | Files | Export video (MP4) / animated GIF (GIF: one frame per slide, no transitions; no video) | P2 | P |
-| Files | Print (slides, handouts, notes, outline; printer, copies, collation, sides, Color/Grayscale; no Pure Black and White, comments or printer properties yet) | P1 | P |
+| Files | Print (slides, handouts, notes, outline; printer, copies, collation, sides, Color/Grayscale/Pure Black and White, Print Comments, Scale to Fit Paper, High Quality; no printer properties yet) | P1 | P |
 | Files | Password protection | P2 | M |
 | Files | Reuse slides from another file | P1 | P |
 | Files | Drag and drop files onto the window | P1 | D |
@@ -185,8 +187,8 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Tables | Keyboard navigation between cells | P0 | D |
 | Charts | Insert chart (column, bar, line, area, pie, doughnut, scatter) | P0 | D |
 | Charts | Other chart types (radar, stock, combo, waterfall, funnel, treemap, sunburst, histogram, box) | P2 | P |
-| Charts | Edit chart data | P0 | P |
-| Charts | Chart elements (title, legend, labels, axes, gridlines) | P1 | P |
+| Charts | Edit chart data (sheet: rows, series, names, values; saved to the caches and a fresh embedded workbook; bubble sizes and treemap levels not in the sheet) | P0 | D |
+| Charts | Chart elements (title, legend, labels, axes, axis titles, gridlines, data table, trendline; no data label positions, error bars or up/down bars in the menu) | P1 | D |
 | Charts | Chart styles and colours | P2 | P |
 | SmartArt | Insert SmartArt (lists, processes, cycles, hierarchy) | P1 | P |
 | SmartArt | Text pane and layout switching | P2 | P |
@@ -214,7 +216,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Transitions | Transition sounds | P2 | D |
 | Transitions | Morph | P1 | D |
 | Animations | Entrance, emphasis, exit effects | P0 | D |
-| Animations | Motion paths | P1 | P |
+| Animations | Motion paths (63 of PowerPoint's 64 presets, Curvy Right missing, and Custom Path; no edit points) | P1 | P |
 | Animations | Effect options, start (on click/with/after), duration, delay | P0 | D |
 | Animations | Animation pane (reorder, timing) | P0 | P |
 | Animations | By-paragraph text builds | P1 | D |

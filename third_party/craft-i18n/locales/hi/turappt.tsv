@@ -735,14 +735,14 @@
 	Shape…	आकृति…
 	Slide Background…	स्लाइड पृष्ठभूमि…
 	Slide Size…	स्लाइड आकार…
-	SmartArt…	SmartArt…
+	Diagram…	आरेख…
 	Spelling…	वर्तनी…
 	Symbol…	सिंबल…
 	Theme Colors…	थीम रंग…
 	Theme Fonts…	थीम फ़ॉन्ट…
 	Thesaurus	शब्दकोश (समानार्थी)
 	Thesaurus…	शब्दकोश (समानार्थी)…
-	WordArt	WordArt
+	Decorative Text	सजावटी टेक्स्ट
 	Zoom…	ज़ूम…
 	tOGGLE cASE	केस उलटें
 	This command is turned off by {owner}.	यह कमांड {owner} द्वारा बंद की गई है।
@@ -752,3 +752,197 @@
 	{organization} templates	{organization} के टेम्पलेट
 	Managed by {organization}	{organization} द्वारा प्रबंधित
 	Organization Policy	संगठन नीति
+	Diagram	आरेख
+	Decorative Text style {n}	सजावटी टेक्स्ट शैली {n}
+	Administrator	व्यवस्थापक
+	Superadmin	सुपर व्यवस्थापक
+	none	कोई नहीं
+	Signed out	साइन आउट किया गया
+	Signed in as {name}	{name} के रूप में साइन इन
+	Sign in	साइन इन करें
+	Sign in to your TuraPPT account	अपने TuraPPT खाते में साइन इन करें
+	Account settings…	खाता सेटिंग्स…
+	Sign out	साइन आउट करें
+	Signed in	साइन इन किया गया
+	Change password	पासवर्ड बदलें
+	Invites and users	आमंत्रण और उपयोगकर्ता
+	Create an invite	एक आमंत्रण बनाएँ
+	Invites	आमंत्रण
+	Users	उपयोगकर्ता
+	Accounts aren't available in the browser.	ब्राउज़र में खाते उपलब्ध नहीं हैं।
+	Fix the account server address in Preferences.	प्राथमिकताओं में खाता सर्वर का पता ठीक करें।
+	You are not signed in. TuraPPT works fully without an account.	आप साइन इन नहीं हैं। TuraPPT बिना खाते के भी पूरी तरह काम करता है।
+	New accounts on this server need an invite code from its administrator.	इस सर्वर पर नए खातों के लिए उसके व्यवस्थापक से आमंत्रण कोड चाहिए।
+	This account server isn't accepting new accounts. Ask its administrator.	यह खाता सर्वर नए खाते स्वीकार नहीं कर रहा है। इसके व्यवस्थापक से पूछें।
+	Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.	साइन आउट करने से सर्वर पर यह सत्र समाप्त हो जाता है और यह कंप्यूटर इसे भूल जाता है। आपकी प्रस्तुतियाँ जैसी हैं वैसी ही रहती हैं।
+	New accounts on this server may need an invite code. Make one for each person, or one for several, and send it to them.	इस सर्वर पर नए खातों के लिए आमंत्रण कोड की ज़रूरत हो सकती है। हर व्यक्ति के लिए एक कोड बनाएँ, या कई लोगों के लिए एक, और उन्हें भेजें।
+	This code won't be shown again. Copy it now and send it to the person you're inviting.	यह कोड फिर से नहीं दिखाया जाएगा। इसे अभी कॉपी करें और जिस व्यक्ति को आप आमंत्रित कर रहे हैं उसे भेजें।
+	Loading the invites…	आमंत्रण लोड हो रहे हैं…
+	No invites yet.	अभी तक कोई आमंत्रण नहीं।
+	Loading the users…	उपयोगकर्ता लोड हो रहे हैं…
+	Account server: {server}	खाता सर्वर: {server}
+	Waiting for the account server…	खाता सर्वर की प्रतीक्षा की जा रही है…
+	Create account	खाता बनाएँ
+	Account action	खाता कार्रवाई
+	Email	ईमेल
+	Confirm password	पासवर्ड की पुष्टि करें
+	Invite code	आमंत्रण कोड
+	Creating account…	खाता बनाया जा रहा है…
+	Signing in…	साइन इन हो रहा है…
+	Enter your password.	अपना पासवर्ड दर्ज करें।
+	Enter the invite code you were sent.	आपको भेजा गया आमंत्रण कोड दर्ज करें।
+	Role: {role}	भूमिका: {role}
+	Apps: {apps}	ऐप्स: {apps}
+	Save name	नाम सहेजें
+	Current password	मौजूदा पासवर्ड
+	New password	नया पासवर्ड
+	Confirm new password	नए पासवर्ड की पुष्टि करें
+	Invite created. Copy the code now: it won't be shown again.	आमंत्रण बनाया गया। कोड अभी कॉपी करें: यह फिर से नहीं दिखाया जाएगा।
+	Invite revoked	आमंत्रण रद्द किया गया
+	Account disabled and signed out	खाता अक्षम किया गया और साइन आउट किया गया
+	Account enabled	खाता सक्षम किया गया
+	Apps changed	ऐप्स बदले गए
+	Role changed	भूमिका बदली गई
+	Used up	पूरा उपयोग हो चुका
+	Expired	समय-सीमा समाप्त
+	Revoked	रद्द
+	Uses	उपयोग
+	Expires after (days)	इतने दिनों बाद समाप्त
+	never	कभी नहीं
+	Who the invite is for	आमंत्रण किसके लिए है
+	Create invite	आमंत्रण बनाएँ
+	Uses must be a whole number from 1 to 1000.	उपयोग 1 से 1000 तक की पूर्ण संख्या होनी चाहिए।
+	Expires after must be a whole number of days from 1 to 365, or empty.	समाप्ति के दिन 1 से 365 तक की पूर्ण संख्या होनी चाहिए, या खाली छोड़ें।
+	New invite code: {code}	नया आमंत्रण कोड: {code}
+	Copy code	कोड कॉपी करें
+	Invite code copied	आमंत्रण कोड कॉपी किया गया
+	(no label)	(कोई लेबल नहीं)
+	never expires	कभी समाप्त नहीं होगा
+	expires {date}	{date} को समाप्त
+	Invite {id}: {label}, {uses} of {max} used, {expires}, {status}	आमंत्रण {id}: {label}, {max} में से {uses} उपयोग हुए, {expires}, {status}
+	Revoke	रद्द करें
+	Refresh lists	सूचियाँ रीफ़्रेश करें
+	disabled	अक्षम
+	active	सक्रिय
+	{name} ({email}), {state}, since {date}	{name} ({email}), {state}, {date} से
+	(you)	(आप)
+	Role of {name}	{name} की भूमिका
+	{app} for {name}	{name} के लिए {app}
+	Disable	अक्षम करें
+	Can't reach the account server. Check the address and your connection, and try again.	खाता सर्वर तक नहीं पहुँच पा रहे। पता और अपना कनेक्शन जाँचें, फिर दोबारा कोशिश करें।
+	The account server didn't answer in time. Try again later.	खाता सर्वर ने समय पर जवाब नहीं दिया। बाद में दोबारा कोशिश करें।
+	The email or password is wrong.	ईमेल या पासवर्ड ग़लत है।
+	The invite code isn't valid. Check it, or ask for a new one.	आमंत्रण कोड मान्य नहीं है। इसे जाँचें, या नया कोड माँगें।
+	Your account can't use TuraPPT. Ask an administrator.	आपका खाता TuraPPT का उपयोग नहीं कर सकता। किसी व्यवस्थापक से पूछें।
+	You are not signed in, or the session has ended. Sign in again.	आप साइन इन नहीं हैं, या सत्र समाप्त हो गया है। फिर से साइन इन करें।
+	Enter a valid email address.	मान्य ईमेल पता दर्ज करें।
+	The password must be at least 8 characters.	पासवर्ड कम से कम 8 वर्णों का होना चाहिए।
+	Enter a display name.	प्रदर्शन नाम दर्ज करें।
+	The display name is too long.	प्रदर्शन नाम बहुत लंबा है।
+	The server address must start with https://	सर्वर का पता https:// से शुरू होना चाहिए
+	Enter a server address like https://accounts.example.com	https://accounts.example.com जैसा सर्वर पता दर्ज करें
+	Use https:// for an account server on another computer; plain http:// is only for this computer.	दूसरे कंप्यूटर पर खाता सर्वर के लिए https:// का उपयोग करें; सादा http:// केवल इसी कंप्यूटर के लिए है।
+	Signed out on this computer. The account server couldn't be told, so the session there ends on its own.	इस कंप्यूटर पर साइन आउट हो गया। खाता सर्वर को सूचित नहीं किया जा सका, इसलिए वहाँ का सत्र अपने आप समाप्त हो जाएगा।
+	Your password is changed. Your other sessions are signed out.	आपका पासवर्ड बदल दिया गया है। आपके अन्य सत्रों से साइन आउट कर दिया गया है।
+	You are signed in for this session only: the keychain couldn't keep the sign-in.	आप केवल इस सत्र के लिए साइन इन हैं: कीचेन साइन-इन को सहेज नहीं सका।
+	Account server	खाता सर्वर
+	https://, or http:// for this computer only. Empty: the server on this computer.	https://, या केवल इसी कंप्यूटर के लिए http://। खाली: इस कंप्यूटर पर चल रहा सर्वर।
+	Delete Row	पंक्ति हटाएँ
+	Delete Series	श्रृंखला हटाएँ
+	Chart Layouts	चार्ट लेआउट
+	Add Chart Element	चार्ट तत्व जोड़ें
+	Axes	अक्ष
+	Axis Titles	अक्ष शीर्षक
+	Primary Horizontal	प्राथमिक क्षैतिज
+	Primary Vertical	प्राथमिक लंबवत
+	Chart Title	चार्ट शीर्षक
+	Above Chart	चार्ट के ऊपर
+	Data Labels	डेटा लेबल
+	Data Table	डेटा तालिका
+	With Legend Keys	लेजेंड कुंजियों के साथ
+	No Legend Keys	लेजेंड कुंजियों के बिना
+	Primary Major Horizontal	प्राथमिक मुख्य क्षैतिज
+	Primary Minor Horizontal	प्राथमिक गौण क्षैतिज
+	Legend	लेजेंड
+	Trendline	ट्रेंडलाइन
+	Exponential	घातांकीय
+	Linear Forecast	रैखिक पूर्वानुमान
+	Moving Average	चल औसत
+	Chart Data Sheet	चार्ट डेटा शीट
+	Edit Chart Data Cell	चार्ट डेटा सेल संपादित करें
+	Insert Chart Category	चार्ट श्रेणी प्रविष्ट करें
+	Delete Chart Category	चार्ट श्रेणी हटाएँ
+	Insert Chart Series	चार्ट श्रृंखला प्रविष्ट करें
+	Delete Chart Series	चार्ट श्रृंखला हटाएँ
+	Shape Options	आकृति विकल्प
+	Format pane options	फ़ॉर्मेट फलक विकल्प
+	Text Fill & Outline	टेक्स्ट फ़िल और आउटलाइन
+	Gradient line	ग्रेडिएंट रेखा
+	Line transparency	रेखा पारदर्शिता
+	Line gradient	रेखा ग्रेडिएंट
+	Begin arrow width	आरंभ तीर की चौड़ाई
+	Begin arrow length	आरंभ तीर की लंबाई
+	End arrow width	अंत तीर की चौड़ाई
+	End arrow length	अंत तीर की लंबाई
+	Narrow	संकरा
+	Wide	चौड़ा
+	Short	छोटा
+	Long	लंबा
+	Text direction	टेक्स्ट दिशा
+	Rotate all text 90°	सारा टेक्स्ट 90° घुमाएँ
+	Rotate all text 270°	सारा टेक्स्ट 270° घुमाएँ
+	Text fill type	टेक्स्ट फ़िल प्रकार
+	Text gradient	टेक्स्ट ग्रेडिएंट
+	Text outline type	टेक्स्ट आउटलाइन प्रकार
+	Outline transparency	आउटलाइन पारदर्शिता
+	Text shadow	टेक्स्ट छाया
+	No shadow	कोई छाया नहीं
+	Outer shadow	बाहरी छाया
+	Reflection, soft edges and 3-D on text are not drawn yet.	टेक्स्ट पर प्रतिबिंब, मुलायम किनारे और 3-D अभी नहीं बनाए जाते।
+	Pure Black and White	शुद्ध काला और सफ़ेद
+	Print Comments	टिप्पणियाँ प्रिंट करें
+	A page of each slide's comments follows the slide	हर स्लाइड के बाद उसकी टिप्पणियों का एक पेज आता है
+	Scale to Fit Paper	कागज़ के अनुसार स्केल करें
+	Full-page slides fill the chosen paper instead of a page the slide's own size	पूरे पेज वाली स्लाइड, स्लाइड के अपने आकार के पेज के बजाय चुने गए कागज़ को भरती हैं
+	High Quality	उच्च गुणवत्ता
+	Shadows, glows and soft edges at 300 dpi	छाया, ग्लो और मुलायम किनारे 300 dpi पर
+	Theme Variants	थीम वेरिएंट
+	Variant {n}	वेरिएंट {n}
+	No Layouts	कोई लेआउट नहीं
+	New Slide with Layout	लेआउट के साथ नई स्लाइड
+	Slide Layout	स्लाइड लेआउट
+	Shape Style	आकृति शैली
+	Quick Style {n}	क्विक शैली {n}
+	Picture Style	चित्र शैली
+	No Picture Style	कोई चित्र शैली नहीं
+	Sequence	अनुक्रम
+	Spokes	तीलियाँ
+	Quarter Spin	चौथाई घुमाव
+	Half Spin	आधा घुमाव
+	Full Spin	पूरा घुमाव
+	Two Spins	दो घुमाव
+	Smaller	और छोटा
+	Larger	और बड़ा
+	Huge	बहुत बड़ा
+	25%	25%
+	50%	50%
+	75%	75%
+	100%	100%
+	Accent 1	एक्सेंट 1
+	Accent 2	एक्सेंट 2
+	Accent 3	एक्सेंट 3
+	Accent 4	एक्सेंट 4
+	Accent 5	एक्सेंट 5
+	Accent 6	एक्सेंट 6
+	Dark Red	गहरा लाल
+	Light Green	हल्का हरा
+	Dark Blue	गहरा नीला
+	Subtle	सूक्ष्म
+	Moderate	मध्यम
+	Exciting	रोमांचक
+	Lines & Curves	रेखाएँ और वक्र
+	Entrance	प्रवेश
+	Emphasis	ज़ोर
+	Motion Paths	गति पथ
+	As One Object	एक ऑब्जेक्ट के रूप में
+	By Paragraph	अनुच्छेद के अनुसार

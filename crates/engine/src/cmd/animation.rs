@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Effect Options",
             ["Animations", "Animation"],
             None,
-            "{option?, textBuild?: asOne|byParagraph|byWord|byLetter, path?: [[x,y],…] or OOXML string, closed?: bool, index?}",
+            "{option?, textBuild?: asOne|byParagraph|byWord|byLetter, amount?: number (Spin degrees, Grow/Shrink scale where 1.5 is 150%, Transparency 0–1), color?: #RRGGBB|accent1… (Fill, Line, Font, Object and Brush Color, Color Pulse, Grow With Color), path?: [[x,y],…] or OOXML string, closed?: bool, index?}",
             has_slide,
             options
         ),
@@ -165,6 +165,9 @@ fn build(p: &Value, slide: (f64, f64)) -> Result<Animation> {
     if a.effect == "growShrink" {
         a.amount = Some(1.5);
     }
+    if a.effect == "transparency" {
+        a.amount = Some(0.5);
+    }
     Ok(a)
 }
 
@@ -269,8 +272,8 @@ pub fn default_path(effect: &str, option: &str) -> String {
     };
     match effect {
         "arcs" => format!("M 0 0 C {} {} {} {} {dx} {dy} E", dx * 0.1 + dy * 0.5, dy * 0.1 - dx * 0.5, dx * 0.9 + dy * 0.5, dy * 0.9 - dx * 0.5),
-        "turns" => format!("M 0 0 L {} {} C {} {} {dx} {} {dx} {dy} E", dx * 0.5, dy * 0.5, dx, dy * 0.5, dy * 0.75),
-        "shapes" => "M 0 0 C 0.1 0 0.1 0.15 0 0.15 C -0.1 0.15 -0.1 0 0 0 Z E".into(),
+        // Turns and Shapes take their option's own path (Turn Up Right, a hexagon…).
+        "turns" | "shapes" => turappt_model::anim::option_path(effect, option).unwrap_or_default(),
         "loops" => "M 0 0 C 0.1 -0.1 0.2 0.1 0.1 0.1 C 0 0.1 0.1 -0.1 0.25 0 E".into(),
         other => turappt_model::anim::preset_path(other).unwrap_or_else(|| format!("M 0 0 L {dx} {dy} E")),
     }
@@ -447,9 +450,32 @@ fn options(s: &mut Session, p: &Value) -> Result<Value> {
         _ => TextBuild::AsOne,
     });
     let path = path_param(p, slide_extent(s)?)?;
+    let amount = match p.get("amount") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad("animation.options", "`amount` must be a number"))?),
+    };
+    let color = match p.get("color") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(super::color_value(v).ok_or_else(|| bad("animation.options", "`color` is not a colour"))?),
+    };
     each_target(s, p, |a| {
         if let (Some(path), AnimClass::Path) = (&path, a.class) {
             a.path = Some(path.clone());
+        }
+        // Spin degrees, Grow/Shrink size and transparency, each kept in its own range; an
+        // effect without an amount ignores it.
+        if let Some(v) = amount {
+            match a.effect.as_str() {
+                "spin" => a.amount = Some(v.clamp(-36_000.0, 36_000.0)),
+                "growShrink" => a.amount = Some(v.clamp(0.01, 100.0)),
+                "transparency" => a.amount = Some(v.clamp(0.0, 1.0)),
+                _ => {}
+            }
+        }
+        if let Some(c) = &color
+            && turappt_model::anim::animation_takes_color(&a.effect)
+        {
+            a.color = Some(c.clone());
         }
         if let Some(o) = &option {
             // Each target takes the option in its own effect's terms; one it has no such
@@ -822,6 +848,58 @@ mod tests {
         assert_eq!(path_of(&mut s).as_deref(), Some("M 0 0 L 0.25 0 L 0.25 0.25 Z E"));
         s.execute("animation.set", &json!({"effect": "customPath", "ids": [id]})).unwrap();
         assert_eq!(path_of(&mut s).as_deref(), Some("M 0 0 L 0 0.25 E"));
+    }
+
+    #[test]
+    fn animation_params_docs_name_their_keys() {
+        for c in specs() {
+            let keys = crate::cmd::param_keys(c.params);
+            assert!(keys.is_ok(), "{}: {keys:?}", c.id);
+        }
+        let options = specs().into_iter().find(|c| c.id == "animation.options").unwrap();
+        let keys = crate::cmd::param_keys(options.params).unwrap();
+        assert!(keys.contains(&"amount") && keys.contains(&"color"), "{keys:?}");
+    }
+
+    /// Effect Options: Spin's turn, Grow/Shrink's size and Transparency's amount, kept in range;
+    /// a colour only on the effects that take one.
+    #[test]
+    fn effect_options_set_amounts_and_colours() {
+        let mut s = Session::with_new();
+        let id = shape(&mut s);
+        let last = |s: &mut Session| s.execute("animation.get", &json!({})).unwrap().as_array().unwrap().last().cloned().unwrap();
+        s.execute("animation.set", &json!({"effect": "spin", "class": "emphasis", "ids": [id]})).unwrap();
+        s.execute("animation.options", &json!({"amount": 90})).unwrap();
+        assert_eq!(last(&mut s)["amount"], 90.0);
+        s.execute("animation.set", &json!({"effect": "growShrink", "class": "emphasis", "ids": [id]})).unwrap();
+        s.execute("animation.options", &json!({"amount": 1000})).unwrap();
+        assert_eq!(last(&mut s)["amount"], 100.0, "Grow/Shrink stays within 100 times");
+        s.execute("animation.set", &json!({"effect": "transparency", "class": "emphasis", "ids": [id]})).unwrap();
+        assert_eq!(last(&mut s)["amount"], 0.5, "Transparency starts at 50%");
+        s.execute("animation.options", &json!({"amount": 0.75})).unwrap();
+        assert_eq!(last(&mut s)["amount"], 0.75);
+        assert!(s.execute("animation.options", &json!({"amount": "lots"})).is_err());
+        s.execute("animation.set", &json!({"effect": "brushColor", "class": "emphasis", "ids": [id]})).unwrap();
+        s.execute("animation.options", &json!({"color": "#FF0000"})).unwrap();
+        assert_eq!(last(&mut s)["color"]["base"]["rgb"]["r"], 255);
+        s.execute("animation.set", &json!({"effect": "pulse", "class": "emphasis", "ids": [id]})).unwrap();
+        s.execute("animation.options", &json!({"color": "accent2"})).unwrap();
+        assert!(last(&mut s)["color"].is_null(), "Pulse takes no colour");
+        assert!(s.execute("animation.options", &json!({"color": "not a colour"})).is_err());
+    }
+
+    /// Turns and Shapes follow their option: Turn Up Right goes up first, a hexagon has six sides.
+    #[test]
+    fn turns_and_shapes_take_their_options_path() {
+        let mut s = Session::with_new();
+        let id = shape(&mut s);
+        s.execute("animation.set", &json!({"effect": "turns", "class": "path", "option": "upRight", "ids": [id]})).unwrap();
+        let p = path_of(&mut s).unwrap();
+        assert!(p.starts_with("M 0 0 L 0.0000 -0.1200"), "{p}");
+        s.execute("animation.options", &json!({"option": "down"})).unwrap();
+        assert!(path_of(&mut s).unwrap().starts_with("M 0 0 L 0.1200 0.0000"));
+        s.execute("animation.set", &json!({"effect": "shapes", "class": "path", "option": "hexagon", "ids": [id]})).unwrap();
+        assert_eq!(path_of(&mut s).unwrap().matches(" L ").count(), 6);
     }
 
     #[test]

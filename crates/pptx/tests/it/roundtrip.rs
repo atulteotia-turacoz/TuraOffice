@@ -876,6 +876,15 @@ fn charts_round_trip() {
             let (mut a, mut b) = (a.clone(), b.clone());
             a.raw = None;
             b.raw = None;
+            // The workbook a new chart is saved with comes back each time, under the fresh
+            // name the writer gives a kept part.
+            let bytes = |c: &turappt_model::Chart| c.kept.parts.iter().map(|p| p.bytes.clone()).collect::<Vec<_>>();
+            assert_eq!(bytes(&a), bytes(&b), "{}", sa.name);
+            if !matches!(a.kind, ChartType::Bubble) && !a.kind.is_chartex() {
+                assert!(a.kept.parts.iter().any(|p| p.name.ends_with(".xlsx")), "{} has a workbook", sa.name);
+            }
+            a.kept = Default::default();
+            b.kept = Default::default();
             assert_eq!(a, b);
         }
     }

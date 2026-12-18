@@ -311,51 +311,224 @@ fn fly_from(option: &str) -> (&'static str, &'static str) {
     (x, y)
 }
 
+/// The entrance an exit effect mirrors (an entrance id maps to itself).
+fn entrance_of(effect: &str) -> &str {
+    match effect {
+        "disappear" => "appear",
+        "fadeOut" => "fade",
+        "flyOut" => "fly",
+        "floatOut" => "float",
+        "splitOut" => "split",
+        "wipeOut" => "wipe",
+        "shapeOut" => "shape",
+        "wheelOut" => "wheel",
+        "randomBarsOut" => "randomBars",
+        "shrinkTurn" => "grow",
+        "zoomOut" => "zoom",
+        "swivelOut" => "swivel",
+        "bounceOut" => "bounce",
+        "dissolveOut" => "dissolve",
+        "blindsOut" => "blinds",
+        "boxOut" => "box",
+        "checkerboardOut" => "checkerboard",
+        "diamondOut" => "diamond",
+        "peekOut" => "peek",
+        "stripsOut" => "strips",
+        "sinkDown" => "rise",
+        "spinnerOut" => "spinner",
+        "contract" => "expand",
+        "plusOut" => "plus",
+        "wedgeOut" => "wedge",
+        "basicZoomOut" => "basicZoom",
+        "centerRevolveOut" => "centerRevolve",
+        "collapse" => "compress",
+        "stretchy" => "stretch",
+        "basicSwivelOut" => "basicSwivel",
+        "boomerangOut" => "boomerang",
+        "creditsOut" => "credits",
+        "curveDown" => "curveUp",
+        "flipOut" => "flip",
+        "floatEffectOut" => "floatEffect",
+        "pinwheelOut" => "pinwheel",
+        "spiralOut" => "spiralIn",
+        "whipOut" => "whip",
+        other => other,
+    }
+}
+
+/// An `p:anim` over `attr` through keyframes (time in 1/1000 %, value formula).
+fn anim_keys(w: &mut Writer, ids: &mut Ids, e: &Eff, dur: u32, attr: &str, keys: &[(u32, String)]) {
+    w.tag("p:anim").attr("calcmode", "lin").attr("valueType", "num").open();
+    cbhvr(w, ids, e, dur, None, &[attr], Some("base"));
+    w.open("p:tavLst", &[]);
+    for (tm, v) in keys {
+        w.tag("p:tav").attr("tm", *tm).open();
+        w.open("p:val", &[]);
+        w.tag("p:strVal").attr("val", v).empty();
+        w.close();
+        w.close();
+    }
+    w.close();
+    w.close();
+}
+
+/// `n + 1` evenly spaced keyframes of `f` over progress 0..=1, reversed in time for an exit.
+fn sampled(n: u32, out: bool, f: impl Fn(f64) -> String) -> Vec<(u32, String)> {
+    (0..=n)
+        .map(|k| {
+            let p = f64::from(k) / f64::from(n.max(1));
+            (k * 100_000 / n.max(1), f(if out { 1.0 - p } else { p }))
+        })
+        .collect()
+}
+
+/// The behaviours of an entrance (`out` false) or of the exit that plays it backwards: the
+/// properties PowerPoint animates for the effect (`ppt_x`, `ppt_y`, `ppt_w`, `ppt_h`,
+/// `style.rotation`) and its fade or reveal filter.
+fn enter_or_leave(w: &mut Writer, ids: &mut Ids, e: &Eff, dur: u32, effect: &str, option: &str, out: bool) {
+    // A property from `from` to its own value, or back for an exit.
+    let prop = |w: &mut Writer, ids: &mut Ids, attr: &str, from: &str, to: &str| {
+        if out { anim_prop(w, ids, e, dur, attr, to, from) } else { anim_prop(w, ids, e, dur, attr, from, to) }
+    };
+    let fade = |w: &mut Writer, ids: &mut Ids| anim_effect(w, ids, e, dur, "fade", out);
+    let n = |v: f64| format!("{v:.4}");
+    match effect {
+        "appear" => {}
+        "fly" => {
+            let (fx, fy) = fly_from(option);
+            prop(w, ids, "ppt_x", fx, "#ppt_x");
+            prop(w, ids, "ppt_y", fy, "#ppt_y");
+        }
+        "zoom" | "grow" | "expand" | "spinner" => {
+            prop(w, ids, "ppt_w", "0", "#ppt_w");
+            prop(w, ids, "ppt_h", "0", "#ppt_h");
+            fade(w, ids);
+        }
+        "float" | "rise" if out => {
+            // Float Up leaves upward, Float Down and Sink Down downward.
+            let to = if effect == "rise" || option == "d" { "#ppt_y+.1" } else { "#ppt_y-.1" };
+            anim_prop(w, ids, e, dur, "ppt_y", "#ppt_y", to);
+            fade(w, ids);
+        }
+        "float" | "rise" => {
+            prop(w, ids, "ppt_y", if option == "d" { "#ppt_y-.1" } else { "#ppt_y+.1" }, "#ppt_y");
+            fade(w, ids);
+        }
+        "plus" => anim_effect(w, ids, e, dur, if option == "out" { "plus(out)" } else { "plus(in)" }, out),
+        "wedge" => anim_effect(w, ids, e, dur, "wedge", out),
+        "basicZoom" => {
+            let (from, y) = match option {
+                "out" => ("#ppt_w*4", None),
+                "inSlightly" => ("#ppt_w*0.7", None),
+                "outSlightly" => ("#ppt_w*1.3", None),
+                "inCenter" => ("0", Some("0.5")),
+                "outBottom" => ("#ppt_w*4", Some("1+#ppt_h*2")),
+                _ => ("0", None),
+            };
+            let from_h = from.replace("ppt_w", "ppt_h");
+            prop(w, ids, "ppt_w", from, "#ppt_w");
+            prop(w, ids, "ppt_h", &from_h, "#ppt_h");
+            if option == "inCenter" {
+                prop(w, ids, "ppt_x", "0.5", "#ppt_x");
+            }
+            if let Some(y) = y {
+                prop(w, ids, "ppt_y", y, "#ppt_y");
+            }
+        }
+        "centerRevolve" => {
+            // Round a point below the shape into place.
+            let keys_x = sampled(8, out, |p| format!("#ppt_x+{}*#ppt_w", n(-0.6 * (std::f64::consts::PI * (1.0 - p)).sin())));
+            let keys_y = sampled(8, out, |p| format!("#ppt_y+{}*#ppt_h", n(0.6 * (1.0 - (std::f64::consts::PI * (1.0 - p)).cos()))));
+            anim_keys(w, ids, e, dur, "ppt_x", &keys_x);
+            anim_keys(w, ids, e, dur, "ppt_y", &keys_y);
+            fade(w, ids);
+        }
+        "compress" => {
+            prop(w, ids, "ppt_w", "#ppt_w*2", "#ppt_w");
+            fade(w, ids);
+        }
+        "stretch" => match option {
+            "t" | "b" => {
+                prop(w, ids, "ppt_h", "0", "#ppt_h");
+                prop(w, ids, "ppt_y", if option == "t" { "#ppt_y-#ppt_h/2" } else { "#ppt_y+#ppt_h/2" }, "#ppt_y");
+            }
+            "l" | "r" => {
+                prop(w, ids, "ppt_w", "0", "#ppt_w");
+                prop(w, ids, "ppt_x", if option == "l" { "#ppt_x-#ppt_w/2" } else { "#ppt_x+#ppt_w/2" }, "#ppt_x");
+            }
+            _ => prop(w, ids, "ppt_w", "0", "#ppt_w"),
+        },
+        "basicSwivel" => {
+            let attr = if option == "vert" { "ppt_h" } else { "ppt_w" };
+            let keys = sampled(10, out, |p| format!("{}*#{attr}", n((2.5 * std::f64::consts::PI * (1.0 - p)).cos())));
+            anim_keys(w, ids, e, dur, attr, &keys);
+        }
+        "boomerang" => {
+            prop(w, ids, "style.rotation", "-90", "0");
+            prop(w, ids, "ppt_w", "0", "#ppt_w");
+            let keys_x = sampled(8, out, |p| format!("#ppt_x+{}", n(0.3 * (1.0 - p) * (std::f64::consts::PI * p / 2.0).cos())));
+            let keys_y = sampled(8, out, |p| format!("#ppt_y-{}", n(0.1 * (std::f64::consts::PI * p).sin())));
+            anim_keys(w, ids, e, dur, "ppt_x", &keys_x);
+            anim_keys(w, ids, e, dur, "ppt_y", &keys_y);
+            fade(w, ids);
+        }
+        "credits" if out => anim_prop(w, ids, e, dur, "ppt_y", "#ppt_y", "0-#ppt_h/2"),
+        "credits" => prop(w, ids, "ppt_y", "1+#ppt_h/2", "#ppt_y"),
+        "curveUp" => {
+            prop(w, ids, "ppt_w", "#ppt_w*1.5", "#ppt_w");
+            prop(w, ids, "ppt_h", "#ppt_h*1.5", "#ppt_h");
+            let keys_x = sampled(8, out, |p| format!("#ppt_x-{}", n(0.15 * (1.0 - p))));
+            let keys_y = sampled(8, out, |p| format!("#ppt_y+{}", n(0.2 * (1.0 - p) * (1.0 - p))));
+            anim_keys(w, ids, e, dur, "ppt_x", &keys_x);
+            anim_keys(w, ids, e, dur, "ppt_y", &keys_y);
+            fade(w, ids);
+        }
+        "flip" => {
+            let keys = sampled(8, out, |p| format!("{}*#ppt_h", n((std::f64::consts::PI * (1.0 - p)).cos())));
+            anim_keys(w, ids, e, dur, "ppt_h", &keys);
+            fade(w, ids);
+        }
+        "floatEffect" => {
+            prop(w, ids, "ppt_y", "#ppt_y+.15", "#ppt_y");
+            prop(w, ids, "style.rotation", "-15", "0");
+            fade(w, ids);
+        }
+        "pinwheel" => {
+            prop(w, ids, "style.rotation", "720", "0");
+            prop(w, ids, "ppt_w", "0", "#ppt_w");
+            prop(w, ids, "ppt_h", "0", "#ppt_h");
+            fade(w, ids);
+        }
+        "spiralIn" => {
+            let r = |p: f64| 0.6 * (1.0 - p);
+            let a = |p: f64| 2.5 * std::f64::consts::PI * (1.0 - p);
+            let keys_x = sampled(16, out, |p| format!("#ppt_x+{}", n(r(p) * a(p).cos())));
+            let keys_y = sampled(16, out, |p| format!("#ppt_y-{}", n(r(p) * a(p).sin())));
+            anim_keys(w, ids, e, dur, "ppt_x", &keys_x);
+            anim_keys(w, ids, e, dur, "ppt_y", &keys_y);
+            prop(w, ids, "ppt_w", "0", "#ppt_w");
+            prop(w, ids, "ppt_h", "0", "#ppt_h");
+        }
+        "whip" => {
+            let keys_x = sampled(8, out, |p| format!("#ppt_x+{}", n(0.6 * (1.0 - p) * (1.0 - p) - 0.05 * (std::f64::consts::PI * p).sin())));
+            anim_keys(w, ids, e, dur, "ppt_x", &keys_x);
+            prop(w, ids, "ppt_w", "#ppt_w*0.3", "#ppt_w");
+            fade(w, ids);
+        }
+        other => anim_effect(w, ids, e, dur, filter_for(other, option), out),
+    }
+}
+
 fn behaviors(w: &mut Writer, x: &mut Exp, ids: &mut Ids, e: &Eff) {
     let a = e.a;
     let dur = a.duration_ms.clamp(1, 3_600_000);
     match a.class {
         AnimClass::Entrance => {
             set_vis(w, ids, e, 0, true);
-            match a.effect.as_str() {
-                "appear" => {}
-                "fly" => {
-                    let (fx, fy) = fly_from(&a.option);
-                    anim_prop(w, ids, e, dur, "ppt_x", fx, "#ppt_x");
-                    anim_prop(w, ids, e, dur, "ppt_y", fy, "#ppt_y");
-                }
-                "zoom" | "grow" | "expand" | "spinner" => {
-                    anim_prop(w, ids, e, dur, "ppt_w", "0", "#ppt_w");
-                    anim_prop(w, ids, e, dur, "ppt_h", "0", "#ppt_h");
-                    anim_effect(w, ids, e, dur, "fade", false);
-                }
-                "float" | "rise" => {
-                    anim_prop(w, ids, e, dur, "ppt_y", if a.option == "d" { "#ppt_y-.1" } else { "#ppt_y+.1" }, "#ppt_y");
-                    anim_effect(w, ids, e, dur, "fade", false);
-                }
-                other => anim_effect(w, ids, e, dur, filter_for(other, &a.option), false),
-            }
+            enter_or_leave(w, ids, e, dur, entrance_of(&a.effect), &a.option, false);
         }
         AnimClass::Exit => {
-            match a.effect.as_str() {
-                "disappear" => {}
-                "flyOut" => {
-                    let (fx, fy) = fly_from(&a.option);
-                    anim_prop(w, ids, e, dur, "ppt_x", "#ppt_x", fx);
-                    anim_prop(w, ids, e, dur, "ppt_y", "#ppt_y", fy);
-                }
-                "floatOut" | "sinkDown" => {
-                    let to = if a.effect == "sinkDown" || a.option == "d" { "#ppt_y+.1" } else { "#ppt_y-.1" };
-                    anim_prop(w, ids, e, dur, "ppt_y", "#ppt_y", to);
-                    anim_effect(w, ids, e, dur, "fade", true);
-                }
-                "zoomOut" | "shrinkTurn" | "spinnerOut" | "contract" => {
-                    anim_prop(w, ids, e, dur, "ppt_w", "#ppt_w", "0");
-                    anim_prop(w, ids, e, dur, "ppt_h", "#ppt_h", "0");
-                    anim_effect(w, ids, e, dur, "fade", true);
-                }
-                other => anim_effect(w, ids, e, dur, filter_for(other, &a.option), true),
-            }
+            enter_or_leave(w, ids, e, dur, entrance_of(&a.effect), &a.option, true);
             set_vis(w, ids, e, if a.effect == "disappear" { 0 } else { dur.saturating_sub(1) }, false);
         }
         AnimClass::Emphasis => match a.effect.as_str() {
@@ -406,9 +579,64 @@ fn behaviors(w: &mut Writer, x: &mut Exp, ids: &mut Ids, e: &Eff) {
                     w.close();
                 }
             }
-            "fillColor" | "objectColor" | "fontColor" | "lineColor" | "complementaryColor" | "lighten" => {
+            // A hue turn of text, fill and line colour: a third of the wheel, or half of it.
+            "complementaryColor2" | "contrastingColor" => {
+                let h = if a.effect == "contrastingColor" { 10_800_000 } else { 7_200_000 };
+                for attr in ["style.color", "fillcolor", "stroke.color"] {
+                    w.tag("p:animClr").attr("clrSpc", "hsl").attr("dir", "cw").open();
+                    cbhvr(w, ids, e, dur, None, &[attr], None);
+                    w.open("p:by", &[]);
+                    w.tag("p:hsl").attr("h", h).attr("s", 0).attr("l", 0).empty();
+                    w.close();
+                    w.close();
+                }
+            }
+            // Hidden for the effect's length, then shown again.
+            "blink" => {
+                w.open("p:set", &[]);
+                w.tag("p:cBhvr").open();
+                w.tag("p:cTn").attr("id", ids.next()).attr("dur", dur.max(1)).attr("fill", "remove").empty();
+                tgt(w, e.spid, e.paragraph);
+                w.open("p:attrNameLst", &[]);
+                w.leaf("p:attrName", &[], "style.visibility");
+                w.close();
+                w.close();
+                w.open("p:to", &[]);
+                w.tag("p:strVal").attr("val", "hidden").empty();
+                w.close();
+                w.close();
+            }
+            "boldReveal" => {
+                w.open("p:set", &[]);
+                cbhvr(w, ids, e, dur, None, &["style.fontWeight"], None);
+                w.open("p:to", &[]);
+                w.tag("p:strVal").attr("val", "bold").empty();
+                w.close();
+                w.close();
+            }
+            // Grows a little and back while the text takes the colour; Shimmer swells and narrows.
+            "growWithColor" | "shimmer" => {
+                let (sx, sy) = if a.effect == "shimmer" { (105_000, 95_000) } else { (110_000, 110_000) };
+                w.open("p:animScale", &[]);
+                w.tag("p:cBhvr").open();
+                w.tag("p:cTn").attr("id", ids.next()).attr("dur", (dur / 2).max(1)).attr("autoRev", "1").attr("fill", "hold").empty();
+                tgt(w, e.spid, e.paragraph);
+                w.close();
+                w.tag("p:by").attr("x", sx).attr("y", sy).empty();
+                w.close();
+                if a.effect == "growWithColor" {
+                    let c = a.color.clone().unwrap_or(crate::ColorRef::scheme(craft_drawingml::color::SchemeSlot::Accent2));
+                    w.tag("p:animClr").attr("clrSpc", "rgb").attr("dir", "cw").open();
+                    cbhvr(w, ids, e, dur, None, &["style.color"], None);
+                    w.open("p:to", &[]);
+                    dml::color(w, &c);
+                    w.close();
+                    w.close();
+                }
+            }
+            "fillColor" | "objectColor" | "fontColor" | "brushColor" | "lineColor" | "complementaryColor" | "lighten" => {
                 let attr = match a.effect.as_str() {
-                    "fontColor" => "style.color",
+                    "fontColor" | "brushColor" => "style.color",
                     "lineColor" => "stroke.color",
                     _ => "fillcolor",
                 };
@@ -477,7 +705,7 @@ fn effect_par(w: &mut Writer, x: &mut Exp, ids: &mut Ids, e: &Eff, first_in_clic
     };
     let _ = first_in_click;
     let preset = crate::maps::preset_for(a);
-    let sub = if preset == 47 {
+    let sub = if crate::maps::variant_for_preset(a.class, preset).is_some_and(|v| v.0 == a.effect) {
         0
     } else {
         crate::maps::subtype_from_option(&a.effect, &a.option).or(a.preset_subtype.filter(|_| a.preset_id == Some(preset))).unwrap_or(0)

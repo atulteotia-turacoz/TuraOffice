@@ -15,6 +15,8 @@ pub struct ShapeState {
     pub tint: Option<Rgba>,
     /// Fraction by which to reduce the saturation of the text colours.
     pub text_desaturation: f64,
+    /// A reveal shape of an entrance or exit (circle, plus, wedge, blinds…) inside `clip`.
+    pub mask: Option<turappt_anim::Mask>,
     /// Per-paragraph states of by-paragraph text builds (paragraph index, state).
     pub paras: Vec<(usize, ParaState)>,
 }
@@ -30,6 +32,7 @@ impl Default for ShapeState {
             clip: None,
             tint: None,
             text_desaturation: 0.0,
+            mask: None,
             paras: vec![],
         }
     }
@@ -46,6 +49,7 @@ impl From<turappt_anim::AnimState> for ShapeState {
             clip: state.clip,
             tint: state.tint,
             text_desaturation: state.text_desaturation,
+            mask: state.mask,
             paras: Vec::new(),
         }
     }

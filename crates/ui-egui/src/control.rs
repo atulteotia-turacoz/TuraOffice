@@ -796,7 +796,7 @@ struct BackstageEdit {
     print_range: Option<String>,
     print_printer: Option<String>,
     print_sides: Option<&'static str>,
-    print_grayscale: Option<bool>,
+    print_color: Option<&'static str>,
 }
 
 fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
@@ -820,11 +820,13 @@ fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
                 )
             }
             "printColor" => {
-                edit.print_grayscale = Some(match text {
-                    "color" => false,
-                    "grayscale" => true,
-                    _ => return Err(format!("unknown print color `{text}`: color or grayscale")),
-                })
+                edit.print_color = Some(
+                    crate::backstage::print::COLORS
+                        .iter()
+                        .find(|row| row.0 == text)
+                        .map(|row| row.0)
+                        .ok_or_else(|| format!("unknown print color `{text}`: color, grayscale or bw"))?,
+                )
             }
             "exportTask" => {
                 edit.export = Some(match text {
@@ -943,8 +945,8 @@ fn set_state_hooks(app: &mut SlideApp, params: &Value) -> Result<(), String> {
             if let Some(sides) = edit.print_sides {
                 backstage.print_sides = sides;
             }
-            if let Some(grayscale) = edit.print_grayscale {
-                backstage.print_grayscale = grayscale;
+            if let Some(color) = edit.print_color {
+                backstage.print_color = color;
             }
         }
     }

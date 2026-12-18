@@ -742,6 +742,37 @@ fn print_slides_follow_the_settings() {
     assert_eq!(print_params(&bs, &[1])["layout"], "outline");
 }
 
+/// Pure Black and White, Print Comments, Scale to Fit Paper and High Quality reach the print job,
+/// and the page and its paper follow Scale to Fit Paper.
+#[test]
+fn print_colour_comments_scale_to_fit_and_quality_reach_the_job() {
+    let mut h = new_app();
+    h.state_mut().run("comment.add", json!({"text": "Check the figures"})).unwrap();
+    h.state_mut().open_backstage(Page::Print);
+    h.run_steps(3);
+    select_option(&mut h, "Color", "Pure Black and White");
+    for label in ["Print Comments", "Scale to Fit Paper", "High Quality"] {
+        h.get_by_role_and_label(Role::Group, "File view").get_by_role_and_label(Role::CheckBox, label).click();
+        h.run_steps(2);
+    }
+    let doc = h.state().session.active().unwrap().doc.clone();
+    let bs = h.state().backstage.as_ref().unwrap();
+    assert_eq!(bs.print_color, "bw");
+    let p = print_params(bs, &[0]);
+    assert_eq!((p["blackAndWhite"].clone(), p["grayscale"].clone()), (json!(true), json!(false)));
+    assert_eq!((p["comments"].clone(), p["scaleToFit"].clone(), p["highQuality"].clone()), (json!(true), json!(true), json!(true)));
+    assert_eq!(print_page_size(bs, &doc), (612.0, 792.0), "scaled to fit: full-page slides print on the paper");
+    // The engine makes the slide page and its comment page.
+    let mut dry = p.clone();
+    dry["dryRun"] = json!(true);
+    let r = h.state_mut().session.execute("file.print", &dry).unwrap();
+    assert_eq!(r["pages"], 2, "the slide and a page of its comment");
+    // The preview pages through the comment page too.
+    h.state_mut().backstage.as_mut().unwrap().preview_page = 1;
+    h.run_steps(2);
+    assert_eq!(h.state().backstage.as_ref().unwrap().preview_page, 1, "page 2 is the comments");
+}
+
 #[test]
 fn printer_params_carry_the_job_settings_and_run_as_file_print() {
     let mut bs = Backstage::new(Page::Print, (1, Some(0)));
@@ -752,7 +783,7 @@ fn printer_params_carry_the_job_settings_and_run_as_file_print() {
     bs.print_copies = 4000;
     bs.print_collate = false;
     bs.print_sides = "short";
-    bs.print_grayscale = true;
+    bs.print_color = "grayscale";
     bs.print_layout = "h2";
     let p = printer_params(&bs, &[0, 1, 2]);
     assert_eq!(p["printer"], "Office");
@@ -787,7 +818,7 @@ fn direct_printing_offers_the_printers_and_keeps_the_pdf_viewer_as_a_choice() {
     select_option(&mut h, "Color", "Grayscale");
     select_option(&mut h, "Sides", "Print on Both Sides (Flip on Long Edge)");
     let bs = h.state().backstage.as_ref().unwrap();
-    assert!(bs.print_grayscale);
+    assert_eq!(bs.print_color, "grayscale");
     assert_eq!(bs.print_sides, "long");
     // Back to the PDF viewer: Print opens the PDF, as without direct printing.
     select_option(&mut h, "Printer", "Open as PDF to Print");

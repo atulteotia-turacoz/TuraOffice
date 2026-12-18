@@ -324,10 +324,60 @@ const SUBTYPES: &[(&str, &[(&str, u32)])] = &[
         &[("circleIn", 16), ("circleOut", 32), ("boxIn", 16), ("boxOut", 32), ("diamondIn", 16), ("diamondOut", 32), ("plusIn", 16), ("plusOut", 32)],
     ),
     ("shapeOut", INOUT_SHAPE),
-    ("lines", &[("down", 4), ("up", 1), ("right", 2), ("left", 8)]),
-    ("arcs", &[("down", 4), ("up", 1), ("right", 2), ("left", 8)]),
-    ("turns", &[("down", 4), ("up", 1), ("right", 2), ("left", 8)]),
+    ("plus", INOUT),
+    ("plusOut", INOUT),
+    ("basicZoom", BASIC_ZOOM),
+    ("basicZoomOut", BASIC_ZOOM),
+    ("stretch", STRETCH),
+    ("stretchy", STRETCH),
+    ("basicSwivel", HV),
+    ("basicSwivelOut", HV),
 ];
+const BASIC_ZOOM: &[(&str, u32)] = &[("in", 16), ("out", 32), ("inCenter", 528), ("outBottom", 36), ("inSlightly", 272), ("outSlightly", 288)];
+const STRETCH: &[(&str, u32)] = &[("across", 10), ("b", 4), ("l", 8), ("t", 1), ("r", 2)];
+
+/// Effects PowerPoint writes as a preset of their own for each option (subtype 0): Float Down,
+/// and every Lines, Arcs, Turns and Shapes motion path.
+const PRESET_VARIANTS: &[(&str, AnimClass, &str, u32)] = &[
+    ("float", AnimClass::Entrance, "d", 47),
+    ("floatOut", AnimClass::Exit, "d", 47),
+    ("lines", AnimClass::Path, "down", 42),
+    ("lines", AnimClass::Path, "up", 64),
+    ("lines", AnimClass::Path, "right", 63),
+    ("lines", AnimClass::Path, "left", 35),
+    ("arcs", AnimClass::Path, "down", 37),
+    ("arcs", AnimClass::Path, "up", 44),
+    ("arcs", AnimClass::Path, "right", 58),
+    ("arcs", AnimClass::Path, "left", 51),
+    ("turns", AnimClass::Path, "down", 50),
+    ("turns", AnimClass::Path, "downRight", 36),
+    ("turns", AnimClass::Path, "up", 43),
+    ("turns", AnimClass::Path, "upRight", 57),
+    ("shapes", AnimClass::Path, "circle", 1),
+    ("shapes", AnimClass::Path, "diamond", 3),
+    ("shapes", AnimClass::Path, "hexagon", 4),
+    ("shapes", AnimClass::Path, "square", 7),
+    ("shapes", AnimClass::Path, "trapezoid", 8),
+    ("shapes", AnimClass::Path, "octagon", 10),
+    ("shapes", AnimClass::Path, "triangle", 13),
+    ("shapes", AnimClass::Path, "parallelogram", 14),
+    ("shapes", AnimClass::Path, "pentagon", 15),
+];
+
+/// The effect and option of a preset PowerPoint writes per option ([`PRESET_VARIANTS`]).
+pub fn variant_for_preset(class: AnimClass, preset: u32) -> Option<(&'static str, &'static str)> {
+    PRESET_VARIANTS.iter().find(|v| v.1 == class && v.3 == preset).map(|v| (v.0, v.2))
+}
+
+/// The preset of an effect PowerPoint writes per option, for that option.
+pub fn variant_preset(effect: &str, class: AnimClass, option: &str) -> Option<u32> {
+    PRESET_VARIANTS.iter().find(|v| v.0 == effect && v.1 == class && v.2 == option).map(|v| v.3)
+}
+
+/// Is `effect` one PowerPoint writes as a preset per option?
+pub fn has_variants(effect: &str, class: AnimClass) -> bool {
+    PRESET_VARIANTS.iter().any(|v| v.0 == effect && v.1 == class)
+}
 const DIR8: &[(&str, u32)] = &[("b", 4), ("lb", 12), ("l", 8), ("lt", 9), ("t", 1), ("rt", 3), ("r", 2), ("rb", 6)];
 const DIR4: &[(&str, u32)] = &[("b", 4), ("l", 8), ("t", 1), ("r", 2)];
 const SPLIT: &[(&str, u32)] = &[("horzIn", 21), ("horzOut", 42), ("vertIn", 26), ("vertOut", 37)];
@@ -362,9 +412,16 @@ pub fn fallback_effect(class: AnimClass) -> &'static str {
 
 /// The preset id to write for an animation.
 pub fn preset_for(a: &crate::Animation) -> u32 {
-    // Float Down is PowerPoint's preset 47 (Float Up is 42).
-    if matches!(a.effect.as_str(), "float" | "floatOut") && a.option == "d" {
-        return 47;
+    // Float Down is PowerPoint's preset 47 (Float Up is 42); each Lines, Arcs, Turns and Shapes
+    // path has its own.
+    if let Some(p) = variant_preset(&a.effect, a.class, &a.option) {
+        return p;
+    }
+    if has_variants(&a.effect, a.class)
+        && let Some(p) = a.preset_id
+        && variant_for_preset(a.class, p).is_some_and(|v| v.0 == a.effect)
+    {
+        return p;
     }
     if let Some(p) = a.preset_id {
         let consistent = match effect_for_preset(a.class, p) {

@@ -39,7 +39,7 @@ use paragraph::{
     align, align_to, anchor, autofit, bullets, columns, direction, level, line_spacing, margins, numbering, paragraph, paragraph_dialog, rtl, wrap,
 };
 use ruler::{ruler, tabs};
-use text_effects::{case, text_outline, text_shadow, text_warp};
+use text_effects::{case, text_effects, text_fill, text_outline, text_shadow, text_warp};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -143,9 +143,27 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Outline",
             ["Shape Format", "Decorative Text Styles"],
             None,
-            "{color?, width?: pt} (no color = none)",
+            "{color?, width?: pt, transparency?: 0..1, none?: true} — a color outlines the text (keeping its width); {}, {color: null} or {none: true} removes the outline; width or transparency alone edit the outline the text has (a dark 1 outline when it has none)",
             has_text_or_shapes,
             text_outline
+        ),
+        cmd!(
+            "format.textFill",
+            "Text Fill",
+            ["Format Shape", "Text Fill & Outline"],
+            None,
+            "{none?: true | color? | gradient?: {stops: [[pos 0..1, color]], kind?: linear|radial|rectangular|path, angle?: deg} (as shape.fill)}",
+            has_text_or_shapes,
+            text_fill
+        ),
+        cmd!(
+            "format.textEffects",
+            "Text Effects",
+            ["Format Shape", "Text Effects"],
+            None,
+            "{shadow?: none|outer, shadowProps?: {color?, transparency?: 0..1, blur?: pt, dist?: pt, dir?: deg}, glow?: none|{color?, radius?: pt}, glowProps?: {color?, transparency?: 0..1, radius?: pt (0 removes the glow)}, reset?: true} (at least one key) — the text's outer shadow and glow; the *Props keys adjust the current effect, adding a default one when there is none",
+            has_text_or_shapes,
+            text_effects
         ),
         cmd!(
             "format.textWarp",
@@ -739,5 +757,68 @@ mod tests {
         assert!(s.execute("format.tabs", &json!({"set": [{"pos": 10.0, "align": "sparkle"}]})).is_err());
         assert!(s.execute("format.tabs", &json!({"set": "nope"})).is_err());
         assert_eq!(s.doc().unwrap().history.undo.len(), n);
+    }
+
+    #[test]
+    fn text_fill_sets_no_fill_solid_and_gradient_and_undoes() -> crate::Result<()> {
+        let mut s = shape();
+        s.execute("format.textFill", &json!({"gradient": {"stops": [[0, "#ff0000"], [1, "#0000ff"]], "angle": 0}}))?;
+        assert!(matches!(props(&s).fill, Some(Fill::Gradient(ref g)) if g.stops.len() == 2));
+        s.execute("format.textFill", &json!({"none": true}))?;
+        assert_eq!(props(&s).fill, Some(Fill::None));
+        s.execute("format.textFill", &json!({"color": "#00ff00"}))?;
+        assert!(matches!(props(&s).fill, Some(Fill::Solid { .. })));
+        s.execute("edit.undo", &json!({}))?;
+        assert_eq!(props(&s).fill, Some(Fill::None), "one undo step per change");
+        assert!(s.execute("format.textFill", &json!({})).is_err());
+        assert!(s.execute("format.textFill", &json!({"gradient": {"stops": [[0, "#ff0000"]]}})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn text_outline_edits_width_and_transparency_without_losing_its_colour() -> crate::Result<()> {
+        let mut s = shape();
+        s.execute("format.textOutline", &json!({"color": "#ff0000", "width": 2.0}))?;
+        s.execute("format.textOutline", &json!({"width": 3.0}))?;
+        let line = props(&s).outline.unwrap();
+        assert_eq!(line.width, Some(3.0));
+        assert!(matches!(&line.fill, Some(Fill::Solid { color }) if color.alpha() == 1.0));
+        s.execute("format.textOutline", &json!({"transparency": 0.5}))?;
+        let Some(Fill::Solid { color }) = props(&s).outline.unwrap().fill else { panic!("solid outline") };
+        assert!((color.alpha() - 0.5).abs() < 1e-6);
+        // A new colour keeps the width and the transparency.
+        s.execute("format.textOutline", &json!({"color": "#0000ff"}))?;
+        let line = props(&s).outline.unwrap();
+        assert_eq!(line.width, Some(3.0));
+        assert!(matches!(&line.fill, Some(Fill::Solid { color }) if (color.alpha() - 0.5).abs() < 1e-6));
+        // The ribbon's No Outline sends a null colour; the old `{}` still removes it too.
+        s.execute("format.textOutline", &json!({"color": null}))?;
+        assert!(props(&s).outline.is_none());
+        s.execute("format.textOutline", &json!({"color": "#0000ff"}))?;
+        s.execute("format.textOutline", &json!({}))?;
+        assert!(props(&s).outline.is_none());
+        assert!(s.execute("format.textOutline", &json!({"transparency": "half"})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn text_effects_set_and_adjust_the_shadow_and_glow() -> crate::Result<()> {
+        let mut s = shape();
+        s.execute("format.textEffects", &json!({"shadowProps": {"blur": 6.0, "dist": 4.0, "dir": 90.0, "transparency": 0.2}}))?;
+        let sh = props(&s).shadow.unwrap();
+        assert_eq!((sh.blur, sh.dist, sh.dir, sh.inner), (6.0, 4.0, 90.0, false));
+        assert!((sh.color.alpha() - 0.8).abs() < 1e-6);
+        s.execute("format.textEffects", &json!({"glow": {"color": "#ffcc00", "radius": 8.0}}))?;
+        assert_eq!(props(&s).glow.unwrap().radius, 8.0);
+        s.execute("format.textEffects", &json!({"glowProps": {"radius": 0.0}}))?;
+        assert!(props(&s).glow.is_none(), "a zero size removes the glow");
+        s.execute("format.textEffects", &json!({"shadow": "none"}))?;
+        assert!(props(&s).shadow.is_none());
+        s.execute("format.textEffects", &json!({"shadow": "outer", "glow": {"radius": 5.0}}))?;
+        s.execute("format.textEffects", &json!({"reset": true}))?;
+        assert!(props(&s).shadow.is_none() && props(&s).glow.is_none());
+        assert!(s.execute("format.textEffects", &json!({})).is_err());
+        assert!(s.execute("format.textEffects", &json!({"shadow": "inner"})).is_err(), "text draws no inner shadow");
+        Ok(())
     }
 }

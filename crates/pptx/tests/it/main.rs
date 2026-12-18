@@ -1,5 +1,6 @@
 mod anchor;
 mod anim_auto_reverse;
+mod anim_effects;
 mod chart_embed;
 mod comments;
 mod corpus;

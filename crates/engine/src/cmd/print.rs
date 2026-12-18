@@ -1,7 +1,8 @@
 //! Printing straight to a printer: the system's printers and a print job of the presentation.
 //!
 //! The pages are the print PDF (`file.export` with `format: pdf` and the same params: layout,
-//! slides, paper, orientation, frame, grayscale), handed to the system spooler: CUPS (`lp`) on
+//! slides, paper, orientation, frame, grayscale, Pure Black and White, comments, Scale to Fit
+//! Paper, High Quality), handed to the system spooler: CUPS (`lp`) on
 //! macOS, Linux and FreeBSD, the Windows spooler on Windows. The browser has no spooler TuraPPT can
 //! reach: there the commands say so, and the web app prints the PDF from the browser instead.
 //!
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Print",
             ["File"],
             None,
-            "{printer?: name (else the system default), copies?: 1-999 (1), collate?: bool (true), sides?: one|long|short (else the printer's default), fit?: bool (false: actual size; true: shrink sheets that are larger than the paper), dryRun?: bool (make the pages, send nothing), layout?, perPage?, slides?, includeHidden?, frame?, paper?, orientation?, grayscale?, dpi? (as file.export to PDF)} → {printer, pages, copies, message} or, with dryRun, {printer, pages, copies, command}",
+            "{printer?: name (else the system default), copies?: 1-999 (1), collate?: bool (true), sides?: one|long|short (else the printer's default), fit?: bool (false: actual size; true: shrink sheets that are larger than the paper), dryRun?: bool (make the pages, send nothing), layout?, perPage?, slides?, includeHidden?, frame?, paper?, orientation?, grayscale?, blackAndWhite?, comments?, scaleToFit?, highQuality?, dpi? (as file.export to PDF)} → {printer, pages, copies, message} or, with dryRun, {printer, pages, copies, command}",
             has_doc,
             print
         ),
@@ -53,6 +54,7 @@ struct JobParams {
     collate: bool,
     sides: Option<&'static str>,
     fit: bool,
+    /// The pages are grey (Grayscale or Pure Black and White): the printer is asked for its grey mode.
     grayscale: bool,
 }
 
@@ -78,7 +80,7 @@ fn job_params(p: &Value) -> Result<JobParams> {
         collate: bool_or(p, "collate", true),
         sides,
         fit: bool_or(p, "fit", false),
-        grayscale: bool_or(p, "grayscale", false),
+        grayscale: bool_or(p, "grayscale", false) || bool_or(p, "blackAndWhite", false),
     })
 }
 
@@ -194,6 +196,28 @@ mod tests {
         let r = s.execute("file.print", &json!({"dryRun": true, "layout": "outline"})).unwrap();
         assert_eq!(r["pages"], 1);
         assert!(r["printer"].is_null(), "no printer named: the system default");
+    }
+
+    /// Pure Black and White asks the printer for its grey mode as Grayscale does; Print Comments
+    /// adds the comment page to the job; High Quality and Scale to Fit Paper reach the PDF.
+    #[test]
+    fn black_and_white_comments_and_scale_to_fit_reach_the_job() {
+        let mut s = deck(2);
+        s.execute("comment.add", &json!({"text": "Check this"})).unwrap();
+        let plain = s.execute("file.print", &json!({"dryRun": true})).unwrap();
+        let r = s.execute("file.print", &json!({"dryRun": true, "comments": true, "blackAndWhite": true})).unwrap();
+        assert_eq!(r["pages"].as_u64(), plain["pages"].as_u64().map(|n| n + 1), "one comment page more");
+        if cfg!(unix) {
+            let command: Vec<String> = serde_json::from_value(r["command"].clone()).unwrap();
+            assert!(command.iter().any(|a| a == "print-color-mode=monochrome"), "{command:?}");
+        }
+        let doc = &s.active().unwrap().doc;
+        let o =
+            crate::cmd::file::pdf_options(&json!({"scaleToFit": true, "paper": "a4", "orientation": "landscape", "highQuality": true}), 2).unwrap();
+        assert!(o.scale_to_fit && o.dpi >= 300.0);
+        assert_eq!(turappt_pdf::slide_page_size(doc, &o), o.paper);
+        let o = crate::cmd::file::pdf_options(&json!({"highQuality": true, "dpi": 96}), 2).unwrap();
+        assert_eq!(o.dpi, 96.0, "an explicit dpi wins");
     }
 
     #[test]

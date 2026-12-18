@@ -125,5 +125,8 @@ fn editing_chart_after_native_reopen_does_not_export_a_stale_workbook() {
     let bytes = save(&mut s, "pptx");
     let back = turappt_pptx::import(&bytes).expect("PPTX");
     assert_eq!(chart(&back).series[0].values[0], Some(99.0));
-    assert!(chart(&back).kept.parts.is_empty(), "stale source workbook must not be attached to edited chart data");
+    let kept = &chart(&back).kept.parts;
+    assert!(kept.iter().all(|p| p.bytes != WORKBOOK && p.bytes != DRAWING), "stale source parts must not be attached to edited chart data");
+    // The edited chart carries a fresh workbook of its data instead.
+    assert_eq!(kept.iter().filter(|p| p.name.ends_with(".xlsx")).count(), 1, "{kept:?}");
 }

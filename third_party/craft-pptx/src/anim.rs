@@ -386,6 +386,21 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("expand", "Expand", AnimClass::Entrance, 55, 1000, &[]),
     ("rise", "Rise Up", AnimClass::Entrance, 37, 1000, &[]),
     ("spinner", "Spinner", AnimClass::Entrance, 49, 500, &[]),
+    ("plus", "Plus", AnimClass::Entrance, 13, 500, &["in", "out"]),
+    ("wedge", "Wedge", AnimClass::Entrance, 20, 500, &[]),
+    ("basicZoom", "Basic Zoom", AnimClass::Entrance, 23, 500, &["in", "inCenter", "inSlightly", "out", "outBottom", "outSlightly"]),
+    ("centerRevolve", "Center Revolve", AnimClass::Entrance, 43, 1000, &[]),
+    ("compress", "Compress", AnimClass::Entrance, 50, 1000, &[]),
+    ("stretch", "Stretch", AnimClass::Entrance, 17, 500, &["across", "b", "l", "r", "t"]),
+    ("basicSwivel", "Basic Swivel", AnimClass::Entrance, 19, 1000, &["horz", "vert"]),
+    ("boomerang", "Boomerang", AnimClass::Entrance, 25, 2000, &[]),
+    ("credits", "Credits", AnimClass::Entrance, 28, 2000, &[]),
+    ("curveUp", "Curve Up", AnimClass::Entrance, 52, 1000, &[]),
+    ("flip", "Flip", AnimClass::Entrance, 56, 1000, &[]),
+    ("floatEffect", "Float", AnimClass::Entrance, 30, 1000, &[]),
+    ("pinwheel", "Pinwheel", AnimClass::Entrance, 35, 2000, &[]),
+    ("spiralIn", "Spiral In", AnimClass::Entrance, 15, 1000, &[]),
+    ("whip", "Whip", AnimClass::Entrance, 41, 1250, &[]),
     ("pulse", "Pulse", AnimClass::Emphasis, 26, 500, &[]),
     ("colorPulse", "Color Pulse", AnimClass::Emphasis, 27, 250, &[]),
     ("teeter", "Teeter", AnimClass::Emphasis, 32, 1000, &[]),
@@ -403,6 +418,13 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("underline", "Underline", AnimClass::Emphasis, 18, 500, &[]),
     ("boldFlash", "Bold Flash", AnimClass::Emphasis, 10, 2000, &[]),
     ("wave", "Wave", AnimClass::Emphasis, 34, 500, &[]),
+    ("complementaryColor2", "Complementary Color 2", AnimClass::Emphasis, 22, 500, &[]),
+    ("contrastingColor", "Contrasting Color", AnimClass::Emphasis, 23, 500, &[]),
+    ("growWithColor", "Grow With Color", AnimClass::Emphasis, 28, 500, &[]),
+    ("shimmer", "Shimmer", AnimClass::Emphasis, 36, 1000, &[]),
+    ("blink", "Blink", AnimClass::Emphasis, 35, 500, &[]),
+    ("boldReveal", "Bold Reveal", AnimClass::Emphasis, 15, 1000, &[]),
+    ("brushColor", "Brush Color", AnimClass::Emphasis, 16, 1000, &[]),
     ("disappear", "Disappear", AnimClass::Exit, 1, 0, &[]),
     ("fadeOut", "Fade", AnimClass::Exit, 10, 500, &[]),
     ("flyOut", "Fly Out", AnimClass::Exit, 2, 500, &["b", "lb", "l", "lt", "t", "rt", "r", "rb"]),
@@ -426,9 +448,24 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("sinkDown", "Sink Down", AnimClass::Exit, 37, 1000, &[]),
     ("spinnerOut", "Spinner", AnimClass::Exit, 49, 500, &[]),
     ("contract", "Contract", AnimClass::Exit, 55, 1000, &[]),
-    ("lines", "Lines", AnimClass::Path, 64, 2000, &["down", "up", "right", "left"]),
+    ("plusOut", "Plus", AnimClass::Exit, 13, 500, &["in", "out"]),
+    ("wedgeOut", "Wedge", AnimClass::Exit, 20, 500, &[]),
+    ("basicZoomOut", "Basic Zoom", AnimClass::Exit, 23, 500, &["in", "inCenter", "inSlightly", "out", "outBottom", "outSlightly"]),
+    ("centerRevolveOut", "Center Revolve", AnimClass::Exit, 43, 1000, &[]),
+    ("collapse", "Collapse", AnimClass::Exit, 50, 1000, &[]),
+    ("stretchy", "Stretchy", AnimClass::Exit, 17, 500, &["across", "b", "l", "r", "t"]),
+    ("basicSwivelOut", "Basic Swivel", AnimClass::Exit, 19, 1000, &["horz", "vert"]),
+    ("boomerangOut", "Boomerang", AnimClass::Exit, 25, 2000, &[]),
+    ("creditsOut", "Credits", AnimClass::Exit, 28, 2000, &[]),
+    ("curveDown", "Curve Down", AnimClass::Exit, 52, 1000, &[]),
+    ("flipOut", "Flip", AnimClass::Exit, 56, 1000, &[]),
+    ("floatEffectOut", "Float", AnimClass::Exit, 30, 1000, &[]),
+    ("pinwheelOut", "Pinwheel", AnimClass::Exit, 35, 2000, &[]),
+    ("spiralOut", "Spiral Out", AnimClass::Exit, 15, 1000, &[]),
+    ("whipOut", "Whip", AnimClass::Exit, 41, 1250, &[]),
+    ("lines", "Lines", AnimClass::Path, 42, 2000, &["down", "up", "right", "left"]),
     ("arcs", "Arcs", AnimClass::Path, 37, 2000, &["down", "up", "right", "left"]),
-    ("turns", "Turns", AnimClass::Path, 43, 2000, &["down", "up", "right", "left"]),
+    ("turns", "Turns", AnimClass::Path, 50, 2000, &["down", "downRight", "up", "upRight"]),
     (
         "shapes",
         "Shapes",
@@ -472,6 +509,14 @@ pub static ANIMATIONS: &[AnimationInfo] = &[
     ("bean", "Bean", AnimClass::Path, 31, 2000, &[]),
     ("peanut", "Peanut", AnimClass::Path, 27, 2000, &[]),
     ("neutron", "Neutron", AnimClass::Path, 29, 2000, &[]),
+    ("curvyLeft", "Curvy Left", AnimClass::Path, 48, 2000, &[]),
+    ("pointyStar", "Pointy Star", AnimClass::Path, 19, 2000, &[]),
+    ("curvedX", "Curved X", AnimClass::Path, 21, 2000, &[]),
+    ("curvyStar", "Curvy Star", AnimClass::Path, 23, 2000, &[]),
+    ("buzzSaw", "Buzz Saw", AnimClass::Path, 25, 2000, &[]),
+    ("figure8Four", "Figure 8 Four", AnimClass::Path, 28, 2000, &[]),
+    ("invertedTriangle", "Inverted Triangle", AnimClass::Path, 33, 2000, &[]),
+    ("invertedSquare", "Inverted Square", AnimClass::Path, 34, 2000, &[]),
     ("customPath", "Custom Path", AnimClass::Path, 0, 2000, &[]),
     ("play", "Play", AnimClass::Media, 1, 0, &[]),
     ("pause", "Pause", AnimClass::Media, 2, 0, &[]),
@@ -621,6 +666,32 @@ pub fn preset_path(effect: &str) -> Option<String> {
         "bean" => polar(0.1, |a| 0.75 + 0.25 * a.cos() + 0.15 * (2.0 * a).cos()),
         "peanut" => polar(0.1, |a| 0.7 + 0.3 * (2.0 * a).cos().abs()),
         "neutron" => polar(0.1, |a| 0.35 + 0.65 * (3.0 * a).cos().abs()),
+        "curvyLeft" => poly(64, false, |t| (-0.25 * t, 0.06 * (3.0 * PI * t).sin())),
+        "pointyStar" => star(4, 0.12, 0.03),
+        "curvedX" => poly(96, true, |t| {
+            let a = TAU * t;
+            (0.12 * a.cos().powi(3), 0.12 * a.sin().powi(3))
+        }),
+        "curvyStar" => polar(0.1, |a| 0.7 + 0.3 * (5.0 * a).cos()),
+        "buzzSaw" => polar(0.1, |a| 0.75 + 0.25 * (a * 8.0 / TAU).fract()),
+        "figure8Four" => polar(0.12, |a| (2.0 * a).cos().abs()),
+        "invertedTriangle" => pts(&[(0.15, 0.0), (0.075, 0.13)], true),
+        "invertedSquare" => {
+            // Four corners joined by sides bowed in toward the middle.
+            let corners = [(0.0, 0.0), (0.2, 0.0), (0.2, 0.2), (0.0, 0.2), (0.0, 0.0)];
+            let mut p = Vec::new();
+            for w in corners.windows(2) {
+                let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+                let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let (cx, cy) = (mx + (0.1 - mx) * 0.6, my + (0.1 - my) * 0.6);
+                for k in 1..=12 {
+                    let t = k as f64 / 12.0;
+                    let u = 1.0 - t;
+                    p.push((u * u * x0 + 2.0 * u * t * cx + t * t * x1, u * u * y0 + 2.0 * u * t * cy + t * t * y1));
+                }
+            }
+            pts(&p, true)
+        }
         _ => return None,
     })
 }

@@ -471,6 +471,13 @@ impl Renderer {
             let clip = st.clip.map(|[l, t, r, b]| Rect::new(l * x.w, t * x.h, r * x.w, b * x.h).to_path(0.1));
             ctx.push_layer(clip.as_ref(), None, Some(st.opacity.clamp(0.0, 1.0) as f32), None, None);
         }
+        // A reveal shape (circle, wedge, blinds…) of an entrance or exit, inside the clip.
+        let masked = st.mask.map(|mk| reveal_path(&mk, x.w, x.h));
+        if let Some(path) = &masked {
+            ctx.set_transform(m);
+            ctx.set_fill_rule(peniko::Fill::NonZero);
+            ctx.push_layer(Some(path), None, None, None, None);
+        }
         match &s.kind {
             ShapeKind::Group { children, child } => {
                 let ch = Rect::new(child.x, child.y, child.x + child.w, child.y + child.h);
@@ -572,6 +579,9 @@ impl Renderer {
                 }
             }
             _ => self.geometry_shape(ctx, f, rctx, s, m, x.w, x.h, &st, depth),
+        }
+        if masked.is_some() {
+            ctx.pop_layer();
         }
         if layered {
             ctx.pop_layer();
@@ -1289,4 +1299,21 @@ impl Renderer {
             ctx.pop_layer();
         }
     }
+}
+
+/// The outline of an animation's reveal in a `w` × `h` shape's own space (an empty path hides
+/// the shape).
+fn reveal_path(mask: &turappt_anim::Mask, w: f64, h: f64) -> BezPath {
+    let mut p = BezPath::new();
+    for poly in mask.polygons() {
+        let mut pts = poly.into_iter().map(|(x, y)| Point::new(x * w, y * h));
+        if let Some(first) = pts.next() {
+            p.move_to(first);
+            for q in pts {
+                p.line_to(q);
+            }
+            p.close_path();
+        }
+    }
+    p
 }

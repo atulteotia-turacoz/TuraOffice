@@ -1318,6 +1318,7 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
         y_log_base: c.y_log_base,
         y_format: c.y_format.clone(),
         y_hidden: c.y_hidden,
+        x_hidden: c.x_hidden,
         cat_reversed: c.cat_reversed,
         y2_min: c.y2_min,
         y2_max: c.y2_max,
@@ -1331,7 +1332,12 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
         up_down_bars: c.up_down_bars,
         bin_count: c.bin_count,
         bin_size: c.bin_size,
-        data_table: None,
+        data_table: c.data_table.map(|t| cd_chart::ChartDataTable {
+            show_keys: t.show_keys,
+            horizontal_border: t.horizontal_border,
+            vertical_border: t.vertical_border,
+            outline: t.outline,
+        }),
         first_slice_angle: 0,
         pivot_source: None,
         raw: c.raw.clone(),
@@ -1344,7 +1350,6 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
     {
         out.category_format = parsed.category_format;
         out.date_1904 = parsed.date_1904;
-        out.data_table = parsed.data_table;
         out.first_slice_angle = parsed.first_slice_angle;
         out.pivot_source = parsed.pivot_source;
         for (dst, src) in out.series.iter_mut().zip(parsed.series) {
@@ -1406,6 +1411,13 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
         y_log_base: c.y_log_base,
         y_format: c.y_format,
         y_hidden: c.y_hidden,
+        x_hidden: c.x_hidden,
+        data_table: c.data_table.map(|t| dm_chart::DataTable {
+            show_keys: t.show_keys,
+            horizontal_border: t.horizontal_border,
+            vertical_border: t.vertical_border,
+            outline: t.outline,
+        }),
         cat_reversed: c.cat_reversed,
         y2_min: c.y2_min,
         y2_max: c.y2_max,

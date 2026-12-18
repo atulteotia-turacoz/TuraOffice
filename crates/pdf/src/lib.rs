@@ -35,7 +35,10 @@ use turappt_model::Presentation;
 use turappt_model::text::{Action as ClickAction, safe_url};
 use turappt_render::{PlacedText, RenderOpts};
 
+mod bw;
 mod vector;
+
+pub use bw::pure_black_and_white;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {
@@ -90,6 +93,14 @@ pub struct PdfOptions {
     pub grayscale: bool,
     /// Slide artwork as vector graphics where it can be (`false`: every slide a picture at `dpi`).
     pub vector: bool,
+    /// Print › Pure Black and White: black text and lines, white fills and backgrounds, pictures
+    /// in grey (see [`pure_black_and_white`]).
+    pub black_and_white: bool,
+    /// Print Comments: after each page, a page (or more) listing the comments on its slides.
+    pub comments: bool,
+    /// Scale to Fit Paper: full-page slides go on `paper`, as large as fits inside its margins,
+    /// instead of on a page the slide's own size.
+    pub scale_to_fit: bool,
 }
 
 impl Default for PdfOptions {
@@ -105,8 +116,117 @@ impl Default for PdfOptions {
             paper: (612.0, 792.0),
             grayscale: false,
             vector: true,
+            black_and_white: false,
+            comments: false,
+            scale_to_fit: false,
         }
     }
+}
+
+/// The margin round a full-page slide scaled to fit the paper (points): a printer's usual
+/// unprintable edge.
+pub const FIT_MARGIN: f64 = 18.0;
+
+/// The page a full-page slide prints on: the slide's own size, or `opts.paper` when the slides
+/// are scaled to fit it.
+pub fn slide_page_size(pres: &Presentation, opts: &PdfOptions) -> (f64, f64) {
+    if opts.scale_to_fit { opts.paper } else { (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0)) }
+}
+
+/// Where a full-page slide sits on its page: the whole page, or centred on the paper as large as
+/// fits within [`FIT_MARGIN`] when the slides are scaled to fit.
+pub fn slide_box(pres: &Presentation, opts: &PdfOptions) -> Rect {
+    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
+    if !opts.scale_to_fit {
+        return Rect::new(0.0, 0.0, sw, sh);
+    }
+    let (pw, ph) = opts.paper;
+    let room = ((pw - 2.0 * FIT_MARGIN).max(1.0), (ph - 2.0 * FIT_MARGIN).max(1.0));
+    let k = (room.0 / sw).min(room.1 / sh);
+    Rect::from_center_size((pw / 2.0, ph / 2.0), (sw * k, sh * k))
+}
+
+/// One printed sheet: slides in their boxes, or part of a slide's comments.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sheet {
+    Slides(Vec<(usize, Rect)>),
+    Comments(Vec<OutlineLine>),
+}
+
+/// The page size of every sheet of a slide layout (full-page slides, notes pages, handouts).
+fn sheet_size(pres: &Presentation, opts: &PdfOptions) -> (f64, f64) {
+    match opts.layout {
+        PageLayout::Slides => slide_page_size(pres, opts),
+        _ => opts.paper,
+    }
+}
+
+/// Type sizes of comment pages (points).
+const COMMENT_TITLE: f64 = 14.0;
+const COMMENT_HEAD: f64 = 10.0;
+const COMMENT_BODY: f64 = 11.0;
+
+/// The comments on slide `i` laid out on pages of `page` points, as Print Comments prints them:
+/// the slide's number, then each comment's author and date above its text, replies indented
+/// under it. Empty when the slide has no comments.
+pub fn comment_plan(pres: &Presentation, i: usize, page: (f64, f64)) -> Vec<Vec<OutlineLine>> {
+    let Some(slide) = pres.slides.get(i) else { return Vec::new() };
+    if slide.comments.is_empty() {
+        return Vec::new();
+    }
+    let face = FontDb::global().face(turappt_fonts::DEFAULT_FAMILY, "Regular");
+    let measure = |text: &str, size: f64| text.chars().map(|c| face.advance(face.glyph_for(c))).sum::<f64>() * size / face.upem.max(1.0);
+    let margin = OUTLINE_MARGIN.min(page.0 / 8.0).min(page.1 / 8.0);
+    let mut lines =
+        vec![OutlineLine { slide: i, size: COMMENT_TITLE, x: margin, baseline: 0.0, text: format!("Slide {}: comments", i + 1), first: true }];
+    let push = |lines: &mut Vec<OutlineLine>, c: &turappt_model::Comment, depth: f64| {
+        let x = margin + OUTLINE_INDENT * depth;
+        let avail = (page.0 - margin - x).max(36.0);
+        let date: String = c.date.replace('T', " ").chars().take(16).collect();
+        let mut head = c.author.trim().to_string();
+        if head.is_empty() {
+            head = c.initials.trim().to_string();
+        }
+        if !date.trim().is_empty() {
+            head = format!("{head}  {date}").trim().to_string();
+        }
+        if c.resolved {
+            head.push_str("  (resolved)");
+        }
+        for (n, piece) in wrap_lines(&head, avail, |t| measure(t, COMMENT_HEAD)).into_iter().enumerate() {
+            lines.push(OutlineLine { slide: i, size: COMMENT_HEAD, x, baseline: 0.0, text: piece, first: n == 0 });
+        }
+        for para in c.text.replace('\t', "    ").split('\n') {
+            for piece in wrap_lines(para, avail, |t| measure(t, COMMENT_BODY)) {
+                lines.push(OutlineLine { slide: i, size: COMMENT_BODY, x, baseline: 0.0, text: piece, first: false });
+            }
+        }
+    };
+    for c in &slide.comments {
+        push(&mut lines, c, 0.0);
+        for r in &c.replies {
+            push(&mut lines, r, 1.0);
+        }
+    }
+    paginate(lines, page.1, margin)
+}
+
+/// The sheets `opts` prints of `slides` (not the outline, which flows by text): the slide pages,
+/// each followed by its slides' comment pages when `opts.comments` asks for them.
+pub fn sheets(pres: &Presentation, opts: &PdfOptions, slides: &[usize]) -> Vec<Sheet> {
+    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
+    let page = sheet_size(pres, opts);
+    let mut out = Vec::new();
+    for v in plan_pages(pres, opts, slides, sw, sh) {
+        let on_page: Vec<usize> = v.iter().map(|(i, _)| *i).collect();
+        out.push(Sheet::Slides(v));
+        if opts.comments {
+            for i in on_page {
+                out.extend(comment_plan(pres, i, page).into_iter().map(Sheet::Comments));
+            }
+        }
+    }
+    out
 }
 
 /// Paper sizes the Print page offers, as (id, label, width × height in points, portrait).
@@ -141,12 +261,23 @@ pub fn notes_slide_box(paper: (f64, f64), aspect: f64) -> Rect {
 
 /// Export `pres` as PDF bytes.
 pub fn export(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
-    write::guard(|| export_inner(pres, opts))
+    write::guard(|| {
+        if opts.black_and_white {
+            // Pure Black and White is the rewritten deck through the grayscale pass.
+            let bw = pure_black_and_white(pres);
+            let opts = PdfOptions { grayscale: true, ..opts.clone() };
+            return export_inner(&bw, &opts);
+        }
+        export_inner(pres, opts)
+    })
 }
 
 fn plan_pages(pres: &Presentation, opts: &PdfOptions, slides: &[usize], sw: f64, sh: f64) -> Vec<Vec<(usize, Rect)>> {
     match opts.layout {
-        PageLayout::Slides => slides.iter().map(|&i| vec![(i, Rect::new(0.0, 0.0, sw, sh))]).collect(),
+        PageLayout::Slides => {
+            let b = slide_box(pres, opts);
+            slides.iter().map(|&i| vec![(i, b)]).collect()
+        }
         PageLayout::Notes => {
             let b = notes_frames(pres, opts.paper).0;
             slides.iter().map(|&i| vec![(i, b)]).collect()
@@ -228,20 +359,25 @@ pub fn outline_plan(pres: &Presentation, slides: &[usize], paper: (f64, f64)) ->
             }
         }
     }
-    // A line goes on the next page when it would pass the bottom margin; a title moves on with
-    // the line after it.
+    paginate(lines, ph, OUTLINE_MARGIN)
+}
+
+/// `lines` set on pages `ph` points tall with `margin` top and bottom. A line goes on the next
+/// page when it would pass the bottom margin; a `first` line (a heading) moves on with the line
+/// after it, and has a gap above it.
+fn paginate(lines: Vec<OutlineLine>, ph: f64, margin: f64) -> Vec<Vec<OutlineLine>> {
     let gap = |l: &OutlineLine| if l.first { l.size * 0.8 } else { 0.0 };
     let lh = |l: &OutlineLine| l.size * 1.35;
-    let bottom = ph - OUTLINE_MARGIN;
+    let bottom = ph - margin;
     let keeps: Vec<f64> =
         (0..lines.len()).map(|n| if lines[n].first { lines.get(n + 1).filter(|next| !next.first).map_or(0.0, lh) } else { 0.0 }).collect();
     let mut pages: Vec<Vec<OutlineLine>> = Vec::new();
     let mut page: Vec<OutlineLine> = Vec::new();
-    let mut y = OUTLINE_MARGIN;
+    let mut y = margin;
     for (mut l, keep) in lines.into_iter().zip(keeps) {
         if !page.is_empty() && y + gap(&l) + lh(&l) + keep > bottom {
             pages.push(std::mem::take(&mut page));
-            y = OUTLINE_MARGIN;
+            y = margin;
         }
         if !page.is_empty() {
             y += gap(&l);
@@ -256,9 +392,10 @@ pub fn outline_plan(pres: &Presentation, slides: &[usize], paper: (f64, f64)) ->
     pages
 }
 
-fn build_outline(pres: &Presentation, pages: &[Vec<(usize, Rect)>]) -> Outline {
+fn build_outline(pres: &Presentation, pages: &[Sheet]) -> Outline {
     let mut outline = Outline::new();
-    for (p, v) in pages.iter().enumerate() {
+    for (p, sheet) in pages.iter().enumerate() {
+        let Sheet::Slides(v) = sheet else { continue };
         for (i, _) in v {
             let t = pres.slides[*i].title();
             let t = t.lines().next().unwrap_or("").trim().to_string();
@@ -283,8 +420,7 @@ pub fn page_count(pres: &Presentation, opts: &PdfOptions) -> usize {
     if opts.layout == PageLayout::Outline {
         return outline_plan(pres, &slides, opts.paper).len();
     }
-    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
-    plan_pages(pres, opts, &slides, sw, sh).len()
+    sheets(pres, opts, &slides).len()
 }
 
 fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
@@ -303,24 +439,37 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
     let mut writer = Writer::new(Default::default(), metadata);
     let pdf = writer.document_mut();
 
-    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
     let mut ex = Exporter { pres, opts, fonts: HashMap::new(), backdrops: Backdrops::default(), pictures: vector::Pictures::default() };
     if opts.layout == PageLayout::Outline {
         ex.outline_pages(pdf, &slides)?;
         return writer.finish().map_err(Into::into);
     }
-    // Page plan: per page, the slides on it with their boxes (page points).
-    let pages = plan_pages(pres, opts, &slides, sw, sh);
+    // Page plan: per page, the slides on it with their boxes (page points), or comments.
+    let pages = sheets(pres, opts, &slides);
     // Bookmarks and slide → page lookup for internal links.
-    let page_of: HashMap<usize, usize> = pages.iter().enumerate().flat_map(|(p, v)| v.iter().map(move |(i, _)| (*i, p))).collect();
+    let page_of: HashMap<usize, usize> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(p, sheet)| match sheet {
+            Sheet::Slides(v) => v.iter().map(|(i, _)| (*i, p)).collect::<Vec<_>>(),
+            Sheet::Comments(_) => Vec::new(),
+        })
+        .collect();
     pdf.set_outline(build_outline(pres, &pages));
+    let (pw, ph) = sheet_size(pres, opts);
+    let size = Size::from_wh(pw as f32, ph as f32).ok_or(PdfError::NoPages)?;
 
-    for v in &pages {
-        let (pw, ph) = match opts.layout {
-            PageLayout::Slides => (sw, sh),
-            _ => opts.paper,
+    // A handout's page number counts slide pages only, as before comment pages existed.
+    let mut slide_pages = 0;
+    for sheet in &pages {
+        let v = match sheet {
+            Sheet::Comments(lines) => {
+                ex.comment_page(pdf, size, lines)?;
+                continue;
+            }
+            Sheet::Slides(v) => v,
         };
-        let size = Size::from_wh(pw as f32, ph as f32).ok_or(PdfError::NoPages)?;
+        slide_pages += 1;
         let mut page = pdf.start_page_with(PageSettings::new(size));
         let mut annots = Vec::new();
         {
@@ -343,7 +492,7 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
                             ex.note_lines(&mut s, Rect::new(b.x1 + 24.0, b.y0, pw - 54.0, b.y1));
                         }
                     }
-                    ex.page_texts(&mut s, pres.handout_master.as_deref(), pw, ph, page_of.get(&v[0].0).map(|p| p + 1).unwrap_or(1))?;
+                    ex.page_texts(&mut s, pres.handout_master.as_deref(), pw, ph, slide_pages)?;
                 }
                 PageLayout::Slides | PageLayout::Outline => {}
             }
@@ -714,7 +863,8 @@ impl Exporter<'_> {
                 s.pop();
             }
         }
-        if self.opts.frame_slides && self.opts.layout != PageLayout::Slides {
+        // A full-page slide gets its frame when it is on paper (scaled to fit), not at the page edge.
+        if self.opts.frame_slides && (self.opts.layout != PageLayout::Slides || self.opts.scale_to_fit) {
             let p = kurbo::Shape::to_path(&b, 0.1);
             if let Some(path) = to_path(&p) {
                 s.set_fill(None);
@@ -838,6 +988,23 @@ impl Exporter<'_> {
             page.finish();
         }
         pdf.set_outline(outline);
+        Ok(())
+    }
+
+    /// A page of a slide's comments ([`comment_plan`]).
+    fn comment_page(&mut self, pdf: &mut krilla::Document, size: Size, lines: &[OutlineLine]) -> Result<()> {
+        let (font, _) = self.ui_font()?;
+        let mut page = pdf.start_page_with(PageSettings::new(size));
+        {
+            let mut s = page.surface();
+            s.set_fill(Some(grey(0x20, 1.0)));
+            for l in lines {
+                s.draw_text(Point::from_xy(l.x as f32, l.baseline as f32), font.clone(), l.size as f32, &l.text, false, TextDirection::Auto);
+            }
+            s.set_fill(None);
+            s.finish();
+        }
+        page.finish();
         Ok(())
     }
 

@@ -735,14 +735,14 @@
 	Shape…	Form…
 	Slide Background…	Folienhintergrund…
 	Slide Size…	Foliengröße…
-	SmartArt…	SmartArt…
+	Diagram…	Schaubild…
 	Spelling…	Rechtschreibung…
 	Symbol…	Symbol…
 	Theme Colors…	Designfarben…
 	Theme Fonts…	Designschriftarten…
 	Thesaurus	Thesaurus
 	Thesaurus…	Thesaurus…
-	WordArt	WordArt
+	Decorative Text	Ziertext
 	Zoom…	Zoom…
 	tOGGLE cASE	gROSS-/kLEINSCHREIBUNG uMKEHREN
 # TuraPPT: organization policy (admin control).
@@ -846,3 +846,105 @@
 	You are signed in for this session only: the keychain couldn't keep the sign-in.	Sie sind nur für diese Sitzung angemeldet: Der Schlüsselbund konnte die Anmeldung nicht speichern.
 	Account server	Kontoserver
 	https://, or http:// for this computer only. Empty: the server on this computer.	https://, oder http:// nur für diesen Computer. Leer: der Server auf diesem Computer.
+	Delete Row	Zeile löschen
+	Delete Series	Datenreihe löschen
+	Chart Layouts	Diagrammlayouts
+	Add Chart Element	Diagrammelement hinzufügen
+	Axes	Achsen
+	Axis Titles	Achsentitel
+	Primary Horizontal	Primär horizontal
+	Primary Vertical	Primär vertikal
+	Chart Title	Diagrammtitel
+	Above Chart	Über dem Diagramm
+	Data Labels	Datenbeschriftungen
+	Data Table	Datentabelle
+	With Legend Keys	Mit Legendensymbolen
+	No Legend Keys	Ohne Legendensymbole
+	Primary Major Horizontal	Primäre Hauptgitternetzlinien horizontal
+	Primary Minor Horizontal	Primäre Hilfsgitternetzlinien horizontal
+	Legend	Legende
+	Trendline	Trendlinie
+	Exponential	Exponentiell
+	Linear Forecast	Lineare Prognose
+	Moving Average	Gleitender Durchschnitt
+	Chart Data Sheet	Diagrammdatenblatt
+	Edit Chart Data Cell	Diagrammdatenzelle bearbeiten
+	Insert Chart Category	Diagrammkategorie einfügen
+	Delete Chart Category	Diagrammkategorie löschen
+	Insert Chart Series	Diagrammdatenreihe einfügen
+	Delete Chart Series	Diagrammdatenreihe löschen
+	Shape Options	Formoptionen
+	Format pane options	Optionen des Formatbereichs
+	Text Fill & Outline	Textfüllung und -kontur
+	Gradient line	Farbverlaufslinie
+	Line transparency	Linientransparenz
+	Line gradient	Linienfarbverlauf
+	Begin arrow width	Breite der Anfangspfeilspitze
+	Begin arrow length	Länge der Anfangspfeilspitze
+	End arrow width	Breite der Endpfeilspitze
+	End arrow length	Länge der Endpfeilspitze
+	Narrow	Schmal
+	Wide	Breit
+	Short	Kurz
+	Long	Lang
+	Text direction	Textrichtung
+	Rotate all text 90°	Gesamten Text um 90° drehen
+	Rotate all text 270°	Gesamten Text um 270° drehen
+	Text fill type	Art der Textfüllung
+	Text gradient	Textfarbverlauf
+	Text outline type	Art der Textkontur
+	Outline transparency	Konturtransparenz
+	Text shadow	Textschatten
+	No shadow	Kein Schatten
+	Outer shadow	Schatten außen
+	Reflection, soft edges and 3-D on text are not drawn yet.	Spiegelung, weiche Kanten und 3D werden auf Text noch nicht gezeichnet.
+	Pure Black and White	Reines Schwarzweiß
+	Print Comments	Kommentare drucken
+	A page of each slide's comments follows the slide	Auf jede Folie folgt eine Seite mit ihren Kommentaren
+	Scale to Fit Paper	An Papierformat anpassen
+	Full-page slides fill the chosen paper instead of a page the slide's own size	Ganzseitige Folien füllen das gewählte Papier statt einer Seite in Foliengröße
+	High Quality	Hohe Qualität
+	Shadows, glows and soft edges at 300 dpi	Schatten, Leuchteffekte und weiche Kanten mit 300 dpi
+	Theme Variants	Designvarianten
+	Variant {n}	Variante {n}
+	No Layouts	Keine Layouts
+	New Slide with Layout	Neue Folie mit Layout
+	Slide Layout	Folienlayout
+	Shape Style	Formenart
+	Quick Style {n}	Schnellformatvorlage {n}
+	Picture Style	Bildformatvorlage
+	No Picture Style	Keine Bildformatvorlage
+# Animations: Effect Options amounts, colours and sequence; the effect groups of Add Animation and the gallery
+	Sequence	Reihenfolge
+	Spokes	Speichen
+	Quarter Spin	Vierteldrehung
+	Half Spin	Halbe Drehung
+	Full Spin	Volle Drehung
+	Two Spins	Zwei Drehungen
+	Smaller	Kleiner
+	Larger	Größer
+	Huge	Riesig
+	25%	25 %
+	50%	50 %
+	75%	75 %
+	100%	100 %
+	Accent 1	Akzent 1
+	Accent 2	Akzent 2
+	Accent 3	Akzent 3
+	Accent 4	Akzent 4
+	Accent 5	Akzent 5
+	Accent 6	Akzent 6
+	Dark Red	Dunkelrot
+	Light Green	Hellgrün
+	Dark Blue	Dunkelblau
+	Subtle	Dezent
+	Moderate	Mittel
+	Exciting	Spektakulär
+	Lines & Curves	Linien und Kurven
+	Entrance	Eingang
+	Emphasis	Hervorhebung
+	Motion Paths	Animationspfade
+	As One Object	Als ein Objekt
+	By Paragraph	Nach Absatz
+	Diagram	Schaubild
+	Decorative Text style {n}	Ziertext {n}

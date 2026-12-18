@@ -16,6 +16,7 @@ use crate::{EngineError, Result, Session};
 
 mod album;
 mod chart;
+mod chart_edit;
 mod links;
 mod picture;
 mod text_fields;
@@ -27,6 +28,7 @@ pub use album::{
 use album::{photo_album, photo_album_edit};
 pub use chart::chart_type;
 use chart::{chart, chart_data, chart_options, chart_type_cmd};
+use chart_edit::{chart_cell, chart_delete_category, chart_delete_series, chart_insert_category, chart_insert_series, chart_sheet};
 use links::{action_button, hyperlink, shape_action};
 pub use picture::content_type;
 pub(crate) use picture::{PictureParts, media_bytes};
@@ -131,16 +133,62 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Data",
             ["Chart Design", "Data"],
             None,
-            "{categories?: [..], levels?: [[..]] (outer category levels, innermost first), series?: [{name, values}], id?}",
+            "{categories?: [..], levels?: [[..]] (outer category levels, innermost first), series?: [{name, values, from?: index of the old series whose formatting it keeps, null for a new one}], xValues?: [..] (scatter X values for every series), id?}",
             has_selection,
             chart_data
+        ),
+        cmd!(query "chart.sheet", "Chart Data Sheet", [], None, "{id?} → {rows: [[text]] (row 0 the series names, column 0 the categories or X values), xValues}", has_selection, chart_sheet),
+        cmd!(
+            "chart.cell",
+            "Edit Chart Data Cell",
+            ["Chart Design", "Data"],
+            None,
+            "{row: (0 for the series names; 1… for the categories), column: (0 for the categories or X values; 1… for the series), value: string|number|null, id?}",
+            has_selection,
+            chart_cell
+        ),
+        cmd!(
+            "chart.insertCategory",
+            "Insert Chart Category",
+            ["Chart Design", "Data"],
+            None,
+            "{at?: row index from 0 (else at the end), name?, id?}",
+            has_selection,
+            chart_insert_category
+        ),
+        cmd!(
+            "chart.deleteCategory",
+            "Delete Chart Category",
+            ["Chart Design", "Data"],
+            None,
+            "{at: row index from 0, id?}",
+            has_selection,
+            chart_delete_category
+        ),
+        cmd!(
+            "chart.insertSeries",
+            "Insert Chart Series",
+            ["Chart Design", "Data"],
+            None,
+            "{at?: series index from 0 (else at the end), name?, id?}",
+            has_selection,
+            chart_insert_series
+        ),
+        cmd!(
+            "chart.deleteSeries",
+            "Delete Chart Series",
+            ["Chart Design", "Data"],
+            None,
+            "{at: series index from 0, id?}",
+            has_selection,
+            chart_delete_series
         ),
         cmd!(
             "chart.options",
             "Chart Elements",
             ["Chart Design", "Chart Layouts"],
             None,
-            "{title?: string|null, legend?: b|t|l|r|null, dataLabels?: bool, gridlines?: bool, palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool, textColor?: #RRGGBB|accent1..6|tx1…|null (title, axes, legend and labels; null for PowerPoint's default: the theme's text colour at 65 % plus 35 %, 595959 on a light theme), id?}",
+            "{title?: string|null, legend?: b|t|l|r|tr|null, legendOverlay?: bool, dataLabels?: bool, gridlines?: bool, minorGridlines?: bool, categoryAxis?: bool (shown), valueAxis?: bool (shown), categoryAxisTitle?: string|true|null, valueAxisTitle?: string|true|null, dataTable?: true|false|keys|noKeys|none, trendline?: none|linear|linearForecast|exp|log|poly|power|movingAvg, series?: index (the trendline's series, else every series), palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool, textColor?: #RRGGBB|accent1..6|tx1…|null (title, axes, legend and labels; null for PowerPoint's default: the theme's text colour at 65 % plus 35 %, 595959 on a light theme), id?}",
             has_selection,
             chart_options
         ),
@@ -581,5 +629,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod chart_edit_tests;
 #[cfg(test)]
 mod icon_and_picture_tests;

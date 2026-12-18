@@ -730,14 +730,14 @@
 	Shape…	Forma…
 	Slide Background…	Plano de fundo do slide…
 	Slide Size…	Tamanho do slide…
-	SmartArt…	SmartArt…
+	Diagram…	Diagrama…
 	Spelling…	Ortografia…
 	Symbol…	Símbolo…
 	Theme Colors…	Cores do tema…
 	Theme Fonts…	Fontes do tema…
 	Thesaurus	Dicionário de sinônimos
 	Thesaurus…	Dicionário de sinônimos…
-	WordArt	WordArt
+	Decorative Text	Texto decorativo
 	Zoom…	Zoom…
 	tOGGLE cASE	iNVERTER mAIÚSCULAS
 	This command is turned off by {owner}.	Este comando foi desativado por {owner}.
@@ -747,3 +747,197 @@
 	{organization} templates	Modelos de {organization}
 	Managed by {organization}	Gerenciado por {organization}
 	Organization Policy	Política da organização
+	Diagram	Diagrama
+	Decorative Text style {n}	Texto decorativo {n}
+	Administrator	Administrador
+	Superadmin	Superadministrador
+	none	nenhum
+	Signed out	Desconectado
+	Signed in as {name}	Conectado como {name}
+	Sign in	Entrar
+	Sign in to your TuraPPT account	Entre na sua conta do TuraPPT
+	Account settings…	Configurações da conta…
+	Sign out	Sair
+	Signed in	Conectado
+	Change password	Alterar senha
+	Invites and users	Convites e usuários
+	Create an invite	Criar um convite
+	Invites	Convites
+	Users	Usuários
+	Accounts aren't available in the browser.	As contas não estão disponíveis no navegador.
+	Fix the account server address in Preferences.	Corrija o endereço do servidor de contas nas Preferências.
+	You are not signed in. TuraPPT works fully without an account.	Você não está conectado. O TuraPPT funciona por completo sem uma conta.
+	New accounts on this server need an invite code from its administrator.	Novas contas neste servidor precisam de um código de convite do administrador.
+	This account server isn't accepting new accounts. Ask its administrator.	Este servidor de contas não está aceitando novas contas. Fale com o administrador.
+	Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.	Sair encerra esta sessão no servidor e a esquece neste computador. Suas apresentações permanecem como estão.
+	New accounts on this server may need an invite code. Make one for each person, or one for several, and send it to them.	Novas contas neste servidor podem precisar de um código de convite. Crie um para cada pessoa, ou um para várias, e envie a elas.
+	This code won't be shown again. Copy it now and send it to the person you're inviting.	Este código não será mostrado novamente. Copie-o agora e envie-o à pessoa que você está convidando.
+	Loading the invites…	Carregando os convites…
+	No invites yet.	Nenhum convite ainda.
+	Loading the users…	Carregando os usuários…
+	Account server: {server}	Servidor de contas: {server}
+	Waiting for the account server…	Aguardando o servidor de contas…
+	Create account	Criar conta
+	Account action	Ação da conta
+	Email	Email
+	Confirm password	Confirmar senha
+	Invite code	Código de convite
+	Creating account…	Criando conta…
+	Signing in…	Entrando…
+	Enter your password.	Digite sua senha.
+	Enter the invite code you were sent.	Digite o código de convite que você recebeu.
+	Role: {role}	Função: {role}
+	Apps: {apps}	Aplicativos: {apps}
+	Save name	Salvar nome
+	Current password	Senha atual
+	New password	Nova senha
+	Confirm new password	Confirmar nova senha
+	Invite created. Copy the code now: it won't be shown again.	Convite criado. Copie o código agora: ele não será mostrado novamente.
+	Invite revoked	Convite revogado
+	Account disabled and signed out	Conta desativada e desconectada
+	Account enabled	Conta ativada
+	Apps changed	Aplicativos alterados
+	Role changed	Função alterada
+	Used up	Esgotado
+	Expired	Expirado
+	Revoked	Revogado
+	Uses	Usos
+	Expires after (days)	Expira após (dias)
+	never	nunca
+	Who the invite is for	Para quem é o convite
+	Create invite	Criar convite
+	Uses must be a whole number from 1 to 1000.	Usos deve ser um número inteiro de 1 a 1000.
+	Expires after must be a whole number of days from 1 to 365, or empty.	Expira após deve ser um número inteiro de dias de 1 a 365, ou ficar vazio.
+	New invite code: {code}	Novo código de convite: {code}
+	Copy code	Copiar código
+	Invite code copied	Código de convite copiado
+	(no label)	(sem rótulo)
+	never expires	nunca expira
+	expires {date}	expira em {date}
+	Invite {id}: {label}, {uses} of {max} used, {expires}, {status}	Convite {id}: {label}, {uses} de {max} usados, {expires}, {status}
+	Revoke	Revogar
+	Refresh lists	Atualizar listas
+	disabled	desativada
+	active	ativa
+	{name} ({email}), {state}, since {date}	{name} ({email}), {state}, desde {date}
+	(you)	(você)
+	Role of {name}	Função de {name}
+	{app} for {name}	{app} para {name}
+	Disable	Desativar
+	Can't reach the account server. Check the address and your connection, and try again.	Não foi possível acessar o servidor de contas. Verifique o endereço e sua conexão e tente novamente.
+	The account server didn't answer in time. Try again later.	O servidor de contas não respondeu a tempo. Tente novamente mais tarde.
+	The email or password is wrong.	O email ou a senha estão incorretos.
+	The invite code isn't valid. Check it, or ask for a new one.	O código de convite não é válido. Verifique-o ou peça um novo.
+	Your account can't use TuraPPT. Ask an administrator.	Sua conta não pode usar o TuraPPT. Fale com um administrador.
+	You are not signed in, or the session has ended. Sign in again.	Você não está conectado ou a sessão terminou. Entre novamente.
+	Enter a valid email address.	Digite um endereço de email válido.
+	The password must be at least 8 characters.	A senha deve ter pelo menos 8 caracteres.
+	Enter a display name.	Digite um nome de exibição.
+	The display name is too long.	O nome de exibição é muito longo.
+	The server address must start with https://	O endereço do servidor deve começar com https://
+	Enter a server address like https://accounts.example.com	Digite um endereço de servidor como https://accounts.example.com
+	Use https:// for an account server on another computer; plain http:// is only for this computer.	Use https:// para um servidor de contas em outro computador; http:// simples é só para este computador.
+	Signed out on this computer. The account server couldn't be told, so the session there ends on its own.	Você saiu neste computador. Não foi possível avisar o servidor de contas, então a sessão lá terminará sozinha.
+	Your password is changed. Your other sessions are signed out.	Sua senha foi alterada. Suas outras sessões foram encerradas.
+	You are signed in for this session only: the keychain couldn't keep the sign-in.	Você está conectado somente nesta sessão: o chaveiro do sistema não conseguiu guardar o login.
+	Account server	Servidor de contas
+	https://, or http:// for this computer only. Empty: the server on this computer.	https://, ou http:// somente para este computador. Vazio: o servidor neste computador.
+	Delete Row	Excluir linha
+	Delete Series	Excluir série
+	Chart Layouts	Layouts de gráfico
+	Add Chart Element	Adicionar elemento de gráfico
+	Axes	Eixos
+	Axis Titles	Títulos dos eixos
+	Primary Horizontal	Horizontal primário
+	Primary Vertical	Vertical primário
+	Chart Title	Título do gráfico
+	Above Chart	Acima do gráfico
+	Data Labels	Rótulos de dados
+	Data Table	Tabela de dados
+	With Legend Keys	Com chaves de legenda
+	No Legend Keys	Sem chaves de legenda
+	Primary Major Horizontal	Horizontais principais primárias
+	Primary Minor Horizontal	Horizontais secundárias primárias
+	Legend	Legenda
+	Trendline	Linha de tendência
+	Exponential	Exponencial
+	Linear Forecast	Previsão linear
+	Moving Average	Média móvel
+	Chart Data Sheet	Planilha de dados do gráfico
+	Edit Chart Data Cell	Editar célula de dados do gráfico
+	Insert Chart Category	Inserir categoria do gráfico
+	Delete Chart Category	Excluir categoria do gráfico
+	Insert Chart Series	Inserir série do gráfico
+	Delete Chart Series	Excluir série do gráfico
+	Shape Options	Opções de forma
+	Format pane options	Opções do painel de formatação
+	Text Fill & Outline	Preenchimento e contorno do texto
+	Gradient line	Linha de gradiente
+	Line transparency	Transparência da linha
+	Line gradient	Gradiente da linha
+	Begin arrow width	Largura da seta inicial
+	Begin arrow length	Comprimento da seta inicial
+	End arrow width	Largura da seta final
+	End arrow length	Comprimento da seta final
+	Narrow	Estreita
+	Wide	Larga
+	Short	Curta
+	Long	Longa
+	Text direction	Direção do texto
+	Rotate all text 90°	Girar todo o texto 90°
+	Rotate all text 270°	Girar todo o texto 270°
+	Text fill type	Tipo de preenchimento do texto
+	Text gradient	Gradiente do texto
+	Text outline type	Tipo de contorno do texto
+	Outline transparency	Transparência do contorno
+	Text shadow	Sombra do texto
+	No shadow	Sem sombra
+	Outer shadow	Sombra externa
+	Reflection, soft edges and 3-D on text are not drawn yet.	Reflexo, bordas suaves e 3D no texto ainda não são desenhados.
+	Pure Black and White	Preto e branco puro
+	Print Comments	Imprimir comentários
+	A page of each slide's comments follows the slide	Uma página com os comentários de cada slide vem após o slide
+	Scale to Fit Paper	Ajustar ao papel
+	Full-page slides fill the chosen paper instead of a page the slide's own size	Slides de página inteira preenchem o papel escolhido em vez de uma página do tamanho do próprio slide
+	High Quality	Alta qualidade
+	Shadows, glows and soft edges at 300 dpi	Sombras, brilhos e bordas suaves a 300 dpi
+	Theme Variants	Variantes de tema
+	Variant {n}	Variante {n}
+	No Layouts	Nenhum layout
+	New Slide with Layout	Novo slide com layout
+	Slide Layout	Layout do slide
+	Shape Style	Estilo de forma
+	Quick Style {n}	Estilo rápido {n}
+	Picture Style	Estilo de imagem
+	No Picture Style	Sem estilo de imagem
+	Sequence	Sequência
+	Spokes	Raios
+	Quarter Spin	Quarto de giro
+	Half Spin	Meio giro
+	Full Spin	Giro completo
+	Two Spins	Dois giros
+	Smaller	Menor
+	Larger	Maior
+	Huge	Enorme
+	25%	25%
+	50%	50%
+	75%	75%
+	100%	100%
+	Accent 1	Destaque 1
+	Accent 2	Destaque 2
+	Accent 3	Destaque 3
+	Accent 4	Destaque 4
+	Accent 5	Destaque 5
+	Accent 6	Destaque 6
+	Dark Red	Vermelho-escuro
+	Light Green	Verde-claro
+	Dark Blue	Azul-escuro
+	Subtle	Sutil
+	Moderate	Moderado
+	Exciting	Empolgante
+	Lines & Curves	Linhas e curvas
+	Entrance	Entrada
+	Emphasis	Ênfase
+	Motion Paths	Caminhos de movimento
+	As One Object	Como um objeto
+	By Paragraph	Por parágrafo

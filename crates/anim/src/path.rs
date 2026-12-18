@@ -226,20 +226,6 @@ impl MotionPath {
     }
 }
 
-fn polygon(n: usize, r: f64, rot0: f64) -> String {
-    // Regular polygon through (0, 0), centred below it.
-    let mut s = String::from("M 0 0");
-    let c = (0.0, r);
-    let a0 = -std::f64::consts::FRAC_PI_2 + rot0;
-    let start = (c.0 + r * a0.cos(), c.1 + r * a0.sin());
-    for k in 1..=n {
-        let a = a0 + std::f64::consts::TAU * k as f64 / n as f64;
-        let _ = write!(s, " L {:.4} {:.4}", c.0 + r * a.cos() - start.0, c.1 + r * a.sin() - start.1);
-    }
-    s.push_str(" E");
-    s
-}
-
 /// The path a preset motion-path effect uses when the animation has none of its own.
 pub fn default_path(effect: &str, option: &str) -> String {
     let (sx, sy, swap) = match option {
@@ -261,32 +247,7 @@ pub fn default_path(effect: &str, option: &str) -> String {
     match effect {
         "lines" => fmt("M 0 0 L", tr(&[(0.0, 0.25)])),
         "arcs" => fmt("M 0 0 C", tr(&[(0.1, 0.05), (0.1, 0.2), (0.0, 0.25)])),
-        "turns" => {
-            let p = tr(&[(0.0, 0.12), (0.0, 0.2), (0.05, 0.25), (0.12, 0.25)]);
-            let mut s = String::from("M 0 0");
-            if let Some((x, y)) = p.first() {
-                let _ = write!(s, " L {x:.4} {y:.4} C");
-            }
-            for (x, y) in p.iter().skip(1) {
-                let _ = write!(s, " {x:.4} {y:.4}");
-            }
-            s.push_str(" E");
-            s
-        }
-        "shapes" => match option {
-            "diamond" => polygon(4, 0.1, 0.0),
-            "hexagon" => polygon(6, 0.1, 0.0),
-            "triangle" => polygon(3, 0.1, 0.0),
-            "square" => polygon(4, 0.1, std::f64::consts::FRAC_PI_4),
-            "octagon" => polygon(8, 0.1, 0.0),
-            "pentagon" => polygon(5, 0.1, 0.0),
-            "trapezoid" => "M 0 0 L 0.1 0 L 0.15 0.15 L -0.05 0.15 Z E".into(),
-            "parallelogram" => "M 0 0 L 0.15 0 L 0.1 0.15 L -0.05 0.15 Z E".into(),
-            _ => {
-                "M 0 0 C 0.0552 0 0.1 0.0448 0.1 0.1 C 0.1 0.1552 0.0552 0.2 0 0.2 C -0.0552 0.2 -0.1 0.1552 -0.1 0.1 C -0.1 0.0448 -0.0552 0 0 0 Z E"
-                    .into()
-            }
-        },
+        "turns" | "shapes" => turappt_model::anim::option_path(effect, option).unwrap_or_default(),
         "loops" => "M 0 0 C 0.08 -0.1 0.16 0 0.08 0.05 C 0 0.1 -0.08 0.1 -0.08 0 C -0.08 -0.1 0 -0.05 0 0 E".into(),
         other => turappt_model::anim::preset_path(other).unwrap_or_default(),
     }

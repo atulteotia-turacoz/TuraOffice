@@ -92,15 +92,25 @@ pub(super) fn chart_data(s: &mut Session, p: &Value) -> Result<Value> {
         .get("categories")
         .and_then(Value::as_array)
         .map(|a| a.iter().map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).collect());
-    let series: Option<Vec<turappt_model::chart::Series>> = p.get("series").and_then(Value::as_array).map(|a| {
+    // Each new series with the place of the old series whose formatting it keeps: its `from`
+    // when given (null for a new series), else its own place.
+    let by_origin = p.get("series").and_then(Value::as_array).is_some_and(|a| a.iter().any(|sv| sv.get("from").is_some()));
+    let series: Option<Vec<(Option<usize>, turappt_model::chart::Series)>> = p.get("series").and_then(Value::as_array).map(|a| {
         a.iter()
-            .map(|sv| turappt_model::chart::Series {
-                name: sv.get("name").and_then(Value::as_str).unwrap_or("Series").to_string(),
-                values: sv.get("values").and_then(Value::as_array).map(|v| v.iter().map(Value::as_f64).collect()).unwrap_or_default(),
-                ..Default::default()
+            .enumerate()
+            .take(turappt_model::chart_data::MAX_SHEET_SERIES)
+            .map(|(i, sv)| {
+                let from = if by_origin { sv.get("from").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()) } else { Some(i) };
+                let series = turappt_model::chart::Series {
+                    name: sv.get("name").and_then(Value::as_str).unwrap_or("Series").to_string(),
+                    values: sv.get("values").and_then(Value::as_array).map(|v| v.iter().map(Value::as_f64).collect()).unwrap_or_default(),
+                    ..Default::default()
+                };
+                (from, series)
             })
             .collect()
     });
+    let x_values: Option<Vec<Option<f64>>> = p.get("xValues").and_then(Value::as_array).map(|a| a.iter().map(Value::as_f64).collect());
     let levels: Option<Vec<Vec<String>>> = p.get("levels").and_then(Value::as_array).map(|a| {
         a.iter()
             .take(turappt_model::chart::MAX_LEVELS)
@@ -117,18 +127,38 @@ pub(super) fn chart_data(s: &mut Session, p: &Value) -> Result<Value> {
             c.category_levels = l.clone();
         }
         if let Some(se) = &series {
-            // Keep series formatting by position.
+            // Keep each series' formatting (fill, line, labels, trendlines, combo type).
             let old = std::mem::take(&mut c.series);
+            let scatter = c.sheet_has_x_values();
             c.series = se
                 .iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    let mut x = old.get(i).cloned().unwrap_or_default();
+                .map(|(from, n)| {
+                    let mut x = from.and_then(|i| old.get(i)).cloned().unwrap_or_else(|| turappt_model::chart::Series {
+                        // A new scatter series shares the X values of the others.
+                        x_values: if scatter { old.first().map(|s| s.x_values.clone()).unwrap_or_default() } else { vec![] },
+                        kind: old.last().and_then(|s| s.kind),
+                        ..Default::default()
+                    });
                     x.name = n.name.clone();
                     x.values = n.values.clone();
                     x
                 })
                 .collect();
+        }
+        if let Some(xs) = &x_values {
+            for s in &mut c.series {
+                s.x_values = xs.clone();
+            }
+        }
+        // Outer levels and totals follow the rows that are left.
+        let rows = c.categories.len();
+        if cats.is_some() && levels.is_none() {
+            for l in &mut c.category_levels {
+                l.resize(rows, String::new());
+            }
+        }
+        if cats.is_some() {
+            c.subtotals.retain(|t| *t < rows);
         }
         c.raw = None;
         Ok(())
@@ -187,6 +217,12 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
             Some(Some(color_value(v).ok_or_else(|| bad("chart.options", "`textColor` is a colour: #RRGGBB, accent1…accent6, tx1…, or null"))?))
         }
     };
+    if let Some(l) = p.get("legend")
+        && !(l.is_null() || l.as_str().is_some_and(|l| matches!(l, "b" | "t" | "l" | "r" | "tr")))
+    {
+        return Err(bad("chart.options", format!("`legend` is b, t, l, r, tr or null, not {l}")));
+    }
+    let elements = super::chart_edit::Elements::parse(p, "chart.options")?;
     with_chart(s, p, "chart.options", |c| {
         if let Some(t) = &text_color {
             c.text_color = t.clone();
@@ -203,6 +239,7 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(l) = p.get("legend") {
             c.legend = l.as_str().map(String::from);
         }
+        elements.apply(c, "chart.options")?;
         if let Some(v) = bool_param(p, "dataLabels") {
             c.data_labels = v;
             // A series' own setting would otherwise keep overriding the chart-wide switch.

@@ -424,19 +424,16 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
         let vals: Vec<f64> = if sec { ticks(sc).collect() } else { primary_ticks.clone() };
         vals.iter().map(|v| c.axis_label(sec, *v).chars().count()).max().unwrap_or(1) as f64 * base * 0.55 + base * 0.6
     };
-    let gutter = if horiz {
-        base * 4.5
-    } else if c.y_hidden {
-        base * 0.5
-    } else {
-        clamp_soft(label_w(false, (min, max, step)), base * 1.5, area.width() * 0.3)
+    // The left gutter holds the value labels, or a bar chart's category labels.
+    let gutter = match (horiz, if horiz { c.x_hidden } else { c.y_hidden }) {
+        (_, true) => base * 0.5,
+        (true, false) => base * 4.5,
+        (false, false) => clamp_soft(label_w(false, (min, max, step)), base * 1.5, area.width() * 0.3),
     };
     let gutter_r = second.filter(|_| !c.y2_hidden).map(|sc| clamp_soft(label_w(true, sc), base * 1.5, area.width() * 0.3)).unwrap_or(0.0);
-    let plot = if horiz {
-        Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6))
-    } else {
-        Rect::new(area.x0 + gutter, area.y0, area.x1 - gutter_r, auto_plot_bottom(area, base, 1.8))
-    };
+    // A data table takes the category labels' place under the plot, its series names left of it.
+    let table = if horiz || boxes.is_some() { None } else { TableLayout::of(c, base, area) };
+    let plot = plot_rect(c, area, base, horiz, (gutter, gutter_r), table.as_ref());
     if let Some(f) = &c.plot_fill {
         crate::paint::fill_path(ctx, rctx, f, None, &plot.to_path(0.1), plot, m, turappt_geom::preset::FillMode::Norm, 1.0, rctx.pres);
     }
@@ -489,10 +486,12 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
     // own tick labels in place of category names.
     let xscale = if horiz { None } else { value_x_scale(c, (plot.width() / (base * 2.5)).floor().clamp(2.0, 12.0) as usize) };
     let to_x = |v: f64| xscale.map(|(lo, hi, _)| plot.x0 + (v - lo) / positive_span(hi - lo) * plot.width());
-    draw_category_labels(
-        ctx,
-        &CategoryLabelDrawing { rctx, chart: c, transform: m, area, plot, horiz, band, slot: &slot, xscale, base, text_color: text_col },
-    );
+    if !c.x_hidden && table.is_none() {
+        draw_category_labels(
+            ctx,
+            &CategoryLabelDrawing { rctx, chart: c, transform: m, area, plot, horiz, band, slot: &slot, xscale, base, text_color: text_col },
+        );
+    }
     if let Some(b) = boxes {
         crate::chartex::draw_boxes(ctx, rctx, c, b, m, plot, band, horiz, &to_v);
         return;
@@ -580,6 +579,151 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
     ctx.set_paint(color(Rgba::rgb(0xBF, 0xBF, 0xBF), 1.0));
     ctx.set_stroke(kurbo::Stroke::new(0.75));
     ctx.stroke_path(&ax);
+    if let Some(t) = &table {
+        draw_data_table(
+            ctx,
+            &TableDrawing {
+                rctx,
+                chart: c,
+                transform: m,
+                layout: t,
+                left: area.x0,
+                plot,
+                band,
+                slot: &slot,
+                keys: &legend_items,
+                text_color: text_col,
+            },
+        );
+    }
+}
+
+/// The room a data table (`c:dTable`) takes: a header row of categories, then a row per series.
+struct TableLayout {
+    keys: bool,
+    borders: (bool, bool, bool),
+    row_height: f64,
+    rows: usize,
+    name_width: f64,
+    size: f64,
+}
+
+impl TableLayout {
+    fn of(c: &Chart, base: f64, area: Rect) -> Option<TableLayout> {
+        let t = c.data_table?;
+        if matches!(c.kind, ChartType::Scatter | ChartType::Bubble) || c.series.is_empty() {
+            return None;
+        }
+        let size = base * 0.9;
+        let key = if t.show_keys { size * 1.2 } else { 0.0 };
+        let longest = c.series.iter().map(|s| s.name.chars().count()).max().unwrap_or(0) as f64;
+        // At most a third of the height and of the width, so the plot keeps its room.
+        let rows = c.series.len() + 1;
+        let row_height = (size * 1.5).min(area.height() / 3.0 / rows as f64);
+        Some(TableLayout {
+            keys: t.show_keys,
+            borders: (t.horizontal_border, t.vertical_border, t.outline),
+            row_height,
+            rows,
+            name_width: (longest * size * 0.55 + key + size).min(area.width() / 3.0),
+            size,
+        })
+    }
+
+    fn height(&self) -> f64 {
+        self.row_height * self.rows as f64
+    }
+}
+
+struct TableDrawing<'a, 'ctx> {
+    rctx: &'a Ctx<'ctx>,
+    chart: &'a Chart,
+    transform: Affine,
+    layout: &'a TableLayout,
+    /// Where the series names start.
+    left: f64,
+    plot: Rect,
+    band: f64,
+    slot: &'a dyn Fn(usize) -> f64,
+    keys: &'a [(String, Paint, Option<(Rgba, f64)>)],
+    text_color: Rgba,
+}
+
+/// A data table under the plot: each category's column lines up with its bars or points.
+fn draw_data_table(ctx: &mut RenderContext, draw: &TableDrawing<'_, '_>) {
+    let TableDrawing { rctx, chart: c, transform: m, layout: t, left, plot, band, slot, keys, text_color } = *draw;
+    let (size, h) = (t.size, t.row_height);
+    let top = plot.y1;
+    let bottom = top + t.height();
+    let cell = |text: &str, r: Rect, align: Align, ctx: &mut RenderContext| {
+        label(ctx, rctx, m, text, r, LabelStyle { size, align, anchor: Anchor::Middle, col: text_color, bold: false });
+    };
+    for (i, name) in c.categories.iter().enumerate() {
+        let x = plot.x0 + band * slot(i);
+        cell(name, Rect::new(x, top, x + band, top + h), Align::Center, ctx);
+    }
+    for (row, s) in c.series.iter().enumerate() {
+        let y = top + h * (row + 1) as f64;
+        let mut name_x = left + size * 0.3;
+        if t.keys
+            && let Some((_, paint, _)) = keys.get(row)
+        {
+            let k = size * 0.7;
+            fill_with(ctx, paint, Rect::new(name_x, y + (h - k) / 2.0, name_x + k, y + (h + k) / 2.0), m);
+            name_x += k + size * 0.3;
+        }
+        cell(&s.name, Rect::new(name_x, y, plot.x0 - size * 0.3, y + h), Align::Left, ctx);
+        for (i, v) in s.values.iter().enumerate() {
+            let Some(v) = v else { continue };
+            let x = plot.x0 + band * slot(i);
+            cell(&c.data_label(s, *v), Rect::new(x, y, x + band, y + h), Align::Center, ctx);
+        }
+    }
+    let (horizontal, vertical, outline) = t.borders;
+    let mut p = BezPath::new();
+    if horizontal {
+        for row in 0..t.rows {
+            let y = top + h * row as f64;
+            // The header row's top edge is the axis; the series rows reach under the names.
+            p.move_to((if row == 0 { plot.x0 } else { left }, y));
+            p.line_to((plot.x1, y));
+        }
+    }
+    if vertical {
+        let n = c.categories.len().max(c.series.iter().map(|s| s.values.len()).max().unwrap_or(0));
+        for i in 0..n {
+            for edge in [slot(i), slot(i) + 1.0] {
+                let x = plot.x0 + band * edge;
+                p.move_to((x, top));
+                p.line_to((x, bottom));
+            }
+        }
+    }
+    if outline {
+        p.move_to((plot.x0, top));
+        p.line_to((plot.x1, top));
+        p.line_to((plot.x1, bottom));
+        p.line_to((left, bottom));
+        p.line_to((left, top + h));
+        p.line_to((plot.x0, top + h));
+        p.line_to((plot.x0, top));
+    }
+    ctx.set_transform(m);
+    ctx.set_paint(color(Rgba::rgb(0xBF, 0xBF, 0xBF), 1.0));
+    ctx.set_stroke(kurbo::Stroke::new(0.75));
+    ctx.stroke_path(&p);
+}
+
+/// The plot area inside `area` once the gutters, the category labels' band (or the data table)
+/// are taken off.
+fn plot_rect(c: &Chart, area: Rect, base: f64, horiz: bool, (gutter, gutter_r): (f64, f64), table: Option<&TableLayout>) -> Rect {
+    if horiz {
+        return Rect::new(area.x0 + gutter, area.y0, area.x1, auto_plot_bottom(area, base, 1.6));
+    }
+    match table {
+        Some(t) => Rect::new(area.x0 + gutter.max(t.name_width), area.y0, area.x1 - gutter_r, (area.y1 - t.height()).max(area.y0 + 1.0)),
+        None => Rect::new(area.x0 + gutter, area.y0, area.x1 - gutter_r, auto_plot_bottom(area, base, if c.x_hidden { 0.5 } else { 1.8 })),
+    }
 }
 
 fn auto_plot_bottom(area: Rect, base: f64, inset: f64) -> f64 {

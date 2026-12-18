@@ -215,8 +215,17 @@ pub struct Backstage {
     pub print_collate: bool,
     /// `default` (the printer's own), `one`, `long` or `short` (two-sided, flipped on that edge).
     pub print_sides: &'static str,
-    /// Prints in shades of grey.
-    pub print_grayscale: bool,
+    /// `color`, `grayscale` (shades of grey) or `bw` (Pure Black and White): a [`print::COLORS`] id.
+    pub print_color: &'static str,
+    /// Print Comments: a page of each slide's comments after it.
+    pub print_comments: bool,
+    /// Scale to Fit Paper: full-page slides on the chosen paper, as large as fits.
+    pub print_scale_to_fit: bool,
+    /// High Quality: soft effects at print resolution (300 dpi).
+    pub print_high_quality: bool,
+    /// The Pure Black and White deck the preview shows, kept while the presentation is unchanged
+    /// (by the address of the presentation it was made from).
+    pub(crate) print_bw_doc: Option<(usize, std::sync::Arc<turappt_model::Presentation>)>,
     /// The system's printers as `(name, label, default)`, read when the Print page first shows.
     pub(crate) printers: Option<Vec<(String, String, bool)>>,
     /// Zero-based page displayed by the print preview.
@@ -255,7 +264,11 @@ impl Backstage {
             print_copies: 1,
             print_collate: true,
             print_sides: "default",
-            print_grayscale: false,
+            print_color: "color",
+            print_comments: false,
+            print_scale_to_fit: false,
+            print_high_quality: false,
+            print_bw_doc: None,
             printers: None,
             preview_page: 0,
             export: ExportTask::Pdf,

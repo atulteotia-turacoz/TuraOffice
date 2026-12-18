@@ -998,3 +998,104 @@ fn a_variable_instance_keeps_its_axis_settings_in_the_pdf() {
         assert!(super::face_variations(&inter).is_none(), "a static face has no axis settings");
     }
 }
+
+fn commented(n: usize) -> Presentation {
+    let mut p = deck(n);
+    let comment = |author: &str, text: &str| turappt_model::Comment {
+        author: author.into(),
+        initials: String::new(),
+        text: text.into(),
+        date: "2026-12-18T09:30:00Z".into(),
+        x: 0.0,
+        y: 0.0,
+        resolved: false,
+        replies: Vec::new(),
+        shape: None,
+    };
+    let s = Arc::make_mut(&mut p.slides[1]);
+    let mut first = comment("Ana", "Check the numbers on this chart.");
+    first.replies.push(comment("Ben", "Done."));
+    s.comments = vec![first, comment("Cy", &"A long remark that wraps. ".repeat(12))];
+    p
+}
+
+/// Print Comments: a slide with comments is followed by a page of them, its replies indented;
+/// slides without comments get none, and the page count agrees with the PDF.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn print_comments_adds_a_page_after_each_commented_slide() {
+    let p = commented(3);
+    for layout in [PageLayout::Slides, PageLayout::Notes, PageLayout::Handouts { per_page: 6 }] {
+        let plain = opts(layout);
+        let with = PdfOptions { comments: true, ..opts(layout) };
+        assert_eq!(page_count(&p, &with), page_count(&p, &plain) + 1, "{layout:?}");
+        let bytes = export(&p, &with).expect("export");
+        let pdf = hayro_syntax::Pdf::new(bytes.clone()).unwrap();
+        assert_eq!(pdf.pages().len(), page_count(&p, &with), "{layout:?}");
+    }
+    // Full-page slides: slide 1, slide 2, its comments, slide 3.
+    let with = PdfOptions { comments: true, ..opts(PageLayout::Slides) };
+    let sheets = super::sheets(&p, &with, &[0, 1, 2]);
+    assert!(matches!(&sheets[2], super::Sheet::Comments(_)));
+    let bytes = export(&p, &with).unwrap();
+    let text = page_text(&bytes, 2);
+    for word in ["Slide 2: comments", "Ana", "2026-12-18 09:30", "Check the numbers", "Ben", "Done."] {
+        assert!(text.contains(word), "{word} in {text:?}");
+    }
+    let plan = super::comment_plan(&p, 1, (960.0, 540.0));
+    let lines: Vec<_> = plan.iter().flatten().collect();
+    let ana = lines.iter().find(|l| l.text.starts_with("Ana")).unwrap();
+    let ben = lines.iter().find(|l| l.text.starts_with("Ben")).unwrap();
+    assert!(ben.x > ana.x, "a reply is indented under its comment");
+    assert!(super::comment_plan(&p, 0, (960.0, 540.0)).is_empty(), "no comments, no page");
+}
+
+/// Scale to Fit Paper: full-page slides print on the chosen paper, centred and as large as fits
+/// inside the margins, and the frame goes round the slide.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn scale_to_fit_puts_full_page_slides_on_the_paper() {
+    let p = deck(2);
+    let a4 = paper_size("a4", true).unwrap();
+    let o = PdfOptions { scale_to_fit: true, paper: a4, ..opts(PageLayout::Slides) };
+    let b = super::slide_box(&p, &o);
+    assert!((b.width() / b.height() - 960.0 / 540.0).abs() < 1e-6, "the slide keeps its shape");
+    assert!((b.width() - (a4.0 - 2.0 * super::FIT_MARGIN)).abs() < 1e-6, "a wide slide fills the paper's width");
+    assert!(((b.x0 + b.x1) / 2.0 - a4.0 / 2.0).abs() < 1e-6 && ((b.y0 + b.y1) / 2.0 - a4.1 / 2.0).abs() < 1e-6, "centred");
+    let pdf = hayro_syntax::Pdf::new(export(&p, &o).unwrap()).unwrap();
+    assert_eq!(pdf.pages().len(), 2);
+    assert!(pdf.pages().iter().all(|page| page.render_dimensions() == (a4.0 as f32, a4.1 as f32)));
+    // Without it, a full-page slide's page is the slide's own size, whatever the paper.
+    let actual = PdfOptions { paper: a4, ..opts(PageLayout::Slides) };
+    assert_eq!(super::slide_box(&p, &actual), Rect::new(0.0, 0.0, 960.0, 540.0));
+}
+
+/// Pure Black and White: a red box with blue text on a blue background prints as a white box
+/// with black text on white, and the PDF exports.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn pure_black_and_white_prints_white_fills_and_black_text() {
+    let mut p = deck(1);
+    {
+        let s = Arc::make_mut(&mut p.slides[0]);
+        s.background = Some(turappt_model::Background::Fill {
+            fill: turappt_model::style::Fill::solid(turappt_model::ColorRef::rgb(turappt_model::Rgba::rgb(0, 0, 160))),
+        });
+        s.shapes.push(filled_box(7001, 100.0, None));
+    }
+    let bw = super::pure_black_and_white(&p);
+    let ro = RenderOpts { scale: 0.5, ..Default::default() };
+    let img = turappt_render::render_slide(&bw, 0, &ro);
+    let at = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    assert_eq!(at(5, 5), [255, 255, 255], "the background prints white");
+    assert_eq!(at(100, 80), [255, 255, 255], "the red box's fill prints white");
+    let before = turappt_render::render_slide(&p, 0, &ro);
+    assert_ne!(&before.pixels[..4], &img.pixels[..4], "the original deck keeps its colours");
+    let o = PdfOptions { black_and_white: true, ..opts(PageLayout::Slides) };
+    let bytes = export(&p, &o).expect("export");
+    assert!(bytes.starts_with(b"%PDF-"));
+    assert_eq!(page_count(&p, &o), 1);
+}

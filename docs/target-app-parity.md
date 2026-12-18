@@ -66,7 +66,7 @@ The weights are what those users actually depend on, written down so the total c
 |---|---:|---:|---|---|---|
 | Features (breadth × depth) | 30% | ~62% | 140–240 | [parity-checklist.md](parity-checklist.md), [animation-parity.md](animation-parity.md), [slideshow-parity.md](slideshow-parity.md) | Breadth 84% measured. Depth lags: partial rows remain, and users found depth bugs in rows scored done within two days (#53, #60, #69, #70, #74, #77, #78) |
 | File formats | 20% | ~58% | 60–110 | [file-format-parity.md](file-format-parity.md) | PPTX reads and writes every main part and keeps unknown objects; files open in PowerPoint without repair. But it has never met a corpus of real decks, EMF/WMF/SVG pictures don't decode, comments and media settings are lost on round trip, and there is no `.ppt`, `.pptm`, `.odp`, video or GIF export |
-| UI/UX fidelity | 15% | ~60% | 30–50 | [ui-parity.md](ui-parity.md) | All 10 ribbon tabs and the contextual tabs exist; Format Shape pane, Animation Pane, dialogs and menus are thinner than PowerPoint's; the macOS menu bar lacks the gallery submenus; user reports #17, #71, #73, #76 |
+| UI/UX fidelity | 15% | ~60% | 30–50 | [ui-parity.md](ui-parity.md) | All 10 ribbon tabs and the contextual tabs exist; the Animation Pane, dialogs and menus are thinner than PowerPoint's; the Format Shape pane has PowerPoint's Shape and Text Options but not the controls the model lacks (saved lock aspect ratio, text reflection and 3-D); the macOS menu bar has gallery submenus but no Zoom slide picker; user reports #17, #71, #73, #76 |
 | Stability | 10% | ~60% | 10–20 | [gaps.md](gaps.md) | Never-crash rules, a panic guard round every command, PPTX fuzz/malformed tests. But startup crashes on some Windows GPUs (#40, #59) and Close discards edits without asking (#60) |
 | Performance | 5% | ~55% | 10–20 | [hardware-parity.md](hardware-parity.md) | Unmeasured against PowerPoint. Slides rasterize on the CPU (`vello_cpu`); Morph aligns outlines once per transition (#67) |
 | Hardware | 5% | ~40% | 25–45 | [hardware-parity.md](hardware-parity.md) | GPU-composited window (wgpu), but CPU slide raster, software-only video decode, presenter view not placed on the second display, no pen tilt, no pinch zoom |
@@ -101,25 +101,25 @@ PowerPoint is taken out of the areas and charged once, as a discount.
 | Text: typing, fonts, paragraphs, bullets | 18 | 70 | Every Home-tab control; font weights (#69), Tab in text boxes (#78) |
 | Slides, layouts, sections, views | 10 | 82 | Checklist 90% breadth in both areas |
 | Masters, themes, backgrounds | 8 | 75 | Slide Master view, 8 themes; Notes/Handout masters rarely used |
-| Shapes, format, arrange | 14 | 75 | Presets, connectors, smart guides; Format Shape pane thinner |
+| Shapes, format, arrange | 14 | 75 | Presets, connectors, smart guides; Format Shape pane lacks the controls the model lacks (saved lock aspect ratio, 3-D colours) |
 | Pictures: insert, crop, styles | 8 | 62 | Works from file; paste fails on Windows (#1414); crop partial |
 | Tables | 5 | 78 | Styles, merge/split, grow-to-fit |
-| Charts: column, bar, line, pie with data | 6 | 58 | Chart Data dialog; elements partial |
+| Charts: column, bar, line, pie with data | 6 | 66 | Edit Data sheet (rows and series added and deleted, saved with a fresh workbook); Add Chart Element |
 | Transitions and common animations | 8 | 76 | 48/48 transitions; effects cover ~85% of use; pane has no timeline |
 | Presenting: show, presenter view | 10 | 70 | Works; not auto-placed on the second display; no laser |
 | Audio and video on slides | 3 | 62 | Plays; slow video in the show on Linux (#91) |
 | Comments | 3 | 60 | Threads, resolve |
 | Undo and clipboard | 4 | 75 | Unlimited undo; Paste Special partial |
 | Open, save, PDF export | 3 | 65 | No print; raster PDF artwork |
-| **Weighted depth** | 100 | **71.3** | |
+| **Weighted depth** | 100 | **71.8** | |
 
 | Discount | Factor | Evidence |
 |---|---:|---|
-| Interaction fidelity | ×0.92 | Menu bar without gallery submenus, thinner Format Shape pane, Tab ends text entry (#78), font faces (#69), window chrome (#71) |
+| Interaction fidelity | ×0.92 | Menu bar without Insert › Zoom's slide picker, Format Shape pane without a saved lock aspect ratio or text 3-D, Tab ends text entry (#78), font faces (#69), window chrome (#71) |
 | Stability on real machines | ×0.92 | Startup crashes on some Windows GPUs (#40, #59); Close discards edits (#60; PR #75 was closed unmerged); video stalls in the editor on Ubuntu (#91); arrows reported dead in the show on Linux Mint (#17) |
 | File exchange with PowerPoint users | ×0.88 | Harsher than VectorCraft's ×0.92 because swapping `.pptx` is daily work for this user: never tested on real decks, EMF pictures blank, icons from PowerPoint don't come through (#56), comment threads and media options lost on save (#70, #74) |
 
-71.3 × 0.92 × 0.92 × 0.88 = **53.1 → ~53%**. This is about the same as the full number, unlike
+71.8 × 0.92 × 0.92 × 0.88 = **53.5 → ~53%**. This is about the same as the full number, unlike
 apps where mainstream comes out well above it. The dimensions mainstream leaves out
 (localization, ecosystem, AI) weigh only 10% of TuraPPT's full number, and the biggest penalty,
 `.pptx` exchange, hits every mainstream user.
@@ -173,22 +173,22 @@ mainstream number leaves out.
 
 Breadth is measured from the checklist; "ready" adds depth and is estimated. Hours are to
 PowerPoint parity for that area. **Weight** is how much a PowerPoint user relies on the area
-(points out of 110); the total "ready" is the weighted mean of the rows (6,905 / 110 = 62.8%; the
+(points out of 110); the total "ready" is the weighted mean of the rows (6,975 / 110 = 63.4%; the
 Features row of the dimension table keeps ~62% until the next full re-measure). Automation and Platforms are scored elsewhere.
 
 | Area | Weight | Breadth (measured) | Ready (est.) | Hours | Main shortfalls | Doc |
 |---|---:|---:|---:|---|---|---|
-| Application shell | 5 | 81% | ~55% | 8–14 | Menu bar gallery submenus, contextual tabs and multiple-window handling thinner than PowerPoint's | [ui-parity.md](ui-parity.md) |
+| Application shell | 5 | 81% | ~55% | 8–14 | Menu bar (no Zoom slide picker or table and chart style submenus), contextual tabs and multiple-window handling thinner than PowerPoint's | [ui-parity.md](ui-parity.md) |
 | Files (commands) | 4 | 75% | ~50% | see file formats | Print, passwords, legacy and macro formats, video export; reuse content now fits destination size, but the picker still lacks thumbnails | [file-format-parity.md](file-format-parity.md) |
 | Slides and sections | 6 | 92% | ~85% | 3–5 | Zoom (summary/section/slide) is partial, copying slides between decks keeps formatting only partly | [parity-checklist.md](parity-checklist.md) |
 | Views | 4 | 98% | ~80% | 3–6 | Arrange All (Grid Options and New Window are in) | [ui-parity.md](ui-parity.md) |
 | Masters and themes | 7 | 92% | ~70% | 8–14 | Notes/Handout master view polish, effect-scheme depth, Designer suggestions | [parity-checklist.md](parity-checklist.md) |
 | Shapes | 7 | 91% | ~75% | 8–14 | Edit points depth, WordArt depth (the Transform gallery and warp adjust handles are in) | [ui-parity.md](ui-parity.md) |
-| Format (fill, line, effects) | 6 | 83% | ~65% | 8–14 | Format Shape pane depth, bevel and 3-D, picture/texture fill options | [ui-parity.md](ui-parity.md) |
+| Format (fill, line, effects) | 6 | 83% | ~65% | 8–14 | Format Shape pane: saved lock aspect ratio, text reflection and 3-D, 3-D colours and lighting angle; bevel and 3-D drawing | [ui-parity.md](ui-parity.md) |
 | Arrange | 3 | 100% | ~90% | 1–2 | More Rotation Options | [ui-parity.md](ui-parity.md) |
 | Text | 15 | 83% | ~62% | 18–30 | Font weights beyond Regular/Bold/Italic (#69), true vertical CJK, dictionaries, AutoFormat as you type, thesaurus depth, equations (PR #55 open) | [localization-parity.md](localization-parity.md) |
 | Tables | 5 | 97% | ~75% | 3–6 | Draw table depth, borders and cell effects depth | [parity-checklist.md](parity-checklist.md) |
-| Charts | 7 | 65% | ~45% | 12–20 | Data grid editing, chart elements, the `chartex` types (waterfall, funnel, treemap, sunburst, histogram, box) | [parity-checklist.md](parity-checklist.md) |
+| Charts | 7 | 90% | ~55% | 4–8 | Edit Data is a sheet, not Excel (an edited chart's workbook is rewritten from the data); data label positions, error bars and up/down bars in Add Chart Element; data tables on bar charts; combo secondary axis on save | [parity-checklist.md](parity-checklist.md) |
 | SmartArt | 4 | 50% | ~35% | 8–14 | PowerPoint diagrams editable (read their data model), the data model on save, more layouts | [parity-checklist.md](parity-checklist.md) |
 | Pictures | 7 | 60% | ~45% | 12–20 | SVG, EMF+ records, clipboard paste on Windows (#1414), remove background, artistic-effect and correction depth | [file-format-parity.md](file-format-parity.md) |
 | Media | 4 | 67% | ~60% | 8–14 | WMA/WMV decode, record audio/screen, 3-D models and stock content, playback options lost on PPTX round trip (#74) | [file-format-parity.md](file-format-parity.md) |
@@ -200,7 +200,7 @@ Features row of the dimension table keeps ~62% until the next full re-measure). 
 | Undo and clipboard | 3 | 100% | ~75% | 3–5 | Image paste on Windows (#1414) | [ui-parity.md](ui-parity.md) |
 | Automation ✱ | — | 100% | ahead | 0 | | [mcp.md](mcp.md) |
 | Platforms ✱ | — | 67% | ~80% | see platforms | | [ROADMAP.md](../ROADMAP.md) |
-| **Total (feature areas)** | 110 | **84%** | **~62%** | **~140–240** | | |
+| **Total (feature areas)** | 110 | **84%** | **~63%** | **~140–240** | | |
 
 ## What works today (evidence)
 

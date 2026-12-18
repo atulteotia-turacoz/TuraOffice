@@ -356,8 +356,11 @@ impl Default for Animation {
     }
 }
 
+/// One [`ANIMATIONS`] row: (id, label, class, PowerPoint preset id, default duration ms, options).
+pub type AnimationInfo = (&'static str, &'static str, AnimClass, u32, u32, &'static [&'static str]);
+
 /// (id, label, class, PowerPoint preset id, default duration ms, options)
-pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
+pub static ANIMATIONS: &[AnimationInfo] = &[
     ("appear", "Appear", AnimClass::Entrance, 1, 0, &[]),
     ("fade", "Fade", AnimClass::Entrance, 10, 500, &[]),
     ("fly", "Fly In", AnimClass::Entrance, 2, 500, &["b", "lb", "l", "lt", "t", "rt", "r", "rb"]),
@@ -382,6 +385,21 @@ pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
     ("expand", "Expand", AnimClass::Entrance, 55, 1000, &[]),
     ("rise", "Rise Up", AnimClass::Entrance, 37, 1000, &[]),
     ("spinner", "Spinner", AnimClass::Entrance, 49, 500, &[]),
+    ("plus", "Plus", AnimClass::Entrance, 13, 500, &["in", "out"]),
+    ("wedge", "Wedge", AnimClass::Entrance, 20, 500, &[]),
+    ("basicZoom", "Basic Zoom", AnimClass::Entrance, 23, 500, &["in", "inCenter", "inSlightly", "out", "outBottom", "outSlightly"]),
+    ("centerRevolve", "Center Revolve", AnimClass::Entrance, 43, 1000, &[]),
+    ("compress", "Compress", AnimClass::Entrance, 50, 1000, &[]),
+    ("stretch", "Stretch", AnimClass::Entrance, 17, 500, &["across", "b", "l", "r", "t"]),
+    ("basicSwivel", "Basic Swivel", AnimClass::Entrance, 19, 1000, &["horz", "vert"]),
+    ("boomerang", "Boomerang", AnimClass::Entrance, 25, 2000, &[]),
+    ("credits", "Credits", AnimClass::Entrance, 28, 2000, &[]),
+    ("curveUp", "Curve Up", AnimClass::Entrance, 52, 1000, &[]),
+    ("flip", "Flip", AnimClass::Entrance, 56, 1000, &[]),
+    ("floatEffect", "Float", AnimClass::Entrance, 30, 1000, &[]),
+    ("pinwheel", "Pinwheel", AnimClass::Entrance, 35, 2000, &[]),
+    ("spiralIn", "Spiral In", AnimClass::Entrance, 15, 1000, &[]),
+    ("whip", "Whip", AnimClass::Entrance, 41, 1250, &[]),
     ("pulse", "Pulse", AnimClass::Emphasis, 26, 500, &[]),
     ("colorPulse", "Color Pulse", AnimClass::Emphasis, 27, 250, &[]),
     ("teeter", "Teeter", AnimClass::Emphasis, 32, 1000, &[]),
@@ -399,6 +417,13 @@ pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
     ("underline", "Underline", AnimClass::Emphasis, 18, 500, &[]),
     ("boldFlash", "Bold Flash", AnimClass::Emphasis, 10, 2000, &[]),
     ("wave", "Wave", AnimClass::Emphasis, 34, 500, &[]),
+    ("complementaryColor2", "Complementary Color 2", AnimClass::Emphasis, 22, 500, &[]),
+    ("contrastingColor", "Contrasting Color", AnimClass::Emphasis, 23, 500, &[]),
+    ("growWithColor", "Grow With Color", AnimClass::Emphasis, 28, 500, &[]),
+    ("shimmer", "Shimmer", AnimClass::Emphasis, 36, 1000, &[]),
+    ("blink", "Blink", AnimClass::Emphasis, 35, 500, &[]),
+    ("boldReveal", "Bold Reveal", AnimClass::Emphasis, 15, 1000, &[]),
+    ("brushColor", "Brush Color", AnimClass::Emphasis, 16, 1000, &[]),
     ("disappear", "Disappear", AnimClass::Exit, 1, 0, &[]),
     ("fadeOut", "Fade", AnimClass::Exit, 10, 500, &[]),
     ("flyOut", "Fly Out", AnimClass::Exit, 2, 500, &["b", "lb", "l", "lt", "t", "rt", "r", "rb"]),
@@ -422,9 +447,24 @@ pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
     ("sinkDown", "Sink Down", AnimClass::Exit, 37, 1000, &[]),
     ("spinnerOut", "Spinner", AnimClass::Exit, 49, 500, &[]),
     ("contract", "Contract", AnimClass::Exit, 55, 1000, &[]),
-    ("lines", "Lines", AnimClass::Path, 64, 2000, &["down", "up", "right", "left"]),
+    ("plusOut", "Plus", AnimClass::Exit, 13, 500, &["in", "out"]),
+    ("wedgeOut", "Wedge", AnimClass::Exit, 20, 500, &[]),
+    ("basicZoomOut", "Basic Zoom", AnimClass::Exit, 23, 500, &["in", "inCenter", "inSlightly", "out", "outBottom", "outSlightly"]),
+    ("centerRevolveOut", "Center Revolve", AnimClass::Exit, 43, 1000, &[]),
+    ("collapse", "Collapse", AnimClass::Exit, 50, 1000, &[]),
+    ("stretchy", "Stretchy", AnimClass::Exit, 17, 500, &["across", "b", "l", "r", "t"]),
+    ("basicSwivelOut", "Basic Swivel", AnimClass::Exit, 19, 1000, &["horz", "vert"]),
+    ("boomerangOut", "Boomerang", AnimClass::Exit, 25, 2000, &[]),
+    ("creditsOut", "Credits", AnimClass::Exit, 28, 2000, &[]),
+    ("curveDown", "Curve Down", AnimClass::Exit, 52, 1000, &[]),
+    ("flipOut", "Flip", AnimClass::Exit, 56, 1000, &[]),
+    ("floatEffectOut", "Float", AnimClass::Exit, 30, 1000, &[]),
+    ("pinwheelOut", "Pinwheel", AnimClass::Exit, 35, 2000, &[]),
+    ("spiralOut", "Spiral Out", AnimClass::Exit, 15, 1000, &[]),
+    ("whipOut", "Whip", AnimClass::Exit, 41, 1250, &[]),
+    ("lines", "Lines", AnimClass::Path, 42, 2000, &["down", "up", "right", "left"]),
     ("arcs", "Arcs", AnimClass::Path, 37, 2000, &["down", "up", "right", "left"]),
-    ("turns", "Turns", AnimClass::Path, 43, 2000, &["down", "up", "right", "left"]),
+    ("turns", "Turns", AnimClass::Path, 50, 2000, &["down", "downRight", "up", "upRight"]),
     (
         "shapes",
         "Shapes",
@@ -468,6 +508,14 @@ pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
     ("bean", "Bean", AnimClass::Path, 31, 2000, &[]),
     ("peanut", "Peanut", AnimClass::Path, 27, 2000, &[]),
     ("neutron", "Neutron", AnimClass::Path, 29, 2000, &[]),
+    ("curvyLeft", "Curvy Left", AnimClass::Path, 48, 2000, &[]),
+    ("pointyStar", "Pointy Star", AnimClass::Path, 19, 2000, &[]),
+    ("curvedX", "Curved X", AnimClass::Path, 21, 2000, &[]),
+    ("curvyStar", "Curvy Star", AnimClass::Path, 23, 2000, &[]),
+    ("buzzSaw", "Buzz Saw", AnimClass::Path, 25, 2000, &[]),
+    ("figure8Four", "Figure 8 Four", AnimClass::Path, 28, 2000, &[]),
+    ("invertedTriangle", "Inverted Triangle", AnimClass::Path, 33, 2000, &[]),
+    ("invertedSquare", "Inverted Square", AnimClass::Path, 34, 2000, &[]),
     ("customPath", "Custom Path", AnimClass::Path, 0, 2000, &[]),
     ("play", "Play", AnimClass::Media, 1, 0, &[]),
     ("pause", "Pause", AnimClass::Media, 2, 0, &[]),
@@ -476,6 +524,111 @@ pub static ANIMATIONS: &[(&str, &str, AnimClass, u32, u32, &[&str])] = &[
 
 pub fn animation_info(effect: &str, class: AnimClass) -> Option<&'static (&'static str, &'static str, AnimClass, u32, u32, &'static [&'static str])> {
     ANIMATIONS.iter().find(|a| a.0 == effect && a.2 == class).or_else(|| ANIMATIONS.iter().find(|a| a.0 == effect))
+}
+
+/// The group an effect stands in, in PowerPoint's More Effects lists: `Basic`, `Subtle`,
+/// `Moderate` or `Exciting` for entrances, emphases and exits; `Basic`, `Lines & Curves`,
+/// `Special` or `Custom` for motion paths; `Media` for media commands.
+pub fn animation_category(effect: &str, class: AnimClass) -> &'static str {
+    match class {
+        AnimClass::Media => "Media",
+        AnimClass::Path => match effect {
+            "customPath" => "Custom",
+            "shapes" | "star4" | "star5" | "star6" | "star8" | "heart" | "crescentMoon" | "teardrop" | "football" | "rightTriangle" => "Basic",
+            "loops" | "bean" | "buzzSaw" | "curvedSquare" | "curvedX" | "curvyStar" | "figure8Four" | "figure8Horizontal" | "figure8Vertical"
+            | "invertedSquare" | "invertedTriangle" | "loopDeLoop" | "neutron" | "peanut" | "plusPath" | "pointyStar" | "swoosh" => "Special",
+            _ => "Lines & Curves",
+        },
+        AnimClass::Emphasis => match effect {
+            "fillColor" | "growShrink" | "lineColor" | "spin" | "transparency" => "Basic",
+            "complementaryColor" | "complementaryColor2" | "contrastingColor" | "darken" | "desaturate" | "lighten" | "objectColor" | "pulse" => {
+                "Subtle"
+            }
+            "colorPulse" | "growWithColor" | "shimmer" | "teeter" => "Moderate",
+            _ => "Exciting",
+        },
+        AnimClass::Entrance | AnimClass::Exit => match effect {
+            "expand" | "fade" | "swivel" | "zoom" | "contract" | "fadeOut" | "swivelOut" | "zoomOut" => "Subtle",
+            "basicZoom" | "centerRevolve" | "compress" | "float" | "grow" | "rise" | "spinner" | "stretch" | "basicZoomOut" | "centerRevolveOut"
+            | "collapse" | "floatOut" | "shrinkTurn" | "sinkDown" | "spinnerOut" | "stretchy" => "Moderate",
+            "basicSwivel" | "boomerang" | "bounce" | "credits" | "curveUp" | "flip" | "floatEffect" | "pinwheel" | "spiralIn" | "whip"
+            | "basicSwivelOut" | "boomerangOut" | "bounceOut" | "creditsOut" | "curveDown" | "flipOut" | "floatEffectOut" | "pinwheelOut"
+            | "spiralOut" | "whipOut" => "Exciting",
+            _ => "Basic",
+        },
+    }
+}
+
+/// The amounts Effect Options offers for an effect, as (value, label): spin degrees,
+/// Grow/Shrink scale, transparency. Empty for an effect without an amount.
+pub fn animation_amounts(effect: &str) -> &'static [(f64, &'static str)] {
+    match effect {
+        "spin" => &[(90.0, "Quarter Spin"), (180.0, "Half Spin"), (360.0, "Full Spin"), (720.0, "Two Spins")],
+        "growShrink" => &[(0.5, "Smaller"), (1.5, "Larger"), (4.0, "Huge")],
+        "transparency" => &[(0.25, "25%"), (0.5, "50%"), (0.75, "75%"), (1.0, "100%")],
+        _ => &[],
+    }
+}
+
+/// Does Effect Options offer a colour for the effect (the colour it changes to or flashes)?
+pub fn animation_takes_color(effect: &str) -> bool {
+    matches!(effect, "fillColor" | "lineColor" | "fontColor" | "objectColor" | "colorPulse" | "brushColor" | "growWithColor")
+}
+
+/// The path of a Turns or Shapes motion path for one of its options, in slide fractions from the
+/// shape's position (`None` for other effects).
+pub fn option_path(effect: &str, option: &str) -> Option<String> {
+    use std::fmt::Write;
+    fn polygon(n: usize, r: f64, rot0: f64) -> String {
+        // Regular polygon through (0, 0), centred below it.
+        let mut s = String::from("M 0 0");
+        let c = (0.0, r);
+        let a0 = -std::f64::consts::FRAC_PI_2 + rot0;
+        let start = (c.0 + r * a0.cos(), c.1 + r * a0.sin());
+        for k in 1..=n {
+            let a = a0 + std::f64::consts::TAU * k as f64 / n as f64;
+            let _ = write!(s, " L {:.4} {:.4}", c.0 + r * a.cos() - start.0, c.1 + r * a.sin() - start.1);
+        }
+        s.push_str(" E");
+        s
+    }
+    Some(match effect {
+        "turns" => {
+            // Turn Down Right goes down and turns right; Turn Up Right up, then right; Turn Down
+            // and Turn Up go right first (the older "right" and "left" options read as those).
+            let base = [(0.0, 0.12), (0.0, 0.2), (0.05, 0.25), (0.12, 0.25)];
+            let p: Vec<(f64, f64)> = match option {
+                "downRight" => base.to_vec(),
+                "upRight" => base.iter().map(|&(x, y)| (x, -y)).collect(),
+                "up" | "left" => base.iter().map(|&(x, y)| (y, -x)).collect(),
+                _ => base.iter().map(|&(x, y)| (y, x)).collect(),
+            };
+            let mut s = String::from("M 0 0");
+            if let Some((x, y)) = p.first() {
+                let _ = write!(s, " L {x:.4} {y:.4} C");
+            }
+            for (x, y) in p.iter().skip(1) {
+                let _ = write!(s, " {x:.4} {y:.4}");
+            }
+            s.push_str(" E");
+            s
+        }
+        "shapes" => match option {
+            "diamond" => polygon(4, 0.1, 0.0),
+            "hexagon" => polygon(6, 0.1, 0.0),
+            "triangle" => polygon(3, 0.1, 0.0),
+            "square" => polygon(4, 0.1, std::f64::consts::FRAC_PI_4),
+            "octagon" => polygon(8, 0.1, 0.0),
+            "pentagon" => polygon(5, 0.1, 0.0),
+            "trapezoid" => "M 0 0 L 0.1 0 L 0.15 0.15 L -0.05 0.15 Z E".into(),
+            "parallelogram" => "M 0 0 L 0.15 0 L 0.1 0.15 L -0.05 0.15 Z E".into(),
+            _ => {
+                "M 0 0 C 0.0552 0 0.1 0.0448 0.1 0.1 C 0.1 0.1552 0.0552 0.2 0 0.2 C -0.0552 0.2 -0.1 0.1552 -0.1 0.1 C -0.1 0.0448 -0.0552 0 0 0 Z E"
+                    .into()
+            }
+        },
+        _ => return None,
+    })
 }
 
 /// The path of a motion-path preset beyond Lines, Arcs, Turns, Shapes and Loops, in slide
@@ -617,6 +770,32 @@ pub fn preset_path(effect: &str) -> Option<String> {
         "bean" => polar(0.1, |a| 0.75 + 0.25 * a.cos() + 0.15 * (2.0 * a).cos()),
         "peanut" => polar(0.1, |a| 0.7 + 0.3 * (2.0 * a).cos().abs()),
         "neutron" => polar(0.1, |a| 0.35 + 0.65 * (3.0 * a).cos().abs()),
+        "curvyLeft" => poly(64, false, |t| (-0.25 * t, 0.06 * (3.0 * PI * t).sin())),
+        "pointyStar" => star(4, 0.12, 0.03),
+        "curvedX" => poly(96, true, |t| {
+            let a = TAU * t;
+            (0.12 * a.cos().powi(3), 0.12 * a.sin().powi(3))
+        }),
+        "curvyStar" => polar(0.1, |a| 0.7 + 0.3 * (5.0 * a).cos()),
+        "buzzSaw" => polar(0.1, |a| 0.75 + 0.25 * (a * 8.0 / TAU).fract()),
+        "figure8Four" => polar(0.12, |a| (2.0 * a).cos().abs()),
+        "invertedTriangle" => pts(&[(0.15, 0.0), (0.075, 0.13)], true),
+        "invertedSquare" => {
+            // Four corners joined by sides bowed in toward the middle.
+            let corners = [(0.0, 0.0), (0.2, 0.0), (0.2, 0.2), (0.0, 0.2), (0.0, 0.0)];
+            let mut p = Vec::new();
+            for w in corners.windows(2) {
+                let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+                let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let (cx, cy) = (mx + (0.1 - mx) * 0.6, my + (0.1 - my) * 0.6);
+                for k in 1..=12 {
+                    let t = k as f64 / 12.0;
+                    let u = 1.0 - t;
+                    p.push((u * u * x0 + 2.0 * u * t * cx + t * t * x1, u * u * y0 + 2.0 * u * t * cy + t * t * y1));
+                }
+            }
+            pts(&p, true)
+        }
         _ => return None,
     })
 }

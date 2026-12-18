@@ -55,10 +55,11 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     )
                 })
                 .collect();
-            let classes =
-                [(AnimClass::Entrance, "Entrance"), (AnimClass::Emphasis, "Emphasis"), (AnimClass::Exit, "Exit"), (AnimClass::Path, "Motion Paths")];
-            let all: Vec<_> = classes.iter().flat_map(|(class, _)| turappt_model::anim::ANIMATIONS.iter().filter(move |a| a.2 == *class)).collect();
-            let sections: Vec<_> = classes.iter().map(|(class, label)| (tl!(*label), all.iter().filter(|a| a.2 == *class).count())).collect();
+            // Every effect, by class and then by PowerPoint's groups (Basic, Subtle, Moderate,
+            // Exciting; Lines & Curves, Special for motion paths).
+            let all = gallery_effects();
+            let titles: Vec<(String, usize)> = gallery_sections(&all);
+            let sections: Vec<(&str, usize)> = titles.iter().map(|(t, n)| (t.as_str(), *n)).collect();
             let groups = tile_groups(&sections);
             let selected = cur.as_ref().and_then(|c| quick.iter().position(|a| a.0 == c.effect && a.2 == c.class));
             let more_selected = cur.as_ref().and_then(|c| all.iter().position(|a| a.0 == c.effect && a.2 == c.class));
@@ -112,16 +113,47 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .enabled(cur.is_some())
                 .popup(PopupKind::Menu)
                 .show(ui);
+            let amounts = turappt_model::anim::animation_amounts(effect);
+            let amount = cur.as_ref().and_then(|c| c.amount);
+            let takes_color = turappt_model::anim::animation_takes_color(effect);
+            let has_text = app.session.active().is_some_and(|d| {
+                let id = d.selection.shapes.first().copied();
+                d.shapes().iter().any(|s| Some(s.id) == id && s.text.as_ref().is_some_and(|t| !t.is_empty()))
+            });
             Menu::new(tl!("Effect Options")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+                if !effect_rows.is_empty() {
+                    MenuItem::heading(tl!(option_heading(effect))).show(ui);
+                }
                 for &(option, on) in &effect_rows {
                     if MenuItem::new(animation_option_label(effect, option)).radio_mark(on).show(ui).ran {
                         let _ = app.run("animation.options", json!({"option": option}));
                     }
                 }
-                for (id, on) in marked_options(&["asOne", "byParagraph"], build) {
-                    let label = if id == "byParagraph" { "By Paragraph" } else { "As One Object" };
-                    if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
-                        let _ = app.run("animation.options", json!({"textBuild": id}));
+                // Spin's turn, Grow/Shrink's size, Transparency's amount.
+                if !amounts.is_empty() {
+                    MenuItem::heading(tl!("Amount")).show(ui);
+                    for &(value, label) in amounts {
+                        let on = amount.is_some_and(|a| (a.abs() - value).abs() < 1e-6);
+                        if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
+                            let _ = app.run("animation.options", json!({"amount": value}));
+                        }
+                    }
+                }
+                if takes_color {
+                    MenuItem::heading(tl!("Color")).show(ui);
+                    for (id, label) in EFFECT_COLORS {
+                        if MenuItem::new(tl!(label)).show(ui).ran {
+                            let _ = app.run("animation.options", json!({"color": id}));
+                        }
+                    }
+                }
+                if has_text {
+                    MenuItem::heading(tl!("Sequence")).show(ui);
+                    for (id, on) in marked_options(&["asOne", "byParagraph"], build) {
+                        let label = if id == "byParagraph" { "By Paragraph" } else { "As One Object" };
+                        if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
+                            let _ = app.run("animation.options", json!({"textBuild": id}));
+                        }
                     }
                 }
             });
@@ -136,19 +168,20 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .popup(PopupKind::Menu)
                 .show(ui);
             Menu::new(tl!("Add Animation")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
-                for (class, label) in [
-                    (AnimClass::Entrance, "Entrance"),
-                    (AnimClass::Emphasis, "Emphasis"),
-                    (AnimClass::Exit, "Exit"),
-                    (AnimClass::Path, "Motion Paths"),
-                ] {
-                    MenuItem::heading(tl!(label)).show(ui);
-                    for a in turappt_model::anim::ANIMATIONS.iter().filter(|a| a.2 == class) {
+                // Every effect under its class and group ("Entrance: Basic"), as PowerPoint's More
+                // Effects lists group them.
+                let all = gallery_effects();
+                let mut at = 0;
+                for (title, count) in gallery_sections(&all) {
+                    // `&&`: "Lines & Curves" keeps its ampersand from marking a mnemonic.
+                    MenuItem::heading(title.replace('&', "&&")).show(ui);
+                    for a in all.iter().skip(at).take(count) {
                         // An effect's name shows as written: `&&` keeps its ampersand from marking a mnemonic.
                         if MenuItem::new(a.1.replace('&', "&&")).show(ui).ran {
                             let _ = app.run("animation.add", json!({"effect": a.0, "class": a.2.xml()}));
                         }
                     }
+                    at += count;
                 }
             });
             Button::command(CommandRef::with_params("view.pane", json!({"pane": "animation"})))
@@ -240,6 +273,75 @@ fn timing(app: &mut SlideApp, ui: &mut Ui, cur: Option<&turappt_model::Animation
     }
 }
 
+/// The classes of the Animations gallery and of Add Animation, in PowerPoint's order.
+const CLASSES: [(AnimClass, &str); 4] =
+    [(AnimClass::Entrance, "Entrance"), (AnimClass::Emphasis, "Emphasis"), (AnimClass::Exit, "Exit"), (AnimClass::Path, "Motion Paths")];
+
+/// The colours Effect Options offers to colour effects: the theme's accents, then the standard
+/// colours.
+const EFFECT_COLORS: [(&str, &str); 16] = [
+    ("accent1", "Accent 1"),
+    ("accent2", "Accent 2"),
+    ("accent3", "Accent 3"),
+    ("accent4", "Accent 4"),
+    ("accent5", "Accent 5"),
+    ("accent6", "Accent 6"),
+    ("#C00000", "Dark Red"),
+    ("#FF0000", "Red"),
+    ("#FFC000", "Orange"),
+    ("#FFFF00", "Yellow"),
+    ("#92D050", "Light Green"),
+    ("#00B050", "Green"),
+    ("#00B0F0", "Light Blue"),
+    ("#0070C0", "Blue"),
+    ("#002060", "Dark Blue"),
+    ("#7030A0", "Purple"),
+];
+
+/// The order of the groups in PowerPoint's More Effects lists.
+fn group_rank(group: &str) -> usize {
+    ["Basic", "Subtle", "Moderate", "Exciting", "Lines & Curves", "Special", "Custom"].iter().position(|g| *g == group).unwrap_or(7)
+}
+
+/// Every effect of the gallery: by class, then by group, then by name, as PowerPoint lists them.
+pub(super) fn gallery_effects() -> Vec<&'static turappt_model::anim::AnimationInfo> {
+    let mut all: Vec<_> = Vec::new();
+    for (class, _) in CLASSES {
+        let mut of: Vec<_> = turappt_model::anim::ANIMATIONS.iter().filter(|a| a.2 == class).collect();
+        of.sort_by_key(|a| (group_rank(turappt_model::anim::animation_category(a.0, a.2)), a.1));
+        all.extend(of);
+    }
+    all
+}
+
+/// The gallery's section titles ("Entrance: Basic") with how many effects each holds.
+fn gallery_sections(all: &[&turappt_model::anim::AnimationInfo]) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    let mut last: Option<(AnimClass, &str)> = None;
+    for a in all {
+        let group = turappt_model::anim::animation_category(a.0, a.2);
+        if last == Some((a.2, group)) {
+            if let Some(o) = out.last_mut() {
+                o.1 += 1;
+            }
+            continue;
+        }
+        last = Some((a.2, group));
+        let class = CLASSES.iter().find(|c| c.0 == a.2).map(|c| c.1).unwrap_or("Entrance");
+        out.push((format!("{}: {}", tl!(class), tl!(group)), 1));
+    }
+    out
+}
+
+/// The heading over an effect's own options in Effect Options.
+fn option_heading(effect: &str) -> &'static str {
+    match effect {
+        "wheel" | "wheelOut" => "Spokes",
+        "shapes" | "shape" | "shapeOut" => "Shape",
+        _ => "Direction",
+    }
+}
+
 fn paint_anim_tile(cx: &ContentPainterCx<'_>, r: Rect, class: AnimClass) {
     let icon = match class {
         AnimClass::Entrance => Icon::AnimEntrance,
@@ -274,16 +376,31 @@ fn animation_option_label(effect: &str, option: &str) -> String {
         "rb" => Some("From Bottom-Right"),
         _ => None,
     };
-    if matches!(effect, "fly" | "flyOut" | "wipe" | "wipeOut" | "peek" | "peekOut" | "crawl" | "crawlOut")
+    if matches!(effect, "fly" | "flyOut" | "wipe" | "wipeOut" | "peek" | "peekOut" | "crawl" | "crawlOut" | "stretch" | "stretchy")
         && let Some(label) = direction
     {
-        if matches!(effect, "flyOut" | "peekOut" | "crawlOut") {
+        if matches!(effect, "flyOut" | "peekOut" | "crawlOut" | "stretchy") {
             return label.replacen("From", "To", 1);
         }
         return label.into();
     }
 
+    let to = |label: &str| if effect.ends_with("Out") { label.replacen("From", "To", 1) } else { label.to_string() };
     match (effect, option) {
+        ("basicZoom" | "basicZoomOut", "in") => "In".into(),
+        ("basicZoom" | "basicZoomOut", "out") => "Out".into(),
+        ("basicZoom" | "basicZoomOut", "inCenter") => to("In From Screen Center"),
+        ("basicZoom" | "basicZoomOut", "outBottom") => to("Out From Screen Bottom"),
+        ("basicZoom" | "basicZoomOut", "inSlightly") => "In Slightly".into(),
+        ("basicZoom" | "basicZoomOut", "outSlightly") => "Out Slightly".into(),
+        ("plus" | "plusOut", "in") => "In".into(),
+        ("plus" | "plusOut", "out") => "Out".into(),
+        ("turns", "down") => "Turn Down".into(),
+        ("turns", "downRight") => "Turn Down Right".into(),
+        ("turns", "up") => "Turn Up".into(),
+        ("turns", "upRight") => "Turn Up Right".into(),
+        ("shapes", "triangle") => "Equal Triangle".into(),
+        ("shapes", o) => title_first(o),
         ("float" | "floatOut", "u") => "Up".into(),
         ("float" | "floatOut", "d") => "Down".into(),
         ("split" | "splitOut", "horzIn") => "Horizontal In".into(),

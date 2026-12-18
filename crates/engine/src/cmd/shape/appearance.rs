@@ -239,10 +239,45 @@ fn line_end(v: &str) -> Option<LineEnd> {
 }
 
 pub(super) fn line(s: &mut Session, p: &Value) -> Result<Value> {
-    require_any(p, "shape.line", &["color", "none", "width", "dash", "cap", "join", "compound", "head", "tail", "headSize", "tailSize", "reset"])?;
+    require_any(
+        p,
+        "shape.line",
+        &[
+            "color",
+            "none",
+            "width",
+            "dash",
+            "cap",
+            "join",
+            "compound",
+            "head",
+            "tail",
+            "headSize",
+            "tailSize",
+            "headWidth",
+            "headLength",
+            "tailWidth",
+            "tailLength",
+            "gradient",
+            "transparency",
+            "reset",
+        ],
+    )?;
     let reset = bool_or(p, "reset", false);
     let none = bool_or(p, "none", false);
     let color = color_param(p, "color");
+    let gradient = match p.get("gradient") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(gradient_param(v).ok_or_else(|| bad("shape.line", "`gradient` needs at least two stops: {stops: [[pos, color], …]}"))?),
+    };
+    let transparency = match p.get("transparency") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64().filter(|t| t.is_finite()).ok_or_else(|| bad("shape.line", "`transparency` must be a number from 0 to 1"))?.clamp(0.0, 1.0),
+        ),
+    };
+    // The line colour a transparency keeps when the line has none of its own: the one it shows.
+    let shown_color = if transparency.is_some() { shown_line_colors(s, p)? } else { Default::default() };
     let width = f64_param(p, "width").map(|w| w.clamp(0.0, 1584.0));
     let dash = str_param(p, "dash").map(|d| Dash::Preset { name: d.to_string() });
     let head = str_param(p, "head").map(line_end);
@@ -259,8 +294,10 @@ pub(super) fn line(s: &mut Session, p: &Value) -> Result<Value> {
         "triple" => turappt_model::style::Compound::Triple,
         _ => turappt_model::style::Compound::Single,
     });
+    // An arrowhead size other than sm, med or lg is ignored, as it always was for `headSize`.
     let end_size = |k: &str| str_param(p, k).filter(|v| matches!(*v, "sm" | "med" | "lg")).map(str::to_string);
     let (head_size, tail_size) = (end_size("headSize"), end_size("tailSize"));
+    let (head_w, head_len, tail_w, tail_len) = (end_size("headWidth"), end_size("headLength"), end_size("tailWidth"), end_size("tailLength"));
     let join = str_param(p, "join").map(|c| match c {
         "bevel" => turappt_model::style::LineJoin::Bevel,
         "miter" => turappt_model::style::LineJoin::Miter,
@@ -277,6 +314,22 @@ pub(super) fn line(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(c) = &color {
             l.fill = Some(Fill::solid(c.clone()));
+        }
+        if let Some(g) = &gradient {
+            l.fill = Some(Fill::Gradient(g.clone()));
+        }
+        if let Some(t) = transparency {
+            let alpha = 1.0 - t;
+            match &mut l.fill {
+                Some(Fill::Solid { color }) => *color = with_alpha(color.clone(), alpha),
+                Some(Fill::Gradient(g)) => g.stops.iter_mut().for_each(|st| st.color = with_alpha(st.color.clone(), alpha)),
+                // A line that draws its style's colour keeps that colour with the new alpha.
+                None => {
+                    let c = shown_color.get(&sh.id).cloned().unwrap_or_else(|| ColorRef::scheme(SchemeSlot::Tx1));
+                    l.fill = Some(Fill::solid(with_alpha(c, alpha)));
+                }
+                _ => {}
+            }
         }
         if width.is_some() {
             l.width = width;
@@ -318,8 +371,39 @@ pub(super) fn line(s: &mut Session, p: &Value) -> Result<Value> {
                 e.len.clone_from(sz);
             }
         }
+        // Arrowhead width and length one at a time, as PowerPoint's nine Begin/End Arrow sizes set them.
+        for (end, w, len) in [(&mut l.head, &head_w, &head_len), (&mut l.tail, &tail_w, &tail_len)] {
+            if let Some(e) = end.as_mut() {
+                if let Some(w) = w {
+                    e.w.clone_from(w);
+                }
+                if let Some(len) = len {
+                    e.len.clone_from(len);
+                }
+            }
+        }
         Ok(())
     })
+}
+
+/// The colour each targeted shape's outline shows now (its own, or its style's line reference),
+/// by shape id, so a transparency on a style-drawn line keeps the colour.
+fn shown_line_colors(s: &Session, p: &Value) -> Result<std::collections::HashMap<turappt_model::ShapeId, ColorRef>> {
+    let st = s.doc()?;
+    let mut out = std::collections::HashMap::new();
+    for id in targets(s, p)? {
+        let Some(sh) = st.shape(id) else { continue };
+        turappt_model::walk(std::slice::from_ref(sh), &mut |m, _| {
+            let own = match m.line.as_ref().and_then(|l| l.fill.as_ref()) {
+                Some(Fill::Solid { color }) => Some(color.clone()),
+                _ => None,
+            };
+            if let Some(c) = own.or_else(|| m.style.as_ref().filter(|style| style.line_ref.0 > 0).map(|style| style.line_ref.1.clone())) {
+                out.insert(m.id, c);
+            }
+        });
+    }
+    Ok(out)
 }
 
 fn shadow_preset(v: &Value) -> Option<Option<Shadow>> {
@@ -585,6 +669,60 @@ pub(super) fn quick_style(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn one_rect() -> (Session, turappt_model::ShapeId) {
+        let mut s = Session::with_new();
+        let id = s.execute("shape.insert", &json!({"preset": "rect", "rect": [40, 40, 120, 80]})).ok().and_then(|r| r["id"].as_u64()).unwrap_or(0);
+        (s, turappt_model::ShapeId(id as u32))
+    }
+
+    fn line_of(s: &Session, id: turappt_model::ShapeId) -> Line {
+        s.doc().ok().and_then(|st| st.shape(id).and_then(|sh| sh.line.clone())).unwrap_or_default()
+    }
+
+    #[test]
+    fn line_transparency_keeps_the_colour_it_shows_and_undoes_in_one_step() {
+        let (mut s, id) = one_rect();
+        // A new shape draws its outline from its style: the transparency keeps that colour.
+        let style_colour = s.doc().ok().and_then(|st| st.shape(id).and_then(|sh| sh.style.clone())).map(|st| st.line_ref.1);
+        assert!(s.execute("shape.line", &json!({"transparency": 0.4})).is_ok());
+        let Some(Fill::Solid { color }) = line_of(&s, id).fill else { panic!("a solid line") };
+        assert!((color.alpha() - 0.6).abs() < 1e-6, "{color:?}");
+        let mut opaque = color.clone();
+        opaque.mods.retain(|m| !matches!(m, ColorTransform::Alpha(_)));
+        assert_eq!(Some(opaque), style_colour, "the style's line colour, with an alpha");
+        assert!(s.execute("shape.line", &json!({"color": "#ff0000"})).is_ok());
+        assert!(s.execute("shape.line", &json!({"transparency": 0.25})).is_ok());
+        let Some(Fill::Solid { color }) = line_of(&s, id).fill else { panic!("a solid line") };
+        assert!((color.alpha() - 0.75).abs() < 1e-6);
+        assert!(s.execute("edit.undo", &json!({})).is_ok());
+        assert_eq!(line_of(&s, id).fill, Some(Fill::solid(ColorRef::rgb(Rgba::rgb(255, 0, 0)))));
+        assert!(s.execute("shape.line", &json!({"transparency": "half"})).is_err(), "a transparency is a number");
+    }
+
+    #[test]
+    fn gradient_lines_and_separate_arrowhead_width_and_length() {
+        let (mut s, id) = one_rect();
+        assert!(s.execute("shape.line", &json!({"gradient": {"stops": [[0, "#ff0000"], [1, "#0000ff"]], "angle": 0}})).is_ok());
+        let Some(Fill::Gradient(g)) = line_of(&s, id).fill else { panic!("a gradient line") };
+        assert_eq!(g.stops.len(), 2);
+        assert!(s.execute("shape.line", &json!({"gradient": {"stops": [[0, "#ff0000"]]}})).is_err(), "one stop is no gradient");
+        assert!(s.execute("shape.line", &json!({"transparency": 0.5})).is_ok());
+        let Some(Fill::Gradient(g)) = line_of(&s, id).fill else { panic!("still a gradient line") };
+        assert!(g.stops.iter().all(|st| (st.color.alpha() - 0.5).abs() < 1e-6), "every stop is half transparent");
+        assert!(s.execute("shape.line", &json!({"head": "triangle", "tail": "oval"})).is_ok());
+        assert!(s.execute("shape.line", &json!({"headWidth": "lg", "tailLength": "sm"})).is_ok());
+        let line = line_of(&s, id);
+        let (head, tail) = (line.head.unwrap_or_else(|| panic!("head")), line.tail.unwrap_or_else(|| panic!("tail")));
+        assert_eq!((head.w.as_str(), head.len.as_str()), ("lg", "med"));
+        assert_eq!((tail.w.as_str(), tail.len.as_str()), ("med", "sm"));
+        // A size other than sm, med or lg leaves the arrowhead as it was, like `headSize`.
+        assert!(s.execute("shape.line", &json!({"headLength": "huge", "tailWidth": "lg"})).is_ok());
+        let line = line_of(&s, id);
+        let (head, tail) = (line.head.unwrap_or_else(|| panic!("head")), line.tail.unwrap_or_else(|| panic!("tail")));
+        assert_eq!(head.len.as_str(), "med", "an unknown length is ignored");
+        assert_eq!(tail.w.as_str(), "lg", "the valid size in the same call applies");
+    }
 
     #[test]
     fn gradient_parameters_keep_flip_mode() {
