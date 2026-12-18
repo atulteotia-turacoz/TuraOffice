@@ -67,7 +67,7 @@ jobs:
   macos:
     name: macOS (universal DMG)
     needs: version
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 150
     env:
       # Whether the optional signing secrets exist; the secrets themselves are passed only to the

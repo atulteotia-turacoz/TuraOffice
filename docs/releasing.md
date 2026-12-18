@@ -67,7 +67,7 @@ It then:
 | Job | Runner | Produces |
 |---|---|---|
 | `version` | ubuntu | checks the tag against `Cargo.toml` |
-| `macos` | `macos-14` | `turaword-<version>-macos-universal.dmg`, `wordcraft-cli-<version>-macos-universal.zip` |
+| `macos` | `macos-15` | `turaword-<version>-macos-universal.dmg`, `wordcraft-cli-<version>-macos-universal.zip` |
 | `windows` | `windows-latest` | `turaword-<version>-windows-x64.msi`, `turaword-<version>-windows-x64-portable.zip` |
 | `release` | ubuntu | `SHA256SUMS.txt`; creates the GitHub Release for the tag, or updates it, and uploads everything |
 
