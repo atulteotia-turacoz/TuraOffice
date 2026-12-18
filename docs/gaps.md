@@ -30,7 +30,7 @@ revision history.
 | 10 | Animation Pane: 64 of ~190 effects, effect options (timeline and Play From done) | Feature | B (pane) | 7–13 | [animation-parity.md](animation-parity.md) |
 | 11 | Charts: data grid editing, elements, `chartex` types | Feature | B (data, elements) | 12–20 | [parity-checklist.md](parity-checklist.md) |
 | 12 | Format Shape pane thinner than PowerPoint's | UI/UX | B | 6–10 | [ui-parity.md](ui-parity.md) |
-| 13 | No native macOS menu bar | UI/UX | B | 3–5 | [ui-parity.md](ui-parity.md) |
+| 13 | Native macOS menu bar lacks PowerPoint's gallery submenus | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
 | 14 | PDF export rasterizes slide artwork | File format | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
 | 15 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
 
@@ -306,7 +306,7 @@ agile encryption), ink to text and math beyond Ink to Shape (6–10 h), 3-D mode
 
 Detail in [ui-parity.md](ui-parity.md).
 
-- **No native macOS menu bar.** 3–5 h. **Beta blocker.**
+- **Native macOS menu bar: gallery submenus.** The ten menus and the app menu are in, over the ribbon's commands; PowerPoint's menus also list galleries (themes, layouts, transitions) and Insert › Zoom's slide picker. 2–4 h.
 - **Format Shape pane thinner than PowerPoint's** (Fill/Line/Effects/Size/Text Box pages, picture
   and texture options, 3-D). 6–10 h. **Beta blocker.**
 - **File tab depth** (#76 landed the Backstage): no online templates, cloud places,
@@ -380,6 +380,7 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | macOS menu bar: PowerPoint's ten menus and the app menu over the app's commands, Open Recent, the open presentations in Window; the gap keeps the gallery submenus and stops being a beta blocker |
 | 2026-12-18 | minor | Two displays: the show goes on the other display and Presenter View on the window's, Slide show monitor and Swap Displays; the gap keeps a check on real hardware |
 | 2026-12-18 | minor | Printing: Outline layout, Grayscale, and printing straight to a printer (`file.printers`, `file.print`: copies, collation, sides) from the Print page, the CLI and MCP; the gap now covers the rest of the Print page and is no longer a beta blocker |
 | 2026-10-26 | trivial | The engine and UI soaks fail if resident memory grows by more than 256 MiB after warm-up (through `memory-stats`: Linux, Windows and macOS; only Linux runs in CI) |

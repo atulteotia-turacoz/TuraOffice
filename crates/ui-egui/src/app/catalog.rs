@@ -72,6 +72,7 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "app.preferences", label: "Preferences…", params: "{}" },
     UiCommand { id: "app.language", label: "Interface Language", params: "{language?: auto|en|de} → {language, current, available}" },
     UiCommand { id: "app.openDialog", label: "Open…", params: "{purpose?}" },
+    UiCommand { id: "app.openRecent", label: "Open Recent", params: "{path}: open a file from the recent list" },
     UiCommand { id: "app.forgetRecent", label: "Remove from Recent", params: "{path} → {recent: [paths]}" },
     UiCommand { id: "app.insertPictureDialog", label: "Picture from File…", params: "{}" },
     UiCommand { id: "app.smartArtPictureDialog", label: "Insert Picture in Diagram…", params: "{id?, index}" },
@@ -288,4 +289,14 @@ fn translate_labels(app: &SlideApp, states: &mut CommandStates) {
 }
 
 /// Commands admitted while no document is open.
-pub(crate) const START_SCREEN: &[&str] = &["app.openDialog", "app.palette", "app.preferences", "app.backstage", "file.new"];
+pub(crate) const START_SCREEN: &[&str] = &[
+    "app.openDialog",
+    "app.openRecent",
+    "app.palette",
+    "app.preferences",
+    "app.backstage",
+    "app.about",
+    "app.links",
+    "app.checkUpdates",
+    "file.new",
+];

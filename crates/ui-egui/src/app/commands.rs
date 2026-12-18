@@ -320,6 +320,14 @@ impl SlideApp {
                 return Ok(self.language_state());
             }
             "app.openDialog" => self.pick_and_open(),
+            "app.openRecent" => {
+                let path = p.get("path").and_then(Value::as_str).ok_or("missing `path`")?;
+                if !self.ui.recent.iter().any(|recent| recent == path) {
+                    return Err(format!("`{path}` is not in the Recent list"));
+                }
+                let path = path.to_owned();
+                self.open_path_in_background(&path);
+            }
             "app.forgetRecent" => {
                 let path = p.get("path").and_then(Value::as_str).ok_or("missing `path`")?;
                 if !self.ui.recent.iter().any(|recent| recent == path) {

@@ -59,6 +59,7 @@ pub mod uifonts;
 
 mod app;
 mod icon_sheet;
+mod menubar;
 mod services;
 mod state;
 
@@ -256,6 +257,8 @@ pub struct SlideApp {
     pub(crate) direct_printing: bool,
     /// Where the main window goes back to once the show that moved it to another display ends.
     pub(crate) show_restore: Option<show::screens::Restore>,
+    /// The macOS menu bar, once the desktop app installed it ([`SlideApp::install_menu_bar`]).
+    pub(crate) menu_bar: Option<menubar::NativeMenus>,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.

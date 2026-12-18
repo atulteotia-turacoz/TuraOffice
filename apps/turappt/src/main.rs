@@ -472,6 +472,7 @@ fn main() -> eframe::Result {
             }
             let mut app = SlideApp::new(ctx, platform)?;
             app.enable_direct_printing();
+            app.install_menu_bar(ctx);
             // A nightly and a run without preferences let no agents into the window.
             if !nightly && let Location::Dir(dir) = &settings_location {
                 app.with_agents(agents_link(ctx, dir.clone(), control.port.is_some(), listening.as_ref()));

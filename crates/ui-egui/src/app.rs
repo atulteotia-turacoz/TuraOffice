@@ -202,6 +202,7 @@ impl SlideApp {
             print_previews: Default::default(),
             direct_printing: false,
             show_restore: None,
+            menu_bar: None,
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -361,6 +362,7 @@ impl SlideApp {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = raw;
+        self.menu_bar_input(ctx);
         embed::before_input(ctx, |output| {
             for fired in &output.fired {
                 self.fire(ctx, fired);
@@ -492,6 +494,7 @@ impl SlideApp {
                 app.shell_body_end(ui);
             })
             .show(ui, self);
+        self.menu_bar_sync(&ctx);
         self.perf.frame_ms = craft::platform::clock::monotonic_ms() - started;
         self.issue_captures(ui);
     }

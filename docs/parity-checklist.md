@@ -18,12 +18,12 @@ The summary between `<!-- SUMMARY -->
 | Priority | Features | Done | Partial | Missing | Parity |
 |---|---|---|---|---|---|
 | P0 | 72 | 61 | 11 | 0 | 92% |
-| P1 | 65 | 45 | 19 | 1 | 84% |
+| P1 | 65 | 45 | 20 | 0 | 85% |
 | P2 | 54 | 18 | 25 | 11 | 56% |
 
 | Area | Parity |
 |---|---|
-| Application shell | 81% |
+| Application shell | 85% |
 | Files | 81% |
 | Slides | 92% |
 | Views | 98% |
@@ -58,7 +58,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Application shell | Ribbon with Home/Insert/Draw/Design/Transitions/Animations/Slide Show/Review/View tabs | P0 | D |
 | Application shell | Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design) | P0 | P |
 | Application shell | Quick Access toolbar / title bar commands | P1 | D |
-| Application shell | Native menu bar (macOS) with every command | P1 | M |
+| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands; gallery picks stay on the ribbon) | P1 | P |
 | Application shell | Command palette / Tell me search | P1 | D |
 | Application shell | Keyboard shortcuts for every common command | P0 | D |
 | Application shell | Status bar (slide counter, notes, comments, views, zoom) | P0 | D |
