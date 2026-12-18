@@ -2,6 +2,7 @@
 
 **Stage: alpha** · next: beta, ~20 points and ~120–210 h away
 
+> **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-18 · **Change:** minor (printing: the Outline layout and Grayscale on the Print page and in PDF export; the desktop Print page lists the system's printers and prints straight to one, with copies, collation and one or two sides, through `file.print`, which the CLI and MCP also run, with a dry run; SVG pictures insert, draw and survive .pptx; Files 78% → 81%) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-06 · **Change:** trivial (legacy Intel Mac startup uses craft-gpu's shared indirect-validation workaround, #2146; Apple silicon under Rosetta retains validation; parity scores unchanged) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-11-30 · **Change:** trivial (nonblocking file dialogs accept async-only hosts, preserve the target presentation's view and selection across document switches, and honor quick cancellation, #2040 / #2120; scores unchanged) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-11-14 · **Change:** trivial (desktop Open and Insert Picture/Audio/Video dialogs no longer block the window, #2040; parity scores unchanged) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)

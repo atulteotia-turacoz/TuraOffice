@@ -15,7 +15,7 @@ mod golden_tests;
 use std::sync::Arc;
 
 use turappt_model::text::{Paragraph, TextBody};
-use turappt_model::{LayoutType, Presentation, ShapeKind, defaults};
+use turappt_model::{LayoutType, Presentation, defaults};
 
 // The package itself (identity, manifest, member names, bounded reads) is shared.
 pub use craft_deckcraft_format::{Budget, EXTENSION, FormatError, LEGACY_MIMETYPE, MIMETYPE, Result, VERSION, sniff};
@@ -493,35 +493,12 @@ pub fn markdown_to_slides(p: &mut Presentation, text: &str) -> usize {
 pub fn slides_to_outline(p: &Presentation) -> String {
     let mut out = String::new();
     for s in &p.slides {
-        // One line per title: a newline would start another slide on re-import.
-        out.push_str(&s.title().replace('\n', " "));
-        out.push('\n');
-        for sh in &s.shapes {
-            // The title is the slide's line; footer, date and slide-number placeholders are not
-            // body text (PowerPoint's outline view shows title and body placeholders only).
-            if sh.ph_type().is_some_and(|k| k.is_title() || k.is_footer_kind()) {
-                continue;
-            }
-            if let Some(t) = &sh.text {
-                for para in &t.paragraphs {
-                    if para.is_empty() {
-                        continue;
-                    }
-                    for _ in 0..=para.level {
-                        out.push('\t');
-                    }
-                    out.push_str(&para.text().replace('\u{b}', " "));
-                    out.push('\n');
-                }
-            }
-            if let ShapeKind::Table(t) = &sh.kind {
-                for row in &t.rows {
-                    let cells: Vec<String> = row.cells.iter().map(|c| c.text.text().replace(['\u{b}', '\n'], " ")).collect();
-                    out.push('\t');
-                    out.push_str(&cells.join("\t"));
-                    out.push('\n');
-                }
-            }
+        // One line per title (a newline would start another slide on re-import), then the body
+        // indented one tab per depth.
+        for (depth, text) in s.outline_lines() {
+            out.extend(std::iter::repeat_n('\t', depth));
+            out.push_str(&text);
+            out.push('\n');
         }
     }
     out

@@ -25,7 +25,7 @@ use files::{home, new_page, open_page};
 pub use info::SAVE_TYPES;
 use info::{PROPERTIES, about, commit_props, info, save_as};
 use print::{export, print};
-pub use print::{print_page_size, print_params, print_slides};
+pub use print::{print_page_size, print_params, print_slides, printer_params};
 
 /// A page of the File tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -204,6 +204,18 @@ pub struct Backstage {
     pub print_paper: &'static str,
     /// Uses landscape paper for notes and handouts.
     pub print_landscape: bool,
+    /// The printer the job goes to; empty: open the PDF in the PDF viewer and choose it there.
+    pub print_printer: String,
+    /// Copies of the job (1-999).
+    pub print_copies: u32,
+    /// Copies come out as whole sets.
+    pub print_collate: bool,
+    /// `default` (the printer's own), `one`, `long` or `short` (two-sided, flipped on that edge).
+    pub print_sides: &'static str,
+    /// Prints in shades of grey.
+    pub print_grayscale: bool,
+    /// The system's printers as `(name, label, default)`, read when the Print page first shows.
+    pub(crate) printers: Option<Vec<(String, String, bool)>>,
     /// Zero-based page displayed by the print preview.
     pub preview_page: usize,
     /// The selected export task.
@@ -236,6 +248,12 @@ impl Backstage {
             print_frame: true,
             print_paper: "letter",
             print_landscape: false,
+            print_printer: String::new(),
+            print_copies: 1,
+            print_collate: true,
+            print_sides: "default",
+            print_grayscale: false,
+            printers: None,
             preview_page: 0,
             export: ExportTask::Pdf,
             file_type: "pptx",

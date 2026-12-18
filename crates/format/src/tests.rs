@@ -1,6 +1,7 @@
 use super::*;
 use craft_deckcraft_format::{Manifest, parse_manifest};
 use std::io::{Cursor, Read, Write};
+use turappt_model::ShapeKind;
 
 #[test]
 fn chart_sidecars_are_optional_for_older_native_files() {

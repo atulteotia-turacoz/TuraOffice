@@ -12,7 +12,7 @@ use egui_kittest::{Harness, Node};
 use serde_json::json;
 use turappt_engine::Session;
 
-use crate::backstage::{Backstage, Page, PrintScope, SAVE_TYPES, print_page_size, print_params, print_slides};
+use crate::backstage::{Backstage, Page, PrintScope, SAVE_TYPES, print_page_size, print_params, print_slides, printer_params};
 use crate::{Services, SlideApp};
 
 fn harness(session: Session, files: Arc<ScriptedFiles>) -> Harness<'static, SlideApp> {
@@ -738,4 +738,61 @@ fn print_slides_follow_the_settings() {
     assert!((w - 841.89).abs() < 0.01 && (h - 595.28).abs() < 0.01);
     bs.print_layout = "slides";
     assert_eq!(print_page_size(&bs, &doc), (doc.slide_size.width as f32, doc.slide_size.height as f32), "slides print slide-shaped");
+    bs.print_layout = "outline";
+    assert_eq!(print_params(&bs, &[1])["layout"], "outline");
+}
+
+#[test]
+fn printer_params_carry_the_job_settings_and_run_as_file_print() {
+    let mut bs = Backstage::new(Page::Print, (1, Some(0)));
+    let p = printer_params(&bs, &[0]);
+    assert_eq!((p["copies"].clone(), p["collate"].clone(), p["grayscale"].clone()), (json!(1), json!(true), json!(false)));
+    assert!(p.get("sides").is_none(), "the printer's own default unless chosen");
+    bs.print_printer = "Office".into();
+    bs.print_copies = 4000;
+    bs.print_collate = false;
+    bs.print_sides = "short";
+    bs.print_grayscale = true;
+    bs.print_layout = "h2";
+    let p = printer_params(&bs, &[0, 1, 2]);
+    assert_eq!(p["printer"], "Office");
+    assert_eq!(p["copies"], 999, "clamped to what a spooler takes");
+    assert_eq!((p["collate"].clone(), p["sides"].clone(), p["grayscale"].clone()), (json!(false), json!("short"), json!(true)));
+    // The engine takes them as they are: a dry run makes the job and sends nothing.
+    let mut s = Session::with_new();
+    for _ in 0..2 {
+        s.execute("slide.new", &json!({})).unwrap();
+    }
+    let mut dry = p.clone();
+    dry["dryRun"] = json!(true);
+    let r = s.execute("file.print", &dry).unwrap();
+    assert_eq!((r["pages"].clone(), r["copies"].clone()), (json!(2), json!(999)));
+}
+
+#[test]
+fn direct_printing_offers_the_printers_and_keeps_the_pdf_viewer_as_a_choice() {
+    let mut h = new_app();
+    h.state_mut().enable_direct_printing();
+    h.state_mut().open_backstage(Page::Print);
+    // A known list, so the test neither asks the system nor reaches a real printer.
+    h.state_mut().backstage.as_mut().unwrap().printers =
+        Some(vec![("office".into(), "Office Laser".into(), true), ("lab".into(), "Lab".into(), false)]);
+    h.run_steps(3);
+    let bs = h.state().backstage.as_ref().unwrap();
+    assert_eq!(bs.print_printer, "", "a list given before the first look keeps the PDF viewer");
+    let view = h.get_by_role_and_label(Role::Group, "File view");
+    assert!(view.query_by_label_contains("Copies").is_some() && view.query_by_label_contains("Sides").is_some());
+    select_option(&mut h, "Printer", "Office Laser");
+    assert_eq!(h.state().backstage.as_ref().unwrap().print_printer, "office");
+    select_option(&mut h, "Color", "Grayscale");
+    select_option(&mut h, "Sides", "Print on Both Sides (Flip on Long Edge)");
+    let bs = h.state().backstage.as_ref().unwrap();
+    assert!(bs.print_grayscale);
+    assert_eq!(bs.print_sides, "long");
+    // Back to the PDF viewer: Print opens the PDF, as without direct printing.
+    select_option(&mut h, "Printer", "Open as PDF to Print");
+    page_button(&h, "Print").click();
+    h.step();
+    let opened = h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(open) if open.url.ends_with(".pdf")));
+    assert!(opened, "Print opens the PDF in the viewer");
 }

@@ -14,13 +14,14 @@ pub mod browser;
 /// Direct local-CUPS transport, independent of command-line spooler selection.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cups;
+#[cfg(feature = "spool")]
 pub mod spool;
 
 #[cfg(any(test, windows))]
 pub(crate) mod progress;
 #[cfg(any(test, windows))]
 pub(crate) mod sheets;
-#[cfg(test)]
+#[cfg(all(test, feature = "spool"))]
 pub(crate) mod spool_tests;
 #[cfg(test)]
 pub(crate) mod tests;

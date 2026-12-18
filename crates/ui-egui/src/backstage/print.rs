@@ -19,7 +19,7 @@ use craft::ui::patterns::form_dialogs::{PagerStep, PagerUnit, PanePager};
 use craft::ui::pickers::Select;
 use craft::ui::primitives::{ContentPainterCx, DocRun, DocText, PaintShape};
 use craft::ui::style::{Corners, DataColor, SurfaceKind, TypeRole};
-use craft::ui::text::TextField;
+use craft::ui::text::{NumberField, StepArrows, TextField};
 use egui::{Color32, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::sync::Arc;
 
@@ -46,6 +46,7 @@ fn per_page(layout: &str) -> usize {
 pub fn print_params(bs: &Backstage, slides: &[usize]) -> Value {
     let (layout, per) = match bs.print_layout {
         "notes" => ("notes", 0),
+        "outline" => ("outline", 0),
         l if l.starts_with('h') => ("handouts", per_page(l)),
         _ => ("slides", 0),
     };
@@ -58,7 +59,74 @@ pub fn print_params(bs: &Backstage, slides: &[usize]) -> Value {
         "frame": bs.print_frame,
         "paper": bs.print_paper,
         "orientation": if bs.print_landscape { "landscape" } else { "portrait" },
+        "grayscale": bs.print_grayscale,
     })
+}
+
+/// The `file.print` params for the Print page's settings: the pages as [`print_params`], and the
+/// printer, copies, collation and sides.
+pub fn printer_params(bs: &Backstage, slides: &[usize]) -> Value {
+    let mut p = print_params(bs, slides);
+    if let Some(o) = p.as_object_mut() {
+        o.insert("printer".into(), json!(bs.print_printer));
+        o.insert("copies".into(), json!(bs.print_copies.clamp(1, 999)));
+        o.insert("collate".into(), json!(bs.print_collate));
+        if bs.print_sides != "default" {
+            o.insert("sides".into(), json!(bs.print_sides));
+        }
+    }
+    p
+}
+
+/// Two-sided printing choices, by `file.print` `sides` (`default` leaves it to the printer).
+pub(crate) const SIDES: [(&str, &str); 4] = [
+    ("default", "Printer Default"),
+    ("one", "Print One Sided"),
+    ("long", "Print on Both Sides (Flip on Long Edge)"),
+    ("short", "Print on Both Sides (Flip on Short Edge)"),
+];
+
+/// Reads the system's printers once (`file.printers`) and picks the default printer, if there is
+/// one, the first time.
+fn load_printers(app: &mut SlideApp, bs: &mut Backstage) {
+    if bs.printers.is_some() {
+        return;
+    }
+    let list: Vec<(String, String, bool)> = app
+        .session
+        .execute("file.printers", &json!({}))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| {
+            let name = p.get("name")?.as_str()?.to_string();
+            let description = p.get("description").and_then(Value::as_str).unwrap_or("");
+            let label = if description.is_empty() { name.clone() } else { description.to_string() };
+            Some((name, label, p.get("default").and_then(Value::as_bool).unwrap_or(false)))
+        })
+        .collect();
+    if bs.print_printer.is_empty()
+        && let Some((name, ..)) = list.iter().find(|p| p.2)
+    {
+        bs.print_printer = name.clone();
+    }
+    bs.printers = Some(list);
+}
+
+/// Prints with the Print page's settings: straight to the chosen printer, or through the PDF
+/// viewer when no printer is chosen (or the system has none).
+fn print_now(app: &mut SlideApp, bs: &Backstage, slides: &[usize]) {
+    if bs.print_printer.is_empty() || !app.direct_printing {
+        app.print_pdf(print_params(bs, slides));
+        return;
+    }
+    if let Ok(r) = app.run("file.print", printer_params(bs, slides)) {
+        let pages = r.get("pages").and_then(Value::as_u64).unwrap_or(0);
+        let label = bs.printers.iter().flatten().find(|p| p.0 == bs.print_printer).map_or(bs.print_printer.as_str(), |p| p.1.as_str());
+        let text = crate::i18n::tn(pages, "{n} page sent to {printer}", "{n} pages sent to {printer}");
+        app.set_status(text.replace("{printer}", label));
+    }
 }
 
 /// The printed page size in points: the slide size for full-page slides, else the chosen paper.
@@ -71,9 +139,10 @@ pub fn print_page_size(bs: &Backstage, doc: &turappt_model::Presentation) -> (f3
 }
 
 /// Print layouts shared with the control channel.
-pub(crate) const LAYOUTS: [(&str, &str); 8] = [
+pub(crate) const LAYOUTS: [(&str, &str); 9] = [
     ("slides", "Full Page Slides"),
     ("notes", "Notes Pages"),
+    ("outline", "Outline"),
     ("h1", "Handouts (1 slide per page)"),
     ("h2", "Handouts (2 slides per page)"),
     ("h3", "Handouts (3 slides per page)"),
@@ -94,15 +163,52 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
         let mut range_changed = false;
         Stack::new().wrap_width(WrapWidth::Column).show(ui, |ui, _| {
             let good_range = slides.as_ref().is_ok_and(|slides| !slides.is_empty());
-            let detail = if app.host.files().can_pick() {
-                "TuraPPT prints through a PDF: it opens in your PDF viewer, where you choose the printer."
+            let picks_files = app.host.files().can_pick();
+            let direct_printing = picks_files && app.direct_printing;
+            if direct_printing {
+                load_printers(app, bs);
+            }
+            let detail = if direct_printing && !bs.print_printer.is_empty() {
+                "Sends the pages straight to the printer."
+            } else if picks_files {
+                "Opens the pages as a PDF in your PDF viewer, where you choose the printer."
             } else {
                 "TuraPPT prints through a PDF: it downloads, ready to print from your browser or PDF viewer."
             };
             if task_row(ui, Icon::Print, "Print", "Print", detail, good_range)
                 && let Ok(slides) = &slides
             {
-                app.print_pdf(print_params(bs, slides));
+                print_now(app, bs, slides);
+            }
+            if direct_printing {
+                Text::new(tl!("Printer")).role(TypeRole::Heading).show(ui);
+                FieldGroup::new(tl!("Printer")).show(ui, |ui, _| {
+                    let mut printers = vec![Entry::new(String::new(), tl!("Open as PDF to Print").to_string())];
+                    printers.extend(bs.printers.iter().flatten().map(|(name, label, _)| Entry::new(name.clone(), label.clone())));
+                    Field::new(tl!("Printer")).show(ui, |ui, _| {
+                        Select::new(tl!("Printer"), Bind::bound(&mut bs.print_printer), &printers).show(ui);
+                    });
+                    let direct = !bs.print_printer.is_empty();
+                    Field::new(tl!("Copies")).show(ui, |ui, _| {
+                        let copies = NumberField::new(tl!("Copies"), Bind::given(Some(f64::from(bs.print_copies))))
+                            .range(1.0..=999.0)
+                            .step(1.0)
+                            .step_arrows(StepArrows::Trailing)
+                            .enabled(direct)
+                            .show(ui);
+                        if let Some(n) = copies.events.committed().and_then(|v| *v) {
+                            bs.print_copies = n.round().clamp(1.0, 999.0) as u32;
+                        }
+                    });
+                    let sides: Vec<_> = SIDES.iter().map(|(id, label)| Entry::new(*id, *label)).collect();
+                    Field::new(tl!("Sides")).show(ui, |ui, _| {
+                        Select::new(tl!("Sides"), Bind::bound(&mut bs.print_sides), &sides).enabled(direct).show(ui);
+                    });
+                    let collation = [Entry::new(true, "Collated"), Entry::new(false, "Uncollated")];
+                    Field::new(tl!("Collation")).show(ui, |ui, _| {
+                        Select::new(tl!("Collation"), Bind::bound(&mut bs.print_collate), &collation).enabled(direct && bs.print_copies > 1).show(ui);
+                    });
+                });
             }
             Text::new(tl!("Settings")).role(TypeRole::Heading).show(ui);
             FieldGroup::new(tl!("Settings")).show(ui, |ui, _| {
@@ -135,6 +241,10 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
                         .enabled(bs.print_layout != "slides")
                         .show(ui);
                 });
+                let colors = [Entry::new(false, "Color"), Entry::new(true, "Grayscale")];
+                Field::new(tl!("Color")).show(ui, |ui, _| {
+                    Select::new(tl!("Color"), Bind::bound(&mut bs.print_grayscale), &colors).show(ui);
+                });
             });
             range_changed |= Checkbox::new(Bind::bound(&mut bs.print_hidden)).label(tl!("Print Hidden Slides")).show(ui).value().is_some();
             Checkbox::new(Bind::bound(&mut bs.print_frame)).label(tl!("Frame Slides")).show(ui);
@@ -163,21 +273,24 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
 /// A page index addresses chunks of the filtered order, never slide identities.
 fn preview(ui: &mut Ui, bs: &mut Backstage, doc: Arc<turappt_model::Presentation>, slides: &[usize]) {
     let layout = bs.print_layout;
-    let per = if matches!(layout, "slides" | "notes") { 1 } else { per_page(layout) };
+    let per = if matches!(layout, "slides" | "notes" | "outline") { 1 } else { per_page(layout) };
     let mut pages = slides.chunks(per);
-    let count = pages.len();
+    let (pw, ph) = print_page_size(bs, &doc);
+    // The outline flows by text height, so its pages are the PDF's own plan.
+    let outline = (layout == "outline").then(|| turappt_engine::cmd::file::outline_plan(&doc, slides, (f64::from(pw), f64::from(ph))));
+    let count = outline.as_ref().map_or(pages.len(), Vec::len);
     let last = count.saturating_sub(1);
     bs.preview_page = bs.preview_page.min(last);
     let index = bs.preview_page;
     // [4, 0, 2, 3] at two per page gives [4, 0], [2, 3]; index 1 paints 2 then 3.
     let on_page = pages.nth(index).unwrap_or_default();
+    let outline_page = outline.as_ref().and_then(|o| o.get(index));
     let frame = bs.print_frame || layout != "slides";
-    let (pw, ph) = print_page_size(bs, &doc);
     let thumbs = thumbnails(ui.ctx());
     let source = DeckThumbs::new(doc.clone(), false);
     let paint_page = |cx: &ContentPainterCx<'_>, area: Rect| {
         cx.surface(area, SurfaceKind::Canvas, Corners::All);
-        if on_page.is_empty() {
+        if on_page.is_empty() && outline_page.is_none() {
             return;
         }
         let shadow_offset = vec2(2.0, 3.0);
@@ -198,6 +311,15 @@ fn preview(ui: &mut Ui, bs: &mut Backstage, doc: Arc<turappt_model::Presentation
             }
         };
         match layout {
+            "outline" => {
+                for line in outline_page.into_iter().flatten() {
+                    let size = line.size as f32 * scale;
+                    let runs = [DocRun::new(line.text.clone(), FontRef::proportional(), size.max(1.0), DataColor::new(Color32::from_gray(30)))];
+                    let galley = cx.layout(&DocText::new(&runs));
+                    let at = page.min + vec2(line.x as f32 * scale, (line.baseline - line.size) as f32 * scale);
+                    cx.clipped(page, |cx| cx.with_draw(|draw| draw.galley(at, &galley)));
+                }
+            }
             "slides" => {
                 if let Some(i) = on_page.first() {
                     draw_slide(*i, page);

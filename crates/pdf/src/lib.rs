@@ -5,8 +5,8 @@
 //! layout engine with embedded font subsets, so the text can be searched, selected and copied.
 //! Hyperlinks and shape actions become link annotations, slide titles become bookmarks.
 //!
-//! Layouts: one slide per page, notes pages (slide above its speaker notes) and handouts (1, 2, 3,
-//! 4, 6 or 9 slides per page).
+//! Layouts: one slide per page, notes pages (slide above its speaker notes), handouts (1, 2, 3,
+//! 4, 6 or 9 slides per page) and the outline (titles and body text, no pictures).
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
@@ -60,6 +60,9 @@ pub enum PageLayout {
     Notes,
     /// Portrait page with `per_page` slides (1, 2, 3, 4, 6 or 9).
     Handouts { per_page: u8 },
+    /// The slides' titles and body text (as Outline view shows them, no pictures), flowing from
+    /// page to page on the chosen paper.
+    Outline,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,6 +82,8 @@ pub struct PdfOptions {
     pub title: Option<String>,
     /// Handout/notes page size in points (default US Letter portrait; see [`paper_size`]).
     pub paper: (f64, f64),
+    /// Slides in shades of grey (the Print page's Grayscale), weighed as PowerPoint weighs colours.
+    pub grayscale: bool,
 }
 
 impl Default for PdfOptions {
@@ -92,6 +97,7 @@ impl Default for PdfOptions {
             frame_slides: true,
             title: None,
             paper: (612.0, 792.0),
+            grayscale: false,
         }
     }
 }
@@ -142,7 +148,105 @@ fn plan_pages(pres: &Presentation, opts: &PdfOptions, slides: &[usize], sw: f64,
             let boxes = handout_boxes(per_page, opts.paper, sw / sh);
             slides.chunks(boxes.len()).map(|c| c.iter().zip(&boxes).map(|(i, b)| (*i, *b)).collect()).collect()
         }
+        // Text only: laid out by `Exporter::outline_pages`.
+        PageLayout::Outline => Vec::new(),
     }
+}
+
+/// Page margin, title and body type sizes, and indent per outline level of printed outlines (pt).
+const OUTLINE_MARGIN: f64 = 72.0;
+const OUTLINE_TITLE: f64 = 14.0;
+const OUTLINE_BODY: f64 = 12.0;
+const OUTLINE_INDENT: f64 = 22.0;
+
+/// `text` broken into lines no wider than `max` by `width`: at spaces, and inside a word that is
+/// wider than a whole line. Always at least one line.
+fn wrap_lines(text: &str, max: f64, width: impl Fn(&str) -> f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let cand = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if width(&cand) <= max || cand.is_empty() {
+            line = cand;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        // A word longer than a line is cut where it reaches the edge.
+        for c in word.chars() {
+            let mut next = line.clone();
+            next.push(c);
+            if width(&next) > max && !line.is_empty() {
+                lines.push(std::mem::replace(&mut line, c.to_string()));
+            } else {
+                line = next;
+            }
+        }
+    }
+    lines.push(line);
+    lines
+}
+
+/// One printed outline line, placed on its page (points, y down): the slide it belongs to, its
+/// type size, left edge, baseline and text, and whether it begins its slide (the title).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlineLine {
+    pub slide: usize,
+    pub size: f64,
+    pub x: f64,
+    pub baseline: f64,
+    pub text: String,
+    pub first: bool,
+}
+
+/// The printed outline of `slides` on `paper`, page by page: each slide's number and title, then
+/// its body text indented by level and wrapped, flowing from page to page. A title never ends a
+/// page without the line after it. The PDF and the Print page's preview both draw this plan.
+pub fn outline_plan(pres: &Presentation, slides: &[usize], paper: (f64, f64)) -> Vec<Vec<OutlineLine>> {
+    let (pw, ph) = paper;
+    let face = FontDb::global().face(turappt_fonts::DEFAULT_FAMILY, "Regular");
+    let measure = |text: &str, size: f64| text.chars().map(|c| face.advance(face.glyph_for(c))).sum::<f64>() * size / face.upem.max(1.0);
+    let mut lines = Vec::new();
+    for &i in slides.iter().filter(|i| **i < pres.slides.len()) {
+        for (k, (depth, text)) in pres.slides[i].outline_lines().into_iter().enumerate() {
+            let (size, x, text) = if depth == 0 {
+                (OUTLINE_TITLE, OUTLINE_MARGIN, format!("{}  {}", i + 1, text.trim()).trim_end().to_string())
+            } else {
+                (OUTLINE_BODY, OUTLINE_MARGIN + OUTLINE_INDENT * depth.min(9) as f64, text.replace('\t', "    "))
+            };
+            let avail = (pw - OUTLINE_MARGIN - x).max(36.0);
+            for (n, piece) in wrap_lines(&text, avail, |t| measure(t, size)).into_iter().enumerate() {
+                lines.push(OutlineLine { slide: i, size, x, baseline: 0.0, text: piece, first: k == 0 && n == 0 });
+            }
+        }
+    }
+    // A line goes on the next page when it would pass the bottom margin; a title moves on with
+    // the line after it.
+    let gap = |l: &OutlineLine| if l.first { l.size * 0.8 } else { 0.0 };
+    let lh = |l: &OutlineLine| l.size * 1.35;
+    let bottom = ph - OUTLINE_MARGIN;
+    let keeps: Vec<f64> =
+        (0..lines.len()).map(|n| if lines[n].first { lines.get(n + 1).filter(|next| !next.first).map_or(0.0, lh) } else { 0.0 }).collect();
+    let mut pages: Vec<Vec<OutlineLine>> = Vec::new();
+    let mut page: Vec<OutlineLine> = Vec::new();
+    let mut y = OUTLINE_MARGIN;
+    for (mut l, keep) in lines.into_iter().zip(keeps) {
+        if !page.is_empty() && y + gap(&l) + lh(&l) + keep > bottom {
+            pages.push(std::mem::take(&mut page));
+            y = OUTLINE_MARGIN;
+        }
+        if !page.is_empty() {
+            y += gap(&l);
+        }
+        l.baseline = y + l.size;
+        y += lh(&l);
+        page.push(l);
+    }
+    if !page.is_empty() {
+        pages.push(page);
+    }
+    pages
 }
 
 fn build_outline(pres: &Presentation, pages: &[Vec<(usize, Rect)>]) -> Outline {
@@ -158,11 +262,26 @@ fn build_outline(pres: &Presentation, pages: &[Vec<(usize, Rect)>]) -> Outline {
     outline
 }
 
-fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
-    let slides: Vec<usize> = match &opts.slides {
+/// The slides `opts` exports, in order.
+fn chosen_slides(pres: &Presentation, opts: &PdfOptions) -> Vec<usize> {
+    match &opts.slides {
         Some(v) => v.iter().copied().filter(|i| *i < pres.slides.len()).collect(),
         None => (0..pres.slides.len()).filter(|i| opts.include_hidden || !pres.slides[*i].hidden).collect(),
-    };
+    }
+}
+
+/// How many pages [`export`] makes of `pres` with `opts`, without drawing them.
+pub fn page_count(pres: &Presentation, opts: &PdfOptions) -> usize {
+    let slides = chosen_slides(pres, opts);
+    if opts.layout == PageLayout::Outline {
+        return outline_plan(pres, &slides, opts.paper).len();
+    }
+    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
+    plan_pages(pres, opts, &slides, sw, sh).len()
+}
+
+fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
+    let slides = chosen_slides(pres, opts);
     if slides.is_empty() {
         return Err(PdfError::NoPages);
     }
@@ -179,6 +298,10 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
 
     let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
     let mut ex = Exporter { pres, opts, fonts: HashMap::new(), backdrops: Backdrops::default() };
+    if opts.layout == PageLayout::Outline {
+        ex.outline_pages(pdf, &slides)?;
+        return writer.finish().map_err(Into::into);
+    }
     // Page plan: per page, the slides on it with their boxes (page points).
     let pages = plan_pages(pres, opts, &slides, sw, sh);
     // Bookmarks and slide → page lookup for internal links.
@@ -215,7 +338,7 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
                     }
                     ex.page_texts(&mut s, pres.handout_master.as_deref(), pw, ph, page_of.get(&v[0].0).map(|p| p + 1).unwrap_or(1))?;
                 }
-                PageLayout::Slides => {}
+                PageLayout::Slides | PageLayout::Outline => {}
             }
             s.finish();
         }
@@ -458,6 +581,15 @@ fn fill_clear(front: &mut [u8], back: &[u8]) {
     }
 }
 
+/// RGBA pixels (straight or premultiplied: the weighing is linear) turned to their grey, with the
+/// weights PowerPoint uses for grayscale (0.30 red, 0.59 green, 0.11 blue).
+fn to_grey(px: &mut [u8]) {
+    for p in px.as_chunks_mut::<4>().0 {
+        let y = ((u32::from(p[0]) * 77 + u32::from(p[1]) * 151 + u32::from(p[2]) * 28 + 128) >> 8).min(255) as u8;
+        p[..3].fill(y);
+    }
+}
+
 /// Most bytes of opaque backdrop rasters kept to recognise a backdrop seen before.
 const BACKDROP_CACHE_BYTES: usize = 32 << 20;
 
@@ -528,7 +660,11 @@ impl Exporter<'_> {
         // shapes draw over it (#845).
         let mut back = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Backdrop, &ropts);
         opaque(&mut back.pixels);
-        let front = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Content, &ropts);
+        let mut front = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Content, &ropts);
+        if self.opts.grayscale {
+            to_grey(&mut back.pixels);
+            to_grey(&mut front.pixels);
+        }
         let (w, h) = (back.width, back.height);
         if w > 0
             && h > 0
@@ -642,6 +778,37 @@ impl Exporter<'_> {
         let face = FontDb::global().face(turappt_fonts::DEFAULT_FAMILY, "Regular");
         let f = self.font(&face)?;
         Ok((f, face))
+    }
+
+    /// Outline pages for `slides` (see [`outline_plan`]) with a bookmark per slide and the handout
+    /// master's header and footer.
+    fn outline_pages(&mut self, pdf: &mut krilla::Document, slides: &[usize]) -> Result<()> {
+        let (pw, ph) = self.opts.paper;
+        let (font, _) = self.ui_font()?;
+        let mut outline = Outline::new();
+        let size = Size::from_wh(pw as f32, ph as f32).ok_or(PdfError::NoPages)?;
+        for (p, placed) in outline_plan(self.pres, slides, self.opts.paper).iter().enumerate() {
+            let mut page = pdf.start_page_with(PageSettings::new(size));
+            {
+                let mut s = page.surface();
+                s.set_fill(Some(grey(0x20, 1.0)));
+                for l in placed {
+                    if l.first {
+                        let t = self.pres.slides[l.slide].title();
+                        let t = t.lines().next().unwrap_or("").trim().to_string();
+                        let label = if t.is_empty() { format!("Slide {}", l.slide + 1) } else { format!("{}. {t}", l.slide + 1) };
+                        outline.push_child(OutlineNode::new(label, XyzDestination::new(p, Point::from_xy(0.0, (l.baseline - l.size) as f32))));
+                    }
+                    s.draw_text(Point::from_xy(l.x as f32, l.baseline as f32), font.clone(), l.size as f32, &l.text, false, TextDirection::Auto);
+                }
+                s.set_fill(None);
+                self.page_texts(&mut s, self.pres.handout_master.as_deref(), pw, ph, p + 1)?;
+                s.finish();
+            }
+            page.finish();
+        }
+        pdf.set_outline(outline);
+        Ok(())
     }
 
     /// Wrapped plain text (notes).

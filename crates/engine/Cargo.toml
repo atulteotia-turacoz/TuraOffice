@@ -42,3 +42,8 @@ craft-metafile = { workspace = true, features = ["write"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 
+
+# Printing (`file.print`): the system's printers and spooler (CUPS on macOS and Linux, the Windows
+# spooler), without the host-job queue that would bring in a UI toolkit.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-print = { workspace = true }

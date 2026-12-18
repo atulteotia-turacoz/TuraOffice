@@ -18,13 +18,13 @@ The summary between `<!-- SUMMARY -->
 | Priority | Features | Done | Partial | Missing | Parity |
 |---|---|---|---|---|---|
 | P0 | 72 | 61 | 11 | 0 | 92% |
-| P1 | 65 | 45 | 17 | 3 | 82% |
+| P1 | 65 | 45 | 18 | 2 | 83% |
 | P2 | 54 | 18 | 25 | 11 | 56% |
 
 | Area | Parity |
 |---|---|
 | Application shell | 81% |
-| Files | 78% |
+| Files | 81% |
 | Slides | 92% |
 | Views | 98% |
 | Masters & themes | 92% |
@@ -78,7 +78,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Files | Export slides as PNG/JPEG | P0 | D |
 | Files | Export outline / RTF | P2 | D |
 | Files | Export video (MP4) / animated GIF (GIF: one frame per slide, no transitions; no video) | P2 | P |
-| Files | Print (slides, handouts, notes, outline) | P1 | M |
+| Files | Print (slides, handouts, notes, outline; printer, copies, collation, sides, Color/Grayscale; no Pure Black and White, comments or printer properties yet) | P1 | P |
 | Files | Password protection | P2 | M |
 | Files | Reuse slides from another file | P1 | P |
 | Files | Drag and drop files onto the window | P1 | D |

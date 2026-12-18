@@ -794,6 +794,9 @@ struct BackstageEdit {
     file_type: Option<&'static str>,
     print_layout: Option<&'static str>,
     print_range: Option<String>,
+    print_printer: Option<String>,
+    print_sides: Option<&'static str>,
+    print_grayscale: Option<bool>,
 }
 
 fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
@@ -806,6 +809,23 @@ fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
             "page" => edit.page = Some(Page::parse(text).ok_or_else(|| format!("unknown File tab page `{text}`"))?),
             "query" => edit.query = Some(text.to_owned()),
             "printRange" => edit.print_range = Some(text.to_owned()),
+            "printPrinter" => edit.print_printer = Some(text.to_owned()),
+            "printSides" => {
+                edit.print_sides = Some(
+                    crate::backstage::print::SIDES
+                        .iter()
+                        .find(|row| row.0 == text)
+                        .map(|row| row.0)
+                        .ok_or_else(|| format!("unknown print sides `{text}`: default, one, long or short"))?,
+                )
+            }
+            "printColor" => {
+                edit.print_grayscale = Some(match text {
+                    "color" => false,
+                    "grayscale" => true,
+                    _ => return Err(format!("unknown print color `{text}`: color or grayscale")),
+                })
+            }
             "exportTask" => {
                 edit.export = Some(match text {
                     "pdf" => ExportTask::Pdf,
@@ -819,7 +839,6 @@ fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
                     Some(SAVE_TYPES.iter().find(|row| row.0 == text).map(|row| row.0).ok_or_else(|| format!("unknown file type `{text}`"))?)
             }
             "printLayout" => {
-                // PLAN: assumed backstage::print::LAYOUTS: [(&str, &str); 8], visible within the crate (shell-w8)
                 edit.print_layout = Some(
                     crate::backstage::print::LAYOUTS
                         .iter()
@@ -917,6 +936,15 @@ fn set_state_hooks(app: &mut SlideApp, params: &Value) -> Result<(), String> {
             }
             if let Some(range) = edit.print_range {
                 backstage.print_range = range;
+            }
+            if let Some(printer) = edit.print_printer {
+                backstage.print_printer = printer;
+            }
+            if let Some(sides) = edit.print_sides {
+                backstage.print_sides = sides;
+            }
+            if let Some(grayscale) = edit.print_grayscale {
+                backstage.print_grayscale = grayscale;
             }
         }
     }

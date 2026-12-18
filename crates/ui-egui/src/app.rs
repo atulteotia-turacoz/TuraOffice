@@ -200,6 +200,7 @@ impl SlideApp {
             pending_urls: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             print_previews: Default::default(),
+            direct_printing: false,
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -262,6 +263,11 @@ impl SlideApp {
     /// Displays a transient message in the status bar.
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status = Some((msg.into(), self.clock.now() * 1000.0));
+    }
+
+    /// Lets the Print page list the system's printers and print straight to one (`file.print`).
+    pub fn enable_direct_printing(&mut self) {
+        self.direct_printing = true;
     }
 
     /// Enables the desktop's automatic release check.

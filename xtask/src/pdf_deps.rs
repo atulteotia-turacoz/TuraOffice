@@ -79,12 +79,8 @@ fn validate(metadata: &Value) -> Result<(), String> {
     ] {
         let package = one_package(name)?;
         let source = package.get("source").and_then(Value::as_str);
-        let vendored = || {
-            package
-                .get("manifest_path")
-                .and_then(Value::as_str)
-                .is_some_and(|m| Path::new(m).components().any(|c| c.as_os_str() == VENDORED))
-        };
+        let vendored =
+            || package.get("manifest_path").and_then(Value::as_str).is_some_and(|m| Path::new(m).components().any(|c| c.as_os_str() == VENDORED));
         let source_ok = match expected_source {
             Some(registry) => source == Some(registry),
             None => source.is_none() && vendored(),

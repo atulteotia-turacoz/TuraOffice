@@ -8,7 +8,7 @@ use turappt_render::RenderOpts;
 
 use super::{
     MAX_RASTER_PIXELS, PAPERS, PageLayout, PdfError, PdfOptions, Presentation, export, fill_clear, glyph_text_ranges, handout_boxes,
-    master_text_pieces, master_texts, notes_frames, notes_slide_box, opaque, paper_size, raster_scale, straight,
+    master_text_pieces, master_texts, notes_frames, notes_slide_box, opaque, outline_plan, page_count, paper_size, raster_scale, straight, to_grey,
 };
 use turappt_model::text::TextBody;
 
@@ -784,4 +784,101 @@ fn huge_paper_and_long_notes_export_in_bounded_work() {
     Arc::make_mut(&mut p.slides[0]).notes = TextBody::from_text(&"ab ".repeat(20_000));
     let bytes = export(&p, &opts(PageLayout::Notes)).expect("export");
     assert!(bytes.starts_with(b"%PDF-"));
+}
+
+/// `deck(n)` with a body on every slide: `lines` paragraphs alternating between levels 0 and 1.
+fn outline_deck(n: usize, lines: usize) -> Presentation {
+    let mut p = deck(n);
+    for s in p.slides.iter_mut() {
+        let s = Arc::make_mut(s);
+        let mut body = TextBody::from_text(&(0..lines).map(|k| format!("Point {k} with some words to fill the line")).collect::<Vec<_>>().join("\n"));
+        for (k, para) in body.paragraphs.iter_mut().enumerate() {
+            para.level = (k % 2) as u8;
+        }
+        if let Some(sh) = s.shapes.get_mut(1) {
+            sh.text = Some(body);
+        }
+    }
+    p
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn the_outline_lists_titles_in_order_with_bodies_indented_by_level() {
+    let p = outline_deck(3, 4);
+    let pages = outline_plan(&p, &[2, 0], (612.0, 792.0));
+    let lines: Vec<_> = pages.iter().flatten().collect();
+    let titles: Vec<_> = lines.iter().filter(|l| l.first).map(|l| l.text.as_str()).collect();
+    assert_eq!(titles, ["3  Slide title 2", "1  Slide title 0"], "the chosen slides, in the chosen order");
+    let title_x = lines[0].x;
+    let body: Vec<_> = lines.iter().filter(|l| !l.first && l.slide == 2).collect();
+    assert_eq!(body.len(), 4);
+    assert!(body[0].x > title_x && body[1].x > body[0].x, "level 1 indents past level 0, which indents past the title");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_long_outline_flows_onto_more_pages_inside_the_margins_without_lone_titles() {
+    let p = outline_deck(12, 9);
+    let paper = (612.0, 792.0);
+    let pages = outline_plan(&p, &(0..12).collect::<Vec<_>>(), paper);
+    assert!(pages.len() > 1, "12 slides of 10 lines do not fit one page");
+    for page in &pages {
+        assert!(page.iter().all(|l| l.baseline <= paper.1 - 72.0 + 1.0 && l.baseline > 72.0), "inside the margins");
+        assert!(page.windows(2).all(|w| w[1].baseline > w[0].baseline), "top to bottom");
+        assert!(!page.last().is_some_and(|l| l.first), "a title is never the last line of a page");
+    }
+    // Wrapping keeps every line inside the right margin, however long the paragraph.
+    let mut long = outline_deck(1, 1);
+    if let Some(sh) = Arc::make_mut(&mut long.slides[0]).shapes.get_mut(1) {
+        sh.text = Some(TextBody::from_text(&format!("{} {}", "word ".repeat(80), "x".repeat(400))));
+    }
+    let pages = outline_plan(&long, &[0], paper);
+    let face = FontDb::global().face(turappt_fonts::DEFAULT_FAMILY, "Regular");
+    let width = |l: &super::OutlineLine| l.text.chars().map(|c| face.advance(face.glyph_for(c))).sum::<f64>() * l.size / face.upem.max(1.0);
+    let body: Vec<_> = pages.iter().flatten().filter(|l| !l.first).collect();
+    assert!(body.len() > 3, "the long paragraph wraps");
+    assert!(body.iter().all(|l| l.x + width(l) <= paper.0 - 72.0 + 0.5), "no line passes the right margin");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn an_outline_pdf_has_the_plans_pages_on_the_chosen_paper() {
+    let p = outline_deck(12, 9);
+    let a4 = paper_size("a4", false).unwrap();
+    let o = PdfOptions { paper: a4, ..opts(PageLayout::Outline) };
+    let bytes = export(&p, &o).expect("export");
+    let pdf = hayro_syntax::Pdf::new(bytes.clone()).unwrap();
+    let planned = outline_plan(&p, &(0..12).collect::<Vec<_>>(), a4).len();
+    assert_eq!(pdf.pages().len(), planned);
+    assert!(pdf.pages().iter().all(|page| (page.render_dimensions().0 - a4.0 as f32).abs() < 0.5));
+    // A tiny page still makes progress: at least one line per page, no endless pages.
+    let tiny = PdfOptions { paper: (100.0, 100.0), ..opts(PageLayout::Outline) };
+    assert!(export(&deck(2), &tiny).is_ok());
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn page_count_matches_the_pages_export_makes() {
+    let p = outline_deck(7, 9);
+    for layout in
+        [PageLayout::Slides, PageLayout::Notes, PageLayout::Handouts { per_page: 3 }, PageLayout::Handouts { per_page: 9 }, PageLayout::Outline]
+    {
+        for slides in [None, Some(vec![6, 1, 2])] {
+            let o = PdfOptions { slides, ..opts(layout) };
+            let pdf = hayro_syntax::Pdf::new(export(&p, &o).unwrap()).unwrap();
+            assert_eq!(page_count(&p, &o), pdf.pages().len(), "{layout:?} {:?}", o.slides);
+        }
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn grayscale_weighs_colours_as_powerpoint_and_keeps_alpha() {
+    let mut px = vec![255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 200, 200, 200, 255];
+    to_grey(&mut px);
+    // 0.30 red, 0.59 green, 0.11 blue.
+    assert_eq!(px, [77, 77, 77, 255, 150, 150, 150, 128, 28, 28, 28, 0, 200, 200, 200, 255]);
+    let grey = export(&deck(2), &PdfOptions { grayscale: true, ..opts(PageLayout::Slides) }).unwrap();
+    assert_eq!(hayro_syntax::Pdf::new(grey).unwrap().pages().len(), 2);
 }

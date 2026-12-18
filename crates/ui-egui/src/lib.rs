@@ -250,6 +250,10 @@ pub struct SlideApp {
     pending_urls: Vec<String>,
     #[cfg(not(target_arch = "wasm32"))]
     print_previews: craft::platform::temp::TempFiles,
+    /// The Print page lists the system's printers and sends jobs straight to one
+    /// ([`SlideApp::enable_direct_printing`]); off, it prints through the PDF viewer only. Off by
+    /// default, so a window made in a test never reaches a real printer.
+    pub(crate) direct_printing: bool,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.

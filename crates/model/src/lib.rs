@@ -693,6 +693,30 @@ impl Slide {
     pub fn notes_text(&self) -> String {
         self.notes.text()
     }
+    /// The slide as an outline, one `(depth, text)` per line: the title at depth 0 (on one line),
+    /// each non-empty body paragraph at its level + 1, and each table row at depth 1 with its cells
+    /// separated by tabs. Footer, date and slide-number placeholders are left out, as PowerPoint's
+    /// outline shows title and body text only. The outline export and the printed outline use it.
+    pub fn outline_lines(&self) -> Vec<(usize, String)> {
+        let mut out = vec![(0, self.title().replace('\n', " "))];
+        for sh in &self.shapes {
+            if sh.ph_type().is_some_and(|k| k.is_title() || k.is_footer_kind()) {
+                continue;
+            }
+            if let Some(t) = &sh.text {
+                for para in t.paragraphs.iter().filter(|p| !p.is_empty()) {
+                    out.push((usize::from(para.level) + 1, para.text().replace('\u{b}', " ")));
+                }
+            }
+            if let ShapeKind::Table(t) = &sh.kind {
+                for row in &t.rows {
+                    let cells: Vec<String> = row.cells.iter().map(|c| c.text.text().replace(['\u{b}', '\n'], " ")).collect();
+                    out.push((1, cells.join("\t")));
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

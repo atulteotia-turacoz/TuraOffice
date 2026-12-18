@@ -23,7 +23,7 @@ revision history.
 | 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 4 | SVG pictures: `<text>` and `<image>` elements inside an SVG aren't drawn | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 5 | Localization: English and German only | Localization | B (4 more languages) | 45–80 | [localization-parity.md](localization-parity.md) |
-| 6 | No printing | Feature | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
+| 6 | Print: no Pure Black and White, comment pages, printer properties or Scale to Fit Paper on the page | Feature | | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
 | 8 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
 | 9 | Presenter view isn't placed on the second display | Hardware | B | 3–5 | [slideshow-parity.md](slideshow-parity.md) |
@@ -141,10 +141,15 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Impact:** large PDFs; blurry when zoomed or printed.
 - **Estimate:** 5–8 h (vector paths, fills and text through the PDF writer). **Beta blocker.**
 
-### No printing
-- **Evidence:** checklist row "Print" is missing; PR #66 (browser print) is open.
-- **Impact:** handouts and speaker notes are printed in many workplaces.
-- **Estimate:** 5–8 h (print through the PDF path and each OS's print dialog). **Beta blocker.**
+### Print: the rest of PowerPoint's Print page
+- **Evidence:** the Print page prints full-page slides, notes pages, the outline and handouts,
+  with a range, paper, orientation, frames and Color or Grayscale, straight to a chosen printer
+  (copies, collation, one or two sides: `file.print`, CUPS or the Windows spooler) or through the
+  PDF viewer; the web downloads the PDF. Missing: Pure Black and White, printing comments, the
+  printer's own properties (trays, quality: craft-print reads them, the page doesn't show them),
+  Scale to Fit Paper on the page (`file.print` takes `fit`) and a live print progress.
+- **Impact:** small: the common print jobs work.
+- **Estimate:** 2–4 h.
 
 ### No video export; the animated GIF has no transitions or builds
 - **Evidence:** checklist row "Export video (MP4) / animated GIF" is partial: `file.export` writes
@@ -304,8 +309,8 @@ Detail in [ui-parity.md](ui-parity.md).
 - **No native macOS menu bar.** 3–5 h. **Beta blocker.**
 - **Format Shape pane thinner than PowerPoint's** (Fill/Line/Effects/Size/Text Box pages, picture
   and texture options, 3-D). 6–10 h. **Beta blocker.**
-- **File tab depth** (#76 landed the Backstage): no online templates, cloud places, printer
-  choice, video/GIF/CD exports or document protection. 4–8 h for the parts that need no cloud.
+- **File tab depth** (#76 landed the Backstage): no online templates, cloud places,
+  video/GIF/CD exports or document protection. 4–8 h for the parts that need no cloud.
 - **Window chrome** (#71 macOS controls misaligned, #26 GNOME title bar, #41 system light/dark).
   2–4 h.
 - **Icon consistency across Craft apps** (#73, #56). 2–4 h.
@@ -375,6 +380,7 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Printing: Outline layout, Grayscale, and printing straight to a printer (`file.printers`, `file.print`: copies, collation, sides) from the Print page, the CLI and MCP; the gap now covers the rest of the Print page and is no longer a beta blocker |
 | 2026-10-26 | trivial | The engine and UI soaks fail if resident memory grows by more than 256 MiB after warm-up (through `memory-stats`: Linux, Windows and macOS; only Linux runs in CI) |
 | 2026-10-30 | trivial | Chart titles wrap and clip to their reserved area while leaving a positive minimum plot height; line-count checks tolerate font metrics |
 | 2026-11-02 | trivial | Run alternate-language metadata now survives native and PPTX saves; UI and proofing gaps remain; scores unchanged |

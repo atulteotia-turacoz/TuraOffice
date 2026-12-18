@@ -7989,6 +7989,7 @@ dependencies = [
  "chrono",
  "craft-metafile",
  "craft-mime",
+ "craft-print",
  "i_overlay",
  "image",
  "js-sys",

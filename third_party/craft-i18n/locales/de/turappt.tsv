@@ -675,3 +675,16 @@
 	Zoom to	Zoomen auf
 	{label} value	Wert für {label}
 	{name} options	Optionen für {name}
+# TuraPPT: printing straight to a printer.
+	Open as PDF to Print	Als PDF zum Drucken öffnen
+	Sides	Seiten
+	Collation	Sortierung
+	Collated	Sortiert
+	Uncollated	Nicht sortiert
+	Printer Default	Druckerstandard
+	Print One Sided	Einseitig drucken
+	Print on Both Sides (Flip on Long Edge)	Beidseitig drucken (an langer Kante spiegeln)
+	Print on Both Sides (Flip on Short Edge)	Beidseitig drucken (an kurzer Kante spiegeln)
+	Sends the pages straight to the printer.	Sendet die Seiten direkt an den Drucker.
+	Opens the pages as a PDF in your PDF viewer, where you choose the printer.	Öffnet die Seiten als PDF in Ihrem PDF-Viewer, wo Sie den Drucker wählen.
+@plural	{n} page sent to {printer}|{n} pages sent to {printer}	{n} Seite an {printer} gesendet|{n} Seiten an {printer} gesendet

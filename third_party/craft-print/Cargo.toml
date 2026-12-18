@@ -26,7 +26,10 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/storytold/craft-libs"
 
 [features]
-default = []
+# The host-job print queue (`spool`), which needs craft-host (and so egui). Off, the crate is the
+# plain printer list and `submit` that TuraPPT's engine uses without a UI toolkit.
+default = ["spool"]
+spool = ["dep:craft-host"]
 screen-testing = [
     "ui",
     "craft-ui/testing",
@@ -36,6 +39,7 @@ suite = [
     "craft-ui/suite",
 ]
 ui = [
+    "spool",
     "dep:craft-behavior",
     "dep:craft-theme",
     "dep:craft-ui",
@@ -60,6 +64,7 @@ optional = true
 
 [dependencies.craft-host]
 path = "../craft-host"
+optional = true
 
 [dependencies.craft-theme]
 path = "../craft-theme"
