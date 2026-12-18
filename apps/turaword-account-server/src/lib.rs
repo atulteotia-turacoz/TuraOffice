@@ -1,7 +1,9 @@
-//! TuraWord's account server: register, sign in, sign out, read and change the account, over a
-//! small HTTP JSON API (`docs/account-server.md`). Users and sessions live in PostgreSQL
-//! ([`pg::PgStore`]); passwords are hashed with argon2id; a session is a random bearer token of
-//! which only the SHA-256 is stored.
+//! The Tura account server, one sign-in for TuraWord and TuraPPT: register, sign in, sign out,
+//! read and change the account over a small HTTP JSON API, roles (user, administrator,
+//! superadmin) and the apps each account may use, and the website with the landing page, Sign in,
+//! Sign up and the administration pages ([`site`]; `docs/account-server.md`). Users and sessions
+//! live in PostgreSQL ([`pg::PgStore`]); passwords are hashed with argon2id; a session is a random
+//! token of which only the SHA-256 is stored.
 //!
 //! It speaks plain HTTP and is meant to listen on loopback behind a reverse proxy that does TLS.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -11,6 +13,7 @@ pub mod config;
 pub mod crypto;
 pub mod limiter;
 pub mod pg;
+pub mod site;
 pub mod store;
 pub mod validate;
 
@@ -31,7 +34,7 @@ use serde_json::json;
 pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
-pub use store::{Account, Invite, MemoryStore, NewInvite, Store, StoreError, User};
+pub use store::{APPS, Account, Invite, MemoryStore, NewInvite, NewUser, Role, Store, StoreError, User, all_apps, normalize_apps};
 
 /// The largest request body accepted, in bytes.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -44,6 +47,10 @@ pub const WRONG_LOGIN: &str = "The email or password is wrong.";
 pub const BAD_INVITE: &str = "The invite code isn't valid. Check it, or ask for a new one.";
 /// The `code` field of the [`BAD_INVITE`] answer, for clients to put the message by the code field.
 pub const BAD_INVITE_CODE: &str = "invalid_invite";
+/// The answer to a change that would leave no superadmin who can sign in.
+pub const LAST_SUPERADMIN: &str = "The server needs at least one superadmin who can sign in.";
+/// The `code` of the answer to signing in to an app the account may not use.
+pub const NO_APP_ACCESS_CODE: &str = "no_app_access";
 /// The most uses one invite may allow.
 pub const MAX_INVITE_USES: i32 = 1000;
 /// The longest an invite may last, in days.
@@ -73,6 +80,10 @@ impl Default for Limits {
 pub struct App<S: Store> {
     pub store: S,
     pub signup: Signup,
+    /// The apps an account made without an invite may use.
+    pub default_apps: Vec<String>,
+    /// The folder whose installers the landing page offers to signed-in users.
+    pub downloads: Option<std::path::PathBuf>,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -84,6 +95,8 @@ impl<S: Store> App<S> {
         App {
             store,
             signup: Signup::Invite,
+            default_apps: all_apps(),
+            downloads: None,
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -95,17 +108,29 @@ impl<S: Store> App<S> {
         self.signup = signup;
         self
     }
+
+    /// The apps an account made without an invite may use.
+    pub fn with_default_apps(mut self, apps: Vec<String>) -> App<S> {
+        self.default_apps = apps;
+        self
+    }
+
+    /// The folder of installers offered on the landing page.
+    pub fn with_downloads(mut self, dir: Option<std::path::PathBuf>) -> App<S> {
+        self.downloads = dir;
+        self
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
-fn store_error(e: StoreError) -> Response {
+pub(crate) fn store_error(e: StoreError) -> Response {
     match e {
         StoreError::Taken => error(StatusCode::CONFLICT, "An account with this email already exists."),
         StoreError::BadInvite => bad_invite(),
-        StoreError::LastAdmin => error(StatusCode::CONFLICT, "The server needs at least one administrator who can sign in."),
+        StoreError::LastSuperadmin => error(StatusCode::CONFLICT, LAST_SUPERADMIN),
         StoreError::Unavailable(why) => {
             log::error!("database: {why}");
             error(StatusCode::SERVICE_UNAVAILABLE, "The account service is unavailable. Try again later.")
@@ -117,7 +142,7 @@ fn bad_invite() -> Response {
     (StatusCode::FORBIDDEN, Json(json!({ "error": BAD_INVITE, "code": BAD_INVITE_CODE }))).into_response()
 }
 
-fn internal(why: impl std::fmt::Display) -> Response {
+pub(crate) fn internal(why: impl std::fmt::Display) -> Response {
     log::error!("{why}");
     error(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the account server.")
 }
@@ -130,7 +155,15 @@ fn bad_json(r: JsonRejection) -> Response {
 }
 
 fn user_json(u: &User) -> serde_json::Value {
-    json!({ "id": u.id, "email": u.email, "display_name": u.display_name, "initials": validate::initials(&u.display_name), "is_admin": u.is_admin })
+    json!({
+        "id": u.id,
+        "email": u.email,
+        "display_name": u.display_name,
+        "initials": validate::initials(&u.display_name),
+        "is_admin": u.is_admin(),
+        "role": u.role.name(),
+        "apps": u.usable_apps(),
+    })
 }
 
 fn account_json(a: &Account) -> serde_json::Value {
@@ -138,10 +171,18 @@ fn account_json(a: &Account) -> serde_json::Value {
         "id": a.user.id,
         "email": a.user.email,
         "display_name": a.user.display_name,
-        "is_admin": a.user.is_admin,
+        "is_admin": a.user.is_admin(),
+        "role": a.user.role.name(),
+        "apps": a.user.usable_apps(),
         "disabled": a.disabled,
         "created_at": a.created_at,
+        "last_login_at": a.last_login_at,
     })
+}
+
+/// The name of an app id, `TuraWord` for `turaword`.
+pub fn app_name(id: &str) -> &str {
+    APPS.iter().find(|(a, _)| *a == id).map_or(id, |(_, n)| n)
 }
 
 /// An invite as the admin API shows it: never the code, which the server doesn't have.
@@ -155,13 +196,14 @@ pub fn invite_json(i: &Invite) -> serde_json::Value {
         "max_uses": i.max_uses,
         "uses": i.uses,
         "status": i.status(),
+        "apps": i.apps,
     })
 }
 
 /// An answer that ends a handler early (boxed: a `Response` is large).
-type Early = Box<Response>;
+pub(crate) type Early = Box<Response>;
 
-async fn hash(password: String) -> Result<String, Early> {
+pub(crate) async fn hash(password: String) -> Result<String, Early> {
     match tokio::task::spawn_blocking(move || crypto::hash_password(&password)).await {
         Ok(Ok(h)) => Ok(h),
         Ok(Err(e)) => Err(Box::new(internal(format!("hashing failed: {e}")))),
@@ -195,7 +237,24 @@ async fn authed<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<(User, To
 /// The session's user when they are an administrator; 403 otherwise.
 async fn admin<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<User, Early> {
     let (u, _) = authed(app, headers).await?;
-    if u.is_admin { Ok(u) } else { Err(Box::new(error(StatusCode::FORBIDDEN, "This needs an administrator of the account server."))) }
+    if u.is_admin() { Ok(u) } else { Err(Box::new(error(StatusCode::FORBIDDEN, "This needs an administrator of the account server."))) }
+}
+
+/// The session's user when they are a superadmin; 403 otherwise.
+async fn superadmin<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<User, Early> {
+    let u = admin(app, headers).await?;
+    if u.is_superadmin() { Ok(u) } else { Err(Box::new(error(StatusCode::FORBIDDEN, "This needs a superadmin of the account server."))) }
+}
+
+/// The account `id` when `me` may manage it: 404 when there is none, 403 when it isn't theirs to
+/// manage.
+async fn managed<S: Store>(app: &App<S>, me: &User, id: i64) -> Result<Account, Early> {
+    match app.store.account(id).await {
+        Ok(Some(a)) if me.may_manage(&a.user) => Ok(a),
+        Ok(Some(_)) => Err(Box::new(error(StatusCode::FORBIDDEN, "Only a superadmin can change an administrator's account."))),
+        Ok(None) => Err(Box::new(error(StatusCode::NOT_FOUND, "There is no such account."))),
+        Err(e) => Err(Box::new(store_error(e))),
+    }
 }
 
 #[derive(Deserialize)]
@@ -207,6 +266,93 @@ struct RegisterReq {
     invite_code: Option<String>,
 }
 
+/// Why registering failed: the status, the message and whether it is about the invite code.
+pub(crate) struct Refused {
+    pub status: StatusCode,
+    pub message: String,
+    pub bad_invite: bool,
+}
+
+impl Refused {
+    fn new(status: StatusCode, message: &str) -> Refused {
+        Refused { status, message: message.to_string(), bad_invite: false }
+    }
+
+    fn invite() -> Refused {
+        Refused { status: StatusCode::FORBIDDEN, message: BAD_INVITE.to_string(), bad_invite: true }
+    }
+
+    fn from_store(e: StoreError) -> Refused {
+        let r = store_error(e);
+        let status = r.status();
+        let message = match status {
+            StatusCode::CONFLICT => "An account with this email already exists.",
+            StatusCode::SERVICE_UNAVAILABLE => "The account service is unavailable. Try again later.",
+            _ => "Something went wrong on the account server.",
+        };
+        Refused::new(status, message)
+    }
+
+    fn response(self) -> Response {
+        if self.bad_invite { bad_invite() } else { error(self.status, &self.message) }
+    }
+}
+
+/// Creates an account after the sign-up mode, limit, field and invite checks. Shared by the API
+/// and the website.
+pub(crate) async fn do_register<S: Store>(
+    app: &App<S>,
+    peer: SocketAddr,
+    email: &str,
+    password: String,
+    display_name: &str,
+    invite_code: Option<&str>,
+) -> Result<User, Refused> {
+    let now = Instant::now();
+    let address = format!("r:{}", peer.ip());
+    // Wrong invite codes count with failed sign-ins, so codes can't be guessed quickly.
+    let guesses = format!("i:{}", peer.ip());
+    if app.signup == Signup::Closed {
+        return Err(Refused::new(StatusCode::FORBIDDEN, "This account server isn't accepting new accounts."));
+    }
+    if app.registrations.blocked(&address, now) || app.by_address.blocked(&guesses, now) {
+        return Err(Refused::new(StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Wait a while and try again."));
+    }
+    let email = validate::email(email).map_err(|m| Refused::new(StatusCode::BAD_REQUEST, m))?;
+    let name = validate::display_name(display_name).map_err(|m| Refused::new(StatusCode::BAD_REQUEST, m))?;
+    validate::password(&password).map_err(|m| Refused::new(StatusCode::BAD_REQUEST, m))?;
+    let invite = match app.signup {
+        Signup::Invite => {
+            // A quick look first, so a wrong code costs no slow password hash.
+            let usable = match invite_code.and_then(crypto::typed_invite_hash) {
+                Some(code) => app.store.invite_usable(code).await.map_err(Refused::from_store)?.then_some(code),
+                None => None,
+            };
+            let Some(code) = usable else {
+                app.by_address.failed(&guesses, now);
+                return Err(Refused::invite());
+            };
+            Some(code)
+        }
+        _ => None,
+    };
+    app.registrations.failed(&address, now);
+    let h = hash(password).await.map_err(|_| Refused::new(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the account server."))?;
+    let new = NewUser { email, display_name: name, password_hash: h, invite, role: Role::User, apps: app.default_apps.clone() };
+    match app.store.create_user(new).await {
+        Ok(u) => {
+            log::info!("account {} created", u.id);
+            Ok(u)
+        }
+        Err(StoreError::BadInvite) => {
+            // Used up by someone else a moment ago.
+            app.by_address.failed(&guesses, now);
+            Err(Refused::invite())
+        }
+        Err(e) => Err(Refused::from_store(e)),
+    }
+}
+
 async fn register<S: Store>(
     State(app): State<Arc<App<S>>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -216,61 +362,9 @@ async fn register<S: Store>(
         Ok(b) => b,
         Err(r) => return bad_json(r),
     };
-    let now = Instant::now();
-    let address = format!("r:{}", peer.ip());
-    // Wrong invite codes count with failed sign-ins, so codes can't be guessed quickly.
-    let guesses = format!("i:{}", peer.ip());
-    if app.signup == Signup::Closed {
-        return error(StatusCode::FORBIDDEN, "This account server isn't accepting new accounts.");
-    }
-    if app.registrations.blocked(&address, now) || app.by_address.blocked(&guesses, now) {
-        return error(StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Wait a while and try again.");
-    }
-    let email = match validate::email(&req.email) {
-        Ok(e) => e,
-        Err(m) => return error(StatusCode::BAD_REQUEST, m),
-    };
-    let name = match validate::display_name(&req.display_name) {
-        Ok(n) => n,
-        Err(m) => return error(StatusCode::BAD_REQUEST, m),
-    };
-    if let Err(m) = validate::password(&req.password) {
-        return error(StatusCode::BAD_REQUEST, m);
-    }
-    let invite = match app.signup {
-        Signup::Invite => {
-            // A quick look first, so a wrong code costs no slow password hash.
-            let usable = match req.invite_code.as_deref().and_then(crypto::typed_invite_hash) {
-                Some(code) => match app.store.invite_usable(code).await {
-                    Ok(ok) => ok.then_some(code),
-                    Err(e) => return store_error(e),
-                },
-                None => None,
-            };
-            let Some(code) = usable else {
-                app.by_address.failed(&guesses, now);
-                return bad_invite();
-            };
-            Some(code)
-        }
-        _ => None,
-    };
-    app.registrations.failed(&address, now);
-    let h = match hash(req.password).await {
-        Ok(h) => h,
-        Err(r) => return *r,
-    };
-    match app.store.create_user(&email, &name, &h, invite, false).await {
-        Ok(u) => {
-            log::info!("account {} created", u.id);
-            (StatusCode::CREATED, Json(json!({ "user": user_json(&u) }))).into_response()
-        }
-        Err(StoreError::BadInvite) => {
-            // Used up by someone else a moment ago.
-            app.by_address.failed(&guesses, now);
-            bad_invite()
-        }
-        Err(e) => store_error(e),
+    match do_register(&app, peer, &req.email, req.password, &req.display_name, req.invite_code.as_deref()).await {
+        Ok(u) => (StatusCode::CREATED, Json(json!({ "user": user_json(&u) }))).into_response(),
+        Err(r) => r.response(),
     }
 }
 
@@ -278,6 +372,69 @@ async fn register<S: Store>(
 struct LoginReq {
     email: String,
     password: String,
+    /// The app signing in (`turaword`, `turappt`); the account must be allowed to use it.
+    #[serde(default)]
+    app: Option<String>,
+}
+
+/// What signing in found.
+pub(crate) enum SignIn {
+    Ok(User),
+    Blocked,
+    Wrong,
+    Disabled,
+    NoApp(String),
+    Failed(Response),
+}
+
+/// Checks an email and password (with the failure limits) and, for `app`, that the account may use
+/// it. Shared by the API and the website.
+pub(crate) async fn check_sign_in<S: Store>(app: &App<S>, peer: SocketAddr, email: &str, password: String, for_app: Option<&str>) -> SignIn {
+    let now = Instant::now();
+    let email = email.trim().to_lowercase();
+    let (by_email, by_address) = (format!("e:{email}"), format!("i:{}", peer.ip()));
+    if app.by_email.blocked(&by_email, now) || app.by_address.blocked(&by_address, now) {
+        return SignIn::Blocked;
+    }
+    let found = match validate::email(&email) {
+        Ok(e) => match app.store.find_login(&e).await {
+            Ok(f) => f,
+            Err(e) => return SignIn::Failed(store_error(e)),
+        },
+        Err(_) => None,
+    };
+    // An unknown email is checked against a decoy hash, so it takes as long as a wrong password.
+    let stored = found.as_ref().map_or_else(|| crypto::decoy_hash().to_string(), |l| l.password_hash.clone());
+    let ok = match verify(password, stored).await {
+        Ok(ok) => ok && found.is_some(),
+        Err(r) => return SignIn::Failed(*r),
+    };
+    let Some(login) = found.filter(|_| ok) else {
+        app.by_email.failed(&by_email, now);
+        app.by_address.failed(&by_address, now);
+        return SignIn::Wrong;
+    };
+    app.by_email.clear(&by_email);
+    // Said only to someone who knows the password.
+    if login.disabled {
+        return SignIn::Disabled;
+    }
+    if let Some(a) = for_app
+        && !login.user.may_use(a)
+    {
+        return SignIn::NoApp(format!("Your account can't use {}. Ask an administrator for access.", app_name(a)));
+    }
+    if let Err(e) = app.store.record_login(login.user.id).await {
+        return SignIn::Failed(store_error(e));
+    }
+    SignIn::Ok(login.user)
+}
+
+/// A new session for `user`: the token to hand out.
+pub(crate) async fn new_session<S: Store>(app: &App<S>, user: &User) -> Result<String, Early> {
+    let (token, th) = crypto::new_token().map_err(|e| Box::new(internal(e)))?;
+    app.store.create_session(th, user.id, SESSION_TTL).await.map_err(|e| Box::new(store_error(e)))?;
+    Ok(token)
 }
 
 async fn login<S: Store>(
@@ -289,43 +446,23 @@ async fn login<S: Store>(
         Ok(b) => b,
         Err(r) => return bad_json(r),
     };
-    let now = Instant::now();
-    let email = req.email.trim().to_lowercase();
-    let (by_email, by_address) = (format!("e:{email}"), format!("i:{}", peer.ip()));
-    if app.by_email.blocked(&by_email, now) || app.by_address.blocked(&by_address, now) {
-        return error(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again.");
+    if let Some(a) = req.app.as_deref()
+        && !APPS.iter().any(|(id, _)| *id == a)
+    {
+        return error(StatusCode::BAD_REQUEST, "`app` must be turaword or turappt.");
     }
-    let found = match validate::email(&email) {
-        Ok(e) => match app.store.find_login(&e).await {
-            Ok(f) => f,
-            Err(e) => return store_error(e),
-        },
-        Err(_) => None,
+    let user = match check_sign_in(&app, peer, &req.email, req.password, req.app.as_deref()).await {
+        SignIn::Ok(u) => u,
+        SignIn::Blocked => return error(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again."),
+        SignIn::Wrong => return error(StatusCode::UNAUTHORIZED, WRONG_LOGIN),
+        SignIn::Disabled => return error(StatusCode::FORBIDDEN, "This account is disabled. Ask the account server's administrator."),
+        SignIn::NoApp(m) => return (StatusCode::FORBIDDEN, Json(json!({ "error": m, "code": NO_APP_ACCESS_CODE }))).into_response(),
+        SignIn::Failed(r) => return r,
     };
-    // An unknown email is checked against a decoy hash, so it takes as long as a wrong password.
-    let stored = found.as_ref().map_or_else(|| crypto::decoy_hash().to_string(), |l| l.password_hash.clone());
-    let ok = match verify(req.password, stored).await {
-        Ok(ok) => ok && found.is_some(),
+    let token = match new_session(&app, &user).await {
+        Ok(t) => t,
         Err(r) => return *r,
     };
-    let Some(login) = found.filter(|_| ok) else {
-        app.by_email.failed(&by_email, now);
-        app.by_address.failed(&by_address, now);
-        return error(StatusCode::UNAUTHORIZED, WRONG_LOGIN);
-    };
-    app.by_email.clear(&by_email);
-    // Said only to someone who knows the password.
-    if login.disabled {
-        return error(StatusCode::FORBIDDEN, "This account is disabled. Ask the account server's administrator.");
-    }
-    let user = login.user;
-    let (token, th) = match crypto::new_token() {
-        Ok(t) => t,
-        Err(e) => return internal(e),
-    };
-    if let Err(e) = app.store.create_session(th, user.id, SESSION_TTL).await {
-        return store_error(e);
-    }
     Json(json!({ "token": token, "user": user_json(&user), "expires_in": SESSION_TTL.as_secs() })).into_response()
 }
 
@@ -430,6 +567,9 @@ struct InviteReq {
     expires_days: Option<u32>,
     #[serde(default)]
     label: Option<String>,
+    /// The apps the accounts made with it may use; every app when missing.
+    #[serde(default)]
+    apps: Option<Vec<String>>,
 }
 
 /// Checks an invite's settings: (uses, lifetime, label).
@@ -463,11 +603,15 @@ async fn create_invite<S: Store>(State(app): State<Arc<App<S>>>, headers: Header
         Ok(s) => s,
         Err(m) => return error(StatusCode::BAD_REQUEST, m),
     };
+    let apps = match req.apps.as_deref().map(normalize_apps).unwrap_or_else(|| Ok(all_apps())) {
+        Ok(a) => a,
+        Err(m) => return error(StatusCode::BAD_REQUEST, &m),
+    };
     let (code, code_hash) = match crypto::new_invite_code() {
         Ok(c) => c,
         Err(e) => return internal(e),
     };
-    match app.store.create_invite(NewInvite { code_hash, label, created_by: Some(me.id), expires_in, max_uses }).await {
+    match app.store.create_invite(NewInvite { code_hash, label, created_by: Some(me.id), expires_in, max_uses, apps }).await {
         Ok(i) => {
             log::info!("invite {} created by account {}", i.id, me.id);
             (StatusCode::CREATED, Json(json!({ "invite": invite_json(&i), "code": code }))).into_response()
@@ -519,6 +663,9 @@ async fn set_disabled<S: Store>(app: Arc<App<S>>, headers: HeaderMap, id: i64, d
     if disabled && id == me.id {
         return error(StatusCode::CONFLICT, "You can't disable your own account.");
     }
+    if let Err(r) = managed(&app, &me, id).await {
+        return *r;
+    }
     match app.store.set_disabled(id, disabled).await {
         Ok(Some(a)) => {
             log::info!("account {} {} by account {}", a.user.id, if disabled { "disabled" } else { "enabled" }, me.id);
@@ -537,6 +684,131 @@ async fn enable_user<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMa
     set_disabled(app, headers, id, false).await
 }
 
+#[derive(Deserialize)]
+struct AppsReq {
+    apps: Vec<String>,
+}
+
+async fn set_user_apps<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    body: Result<Json<AppsReq>, JsonRejection>,
+) -> Response {
+    let me = match admin(&app, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    let Json(req) = match body {
+        Ok(b) => b,
+        Err(r) => return bad_json(r),
+    };
+    let apps = match normalize_apps(&req.apps) {
+        Ok(a) => a,
+        Err(m) => return error(StatusCode::BAD_REQUEST, &m),
+    };
+    if let Err(r) = managed(&app, &me, id).await {
+        return *r;
+    }
+    match app.store.set_apps(id, &apps).await {
+        Ok(Some(a)) => {
+            log::info!("account {} may use {:?}, set by account {}", a.user.id, apps, me.id);
+            Json(json!({ "user": account_json(&a) })).into_response()
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, "There is no such account."),
+        Err(e) => store_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RoleReq {
+    role: String,
+}
+
+async fn set_user_role<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    body: Result<Json<RoleReq>, JsonRejection>,
+) -> Response {
+    let me = match superadmin(&app, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    let Json(req) = match body {
+        Ok(b) => b,
+        Err(r) => return bad_json(r),
+    };
+    let Some(role) = Role::parse(&req.role) else {
+        return error(StatusCode::BAD_REQUEST, "`role` must be user, admin or superadmin.");
+    };
+    match app.store.set_role(id, role).await {
+        Ok(Some(a)) => {
+            log::info!("account {} is now {}, set by account {}", a.user.id, role.name(), me.id);
+            Json(json!({ "user": account_json(&a) })).into_response()
+        }
+        Ok(None) => error(StatusCode::NOT_FOUND, "There is no such account."),
+        Err(e) => store_error(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ResetReq {
+    password: String,
+}
+
+async fn reset_user_password<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    body: Result<Json<ResetReq>, JsonRejection>,
+) -> Response {
+    let me = match admin(&app, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    let Json(req) = match body {
+        Ok(b) => b,
+        Err(r) => return bad_json(r),
+    };
+    if let Err(m) = validate::password(&req.password) {
+        return error(StatusCode::BAD_REQUEST, m);
+    }
+    if let Err(r) = managed(&app, &me, id).await {
+        return *r;
+    }
+    let h = match hash(req.password).await {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    match app.store.set_password(id, &h, None).await {
+        Ok(true) => {
+            log::info!("password of account {id} set by account {}", me.id);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => error(StatusCode::NOT_FOUND, "There is no such account."),
+        Err(e) => store_error(e),
+    }
+}
+
+async fn delete_user<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
+    let me = match superadmin(&app, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    if id == me.id {
+        return error(StatusCode::CONFLICT, "You can't delete your own account.");
+    }
+    match app.store.delete_user(id).await {
+        Ok(true) => {
+            log::info!("account {id} deleted by account {}", me.id);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => error(StatusCode::NOT_FOUND, "There is no such account."),
+        Err(e) => store_error(e),
+    }
+}
+
 async fn healthz<S: Store>(State(app): State<Arc<App<S>>>) -> Response {
     match app.store.ping().await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
@@ -548,7 +820,7 @@ async fn healthz<S: Store>(State(app): State<Arc<App<S>>>) -> Response {
     }
 }
 
-async fn not_found() -> Response {
+pub(crate) async fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "There is nothing here.")
 }
 
@@ -567,6 +839,11 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users", get(list_users::<S>))
         .route("/v1/admin/users/{id}/disable", post(disable_user::<S>))
         .route("/v1/admin/users/{id}/enable", post(enable_user::<S>))
+        .route("/v1/admin/users/{id}/apps", post(set_user_apps::<S>))
+        .route("/v1/admin/users/{id}/role", post(set_user_role::<S>))
+        .route("/v1/admin/users/{id}/password", post(reset_user_password::<S>))
+        .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
+        .merge(site::routes::<S>())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app)
@@ -629,6 +906,16 @@ where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = Result<S, String>>,
 {
+    start_with(make, limits, signup, None)
+}
+
+/// [`start_in_background`] with a folder of installers for the website.
+pub fn start_with<S, F, Fut>(make: F, limits: Limits, signup: Signup, downloads: Option<std::path::PathBuf>) -> Result<Running, String>
+where
+    S: Store,
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = Result<S, String>>,
+{
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SocketAddr, String>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::spawn(move || {
@@ -656,7 +943,7 @@ where
             };
             let addr = listener.local_addr().map_err(|e| e.to_string());
             let _ = ready_tx.send(addr);
-            let _ = serve(listener, Arc::new(App::new(store, limits).with_signup(signup)), async {
+            let _ = serve(listener, Arc::new(App::new(store, limits).with_signup(signup).with_downloads(downloads)), async {
                 let _ = stop_rx.await;
             })
             .await;

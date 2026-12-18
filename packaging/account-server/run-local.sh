@@ -1,5 +1,7 @@
 #!/bin/sh
-# Starts TuraWord's account server on this computer (http://127.0.0.1:8787 by default).
+# Starts the Tura account server (TuraWord and TuraPPT, and the website) on this computer
+# (http://127.0.0.1:8787 by default). Installers in dist/ (turaword-*, turappt-*) are offered on the
+# website to signed-in users who may use that app; TURAWORD_DOWNLOADS_DIR names another folder.
 #
 # The database URL is read from ~/.config/turaword/account-server.env (override the path with
 # TURAWORD_ACCOUNT_ENV), a file outside the repository that only you can read:
@@ -23,4 +25,8 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 # --config reads the file itself, so the URL never appears on a command line or in the environment
 # of this shell.
+downloads="${TURAWORD_DOWNLOADS_DIR:-$repo/dist}"
+if [ -d "$downloads" ]; then
+    set -- --downloads "$downloads" "$@"
+fi
 exec cargo run --release -p turaword-account-server -- --config "$env_file" "$@"

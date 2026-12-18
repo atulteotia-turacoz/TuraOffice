@@ -19,14 +19,22 @@ pub const USAGE: &str = "usage: turaword-account-server [--config FILE] [--liste
                        HTTPS (a reverse proxy) when you do
   --signup MODE        who may create an account: invite (the default: with an invite code), open
                        (anyone) or closed (nobody); or TURAWORD_SIGNUP
+  --downloads DIR      the folder of installers the website offers to signed-in users
+                       (turaword-*, turappt-* .dmg/.msi/.zip …); or TURAWORD_DOWNLOADS_DIR
+
+TURAWORD_DEFAULT_APPS (turaword,turappt by default) lists the apps an account made without an
+invite may use.
 
 Without a COMMAND the server serves the API. Commands (they apply the migrations, change the
 database and exit; passwords are read from standard input, never from the command line):
 
+  superadmin create --email E [--name N]
+                                      create a superadmin account (controls everything)
+  superadmin grant --email E          make an account a superadmin
   admin create --email E [--name N]   create an administrator account
   admin grant --email E               make an account an administrator
-  admin revoke --email E              take the administrator role away
-  invite create [--uses N] [--expires 7d|12h] [--label L]
+  admin revoke --email E              make an administrator a user again
+  invite create [--uses N] [--expires 7d|12h] [--label L] [--apps turaword,turappt]
                                       make an invite code (printed once)
   invite list                         list the invites
   invite revoke ID                    revoke an invite
@@ -34,6 +42,9 @@ database and exit; passwords are read from standard input, never from the comman
   user disable --email E              disable an account and end its sessions
   user enable --email E               enable it again
   user reset-password --email E       set a new password and end the account's sessions
+  user apps --email E --apps LIST     set the apps an account may use (turaword,turappt; none)
+  user role --email E --role R        set the role: user, admin or superadmin
+  user delete --email E               delete an account and its sessions
 
 TURAWORD_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 
@@ -74,6 +85,10 @@ pub struct Config {
     pub listen: SocketAddr,
     pub allow_public_http: bool,
     pub signup: Signup,
+    /// The apps an account made without an invite may use.
+    pub default_apps: Vec<String>,
+    /// The folder of installers the website offers.
+    pub downloads: Option<std::path::PathBuf>,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -85,6 +100,8 @@ impl std::fmt::Debug for Config {
             .field("listen", &self.listen)
             .field("allow_public_http", &self.allow_public_http)
             .field("signup", &self.signup)
+            .field("default_apps", &self.default_apps)
+            .field("downloads", &self.downloads)
             .field("command", &self.command)
             .finish()
     }
@@ -132,6 +149,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let mut listen: Option<String> = None;
     let mut allow_public_http = false;
     let mut signup: Option<String> = None;
+    let mut downloads: Option<String> = None;
     let mut command = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -139,6 +157,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
             "--config" => file = Some(it.next().ok_or("--config needs a file")?.clone()),
             "--listen" => listen = Some(it.next().ok_or("--listen needs an address")?.clone()),
             "--signup" => signup = Some(it.next().ok_or("--signup needs invite, open or closed")?.clone()),
+            "--downloads" => downloads = Some(it.next().ok_or("--downloads needs a folder")?.clone()),
             "--allow-public-http" => allow_public_http = true,
             "-h" | "--help" => return Err(USAGE.to_string()),
             cmd if !cmd.starts_with('-') => {
@@ -163,12 +182,17 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         Some(m) => Signup::parse(&m)?,
         None => Signup::Invite,
     };
+    let default_apps = match get("TURAWORD_DEFAULT_APPS") {
+        Some(list) => crate::store::normalize_apps(&list.split(',').collect::<Vec<_>>()).map_err(|e| format!("TURAWORD_DEFAULT_APPS: {e}"))?,
+        None => crate::store::all_apps(),
+    };
+    let downloads = downloads.or_else(|| get("TURAWORD_DOWNLOADS_DIR")).map(std::path::PathBuf::from);
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http, signup, command })
+    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, command })
 }
 
 #[cfg(unix)]
@@ -228,6 +252,27 @@ mod tests {
         assert_eq!(from_args(&[], &env2).unwrap().signup, Signup::Closed);
         let c = from_args(&args(&["invite", "create", "--uses", "3", "--label", "x"]), &env).unwrap();
         assert_eq!(c.command, args(&["invite", "create", "--uses", "3", "--label", "x"]));
+    }
+
+    #[test]
+    fn default_apps_and_downloads_come_from_the_settings() {
+        let env = |k: &str| match k {
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAWORD_DEFAULT_APPS" => Some(" TuraPPT ".to_string()),
+            "TURAWORD_DOWNLOADS_DIR" => Some("/srv/downloads".to_string()),
+            _ => None,
+        };
+        let c = from_args(&[], &env).unwrap();
+        assert_eq!(c.default_apps, vec!["turappt".to_string()]);
+        assert_eq!(c.downloads.as_deref(), Some(std::path::Path::new("/srv/downloads")));
+        let none = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        assert_eq!(from_args(&[], &none).unwrap().default_apps, vec!["turaword".to_string(), "turappt".to_string()]);
+        let bad = |k: &str| match k {
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAWORD_DEFAULT_APPS" => Some("turaword,excel".to_string()),
+            _ => None,
+        };
+        assert!(from_args(&[], &bad).unwrap_err().contains("TURAWORD_DEFAULT_APPS"));
     }
 
     #[test]

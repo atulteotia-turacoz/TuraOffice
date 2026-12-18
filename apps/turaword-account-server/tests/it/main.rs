@@ -3,10 +3,14 @@
 //! against PostgreSQL when `TURAWORD_TEST_DATABASE_URL` is set, in a schema of its own that is
 //! dropped afterwards.
 
+mod roles_site;
+
 use std::time::Duration;
 
 use turaword_account_server::pg::PgStore;
-use turaword_account_server::{Limits, MemoryStore, NewInvite, Running, Signup, Store, StoreError, cli, crypto, start_in_background};
+use turaword_account_server::{
+    Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_in_background,
+};
 use wordcraft_account::{Api, Error, HttpApi, SignupMode, Token};
 
 fn memory_server(limits: Limits) -> Running {
@@ -24,13 +28,22 @@ const ROOT_PASSWORD: &str = "root password";
 /// An invite whose expiry has passed, made straight in the store.
 const EXPIRED_CODE: &str = "TURA-2345-6789-ABCD-EFGH";
 
-/// The first administrator and an expired invite, as the command line would make them.
+/// The first superadmin and an expired invite, as the command line would make them.
 async fn seed<S: Store>(store: S) -> Result<S, String> {
     let h = crypto::hash_password(ROOT_PASSWORD)?;
-    store.create_user(ROOT, "Root Admin", &h, None, true).await.map_err(|e| format!("{e:?}"))?;
+    let root =
+        NewUser { email: ROOT.into(), display_name: "Root Admin".into(), password_hash: h, invite: None, role: Role::Superadmin, apps: all_apps() };
+    store.create_user(root).await.map_err(|e| format!("{e:?}"))?;
     let code_hash = crypto::typed_invite_hash(EXPIRED_CODE).ok_or("bad code")?;
     store
-        .create_invite(NewInvite { code_hash, label: "old".into(), created_by: None, expires_in: Some(Duration::ZERO), max_uses: 5 })
+        .create_invite(NewInvite {
+            code_hash,
+            label: "old".into(),
+            created_by: None,
+            expires_in: Some(Duration::ZERO),
+            max_uses: 5,
+            apps: all_apps(),
+        })
         .await
         .map_err(|e| format!("{e:?}"))?;
     Ok(store)
@@ -118,6 +131,7 @@ fn invites_and_admins(api: &HttpApi) {
 /// The server's command line, straight against a store.
 async fn command_line<S: Store>(store: &S) {
     command_line_admins(store).await;
+    command_line_apps(store).await;
     command_line_invites(store).await;
     command_line_accounts(store).await;
 }
@@ -132,28 +146,51 @@ async fn run<S: Store>(store: &S, args: &str) -> Result<String, String> {
 }
 
 async fn command_line_admins<S: Store>(store: &S) {
-    run(store, "admin create --email first@example.com --name First").await.unwrap();
-    assert!(run(store, "admin create --email first@example.com").await.unwrap_err().contains("already exists"));
-    // The only administrator stays one, and stays able to sign in.
-    assert!(run(store, "admin revoke --email first@example.com").await.unwrap_err().contains("at least one administrator"));
-    assert!(run(store, "user disable --email first@example.com").await.unwrap_err().contains("at least one administrator"));
+    run(store, "superadmin create --email first@example.com --name First").await.unwrap();
+    assert!(run(store, "superadmin create --email first@example.com").await.unwrap_err().contains("already exists"));
+    // The only superadmin stays one, and stays able to sign in.
+    let last = "at least one superadmin";
+    assert!(run(store, "user role --email first@example.com --role admin").await.unwrap_err().contains(last));
+    assert!(run(store, "user disable --email first@example.com").await.unwrap_err().contains(last));
+    assert!(run(store, "user delete --email first@example.com").await.unwrap_err().contains(last));
     run(store, "admin create --email second@example.com").await.unwrap();
-    run(store, "admin revoke --email first@example.com").await.unwrap();
-    assert!(run(store, "user disable --email second@example.com").await.unwrap_err().contains("at least one administrator"));
-    run(store, "admin grant --email first@example.com").await.unwrap();
+    assert_eq!(store.find_account("second@example.com").await.unwrap().unwrap().user.role, Role::Admin);
+    run(store, "admin revoke --email second@example.com").await.unwrap();
+    assert_eq!(store.find_account("second@example.com").await.unwrap().unwrap().user.role, Role::User);
+    run(store, "superadmin grant --email second@example.com").await.unwrap();
+    run(store, "user role --email first@example.com --role admin").await.unwrap();
+    assert!(run(store, "user disable --email second@example.com").await.unwrap_err().contains(last));
+    run(store, "superadmin grant --email first@example.com").await.unwrap();
     run(store, "user disable --email second@example.com").await.unwrap();
-    // A disabled administrator doesn't count: the other is now the last.
-    assert!(run(store, "admin revoke --email first@example.com").await.is_err());
+    // A disabled superadmin doesn't count: the other is now the last.
+    assert!(run(store, "user role --email first@example.com --role user").await.is_err());
     run(store, "user enable --email second@example.com").await.unwrap();
+    assert!(run(store, "user role --email first@example.com --role owner").await.is_err());
+}
+
+/// App access, and the list shows it.
+async fn command_line_apps<S: Store>(store: &S) {
+    run(store, "admin create --email third@example.com").await.unwrap();
+    run(store, "user apps --email third@example.com --apps turappt").await.unwrap();
+    assert_eq!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps, vec!["turappt".to_string()]);
+    assert!(run(store, "user apps --email third@example.com --apps excel").await.is_err());
+    run(store, "user apps --email third@example.com --apps none").await.unwrap();
+    assert!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps.is_empty());
+    let list = run(store, "user list").await.unwrap();
+    assert!(list.contains("superadmin") && list.contains("third@example.com"), "{list}");
+    run(store, "user delete --email third@example.com").await.unwrap();
+    assert!(store.find_account("third@example.com").await.unwrap().is_none());
 }
 
 async fn command_line_invites<S: Store>(store: &S) {
     // An invite is printed once; the list shows its settings, never the code.
-    let made = run(store, "invite create --uses 2 --expires 7d --label Team").await.unwrap();
+    let made = run(store, "invite create --uses 2 --expires 7d --label Team --apps turappt").await.unwrap();
     let code = made.lines().next().unwrap().to_string();
     assert!(crypto::typed_invite_hash(&code).is_some(), "{made}");
     let list = run(store, "invite list").await.unwrap();
     assert!(list.contains("active") && list.contains("0/2") && list.contains("Team"), "{list}");
+    assert_eq!(store.list_invites().await.unwrap()[0].apps, vec!["turappt".to_string()]);
+    assert!(run(store, "invite create --apps none").await.is_err());
     assert!(!list.contains(&code));
     let id = made.split("Invite ").nth(1).unwrap().split(':').next().unwrap().to_string();
     run(store, &format!("invite revoke {id}")).await.unwrap();
@@ -178,8 +215,8 @@ async fn command_line_accounts<S: Store>(store: &S) {
     assert!(store.session_user(th, Duration::from_secs(60)).await.unwrap().is_none());
     assert!(matches!(store.set_disabled(-1, true).await, Ok(None)));
     assert!(matches!(
-        store.set_admin(store.find_account("first@example.com").await.unwrap().unwrap().user.id, false).await,
-        Err(StoreError::LastAdmin)
+        store.set_role(store.find_account("first@example.com").await.unwrap().unwrap().user.id, Role::User).await,
+        Err(StoreError::LastSuperadmin)
     ));
 
     let users = run(store, "user list").await.unwrap();
@@ -326,6 +363,13 @@ fn postgres_store_when_a_test_database_is_given() {
         outcome = std::panic::catch_unwind(|| invites_and_admins(&HttpApi::new(&base)));
         drop(server);
     }
+    if outcome.is_ok() {
+        let (u5, s5) = (url.clone(), format!("{schema}_roles"));
+        let server = start_in_background(move || async move { seed(PgStore::open(&u5, Some(&s5)).await?).await }, roomy(), Signup::Open).unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| roles_site::roles_and_apps(&base));
+        drop(server);
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -340,7 +384,7 @@ fn postgres_store_when_a_test_database_is_given() {
     // Clean up in a runtime of its own: the schema and everything in it.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        for s in [schema.clone(), format!("{schema}_inv"), cli_schema] {
+        for s in [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), cli_schema] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();
             store.drop_schema().await.unwrap();
         }

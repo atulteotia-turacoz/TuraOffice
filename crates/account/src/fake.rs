@@ -57,6 +57,8 @@ fn admin_user(u: &FakeUser) -> AdminUser {
         is_admin: u.user.is_admin,
         disabled: u.disabled,
         created_at: 0,
+        role: u.user.role.clone(),
+        apps: u.user.apps.clone(),
     }
 }
 
@@ -79,7 +81,15 @@ impl FakeApi {
     pub fn add_user(&self, email: &str, password: &str, display_name: &str, is_admin: bool) {
         let mut s = self.lock();
         s.next += 1;
-        let user = User { id: s.next, email: email.to_string(), display_name: display_name.to_string(), initials: initials(display_name), is_admin };
+        let user = User {
+            id: s.next,
+            email: email.to_string(),
+            display_name: display_name.to_string(),
+            initials: initials(display_name),
+            is_admin,
+            role: if is_admin { "admin" } else { "user" }.into(),
+            apps: vec!["turaword".into(), "turappt".into()],
+        };
         s.users.push(FakeUser { user, password: password.to_string(), disabled: false });
     }
 
@@ -154,7 +164,15 @@ impl Api for FakeApi {
         }
         s.next += 1;
         let name = display_name.trim().to_string();
-        let user = User { id: s.next, email, initials: initials(&name), display_name: name, is_admin: false };
+        let user = User {
+            id: s.next,
+            email,
+            initials: initials(&name),
+            display_name: name,
+            is_admin: false,
+            role: "user".into(),
+            apps: vec!["turaword".into(), "turappt".into()],
+        };
         s.users.push(FakeUser { user: user.clone(), password: password.to_string(), disabled: false });
         Ok(user)
     }

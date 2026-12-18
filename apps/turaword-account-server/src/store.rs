@@ -8,13 +8,123 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::crypto::{CodeHash, TokenHash};
 
+/// The apps an account may be allowed to use: (id, name).
+pub const APPS: &[(&str, &str)] = &[("turaword", "TuraWord"), ("turappt", "TuraPPT")];
+
+/// Every app's id: what a new account may use unless something says otherwise.
+pub fn all_apps() -> Vec<String> {
+    APPS.iter().map(|(id, _)| (*id).to_string()).collect()
+}
+
+/// The app ids in `list`, trimmed, lowercased, without repeats and in [`APPS`] order. `Err` for an
+/// id that isn't an app.
+pub fn normalize_apps<T: AsRef<str>>(list: &[T]) -> Result<Vec<String>, String> {
+    let mut want = Vec::new();
+    for a in list {
+        let a = a.as_ref().trim().to_ascii_lowercase();
+        if a.is_empty() {
+            continue;
+        }
+        if !APPS.iter().any(|(id, _)| *id == a) {
+            return Err(format!("`{a}` is not an app: use turaword or turappt."));
+        }
+        want.push(a);
+    }
+    Ok(APPS.iter().filter(|(id, _)| want.iter().any(|w| w == id)).map(|(id, _)| (*id).to_string()).collect())
+}
+
+/// What an account may do on the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    /// Uses the apps it is allowed.
+    User,
+    /// Also makes invites and manages the accounts of users (not of other administrators).
+    Admin,
+    /// Controls everything: every account, roles, app access, invites. The server always keeps one
+    /// superadmin who can sign in.
+    Superadmin,
+}
+
+impl Role {
+    pub const ALL: [Role; 3] = [Role::User, Role::Admin, Role::Superadmin];
+
+    /// `user`, `admin` or `superadmin`, as the database and the API say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::User => "user",
+            Role::Admin => "admin",
+            Role::Superadmin => "superadmin",
+        }
+    }
+
+    /// How people read it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::User => "User",
+            Role::Admin => "Administrator",
+            Role::Superadmin => "Superadmin",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Role> {
+        Role::ALL.into_iter().find(|r| r.name() == s.trim().to_ascii_lowercase())
+    }
+}
+
 /// A user as the API shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
     pub id: i64,
     pub email: String,
     pub display_name: String,
-    pub is_admin: bool,
+    pub role: Role,
+    /// The apps the account may use (ids from [`APPS`]); a superadmin may use every app whatever
+    /// this says.
+    pub apps: Vec<String>,
+}
+
+impl User {
+    /// An administrator or a superadmin.
+    pub fn is_admin(&self) -> bool {
+        self.role >= Role::Admin
+    }
+
+    pub fn is_superadmin(&self) -> bool {
+        self.role == Role::Superadmin
+    }
+
+    /// Whether the account may sign in to `app`.
+    pub fn may_use(&self, app: &str) -> bool {
+        self.is_superadmin() || self.apps.iter().any(|a| a == app)
+    }
+
+    /// The apps it may use: every app for a superadmin.
+    pub fn usable_apps(&self) -> Vec<String> {
+        if self.is_superadmin() { all_apps() } else { self.apps.clone() }
+    }
+
+    /// Whether this account may manage `target`'s account (disable it, change its apps, reset its
+    /// password): a superadmin any account, an administrator the accounts of users.
+    pub fn may_manage(&self, target: &User) -> bool {
+        match self.role {
+            Role::Superadmin => true,
+            Role::Admin => target.role == Role::User,
+            Role::User => false,
+        }
+    }
+}
+
+/// An account to make.
+#[derive(Clone, Debug)]
+pub struct NewUser {
+    pub email: String,
+    pub display_name: String,
+    pub password_hash: String,
+    /// With an invite, one use of it is taken and the account gets the invite's apps.
+    pub invite: Option<CodeHash>,
+    pub role: Role,
+    /// The apps it may use when there is no invite.
+    pub apps: Vec<String>,
 }
 
 /// What signing in needs to know about an account.
@@ -32,6 +142,8 @@ pub struct Account {
     pub disabled: bool,
     /// Seconds since 1970 (UTC).
     pub created_at: i64,
+    /// The last sign-in, seconds since 1970 (UTC).
+    pub last_login_at: Option<i64>,
 }
 
 /// An invite as administrators see it. The code itself is never stored.
@@ -49,6 +161,8 @@ pub struct Invite {
     pub revoked: bool,
     /// Its expiry has passed (as the store's clock says).
     pub expired: bool,
+    /// The apps the accounts made with it may use.
+    pub apps: Vec<String>,
 }
 
 impl Invite {
@@ -74,6 +188,7 @@ pub struct NewInvite {
     pub created_by: Option<i64>,
     pub expires_in: Option<Duration>,
     pub max_uses: i32,
+    pub apps: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -82,8 +197,8 @@ pub enum StoreError {
     Taken,
     /// The invite code is unknown, revoked, expired or used up.
     BadInvite,
-    /// The change would leave the server without an administrator who can sign in.
-    LastAdmin,
+    /// The change would leave the server without a superadmin who can sign in.
+    LastSuperadmin,
     /// The database could not be reached or failed; the message is for the server's log only.
     Unavailable(String),
 }
@@ -94,18 +209,15 @@ pub trait Store: Send + Sync + 'static {
     fn ping(&self) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// Creates an account. With `invite`, one use of that invite is taken in the same step, so an
     /// invite is never used more often than it allows, however many people register at once.
-    fn create_user(
-        &self,
-        email: &str,
-        display_name: &str,
-        password_hash: &str,
-        invite: Option<CodeHash>,
-        is_admin: bool,
-    ) -> impl Future<Output = Result<User, StoreError>> + Send;
+    fn create_user(&self, new: NewUser) -> impl Future<Output = Result<User, StoreError>> + Send;
     /// Whether an invite with this code could be used now (a quick look before the slow password hash).
     fn invite_usable(&self, code: CodeHash) -> impl Future<Output = Result<bool, StoreError>> + Send;
     /// The account with `email`, its password hash and whether it is disabled.
     fn find_login(&self, email: &str) -> impl Future<Output = Result<Option<Login>, StoreError>> + Send;
+    /// The account with this id.
+    fn account(&self, user_id: i64) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+    /// Notes that the account signed in now.
+    fn record_login(&self, user_id: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// The account with `email`.
     fn find_account(&self, email: &str) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
     fn create_session(&self, token: TokenHash, user_id: i64, ttl: Duration) -> impl Future<Output = Result<(), StoreError>> + Send;
@@ -128,11 +240,16 @@ pub trait Store: Send + Sync + 'static {
     /// Every account, oldest first.
     fn list_accounts(&self) -> impl Future<Output = Result<Vec<Account>, StoreError>> + Send;
     /// Disables an account and ends its sessions, or enables it again; `None` when there is no such
-    /// account. Disabling the last administrator who can sign in is [`StoreError::LastAdmin`].
+    /// account. Disabling the last superadmin who can sign in is [`StoreError::LastSuperadmin`].
     fn set_disabled(&self, user_id: i64, disabled: bool) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
-    /// Makes an account an administrator or not. Taking it from the last administrator who can
-    /// sign in is [`StoreError::LastAdmin`].
-    fn set_admin(&self, user_id: i64, is_admin: bool) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+    /// Gives an account a role. Taking superadmin from the last superadmin who can sign in is
+    /// [`StoreError::LastSuperadmin`].
+    fn set_role(&self, user_id: i64, role: Role) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+    /// Sets the apps an account may use (ids from [`normalize_apps`]).
+    fn set_apps(&self, user_id: i64, apps: &[String]) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+    /// Deletes an account with its sessions; `false` when there is none. Deleting the last
+    /// superadmin who can sign in is [`StoreError::LastSuperadmin`].
+    fn delete_user(&self, user_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -166,13 +283,13 @@ impl Mem {
         }
     }
 
-    fn active_admins(&self) -> usize {
-        self.users.iter().filter(|u| u.account.user.is_admin && !u.account.disabled).count()
+    fn active_superadmins(&self) -> usize {
+        self.users.iter().filter(|u| u.account.user.is_superadmin() && !u.account.disabled).count()
     }
 
-    /// Whether `id` is the only administrator who can sign in.
-    fn last_admin(&self, id: i64) -> bool {
-        self.users.iter().any(|u| u.account.user.id == id && u.account.user.is_admin && !u.account.disabled) && self.active_admins() <= 1
+    /// Whether `id` is the only superadmin who can sign in.
+    fn last_superadmin(&self, id: i64) -> bool {
+        self.users.iter().any(|u| u.account.user.id == id && u.account.user.is_superadmin() && !u.account.disabled) && self.active_superadmins() <= 1
     }
 }
 
@@ -210,30 +327,39 @@ impl Store for MemoryStore {
         Ok(())
     }
 
-    async fn create_user(
-        &self,
-        email: &str,
-        display_name: &str,
-        password_hash: &str,
-        invite: Option<CodeHash>,
-        is_admin: bool,
-    ) -> Result<User, StoreError> {
+    async fn create_user(&self, new: NewUser) -> Result<User, StoreError> {
         let mut m = self.lock();
         m.refresh();
-        let at = match invite {
+        let at = match new.invite {
             Some(code) => Some(m.invites.iter().position(|i| i.code == code && i.invite.status() == "active").ok_or(StoreError::BadInvite)?),
             None => None,
         };
-        if m.users.iter().any(|u| u.account.user.email == email) {
+        if m.users.iter().any(|u| u.account.user.email == new.email) {
             return Err(StoreError::Taken);
         }
-        if let Some(at) = at {
-            m.invites[at].invite.uses += 1;
-        }
+        let apps = match at {
+            Some(at) => {
+                m.invites[at].invite.uses += 1;
+                m.invites[at].invite.apps.clone()
+            }
+            None => new.apps,
+        };
         m.next_id += 1;
-        let user = User { id: m.next_id, email: email.to_string(), display_name: display_name.to_string(), is_admin };
-        m.users.push(MemUser { account: Account { user: user.clone(), disabled: false, created_at: unix_now() }, hash: password_hash.to_string() });
+        let user = User { id: m.next_id, email: new.email, display_name: new.display_name, role: new.role, apps };
+        let account = Account { user: user.clone(), disabled: false, created_at: unix_now(), last_login_at: None };
+        m.users.push(MemUser { account, hash: new.password_hash });
         Ok(user)
+    }
+
+    async fn account(&self, user_id: i64) -> Result<Option<Account>, StoreError> {
+        Ok(self.lock().users.iter().find(|u| u.account.user.id == user_id).map(|u| u.account.clone()))
+    }
+
+    async fn record_login(&self, user_id: i64) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            u.account.last_login_at = Some(unix_now());
+        }
+        Ok(())
     }
 
     async fn invite_usable(&self, code: CodeHash) -> Result<bool, StoreError> {
@@ -318,6 +444,7 @@ impl Store for MemoryStore {
             uses: 0,
             revoked: false,
             expired: false,
+            apps: new.apps,
         };
         m.invites.push(MemInvite { invite: invite.clone(), code: new.code_hash });
         Ok(invite)
@@ -344,8 +471,8 @@ impl Store for MemoryStore {
 
     async fn set_disabled(&self, user_id: i64, disabled: bool) -> Result<Option<Account>, StoreError> {
         let mut m = self.lock();
-        if disabled && m.last_admin(user_id) {
-            return Err(StoreError::LastAdmin);
+        if disabled && m.last_superadmin(user_id) {
+            return Err(StoreError::LastSuperadmin);
         }
         let Some(u) = m.users.iter_mut().find(|u| u.account.user.id == user_id) else { return Ok(None) };
         u.account.disabled = disabled;
@@ -356,14 +483,32 @@ impl Store for MemoryStore {
         Ok(Some(account))
     }
 
-    async fn set_admin(&self, user_id: i64, is_admin: bool) -> Result<Option<Account>, StoreError> {
+    async fn set_role(&self, user_id: i64, role: Role) -> Result<Option<Account>, StoreError> {
         let mut m = self.lock();
-        if !is_admin && m.last_admin(user_id) {
-            return Err(StoreError::LastAdmin);
+        if role != Role::Superadmin && m.last_superadmin(user_id) {
+            return Err(StoreError::LastSuperadmin);
         }
         Ok(m.users.iter_mut().find(|u| u.account.user.id == user_id).map(|u| {
-            u.account.user.is_admin = is_admin;
+            u.account.user.role = role;
             u.account.clone()
         }))
+    }
+
+    async fn set_apps(&self, user_id: i64, apps: &[String]) -> Result<Option<Account>, StoreError> {
+        Ok(self.lock().users.iter_mut().find(|u| u.account.user.id == user_id).map(|u| {
+            u.account.user.apps = apps.to_vec();
+            u.account.clone()
+        }))
+    }
+
+    async fn delete_user(&self, user_id: i64) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        if m.last_superadmin(user_id) {
+            return Err(StoreError::LastSuperadmin);
+        }
+        let before = m.users.len();
+        m.users.retain(|u| u.account.user.id != user_id);
+        m.sessions.retain(|_, (id, _)| *id != user_id);
+        Ok(m.users.len() < before)
     }
 }

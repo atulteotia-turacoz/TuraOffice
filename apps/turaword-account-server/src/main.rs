@@ -1,4 +1,5 @@
-//! `turaword-account-server`: see `docs/account-server.md`.
+//! `turaword-account-server`, the Tura account server for TuraWord and TuraPPT: see
+//! `docs/account-server.md`.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -84,7 +85,10 @@ fn main() -> ExitCode {
             log::warn!("serving plain HTTP on {}: make sure only an HTTPS reverse proxy reaches it", cfg.listen);
         }
         log::info!("listening on http://{} (database connected; sign-up: {})", cfg.listen, cfg.signup.name());
-        let app = App::new(store, Limits::default()).with_signup(cfg.signup);
+        let app = App::new(store, Limits::default())
+            .with_signup(cfg.signup)
+            .with_default_apps(cfg.default_apps.clone())
+            .with_downloads(cfg.downloads.clone());
         match turaword_account_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

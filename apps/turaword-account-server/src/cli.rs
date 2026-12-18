@@ -1,5 +1,5 @@
-//! The server's command line for administrators: make the first administrator, invite codes,
-//! disable accounts and reset passwords, straight in the database (`turaword-account-server
+//! The server's command line for administrators: make the first superadmin, roles, app access,
+//! invite codes, disable or delete accounts and reset passwords, straight in the database (`turaword-account-server
 //! [--config FILE] COMMAND ...`; [`crate::config::USAGE`] lists the commands).
 //!
 //! Passwords come from standard input (without echo on a terminal), never from the command line,
@@ -9,7 +9,7 @@
 use std::io::Write;
 use std::time::Duration;
 
-use crate::store::{Account, Invite, NewInvite, Store, StoreError};
+use crate::store::{Account, Invite, NewInvite, NewUser, Role, Store, StoreError, all_apps, normalize_apps};
 use crate::{MAX_INVITE_DAYS, crypto, invite_settings, validate};
 
 /// Asks for a password; the argument is what the password is for. `confirm` asks twice on a
@@ -20,7 +20,7 @@ fn store_error(e: StoreError) -> String {
     match e {
         StoreError::Taken => "An account with this email already exists.".into(),
         StoreError::BadInvite => "The invite can't be used.".into(),
-        StoreError::LastAdmin => "Refused: the server needs at least one administrator who can sign in.".into(),
+        StoreError::LastSuperadmin => "Refused: the server needs at least one superadmin who can sign in.".into(),
         StoreError::Unavailable(why) => format!("database: {why}"),
     }
 }
@@ -108,14 +108,23 @@ fn invite_line(i: &Invite) -> String {
 
 fn account_line(a: &Account) -> String {
     format!(
-        "{:>6}  {:<5}  {:<8}  {:<20}  {} ({})",
+        "{:>6}  {:<10}  {:<8}  {:<17}  {:<20}  {} ({})",
         a.user.id,
-        if a.user.is_admin { "admin" } else { "" },
+        a.user.role.name(),
         if a.disabled { "disabled" } else { "active" },
+        a.user.usable_apps().join(","),
         when(a.created_at),
         a.user.email,
         a.user.display_name
     )
+}
+
+/// Reads `turaword,turappt` (or `none`).
+fn apps_flag(list: &str) -> Result<Vec<String>, String> {
+    if list.trim().eq_ignore_ascii_case("none") {
+        return Ok(Vec::new());
+    }
+    normalize_apps(&list.split(',').collect::<Vec<_>>())
 }
 
 async fn account_by_email<S: Store>(store: &S, args: &[String]) -> Result<Account, String> {
@@ -132,6 +141,84 @@ fn out_err(e: std::io::Error) -> String {
     format!("can't write the output: {e}")
 }
 
+/// The commands about accounts' roles, app access and deletion; `None` for any other command.
+async fn roles_and_access<S: Store>(
+    store: &S,
+    group: &str,
+    action: &str,
+    rest: &[String],
+    ask: &mut AskPassword<'_>,
+    out: &mut dyn Write,
+) -> Option<Result<(), String>> {
+    let done = async {
+        match (group, action) {
+            ("superadmin", "create") | ("admin", "create") => {
+                only(rest, &["--email", "--name"], 0)?;
+                let role = if group == "superadmin" { Role::Superadmin } else { Role::Admin };
+                let email = email_flag(rest)?;
+                let name = match flag(rest, "--name")? {
+                    Some(n) => validate::display_name(n).map_err(str::to_string)?,
+                    None => email.split('@').next().unwrap_or("Administrator").to_string(),
+                };
+                if store.find_account(&email).await.map_err(store_error)?.is_some() {
+                    return Err(format!("An account with the email {email} already exists: use `{group} grant --email {email}`."));
+                }
+                let password = ask(&format!("Password for {email}: "), true)?;
+                let h = hash(&password)?;
+                let new = NewUser { email, display_name: name, password_hash: h, invite: None, role, apps: all_apps() };
+                let u = store.create_user(new).await.map_err(store_error)?;
+                writeln!(
+                    out,
+                    "Created {} {} (account {}). Sign in to TuraWord, TuraPPT or the website with this email.",
+                    role.label().to_lowercase(),
+                    u.email,
+                    u.id
+                )
+                .map_err(out_err)
+            }
+            ("superadmin", "grant") | ("admin", "grant") | ("admin", "revoke") => {
+                only(rest, &["--email"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let role = match (group, action) {
+                    ("superadmin", _) => Role::Superadmin,
+                    (_, "grant") => Role::Admin,
+                    _ => Role::User,
+                };
+                store.set_role(a.user.id, role).await.map_err(store_error)?;
+                writeln!(out, "{} is now {}.", a.user.email, role.label().to_lowercase()).map_err(out_err)
+            }
+            ("user", "role") => {
+                only(rest, &["--email", "--role"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let r = flag(rest, "--role")?.ok_or("--role is required (user, admin or superadmin)")?;
+                let role = Role::parse(r).ok_or_else(|| format!("`{r}` is not a role: use user, admin or superadmin"))?;
+                store.set_role(a.user.id, role).await.map_err(store_error)?;
+                writeln!(out, "{} is now {}.", a.user.email, role.label().to_lowercase()).map_err(out_err)
+            }
+            ("user", "apps") => {
+                only(rest, &["--email", "--apps"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let apps = apps_flag(flag(rest, "--apps")?.ok_or("--apps is required (turaword,turappt or none)")?)?;
+                store.set_apps(a.user.id, &apps).await.map_err(store_error)?;
+                let list =
+                    if apps.is_empty() { "no app".to_string() } else { apps.iter().map(|a| crate::app_name(a)).collect::<Vec<_>>().join(" and ") };
+                writeln!(out, "{} may use {list}.", a.user.email).map_err(out_err)
+            }
+            ("user", "delete") => {
+                only(rest, &["--email"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                store.delete_user(a.user.id).await.map_err(store_error)?;
+                writeln!(out, "{} is deleted.", a.user.email).map_err(out_err)
+            }
+            _ => Err(String::new()),
+        }
+    };
+    match (group, action) {
+        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "delete") => Some(done.await),
+        _ => None,
+    }
+}
+
 /// Runs the command `args` (`["invite", "create", ...]`) against `store`, writing what it did to
 /// `out`. `Err` is the message to print.
 pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>, out: &mut dyn Write) -> Result<(), String> {
@@ -139,32 +226,12 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
         [g, a, rest @ ..] => (g.as_str(), a.as_str(), rest),
         _ => return Err(format!("expected a command\n\n{}", crate::config::USAGE)),
     };
+    if let Some(done) = roles_and_access(store, group, action, rest, ask, out).await {
+        return done;
+    }
     match (group, action) {
-        ("admin", "create") => {
-            only(rest, &["--email", "--name"], 0)?;
-            let email = email_flag(rest)?;
-            let name = match flag(rest, "--name")? {
-                Some(n) => validate::display_name(n).map_err(str::to_string)?,
-                None => email.split('@').next().unwrap_or("Administrator").to_string(),
-            };
-            if store.find_account(&email).await.map_err(store_error)?.is_some() {
-                return Err(format!("An account with the email {email} already exists: use `admin grant --email {email}`."));
-            }
-            let password = ask(&format!("Password for {email}: "), true)?;
-            let h = hash(&password)?;
-            let u = store.create_user(&email, &name, &h, None, true).await.map_err(store_error)?;
-            writeln!(out, "Created administrator {} (account {}). Sign in to TuraWord with this email.", u.email, u.id).map_err(out_err)
-        }
-        ("admin", "grant") | ("admin", "revoke") => {
-            only(rest, &["--email"], 0)?;
-            let a = account_by_email(store, rest).await?;
-            let grant = action == "grant";
-            store.set_admin(a.user.id, grant).await.map_err(store_error)?;
-            let what = if grant { "is now an administrator" } else { "is no longer an administrator" };
-            writeln!(out, "{} {what}.", a.user.email).map_err(out_err)
-        }
         ("invite", "create") => {
-            only(rest, &["--uses", "--expires", "--label"], 0)?;
+            only(rest, &["--uses", "--expires", "--label", "--apps"], 0)?;
             let uses = match flag(rest, "--uses")? {
                 Some(u) => Some(u.parse::<i32>().map_err(|_| format!("`{u}` is not a number of uses"))?),
                 None => None,
@@ -174,8 +241,15 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
                 Some(e) => parse_expiry(e)?,
                 None => None,
             };
+            let apps = match flag(rest, "--apps")? {
+                Some(list) => apps_flag(list)?,
+                None => all_apps(),
+            };
+            if apps.is_empty() {
+                return Err("An invite needs at least one app.".into());
+            }
             let (code, code_hash) = crypto::new_invite_code()?;
-            let i = store.create_invite(NewInvite { code_hash, label, created_by: None, expires_in, max_uses }).await.map_err(store_error)?;
+            let i = store.create_invite(NewInvite { code_hash, label, created_by: None, expires_in, max_uses, apps }).await.map_err(store_error)?;
             writeln!(out, "{code}").map_err(out_err)?;
             writeln!(
                 out,
@@ -208,7 +282,7 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
         ("user", "list") => {
             only(rest, &[], 0)?;
             let list = store.list_accounts().await.map_err(store_error)?;
-            writeln!(out, "{:>6}  {:<5}  {:<8}  {:<20}  EMAIL (NAME)", "ID", "ROLE", "STATUS", "CREATED").map_err(out_err)?;
+            writeln!(out, "{:>6}  {:<10}  {:<8}  {:<17}  {:<20}  EMAIL (NAME)", "ID", "ROLE", "STATUS", "APPS", "CREATED").map_err(out_err)?;
             for a in &list {
                 writeln!(out, "{}", account_line(a)).map_err(out_err)?;
             }

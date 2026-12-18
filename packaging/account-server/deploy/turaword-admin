@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The account server's command line, as the turaword user with the server's settings:
 #
-#   sudo turaword-admin admin create --email you@example.com
+#   sudo turaword-admin superadmin create --email you@example.com
 #   sudo turaword-admin invite create --uses 5 --expires 7d --label "Team"
 #   sudo turaword-admin invite list
 #   sudo turaword-admin user disable --email someone@example.com

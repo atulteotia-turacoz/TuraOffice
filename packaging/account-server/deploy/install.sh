@@ -6,7 +6,7 @@
 #
 # It installs PostgreSQL and Caddy, makes a `turaword` system user, a database and a database role
 # with a random password (kept only in /etc/turaword/account-server.env), the server binary, its
-# systemd service, a nightly backup and the HTTPS site; then it creates the first administrator,
+# systemd service, a nightly backup and the HTTPS site; then it creates the first superadmin,
 # asking for the password on the terminal.
 #
 # Running it again is safe: the database password and the settings file are kept, a new binary
@@ -26,7 +26,7 @@ usage() {
 usage: sudo ./install.sh --domain DOMAIN --admin-email EMAIL (--binary PATH | --build)
 
   --domain DOMAIN      the public name of the account server (its DNS A/AAAA record must point here)
-  --admin-email EMAIL  the first administrator's email (the password is asked on the terminal)
+  --admin-email EMAIL  the first superadmin's email (the password is asked on the terminal)
   --binary PATH        a turaword-account-server built for Linux on this machine's architecture
   --build              build it here from this checkout (installs rustup; needs about 2 GB of
                        memory, add swap on a small machine)
@@ -213,31 +213,33 @@ if [ "$ok" -ne 1 ]; then
 fi
 echo "The account server answers."
 
-step "The first administrator"
+step "The first superadmin"
 if turaword-admin user list | grep -qiF " $admin_email ("; then
-    echo "$admin_email already has an account. To make it an administrator: sudo turaword-admin admin grant --email $admin_email"
+    echo "$admin_email already has an account. To make it the superadmin: sudo turaword-admin superadmin grant --email $admin_email"
 elif [ -t 0 ]; then
-    turaword-admin admin create --email "$admin_email"
+    turaword-admin superadmin create --email "$admin_email"
 elif [ -r /dev/tty ]; then
-    turaword-admin admin create --email "$admin_email" </dev/tty
+    turaword-admin superadmin create --email "$admin_email" </dev/tty
 else
-    echo "No terminal to ask for the password. Create the administrator yourself:"
-    echo "  sudo turaword-admin admin create --email $admin_email"
+    echo "No terminal to ask for the password. Create the superadmin yourself:"
+    echo "  sudo turaword-admin superadmin create --email $admin_email"
 fi
 
 cat <<NEXT
 
-Done. TuraWord's account server is at https://$domain
+Done. The Tura account server (TuraWord and TuraPPT) is at https://$domain
 
 Next steps:
-  1. In TuraWord: File > Options > General > Account server: https://$domain
-     (or set TURAWORD_ACCOUNT_SERVER=https://$domain for everyone, e.g. in your installer).
-  2. Sign in with $admin_email. As an administrator you make invite codes in File > Account >
-     Invites and users, or here:
+  1. Open https://$domain : the landing page, with Sign in and Sign up. Sign in with
+     $admin_email and open Admin to manage accounts, roles, app access and invites.
+  2. In TuraWord: File > Options > General > Account server: https://$domain; in TuraPPT:
+     Preferences > Account server (or set TURAWORD_ACCOUNT_SERVER / TURA_ACCOUNT_SERVER for
+     everyone, e.g. in your installers).
+  3. Invite codes can also be made in TuraWord (File > Account > Invites and users) or here:
        sudo turaword-admin invite create --uses 1 --expires 7d --label "Name of the person"
      The code is printed once; send it to the person, who enters it in Create account.
-  3. Other commands: sudo turaword-admin --help
-  4. Backups run nightly to /var/backups/turaword (sudo systemctl list-timers turaword-backup.timer);
+  4. Other commands: sudo turaword-admin --help
+  5. Backups run nightly to /var/backups/turaword (sudo systemctl list-timers turaword-backup.timer);
      copy them off this machine too.
 
 If https://$domain doesn't answer yet, check that its DNS record points to this machine and that

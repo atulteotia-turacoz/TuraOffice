@@ -53,7 +53,16 @@ pub struct User {
     /// An administrator of the account server: may make invites and disable accounts.
     #[serde(default)]
     pub is_admin: bool,
+    /// `user`, `admin` or `superadmin` (empty from a server that predates roles).
+    #[serde(default)]
+    pub role: String,
+    /// The apps the account may use: `turaword`, `turappt`.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
+
+/// The id this app gives the account server when it signs in.
+pub const APP_ID: &str = "turaword";
 
 /// Who may create an account on a server (`GET /v1/signup`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +123,12 @@ pub struct AdminUser {
     pub disabled: bool,
     /// Seconds since 1970 (UTC).
     pub created_at: i64,
+    /// `user`, `admin` or `superadmin`.
+    #[serde(default)]
+    pub role: String,
+    /// The apps the account may use.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
 
 /// An invite to make.

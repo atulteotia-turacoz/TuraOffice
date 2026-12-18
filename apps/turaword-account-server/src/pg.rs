@@ -9,11 +9,14 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
-use crate::store::{Account, Invite, Login, NewInvite, Store, StoreError, User};
+use crate::store::{Account, Invite, Login, NewInvite, NewUser, Role, Store, StoreError, User};
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
-pub const MIGRATIONS: &[(i32, &str)] =
-    &[(1, include_str!("../migrations/0001_users_sessions.sql")), (2, include_str!("../migrations/0002_invites_admins.sql"))];
+pub const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("../migrations/0001_users_sessions.sql")),
+    (2, include_str!("../migrations/0002_invites_admins.sql")),
+    (3, include_str!("../migrations/0003_roles_apps.sql")),
+];
 
 /// How long connecting to the database may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -112,21 +115,24 @@ pub async fn migrate(client: &mut Client) -> Result<Vec<i32>, tokio_postgres::Er
 }
 
 /// The columns [`user`] reads, from `users`.
-const USER_COLS: &str = "id, email, display_name, is_admin";
+const USER_COLS: &str = "id, email, display_name, role, apps";
 /// The columns [`account`] reads, from `users`.
-const ACCOUNT_COLS: &str = "id, email, display_name, is_admin, disabled_at IS NOT NULL, extract(epoch FROM created_at)::bigint";
+const ACCOUNT_COLS: &str = "id, email, display_name, role, apps, disabled_at IS NOT NULL, extract(epoch FROM created_at)::bigint, \
+     extract(epoch FROM last_login_at)::bigint";
 /// The columns [`invite`] reads, from `invites`.
 const INVITE_COLS: &str = "id, label, created_by, extract(epoch FROM created_at)::bigint, extract(epoch FROM expires_at)::bigint, \
-     max_uses, uses, revoked_at IS NOT NULL, (expires_at IS NOT NULL AND expires_at <= now())";
+     max_uses, uses, revoked_at IS NOT NULL, (expires_at IS NOT NULL AND expires_at <= now()), apps";
 /// The conditions under which an invite can be used now.
 const INVITE_USABLE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) AND uses < max_uses";
 
 fn user(row: &tokio_postgres::Row) -> User {
-    User { id: row.get(0), email: row.get(1), display_name: row.get(2), is_admin: row.get(3) }
+    let role: String = row.get(3);
+    // The table's check allows only the three names.
+    User { id: row.get(0), email: row.get(1), display_name: row.get(2), role: Role::parse(&role).unwrap_or(Role::User), apps: row.get(4) }
 }
 
 fn account(row: &tokio_postgres::Row) -> Account {
-    Account { user: user(row), disabled: row.get(4), created_at: row.get(5) }
+    Account { user: user(row), disabled: row.get(5), created_at: row.get(6), last_login_at: row.get(7) }
 }
 
 fn invite(row: &tokio_postgres::Row) -> Invite {
@@ -140,8 +146,15 @@ fn invite(row: &tokio_postgres::Row) -> Invite {
         uses: row.get(6),
         revoked: row.get(7),
         expired: row.get(8),
+        apps: row.get(9),
     }
 }
+
+/// The superadmins who can sign in, locked for the statement.
+const SUPERS: &str = "SELECT id FROM users WHERE role = 'superadmin' AND disabled_at IS NULL FOR UPDATE";
+/// Holds a change to account `$1` back when it is the last superadmin who can sign in.
+const LAST_SUPERADMIN_GUARD: &str =
+    "AND (role <> 'superadmin' OR disabled_at IS NOT NULL OR (SELECT count(*) FROM supers WHERE supers.id <> $1) > 0)";
 
 fn secs(d: Duration) -> i64 {
     i64::try_from(d.as_secs()).unwrap_or(i64::MAX)
@@ -153,15 +166,14 @@ fn unique_violation(e: &tokio_postgres::Error) -> bool {
 
 impl PgStore {
     /// Changes the account `id` with `change` (an assignment list) unless that would leave no
-    /// administrator who can sign in; `demotes` says whether it could. One statement: the active
-    /// administrators are locked first, so two changes at once can't both pass the check.
+    /// superadmin who can sign in; `demotes` says whether it could. One statement: the active
+    /// superadmins are locked first, so two changes at once can't both pass the check.
     async fn guarded_change(&self, id: i64, change: &str, demotes: bool, end_sessions: bool) -> Result<Option<Account>, StoreError> {
         let c = self.client().await?;
-        let guard =
-            if demotes { "AND (NOT is_admin OR disabled_at IS NOT NULL OR (SELECT count(*) FROM admins WHERE admins.id <> $1) > 0)" } else { "" };
+        let guard = if demotes { LAST_SUPERADMIN_GUARD } else { "" };
         let drop = if end_sessions { ", gone AS (DELETE FROM sessions WHERE user_id IN (SELECT id FROM changed))" } else { "" };
         let sql = format!(
-            "WITH admins AS (SELECT id FROM users WHERE is_admin AND disabled_at IS NULL FOR UPDATE), \
+            "WITH supers AS ({SUPERS}), \
              changed AS (UPDATE users SET {change}, updated_at = now() WHERE id = $1 {guard} RETURNING {ACCOUNT_COLS}){drop} \
              SELECT * FROM changed"
         );
@@ -170,7 +182,7 @@ impl PgStore {
         }
         // Nothing changed: no such account, or the guard held.
         let exists = c.query_opt("SELECT 1 FROM users WHERE id = $1", &[&id]).await.map_err(unavailable)?.is_some();
-        if exists { Err(StoreError::LastAdmin) } else { Ok(None) }
+        if exists { Err(StoreError::LastSuperadmin) } else { Ok(None) }
     }
 }
 
@@ -179,23 +191,17 @@ impl Store for PgStore {
         self.client().await?.simple_query("SELECT 1").await.map(|_| ()).map_err(unavailable)
     }
 
-    async fn create_user(
-        &self,
-        email: &str,
-        display_name: &str,
-        password_hash: &str,
-        invite: Option<CodeHash>,
-        is_admin: bool,
-    ) -> Result<User, StoreError> {
+    async fn create_user(&self, new: NewUser) -> Result<User, StoreError> {
         let c = self.client().await?;
-        let result = match invite {
+        let (email, display_name, password_hash, role) = (&new.email, &new.display_name, &new.password_hash, new.role.name());
+        let result = match new.invite {
             None => c
                 .query_opt(
                     &format!(
-                        "INSERT INTO users (email, display_name, password_hash, is_admin) VALUES ($1, $2, $3, $4) \
+                        "INSERT INTO users (email, display_name, password_hash, role, apps) VALUES ($1, $2, $3, $4, $5) \
                          ON CONFLICT (email) DO NOTHING RETURNING {USER_COLS}"
                     ),
-                    &[&email, &display_name, &password_hash, &is_admin],
+                    &[email, display_name, password_hash, &role, &new.apps],
                 )
                 .await
                 .map(|row| row.as_ref().map(user).ok_or(StoreError::Taken)),
@@ -205,11 +211,11 @@ impl Store for PgStore {
             Some(code) => c
                 .query_opt(
                     &format!(
-                        "WITH inv AS (UPDATE invites SET uses = uses + 1 WHERE code_hash = $5 AND {INVITE_USABLE} RETURNING id) \
-                         INSERT INTO users (email, display_name, password_hash, is_admin, invite_id) \
-                         SELECT $1, $2, $3, $4, inv.id FROM inv RETURNING {USER_COLS}"
+                        "WITH inv AS (UPDATE invites SET uses = uses + 1 WHERE code_hash = $5 AND {INVITE_USABLE} RETURNING id, apps) \
+                         INSERT INTO users (email, display_name, password_hash, role, invite_id, apps) \
+                         SELECT $1, $2, $3, $4, inv.id, inv.apps FROM inv RETURNING {USER_COLS}"
                     ),
-                    &[&email, &display_name, &password_hash, &is_admin, &code.as_slice()],
+                    &[email, display_name, password_hash, &role, &code.as_slice()],
                 )
                 .await
                 .map(|row| row.as_ref().map(user).ok_or(StoreError::BadInvite)),
@@ -236,7 +242,18 @@ impl Store for PgStore {
             .query_opt(&format!("SELECT {USER_COLS}, password_hash, disabled_at IS NOT NULL FROM users WHERE email = $1"), &[&email])
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|r| Login { user: user(&r), password_hash: r.get(4), disabled: r.get(5) }))
+        Ok(row.map(|r| Login { user: user(&r), password_hash: r.get(5), disabled: r.get(6) }))
+    }
+
+    async fn account(&self, user_id: i64) -> Result<Option<Account>, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt(&format!("SELECT {ACCOUNT_COLS} FROM users WHERE id = $1"), &[&user_id]).await.map_err(unavailable)?;
+        Ok(row.as_ref().map(account))
+    }
+
+    async fn record_login(&self, user_id: i64) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute("UPDATE users SET last_login_at = now() WHERE id = $1", &[&user_id]).await.map(|_| ()).map_err(unavailable)
     }
 
     async fn find_account(&self, email: &str) -> Result<Option<Account>, StoreError> {
@@ -262,7 +279,7 @@ impl Store for PgStore {
             .query_opt(
                 "WITH s AS (UPDATE sessions SET last_seen_at = now(), expires_at = now() + ($2::bigint * interval '1 second') \
                  WHERE token_hash = $1 AND expires_at > now() RETURNING user_id) \
-                 SELECT u.id, u.email, u.display_name, u.is_admin FROM users u JOIN s ON s.user_id = u.id WHERE u.disabled_at IS NULL",
+                 SELECT u.id, u.email, u.display_name, u.role, u.apps FROM users u JOIN s ON s.user_id = u.id WHERE u.disabled_at IS NULL",
                 &[&token.as_slice(), &secs(ttl)],
             )
             .await
@@ -320,11 +337,11 @@ impl Store for PgStore {
         let row = c
             .query_one(
                 &format!(
-                    "INSERT INTO invites (code_hash, label, created_by, expires_at, max_uses) \
-                     VALUES ($1, $2, $3, CASE WHEN $4::bigint IS NULL THEN NULL ELSE now() + ($4::bigint * interval '1 second') END, $5) \
+                    "INSERT INTO invites (code_hash, label, created_by, expires_at, max_uses, apps) \
+                     VALUES ($1, $2, $3, CASE WHEN $4::bigint IS NULL THEN NULL ELSE now() + ($4::bigint * interval '1 second') END, $5, $6) \
                      RETURNING {INVITE_COLS}"
                 ),
-                &[&new.code_hash.as_slice(), &new.label, &new.created_by, &expires, &new.max_uses],
+                &[&new.code_hash.as_slice(), &new.label, &new.created_by, &expires, &new.max_uses, &new.apps],
             )
             .await
             .map_err(unavailable)?;
@@ -360,12 +377,32 @@ impl Store for PgStore {
         }
     }
 
-    async fn set_admin(&self, user_id: i64, is_admin: bool) -> Result<Option<Account>, StoreError> {
-        if is_admin {
-            self.guarded_change(user_id, "is_admin = true", false, false).await
-        } else {
-            self.guarded_change(user_id, "is_admin = false", true, false).await
+    async fn set_role(&self, user_id: i64, role: Role) -> Result<Option<Account>, StoreError> {
+        // The name comes from the enum, never from a request.
+        let change = format!("role = '{}'", role.name());
+        self.guarded_change(user_id, &change, role != Role::Superadmin, false).await
+    }
+
+    async fn set_apps(&self, user_id: i64, apps: &[String]) -> Result<Option<Account>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(&format!("UPDATE users SET apps = $2, updated_at = now() WHERE id = $1 RETURNING {ACCOUNT_COLS}"), &[&user_id, &apps])
+            .await
+            .map_err(unavailable)?;
+        Ok(row.as_ref().map(account))
+    }
+
+    async fn delete_user(&self, user_id: i64) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let sql = format!(
+            "WITH supers AS ({SUPERS}), gone AS (DELETE FROM users WHERE id = $1 {LAST_SUPERADMIN_GUARD} RETURNING id) SELECT count(*) FROM gone"
+        );
+        let deleted = c.query_one(&sql, &[&user_id]).await.map_err(unavailable)?.get::<_, i64>(0) > 0;
+        if deleted {
+            return Ok(true);
         }
+        let exists = c.query_opt("SELECT 1 FROM users WHERE id = $1", &[&user_id]).await.map_err(unavailable)?.is_some();
+        if exists { Err(StoreError::LastSuperadmin) } else { Ok(false) }
     }
 }
 

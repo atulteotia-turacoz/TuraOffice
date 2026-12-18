@@ -3,7 +3,7 @@ name = "turaword-account-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "TuraWord's account server: sign-up, sign-in and bearer sessions over a small HTTP JSON API, backed by PostgreSQL"
+description = "The Tura account server for TuraWord and TuraPPT: sign-up, sign-in, roles and app access over a small HTTP JSON API, and the website with the landing page, backed by PostgreSQL"
 
 [[bin]]
 name = "turaword-account-server"
@@ -17,8 +17,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 # HTTP: axum on tokio (both MIT).
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "form", "query"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs"] }
+# Streams installers to the browser (MIT).
+tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 # PostgreSQL, with no compile-time checks against a live database (MIT OR Apache-2.0).
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 # Password hashing: argon2id (MIT OR Apache-2.0).
@@ -33,3 +35,5 @@ chrono = { workspace = true }
 [dev-dependencies]
 # The app's own client drives the server in the integration tests.
 wordcraft-account = { workspace = true, features = ["test-support"] }
+# Raw requests for the role, app-access and website tests (already in the lock through the client).
+ureq = { version = "3", default-features = false }

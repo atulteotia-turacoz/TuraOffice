@@ -127,7 +127,7 @@ impl Api for HttpApi {
     }
 
     fn login(&self, email: &str, password: &str) -> Result<(Token, User), Error> {
-        let v = self.expect("POST", "/v1/login", None, Some(json!({"email": email, "password": password})), true)?;
+        let v = self.expect("POST", "/v1/login", None, Some(json!({"email": email, "password": password, "app": crate::APP_ID})), true)?;
         let token = v
             .get("token")
             .and_then(Value::as_str)

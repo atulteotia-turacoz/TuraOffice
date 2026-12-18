@@ -5,7 +5,7 @@ This page puts every server-side part of TuraWord on one Linux machine:
 | Part | Address (example) | What it is | Files |
 |---|---|---|---|
 | **Website** | `https://turaword.example.com/` | The download page, the installers, and the browser version under `/app/` | `packaging/site/` |
-| **Account server** | `https://accounts.example.com/` | Sign-in, invite-only sign-up, administrators | `packaging/account-server/deploy/` |
+| **Account server** | `https://accounts.example.com/` | One sign-in for TuraWord and TuraPPT (roles, app access, invite-only sign-up), and the shared landing page with Sign in and Sign up, the account and administration pages (`docs/account-server.md`) | `packaging/account-server/deploy/` |
 | **Co-authoring server** (optional) | `wss://coauthor.example.com/` | Several people editing one document at once | `apps/wordcraft-coauthor-server` |
 
 All three run behind [Caddy](https://caddyserver.com/), which gets and renews the HTTPS
