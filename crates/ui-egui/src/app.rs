@@ -201,6 +201,7 @@ impl SlideApp {
             #[cfg(not(target_arch = "wasm32"))]
             print_previews: Default::default(),
             direct_printing: false,
+            show_restore: None,
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -453,7 +454,10 @@ impl SlideApp {
             ctx.request_repaint();
         }
         let show_page = self.show.is_some();
+        // A show that moves the window to another display stays out of full screen until the window is there.
+        let moving = self.place_show_windows(&ctx);
         let page_kind = match (self.show.as_ref(), self.session.active()) {
+            (Some(_), Some(_)) if moving => PageKind::Window,
             (Some(show), Some(doc)) => show.page_kind(&doc.doc, self.services.presenter.is_some()),
             _ => PageKind::BelowTitle,
         };

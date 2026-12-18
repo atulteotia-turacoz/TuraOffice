@@ -26,7 +26,7 @@ revision history.
 | 6 | Print: no Pure Black and White, comment pages, printer properties or Scale to Fit Paper on the page | Feature | | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
 | 8 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
-| 9 | Presenter view isn't placed on the second display | Hardware | B | 3–5 | [slideshow-parity.md](slideshow-parity.md) |
+| 9 | Two-display presenting is untried on a real projector (tested with simulated displays) | Hardware | B | 1–2 | [slideshow-parity.md](slideshow-parity.md) |
 | 10 | Animation Pane: 64 of ~190 effects, effect options (timeline and Play From done) | Feature | B (pane) | 7–13 | [animation-parity.md](animation-parity.md) |
 | 11 | Charts: data grid editing, elements, `chartex` types | Feature | B (data, elements) | 12–20 | [parity-checklist.md](parity-checklist.md) |
 | 12 | Format Shape pane thinner than PowerPoint's | UI/UX | B | 6–10 | [ui-parity.md](ui-parity.md) |
@@ -326,7 +326,7 @@ Detail in [ui-parity.md](ui-parity.md).
 
 Detail in [hardware-parity.md](hardware-parity.md).
 
-- **Presenter view isn't placed on the second display**; the show doesn't pick the projector. 3–5 h.
+- **Two-display presenting is untried on real hardware.** The show goes on the other display, Presenter View on the window's, a chosen display and Swap Displays work with simulated displays; try it with a projector on macOS, Windows and Linux (full screen per platform). 1–2 h.
   **Beta blocker.**
 - **CPU slide rasterization** (`vello_cpu`); PowerPoint renders on the GPU. 12–20 h (vello hybrid
   or wgpu path).
@@ -380,6 +380,7 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Two displays: the show goes on the other display and Presenter View on the window's, Slide show monitor and Swap Displays; the gap keeps a check on real hardware |
 | 2026-12-18 | minor | Printing: Outline layout, Grayscale, and printing straight to a printer (`file.printers`, `file.print`: copies, collation, sides) from the Print page, the CLI and MCP; the gap now covers the rest of the Print page and is no longer a beta blocker |
 | 2026-10-26 | trivial | The engine and UI soaks fail if resident memory grows by more than 256 MiB after warm-up (through `memory-stats`: Linux, Windows and macOS; only Linux runs in CI) |
 | 2026-10-30 | trivial | Chart titles wrap and clip to their reserved area while leaving a positive minimum plot height; line-count checks tolerate font metrics |

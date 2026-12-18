@@ -81,6 +81,9 @@ pub(crate) enum ShowCommands {
     /// End the show from a control or automation request.
     #[command(label = "End show")]
     End,
+    /// Exchange the show's display and Presenter View's.
+    #[command(label = "Swap displays")]
+    SwapDisplays,
     /// Type the digit zero.
     #[command(label = "Type 0", default = "0")]
     Digit0,
@@ -224,6 +227,10 @@ pub(crate) fn run_command(
         }
         TimerReset => {
             show.timer.reset(now);
+            None
+        }
+        SwapDisplays => {
+            show.placement.swap = show.placement.can_swap();
             None
         }
         NotesSmaller | NotesLarger => {

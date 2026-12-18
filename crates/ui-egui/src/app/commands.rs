@@ -224,6 +224,20 @@ impl SlideApp {
                 self.ui.presenter_view = self.flag(p, self.ui.presenter_view);
                 return Ok(json!({"on": self.ui.presenter_view, "window": !cfg!(target_arch = "wasm32") || self.services.presenter.is_some()}));
             }
+            "show.monitor" => {
+                if let Some(name) = p.get("name") {
+                    let name = name.as_str().ok_or("`name` must be a display name, or empty for automatic")?;
+                    self.ui.show_monitor = name.trim().to_string();
+                }
+                return Ok(json!({"name": self.ui.show_monitor}));
+            }
+            "show.swapDisplays" => {
+                let show = self.show.as_mut().ok_or("no slide show is running")?;
+                if !show.placement.can_swap() {
+                    return Err("the show and Presenter View aren't on displays of their own".into());
+                }
+                show.placement.swap = true;
+            }
             "show.keepCursor" => {
                 self.ui.show_keep_cursor = self.flag(p, self.ui.show_keep_cursor);
                 if let Some(s) = self.show.as_mut() {

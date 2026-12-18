@@ -39,6 +39,16 @@ pub(crate) mod setup_show {
             Param::new("kc", tl!("Keep mouse cursor visible"), ParamKind::bool(app.ui.show_keep_cursor)),
             Param::new("custom", tl!("Slides"), ParamKind::choice(shows, Some(show.custom_show.unwrap_or_default()))),
         ];
+        // The displays the platform lists; a chosen one that isn't connected now stays on offer.
+        let mut monitors = vec![(String::new(), tl!("Automatic").into())];
+        let mut names: Vec<String> = craft::ui::runtime::windows::WindowHost::of(ctx).monitors().into_iter().map(|m| m.key.name).collect();
+        if !app.ui.show_monitor.is_empty() && !names.contains(&app.ui.show_monitor) {
+            names.push(app.ui.show_monitor.clone());
+        }
+        names.dedup();
+        monitors.extend(names.into_iter().map(|name| (name.clone(), name.into())));
+        let mut rows = rows;
+        rows.push(Param::new("monitor", tl!("Slide show monitor"), ParamKind::choice(monitors, Some(app.ui.show_monitor.clone()))));
         HostedParamDialog::new(ctx, "setupShow", DialogFields::new(), move |fields| {
             ParamDialog::new("setupShow", tl!("Set Up Slide Show"), rows.clone())
                 .values(Bind::bound(fields))
@@ -60,7 +70,8 @@ pub(crate) mod setup_show {
                 "useTimings": fields.bool("ut"), "custom": fields.text("custom"),
             }),
         )?;
-        app.run("show.keepCursor", json!({"on": fields.bool("kc")})).map(|_| ())
+        app.run("show.keepCursor", json!({"on": fields.bool("kc")}))?;
+        app.run("show.monitor", json!({"name": fields.text("monitor")})).map(|_| ())
     }
 }
 

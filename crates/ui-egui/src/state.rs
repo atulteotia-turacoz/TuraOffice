@@ -75,6 +75,9 @@ pub struct UiState {
     /// Set Up Slide Show ▸ Keep mouse cursor visible: full-screen shows never hide a still pointer,
     /// for decks with clickable choices (#1445).
     pub show_keep_cursor: bool,
+    /// Set Up Slide Show ▸ Slide show monitor: the display the show goes on, by name; empty: automatic (with
+    /// Presenter View, a display other than the window's).
+    pub show_monitor: String,
     pub ui_scale: f32,
     /// Format Shape pane: tab (`fill`, `effects`, `size`, `picture`, `text`).
     pub format_tab: String,
@@ -113,6 +116,7 @@ impl Default for UiState {
             recent: vec![],
             presenter_view: true,
             show_keep_cursor: false,
+            show_monitor: String::new(),
             ui_scale: 1.0,
             format_tab: "fill".into(),
             smartart_row: 0,

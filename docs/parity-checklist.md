@@ -13,12 +13,12 @@
 > **Previously (2026-11-01):** Locked-shape and no-outline regressions added for #1621; fill row re-assessed: remains D; No Fill hit-testing now follows resolved appearance. Scores unchanged.
 
 The summary between `<!-- SUMMARY -->
-**Weighted breadth parity: 84%** over 191 features.
+**Weighted breadth parity: 85%** over 191 features.
 
 | Priority | Features | Done | Partial | Missing | Parity |
 |---|---|---|---|---|---|
 | P0 | 72 | 61 | 11 | 0 | 92% |
-| P1 | 65 | 45 | 18 | 2 | 83% |
+| P1 | 65 | 45 | 19 | 1 | 84% |
 | P2 | 54 | 18 | 25 | 11 | 56% |
 
 | Area | Parity |
@@ -39,7 +39,7 @@ The summary between `<!-- SUMMARY -->
 | Media | 67% |
 | Transitions | 100% |
 | Animations | 85% |
-| Slide show | 68% |
+| Slide show | 74% |
 | Review | 70% |
 | Draw | 50% |
 | Undo & clipboard | 100% |
@@ -230,7 +230,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Slide show | Custom shows | P2 | D |
 | Slide show | Set up show (loop, kiosk, without animation) | P1 | D |
 | Slide show | Record slide show (narration) | P2 | M |
-| Slide show | Multi-monitor presenting | P1 | M |
+| Slide show | Multi-monitor presenting (show on the other display, Presenter View on this one, chosen display, Swap Displays; not yet tried on a real projector) | P1 | P |
 | Review | Comments (add, reply, resolve, delete) | P1 | D |
 | Review | Accessibility checker | P2 | D |
 | Review | Compare presentations | P2 | P |

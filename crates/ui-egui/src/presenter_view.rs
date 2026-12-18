@@ -74,6 +74,8 @@ pub struct PresenterModel<'a> {
     pub next: NextPic<'a>,
     /// Pictures for this presenter's All slides grid.
     pub slides: GridSource<'a>,
+    /// The show and Presenter View are on displays of their own: Swap Displays can exchange them.
+    pub swap: bool,
 }
 
 /// Shows presenter pictures, notes and controls.
@@ -122,6 +124,9 @@ pub fn presenter_body(ui: &mut egui::Ui, _cx: &mut BodyCx<'_>, model: &Presenter
                 Button::command(ShowCommands::TimerReset).label(Word::plain("Reset")).show(ui);
                 for command in [ShowCommands::Black, ShowCommands::White, ShowCommands::Grid, ShowCommands::Zoom] {
                     ToggleButton::command(command).show(ui);
+                }
+                if model.swap {
+                    Button::command(ShowCommands::SwapDisplays).label(Word::plain(tl!("Swap Displays"))).show(ui);
                 }
             });
             let aspect = slide_aspect(model.aspect);

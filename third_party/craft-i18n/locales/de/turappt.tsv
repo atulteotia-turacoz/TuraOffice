@@ -688,3 +688,6 @@
 	Sends the pages straight to the printer.	Sendet die Seiten direkt an den Drucker.
 	Opens the pages as a PDF in your PDF viewer, where you choose the printer.	Öffnet die Seiten als PDF in Ihrem PDF-Viewer, wo Sie den Drucker wählen.
 @plural	{n} page sent to {printer}|{n} pages sent to {printer}	{n} Seite an {printer} gesendet|{n} Seiten an {printer} gesendet
+# TuraPPT: slide shows on two displays.
+	Swap Displays	Bildschirme tauschen
+	Slide show monitor	Bildschirm für die Bildschirmpräsentation

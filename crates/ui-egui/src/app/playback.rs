@@ -200,6 +200,29 @@ impl crate::SlideApp {
 }
 
 impl crate::SlideApp {
+    /// Moves the show's main window to its display before it fills it, carries out Swap Displays, and puts the window
+    /// back once the show has ended. Returns whether the show stays out of full screen this pass.
+    pub(crate) fn place_show_windows(&mut self, ctx: &egui::Context) -> bool {
+        let remote = self.services.presenter.is_some();
+        let doc = self.session.active().map(|d| d.doc.clone());
+        let (Some(show), Some(doc)) = (self.show.as_mut(), doc) else {
+            show::screens::restore_main(ctx, &mut self.show_restore);
+            return false;
+        };
+        let fills = show.page_kind(&doc, remote) == craft::ui::shell::PageKind::Presentation;
+        let presenter = if show.hidden_started() {
+            show.presenter
+        } else {
+            !show.reading
+                && match show.presenter_start {
+                    show::PresenterStart::Off => false,
+                    show::PresenterStart::Forced => true,
+                    show::PresenterStart::Setting => second_display(ctx),
+                }
+        };
+        show::screens::place_audience(ctx, &mut show.placement, &mut self.show_restore, &self.ui.show_monitor, presenter, fills)
+    }
+
     /// Starts a show with an explicit presenter mode.
     pub(crate) fn start_show_with(&mut self, from: usize, reading: bool, presenter: crate::show::PresenterStart) {
         self.anim_preview = None;

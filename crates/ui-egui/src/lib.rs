@@ -254,6 +254,8 @@ pub struct SlideApp {
     /// ([`SlideApp::enable_direct_printing`]); off, it prints through the PDF viewer only. Off by
     /// default, so a window made in a test never reaches a real printer.
     pub(crate) direct_printing: bool,
+    /// Where the main window goes back to once the show that moved it to another display ends.
+    pub(crate) show_restore: Option<show::screens::Restore>,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.

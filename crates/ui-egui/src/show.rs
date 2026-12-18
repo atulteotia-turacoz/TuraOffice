@@ -16,6 +16,7 @@ use crate::SlideApp;
 mod media;
 mod presenter;
 mod render;
+pub(crate) mod screens;
 mod ui;
 mod zoom;
 
@@ -33,6 +34,8 @@ pub struct Show {
     pub(crate) presenter_start: PresenterStart,
     /// Native presenter identity for capture requests while its body is open.
     pub(crate) presenter_viewport: Option<egui::ViewportId>,
+    /// Which displays the show and Presenter View use, and how far their windows are placed.
+    pub(crate) placement: screens::Placement,
     remote_images: crate::presenter::DeltaCache,
     /// A control-requested logical time; wall-clock wakeups cannot advance it.
     hold: Option<f64>,
@@ -206,6 +209,7 @@ impl Show {
             next_preview: None,
             presenter_start: if presenter { PresenterStart::Forced } else { PresenterStart::Off },
             presenter_viewport: None,
+            placement: Default::default(),
             remote_images: Default::default(),
             hold: None,
             instance: 0,

@@ -134,6 +134,7 @@ pub(super) fn presenter_pass(ui: &mut Ui, app: &mut crate::SlideApp, show: &mut 
                     Some(_) => show.frames.next_texture().map_or(NextPic::Pending, NextPic::Shown),
                 },
                 slides: super::GridSource::Deck { doc, thumbs: &thumbs, source: &source },
+                swap: show.placement.can_swap(),
             };
             ViewportWindow::new(Word::plain("Presenter View — TuraPPT"))
                 .kind(ViewportWindowKind::App)
@@ -152,6 +153,7 @@ pub(super) fn presenter_pass(ui: &mut Ui, app: &mut crate::SlideApp, show: &mut 
                 .is_some()
         };
         show.presenter_viewport = viewport;
+        super::screens::place_presenter(ui.ctx(), &mut show.placement, viewport);
         let mut keep = true;
         for command in out {
             if !apply_command(show, doc, now, command, &zoom) {
