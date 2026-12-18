@@ -4,10 +4,11 @@
 //! is mapped through the warp, so straight glyph edges bend with the guides. Underlines and
 //! highlights are warped the same way.
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
 use turappt_geom::warp::{Warp, WarpLine};
 use turappt_text::{GlyphRun, TextLayout};
-use vello_cpu::{RenderContext, peniko};
+use vello_cpu::peniko;
 
 use crate::text_draw::LineIndex;
 use crate::{ParaState, color, glyph, scale_of, text_transform};

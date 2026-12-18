@@ -31,8 +31,7 @@ revision history.
 | 11 | Charts: data grid editing, elements, `chartex` types | Feature | B (data, elements) | 12–20 | [parity-checklist.md](parity-checklist.md) |
 | 12 | Format Shape pane thinner than PowerPoint's | UI/UX | B | 6–10 | [ui-parity.md](ui-parity.md) |
 | 13 | Native macOS menu bar lacks PowerPoint's gallery submenus | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
-| 14 | PDF export rasterizes slide artwork | File format | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
-| 15 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
+| 14 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
 
 ## Stability
 
@@ -134,12 +133,6 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Evidence:** PowerPoint opens and saves `.odp`.
 - **Impact:** LibreOffice users and public-sector exchange.
 - **Estimate:** 12–20 h (read and write the common subset).
-
-### PDF export rasterizes slide artwork
-- **Evidence:** `crates/pdf` places each slide as an image under a selectable text layer, links and
-  bookmarks.
-- **Impact:** large PDFs; blurry when zoomed or printed.
-- **Estimate:** 5–8 h (vector paths, fills and text through the PDF writer). **Beta blocker.**
 
 ### Print: the rest of PowerPoint's Print page
 - **Evidence:** the Print page prints full-page slides, notes pages, the outline and handouts,
@@ -380,6 +373,7 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | PDF export and printing draw slides as vector graphics (the renderer records its drawing, `turappt_render::record_slide`, and the PDF writer replays it); effects that exist only as pixels are pictures. Removed the "PDF export rasterizes slide artwork" gap |
 | 2026-12-18 | minor | Organization policy (admin control, docs/admin-policy.md): locked Preferences settings, turned-off commands, organization templates in File › New and Home (`file.new {fromFile}`), name and logo on Home and in About; no accounts or usage reports, which need a server |
 | 2026-12-18 | minor | macOS menu bar: PowerPoint's ten menus and the app menu over the app's commands, Open Recent, the open presentations in Window; the gap keeps the gallery submenus and stops being a beta blocker |
 | 2026-12-18 | minor | Two displays: the show goes on the other display and Presenter View on the window's, Slide show monitor and Swap Displays; the gap keeps a check on real hardware |

@@ -2,6 +2,7 @@
 
 **Stage: alpha** · next: beta, ~20 points and ~120–210 h away
 
+> **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-18 · **Change:** minor (vector PDF: export and printing draw slides as paths, gradients, text outlines and pictures instead of one picture per slide, so PDFs stay sharp at any zoom and are about 5× smaller; shadows, glows and soft edges stay pictures) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-18 · **Change:** minor (admin control without a server: one organization `policy.json` locks Preferences settings, turns commands off, lists the organization's templates first in File › New and shows its name and logo; see docs/admin-policy.md) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-18 · **Change:** minor (macOS menu bar: PowerPoint's ten menus and the app menu over the app's commands, shortcuts from the keymap, greyed and checked as the ribbon shows them, Open Recent, the open presentations in Window, Quit asks about unsaved changes; gallery submenus stay on the ribbon) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-11-04 · **Last updated:** 2026-12-18 · **Change:** minor (two displays: with Presenter View the show moves to the other display before it goes full screen and Presenter View fills the window's display; Set Up Slide Show ▸ Slide show monitor and Swap Displays; the main window comes back after the show; tested with simulated displays, not yet a real projector; overall 84% → 85%) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
@@ -157,7 +158,7 @@ Ranked; detail and the full beta plan in [docs/roadmap.md](docs/roadmap.md).
    and animation bounce end. Still open: a corpus of real decks, #70, #74, EMF+ records,
    MicroType Express font subsets and SVG. 36–64 h.
 3. **Localization:** catalog, system language (#15), zh-Hans, es, fr, de, ja with IME. 27–46 h.
-4. **Output:** vector PDF, printing. 10–16 h.
+4. **Output:** vector PDF and printing are done (printing still to be tried on a real printer).
 5. **Depth that users hit:** font weights (#69), chart data and elements, Animation Pane timeline,
    presenter view on the right display, native macOS menu bar, Format Shape pane. 33–56 h.
 

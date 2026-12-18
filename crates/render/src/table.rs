@@ -1,5 +1,6 @@
 //! Tables: cell fills from the table style (or overrides), borders, and cell text.
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, Rect, Shape as _};
 use turappt_color::{ColorTransform, Rgba, SchemeSlot};
 use turappt_model::resolve::Ctx;
@@ -8,7 +9,7 @@ use turappt_model::table::{Cell, Table, TableBorder, TablePart, TablePartStyle, 
 use turappt_model::text::{Anchor, TextBody, TextDir};
 use turappt_model::{Presentation, Shape};
 use turappt_text::Fields;
-use vello_cpu::{RenderContext, peniko};
+use vello_cpu::peniko;
 
 use crate::color;
 

@@ -1,7 +1,9 @@
 //! PDF export.
 //!
-//! Each slide is drawn by the TuraPPT renderer at print resolution (so the PDF looks exactly like
-//! the slide, effects included) and overlaid with an invisible layer of real text from the text
+//! Each slide is drawn by the TuraPPT renderer as vector paths, gradients and pictures (so the PDF
+//! stays sharp at any zoom); effects that exist only as pixels (shadows, glows, soft edges) are
+//! pictures at print resolution, and a slide the vector form can't hold is drawn whole at print
+//! resolution. It is overlaid with an invisible layer of real text from the text
 //! layout engine with embedded font subsets, so the text can be searched, selected and copied.
 //! Hyperlinks and shape actions become link annotations, slide titles become bookmarks.
 //!
@@ -32,6 +34,8 @@ use turappt_fonts::FontDb;
 use turappt_model::Presentation;
 use turappt_model::text::{Action as ClickAction, safe_url};
 use turappt_render::{PlacedText, RenderOpts};
+
+mod vector;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {
@@ -84,6 +88,8 @@ pub struct PdfOptions {
     pub paper: (f64, f64),
     /// Slides in shades of grey (the Print page's Grayscale), weighed as PowerPoint weighs colours.
     pub grayscale: bool,
+    /// Slide artwork as vector graphics where it can be (`false`: every slide a picture at `dpi`).
+    pub vector: bool,
 }
 
 impl Default for PdfOptions {
@@ -98,6 +104,7 @@ impl Default for PdfOptions {
             title: None,
             paper: (612.0, 792.0),
             grayscale: false,
+            vector: true,
         }
     }
 }
@@ -297,7 +304,7 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
     let pdf = writer.document_mut();
 
     let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
-    let mut ex = Exporter { pres, opts, fonts: HashMap::new(), backdrops: Backdrops::default() };
+    let mut ex = Exporter { pres, opts, fonts: HashMap::new(), backdrops: Backdrops::default(), pictures: vector::Pictures::default() };
     if opts.layout == PageLayout::Outline {
         ex.outline_pages(pdf, &slides)?;
         return writer.finish().map_err(Into::into);
@@ -511,6 +518,7 @@ struct Exporter<'a> {
     opts: &'a PdfOptions,
     fonts: HashMap<u32, Font>,
     backdrops: Backdrops,
+    pictures: vector::Pictures,
 }
 
 fn tf(a: Affine) -> Transform {
@@ -655,34 +663,49 @@ impl Exporter<'_> {
         let scale = raster_scale(b.width(), (sw, sh), self.opts.dpi);
         // One clock reading for the raster and the text layer, so a date field cannot differ between them.
         let ropts = RenderOpts { scale, threads: 4, now: turappt_text::datetime::DateTime::now_local(), ..Default::default() };
-        // Two rasters per slide: the backdrop (background, master and layout graphics) is the same
-        // on every slide that shares its layout, so the writer stores it once, and the slide's own
-        // shapes draw over it (#845).
-        let mut back = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Backdrop, &ropts);
-        opaque(&mut back.pixels);
-        let mut front = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Content, &ropts);
-        if self.opts.grayscale {
-            to_grey(&mut back.pixels);
-            to_grey(&mut front.pixels);
-        }
-        let (w, h) = (back.width, back.height);
-        if w > 0
-            && h > 0
-            && let Some(size) = Size::from_wh(b.width() as f32, b.height() as f32)
+        let recording = if self.opts.vector { turappt_render::record_slide(pres, i, &ropts) } else { None };
+        if let Some(rec) = &recording
+            && rec.width > 0
         {
-            s.push_transform(&Transform::from_translate(b.x0 as f32, b.y0 as f32));
-            // Taken, not copied: a print-resolution slide is ~16 MB.
-            let mut rgba = front.pixels;
-            let content = rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
-            if content {
-                fill_clear(&mut rgba, &back.pixels);
-                straight(&mut rgba);
+            // Output pixels to page points; the slide's paper box clips what spills off the slide.
+            let view = Affine::translate((b.x0, b.y0)) * Affine::scale(b.width() / f64::from(rec.width));
+            let page = kurbo::Shape::to_path(&b, 0.1);
+            if let Some(clip) = to_path(&page) {
+                s.push_clip_path(&clip, &krilla::paint::FillRule::NonZero);
+                vector::draw(s, &mut self.pictures, rec, view, self.opts.grayscale);
+                s.pop();
             }
-            s.draw_image(self.backdrops.image(back), size);
-            if content {
-                s.draw_image(Image::from_rgba8(rgba, w, h), size);
+        }
+        if recording.is_none() {
+            // Two rasters per slide: the backdrop (background, master and layout graphics) is the same
+            // on every slide that shares its layout, so the writer stores it once, and the slide's own
+            // shapes draw over it (#845).
+            let mut back = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Backdrop, &ropts);
+            opaque(&mut back.pixels);
+            let mut front = turappt_render::render_slide_part(pres, i, turappt_render::SlidePart::Content, &ropts);
+            if self.opts.grayscale {
+                to_grey(&mut back.pixels);
+                to_grey(&mut front.pixels);
             }
-            s.pop();
+            let (w, h) = (back.width, back.height);
+            if w > 0
+                && h > 0
+                && let Some(size) = Size::from_wh(b.width() as f32, b.height() as f32)
+            {
+                s.push_transform(&Transform::from_translate(b.x0 as f32, b.y0 as f32));
+                // Taken, not copied: a print-resolution slide is ~16 MB.
+                let mut rgba = front.pixels;
+                let content = rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+                if content {
+                    fill_clear(&mut rgba, &back.pixels);
+                    straight(&mut rgba);
+                }
+                s.draw_image(self.backdrops.image(back), size);
+                if content {
+                    s.draw_image(Image::from_rgba8(rgba, w, h), size);
+                }
+                s.pop();
+            }
         }
         if self.opts.frame_slides && self.opts.layout != PageLayout::Slides {
             let p = kurbo::Shape::to_path(&b, 0.1);

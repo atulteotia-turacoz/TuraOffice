@@ -93,6 +93,23 @@ pub fn render_slide_drawn(pres: &Presentation, index: usize, opts: &RenderOpts) 
     }
 }
 
+/// Slide `index` as vector operations at `opts.scale` output pixels per point, for a vector
+/// writer (PDF). Effects that only exist as pixels (shadows, glows, soft edges, blurs) are pictures
+/// in it. `None` when the slide holds something a recording can't (compositing against what is
+/// drawn, masks) or the renderer panicked: draw it with [`render_slide`] instead.
+pub fn record_slide(pres: &Presentation, index: usize, opts: &RenderOpts) -> Option<crate::canvas::Recording> {
+    let slide = pres.slides.get(index)?;
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| RENDERER.with(|r| r.borrow_mut().slide_recorded(pres, slide, index, opts)))) {
+        Ok(rec) => rec,
+        Err(_) => {
+            log::error!("recording slide {index} panicked; it is drawn as pixels");
+            note_panic();
+            RENDERER.with(|r| *r.borrow_mut() = Renderer::default());
+            None
+        }
+    }
+}
+
 /// Which part of a slide [`render_slide_part`] draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlidePart {

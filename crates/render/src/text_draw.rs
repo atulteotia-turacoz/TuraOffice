@@ -64,7 +64,7 @@ pub(crate) fn glyph(face: &turappt_fonts::FontFace, gid: u32) -> Arc<BezPath> {
 }
 
 /// Draw a text body into shape space `m` within the text rect `opts.rect`.
-pub fn draw_text(ctx: &mut RenderContext, rctx: &Ctx, s: &Shape, body: &TextBody, m: Affine, opts: &Opts) {
+pub(crate) fn draw_text(ctx: &mut RenderContext, rctx: &Ctx, s: &Shape, body: &TextBody, m: Affine, opts: &Opts) {
     let l = turappt_text::layout(rctx, s, body, opts);
     draw_layout(ctx, &l, opts.rect, m);
 }
@@ -105,7 +105,7 @@ pub fn text_warp(rctx: &Ctx, s: &Shape, tr: Rect) -> Option<turappt_geom::warp::
 }
 
 /// Draw an already laid-out text block.
-pub fn draw_layout(ctx: &mut RenderContext, l: &turappt_text::TextLayout, tr: Rect, m: Affine) {
+pub(crate) fn draw_layout(ctx: &mut RenderContext, l: &turappt_text::TextLayout, tr: Rect, m: Affine) {
     draw_layout_with(ctx, l, tr, m, &[]);
 }
 
@@ -145,7 +145,7 @@ fn combined_desaturation(shape: f64, paragraph: f64) -> f64 {
 }
 
 /// Draw a laid-out text block with per-paragraph animation states.
-pub fn draw_layout_with(ctx: &mut RenderContext, l: &turappt_text::TextLayout, tr: Rect, m: Affine, paras: &[(usize, ParaState)]) {
+pub(crate) fn draw_layout_with(ctx: &mut RenderContext, l: &turappt_text::TextLayout, tr: Rect, m: Affine, paras: &[(usize, ParaState)]) {
     draw_animated_layout(ctx, l, tr, m, paras, 0.0);
 }
 

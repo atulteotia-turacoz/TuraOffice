@@ -7,9 +7,10 @@
 
 use std::sync::Arc;
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath};
 use turappt_color::Rgba;
-use vello_cpu::{Pixmap, RenderContext, peniko};
+use vello_cpu::{Pixmap, peniko};
 
 /// Side of one pattern cell, in points.
 pub const CELL: f64 = 0.75;

@@ -595,8 +595,8 @@ fn master_text_wraps_and_keeps_mixed_formatting() {
     assert!(export(&p, &PdfOptions { layout: PageLayout::Notes, ..Default::default() }).unwrap().starts_with(b"%PDF"));
 }
 
-/// Slides that share their layout store their backdrop raster once in the exported PDF, over which
-/// each slide's own shapes draw as their own raster (#845).
+/// Drawn as pictures (`vector: false`), slides that share their layout store their backdrop raster
+/// once in the exported PDF, over which each slide's own shapes draw as their own raster (#845).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
@@ -606,7 +606,7 @@ fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
     /// The image XObjects the export stores, one entry per distinct object: the pages that draw
     /// it, its filters, color channel, alpha channel (the SMask) and pixel size.
     fn images(p: &Presentation) -> Vec<(Vec<usize>, Vec<hayro_syntax::Filter>, Vec<u8>, Option<Vec<u8>>, (u32, u32))> {
-        let bytes = export(p, &opts(PageLayout::Slides)).expect("export");
+        let bytes = export(p, &PdfOptions { vector: false, ..opts(PageLayout::Slides) }).expect("export");
         let pdf = hayro_syntax::Pdf::new(bytes).expect("pdf");
         let mut out: Vec<(String, Vec<usize>, Vec<hayro_syntax::Filter>, Vec<u8>, Option<Vec<u8>>, (u32, u32))> = Vec::new();
         for (n, page) in pdf.pages().iter().enumerate() {
@@ -881,4 +881,101 @@ fn grayscale_weighs_colours_as_powerpoint_and_keeps_alpha() {
     assert_eq!(px, [77, 77, 77, 255, 150, 150, 150, 128, 28, 28, 28, 0, 200, 200, 200, 255]);
     let grey = export(&deck(2), &PdfOptions { grayscale: true, ..opts(PageLayout::Slides) }).unwrap();
     assert_eq!(hayro_syntax::Pdf::new(grey).unwrap().pages().len(), 2);
+}
+
+/// The image XObjects each page of `bytes` draws, by page, with their pixel sizes.
+fn page_images(bytes: Vec<u8>) -> Vec<Vec<(u32, u32)>> {
+    use hayro_syntax::object::{Dict, Name, Number, Stream};
+    let pdf = hayro_syntax::Pdf::new(bytes).expect("pdf");
+    let mut pages = Vec::new();
+    for page in pdf.pages().iter() {
+        let mut found = Vec::new();
+        let mut dicts = vec![page.raw().get::<Dict>(b"Resources").expect("resources")];
+        // Images inside groups (opacity, clips) sit in the groups' own resources.
+        while let Some(resources) = dicts.pop() {
+            let Some(xobjects) = resources.get::<Dict>(b"XObject") else { continue };
+            for key in xobjects.keys() {
+                let Some(stream) = xobjects.get::<Stream>(key) else { continue };
+                let dict = stream.dict();
+                if dict.get::<Name>(b"Subtype").is_some_and(|n| n.as_ref() == b"Image") {
+                    found.push((
+                        dict.get::<Number>(b"Width").map_or(0, |n| n.as_f64() as u32),
+                        dict.get::<Number>(b"Height").map_or(0, |n| n.as_f64() as u32),
+                    ));
+                } else if let Some(inner) = dict.get::<Dict>(b"Resources") {
+                    dicts.push(inner);
+                }
+            }
+        }
+        pages.push(found);
+    }
+    pages
+}
+
+fn filled_box(id: u32, x: f64, effects: Option<turappt_model::Effects>) -> turappt_model::Shape {
+    use turappt_model::style::Fill;
+    use turappt_model::{ColorRef, Shape, ShapeId, Xfrm};
+    Shape {
+        id: ShapeId(id),
+        xfrm: Some(Xfrm::new(x, 100.0, 200.0, 120.0)),
+        geom: turappt_model::Geom::Preset { name: "rect".into(), adj: Vec::new() },
+        fill: Some(Fill::solid(ColorRef::rgb(turappt_model::Rgba::rgb(255, 0, 0)))),
+        effects,
+        ..Default::default()
+    }
+}
+
+/// Shapes and text are written as vector paths: the slide carries no picture at all, and the file
+/// is smaller than the same slides drawn as pictures.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn slides_are_vector_graphics_without_pictures() {
+    let mut p = deck(2);
+    for slide in &mut p.slides {
+        Arc::make_mut(slide).shapes.push(filled_box(7001, 100.0, None));
+    }
+    let o = PdfOptions { dpi: 150.0, ..opts(PageLayout::Slides) };
+    let vector = export(&p, &o).expect("export");
+    let raster = export(&p, &PdfOptions { vector: false, ..o.clone() }).expect("export");
+    assert_eq!(page_images(vector.clone()), [Vec::new(), Vec::new()], "no pictures on vector slides");
+    assert!(page_images(raster.clone()).iter().all(|imgs| !imgs.is_empty()), "pictures when vector is off");
+    assert!(vector.len() * 2 < raster.len(), "vector {} bytes, raster {} bytes", vector.len(), raster.len());
+    // The red box is a filled path in the page's content.
+    let pdf = hayro_syntax::Pdf::new(vector).expect("pdf");
+    let content = String::from_utf8_lossy(pdf.pages()[0].page_stream().expect("content")).into_owned();
+    assert!(content.contains(" re") || content.contains(" c\n") || content.contains(" l\n"), "paths drawn: {content}");
+}
+
+/// A shadow, which only exists as pixels, is one picture about the size of the blurred shadow;
+/// the box casting it stays a path.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn a_shadow_is_a_small_picture_and_the_shape_stays_vector() {
+    let shadow = turappt_model::style::Shadow {
+        color: turappt_model::ColorRef::rgb(turappt_model::Rgba::BLACK),
+        blur: 8.0,
+        dist: 6.0,
+        dir: 45.0,
+        inner: false,
+        sx: 1.0,
+        sy: 1.0,
+        kx: 0.0,
+        ky: 0.0,
+        align: String::new(),
+        rotate_with_shape: false,
+    };
+    let mut p = deck(1);
+    let fx = turappt_model::Effects { outer_shadow: Some(shadow), ..Default::default() };
+    Arc::make_mut(&mut p.slides[0]).shapes = vec![filled_box(7002, 100.0, Some(fx))];
+    let o = PdfOptions { dpi: 72.0, ..opts(PageLayout::Slides) };
+    let images = page_images(export(&p, &o).expect("export"));
+    assert_eq!(images[0].len(), 1, "{images:?}");
+    let (w, h) = images[0][0];
+    let slide = (p.slide_size.width, p.slide_size.height);
+    // At 72 dpi a point is a pixel: the 200 x 120 box's shadow, blurred, not the whole slide.
+    assert!(f64::from(w) > 200.0 && f64::from(w) < 280.0 && f64::from(h) > 120.0 && f64::from(h) < 200.0, "{w} x {h}");
+    assert!(f64::from(w) < slide.0 / 2.0);
+    // Grayscale keeps the vector form.
+    let grey = export(&p, &PdfOptions { grayscale: true, ..o }).expect("export");
+    assert_eq!(page_images(grey)[0].len(), 1);
 }

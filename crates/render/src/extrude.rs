@@ -6,11 +6,11 @@
 //! rig and material, and the sides are drawn farthest first. Without a turned camera an extrusion
 //! points at the viewer and nothing of it shows.
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, Vec2};
 use turappt_color::{Rgba, SchemeSlot};
 use turappt_model::ColorRef;
 use turappt_model::resolve::Ctx;
-use vello_cpu::RenderContext;
 
 use crate::camera::{self, Camera};
 use crate::light::Lighting;

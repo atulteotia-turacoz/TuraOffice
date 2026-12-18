@@ -11,10 +11,11 @@
 
 use std::sync::Arc;
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use turappt_color::Rgba;
 use turappt_model::style::GradientFlip;
-use vello_cpu::{Pixmap, RenderContext, peniko};
+use vello_cpu::{Pixmap, peniko};
 
 /// Longest side of the rasterised gradient, in pixels (bilinear sampling smooths the rest).
 const MAX_SIDE: f64 = 384.0;

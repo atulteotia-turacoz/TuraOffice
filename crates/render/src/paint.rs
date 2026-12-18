@@ -1,12 +1,13 @@
 //! Fills: solid, gradient, picture and pattern paints.
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use turappt_color::Rgba;
 use turappt_geom::preset::FillMode;
 use turappt_model::resolve::Ctx;
 use turappt_model::style::{ColorRef, Fill, GradientFlip, GradientShape, PictureFill, PictureMode};
 use turappt_model::{PhType, Presentation};
-use vello_cpu::{RenderContext, peniko};
+use vello_cpu::peniko;
 
 use crate::{color, images, shade};
 

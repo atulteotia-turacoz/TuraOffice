@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use turappt_color::{ColorTransform, Rgba, SchemeSlot};
 use turappt_model::Shape;
@@ -9,7 +10,6 @@ use turappt_model::chart::{Chart, ChartType, TrendlineType, axis_scale};
 use turappt_model::resolve::Ctx;
 use turappt_model::style::{ColorRef, Fill};
 use turappt_model::text::{Align, Anchor, Bullet, TextBody};
-use vello_cpu::RenderContext;
 
 use crate::color;
 

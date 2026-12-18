@@ -10,9 +10,10 @@
 
 use std::sync::Arc;
 
+use crate::canvas::RenderContext;
 use kurbo::{Affine, BezPath, Point, Rect};
 use turappt_color::Rgba;
-use vello_cpu::{Pixmap, RenderContext, peniko};
+use vello_cpu::{Pixmap, peniko};
 
 use crate::light::Lighting;
 

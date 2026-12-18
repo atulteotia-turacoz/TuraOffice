@@ -183,6 +183,30 @@ impl Renderer {
         self.finish(ctx, w, h)
     }
 
+    /// Slide `slide` drawn as a [`Recording`](crate::canvas::Recording) of vector operations;
+    /// `None` when something on it exists only as pixels.
+    pub(crate) fn slide_recorded(&mut self, pres: &Presentation, slide: &Slide, index: usize, opts: &RenderOpts) -> Option<crate::canvas::Recording> {
+        self.render_work = 0;
+        self.shadow_work = 0;
+        self.skip = None;
+        self.in_shadow_pass = false;
+        let (w, h) = output_size(pres, opts);
+        let mut ctx = RenderContext::recording(w, h);
+        if let Some(c) = opts.clear {
+            ctx.set_paint(color(c, 1.0));
+            ctx.fill_rect(&Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+        }
+        let view = Affine::translate((opts.offset.0, opts.offset.1)) * Affine::scale(opts.scale);
+        let f = Frame { pres, opts, fields: Self::fields(pres, index, opts) };
+        if let Some(rctx) = Ctx::for_slide(pres, slide) {
+            self.backdrop(&mut ctx, &f, &rctx, slide, view);
+            for s in &slide.shapes {
+                self.shape(&mut ctx, &f, &rctx, s, view, 0);
+            }
+        }
+        ctx.into_recording()
+    }
+
     pub(crate) fn slide_part(&mut self, pres: &Presentation, slide: &Slide, index: usize, part: SlidePart, opts: &RenderOpts) -> Image {
         self.render_work = 0;
         self.shadow_work = 0;

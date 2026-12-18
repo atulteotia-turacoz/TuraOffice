@@ -113,7 +113,7 @@ and show its name and logo, with one `policy.json` per computer and no server. S
 
 ## Roadmap
 
-TuraPPT is in **alpha**. It covers **85% of the features tracked in [`docs/target-app-parity.md`](docs/target-app-parity.md) by breadth** (92% of the core
+TuraPPT is in **alpha**. It covers **85% of the features tracked in [`docs/target-app-parity.md`](docs/target-app-parity.md) by breadth** (93% of the core
 ones, measured) and is about **55% ready for real work across all tracked capabilities** (estimated).
 See [ROADMAP.md](ROADMAP.md) for the stage, numbers by dimension and what's next,
 [docs/target-app-parity.md](docs/target-app-parity.md) for the full assessment,
