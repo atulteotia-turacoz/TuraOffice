@@ -240,7 +240,8 @@ fn close_document(app: &mut SlideApp, uid: u64) -> Result<(), String> {
     let Some(index) = app.session.documents().iter().position(|doc| doc.uid == uid) else { return Ok(()) };
     let previous = app.session.active().map(|doc| doc.uid);
     app.session.execute("window.next", &json!({"index": index})).map_err(|error| error.to_string())?;
-    let result = app.session.execute("file.close", &json!({})).map(|_| ()).map_err(|error| error.to_string());
+    // The guard has the answer for this presentation (saved, or Don't Save).
+    let result = app.session.execute("file.close", &json!({"discard": true})).map(|_| ()).map_err(|error| error.to_string());
     if let Some(index) = app.session.documents().iter().position(|doc| Some(doc.uid) == previous) {
         app.session.execute("window.next", &json!({"index": index})).map_err(|error| error.to_string())?;
     }
@@ -398,6 +399,29 @@ mod tests {
         h.run_steps(4);
         assert!(h.state().session.documents().iter().any(|doc| doc.uid == uid), "the later edit keeps the presentation open");
         assert!(crate::dialogs::top_dialog(&h.ctx).is_some(), "the later edit is asked about");
+    }
+
+    /// #60: the `file.close` command (the palette, a toolbar button, a script through the window)
+    /// closed a presentation with unsaved changes without asking.
+    #[test]
+    fn the_close_command_asks_before_discarding_changes() {
+        let mut h = harness(Session::with_new(), Services::default());
+        h.state_mut().session.execute("slide.new", &json!({})).unwrap();
+        h.run_steps(2);
+        let asked = h.state_mut().run("file.close", json!({})).unwrap();
+        assert_eq!(asked["asked"], true);
+        h.run_steps(4);
+        assert_eq!(h.state().session.documents().len(), 1, "still open while the question is up");
+        assert!(crate::dialogs::top_dialog(&h.ctx).is_some(), "Save / Don't Save / Cancel is asked");
+        answer(&h, None);
+        h.run_steps(4);
+        assert_eq!(h.state().session.documents().len(), 1, "Cancel keeps it open");
+
+        h.state_mut().run("file.close", json!({})).unwrap();
+        h.run_steps(4);
+        answer(&h, Some(CloseAnswer::DontSave));
+        h.run_steps(4);
+        assert!(h.state().session.documents().is_empty(), "Don't Save closes it");
     }
 
     /// The `close` dialog key asks about the active presentation alone, and only when it has unsaved changes.

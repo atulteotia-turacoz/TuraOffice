@@ -1,0 +1,754 @@
+# हिन्दी (hi) interface catalog for TuraPPT.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+# TuraPPT: printing straight to a printer.
+# TuraPPT: slide shows on two displays.
+# TuraPPT: the macOS menu bar.
+# TuraPPT: organization policy (admin control).
+	  Fixed date (empty = update automatically):	  निश्चित दिनांक (खाली = अपने-आप अपडेट करें):
+	  Footer text:	  फ़ुटर टेक्स्ट:
+	  Present  	  प्रस्तुत करें  
+	 (not checked)	 (जाँचा नहीं गया)
+	 — Edited	 — संपादित
+	(no spelling suggestions)	(वर्तनी के कोई सुझाव नहीं)
+	+ Add	+ जोड़ें
+	+ New Comment	+ नई टिप्पणी
+	+ Row	+ पंक्ति
+	+ Series	+ श्रृंखला
+	3-D	3-D
+	3-D Format	3-D फ़ॉर्मेट
+	3-D Rotation	3-D घुमाव
+	About TuraPPT	TuraPPT के बारे में
+	Accept	स्वीकार करें
+	Accept Revision	संशोधन स्वीकार करें
+	Accept\nAll	सभी\nस्वीकार करें
+	Accessibility Checker	सुगम्यता जाँचकर्ता
+	Account	खाता
+	Action	क्रिया
+	Action Buttons	क्रिया बटन
+	Action Settings	क्रिया सेटिंग्स
+	Action Settings…	क्रिया सेटिंग्स…
+	Add a title with a picture or some text to get layout ideas.	लेआउट आइडिया पाने के लिए किसी चित्र या कुछ टेक्स्ट के साथ एक शीर्षक जोड़ें।
+	Add Animation	एनिमेशन जोड़ें
+	Add Pictures…	चित्र जोड़ें…
+	Add Point	बिंदु जोड़ें
+	Add Section	सेक्शन जोड़ें
+	Add Shape	आकृति जोड़ें
+	Add\nAnimation	एनिमेशन\nजोड़ें
+	Address:	पता:
+	Adjust Shape	आकृति समायोजित करें
+	After	बाद में
+	After:	इसके बाद:
+	Album theme	एल्बम थीम
+	Align Cell Text	सेल टेक्स्ट संरेखित करें
+	All caps	सभी बड़े अक्षर
+	ALL pictures black and white	सभी चित्र श्वेत-श्याम
+	Alt Text	वैकल्पिक टेक्स्ट
+	Alt text	वैकल्पिक टेक्स्ट
+	Alt\nText	वैकल्पिक\nटेक्स्ट
+	An open-source, clean-room project. Not affiliated with Microsoft.	एक ओपन-सोर्स, क्लीन-रूम प्रोजेक्ट। Microsoft से संबद्ध नहीं।
+	Animation Painter (double-click to keep it on)	एनिमेशन पेंटर (चालू रखने के लिए डबल-क्लिक करें)
+	Animation Styles	एनिमेशन शैलियाँ
+	Animation\nPainter	एनिमेशन\nपेंटर
+	Animation\nPane	एनिमेशन\nफलक
+	Animations	एनिमेशन
+	Applies to this presentation's theme colours.	इस प्रस्तुति के थीम रंगों पर लागू होता है।
+	Apply Animation	एनिमेशन लागू करें
+	Apply Design Idea	डिज़ाइन आइडिया लागू करें
+	Apply only to this picture	केवल इस चित्र पर लागू करें
+	Apply to All	सभी पर लागू करें
+	Apply To All	सभी पर लागू करें
+	Apply\nTo All	सभी पर\nलागू करें
+	Artistic Effects	कलात्मक इफ़ेक्ट
+	Artistic\nEffects	कलात्मक\nइफ़ेक्ट
+	As:	इस रूप में:
+	Audio from File…	फ़ाइल से ऑडियो…
+	AutoCorrect	ऑटोकरेक्ट
+	AutoCorrect as you type	टाइप करते समय ऑटोकरेक्ट
+	AutoCorrect Options…	ऑटोकरेक्ट विकल्प…
+	Autofit	ऑटोफ़िट
+	Automatic bulleted and numbered lists	स्वचालित बुलेट और क्रमांकित सूचियाँ
+	Available formats:	उपलब्ध फ़ॉर्मेट:
+	Back	वापस
+	Back (Esc)	वापस (Esc)
+	Background\nStyles	पृष्ठभूमि\nशैलियाँ
+	Banded Columns	धारीदार कॉलम
+	Banded Rows	धारीदार पंक्तियाँ
+	Blank Presentation	रिक्त प्रस्तुति
+	Body:	मुख्य भाग:
+	Bring\nForward	आगे\nलाएँ
+	Browse for Themes…	थीम ब्राउज़ करें…
+	Bullets	बुलेट
+	Bullets and Numbering	बुलेट और क्रमांकन
+	Bullets and Numbering…	बुलेट और क्रमांकन…
+	Camera capture is not available yet	कैमरा कैप्चर अभी उपलब्ध नहीं है
+	Capitalize first letter of sentences	वाक्यों का पहला अक्षर बड़ा करें
+	Capitalize names of days	दिनों के नामों का पहला अक्षर बड़ा करें
+	Caps	बड़े अक्षर
+	Captions under pictures	चित्रों के नीचे कैप्शन
+	Cell Margins	सेल हाशिये
+	Center	बीच में
+	Change Chart Type	चार्ट प्रकार बदलें
+	Change Colors	रंग बदलें
+	Change File Type	फ़ाइल प्रकार बदलें
+	Change Layout	लेआउट बदलें
+	Change Picture	चित्र बदलें
+	Change Picture…	चित्र बदलें…
+	Change Shape	आकृति बदलें
+	Change Spelling	वर्तनी बदलें
+	Change to:	इसमें बदलें:
+	Change\nChart Type	चार्ट प्रकार\nबदलें
+	Character Spacing	वर्ण अंतराल
+	Chart	चार्ट
+	Chart cell	चार्ट सेल
+	Chart Data	चार्ट डेटा
+	Chart Design	चार्ट डिज़ाइन
+	Chart Elements	चार्ट तत्व
+	Chart…	चार्ट…
+	Check for Updates…	अपडेट जाँचें…
+	Check\nAccessibility	सुगम्यता\nजाँचें
+	Choose a SmartArt Graphic	SmartArt ग्राफ़िक चुनें
+	Choosing a presentation to reuse needs the desktop app	दोबारा उपयोग के लिए प्रस्तुति चुनने हेतु डेस्कटॉप ऐप आवश्यक है
+	Choosing a sound file needs the desktop app	ध्वनि फ़ाइल चुनने के लिए डेस्कटॉप ऐप आवश्यक है
+	Clear All	सभी साफ़ करें
+	Clear All Formatting	सारी फ़ॉर्मेटिंग साफ़ करें
+	Click a colour in the picture to make it transparent	चित्र के किसी रंग को पारदर्शी बनाने के लिए उस पर क्लिक करें
+	Click a symbol to insert it at the insertion point.	किसी सिंबल को कर्सर के स्थान पर प्रविष्ट करने के लिए उस पर क्लिक करें।
+	Click the slide to take the colour under the pointer	पॉइंटर के नीचे का रंग लेने के लिए स्लाइड पर क्लिक करें
+	Click to add notes	नोट्स जोड़ने के लिए क्लिक करें
+	Click to add text	टेक्स्ट जोड़ने के लिए क्लिक करें
+	Click to change this one; Shift-click to change all	केवल इसे बदलने के लिए क्लिक करें; सभी बदलने के लिए Shift-क्लिक करें
+	Close Path	पथ बंद करें
+	Close\nMaster View	मास्टर दृश्य\nबंद करें
+	Collapse the Ribbon	रिबन छोटा करें
+	Columns…	कॉलम…
+	Command Palette	कमांड पैलेट
+	Community Links	कम्युनिटी लिंक
+	Compare this presentation with a revised copy from Review › Compare.	समीक्षा › तुलना करें से इस प्रस्तुति की तुलना किसी संशोधित कॉपी से करें।
+	Compare…	तुलना करें…
+	Compress	संपीड़ित करें
+	Compress Pictures	चित्र संपीड़ित करें
+	Compression options	संपीड़न विकल्प
+	Connect Shapes	आकृतियाँ कनेक्ट करें
+	Convert to Shapes	आकृतियों में बदलें
+	Convert to SmartArt	SmartArt में बदलें
+	Convert to Text	टेक्स्ट में बदलें
+	Copy path	पथ कॉपी करें
+	Correct accidental use of cAPS LOCK key	गलती से चालू cAPS LOCK कुंजी का प्रभाव सुधारें
+	Correct TWo INitial CApitals	शुरू के दो बड़े अक्षर सुधारें
+	Corrections	सुधार
+	Create a PDF Document	PDF दस्तावेज़ बनाएँ
+	Create Handouts	हैंडआउट बनाएँ
+	Create New Theme Colors	नए थीम रंग बनाएँ
+	Create New Theme Fonts	नए थीम फ़ॉन्ट बनाएँ
+	Crop	क्रॉप करें
+	Crop to Shape	आकृति के अनुसार क्रॉप करें
+	Custom character:	कस्टम वर्ण:
+	Custom Show 1	कस्टम शो 1
+	Custom Shows	कस्टम शो
+	Custom Slide Show	कस्टम स्लाइड शो
+	Custom\nShow	कस्टम\nशो
+	Customize Colors…	रंग कस्टमाइज़ करें…
+	Customize Fonts…	फ़ॉन्ट कस्टमाइज़ करें…
+	Customize Quick Access Toolbar	क्विक एक्सेस टूलबार कस्टमाइज़ करें
+	Dark appearance	गहरा रूप
+	Dark Mode	डार्क मोड
+	Dark\nMode	डार्क\nमोड
+	Dash	डैश
+	Date & Time	दिनांक और समय
+	Date &\nTime	दिनांक और\nसमय
+	Date and time	दिनांक और समय
+	TuraPPT has no accounts: there is nothing to sign in to, and your presentations stay on your device.	TuraPPT में कोई खाता नहीं होता: साइन इन करने के लिए कुछ नहीं है, और आपकी प्रस्तुतियाँ आपके डिवाइस पर ही रहती हैं।
+	TuraPPT prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	TuraPPT एक PDF के ज़रिए प्रिंट करता है: वह डाउनलोड होती है, और आप उसे अपने ब्राउज़र या PDF व्यूअर से प्रिंट कर सकते हैं।
+	TuraPPT prints through a PDF: it opens in your PDF viewer, where you choose the printer.	TuraPPT एक PDF के ज़रिए प्रिंट करता है: वह आपके PDF व्यूअर में खुलती है, जहाँ आप प्रिंटर चुनते हैं।
+	Decrease List Level	सूची स्तर घटाएँ
+	Decrease {label}	{label} घटाएँ
+	Default tab stops (in):	डिफ़ॉल्ट टैब स्टॉप (इंच):
+	Delay	विलंब
+	Delay:	विलंब:
+	Delete Columns	कॉलम हटाएँ
+	Delete Comment	टिप्पणी हटाएँ
+	Delete cropped areas of pictures	चित्रों के क्रॉप किए गए हिस्से हटाएँ
+	Delete Guide	गाइड हटाएँ
+	Delete Layout	लेआउट हटाएँ
+	Delete Point	बिंदु हटाएँ
+	Delete Repeated Word	दोहराया गया शब्द हटाएँ
+	Delete Rows	पंक्तियाँ हटाएँ
+	Delete Segment	खंड हटाएँ
+	Delete Slide	स्लाइड हटाएँ
+	Delete Table	तालिका हटाएँ
+	Delete Text	टेक्स्ट हटाएँ
+	Demote	स्तर घटाएँ
+	Design	डिज़ाइन
+	Design\nIdeas	डिज़ाइन\nआइडिया
+	Display drawing guides on screen	स्क्रीन पर ड्रॉइंग गाइड दिखाएँ
+	Display grid on screen	स्क्रीन पर ग्रिड दिखाएँ
+	Distribute Columns	कॉलम बराबर बाँटें
+	Distribute Horizontally	क्षैतिज रूप से बराबर बाँटें
+	Distribute Rows	पंक्तियाँ बराबर बाँटें
+	Distribute Vertically	लंबवत रूप से बराबर बाँटें
+	Distributed	बराबर बँटा हुआ
+	Do not check spelling or grammar	वर्तनी या व्याकरण न जाँचें
+	Don't show on title slide	शीर्षक स्लाइड पर न दिखाएँ
+	Double	दोहरा
+	Draw Table	तालिका ड्रॉ करें
+	Duplicate Selected Slides	चुनी गई स्लाइड डुप्लिकेट करें
+	Duplicate Slide	स्लाइड डुप्लिकेट करें
+	Duration	अवधि
+	Duration:	अवधि:
+	e.g. 1-3, 5	जैसे 1-3, 5
+	Edit Alt Text…	वैकल्पिक टेक्स्ट संपादित करें…
+	Edit Data	डेटा संपादित करें
+	Edit Photo Album…	फ़ोटो एल्बम संपादित करें…
+	Edit Points	बिंदु संपादित करें
+	Edit SmartArt Text	SmartArt टेक्स्ट संपादित करें
+	Edit Text	टेक्स्ट संपादित करें
+	Edit the data: first row = series names, first column = categories.	डेटा संपादित करें: पहली पंक्ति = श्रृंखलाओं के नाम, पहला कॉलम = श्रेणियाँ।
+	Edit\nData	डेटा\nसंपादित करें
+	Edit\nShape	आकृति\nसंपादित करें
+	Effect Options	इफ़ेक्ट विकल्प
+	Effect\nOptions	इफ़ेक्ट\nविकल्प
+	Email address:	ईमेल पता:
+	End Review	समीक्षा समाप्त करें
+	End Show	शो समाप्त करें
+	End trim (s):	अंत से ट्रिम (से.):
+	End\nReview	समीक्षा\nसमाप्त करें
+	Equation	समीकरण
+	Exit Edit Points	बिंदु संपादन से बाहर निकलें
+	Export the presentation as:	प्रस्तुति को इस रूप में एक्सपोर्ट करें:
+	Fade in (s):	फ़ेड इन (से.):
+	Fade out (s):	फ़ेड आउट (से.):
+	Find what:	क्या खोजें:
+	Find whole words only	केवल पूरे शब्द खोजें
+	First Column	पहला कॉलम
+	First line	पहली पंक्ति
+	Fit slide to current window	स्लाइड को मौजूदा विंडो में फ़िट करें
+	Fit to Window	विंडो में फ़िट करें
+	Fit to\nWindow	विंडो में\nफ़िट करें
+	Follow Path	पथ का अनुसरण करें
+	Font Color	फ़ॉन्ट रंग
+	Font name	फ़ॉन्ट का नाम
+	Font…	फ़ॉन्ट…
+	Footer	फ़ुटर
+	Footers	फ़ुटर
+	For rectangles and rounded rectangles	आयतों और गोल कोनों वाले आयतों के लिए
+	Format Background	पृष्ठभूमि फ़ॉर्मेट करें
+	Format Background…	पृष्ठभूमि फ़ॉर्मेट करें…
+	Format Painter (double-click to keep it on)	फ़ॉर्मेट पेंटर (चालू रखने के लिए डबल-क्लिक करें)
+	Format Shape…	आकृति फ़ॉर्मेट करें…
+	Format\nBackground	पृष्ठभूमि\nफ़ॉर्मेट करें
+	Format\nPane	फ़ॉर्मेट\nफलक
+	Frame shape	फ़्रेम आकृति
+	Frame Slides	स्लाइडों पर फ़्रेम लगाएँ
+	Freeform	फ़्रीफ़ॉर्म
+	From slide:	इस स्लाइड से:
+	From the top-left corner of the slide	स्लाइड के ऊपरी-बाएँ कोने से
+	From\nBeginning	शुरुआत\nसे
+	From\nCurrent Slide	वर्तमान\nस्लाइड से
+	Go to	यहाँ जाएँ
+	Gradient bar	ग्रेडिएंट बार
+	Gradient stops	ग्रेडिएंट स्टॉप
+	Gradient…	ग्रेडिएंट…
+	Grid Options	ग्रिड विकल्प
+	Grid Options…	ग्रिड विकल्प…
+	Grid\nOptions	ग्रिड\nविकल्प
+	Gridlines	ग्रिडलाइन
+	Group Objects	ऑब्जेक्ट ग्रुप करें
+	Handout Master	हैंडआउट मास्टर
+	Handout Placeholders	हैंडआउट प्लेसहोल्डर
+	Handout\nMaster	हैंडआउट\nमास्टर
+	Hanging	हैंगिंग
+	Header &\nFooter	हेडर और\nफ़ुटर
+	Header and Footer	हेडर और फ़ुटर
+	Header and Footer…	हेडर और फ़ुटर…
+	Header Row	हेडर पंक्ति
+	Heading and body fonts for this presentation.	इस प्रस्तुति के शीर्षक और मुख्य भाग के फ़ॉन्ट।
+	Heading:	शीर्षक:
+	Heavy	मोटा
+	Height ({abbr}):	ऊँचाई ({abbr}):
+	Hide background graphics	पृष्ठभूमि ग्राफ़िक्स छिपाएँ
+	Hide Background Graphics	पृष्ठभूमि ग्राफ़िक्स छिपाएँ
+	Hide During Show	शो के दौरान छिपाएँ
+	Hide Slide	स्लाइड छिपाएँ
+	Hide\nSlide	स्लाइड\nछिपाएँ
+	Highlight click	क्लिक हाइलाइट करें
+	How would you describe this object and its context to someone who is blind or has low vision?	आप इस ऑब्जेक्ट और इसके संदर्भ का वर्णन किसी ऐसे व्यक्ति के लिए कैसे करेंगे जो देख नहीं सकता या कम देख पाता है?
+	Icons	आइकन
+	Include hidden slides	छिपी हुई स्लाइड शामिल करें
+	Increase List Level	सूची स्तर बढ़ाएँ
+	Increase {label}	{label} बढ़ाएँ
+	Indentation	इंडेंटेशन
+	Ink to Math (coming soon)	इंक से गणित (जल्द आ रहा है)
+	Ink to Shape	इंक से आकृति
+	Ink to Shape: turn drawn lines, rectangles, ovals and triangles into shapes	इंक से आकृति: हाथ से बनाई गई रेखाओं, आयतों, अंडाकारों और त्रिभुजों को आकृतियों में बदलें
+	Ink to Text (coming soon)	इंक से टेक्स्ट (जल्द आ रहा है)
+	Ink to\nMath	इंक से\nगणित
+	Ink to\nShape	इंक से\nआकृति
+	Ink to\nText	इंक से\nटेक्स्ट
+	Insert Above	ऊपर प्रविष्ट करें
+	Insert Below	नीचे प्रविष्ट करें
+	Insert Hyperlink	हाइपरलिंक प्रविष्ट करें
+	Insert Layout	लेआउट प्रविष्ट करें
+	Insert Left	बाईं ओर प्रविष्ट करें
+	Insert Picture	चित्र प्रविष्ट करें
+	Insert picture from file…	फ़ाइल से चित्र प्रविष्ट करें…
+	Insert Picture in SmartArt	SmartArt में चित्र प्रविष्ट करें
+	Insert Picture in SmartArt…	SmartArt में चित्र प्रविष्ट करें…
+	Insert Placeholder	प्लेसहोल्डर प्रविष्ट करें
+	Insert Right	दाईं ओर प्रविष्ट करें
+	Insert Synonym	समानार्थी शब्द प्रविष्ट करें
+	Insert Table	तालिका प्रविष्ट करें
+	Insert Table…	तालिका प्रविष्ट करें…
+	Insert\nAbove	ऊपर\nप्रविष्ट करें
+	Insert\nBelow	नीचे\nप्रविष्ट करें
+	Insert\nLayout	लेआउट\nप्रविष्ट करें
+	Insert\nLeft	बाईं ओर\nप्रविष्ट करें
+	Insert\nPlaceholder	प्लेसहोल्डर\nप्रविष्ट करें
+	Insert\nRight	दाईं ओर\nप्रविष्ट करें
+	Insert…	प्रविष्ट करें…
+	Interface language:	इंटरफ़ेस की भाषा:
+	Interface size	इंटरफ़ेस का आकार
+	Join our community on Discord	Discord पर हमारी कम्युनिटी से जुड़ें
+	Join the ArtCraft community on Discord	Discord पर ArtCraft कम्युनिटी से जुड़ें
+	Justify low	निम्न जस्टिफ़ाई
+	Keep source formatting	स्रोत फ़ॉर्मेटिंग रखें
+	Keeps the layout, fonts and pictures	लेआउट, फ़ॉन्ट और चित्र बनाए रखता है
+	Language for All Text	सारे टेक्स्ट की भाषा
+	Last Column	अंतिम कॉलम
+	Layout Placeholders	लेआउट प्लेसहोल्डर
+	Learn\nMore	और\nजानें
+	Leave the slide background out: only what is on the slide is drawn	स्लाइड की पृष्ठभूमि छोड़ दें: केवल स्लाइड पर मौजूद सामग्री बनाई जाती है
+	Less Brightness	कम चमक
+	Less Contrast	कम कंट्रास्ट
+	Light/Dark appearance	हल्का/गहरा रूप
+	Line Spacing	पंक्ति-अंतर
+	Line Spacing Options…	पंक्ति-अंतर विकल्प…
+	Lock aspect ratio	पक्षानुपात लॉक करें
+	Loop continuously until 'Esc'	'Esc' दबाने तक लगातार दोहराएँ
+	Loop forever	हमेशा दोहराते रहें
+	Loop until Stopped	रोके जाने तक दोहराएँ
+	Margins (pt)	हाशिये (pt)
+	Mark as decorative	सजावटी के रूप में चिह्नित करें
+	Match case	केस मिलाएँ
+	Maximize content (else ensure fit)	सामग्री अधिकतम करें (अन्यथा फ़िट होना सुनिश्चित करें)
+	Measurement units:	माप की इकाइयाँ:
+	Media position	मीडिया की स्थिति
+	Merge Shapes	आकृतियाँ मर्ज करें
+	Merge\nCells	सेल\nमर्ज करें
+	Merge\nShapes	आकृतियाँ\nमर्ज करें
+	MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors · TuraPPT changes © 2026 Turacoz	MIT OR Apache-2.0 · © 2026 ArtCraft Team और DeckCraft के योगदानकर्ता · TuraPPT में परिवर्तन © 2026 Turacoz
+	Month names and AM/PM are listed for English. Other languages list the numeric date and 24-hour time.	महीनों के नाम और AM/PM अंग्रेज़ी के लिए दिखाए जाते हैं। अन्य भाषाओं में दिनांक अंकों में और समय 24-घंटे के फ़ॉर्मेट में दिखता है।
+	More Brightness	अधिक चमक
+	More Colors… #	अधिक रंग… #
+	More Columns…	अधिक कॉलम…
+	More Contrast	अधिक कंट्रास्ट
+	More presentations	और प्रस्तुतियाँ
+	More templates	और टेम्पलेट
+	More themes	और थीम
+	Move Guide	गाइड खिसकाएँ
+	Move Handle	हैंडल खिसकाएँ
+	Move Point	बिंदु खिसकाएँ
+	Move Section	सेक्शन ले जाएँ
+	Move Section Down	सेक्शन नीचे ले जाएँ
+	Move Section Up	सेक्शन ऊपर ले जाएँ
+	Move Slide	स्लाइड ले जाएँ
+	New Comment	नई टिप्पणी
+	New Photo Album…	नया फ़ोटो एल्बम…
+	New show name:	नए शो का नाम:
+	New Slide	नई स्लाइड
+	New Slide (⇧⌘N)	नई स्लाइड (⇧⌘N)
+	New Text Box	नया टेक्स्ट बॉक्स
+	New\nComment	नई\nटिप्पणी
+	New\nSlide	नई\nस्लाइड
+	New\nWindow	नई\nविंडो
+	No accessibility issues found. People with disabilities should not have difficulty reading this document.	सुगम्यता की कोई समस्या नहीं मिली। दिव्यांग लोगों को यह दस्तावेज़ पढ़ने में कठिनाई नहीं होनी चाहिए।
+	No comments.	कोई टिप्पणी नहीं।
+	No contributor data was built into this copy.	इस कॉपी में योगदानकर्ताओं का कोई डेटा शामिल नहीं किया गया।
+	No differences left.	कोई अंतर शेष नहीं।
+	No Glow	कोई ग्लो नहीं
+	No icons match.	कोई मेल खाता आइकन नहीं।
+	No model credits were built into this copy.	इस कॉपी में मॉडल का कोई श्रेय-विवरण शामिल नहीं किया गया।
+	No notes.	कोई नोट्स नहीं।
+	No pictures yet	अभी कोई चित्र नहीं
+	No presentation is open.	कोई प्रस्तुति खुली नहीं है।
+	Not a copy of this presentation: slides are matched by position.	यह इस प्रस्तुति की कॉपी नहीं है: स्लाइडों का मिलान उनकी स्थिति से किया जाता है।
+	Not saved yet	अभी सहेजा नहीं गया
+	Notes	नोट्स
+	Notes Master	नोट्स मास्टर
+	Notes Page	नोट्स पृष्ठ
+	Notes Placeholders	नोट्स प्लेसहोल्डर
+	Notes\nMaster	नोट्स\nमास्टर
+	Nothing to print: every slide in the range is hidden.	प्रिंट करने के लिए कुछ नहीं: श्रेणी की हर स्लाइड छिपी हुई है।
+	Nudge	थोड़ा खिसकाएँ
+	Number of columns:	कॉलम की संख्या:
+	Number of rows:	पंक्तियों की संख्या:
+	Number:	संख्या:
+	Numbering	क्रमांकन
+	On Click of… (none)	इस पर क्लिक होने पर… (कोई नहीं)
+	On Mouse Click	माउस क्लिक पर
+	Open a presentation from a folder (Ctrl+O)	किसी फ़ोल्डर से प्रस्तुति खोलें (Ctrl+O)
+	Open another window on this presentation	इस प्रस्तुति के लिए एक और विंडो खोलें
+	Open Dialog	डायलॉग खोलें
+	Open file location	फ़ाइल का स्थान खोलें
+	Open Path	पथ खोलें
+	Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.	MIT OR Apache-2.0 के अंतर्गत ओपन सोर्स। Microsoft से संबद्ध नहीं।
+	Opens on any device with a PDF viewer	PDF व्यूअर वाले किसी भी डिवाइस पर खुलता है
+	Order Objects	ऑब्जेक्ट का क्रम
+	Ordinals (1st) with superscript	क्रमसूचक (1st) सुपरस्क्रिप्ट में
+	Other Sound…	अन्य ध्वनि…
+	Outline	आउटलाइन
+	Outline View	आउटलाइन दृश्य
+	Page Setup…	पृष्ठ सेटअप…
+	Paper size	कागज़ का आकार
+	Paragraph…	अनुच्छेद…
+	Paste (⌘V)	चिपकाएँ (⌘V)
+	Paste and Match Formatting	चिपकाएँ और फ़ॉर्मेटिंग मिलाएँ
+	Paste Formatting	फ़ॉर्मेटिंग चिपकाएँ
+	Paste or type an outline. Unindented lines become slide titles; tab-indented lines become bullets.	आउटलाइन चिपकाएँ या टाइप करें। बिना इंडेंट वाली पंक्तियाँ स्लाइड शीर्षक बनती हैं; टैब से इंडेंट की गई पंक्तियाँ बुलेट बनती हैं।
+	Paste Special…	विशेष चिपकाएँ…
+	Pause animated GIF	एनिमेटेड GIF रोकें
+	Percent:	प्रतिशत:
+	Photo Album	फ़ोटो एल्बम
+	Photo Album options	फ़ोटो एल्बम विकल्प
+	Photo Album…	फ़ोटो एल्बम…
+	Photo\nAlbum	फ़ोटो\nएल्बम
+	Pick a design for this slide. Ideas are generated on your device.	इस स्लाइड के लिए कोई डिज़ाइन चुनें। आइडिया आपके डिवाइस पर ही बनाए जाते हैं।
+	Pick a graphic; type one item per line.	कोई ग्राफ़िक चुनें; हर पंक्ति में एक आइटम टाइप करें।
+	Picture	चित्र
+	Picture Border	चित्र बॉर्डर
+	Picture Format	चित्र फ़ॉर्मेट
+	Picture from File…	फ़ाइल से चित्र…
+	Picture layout	चित्र लेआउट
+	Picture source	चित्र का स्रोत
+	Picture Styles	चित्र शैलियाँ
+	Pictures	चित्र
+	Pictures in album	एल्बम में चित्र
+	Play Across Slides	सभी स्लाइडों में चलाएँ
+	Play animated GIF	एनिमेटेड GIF चलाएँ
+	Play from\nCurrent Slide	वर्तमान स्लाइड\nसे चलाएँ
+	Play from\nStart	शुरुआत\nसे चलाएँ
+	Play Full Screen	पूर्ण स्क्रीन में चलाएँ
+	Play Narrations	वर्णन चलाएँ
+	Play this slide's animations on the canvas	इस स्लाइड के एनिमेशन कैनवास पर चलाएँ
+	Playback	प्लेबैक
+	Point Type	बिंदु प्रकार
+	Position and Size	स्थिति और आकार
+	Position Objects	ऑब्जेक्ट की स्थिति
+	Post	पोस्ट करें
+	Poster Frame	पोस्टर फ़्रेम
+	Presentations	प्रस्तुतियाँ
+	Presentations and slide shows, rebuilt from scratch in pure Rust.	प्रस्तुतियाँ और स्लाइड शो, शुद्ध Rust में शुरू से नए सिरे से बनाए गए।
+	Presentations you open show up here. Use Open to browse for one.	आपके द्वारा खोली गई प्रस्तुतियाँ यहाँ दिखती हैं। कोई प्रस्तुति ढूँढने के लिए खोलें का उपयोग करें।
+	Presenter View	प्रस्तुतकर्ता दृश्य
+	Presenter\nView	प्रस्तुतकर्ता\nदृश्य
+	Preset gradients	प्रीसेट ग्रेडिएंट
+	Preview Animations	एनिमेशन का पूर्वावलोकन करें
+	Print Hidden Slides	छिपी हुई स्लाइड प्रिंट करें
+	Print layout	प्रिंट लेआउट
+	Print layout:	प्रिंट लेआउट:
+	Print range	प्रिंट श्रेणी
+	Print them for your audience	इन्हें अपने दर्शकों के लिए प्रिंट करें
+	Product Information	उत्पाद जानकारी
+	Program:	प्रोग्राम:
+	Promote	स्तर बढ़ाएँ
+	Put a picture in the selected node's picture placeholder	चुने गए नोड के चित्र प्लेसहोल्डर में चित्र रखें
+	Quick Access Toolbar	क्विक एक्सेस टूलबार
+	Quick Styles	क्विक शैलियाँ
+	Quick\nStyles	क्विक\nशैलियाँ
+	Reading View	पठन दृश्य
+	Recolor	फिर से रंगें
+	Record	रिकॉर्ड करें
+	Recording narration needs audio capture (coming soon)	वर्णन रिकॉर्ड करने के लिए ऑडियो कैप्चर आवश्यक है (जल्द आ रहा है)
+	Recover Unsaved Presentations	बिना सहेजी प्रस्तुतियाँ पुनर्प्राप्त करें
+	Reflection	प्रतिबिंब
+	Regroup	फिर से ग्रुप करें
+	Rehearse\nTimings	समय का\nपूर्वाभ्यास करें
+	Reject	अस्वीकार करें
+	Remove All Animations	सभी एनिमेशन हटाएँ
+	Remove All Sections	सभी सेक्शन हटाएँ
+	Remove Animation	एनिमेशन हटाएँ
+	Remove bullets and numbering	बुलेट और क्रमांकन हटाएँ
+	Remove from Quick Access Toolbar	क्विक एक्सेस टूलबार से हटाएँ
+	Remove from Recent	हाल की सूची से हटाएँ
+	Remove Section	सेक्शन हटाएँ
+	Remove Section & Slides	सेक्शन और स्लाइड हटाएँ
+	Remove Shape	आकृति हटाएँ
+	Remove stop	स्टॉप हटाएँ
+	Remove the picture style	चित्र शैली हटाएँ
+	Remove\nBackground	पृष्ठभूमि\nहटाएँ
+	Rename Layout	लेआउट का नाम बदलें
+	Rename Section	सेक्शन का नाम बदलें
+	Rename Section…	सेक्शन का नाम बदलें…
+	Rename Slide	स्लाइड का नाम बदलें
+	Reopen	फिर से खोलें
+	Reorder Animation	एनिमेशन का क्रम बदलें
+	Reorder Objects	ऑब्जेक्ट का क्रम बदलें
+	Repeated word	दोहराया गया शब्द
+	Replace All	सभी बदलें
+	Replace Font	फ़ॉन्ट बदलें
+	Replace Fonts	फ़ॉन्ट बदलें
+	Replace Fonts…	फ़ॉन्ट बदलें…
+	Replace fractions (1/2) with fraction characters (½)	भिन्न (1/2) को भिन्न वर्णों (½) से बदलें
+	Replace straight quotes with smart quotes	सीधे उद्धरण चिह्नों को स्मार्ट उद्धरण चिह्नों से बदलें
+	Replace text as you type	टाइप करते समय टेक्स्ट बदलें
+	Replace with:	इससे बदलें:
+	Replace…	बदलें…
+	Reply…	उत्तर दें…
+	Rescan Installed Fonts	इंस्टॉल किए गए फ़ॉन्ट फिर से स्कैन करें
+	Reset 3-D	3-D रीसेट करें
+	Reset Background	पृष्ठभूमि रीसेट करें
+	Reset Effects	इफ़ेक्ट रीसेट करें
+	Reset Picture	चित्र रीसेट करें
+	Reset Slide	स्लाइड रीसेट करें
+	Reset Slide Background	स्लाइड पृष्ठभूमि रीसेट करें
+	Reset Style	शैली रीसेट करें
+	Reset to Defaults	डिफ़ॉल्ट पर रीसेट करें
+	Resolve	हल करें
+	Resolve Thread	थ्रेड हल करें
+	Reuse Slides	स्लाइड का दोबारा उपयोग करें
+	Reuse Slides…	स्लाइड का दोबारा उपयोग करें…
+	Rewind after Playing	चलाने के बाद रिवाइंड करें
+	Ribbon Tab	रिबन टैब
+	Right-click any ribbon button to add it.	किसी भी रिबन बटन को जोड़ने के लिए उस पर राइट-क्लिक करें।
+	Right-to-Left Text Direction	दाएँ-से-बाएँ टेक्स्ट दिशा
+	Rotate Left	बाईं ओर घुमाएँ
+	Rotate Left 90°	बाईं ओर 90° घुमाएँ
+	Rotate Right	दाईं ओर घुमाएँ
+	Rotate Right 90°	दाईं ओर 90° घुमाएँ
+	Rotate with shape	आकृति के साथ घुमाएँ
+	Save as type	फ़ाइल प्रकार
+	Scheme name	योजना का नाम
+	Screenshot	स्क्रीनशॉट
+	Screenshot (not available yet)	स्क्रीनशॉट (अभी उपलब्ध नहीं)
+	ScreenTip:	स्क्रीन टिप:
+	Scroll ribbon left	रिबन बाईं ओर स्क्रॉल करें
+	Scroll ribbon right	रिबन दाईं ओर स्क्रॉल करें
+	Search commands (⇧⌘P)	कमांड खोजें (⇧⌘P)
+	Search commands…	कमांड खोजें…
+	Search for a file	कोई फ़ाइल खोजें
+	Search for a word	कोई शब्द खोजें
+	Search for themes and templates	थीम और टेम्पलेट खोजें
+	Search icons	आइकन खोजें
+	Seconds per slide:	प्रति स्लाइड सेकंड:
+	Section	सेक्शन
+	Segment Type	खंड प्रकार
+	Select a chart first.	पहले कोई चार्ट चुनें।
+	Select a shape to format it.	फ़ॉर्मेट करने के लिए कोई आकृति चुनें।
+	Select a SmartArt graphic to edit its text.	टेक्स्ट संपादित करने के लिए कोई SmartArt ग्राफ़िक चुनें।
+	Select a word on the slide, or type one above.	स्लाइड पर कोई शब्द चुनें, या ऊपर कोई शब्द टाइप करें।
+	Select an object on the slide and add an animation from the Animations tab.	स्लाइड पर कोई ऑब्जेक्ट चुनें और एनिमेशन टैब से एनिमेशन जोड़ें।
+	Select None	कुछ भी न चुनें
+	Selection Pane…	चयन फलक…
+	Selection\nPane	चयन\nफलक
+	Send\nBackward	पीछे\nभेजें
+	Set as Default Shape	डिफ़ॉल्ट आकृति के रूप में सेट करें
+	Set Text	टेक्स्ट सेट करें
+	Set Transparent Color	पारदर्शी रंग सेट करें
+	Set Up Slide Show	स्लाइड शो सेट अप करें
+	Set Up Slide Show…	स्लाइड शो सेट अप करें…
+	Set Up\nSlide Show	स्लाइड शो\nसेट अप करें
+	Set Zoom	ज़ूम सेट करें
+	Several slides on each page of a PDF	PDF के हर पृष्ठ पर कई स्लाइड
+	Shading	छायांकन
+	Shape Fill	आकृति फ़िल
+	Shape Format	आकृति फ़ॉर्मेट
+	Shape Outline	आकृति आउटलाइन
+	Shape\nStyles	आकृति\nशैलियाँ
+	Show Media Controls	मीडिया नियंत्रण दिखाएँ
+	Show smart guides	स्मार्ट गाइड दिखाएँ
+	Show type	शो का प्रकार
+	Show without animation	एनिमेशन के बिना शो
+	Show without narration	वर्णन के बिना शो
+	Show/Hide	दिखाएँ/छिपाएँ
+	Show\nComments	टिप्पणियाँ\nदिखाएँ
+	Single	एकल
+	Size (% of text):	आकार (टेक्स्ट का %):
+	Size and Position	आकार और स्थिति
+	Size and Position…	आकार और स्थिति…
+	Slide Master	स्लाइड मास्टर
+	Slide number	स्लाइड संख्या
+	Slide Number	स्लाइड संख्या
+	Slide Show	स्लाइड शो
+	Slide Size	स्लाइड आकार
+	Slide Sorter	स्लाइड सॉर्टर
+	Slide {n} of {total}	{total} में से स्लाइड {n}
+	Slide\nMaster	स्लाइड\nमास्टर
+	Slide\nNumber	स्लाइड\nसंख्या
+	Slide\nSize	स्लाइड\nआकार
+	Slides	स्लाइड
+	Slides (e.g. 1,3,5):	स्लाइड (जैसे 1,3,5):
+	Slides from Outline	आउटलाइन से स्लाइड
+	Slides from Outline…	आउटलाइन से स्लाइड…
+	Slides per page	प्रति पृष्ठ स्लाइड
+	Slides sized for:	स्लाइड का आकार इसके लिए:
+	Slides:	स्लाइड:
+	Small caps	स्मॉल कैप्स
+	SmartArt Design	SmartArt डिज़ाइन
+	SmartArt items	SmartArt आइटम
+	SmartArt Styles	SmartArt शैलियाँ
+	SmartArt text	SmartArt टेक्स्ट
+	Smooth Corners	चिकने कोने
+	Snap	स्नैप
+	Snap objects to grid	ऑब्जेक्ट को ग्रिड पर स्नैप करें
+	Snap objects to other objects	ऑब्जेक्ट को दूसरे ऑब्जेक्ट पर स्नैप करें
+	Soft Edges	मुलायम किनारे
+	Spacing (in):	अंतराल (इंच):
+	Spacing (pt):	अंतराल (pt):
+	Spelling is checked for languages marked (dictionary).	(dictionary) से चिह्नित भाषाओं के लिए वर्तनी जाँची जाती है।
+	Split Cells	सेल विभाजित करें
+	Split\nCells	सेल\nविभाजित करें
+	Standard Colors	मानक रंग
+	Start Automatically	अपने-आप शुरू करें
+	Start time (s):	प्रारंभ समय (से.):
+	System language	सिस्टम की भाषा
+	Tab stop position (in):	टैब स्टॉप की स्थिति (इंच):
+	Tab stops:	टैब स्टॉप:
+	Table Design	तालिका डिज़ाइन
+	Table Eraser	तालिका इरेज़र
+	Table Style Options	तालिका शैली विकल्प
+	Table Styles	तालिका शैलियाँ
+	Table…	तालिका…
+	Tabs…	टैब…
+	Task Pane	कार्य फलक
+	Text Box	टेक्स्ट बॉक्स
+	Text Box Margins	टेक्स्ट बॉक्स हाशिये
+	Text box:	टेक्स्ट बॉक्स:
+	Text Direction	टेक्स्ट दिशा
+	Text Effects	टेक्स्ट इफ़ेक्ट
+	Text Fill	टेक्स्ट फ़िल
+	Text Highlight Color	टेक्स्ट हाइलाइट रंग
+	Text Outline	टेक्स्ट आउटलाइन
+	Text ruler	टेक्स्ट रूलर
+	Text Shadow	टेक्स्ट छाया
+	Text Transform	टेक्स्ट रूपांतरण
+	Text Transparency	टेक्स्ट पारदर्शिता
+	Text\nBox	टेक्स्ट\nबॉक्स
+	Text\nPane	टेक्स्ट\nफलक
+	The presentation keeps its own file	प्रस्तुति की अपनी फ़ाइल बनी रहती है
+	The spelling check is complete. No issues found.	वर्तनी जाँच पूरी हुई। कोई समस्या नहीं मिली।
+	Theme Colors	थीम रंग
+	Themes	थीम
+	Themes (whole presentation)	थीम (पूरी प्रस्तुति)
+	This presentation has no custom shows (Slide Show ▸ Custom Slide Show).	इस प्रस्तुति में कोई कस्टम शो नहीं है (स्लाइड शो ▸ कस्टम स्लाइड शो)।
+	Three a page leaves lines for notes	प्रति पृष्ठ तीन स्लाइड रखने पर नोट्स के लिए पंक्तियाँ छूटती हैं
+	Tile picture as texture	चित्र को टेक्सचर के रूप में टाइल करें
+	Timing	समय
+	To slide:	इस स्लाइड तक:
+	Total Row	कुल पंक्ति
+	Transition	ट्रांज़िशन
+	Transitions	ट्रांज़िशन
+	Translation needs a language model (not bundled)	अनुवाद के लिए भाषा मॉडल आवश्यक है (साथ में शामिल नहीं)
+	Transparent background	पारदर्शी पृष्ठभूमि
+	Trigger	ट्रिगर
+	Trim	ट्रिम करें
+	Trim Media	मीडिया ट्रिम करें
+	Type an equation in linear form (e.g. a^2+b^2=c^2, x=(-b±√(b^2-4ac))/2a).	रैखिक रूप में समीकरण टाइप करें (जैसे a^2+b^2=c^2, x=(-b±√(b^2-4ac))/2a)।
+	Type and organise the diagram's text	डायग्राम का टेक्स्ट टाइप करें और व्यवस्थित करें
+	Type Text	टेक्स्ट टाइप करें
+	Type your text here	अपना टेक्स्ट यहाँ टाइप करें
+	Update automatically	अपने-आप अपडेट करें
+	Use Timings	समय का उपयोग करें
+	Use timings, if present	समय का उपयोग करें, यदि मौजूद हो
+	User Information	उपयोगकर्ता जानकारी
+	Variants	वेरिएंट
+	Vertical alignment	लंबवत संरेखण
+	Video from File…	फ़ाइल से वीडियो…
+	Volume	वॉल्यूम
+	Wavy	लहरदार
+	Widescreen (16:9)	वाइडस्क्रीन (16:9)
+	Width (pixels):	चौड़ाई (पिक्सेल):
+	Width ({abbr}):	चौड़ाई ({abbr}):
+	Width: 	चौड़ाई: 
+	Window title bar	विंडो की टाइटल बार
+	With	के साथ
+	With:	इसके साथ:
+	Wrap text in shape	आकृति में टेक्स्ट रैप करें
+	Wrap Text in Shape	आकृति में टेक्स्ट रैप करें
+	Your name (comments):	आपका नाम (टिप्पणियाँ):
+	Zoom level	ज़ूम स्तर
+	Zoom to	इस पर ज़ूम करें
+	{label} value	{label} का मान
+	{name} options	{name} विकल्प
+	Open as PDF to Print	प्रिंट करने के लिए PDF के रूप में खोलें
+	Sides	तरफ़
+	Collation	प्रतियों का क्रम
+	Collated	क्रम से
+	Uncollated	बिना क्रम के
+	Printer Default	प्रिंटर डिफ़ॉल्ट
+	Print One Sided	एक तरफ़ प्रिंट करें
+	Print on Both Sides (Flip on Long Edge)	दोनों तरफ़ प्रिंट करें (लंबे किनारे पर पलटें)
+	Print on Both Sides (Flip on Short Edge)	दोनों तरफ़ प्रिंट करें (छोटे किनारे पर पलटें)
+	Sends the pages straight to the printer.	पृष्ठों को सीधे प्रिंटर पर भेजता है।
+	Opens the pages as a PDF in your PDF viewer, where you choose the printer.	पृष्ठों को PDF के रूप में आपके PDF व्यूअर में खोलता है, जहाँ आप प्रिंटर चुनते हैं।
+@plural	{n} page sent to {printer}|{n} pages sent to {printer}	{n} पृष्ठ {printer} पर भेजा गया|{n} पृष्ठ {printer} पर भेजे गए
+	Swap Displays	डिस्प्ले की अदला-बदली करें
+	Slide show monitor	स्लाइड शो मॉनिटर
+	Action…	क्रिया…
+	Align Bottom	नीचे संरेखित करें
+	Align Center	बीच में संरेखित करें
+	Align Middle	मध्य में संरेखित करें
+	Align Top	ऊपर संरेखित करें
+	Alt Text…	वैकल्पिक टेक्स्ट…
+	Animation Painter	एनिमेशन पेंटर
+	Animation Pane	एनिमेशन फलक
+	Apply Transition to All Slides	सभी स्लाइडों पर ट्रांज़िशन लागू करें
+	Capitalize Each Word	हर शब्द का पहला अक्षर बड़ा करें
+	Check Accessibility	सुगम्यता जाँचें
+	Close Master View	मास्टर दृश्य बंद करें
+	Custom Slide Show…	कस्टम स्लाइड शो…
+	Date & Time…	दिनांक और समय…
+	Designer	डिज़ाइनर
+	Equation…	समीकरण…
+	Font Style	फ़ॉन्ट शैली
+	Format Painter	फ़ॉर्मेट पेंटर
+	Format Pane	फ़ॉर्मेट फलक
+	Fragment	खंडित करें
+	Hyperlink…	हाइपरलिंक…
+	Keep Mouse Cursor Visible	माउस कर्सर दिखता रहने दें
+	Language…	भाषा…
+	Master	मास्टर
+	New Presentation	नई प्रस्तुति
+	New from Template…	टेम्पलेट से नई प्रस्तुति…
+	Next Comment	अगली टिप्पणी
+	Next Window	अगली विंडो
+	No Recent Files	कोई हालिया फ़ाइल नहीं
+	Play from Current Slide	वर्तमान स्लाइड से चलाएँ
+	Play from Start	शुरुआत से चलाएँ
+	Previous Comment	पिछली टिप्पणी
+	Properties…	गुण…
+	Reduce File Size	फ़ाइल का आकार घटाएँ
+	Rehearse Timings	समय का पूर्वाभ्यास करें
+	Reset Quick Access Toolbar	क्विक एक्सेस टूलबार रीसेट करें
+	Rotate or Flip	घुमाएँ या पलटें
+	Search Commands	कमांड खोजें
+	Selection Pane	चयन फलक
+	Sentence case.	वाक्य केस।
+	Shape…	आकृति…
+	Slide Background…	स्लाइड पृष्ठभूमि…
+	Slide Size…	स्लाइड आकार…
+	SmartArt…	SmartArt…
+	Spelling…	वर्तनी…
+	Symbol…	सिंबल…
+	Theme Colors…	थीम रंग…
+	Theme Fonts…	थीम फ़ॉन्ट…
+	Thesaurus	शब्दकोश (समानार्थी)
+	Thesaurus…	शब्दकोश (समानार्थी)…
+	WordArt	WordArt
+	Zoom…	ज़ूम…
+	tOGGLE cASE	केस उलटें
+	This command is turned off by {owner}.	यह कमांड {owner} द्वारा बंद की गई है।
+	Set by {owner}	{owner} द्वारा सेट
+	your organization	आपके संगठन
+	Organization templates	संगठन के टेम्पलेट
+	{organization} templates	{organization} के टेम्पलेट
+	Managed by {organization}	{organization} द्वारा प्रबंधित
+	Organization Policy	संगठन नीति

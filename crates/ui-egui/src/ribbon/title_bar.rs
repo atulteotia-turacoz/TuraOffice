@@ -1,4 +1,5 @@
-//! The window title, Quick Access Toolbar and presentation actions.
+//! The window title, Quick Access Toolbar, presentation actions and the account (Sign in, or the
+//! signed-in account's initials).
 
 use craft::keymap::CommandRef;
 use craft::theme::Variant;
@@ -17,6 +18,8 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
     let title = if dirty { Title::unsaved(text).mark(UnsavedMark::Edited) } else { Title::new(text) };
     let dark = app.ui.brightness == crate::state::Brightness::Dark;
     let mut switch_appearance = false;
+    let account = crate::account_ui::TitleAccount::of(app);
+    let mut account_action = None;
     // The bar under the OS frame still carries the document's title, centred.
     TitleBar::new().title_when_native().show_titled(
         ui,
@@ -33,9 +36,13 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
                 .show(ui);
             Button::command(CommandRef::new("show.fromCurrent")).label(tl!("  Present  ").trim()).variant(Variant::PRIMARY).show(ui);
             IconButton::command(Icon::Search.id(), "app.palette").label(tl!("Search commands")).show(ui);
+            account_action = account.show(ui);
         },
     );
     if switch_appearance {
         let _ = app.run("view.dark", json!({}));
+    }
+    if let Some(action) = account_action {
+        crate::account_ui::act(app, action);
     }
 }

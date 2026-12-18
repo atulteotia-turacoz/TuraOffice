@@ -1,7 +1,8 @@
 //! The File tab replaces the editor until the user returns to the presentation.
 //! With no document it is the start screen, showing the same Home page.
 //!
-//! A side menu on the left picks a page (Home, New, Open, Info, Save As, Print, Export, About);
+//! A side menu on the left picks a page (Home, New, Open, Info, Save As, Print, Export, Account,
+//! About);
 //! Save, Close and Options act at once. Every action runs an existing command through
 //! [`SlideApp::run`] or one of the app's file helpers ([`SlideApp::export_as`],
 //! [`SlideApp::print_pdf`], [`SlideApp::save_as_dialog`]); the state here is UI-only and never
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use crate::SlideApp;
 use crate::icons::Icon;
 
+mod account;
 mod files;
 mod info;
 pub(crate) mod print;
@@ -44,13 +46,15 @@ pub enum Page {
     Print,
     /// Copies in other formats.
     Export,
+    /// Signing in to the Tura account server; Invites and users for administrators.
+    Account,
     /// Product information and appearance settings.
     About,
 }
 
 impl Page {
     /// Every File page accepted by the automation command.
-    pub const ALL: [Page; 8] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::About];
+    pub const ALL: [Page; 9] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::Account, Page::About];
 
     /// The id `app.backstage {page}` takes.
     pub fn id(self) -> &'static str {
@@ -62,6 +66,7 @@ impl Page {
             Page::SaveAs => "saveAs",
             Page::Print => "print",
             Page::Export => "export",
+            Page::Account => "account",
             Page::About => "about",
         }
     }
@@ -69,10 +74,6 @@ impl Page {
     /// Resolve a File page id, including its compatibility alias.
     pub fn parse(id: &str) -> Option<Page> {
         let id = id.trim();
-        // The compatibility alias keeps saved automation requests valid.
-        if id.eq_ignore_ascii_case("account") {
-            return Some(Page::About);
-        }
         Page::ALL.into_iter().find(|p| p.id().eq_ignore_ascii_case(id))
     }
 
@@ -86,6 +87,7 @@ impl Page {
             Page::SaveAs => "Save As",
             Page::Print => "Print",
             Page::Export => "Export",
+            Page::Account => "Account",
             Page::About => "About",
         }
     }
@@ -99,6 +101,7 @@ impl Page {
             Page::SaveAs => Icon::SaveAs,
             Page::Print => Icon::Print,
             Page::Export => Icon::Export,
+            Page::Account => Icon::Account,
             Page::About => Icon::Help,
         }
     }
@@ -150,7 +153,7 @@ pub fn entries(has_doc: bool) -> (Vec<Nav>, Vec<Nav>, Vec<Nav>) {
     } else {
         Vec::new()
     };
-    (first, document, vec![Nav::Page(Page::About), Nav::Options])
+    (first, document, vec![Nav::Page(Page::Account), Nav::Page(Page::About), Nav::Options])
 }
 
 /// Print page: which slides.
@@ -362,6 +365,7 @@ pub(crate) fn page(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
             Page::Print => print(app, ui, cx, &mut bs),
             // PLAN: assumed export(app, ui, cx, bs) (shell-w8)
             Page::Export => export(app, ui, cx, &mut bs),
+            Page::Account => account::account(app, ui, cx),
             // PLAN: assumed about(app, ui, cx) (shell-w8)
             Page::About => about(app, ui, cx),
         }

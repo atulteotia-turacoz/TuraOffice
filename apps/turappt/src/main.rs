@@ -24,6 +24,7 @@ mod build_channel;
 mod build_flavor;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod display;
+mod graphics_guard;
 mod launch_profile;
 mod nightly_session;
 mod platform_dir;
@@ -150,6 +151,7 @@ Usage: turappt [--control PORT] [--control-token TOKEN | --control-token-file PA
   --control-token-file PATH  read the control token from a file
   --sample                 open the sample presentation
   --show                   start the slide show
+  --safe-graphics          draw without the GPU driver (software), for a GPU that crashes the app
   --help, -h               print this help and exit
   --version, -V            print the version and exit
 
@@ -197,6 +199,8 @@ fn startup(nightly: bool, args: impl IntoIterator<Item = String>) -> Result<Star
             }
             "--sample" => sample = true,
             "--show" => show = true,
+            // Read by `graphics_guard::asked` before the window starts.
+            "--safe-graphics" => {}
             "--version" | "-V" => return Ok(Startup::Version),
             "--help" | "-h" => return Ok(Startup::Help),
             // The process serial number older macOS adds when Finder launches the app.
@@ -326,6 +330,8 @@ fn main() -> eframe::Result {
     // The engine's first Session chains its panic hook to the platform crash hook.
     let logger = logs::install(NAMES);
     logs::crash::install("TuraPPT", env!("CARGO_PKG_VERSION"), None);
+    // A sign-in to the account server stays in the system keychain between runs ("TuraPPT account").
+    turappt_engine::account::use_keychain();
     // Nightly is managed by ArtCraft Launcher: no stable self-update helper runs in it.
     if !nightly && let Some(done) = craft_update::self_update::finish(&turappt_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
@@ -335,6 +341,10 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    let safe_asked = graphics_guard::asked(
+        &arguments.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>(),
+        std::env::var("TURAPPT_SAFE_GRAPHICS").ok().as_deref(),
+    );
     let launch = startup(nightly, arguments.into_iter().map(|a| a.to_string_lossy().into_owned())).unwrap_or_else(|error| {
         eprintln!("error: {error}\nFor more information, try '--help'.");
         std::process::exit(USAGE_EXIT_CODE);
@@ -401,7 +411,12 @@ fn main() -> eframe::Result {
     }
     // eframe supplies the display handle when the event loop exists.
     let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
-    craft::gpu::configure(&mut setup);
+    let (safe_graphics, graphics_guard) = graphics_guard::Guard::begin(app_dirs::config_dir().as_deref(), safe_asked);
+    if safe_graphics {
+        graphics_guard::configure_safe(&mut setup);
+    } else {
+        craft::gpu::configure(&mut setup);
+    }
     options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
     let context = Arc::new(OnceLock::<egui::Context>::new());
     let wake_context = context.clone();
@@ -428,6 +443,8 @@ fn main() -> eframe::Result {
         turappt_ui_egui::os_window::name_for(turappt_ui_egui::os_window::identity()),
         options,
         Box::new(move |cc| {
+            // The GPU driver loaded and the device exists: the next start needn't be safe.
+            graphics_guard.started();
             let ctx = &cc.egui_ctx;
             let _ = context.set(ctx.clone());
             #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))]

@@ -36,6 +36,7 @@ pub const LOCKABLE: &[(&str, &str)] = &[
     ("smartQuotes", "true or false"),
     ("autocorrect", "true or false"),
     ("author", "text"),
+    ("accountServer", "an https:// address, or http:// to this computer"),
     ("acTwoInitials", "true or false"),
     ("acSentenceCaps", "true or false"),
     ("acDays", "true or false"),
@@ -233,6 +234,10 @@ fn check_setting(key: &str, value: &Value) -> Result<(), String> {
         "units" => match value.as_str() {
             Some("inches" | "centimeters" | "points" | "pixels") => Ok(()),
             _ => wrong("inches or centimeters"),
+        },
+        "accountServer" => match value.as_str() {
+            Some(address) if address.trim().is_empty() || turappt_account::check_server(address).is_ok() => Ok(()),
+            _ => wrong("an https:// address, or http:// to this computer"),
         },
         "author" => match value.as_str() {
             Some(name) if name.chars().count() <= 256 => Ok(()),

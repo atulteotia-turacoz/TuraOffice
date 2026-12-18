@@ -1,7 +1,7 @@
 # Where TuraPPT falls short of PowerPoint
 
 > **Last reviewed:** 2026-10-30 · **Last updated:** 2026-11-03 · **Change:** minor (English and German interface, #15; previous: trivial (run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
-> **Last reviewed:** 2026-10-30 · **Last updated:** 2026-11-09 · **Change:** minor (legacy `.ppt` import landed; its entry lists what it leaves out; previous: trivial (workflow-breaking regression fixed: Ctrl+C/X/V use the system clipboard again; #1414 to re-test on Windows; previous: trivial, run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
+> **Last reviewed:** 2026-10-30 · **Last updated:** 2026-12-18 · **Change:** minor (closed: Close's save prompt #60, media playback options #74, SVG text and pictures, font faces #69; a safe-graphics fallback for #40/#59; previous: minor, legacy `.ppt` import landed; its entry lists what it leaves out; previous: trivial (workflow-breaking regression fixed: Ctrl+C/X/V use the system clipboard again; #1414 to re-test on Windows; previous: trivial, run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
 Every known shortfall, one entry each, ranked by how much it stops someone who presents with
 PowerPoint from switching. This is the work list: pick from the top. Numbers are summarized in
@@ -14,39 +14,34 @@ tests (calibration in [target-app-parity.md](target-app-parity.md#calibration-ho
 When a gap closes, delete its entry, update the parity doc it points to, and add a line to the
 revision history.
 
-## Ranked: the top 15
+## Ranked: the top 11
 
 | # | Gap | Category | Beta | Hours | Doc |
 |---|---|---|:-:|---|---|
 | 1 | PPTX corpus is only decks we author (no PowerPoint reference renders) | File format | B | 20–35 | [file-format-parity.md](file-format-parity.md) |
-| 2 | Data loss and crashes on common paths (#60, #40, #59) | Stability | B | 6–12 | this file |
-| 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
-| 4 | SVG pictures: `<text>` and `<image>` elements inside an SVG aren't drawn | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
-| 5 | Localization: English and German only | Localization | B (4 more languages) | 45–80 | [localization-parity.md](localization-parity.md) |
-| 6 | Print: no Pure Black and White, comment pages, printer properties or Scale to Fit Paper on the page | Feature | | 2–4 | [file-format-parity.md](file-format-parity.md) |
-| 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
-| 8 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
-| 9 | Two-display presenting is untried on a real projector (tested with simulated displays) | Hardware | B | 1–2 | [slideshow-parity.md](slideshow-parity.md) |
-| 10 | Animation Pane: 64 of ~190 effects, effect options (timeline and Play From done) | Feature | B (pane) | 7–13 | [animation-parity.md](animation-parity.md) |
-| 11 | Charts: data grid editing, elements, `chartex` types | Feature | B (data, elements) | 12–20 | [parity-checklist.md](parity-checklist.md) |
-| 12 | Format Shape pane thinner than PowerPoint's | UI/UX | B | 6–10 | [ui-parity.md](ui-parity.md) |
-| 13 | Native macOS menu bar lacks PowerPoint's gallery submenus | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
-| 14 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
+| 2 | Startup crashes on some Windows GPUs (#40, #59): safe graphics is untried on that hardware | Stability | B | 1–3 | this file |
+| 3 | Localization: 7 interface languages (en, de, es, fr, it, pt-BR, hi), the 5 new ones machine-assisted and not native-reviewed; no CJK, Arabic or Russian interface | Localization | B (native review; more languages) | 30–60 | [localization-parity.md](localization-parity.md) |
+| 4 | Print: no Pure Black and White, comment pages, printer properties or Scale to Fit Paper on the page | Feature | | 2–4 | [file-format-parity.md](file-format-parity.md) |
+| 5 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
+| 6 | Two-display presenting is untried on a real projector (tested with simulated displays) | Hardware | B | 1–2 | [slideshow-parity.md](slideshow-parity.md) |
+| 7 | Animation Pane: 64 of ~190 effects, effect options (timeline and Play From done) | Feature | B (pane) | 7–13 | [animation-parity.md](animation-parity.md) |
+| 8 | Charts: data grid editing, elements, `chartex` types | Feature | B (data, elements) | 12–20 | [parity-checklist.md](parity-checklist.md) |
+| 9 | Format Shape pane thinner than PowerPoint's | UI/UX | B | 6–10 | [ui-parity.md](ui-parity.md) |
+| 10 | Native macOS menu bar lacks PowerPoint's gallery submenus | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
+| 11 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
 
 ## Stability
-
-### Close discards an edited presentation without asking (#60)
-- **Evidence:** issue #60 is open; quitting prompts, `file.close` doesn't. PR #75 was closed without merging.
-- **Impact:** silent data loss on a common path. The worst kind of bug for a presentation app.
-- **Estimate:** 0.5–1 h (a new prompt and its tests, since #75 was not merged). **Beta blocker.**
 
 ### Startup crashes on some Windows GPUs (#40, #59)
 - **Evidence:** #59 (Intel UHD, access violation in `igvk64.dll` during Vulkan enumeration), #40
   (WordCraft, GridCraft and TuraPPT all fail on one Windows 11 PC). The DX12 default (#16) fixed
-  AMD's `atio6axx.dll` crash only.
-- **Impact:** the app never opens for those users.
-- **Estimate:** 4–8 h (backend probing outside the process or a safe-mode fallback, a software
-  renderer path). Needs a tester with the hardware. **Beta blocker.**
+  AMD's `atio6axx.dll` crash only. Since 2026-12-18 a start leaves a marker until its graphics
+  are up (`apps/turappt/src/graphics_guard.rs`); the start after one that died there uses safe
+  graphics (Windows: DirectX 12 alone on WARP, its software adapter, so no Vulkan or OpenGL vendor
+  driver loads), and `--safe-graphics` or `TURAPPT_SAFE_GRAPHICS=1` asks for it outright.
+- **Impact:** an affected PC should crash once and then open, slower. Nobody has tried it on the
+  hardware, and a crash in the DirectX 12 adapter listing itself would still loop.
+- **Estimate:** 1–3 h with a tester who has the hardware. **Beta blocker** until confirmed.
 
 ### Soak memory budgets run in CI on Linux only
 - **Evidence:** `crates/engine/src/soak_tests.rs` runs seeded random command sequences over a
@@ -87,28 +82,11 @@ Detail in [file-format-parity.md](file-format-parity.md).
   repeat, bounce end and triggers). Losses these checks found are fixed: notes- and handout-master
   text, paragraph default run properties (`defRPr`, including a link), action sounds, a run's
   inner shadow, reflection and soft edge, a bevel preset with no kept `sp3d`, and text Mouse Over
-  actions. Still open: media options (#74) and a corpus of decks from
-  outside this repo.
+  actions. Still open: a corpus of decks from outside this repo.
 - **Impact:** the main reason to switch is "open my PowerPoint decks". Fidelity on real decks
   (corporate templates, SmartArt, `chartex` charts, embedded fonts, EMF) is still mostly unknown.
 - **Estimate:** 20–35 h: grow the owned corpus in `storytold/photocraft-corpus` style, add render checks, have the owner open outputs in PowerPoint, fix
   what breaks. **Beta blocker.**
-
-### Round trip loses media playback options (#74)
-- **Evidence:** issue #74 (filed 2026-10-10 by an automated reviewer) is open: media playback options aren't written back. Animation rewind (#77) is fixed (PR #83 merged). Comment threads left with #70: the writer now emits
-  the `p188` modern part next to the legacy one.
-- **Impact:** a deck opened and saved silently loses show behaviour.
-- **Estimate:** 2–4 h. **Beta blocker.**
-
-### SVG pictures: text and embedded images
-- **Evidence:** `crates/render/src/svg.rs` draws SVG and SVGZ through `third_party/craft-svg`
-  (usvg + resvg, with its preflight and memory limits). Insert Picture and Change Picture store an
-  SVG as PowerPoint does, a PNG drawing as the picture with the SVG beside it
-  (`PictureFill::svg`, `asvg:svgBlip` in .pptx). The tree is built without a font database, and
-  every `<image>` is refused (so a picture never reads files beside it).
-- **Impact:** text inside an SVG and pictures embedded in an SVG are missing from the drawing.
-- **Estimate:** 2–4 h (hand usvg the app's font database; vendor craft-svg's `tree` feature for
-  checked `data:` images).
 
 ### Macro-enabled variants aren't recognized
 - **Evidence:** `.pptx`, `.potx` and `.ppsx` open and save with their own main content types
@@ -158,11 +136,6 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Estimate:** 3–5 h.
 
 ## Features
-
-### Font weights beyond Regular, Bold and Italic (#69)
-- **Evidence:** #69; the font database maps a family to four faces.
-- **Impact:** Light, Medium and Semibold headings (common in modern templates) render wrong.
-- **Estimate:** 3–5 h. **Beta blocker.**
 
 ### Image paste fails on Windows (#1414)
 - **Evidence:** #53 is closed (PR #88 pastes an image-only clipboard as a picture); #1414 (Ctrl+V fails to paste external images on Windows) is open. From the egui 0.37 migration (#1350, v0.11.1) to 0.15.0 the desktop build left out eframe's `clipboard` feature, so egui simulated a clipboard inside the app and Ctrl+V never read the system clipboard on any platform. Fixed 2026-11-01, as is a browser's Copy Image on Linux, which pasted its link because Ctrl+V preferred any text over the picture. #1414 may have either cause: re-test on Windows.
@@ -373,6 +346,8 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Accounts (docs/accounts.md): optional sign-in to the Tura account server shared with TuraWord (`account.*`), Sign in or the initials in the title bar, File › Account, and Invites and users for administrators with each account's role and TuraWord/TuraPPT access; not a PowerPoint parity gap, so no entry is removed |
+| 2026-12-18 | minor | Closed #60 (`file.close` keeps unsaved changes unless told to discard them; the window asks from every path), #74 (Start Automatically written as PowerPoint's main-sequence Play effect and read back as the clip's setting), SVG `<text>` and embedded `data:` pictures, and #69 (the font list's faces set PowerPoint's typeface for them; PDF keeps variable-font instances). #40/#59 got a safe-graphics fallback after a start that died loading the driver, untried on that hardware |
 | 2026-12-18 | minor | PDF export and printing draw slides as vector graphics (the renderer records its drawing, `turappt_render::record_slide`, and the PDF writer replays it); effects that exist only as pixels are pictures. Removed the "PDF export rasterizes slide artwork" gap |
 | 2026-12-18 | minor | Organization policy (admin control, docs/admin-policy.md): locked Preferences settings, turned-off commands, organization templates in File › New and Home (`file.new {fromFile}`), name and logo on Home and in About; no accounts or usage reports, which need a server |
 | 2026-12-18 | minor | macOS menu bar: PowerPoint's ten menus and the app menu over the app's commands, Open Recent, the open presentations in Window; the gap keeps the gallery submenus and stops being a beta blocker |

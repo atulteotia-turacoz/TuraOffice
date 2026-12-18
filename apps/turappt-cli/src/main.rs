@@ -68,6 +68,8 @@ fn main() -> ExitCode {
         outln!("{page}");
         return ExitCode::SUCCESS;
     }
+    // `account.*` commands keep the sign-in in the system keychain, as the app does.
+    turappt_engine::account::use_keychain();
     craft::font_catalog::app::configure(craft::font_catalog::app::AppFonts {
         dirs: craft::font_catalog::office_font_dirs(&craft::font_catalog::FontEnv::from_process()),
         ..Default::default()

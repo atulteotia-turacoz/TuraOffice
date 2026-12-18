@@ -16,7 +16,7 @@ because it mostly follows from hardware use.
 | Picture export resolution | 2 px per point, tagged so the file is the slide's size | PNG `pHYs` and JPEG density, 144 dpi at the default 2 px per point | same | same | same |
 | High-DPI / Retina | yes | yes; editor slide rasters sit on the physical pixel grid (#184) | yes | yes | yes |
 | Wide gamut / HDR display | partly (P3 images) | no (sRGB) | no | no | no |
-| Startup on all GPUs | yes | yes | **no**: crashes in some Intel/AMD drivers (#40, #59) | not reported | n/a |
+| Startup on all GPUs | yes | yes | **partial**: crashes in some Intel/AMD drivers (#40, #59); the start after such a crash uses safe graphics (DirectX 12 on WARP), untried on that hardware | not reported | n/a |
 | Software fallback when no GPU | yes (WARP on Windows) | no | no | no | no |
 
 ## Media
@@ -64,7 +64,7 @@ alignment runs once per transition (#67), and the decoders run in software.
 | Presenter view on the right display, choose monitor, swap | 3–5 |
 | GPU slide rasterization (vello's GPU/hybrid path) | 12–20 |
 | Hardware video decode (copy FilmCraft's VideoToolbox / Media Foundation / VA-API paths) | 8–14 |
-| Windows GPU startup robustness: backend probing, software fallback (#40, #59) | 4–8 (counted under Stability) |
+| Windows GPU startup robustness: confirm the safe-graphics fallback on the affected PCs (#40, #59) | 1–3 (counted under Stability) |
 | Pen tilt, pinch zoom, trackpad gestures | 2–5 |
 | Benchmark suite (`cargo xtask bench`) and a first performance pass | 6–12 (Performance dimension) |
 | **Hardware total** | **~25–44** |
@@ -73,6 +73,7 @@ alignment runs once per transition (#67), and the decoders run in software.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | A start that dies while loading the GPU driver is followed by one on safe graphics (Windows: DirectX 12 on WARP); `--safe-graphics` asks for it (#40, #59, untried on that hardware) |
 | 2026-11-02 | minor | On Linux and the BSDs, Presenter View stays off when winit lists exactly one display: the presenter window covered the show and stalled it. If winit lists none, the setting is kept (#1156) |
 | 2026-10-14 | minor | PNG and JPEG slide export record 144 dpi at the default 2 pixels per point, so a Retina picture opens at the slide's size |
 | 2026-10-13 | trivial | Editor slide rasters sit on the physical pixel grid (#184) |

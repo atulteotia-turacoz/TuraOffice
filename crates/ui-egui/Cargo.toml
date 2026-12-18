@@ -20,6 +20,9 @@ turappt-render = { workspace = true }
 turappt-anim = { workspace = true }
 turappt-engine = { workspace = true }
 turappt-media = { workspace = true }
+# The account's types and checks (File › Account, the title bar); requests go through the engine.
+turappt-account = { workspace = true }
+zeroize = { workspace = true }
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 ttf-parser = "0.25"
 craft-i18n = { workspace = true }
@@ -36,6 +39,9 @@ craft = { workspace = true, features = ["update", "automation-agents", "control-
 craft-update = { workspace = true }
 
 [dev-dependencies]
+# A fake account server and per-thread account state for the window's account tests.
+turappt-account = { workspace = true, features = ["test-support"] }
+turappt-engine = { workspace = true, features = ["test-support"] }
 craft = { workspace = true, features = ["screen-testing"] }
 eframe = { workspace = true }
 skrifa = { workspace = true }

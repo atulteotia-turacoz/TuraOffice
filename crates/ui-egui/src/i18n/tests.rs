@@ -67,7 +67,7 @@ fn the_language_setting_is_auto_or_an_offered_code() {
     assert_eq!(UiState { language: "EN".into(), ..Default::default() }.sanitized().language, "en");
     // A code this build doesn't offer (German saved by a release, read by a build without the
     // catalogs) is kept, and the interface follows the system meanwhile.
-    for kept in ["fr", "PT-br", "zh_Hans"] {
+    for kept in ["ja", "KO", "zh_Hans"] {
         let ui = UiState { language: kept.into(), ..Default::default() }.sanitized();
         assert_eq!(ui.language, kept.to_ascii_lowercase());
         assert_eq!(Lang::from_pref(&ui.language), Lang::EN);
@@ -121,7 +121,10 @@ fn app_language_reports_and_changes_the_setting() {
     let v = app.run("app.language", json!({})).unwrap();
     assert_eq!((v["language"].as_str(), v["current"].as_str()), (Some(AUTO), Some("en")));
     let codes: Vec<&str> = v["available"].as_array().unwrap().iter().filter_map(|l| l["code"].as_str()).collect();
-    assert_eq!(codes, ["en", "de"]);
+    // German is the fixture; the other languages are offered when their catalogs are embedded.
+    let embedded = |c: &str| CRAFT_I18N.iter().any(|(code, ..)| *code == c);
+    let want: Vec<&str> = LANGUAGES.iter().copied().filter(|c| *c == "en" || *c == "de" || embedded(c)).collect();
+    assert_eq!(codes, want);
     let v = app.run("app.language", json!({"language": "DE"})).unwrap();
     assert_eq!((v["language"].as_str(), v["current"].as_str()), (Some("de"), Some("de")));
     assert_eq!(app.ui.language, "de");

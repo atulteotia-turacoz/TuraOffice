@@ -58,6 +58,7 @@ pub mod thumb_source;
 pub mod toast;
 pub mod uifonts;
 
+mod account_ui;
 mod app;
 mod icon_sheet;
 mod menubar;
@@ -263,6 +264,8 @@ pub struct SlideApp {
     /// The organization policy ([`SlideApp::set_policy`]): locked settings, turned-off commands,
     /// the organization's templates, name and logo.
     pub(crate) policy: policy::Policy,
+    /// The account's window side ([`account_ui`]): requests on a thread, File › Account's drafts.
+    pub(crate) account: account_ui::AccountUi,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.
@@ -281,6 +284,8 @@ pub struct SlideApp {
     left: bool,
 }
 
+#[cfg(test)]
+mod account_tests;
 #[cfg(test)]
 mod animpane_tests;
 #[cfg(test)]

@@ -63,8 +63,46 @@ fn typeface_param(p: &Value, key: &str) -> Result<Option<String>> {
     Ok(Some(t.to_string()))
 }
 
+/// The typeface, bold and italic that pick `style` of `family`, as PowerPoint writes them: the
+/// family's Regular, Bold and Italic faces are the family with Bold and Italic set or not; any other
+/// face is a family of its own named by its weight and width (`Montserrat` `Light Italic` →
+/// `Montserrat Light`, italic), the Windows name documents use (`Segoe UI Semibold`, `Arial Black`).
+pub(crate) fn typeface_for_style(family: &str, style: &str) -> (String, bool, bool) {
+    let mut italic = false;
+    let mut words: Vec<&str> = Vec::new();
+    for w in style.split_whitespace() {
+        match w.to_ascii_lowercase().as_str() {
+            "italic" | "oblique" | "it" => italic = true,
+            "regular" | "normal" | "roman" | "book" | "plain" => {}
+            _ => words.push(w),
+        }
+    }
+    match words.as_slice() {
+        [] => (family.to_string(), false, italic),
+        [w] if w.eq_ignore_ascii_case("bold") => (family.to_string(), true, italic),
+        _ => (format!("{family} {}", words.join(" ")), false, italic),
+    }
+}
+
 pub(super) fn font(s: &mut Session, p: &Value) -> Result<Value> {
     let f = typeface_param(p, "family")?.ok_or_else(|| bad("format.font", "missing `family`"))?;
+    // A face of the family (the font list's styles, #69): its typeface, bold and italic.
+    if let Some(style) = typeface_param(p, "style")? {
+        let (typeface, bold, italic) = typeface_for_style(&f, &style);
+        let ea = typeface_param(p, "eastAsia")?;
+        let cs = typeface_param(p, "complexScript")?;
+        return format_run(s, &move |r| {
+            r.font = Some(typeface.clone());
+            r.bold = Some(bold);
+            r.italic = Some(italic);
+            if let Some(v) = &ea {
+                r.font_ea = Some(v.clone());
+            }
+            if let Some(v) = &cs {
+                r.font_cs = Some(v.clone());
+            }
+        });
+    }
     // A run carries a typeface per script (ECMA-376 §21.1.2.3): `a:latin`, `a:ea` and `a:cs`.
     // Setting only the Latin one leaves a CJK run drawing -- and saving -- in whatever `a:ea`
     // named before, so the two are settable (#786). Left out, they keep their value, which is

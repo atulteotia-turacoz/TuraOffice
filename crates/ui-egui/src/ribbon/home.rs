@@ -156,7 +156,9 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
                 .enabled(commands::resolve(ui.ctx(), "format.font").enabled)
                 .show(ui);
             if let Some(family) = picked.host_picked.as_ref().or(picked.picked.as_ref()).or_else(|| picked.edit.events.committed()) {
-                let _ = app.run("format.font", json!({"family": family}));
+                // A face from a family's styles (Light, Semibold…) picks that face (#69).
+                let style = picked.picked.as_ref().and(picked.picked_style.as_ref());
+                let _ = app.run("format.font", json!({"family": family, "style": style}));
             }
             // Actions have their own index: action 0 is Rescan even with two theme faces and many families.
             if picked.action == Some(0) {

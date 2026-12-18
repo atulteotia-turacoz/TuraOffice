@@ -644,12 +644,19 @@ fn raster_scale(box_width: f64, slide: (f64, f64), dpi: f64) -> f64 {
     if pixels > MAX_RASTER_PIXELS { scale * (MAX_RASTER_PIXELS / pixels).sqrt() } else { scale }
 }
 
+/// A variable font's instance (Montserrat Light is the variable Montserrat at weight 300): its
+/// axis settings, so PDF text uses that face and not the font's default one (#69). `None` for a
+/// static font.
+fn face_variations(face: &turappt_fonts::FontFace) -> Option<&[([u8; 4], f32)]> {
+    (face.is_variable() && !face.coords.is_empty()).then_some(face.coords.as_slice())
+}
+
 impl Exporter<'_> {
     fn font(&mut self, face: &turappt_fonts::FontFace) -> Result<Font> {
         if let Some(font) = self.fonts.get(&face.id()) {
             return Ok(font.clone());
         }
-        let font = write::font(face.data(), face.index(), None)?;
+        let font = write::font(face.data(), face.index(), face_variations(face))?;
         self.fonts.insert(face.id(), font.clone());
         Ok(font)
     }

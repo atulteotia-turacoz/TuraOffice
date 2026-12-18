@@ -979,3 +979,22 @@ fn a_shadow_is_a_small_picture_and_the_shape_stays_vector() {
     let grey = export(&p, &PdfOptions { grayscale: true, ..o }).expect("export");
     assert_eq!(page_images(grey)[0].len(), 1);
 }
+
+/// #69: text in a variable font's named instance (Montserrat Light) went into the PDF as the font's
+/// default instance, a different weight.
+#[test]
+fn a_variable_instance_keeps_its_axis_settings_in_the_pdf() {
+    let db = FontDb::global();
+    let light = db.face("Montserrat", "Light");
+    if light.family != "Montserrat" {
+        return; // built without craft-fonts
+    }
+    assert!(light.is_variable(), "the bundled Montserrat is a variable font");
+    let coords = super::face_variations(&light).expect("an instance's axis settings");
+    assert!(coords.iter().any(|(tag, v)| tag == b"wght" && (*v - 300.0).abs() < 1.0), "{coords:?}");
+    assert!(craft_pdf::write::font(light.data(), light.index(), Some(coords)).is_ok());
+    let inter = db.face("Inter", "Regular");
+    if !inter.is_variable() {
+        assert!(super::face_variations(&inter).is_none(), "a static face has no axis settings");
+    }
+}

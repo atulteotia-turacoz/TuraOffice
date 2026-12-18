@@ -204,6 +204,7 @@ impl SlideApp {
             show_restore: None,
             menu_bar: None,
             policy: crate::policy::Policy::none(),
+            account: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -274,6 +275,8 @@ impl SlideApp {
         for problem in &policy.problems {
             log::warn!("organization policy: {problem}");
         }
+        let locked = policy.settings.get("accountServer").and_then(|v| v.as_str()).map(str::to_string);
+        turappt_engine::account::lock_server(locked);
         self.policy = policy;
     }
 
@@ -485,6 +488,7 @@ impl SlideApp {
         }
         let started = craft::platform::clock::monotonic_ms();
         self.media.sync_video_textures(&ctx);
+        crate::account_ui::tick(self, &ctx);
         self.sync_backstage();
         self.keyboard(&ctx);
         self.sync_backstage();

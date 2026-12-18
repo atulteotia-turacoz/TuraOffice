@@ -1,4 +1,4 @@
-# Deutsch (de) interface catalog for DeckCraft.
+# Deutsch (de) interface catalog for TuraPPT.
 # Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
 #   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
 #            word is a label that tells apart two meanings of the same English.
@@ -24,7 +24,7 @@
 	3-D	3D
 	3-D Format	3D-Format
 	3-D Rotation	3D-Drehung
-	About DeckCraft	Über DeckCraft
+	About TuraPPT	Über TuraPPT
 	Accept	Annehmen
 	Accept Revision	Änderung annehmen
 	Accept\nAll	Alle\nannehmen
@@ -164,9 +164,9 @@
 	Date & Time	Datum & Uhrzeit
 	Date &\nTime	Datum &\nUhrzeit
 	Date and time	Datum und Uhrzeit
-	DeckCraft has no accounts: there is nothing to sign in to, and your presentations stay on your device.	DeckCraft hat keine Konten: Es gibt nichts, wofür Sie sich anmelden müssten, und Ihre Präsentationen bleiben auf Ihrem Gerät.
-	DeckCraft prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	DeckCraft druckt über eine PDF-Datei: Sie wird heruntergeladen und kann aus Ihrem Browser oder PDF-Viewer gedruckt werden.
-	DeckCraft prints through a PDF: it opens in your PDF viewer, where you choose the printer.	DeckCraft druckt über eine PDF-Datei: Sie öffnet sich in Ihrem PDF-Viewer, dort wählen Sie den Drucker.
+	TuraPPT has no accounts: there is nothing to sign in to, and your presentations stay on your device.	TuraPPT hat keine Konten: Es gibt nichts, wofür Sie sich anmelden müssten, und Ihre Präsentationen bleiben auf Ihrem Gerät.
+	TuraPPT prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	TuraPPT druckt über eine PDF-Datei: Sie wird heruntergeladen und kann aus Ihrem Browser oder PDF-Viewer gedruckt werden.
+	TuraPPT prints through a PDF: it opens in your PDF viewer, where you choose the printer.	TuraPPT druckt über eine PDF-Datei: Sie öffnet sich in Ihrem PDF-Viewer, dort wählen Sie den Drucker.
 	Decrease List Level	Listenebene verringern
 	Decrease {label}	{label} verringern
 	Default tab stops (in):	Standardtabstopps (Zoll):
@@ -342,7 +342,7 @@
 	Merge Shapes	Formen zusammenführen
 	Merge\nCells	Zellen\nverbinden
 	Merge\nShapes	Formen\nzusammenführen
-	MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors	MIT OR Apache-2.0 · © 2026 ArtCraft Team und die Mitwirkenden an DeckCraft
+	MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors · TuraPPT changes © 2026 Turacoz	MIT OR Apache-2.0 · © 2026 ArtCraft Team und die Mitwirkenden an DeckCraft · TuraPPT-Änderungen © 2026 Turacoz
 	Month names and AM/PM are listed for English. Other languages list the numeric date and 24-hour time.	Monatsnamen und AM/PM werden für Englisch aufgeführt. Andere Sprachen zeigen das Datum als Zahl und die Uhrzeit im 24-Stunden-Format.
 	More Brightness	Mehr Helligkeit
 	More Colors… #	Weitere Farben… #
@@ -692,7 +692,6 @@
 	Swap Displays	Bildschirme tauschen
 	Slide show monitor	Bildschirm für die Bildschirmpräsentation
 # TuraPPT: the macOS menu bar.
-	About TuraPPT	Über TuraPPT
 	Action…	Aktion…
 	Align Bottom	Unten ausrichten
 	Align Center	Horizontal zentrieren
@@ -754,3 +753,96 @@
 	{organization} templates	Vorlagen von {organization}
 	Managed by {organization}	Verwaltet von {organization}
 	Organization Policy	Organisationsrichtlinie
+	Administrator	Administrator
+	Superadmin	Superadmin
+	none	keine
+	Signed out	Abgemeldet
+	Signed in as {name}	Angemeldet als {name}
+	Sign in	Anmelden
+	Sign in to your TuraPPT account	Bei Ihrem TuraPPT-Konto anmelden
+	Account settings…	Kontoeinstellungen…
+	Sign out	Abmelden
+	Signed in	Angemeldet
+	Change password	Passwort ändern
+	Invites and users	Einladungen und Benutzer
+	Create an invite	Einladung erstellen
+	Invites	Einladungen
+	Users	Benutzer
+	Accounts aren't available in the browser.	Konten sind im Browser nicht verfügbar.
+	Fix the account server address in Preferences.	Korrigieren Sie die Adresse des Kontoservers in den Einstellungen.
+	You are not signed in. TuraPPT works fully without an account.	Sie sind nicht angemeldet. TuraPPT funktioniert auch ohne Konto vollständig.
+	New accounts on this server need an invite code from its administrator.	Neue Konten auf diesem Server brauchen einen Einladungscode von seinem Administrator.
+	This account server isn't accepting new accounts. Ask its administrator.	Dieser Kontoserver nimmt keine neuen Konten an. Wenden Sie sich an seinen Administrator.
+	Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.	Beim Abmelden endet diese Sitzung auf dem Server und wird auf diesem Computer vergessen. Ihre Präsentationen bleiben unverändert.
+	New accounts on this server may need an invite code. Make one for each person, or one for several, and send it to them.	Neue Konten auf diesem Server brauchen eventuell einen Einladungscode. Erstellen Sie einen für jede Person oder einen für mehrere und senden Sie ihn ihnen.
+	This code won't be shown again. Copy it now and send it to the person you're inviting.	Dieser Code wird nicht noch einmal angezeigt. Kopieren Sie ihn jetzt und senden Sie ihn der eingeladenen Person.
+	Loading the invites…	Einladungen werden geladen…
+	No invites yet.	Noch keine Einladungen.
+	Loading the users…	Benutzer werden geladen…
+	Account server: {server}	Kontoserver: {server}
+	Waiting for the account server…	Warten auf den Kontoserver…
+	Create account	Konto erstellen
+	Account action	Kontoaktion
+	Email	E-Mail
+	Confirm password	Passwort bestätigen
+	Invite code	Einladungscode
+	Creating account…	Konto wird erstellt…
+	Signing in…	Anmeldung läuft…
+	Enter your password.	Geben Sie Ihr Passwort ein.
+	Enter the invite code you were sent.	Geben Sie den Einladungscode ein, den Sie erhalten haben.
+	Role: {role}	Rolle: {role}
+	Apps: {apps}	Apps: {apps}
+	Save name	Namen speichern
+	Current password	Aktuelles Passwort
+	New password	Neues Passwort
+	Confirm new password	Neues Passwort bestätigen
+	Invite created. Copy the code now: it won't be shown again.	Einladung erstellt. Kopieren Sie den Code jetzt: Er wird nicht noch einmal angezeigt.
+	Invite revoked	Einladung widerrufen
+	Account disabled and signed out	Konto deaktiviert und abgemeldet
+	Account enabled	Konto aktiviert
+	Apps changed	Apps geändert
+	Role changed	Rolle geändert
+	Used up	Aufgebraucht
+	Expired	Abgelaufen
+	Revoked	Widerrufen
+	Uses	Verwendungen
+	Expires after (days)	Läuft ab nach (Tagen)
+	never	nie
+	Who the invite is for	Für wen die Einladung ist
+	Create invite	Einladung erstellen
+	Uses must be a whole number from 1 to 1000.	Verwendungen müssen eine ganze Zahl von 1 bis 1000 sein.
+	Expires after must be a whole number of days from 1 to 365, or empty.	„Läuft ab nach“ muss eine ganze Zahl von Tagen von 1 bis 365 oder leer sein.
+	New invite code: {code}	Neuer Einladungscode: {code}
+	Copy code	Code kopieren
+	Invite code copied	Einladungscode kopiert
+	(no label)	(ohne Bezeichnung)
+	never expires	läuft nie ab
+	expires {date}	läuft am {date} ab
+	Invite {id}: {label}, {uses} of {max} used, {expires}, {status}	Einladung {id}: {label}, {uses} von {max} verwendet, {expires}, {status}
+	Revoke	Widerrufen
+	Refresh lists	Listen aktualisieren
+	disabled	deaktiviert
+	active	aktiv
+	{name} ({email}), {state}, since {date}	{name} ({email}), {state}, seit {date}
+	(you)	(Sie)
+	Role of {name}	Rolle von {name}
+	{app} for {name}	{app} für {name}
+	Disable	Deaktivieren
+	Can't reach the account server. Check the address and your connection, and try again.	Der Kontoserver ist nicht erreichbar. Prüfen Sie die Adresse und Ihre Verbindung und versuchen Sie es erneut.
+	The account server didn't answer in time. Try again later.	Der Kontoserver hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.
+	The email or password is wrong.	Die E-Mail-Adresse oder das Passwort ist falsch.
+	The invite code isn't valid. Check it, or ask for a new one.	Der Einladungscode ist ungültig. Prüfen Sie ihn oder fordern Sie einen neuen an.
+	Your account can't use TuraPPT. Ask an administrator.	Ihr Konto kann TuraPPT nicht verwenden. Wenden Sie sich an einen Administrator.
+	You are not signed in, or the session has ended. Sign in again.	Sie sind nicht angemeldet oder die Sitzung ist abgelaufen. Melden Sie sich erneut an.
+	Enter a valid email address.	Geben Sie eine gültige E-Mail-Adresse ein.
+	The password must be at least 8 characters.	Das Passwort muss mindestens 8 Zeichen lang sein.
+	Enter a display name.	Geben Sie einen Anzeigenamen ein.
+	The display name is too long.	Der Anzeigename ist zu lang.
+	The server address must start with https://	Die Serveradresse muss mit https:// beginnen
+	Enter a server address like https://accounts.example.com	Geben Sie eine Serveradresse wie https://accounts.example.com ein
+	Use https:// for an account server on another computer; plain http:// is only for this computer.	Verwenden Sie https:// für einen Kontoserver auf einem anderen Computer; einfaches http:// gilt nur für diesen Computer.
+	Signed out on this computer. The account server couldn't be told, so the session there ends on its own.	Auf diesem Computer abgemeldet. Der Kontoserver konnte nicht benachrichtigt werden; die Sitzung dort endet von selbst.
+	Your password is changed. Your other sessions are signed out.	Ihr Passwort wurde geändert. Ihre anderen Sitzungen wurden abgemeldet.
+	You are signed in for this session only: the keychain couldn't keep the sign-in.	Sie sind nur für diese Sitzung angemeldet: Der Schlüsselbund konnte die Anmeldung nicht speichern.
+	Account server	Kontoserver
+	https://, or http:// for this computer only. Empty: the server on this computer.	https://, oder http:// nur für diesen Computer. Leer: der Server auf diesem Computer.

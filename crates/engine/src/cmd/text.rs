@@ -366,6 +366,50 @@ mod font_script_tests {
         assert_eq!(typefaces(&mut s), vec![(Some("Comic Neue".into()), Some("Noto Sans CJK SC".into()), Some("Noto Sans Arabic".into()))]);
     }
 
+    /// #69: a face beyond Regular, Bold and Italic picked from the font list (`style`) becomes the
+    /// typeface PowerPoint writes for it, which reaches the file and draws with that face.
+    #[test]
+    fn format_font_picks_a_face_of_the_family() {
+        use crate::cmd::format::typeface_for_style as t;
+        assert_eq!(t("Montserrat", "Light"), ("Montserrat Light".into(), false, false));
+        assert_eq!(t("Montserrat", "SemiBold Italic"), ("Montserrat SemiBold".into(), false, true));
+        assert_eq!(t("Inter", "Bold Italic"), ("Inter".into(), true, true));
+        assert_eq!(t("Inter", "Regular"), ("Inter".into(), false, false));
+        assert_eq!(t("Inter", "Italic"), ("Inter".into(), false, true));
+        assert_eq!(t("Arial", "Black"), ("Arial Black".into(), false, false));
+
+        let mut s = Session::with_new();
+        s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        s.execute("insert.textBox", &json!({"rect": [10, 10, 300, 50], "text": "Hello"})).unwrap();
+        s.execute("text.exit", &json!({})).unwrap();
+        s.execute("format.bold", &json!({"on": true})).unwrap();
+        s.execute("format.font", &json!({"family": "Montserrat", "style": "Medium Italic"})).unwrap();
+        let props = |s: &mut Session| {
+            let d = s.doc().unwrap();
+            let r = d
+                .doc
+                .slides
+                .iter()
+                .flat_map(|sl| sl.shapes.iter())
+                .filter_map(|sh| sh.text.as_ref())
+                .flat_map(|t| t.paragraphs.iter())
+                .flat_map(|p| p.runs.iter())
+                .next()
+                .unwrap()
+                .props
+                .clone();
+            (r.font, r.bold, r.italic)
+        };
+        assert_eq!(props(&mut s), (Some("Montserrat Medium".into()), Some(false), Some(true)));
+        let face = turappt_fonts::FontDb::global().document_face("Montserrat Medium", "Italic");
+        if face.family == "Montserrat" {
+            assert_eq!((face.weight, face.italic), (500.0, true), "drawn with the Medium Italic face");
+        }
+        let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "pptx").unwrap();
+        s.execute("file.openBytes", &json!({"name": "f.pptx", "data": crate::cmd::base64_encode(&bytes)})).unwrap();
+        assert_eq!(props(&mut s), (Some("Montserrat Medium".into()), Some(false), Some(true)), "kept through a save");
+    }
+
     #[test]
     fn format_font_rejects_an_unusable_typeface_name() {
         let mut s = Session::with_new();

@@ -1,6 +1,6 @@
 # Rules for agents in TuraPPT
 
-1. One branch: `main`, at github.com/atulteotia-turacoz/TuraPPT. Commit only when asked.
+1. One branch: `turappt`, at github.com/atulteotia-turacoz/turaword (beside TuraWord's branches). Commit only when asked.
 2. Rust only for app code; no Tauri, Electron or webview. `unsafe` is forbidden.
 3. Engine state changes only through registered commands (`crates/engine/src/cmd/*`), so the CLI
    and MCP can do everything a panel does. Colours, sizes and fonts come from theme tokens.
@@ -18,7 +18,7 @@
 
 TuraPPT is a pure-Rust presentation application (PowerPoint parity target) for macOS, Windows, Linux, FreeBSD and the web (WASM). Internal fork of DeckCraft, maintained by Turacoz; no upstream repositories are needed to build.
 
-- Layout (crates in `crates/`, by layer; `cargo xtask layers` checks it): L0 `geom`, `color`; L1 `model`, `fonts`; L2 `text`, `media`, `anim`, `format` (.turappt); L3 `render` (vello_cpu), `pptx`, `ppt` (97-2003 import); L4 `pdf` (export); L5 `engine` (session, history, commands, tools, keys); L6 `ui-egui`, `mcp` (nothing below L6 depends on egui, eframe, winit or rfd). Apps in `apps/`: `turappt` (desktop), `turappt-cli`, `turappt-web`. Preset shape geometry comes from `third_party/craft-drawingml`.
+- Layout (crates in `crates/`, by layer; `cargo xtask layers` checks it): L0 `geom`, `color`; L1 `model`, `fonts`; standalone `account` (the Tura account server's client); L2 `text`, `media`, `anim`, `format` (.turappt); L3 `render` (vello_cpu), `pptx`, `ppt` (97-2003 import); L4 `pdf` (export); L5 `engine` (session, history, commands, tools, keys); L6 `ui-egui`, `mcp` (nothing below L6 depends on egui, eframe, winit or rfd). Apps in `apps/`: `turappt` (desktop), `turappt-cli`, `turappt-web`. Preset shape geometry comes from `third_party/craft-drawingml`.
 - Commands: each is a file under `crates/engine/src/cmd/*` with id, label, menu place, shortcut, params doc, `enabled` and `run`. Pointer gestures go through `Session::pointer`, keys through `Session::key`.
 - Panic guard: `Session::execute` runs every command inside `crates/engine/src/guard.rs`.
 - Checks for the crates you changed: `cargo fmt --check` (not `--all`, which would also reformat `third_party/`), `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo test -p <crate>` (or `cargo nextest run -p <crate>`), `cargo xtask wasm`, `cargo xtask assets` when assets change. `cargo xtask ci` runs all of them plus the layering check for the whole workspace.

@@ -200,3 +200,117 @@ fn media_only_slide_exports_and_round_trips_video_and_audio_timing_nodes() {
     assert!(!deferred_cmd_play[0].autoplay, "command-based Play under onClick ancestor is not autoplay");
     assert!(!deferred_cmd_play[1].autoplay, "command-based Play under onEnd ancestor is not autoplay");
 }
+
+fn slide1_xml(bytes: &[u8]) -> String {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).expect("zip");
+    let mut f = z.by_name("ppt/slides/slide1.xml").expect("slide");
+    let mut s = String::new();
+    f.read_to_string(&mut s).expect("read");
+    s
+}
+
+fn named_clip(p: &turappt_model::Presentation, name: &str) -> MediaClip {
+    let mut out = None;
+    turappt_model::walk(&p.slides[0].shapes, &mut |s, _| {
+        if s.name == name
+            && let ShapeKind::Media(m) = &s.kind
+        {
+            out = Some(m.clone());
+        }
+    });
+    out.unwrap_or_else(|| panic!("no clip {name}"))
+}
+
+/// #74: every playback option survives two saves, including a clip inside a group and a slide
+/// with its own click effects; "Start: Automatically" is written as PowerPoint writes it, a Play
+/// effect opening the main sequence, and comes back as the clip's setting, not as an extra effect.
+#[test]
+fn playback_options_survive_saves_in_powerpoints_form() {
+    use turappt_model::anim::{AnimClass, Animation};
+    let mut p = defaults::new_presentation(None);
+    let video = p.add_media("clip.mp4", "video/mp4", b"video".to_vec()).expect("media");
+    let audio = p.add_media("clip.m4a", "audio/mp4", b"audio".to_vec()).expect("media");
+    let film = MediaClip {
+        media: video,
+        video: true,
+        autoplay: true,
+        volume: 0.6,
+        hide_while_not_playing: true,
+        loop_play: true,
+        rewind: true,
+        play_across_slides: true,
+        full_screen: true,
+        trim_start_ms: 300,
+        trim_end_ms: 4000,
+        fade_in_ms: 250,
+        fade_out_ms: 500,
+        bookmarks: vec![("Chorus".into(), 1000)],
+        ..Default::default()
+    };
+    let sound = MediaClip {
+        media: audio,
+        autoplay: true,
+        volume: 0.3,
+        hide_while_not_playing: true,
+        loop_play: true,
+        play_across_slides: true,
+        ..Default::default()
+    };
+    let quiet = MediaClip { media: audio, volume: 0.0, rewind: true, ..Default::default() };
+    let ids: Vec<ShapeId> = (0..5).map(|_| ShapeId(p.alloc_id().expect("id"))).collect();
+    let at = |x| Some(Xfrm::new(x, 40.0, 100.0, 80.0));
+    let s0 = Arc::make_mut(&mut p.slides[0]);
+    s0.shapes.push(turappt_model::Shape {
+        id: ids[0],
+        name: "Film".into(),
+        xfrm: at(20.0),
+        kind: ShapeKind::Media(film.clone()),
+        ..Default::default()
+    });
+    s0.shapes.push(turappt_model::Shape {
+        id: ids[1],
+        name: "Sound".into(),
+        xfrm: at(140.0),
+        kind: ShapeKind::Media(sound.clone()),
+        ..Default::default()
+    });
+    s0.shapes.push(turappt_model::Shape { id: ids[2], name: "Box".into(), xfrm: at(260.0), ..Default::default() });
+    let inner =
+        turappt_model::Shape { id: ids[4], name: "Grouped".into(), xfrm: at(380.0), kind: ShapeKind::Media(quiet.clone()), ..Default::default() };
+    s0.shapes.push(turappt_model::Shape {
+        id: ids[3],
+        name: "Group".into(),
+        xfrm: at(380.0),
+        kind: ShapeKind::Group { children: vec![inner], child: Xfrm::new(380.0, 40.0, 100.0, 80.0) },
+        ..Default::default()
+    });
+    s0.animations = vec![
+        Animation { shape: ids[2], effect: "fade".into(), duration_ms: 500, ..Default::default() },
+        Animation { shape: ids[2], class: AnimClass::Emphasis, effect: "pulse".into(), duration_ms: 400, ..Default::default() },
+    ];
+    let effects = |a: &[Animation]| a.iter().map(|a| (a.shape, a.class, a.effect.clone(), a.start)).collect::<Vec<_>>();
+    let anims = effects(&s0.animations);
+
+    let bytes = turappt_pptx::export(&p).expect("export");
+    let xml = slide1_xml(&bytes);
+    let main_seq = &xml[xml.find(r#"nodeType="mainSeq""#).expect("main sequence")..xml.find("</p:seq>").expect("end of sequence")];
+    let first_click = main_seq.find("clickEffect").expect("click effect");
+    for spid in [ids[0].0, ids[1].0] {
+        let play = main_seq.find(&format!(r#"<p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr></p:cmd>"#)).expect("a Play effect");
+        assert!(play < first_click, "Play opens the main sequence, before the first click");
+    }
+    assert_eq!(main_seq.matches(r#"cmd="playFrom(0.0)""#).count(), 2);
+    assert!(!main_seq.contains(&format!(r#"<p:spTgt spid="{}"/></p:tgtEl></p:cBhvr></p:cmd>"#, ids[4].0)), "the grouped clip starts on click");
+    let nodes = &xml[xml.find("<p:cMediaNode").expect("media node")..];
+    assert!(!nodes.contains(r#"<p:cond delay="0"/>"#), "media nodes wait, as PowerPoint writes them");
+
+    let mut q = turappt_pptx::import(&bytes).expect("import");
+    for _ in 0..2 {
+        assert_eq!(effects(&q.slides[0].animations), anims, "Start: Automatically stays the clip's setting, not an effect");
+        for (name, want) in [("Film", &film), ("Sound", &sound), ("Grouped", &quiet)] {
+            let got = named_clip(&q, name);
+            assert_eq!(MediaClip { media: want.media, poster: want.poster, ..got }, *want, "{name}");
+        }
+        q = turappt_pptx::import(&turappt_pptx::export(&q).expect("export")).expect("import");
+    }
+}

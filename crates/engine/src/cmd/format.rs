@@ -23,6 +23,8 @@ mod ruler;
 mod text_effects;
 
 pub use font::SIZES;
+#[cfg(test)]
+pub(crate) use font::typeface_for_style;
 use font::{
     bold, caps, clear, color, font, font_dialog, grow, highlight, italic, language, language_all, shrink, size, spacing, strike, subscript,
     superscript, text_transparency, underline,
@@ -70,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Font",
             ["Home", "Font"],
             None,
-            "{family, eastAsia?: family, complexScript?: family} — `family` is the Latin typeface (`a:latin`); the other two set the East Asian (`a:ea`) and complex-script (`a:cs`) typefaces, which are left alone when not given",
+            "{family, style?: face, eastAsia?: family, complexScript?: family} — `family` is the Latin typeface (`a:latin`); `style` picks one of its faces (`Light`, `Semibold Italic`, `Black`…): Regular, Bold and Italic set Bold and Italic, any other face becomes the typeface `family style` as PowerPoint writes it (`Montserrat Light`); the other two set the East Asian (`a:ea`) and complex-script (`a:cs`) typefaces, which are left alone when not given",
             has_text_or_shapes,
             font
         ),

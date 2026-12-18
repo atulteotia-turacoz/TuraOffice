@@ -16,6 +16,7 @@ pub use craft_pptx::MAX_TAG_BYTES;
 /// 3-D settings) instead of scanning strings.
 pub use xml::{Doc as XmlDoc, El as XmlEl, parse as parse_xml};
 
+use turappt_model::anim::{AnimClass, AnimStart};
 use turappt_model::{Presentation, Shape, ShapeKind, defaults};
 
 #[derive(Debug, thiserror::Error)]
@@ -267,7 +268,11 @@ fn collect_media_plays<'a>(e: &'a craft_xml::El, at: MediaPlayAt, out: &mut Vec<
     }
 }
 
-fn apply_media_timing(timing: &craft_xml::El, shapes: &mut [Shape]) {
+/// Copies the timing tree's media settings onto the slide's clips. Returns the shapes whose clip
+/// starts automatically because a Play effect opens the main sequence (PowerPoint's "Start:
+/// Automatically"), so the caller can fold that effect into the clip's setting.
+fn apply_media_timing(timing: &craft_xml::El, shapes: &mut [Shape]) -> Vec<u32> {
+    let mut auto_started = Vec::new();
     let mut nodes = Vec::new();
     collect_media_nodes(timing, false, &mut nodes, 0);
     for (node, deferred) in nodes {
@@ -315,9 +320,72 @@ fn apply_media_timing(timing: &craft_xml::El, shapes: &mut [Shape]) {
                 && let Some(ShapeKind::Media(clip)) = turappt_model::find_shape_mut(shapes, turappt_model::ShapeId(spid)).map(|s| &mut s.kind)
             {
                 clip.autoplay = true;
+                auto_started.push(spid);
             }
         }
     }
+    auto_started
+}
+
+fn is_auto_play_effect(a: &turappt_model::anim::Animation, shape: turappt_model::ShapeId) -> bool {
+    a.shape == shape && a.class == AnimClass::Media && a.effect == "play" && a.delay_ms == 0 && a.trigger.is_none() && a.paragraph.is_none()
+}
+
+/// The effects that run when the slide opens: the main sequence before its first click.
+fn leading_auto_effects(animations: &[turappt_model::anim::Animation]) -> std::ops::Range<usize> {
+    let end = animations.iter().position(|a| a.trigger.is_none() && a.start == AnimStart::OnClick).unwrap_or(animations.len());
+    0..end
+}
+
+/// Drop the automatic Play effects that a clip's "Start: Automatically" setting now stands for:
+/// export writes them back from the setting (see [`with_autoplay_effects`]), so the Animation
+/// Pane and the Playback tab can't disagree.
+fn fold_auto_play_effects(slide: &mut turappt_model::Slide, spids: &[u32]) {
+    for &spid in spids {
+        let lead = leading_auto_effects(&slide.animations);
+        if let Some(i) = lead.clone().find(|&i| is_auto_play_effect(&slide.animations[i], turappt_model::ShapeId(spid))) {
+            slide.animations.remove(i);
+        }
+    }
+}
+
+/// PowerPoint keeps "Start: Automatically" as a Play effect opening the main sequence; it ignores
+/// a start condition on the media node itself. A clip set to start automatically gets that effect
+/// unless the slide already opens with one.
+fn with_autoplay_effects(p: &Presentation) -> std::borrow::Cow<'_, Presentation> {
+    let missing = |s: &turappt_model::Slide| {
+        let mut out = Vec::new();
+        turappt_model::walk(&s.shapes, &mut |sh, _| {
+            if let ShapeKind::Media(clip) = &sh.kind
+                && clip.autoplay
+                && !s.animations[leading_auto_effects(&s.animations)].iter().any(|a| is_auto_play_effect(a, sh.id))
+            {
+                out.push(sh.id);
+            }
+        });
+        out
+    };
+    if p.slides.iter().all(|s| missing(s).is_empty()) {
+        return std::borrow::Cow::Borrowed(p);
+    }
+    let mut q = p.clone();
+    for slide in &mut q.slides {
+        let ids = missing(slide);
+        if ids.is_empty() {
+            continue;
+        }
+        let s = std::sync::Arc::make_mut(slide);
+        let plays = ids.into_iter().map(|shape| turappt_model::anim::Animation {
+            shape,
+            class: AnimClass::Media,
+            effect: "play".into(),
+            start: AnimStart::WithPrevious,
+            duration_ms: 0,
+            ..Default::default()
+        });
+        s.animations.splice(0..0, plays);
+    }
+    std::borrow::Cow::Owned(q)
 }
 
 fn has_media_shapes(shapes: &[Shape]) -> bool {
@@ -537,7 +605,9 @@ fn post_import_timing(bytes: &[u8], pres: &mut Presentation) {
         let Some(slide_arc) = pres.slides.get_mut(i) else { break };
         let Some(timing) = se.child(craft_xml::Local("timing")) else { continue };
         if need_media && has_media_shapes(&slide_arc.shapes) {
-            apply_media_timing(timing, &mut std::sync::Arc::make_mut(slide_arc).shapes);
+            let slide = std::sync::Arc::make_mut(slide_arc);
+            let auto_started = apply_media_timing(timing, &mut slide.shapes);
+            fold_auto_play_effects(slide, &auto_started);
         }
         if need_builds {
             let mut info = SlideTimingInfo::default();
@@ -789,7 +859,9 @@ fn write_media_node(w: &mut craft_xml::Writer, id: &mut u32, spid: u32, clip: &t
     }
     ctn.open();
     w.open("p:stCondLst", &[]);
-    w.tag("p:cond").attr("delay", if clip.autoplay { "0" } else { "indefinite" }).empty();
+    // PowerPoint's own form: the node waits; "Start: Automatically" is the Play effect that
+    // [`with_autoplay_effects`] puts at the head of the main sequence.
+    w.tag("p:cond").attr("delay", "indefinite").empty();
     w.close();
     w.close();
     w.open("p:tgtEl", &[]);
@@ -1028,8 +1100,9 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
 /// Write a `.pptx` package.
 pub fn export(p: &Presentation) -> Result<Vec<u8>, PptxError> {
     check_table_caps(p)?;
-    let bytes = craft_pptx::export(&convert::pres_to_craft(p), &DeckDefaults)?;
-    patch_exported_slides(p, bytes)
+    let p = with_autoplay_effects(p);
+    let bytes = craft_pptx::export(&convert::pres_to_craft(&p), &DeckDefaults)?;
+    patch_exported_slides(&p, bytes)
 }
 
 /// Write a package for `ext`: `potx` (template) and `ppsx` (slide show) differ from `pptx` only in
@@ -1037,8 +1110,9 @@ pub fn export(p: &Presentation) -> Result<Vec<u8>, PptxError> {
 pub fn export_as(p: &Presentation, ext: &str) -> Result<Vec<u8>, PptxError> {
     check_table_caps(p)?;
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
-    let bytes = craft_pptx::export_as(&convert::pres_to_craft(p), &DeckDefaults, &ext)?;
-    patch_exported_slides(p, bytes)
+    let p = with_autoplay_effects(p);
+    let bytes = craft_pptx::export_as(&convert::pres_to_craft(&p), &DeckDefaults, &ext)?;
+    patch_exported_slides(&p, bytes)
 }
 
 #[cfg(test)]

@@ -46,6 +46,8 @@ pub(crate) struct PrefDraft {
     /// Interface language: [`crate::i18n::AUTO`] or a language code. Cancel writes back the saved
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
+    /// The Tura account server (`account.server`); empty for the one on this computer.
+    account_server: String,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -97,6 +99,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_ordinals: prefs.ac_ordinals,
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
+        account_server: prefs.account_server.clone(),
     }
 }
 
@@ -140,6 +143,18 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
     );
     if prefs.author != draft.author {
         prefs.author.clone_from(&draft.author);
+    }
+    // An address the account rules refuse (plain http:// to another computer, half typed) waits
+    // until it is one they take; empty is the default server.
+    if prefs.account_server != draft.account_server {
+        let address = draft.account_server.trim();
+        if address.is_empty() {
+            prefs.account_server.clear();
+        } else if let Ok(address) = turappt_account::check_server(address)
+            && prefs.account_server != address
+        {
+            prefs.account_server = address;
+        }
     }
 }
 
@@ -323,8 +338,13 @@ impl PreferencesModel for PreferencesDialog {
                 RowSpec::new("author", tl!("Your name (comments)"), RowKind::Text(&d.author)),
             ],
         );
+        let mut server = RowSpec::new("accountServer", tl!("Account server"), RowKind::Text(&d.account_server))
+            .keywords("account sign in server TuraPPT TuraWord");
+        server.placeholder = Some(turappt_account::DEFAULT_SERVER);
+        server.help = Some(tl!("https://, or http:// for this computer only. Empty: the server on this computer."));
+        let account = GroupSpec::new(Some(tl!("Account")), vec![server]);
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
-        page.groups = vec![general, editing];
+        page.groups = vec![general, editing, account];
         for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
             if self.is_locked(row.key) {
                 row.enabled = false;

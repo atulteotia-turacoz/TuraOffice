@@ -66,6 +66,7 @@ Paths are relative to the policy file's folder. Every key is optional.
 | `smartGuides`, `snapToGrid`, `smartQuotes`, `autocorrect` | `true`, `false` |
 | `acTwoInitials`, `acSentenceCaps`, `acDays`, `acCapsLock`, `acFractions`, `acOrdinals`, `acLists` | `true`, `false` (AutoCorrect options) |
 | `author` | the name comments are written under |
+| `accountServer` | the account server's address: `https://…`, or `http://` to this computer ([accounts.md](accounts.md)) |
 
 ## When something is wrong
 
@@ -78,5 +79,7 @@ start.
 
 - It applies to the desktop app. `turappt-cli` and the MCP server, which run without the app's
   window, don't read it.
-- There are no user accounts, sign-in or usage reports: those need a server.
+- It holds no user accounts or usage reports. Sign-in, roles and which apps each person may use
+  live on the Tura account server ([accounts.md](accounts.md)); the policy can fix its address
+  (`accountServer`) and turn the account commands off (`"disable": ["account.*"]`).
 - A user with administrator rights on the computer can edit or delete the file.

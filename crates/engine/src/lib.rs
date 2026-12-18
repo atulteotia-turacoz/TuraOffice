@@ -7,6 +7,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod cmd;
 pub mod compare;
 pub mod connect;
@@ -373,6 +374,11 @@ pub struct Prefs {
     /// The unit the rulers, the Format pane and the size dialogs show (Preferences); the deck
     /// itself always stores points.
     pub units: turappt_geom::Unit,
+    /// The Tura account server (Preferences › Account server; `account.server`): `https://`, or
+    /// `http://` to this computer. Empty: [`turappt_account::DEFAULT_SERVER`].
+    /// `TURAPPT_ACCOUNT_SERVER` or `TURA_ACCOUNT_SERVER` override it; an organization policy's locked
+    /// address overrides both.
+    pub account_server: String,
 }
 
 impl Default for Prefs {
@@ -397,6 +403,7 @@ impl Default for Prefs {
             undo_limit: 500,
             recovery_minutes: 1.0,
             units: turappt_geom::Unit::Inches,
+            account_server: String::new(),
         }
     }
 }
@@ -416,6 +423,10 @@ impl Prefs {
         self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
         if self.author.chars().count() > 256 {
             self.author = self.author.chars().take(256).collect();
+        }
+        // A hand-edited address the account rules refuse falls back to the default server.
+        if !self.account_server.trim().is_empty() {
+            self.account_server = turappt_account::check_server(&self.account_server).unwrap_or_default();
         }
         self
     }

@@ -73,7 +73,7 @@ menu colours taken from the theme tokens (menu `chrome`, page `card`).
 | Print | Print and Copies, Printer, Print All / Selection / Current / Custom Range, Slides box, layout (Full Page Slides, Notes Pages, Outline, Handouts 1–9), sides, collation, colour, Edit Header & Footer; page preview with pager and zoom | Print, Print All Slides / Current Slide / Custom Range, Slides box (`1-3, 5`), Full Page Slides / Notes Pages / Handouts 1–9, Print Hidden Slides, Frame Slides, Edit Header & Footer; preview with pager. TuraPPT prints through a PDF (`file.export`) opened in the system viewer, which has the printers (web: downloaded). No printer list, copies, sides or colour |
 | Share | Cloud sharing | Not offered |
 | Export | Create PDF/XPS Document, Create a Video, Create an Animated GIF, Package Presentation for CD, Create Handouts, Change File Type | Create PDF Document, Create Handouts (a PDF), Change File Type (PNG or JPEG of the current slide or of every slide, #2019; PNG with an optional transparent background, #784). No video, GIF or CD package |
-| Close | Closes; asks Save / Don't Save / Cancel about unsaved changes | Same (`file.close` after the prompt); Ctrl+W asks too |
+| Close | Closes; asks Save / Don't Save / Cancel about unsaved changes | Same; Ctrl+W, the palette and `file.close` run in the window ask too (#60). Headless, `file.close` keeps a presentation with unsaved changes open unless given `discard: true` |
 | Account | User information, sign-in, Office Background and Office Theme, product information, About | About: product information, project links, contributor/model credits and appearance (light/dark, `view.dark`). No Account entry |
 | Options | Opens the PowerPoint Options dialog | Opens Preferences |
 
@@ -149,7 +149,7 @@ round trips introduce floating-point noise.
 | Drag and drop of files and between thumbnails | yes | yes; several selected slides move together as one run, in one undo step, in the thumbnail pane and the Slide Sorter |
 | Slide Sorter sections: a bar per section, add, rename in place, collapse, drag the whole section (its slides move with it) | yes | yes |
 | Image paste from the clipboard | yes | macOS pastes a picture when the paste carries no text (TIFF), and rich text copies and pastes as HTML (bold, italic, underline). Windows image paste stays open (#1414) |
-| Font menu: every installed family with its faces | yes | families yes; only Regular/Bold/Italic faces (#69) |
+| Font menu: every installed family with its faces | yes | yes: a family's row opens its faces (Light, Medium, Semibold, Black, condensed widths…); picking one sets PowerPoint's typeface for it (`Montserrat Light`, `format.font {family, style}`), which draws, prints to PDF (variable-font instances keep their axis settings) and saves as PowerPoint writes it (#69) |
 
 ## Keyboard shortcuts
 
@@ -215,6 +215,7 @@ consistency is open (#73, #56).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | trivial | Close asks before discarding changes from every path (#60); the font list's faces beyond Regular, Bold and Italic can be picked (#69) |
 | 2026-11-30 | trivial | Nonblocking file pickers (#2120 / #2040): async-only host support, cancellation without retries and cross-document Reuse Slides view/selection restoration; existing blocking-picker scope documented; scores unchanged |
 | 2026-11-10 | trivial | Change File Type and Save As export every slide as PNG or JPEG (#2019); scores unchanged |
 | 2026-11-02 | trivial | File › About replaces Account; product links, credits and appearance retained |

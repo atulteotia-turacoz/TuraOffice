@@ -69,8 +69,10 @@ pub const AUTO: &str = "auto";
 /// The languages TuraPPT offers, as lowercase BCP 47 codes (also the `language` setting's value
 /// and the craft-i18n locale), when their catalogs are embedded. English first: it is the source
 /// language and the fallback. German (`de`) is neutral across Germany, Austria and Switzerland:
-/// `de-DE`, `de-AT`, `de_CH.UTF-8` … resolve to it.
-pub static LANGUAGES: [&str; 2] = ["en", "de"];
+/// `de-DE`, `de-AT`, `de_CH.UTF-8` … resolve to it; likewise Spanish, French and Italian. `pt-br`
+/// is Brazilian Portuguese (a bare `pt` system language resolves to it). Hindi (`hi`) is drawn
+/// with the system's Devanagari face through the UI font fallback.
+pub static LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "it", "pt-br", "hi"];
 
 /// A language the UI can be shown in: English, or an offered language whose catalogs are embedded.
 #[derive(Clone, Copy)]

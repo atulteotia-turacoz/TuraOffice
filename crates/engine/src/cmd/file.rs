@@ -57,7 +57,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             color_at
         ),
-        cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{}", has_doc, close),
+        cmd!(
+            noundo "file.close",
+            "Close",
+            ["File"],
+            Some("Cmd+W"),
+            "{discard?: bool} (a presentation with unsaved changes stays open unless discard is true: save it first, or say to throw the changes away)",
+            has_doc,
+            close
+        ),
         cmd!(
             "file.properties",
             "Properties",
@@ -826,10 +834,14 @@ fn info(s: &mut Session, _p: &Value) -> Result<Value> {
     }))
 }
 
-fn close(s: &mut Session, _p: &Value) -> Result<Value> {
-    if let Some(i) = s.active_index() {
-        s.close_document(i);
+fn close(s: &mut Session, p: &Value) -> Result<Value> {
+    let Some(i) = s.active_index() else { return ok() };
+    // #60: Close never throws away work silently. The window asks Save / Don't Save / Cancel and
+    // passes `discard` for Don't Save; a script has to say so too.
+    if s.doc()?.is_dirty() && !bool_or(p, "discard", false) {
+        return Err(bad("file.close", "the presentation has unsaved changes: save it first, or pass {\"discard\": true} to close without saving"));
     }
+    s.close_document(i);
     ok()
 }
 
@@ -943,6 +955,25 @@ mod tests {
         assert!(parse_slide_range("+2", 3).is_err());
         assert!(parse_slide_range("+1-+3", 3).is_err());
         assert_eq!(parse_slide_range("1-3", 3).unwrap(), vec![0, 1, 2]);
+    }
+
+    /// #60: Close used to throw away unsaved changes without a word.
+    #[test]
+    fn close_keeps_unsaved_changes_unless_told_to_discard_them() {
+        use serde_json::json;
+        let mut s = crate::Session::with_new();
+        s.execute("file.close", &json!({})).unwrap();
+        assert!(s.active().is_none(), "a presentation without changes closes");
+
+        let mut s = crate::Session::with_new();
+        s.execute("slide.new", &json!({"title": "Agenda"})).unwrap();
+        let err = s.execute("file.close", &json!({})).unwrap_err().to_string();
+        assert!(err.contains("unsaved changes"), "{err}");
+        assert_eq!(s.active().map(|d| d.doc.slides.len()), Some(2), "the presentation and its new slide stay open");
+        s.execute("file.close", &json!({"discard": false})).unwrap_err();
+        assert!(s.active().is_some());
+        s.execute("file.close", &json!({"discard": true})).unwrap();
+        assert!(s.active().is_none(), "Don't Save closes");
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {

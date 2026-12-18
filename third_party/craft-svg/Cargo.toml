@@ -34,6 +34,18 @@ draw = [
     "tree-core",
     "dep:resvg",
 ]
+# Draw `<text>` with fonts the caller supplies (usvg's `Options::font_resolver`/`fontdb`); no
+# system-font scan.
+draw-text = [
+    "draw",
+    "usvg/text",
+    "resvg/text",
+]
+# Draw the PNG, JPEG, GIF and WebP pictures the caller's image resolver hands back.
+draw-images = [
+    "draw",
+    "resvg/raster-images",
+]
 paths = [
     "dep:vectorcraft-geom",
     "dep:vectorcraft-pathops",

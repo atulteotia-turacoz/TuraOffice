@@ -27,6 +27,8 @@ Today it can:
   with selectable text), PNG/JPEG, an animated GIF of the deck and outlines. Unsaved work is kept by AutoRecover.
 - **Automate**: 200+ commands with undo, all scriptable from the CLI, a JSON control channel and an
   MCP server for AI agents.
+- **Sign in** (optional): accounts on the Tura account server shared with TuraWord, with roles,
+  per-app access and invites managed in File › Account ([docs/accounts.md](docs/accounts.md)).
 
 <table>
   <tr>

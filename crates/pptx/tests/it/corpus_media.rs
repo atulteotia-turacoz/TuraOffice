@@ -1,8 +1,8 @@
 //! Owned corpus: SmartArt and OLE kept as XML, audio and video bookmarks and trims, a section with a
 //! hidden slide, slide-number and date fields, ink, 3-D models, and animation repeat, bounce and triggers.
 //!
-//! Relationship-bearing SmartArt and OLE parts stay with issue #203. Media playback options stay
-//! with #74. Animation rewind (`cTn fill="remove"`) stays with #77. This file does not assert those.
+//! Relationship-bearing SmartArt and OLE parts stay with issue #203. Media playback options are
+//! checked in `media_timing.rs`. Animation rewind (`cTn fill="remove"`) stays with #77. This file does not assert those.
 
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;

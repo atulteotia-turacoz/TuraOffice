@@ -75,7 +75,7 @@ They are text, not files in this repository; without the checkout the interface 
 
 | Asset | Author | Source | Licence | Use |
 |---|---|---|---|---|
-| craft-i18n interface catalogs | craft-i18n translators, credited in its [ATTRIBUTION.md](https://github.com/storytold/craft-i18n/blob/main/ATTRIBUTION.md) | https://github.com/storytold/craft-i18n at `craft-i18n.rev` | MIT OR Apache-2.0 | Interface languages other than English (German first); clean-room translations from the English interface labels |
+| craft-i18n interface catalogs | craft-i18n translators, credited in its [ATTRIBUTION.md](https://github.com/storytold/craft-i18n/blob/main/ATTRIBUTION.md) | https://github.com/storytold/craft-i18n at `craft-i18n.rev` | MIT OR Apache-2.0 | Interface languages other than English: German, and the Spanish and French catalogs, from craft-i18n; Italian, Brazilian Portuguese and Hindi TuraPPT catalogs, Hindi shared rows and the missing Spanish and French rows written for TuraPPT in December 2026 (clean-room, machine-assisted translations of the English labels, not yet reviewed by native speakers) |
 
 ## PDF writer colour profiles
 

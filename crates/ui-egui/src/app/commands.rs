@@ -35,6 +35,14 @@ impl SlideApp {
         }
         let r = if is_ui_command(id) {
             self.run_ui(id, &params)
+        } else if id == "file.close"
+            && params.get("discard").and_then(Value::as_bool).is_none()
+            && self.session.active().is_some_and(|d| d.is_dirty())
+        {
+            // #60: Close from the palette, a toolbar or a script asks Save / Don't Save / Cancel
+            // as File › Close does, instead of failing.
+            self.close_presentation();
+            Ok(json!({"asked": true}))
         } else if id == "file.save" && self.host.files().saves_to_page() && params.get("path").is_none() {
             match self.session.active() {
                 Some(d) => {

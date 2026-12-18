@@ -44,6 +44,7 @@ turappt-engine = { path = "crates/engine" }
 turappt-mcp = { path = "crates/mcp" }
 turappt-ui-egui = { path = "crates/ui-egui" }
 turappt-media = { path = "crates/media" }
+turappt-account = { path = "crates/account" }
 
 # foundation
 kurbo = { version = "0.13", features = ["serde"] }
@@ -51,6 +52,8 @@ thiserror = "2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 log = "0.4"
+# Secrets (account tokens, passwords, invite codes) wiped from memory when dropped.
+zeroize = "1.9"
 proptest = "1"
 rayon = "1"
 unicode-bidi = "0.3"

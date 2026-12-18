@@ -261,7 +261,7 @@ const UNSUPPORTED: &[&str] = &[
     "set",
     // usvg converts text when built with its `text` feature: `tree-text`, or `tree-render`
     // through resvg.
-    #[cfg(not(any(feature = "tree-text", feature = "tree-render")))]
+    #[cfg(not(any(feature = "tree-text", feature = "tree-render", feature = "draw-text")))]
     "text",
     "video",
 ];

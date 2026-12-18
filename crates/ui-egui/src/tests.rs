@@ -644,7 +644,7 @@ fn new_window_shows_the_same_document_on_its_own_slide() {
     assert_eq!(again["window"], 2);
     assert_eq!(again["slide"], 0, "opening again keeps the window's slide");
 
-    app.session.execute("file.close", &json!({})).unwrap();
+    app.session.execute("file.close", &json!({"discard": true})).unwrap();
     let _ = ctx.run_ui(egui::RawInput::default(), |ui| doc_window::show(app, ui));
     assert!(app.doc_window.is_none(), "closing the presentation closes the extra window");
     assert!(app.session.active().is_none());
