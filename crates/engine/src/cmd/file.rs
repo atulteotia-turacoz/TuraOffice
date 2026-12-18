@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New Presentation",
             ["File"],
             Some("Cmd+N"),
-            "{theme?: name, template?: starter name, size?: [w,h] pt, blank?: bool}",
+            "{theme?: name, template?: starter name, fromFile?: path (a .pptx, .potx or .turappt to start from; it opens untitled, so the file is never saved over), size?: [w,h] pt, blank?: bool}",
             always,
             new
         ),
@@ -100,6 +100,12 @@ fn templates(_s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 fn new(s: &mut Session, p: &Value) -> Result<Value> {
+    if let Some(path) = str_param(p, "fromFile").filter(|path| !path.is_empty()) {
+        if ["template", "theme", "size", "blank"].iter().any(|key| p.get(*key).is_some()) {
+            return Err(bad("file.new", "`fromFile` takes no `template`, `theme`, `size` or `blank`"));
+        }
+        return new_from_file(s, path);
+    }
     let template = str_param(p, "template").filter(|t| !t.is_empty());
     let theme_name = str_param(p, "theme").filter(|t| !t.is_empty());
     if template.is_some() && theme_name.is_some() {
@@ -125,6 +131,28 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
         out["template"] = json!(name);
     }
     Ok(out)
+}
+
+/// `file.new {fromFile}`: a new, untitled presentation with the file's slides, masters and theme,
+/// so saving asks where and the file stays as it was (an organization's template).
+#[cfg(not(target_arch = "wasm32"))]
+fn new_from_file(s: &mut Session, path: &str) -> Result<Value> {
+    let LoadedFile { doc, damaged, .. } = read_presentation_file(path)?;
+    let slides = doc.slides.len();
+    crate::fonts::install_embedded_fonts(&doc);
+    let missing_fonts = crate::fonts::missing_fonts(&doc);
+    let title = s.next_untitled();
+    let mut st = DocState::new(doc, None, title);
+    st.missing_fonts = missing_fonts;
+    let i = s.add_document(st);
+    report_damage(s, &damaged)?;
+    let from = std::path::Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(json!({"document": i, "slides": slides, "from": from}))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn new_from_file(_s: &mut Session, _path: &str) -> Result<Value> {
+    Err(EngineError::Other("the browser starts from a file with file.openBytes".into()))
 }
 
 /// Recognise and read presentation bytes (native, PPTX).
@@ -921,6 +949,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// An organization's template opens as a new, untitled presentation: its slides, but no path,
+    /// so a save can't write over the template.
+    #[test]
+    fn new_from_a_file_starts_an_untitled_copy() {
+        use serde_json::json;
+        let dir = scratch("from-file");
+        let template = dir.join("Quarterly Review.potx");
+        let path = template.to_str().unwrap();
+        let mut s = crate::Session::with_new();
+        s.execute("slide.new", &json!({"title": "Agenda"})).unwrap();
+        s.execute("file.saveAs", &json!({"path": path})).unwrap();
+        let before = std::fs::read(&template).unwrap();
+        let mut s = crate::Session::default();
+        let made = s.execute("file.new", &json!({"fromFile": path})).unwrap();
+        assert_eq!(made["slides"], 2);
+        assert_eq!(made["from"], "Quarterly Review");
+        let doc = s.active().unwrap();
+        assert_eq!(doc.path, None, "untitled: Save asks where");
+        assert_eq!(doc.doc.slides.len(), 2);
+        assert!(s.execute("file.new", &json!({"fromFile": path, "theme": "Office"})).is_err());
+        assert!(s.execute("file.new", &json!({"fromFile": dir.join("missing.pptx").to_str().unwrap()})).is_err());
+        assert_eq!(std::fs::read(&template).unwrap(), before, "the template is untouched");
     }
 
     #[test]

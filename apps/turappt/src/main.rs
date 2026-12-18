@@ -472,12 +472,20 @@ fn main() -> eframe::Result {
             }
             let mut app = SlideApp::new(ctx, platform)?;
             app.enable_direct_printing();
+            // The organization policy (docs/admin-policy.md): locked settings, turned-off commands, templates.
+            if let Some(policy) = turappt_ui_egui::policy::load() {
+                log::info!("organization policy: {}", policy.source.as_ref().map(|path| path.display().to_string()).unwrap_or_default());
+                app.set_policy(policy);
+            }
             app.install_menu_bar(ctx);
-            // A nightly and a run without preferences let no agents into the window.
-            if !nightly && let Location::Dir(dir) = &settings_location {
+            // A nightly and a run without preferences let no agents into the window, nor does a policy that turns them off.
+            if !nightly
+                && app.policy().agents
+                && let Location::Dir(dir) = &settings_location
+            {
                 app.with_agents(agents_link(ctx, dir.clone(), control.port.is_some(), listening.as_ref()));
             }
-            if !nightly {
+            if !nightly && app.policy().update_checks {
                 // Nightly is managed by ArtCraft Launcher: no self-update prompt or stable feed.
                 app.enable_update_checks();
             }

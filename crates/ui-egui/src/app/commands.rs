@@ -29,6 +29,10 @@ impl SlideApp {
         // The current slide by place and by id: a delete or an undo can put another slide at the same place.
         let current = |d: &turappt_engine::DocState| (d.uid, d.selection.slide, d.current_slide().map(|slide| slide.id));
         let before = self.session.active().map(current);
+        if let Some(refusal) = self.policy_refusal(id) {
+            self.set_status(refusal.clone());
+            return Err(refusal);
+        }
         let r = if is_ui_command(id) {
             self.run_ui(id, &params)
         } else if id == "file.save" && self.host.files().saves_to_page() && params.get("path").is_none() {
@@ -320,6 +324,7 @@ impl SlideApp {
                 return Ok(self.language_state());
             }
             "app.openDialog" => self.pick_and_open(),
+            "app.policy" => return Ok(self.policy.describe()),
             "app.openRecent" => {
                 let path = p.get("path").and_then(Value::as_str).ok_or("missing `path`")?;
                 if !self.ui.recent.iter().any(|recent| recent == path) {
@@ -407,6 +412,11 @@ impl SlideApp {
         }
         let id = edit_command_of(&fired.command.id);
         if self.session.active().is_none() && !START_SCREEN.contains(&id) {
+            return;
+        }
+        // Keys and menus reach some commands without `run` (paste, save, spelling): the policy holds for them too.
+        if let Some(refusal) = self.policy_refusal(id) {
+            self.set_status(refusal);
             return;
         }
         // The File view covers the slide: its keys edit nothing behind it.

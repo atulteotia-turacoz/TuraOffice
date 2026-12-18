@@ -42,6 +42,7 @@ pub mod os_window;
 pub mod panels;
 /// Platform choices supplied by native and browser entry points.
 pub mod platform;
+pub mod policy;
 pub mod presenter;
 /// Presenter content shared with the browser popup.
 pub mod presenter_view;
@@ -259,6 +260,9 @@ pub struct SlideApp {
     pub(crate) show_restore: Option<show::screens::Restore>,
     /// The macOS menu bar, once the desktop app installed it ([`SlideApp::install_menu_bar`]).
     pub(crate) menu_bar: Option<menubar::NativeMenus>,
+    /// The organization policy ([`SlideApp::set_policy`]): locked settings, turned-off commands,
+    /// the organization's templates, name and logo.
+    pub(crate) policy: policy::Policy,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.

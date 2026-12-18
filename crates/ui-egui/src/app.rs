@@ -203,6 +203,7 @@ impl SlideApp {
             direct_printing: false,
             show_restore: None,
             menu_bar: None,
+            policy: crate::policy::Policy::none(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -265,6 +266,45 @@ impl SlideApp {
     /// Displays a transient message in the status bar.
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status = Some((msg.into(), self.clock.now() * 1000.0));
+    }
+
+    /// Applies the organization policy: its locked settings from the next frame on, its turned-off
+    /// commands, templates, name and logo. Problems in it are logged and kept for `app.policy`.
+    pub fn set_policy(&mut self, policy: crate::policy::Policy) {
+        for problem in &policy.problems {
+            log::warn!("organization policy: {problem}");
+        }
+        self.policy = policy;
+    }
+
+    /// The organization policy in effect.
+    pub fn policy(&self) -> &crate::policy::Policy {
+        &self.policy
+    }
+
+    /// Why the policy refuses command `id`, or `None` when it allows it.
+    pub(crate) fn policy_refusal(&self, id: &str) -> Option<String> {
+        (!self.policy.allows(id)).then(|| self.policy_refusal_text())
+    }
+
+    /// What a command the policy turns off says.
+    pub(crate) fn policy_refusal_text(&self) -> String {
+        crate::i18n::fmt(tl!("This command is turned off by {owner}."), &[("owner", &self.policy.owner())])
+    }
+
+    /// Puts back every setting the policy locks, whatever changed it.
+    fn enforce_policy(&mut self) {
+        if self.policy.settings.is_empty() {
+            return;
+        }
+        let draft = crate::dialogs::preferences::of(self);
+        let mut locked = draft.clone();
+        for (key, value) in &self.policy.settings {
+            let _ = craft::ui::dialog::set_serde_field(&mut locked, key, value.clone());
+        }
+        if locked != draft {
+            crate::dialogs::preferences::write(self, &locked);
+        }
     }
 
     /// Lets the Print page list the system's printers and print straight to one (`file.print`).
@@ -546,6 +586,7 @@ impl SlideApp {
     }
 
     fn sync_settings(&mut self) {
+        self.enforce_policy();
         self.store.update(|saved| {
             saved.ui.clone_from(&self.ui);
             saved.prefs.clone_from(&self.session.prefs);

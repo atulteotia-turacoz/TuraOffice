@@ -380,6 +380,7 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Organization policy (admin control, docs/admin-policy.md): locked Preferences settings, turned-off commands, organization templates in File › New and Home (`file.new {fromFile}`), name and logo on Home and in About; no accounts or usage reports, which need a server |
 | 2026-12-18 | minor | macOS menu bar: PowerPoint's ten menus and the app menu over the app's commands, Open Recent, the open presentations in Window; the gap keeps the gallery submenus and stops being a beta blocker |
 | 2026-12-18 | minor | Two displays: the show goes on the other display and Presenter View on the window's, Slide show monitor and Swap Displays; the gap keeps a check on real hardware |
 | 2026-12-18 | minor | Printing: Outline layout, Grayscale, and printing straight to a printer (`file.printers`, `file.print`: copies, collation, sides) from the Print page, the CLI and MCP; the gap now covers the rest of the Print page and is no longer a beta blocker |

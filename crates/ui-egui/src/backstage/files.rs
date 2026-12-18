@@ -25,6 +25,8 @@ enum NewChoice {
     Theme(String),
     Sample,
     Template(String),
+    /// A file in the organization's templates folder.
+    File(String),
 }
 
 struct NewTile {
@@ -78,6 +80,47 @@ fn template_tiles(query: &str, limit: usize) -> Vec<NewTile> {
         .collect()
 }
 
+/// The organization's templates matching `query`, at most `limit`.
+fn organization_tiles(app: &SlideApp, query: &str, limit: usize) -> Vec<NewTile> {
+    let query = query.trim().to_lowercase();
+    app.policy
+        .templates
+        .iter()
+        .map(|path| (crate::policy::template_name(path), path))
+        .filter(|(name, _)| query.is_empty() || name.to_lowercase().contains(&query))
+        .take(limit)
+        .map(|(name, path)| NewTile { key: NewChoice::File(path.to_string_lossy().into_owned()), label: name, detail: String::new(), theme: None })
+        .collect()
+}
+
+/// "Turacoz templates", or "Organization templates" when the policy names no organization.
+fn organization_heading(app: &SlideApp) -> String {
+    if app.policy.organization.is_empty() {
+        tl!("Organization templates").to_owned()
+    } else {
+        crate::i18n::fmt(tl!("{organization} templates"), &[("organization", &app.policy.organization)])
+    }
+}
+
+/// The organization's name and logo, as the policy gives them, on Home.
+fn organization_banner(app: &SlideApp, ui: &mut Ui) {
+    if app.policy.organization.is_empty() && app.policy.logo.is_none() {
+        return;
+    }
+    Row::new().show(ui, |ui, _| {
+        if let Some(logo) = app.policy.logo.clone() {
+            let image = move || (*logo).clone();
+            let _ = Picture::new(app.policy.organization.clone(), LOGO_TEXTURE, &image).extent(PictureSize::Thumb(ThumbSize::Small)).show(ui);
+        }
+        if !app.policy.organization.is_empty() {
+            let _ = Text::new(app.policy.organization.clone()).role(TypeRole::Heading).show(ui);
+        }
+    });
+}
+
+/// The texture key of the organization's logo.
+const LOGO_TEXTURE: u64 = 0x7475_7261_6c6f_676f;
+
 /// Production's New and Home pages show a theme's picture 160 wide, against the card thumbnail's 128.
 const THEME_ZOOM: f64 = 1.25;
 
@@ -125,6 +168,9 @@ fn show_tiles(app: &mut SlideApp, ui: &mut Ui, label: &'static str, tiles: &[New
                 }
                 NewChoice::Template(name) => {
                     let _ = app.run("file.new", json!({"template": name}));
+                }
+                NewChoice::File(path) => {
+                    let _ = app.run("file.new", json!({"fromFile": path}));
                 }
                 NewChoice::Sample => {
                     if let Err(error) = turappt_engine::sample::open_sample(&mut app.session) {
@@ -199,8 +245,22 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
             .show(ui);
         let _ = Text::new(tl!("TuraPPT")).role(TypeRole::Display).show(ui);
     });
+    organization_banner(app, ui);
     // Plain page headings, as the New page's, with the link to the rest at their end.
     let heading = |title: &'static str| Section::fixed(tl!(title)).strength(HeaderStrength::Heading).quiet_header();
+    let organization = organization_tiles(app, "", 5);
+    if !organization.is_empty() {
+        let title = organization_heading(app);
+        Section::fixed(title)
+            .strength(HeaderStrength::Heading)
+            .quiet_header()
+            .controls(|ui, _| {
+                if clicked(&Link::new(tl!("More templates")).show(ui)) {
+                    out.page = Some(Page::New);
+                }
+            })
+            .show(ui, |ui, _| show_tiles(app, ui, "Organization templates", &organization, THEME_ZOOM));
+    }
     heading("New")
         .controls(|ui, _| {
             if clicked(&Link::new(tl!("More themes")).show(ui)) {
@@ -241,6 +301,11 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
     let _ = TextField::search(tl!("Search for themes and templates"), Bind::bound(&mut bs.query))
         .placeholder(tl!("Search for themes and templates"))
         .show(ui);
+    let organization = organization_tiles(app, &bs.query, usize::MAX);
+    if !organization.is_empty() {
+        let _ = Text::new(organization_heading(app)).role(TypeRole::Heading).show(ui);
+        show_tiles(app, ui, "Organization templates", &organization, THEME_ZOOM);
+    }
     let themes = theme_tiles(&bs.query, usize::MAX, false);
     let templates = template_tiles(&bs.query, usize::MAX);
     show_tiles(app, ui, "Themes", &themes, THEME_ZOOM);
@@ -248,7 +313,7 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
         let _ = Text::new(tl!("Templates")).role(TypeRole::Heading).show(ui);
         show_tiles(app, ui, "Starter templates", &templates, THEME_ZOOM);
     }
-    if themes.is_empty() && templates.is_empty() {
+    if themes.is_empty() && templates.is_empty() && organization.is_empty() {
         let _ =
             Text::new(crate::i18n::fmt(tl!("No themes or templates match “{query}”."), &[("query", bs.query.trim())])).shade(Shade::Muted).show(ui);
     }

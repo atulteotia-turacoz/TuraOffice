@@ -271,6 +271,16 @@ struct PreferencesDialog {
     /// The AI Integrations page, where agents may use the window.
     #[cfg(not(target_arch = "wasm32"))]
     agents: Option<AgentsPart>,
+    /// The settings the organization policy locks, shown greyed with [`PreferencesDialog::locked_help`].
+    locked: Vec<String>,
+    /// "Set by Turacoz".
+    locked_help: String,
+}
+
+impl PreferencesDialog {
+    fn is_locked(&self, key: &str) -> bool {
+        self.locked.iter().any(|locked| locked == key)
+    }
 }
 
 impl PreferencesModel for PreferencesDialog {
@@ -315,6 +325,12 @@ impl PreferencesModel for PreferencesDialog {
         );
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing];
+        for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
+            if self.is_locked(row.key) {
+                row.enabled = false;
+                row.help = Some(&self.locked_help);
+            }
+        }
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut pages = vec![page];
         #[cfg(not(target_arch = "wasm32"))]
@@ -326,6 +342,9 @@ impl PreferencesModel for PreferencesDialog {
     }
 
     fn set(&mut self, key: &str, value: PrefValue) {
+        if self.is_locked(key) {
+            return;
+        }
         let json = match value {
             PrefValue::Bool(value) => json!(value),
             PrefValue::Text(value) | PrefValue::Choice(value) => json!(value),
@@ -338,6 +357,9 @@ impl PreferencesModel for PreferencesDialog {
     }
 
     fn custom_row(&mut self, ui: &mut Ui, key: &str) -> bool {
+        if self.is_locked(key) {
+            ui.disable();
+        }
         match key {
             "uiScale" => {
                 let response = SliderField::new(tl!("Interface size"), Bind::bound(&mut self.scale_shown), 0.75..=1.75)
@@ -503,6 +525,9 @@ impl StackDialog for PreferencesDialog {
                 return Ok(());
             }
         }
+        if self.is_locked(field) {
+            return Err(self.locked_help.clone());
+        }
         // Only `auto` and the languages this build offers, as `app.language` takes them.
         let value = if field == "language" {
             let code = value.as_str().and_then(crate::i18n::normalize_pref).ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
@@ -535,6 +560,8 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _pa
             actions: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
+            locked: app.policy.settings.keys().cloned().collect(),
+            locked_help: crate::i18n::fmt(tl!("Set by {owner}"), &[("owner", &app.policy.owner())]),
         });
     }
     Ok(Some(dialog_id("preferences")))

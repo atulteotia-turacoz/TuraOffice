@@ -105,9 +105,15 @@ turappt-cli mcp --connect 7990 --control-token-file PATH   # drive the running a
 turappt-cli mcp --automation-read-root DIR --automation-write-root DIR   # confine the headless agent to folders
 ```
 
+## Admin control
+
+An administrator can lock settings, turn commands off, offer the company's templates in File › New
+and show its name and logo, with one `policy.json` per computer and no server. See
+[docs/admin-policy.md](docs/admin-policy.md).
+
 ## Roadmap
 
-TuraPPT is in **alpha**. It covers **84% of the features tracked in [`docs/target-app-parity.md`](docs/target-app-parity.md) by breadth** (92% of the core
+TuraPPT is in **alpha**. It covers **85% of the features tracked in [`docs/target-app-parity.md`](docs/target-app-parity.md) by breadth** (92% of the core
 ones, measured) and is about **55% ready for real work across all tracked capabilities** (estimated).
 See [ROADMAP.md](ROADMAP.md) for the stage, numbers by dimension and what's next,
 [docs/target-app-parity.md](docs/target-app-parity.md) for the full assessment,

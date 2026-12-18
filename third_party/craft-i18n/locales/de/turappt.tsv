@@ -746,3 +746,11 @@
 	WordArt	WordArt
 	Zoom…	Zoom…
 	tOGGLE cASE	gROSS-/kLEINSCHREIBUNG uMKEHREN
+# TuraPPT: organization policy (admin control).
+	This command is turned off by {owner}.	Dieser Befehl wurde von {owner} deaktiviert.
+	Set by {owner}	Festgelegt von {owner}
+	your organization	Ihrer Organisation
+	Organization templates	Vorlagen der Organisation
+	{organization} templates	Vorlagen von {organization}
+	Managed by {organization}	Verwaltet von {organization}
+	Organization Policy	Organisationsrichtlinie

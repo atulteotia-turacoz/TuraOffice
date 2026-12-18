@@ -72,6 +72,11 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "app.preferences", label: "Preferences…", params: "{}" },
     UiCommand { id: "app.language", label: "Interface Language", params: "{language?: auto|en|de} → {language, current, available}" },
     UiCommand { id: "app.openDialog", label: "Open…", params: "{purpose?}" },
+    UiCommand {
+        id: "app.policy",
+        label: "Organization Policy",
+        params: "{} → {active, source, organization, settings, disable, updateChecks, agents, logo, templatesFolder, templates, problems}",
+    },
     UiCommand { id: "app.openRecent", label: "Open Recent", params: "{path}: open a file from the recent list" },
     UiCommand { id: "app.forgetRecent", label: "Remove from Recent", params: "{path} → {recent: [paths]}" },
     UiCommand { id: "app.insertPictureDialog", label: "Picture from File…", params: "{}" },
@@ -268,8 +273,23 @@ pub(crate) fn command_states(app: &mut SlideApp) -> CommandStates {
         states.set(def.command.clone(), CommandState::new().enabled(enabled));
     }
     crate::ribbon::states::publish(app, &mut states);
+    turn_off_by_policy(app, &mut states);
     translate_labels(app, &mut states);
     states
+}
+
+/// Greys every command the organization policy turns off, wherever it shows.
+fn turn_off_by_policy(app: &SlideApp, states: &mut CommandStates) {
+    if app.policy.disable.is_empty() {
+        return;
+    }
+    let refusal = app.policy_refusal_text();
+    for def in app.catalog.defs() {
+        let id = edit_command_of(&def.command.id);
+        if !app.policy.allows(id) || !app.policy.allows(&def.command.id) {
+            states.set(def.command.clone(), CommandState::new().enabled(false).hint(refusal.clone()));
+        }
+    }
 }
 
 /// Gives every catalogue command its label in the interface language for this frame. The catalogue keeps the
