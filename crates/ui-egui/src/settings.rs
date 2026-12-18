@@ -5,8 +5,8 @@ use std::path::Path;
 
 use craft::settings::migrate::LegacyInput;
 use craft::settings::{LegacyFile, SectionError, Settings};
-use turappt_engine::Prefs;
 use serde::{Deserialize, Serialize};
+use turappt_engine::Prefs;
 
 use crate::UiState;
 

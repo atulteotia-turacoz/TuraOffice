@@ -54,9 +54,9 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
 
 #[cfg(test)]
 mod alt_text_tests {
-    use turappt_engine::Session;
     use egui_kittest::Harness;
     use serde_json::json;
+    use turappt_engine::Session;
 
     use crate::{Services, SlideApp};
 

@@ -1,10 +1,10 @@
 //! Picture Format ▸ Picture Styles: PowerPoint's quick styles for pictures, each a frame (shape,
 //! outline) and effects applied as one step, replacing the previous style.
 
+use serde_json::{Value, json};
 use turappt_color::{ColorTransform, Rgba};
 use turappt_model::style::{Effects, Reflection, Shadow};
 use turappt_model::{ColorRef, Geom, Line, Shape};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, always, bad, cmd, edit_shapes, has_selection, str_param};
 use crate::{Result, Session};

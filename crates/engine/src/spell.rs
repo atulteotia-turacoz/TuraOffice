@@ -790,10 +790,7 @@ pub fn user_dictionary_path() -> Option<PathBuf> {
     } else if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("TuraPPT").join("Dictionaries"))
     } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home.map(|h| h.join(".local/share")))
-            .map(|d| d.join("turappt/dictionaries"))
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".local/share"))).map(|d| d.join("turappt/dictionaries"))
     };
     dir.map(|d| d.join("user.dic"))
 }

@@ -944,10 +944,7 @@ impl Renderer {
                 Some(c) => {
                     ctx.set_transform(Affine::IDENTITY);
                     ctx.push_layer(None, None, Some(c.a as f32 / 255.0), None, None);
-                    std::borrow::Cow::Owned(Line {
-                        fill: Some(Fill::solid(turappt_model::style::ColorRef::rgb(c.with_alpha(255)))),
-                        ..line.clone()
-                    })
+                    std::borrow::Cow::Owned(Line { fill: Some(Fill::solid(turappt_model::style::ColorRef::rgb(c.with_alpha(255)))), ..line.clone() })
                 }
                 None => std::borrow::Cow::Borrowed(&line),
             };

@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_model::resolve::{self, Ctx};
 use turappt_model::text::{Action, Hyperlink, TextBody};
 use turappt_model::{Comment, Shape, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, always, bad, base64_decode, bool_or, bool_param, cmd, f64_or, has_doc, has_slide, has_text, id_param, ok, str_param, usize_param,
@@ -506,12 +506,10 @@ fn accessibility(s: &mut Session, _p: &Value) -> Result<Value> {
                         .iter()
                         .flat_map(|para| {
                             // A line break or blank run shows no glyphs, so its colour can't be hard to read.
-                            para.runs.iter().filter(|run| run.kind != turappt_model::text::RunKind::Break && !run.text.trim().is_empty()).map(
-                                |run| {
-                                    let rp = turappt_model::resolve::run(&ctx, sh, para, &run.props);
-                                    turappt_model::resolve::text_color(&ctx, &rp).contrast(bg)
-                                },
-                            )
+                            para.runs.iter().filter(|run| run.kind != turappt_model::text::RunKind::Break && !run.text.trim().is_empty()).map(|run| {
+                                let rp = turappt_model::resolve::run(&ctx, sh, para, &run.props);
+                                turappt_model::resolve::text_color(&ctx, &rp).contrast(bg)
+                            })
                         })
                         .find(|contrast| *contrast < 3.0);
                     if let Some(contrast) = low {
@@ -1191,9 +1189,9 @@ mod spelling_change_range_tests {
 #[cfg(test)]
 mod accessibility_contrast_tests {
     use super::*;
+    use serde_json::json;
     use turappt_model::text::{Paragraph, Run, RunKind, RunProps};
     use turappt_model::{ColorRef, Fill, Rgba, Shape, ShapeId, ShapeKind, TextBody};
-    use serde_json::json;
 
     fn run(text: &str, color: Rgba) -> Run {
         Run::with(text, RunProps { fill: Some(Fill::solid(ColorRef::rgb(color))), ..Default::default() })

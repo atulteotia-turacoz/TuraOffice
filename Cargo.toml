@@ -79,6 +79,7 @@ craft-audio = { path = "third_party/craft-audio", version = "=0.1.0", default-fe
 craft-video = { path = "third_party/craft-video", version = "=0.1.0", default-features = false, features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode", "threads"] }
 # WMF, EMF and EMF+ reader.
 craft-metafile = { path = "third_party/craft-metafile", version = "=0.1.0" }
+craft-svg = { path = "third_party/craft-svg", version = "=0.1.0", default-features = false }
 craft-pdf = { path = "third_party/craft-pdf", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
 # craft-update: app-specific pretend versions apply to startup and manual checks.
 craft-update = { path = "third_party/craft-update", version = "=0.1.0", features = ["ui"] }

@@ -32,8 +32,8 @@ mod tests_interact;
 #[cfg(test)]
 mod transition_tests;
 
-pub use turappt_model::Rgba;
 use serde::{Deserialize, Serialize};
+pub use turappt_model::Rgba;
 
 pub use easing::ease;
 pub use effects::desaturate_color;

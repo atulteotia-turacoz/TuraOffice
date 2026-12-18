@@ -138,9 +138,9 @@ fn num(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use turappt_geom::preset::FillMode;
     use turappt_model::{Geom, ShapeId};
-    use serde_json::json;
 
     use crate::Session;
 

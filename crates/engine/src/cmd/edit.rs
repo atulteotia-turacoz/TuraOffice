@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_model::text::TextBody;
 use turappt_model::{MediaId, Shape, ShapeId, Slide, SlideId};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, bad, base64_encode, bool_or, can_redo, can_undo, cmd, has_doc, has_selection, has_slide, id_param, ids_param, ok,
@@ -232,13 +232,7 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
 /// copied set are detached (the connector keeps its geometry), so a copy never stays glued to
 /// the original or to an unrelated shape that happens to share an id in another deck.
 pub(crate) fn reid(cmd: &str, doc: &mut turappt_model::Presentation, shapes: &mut [Shape]) -> Result<HashMap<ShapeId, ShapeId>> {
-    fn rec(
-        cmd: &str,
-        doc: &mut turappt_model::Presentation,
-        shapes: &mut [Shape],
-        map: &mut HashMap<ShapeId, ShapeId>,
-        depth: usize,
-    ) -> Result<()> {
+    fn rec(cmd: &str, doc: &mut turappt_model::Presentation, shapes: &mut [Shape], map: &mut HashMap<ShapeId, ShapeId>, depth: usize) -> Result<()> {
         if depth > 64 {
             return Ok(());
         }

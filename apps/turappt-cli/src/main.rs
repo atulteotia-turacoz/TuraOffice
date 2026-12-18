@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
 use craft::automation::args::{ControlOptions, EnvNames, FlagNames};
-use turappt_engine::Session;
 use serde_json::{Value, json};
+use turappt_engine::Session;
 
 static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
 

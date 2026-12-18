@@ -6,8 +6,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const SHARED_REPO: &str = "https://github.com/storytold/craft-libs";
-const SHARED_REV: &str = "82ae5969349f2f70175011e01983eea32e4ae905";
+/// Where the writer crates live: vendored path packages (no `source` in `cargo metadata`).
+const VENDORED: &str = "third_party";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 pub fn run(root: &Path) -> Result<(), String> {
@@ -71,15 +71,27 @@ fn validate(metadata: &Value) -> Result<(), String> {
         }
         matches.first().copied().ok_or_else(|| format!("missing {name}"))
     };
-    let source = format!("git+{SHARED_REPO}?rev={SHARED_REV}#{SHARED_REV}");
+    // `None`: the vendored copy under `third_party/`; `Some`: that registry.
     for (name, version, expected_source, expected_features) in [
-        ("craft-pdf", "0.1.0", source.as_str(), vec!["write", "write-simple-text"]),
-        ("krilla", "0.8.2", source.as_str(), vec!["raster-images", "rayon", "simple-text"]),
-        ("hayro-syntax", "0.7.2", REGISTRY, vec!["std"]),
+        ("craft-pdf", "0.1.0", None, vec!["write", "write-simple-text"]),
+        ("krilla", "0.8.2", None, vec!["raster-images", "rayon", "simple-text"]),
+        ("hayro-syntax", "0.7.2", Some(REGISTRY), vec!["std"]),
     ] {
         let package = one_package(name)?;
-        if package.get("version").and_then(Value::as_str) != Some(version) || package.get("source").and_then(Value::as_str) != Some(expected_source) {
-            return Err(format!("{name}: expected {version} from {expected_source}; got {package}"));
+        let source = package.get("source").and_then(Value::as_str);
+        let vendored = || {
+            package
+                .get("manifest_path")
+                .and_then(Value::as_str)
+                .is_some_and(|m| Path::new(m).components().any(|c| c.as_os_str() == VENDORED))
+        };
+        let source_ok = match expected_source {
+            Some(registry) => source == Some(registry),
+            None => source.is_none() && vendored(),
+        };
+        if package.get("version").and_then(Value::as_str) != Some(version) || !source_ok {
+            let from = expected_source.unwrap_or("third_party/");
+            return Err(format!("{name}: expected {version} from {from}; got {package}"));
         }
         let id = package.get("id").and_then(Value::as_str).ok_or_else(|| format!("{name}: missing package id"))?;
         let node = nodes.iter().find(|n| n.get("id").and_then(Value::as_str) == Some(id)).ok_or_else(|| format!("{name}: no resolved node"))?;
@@ -144,12 +156,11 @@ mod tests {
     use serde_json::json;
 
     fn metadata() -> Value {
-        let source = format!("git+{SHARED_REPO}?rev={SHARED_REV}#{SHARED_REV}");
         json!({
             "packages": [
                 {"id":"app", "name":"turappt-pdf"},
-                {"id":"writer", "name":"craft-pdf", "version":"0.1.0", "source":source},
-                {"id":"backend", "name":"krilla", "version":"0.8.2", "source":source},
+                {"id":"writer", "name":"craft-pdf", "version":"0.1.0", "source":null, "manifest_path":"/repo/third_party/craft-pdf/Cargo.toml"},
+                {"id":"backend", "name":"krilla", "version":"0.8.2", "source":null, "manifest_path":"/repo/third_party/krilla/Cargo.toml"},
                 {"id":"parser", "name":"hayro-syntax", "version":"0.7.2", "source":REGISTRY}
             ],
             "resolve":{"nodes":[
@@ -175,11 +186,15 @@ mod tests {
     #[test]
     fn rejects_unpinned_or_duplicate_writer_sources() {
         assert!(validate(&metadata()).is_ok());
-        for source in [Value::Null, json!(REGISTRY), json!("git+https://github.com/storytold/craft-libs#other")] {
+        for source in [json!(REGISTRY), json!("git+https://example.invalid/craft-libs#other")] {
             let mut m = metadata();
             m["packages"][1]["source"] = source;
             assert!(validate(&m).is_err());
         }
+        // A path package outside `third_party/` isn't the vendored writer.
+        let mut m = metadata();
+        m["packages"][1]["manifest_path"] = json!("/elsewhere/craft-pdf/Cargo.toml");
+        assert!(validate(&m).is_err());
         let mut m = metadata();
         let duplicate = m["packages"][2].clone();
         m["packages"].as_array_mut().unwrap().push(duplicate);

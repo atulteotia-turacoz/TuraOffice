@@ -77,9 +77,9 @@ fn native_save_keeps_chart_relationships_and_payloads() {
 
 #[test]
 fn native_table_direction_and_column_text_survive_two_saves() {
+    use std::sync::Arc;
     use turappt_model::table::{Cell, Table};
     use turappt_model::{Shape, ShapeId, ShapeKind};
-    use std::sync::Arc;
 
     for rtl in [Some(true), Some(false), None] {
         let mut p = defaults::new_presentation(None);

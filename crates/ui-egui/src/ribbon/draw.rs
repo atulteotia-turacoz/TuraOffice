@@ -2,8 +2,8 @@ use super::{Icon, SlideApp, states};
 use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::contract::{Props as _, Show as _, TooltipSpec};
-use turappt_engine::ToolKind;
 use serde_json::json;
+use turappt_engine::ToolKind;
 
 /// The Tools group's toggles.
 pub(super) fn tools() -> [(Icon, &'static str, ToolKind); 2] {

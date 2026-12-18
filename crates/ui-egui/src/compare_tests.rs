@@ -1,9 +1,9 @@
 //! Review › Compare: the Revisions pane lists a revised copy's changes and accepts them.
 
-use turappt_engine::Session;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::{Services, SlideApp};
 

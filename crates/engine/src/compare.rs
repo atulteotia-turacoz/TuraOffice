@@ -7,9 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use serde::Serialize;
 use turappt_model::resolve::Ctx;
 use turappt_model::{MediaId, Presentation, Shape, ShapeId, ShapeKind, Slide, SlideId};
-use serde::Serialize;
 
 /// The revised presentation a document is being compared with.
 #[derive(Clone, Debug)]

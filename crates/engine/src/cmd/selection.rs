@@ -2,8 +2,8 @@
 //! ordinary commands: `shape.visible` (eye), `shape.lock` (padlock), `shape.rename`,
 //! `arrange.bringForward` / `arrange.sendBackward` (arrows) and `arrange.reorder` (drag and drop).
 
-use turappt_model::{Shape, ShapeId};
 use serde_json::{Value, json};
+use turappt_model::{Shape, ShapeId};
 
 use super::{CommandSpec, bad, bool_or, cmd, has_slide, id_param, ids_param, ok};
 use crate::{Result, Session};

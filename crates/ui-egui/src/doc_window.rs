@@ -14,8 +14,8 @@ use craft::ui::list::ThumbAspect;
 use craft::ui::primitives::Revision;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
 use craft::ui::style::{SurfaceKind, TypeRole};
-use turappt_render::RenderOpts;
 use serde_json::{Value, json};
+use turappt_render::RenderOpts;
 
 use crate::SlideApp;
 

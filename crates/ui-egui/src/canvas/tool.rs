@@ -8,12 +8,12 @@ use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey
 use craft::ui::primitives::Draw;
 use craft::ui::runtime::env::Env;
 use craft::ui::style::StyleCx;
+use egui::Context;
+use serde_json::{Value, json};
 use turappt_engine::tools::Hit;
 use turappt_engine::{Mods, PointerEvent, PointerKind, Session, Target, ToolKind};
 use turappt_geom::Point;
 use turappt_model::ShapeId;
-use egui::Context;
-use serde_json::{Value, json};
 
 use crate::SlideApp;
 

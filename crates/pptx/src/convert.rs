@@ -181,7 +181,7 @@ fn picture_adjust_from(a: cd_style::PictureAdjust) -> dm_style::PictureAdjust {
 fn picture_fill_to(p: &dm_style::PictureFill) -> cd_style::PictureFill {
     cd_style::PictureFill {
         media: media_id_to(p.media),
-        svg: None,
+        svg: p.svg.map(media_id_to),
         crop: p.crop,
         mode: picture_mode_to(&p.mode),
         alpha: p.alpha,
@@ -194,6 +194,7 @@ fn picture_fill_to(p: &dm_style::PictureFill) -> cd_style::PictureFill {
 fn picture_fill_from(p: cd_style::PictureFill) -> dm_style::PictureFill {
     dm_style::PictureFill {
         media: media_id_from(p.media),
+        svg: p.svg.map(media_id_from),
         crop: p.crop,
         mode: picture_mode_from(p.mode),
         alpha: p.alpha,
@@ -2315,13 +2316,7 @@ pub(crate) fn pres_from_craft(p: craft_pptx::Presentation) -> turappt_model::Pre
         kept_parts: p
             .kept_parts
             .into_iter()
-            .map(|k| turappt_model::KeptPart {
-                name: k.name,
-                content_type: k.content_type,
-                xml: k.xml,
-                rel_type: k.rel_type,
-                from_root: k.from_root,
-            })
+            .map(|k| turappt_model::KeptPart { name: k.name, content_type: k.content_type, xml: k.xml, rel_type: k.rel_type, from_root: k.from_root })
             .collect(),
         guides: p.guides.into_iter().map(|g| turappt_model::DrawGuide { vertical: g.vertical, pos: g.pos }).collect(),
         raw_ext: p.raw_ext,

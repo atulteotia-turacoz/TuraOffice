@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::ui::primitives::{CachedTexture, Revision, Serials, TextureStore, TextureStoreOptions};
+use egui::{Color32, CornerRadius, Rect, pos2, vec2};
 use turappt_engine::{MediaStatus, Session};
 use turappt_geom::Xfrm;
 use turappt_media::{AudioOut, ClipParams, Frame, PlayState, Player, VideoFeed, VoiceSpec, VoiceStatus};
 use turappt_model::{MediaClip, Presentation, Shape, ShapeId, ShapeKind};
-use egui::{Color32, CornerRadius, Rect, pos2, vec2};
 
 /// Video shapes that get a decoder at once; more play their sound without a picture.
 const MAX_VIDEO_FEEDS: usize = 16;
@@ -669,9 +669,8 @@ mod tests {
         let bytes = include_bytes!("../../media/tests/fixtures/clip-vp8.webm");
         let mut s = Session::with_new();
         let _ = s.execute("slide.new", &serde_json::json!({"layout": "blank"}));
-        let r = s
-            .execute("insert.video", &serde_json::json!({"name": "clip.webm", "data": turappt_engine::cmd::base64_encode(bytes)}))
-            .expect("insert");
+        let r =
+            s.execute("insert.video", &serde_json::json!({"name": "clip.webm", "data": turappt_engine::cmd::base64_encode(bytes)})).expect("insert");
         assert_eq!(r["playable"], true, "the Vorbis track plays: {r}");
         let w = r["warning"].as_str().expect("the insert says the video won't show");
         assert!(w.contains("VP8") && w.contains("only the audio plays"), "{w}");

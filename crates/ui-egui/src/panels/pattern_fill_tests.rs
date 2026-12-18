@@ -1,14 +1,14 @@
 //! Pattern edits preserve colour references in both fill hosts.
 
-use turappt_color::Rgba;
-use turappt_engine::Session;
-use turappt_model::style::PatternFill;
-use turappt_model::{Background, ColorBase, ColorRef, Fill, ShapeId};
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_color::Rgba;
+use turappt_engine::Session;
+use turappt_model::style::PatternFill;
+use turappt_model::{Background, ColorBase, ColorRef, Fill, ShapeId};
 
 use crate::{Services, SlideApp};
 

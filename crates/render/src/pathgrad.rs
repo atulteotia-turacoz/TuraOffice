@@ -11,9 +11,9 @@
 
 use std::sync::Arc;
 
+use kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use turappt_color::Rgba;
 use turappt_model::style::GradientFlip;
-use kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use vello_cpu::{Pixmap, RenderContext, peniko};
 
 /// Longest side of the rasterised gradient, in pixels (bilinear sampling smooths the rest).

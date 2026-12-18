@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_geom::Size;
 use turappt_model::text::{Run, RunKind, TextBody};
 use turappt_model::theme::{builtin_color_schemes, builtin_font_schemes, builtin_format_schemes, builtin_themes};
 use turappt_model::{Background, Fill, PhType, Presentation, Shape, ShapeId, defaults};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, always, bad, bool_or, bool_param, cmd, color_param, color_value, f64_param, has_doc, has_slide, ok, opt_usize_param,

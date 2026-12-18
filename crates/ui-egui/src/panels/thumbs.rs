@@ -13,9 +13,9 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::{CommandRef, CommandState, Commands as _, EditCommands};
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::tile_grid::{CaptionPlace, ColumnRule, GridEvent, HeaderScroll, PictureEdge, TailRow, Tile, TileGrid, TileGroup, TileMark};
-use turappt_engine::Target;
 use egui::{Response, Ui};
 use serde_json::json;
+use turappt_engine::Target;
 
 use crate::SlideApp;
 use crate::thumb_source::{self, DeckThumbs, ThumbKey};
@@ -366,11 +366,11 @@ fn master_list(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
 #[cfg(test)]
 mod tests {
     use craft::ui::runtime::env::WordSet as _;
-    use turappt_engine::{DocState, Session};
     use egui::accesskit::Role;
     use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, vec2};
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    use turappt_engine::{DocState, Session};
 
     use super::*;
     use crate::Services;

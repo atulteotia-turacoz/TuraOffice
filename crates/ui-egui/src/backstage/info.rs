@@ -223,9 +223,7 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
             if task_row(ui, Icon::Help, "Credits", "Credits", "The people and models who built TuraPPT.", true) {
                 let _ = app.run("app.about", json!({}));
             }
-            for (label, url) in
-                [("Report an issue", turappt_engine::links::DISCORD), ("Source on GitHub", turappt_engine::links::GITHUB)]
-            {
+            for (label, url) in [("Report an issue", turappt_engine::links::DISCORD), ("Source on GitHub", turappt_engine::links::GITHUB)] {
                 Link::new(tl!(label)).url(url).show(ui);
             }
         });

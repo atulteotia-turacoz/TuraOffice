@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use craft::automation::agents::{AgentSettings, AgentSwitch, CONNECTION_FILE, read_connection};
 use craft::automation::client::ControlClient;
 use craft::host::NoPickFiles;
-use turappt_engine::file_access::{self, AutomationRoots};
 use serde_json::{Value, json};
+use turappt_engine::file_access::{self, AutomationRoots};
 
 use super::Agents;
 use crate::SlideApp;

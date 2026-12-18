@@ -1,8 +1,8 @@
 use super::presenter::NOTES_STEP;
 use super::zoom::toggle_blank;
 use super::{Blank, Show, ShowZoomInputs};
-use turappt_model::Presentation;
 use std::sync::Arc;
+use turappt_model::Presentation;
 
 /// The show window a command targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

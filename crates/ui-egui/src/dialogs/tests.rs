@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use craft::host::ScriptedFiles;
 use craft::text::ui::hyperlink::{CurrentLink, Hyperlink as UiHyperlink, LinkTarget};
-use turappt_model::text::{Action, Hyperlink, Run, TextBody};
-use turappt_model::{Presentation, Shape, SlideId};
 use egui::vec2;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
+use turappt_model::text::{Action, Hyperlink, Run, TextBody};
+use turappt_model::{Presentation, Shape, SlideId};
 
 use super::{common_click, current_link_of, link_covering};
 use crate::{Services, SlideApp};

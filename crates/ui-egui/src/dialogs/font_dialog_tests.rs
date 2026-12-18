@@ -1,11 +1,11 @@
 //! The font form applies all formatting in one undo step and preserves scheme colours.
 
 use craft::automation::control::ControlRequest;
-use turappt_engine::Session;
-use turappt_model::RunProps;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::RunProps;
 
 use crate::{Services, SlideApp};
 

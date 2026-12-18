@@ -1,9 +1,9 @@
 //! Preferences applies live and restores its opening settings through both Cancel paths.
 
-use turappt_engine::Session;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, Node};
 use serde_json::{Value, json};
+use turappt_engine::Session;
 
 use craft::automation::control::{ControlRequest, Reply};
 

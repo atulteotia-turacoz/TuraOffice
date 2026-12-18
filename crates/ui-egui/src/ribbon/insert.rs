@@ -14,10 +14,10 @@ use craft::ui::primitives::{Glyph, IconSpec};
 use craft::ui::runtime::access::PopupKind;
 use craft::ui::runtime::commands;
 use craft::ui::style::UiTokens;
-use turappt_engine::ToolKind;
 use egui::{Color32, Rect, Ui, pos2};
 use serde_json::json;
 use std::sync::OnceLock;
+use turappt_engine::ToolKind;
 
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
     let entries = [

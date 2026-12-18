@@ -8142,6 +8142,7 @@ name = "turappt-render"
 version = "0.20.0"
 dependencies = [
  "craft-metafile",
+ "craft-svg",
  "image",
  "kurbo",
  "log",

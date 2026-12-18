@@ -2,11 +2,11 @@
 //! boxes of a box and whisker chart (waterfall bars are drawn by [`crate::chart`], histograms as
 //! the column chart of their bins).
 
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use turappt_color::Rgba;
 use turappt_model::chart::{BoxStats, Chart, ChartType, TreeNode};
 use turappt_model::resolve::Ctx;
 use turappt_model::text::{Align, Anchor};
-use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use vello_cpu::RenderContext;
 
 use crate::chart::{label, series_color};

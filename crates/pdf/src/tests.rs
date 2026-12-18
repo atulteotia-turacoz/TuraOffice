@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use std::collections::HashMap;
 
+use kurbo::Rect;
 use turappt_fonts::FontDb;
 use turappt_render::RenderOpts;
-use kurbo::Rect;
 
 use super::{
     MAX_RASTER_PIXELS, PAPERS, PageLayout, PdfError, PdfOptions, Presentation, export, fill_clear, glyph_text_ranges, handout_boxes,
@@ -115,8 +115,8 @@ fn metadata_retains_values_and_omits_blank_fields() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn text_layer_links_and_bookmarks_survive_serialization() {
-    use turappt_model::text::{Action, Hyperlink};
     use hayro_syntax::object::{Array, Dict};
+    use turappt_model::text::{Action, Hyperlink};
     let mut p = deck(2);
     let last = p.slides[1].id;
     let slide = Arc::make_mut(&mut p.slides[0]);
@@ -145,9 +145,9 @@ fn text_layer_links_and_bookmarks_survive_serialization() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn unsafe_url_links_are_not_exported() {
+    use hayro_syntax::object::{Array, Dict, String as PdfString};
     use turappt_model::text::{Action, Hyperlink};
     use turappt_model::{Shape, ShapeId, Xfrm};
-    use hayro_syntax::object::{Array, Dict, String as PdfString};
     let safe = ["https://example.com/deck", "mailto:someone@example.com"];
     let refused = [
         "file:///C:/talks/notes.pdf",
@@ -378,10 +378,10 @@ fn deck_with_body(n: usize, body: TextBody) -> Presentation {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn raster_text_layer_preserves_relative_glyph_baselines() {
     use super::{Metadata, Writer, grey, krilla, text_layer_glyphs, write};
-    use turappt_model::text::Run;
     use hayro_syntax::content::ops::TypedInstruction;
     use krilla::geom::{Point, Size};
     use krilla::page::PageSettings;
+    use turappt_model::text::Run;
 
     let text = "ABC";
     let presentation = deck_with_body(1, ubuntu_runs(vec![Run::new(text)]));
@@ -600,8 +600,8 @@ fn master_text_wraps_and_keeps_mixed_formatting() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
-    use turappt_model::{Shape, ShapeId, Xfrm};
     use hayro_syntax::object::{Dict, Number, Stream};
+    use turappt_model::{Shape, ShapeId, Xfrm};
 
     /// The image XObjects the export stores, one entry per distinct object: the pages that draw
     /// it, its filters, color channel, alpha channel (the SMask) and pixel size.

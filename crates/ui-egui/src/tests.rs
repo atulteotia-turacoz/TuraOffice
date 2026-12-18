@@ -6,9 +6,9 @@ use craft::platform::clipboard::Written;
 use craft::ui::runtime::commands::{ClipItem, ClipboardHandle};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::runtime::windows::WindowHost;
-use turappt_engine::Mods;
 use egui_kittest::kittest::Queryable;
 use std::sync::Arc;
+use turappt_engine::Mods;
 
 fn notices(ctx: &egui::Context) -> Vec<craft::ui::runtime::toast::Card> {
     craft::ui::runtime::toast::cards(ctx, &WindowKey::main())
@@ -287,9 +287,9 @@ fn change_picture_replaces_the_selected_picture() {
         pics[0]
     };
     let insert = |app: &mut SlideApp| {
-        let id = app.session.execute("insert.picture", &json!({"name": "a.svg", "data": turappt_engine::cmd::base64_encode(&svg("red"))})).unwrap()
-            ["id"]
-            .clone();
+        let id =
+            app.session.execute("insert.picture", &json!({"name": "a.svg", "data": turappt_engine::cmd::base64_encode(&svg("red"))})).unwrap()["id"]
+                .clone();
         app.session.execute("edit.select", &json!({"ids": [id]})).unwrap();
         media(app)
     };

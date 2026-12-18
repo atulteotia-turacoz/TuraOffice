@@ -2,12 +2,12 @@
 //! the button itself applies it again to the next selection, as in PowerPoint (#1080).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use turappt_engine::Session;
-use turappt_model::{ColorBase, ColorRef, Fill, ShapeId};
 use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::{ColorBase, ColorRef, Fill, ShapeId};
 
 use crate::{Services, SlideApp};
 

@@ -1,11 +1,11 @@
 //! Laid-out text and click areas of a slide, in slide coordinates, without drawing — for exports
 //! that put real text over a raster (PDF text layer, links) and for text extraction.
 
+use kurbo::{Affine, Rect};
 use turappt_model::resolve::{self, Ctx};
 use turappt_model::text::{Hyperlink, RunKind, TextBody};
 use turappt_model::{Presentation, Shape, ShapeId, ShapeKind};
 use turappt_text::{Fields, Opts, TextLayout};
-use kurbo::{Affine, Rect};
 
 use crate::{SlideFields, shape_geometry, table};
 

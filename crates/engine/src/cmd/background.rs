@@ -5,8 +5,8 @@
 
 use std::collections::VecDeque;
 
-use turappt_model::{ShapeId, ShapeKind};
 use serde_json::{Value, json};
+use turappt_model::{ShapeId, ShapeKind};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, cmd, f64_or, has_selection, targets};
 use crate::{Result, Session};
@@ -175,6 +175,8 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
                 && let ShapeKind::Picture { fill } = &mut sh.kind
             {
                 fill.media = media;
+                // The pixels are now the cut-out PNG; an SVG would draw the old picture.
+                fill.svg = None;
             }
         }
         Ok(())
@@ -184,8 +186,8 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use turappt_model::{ShapeId, ShapeKind};
     use serde_json::json;
+    use turappt_model::{ShapeId, ShapeKind};
 
     use super::*;
     use crate::Session;

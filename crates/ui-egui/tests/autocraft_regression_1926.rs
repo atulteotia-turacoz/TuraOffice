@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use turappt_engine::Session;
-use turappt_ui_egui::{Platform, Services, SlideApp};
 use egui::{Key, Modifiers};
 use egui_kittest::Harness;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_ui_egui::{Platform, Services, SlideApp};
 
 struct Window(SlideApp);
 

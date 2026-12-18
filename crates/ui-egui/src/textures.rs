@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode};
 use turappt_model::{Master, Presentation, Slide};
 use turappt_render::Image;
-use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode};
 
 /// Snap `rect` onto the physical pixel grid.
 ///

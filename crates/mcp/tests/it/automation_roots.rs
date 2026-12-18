@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
 use turappt_engine::file_access::AutomationRoots;
 use turappt_mcp::{Headless, Server};
-use serde_json::{Value, json};
 
 /// A 1x1 PNG, so `insert_picture` has something real to read.
 const PNG: &[u8] = &[

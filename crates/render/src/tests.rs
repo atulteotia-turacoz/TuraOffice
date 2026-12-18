@@ -660,8 +660,7 @@ fn blend_ends_match_the_slides_and_mixes_backdrops() {
     };
     let mut p = deck_with(vec![sh.clone()]);
     let mut dark = (*p.slides[0]).clone();
-    dark.background =
-        Some(turappt_model::Background::Fill { fill: turappt_model::Fill::solid(ColorRef::rgb(turappt_color::Rgba::rgb(0, 0, 0))) });
+    dark.background = Some(turappt_model::Background::Fill { fill: turappt_model::Fill::solid(ColorRef::rgb(turappt_color::Rgba::rgb(0, 0, 0))) });
     p.slides.push(std::sync::Arc::new(dark));
     let o = RenderOpts { scale: 0.5, ..Default::default() };
     let shapes = vec![(sh, false)];
@@ -1331,8 +1330,7 @@ fn text_glow_and_shadow_are_drawn() {
     let img = render_slide(&plain, 0, &RenderOpts { scale: 1.0, ..Default::default() });
     assert_eq!(count(&img, &green), 0);
     // Glow: a green halo hugging the letters, needing the blur filter.
-    let glow =
-        effect_text(|p| p.glow = Some(turappt_model::style::Glow { color: ColorRef::rgb(turappt_color::Rgba::rgb(0, 255, 0)), radius: 8.0 }));
+    let glow = effect_text(|p| p.glow = Some(turappt_model::style::Glow { color: ColorRef::rgb(turappt_color::Rgba::rgb(0, 255, 0)), radius: 8.0 }));
     assert!(needs_filters(&glow, &glow.slides[0]), "text glow blurs");
     let img = render_slide(&glow, 0, &RenderOpts { scale: 1.0, threads: 4, ..Default::default() });
     let halo = count(&img, &green);
@@ -2239,9 +2237,7 @@ fn outlined_group(child: Xfrm, to_child: impl Fn(f64, f64) -> (f64, f64)) -> Ima
     let ink = Shape {
         id: ShapeId(13),
         xfrm: Some(place(100.0, 100.0, 500.0, 300.0)),
-        kind: ShapeKind::Ink {
-            strokes: vec![turappt_model::InkStroke { points: pts, color: Rgba::rgb(200, 0, 0), width: 5.0, highlighter: false }],
-        },
+        kind: ShapeKind::Ink { strokes: vec![turappt_model::InkStroke { points: pts, color: Rgba::rgb(200, 0, 0), width: 5.0, highlighter: false }] },
         ..Default::default()
     };
     let group = Shape {

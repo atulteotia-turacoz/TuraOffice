@@ -1,9 +1,9 @@
 //! Diagram text edits, outline keys and gallery previews driven through the app.
 
-use turappt_engine::Session;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::test_harness::{harness, harness_with};
 use crate::{Services, SlideApp};

@@ -7,8 +7,8 @@ use crate::Services;
 use crate::test_harness::{harness, harness_with};
 use craft::behavior::{Monitor, MonitorKey};
 use craft::window::system::FakeSystem;
-use turappt_engine::Session;
 use std::sync::Arc;
+use turappt_engine::Session;
 
 #[test]
 fn show_presenter_answers_on_and_window() {

@@ -1,12 +1,12 @@
 //! Regression coverage for fill editing and selection-dependent Format Shape rows.
 
-use turappt_color::{ColorTransform, SchemeSlot};
-use turappt_engine::Session;
-use turappt_model::{ColorRef, Fill, ShapeId, ShapeKind};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
+use turappt_color::{ColorTransform, SchemeSlot};
+use turappt_engine::Session;
+use turappt_model::{ColorRef, Fill, ShapeId, ShapeKind};
 
 use super::format_shape::{fill_transparency_to_apply, solid_fill_transparency_percent};
 use crate::{Services, SlideApp};

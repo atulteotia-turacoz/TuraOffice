@@ -17,9 +17,9 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{UnitKind, Word};
 use craft::ui::sections::Section;
 use craft::ui::text::{NumberField, StepArrows};
-use turappt_model::{Fill, Shape, ShapeKind};
 use egui::Ui;
 use serde_json::json;
+use turappt_model::{Fill, Shape, ShapeKind};
 
 use super::color_row::color_row;
 use super::{SlideApp, cref_param, run};

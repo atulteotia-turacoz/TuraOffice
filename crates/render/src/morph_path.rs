@@ -1,11 +1,11 @@
 //! Morph of an outline: a frame shape whose geometry turns from the old shape's into its own (a
 //! circle into a star), with the points aligned by `turappt_geom::morph`.
 
+use kurbo::Vec2;
 use turappt_geom::Xfrm;
 use turappt_geom::morph::{Fade, GeometryMorph};
 use turappt_geom::preset::Geometry;
 use turappt_model::{Geom, Shape, ShapeId};
-use kurbo::Vec2;
 
 use crate::shape_geometry;
 

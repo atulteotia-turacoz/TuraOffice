@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_model::text::RunKind;
 use turappt_model::{Paragraph, Shape, ShapeKind, Slide, TextBody};
-use serde_json::{Value, json};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use super::{CommandSpec, bad, bool_or, cmd, has_doc, str_param};

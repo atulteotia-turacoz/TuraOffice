@@ -9,10 +9,10 @@ use craft::ui::primitives::{
 };
 use craft::ui::runtime::env::Label;
 use craft::ui::tile_grid::{CaptionPlace, ColumnRule, Tile, TileGrid, TilePartEvent};
-use turappt_engine::Selection;
-use turappt_model::Presentation;
 use egui::Rect;
 use std::sync::Arc;
+use turappt_engine::Selection;
+use turappt_model::Presentation;
 
 struct IdeaThumbs {
     doc: Arc<Presentation>,

@@ -1,8 +1,8 @@
 use craft::text::ui::hyperlink::{CurrentLink, Hyperlink, HyperlinkAnswer, HyperlinkDialog, HyperlinkParts, LinkPlace, LinkPlaceGroup, LinkTarget};
 use craft::ui::dialog::{DialogHost, DialogId};
-use turappt_model::SlideId;
 use egui::Context;
 use serde_json::{Value, json};
+use turappt_model::SlideId;
 
 use crate::SlideApp;
 

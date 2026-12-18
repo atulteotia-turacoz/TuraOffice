@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use turappt_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 use serde::{Deserialize, Serialize};
+use turappt_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 
 use crate::style::{ColorRef, Effects, Fill, Glow, Gradient, GradientShape, GradientStop, Line, Shadow};
 

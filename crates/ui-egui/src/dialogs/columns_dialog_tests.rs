@@ -1,9 +1,9 @@
 //! The Columns dialog preserves untouched properties and groups both edits in one undo step.
 
-use turappt_engine::Session;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
+use turappt_engine::Session;
 
 use crate::{Services, SlideApp};
 

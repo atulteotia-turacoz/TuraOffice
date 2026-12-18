@@ -9,8 +9,8 @@ use craft::ui::layout_components::{Grid, Row};
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamKind, ParamLayout, ParamResult};
 use craft::ui::runtime::env::Label;
 use craft::ui::text::TextField;
-use turappt_color::SchemeSlot;
 use serde_json::{Value, json};
+use turappt_color::SchemeSlot;
 
 use crate::SlideApp;
 

@@ -3,12 +3,12 @@
 //! every task pane and every File page over a deck whose selection brings up the contextual tabs, and draws each, so a
 //! collection put back into a scrolling body fails here.
 
-use turappt_engine::Session;
-use turappt_model::ShapeId;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
+use turappt_engine::Session;
+use turappt_model::ShapeId;
 
 use crate::{Services, SlideApp};
 

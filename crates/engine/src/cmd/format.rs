@@ -1,12 +1,12 @@
 //! Home ▸ Font and Paragraph, Format menu: character, paragraph and text box formatting, and
 //! the Format Painter.
 
+use serde_json::{Value, json};
+use std::sync::Arc;
 use turappt_model::edit as ed;
 use turappt_model::resolve;
 use turappt_model::text::{Align, Anchor, AutoFit, Bullet, Caps, ParaProps, RunProps, Spacing, Strike, TabStop, TextBody, TextDir};
 use turappt_model::{ColorRef, ColorTransform, Effects, Fill, Line, SchemeSlot, Shape, ShapeKind};
-use serde_json::{Value, json};
-use std::sync::Arc;
 
 use super::text::{format_body, format_para, format_run, format_run_levels};
 use super::{
@@ -339,9 +339,9 @@ mod ruler_tests;
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use turappt_model::text::{Align, Caps, ParaProps, Spacing, Strike};
     use turappt_model::{ColorBase, Fill, SchemeSlot};
-    use serde_json::json;
 
     use super::*;
     use crate::{Session, UiRequest};

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use serde_json::json;
 use turappt_model::text::RunKind;
 use turappt_model::{Background, Fill, PhType};
-use serde_json::json;
 
 use crate::{Session, Target};
 

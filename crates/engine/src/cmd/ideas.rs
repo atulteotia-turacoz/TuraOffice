@@ -3,10 +3,10 @@
 //! resizes the slide's own shapes and crops pictures to their new box; it changes only that
 //! slide. Everything is computed here, offline.
 
+use serde_json::{Value, json};
 use turappt_geom::Xfrm;
 use turappt_model::resolve::{self, Ctx};
 use turappt_model::{Fill, Presentation, Rgba, Shape, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, cmd, has_slide, opt_usize_param, str_param, xfrm_of};
 use crate::{Result, Selection, Session};

@@ -1,11 +1,11 @@
 //! Draw Table driven like a person: Insert › Table › Draw Table, drag out a table, draw a border
 //! across it, then the Table Eraser merges the cells back.
 
-use turappt_engine::Session;
 use egui::{Modifiers, PointerButton};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::{Services, SlideApp};
 

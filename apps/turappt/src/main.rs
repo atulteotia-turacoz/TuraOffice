@@ -327,8 +327,7 @@ fn main() -> eframe::Result {
     let logger = logs::install(NAMES);
     logs::crash::install("TuraPPT", env!("CARGO_PKG_VERSION"), None);
     // Nightly is managed by ArtCraft Launcher: no stable self-update helper runs in it.
-    if !nightly
-        && let Some(done) = craft_update::self_update::finish(&turappt_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
+    if !nightly && let Some(done) = craft_update::self_update::finish(&turappt_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         if let Err(e) = done {
             eprintln!("TuraPPT update helper failed: {e}");

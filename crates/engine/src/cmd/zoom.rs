@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_geom::Xfrm;
 use turappt_model::style::PictureFill;
 use turappt_model::text::{Action, Hyperlink, TextBody};
 use turappt_model::{LayoutType, Shape, ShapeId, ShapeKind, SlideId, defaults};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, bool_or, cmd, has_slide, str_param};
 use crate::{Result, Session};

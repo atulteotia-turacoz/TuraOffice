@@ -1,12 +1,12 @@
 //! Format Background pane: picture transparency, tiling, and Apply to All.
 
-use turappt_engine::Session;
-use turappt_model::style::PictureMode;
-use turappt_model::{Background, Fill};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::style::PictureMode;
+use turappt_model::{Background, Fill};
 
 use crate::{Services, SlideApp};
 

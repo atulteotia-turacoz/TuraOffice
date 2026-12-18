@@ -11,8 +11,8 @@ use craft::ui::contract::{Bind, Props, Show, ShowContainer, response_of};
 use craft::ui::display::{Shade, Text};
 use craft::ui::runtime::env::{Env, Word};
 use craft::ui::style::TypeRole;
-use turappt_engine::Target;
 use egui::{Rect, Ui};
+use turappt_engine::Target;
 
 use crate::SlideApp;
 

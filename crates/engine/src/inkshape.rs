@@ -149,8 +149,8 @@ mod tests {
 
     #[test]
     fn ink_to_shape_command_converts_and_undoes() {
-        use turappt_model::{InkStroke, Shape, ShapeId, ShapeKind};
         use serde_json::json;
+        use turappt_model::{InkStroke, Shape, ShapeId, ShapeKind};
         let mut s = crate::Session::with_new();
         s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
         let rect = poly(&[(100.0, 100.0), (300.0, 100.0), (300.0, 200.0), (100.0, 200.0)], 30);

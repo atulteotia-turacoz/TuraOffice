@@ -3,12 +3,12 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 
+use serde_json::json;
 use turappt_engine::Session;
 use turappt_engine::cmd::{base64_decode, base64_encode};
 use turappt_geom::Xfrm;
 use turappt_model::chart::{Chart, ChartKept, ChartPart, ChartRel, ChartType};
 use turappt_model::{Presentation, Shape, ShapeId, ShapeKind, defaults};
-use serde_json::json;
 
 const WORKBOOK: &[u8] = b"original-synthetic-workbook\0\xff\x80";
 const DRAWING: &[u8] = br#"<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>"#;

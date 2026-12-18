@@ -6,9 +6,9 @@
 //! After each change the shape's box is fitted around the outline again, keeping it in place on
 //! the slide (rotation and flips included).
 
+use serde_json::{Value, json};
 use turappt_geom::{PathEl, Point, Xfrm};
 use turappt_model::{CustomPath, Geom, Shape, ShapeId, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, cmd, f64_param, has_selection, id_param, ok, str_param, xfrm_of};
 use crate::{Result, Session};

@@ -235,8 +235,8 @@ fn zip_bomb_entry_is_capped() {
 
 #[test]
 fn export_of_odd_models_is_valid() {
-    use turappt_model::{LayoutId, Shape, ShapeId, ShapeKind, Slide, SlideId};
     use std::sync::Arc;
+    use turappt_model::{LayoutId, Shape, ShapeId, ShapeKind, Slide, SlideId};
     // No masters, dangling layout, duplicate and zero shape ids, NaN geometry, control characters.
     let mut p = defaults::new_presentation(None);
     let mut s = Slide { id: SlideId(9999), layout: LayoutId(12345), ..Default::default() };

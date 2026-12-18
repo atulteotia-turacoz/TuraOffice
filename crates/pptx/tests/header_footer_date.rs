@@ -1,8 +1,8 @@
 //! The Header & Footer date through PPTX: an automatic date's format comes back on import, so the
 //! dialog opens on the deck's own choice; a fixed date still comes back as its text.
 
-use turappt_model::{Presentation, defaults};
 use serde_json::json;
+use turappt_model::{Presentation, defaults};
 
 /// A deck whose Date placeholders are set up by the engine, exported and imported again.
 fn round_trip(args: serde_json::Value) -> Presentation {

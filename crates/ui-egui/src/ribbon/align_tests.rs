@@ -2,12 +2,12 @@
 //! to the slide and several to each other, until the other choice is picked for that selection.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use turappt_engine::Session;
-use turappt_model::ShapeId;
 use egui::accesskit::Toggled;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::ShapeId;
 
 use crate::{Services, SlideApp};
 

@@ -6,10 +6,10 @@ use craft::ui::primitives::{
     ContentPainterCx, LoadedPicture, Priority, Revision, ThumbPaint, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails,
 };
 use craft::ui::runtime::env::Label;
-use turappt_model::{Master, Presentation, Slide, SlideId};
 use egui::Rect;
 use std::any::Any;
 use std::sync::Arc;
+use turappt_model::{Master, Presentation, Slide, SlideId};
 
 /// A slide or master layout thumbnail key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

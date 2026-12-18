@@ -2,12 +2,12 @@
 //! the outlines of the selected shapes. The result takes the formatting of the first selected
 //! shape, like PowerPoint.
 
-use turappt_geom::{PathEl, Rect, Xfrm};
-use turappt_model::{CustomPath, Geom, Shape, ShapeId, ShapeKind};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::single::SingleFloatOverlay;
 use serde_json::{Value, json};
+use turappt_geom::{PathEl, Rect, Xfrm};
+use turappt_model::{CustomPath, Geom, Shape, ShapeId, ShapeKind};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, cmd, has_two, str_param, targets, xfrm_of};
 use crate::{Result, Session};
@@ -280,8 +280,8 @@ fn merge(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use turappt_model::{ShapeId, ShapeKind};
     use serde_json::json;
+    use turappt_model::{ShapeId, ShapeKind};
 
     use super::{Area, area_of, area_size, letters_of, merge_areas};
     use crate::Session;

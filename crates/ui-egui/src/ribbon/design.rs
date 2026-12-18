@@ -129,12 +129,8 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .show(ui);
             Menu::new(crate::i18n::t_flat("Background Styles")).opened_by(&button.response, Trigger::Click).show(ui, |ui, cx| {
                 let scheme = app.color_scheme();
-                let slots = [
-                    turappt_color::SchemeSlot::Lt1,
-                    turappt_color::SchemeSlot::Lt2,
-                    turappt_color::SchemeSlot::Dk2,
-                    turappt_color::SchemeSlot::Dk1,
-                ];
+                let slots =
+                    [turappt_color::SchemeSlot::Lt1, turappt_color::SchemeSlot::Lt2, turappt_color::SchemeSlot::Dk2, turappt_color::SchemeSlot::Dk1];
                 let grid = TileGrid::new(crate::i18n::t_flat("Background Styles"))
                     .natural_height(true)
                     .card_columns(4)

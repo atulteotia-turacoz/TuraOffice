@@ -9,9 +9,9 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{LengthUnits, UnitKind};
 use craft::ui::sections::Section;
 use craft::ui::text::{AltText, AltTextField, NumberField, StepArrows};
-use turappt_geom::Unit;
 use egui::Ui;
 use serde_json::json;
+use turappt_geom::Unit;
 
 use crate::SlideApp;
 use crate::panels::run;

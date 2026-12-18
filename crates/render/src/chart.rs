@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use turappt_color::{ColorTransform, Rgba, SchemeSlot};
 use turappt_model::Shape;
 use turappt_model::chart::{Chart, ChartType, TrendlineType, axis_scale};
 use turappt_model::resolve::Ctx;
 use turappt_model::style::{ColorRef, Fill};
 use turappt_model::text::{Align, Anchor, Bullet, TextBody};
-use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use vello_cpu::RenderContext;
 
 use crate::color;
@@ -1074,8 +1074,7 @@ fn draw_bars(ctx: &mut RenderContext, draw: &BarDrawing<'_, '_>) -> Vec<(f64, f6
     let text_col = draw.text_color;
     let mut err_marks: Vec<(f64, f64, f64, f64, bool)> = vec![];
     if let Some(bk) = bar_kind {
-        let bars: Vec<(usize, &turappt_model::chart::Series)> =
-            c.series.iter().enumerate().filter(|(_, s)| c.series_kind(s).is_bar_like()).collect();
+        let bars: Vec<(usize, &turappt_model::chart::Series)> = c.series.iter().enumerate().filter(|(_, s)| c.series_kind(s).is_bar_like()).collect();
         let ns = bars.len().max(1);
         // Gap width and overlap are fractions of one bar's width: a category's band holds its bars
         // (overlapping by `overlap` of a bar between neighbours) plus one gap.

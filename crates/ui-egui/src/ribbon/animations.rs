@@ -12,9 +12,9 @@ use craft::ui::pickers::Select;
 use craft::ui::primitives::{ContentPainterCx, IconSpec};
 use craft::ui::text::{NumberField, StepArrows};
 use craft::ui::tile_grid::{CaptionPlace, Tile, TileGrid};
-use turappt_model::AnimClass;
 use egui::{Rect, Ui, pos2, vec2};
 use serde_json::json;
+use turappt_model::AnimClass;
 
 /// Opens the animation controls for the selected shape.
 pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {

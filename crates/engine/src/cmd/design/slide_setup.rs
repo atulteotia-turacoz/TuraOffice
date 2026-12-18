@@ -353,9 +353,9 @@ pub fn civil(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod header_footer_date_tests {
+    use serde_json::json;
     use turappt_model::PhType;
     use turappt_model::text::RunKind;
-    use serde_json::json;
 
     use crate::Session;
 
@@ -491,8 +491,8 @@ mod header_footer_date_tests {
 mod table_scale_tests {
     use std::sync::Arc;
 
-    use turappt_model::{Shape, ShapeKind, Table};
     use serde_json::json;
+    use turappt_model::{Shape, ShapeKind, Table};
 
     use crate::Session;
 

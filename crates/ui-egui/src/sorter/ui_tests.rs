@@ -2,11 +2,11 @@
 
 use craft::behavior::PartKey;
 use craft::ui::runtime::inspect;
-use turappt_engine::Session;
 use egui::{Pos2, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::Services;
 use crate::test_harness::Framed;

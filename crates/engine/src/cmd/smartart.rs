@@ -5,14 +5,12 @@
 //! child rectangle, so the diagram keeps its size and place. Text typed straight into a diagram
 //! shape is read back into the nodes before each regeneration.
 
+use serde_json::{Value, json};
 use turappt_color::SchemeSlot;
 use turappt_geom::Xfrm;
 use turappt_model::style::{Gradient, GradientShape, GradientStop, Shadow};
 use turappt_model::text::{Align, AutoFit, Paragraph, TextBody};
-use turappt_model::{
-    ColorRef, ColorTransform, Diagram, DiagramNode, Effects, Fill, Geom, Line, Presentation, Shape, ShapeId, ShapeKind, ShapeStyle,
-};
-use serde_json::{Value, json};
+use turappt_model::{ColorRef, ColorTransform, Diagram, DiagramNode, Effects, Fill, Geom, Line, Presentation, Shape, ShapeId, ShapeKind, ShapeStyle};
 
 use super::{
     CommandSpec, NO_ID_SPACE, NOTHING_SELECTED, bad, bool_or, cmd, current_shapes, has_doc, has_selection, shape_of, str_param, targets, xfrm_of,

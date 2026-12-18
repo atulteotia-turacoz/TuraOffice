@@ -102,6 +102,52 @@ fn has_frame_in_points(bytes: &[u8]) -> bool {
     )
 }
 
+/// The pictures to store for a picture's bytes: an SVG is kept as PowerPoint keeps it, a PNG
+/// drawing of it (what readers without SVG show) with the SVG beside it; any other picture is
+/// stored as it is. Errs when the picture can't be read.
+pub(crate) struct PictureParts {
+    name: String,
+    ct: &'static str,
+    bytes: Vec<u8>,
+    fallback_png: Option<Vec<u8>>,
+}
+
+impl PictureParts {
+    pub(crate) fn new(name: String, bytes: Vec<u8>, cmd: &str) -> Result<Self> {
+        let ct = content_type(&name, &bytes);
+        if !ct.starts_with("image/") {
+            return Err(bad(cmd, format!("{name} is not a picture")));
+        }
+        let Some(img) = turappt_render::decode_image(&bytes) else {
+            return Err(EngineError::Other(format!("{name}: the picture can't be read")));
+        };
+        let fallback_png = if ct == "image/svg+xml" {
+            let mut png = Vec::new();
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .map_err(|e| EngineError::Other(format!("{name}: the SVG's PNG copy can't be written ({e})")))?;
+            Some(png)
+        } else {
+            None
+        };
+        Ok(PictureParts { name, ct, bytes, fallback_png })
+    }
+
+    /// Store the parts in `doc`: (the picture's `media`, its `svg`).
+    pub(crate) fn add_to(self, doc: &mut turappt_model::Presentation, cmd: &str) -> Result<(turappt_model::MediaId, Option<turappt_model::MediaId>)> {
+        let full = || bad(cmd, NO_ID_SPACE);
+        match self.fallback_png {
+            Some(png) => {
+                let stem = self.name.rsplit_once('.').map_or(self.name.as_str(), |(stem, _)| stem);
+                let media = doc.add_media(&format!("{stem}.png"), "image/png", png).ok_or_else(full)?;
+                let svg = doc.add_media(&self.name, self.ct, self.bytes).ok_or_else(full)?;
+                Ok((media, Some(svg)))
+            }
+            None => Ok((doc.add_media(&self.name, self.ct, self.bytes).ok_or_else(full)?, None)),
+        }
+    }
+}
+
 /// Natural size of an image in points (96 dpi), fitted inside the slide.
 fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
     // A metafile's frame gives its size in points; the raster reader can't read EMF or WMF, so
@@ -111,7 +157,9 @@ fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
         .and_then(|parsed| parsed.ok())
         .filter(|pic| pic.has_size())
         .map(|pic| (f64::from(pic.width), f64::from(pic.height)));
+    let svg = turappt_render::svg_natural_size(bytes).map(|(w, h)| (w * 0.75, h * 0.75));
     let (w, h) = metafile
+        .or(svg)
         .or_else(|| {
             image::ImageReader::new(std::io::Cursor::new(bytes))
                 .with_guessed_format()
@@ -127,21 +175,14 @@ fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
 
 pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     let (name, bytes) = media_bytes(p, "insert.picture")?;
-    let ct = content_type(&name, &bytes);
-    if !ct.starts_with("image/") {
-        return Err(bad("insert.picture", format!("{name} is not a picture")));
-    }
-    if ct != "image/svg+xml" && turappt_render::decode_image(&bytes).is_none() {
-        return Err(EngineError::Other(format!("{name}: the picture can't be read")));
-    }
     let (w, h) = fitted(s, &bytes);
+    let parts = PictureParts::new(name.clone(), bytes, "insert.picture")?;
     // Into a selected empty picture/content placeholder, if there is one.
     let target_ph = s.active().and_then(|d| {
         d.selected_shapes()
             .into_iter()
             .find(|x| {
-                x.ph_type()
-                    .is_some_and(|k| matches!(k, turappt_model::PhType::Picture | turappt_model::PhType::Obj | turappt_model::PhType::Body))
+                x.ph_type().is_some_and(|k| matches!(k, turappt_model::PhType::Picture | turappt_model::PhType::Obj | turappt_model::PhType::Body))
                     && x.text.as_ref().is_none_or(|t| t.is_empty())
             })
             .map(|x| (x.id, xfrm_of(&d.doc, &d.selection, x)))
@@ -166,10 +207,10 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         }
         _ => [0.0; 4],
     };
-    let media = s.edit(|doc, _| doc.add_media(&name, ct, bytes).ok_or_else(|| bad("insert.picture", NO_ID_SPACE)))?;
+    let (media, svg) = s.edit(|doc, _| parts.add_to(doc, "insert.picture"))?;
     let shape = Shape {
         xfrm: Some(rect),
-        kind: ShapeKind::Picture { fill: PictureFill { media, crop, ..Default::default() } },
+        kind: ShapeKind::Picture { fill: PictureFill { media, svg, crop, ..Default::default() } },
         descr: name.clone(),
         ..Default::default()
     };

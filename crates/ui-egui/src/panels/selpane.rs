@@ -15,9 +15,9 @@ use craft::ui::contract::{
 };
 use craft::ui::list::{List, ListRow, RowInk, ToggleCell};
 use craft::ui::menu::Menu;
-use turappt_model::Shape;
 use egui::Ui;
 use serde_json::json;
+use turappt_model::Shape;
 
 use crate::SlideApp;
 use crate::icons::Icon;

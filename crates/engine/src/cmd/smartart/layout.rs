@@ -218,9 +218,8 @@ fn arm_pyramid(l: &L, out: &mut Vec<Item>) {
         let (it, ib) = ((w - wt) / 2.0, (w - wb) / 2.0);
         let path = format!("M {it:.2} 0 L {:.2} 0 L {:.2} {bh:.2} L {ib:.2} {bh:.2} Z", w - it, w - ib);
         let mut sh = text_shape("rect", Xfrm::new(x, area.y + i as f64 * h, w, bh), &l.nodes(g), true);
-        sh.geom = Geom::Custom {
-            paths: vec![turappt_model::CustomPath { w, h: bh, d: path, fill: turappt_geom::preset::FillMode::Norm, stroke: true }],
-        };
+        sh.geom =
+            Geom::Custom { paths: vec![turappt_model::CustomPath { w, h: bh, d: path, fill: turappt_geom::preset::FillMode::Norm, stroke: true }] };
         // Keep the text inside the sloped sides: inset it to a bit past the band's mid width.
         // The tip band is a triangle: its text sits at the wide end, inset to the width there.
         let tip = wt.min(wb) < 1e-6;

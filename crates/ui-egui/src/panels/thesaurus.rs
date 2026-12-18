@@ -6,8 +6,8 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::list::{List, ListRow};
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
-use turappt_engine::thesaurus::Sense;
 use std::borrow::Cow;
+use turappt_engine::thesaurus::Sense;
 
 craft::ui::words! {
     struct ThesaurusWords {

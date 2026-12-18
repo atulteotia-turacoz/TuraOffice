@@ -5,10 +5,10 @@ use craft::menu::{Ribbon, RibbonMenuRequest, RibbonTab};
 use craft::ui::contract::{Bind, BodyCx, Show as _};
 use craft::ui::menu::MenuItem;
 use craft::ui::runtime::commands;
-use turappt_engine::Target;
-use turappt_model::ShapeKind;
 use egui::Ui;
 use serde_json::{Value, json};
+use turappt_engine::Target;
+use turappt_model::ShapeKind;
 
 use crate::SlideApp;
 use crate::icons::Icon;
@@ -275,9 +275,9 @@ mod popup_tests;
 
 #[cfg(test)]
 mod height_tests {
-    use turappt_engine::Session;
     use egui_kittest::kittest::{NodeT, Queryable};
     use serde_json::json;
+    use turappt_engine::Session;
 
     use super::{TabKey, tab_entries};
 
@@ -323,9 +323,9 @@ mod height_tests {
 
 #[cfg(test)]
 mod feature_name_tests {
-    use turappt_engine::Session;
     use egui_kittest::kittest::{NodeT, Queryable};
     use serde_json::json;
+    use turappt_engine::Session;
 
     #[test]
     fn diagram_tab_keeps_its_saved_identity() {

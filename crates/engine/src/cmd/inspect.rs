@@ -1,9 +1,9 @@
 //! Inspection for agents: the deck, slides and shapes as JSON (verify work without screenshots).
 
+use serde_json::{Value, json};
 use turappt_model::resolve::{self, Ctx};
 use turappt_model::text::Hyperlink;
 use turappt_model::{Shape, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, always, bad, cmd, has_doc, id_param, opt_usize_param, str_param, usize_param, xfrm_of};
 use crate::{Result, Session};

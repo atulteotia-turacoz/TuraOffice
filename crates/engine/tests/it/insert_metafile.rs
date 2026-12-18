@@ -3,11 +3,11 @@
 use std::io::{Cursor, Read};
 
 use craft_metafile::write::{Op, emf, wmf};
+use serde_json::json;
 use turappt_engine::Session;
 use turappt_engine::cmd::base64_encode;
 use turappt_geom::{KurboShape as _, Rect};
 use turappt_model::{ShapeId, ShapeKind};
-use serde_json::json;
 
 /// Two solid rectangles, red at the top left and blue at the bottom right, on a 200 x 100 pt
 /// picture.

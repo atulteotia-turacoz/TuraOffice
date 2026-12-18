@@ -2,9 +2,9 @@ use craft::ui::contract::Bind;
 use craft::ui::dialog::DialogHost;
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamKind, ParamLayout, ParamResult, RadioLayout};
 use craft::ui::runtime::env::Label;
-use turappt_engine::gif_export::{DEFAULT_SECONDS, DEFAULT_WIDTH, MAX_SECONDS, MAX_WIDTH, MIN_SECONDS, MIN_WIDTH, SIZE_PRESETS, check_seconds};
 use egui::Context;
 use serde_json::{Value, json};
+use turappt_engine::gif_export::{DEFAULT_SECONDS, DEFAULT_WIDTH, MAX_SECONDS, MAX_WIDTH, MIN_SECONDS, MIN_WIDTH, SIZE_PRESETS, check_seconds};
 
 use crate::SlideApp;
 

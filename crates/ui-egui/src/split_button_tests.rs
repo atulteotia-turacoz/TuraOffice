@@ -2,12 +2,12 @@
 //! their options arrow.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use turappt_engine::Session;
-use turappt_model::{LayoutId, ShapeId};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::{LayoutId, ShapeId};
 
 use crate::{Services, SlideApp};
 

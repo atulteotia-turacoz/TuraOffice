@@ -547,11 +547,7 @@ fn resolved_box(s: &Session, id: ShapeId) -> String {
 
 /// Edit the title placeholders the current slide's title inherits from: its layout's and its
 /// master's. Returns the slide title's id.
-fn edit_title_parents(
-    s: &mut Session,
-    layout: impl FnOnce(&mut turappt_model::Shape),
-    master: impl FnOnce(&mut turappt_model::Shape),
-) -> ShapeId {
+fn edit_title_parents(s: &mut Session, layout: impl FnOnce(&mut turappt_model::Shape), master: impl FnOnce(&mut turappt_model::Shape)) -> ShapeId {
     let st = s.doc_mut().unwrap();
     let slide = st.current_slide().unwrap().clone();
     let title = slide.shapes.iter().find(|x| x.ph_type().is_some_and(|k| k.is_title())).unwrap().id;
@@ -2777,11 +2773,8 @@ fn new_slide_body_goes_to_the_content_placeholder() {
         let mut s = session();
         let doc = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().doc);
         let id = turappt_model::ShapeId(doc.alloc_id().expect("id"));
-        let lay = std::sync::Arc::make_mut(&mut doc.masters[0])
-            .layouts
-            .iter_mut()
-            .find(|l| l.kind == turappt_model::LayoutType::TitleAndContent)
-            .unwrap();
+        let lay =
+            std::sync::Arc::make_mut(&mut doc.masters[0]).layouts.iter_mut().find(|l| l.kind == turappt_model::LayoutType::TitleAndContent).unwrap();
         let at = lay.shapes.iter().position(|x| x.ph.as_ref().is_some_and(|p| p.idx == 1)).unwrap();
         let mut small = lay.shapes[at].clone();
         small.id = id;
@@ -3018,10 +3011,10 @@ fn right_click_in_edited_text_keeps_the_text_selection() {
 mod copy_remap {
     use std::sync::Arc;
 
+    use serde_json::json;
     use turappt_model::style::PictureFill;
     use turappt_model::text::Bullet;
     use turappt_model::{Animation, Fill, MediaId, Shape, ShapeId, ShapeKind, Table, TextBody, Transition, Xfrm};
-    use serde_json::json;
 
     use crate::*;
 
@@ -4322,6 +4315,37 @@ fn picture_styles_replace_each_other_in_one_step() {
     s.execute("picture.style", &json!({"ids": [id], "style": "none"})).unwrap();
     assert!(pic(&s).effects.is_none() && pic(&s).line.is_none());
     assert!(s.execute("picture.style", &json!({"ids": [id], "style": "sparkly"})).is_err());
+}
+
+#[test]
+fn an_inserted_svg_keeps_its_svg_with_a_png_fallback_and_its_own_shape() {
+    const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="#2266cc"/></svg>"##;
+    let mut s = session();
+    let id = s.execute("insert.picture", &json!({"data": cmd::base64_encode(SVG), "name": "logo.svg"})).unwrap()["id"].clone();
+    let shape = |s: &Session| s.doc().unwrap().shapes().iter().find(|sh| json!(sh.id) == id).cloned().unwrap();
+    let sh = shape(&s);
+    let xfrm = sh.xfrm.unwrap();
+    assert!(xfrm.w > 2.5 * xfrm.h && xfrm.w < 3.5 * xfrm.h, "sized from the SVG's 3:1 root, not a 4:3 guess: {xfrm:?}");
+    let turappt_model::ShapeKind::Picture { fill } = &sh.kind else { panic!("not a picture") };
+    let doc = &s.doc().unwrap().doc;
+    let svg = doc.media(fill.svg.expect("the SVG is kept")).unwrap();
+    assert_eq!((svg.content_type.as_str(), svg.data.as_slice()), ("image/svg+xml", SVG));
+    let fallback = doc.media(fill.media).unwrap();
+    assert_eq!(fallback.content_type, "image/png");
+    let png = image::load_from_memory(&fallback.data).expect("the fallback is a readable PNG").to_rgba8();
+    assert!(png.width() > png.height(), "the fallback draws the SVG");
+    assert!(png.get_pixel(png.width() / 2, png.height() / 2)[2] > 150, "with its blue fill");
+
+    // A picture that isn't SVG replaces both, so the old SVG can't draw over it.
+    let mut photo = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 200, 10, 255])))
+        .write_to(&mut std::io::Cursor::new(&mut photo), image::ImageFormat::Png)
+        .unwrap();
+    s.execute("picture.change", &json!({"ids": [id], "data": cmd::base64_encode(&photo), "name": "photo.png"})).unwrap();
+    let turappt_model::ShapeKind::Picture { fill } = &shape(&s).kind else { panic!("not a picture") };
+    assert!(fill.svg.is_none());
+    // And text that isn't a picture is refused.
+    assert!(s.execute("insert.picture", &json!({"data": cmd::base64_encode(b"<html/>"), "name": "page.svg"})).is_err());
 }
 
 #[test]
@@ -8586,12 +8610,8 @@ fn smartart_colors_layout_and_style_answer_the_regenerated_ids() {
         let a = s.execute(cmd, &params).unwrap();
         assert_eq!(a["id"], gid, "{cmd}: {a}");
         let st = s.doc().unwrap();
-        let g = st
-            .doc
-            .slides
-            .iter()
-            .find_map(|sl| turappt_model::find_shape(&sl.shapes, turappt_model::ShapeId(gid.as_u64().unwrap() as u32)))
-            .unwrap();
+        let g =
+            st.doc.slides.iter().find_map(|sl| turappt_model::find_shape(&sl.shapes, turappt_model::ShapeId(gid.as_u64().unwrap() as u32))).unwrap();
         let turappt_model::ShapeKind::Group { children, .. } = &g.kind else { panic!("group") };
         let kids: Vec<u32> = children.iter().map(|c| c.id.0).collect();
         assert_eq!(a["ids"], json!(kids), "{cmd}: {a}");

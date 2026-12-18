@@ -11,11 +11,11 @@ use craft::ui::runtime::{
     env::with_env,
     focus::{self, FocusRequest},
 };
+use egui::{Rect, Ui};
 use turappt_engine::{Session, TextReplaceKind, TextSel, cmd::text};
 use turappt_geom::Affine;
 use turappt_model::{edit, text::TextBody};
 use turappt_text::{Affinity, Pos, TextLayout};
-use egui::{Rect, Ui};
 
 /// Paragraph boundaries in the editor's character coordinates, including one separator per paragraph pair.
 struct TextOffsets {

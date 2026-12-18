@@ -9,9 +9,9 @@ use craft::ui::contract::{Bind, BodyCx, Props as _, Show as _, ShowContainer as 
 use craft::ui::display::Divider;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
-use turappt_model::text::{Bullet, Strike, TextBody};
 use egui::{Color32, Ui};
 use serde_json::json;
+use turappt_model::text::{Bullet, Strike, TextBody};
 
 use crate::SlideApp;
 

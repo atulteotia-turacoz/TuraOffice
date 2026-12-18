@@ -12,6 +12,8 @@ workspace = true
 turappt-geom = { workspace = true }
 turappt-color = { workspace = true }
 craft-metafile = { workspace = true }
+# SVG pictures (Insert Picture, PowerPoint's SVG icons): usvg + resvg behind craft-svg's limits.
+craft-svg = { workspace = true, default-features = false, features = ["draw"] }
 turappt-model = { workspace = true }
 turappt-anim = { workspace = true }
 turappt-fonts = { workspace = true }

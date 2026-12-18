@@ -9,8 +9,8 @@
 //! the total number of pixels encoded is capped, so a request can't exhaust memory or run for
 //! hours.
 
-use turappt_model::Presentation;
 use serde_json::Value;
+use turappt_model::Presentation;
 
 use crate::cmd::bad;
 use crate::{EngineError, Result};

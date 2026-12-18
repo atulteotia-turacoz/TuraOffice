@@ -1,10 +1,10 @@
 //! App selection filtering, sibling order and command routing through the Selection pane.
 
-use turappt_engine::Session;
 use egui::{Modifiers, Pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::{Services, SlideApp};
 

@@ -1,12 +1,12 @@
 //! Insert tab: shapes, text boxes, pictures, tables, charts, audio, video, WordArt, fields.
 
+use serde_json::{Value, json};
 use turappt_color::SchemeSlot;
 use turappt_geom::Xfrm;
 use turappt_model::chart::ChartType;
 use turappt_model::style::PictureFill;
 use turappt_model::text::{AutoFit, RunKind, TextBody};
 use turappt_model::{Chart, ColorRef, Fill, Geom, Line, MediaClip, Shape, ShapeId, ShapeKind, ShapeStyle, Table};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, always, bad, base64_decode, base64_encode, bool_or, bool_param, cmd, color_value, edit_shapes, has_doc, has_selection,
@@ -29,7 +29,7 @@ pub use chart::chart_type;
 use chart::{chart, chart_data, chart_options, chart_type_cmd};
 use links::{action_button, hyperlink, shape_action};
 pub use picture::content_type;
-pub(crate) use picture::media_bytes;
+pub(crate) use picture::{PictureParts, media_bytes};
 use picture::{audio, picture, video};
 use text_fields::{date_time, slide_number, symbol, word_art};
 
@@ -372,8 +372,8 @@ fn smart_art(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use turappt_model::text::RunKind;
     use serde_json::json;
+    use turappt_model::text::RunKind;
 
     use crate::Session;
 

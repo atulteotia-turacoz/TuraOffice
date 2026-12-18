@@ -1,10 +1,10 @@
 //! The Paragraph dialog: Home › Paragraph › Paragraph… opens it, OK applies one undo step,
 //! and Tabs… edits stops then returns to Paragraph.
 
-use turappt_engine::Session;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::{Services, SlideApp};
 

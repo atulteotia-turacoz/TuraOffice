@@ -194,10 +194,10 @@ mod tests {
     use crate::test_harness::{harness, harness_with};
     use craft::host::ScriptedFiles;
     use craft::host::queue::{JobQueue, QueueOptions};
-    use turappt_engine::Session;
     use egui::accesskit::Role;
     use egui_kittest::kittest::{NodeT as _, Queryable};
     use std::sync::Arc;
+    use turappt_engine::Session;
 
     fn scripted(session: Session, files: Arc<ScriptedFiles>) -> egui_kittest::Harness<'static, SlideApp> {
         harness_with(

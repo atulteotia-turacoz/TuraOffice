@@ -9,9 +9,9 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::value_drag::{RangeSlider, RangeSliderForm};
-use turappt_model::{AnimClass, AnimStart};
 use egui::Ui;
 use serde_json::json;
+use turappt_model::{AnimClass, AnimStart};
 
 use super::{animtimeline, run};
 use crate::{SlideApp, icons::Icon};

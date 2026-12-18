@@ -1,8 +1,8 @@
 use craft::ui::primitives::{Revision, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails};
-use turappt_model::{DiagramNode, Presentation};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use turappt_model::{DiagramNode, Presentation};
 
 /// The SmartArt layout thumbnail source.
 pub(crate) struct DiagramThumbs<'a> {

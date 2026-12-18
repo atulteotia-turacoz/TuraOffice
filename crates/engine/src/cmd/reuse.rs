@@ -9,10 +9,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_model::table::TableStyleDef;
 use turappt_model::text::{Action, Hyperlink, ListStyle, RunProps, Spacing, TextBody};
 use turappt_model::{LayoutId, Master, MasterId, MediaId, Presentation, ShapeId, ShapeKind, Slide, SlideId};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, bool_or, cmd, has_doc, usize_param};
 use crate::{Result, Session, media_refs};
@@ -529,12 +529,12 @@ fn copy_media(cmd: &str, doc: &mut Presentation, src: &Presentation, used: &[Med
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use turappt_geom::{Size, Xfrm};
     use turappt_model::style::{Artistic, Fill, PictureFill};
     use turappt_model::table::TableStyleDef;
     use turappt_model::text::{Action, Bullet, Hyperlink, TextBody};
     use turappt_model::{Background, MediaClip, Shape, ShapeKind, Table, defaults};
-    use serde_json::json;
 
     use super::*;
 
@@ -840,11 +840,8 @@ mod tests {
 
         let mut s = Session::with_new();
         let own = s.edit(|doc, _| Ok(doc.add_media("tag1.xml", TAGS, tags.clone()).expect("media"))).expect("own tags");
-        s.execute(
-            "slide.reuse",
-            &json!({"data": super::super::base64_encode(&bytes), "name": "src.turappt", "slides": [0], "keepFormatting": true}),
-        )
-        .expect("reuse");
+        s.execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.turappt", "slides": [0], "keepFormatting": true}))
+            .expect("reuse");
         let doc = &s.doc().expect("doc").doc;
         let imported = doc.masters.last().expect("imported master");
         let parts = |shapes: &[Shape]| -> Vec<MediaId> {
@@ -933,9 +930,8 @@ mod tests {
         for _ in 0..3 {
             s.execute("slide.new", &json!({})).expect("new");
         }
-        let out = s
-            .execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.turappt", "slides": [0, 1]}))
-            .expect("reuse");
+        let out =
+            s.execute("slide.reuse", &json!({"data": super::super::base64_encode(&bytes), "name": "src.turappt", "slides": [0, 1]})).expect("reuse");
         let new: Vec<SlideId> = serde_json::from_value(out.get("ids").cloned().unwrap_or_default()).expect("ids");
         let doc = &s.doc().expect("doc").doc;
         let copy = |i: usize| new.get(i).and_then(|id| doc.slide(*id)).expect("copied slide");

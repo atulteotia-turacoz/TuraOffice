@@ -23,9 +23,9 @@ pub mod words;
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 pub use turappt_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 pub use turappt_geom::{Rect, Size, Xfrm};
-use serde::{Deserialize, Serialize};
 
 pub use anim::{AnimClass, AnimStart, Animation, Transition};
 pub use bidi::{first_strong_is_rtl, is_rtl_script};

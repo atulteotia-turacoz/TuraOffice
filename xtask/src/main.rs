@@ -193,8 +193,10 @@ fn cmd_ci() -> Result<(), String> {
             "fmt",
             Box::new(|| {
                 let mut c = cargo();
-                c.args(["fmt", "--all", "--", "--check"]);
-                run(c, "cargo fmt --all -- --check")
+                // Workspace packages only: `--all` would also check the vendored `third_party/`
+                // path dependencies, which keep their own formatting.
+                c.args(["fmt", "--", "--check"]);
+                run(c, "cargo fmt -- --check")
             }),
         ),
         ("pdf-deps", Box::new(|| pdf_deps::run(&root()))),

@@ -31,10 +31,10 @@ pub mod three_d;
 pub mod transition;
 pub mod zoom;
 
-use turappt_geom::Xfrm;
-use turappt_model::ShapeId;
 use serde::Serialize;
 use serde_json::Value;
+use turappt_geom::Xfrm;
+use turappt_model::ShapeId;
 
 use crate::{EngineError, Result, Session};
 
@@ -813,9 +813,9 @@ mod tests {
 
     #[test]
     fn preset_and_system_colors_keep_their_base() {
+        use serde_json::json;
         use turappt_color::{ColorTransform, Rgba};
         use turappt_model::{ColorBase, ColorRef};
-        use serde_json::json;
         let preset = color_value(&json!({"preset": "red", "lumMod": 50_000}));
         assert_eq!(preset, Some(ColorRef { base: ColorBase::Preset { name: "red".into() }, mods: vec![ColorTransform::LumMod(50_000)] }));
         let system = color_value(&json!({"system": "windowText", "last": "#123456"}));
@@ -835,9 +835,9 @@ mod tests {
 
     #[test]
     fn color_mods_lists_follow_keyed_transforms() {
+        use serde_json::json;
         use turappt_color::{ColorTransform, SchemeSlot};
         use turappt_model::{ColorBase, ColorRef};
-        use serde_json::json;
         let red = ColorRef { base: ColorBase::Preset { name: "red".into() }, mods: vec![] };
         assert_eq!(color_value(&json!({"preset": "red", "mods": []})), Some(red.clone()), "an empty list adds no transforms");
         let two = color_value(&json!({"preset": "red", "mods": [{"op": "lumMod", "val": 75_000}, {"op": "lumOff", "val": 10_000}]}));
@@ -857,8 +857,8 @@ mod tests {
 
     #[test]
     fn color_mods_lists_longer_than_the_cap_are_invalid() {
-        use turappt_color::ColorTransform;
         use serde_json::json;
+        use turappt_color::ColorTransform;
         let at_cap = color_value(&json!({"preset": "red", "mods": vec![json!({"op": "inv"}); MAX_COLOR_MODS]}));
         assert_eq!(at_cap.map(|c| c.mods), Some(vec![ColorTransform::Inv; MAX_COLOR_MODS]));
         assert_eq!(color_value(&json!({"preset": "red", "mods": vec![json!({"op": "inv"}); MAX_COLOR_MODS + 1]})), None);

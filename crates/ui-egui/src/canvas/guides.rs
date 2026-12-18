@@ -5,9 +5,9 @@ use craft::ui::canvas::{CanvasSpace, Guide, GuideKey, GuideLine};
 use craft::ui::canvas_controls::{CanvasGrid, GridCrowding, GuideReadout, Guides};
 use craft::ui::contract::{Bind, Show as _};
 use craft::ui::style::DataColor;
+use serde_json::json;
 use turappt_engine::ToolKind;
 use turappt_model::DrawGuide;
-use serde_json::json;
 
 use crate::SlideApp;
 

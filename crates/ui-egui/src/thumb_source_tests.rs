@@ -2,9 +2,9 @@
 
 use crate::thumb_source::{DeckThumbs, ThumbKey};
 use craft::ui::primitives::{Revision, ThumbRender, ThumbRequest, ThumbSource};
-use turappt_engine::Session;
 use serde_json::json;
 use std::sync::Arc;
+use turappt_engine::Session;
 
 #[test]
 fn a_thumbnail_is_rendered_again_only_when_its_slide_or_master_changes() -> Result<(), Box<dyn std::error::Error>> {

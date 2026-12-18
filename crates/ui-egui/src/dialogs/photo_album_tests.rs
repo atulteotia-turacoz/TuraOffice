@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use craft::host::{PickRequest, Picked, ScriptedFiles};
-use turappt_engine::Session;
-use turappt_model::ShapeKind;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
+use turappt_engine::Session;
+use turappt_model::ShapeKind;
 
 use crate::test_harness::harness_with;
 use crate::{Services, SlideApp};

@@ -15,10 +15,6 @@ use std::collections::HashMap;
 
 use craft_pdf::write::{self, Metadata, Writer, backend as krilla};
 
-use turappt_fonts::FontDb;
-use turappt_model::Presentation;
-use turappt_model::text::{Action as ClickAction, safe_url};
-use turappt_render::{PlacedText, RenderOpts};
 use krilla::action::{Action, LinkAction};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::destination::XyzDestination;
@@ -32,6 +28,10 @@ use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph, TextDirection};
 use kurbo::{Affine, Rect};
 use serde::{Deserialize, Serialize};
+use turappt_fonts::FontDb;
+use turappt_model::Presentation;
+use turappt_model::text::{Action as ClickAction, safe_url};
+use turappt_render::{PlacedText, RenderOpts};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {

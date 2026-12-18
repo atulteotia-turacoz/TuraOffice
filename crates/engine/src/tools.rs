@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use turappt_geom::{Affine, Point, Rect, Vec2, Xfrm};
-use turappt_model::{Shape, ShapeId, ShapeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use turappt_geom::{Affine, Point, Rect, Vec2, Xfrm};
+use turappt_model::{Shape, ShapeId, ShapeKind};
 
 use crate::cmd::{self, xfrm_of};
 use crate::{HistoryEntry, Result, Session, TextSel};
@@ -339,13 +339,7 @@ pub fn box_handles(x: &Xfrm) -> ([Point; 8], Point) {
 
 /// WordArt adjust handles for `sh`, in shape-local points (the text rectangle). Empty when the
 /// resolved body has no warp TuraPPT draws, or the shape has no text to store one on.
-pub fn wordart_handles(
-    doc: &turappt_model::Presentation,
-    sel: &crate::Selection,
-    sh: &Shape,
-    w: f64,
-    h: f64,
-) -> Vec<turappt_geom::warp::WarpHandle> {
+pub fn wordart_handles(doc: &turappt_model::Presentation, sel: &crate::Selection, sh: &Shape, w: f64, h: f64) -> Vec<turappt_geom::warp::WarpHandle> {
     if sh.text.is_none() {
         return Vec::new();
     }

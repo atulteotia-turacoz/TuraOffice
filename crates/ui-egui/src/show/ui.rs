@@ -25,10 +25,10 @@ use craft::ui::runtime::env::{Word, with_env};
 use craft::ui::runtime::keys::{Intent, with_window_intents};
 use craft::ui::runtime::{frame, measure, pointer};
 use craft::ui::style::TypeRole;
-use turappt_model::Presentation;
 use egui::{Rect, Ui, UiBuilder};
 use serde_json::json;
 use std::sync::Arc;
+use turappt_model::Presentation;
 
 struct PagePass<'a> {
     doc: &'a Arc<Presentation>,

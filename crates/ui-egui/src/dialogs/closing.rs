@@ -5,9 +5,9 @@ use std::sync::Arc;
 use craft::quit::{CloseAnswer, CloseGuard, CloseScope, GuardStep};
 use craft::ui::dialog::{DialogHost, DialogId, StackDialog, UnsavedChangesDialog};
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
-use turappt_model::Presentation;
 use egui::{Context, ViewportId};
 use serde_json::json;
+use turappt_model::Presentation;
 
 use crate::SlideApp;
 use crate::app::files::SaveOutcome;

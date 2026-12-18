@@ -20,9 +20,9 @@ use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::{DataColor, FieldLook, Ink, SurfaceKind, TypeRole};
 use craft::ui::text::TextField;
 use craft::ui::tile_grid::{CaptionPlace, GridEvent, GridZoom, GroupHeads, PictureEdge, Tile, TileGrid, TileGroup, TileZoom};
-use turappt_model::{Presentation, SlideId};
 use egui::{Color32, CornerRadius, Rect, Ui, vec2};
 use serde_json::json;
+use turappt_model::{Presentation, SlideId};
 
 use crate::SlideApp;
 use crate::thumb_source::{self, DeckThumbs, ThumbKey};

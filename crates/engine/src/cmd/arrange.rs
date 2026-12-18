@@ -1,8 +1,8 @@
 //! Arrange: order, group, align, distribute, rotate and flip.
 
+use serde_json::{Value, json};
 use turappt_geom::{Point, Rect, Xfrm};
 use turappt_model::{Shape, ShapeId, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, bad, bool_or, cmd, edit_geometry, has_doc, has_selection, has_slide, has_two, id_param, ok, str_param, targets,

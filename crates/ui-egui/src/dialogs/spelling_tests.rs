@@ -1,10 +1,10 @@
 //! The Spelling dialog with a dictionary: suggestions change the word, Ignore All hides it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use turappt_engine::Session;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
 
 use crate::test_harness::harness_with;
 use crate::{Services, SlideApp};
@@ -142,10 +142,7 @@ fn squiggles_in_table_cells_and_notes_and_on_the_ui_thread() {
         .edit(|doc, _| {
             let sl = std::sync::Arc::make_mut(&mut doc.slides[0]);
             sl.notes = turappt_model::TextBody {
-                paragraphs: vec![turappt_model::Paragraph {
-                    runs: vec![turappt_model::Run::with(note_source, lang.clone())],
-                    ..Default::default()
-                }],
+                paragraphs: vec![turappt_model::Paragraph { runs: vec![turappt_model::Run::with(note_source, lang.clone())], ..Default::default() }],
                 ..Default::default()
             };
             let sh = turappt_model::find_shape_mut(&mut sl.shapes, sid).unwrap();
@@ -228,10 +225,7 @@ fn notes_menu_language_dialog_and_repeated_words() {
     session
         .edit(|doc, _| {
             std::sync::Arc::make_mut(&mut doc.slides[0]).notes = turappt_model::TextBody {
-                paragraphs: vec![turappt_model::Paragraph {
-                    runs: vec![turappt_model::Run::with(note_source, lang.clone())],
-                    ..Default::default()
-                }],
+                paragraphs: vec![turappt_model::Paragraph { runs: vec![turappt_model::Run::with(note_source, lang.clone())], ..Default::default() }],
                 ..Default::default()
             };
             Ok(())

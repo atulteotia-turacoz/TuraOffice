@@ -18,9 +18,9 @@ use craft::ui::runtime::access::PopupKind;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::style::DataColor;
 use craft::ui::tile_grid::{ColumnRule, TileGrid};
-use turappt_model::{ColorRef, ShapeKind};
 use egui::{Color32, CornerRadius, Rect, pos2, vec2};
 use serde_json::{Value, json};
+use turappt_model::{ColorRef, ShapeKind};
 
 /// Opens table style options, shading, borders and drawing tools.
 pub(crate) fn table_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {

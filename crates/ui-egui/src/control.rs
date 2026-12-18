@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use craft::automation::control::{ControlChannel, ControlRequest, Reply};
 use craft::automation::screenshot::{DocumentId, Finished, ScreenshotParams};
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
-use turappt_engine::{Mods, PointerEvent};
 use serde_json::{Value, json};
+use turappt_engine::{Mods, PointerEvent};
 
 use crate::SlideApp;
 

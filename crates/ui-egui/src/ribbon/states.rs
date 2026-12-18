@@ -1,9 +1,9 @@
 //! App-scope checked states shared by command surfaces.
 
 use craft::ui::runtime::commands::{CommandRef, CommandState, CommandStates};
+use serde_json::{Value, json};
 use turappt_engine::ToolKind;
 use turappt_engine::cmd::design::{MasterView, master_view_shown};
-use serde_json::{Value, json};
 
 use crate::state::Brightness;
 use crate::{SlideApp, ViewMode};
@@ -106,9 +106,9 @@ pub fn fmt_state(app: &mut SlideApp) -> Value {
 mod tests {
     use std::sync::Arc;
 
-    use turappt_engine::{Session, Target};
     use egui::accesskit::{Role, Toggled};
     use egui_kittest::kittest::{NodeT, Queryable};
+    use turappt_engine::{Session, Target};
 
     use crate::{Services, test_harness::harness};
 

@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
+use serde_json::{Value, json};
 use turappt_color::{ColorTransform, Rgba, SchemeSlot};
 use turappt_model::style::{Dash, Glow, Gradient, GradientShape, GradientStop, LineEnd, PatternFill, PictureFill, PictureMode, Reflection, Shadow};
 use turappt_model::{ColorRef, Effects, Fill, Geom, Line, ShapeId, ShapeStyle};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, bad, bool_or, bool_param, cmd, color_param, color_value, edit_geometry, edit_shapes, f64_param, has_selection,

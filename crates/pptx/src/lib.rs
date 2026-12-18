@@ -1097,9 +1097,9 @@ mod import_theme_tests {
 
 #[cfg(test)]
 mod table_direction_tests {
+    use std::sync::Arc;
     use turappt_model::table::{Cell, Table};
     use turappt_model::{Presentation, Shape, ShapeId, ShapeKind, defaults};
-    use std::sync::Arc;
 
     fn table(p: &Presentation) -> &Table {
         p.slides[0]
@@ -1204,9 +1204,9 @@ mod shape_owner_scoping_tests {
 mod group_fill_roundtrip_tests {
     use std::io::Read;
 
+    use std::sync::Arc;
     use turappt_model::style::{Fill, PictureFill, PictureMode};
     use turappt_model::{Shape, ShapeId, ShapeKind, Xfrm, defaults};
-    use std::sync::Arc;
 
     #[test]
     fn group_picture_fill_survives_a_pptx_round_trip() {

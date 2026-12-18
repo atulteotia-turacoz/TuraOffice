@@ -147,10 +147,10 @@ mod tests {
     use craft::ui::contract::Role;
     use craft::ui::runtime::env::Env;
     use craft::ui::testing::Fixture;
-    use turappt_engine::Session;
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::Arc;
+    use turappt_engine::Session;
 
     #[derive(Clone, Copy, Debug)]
     enum Action {

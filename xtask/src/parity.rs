@@ -72,7 +72,7 @@ pub fn headless_line(values: &[(&str, Option<&str>)]) -> String {
     let count = |v: &str| values.iter().filter(|h| h.0 == v).count();
     let no = |r: &str| values.iter().filter(|h| h.0 == "no" && h.1 == Some(r)).count();
     format!(
-        "**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): {} yes, {} no (window {}, os {}, engine-gap {}), {} partial, {} unknown.** \
+        "**Headless: {} yes, {} no (window {}, os {}, engine-gap {}), {} partial, {} unknown.** \
          The rows name no command ids yet, so none can be `yes`. A row may add a fifth `Headless` cell, `no (<reach>)` or \
          `partial (<reach>)` with a reach of `window`, `os` or `engine-gap`; a row without one is `unknown`.\n",
         count("yes"),

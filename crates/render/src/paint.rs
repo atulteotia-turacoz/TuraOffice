@@ -1,11 +1,11 @@
 //! Fills: solid, gradient, picture and pattern paints.
 
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use turappt_color::Rgba;
 use turappt_geom::preset::FillMode;
 use turappt_model::resolve::Ctx;
 use turappt_model::style::{ColorRef, Fill, GradientFlip, GradientShape, PictureFill, PictureMode};
 use turappt_model::{PhType, Presentation};
-use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use vello_cpu::{RenderContext, peniko};
 
 use crate::{color, images, shade};
@@ -188,10 +188,13 @@ pub fn circle_gradient(focus: [f64; 4], bounds: Rect, tile: Rect) -> peniko::Gra
 /// Draw a picture fill into `bounds` (shape-local) honouring crop and stretch/tile modes; an animated
 /// GIF shows its frame at `gif_time` seconds.
 pub fn picture(ctx: &mut RenderContext, pres: &Presentation, pf: &PictureFill, bounds: Rect, m: Affine, gif_time: Option<f64>) {
-    let Some(item) = pres.media(pf.media) else {
+    let Some(fallback) = pres.media(pf.media) else {
         missing(ctx, bounds);
         return;
     };
+    // An SVG picture draws from its SVG, sharp at any zoom; an artistic effect's pixels live in
+    // `media`, so they win over it.
+    let svg = pf.svg.filter(|_| pf.artistic.is_none()).and_then(|id| pres.media(id));
     let px_scale = crate::scale_of(m);
     let dest = match &pf.mode {
         PictureMode::Stretch { fill_rect } => {
@@ -209,8 +212,14 @@ pub fn picture(ctx: &mut RenderContext, pres: &Presentation, pf: &PictureFill, b
     // Decode for the whole image's size on screen, not the box's: a cropped picture shows only part
     // of it, magnified (#762).
     let want = (dest.width().abs().max(dest.height().abs()) * px_scale).max(1.0);
-    let frame = gif_time.and_then(|t| images::gif_pixmap(&item.data, &pf.adjust, t));
-    let Some(pm) = frame.or_else(|| images::decode_for(&item.data, want, &pf.adjust)) else {
+    let frame = gif_time.and_then(|t| images::gif_pixmap(&fallback.data, &pf.adjust, t));
+    let from_svg = if frame.is_none() { svg.and_then(|svg| images::decode_for(&svg.data, want, &pf.adjust).map(|pm| (pm, svg))) } else { None };
+    // The item the pixels came from, whose own size sizes a tile.
+    let (drawn, source) = match from_svg {
+        Some((pm, svg)) => (Some(pm), svg),
+        None => (frame.or_else(|| images::decode_for(&fallback.data, want, &pf.adjust)), fallback),
+    };
+    let Some(pm) = drawn else {
         missing(ctx, bounds);
         return;
     };
@@ -229,7 +238,7 @@ pub fn picture(ctx: &mut RenderContext, pres: &Presentation, pf: &PictureFill, b
         if !(*sx > 0.0 && *sy > 0.0 && sx.is_finite() && sy.is_finite()) {
             return;
         }
-        let (nw, nh) = images::natural_size(&item.data).unwrap_or((iw, ih));
+        let (nw, nh) = images::natural_size(&source.data).unwrap_or((iw, ih));
         // PowerPoint draws the tile at a whole number of output pixels.
         // Per axis: a group can stretch its child space unevenly, and a pixel is then a different
         // number of shape units across and down.

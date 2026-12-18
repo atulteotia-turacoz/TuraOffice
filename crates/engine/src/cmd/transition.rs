@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_model::Transition;
 use turappt_model::anim::TRANSITIONS;
-use serde_json::{Value, json};
 
 use super::{CommandSpec, NO_ID_SPACE, always, bad, bool_param, cmd, has_slide, ok, opt_usize_param, str_param};
 use crate::{Result, Session};

@@ -272,12 +272,8 @@ pub fn cell_range_underlines(
     };
     let body = turappt_render::table_cell_body(&ctx, tb, row, col, cell);
     let tmp = turappt_model::Shape::table_cell(body.clone());
-    let l = turappt_text::layout(
-        &ctx,
-        &tmp,
-        &body,
-        &turappt_text::Opts { rect, fields: &turappt_text::NoFields, prompt_color: None, no_shrink: false },
-    );
+    let l =
+        turappt_text::layout(&ctx, &tmp, &body, &turappt_text::Opts { rect, fields: &turappt_text::NoFields, prompt_color: None, no_shrink: false });
     let x = xfrm_of(&st.doc, &st.selection, sh);
     let m = turappt_render::text_transform(x.affine(), rect, l.rotation);
     let mut out = vec![];

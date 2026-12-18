@@ -21,7 +21,7 @@ revision history.
 | 1 | PPTX corpus is only decks we author (no PowerPoint reference renders) | File format | B | 20–35 | [file-format-parity.md](file-format-parity.md) |
 | 2 | Data loss and crashes on common paths (#60, #40, #59) | Stability | B | 6–12 | this file |
 | 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
-| 4 | SVG pictures don't render (EMF/WMF do) | File format | B | 4–8 | [file-format-parity.md](file-format-parity.md) |
+| 4 | SVG pictures: `<text>` and `<image>` elements inside an SVG aren't drawn | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 5 | Localization: English and German only | Localization | B (4 more languages) | 45–80 | [localization-parity.md](localization-parity.md) |
 | 6 | No printing | Feature | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
 | 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
@@ -101,14 +101,15 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Impact:** a deck opened and saved silently loses show behaviour.
 - **Estimate:** 2–4 h. **Beta blocker.**
 
-### SVG pictures don't render
-- **Evidence:** `crates/render/src/images.rs` decodes through `image` 0.25 (PNG, JPEG, WebP, GIF,
-  TIFF, BMP), and EMF/WMF through `turappt-metafile` (ported from WordCraft: paths, fills, pens,
-  pattern and hatch brushes, bitmaps and text; rectangle clip regions are applied, EMF+ only
-  pictures play their EMF+ records).
-  Nothing reads SVG; PowerPoint's Insert Icons stores SVG with a PNG fallback.
-- **Impact:** SVG icons show only their raster fallback, and SVG files can't be inserted.
-- **Estimate:** 4–8 h (an SVG renderer through `resvg`-style crates).
+### SVG pictures: text and embedded images
+- **Evidence:** `crates/render/src/svg.rs` draws SVG and SVGZ through `third_party/craft-svg`
+  (usvg + resvg, with its preflight and memory limits). Insert Picture and Change Picture store an
+  SVG as PowerPoint does, a PNG drawing as the picture with the SVG beside it
+  (`PictureFill::svg`, `asvg:svgBlip` in .pptx). The tree is built without a font database, and
+  every `<image>` is refused (so a picture never reads files beside it).
+- **Impact:** text inside an SVG and pictures embedded in an SVG are missing from the drawing.
+- **Estimate:** 2–4 h (hand usvg the app's font database; vendor craft-svg's `tree` feature for
+  checked `data:` images).
 
 ### Macro-enabled variants aren't recognized
 - **Evidence:** `.pptx`, `.potx` and `.ppsx` open and save with their own main content types

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_color::SchemeSlot;
 use turappt_model::style::PictureMode;
 use turappt_model::theme::{FontScheme, ScriptFont, builtin_color_schemes, builtin_font_schemes};
 use turappt_model::{Background, Fill};
-use serde_json::{Value, json};
 
 use crate::{Session, UiRequest};
 

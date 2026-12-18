@@ -1,10 +1,10 @@
 //! Date and Time inserts the picked field as one undoable edit through the hosted form.
 
-use turappt_engine::Session;
-use turappt_model::text::RunKind;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
+use turappt_engine::Session;
+use turappt_model::text::RunKind;
 
 use crate::{Services, SlideApp};
 

@@ -5,9 +5,9 @@ use craft::ui::list::{List, ListRow};
 use craft::ui::patterns::form_dialogs::{
     DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamLayout, ParamResult, ParamTab,
 };
-use turappt_model::text::{Action, Hyperlink};
 use egui::Context;
 use serde_json::{Value, json};
+use turappt_model::text::{Action, Hyperlink};
 
 use crate::SlideApp;
 

@@ -275,9 +275,9 @@ fn fit_texture(mut r: Region, visible: Region, max: u32) -> Region {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use turappt_engine::Session;
     use egui_kittest::Harness;
     use serde_json::json;
+    use turappt_engine::Session;
 
     #[test]
     fn canvas_textures_stay_within_the_texture_limit() {

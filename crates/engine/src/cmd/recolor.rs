@@ -1,10 +1,10 @@
 //! Picture Format ▸ Color: Recolor presets and Set Transparent Color.
 
+use serde_json::{Value, json};
 use turappt_color::{Rgba, SchemeSlot};
 use turappt_geom::{Affine, Point, Rect, Xfrm};
 use turappt_model::style::{PictureAdjust, PictureMode};
 use turappt_model::{ColorRef, Shape, ShapeId, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{CommandSpec, always, bad, bool_or, cmd, current_shapes, edit_shapes, has_selection, str_param, targets, text, xfrm_of};
 use crate::{Result, Session};

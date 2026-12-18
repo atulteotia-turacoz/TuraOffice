@@ -2,8 +2,8 @@
 //! requests the UI host carries out with its player ([`crate::UiRequest::Media`]); the host reports
 //! back through [`Session::media_status`], which `media.info` returns with the probe.
 
-use turappt_model::{MediaClip, ShapeId, ShapeKind};
 use serde_json::{Value, json};
+use turappt_model::{MediaClip, ShapeId, ShapeKind};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, bool_param, cmd, edit_shapes, has_doc, targets};
 use crate::{EngineError, MediaStatus, Result, Session, UiRequest};
@@ -179,8 +179,8 @@ fn gif_play(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use turappt_model::ShapeId;
     use serde_json::json;
+    use turappt_model::ShapeId;
 
     use crate::cmd::{base64_decode, base64_encode};
     use crate::{MediaStatus, Session, UiRequest};

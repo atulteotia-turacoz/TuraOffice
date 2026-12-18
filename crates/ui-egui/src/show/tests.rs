@@ -12,11 +12,11 @@ use crate::test_harness::{harness, harness_with};
 use crate::{Services, SlideApp};
 use craft::behavior::kurbo::{Point, Size};
 use craft::behavior::{Cursor, CursorIcon, PaintedCursor};
-use turappt_anim::{ShowAction, ShowState, StepStamp, Timeline, TriggerPlay};
-use turappt_model::{Presentation, ShapeId};
 use egui::{Pos2, Rect, pos2, vec2};
 use serde_json::json;
 use std::sync::Arc;
+use turappt_anim::{ShowAction, ShowState, StepStamp, Timeline, TriggerPlay};
+use turappt_model::{Presentation, ShapeId};
 
 /// #1005: shapes stacked above a playing video must be drawn over its frame; the video, what
 /// is below it and other videos stay out of that overlay.
@@ -578,10 +578,7 @@ fn an_animation_frame_over_the_kept_backdrop_matches_a_full_render() {
     deco.id = ShapeId(9000);
     deco.xfrm = deco.xfrm.map(|x| turappt_geom::Xfrm { x: x.x - 60.0, y: x.y + 40.0, ..x });
     deco.effects = Some(turappt_model::Effects {
-        glow: Some(turappt_model::style::Glow {
-            color: turappt_model::style::ColorRef::rgb(turappt_color::Rgba::rgb(0, 120, 255)),
-            radius: 12.0,
-        }),
+        glow: Some(turappt_model::style::Glow { color: turappt_model::style::ColorRef::rgb(turappt_color::Rgba::rgb(0, 120, 255)), radius: 12.0 }),
         ..Default::default()
     });
     std::sync::Arc::make_mut(&mut doc.masters[0]).shapes.push(deco);
@@ -1784,14 +1781,8 @@ fn paused_video_with_hide_stays_targetable() {
         .edit(|doc, _| {
             let media = doc.add_media("clip.wav", "audio/wav", silent_wav(10)).unwrap();
             let (w, h) = (doc.slide_size.width, doc.slide_size.height);
-            let clip = turappt_model::MediaClip {
-                media,
-                video: true,
-                hide_while_not_playing: true,
-                volume: 1.0,
-                duration_ms: 10_000,
-                ..Default::default()
-            };
+            let clip =
+                turappt_model::MediaClip { media, video: true, hide_while_not_playing: true, volume: 1.0, duration_ms: 10_000, ..Default::default() };
             let xfrm = turappt_geom::Xfrm::new(w * 0.2, h * 0.2, w * 0.6, h * 0.6);
             let slide = std::sync::Arc::make_mut(&mut doc.slides[0]);
             let video = turappt_model::Shape {

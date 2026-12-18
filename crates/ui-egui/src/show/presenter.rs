@@ -10,8 +10,8 @@ use craft::ui::runtime::commands::{CommandRef, CommandSet as _};
 use craft::ui::runtime::env::Env;
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
 use craft::web_host::link::{LinkError, LinkState, WindowLink};
-use turappt_render::RenderOpts;
 use std::sync::Arc;
+use turappt_render::RenderOpts;
 
 pub(super) const NOTES_DEFAULT: f32 = 18.0;
 

@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use turappt_geom::Size;
 use turappt_model::text::TextBody;
 use turappt_model::{Presentation, defaults};
-use serde_json::Value;
 
 use crate::Result;
 use crate::cmd::{bad, slide::find_layout};

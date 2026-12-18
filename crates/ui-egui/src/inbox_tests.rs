@@ -6,8 +6,8 @@ use std::sync::Arc;
 use craft::host::{PickId, Picked, ScriptedFiles};
 use craft::platform::open::DroppedFile;
 
-use turappt_model::ShapeKind;
 use serde_json::json;
+use turappt_model::ShapeKind;
 
 use super::{Services, SlideApp};
 use crate::Session;

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value, json};
 use turappt_geom::{Affine, Point, Rect};
 use turappt_model::edit::{self as ed, Pos};
 use turappt_model::resolve::{self, Ctx};
 use turappt_model::text::{Align, AutoFit, Hyperlink, Paragraph, Run, RunKind, RunProps, TextBody};
 use turappt_model::{Presentation, Shape, ShapeId, ShapeKind};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_TEXT_POINT, SELECT_TEXT_OR_SHAPE, always, bad, bool_or, cmd, edit_shapes, has_doc, has_slide, has_text, id_param, ok, shape_of,

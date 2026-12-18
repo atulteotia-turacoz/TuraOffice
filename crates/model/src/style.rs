@@ -1,7 +1,7 @@
 //! Colours, fills, lines and effects.
 
-use turappt_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 use serde::{Deserialize, Serialize};
+use turappt_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 
 use crate::MediaId;
 
@@ -166,7 +166,13 @@ impl Default for PictureMode {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PictureFill {
+    /// The picture's pixels. For an SVG picture, a PNG drawing of it (what readers without SVG
+    /// show), as PowerPoint stores it.
     pub media: MediaId,
+    /// The SVG this picture shows, when it is one (`asvg:svgBlip`); drawn in place of `media`
+    /// unless an artistic effect has replaced the pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<MediaId>,
     /// Source crop as fractions of the image (left, top, right, bottom); negative values pad.
     pub crop: [f64; 4],
     pub mode: PictureMode,

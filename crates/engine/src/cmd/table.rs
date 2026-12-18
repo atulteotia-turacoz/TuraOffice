@@ -1,8 +1,8 @@
 //! Table Design and Table Layout tabs.
 
+use serde_json::{Value, json};
 use turappt_geom::{Affine, Point, Rect};
 use turappt_model::{Cell, Shape, ShapeKind, Table};
-use serde_json::{Value, json};
 
 use super::{
     CommandSpec, bad, bool_or, bool_param, cmd, color_param, edit_shapes, f64_param, has_selection, has_slide, id_param, ok, opt_usize_param,

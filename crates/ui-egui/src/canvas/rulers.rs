@@ -5,8 +5,8 @@ use craft::text::ui::ruler::{ParagraphModel, RulerNumbers, RulerValues, TabAlign
 use craft::ui::canvas::{CENTIMETRE_LABEL_STEP_MIN, CanvasSpace, RulerText, Rulers};
 use craft::ui::contract::{Bind, Show as _};
 use craft::ui::runtime::env::UnitKind;
-use turappt_geom::Unit;
 use serde_json::json;
+use turappt_geom::Unit;
 
 use crate::SlideApp;
 

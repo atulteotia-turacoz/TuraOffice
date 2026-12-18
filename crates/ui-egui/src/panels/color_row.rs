@@ -9,8 +9,8 @@ use craft::ui::form::Field;
 use craft::ui::popover::Popover;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{Env, Label, Word};
-use turappt_model::ColorRef;
 use egui::Ui;
+use turappt_model::ColorRef;
 
 use crate::SlideApp;
 use crate::eyedropper::{self, Target};

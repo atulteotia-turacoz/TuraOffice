@@ -239,6 +239,7 @@ pub fn rich_deck() -> Presentation {
     pic.kind = ShapeKind::Picture {
         fill: PictureFill {
             media: img,
+            svg: None,
             crop: [0.1, 0.05, 0.2, 0.0],
             mode: PictureMode::Stretch { fill_rect: [0.0; 4] },
             alpha: Some(0.5),
@@ -466,6 +467,28 @@ fn text_and_formatting_round_trip() {
     let run = &eq.text.as_ref().expect("text").paragraphs[0].runs[0];
     assert!(matches!(&run.kind, RunKind::Math { omml } if omml.contains("oMath")), "{run:?}");
     assert_eq!(run.text, "x=1");
+}
+
+#[test]
+fn an_svg_picture_keeps_its_svg_and_png_fallback_through_two_round_trips() {
+    let mut p = Presentation::default();
+    let mut slide = new_slide(&mut p, "SVG");
+    let svg_bytes = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="10" height="10"/></svg>"#.to_vec();
+    let png_media = p.add_media("icon.png", "image/png", png(20, 10, [0, 0, 0])).expect("media");
+    let svg_media = p.add_media("icon.svg", "image/svg+xml", svg_bytes.clone()).expect("media");
+    let mut pic = shape(&mut p, "Icon", 10.0, 10.0, 200.0, 100.0);
+    pic.kind = ShapeKind::Picture { fill: PictureFill { media: png_media, svg: Some(svg_media), ..Default::default() } };
+    slide.shapes.push(pic);
+    p.slides.push(Arc::new(slide));
+
+    let twice = round(&round(&p));
+    let slide = twice.slides.last().expect("added slide");
+    let ShapeKind::Picture { fill } = &by_name(slide, "Icon").kind else { panic!("picture") };
+    let svg = fill.svg.and_then(|id| twice.media(id)).expect("the SVG part survives");
+    assert_eq!(*svg.data, svg_bytes);
+    assert_eq!(svg.content_type, "image/svg+xml");
+    let fallback = twice.media(fill.media).expect("the PNG fallback survives");
+    assert_eq!(fallback.content_type, "image/png");
 }
 
 #[test]
@@ -1593,8 +1616,8 @@ fn wav(n: u32) -> Vec<u8> {
 /// removes it; a file that isn't audio is refused.
 #[test]
 fn transition_sound_is_set_saved_and_removed() {
-    use turappt_engine::Session;
     use serde_json::json;
+    use turappt_engine::Session;
     let b64 = turappt_engine::cmd::base64_encode(&wav(800));
     let mut s = Session::with_new();
     s.execute("transition.set", &json!({"kind": "fade"})).unwrap();
@@ -1619,8 +1642,8 @@ fn transition_sound_is_set_saved_and_removed() {
 /// PowerPoint writes them (`p:stSnd loop="1"`, `p:endSnd`) and read back.
 #[test]
 fn transition_sound_options_round_trip() {
-    use turappt_engine::Session;
     use serde_json::json;
+    use turappt_engine::Session;
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.new", &json!({})).unwrap();
@@ -2033,8 +2056,8 @@ fn radar_stock_and_combo_round_trip() {
 /// default they take a destination layout; Keep Source Formatting brings the source master.
 #[test]
 fn reuse_slides_from_another_presentation() {
-    use turappt_engine::Session;
     use serde_json::json;
+    use turappt_engine::Session;
     let b64 = turappt_engine::cmd::base64_encode;
     // Source: three slides, a picture with an animation on the second.
     let mut src = Session::with_new();
@@ -2096,8 +2119,8 @@ fn reuse_slides_from_another_presentation() {
 /// the original, and undo brings everything back.
 #[test]
 fn compress_pictures_shrinks_the_file_and_keeps_shared_originals() {
-    use turappt_engine::Session;
     use serde_json::json;
+    use turappt_engine::Session;
     let b64 = turappt_engine::cmd::base64_encode;
     // A noisy 1600 × 1600 picture (doesn't compress away on its own).
     let big = {
@@ -2199,9 +2222,9 @@ fn legacy_ole_object_is_written_in_the_fallback_form() {
 /// one undo step and saves as linked pictures.
 #[test]
 fn zoom_inserts_linked_slide_pictures() {
+    use serde_json::json;
     use turappt_engine::Session;
     use turappt_model::text::Action;
-    use serde_json::json;
     let mut s = Session::with_new();
     for t in ["Intro", "Plan", "Budget", "Risks"] {
         s.execute("slide.new", &json!({"title": t})).unwrap();

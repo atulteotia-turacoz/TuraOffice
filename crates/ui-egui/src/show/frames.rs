@@ -655,9 +655,9 @@ mod tests {
 
     #[test]
     fn fade_departing_texture_keeps_hidden_audio_invisible() -> Result<(), Box<dyn std::error::Error>> {
+        use serde_json::json;
         use turappt_geom::Xfrm;
         use turappt_model::{MediaClip, Shape, ShapeKind};
-        use serde_json::json;
 
         let mut session = turappt_engine::Session::with_new();
         session.execute("slide.new", &json!({"layout": "blank"}))?;

@@ -100,9 +100,9 @@ fn strip_order(bounds: &[Rect], horizontal: bool) -> Option<Vec<usize>> {
 mod tests {
     use std::sync::Arc;
 
+    use serde_json::{Value, json};
     use turappt_geom::Rect;
     use turappt_model::resolve::{self, Ctx};
-    use serde_json::{Value, json};
 
     use super::ISSUE;
     use crate::Session;

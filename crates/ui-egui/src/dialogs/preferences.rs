@@ -15,10 +15,10 @@ use craft::ui::patterns::preferences::{
 };
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
-use turappt_geom::Unit;
 use egui::{Context, Ui};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use turappt_geom::Unit;
 
 use crate::SlideApp;
 use crate::state::Brightness;
