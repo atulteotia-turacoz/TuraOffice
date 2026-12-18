@@ -11,6 +11,11 @@
 # $WEB_ROOT/downloads/<version>/, `downloads/latest` points at the newest, the browser version
 # (wordcraft-web-<version>.zip) is unpacked to $WEB_ROOT/app/, and the page is rebuilt from
 # $SHARE/index.html.in. The last $KEEP versions are kept. Settings: /etc/turaword/site.env.
+#
+# On a control-panel host (CloudPanel and the like) set WEB_ROOT to the site's folder and OWNER to
+# the site's user, who then owns what is published. FLAT_DIR, when set, also gets a copy of the
+# newest installers (one version, no sub-folders) for the account server's own download page
+# (TURAWORD_DOWNLOADS_DIR). Downloads are staged in $STATE_DIR, outside the web root.
 set -euo pipefail
 umask 022
 
@@ -18,6 +23,9 @@ CONFIG="${TURAWORD_SITE_CONFIG:-/etc/turaword/site.env}"
 REPO="atulteotia-turacoz/turaword"
 WEB_ROOT="/var/www/turaword"
 SHARE="/usr/local/share/turaword-site"
+STATE_DIR="/var/lib/turaword-site"
+OWNER=""
+FLAT_DIR=""
 ACCOUNT_URL=""
 KEEP=3
 SIGNED=0
@@ -30,7 +38,7 @@ from=""
 render_only=0
 force=0
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "turaword-site-update: $*" >&2; exit 1; }
 log() { echo "turaword-site-update: $*"; }
 
@@ -48,13 +56,17 @@ done
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
 case "$KEEP" in ''|*[!0-9]*) die "KEEP must be a number" ;; esac
 [ "$KEEP" -ge 1 ] || KEEP=1
+case "$WEB_ROOT" in /?*) ;; *) die "WEB_ROOT must be an absolute path" ;; esac
+if [ -n "$OWNER" ]; then id -u -- "$OWNER" >/dev/null 2>&1 || die "OWNER '$OWNER' is not a user here"; fi
+case "$FLAT_DIR" in ''|/?*) ;; *) die "FLAT_DIR must be an absolute path" ;; esac
 
 downloads="$WEB_ROOT/downloads"
 apps="$WEB_ROOT/app-versions"
 install -d -m 755 "$WEB_ROOT" "$downloads" "$apps"
+install -d -m 700 "$STATE_DIR"
 
 # Only one update at a time (the timer and a person can overlap).
-exec 9>"$WEB_ROOT/.update.lock"
+exec 9>"$STATE_DIR/update.lock"
 flock -n 9 || die "another update is running"
 
 valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; }
@@ -174,9 +186,51 @@ render() {
     log "page rebuilt for ${version:-no release}"
 }
 
-if [ "$render_only" = 1 ]; then render; exit 0; fi
+# The newest installers, and nothing else of TuraWord's, in FLAT_DIR (other apps' files stay).
+mirror_flat() {
+    [ -n "$FLAT_DIR" ] || return 0
+    local version dir f n
+    version="$(readlink -- "$downloads/latest" 2>/dev/null || true)"
+    dir="$downloads/$version"
+    { [ -n "$version" ] && [ -d "$dir" ]; } || return 0
+    install -d -m 755 "$FLAT_DIR"
+    for f in "$dir"/turaword* "$dir"/wordcraft-cli-*; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        cmp -s -- "$f" "$FLAT_DIR/$n" && continue
+        install -m 644 -- "$f" "$FLAT_DIR/.$n.new"
+        mv -f -- "$FLAT_DIR/.$n.new" "$FLAT_DIR/$n"
+    done
+    for f in "$FLAT_DIR"/turaword* "$FLAT_DIR"/wordcraft-*; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        [ -e "$dir/$n" ] || { rm -f -- "$f"; log "removed $n from $FLAT_DIR"; }
+    done
+    log "the account server's folder $FLAT_DIR has the $version installers"
+}
 
-incoming="$WEB_ROOT/.incoming"
+# Everything published belongs to OWNER (a control panel's site user), if set.
+set_owner() {
+    [ -n "$OWNER" ] || return 0
+    local group
+    group="$(id -gn -- "$OWNER")"
+    chown -R -- "$OWNER:$group" "$downloads" "$apps"
+    chown -h -- "$OWNER:$group" "$WEB_ROOT/app" 2>/dev/null || true
+    for f in index.html style.css logo.svg favicon.ico; do
+        [ -e "$WEB_ROOT/$f" ] && chown -- "$OWNER:$group" "$WEB_ROOT/$f"
+    done
+    return 0
+}
+
+finish() {
+    render
+    mirror_flat
+    set_owner
+}
+
+if [ "$render_only" = 1 ]; then finish; exit 0; fi
+
+incoming="$STATE_DIR/incoming"
 rm -rf "$incoming"
 mkdir -m 755 "$incoming"
 trap 'rm -rf "$incoming" "$WEB_ROOT/.index.html.new"' EXIT
@@ -223,7 +277,7 @@ else
     if [ "$force" = 0 ] && [ -f "$downloads/$version/SHA256SUMS.txt" ] \
         && [ "$(readlink -- "$downloads/latest" 2>/dev/null)" = "$version" ]; then
         log "$version is already published"
-        render
+        finish
         exit 0
     fi
     # Assets are fetched through the API (.url), which works for public and private repositories.
@@ -267,7 +321,19 @@ if [ -n "$web_zip" ]; then
     rm -rf "$apps/$version"
     mv "$inner" "$apps/$version"
     rm -rf "$apps/$version.new"
+    # Precompressed copies for servers that send them as they are (nginx gzip_static/brotli_static).
+    for f in "$apps/$version"/*.wasm "$apps/$version"/*.js; do
+        [ -f "$f" ] || continue
+        gzip -k -9 -f -- "$f"
+        if command -v brotli >/dev/null; then brotli -k -f -q 11 -- "$f"; fi
+    done
     chmod -R a+rX "$apps/$version"
+    # A browser version uploaded by hand into app/ is kept, moved beside the others.
+    if [ -d "$WEB_ROOT/app" ] && [ ! -L "$WEB_ROOT/app" ]; then
+        aside="$apps/uploaded-$(date -u +%Y%m%d-%H%M%S)"
+        mv -- "$WEB_ROOT/app" "$aside"
+        log "moved the app/ folder that was there to $aside"
+    fi
     ln -sfn "app-versions/$version" "$WEB_ROOT/.app.new"
     mv -Tf "$WEB_ROOT/.app.new" "$WEB_ROOT/app"
     log "browser version $version is live at /app/"
@@ -303,4 +369,4 @@ if [ "${#versions[@]}" -gt "$KEEP" ]; then
     done
 fi
 
-render
+finish

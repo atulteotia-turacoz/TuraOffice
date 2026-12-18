@@ -76,6 +76,8 @@ code { font: .95em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 .top nav ul { display: flex; gap: .25rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
 .top nav a { display: block; padding: .45rem .8rem; border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 550; }
 .top nav a:hover { background: var(--bg-alt); color: var(--brand-strong); }
+.top nav a.nav-cta { background: var(--brand); color: var(--brand-ink); }
+.top nav a.nav-cta:hover { background: var(--brand-strong); color: var(--brand-ink); }
 
 /* Buttons */
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;

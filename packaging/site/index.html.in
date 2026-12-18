@@ -32,7 +32,8 @@
         <li><a href="app/">Open in browser</a></li>
         <!-- END web -->
         <!-- IF account -->
-        <li><a href="#account">Account</a></li>
+        <li><a href="@ACCOUNT_URL@/signin">Sign in</a></li>
+        <li><a class="nav-cta" href="@ACCOUNT_URL@/signup">Sign up</a></li>
         <!-- END account -->
       </ul>
     </nav>
@@ -184,6 +185,8 @@
     <li><h3>Check the server</h3><p>If you are asked for a server, use<br><code>@ACCOUNT_URL@</code></p></li>
     <li><h3>Sign in or create an account</h3><p>Enter your email and password, or your invite code to create an account.</p></li>
   </ol>
+  <p class="extra">You can also <a href="@ACCOUNT_URL@/signin">sign in on the web</a> to manage your account, or
+    <a href="@ACCOUNT_URL@/signup">sign up with an invite code</a>.</p>
   <p class="extra">Sign-in is available in the desktop apps. The browser version works without an account.</p>
 </section>
 <!-- END account -->

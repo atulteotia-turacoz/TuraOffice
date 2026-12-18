@@ -78,6 +78,45 @@ sudo ./install-site.sh --domain turaword.example.com --account-url https://accou
 
 It is safe to run again. Settings you don't pass are kept.
 
+### On a CloudPanel server (nginx already runs the site)
+
+**Don't run `install-site.sh` on a CloudPanel server.** It installs Caddy, which would fight
+CloudPanel's nginx for ports 80 and 443. Use `install-cloudpanel.sh` instead. It installs no web
+server; it only fills the site's folder, which CloudPanel's nginx already serves.
+
+1. In CloudPanel, create the site as a static site (for example `turaword.turacoz.com`), with its
+   SSL certificate.
+2. On the server:
+
+   ```sh
+   cd ~/turaword && git pull
+   cd packaging/site
+   sudo ./install-cloudpanel.sh \
+     --site-root /home/turacoz-turaword/htdocs/turaword.turacoz.com \
+     --account-url https://accounts.example.com      # your account server
+   ```
+
+   The files belong to the folder's owner (the site user; `--owner` picks another user). An
+   `index.html` that was already there is saved to `/var/lib/turaword-site/index.html.before-turaword`.
+   A browser version you uploaded to `app/` yourself is left alone.
+3. Paste the two `location` blocks the script prints into the site's vhost (Sites › the site ›
+   Vhost), above the existing `location ~* ^.+\.(css|js|…)` block, and save. They turn on the
+   `/downloads/` listing and keep browsers from holding on to an old page.
+
+From then on the hourly timer publishes each new release as it does in the setup above, and
+`sudo turaword-site-update` publishes immediately. The systemd drop-in
+`/etc/systemd/system/turaword-site-update.service.d/paths.conf` lets the timer write the site's
+folder under `/home`.
+
+**The account server's download page.** The account server has its own landing page, where
+signed-in people download the apps their account may use, from a flat folder
+(`TURAWORD_DOWNLOADS_DIR`). Add `--account-downloads /var/lib/turaword/downloads` to
+`install-cloudpanel.sh` (or set `FLAT_DIR` in `site.env`), and each update also puts the newest
+installers there, removing the previous version's. Then set
+`TURAWORD_DOWNLOADS_DIR="/var/lib/turaword/downloads"` in `/etc/turaword/account-server.env` and
+run `sudo systemctl restart turaword-account-server`. TuraPPT's files in that folder are left
+alone.
+
 ### What gets published
 
 | Path | Contents |
@@ -113,7 +152,10 @@ A file that doesn't match its checksum stops the update, and the site keeps the 
 | Setting | Meaning |
 |---|---|
 | `REPO` | The GitHub repository to take releases from (`atulteotia-turacoz/turaword`) |
-| `ACCOUNT_URL` | Your account server, shown on the page. Leave it empty to hide the account section |
+| `WEB_ROOT` | The site's folder (`/var/www/turaword`, or the CloudPanel site's folder) |
+| `OWNER` | The user who owns what is published (the CloudPanel site user). Empty: root |
+| `ACCOUNT_URL` | Your account server. The page gets Sign in and Sign up links to it and an account section. Leave it empty to hide them |
+| `FLAT_DIR` | A folder that also gets the newest installers, for the account server's download page. Empty: none |
 | `KEEP` | How many versions to keep |
 | `SIGNED` | `1` once the installers are code-signed: hides the help for "can't check the app" |
 | `GITHUB_TOKEN` | Needed only for a private repository, or if you hit GitHub's rate limit: a fine-grained token with read-only access to contents |
