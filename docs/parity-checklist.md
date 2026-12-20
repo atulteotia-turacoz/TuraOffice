@@ -60,7 +60,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Application shell | Ribbon with Home/Insert/Draw/Design/Transitions/Animations/Slide Show/Review/View tabs | P0 | D |
 | Application shell | Contextual tabs (Shape Format, Picture Format, Table Design/Layout, Chart Design) | P0 | P |
 | Application shell | Quick Access toolbar / title bar commands | P1 | D |
-| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands, with gallery submenus for themes, variants, layouts, shape, picture, table and diagram styles, chart types, decorative text, transitions and animations, and Insert › Zoom's slide and section pickers; no Chart Style submenu) | P1 | P |
+| Application shell | Native menu bar (macOS) with every command (PowerPoint's ten menus over the app's commands, with gallery submenus for themes, variants, layouts, shape, picture, table and diagram styles, chart types, chart styles and chart colours, decorative text, transitions and animations, and Insert › Zoom's slide and section pickers) | P1 | P |
 | Application shell | Command palette / Tell me search | P1 | D |
 | Application shell | Keyboard shortcuts for every common command | P0 | D |
 | Application shell | Status bar (slide counter, notes, comments, views, zoom) | P0 | D |
@@ -189,7 +189,7 @@ Open P0 items: Contextual tabs (Shape Format, Picture Format, Table Design/Layou
 | Charts | Other chart types (radar, stock, combo, waterfall, funnel, treemap, sunburst, histogram, box) | P2 | P |
 | Charts | Edit chart data (sheet: rows, series, names, values; saved to the caches and the embedded workbook, updated in place when its series run down columns, else a fresh one; bubble sizes and treemap levels not in the sheet) | P0 | D |
 | Charts | Chart elements (title, legend, labels with places and callouts, axes, axis titles, gridlines, data table, trendline, error bars, drop and high-low lines, up/down bars; label places chart-wide, not per series) | P1 | D |
-| Charts | Chart styles and colours | P2 | P |
+| Charts | Chart styles and colours (Chart Styles gallery of 14 looks of our own drawn from the selected chart, Change Colors with 10 theme-accent palettes; applied as chart formatting and saved with the chart style and colour parts; the parts are unchecked in PowerPoint and Office 2016 chart types get none) | P2 | P |
 | SmartArt | Insert SmartArt (lists, processes, cycles, hierarchy) | P1 | P |
 | SmartArt | Text pane and layout switching | P2 | P |
 | Pictures | Insert picture (PNG, JPEG, GIF, WebP, BMP, TIFF) | P0 | D |

@@ -6,6 +6,11 @@ use crate::style::Fill;
 
 use crate::ns::{NS_A, NS_C, NS_R};
 
+/// Markup compatibility (`mc:AlternateContent`).
+const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/// Office 2010's chart extensions (`c14:style`).
+const NS_C14: &str = "http://schemas.microsoft.com/office/drawing/2007/8/2/chart";
+
 /// The Office 2016 chart namespace.
 pub const NS_CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 use craft_xml::{El, Local, Node, Writer};
@@ -43,18 +48,18 @@ fn simple_fill(w: &mut Writer, f: &Fill) {
             w.close();
             w.close();
         }
-        Fill::Gradient(_) | Fill::Picture(_) | Fill::Group | Fill::Background => {
-            if let Fill::Gradient(g) = f
-                && let Some(s) = g.sorted_stops().first()
-            {
-                dml::solid(w, &s.color);
-            }
-        }
+        Fill::Gradient(g) if !g.stops.is_empty() => dml::gradient(w, g),
+        Fill::Gradient(_) | Fill::Picture(_) | Fill::Group | Fill::Background => {}
     }
 }
 
 fn sp_pr(w: &mut Writer, fill: Option<&Fill>, line: Option<&crate::style::Line>) {
-    if fill.is_none() && line.is_none() {
+    sp_pr_fx(w, fill, line, None);
+}
+
+/// `c:spPr` with a fill, an outline (colour, width and preset dash) and an outer shadow.
+fn sp_pr_fx(w: &mut Writer, fill: Option<&Fill>, line: Option<&crate::style::Line>, shadow: Option<&crate::style::Shadow>) {
+    if fill.is_none() && line.is_none() && shadow.is_none() {
         return;
     }
     w.open("c:spPr", &[]);
@@ -66,7 +71,15 @@ fn sp_pr(w: &mut Writer, fill: Option<&Fill>, line: Option<&crate::style::Line>)
         if let Some(f) = &l.fill {
             simple_fill(w, f);
         }
+        if let Some(crate::style::Dash::Preset { name }) = &l.dash
+            && crate::style::Dash::PRESETS.contains(&name.as_str())
+        {
+            w.tag("a:prstDash").attr("val", name).empty();
+        }
         w.close();
+    }
+    if let Some(s) = shadow {
+        dml::effects(w, &crate::style::Effects { outer_shadow: Some(s.clone()), ..Default::default() });
     }
     w.close();
 }
@@ -321,7 +334,7 @@ fn series(w: &mut Writer, c: &Chart, s: &Series, i: usize, kind: ChartType, g: G
         w.close();
         w.close();
     } else {
-        sp_pr(w, s.fill.as_ref(), s.line.as_ref());
+        sp_pr_fx(w, s.fill.as_ref(), s.line.as_ref(), s.shadow.as_ref());
     }
     if g == Group::Stock {
         // High-low-close: the close is a dash on the high-low line; with up/down bars (or a set
@@ -591,7 +604,14 @@ fn axes(w: &mut Writer, c: &Chart, g: Group) {
     w.tag("c:delete").attr("val", u8::from(c.y_hidden)).empty();
     w.tag("c:axPos").attr("val", val_pos).empty();
     if c.gridlines {
-        w.empty("c:majorGridlines", &[]);
+        match &c.gridline_line {
+            Some(l) => {
+                w.open("c:majorGridlines", &[]);
+                sp_pr(w, None, Some(l));
+                w.close();
+            }
+            None => w.empty("c:majorGridlines", &[]),
+        }
     }
     if c.minor_gridlines {
         w.empty("c:minorGridlines", &[]);
@@ -817,8 +837,10 @@ fn kept_chartex(c: &Chart) -> Option<Vec<u8>> {
     crate::xmlx::resolve_mc(&mut root);
     let mut back = super::chartex::chartex_from(&root)?;
     back.raw = c.raw.clone();
-    // The sidecar is not modelled chart state.
+    // The sidecar is not modelled chart state, nor are the look and palette its style parts keep.
     back.kept = c.kept.clone();
+    back.chart_style = c.chart_style;
+    back.palette.clone_from(&c.palette);
     if &back != c {
         return None;
     }
@@ -852,11 +874,14 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
     {
         let mut root = doc.clone();
         crate::xmlx::resolve_mc(&mut root);
-        if let Some(back) = super::read::chart_from(&root) {
+        if let Some(mut back) = super::read::chart_from(&root) {
             let mut me = c.clone();
             me.raw = None;
             // The sidecar is not modelled chart state. Comparing it would throw away an unchanged chart.
             me.kept = Default::default();
+            // The look and palette are kept in the style parts, not the chart part.
+            back.chart_style = me.chart_style;
+            back.palette.clone_from(&me.palette);
             if back == me {
                 let mut keep = doc;
                 // Without the parts those elements point at, PowerPoint repairs the file.
@@ -899,7 +924,17 @@ fn build_chart(c: &Chart, workbook_rel: Option<&str>) -> Vec<u8> {
     w.tag("c:chartSpace").attr("xmlns:c", NS_C).attr("xmlns:a", NS_A).attr("xmlns:r", NS_R).open();
     w.tag("c:date1904").attr("val", u8::from(c.date_1904)).empty();
     w.tag("c:roundedCorners").attr("val", 0).empty();
-    w.tag("c:style").attr("val", c.style.clamp(1, 48)).empty();
+    // As Office 2010 and later write it: `c14:style` (counting from 101) with `c:style` as the
+    // fallback for older readers.
+    let style = c.style.clamp(1, 48);
+    w.tag("mc:AlternateContent").attr("xmlns:mc", NS_MC).open();
+    w.tag("mc:Choice").attr("Requires", "c14").attr("xmlns:c14", NS_C14).open();
+    w.tag("c14:style").attr("val", 100 + style).empty();
+    w.close();
+    w.open("mc:Fallback", &[]);
+    w.tag("c:style").attr("val", style).empty();
+    w.close();
+    w.close();
     if let Some(pivot) = c.pivot_source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         w.open("c:pivotSource", &[]);
         w.tag("c:name").text(pivot);
@@ -1018,9 +1053,7 @@ fn build_chart(c: &Chart, workbook_rel: Option<&str>) -> Vec<u8> {
     w.tag("c:plotVisOnly").attr("val", 1).empty();
     w.tag("c:dispBlanksAs").attr("val", "gap").empty();
     w.close();
-    if let Some(f) = &c.chart_fill {
-        sp_pr(&mut w, Some(f), None);
-    }
+    sp_pr(&mut w, c.chart_fill.as_ref(), c.chart_line.as_ref());
     tx_pr(&mut w, c);
     if let Some(id) = workbook_rel {
         w.tag("c:externalData").attr("r:id", id).open();

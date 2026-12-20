@@ -184,3 +184,44 @@ fn combo_series_move_to_the_secondary_axis() {
     let (mut c, col) = chart("column");
     assert!(c.execute("chart.options", &json!({"id": col, "secondaryAxis": true, "series": 0})).is_err());
 }
+
+/// Chart Styles and Change Colors: each is one undo step, refuses what is not a look or a
+/// palette, and is offered only with a chart selected.
+#[test]
+fn chart_styles_and_colors_apply_undo_and_refuse_bad_values() {
+    let (mut s, id) = chart("column");
+    let enabled = |s: &Session, cmd: &str| crate::find_command(cmd).is_some_and(|spec| spec.info(s).enabled);
+    assert!(enabled(&s, "chart.style") && enabled(&s, "chart.colors"));
+    let before = chart_of(&s, id);
+    s.execute("chart.style", &json!({"id": id, "style": 5})).unwrap();
+    let styled = chart_of(&s, id);
+    assert_eq!(styled.chart_style, Some(5));
+    assert!(matches!(styled.series[0].fill, Some(Fill::Gradient(_))));
+    s.execute("chart.colors", &json!({"id": id, "palette": "monochrome4"})).unwrap();
+    let recoloured = chart_of(&s, id);
+    assert_eq!((recoloured.palette.as_str(), recoloured.chart_style), ("monochrome4", Some(5)));
+    assert_ne!(recoloured.series[0].fill, styled.series[0].fill);
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(chart_of(&s, id), styled, "undo takes the colours back");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(chart_of(&s, id), before, "and then the style");
+    for bad in [json!({"id": id, "style": 0}), json!({"id": id, "style": 15}), json!({"id": id, "style": "gradient"}), json!({"id": id})] {
+        assert!(s.execute("chart.style", &bad).is_err(), "{bad}");
+    }
+    for bad in [json!({"id": id, "palette": "rainbow"}), json!({"id": id, "palette": "monochrome7"}), json!({"id": id})] {
+        assert!(s.execute("chart.colors", &bad).is_err(), "{bad}");
+    }
+    assert!(s.execute("chart.options", &json!({"id": id, "palette": "plaid"})).is_err());
+    s.execute("chart.options", &json!({"id": id, "palette": "colorful2"})).unwrap();
+    assert_eq!(chart_of(&s, id).series[1].fill, Some(Fill::solid(ColorRef::scheme(SchemeSlot::Accent3))));
+    // Not offered for anything but a chart.
+    let mut t = Session::with_new();
+    t.execute("insert.textBox", &json!({"rect": [50, 50, 400, 40], "text": "x"})).unwrap();
+    assert!(!enabled(&t, "chart.style") && !enabled(&t, "chart.colors"));
+    // Named by id (as from the CLI or MCP), a chart takes its look whatever is selected.
+    let (mut u, chart_id) = chart("pie");
+    u.execute("insert.textBox", &json!({"rect": [50, 50, 400, 40], "text": "x"})).unwrap();
+    assert!(u.execute("chart.style", &json!({"style": 3})).is_err(), "the text box is no chart");
+    u.execute("chart.style", &json!({"id": chart_id, "style": 3})).unwrap();
+    assert_eq!(chart_of(&u, chart_id).chart_style, Some(3));
+}

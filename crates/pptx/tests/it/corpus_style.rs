@@ -412,3 +412,63 @@ fn paragraph_build_without_bld_lst_still_folds_into_by_paragraph() {
     assert_eq!(back_mismatch.slides[0].animations.len(), 2);
     assert!(back_mismatch.slides[0].animations.iter().all(|a| a.text_build == TextBuild::default()));
 }
+
+/// Text Effects ▸ 3-D Format on the text: its top and bottom bevels, contour width and colour
+/// and material sit in `a:bodyPr` (`a:scene3d` then `a:sp3d`), as PowerPoint writes them, and
+/// survive saving and reopening, ours and one written as PowerPoint does.
+#[test]
+fn text_bevels_and_contour_survive_in_the_body() {
+    let text_3d = "<a:scene3d><a:camera prst=\"orthographicFront\"/><a:lightRig rig=\"threePt\" dir=\"t\"/></a:scene3d><a:sp3d extrusionH=\"76200\" contourW=\"19050\" prstMaterial=\"metal\"><a:bevelT w=\"50800\" h=\"25400\" prst=\"artDeco\"/><a:bevelB w=\"38100\" h=\"19050\" prst=\"riblet\"/><a:contourClr><a:srgbClr val=\"00B050\"/></a:contourClr></a:sp3d>";
+    let mut p = defaults::new_presentation(None);
+    let mut sh = shape(&mut p, "Beveled text", 40.0, 40.0, 300.0, 80.0);
+    sh.text = Some(TextBody {
+        body: BodyProps { raw3d: Some(text_3d.into()), ..Default::default() },
+        paragraphs: vec![Paragraph::new("Bevel")],
+        ..Default::default()
+    });
+    Arc::make_mut(&mut p.slides[0]).shapes.push(sh);
+    let bytes = turappt_pptx::export(&p).expect("export");
+    let slide = |bytes: &[u8]| {
+        use std::io::Read;
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
+        let mut s = String::new();
+        z.by_name("ppt/slides/slide1.xml").expect("slide1").read_to_string(&mut s).expect("utf8");
+        s
+    };
+    let xml = slide(&bytes);
+    let body_pr = xml.get(xml.find("<a:bodyPr").expect("bodyPr")..xml.find("</a:bodyPr>").expect("bodyPr end")).unwrap_or("");
+    for part in [
+        "<a:scene3d>",
+        "prstMaterial=\"metal\"",
+        "contourW=\"19050\"",
+        "<a:bevelT w=\"50800\" h=\"25400\" prst=\"artDeco\"/>",
+        "<a:bevelB w=\"38100\" h=\"19050\" prst=\"riblet\"/>",
+        "<a:contourClr><a:srgbClr val=\"00B050\"/></a:contourClr>",
+    ] {
+        assert!(body_pr.contains(part), "{part} in {body_pr}");
+    }
+    assert!(body_pr.find("<a:scene3d>") < body_pr.find("<a:sp3d"), "the scene comes first: {body_pr}");
+    let once = turappt_pptx::import(&bytes).expect("import");
+    let raw = |p: &Presentation| by_name(p, "Beveled text").text.as_ref().and_then(|t| t.body.raw3d.clone()).unwrap_or_default();
+    let kept = raw(&once);
+    for part in ["artDeco", "riblet", "contourW=\"19050\"", "00B050", "metal"] {
+        assert!(kept.contains(part), "{part} in {kept}");
+    }
+    assert_eq!(raw(&round(&once)), kept, "stable on a second save");
+
+    // As PowerPoint writes it: attributes in its order, a theme contour colour with a transform.
+    let powerpoint = rewrite_zip_entry(&bytes, "ppt/slides/slide1.xml", |xml| {
+        let start = xml.find("<a:scene3d>").expect("scene");
+        let end = xml.find("</a:sp3d>").expect("sp3d") + "</a:sp3d>".len();
+        format!(
+            "{}{}{}",
+            &xml[..start],
+            "<a:scene3d><a:camera prst=\"orthographicFront\"/><a:lightRig rig=\"threePt\" dir=\"t\"/></a:scene3d><a:sp3d contourW=\"12700\" prstMaterial=\"softEdge\"><a:bevelT w=\"38100\" h=\"38100\" prst=\"coolSlant\"/><a:contourClr><a:schemeClr val=\"accent2\"><a:lumMod val=\"75000\"/></a:schemeClr></a:contourClr></a:sp3d>",
+            &xml[end..]
+        )
+    });
+    let theirs = raw(&turappt_pptx::import(&powerpoint).expect("import"));
+    for part in ["coolSlant", "softEdge", "contourW=\"12700\"", "accent2", "lumMod"] {
+        assert!(theirs.contains(part), "{part} in {theirs}");
+    }
+}

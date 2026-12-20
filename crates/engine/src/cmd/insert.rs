@@ -27,7 +27,8 @@ pub use album::{
 };
 use album::{photo_album, photo_album_edit};
 pub use chart::chart_type;
-use chart::{chart, chart_data, chart_options, chart_type_cmd};
+pub use chart::{SELECT_A_CHART, has_chart};
+use chart::{chart, chart_colors_cmd, chart_data, chart_options, chart_style_cmd, chart_type_cmd};
 use chart_edit::{chart_cell, chart_delete_category, chart_delete_series, chart_insert_category, chart_insert_series, chart_sheet};
 use links::{action_button, hyperlink, shape_action};
 pub use picture::content_type;
@@ -129,6 +130,24 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!("chart.type", "Change Chart Type", ["Chart Design", "Type"], None, "{type, id?}", has_selection, chart_type_cmd),
         cmd!(
+            "chart.style",
+            "Chart Styles",
+            ["Chart Design", "Chart Styles"],
+            None,
+            "{style: 1..14 (1 Plain, 2 White Outline, 3 Dark Outline, 4 Shadow, 5 Gradient, 6 Soft Tint, 7 Hollow, 8 Data Labels, 9 Dashed Gridlines, 10 Fine Grid, 11 Shaded Plot Area, 12 Dark, 13 Dark Gradient, 14 Tinted Background), id?} — applied as the chart's formatting (series fills, outlines and shadows, chart and plot area, gridlines, data labels, text colour) in its colour palette",
+            has_chart,
+            chart_style_cmd
+        ),
+        cmd!(
+            "chart.colors",
+            "Change Chart Colors",
+            ["Chart Design", "Chart Styles"],
+            None,
+            "{palette: colorful1|colorful2|colorful3|colorful4|monochrome1..monochrome6, id?} — recolours the series (or a pie's slices) from the theme's accents; a chart with a chart style keeps it",
+            has_chart,
+            chart_colors_cmd
+        ),
+        cmd!(
             "chart.data",
             "Edit Data",
             ["Chart Design", "Data"],
@@ -188,7 +207,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Elements",
             ["Chart Design", "Chart Layouts"],
             None,
-            "{title?: string|null, legend?: b|t|l|r|tr|null, legendOverlay?: bool, dataLabels?: bool|center|insideEnd|insideBase|outsideEnd|bestFit|above|below|left|right|callout (a place the chart type takes; callout: category and value in a callout shape), gridlines?: bool, minorGridlines?: bool, categoryAxis?: bool (shown), valueAxis?: bool (shown), categoryAxisTitle?: string|true|null, valueAxisTitle?: string|true|null, dataTable?: true|false|keys|noKeys|none, trendline?: none|linear|linearForecast|exp|log|poly|power|movingAvg, errorBars?: none|standardError|percentage|standardDeviation|fixed|custom, errorAmount?: n (percent, deviations or the fixed amount), errorDirection?: both|plus|minus, errorEndStyle?: cap|noCap, errorPlus?: [n|null], errorMinus?: [n|null] (custom amounts per point), highLowLines?: bool, dropLines?: bool (line and area charts), secondaryAxis?: bool (a combo chart's `series` on the secondary value axis), series?: index (the trendline's, error bars' or secondary axis' series, else every series), palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool (stock charts, and line charts of two or more series), textColor?: #RRGGBB|accent1..6|tx1…|null (title, axes, legend and labels; null for PowerPoint's default: the theme's text colour at 65 % plus 35 %, 595959 on a light theme), id?}",
+            "{title?: string|null, legend?: b|t|l|r|tr|null, legendOverlay?: bool, dataLabels?: bool|center|insideEnd|insideBase|outsideEnd|bestFit|above|below|left|right|callout (a place the chart type takes; callout: category and value in a callout shape), gridlines?: bool, minorGridlines?: bool, categoryAxis?: bool (shown), valueAxis?: bool (shown), categoryAxisTitle?: string|true|null, valueAxisTitle?: string|true|null, dataTable?: true|false|keys|noKeys|none, trendline?: none|linear|linearForecast|exp|log|poly|power|movingAvg, errorBars?: none|standardError|percentage|standardDeviation|fixed|custom, errorAmount?: n (percent, deviations or the fixed amount), errorDirection?: both|plus|minus, errorEndStyle?: cap|noCap, errorPlus?: [n|null], errorMinus?: [n|null] (custom amounts per point), highLowLines?: bool, dropLines?: bool (line and area charts), secondaryAxis?: bool (a combo chart's `series` on the secondary value axis), series?: index (the trendline's, error bars' or secondary axis' series, else every series), palette?: as chart.colors, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool (stock charts, and line charts of two or more series), textColor?: #RRGGBB|accent1..6|tx1…|null (title, axes, legend and labels; null for PowerPoint's default: the theme's text colour at 65 % plus 35 %, 595959 on a light theme), id?}",
             has_selection,
             chart_options
         ),

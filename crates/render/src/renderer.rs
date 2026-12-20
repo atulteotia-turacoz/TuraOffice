@@ -1139,9 +1139,10 @@ impl Renderer {
                 match text_warp(rctx, s, tr).filter(|_| l.rotation == 0.0) {
                     Some(w) => warp::draw(ctx, &l, tr, m, &st.paras, &w),
                     None => {
-                        crate::text3d::draw_depth(ctx, rctx, s, &l, tr, &frame, fix, &st.paras, w, h);
                         let units = crate::text_units::GlyphUnits::new(body, &st.units);
-                        draw_animated_layout_units(ctx, &l, tr, m, &st.paras, st.text_desaturation, units.as_ref())
+                        crate::text3d::draw_depth(ctx, rctx, s, &l, tr, &frame, fix, &st.paras, units.as_ref(), w, h);
+                        draw_animated_layout_units(ctx, &l, tr, m, &st.paras, st.text_desaturation, units.as_ref());
+                        crate::text3d::draw_bevel(ctx, rctx, s, &l, tr, m, &st.paras, units.as_ref());
                     }
                 }
             } else if f.opts.edit && s.ph.is_some() {

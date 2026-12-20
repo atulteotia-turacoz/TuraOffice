@@ -133,6 +133,14 @@ fn soak(seed: u64, steps: usize) {
         if step == steps / 4 {
             rss_start = rss_bytes();
         }
+        // Most commands act on the selection: select a random shape on half the steps, so they
+        // edit rather than bounce off "nothing selected" (and the soak keeps really editing as
+        // commands are added).
+        if r.below(2) == 0
+            && let Some(&shape) = r.pick(&shape_ids(&s))
+        {
+            let _ = s.execute("edit.select", &json!({"ids": [shape]}));
+        }
         let id = *r.pick(&ids).unwrap();
         let p = params(&mut r, &s);
         log.push_back(format!("{id} {p}"));

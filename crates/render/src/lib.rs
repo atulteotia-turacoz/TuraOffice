@@ -113,6 +113,9 @@ mod tests_placed_group;
 mod tests_reveal;
 
 #[cfg(test)]
+mod tests_chart_styles;
+
+#[cfg(test)]
 mod tests_text3d;
 
 #[cfg(test)]

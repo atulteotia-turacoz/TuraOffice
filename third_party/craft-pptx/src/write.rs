@@ -299,11 +299,17 @@ impl<'a> Exp<'a> {
             let mut rels = RelsOut::default();
             let id = rels.add_new("package", &craft_opc::relative(&name, &book_name), false);
             self.pkg.xml_part(&name, CT_CHART, chart::chart_xml_with_workbook_at(c, &id, corner.as_ref()));
+            chart::write_style_parts(&mut self.pkg, &name, c, self.n_chart, &mut rels);
             self.pkg.rels(&name, &rels);
         } else {
             self.pkg.xml_part(&name, CT_CHART, xml);
             if !c.kept.parts.is_empty() {
                 log::warn!("pptx: chart data changed; the embedded workbook was not written back");
+            }
+            let mut rels = RelsOut::default();
+            chart::write_style_parts(&mut self.pkg, &name, c, self.n_chart, &mut rels);
+            if !rels.is_empty() {
+                self.pkg.rels(&name, &rels);
             }
         }
         o.rels.add_new("chart", &craft_opc::relative(&o.name, &name), false)

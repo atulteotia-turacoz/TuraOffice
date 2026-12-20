@@ -88,6 +88,24 @@ pub fn write_kept(pkg: &mut craft_opc::PackageOut, chart_name: &str, c: &Chart, 
     }
 }
 
+/// The style and colour parts of a chart written from the model (`n` numbers them): the colour
+/// palette always, the look when one was picked. Their relationships go into `rels`. The plain
+/// chart standing in for an Office 2016 chart (`chartEx`) gets none: it is only a fallback.
+pub fn write_style_parts(pkg: &mut craft_opc::PackageOut, chart_name: &str, c: &Chart, n: u32, rels: &mut craft_opc::RelsOut) {
+    if c.kind.is_chartex() {
+        return;
+    }
+    use craft_drawingml::chart::styleparts::{CT_CHART_COLORS, CT_CHART_STYLE, RT_CHART_COLORS, RT_CHART_STYLE, chart_style_xml, color_style_xml};
+    if let Some(look) = c.chart_style {
+        let style = format!("ppt/charts/style{n}.xml");
+        pkg.xml_part(&style, CT_CHART_STYLE, chart_style_xml(c, look));
+        rels.add_new(RT_CHART_STYLE, &craft_opc::relative(chart_name, &style), false);
+    }
+    let colors = format!("ppt/charts/colors{n}.xml");
+    pkg.xml_part(&colors, CT_CHART_COLORS, color_style_xml(&c.palette));
+    rels.add_new(RT_CHART_COLORS, &craft_opc::relative(chart_name, &colors), false);
+}
+
 /// A kept part to write itself (relationships parts are rewritten from the relationships).
 fn kept_payload(name: &str) -> bool {
     !name.to_ascii_lowercase().ends_with(".rels") && sidecar_part(name)

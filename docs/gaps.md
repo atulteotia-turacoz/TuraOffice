@@ -26,8 +26,8 @@ revision history.
 | 6 | Two-display presenting is untried on a real projector (tested with simulated displays) | Hardware | B | 1–2 | [slideshow-parity.md](slideshow-parity.md) |
 | 7 | Animations: 168 of 168 gallery effects; Drop's preset id and Zoom's Vanishing Point subtypes unchecked against PowerPoint files; 3-D effects flat; per-letter clips, masks and paths act on the whole text | Feature | B (pane) | 3–5 | [animation-parity.md](animation-parity.md) |
 | 8 | Charts: Edit Data is a sheet, not Excel (the embedded workbook is updated in place only when its series run down columns); data label places are chart-wide, not per series or per point; a horizontal combo's secondary axis is not drawn | Feature | | 2–4 | [parity-checklist.md](parity-checklist.md) |
-| 9 | Format Shape pane: bevels and contours on text's own 3-D are not drawn (its camera, depth and colours are) | UI/UX | | 1–2 | [ui-parity.md](ui-parity.md) |
-| 10 | Native macOS menu bar: no Chart Style submenu (the app has no chart style gallery yet; Format › Chart Type stands in) | UI/UX | | 2–4 | [ui-parity.md](ui-parity.md) |
+| 9 | Text 3-D: bevels and contours are drawn, approximately: ten of the twelve bevel profiles are modelled, not measured against PowerPoint; the depth's stepped copies are not inset along a bevel; Wireframe shades as matte; warped text gets no 3-D | UI/UX | | 2–3 | [ui-parity.md](ui-parity.md) |
+| 10 | Chart Styles and Change Colors: the chart style and colour parts are written from the schema but not yet opened in PowerPoint (it will not mark our looks in its own gallery); Office 2016 chart types (waterfall, funnel, histogram, treemap…) save their look's fills only as far as the `chartEx` writer keeps them, with no style parts; menu items are text, not pictures | UI/UX | | 1–2 | [ui-parity.md](ui-parity.md) |
 | 11 | Slides rasterize on the CPU; no performance baseline | Performance / hardware | | 15–30 | [hardware-parity.md](hardware-parity.md) |
 
 ## Stability
@@ -273,8 +273,10 @@ pane is a **beta blocker**.
   as approximations and `scene3d`/`sp3d` round-trip as raw XML; extrusions draw their sides under
   turned cameras, each lit for its own normal; the preset light rigs, rig directions and materials
   shade bevels and sides approximately (fitted to PowerPoint for three-point/matte only); contours
-  draw as a band round the face outline (not round the extruded silhouette); Format Shape ▸
-  Effects has 3-D Format and 3-D Rotation).
+  draw as a band round the face outline (not round the extruded silhouette); all twelve bevel
+  profiles are drawn, circle and angle fitted, the rest modelled; text's own 3-D draws its
+  bevels, contour and depth the same way; Format Shape ▸ Effects has 3-D Format and 3-D
+  Rotation).
 - **Estimate:** 1–2 h (fitting the other rigs and materials to PowerPoint renders).
 
 ### Proofing: spelling, thesaurus, AutoCorrect
@@ -322,20 +324,40 @@ agile encryption), ink to text and math beyond Ink to Shape (6–10 h), 3-D mode
 
 Detail in [ui-parity.md](ui-parity.md).
 
-- **Native macOS menu bar: Chart Style.** The ten menus, the app menu and the gallery
-  submenus (Format › Theme, Theme Variants, Slide Layout, Shape Style, Picture Style, Table Style,
-  Chart Type, Diagram Style with Change Colors; Insert › New Slide with Layout, Decorative Text,
-  Zoom with Summary Zoom and a submenu of the sections and of the slides; Slide Show › Transition,
-  Animation) are in, over the ribbon's commands. Left: a Chart Style submenu, which needs a chart
-  style gallery first (chart palettes are not saved to PPTX either). 2–4 h.
-- **Format Shape pane: text 3-D bevels.** Shape Options and Text Options are in, through
+- **Chart Styles and Change Colors.** Chart Design › Chart Styles is a gallery of the selected
+  chart drawn in each of the app's own 14 looks (plain, white or dark outline, shadow, gradient,
+  soft tint, hollow, data labels, dashed gridlines, fine grid, shaded plot area, dark, dark
+  gradient, tinted background), beside Change Colors with ten palettes (Colorful 1–4 from the
+  theme accents, Monochromatic 1–6 one per accent); `chart.style {style}` and `chart.colors
+  {palette}` run them from the CLI and MCP, and the macOS menu bar has Format › Chart Style and
+  Chart Colors beside Chart Type, greyed unless a chart is selected. A look is applied as ordinary
+  chart formatting (series fills, outlines and shadows, chart and plot area, gridline colour and
+  dash, data labels, text colour), so any reader draws it. On save the look's number goes into
+  the chart style part (`cs:chartStyle`, our own id range 9001–9014, content written from the
+  chart's own formatting) and the palette into the colour part (`cs:colorStyle`, ids 10–19),
+  both read back; `c14:style` with a `c:style` fallback carries the nearest Office 2007 style
+  (2, 10, 26 or 42). Left: neither part has been opened in PowerPoint yet: PowerPoint should draw
+  the formatting but will not mark our looks in its own Chart Styles gallery, and whether it
+  takes our parts without a repair prompt is unverified; Office 2016 charts (`chartEx`) get no
+  style parts; shadows are drawn with an approximate blur; the menu bar lists the looks as text.
+  1–2 h (opening the parts in PowerPoint).
+- **Format Shape pane: text 3-D.** Shape Options and Text Options are in, through
   commands, with Lock aspect ratio saved on the shape (`noChangeAspect`, honoured by resize
   handles and `shape.resize`), reflection, soft edges, a dashed outline and 3-D on text (drawn),
   3-D depth and contour colours, lighting angle, perspective and Keep text flat, Do not rotate
-  text, and a picture's Relative to original picture size and Reset. Left: bevels and contours on
-  text's own 3-D are not drawn (the text is turned by its camera and given stepped depth in its
-  depth colour); soft edges on text blur inward and outward; a reflection follows the first
-  reflecting run and is not drawn on warped text. 1–2 h.
+  text, and a picture's Relative to original picture size and Reset. Text's own 3-D draws its
+  top bevel (a band inside each letter as wide as the bevel, lit per pixel by the profile's
+  normal against the light rig, its angle and the material, as shape bevels are), its contour (a
+  band round each letter and round each depth copy in the contour colour, behind the face), and
+  under a turned camera its depth as stepped copies covering the top bevel's height, the
+  extrusion and the bottom bevel's height (`crates/render/src/text3d.rs`). Left, approximations:
+  the circle and angle profiles are fitted to PowerPoint's shape exports and the other ten
+  (relaxed inset, cross, cool slant, soft round, convex, slope, divot, riblet, hard edge, art
+  deco) are modelled, not measured; the stepped copies are not inset along a bevel's profile, so
+  a bevel's side reads as a lit straight side; Wireframe and the legacy materials shade as matte
+  (as on shapes); warped text (Transform) draws flat; soft edges on text blur inward and outward;
+  a reflection follows the first reflecting run and is not drawn on warped text. 2–3 h, most of
+  it measuring the ten profiles against PowerPoint renders.
 - **File tab depth** (#76 landed the Backstage): no online templates, cloud places,
   video/GIF/CD exports or document protection. 4–8 h for the parts that need no cloud.
 - **Window chrome** (#71 macOS controls misaligned, #26 GNOME title bar, #41 system light/dark).
@@ -407,6 +429,8 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-20 | minor | Charts: Chart Design › Chart Styles (a gallery of 14 looks of our own, drawn from the selected chart) and Change Colors (10 palettes), `chart.style` and `chart.colors`, macOS Format › Chart Style and Chart Colors; looks saved as chart formatting with the chart style and colour parts and `c14:style`, read back. Row 10 becomes checking those parts in PowerPoint (1–2 h) |
+| 2026-12-20 | minor | Text 3-D bevels and contours drawn: the top bevel lit per letter by its profile, light rig, angle and material; the contour round the letters and their depth; bevel heights add to the depth under a turned camera; all twelve bevel profiles (ten modelled) for shapes and text. Row 9 narrows to the approximations (2–3 h) |
 | 2026-12-18 | minor | Charts: data label places and callouts, error bars, drop and high-low lines and up/down bars in Add Chart Element, drawn and round-tripped; combo secondary axis written on save; data tables on bar charts; hidden `chartex` axes; Edit Data updates the embedded workbook in place when its series run down columns. Row 8 shrinks to the sheet-not-Excel and per-series label places (2–4 h) |
 | 2026-12-18 | minor | Format Shape pane: Lock aspect ratio saved on the shape (`shape.lockAspect`, `noChangeAspect` read and written, honoured when resizing), reflection, soft edges, dashed outlines and 3-D on text drawn (`format.textEffects`, `format.textOutline {dash}`, `format.text3d`), 3-D depth and contour colours, lighting angle, perspective and Keep text flat, Do not rotate text (`format.upright`), Relative to original picture size and Reset (`picture.resetSize`); macOS menu bar: Insert › Zoom with its slide and section pickers, Format › Table Style, Chart Type and Diagram Style. Row 9 shrinks to text bevels (1–2 h, no longer a beta blocker), row 10 to a Chart Style submenu |
 | 2026-12-18 | minor | Animations: 168 of 168 gallery effects (Drop, Curvy Right); Animate Text by word or letter and Sequence › All at Once, saved as PowerPoint saves them; Zoom's Object Center / Slide Center; text colour and bold effects on the letters; effect names translated. Row 7 shrinks to checks against PowerPoint files and per-letter fidelity (3–5 h) |

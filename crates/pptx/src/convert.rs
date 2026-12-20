@@ -1194,6 +1194,7 @@ fn series_to(s: &dm_chart::Series) -> cd_chart::Series {
             minus: e.minus.clone(),
             end_cap: e.end_cap,
         }),
+        shadow: s.shadow.as_ref().map(shadow_to),
         refs: cd_chart::SeriesRefs::default(),
     }
 }
@@ -1236,6 +1237,7 @@ fn series_from(s: cd_chart::Series) -> dm_chart::Series {
             minus: e.minus,
             end_cap: e.end_cap,
         }),
+        shadow: s.shadow.map(shadow_from),
     }
 }
 
@@ -1305,8 +1307,11 @@ fn chart_to(c: &dm_chart::Chart) -> cd_chart::Chart {
         axis_titles: c.axis_titles.clone(),
         style: c.style,
         palette: c.palette.clone(),
+        chart_style: c.chart_style,
         plot_fill: c.plot_fill.as_ref().map(fill_to),
         chart_fill: c.chart_fill.as_ref().map(fill_to),
+        chart_line: c.chart_line.as_ref().map(line_to),
+        gridline_line: c.gridline_line.as_ref().map(line_to),
         text_color: c.text_color.as_ref().map(color_ref_to),
         hole_size: c.hole_size,
         gap_width: c.gap_width,
@@ -1403,8 +1408,11 @@ fn chart_from(c: cd_chart::Chart) -> dm_chart::Chart {
         axis_titles: c.axis_titles,
         style: c.style,
         palette: c.palette,
+        chart_style: c.chart_style,
         plot_fill: c.plot_fill.map(fill_from),
         chart_fill: c.chart_fill.map(fill_from),
+        chart_line: c.chart_line.map(line_from),
+        gridline_line: c.gridline_line.map(line_from),
         text_color: c.text_color.map(color_ref_from),
         hole_size: c.hole_size,
         gap_width: c.gap_width,

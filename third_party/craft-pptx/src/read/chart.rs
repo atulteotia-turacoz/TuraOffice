@@ -28,6 +28,9 @@ pub(crate) fn frame_chart(imp: &mut super::Imp, part: &super::Part, rid: &str, u
             imp.chart_points = imp.chart_points.saturating_add(n);
             let mut c = c;
             c.kept = capture_kept(imp, &rel.target);
+            if !chartex {
+                read_style_parts(&mut c);
+            }
             return Some(c);
         }
         Some(c)
@@ -49,6 +52,21 @@ pub(crate) fn frame_chart(imp: &mut super::Imp, part: &super::Part, rid: &str, u
     c.verbatim = true;
     c.kept = capture_kept(imp, &rel.target);
     Some(c)
+}
+
+/// The look and colour palette a chart's style parts record (kept among the parts it points at):
+/// the palette from the colour part's colours, the look when the style part is one of ours.
+fn read_style_parts(c: &mut Chart) {
+    use craft_drawingml::chart::styleparts::{CT_CHART_COLORS, CT_CHART_STYLE, read_chart_style, read_color_style};
+    for p in &c.kept.parts {
+        if p.content_type.eq_ignore_ascii_case(CT_CHART_COLORS) {
+            if let Some(palette) = read_color_style(&p.bytes) {
+                c.palette = palette;
+            }
+        } else if p.content_type.eq_ignore_ascii_case(CT_CHART_STYLE) {
+            c.chart_style = read_chart_style(&p.bytes);
+        }
+    }
 }
 
 const MAX_KEPT_PARTS: usize = 256;

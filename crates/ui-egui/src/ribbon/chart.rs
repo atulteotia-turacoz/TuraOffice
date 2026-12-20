@@ -1,12 +1,15 @@
 use super::arrange::arrange_group;
 use super::insert::chart_menu_types;
 use super::{Icon, SlideApp, Ui, Value, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
+use craft::ui::contract::Entry;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
 use craft::ui::display::Divider;
+use craft::ui::list::ThumbAspect;
 use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::runtime::commands;
 use craft::ui::runtime::commands::CommandRef;
 use turappt_model::chart::{Chart, ChartType, TrendlineType};
 
@@ -210,6 +213,7 @@ pub(crate) fn chart_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
         Menu::new(tl!("Add Chart Element")).opened_by(&opener.response, Trigger::Click).show(ui, |ui, _| chart_elements_menu(app, ui));
     });
+    chart_styles_group(app, row);
     row.group(RibbonGroup::new("chart.design", tl!("Chart"), Icon::ChangeChartType.id().into()), |ui| {
         let opener = Button::new(tl!("Change Chart Type"))
             .icon(Icon::ChangeChartType.id())
@@ -239,4 +243,61 @@ pub(crate) fn chart_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
     });
     arrange_group(app, row);
+}
+
+/// Chart Design › Chart Styles: Change Colors' palettes and a gallery of the selected chart drawn in
+/// each look.
+fn chart_styles_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    use turappt_model::chart_style::{PALETTES, STYLES};
+    let selected = app.session.active().and_then(|doc| {
+        let slide = doc.selection.slide;
+        doc.selected_shapes().into_iter().find_map(|shape| match &shape.kind {
+            turappt_model::ShapeKind::Chart(c) => Some((doc.doc.clone(), slide, shape.clone(), (**c).clone())),
+            _ => None,
+        })
+    });
+    let (palette, current) = selected.as_ref().map_or((String::new(), None), |(_, _, _, c)| (c.palette.clone(), c.chart_style));
+    let id = selected.as_ref().map(|(_, _, shape, _)| shape.id.0);
+    row.group(RibbonGroup::new("chart.styles", tl!("Chart Styles"), Icon::QuickStyles.id().into()), |ui| {
+        let opener = Button::new(tl!("Change Colors"))
+            .icon(Icon::ChangeChartType.id())
+            .arrangement(Arrangement::Stacked)
+            .trailing_icon(DisclosureGlyph::menu_button())
+            .enabled(commands::resolve(ui.ctx(), CommandRef::new("chart.colors")).enabled)
+            .show(ui);
+        let mut entries = Vec::new();
+        for (key, label) in PALETTES {
+            if key == "monochrome1" {
+                entries.push(Entry::separator());
+                entries.push(Entry::heading(tl!("Monochromatic")));
+            }
+            entries.push(Entry::new(key, crate::i18n::t(label)).checked(palette == key));
+        }
+        if let Some(picked) = Menu::new(tl!("Change Colors")).values().opened_by(&opener.response, Trigger::Click).pick(ui, &entries).picked {
+            let _ = app.run("chart.colors", json!({"id": id, "palette": picked}));
+        }
+        let thumbs = super::chart_thumbs::thumbnails(ui.ctx());
+        let Some((doc, slide, shape, chart)) = &selected else {
+            // No chart: the gallery has nothing to draw, and its command is greyed.
+            Button::command(CommandRef::with_params("chart.style", json!({"style": 1})))
+                .icon(Icon::QuickStyles.id())
+                .label(tl!("Chart Styles"))
+                .arrangement(Arrangement::Stacked)
+                .show(ui);
+            return;
+        };
+        let pictures = super::chart_thumbs::ChartThumbs::new(doc, *slide, shape, chart);
+        let items: Vec<GalleryItem<'_, u32>> = STYLES
+            .iter()
+            .map(|(n, label)| GalleryItem {
+                key: *n,
+                label: crate::i18n::t(label).into(),
+                face: GalleryFace::rendered(pictures.key(*n), &thumbs, &pictures).checker(false),
+            })
+            .collect();
+        let out = Gallery::<u32>::new(tl!("Chart Styles"), &items, current.as_ref()).tiles(6, 3).aspect(ThumbAspect::new(56, 40)).show(ui);
+        if let Some(n) = out.picked {
+            let _ = app.run("chart.style", json!({"id": id, "style": n}));
+        }
+    });
 }

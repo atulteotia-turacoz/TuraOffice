@@ -86,3 +86,35 @@ fn text_3d_keep_text_flat_and_do_not_rotate_text_edit_the_body() {
     assert_eq!(body(&s).upright, None);
     assert!(s.execute("format.upright", &json!({"on": 1})).is_err());
 }
+
+/// Text Effects ▸ 3-D Format's bevels and contour on the text: each pane control's key sets its
+/// part of the body's `a:sp3d`, keeps the others, and undoes in one step.
+#[test]
+fn text_3d_bevels_and_contour_are_set_by_their_keys() {
+    use crate::cmd::three_d::Shape3d;
+    let mut s = shape();
+    s.execute("format.text3d", &json!({"bevelTop": "artDeco", "bevelTopW": 4.0, "bevelTopH": 2.0})).unwrap();
+    s.execute("format.text3d", &json!({"bevelBottom": "riblet", "bevelBottomW": 3.0, "bevelBottomH": 1.5})).unwrap();
+    s.execute("format.text3d", &json!({"contour": 1.5, "contourColor": "#00B050", "material": "metal", "lighting": "harsh", "lightAngle": 30.0}))
+        .unwrap();
+    let raw = body(&s).raw3d.unwrap();
+    assert!(raw.contains(r#"<a:bevelT w="50800" h="25400" prst="artDeco"/>"#), "{raw}");
+    assert!(raw.contains(r#"<a:bevelB w="38100" h="19050" prst="riblet"/>"#), "{raw}");
+    assert!(raw.contains(r#"contourW="19050""#) && raw.contains(r#"<a:contourClr><a:srgbClr val="00B050"/></a:contourClr>"#), "{raw}");
+    let s3 = Shape3d::parse(&raw);
+    assert_eq!((s3.material.as_str(), s3.light.as_str(), s3.light_angle), ("metal", "harsh", 30.0));
+    // A width alone adjusts the current bevel; an unknown preset changes nothing.
+    s.execute("format.text3d", &json!({"bevelTopW": 6.0, "bevelTop": "noSuchBevel"})).unwrap();
+    let top = Shape3d::parse(&body(&s).raw3d.unwrap()).top.unwrap();
+    assert_eq!((top.preset.as_str(), top.w, top.h), ("artDeco", 6.0, 2.0));
+    // The contour colour back to Automatic, the top bevel off; the bottom one stays.
+    s.execute("format.text3d", &json!({"contourColor": null, "bevelTop": "none"})).unwrap();
+    let s3 = Shape3d::parse(&body(&s).raw3d.unwrap());
+    assert_eq!((s3.top, s3.contour_color, s3.contour), (None, None, 1.5));
+    assert_eq!(s3.bottom.map(|b| b.preset), Some("riblet".to_string()));
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(Shape3d::parse(&body(&s).raw3d.unwrap()).top.is_some(), "one undo step");
+    // The text's 3-D is its own: the shape keeps none.
+    let sh = s.doc().unwrap().selected_shapes().first().map(|sh| sh.effects.clone()).unwrap();
+    assert!(sh.as_ref().is_none_or(|e| e.raw3d.is_none()), "{sh:?}");
+}

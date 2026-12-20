@@ -9,11 +9,11 @@
 //! - Enabled and checked follow the command states the ribbon shows, read each frame. A modal
 //!   dialog greys every item, as the ribbon's commands are refused then.
 //! - Galleries are submenus over the same commands their ribbon galleries run: Format › Theme,
-//!   Theme Variants, Slide Layout, Shape Style, Picture Style, Table Style, Chart Type and Diagram
-//!   Style; Insert › New Slide with Layout, Decorative Text and Zoom; Slide Show › Transition and
-//!   Animation. Slide Layout follows the open presentation's layouts, Insert › Zoom its slides and
-//!   sections. Table Style, Chart Type and Diagram Style are greyed unless a table, chart or diagram is
-//!   selected.
+//!   Theme Variants, Slide Layout, Shape Style, Picture Style, Table Style, Chart Type, Chart Style,
+//!   Chart Colors and Diagram Style; Insert › New Slide with Layout, Decorative Text and Zoom; Slide
+//!   Show › Transition and Animation. Slide Layout follows the open presentation's layouts, Insert ›
+//!   Zoom its slides and sections. Table Style, the chart submenus and Diagram Style are greyed
+//!   unless a table, chart or diagram is selected.
 //! - The desktop app installs it ([`SlideApp::install_menu_bar`]); off macOS, and in tests and the
 //!   browser, nothing is installed and nothing here runs.
 
@@ -269,8 +269,7 @@ fn table_styles_submenu() -> Node {
     submenu("Table Style", items)
 }
 
-/// Format › Chart Type: Change Chart Type's types, as the Chart Design tab lists them. (The app
-/// has no chart style gallery to offer beside it.)
+/// Format › Chart Type: Change Chart Type's types, as the Chart Design tab lists them.
 fn chart_types_submenu() -> Node {
     use turappt_model::chart::ChartType;
     let mut types: Vec<Node> = ChartType::MAIN.iter().map(|kind| named("chart.type", json!({ "type": format!("{kind:?}") }), kind.label())).collect();
@@ -282,6 +281,24 @@ fn chart_types_submenu() -> Node {
             .map(|kind| named("chart.type", json!({ "type": format!("{kind:?}") }), kind.label())),
     );
     submenu("Chart Type", types)
+}
+
+/// Format › Chart Style: the looks of the Chart Design tab's Chart Styles gallery.
+fn chart_styles_submenu() -> Node {
+    let items = turappt_model::chart_style::STYLES.iter().map(|(n, name)| named("chart.style", json!({ "style": n }), name)).collect();
+    submenu("Chart Style", items)
+}
+
+/// Format › Chart Colors: the Chart Design tab's Change Colors palettes, colourful then one accent each.
+fn chart_colors_submenu() -> Node {
+    let mut items: Vec<Node> = Vec::new();
+    for (key, name) in turappt_model::chart_style::PALETTES {
+        if key == "monochrome1" {
+            items.push(Node::Separator);
+        }
+        items.push(named("chart.colors", json!({ "palette": key }), name));
+    }
+    submenu("Chart Colors", items)
 }
 
 /// Format › Diagram Style: the Diagram Styles and Change Colors menus of the Diagram tab.
@@ -513,6 +530,8 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[
             picture_styles_submenu(),
             table_styles_submenu(),
             chart_types_submenu(),
+            chart_styles_submenu(),
+            chart_colors_submenu(),
             diagram_styles_submenu(),
             item("shape.sizePosition", "Size and Position…"),
             dialog("altText", "Alt Text…"),
@@ -790,7 +809,7 @@ impl SelectedKinds {
     fn allows(self, command: &str) -> bool {
         match command {
             "table.style" => self.table,
-            "chart.type" => self.chart,
+            "chart.type" | "chart.style" | "chart.colors" => self.chart,
             _ => true,
         }
     }

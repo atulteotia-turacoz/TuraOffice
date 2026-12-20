@@ -11,6 +11,7 @@ pub mod anim;
 pub mod bidi;
 pub mod chart;
 pub mod chart_data;
+pub mod chart_style;
 pub mod defaults;
 pub mod edit;
 pub use craft_drawingml::numfmt;

@@ -16,6 +16,7 @@ use crate::icons::Icon;
 mod animations;
 mod arrange;
 mod chart;
+pub(crate) mod chart_thumbs;
 mod design;
 pub(crate) mod diagram_thumbs;
 mod draw;
@@ -269,6 +270,9 @@ mod inktoshape_tests;
 
 #[cfg(test)]
 mod picture_styles_tests;
+
+#[cfg(test)]
+mod chart_styles_tests;
 
 #[cfg(test)]
 mod popup_tests;

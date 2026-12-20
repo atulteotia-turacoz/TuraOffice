@@ -37,9 +37,23 @@ pub fn from_raw(raw: &str) -> Option<Bevel> {
         return None;
     }
     // A 3-D shape without a bevel still has its face lit: a bevel of no width.
-    let Some(i) = raw.find("bevelT") else {
+    if !raw.contains("bevelT") {
         return Some(Bevel { w: 0.0, h: 0.0, preset: "circle".into(), lighting: Lighting::from_raw(raw) });
-    };
+    }
+    read(raw, "bevelT")
+}
+
+/// The bottom bevel (`a:sp3d/a:bevelB`) of 3-D XML kept from the file, with a scene.
+pub fn bottom_from_raw(raw: &str) -> Option<Bevel> {
+    if !raw.contains("scene3d") || !raw.contains("sp3d") {
+        return None;
+    }
+    read(raw, "bevelB")
+}
+
+/// The bevel element `tag` of `raw`: 6 pt square and `circle` where unset, `None` without width.
+fn read(raw: &str, tag: &str) -> Option<Bevel> {
+    let i = raw.match_indices(tag).find(|(i, _)| raw.get(i + tag.len()..).and_then(|r| r.chars().next()).is_some_and(|c| !c.is_alphanumeric()))?.0;
     let tag = raw.get(i..)?;
     let tag = tag.get(..tag.find('>')?)?;
     let attr = |name: &str| -> Option<&str> {
@@ -48,7 +62,7 @@ pub fn from_raw(raw: &str) -> Option<Bevel> {
         let rest = tag.get(s..)?;
         rest.get(..rest.find('"')?)
     };
-    let emu = |name: &str| attr(name).and_then(|v| v.parse::<f64>().ok()).map(|v| v / 12700.0);
+    let emu = |name: &str| attr(name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).map(|v| v / 12700.0);
     let w = emu("w").unwrap_or(6.0).clamp(0.0, 2000.0);
     let h = emu("h").unwrap_or(6.0).clamp(0.0, 2000.0);
     (w > 0.0).then(|| Bevel { w, h, preset: attr("prst").unwrap_or("circle").to_string(), lighting: Lighting::from_raw(raw) })
@@ -62,19 +76,66 @@ fn light() -> [f64; 3] {
 }
 
 /// The bevel surface's rise per unit inwards (in units of h / w) at `u` (0 at the outline, 1 at
-/// the inner edge of the band), by preset.
-fn slope(preset: &str, u: f64) -> f64 {
+/// the inner edge of the band), by preset. Each profile rises by `h` in all (its slope integrates
+/// to 1 over the band), so the face sits as high as the bevel is tall.
+///
+/// Circle and angle are fitted to PowerPoint's export; the other ten are modelled on the
+/// gallery's pictures, not measured: relaxed inset and soft round are gentler curves, convex a
+/// dome, slope a chamfer softening into the face, cross a ridge, divot a groove, riblet three
+/// ribs, hard edge a steep step at the outline, art deco three steps, cool slant a steep outer
+/// facet and a shallow inner one.
+pub(crate) fn slope(preset: &str, u: f64) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, PI};
     let u = u.clamp(1e-3, 1.0);
     match preset {
         "angle" => 1.0,
+        "relaxedInset" => FRAC_PI_2 * (FRAC_PI_2 * u).cos(),
+        "softRound" => 6.0 * u * (1.0 - u),
+        "convex" => 2.0 * (1.0 - u),
+        "slope" => 4.0 / 3.0 * (1.0 - u * u * u),
+        "cross" => {
+            if u < 0.5 {
+                3.0
+            } else {
+                -1.0
+            }
+        }
+        "divot" => 1.0 - 2.5 * (2.0 * PI * u).sin(),
+        "riblet" => 1.0 + 2.0 * (6.0 * PI * u).sin(),
+        "hardEdge" => {
+            if u < 0.25 {
+                4.0
+            } else {
+                0.0
+            }
+        }
+        "artDeco" => {
+            if ((u * 5.0) as u32).is_multiple_of(2) {
+                5.0 / 3.0
+            } else {
+                0.0
+            }
+        }
+        "coolSlant" => {
+            if u < 0.5 {
+                1.6
+            } else {
+                0.4
+            }
+        }
         // A quarter circle, steep at the outline and flat where it meets the face; the default,
-        // and used for the presets not modelled.
+        // and used for any other preset.
         _ => {
             let v = 1.0 - u;
             v / (1.0 - v * v).max(1e-6).sqrt()
         }
     }
 }
+
+/// Every bevel preset the file format defines (`ST_BevelPresetType`).
+#[cfg(test)]
+pub(crate) const PRESETS: [&str; 12] =
+    ["circle", "relaxedInset", "cross", "coolSlant", "angle", "softRound", "convex", "slope", "divot", "riblet", "hardEdge", "artDeco"];
 
 /// Lighting factor and outward edge normal at each position, for a polygon set: distance to the
 /// nearest edge and that edge's outward normal (edges oriented by each polygon's signed area).
@@ -203,6 +264,29 @@ mod tests {
         // A 3-D shape with no bevel: a bevel of no width (its face is lit).
         assert!(from_raw(r#"<a:scene3d/><a:sp3d extrusionH="10"/>"#).is_some_and(|b| b.w == 0.0));
         assert_eq!(from_raw(r#"<a:scene3d/>"#), None);
+    }
+
+    #[test]
+    fn every_profile_rises_by_the_bevel_height() {
+        for preset in PRESETS {
+            let n = 20_000;
+            let rise: f64 = (0..n).map(|i| slope(preset, (f64::from(i) + 0.5) / f64::from(n))).sum::<f64>() / f64::from(n);
+            assert!((rise - 1.0).abs() < 0.05, "{preset} rises {rise}");
+        }
+        // A groove goes down before it comes up; a ridge the other way.
+        assert!(slope("divot", 0.2) < 0.0 && slope("divot", 0.8) > 0.0);
+        assert!(slope("cross", 0.2) > 0.0 && slope("cross", 0.8) < 0.0);
+    }
+
+    #[test]
+    fn the_bottom_bevel_is_read_on_its_own() {
+        let raw = r#"<a:scene3d><a:camera prst="orthographicFront"/></a:scene3d><a:sp3d><a:bevelT w="12700" h="12700" prst="convex"/><a:bevelB w="38100" h="25400" prst="divot"/></a:sp3d>"#;
+        let t = from_raw(raw).expect("top");
+        let b = bottom_from_raw(raw).expect("bottom");
+        assert_eq!((t.w, t.preset.as_str()), (1.0, "convex"));
+        assert_eq!((b.w, b.h, b.preset.as_str()), (3.0, 2.0, "divot"));
+        assert_eq!(bottom_from_raw(r#"<a:scene3d/><a:sp3d><a:bevelT/></a:sp3d>"#), None);
+        assert!(bottom_from_raw(r#"<a:scene3d/><a:sp3d><a:bevelB/></a:sp3d>"#).is_some_and(|b| b.w == 6.0));
     }
 
     #[test]

@@ -248,10 +248,55 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = bool_param(p, "gridlines") {
             c.gridlines = v;
         }
-        if let Some(v) = str_param(p, "palette") {
-            c.palette = v.to_string();
+        // The same colours as Change Colors (`chart.colors`).
+        if let Some(v) = str_param(p, "palette")
+            && !turappt_model::chart_style::apply_palette(c, v)
+        {
+            return Err(bad("chart.options", "`palette` is colorful1…colorful4 or monochrome1…monochrome6"));
         }
         c.raw = None;
+        Ok(())
+    })
+}
+
+/// Why a chart command is greyed when the selection holds no chart.
+pub const SELECT_A_CHART: &str = "select a chart";
+
+/// Whether the selection holds a chart (Chart Styles and Change Colors apply to charts only). A
+/// command given the chart's `id` runs whatever is selected.
+pub fn has_chart(s: &Session) -> std::result::Result<(), String> {
+    super::has_selection(s)?;
+    if s.active().is_some_and(|d| d.selected_shapes().iter().any(|sh| matches!(sh.kind, ShapeKind::Chart(_)))) {
+        Ok(())
+    } else {
+        Err(SELECT_A_CHART.into())
+    }
+}
+
+/// Chart Design › Chart Styles: one of the app's numbered looks, as the chart's formatting.
+pub(super) fn chart_style_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    use turappt_model::chart_style::{STYLES, apply_style};
+    let n = p
+        .get("style")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| STYLES.iter().any(|(k, _)| k == n))
+        .ok_or_else(|| bad("chart.style", format!("`style` is a number from 1 to {}", STYLES.len())))?;
+    with_chart(s, p, "chart.style", |c| {
+        apply_style(c, n);
+        Ok(())
+    })
+}
+
+/// Chart Design › Change Colors: the chart's colour palette.
+pub(super) fn chart_colors_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    use turappt_model::chart_style::{PALETTES, apply_palette};
+    let palette = str_param(p, "palette")
+        .filter(|k| PALETTES.iter().any(|(key, _)| key == k))
+        .ok_or_else(|| bad("chart.colors", "`palette` is colorful1…colorful4 or monochrome1…monochrome6"))?
+        .to_string();
+    with_chart(s, p, "chart.colors", |c| {
+        apply_palette(c, &palette);
         Ok(())
     })
 }

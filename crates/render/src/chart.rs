@@ -8,13 +8,10 @@ use turappt_color::{ColorTransform, Rgba, SchemeSlot};
 use turappt_model::Shape;
 use turappt_model::chart::{Chart, ChartType, TrendlineType, axis_scale};
 use turappt_model::resolve::Ctx;
-use turappt_model::style::{ColorRef, Fill};
+use turappt_model::style::{ColorRef, Fill, GradientShape, Line, Shadow};
 use turappt_model::text::{Align, Anchor, Bullet, TextBody};
 
 use crate::color;
-
-const SLOTS: [SchemeSlot; 6] =
-    [SchemeSlot::Accent1, SchemeSlot::Accent2, SchemeSlot::Accent3, SchemeSlot::Accent4, SchemeSlot::Accent5, SchemeSlot::Accent6];
 
 fn title_layout(rctx: &Ctx, title: &str, size: f64, col: Rgba, rect: Rect) -> turappt_text::TextLayout {
     let mut body = TextBody::from_text(title);
@@ -40,18 +37,63 @@ fn title_layout(rctx: &Ctx, title: &str, size: f64, col: Rgba, rect: Rect) -> tu
     turappt_text::layout(rctx, &shape, &body, &opts)
 }
 
-/// Colour of series/point `i`: accents, then darker and lighter rounds.
+/// Colour of series/point `i` from the chart's colour palette (Change Colors): its accents, then
+/// darker and lighter rounds of them.
 pub fn series_color(ctx: &Ctx, c: &Chart, i: usize) -> Rgba {
-    let slot = SLOTS.get(i % 6).copied().unwrap_or(SchemeSlot::Accent1);
-    let base = ctx.color(&ColorRef::scheme(slot), None);
-    let mono = c.palette.starts_with("monochrome");
-    let base = if mono { ctx.color(&ColorRef::scheme(SchemeSlot::Accent1), None) } else { base };
-    let round = if mono { i } else { i / 6 };
-    match round {
-        0 => base,
-        1 => turappt_color::apply(base, &[ColorTransform::Shade(60000)]),
-        2 => turappt_color::apply(base, &[ColorTransform::Tint(60000)]),
-        n => turappt_color::apply(base, &[ColorTransform::LumMod(100000 - (n as i32 % 5) * 12000)]),
+    ctx.color(&turappt_model::chart_style::palette_color(&c.palette, i), None)
+}
+
+/// Draw `path`'s outer shadow (`sh`): the path again, offset along the shadow's direction in its
+/// colour, softened by a few wider, fainter copies standing in for the blur.
+pub(crate) fn draw_shadow(ctx: &mut RenderContext, rctx: &Ctx, sh: &Shadow, path: &BezPath, m: Affine) {
+    let col = rctx.color(&sh.color, None);
+    let a = sh.dir.to_radians();
+    let off = Affine::translate((sh.dist * a.cos(), sh.dist * a.sin()));
+    let moved = off * path.clone();
+    ctx.set_transform(m);
+    let blur = sh.blur.clamp(0.0, 20.0);
+    if blur > 0.0 {
+        for k in [1.0, 0.5] {
+            ctx.set_paint(color(col, 0.35));
+            ctx.set_stroke(kurbo::Stroke::new(blur * k).with_join(kurbo::Join::Round));
+            ctx.stroke_path(&moved);
+        }
+    }
+    ctx.set_paint(color(col, 1.0));
+    ctx.fill_path(&moved);
+}
+
+/// The chart area's border (`c:chartSpace/c:spPr/a:ln`), inside its edge.
+fn draw_chart_border(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, (w, h): (f64, f64)) {
+    if let Some((lc, lw)) = c.chart_line.as_ref().and_then(|l| line_paint(rctx, l, 0.75)).filter(|o| o.1 > 0.0) {
+        ctx.set_transform(m);
+        ctx.set_paint(color(lc, 1.0));
+        ctx.set_stroke(dashed_stroke(c.chart_line.as_ref(), lw));
+        ctx.stroke_path(&Rect::new(lw / 2.0, lw / 2.0, w - lw / 2.0, h - lw / 2.0).to_path(0.1));
+    }
+}
+
+/// A line's solid colour and width, or `None` for no line (`a:noFill`) or one not drawn here.
+fn line_paint(rctx: &Ctx, l: &Line, default_width: f64) -> Option<(Rgba, f64)> {
+    match l.fill.as_ref()? {
+        Fill::Solid { color: cc } => Some((rctx.color(cc, None), l.width.filter(|w| w.is_finite() && *w >= 0.0).unwrap_or(default_width).min(20.0))),
+        _ => None,
+    }
+}
+
+/// A stroke `width` wide with the line's preset or custom dash, if it has one.
+fn dashed_stroke(l: Option<&Line>, width: f64) -> kurbo::Stroke {
+    let st = kurbo::Stroke::new(width);
+    match l.and_then(|l| l.dash.as_ref()) {
+        Some(d) => {
+            let pat: Vec<f64> = d.pattern().iter().map(|v| v * width.max(0.5)).collect();
+            if pat.len() >= 2 && pat.iter().all(|v| v.is_finite() && *v >= 0.0) && pat.iter().any(|v| *v > 0.0) {
+                st.with_dashes(0.0, pat)
+            } else {
+                st
+            }
+        }
+        None => st,
     }
 }
 
@@ -75,6 +117,8 @@ enum Paint {
     Nothing,
     /// A line series' legend key: its colour and width, and whether it carries a marker.
     Line(Rgba, f64, bool),
+    /// A gradient: its shape and stops (position, colour).
+    Gradient(GradientShape, Vec<(f64, Rgba)>),
 }
 
 /// The paint of fill `f` as a bar or legend key draws it; the palette's `fallback` when the file
@@ -84,6 +128,9 @@ fn paint_of(ctx: &Ctx, f: Option<&Fill>, fallback: Rgba) -> Paint {
         Some(Fill::Solid { color: cc }) => Paint::Color(ctx.color(cc, None)),
         Some(Fill::Pattern(p)) => Paint::Pattern(p.preset.clone(), ctx.color(&p.fg, None), ctx.color(&p.bg, None)),
         Some(Fill::None) => Paint::Nothing,
+        Some(Fill::Gradient(g)) if !g.stops.is_empty() => {
+            Paint::Gradient(g.shape.clone(), g.stops.iter().map(|st| (st.pos, ctx.color(&st.color, None))).collect())
+        }
         _ => Paint::Color(fallback),
     }
 }
@@ -97,6 +144,11 @@ fn fill_with(ctx: &mut RenderContext, p: &Paint, r: Rect, m: Affine) {
             ctx.fill_rect(&r);
         }
         Paint::Pattern(name, fg, bg) => crate::pattern::fill(ctx, name, *fg, *bg, 1.0, &r.to_path(0.1), m),
+        Paint::Gradient(shape, stops) => {
+            ctx.set_transform(m);
+            ctx.set_paint(crate::paint::gradient(shape, stops.clone(), r, 1.0));
+            ctx.fill_rect(&r);
+        }
         Paint::Nothing => {}
         Paint::Line(c, width, marker) => {
             // A short stretch of the series' line through the key's middle, with the marker on it.
@@ -363,6 +415,7 @@ fn draw_inner(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, frame: ChartFrame<
             rctx.pres,
         );
     }
+    draw_chart_border(ctx, rctx, c, m, (w, h));
     // The file's text sizes when it has them (PowerPoint draws chart text at them); otherwise a size
     // that suits the chart.
     let base = c.text_size.unwrap_or_else(|| (h.min(w) / 22.0).clamp(7.0, 18.0));
@@ -939,10 +992,21 @@ fn draw_gridlines(ctx: &mut RenderContext, draw: &GridlineDrawing<'_, '_>) {
             }
         }
         ctx.set_transform(m);
-        ctx.set_paint(color(Rgba::rgb(0xF2, 0xF2, 0xF2), 1.0));
+        // A shade lighter than the major gridlines.
+        let minor_col = match c.gridline_line.as_ref().and_then(|l| line_paint(rctx, l, 0.75)) {
+            Some((mc, _)) => turappt_color::apply(mc, &[ColorTransform::Tint(50000)]),
+            None => Rgba::rgb(0xF2, 0xF2, 0xF2),
+        };
+        ctx.set_paint(color(minor_col, 1.0));
         ctx.set_stroke(kurbo::Stroke::new(0.75));
         ctx.stroke_path(&g);
     }
+    // The major gridlines' own colour, width and dash, when the chart gives them; none for a line
+    // with no fill.
+    let major = match &c.gridline_line {
+        Some(l) => line_paint(rctx, l, 0.75).map(|(gc, gw)| (gc, dashed_stroke(Some(l), gw))),
+        None => Some((grid_col, kurbo::Stroke::new(0.75))),
+    };
     // Gridlines and value labels.
     for &v in primary_ticks {
         let pos = to_v(v);
@@ -971,10 +1035,12 @@ fn draw_gridlines(ctx: &mut RenderContext, draw: &GridlineDrawing<'_, '_>) {
                 LabelStyle { size: base, align: Align::Right, anchor: Anchor::Middle, col: text_col, bold: false },
             );
         }
-        if c.gridlines {
+        if c.gridlines
+            && let Some((gc, stroke)) = &major
+        {
             ctx.set_transform(m);
-            ctx.set_paint(color(grid_col, 1.0));
-            ctx.set_stroke(kurbo::Stroke::new(0.75));
+            ctx.set_paint(color(*gc, 1.0));
+            ctx.set_stroke(stroke.clone());
             ctx.stroke_path(&g);
         }
     }
@@ -1208,12 +1274,36 @@ fn draw_lines(ctx: &mut RenderContext, draw: &mut LineDrawing<'_, '_>) {
                 a.line_to((f.x, zero));
                 a.close_path();
             }
-            ctx.set_paint(color(col, 0.85));
-            ctx.fill_path(&a);
+            if let Some(sh) = &s.shadow {
+                draw_shadow(ctx, rctx, sh, &a, m);
+                ctx.set_transform(m);
+            }
+            match &s.fill {
+                Some(Fill::None) => {}
+                Some(f @ Fill::Gradient(_)) => {
+                    crate::paint::fill_path(ctx, rctx, f, None, &a, a.bounding_box(), m, turappt_geom::preset::FillMode::Norm, 0.85, rctx.pres);
+                }
+                _ => {
+                    ctx.set_paint(color(col, 0.85));
+                    ctx.fill_path(&a);
+                }
+            }
+            if let Some((lc, lw)) = s.line.as_ref().and_then(|l| line_paint(rctx, l, 0.75)).filter(|o| o.1 > 0.0) {
+                ctx.set_transform(m);
+                ctx.set_paint(color(lc, 1.0));
+                ctx.set_stroke(dashed_stroke(s.line.as_ref(), lw).with_join(kurbo::Join::Round));
+                ctx.stroke_path(&a);
+            }
         } else if kind != ChartType::Scatter {
             let lw = s.line.as_ref().and_then(|l| l.width).filter(|w| w.is_finite() && *w > 0.0).unwrap_or(2.25).clamp(0.25, 20.0);
+            if let Some(sh) = &s.shadow {
+                // A line's shadow: the stroke itself, offset.
+                let outline = kurbo::stroke(p.iter(), &kurbo::Stroke::new(lw), &kurbo::StrokeOpts::default(), 0.1);
+                draw_shadow(ctx, rctx, sh, &outline, m);
+                ctx.set_transform(m);
+            }
             ctx.set_paint(color(col, 1.0));
-            ctx.set_stroke(kurbo::Stroke::new(lw).with_join(kurbo::Join::Round).with_caps(kurbo::Cap::Round));
+            ctx.set_stroke(dashed_stroke(s.line.as_ref(), lw).with_join(kurbo::Join::Round).with_caps(kurbo::Cap::Round));
             ctx.stroke_path(&p);
         }
         if matches!(kind, ChartType::LineMarkers | ChartType::Scatter | ChartType::Bubble) {
@@ -1338,11 +1428,14 @@ fn draw_bars(ctx: &mut RenderContext, draw: &BarDrawing<'_, '_>) -> Vec<(f64, f6
                 } else {
                     bar_paint(rctx, c, *si, i, s, point_fills.get(bi))
                 };
+                if !waterfall && let Some(sh) = &s.shadow {
+                    draw_shadow(ctx, rctx, sh, &r.abs().to_path(0.1), m);
+                }
                 fill_with(ctx, &paint, r.abs(), m);
                 if !waterfall && let Some((oc, ow)) = bar_outline(rctx, s).filter(|o| o.1 > 0.0) {
                     ctx.set_transform(m);
                     ctx.set_paint(color(oc, 1.0));
-                    ctx.set_stroke(kurbo::Stroke::new(ow));
+                    ctx.set_stroke(dashed_stroke(s.line.as_ref(), ow));
                     ctx.stroke_path(&r.abs().to_path(0.1));
                 }
                 if waterfall && i + 1 < ncat && !horiz {
@@ -1434,13 +1527,33 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
         p.line_to(Point::new(cen.x + r * a0.cos(), cen.y + r * a0.sin()));
         p.extend(arc.append_iter(0.1));
         p.close_path();
+        if let Some(sh) = &s.shadow {
+            draw_shadow(ctx, rctx, sh, &p, m);
+        }
         ctx.set_transform(m);
-        let col = pie_slice_color(rctx, c, Some(s), i);
-        ctx.set_paint(color(col, 1.0));
-        ctx.fill_path(&p);
-        ctx.set_paint(color(Rgba::WHITE, 1.0));
-        ctx.set_stroke(kurbo::Stroke::new(1.0));
-        ctx.stroke_path(&p);
+        // A slice's own gradient or no fill; else its colour.
+        match s.point_fills.iter().find(|(k, _)| *k == i).map(|(_, f)| f) {
+            Some(f @ (Fill::Gradient(_) | Fill::None)) => {
+                let bounds = Rect::new(cen.x - r, cen.y - r, cen.x + r, cen.y + r);
+                crate::paint::fill_path(ctx, rctx, f, None, &p, bounds, m, turappt_geom::preset::FillMode::Norm, 1.0, rctx.pres);
+            }
+            _ => {
+                let col = pie_slice_color(rctx, c, Some(s), i);
+                ctx.set_paint(color(col, 1.0));
+                ctx.fill_path(&p);
+            }
+        }
+        // The series' outline when it has one (none for `a:noFill`), else a white edge.
+        let edge = match &s.line {
+            Some(l) => line_paint(rctx, l, 0.75),
+            None => Some((Rgba::WHITE, 1.0)),
+        };
+        if let Some((ec, ew)) = edge.filter(|e| e.1 > 0.0) {
+            ctx.set_transform(m);
+            ctx.set_paint(color(ec, 1.0));
+            ctx.set_stroke(dashed_stroke(s.line.as_ref(), ew));
+            ctx.stroke_path(&p);
+        }
         if c.series_data_labels(s) {
             let mid = a0 + sweep / 2.0;
             let pos = c.label_pos.as_deref();
@@ -1472,7 +1585,12 @@ fn draw_pie(ctx: &mut RenderContext, rctx: &Ctx, c: &Chart, m: Affine, area: Rec
     }
     if c.kind == ChartType::Doughnut {
         ctx.set_transform(m);
-        ctx.set_paint(color(Rgba::WHITE, 1.0));
+        // The hole shows the chart area's colour.
+        let hole = match &c.chart_fill {
+            Some(Fill::Solid { color: cc }) => rctx.color(cc, None),
+            _ => Rgba::WHITE,
+        };
+        ctx.set_paint(color(hole, 1.0));
         ctx.fill_path(&kurbo::Circle::new(cen, r * c.hole_size.clamp(0.1, 0.9)).to_path(0.1));
     }
 }

@@ -26,7 +26,17 @@ fn simple_line(sp: Option<&El>) -> Option<crate::style::Line> {
     let ln = sp?.child(Local("ln"))?;
     let mut l = crate::style::Line { width: dml::pt(ln, "w"), ..Default::default() };
     l.fill = simple_fill(Some(ln));
+    l.dash = ln
+        .child(Local("prstDash"))
+        .and_then(|d| d.attr_local("val"))
+        .filter(|n| crate::style::Dash::PRESETS.contains(n) && *n != "solid")
+        .map(|n| crate::style::Dash::Preset { name: n.to_string() });
     Some(l)
+}
+
+/// The outer shadow of a chart element's `c:spPr/a:effectLst`.
+fn simple_shadow(sp: Option<&El>) -> Option<crate::style::Shadow> {
+    dml::effects(sp?.child(Local("effectLst"))?).outer_shadow
 }
 
 pub fn rich_text(t: &El) -> Option<String> {
@@ -133,7 +143,14 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
     let ch = root.child(Local("chart"))?;
     let pa = ch.child(Local("plotArea"))?;
     let mut c = Chart { categories: vec![], series: vec![], title: None, legend: None, gridlines: false, ..Default::default() };
-    c.style = root.child(Local("style")).and_then(|c| c.attr_local("val")).and_then(|v| v.parse().ok()).unwrap_or(2);
+    // Office 2010's `c14:style` (the `mc:Choice` kept over `c:style`) counts from 101.
+    c.style = root
+        .child(Local("style"))
+        .and_then(|c| c.attr_local("val"))
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(|v| if v > 100 { v - 100 } else { v })
+        .filter(|v| (1..=48).contains(v))
+        .unwrap_or(2);
     if let Some(t) = ch.child(Local("title")) {
         c.title = Some(rich_text(t).unwrap_or_else(|| "Chart Title".into()));
     }
@@ -145,6 +162,7 @@ fn chart_within(root: &El, mut budget: usize) -> Option<Chart> {
         ch.child(Local("legend")).and_then(|l| l.child(Local("overlay"))).and_then(|o| o.attr_local("val").and_then(value::to_bool)).unwrap_or(false);
     c.legend_entries = legend_entries(ch.child(Local("legend")));
     c.chart_fill = simple_fill(root.child(Local("spPr")));
+    c.chart_line = simple_line(root.child(Local("spPr")));
     c.plot_fill = simple_fill(pa.child(Local("spPr")));
 
     let mut kinds: Vec<ChartType> = vec![];
@@ -397,6 +415,7 @@ fn read_series(s: &El, g: &El, group: (ChartType, bool, Option<bool>), categorie
         name: s.child(Local("tx")).map(|t| strings(t, budget)).and_then(|v| v.into_iter().next()).unwrap_or_default(),
         fill: simple_fill(s.child(Local("spPr"))),
         line: simple_line(s.child(Local("spPr"))),
+        shadow: simple_shadow(s.child(Local("spPr"))),
         smooth: s.child(Local("smooth")).and_then(|v| v.attr_local("val").and_then(value::to_bool)).unwrap_or(false),
         marker: s.path(&[Local("marker"), Local("symbol")]).and_then(|m| m.attr_local("val")).filter(|m| *m != "none").map(String::from),
         kind: Some(kind),
@@ -515,6 +534,7 @@ fn read_axes<'a>(c: &mut Chart, pa: &'a El, primary_val: &Option<String>) -> (Op
     if let Some(v) = val_ax {
         c.gridlines = grid(v, "majorGridlines");
         c.minor_gridlines = grid(v, "minorGridlines");
+        c.gridline_line = if c.gridlines { simple_line(v.child(Local("majorGridlines")).and_then(|g| g.child(Local("spPr")))) } else { None };
         let sc = v.child(Local("scaling"));
         c.y_min =
             sc.and_then(|s| s.child(Local("min")).and_then(|c| c.attr_local("val"))).and_then(|v| v.parse().ok()).filter(|v: &f64| v.is_finite());

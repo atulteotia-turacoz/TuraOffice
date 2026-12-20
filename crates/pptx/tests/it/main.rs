@@ -3,6 +3,7 @@ mod anim_auto_reverse;
 mod anim_effects;
 mod chart_elements;
 mod chart_embed;
+mod chart_styles;
 mod comments;
 mod corpus;
 mod corpus_charts;

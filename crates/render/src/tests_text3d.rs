@@ -178,3 +178,134 @@ fn a_depth_colour_keeps_its_theme_transform() {
     let c = ex.color.expect("colour");
     assert_eq!(c.mods, vec![turappt_color::ColorTransform::LumMod(50000)]);
 }
+
+/// A slide with "HHHH" at 96 pt in mid grey on a black box, its text given `raw` 3-D XML, drawn
+/// with `threads` worker threads.
+fn grey_text_3d(raw: Option<&str>, threads: u16) -> crate::Image {
+    let p = deck(Xfrm::new(40.0, 40.0, 560.0, 160.0), |sh| {
+        sh.fill = Some(Fill::solid(ColorRef::rgb(BLACK)));
+        let grey = turappt_color::Rgba::rgb(0x80, 0x80, 0x80);
+        props(sh).size = Some(96.0);
+        props(sh).fill = Some(Fill::solid(ColorRef::rgb(grey)));
+        sh.text.as_mut().expect("text").body.raw3d = raw.map(str::to_string);
+    });
+    render_slide(&p, 0, &RenderOpts { scale: 1.0, threads, ..Default::default() })
+}
+
+const FRONT: &str = r#"<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#;
+
+/// Pixels (lighter, darker) than `face` by more than 12 levels that are not the black box.
+fn bands(img: &crate::Image, face: u8) -> (usize, usize) {
+    let (mut light, mut dark) = (0, 0);
+    for y in 0..img.height {
+        for x in 0..img.width {
+            let v = img.pixel(x, y)[0];
+            if v > face.saturating_add(12) && v < 250 {
+                light += 1;
+            } else if u16::from(v) + 12 < u16::from(face) && v > 20 {
+                dark += 1;
+            }
+        }
+    }
+    (light, dark)
+}
+
+#[test]
+fn a_bevel_on_text_lights_one_side_of_each_letter_and_shades_the_other() {
+    // A face lit by the three-point rig (no bevel): one colour, its edges blending into the box.
+    let flat = grey_text_3d(Some(&format!("{FRONT}<a:sp3d/>")), 0);
+    let face = crate::light::Lighting::from_raw(FRONT).shade(turappt_color::Rgba::rgb(0x80, 0x80, 0x80), [0.0, 0.0, 1.0]).r;
+    let (fl, fd) = bands(&flat, face);
+    let beveled = grey_text_3d(Some(&format!(r#"{FRONT}<a:sp3d><a:bevelT w="63500" h="63500" prst="circle"/></a:sp3d>"#)), 0);
+    let (bl, bd) = bands(&beveled, face);
+    assert!(bl > 400 && bl > fl * 4, "light band: {bl} pixels against {fl} flat");
+    assert!(bd > 400 && bd > fd * 2, "dark band: {bd} pixels against {fd} flat");
+    // The light comes from the upper left: a letter's top edge is lit, its bottom edge shaded.
+    // Inside the black box only.
+    let column = |img: &crate::Image, x: u32| (41..199).map(|y| img.pixel(x, y)[0]).collect::<Vec<_>>();
+    let tall = |x: &u32| column(&beveled, *x).iter().filter(|v| **v > 60).count() > 40;
+    // The middle of the first H's left stem.
+    let x0 = (41..599).find(tall).expect("a stem");
+    let x1 = (x0..599).take_while(tall).last().unwrap_or(x0);
+    let stem = (x0 + x1) / 2;
+    let col = column(&beveled, stem);
+    let top = col.iter().position(|v| *v > 60).expect("top");
+    let bottom = col.iter().rposition(|v| *v > 60).expect("bottom");
+    assert!(col[top + 2] > col[bottom - 2], "lit at the top ({}), shaded at the foot ({})", col[top + 2], col[bottom - 2]);
+
+    // Turning the light round turns the bands round.
+    let turned = grey_text_3d(
+        Some(
+            r#"<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"><a:rot lat="0" lon="0" rev="10800000"/></a:lightRig></a:scene3d><a:sp3d><a:bevelT w="63500" h="63500" prst="circle"/></a:sp3d>"#,
+        ),
+        0,
+    );
+    let col = column(&turned, stem);
+    assert!(col[top + 2] < col[bottom - 2], "lit from below: top {} foot {}", col[top + 2], col[bottom - 2]);
+
+    // A material changes the shading: metal shines where warm matte doesn't.
+    let metal = grey_text_3d(Some(&format!(r#"{FRONT}<a:sp3d prstMaterial="metal"><a:bevelT w="63500" h="63500"/></a:sp3d>"#)), 0);
+    assert_ne!(metal.pixels, beveled.pixels, "the material lights the bevel");
+    let flat_material = grey_text_3d(Some(&format!(r#"{FRONT}<a:sp3d prstMaterial="flat"><a:bevelT w="63500" h="63500"/></a:sp3d>"#)), 0);
+    assert_eq!(bands(&flat_material, 0x80).0, 0, "the flat material draws no light band");
+}
+
+#[test]
+fn a_contour_on_text_rings_the_letters_in_its_colour() {
+    let green = |img: &crate::Image| {
+        (0..img.height)
+            .flat_map(|y| (0..img.width).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let px = img.pixel(*x, *y);
+                px[1] > 120 && px[0] < 60 && px[2] < 110
+            })
+            .count()
+    };
+    assert_eq!(green(&grey_text_3d(Some(&format!("{FRONT}<a:sp3d/>")), 0)), 0);
+    let ringed =
+        grey_text_3d(Some(&format!(r#"{FRONT}<a:sp3d contourW="38100"><a:contourClr><a:srgbClr val="00B050"/></a:contourClr></a:sp3d>"#)), 0);
+    let n = green(&ringed);
+    assert!(n > 500, "the contour shows in its colour round the letters: {n} pixels");
+    // The face stays on top: the letters' own grey still shows.
+    let grey = (0..ringed.height)
+        .flat_map(|y| (0..ringed.width).map(move |x| (x, y)))
+        .filter(|(x, y)| (120..160).contains(&ringed.pixel(*x, *y)[0]))
+        .count();
+    assert!(grey > 2000, "{grey} face pixels");
+    // Under a turned camera with depth, the contour rings the depth too: more of it shows.
+    let deep = grey_text_3d(
+        Some(
+            r#"<a:scene3d><a:camera prst="isometricOffAxis2Left"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d extrusionH="190500" contourW="38100"><a:contourClr><a:srgbClr val="00B050"/></a:contourClr></a:sp3d>"#,
+        ),
+        0,
+    );
+    assert!(green(&deep) > n, "{} against {n}", green(&deep));
+}
+
+#[test]
+fn every_bevel_preset_draws_on_text_with_worker_threads() {
+    let plain = grey_text_3d(Some(&format!("{FRONT}<a:sp3d/>")), 4);
+    assert!(ink(&plain, |_, _| true).0 > 0 || plain.pixels.iter().any(|v| *v > 0), "drawn with threads");
+    for preset in crate::bevel::PRESETS {
+        let raw = format!(
+            r#"{FRONT}<a:sp3d contourW="12700"><a:bevelT w="50800" h="38100" prst="{preset}"/><a:bevelB w="25400" h="25400" prst="{preset}"/></a:sp3d>"#
+        );
+        let img = grey_text_3d(Some(&raw), 4);
+        let face = (0..img.height).flat_map(|y| (0..img.width).map(move |x| (x, y))).filter(|(x, y)| img.pixel(*x, *y)[0] > 40).count();
+        assert!(face > 2000, "{preset}: the letters show with worker threads ({face} pixels)");
+        assert_ne!(img.pixels, plain.pixels, "{preset}: the bevel changes the letters");
+        assert_eq!(img.pixels, grey_text_3d(Some(&raw), 0).pixels, "{preset}: the same on one thread");
+    }
+}
+
+#[test]
+fn bevel_heights_give_turned_text_depth_without_an_extrusion() {
+    let turned = r#"<a:scene3d><a:camera prst="isometricOffAxis2Left"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>"#;
+    let lit =
+        |img: &crate::Image| (0..img.height).flat_map(|y| (0..img.width).map(move |x| (x, y))).filter(|(x, y)| img.pixel(*x, *y)[0] > 40).count();
+    let none = lit(&grey_text_3d(Some(&format!("{turned}<a:sp3d/>")), 0));
+    let top = lit(&grey_text_3d(Some(&format!(r#"{turned}<a:sp3d><a:bevelT w="38100" h="190500"/></a:sp3d>"#)), 0));
+    let bottom = lit(&grey_text_3d(Some(&format!(r#"{turned}<a:sp3d><a:bevelB w="38100" h="190500"/></a:sp3d>"#)), 0));
+    assert!(top > none + 300, "a tall top bevel shows its sides: {top} against {none}");
+    assert!(bottom > none + 300, "so does a tall bottom bevel: {bottom} against {none}");
+}

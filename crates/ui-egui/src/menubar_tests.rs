@@ -311,3 +311,40 @@ fn table_chart_and_diagram_style_submenus_run_their_gallery_commands() {
     let d = shape(&h, diagram).diagram.unwrap();
     assert_eq!((d.style.as_str(), d.colors.as_str()), ("outline", "accent2"), "Format › Diagram Style");
 }
+
+#[test]
+fn chart_style_and_chart_colors_submenus_restyle_the_selected_chart() {
+    let (mut h, synced, events) = installed(Session::with_new());
+    let bar = shown(&synced);
+    // Every look and every palette is offered, beside Chart Type.
+    for (n, _) in turappt_model::chart_style::STYLES {
+        find(&bar, &CommandRef::with_params("chart.style", json!({"style": n})));
+    }
+    for (key, _) in turappt_model::chart_style::PALETTES {
+        find(&bar, &CommandRef::with_params("chart.colors", json!({"palette": key})));
+    }
+    let gradient = CommandRef::with_params("chart.style", json!({"style": 5}));
+    let mono = CommandRef::with_params("chart.colors", json!({"palette": "monochrome2"}));
+    assert!(!find(&bar, &gradient).enabled && !find(&bar, &mono).enabled, "greyed with nothing selected");
+
+    // A table is not a chart: still greyed.
+    h.state_mut().run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+    h.run();
+    assert!(!find(&shown(&synced), &gradient).enabled && !find(&shown(&synced), &mono).enabled, "greyed for a table");
+
+    // A chart: the look and the palette apply to it.
+    let chart = h.state_mut().run("insert.chart", json!({"type": "Column"})).unwrap()["id"].as_u64().unwrap();
+    h.run();
+    assert!(find(&shown(&synced), &gradient).enabled && find(&shown(&synced), &mono).enabled);
+    events.lock().unwrap().push(Event::Click(gradient));
+    events.lock().unwrap().push(Event::Click(mono));
+    h.run();
+    let state = h.state().session.active().unwrap();
+    let c = state.doc.slides[state.selection.slide]
+        .shapes
+        .iter()
+        .find(|s| u64::from(s.id.0) == chart)
+        .and_then(|s| if let turappt_model::ShapeKind::Chart(c) = &s.kind { Some(c.as_ref().clone()) } else { None })
+        .unwrap();
+    assert_eq!((c.chart_style, c.palette.as_str()), (Some(5), "monochrome2"), "Format › Chart Style and Chart Colors");
+}

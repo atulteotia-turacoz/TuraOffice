@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::style::{ColorRef, Fill, Line};
+use crate::style::{ColorRef, Fill, Line, Shadow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -280,6 +280,9 @@ pub struct Series {
     /// `c:errBars` on the values (y bars; a bar chart's run along its value axis).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_bars: Option<ErrorBars>,
+    /// The series' outer shadow (`c:spPr/a:effectLst/a:outerShdw`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
 }
 
 /// Error bars (`c:errBars`): how far each point's bar reaches below and above it.
@@ -378,8 +381,18 @@ pub struct Chart {
     /// Chart style number (1–48) and colour palette (`colorful1`, `monochrome3`…).
     pub style: u32,
     pub palette: String,
+    /// The look picked in the Chart Styles gallery ([`crate::chart_style::STYLES`]), applied as
+    /// the formatting below; `None`: none picked (a chart from a file keeps its own formatting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart_style: Option<u32>,
     pub plot_fill: Option<Fill>,
     pub chart_fill: Option<Fill>,
+    /// The chart area's border (`c:chartSpace/c:spPr/a:ln`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart_line: Option<Line>,
+    /// The value axis' major gridlines' line (`c:majorGridlines/c:spPr/a:ln`): colour, width, dash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gridline_line: Option<Line>,
     pub text_color: Option<ColorRef>,
     pub hole_size: f64,
     pub gap_width: f64,
@@ -560,8 +573,11 @@ impl Default for Chart {
             axis_titles: (None, None),
             style: 2,
             palette: "colorful1".into(),
+            chart_style: None,
             plot_fill: None,
             chart_fill: None,
+            chart_line: None,
+            gridline_line: None,
             text_color: None,
             hole_size: 0.5,
             gap_width: 2.19,

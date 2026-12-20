@@ -301,7 +301,7 @@ fn shadow(w: &mut Writer, tag: &str, s: &crate::style::Shadow) {
     w.close();
 }
 
-fn gradient(w: &mut Writer, g: &crate::style::Gradient) {
+pub fn gradient(w: &mut Writer, g: &crate::style::Gradient) {
     w.tag("a:gradFill")
         .attr_opt("flip", g.flip.map(GradientFlip::xml))
         .attr_opt("rotWithShape", g.rotate_with_shape.map(|r| if r { "1" } else { "0" }))
