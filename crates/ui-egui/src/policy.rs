@@ -29,8 +29,8 @@ pub const POLICY_ENV: &str = "TURAPPT_POLICY";
 pub const LOCKABLE: &[(&str, &str)] = &[
     ("dark", "true or false"),
     ("uiScale", "0.75 to 1.75"),
-    ("language", "auto, en or de"),
-    ("units", "inches or centimeters"),
+    ("language", "auto, en, de, es, fr, it, pt-br or hi"),
+    ("units", "inches, centimeters, points or pixels"),
     ("smartGuides", "true or false"),
     ("snapToGrid", "true or false"),
     ("smartQuotes", "true or false"),
@@ -233,7 +233,7 @@ fn check_setting(key: &str, value: &Value) -> Result<(), String> {
         },
         "units" => match value.as_str() {
             Some("inches" | "centimeters" | "points" | "pixels") => Ok(()),
-            _ => wrong("inches or centimeters"),
+            _ => wrong("inches, centimeters, points or pixels"),
         },
         "accountServer" => match value.as_str() {
             Some(address) if address.trim().is_empty() || turappt_account::check_server(address).is_ok() => Ok(()),

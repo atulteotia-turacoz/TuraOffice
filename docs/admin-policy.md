@@ -61,8 +61,8 @@ Paths are relative to the policy file's folder. Every key is optional.
 |---|---|
 | `dark` | `true`, `false` |
 | `uiScale` | `0.75` to `1.75` |
-| `language` | `"auto"`, `"en"`, `"de"` |
-| `units` | `"inches"`, `"centimeters"` |
+| `language` | `"auto"`, `"en"`, `"de"`, `"es"`, `"fr"`, `"it"`, `"pt-br"`, `"hi"` |
+| `units` | `"inches"`, `"centimeters"`, `"points"`, `"pixels"` |
 | `smartGuides`, `snapToGrid`, `smartQuotes`, `autocorrect` | `true`, `false` |
 | `acTwoInitials`, `acSentenceCaps`, `acDays`, `acCapsLock`, `acFractions`, `acOrdinals`, `acLists` | `true`, `false` (AutoCorrect options) |
 | `author` | the name comments are written under |

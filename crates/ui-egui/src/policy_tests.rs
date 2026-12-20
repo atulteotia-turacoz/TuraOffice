@@ -167,3 +167,19 @@ fn an_organization_template_on_the_new_page_opens_untitled() {
     assert_eq!(doc.doc.slides.len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_setting_notes_and_the_guide_list_every_value_a_policy_accepts() {
+    let guide = include_str!("../../../docs/admin-policy.md");
+    let note = |key: &str| LOCKABLE.iter().find(|(lockable, _)| *lockable == key).map(|(_, note)| *note).unwrap();
+    let row = |key: &str| guide.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap();
+    let languages: Vec<&str> = std::iter::once(crate::i18n::AUTO).chain(crate::i18n::Lang::all().map(crate::i18n::Lang::code)).collect();
+    let units = ["inches", "centimeters", "points", "pixels"];
+    for (key, values) in [("language", &languages[..]), ("units", &units[..])] {
+        for value in values {
+            assert!(check_setting(key, &json!(value)).is_ok(), "a policy accepts {key} {value}");
+            assert!(note(key).split([' ', ',']).any(|word| word == *value), "the {key} note names {value}: {}", note(key));
+            assert!(row(key).contains(&format!("`\"{value}\"`")), "the guide's {key} row names {value}");
+        }
+    }
+}
