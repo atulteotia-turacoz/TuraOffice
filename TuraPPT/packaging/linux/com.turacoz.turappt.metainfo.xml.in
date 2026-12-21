@@ -24,8 +24,8 @@
   <icon type="stock">com.turacoz.turappt</icon>
   <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
   <url type="homepage">https://getartcraft.com/apps/turappt</url>
-  <url type="bugtracker">https://github.com/atulteotia-turacoz/TuraPPT/issues</url>
-  <url type="help">https://github.com/atulteotia-turacoz/TuraPPT</url>
+  <url type="bugtracker">https://github.com/atulteotia-turacoz/TuraOffice/issues</url>
+  <url type="help">https://github.com/atulteotia-turacoz/TuraOffice</url>
   <url type="contact">https://discord.gg/artcraft</url>
   <categories>
     <category>Office</category>
@@ -40,7 +40,7 @@
   <screenshots>
     <screenshot type="default">
       <caption>Slide editor with thumbnails, a process diagram and notes</caption>
-      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/atulteotia-turacoz/TuraPPT/main/docs/images/editor.png</image>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/atulteotia-turacoz/TuraOffice/main/TuraPPT/docs/images/editor.png</image>
     </screenshot>
   </screenshots>
   <branding>

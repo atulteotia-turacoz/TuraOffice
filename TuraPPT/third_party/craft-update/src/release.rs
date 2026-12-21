@@ -225,6 +225,13 @@ pub fn parse_github_release(json: &str, repo: &str) -> Result<Release, String> {
 /// Reads `GET /repos/<repo>/releases` and returns the newest stable (or any, with
 /// `allow_prerelease`) published release.
 pub fn parse_github_release_list(json: &str, repo: &str, allow_prerelease: bool) -> Result<Option<Release>, String> {
+    parse_github_release_list_for(json, repo, None, allow_prerelease)
+}
+
+/// [`parse_github_release_list`] for a repository that releases several apps: with `tag_stem`,
+/// only releases tagged `<stem>-v<version>` (or `<stem>-<version>`) count, and their version is read
+/// from what follows the stem.
+pub fn parse_github_release_list_for(json: &str, repo: &str, tag_stem: Option<&str>, allow_prerelease: bool) -> Result<Option<Release>, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("unreadable answer from GitHub ({e})"))?;
     let list = v.as_array().ok_or("unexpected answer from GitHub")?;
     let mut best: Option<Release> = None;
@@ -232,7 +239,11 @@ pub fn parse_github_release_list(json: &str, repo: &str, allow_prerelease: bool)
         if item["draft"].as_bool().unwrap_or(false) {
             continue;
         }
-        let Ok(r) = release_from_value(item, repo) else { continue };
+        let Ok(mut r) = release_from_value(item, repo) else { continue };
+        if let Some(stem) = tag_stem {
+            let Some(rest) = r.tag.strip_prefix(stem).and_then(|rest| rest.strip_prefix('-')) else { continue };
+            r.version = version::parse(rest);
+        }
         let Some(ver) = r.version.as_ref() else { continue };
         if !allow_prerelease && (r.prerelease || !version::is_stable(ver)) {
             continue;

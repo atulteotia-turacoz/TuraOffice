@@ -52,8 +52,8 @@ PDF export uses the shared `craft-pdf` writer with import features disabled. See
 [`crates/pdf/README.md`](crates/pdf/README.md) for the dependency and validation requirements.
 
 ```sh
-git clone https://github.com/atulteotia-turacoz/TuraPPT
-cd turappt
+git clone https://github.com/atulteotia-turacoz/TuraOffice
+cd TuraOffice/TuraPPT
 cargo run --release -p turappt-cli -- render --sample --all --scale 1 out/
 ```
 
@@ -64,7 +64,7 @@ Fonts come from [craft-fonts](third_party/craft-fonts): clone it next to this re
 (`../craft-fonts`) and local builds pick it up automatically; without it TuraPPT uses your system
 fonts.
 
-Each [GitHub release](https://github.com/atulteotia-turacoz/TuraPPT/releases) has ready-made builds, on Linux as
+Each TuraPPT [GitHub release](https://github.com/atulteotia-turacoz/TuraOffice/releases) (tags `turappt-v<version>`) has ready-made builds, on Linux as
 an AppImage, a `.deb`, an `.rpm` and a tarball. On Gentoo, the community [::snakebyte
 overlay](https://github.com/switch87/snakebyte-overlay) packages the Linux release as
 `app-office/turappt-bin` (not maintained by the TuraPPT team):

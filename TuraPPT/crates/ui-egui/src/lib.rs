@@ -19,7 +19,9 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     accent: Some([0xf0, 0x7a, 0x1e]),
     developer: "Turacoz",
     bundle_id_override: Some("com.turacoz.turappt"),
-    ..craft::update::app::App::new("turappt", "TuraPPT", "Presentations and slide shows", "atulteotia-turacoz/TuraPPT")
+    // TuraOffice releases every app from one repository: TuraPPT's are tagged `turappt-v<version>`.
+    tag_stem: Some("turappt"),
+    ..craft::update::app::App::new("turappt", "TuraPPT", "Presentations and slide shows", "atulteotia-turacoz/TuraOffice")
 };
 
 /// Agents in the open window through the launcher's agent switch (desktop).

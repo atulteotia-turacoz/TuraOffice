@@ -43,7 +43,7 @@ pub use http::{Http, Stop};
 pub use paths::Paths;
 pub use platform::{Arch, Os, PackageKind, Platform, pick_asset};
 pub use protocol::{InstallLocations, JobPhase, LatestRelease, Source};
-pub use release::{Asset, Release, parse_github_release, parse_github_release_list};
+pub use release::{Asset, Release, parse_github_release, parse_github_release_list, parse_github_release_list_for};
 pub use status::{InstallSource, Installed};
 pub use suite::SUITE;
 pub use time::parse_rfc3339;
@@ -96,6 +96,10 @@ impl From<&str> for CheckError {
 pub fn check_for_update(app: &App, http: &Http, current_version: &str) -> Result<Option<Release>, CheckError> {
     let version = self_update::current_version(app, current_version).map(|v| v.to_string());
     let effective_version = version.as_deref().unwrap_or(current_version);
+    if app.tag_stem.is_some() {
+        // Not an ArtCraft app: nothing to ask the ArtCraft catalog.
+        return check_releases_at(&format!("https://api.github.com/repos/{}/releases?per_page=30", app.repo), app, http, current_version);
+    }
     match catalog::SignedCatalog::fetch(http) {
         Ok(signed) => {
             let prereleases = wants_prereleases(crate::version::parse(effective_version).as_ref());
@@ -122,7 +126,7 @@ fn check_releases_at(url: &str, app: &App, http: &Http, current_version: &str) -
     let version = self_update::current_version(app, current_version).map(|v| v.to_string());
     let current_version = version.as_deref().unwrap_or(current_version);
     match http.get_api(url, None)? {
-        crate::http::Fetched::Body { text, .. } => Ok(offered_release(&text, app.repo, current_version)?),
+        crate::http::Fetched::Body { text, .. } => Ok(offered_release(&text, app.repo, app.tag_stem, current_version)?),
         crate::http::Fetched::RateLimited { .. } => Err(CheckError::RateLimited),
         crate::http::Fetched::NotFound => Err(CheckError::Failed(format!("GitHub has no repository {}, or it is private", app.repo))),
         crate::http::Fetched::NotModified => Ok(None),
@@ -144,10 +148,10 @@ fn wants_prereleases(running: Option<&semver::Version>) -> bool {
 /// the latest published release, when [`version::offers_update`] says so. A copy running a published
 /// pre-release (`0.1.0-alpha.3`, `0.17.0-rc.1`) also considers pre-releases, so it is offered the next
 /// one; a stable copy and a build from source are offered stable releases only.
-fn offered_release(json: &str, repo: &str, current_version: &str) -> Result<Option<Release>, String> {
+fn offered_release(json: &str, repo: &str, tag_stem: Option<&str>, current_version: &str) -> Result<Option<Release>, String> {
     let running = crate::version::parse(current_version);
     let prereleases = wants_prereleases(running.as_ref());
-    let latest = crate::release::parse_github_release_list(json, repo, prereleases)?;
+    let latest = crate::release::parse_github_release_list_for(json, repo, tag_stem, prereleases)?;
     Ok(latest
         .filter(|release| release.version.as_ref().zip(running.as_ref()).is_some_and(|(rel_v, cur_v)| crate::version::offers_update(rel_v, cur_v))))
 }
@@ -182,7 +186,25 @@ mod offer_tests {
         {"tag_name":"v0.0.9","prerelease":false,"draft":false,"assets":[]}]"#;
 
     fn offered_from(json: &str, running: &str) -> Option<String> {
-        offered_release(json, REPO, running).unwrap().map(|release| release.tag)
+        offered_release(json, REPO, None, running).unwrap().map(|release| release.tag)
+    }
+
+    /// In a repository that releases several apps (TuraOffice: `turaword-v…`, `turappt-v…`), an
+    /// app with a tag stem is offered only its own releases, read from the version after its stem.
+    #[trial]
+    fn an_app_with_a_tag_stem_is_offered_only_its_own_releases() {
+        let suite = r#"[{"tag_name":"turaword-v0.30.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v0.40.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turappt-v0.21.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turappt-v0.20.1","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turapptx-v0.99.0","prerelease":false,"draft":false,"assets":[]}]"#;
+        let offered = |stem: Option<&str>, running: &str| {
+            offered_release(suite, "atulteotia-turacoz/TuraOffice", stem, running).unwrap().map(|release| release.tag)
+        };
+        assert_eq!(offered(Some("turappt"), "0.20.0"), Some("turappt-v0.21.0".into()));
+        assert_eq!(offered(Some("turappt"), "0.21.0"), None, "never another app's newer release");
+        assert_eq!(offered(Some("turaword"), "0.20.0"), Some("turaword-v0.30.0".into()));
+        assert_eq!(offered(None, "0.20.0"), Some("v0.40.0".into()), "without a stem, plain v tags as before");
     }
 
     #[trial]

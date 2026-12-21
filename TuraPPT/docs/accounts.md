@@ -1,6 +1,7 @@
 # Accounts: signing in to TuraPPT
 
-TuraPPT can sign in to the Tura account server, the one TuraWord uses, so an organization can
+TuraPPT can sign in to the TuraOffice account server (`../accounts`, `turaoffice-server`), the one
+TuraWord and TuraExcel use, so an organization can
 decide who may use which app and manage its people from inside the app. Signing in is optional:
 signed out, or with the server unreachable, TuraPPT works exactly as it does without accounts, and
 nothing about the presentations changes.

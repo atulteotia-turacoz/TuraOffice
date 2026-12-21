@@ -9,7 +9,7 @@ version = "0.20.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
-repository = "https://github.com/atulteotia-turacoz/TuraPPT"
+repository = "https://github.com/atulteotia-turacoz/TuraOffice"
 
 [workspace.dependencies]
 # OPC part-name primitives and package reader/writer.

@@ -5,5 +5,5 @@ pub const DISCORD: &str = ISSUES;
 pub const WEBSITE: &str = GITHUB;
 pub const APPS: &str = GITHUB;
 pub const APP_PAGE: &str = GITHUB;
-pub const GITHUB: &str = "https://github.com/atulteotia-turacoz/TuraPPT";
-pub const ISSUES: &str = "https://github.com/atulteotia-turacoz/TuraPPT/issues";
+pub const GITHUB: &str = "https://github.com/atulteotia-turacoz/TuraOffice";
+pub const ISSUES: &str = "https://github.com/atulteotia-turacoz/TuraOffice/issues";

@@ -2108,3 +2108,19 @@ fn a_drag_on_the_macos_zoom_slider_leaves_the_window_where_it_is() {
     assert!(!started, "a drag on the zoom slider does not move the window");
     assert!(h.state().ui.zoom.is_some(), "a drag on the zoom slider changes the zoom");
 }
+
+/// TuraOffice releases every app from one repository. TuraPPT's update check looks only at its
+/// own `turappt-v<version>` releases there, never at TuraWord's or a plain `v` tag.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_update_check_takes_only_turappts_releases_from_the_turaoffice_repository() {
+    let app = crate::UPDATE_APP;
+    assert_eq!((app.repo, app.tag_stem), ("atulteotia-turacoz/TuraOffice", Some("turappt")));
+    let releases = r#"[{"tag_name":"turaword-v0.30.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"v0.40.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"turappt-v0.21.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"turappt-v0.20.1","prerelease":false,"draft":false,"assets":[]}]"#;
+    let newest = craft::update::parse_github_release_list_for(releases, app.repo, app.tag_stem, false).unwrap().unwrap();
+    assert_eq!(newest.tag, "turappt-v0.21.0");
+    assert_eq!(newest.version.map(|v| v.to_string()).as_deref(), Some("0.21.0"));
+}

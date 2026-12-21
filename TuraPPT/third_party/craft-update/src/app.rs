@@ -25,6 +25,10 @@ pub struct App {
     pub developer: &'static str,
     /// Existing package identity when it differs from the suite's `ai.storyteller.<id>` convention.
     pub bundle_id_override: Option<&'static str>,
+    /// For an app whose repository also releases other apps: its releases are tagged
+    /// `<stem>-v<version>`, and only those are offered. Such an app is not in the ArtCraft catalog,
+    /// so its update check asks only its own repository. `None`: every `v<version>` tag is its own.
+    pub tag_stem: Option<&'static str>,
 }
 
 /// The developer of every app in the storytold organisation.
@@ -44,6 +48,7 @@ impl App {
             accent: None,
             developer: DEVELOPER,
             bundle_id_override: None,
+            tag_stem: None,
         }
     }
 
