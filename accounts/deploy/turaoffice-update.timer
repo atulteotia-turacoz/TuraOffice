@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for a new TuraWord release every hour
+Description=Check for new TuraOffice app releases every hour
 
 [Timer]
 OnBootSec=5min

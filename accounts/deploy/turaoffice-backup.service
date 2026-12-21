@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the TuraOffice account database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turaoffice-backup

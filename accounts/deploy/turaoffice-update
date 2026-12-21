@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# Publishes TuraOffice app releases on this server, as root:
+#
+#   sudo turaoffice-update                         # every app's newest GitHub release (the timer runs this)
+#   sudo turaoffice-update --app turappt           # one app's newest release
+#   sudo turaoffice-update --app turaword --tag turaword-v0.21.0   # a given release (also to go back)
+#   sudo turaoffice-update --from DIR [--app turappt]              # files you copied here yourself
+#   sudo turaoffice-update --force ...             # publish again even if that version is live
+#
+# Releases come from GitHub (REPO, atulteotia-turacoz/TuraOffice), one tag per app and version:
+# turaword-v<version>, turappt-v<version> (later turaexcel-v<version>). Every file is checked
+# against the release's SHA256SUMS.txt first; a file that doesn't match stops the update and
+# nothing changes. Then
+#   - the installers (turappt-…, turaword-… / wordcraft-cli-…) go into DOWNLOADS_DIR, and that
+#     app's files from earlier versions are removed (other apps' files are left alone);
+#   - the browser version, <app>-web-<version>.zip (TuraWord's may be wordcraft-web-<version>.zip),
+#     is unpacked beside the live one and switched in with one rename: WEB_DIR/<app> is a link to
+#     WEB_DIR/.versions/<app>-<version>. The last KEEP_WEB versions are kept.
+# The server (turaoffice-server) reads both folders on each request: nothing restarts.
+# Settings: /etc/turaoffice/update.env (REPO, DOWNLOADS_DIR, WEB_DIR, KEEP_WEB, GITHUB_TOKEN).
+set -euo pipefail
+umask 022
+
+CONFIG="${TURAOFFICE_UPDATE_CONFIG:-/etc/turaoffice/update.env}"
+REPO="atulteotia-turacoz/TuraOffice"
+DOWNLOADS_DIR="/var/lib/turaoffice/downloads"
+WEB_DIR="/var/lib/turaoffice/web"
+STATE_DIR="/var/lib/turaoffice-update"
+KEEP_WEB=2
+GITHUB_TOKEN=""
+# shellcheck disable=SC1090
+if [ -r "$CONFIG" ]; then . "$CONFIG"; fi
+
+APPS="turaword turappt turaexcel"
+
+app=""
+tag=""
+from=""
+force=0
+
+usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "turaoffice-update: $*" >&2; exit 1; }
+log() { echo "turaoffice-update: $*"; }
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --app) app="${2:?--app needs turaword, turappt or turaexcel}"; shift 2 ;;
+        --tag) tag="${2:?--tag needs a value}"; shift 2 ;;
+        --from) from="${2:?--from needs a folder}"; shift 2 ;;
+        --force) force=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
+case " $APPS " in *" $app "*) ;; *) [ -z "$app" ] || die "--app must be one of: $APPS" ;; esac
+if [ -n "$tag" ] && [ -z "$app" ]; then
+    app="${tag%%-v*}"
+    case " $APPS " in *" $app "*) ;; *) die "can't tell the app from the tag '$tag': give --app" ;; esac
+fi
+if [ -n "$tag" ] && [ -n "$from" ]; then die "give --tag or --from, not both"; fi
+case "$KEEP_WEB" in ''|*[!0-9]*) die "KEEP_WEB must be a number" ;; esac
+[ "$KEEP_WEB" -ge 1 ] || KEEP_WEB=1
+case "$DOWNLOADS_DIR" in /?*) ;; *) die "DOWNLOADS_DIR must be an absolute path" ;; esac
+case "$WEB_DIR" in /?*) ;; *) die "WEB_DIR must be an absolute path" ;; esac
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "REPO must be OWNER/NAME"
+for tool in sha256sum unzip flock; do command -v "$tool" >/dev/null || die "$tool is missing"; done
+
+install -d -m 755 "$DOWNLOADS_DIR" "$WEB_DIR" "$WEB_DIR/.versions"
+install -d -m 700 "$STATE_DIR"
+
+# Only one update at a time (the timer and a person can overlap).
+exec 9>"$STATE_DIR/update.lock"
+flock -n 9 || die "another update is running"
+
+valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; }
+
+# Whether a file name belongs to an app's release (installers, the CLI, the browser zip).
+belongs() {  # app name
+    case "$1:$2" in
+        turaword:turaword*|turaword:wordcraft-cli-*|turaword:wordcraft-web-*) return 0 ;;
+        turappt:turappt*) return 0 ;;
+        turaexcel:turaexcel*) return 0 ;;
+    esac
+    return 1
+}
+
+# Whether a file name is an app's browser version.
+is_web_zip() {  # app name
+    case "$2" in
+        "$1"-web-*.zip) return 0 ;;
+        wordcraft-web-*.zip) [ "$1" = turaword ] && return 0 ;;
+    esac
+    return 1
+}
+
+curl_get() {
+    local -a auth=()
+    if [ -n "$GITHUB_TOKEN" ]; then auth=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
+    curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 "${auth[@]}" "$@"
+}
+
+incoming=""
+cleanup() {
+    if [ -n "$incoming" ]; then rm -rf -- "$incoming"; fi
+    return 0
+}
+trap cleanup EXIT
+
+# Fills $incoming with app $1's release (the newest, or tag $2) and its SHA256SUMS.txt, and sets
+# $version and $found: "none" when the app has no release yet, "live" when that version is already
+# published, "new" when the files are in $incoming. (It is never called behind `||`, so `set -e`
+# stops on any failure inside it.)
+fetch_github() {
+    local a="$1" t="$2" release api name url
+    command -v jq >/dev/null || die "jq is missing (apt-get install jq)"
+    if [ -n "$t" ]; then
+        api="https://api.github.com/repos/$REPO/releases/tags/$t"
+        release="$(curl_get -H 'Accept: application/vnd.github+json' "$api")" || die "could not read $api (no such release, a private repository without GITHUB_TOKEN, or no network)"
+    else
+        api="https://api.github.com/repos/$REPO/releases?per_page=100"
+        local all
+        all="$(curl_get -H 'Accept: application/vnd.github+json' "$api")" || die "could not read $api (a private repository without GITHUB_TOKEN, or no network)"
+        # GitHub lists the newest first; drafts and pre-releases are skipped.
+        release="$(jq -c --arg p "$a-v" '[.[] | select((.draft | not) and (.prerelease | not) and (.tag_name | startswith($p)))] | first // empty' <<<"$all")"
+        if [ -z "$release" ]; then found=none; return 0; fi
+    fi
+    t="$(jq -r '.tag_name // empty' <<<"$release")"
+    case "$t" in "$a"-v*) ;; *) die "release tag '$t' is not $a-v<version>" ;; esac
+    version="${t#"$a"-v}"
+    valid_version "$version" || die "release tag '$t' has no valid version"
+    if [ "$force" = 0 ] && [ "$(cat "$STATE_DIR/$a.version" 2>/dev/null || true)" = "$version" ]; then
+        found=live
+        return 0
+    fi
+    # Assets are fetched through the API (.url), which works for public and private repositories.
+    local sums_url
+    sums_url="$(jq -r '.assets[] | select(.name == "SHA256SUMS.txt") | .url' <<<"$release")"
+    [ -n "$sums_url" ] || die "release $t has no SHA256SUMS.txt; refusing unchecked files"
+    log "downloading $a $version ($t)"
+    curl_get -H 'Accept: application/octet-stream' -o "$incoming/SHA256SUMS.txt" "$sums_url"
+    # Only the files the checksums list, and only this app's names.
+    while IFS= read -r name; do
+        case "$name" in
+            */*|.*|"") die "unexpected file name in SHA256SUMS.txt: $name" ;;
+        esac
+        belongs "$a" "$name" || continue
+        url="$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .url' <<<"$release")"
+        [ -n "$url" ] || die "$name is in SHA256SUMS.txt but not in the release"
+        log "  $name"
+        curl_get -H 'Accept: application/octet-stream' -o "$incoming/$name" "$url"
+    done < <(awk '{ sub(/^\*/, "", $2); print $2 }' "$incoming/SHA256SUMS.txt")
+    found=new
+}
+
+# Fills $incoming with app $1's files from folder $2 and sets $version.
+fetch_from() {
+    local a="$1" dir="$2" f n v
+    version=""
+    for f in "$dir"/*; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        belongs "$a" "$n" || continue
+        v="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$n" | head -n 1 || true)"
+        [ -n "$v" ] || die "$n has no version in its name"
+        if [ -z "$version" ]; then version="$v"; elif [ "$v" != "$version" ]; then die "$dir mixes $a versions $version and $v"; fi
+        install -m 644 -- "$f" "$incoming/$n"
+    done
+    [ -n "$version" ] || die "no $a file in $dir"
+    if [ -f "$dir/SHA256SUMS.txt" ]; then
+        install -m 644 -- "$dir/SHA256SUMS.txt" "$incoming/SHA256SUMS.txt"
+    else
+        log "no SHA256SUMS.txt in $dir: writing one from the files as copied"
+        (cd "$incoming" && sha256sum -- * > SHA256SUMS.txt)
+    fi
+}
+
+# Checks every file in $incoming against SHA256SUMS.txt; each must be listed.
+verify() {
+    local f n
+    (cd "$incoming" && sha256sum --check --strict --ignore-missing --quiet SHA256SUMS.txt) \
+        || die "a file does not match SHA256SUMS.txt; nothing was published"
+    for f in "$incoming"/*; do
+        n="$(basename -- "$f")"
+        [ "$n" = SHA256SUMS.txt ] && continue
+        awk -v n="$n" '{ sub(/^\*/, "", $2) } $2 == n { found = 1 } END { exit !found }' "$incoming/SHA256SUMS.txt" \
+            || die "$n is not listed in SHA256SUMS.txt"
+    done
+}
+
+# Unpacks app $1's browser zip (if the release has one) beside the live version and switches to it.
+publish_web() {
+    local a="$1" zip="" f n stage dest inner
+    for f in "$incoming"/*.zip; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        if is_web_zip "$a" "$n"; then zip="$f"; break; fi
+    done
+    [ -n "$zip" ] || { log "$a $version has no browser version"; return 0; }
+    dest="$WEB_DIR/.versions/$a-$version"
+    stage="$WEB_DIR/.versions/.$a-$version.new"
+    rm -rf -- "$stage"
+    mkdir -p -- "$stage"
+    unzip -q -- "$zip" -d "$stage"
+    # The zip holds index.html at its top, or in one folder (turappt-web-<version>/).
+    if [ -f "$stage/index.html" ]; then
+        inner="$stage"
+    else
+        inner=""
+        for f in "$stage"/*/index.html; do
+            [ -f "$f" ] || continue
+            [ -z "$inner" ] || die "$(basename -- "$zip") has more than one folder with an index.html"
+            inner="$(dirname -- "$f")"
+        done
+        [ -n "$inner" ] || die "$(basename -- "$zip") has no index.html"
+    fi
+    chmod -R u+rwX,go+rX,go-w -- "$inner"
+    rm -rf -- "$dest"
+    mv -- "$inner" "$dest"
+    rm -rf -- "$stage"
+    # A folder put here by hand is kept, moved aside.
+    if [ -e "$WEB_DIR/$a" ] && [ ! -L "$WEB_DIR/$a" ]; then
+        local aside
+        aside="$WEB_DIR/.versions/$a-by-hand-$(date -u +%Y%m%d-%H%M%S)"
+        mv -- "$WEB_DIR/$a" "$aside"
+        log "moved the $a folder that was there to $aside"
+    fi
+    ln -sfn ".versions/$a-$version" "$WEB_DIR/.$a.link"
+    mv -Tf -- "$WEB_DIR/.$a.link" "$WEB_DIR/$a"
+    log "$a $version is live in the browser at /app/$a/"
+    # Older browser versions of this app: keep the newest KEEP_WEB (by version), the live one always.
+    local -a old
+    mapfile -t old < <(find "$WEB_DIR/.versions" -mindepth 1 -maxdepth 1 -type d -name "$a-[0-9]*" -printf '%f\n' | sed "s/^$a-//" | sort -V)
+    if [ "${#old[@]}" -gt "$KEEP_WEB" ]; then
+        for v in "${old[@]:0:${#old[@]}-KEEP_WEB}"; do
+            [ "$v" = "$version" ] && continue
+            valid_version "$v" || continue
+            rm -rf -- "${WEB_DIR:?}/.versions/$a-$v"
+            log "removed $a browser version $v"
+        done
+    fi
+}
+
+# Puts app $1's installers into DOWNLOADS_DIR and removes its files from other versions.
+publish_installers() {
+    local a="$1" f n count=0
+    for f in "$incoming"/*; do
+        n="$(basename -- "$f")"
+        [ "$n" = SHA256SUMS.txt ] && continue
+        is_web_zip "$a" "$n" && continue
+        install -m 644 -- "$f" "$DOWNLOADS_DIR/.$n.new"
+        mv -f -- "$DOWNLOADS_DIR/.$n.new" "$DOWNLOADS_DIR/$n"
+        count=$((count + 1))
+    done
+    for f in "$DOWNLOADS_DIR"/*; do
+        [ -f "$f" ] || continue
+        n="$(basename -- "$f")"
+        belongs "$a" "$n" || continue
+        if [ ! -e "$incoming/$n" ] || is_web_zip "$a" "$n"; then
+            rm -f -- "$f"
+            log "removed $n (not in $a $version)"
+        fi
+    done
+    log "$count $a installer file(s) for $version are in $DOWNLOADS_DIR"
+}
+
+# Publishes one app; sets $found ("none" when it has no release yet).
+update_app() {
+    local a="$1"
+    incoming="$(mktemp -d "$STATE_DIR/incoming.XXXXXX")"
+    chmod 755 "$incoming"
+    version=""
+    found=new
+    if [ -n "$from" ]; then
+        fetch_from "$a" "$from"
+    else
+        fetch_github "$a" "$tag"
+    fi
+    case "$found" in
+        none) log "$a has no release on $REPO yet" ;;
+        live) log "$a $version is already published" ;;
+        *)
+            verify
+            publish_web "$a"
+            publish_installers "$a"
+            echo "$version" > "$STATE_DIR/$a.version"
+            ;;
+    esac
+    cleanup
+    incoming=""
+}
+
+found=""
+if [ -n "$from" ]; then
+    [ -d "$from" ] || die "$from is not a folder"
+    from="$(cd "$from" && pwd)"
+    if [ -z "$app" ]; then
+        # The one app whose files are in the folder.
+        for a in $APPS; do
+            for f in "$from"/*; do
+                [ -f "$f" ] || continue
+                if belongs "$a" "$(basename -- "$f")"; then
+                    if [ -n "$app" ] && [ "$app" != "$a" ]; then die "$from has files of $app and $a: give --app"; fi
+                    app="$a"
+                fi
+            done
+        done
+        [ -n "$app" ] || die "no turaword-, wordcraft-, turappt- or turaexcel- file in $from"
+    fi
+    update_app "$app"
+elif [ -n "$app" ]; then
+    update_app "$app"
+    if [ "$found" = none ]; then exit 3; fi
+else
+    any=0
+    for a in $APPS; do
+        update_app "$a"
+        if [ "$found" != none ]; then any=1; fi
+    done
+    [ "$any" -eq 1 ] || die "no app has a release on $REPO yet"
+fi

@@ -1,12 +1,12 @@
 [package]
-name = "turaword-account-server"
+name = "turaoffice-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The Tura account server for TuraWord and TuraPPT: sign-up, sign-in, roles and app access over a small HTTP JSON API, and the website with the landing page, backed by PostgreSQL"
+description = "The TuraOffice server for TuraWord, TuraPPT and TuraExcel: sign-up, sign-in, roles and app access over a small HTTP JSON API, and the website with the landing page, the installers and the browser versions, backed by PostgreSQL"
 
 [[bin]]
-name = "turaword-account-server"
+name = "turaoffice-server"
 path = "src/main.rs"
 
 [lints]
@@ -33,7 +33,7 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
-# The app's own client drives the server in the integration tests.
-wordcraft-account = { workspace = true, features = ["test-support"] }
+# TuraWord's own account client (from TuraWord/, a separate workspace) drives the server in the integration tests.
+turaword-account = { path = "../../TuraWord/crates/account", features = ["test-support"] }
 # Raw requests for the role, app-access and website tests (already in the lock through the client).
 ureq = { version = "3", default-features = false }

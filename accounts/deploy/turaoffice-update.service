@@ -1,0 +1,18 @@
+[Unit]
+Description=Publish the newest TuraWord, TuraPPT and TuraExcel releases on the TuraOffice server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turaoffice-update
+# It writes only the downloads and browser-version folders and its own staging folder
+# (/var/lib/turaoffice-update); the rest of the system stays read-only to it. If update.env names
+# other folders, add them in a drop-in (systemctl edit turaoffice-update.service).
+StateDirectory=turaoffice-update
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/lib/turaoffice/downloads /var/lib/turaoffice/web
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

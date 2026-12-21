@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::crypto::{CodeHash, TokenHash};
 
 /// The apps an account may be allowed to use: (id, name).
-pub const APPS: &[(&str, &str)] = &[("turaword", "TuraWord"), ("turappt", "TuraPPT")];
+pub const APPS: &[(&str, &str)] = &[("turaword", "TuraWord"), ("turappt", "TuraPPT"), ("turaexcel", "TuraExcel")];
 
 /// Every app's id: what a new account may use unless something says otherwise.
 pub fn all_apps() -> Vec<String> {
@@ -26,7 +26,7 @@ pub fn normalize_apps<T: AsRef<str>>(list: &[T]) -> Result<Vec<String>, String> 
             continue;
         }
         if !APPS.iter().any(|(id, _)| *id == a) {
-            return Err(format!("`{a}` is not an app: use turaword or turappt."));
+            return Err(format!("`{a}` is not an app: use turaword, turappt or turaexcel."));
         }
         want.push(a);
     }
@@ -388,7 +388,9 @@ impl Store for MemoryStore {
     async fn session_user(&self, token: TokenHash, ttl: Duration) -> Result<Option<User>, StoreError> {
         let mut m = self.lock();
         let now = Instant::now();
-        let Some((id, expires)) = m.sessions.get_mut(&token) else { return Ok(None) };
+        let Some((id, expires)) = m.sessions.get_mut(&token) else {
+            return Ok(None);
+        };
         if *expires <= now {
             return Ok(None);
         }
@@ -416,7 +418,9 @@ impl Store for MemoryStore {
 
     async fn set_password(&self, user_id: i64, password_hash: &str, keep: Option<TokenHash>) -> Result<bool, StoreError> {
         let mut m = self.lock();
-        let Some(u) = m.users.iter_mut().find(|u| u.account.user.id == user_id) else { return Ok(false) };
+        let Some(u) = m.users.iter_mut().find(|u| u.account.user.id == user_id) else {
+            return Ok(false);
+        };
         u.hash = password_hash.to_string();
         m.sessions.retain(|t, (id, _)| *id != user_id || Some(*t) == keep);
         Ok(true)
@@ -474,7 +478,9 @@ impl Store for MemoryStore {
         if disabled && m.last_superadmin(user_id) {
             return Err(StoreError::LastSuperadmin);
         }
-        let Some(u) = m.users.iter_mut().find(|u| u.account.user.id == user_id) else { return Ok(None) };
+        let Some(u) = m.users.iter_mut().find(|u| u.account.user.id == user_id) else {
+            return Ok(None);
+        };
         u.account.disabled = disabled;
         let account = u.account.clone();
         if disabled {

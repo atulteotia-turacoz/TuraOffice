@@ -1,5 +1,6 @@
-/* The Tura website: the landing page for TuraWord and TuraPPT, Sign in, Sign up, the account and
-   administration pages. Teal for TuraWord, burnt orange for TuraPPT, deep ink and a saffron accent.
+/* The TuraOffice website: the landing page for TuraWord, TuraPPT and TuraExcel, Sign in, Sign up,
+   the account and administration pages. Teal for TuraWord, burnt orange for TuraPPT, violet for
+   TuraExcel, deep ink and a saffron accent.
    Text pairs keep at least 4.5:1 contrast and controls 3:1, in light and dark schemes. */
 
 :root {
@@ -99,6 +100,7 @@ form.inline { display: inline-flex; align-items: center; gap: .4rem; margin: .15
 .tile { display: flex; align-items: center; gap: .8rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem 1.4rem; box-shadow: var(--shadow); font-weight: 700; font-size: 1.2rem; }
 .tile .mark { width: 2.6em; height: 2.6em; }
 .tile:nth-child(2) { margin-left: 2.5rem; }
+.tile:nth-child(3) { margin-left: 5rem; }
 
 .apps, .why { padding-block: 1rem 2.5rem; }
 .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.2rem; }
@@ -106,6 +108,14 @@ form.inline { display: inline-flex; align-items: center; gap: .4rem; margin: .15
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem; box-shadow: var(--shadow); }
 .points { padding-left: 1.2rem; color: var(--muted); }
 .files { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.app-card h3 { flex-wrap: wrap; font-size: 1.3rem; }
+.app-card h3 .mark { width: 2.2em; height: 2.2em; }
+.app-card h4 { margin: 1rem 0 .3rem; font-size: 1rem; }
+.app-card .files .button { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; }
+.card-link { display: inline-flex; align-items: center; gap: .5em; color: var(--ink); text-decoration: none; }
+.card-link:hover span { text-decoration: underline; }
+.tag.soon { color: var(--muted); background: var(--bg-alt); }
+.signed-in { padding-block: 2.5rem 3rem; }
 
 .narrow { width: min(460px, 100% - 2.5rem); margin: 3rem auto; }
 .narrow.wide { width: min(640px, 100% - 2.5rem); }
@@ -156,6 +166,6 @@ tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 760px) {
   .hero-row, .cards, .cards.three { grid-template-columns: 1fr; }
-  .tile:nth-child(2) { margin-left: 0; }
+  .tile:nth-child(2), .tile:nth-child(3) { margin-left: 0; }
   .auth { margin-left: 0; }
 }

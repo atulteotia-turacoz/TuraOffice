@@ -3,21 +3,21 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use turaword_account_server::{Limits, MemoryStore, Signup, start_with};
+use turaoffice_server::{Limits, MemoryStore, Signup, start_with};
 
 use super::{ROOT, ROOT_PASSWORD, seed};
 
-fn roomy() -> Limits {
+pub(super) fn roomy() -> Limits {
     let quarter = Duration::from_secs(900);
     Limits { per_email: (100, quarter), per_address: (1000, quarter), registrations: (1000, quarter) }
 }
 
 /// An agent that hands back every status and follows no redirect.
-fn agent() -> ureq::Agent {
+pub(super) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into()
 }
 
-fn json_call(a: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<Value>) -> (u16, Value) {
+pub(super) fn json_call(a: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<Value>) -> (u16, Value) {
     let auth = token.map(|t| format!("Bearer {t}"));
     let mut r = match (method, body) {
         ("GET", _) => {
@@ -40,7 +40,7 @@ fn json_call(a: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-fn login(a: &ureq::Agent, base: &str, email: &str, password: &str, app: Option<&str>) -> (u16, Value) {
+pub(super) fn login(a: &ureq::Agent, base: &str, email: &str, password: &str, app: Option<&str>) -> (u16, Value) {
     let mut body = json!({ "email": email, "password": password });
     if let Some(app) = app {
         body["app"] = json!(app);
@@ -48,7 +48,7 @@ fn login(a: &ureq::Agent, base: &str, email: &str, password: &str, app: Option<&
     json_call(a, "POST", &format!("{base}/v1/login"), None, Some(body))
 }
 
-fn token_of(v: &Value) -> String {
+pub(super) fn token_of(v: &Value) -> String {
     v["token"].as_str().unwrap().to_string()
 }
 
@@ -65,7 +65,7 @@ pub(super) fn roles_and_apps(base: &str) {
     let (s, root) = login(&a, &base, ROOT, ROOT_PASSWORD, Some("turappt"));
     assert_eq!(s, 200, "{root}");
     assert_eq!(root["user"]["role"], "superadmin");
-    assert_eq!(root["user"]["apps"], json!(["turaword", "turappt"]));
+    assert_eq!(root["user"]["apps"], json!(["turaword", "turappt", "turaexcel"]));
     let root = token_of(&root);
 
     for (email, name) in [("ada@example.com", "Ada"), ("bob@example.com", "Bob")] {
@@ -110,6 +110,7 @@ pub(super) fn roles_and_apps(base: &str) {
     assert_eq!(s, 200, "{v}");
     let (s, _) = login(&a, &base, "ada@example.com", "long enough", Some("excel"));
     assert_eq!(s, 400);
+    turaexcel_is_an_app_like_the_others(&a, &base, &bob_token, ada);
     // A wrong password still says only that, whatever the app.
     let (s, _) = login(&a, &base, "ada@example.com", "wrong horse", Some("turaword"));
     assert_eq!(s, 401);
@@ -137,15 +138,26 @@ pub(super) fn roles_and_apps(base: &str) {
     assert_eq!((s, &v["invite"]["apps"]), (201, &json!(["turaword"])), "{v}");
 }
 
+/// TuraExcel is known everywhere an app is, and refused until the account may use it (Ada may use
+/// TuraPPT only when this starts; Bob is an administrator).
+fn turaexcel_is_an_app_like_the_others(a: &ureq::Agent, base: &str, bob_token: &str, ada: i64) {
+    let (s, v) = login(a, base, "ada@example.com", "long enough", Some("turaexcel"));
+    assert_eq!((s, v["code"].as_str()), (403, Some("no_app_access")), "{v}");
+    assert!(v["error"].as_str().unwrap().contains("TuraExcel"));
+    let (s, v) = json_call(a, "POST", &format!("{base}/v1/admin/users/{ada}/apps"), Some(bob_token), Some(json!({"apps": ["turappt", "TuraExcel"]})));
+    assert_eq!((s, &v["user"]["apps"]), (200, &json!(["turappt", "turaexcel"])), "{v}");
+    assert_eq!(login(a, base, "ada@example.com", "long enough", Some("turaexcel")).0, 200);
+}
+
 /// A browser: keeps the session cookie between requests.
-struct Browser {
+pub(super) struct Browser {
     a: ureq::Agent,
     base: String,
-    cookie: Option<String>,
+    pub(super) cookie: Option<String>,
 }
 
 impl Browser {
-    fn new(base: &str) -> Browser {
+    pub(super) fn new(base: &str) -> Browser {
         Browser { a: agent(), base: base.to_string(), cookie: None }
     }
 
@@ -156,18 +168,27 @@ impl Browser {
         }
     }
 
-    fn get(&mut self, path: &str) -> (u16, String, String) {
+    pub(super) fn get(&mut self, path: &str) -> (u16, String, String) {
+        let (s, loc, _, body) = self.get_with_headers(path);
+        (s, loc, body)
+    }
+
+    /// A GET: the status, the Location, the Content-Type and Cache-Control (joined by `|`), and the
+    /// body.
+    pub(super) fn get_with_headers(&mut self, path: &str) -> (u16, String, String, String) {
         let mut req = self.a.get(format!("{}{path}", self.base));
         if let Some(c) = &self.cookie {
             req = req.header("Cookie", c);
         }
         let mut r = req.call().unwrap();
         self.keep_cookie(&r);
-        let loc = r.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-        (r.status().as_u16(), loc, r.body_mut().read_to_string().unwrap_or_default())
+        let header = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let loc = header("location");
+        let kind = format!("{}|{}", header("content-type"), header("cache-control"));
+        (r.status().as_u16(), loc, kind, r.body_mut().read_to_string().unwrap_or_default())
     }
 
-    fn post(&mut self, path: &str, fields: &[(&str, &str)], origin: Option<&str>) -> (u16, String, String) {
+    pub(super) fn post(&mut self, path: &str, fields: &[(&str, &str)], origin: Option<&str>) -> (u16, String, String) {
         let mut req = self.a.post(format!("{}{path}", self.base));
         if let Some(c) = &self.cookie {
             req = req.header("Cookie", c);
@@ -182,7 +203,7 @@ impl Browser {
     }
 
     /// The form token on the last page that had one.
-    fn csrf(page: &str) -> String {
+    pub(super) fn csrf(page: &str) -> String {
         page.split("name=\"csrf\" value=\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string()
     }
 }
@@ -196,11 +217,11 @@ fn the_website_signs_up_signs_in_and_administers() {
     let server = start_with(|| async { seed(MemoryStore::new()).await }, roomy(), Signup::Open, Some(downloads.clone())).unwrap();
     let base = server.url();
 
-    // The landing page has Sign in and Sign up in its header and both apps.
+    // The landing page has Sign in and Sign up in its header and the three apps.
     let mut ada = Browser::new(&base);
     let (s, _, home) = ada.get("/");
     assert_eq!(s, 200);
-    for want in ["href=\"/signin\"", "href=\"/signup\"", "TuraWord", "TuraPPT", "Sign in</a> to download"] {
+    for want in ["href=\"/signin\"", "href=\"/signup\"", "TuraOffice", "TuraWord", "TuraPPT", "TuraExcel"] {
         assert!(home.contains(want), "{want}");
     }
     assert_eq!(ada.get("/style.css").0, 200);

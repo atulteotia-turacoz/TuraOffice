@@ -16,6 +16,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (1, include_str!("../migrations/0001_users_sessions.sql")),
     (2, include_str!("../migrations/0002_invites_admins.sql")),
     (3, include_str!("../migrations/0003_roles_apps.sql")),
+    (4, include_str!("../migrations/0004_turaexcel.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -44,7 +45,7 @@ impl PgStore {
     /// Reads the connection URL (never logged) and connects once, applying the migrations. `schema`
     /// is created when missing and used for everything.
     pub async fn open(url: &str, schema: Option<&str>) -> Result<PgStore, String> {
-        let mut config: Config = url.parse().map_err(|_| "TURAWORD_DATABASE_URL is not a valid PostgreSQL URL".to_string())?;
+        let mut config: Config = url.parse().map_err(|_| "TURAOFFICE_DATABASE_URL is not a valid PostgreSQL URL".to_string())?;
         config.connect_timeout(CONNECT_TIMEOUT);
         if let Some(s) = schema
             && !plain_identifier(s)
@@ -86,7 +87,9 @@ impl PgStore {
 
     /// Drops the schema given to [`PgStore::open`] and everything in it (tests clean up with it).
     pub async fn drop_schema(&self) -> Result<(), String> {
-        let Some(schema) = &self.schema else { return Err("no schema of its own".into()) };
+        let Some(schema) = &self.schema else {
+            return Err("no schema of its own".into());
+        };
         let c = self.client().await.map_err(|e| format!("{e:?}"))?;
         c.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE")).await.map_err(|e| e.to_string())
     }
@@ -412,9 +415,19 @@ mod tests {
 
     #[test]
     fn only_plain_identifiers_are_schemas() {
-        assert!(plain_identifier("turaword_test_1"));
+        assert!(plain_identifier("turaoffice_test_1"));
         for bad in ["", "Turaword", "1abc", "a-b", "a;drop", "a b", &"a".repeat(64)] {
             assert!(!plain_identifier(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_apps_check_allows_every_app() {
+        // Migration 4 replaces the checks on `apps`: every app id the server knows must be in them.
+        let (version, sql) = MIGRATIONS[MIGRATIONS.len() - 1];
+        assert_eq!(version, 4);
+        for (id, _) in crate::store::APPS {
+            assert_eq!(sql.matches(&format!("'{id}'")).count(), 4, "{id}");
         }
     }
 }

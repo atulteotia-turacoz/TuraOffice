@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The TuraOffice server's command line, as the turaoffice user with the server's settings:
+#
+#   sudo turaoffice-admin superadmin create --email you@example.com
+#   sudo turaoffice-admin invite create --uses 5 --expires 7d --label "Team" --apps turaword,turappt
+#   sudo turaoffice-admin user apps --email someone@example.com --apps turaword,turappt,turaexcel
+#   sudo turaoffice-admin user list
+#
+# Passwords are read from the terminal without echo, never from the command line.
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "turaoffice-admin: run it with sudo (it reads /etc/turaoffice/server.env as the turaoffice user)" >&2
+    exit 1
+fi
+if [ "$#" -eq 0 ]; then
+    set -- --help
+fi
+exec runuser -u turaoffice -- /usr/local/bin/turaoffice-server --config /etc/turaoffice/server.env "$@"

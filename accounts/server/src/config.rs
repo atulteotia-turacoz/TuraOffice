@@ -9,24 +9,33 @@ use std::path::Path;
 /// Where the server listens when nothing says otherwise.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 
-pub const USAGE: &str = "usage: turaword-account-server [--config FILE] [--listen ADDR] [--allow-public-http] [--signup MODE]
-       turaword-account-server [--config FILE] COMMAND ...
+/// Where the browser versions live when nothing says otherwise: `<this>/<app id>/index.html`.
+pub const DEFAULT_WEB_DIR: &str = "/var/lib/turaoffice/web";
 
-  --config FILE        read TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN and TURAWORD_SIGNUP from a
-                       KEY=VALUE file (its values win over the environment)
-  --listen ADDR        the address to listen on (default 127.0.0.1:8787, or TURAWORD_ACCOUNT_LISTEN)
+pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR] [--allow-public-http] [--signup MODE]
+                         [--downloads DIR] [--web DIR]
+       turaoffice-server [--config FILE] COMMAND ...
+
+  --config FILE        read the TURAOFFICE_* settings below from a KEY=VALUE file (its values win
+                       over the environment)
+  --listen ADDR        the address to listen on (default 127.0.0.1:8787, or TURAOFFICE_LISTEN)
   --allow-public-http  allow listening on an address other than loopback; put the server behind
                        HTTPS (a reverse proxy) when you do
   --signup MODE        who may create an account: invite (the default: with an invite code), open
-                       (anyone) or closed (nobody); or TURAWORD_SIGNUP
+                       (anyone) or closed (nobody); or TURAOFFICE_SIGNUP
   --downloads DIR      the folder of installers the website offers to signed-in users
-                       (turaword-*, turappt-* .dmg/.msi/.zip …); or TURAWORD_DOWNLOADS_DIR
+                       (turaword-*, turappt-* .dmg/.msi/.zip …); or TURAOFFICE_DOWNLOADS_DIR
+  --web DIR            the folder of browser versions, DIR/<app id>/index.html, served at
+                       /app/<app id>/ to signed-in users (default /var/lib/turaoffice/web); or
+                       TURAOFFICE_WEB_DIR
 
-TURAWORD_DEFAULT_APPS (turaword,turappt by default) lists the apps an account made without an
-invite may use.
+TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
+without an invite may use. Each setting is also read under its old TuraWord name
+(TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
+TURAWORD_DOWNLOADS_DIR) when the new one is not set.
 
-Without a COMMAND the server serves the API. Commands (they apply the migrations, change the
-database and exit; passwords are read from standard input, never from the command line):
+Without a COMMAND the server serves the API and the website. Commands (they apply the migrations,
+change the database and exit; passwords are read from standard input, never from the command line):
 
   superadmin create --email E [--name N]
                                       create a superadmin account (controls everything)
@@ -34,7 +43,7 @@ database and exit; passwords are read from standard input, never from the comman
   admin create --email E [--name N]   create an administrator account
   admin grant --email E               make an account an administrator
   admin revoke --email E              make an administrator a user again
-  invite create [--uses N] [--expires 7d|12h] [--label L] [--apps turaword,turappt]
+  invite create [--uses N] [--expires 7d|12h] [--label L] [--apps turaword,turappt,turaexcel]
                                       make an invite code (printed once)
   invite list                         list the invites
   invite revoke ID                    revoke an invite
@@ -42,11 +51,22 @@ database and exit; passwords are read from standard input, never from the comman
   user disable --email E              disable an account and end its sessions
   user enable --email E               enable it again
   user reset-password --email E       set a new password and end the account's sessions
-  user apps --email E --apps LIST     set the apps an account may use (turaword,turappt; none)
+  user apps --email E --apps LIST     set the apps an account may use (turaword,turappt,turaexcel;
+                                      none)
   user role --email E --role R        set the role: user, admin or superadmin
   user delete --email E               delete an account and its sessions
 
-TURAWORD_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
+TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
+
+/// The settings, by their TuraOffice name and the TuraWord name they had before (still read when
+/// the new one is not set).
+pub const SETTINGS: &[(&str, &str)] = &[
+    ("TURAOFFICE_DATABASE_URL", "TURAWORD_DATABASE_URL"),
+    ("TURAOFFICE_LISTEN", "TURAWORD_ACCOUNT_LISTEN"),
+    ("TURAOFFICE_SIGNUP", "TURAWORD_SIGNUP"),
+    ("TURAOFFICE_DEFAULT_APPS", "TURAWORD_DEFAULT_APPS"),
+    ("TURAOFFICE_DOWNLOADS_DIR", "TURAWORD_DOWNLOADS_DIR"),
+];
 
 /// Who may create an account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +109,8 @@ pub struct Config {
     pub default_apps: Vec<String>,
     /// The folder of installers the website offers.
     pub downloads: Option<std::path::PathBuf>,
+    /// The folder of browser versions, one folder per app id.
+    pub web: std::path::PathBuf,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -102,6 +124,7 @@ impl std::fmt::Debug for Config {
             .field("signup", &self.signup)
             .field("default_apps", &self.default_apps)
             .field("downloads", &self.downloads)
+            .field("web", &self.web)
             .field("command", &self.command)
             .finish()
     }
@@ -150,6 +173,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let mut allow_public_http = false;
     let mut signup: Option<String> = None;
     let mut downloads: Option<String> = None;
+    let mut web: Option<String> = None;
     let mut command = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -158,6 +182,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
             "--listen" => listen = Some(it.next().ok_or("--listen needs an address")?.clone()),
             "--signup" => signup = Some(it.next().ok_or("--signup needs invite, open or closed")?.clone()),
             "--downloads" => downloads = Some(it.next().ok_or("--downloads needs a folder")?.clone()),
+            "--web" => web = Some(it.next().ok_or("--web needs a folder")?.clone()),
             "--allow-public-http" => allow_public_http = true,
             "-h" | "--help" => return Err(USAGE.to_string()),
             cmd if !cmd.starts_with('-') => {
@@ -175,24 +200,27 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         }
         None => HashMap::new(),
     };
-    let get = |k: &str| from_file.get(k).cloned().or_else(|| env(k)).filter(|v| !v.trim().is_empty());
-    let database_url = get("TURAWORD_DATABASE_URL").ok_or_else(|| format!("TURAWORD_DATABASE_URL is not set\n\n{USAGE}"))?;
-    let listen = parse_listen(&listen.or_else(|| get("TURAWORD_ACCOUNT_LISTEN")).unwrap_or_else(|| DEFAULT_LISTEN.to_string()))?;
-    let signup = match signup.or_else(|| get("TURAWORD_SIGNUP")) {
+    let one = |k: &str| from_file.get(k).cloned().or_else(|| env(k)).filter(|v| !v.trim().is_empty());
+    // The TuraOffice name wins; the old TuraWord name is read when it is not set.
+    let get = |k: &str| one(k).or_else(|| SETTINGS.iter().find(|(new, _)| *new == k).and_then(|(_, old)| one(old)));
+    let database_url = get("TURAOFFICE_DATABASE_URL").ok_or_else(|| format!("TURAOFFICE_DATABASE_URL is not set\n\n{USAGE}"))?;
+    let listen = parse_listen(&listen.or_else(|| get("TURAOFFICE_LISTEN")).unwrap_or_else(|| DEFAULT_LISTEN.to_string()))?;
+    let signup = match signup.or_else(|| get("TURAOFFICE_SIGNUP")) {
         Some(m) => Signup::parse(&m)?,
         None => Signup::Invite,
     };
-    let default_apps = match get("TURAWORD_DEFAULT_APPS") {
-        Some(list) => crate::store::normalize_apps(&list.split(',').collect::<Vec<_>>()).map_err(|e| format!("TURAWORD_DEFAULT_APPS: {e}"))?,
+    let default_apps = match get("TURAOFFICE_DEFAULT_APPS") {
+        Some(list) => crate::store::normalize_apps(&list.split(',').collect::<Vec<_>>()).map_err(|e| format!("TURAOFFICE_DEFAULT_APPS: {e}"))?,
         None => crate::store::all_apps(),
     };
-    let downloads = downloads.or_else(|| get("TURAWORD_DOWNLOADS_DIR")).map(std::path::PathBuf::from);
+    let downloads = downloads.or_else(|| get("TURAOFFICE_DOWNLOADS_DIR")).map(std::path::PathBuf::from);
+    let web = std::path::PathBuf::from(web.or_else(|| get("TURAOFFICE_WEB_DIR")).unwrap_or_else(|| DEFAULT_WEB_DIR.to_string()));
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, command })
+    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, command })
 }
 
 #[cfg(unix)]
@@ -220,8 +248,8 @@ mod tests {
     #[test]
     fn the_database_url_is_required_and_hidden() {
         let none = |_: &str| None;
-        assert!(from_args(&[], &none).unwrap_err().contains("TURAWORD_DATABASE_URL"));
-        let env = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://u:sekrit@localhost/db".to_string());
+        assert!(from_args(&[], &none).unwrap_err().contains("TURAOFFICE_DATABASE_URL"));
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://u:sekrit@localhost/db".to_string());
         let c = from_args(&[], &env).unwrap();
         assert_eq!(c.listen, DEFAULT_LISTEN.parse().unwrap());
         assert!(!format!("{c:?}").contains("sekrit"));
@@ -229,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_public_address_needs_the_flag() {
-        let env = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
         assert!(from_args(&args(&["--listen", "0.0.0.0:8787"]), &env).unwrap_err().contains("--allow-public-http"));
         assert!(from_args(&args(&["--listen", "0.0.0.0:8787", "--allow-public-http"]), &env).is_ok());
         assert!(from_args(&args(&["--listen", "localhost:9000"]), &env).is_ok());
@@ -238,15 +266,15 @@ mod tests {
 
     #[test]
     fn signup_defaults_to_invites_and_a_command_takes_the_rest() {
-        let env = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
         let c = from_args(&[], &env).unwrap();
         assert_eq!(c.signup, Signup::Invite);
         assert!(c.command.is_empty());
         assert_eq!(from_args(&args(&["--signup", "OPEN"]), &env).unwrap().signup, Signup::Open);
         assert!(from_args(&args(&["--signup", "maybe"]), &env).is_err());
         let env2 = |k: &str| match k {
-            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
-            "TURAWORD_SIGNUP" => Some("closed".to_string()),
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_SIGNUP" => Some("closed".to_string()),
             _ => None,
         };
         assert_eq!(from_args(&[], &env2).unwrap().signup, Signup::Closed);
@@ -257,22 +285,86 @@ mod tests {
     #[test]
     fn default_apps_and_downloads_come_from_the_settings() {
         let env = |k: &str| match k {
-            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
-            "TURAWORD_DEFAULT_APPS" => Some(" TuraPPT ".to_string()),
-            "TURAWORD_DOWNLOADS_DIR" => Some("/srv/downloads".to_string()),
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_DEFAULT_APPS" => Some(" TuraPPT ".to_string()),
+            "TURAOFFICE_DOWNLOADS_DIR" => Some("/srv/downloads".to_string()),
             _ => None,
         };
         let c = from_args(&[], &env).unwrap();
         assert_eq!(c.default_apps, vec!["turappt".to_string()]);
         assert_eq!(c.downloads.as_deref(), Some(std::path::Path::new("/srv/downloads")));
-        let none = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
-        assert_eq!(from_args(&[], &none).unwrap().default_apps, vec!["turaword".to_string(), "turappt".to_string()]);
+        let none = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        assert_eq!(from_args(&[], &none).unwrap().default_apps, vec!["turaword".to_string(), "turappt".to_string(), "turaexcel".to_string()]);
         let bad = |k: &str| match k {
-            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
-            "TURAWORD_DEFAULT_APPS" => Some("turaword,excel".to_string()),
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_DEFAULT_APPS" => Some("turaword,excel".to_string()),
             _ => None,
         };
-        assert!(from_args(&[], &bad).unwrap_err().contains("TURAWORD_DEFAULT_APPS"));
+        assert!(from_args(&[], &bad).unwrap_err().contains("TURAOFFICE_DEFAULT_APPS"));
+        let excel = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_DEFAULT_APPS" => Some("turaexcel, turaword".to_string()),
+            _ => None,
+        };
+        assert_eq!(from_args(&[], &excel).unwrap().default_apps, vec!["turaword".to_string(), "turaexcel".to_string()]);
+    }
+
+    #[test]
+    fn the_old_turaword_names_are_read_when_the_new_ones_are_not_set() {
+        let old = |k: &str| match k {
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/old".to_string()),
+            "TURAWORD_ACCOUNT_LISTEN" => Some("127.0.0.1:9100".to_string()),
+            "TURAWORD_SIGNUP" => Some("open".to_string()),
+            "TURAWORD_DEFAULT_APPS" => Some("turappt".to_string()),
+            "TURAWORD_DOWNLOADS_DIR" => Some("/srv/old-downloads".to_string()),
+            _ => None,
+        };
+        let c = from_args(&[], &old).unwrap();
+        assert_eq!(c.database_url, "postgres://localhost/old");
+        assert_eq!(c.listen, "127.0.0.1:9100".parse().unwrap());
+        assert_eq!(c.signup, Signup::Open);
+        assert_eq!(c.default_apps, vec!["turappt".to_string()]);
+        assert_eq!(c.downloads.as_deref(), Some(std::path::Path::new("/srv/old-downloads")));
+        // The new name wins over the old one, wherever each is set.
+        let both = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/new".to_string()),
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/old".to_string()),
+            "TURAOFFICE_SIGNUP" => Some("closed".to_string()),
+            "TURAWORD_SIGNUP" => Some("open".to_string()),
+            "TURAWORD_ACCOUNT_LISTEN" => Some("127.0.0.1:9100".to_string()),
+            _ => None,
+        };
+        let c = from_args(&[], &both).unwrap();
+        assert_eq!((c.database_url.as_str(), c.signup), ("postgres://localhost/new", Signup::Closed));
+        assert_eq!(c.listen, "127.0.0.1:9100".parse().unwrap());
+        // An empty new value counts as not set.
+        let empty = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("  ".to_string()),
+            "TURAWORD_DATABASE_URL" => Some("postgres://localhost/old".to_string()),
+            _ => None,
+        };
+        assert_eq!(from_args(&[], &empty).unwrap().database_url, "postgres://localhost/old");
+    }
+
+    #[test]
+    fn a_config_file_holds_the_new_names_and_wins_over_the_environment() {
+        let dir = std::env::temp_dir().join(format!("turaoffice-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("server.env");
+        std::fs::write(&file, "TURAOFFICE_DATABASE_URL=postgres://localhost/file\nTURAOFFICE_WEB_DIR=/srv/web\n").unwrap();
+        let env = |k: &str| (k == "TURAWORD_DATABASE_URL").then(|| "postgres://localhost/env".to_string());
+        let c = from_args(&args(&["--config", file.to_str().unwrap()]), &env).unwrap();
+        assert_eq!(c.database_url, "postgres://localhost/file");
+        assert_eq!(c.web, std::path::PathBuf::from("/srv/web"));
+        let c = from_args(&args(&["--config", file.to_str().unwrap(), "--web", "/elsewhere"]), &env).unwrap();
+        assert_eq!(c.web, std::path::PathBuf::from("/elsewhere"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_web_folder_has_a_default() {
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        assert_eq!(from_args(&[], &env).unwrap().web, std::path::PathBuf::from(DEFAULT_WEB_DIR));
     }
 
     #[test]

@@ -1,12 +1,12 @@
-//! `turaword-account-server`, the Tura account server for TuraWord and TuraPPT: see
+//! `turaoffice-server`, the TuraOffice server for TuraWord, TuraPPT and TuraExcel: see
 //! `docs/account-server.md`.
 
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use turaword_account_server::pg::PgStore;
-use turaword_account_server::{App, Limits, config};
+use turaoffice_server::pg::PgStore;
+use turaoffice_server::{App, Limits, config};
 
 /// Log lines to standard error. Levels: `RUST_LOG=warn|info|debug`. Nothing logged holds a password,
 /// a token or the database URL.
@@ -16,7 +16,7 @@ static LOGGER: Stderr = Stderr;
 
 impl log::Log for Stderr {
     fn enabled(&self, m: &log::Metadata<'_>) -> bool {
-        m.level() <= log::max_level() && m.target().starts_with("turaword")
+        m.level() <= log::max_level() && m.target().starts_with("turaoffice")
     }
     fn log(&self, r: &log::Record<'_>) {
         if self.enabled(r.metadata()) {
@@ -66,7 +66,7 @@ fn main() -> ExitCode {
         };
         if !cfg.command.is_empty() {
             let mut out = std::io::stdout();
-            return match turaword_account_server::cli::run(&store, &cfg.command, &mut turaword_account_server::cli::ask_password, &mut out).await {
+            return match turaoffice_server::cli::run(&store, &cfg.command, &mut turaoffice_server::cli::ask_password, &mut out).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     let _ = writeln!(std::io::stderr(), "{e}");
@@ -88,8 +88,9 @@ fn main() -> ExitCode {
         let app = App::new(store, Limits::default())
             .with_signup(cfg.signup)
             .with_default_apps(cfg.default_apps.clone())
-            .with_downloads(cfg.downloads.clone());
-        match turaword_account_server::serve(listener, Arc::new(app), shutdown()).await {
+            .with_downloads(cfg.downloads.clone())
+            .with_web(Some(cfg.web.clone()));
+        match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "server failed: {e}");

@@ -1,17 +1,18 @@
-//! The whole path: an in-process server and the app's own client (`wordcraft-account`'s
+//! The whole path: an in-process server and the app's own client (`turaword-account`'s
 //! `HttpApi`) over real HTTP on this computer. The same scenario runs against memory always and
-//! against PostgreSQL when `TURAWORD_TEST_DATABASE_URL` is set, in a schema of its own that is
-//! dropped afterwards.
+//! against PostgreSQL when `TURAOFFICE_TEST_DATABASE_URL` (or the old `TURAWORD_TEST_DATABASE_URL`)
+//! is set, in a schema of its own that is dropped afterwards.
 
 mod roles_site;
+mod web_apps;
 
 use std::time::Duration;
 
-use turaword_account_server::pg::PgStore;
-use turaword_account_server::{
+use turaoffice_server::pg::PgStore;
+use turaoffice_server::{
     Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_in_background,
 };
-use wordcraft_account::{Api, Error, HttpApi, SignupMode, Token};
+use turaword_account::{Api, Error, HttpApi, SignupMode, Token};
 
 fn memory_server(limits: Limits) -> Running {
     start_in_background(|| async { Ok(MemoryStore::new()) }, limits, Signup::Open).unwrap()
@@ -62,7 +63,7 @@ fn invites_and_admins(api: &HttpApi) {
     }
 
     // A single-use code works once, however it is typed.
-    let made = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: Some(7), label: "Ada".into() }).unwrap();
+    let made = api.create_invite(&root, &turaword_account::NewInvite { uses: 1, expires_days: Some(7), label: "Ada".into() }).unwrap();
     assert!(made.code.starts_with("TURA-"));
     assert_eq!(made.invite.status, "active");
     assert!(made.invite.expires_at.is_some());
@@ -77,19 +78,19 @@ fn invites_and_admins(api: &HttpApi) {
     assert!(list.iter().any(|i| i.status == "expired"));
 
     // A taken email doesn't use up the code.
-    let again = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).unwrap();
+    let again = api.create_invite(&root, &turaword_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).unwrap();
     assert!(matches!(api.register("ada@example.com", "correct horse", "Ada", Some(&again.code)), Err(Error::Rejected(_))));
     api.register("bob@example.com", "long enough", "Bob", Some(&again.code)).unwrap();
 
     // A revoked code is refused.
-    let revoked = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 5, expires_days: None, label: "r".into() }).unwrap();
+    let revoked = api.create_invite(&root, &turaword_account::NewInvite { uses: 5, expires_days: None, label: "r".into() }).unwrap();
     assert_eq!(api.revoke_invite(&root, revoked.invite.id).unwrap().status, "revoked");
     assert_eq!(api.register("carol@example.com", "long enough", "Carol", Some(&revoked.code)).unwrap_err(), Error::BadInvite);
 
     // Many people at once with a single-use code: exactly one account is made.
-    let race = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: "race".into() }).unwrap();
+    let race = api.create_invite(&root, &turaword_account::NewInvite { uses: 1, expires_days: None, label: "race".into() }).unwrap();
     let code = race.code.to_string();
-    let results: Vec<Result<wordcraft_account::User, Error>> = std::thread::scope(|scope| {
+    let results: Vec<Result<turaword_account::User, Error>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..8)
             .map(|n| {
                 let code = code.clone();
@@ -108,7 +109,7 @@ fn invites_and_admins(api: &HttpApi) {
     let forbidden = |r: Result<(), Error>| assert!(matches!(r, Err(Error::Rejected(_))), "{r:?}");
     forbidden(api.list_invites(&ada_token).map(|_| ()));
     forbidden(api.list_users(&ada_token).map(|_| ()));
-    forbidden(api.create_invite(&ada_token, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).map(|_| ()));
+    forbidden(api.create_invite(&ada_token, &turaword_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).map(|_| ()));
     forbidden(api.revoke_invite(&ada_token, race.invite.id).map(|_| ()));
     forbidden(api.set_user_disabled(&ada_token, me.id, true).map(|_| ()));
 
@@ -174,6 +175,8 @@ async fn command_line_apps<S: Store>(store: &S) {
     run(store, "user apps --email third@example.com --apps turappt").await.unwrap();
     assert_eq!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps, vec!["turappt".to_string()]);
     assert!(run(store, "user apps --email third@example.com --apps excel").await.is_err());
+    run(store, "user apps --email third@example.com --apps turaexcel,turaword").await.unwrap();
+    assert_eq!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps, vec!["turaword".to_string(), "turaexcel".to_string()]);
     run(store, "user apps --email third@example.com --apps none").await.unwrap();
     assert!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps.is_empty());
     let list = run(store, "user list").await.unwrap();
@@ -191,6 +194,8 @@ async fn command_line_invites<S: Store>(store: &S) {
     assert!(list.contains("active") && list.contains("0/2") && list.contains("Team"), "{list}");
     assert_eq!(store.list_invites().await.unwrap()[0].apps, vec!["turappt".to_string()]);
     assert!(run(store, "invite create --apps none").await.is_err());
+    let excel = run(store, "invite create --apps turaexcel").await.unwrap();
+    assert!(crypto::typed_invite_hash(excel.lines().next().unwrap()).is_some(), "{excel}");
     assert!(!list.contains(&code));
     let id = made.split("Invite ").nth(1).unwrap().split(':').next().unwrap().to_string();
     run(store, &format!("invite revoke {id}")).await.unwrap();
@@ -329,7 +334,7 @@ fn repeated_failures_are_slowed_down_per_email() {
 #[test]
 fn oversized_and_malformed_bodies_are_refused() {
     let server = memory_server(Limits::default());
-    let big = "x".repeat(turaword_account_server::MAX_BODY + 10);
+    let big = "x".repeat(turaoffice_server::MAX_BODY + 10);
     let api = HttpApi::new(&server.url());
     assert!(matches!(api.register("big@example.com", &big, "Big", None), Err(Error::Rejected(_))));
     assert!(matches!(api.login("big@example.com", &big), Err(Error::Rejected(_))));
@@ -345,11 +350,11 @@ fn an_unreachable_server_is_an_error_not_a_hang() {
 
 #[test]
 fn postgres_store_when_a_test_database_is_given() {
-    let Ok(url) = std::env::var("TURAWORD_TEST_DATABASE_URL") else {
-        eprintln!("note: TURAWORD_TEST_DATABASE_URL is not set; skipping the PostgreSQL test");
+    let Ok(url) = std::env::var("TURAOFFICE_TEST_DATABASE_URL").or_else(|_| std::env::var("TURAWORD_TEST_DATABASE_URL")) else {
+        eprintln!("note: TURAOFFICE_TEST_DATABASE_URL is not set; skipping the PostgreSQL test");
         return;
     };
-    let schema = format!("turaword_test_{}", std::process::id());
+    let schema = format!("turaoffice_test_{}", std::process::id());
     let (u2, s2) = (url.clone(), schema.clone());
     let server = start_in_background(move || async move { PgStore::open(&u2, Some(&s2)).await }, Limits::default(), Signup::Open).unwrap();
     let base = server.url();

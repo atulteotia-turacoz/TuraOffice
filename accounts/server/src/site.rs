@@ -1,6 +1,8 @@
-//! The website: one landing page for TuraWord and TuraPPT with Sign in and Sign up in its header,
-//! the account page, the installers for the apps an account may use, and the administration page
-//! where administrators manage users and invites and a superadmin controls everything.
+//! The website: TuraOffice's landing page with Sign in and Sign up in its header, which shows a
+//! signed-in account a card for each app (TuraWord, TuraPPT, TuraExcel) that opens its browser
+//! version and lists its installers; the account page, the installers for the apps an account may
+//! use, and the administration page where administrators manage users and invites and a superadmin
+//! controls everything. The browser versions themselves are served by [`crate::web`].
 //!
 //! Plain HTML forms and CSS: the pages run no scripts. A signed-in browser holds the same kind of
 //! session as the apps, in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` behind HTTPS). Every form
@@ -106,7 +108,9 @@ pub fn same_site(headers: &HeaderMap) -> bool {
     {
         return false;
     }
-    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return true;
+    };
     if origin == "null" {
         return false;
     }
@@ -116,15 +120,19 @@ pub fn same_site(headers: &HeaderMap) -> bool {
 }
 
 /// A signed-in browser.
-struct Visitor {
-    user: User,
+pub(crate) struct Visitor {
+    pub(crate) user: User,
     token_hash: TokenHash,
-    csrf: String,
+    pub(crate) csrf: String,
 }
 
-async fn visitor<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<Option<Visitor>, Early> {
-    let Some(token) = cookie_token(headers) else { return Ok(None) };
-    let Some(th) = crypto::token_hash(&token) else { return Ok(None) };
+pub(crate) async fn visitor<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<Option<Visitor>, Early> {
+    let Some(token) = cookie_token(headers) else {
+        return Ok(None);
+    };
+    let Some(th) = crypto::token_hash(&token) else {
+        return Ok(None);
+    };
     match app.store.session_user(th, SESSION_TTL).await {
         Ok(Some(user)) => Ok(Some(Visitor { user, token_hash: th, csrf: csrf_token(&token) })),
         Ok(None) => Ok(None),
@@ -132,7 +140,7 @@ async fn visitor<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<Option<V
     }
 }
 
-fn redirect(to: &str) -> Response {
+pub(crate) fn redirect(to: &str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_string())]).into_response()
 }
 
@@ -145,7 +153,7 @@ fn local_path(next: &str) -> &str {
     if next.starts_with('/') && !next.starts_with("//") && !next.contains('\\') && !next.chars().any(char::is_control) { next } else { "/" }
 }
 
-fn html(status: StatusCode, body: String) -> Response {
+pub(crate) fn html(status: StatusCode, body: String) -> Response {
     let mut r = (status, body).into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
@@ -176,21 +184,28 @@ fn forbidden_form() -> Response {
     html(StatusCode::FORBIDDEN, body)
 }
 
-/// The TuraWord mark: a page with lines.
-const WORD_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"5\" y=\"3\" width=\"22\" height=\"26\" rx=\"4\" fill=\"#0f766e\"/><path d=\"M10 11h12M10 16h12M10 21h8\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>";
-/// The TuraPPT mark: a slide on a stand.
+/// The TuraWord mark: a sheet of paper with a folded corner and lines of text.
+const WORD_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M7 3h13l6 6v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" fill=\"#0f766e\"/><path d=\"M20 3v6h6\" fill=\"#5eead4\"/><path d=\"M10 14h12M10 18.5h12M10 23h7\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>";
+/// The TuraPPT mark: a slide on a stand with a rising line.
 const PPT_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"26\" height=\"18\" rx=\"3\" fill=\"#c2410c\"/><path d=\"M16 23v5M11 28h10\" stroke=\"#c2410c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M9 17l5-5 3 3 6-6\" stroke=\"#fff\" stroke-width=\"2.2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
-/// The site's mark: the two together.
+/// The TuraExcel mark: a rounded sheet with a grid of cells and one cell picked out.
+const EXCEL_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"4\" y=\"4\" width=\"24\" height=\"24\" rx=\"4\" fill=\"#6d28d9\"/><path d=\"M4 12h24M4 20h24M12 4v24M20 4v24\" stroke=\"#fff\" stroke-width=\"1.6\" opacity=\".85\"/><rect x=\"13.5\" y=\"13.5\" width=\"5\" height=\"5\" rx=\"1\" fill=\"#fde68a\"/></svg>";
+/// The site's mark, TuraOffice: a T on a dark tile.
 const TURA_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"2\" y=\"2\" width=\"28\" height=\"28\" rx=\"8\" fill=\"#102a27\"/><path d=\"M9 10h14M16 10v13\" stroke=\"#f59e0b\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>";
 
-fn mark(app: &str) -> &'static str {
-    if app == "turappt" { PPT_MARK } else { WORD_MARK }
+/// The icon of an app.
+pub fn mark(app: &str) -> &'static str {
+    match app {
+        "turappt" => PPT_MARK,
+        "turaexcel" => EXCEL_MARK,
+        _ => WORD_MARK,
+    }
 }
 
 /// A whole page: the header with Sign in and Sign up (or the account), `main` and the footer.
-fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> String {
+pub(crate) fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> String {
     let mut nav = String::from(
-        "<li><a href=\"/#turaword\">TuraWord</a></li><li><a href=\"/#turappt\">TuraPPT</a></li><li><a href=\"/#download\">Download</a></li>",
+        "<li><a href=\"/#turaword\">TuraWord</a></li><li><a href=\"/#turappt\">TuraPPT</a></li><li><a href=\"/#turaexcel\">TuraExcel</a></li>",
     );
     let auth = match who {
         Some((u, csrf)) => {
@@ -210,14 +225,14 @@ fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> String {
     };
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"light dark\">\n<title>{} · Tura</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n\
+         <meta name=\"color-scheme\" content=\"light dark\">\n<title>{} · TuraOffice</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n\
          <a class=\"skip\" href=\"#main\">Skip to content</a>\n\
          <header class=\"top\"><div class=\"wrap top-row\">\
-         <a class=\"brand\" href=\"/\">{TURA_MARK}<span>Tura</span></a>\
+         <a class=\"brand\" href=\"/\">{TURA_MARK}<span>TuraOffice</span></a>\
          <nav aria-label=\"Main\"><ul>{nav}</ul></nav>\
          <div class=\"auth\">{auth}</div>\
          </div></header>\n<main id=\"main\">\n{main}\n</main>\n\
-         <footer class=\"foot\"><div class=\"wrap\"><p>TuraWord and TuraPPT, by Turacoz. One account for both.</p></div></footer>\n</body>\n</html>\n",
+         <footer class=\"foot\"><div class=\"wrap\"><p>TuraOffice: TuraWord, TuraPPT and TuraExcel, by Turacoz. One account for all three.</p></div></footer>\n</body>\n</html>\n",
         esc(title)
     )
 }
@@ -229,7 +244,9 @@ fn notice(kind: &str, text: &str) -> String {
 
 /// Installers in the downloads folder: (app id, file name), newest name first within an app.
 pub fn installers(dir: &FsPath) -> Vec<(&'static str, String)> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut out: Vec<(&'static str, String)> = rd
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
@@ -249,6 +266,11 @@ pub fn installer_app(name: &str) -> Option<&'static str> {
     if !kind.iter().any(|k| n.ends_with(k)) {
         return None;
     }
+    // A browser version's zip (`turappt-web-…`, `wordcraft-web-…`) goes to /app/, not to the
+    // installers.
+    if n.contains("-web-") || n.contains("-web.") {
+        return None;
+    }
     if n.starts_with("turappt") {
         Some("turappt")
     } else if n.starts_with("turaword") || n.starts_with("wordcraft") {
@@ -263,47 +285,68 @@ fn plain_file_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) && !name.chars().any(char::is_control) && name.len() <= 200
 }
 
-fn app_card(id: &str, who: Option<&User>, downloads: &[(&'static str, String)]) -> String {
-    let (blurb, points) = if id == "turappt" {
-        (
+/// What an app is for, and three things it does.
+fn app_blurb(id: &str) -> (&'static str, [&'static str; 3]) {
+    match id {
+        "turappt" => (
             "Build and present slide decks: themes, layouts, animations and transitions, charts and tables, presenter view on a second screen, and export to PDF.",
             ["Opens and saves .pptx", "Presenter view and slide show", "Vector PDF export and printing"],
-        )
-    } else {
-        (
+        ),
+        "turaexcel" => (
+            "Spreadsheets with formulas, charts and tables, in the same family as TuraWord and TuraPPT.",
+            ["Planned: opens and saves .xlsx", "Planned: formulas and charts", "Same account as the other apps"],
+        ),
+        _ => (
             "Write, edit and share documents: styles, tables, track changes, comments, references, and export to PDF.",
             ["Opens and saves .docx", "Track changes and comments", "PDF export and printing"],
-        )
-    };
+        ),
+    }
+}
+
+/// A signed-in account's card for an app: open it in the browser and its installers, or why not.
+fn app_card(id: &str, u: &User, downloads: &[(&'static str, String)]) -> String {
+    let (blurb, points) = app_blurb(id);
     let mut li = String::new();
     for p in points {
         let _ = write!(li, "<li>{}</li>", esc(p));
     }
-    let get = match who {
-        None => "<p class=\"hint\"><a href=\"/signin?next=/%23download\">Sign in</a> to download.</p>".to_string(),
-        Some(u) if !u.may_use(id) => {
-            format!("<p class=\"hint\">Your account can't use {} yet. Ask an administrator for access.</p>", app_name(id))
-        }
-        Some(_) => {
-            let files: Vec<&String> = downloads.iter().filter(|(a, _)| *a == id).map(|(_, n)| n).collect();
-            if files.is_empty() {
-                "<p class=\"hint\">No installer is on this server yet. Ask an administrator.</p>".to_string()
-            } else {
-                let mut s = String::from("<ul class=\"files\">");
-                for f in files {
-                    let _ = write!(s, "<li><a class=\"button primary\" href=\"/downloads/{0}\" download>Download {0}</a></li>", esc(f));
-                }
-                s.push_str("</ul>");
-                s
+    let name = app_name(id);
+    let (title, body) = if crate::web::coming_soon(id) {
+        (
+            format!("{}<span>{name}</span><span class=\"tag soon\">Coming soon</span>", mark(id)),
+            format!("<p class=\"hint\">{name} is coming soon. There is nothing to open or install yet.</p>"),
+        )
+    } else if !u.may_use(id) {
+        (
+            format!("{}<span>{name}</span><span class=\"tag no\">No access</span>", mark(id)),
+            format!("<p class=\"hint\">Your account can't use {name} yet. Ask an administrator for access.</p>"),
+        )
+    } else {
+        let path = crate::web::app_path(id);
+        let files: Vec<&String> = downloads.iter().filter(|(a, _)| *a == id).map(|(_, n)| n).collect();
+        let installers = if files.is_empty() {
+            "<p class=\"hint\">No installer is on this server yet. Ask an administrator.</p>".to_string()
+        } else {
+            let mut s = format!("<h4>Install {name}</h4><ul class=\"files\">");
+            for f in files {
+                let _ = write!(s, "<li><a class=\"button\" href=\"/downloads/{0}\" download>Download {0}</a></li>", esc(f));
             }
-        }
+            s.push_str("</ul>");
+            s
+        };
+        (
+            format!("<a class=\"card-link\" href=\"{path}\">{}<span>{name}</span></a>", mark(id)),
+            format!("<p><a class=\"button primary\" href=\"{path}\">Open {name} in the browser</a></p>{installers}"),
+        )
     };
-    format!(
-        "<article class=\"card\" id=\"{id}\"><h3>{}{}</h3><p>{}</p><ul class=\"points\">{li}</ul>{get}</article>",
-        mark(id),
-        app_name(id),
-        esc(blurb)
-    )
+    format!("<article class=\"card app-card\" id=\"{id}\"><h3>{title}</h3><p>{}</p><ul class=\"points\">{li}</ul>{body}</article>", esc(blurb))
+}
+
+/// The signed-out introduction to an app: what it is, no links into it.
+fn app_intro(id: &str) -> String {
+    let (blurb, _) = app_blurb(id);
+    let soon = if crate::web::coming_soon(id) { "<span class=\"tag soon\">Coming soon</span>" } else { "" };
+    format!("<article class=\"card app-card\" id=\"{id}\"><h3>{}<span>{}</span>{soon}</h3><p>{}</p></article>", mark(id), app_name(id), esc(blurb))
 }
 
 async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> Response {
@@ -311,34 +354,45 @@ async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> R
         Ok(v) => v,
         Err(r) => return *r,
     };
-    let downloads = app.downloads.as_deref().map(installers).unwrap_or_default();
-    let who = v.as_ref().map(|v| &v.user);
-    let cta = match who {
-        None => "<div class=\"actions\"><a class=\"button primary big\" href=\"/signup\">Create your account</a><a class=\"button ghost big\" href=\"/signin\">Sign in</a></div>".to_string(),
-        Some(u) => format!(
-            "<div class=\"actions\"><a class=\"button primary big\" href=\"#download\">Get the apps</a><a class=\"button ghost big\" href=\"/account\">Your account</a></div><p class=\"note\">Signed in as {}.</p>",
-            esc(&u.email)
-        ),
+    let main = match &v {
+        None => {
+            let mut intro = String::new();
+            for (id, _) in APPS {
+                intro.push_str(&app_intro(id));
+            }
+            format!(
+                "<section class=\"hero\"><div class=\"wrap hero-row\"><div class=\"hero-text\">\
+                 <p class=\"eyebrow\">Documents, presentations and spreadsheets</p>\
+                 <h1>TuraOffice: one account for TuraWord, TuraPPT and TuraExcel.</h1>\
+                 <p class=\"lead\">Write documents in TuraWord and build presentations in TuraPPT, on your computer or in the browser. TuraExcel is coming soon. Sign in once and every app knows you.</p>\
+                 <div class=\"actions\"><a class=\"button primary big\" href=\"/signin\">Sign in</a><a class=\"button ghost big\" href=\"/signup\">Create your account</a></div>\
+                 <p class=\"note\">Sign in to open the apps in the browser and to download the installers.</p></div>\
+                 <div class=\"hero-art\" aria-hidden=\"true\"><div class=\"tile\">{WORD_MARK}<span>TuraWord</span></div><div class=\"tile\">{PPT_MARK}<span>TuraPPT</span></div><div class=\"tile\">{EXCEL_MARK}<span>TuraExcel</span></div></div>\
+                 </div></section>\
+                 <section class=\"apps\" id=\"apps\"><div class=\"wrap\"><h2>The apps</h2><div class=\"cards three\">{intro}</div></div></section>\
+                 <section class=\"why\"><div class=\"wrap\"><h2>How accounts work</h2><div class=\"cards three\">\
+                 <article class=\"card\"><h3>One sign-in</h3><p>The same email and password open every TuraOffice app, on the desktop and in the browser.</p></article>\
+                 <article class=\"card\"><h3>Access by app</h3><p>Administrators choose which apps each person may use.</p></article>\
+                 <article class=\"card\"><h3>Your files stay yours</h3><p>Documents are opened and saved on your own computer.</p></article>\
+                 </div></div></section>"
+            )
+        }
+        Some(v) => {
+            let downloads = app.downloads.as_deref().map(installers).unwrap_or_default();
+            let mut cards = String::new();
+            for (id, _) in APPS {
+                cards.push_str(&app_card(id, &v.user, &downloads));
+            }
+            format!(
+                "<section class=\"apps signed-in\" id=\"apps\"><div class=\"wrap\">\
+                 <h1>Welcome, {}</h1><p class=\"lead\">Choose an app to open it in the browser, or download it for your computer.</p>\
+                 <div class=\"cards three\">{cards}</div>\
+                 <p class=\"note\">Signed in as {}. <a href=\"/account\">Your account</a></p></div></section>",
+                esc(&v.user.display_name),
+                esc(&v.user.email)
+            )
+        }
     };
-    let mut cards = String::new();
-    for (id, _) in APPS {
-        cards.push_str(&app_card(id, who, &downloads));
-    }
-    let main = format!(
-        "<section class=\"hero\"><div class=\"wrap hero-row\"><div class=\"hero-text\">\
-         <p class=\"eyebrow\">Documents and presentations</p>\
-         <h1>One account for TuraWord and TuraPPT.</h1>\
-         <p class=\"lead\">Write documents in TuraWord and build presentations in TuraPPT, on macOS, Windows and the web. Sign in once, and both apps know you.</p>\
-         {cta}</div>\
-         <div class=\"hero-art\" aria-hidden=\"true\"><div class=\"tile\">{WORD_MARK}<span>TuraWord</span></div><div class=\"tile\">{PPT_MARK}<span>TuraPPT</span></div></div>\
-         </div></section>\
-         <section class=\"apps\" id=\"download\"><div class=\"wrap\"><h2>The apps</h2><div class=\"cards\">{cards}</div></div></section>\
-         <section class=\"why\"><div class=\"wrap\"><h2>How accounts work</h2><div class=\"cards three\">\
-         <article class=\"card\"><h3>One sign-in</h3><p>The same email and password open TuraWord and TuraPPT.</p></article>\
-         <article class=\"card\"><h3>Access by app</h3><p>Administrators choose which apps each person may use.</p></article>\
-         <article class=\"card\"><h3>Works offline</h3><p>Both apps keep working when you are signed out or offline.</p></article>\
-         </div></div></section>"
-    );
     html(StatusCode::OK, page("Home", v.as_ref().map(|v| (&v.user, v.csrf.as_str())), &main))
 }
 
@@ -391,11 +445,17 @@ async fn signin<S: Store>(
     let refuse = |status: StatusCode, m: &str| html(status, page("Sign in", None, &signin_form(&next, &email, Some(m))));
     let user = match check_sign_in(&app, peer, &email, field(&f, "password").to_string(), None).await {
         SignIn::Ok(u) => u,
-        SignIn::Blocked => return refuse(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again."),
+        SignIn::Blocked => {
+            return refuse(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again.");
+        }
         SignIn::Wrong => return refuse(StatusCode::UNAUTHORIZED, WRONG_LOGIN),
-        SignIn::Disabled => return refuse(StatusCode::FORBIDDEN, "This account is disabled. Ask an administrator."),
+        SignIn::Disabled => {
+            return refuse(StatusCode::FORBIDDEN, "This account is disabled. Ask an administrator.");
+        }
         SignIn::NoApp(m) => return refuse(StatusCode::FORBIDDEN, &m),
-        SignIn::Failed(_) => return refuse(StatusCode::SERVICE_UNAVAILABLE, "The account service is unavailable. Try again later."),
+        SignIn::Failed(_) => {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, "The account service is unavailable. Try again later.");
+        }
     };
     match new_session(&app, &user).await {
         Ok(token) => redirect_with_cookie(&next, session_cookie(&token, &headers)),
@@ -426,7 +486,7 @@ fn signup_form(mode: Signup, f: Option<&Fields>, message: Option<(&str, bool)>) 
         String::new()
     };
     format!(
-        "<section class=\"narrow\"><h1>Create your account</h1><p>One account for TuraWord and TuraPPT.</p>{msg}\
+        "<section class=\"narrow\"><h1>Create your account</h1><p>One account for TuraWord, TuraPPT and TuraExcel.</p>{msg}\
          <form method=\"post\" action=\"/signup\" class=\"stack\">\
          <label for=\"name\">Your name</label><input id=\"name\" name=\"display_name\" autocomplete=\"name\" required maxlength=\"100\" value=\"{}\"{}>\
          <label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required value=\"{}\">\
@@ -461,7 +521,9 @@ async fn signup<S: Store>(
     let code = Some(field(&f, "invite_code")).filter(|c| !c.trim().is_empty());
     let user = match do_register(&app, peer, field(&f, "email"), field(&f, "password").to_string(), field(&f, "display_name"), code).await {
         Ok(u) => u,
-        Err(r) => return html(r.status, page("Sign up", None, &signup_form(app.signup, Some(&f), Some((&r.message, r.bad_invite))))),
+        Err(r) => {
+            return html(r.status, page("Sign up", None, &signup_form(app.signup, Some(&f), Some((&r.message, r.bad_invite)))));
+        }
     };
     match new_session(&app, &user).await {
         Ok(token) => redirect_with_cookie("/account?done=welcome", session_cookie(&token, &headers)),
@@ -604,7 +666,9 @@ async fn account_password<S: Store>(State(app): State<Arc<App<S>>>, headers: Hea
     if !ok {
         return fail(StatusCode::FORBIDDEN, "The current password is wrong.");
     }
-    let Ok(h) = hash(new).await else { return fail(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.") };
+    let Ok(h) = hash(new).await else {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.");
+    };
     match app.store.set_password(v.user.id, &h, Some(v.token_hash)).await {
         Ok(_) => redirect("/account?done=password"),
         Err(e) => unavailable(e),
@@ -956,7 +1020,9 @@ async fn admin_invite_create<S: Store>(State(app): State<Arc<App<S>>>, headers: 
     };
     let apps = match normalize_apps(&fields(&f, "apps")) {
         Ok(a) if !a.is_empty() => a,
-        Ok(_) => return admin_error(&app, &v, StatusCode::BAD_REQUEST, "Choose at least one app for the invite.").await,
+        Ok(_) => {
+            return admin_error(&app, &v, StatusCode::BAD_REQUEST, "Choose at least one app for the invite.").await;
+        }
         Err(m) => return admin_error(&app, &v, StatusCode::BAD_REQUEST, &m).await,
     };
     let Ok((code, code_hash)) = crypto::new_invite_code() else {
@@ -999,10 +1065,12 @@ async fn admin_invite_revoke<S: Store>(State(app): State<Arc<App<S>>>, headers: 
 async fn download<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Path(name): Path<String>) -> Response {
     let v = match visitor(&app, &headers).await {
         Ok(Some(v)) => v,
-        Ok(None) => return redirect("/signin?next=/%23download"),
+        Ok(None) => return redirect("/signin?next=/%23apps"),
         Err(r) => return *r,
     };
-    let (Some(dir), Some(for_app)) = (app.downloads.as_deref(), installer_app(&name)) else { return crate::not_found().await };
+    let (Some(dir), Some(for_app)) = (app.downloads.as_deref(), installer_app(&name)) else {
+        return crate::not_found().await;
+    };
     if !plain_file_name(&name) {
         return crate::not_found().await;
     }
@@ -1074,6 +1142,9 @@ mod tests {
         assert_eq!(installer_app("wordcraft-cli-0.20.0-macos-universal.zip"), Some("turaword"));
         assert_eq!(installer_app("turappt-notes.txt"), None);
         assert_eq!(installer_app("other.dmg"), None);
+        // Browser versions go to /app/, never to the installers.
+        assert_eq!(installer_app("turappt-web-0.20.0.zip"), None);
+        assert_eq!(installer_app("wordcraft-web-0.20.0.zip"), None);
         assert!(plain_file_name("turappt.dmg"));
         for bad in ["../turappt.dmg", "a/turappt.dmg", ".turappt.dmg", "a\\b.dmg", ""] {
             assert!(!plain_file_name(bad), "{bad:?}");

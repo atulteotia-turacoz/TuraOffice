@@ -1,5 +1,5 @@
 //! The server's command line for administrators: make the first superadmin, roles, app access,
-//! invite codes, disable or delete accounts and reset passwords, straight in the database (`turaword-account-server
+//! invite codes, disable or delete accounts and reset passwords, straight in the database (`turaoffice-server
 //! [--config FILE] COMMAND ...`; [`crate::config::USAGE`] lists the commands).
 //!
 //! Passwords come from standard input (without echo on a terminal), never from the command line,
@@ -119,7 +119,7 @@ fn account_line(a: &Account) -> String {
     )
 }
 
-/// Reads `turaword,turappt` (or `none`).
+/// Reads `turaword,turappt,turaexcel` (or `none`).
 fn apps_flag(list: &str) -> Result<Vec<String>, String> {
     if list.trim().eq_ignore_ascii_case("none") {
         return Ok(Vec::new());
@@ -169,7 +169,7 @@ async fn roles_and_access<S: Store>(
                 let u = store.create_user(new).await.map_err(store_error)?;
                 writeln!(
                     out,
-                    "Created {} {} (account {}). Sign in to TuraWord, TuraPPT or the website with this email.",
+                    "Created {} {} (account {}). Sign in to TuraWord, TuraPPT, TuraExcel or the website with this email.",
                     role.label().to_lowercase(),
                     u.email,
                     u.id
@@ -198,10 +198,10 @@ async fn roles_and_access<S: Store>(
             ("user", "apps") => {
                 only(rest, &["--email", "--apps"], 0)?;
                 let a = account_by_email(store, rest).await?;
-                let apps = apps_flag(flag(rest, "--apps")?.ok_or("--apps is required (turaword,turappt or none)")?)?;
+                let apps = apps_flag(flag(rest, "--apps")?.ok_or("--apps is required (turaword,turappt,turaexcel or none)")?)?;
                 store.set_apps(a.user.id, &apps).await.map_err(store_error)?;
                 let list =
-                    if apps.is_empty() { "no app".to_string() } else { apps.iter().map(|a| crate::app_name(a)).collect::<Vec<_>>().join(" and ") };
+                    if apps.is_empty() { "no app".to_string() } else { apps.iter().map(|a| crate::app_name(a)).collect::<Vec<_>>().join(", ") };
                 writeln!(out, "{} may use {list}.", a.user.email).map_err(out_err)
             }
             ("user", "delete") => {

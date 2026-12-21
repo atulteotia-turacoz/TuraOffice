@@ -1,7 +1,8 @@
-//! The Tura account server, one sign-in for TuraWord and TuraPPT: register, sign in, sign out,
-//! read and change the account over a small HTTP JSON API, roles (user, administrator,
+//! The TuraOffice server, one sign-in for TuraWord, TuraPPT and TuraExcel: register, sign in, sign
+//! out, read and change the account over a small HTTP JSON API, roles (user, administrator,
 //! superadmin) and the apps each account may use, and the website with the landing page, Sign in,
-//! Sign up and the administration pages ([`site`]; `docs/account-server.md`). Users and sessions
+//! Sign up, the administration pages, the installers and the browser versions ([`site`], [`web`];
+//! `docs/account-server.md`). Users and sessions
 //! live in PostgreSQL ([`pg::PgStore`]); passwords are hashed with argon2id; a session is a random
 //! token of which only the SHA-256 is stored.
 //!
@@ -16,6 +17,7 @@ pub mod pg;
 pub mod site;
 pub mod store;
 pub mod validate;
+pub mod web;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -84,6 +86,8 @@ pub struct App<S: Store> {
     pub default_apps: Vec<String>,
     /// The folder whose installers the landing page offers to signed-in users.
     pub downloads: Option<std::path::PathBuf>,
+    /// The folder of browser versions (`<app id>/index.html`) served at `/app/<app id>/`.
+    pub web: Option<std::path::PathBuf>,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -97,6 +101,7 @@ impl<S: Store> App<S> {
             signup: Signup::Invite,
             default_apps: all_apps(),
             downloads: None,
+            web: None,
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -118,6 +123,12 @@ impl<S: Store> App<S> {
     /// The folder of installers offered on the landing page.
     pub fn with_downloads(mut self, dir: Option<std::path::PathBuf>) -> App<S> {
         self.downloads = dir;
+        self
+    }
+
+    /// The folder of browser versions served at `/app/<app id>/`.
+    pub fn with_web(mut self, dir: Option<std::path::PathBuf>) -> App<S> {
+        self.web = dir;
         self
     }
 }
@@ -372,7 +383,7 @@ async fn register<S: Store>(
 struct LoginReq {
     email: String,
     password: String,
-    /// The app signing in (`turaword`, `turappt`); the account must be allowed to use it.
+    /// The app signing in (`turaword`, `turappt`, `turaexcel`); the account must be allowed to use it.
     #[serde(default)]
     app: Option<String>,
 }
@@ -449,14 +460,20 @@ async fn login<S: Store>(
     if let Some(a) = req.app.as_deref()
         && !APPS.iter().any(|(id, _)| *id == a)
     {
-        return error(StatusCode::BAD_REQUEST, "`app` must be turaword or turappt.");
+        return error(StatusCode::BAD_REQUEST, "`app` must be turaword, turappt or turaexcel.");
     }
     let user = match check_sign_in(&app, peer, &req.email, req.password, req.app.as_deref()).await {
         SignIn::Ok(u) => u,
-        SignIn::Blocked => return error(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again."),
+        SignIn::Blocked => {
+            return error(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again.");
+        }
         SignIn::Wrong => return error(StatusCode::UNAUTHORIZED, WRONG_LOGIN),
-        SignIn::Disabled => return error(StatusCode::FORBIDDEN, "This account is disabled. Ask the account server's administrator."),
-        SignIn::NoApp(m) => return (StatusCode::FORBIDDEN, Json(json!({ "error": m, "code": NO_APP_ACCESS_CODE }))).into_response(),
+        SignIn::Disabled => {
+            return error(StatusCode::FORBIDDEN, "This account is disabled. Ask the account server's administrator.");
+        }
+        SignIn::NoApp(m) => {
+            return (StatusCode::FORBIDDEN, Json(json!({ "error": m, "code": NO_APP_ACCESS_CODE }))).into_response();
+        }
         SignIn::Failed(r) => return r,
     };
     let token = match new_session(&app, &user).await {
@@ -534,7 +551,9 @@ async fn change_password<S: Store>(State(app): State<Arc<App<S>>>, headers: Head
     }
     let stored = match app.store.password_hash(u.id).await {
         Ok(Some(h)) => h,
-        Ok(None) => return error(StatusCode::UNAUTHORIZED, "You are not signed in, or the session has ended."),
+        Ok(None) => {
+            return error(StatusCode::UNAUTHORIZED, "You are not signed in, or the session has ended.");
+        }
         Err(e) => return store_error(e),
     };
     match verify(req.old, stored).await {
@@ -844,6 +863,7 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users/{id}/password", post(reset_user_password::<S>))
         .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
         .merge(site::routes::<S>())
+        .merge(web::routes::<S>())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app)
@@ -916,6 +936,22 @@ where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = Result<S, String>>,
 {
+    start_with_web(make, limits, signup, downloads, None)
+}
+
+/// [`start_with`] with a folder of browser versions too.
+pub fn start_with_web<S, F, Fut>(
+    make: F,
+    limits: Limits,
+    signup: Signup,
+    downloads: Option<std::path::PathBuf>,
+    web: Option<std::path::PathBuf>,
+) -> Result<Running, String>
+where
+    S: Store,
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = Result<S, String>>,
+{
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SocketAddr, String>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::spawn(move || {
@@ -943,7 +979,7 @@ where
             };
             let addr = listener.local_addr().map_err(|e| e.to_string());
             let _ = ready_tx.send(addr);
-            let _ = serve(listener, Arc::new(App::new(store, limits).with_signup(signup).with_downloads(downloads)), async {
+            let _ = serve(listener, Arc::new(App::new(store, limits).with_signup(signup).with_downloads(downloads).with_web(web)), async {
                 let _ = stop_rx.await;
             })
             .await;

@@ -1,22 +1,24 @@
-# TuraWord's account server, as a systemd service (installed by install.sh).
-# The database URL comes from /etc/turaword/account-server.env (root:turaword, mode 640), which
-# systemd reads; it never appears on a command line.
+# The TuraOffice server (sign-in, the website, the installers and the browser versions of TuraWord,
+# TuraPPT and TuraExcel), as a systemd service (installed by install.sh).
+# The database URL comes from /etc/turaoffice/server.env (root:turaoffice, mode 640), which systemd
+# reads; it never appears on a command line.
 [Unit]
-Description=TuraWord account server
+Description=TuraOffice server
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
 [Service]
 Type=simple
-User=turaword
-Group=turaword
-EnvironmentFile=/etc/turaword/account-server.env
+User=turaoffice
+Group=turaoffice
+EnvironmentFile=/etc/turaoffice/server.env
 Environment=RUST_LOG=info
-ExecStart=/usr/local/bin/turaword-account-server
+ExecStart=/usr/local/bin/turaoffice-server
 Restart=on-failure
 RestartSec=5
 
-# Sandboxing: the server needs the network and nothing else of the machine.
+# Sandboxing: the server needs the network and to read its folders (/var/lib/turaoffice/downloads
+# and /var/lib/turaoffice/web, which turaoffice-update fills); the whole system is read-only to it.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

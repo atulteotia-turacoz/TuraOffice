@@ -1,5 +1,5 @@
 [Unit]
-Description=Back up the TuraWord account database every night
+Description=Back up the TuraOffice account database every night
 
 [Timer]
 OnCalendar=*-*-* 03:15:00

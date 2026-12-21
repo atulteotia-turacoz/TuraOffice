@@ -1,35 +1,50 @@
 #!/usr/bin/env bash
-# Installs TuraWord's account server on a fresh Ubuntu 24.04 or Debian 12 machine, as root:
+# Installs the TuraOffice server (sign-in and sign-up, the landing page, the installers and the
+# browser versions of TuraWord, TuraPPT and TuraExcel) on Ubuntu 24.04 or Debian 12, as root:
 #
-#   sudo ./install.sh --domain accounts.example.com --admin-email you@example.com --binary ./turaword-account-server
-#   sudo ./install.sh --domain accounts.example.com --admin-email you@example.com --build
+#   sudo ./install.sh --domain turaoffice.turacoz.com --admin-email you@example.com --build
+#   sudo ./install.sh --domain turaoffice.turacoz.com --admin-email you@example.com --binary ./turaoffice-server
+#   sudo ./install.sh --cloudpanel --domain turaoffice.turacoz.com --admin-email you@example.com --build
 #
-# It installs PostgreSQL and Caddy, makes a `turaword` system user, a database and a database role
-# with a random password (kept only in /etc/turaword/account-server.env), the server binary, its
-# systemd service, a nightly backup and the HTTPS site; then it creates the first superadmin,
-# asking for the password on the terminal.
+# It installs PostgreSQL, makes a `turaoffice` system user, the database (`TuraWord`) and a database
+# role with a random password (kept only in /etc/turaoffice/server.env), the server binary, its
+# systemd service, a nightly backup, turaoffice-update (which publishes the apps' GitHub releases
+# every hour) and the HTTPS site: with Caddy, or with --cloudpanel an nginx block to paste into
+# CloudPanel (no Caddy is installed then). Finally it creates the first superadmin, asking for the
+# password on the terminal.
 #
-# Running it again is safe: the database password and the settings file are kept, a new binary
-# replaces the old one and the service restarts. See README.md next to this script.
+# Running it again is safe: the settings file (and so the database and its password) is kept, a new
+# binary replaces the old one and the service restarts. A machine set up with the old TuraWord kit
+# (/etc/turaword/account-server.env) is taken over: its settings are copied and its services
+# stopped. See docs/deployment.md.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo="$(cd "$here/../../.." && pwd)"
+accounts="$(cd "$here/.." && pwd)"
 
 domain=""
 admin_email=""
 binary=""
 build=0
+cloudpanel=0
+database="TuraWord"
+run_update=1
 
 usage() {
     cat <<'USAGE'
-usage: sudo ./install.sh --domain DOMAIN --admin-email EMAIL (--binary PATH | --build)
+usage: sudo ./install.sh --domain DOMAIN --admin-email EMAIL (--binary PATH | --build) [options]
 
-  --domain DOMAIN      the public name of the account server (its DNS A/AAAA record must point here)
+  --domain DOMAIN      the public name of the site, e.g. turaoffice.turacoz.com (its DNS A/AAAA
+                       record must point here)
   --admin-email EMAIL  the first superadmin's email (the password is asked on the terminal)
-  --binary PATH        a turaword-account-server built for Linux on this machine's architecture
+  --binary PATH        a turaoffice-server built for Linux on this machine's architecture
   --build              build it here from this checkout (installs rustup; needs about 2 GB of
                        memory, add swap on a small machine)
+  --cloudpanel         the machine runs CloudPanel: install no Caddy, write the nginx block to
+                       paste into the CloudPanel site instead
+  --database NAME      the PostgreSQL database for a new install (default TuraWord); an existing
+                       settings file keeps its own
+  --no-update          don't publish the GitHub releases now (the hourly timer still will)
 USAGE
 }
 
@@ -39,6 +54,9 @@ while [ "$#" -gt 0 ]; do
         --admin-email) admin_email="${2:?--admin-email needs a value}"; shift 2 ;;
         --binary) binary="${2:?--binary needs a path}"; shift 2 ;;
         --build) build=1; shift ;;
+        --cloudpanel) cloudpanel=1; shift ;;
+        --database) database="${2:?--database needs a name}"; shift 2 ;;
+        --no-update) run_update=0; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "install.sh: unknown argument $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -51,84 +69,107 @@ step() { echo; echo "==> $*"; }
 [ -n "$domain" ] || { usage >&2; die "--domain is required"; }
 [ -n "$admin_email" ] || { usage >&2; die "--admin-email is required"; }
 if [ -n "$binary" ] && [ "$build" -eq 1 ]; then die "give --binary or --build, not both"; fi
-if [ -z "$binary" ] && [ "$build" -eq 0 ] && [ ! -x /usr/local/bin/turaword-account-server ]; then
+if [ -z "$binary" ] && [ "$build" -eq 0 ] && [ ! -x /usr/local/bin/turaoffice-server ]; then
     die "give --binary PATH or --build"
 fi
 case "$domain" in
-    *[!A-Za-z0-9.-]*|.*|*.|"") die "--domain must be a plain host name like accounts.example.com" ;;
+    *[!A-Za-z0-9.-]*|.*|*.|"") die "--domain must be a plain host name like turaoffice.example.com" ;;
 esac
 case "$admin_email" in
     *@*.*) ;;
     *) die "--admin-email doesn't look like an email address" ;;
 esac
+case "$database" in
+    *[!A-Za-z0-9_]*|"") die "--database must be letters, digits and _ only" ;;
+esac
 if [ -n "$binary" ] && [ ! -f "$binary" ]; then die "no file $binary"; fi
 command -v apt-get >/dev/null || die "this script is for Debian and Ubuntu (apt-get not found)"
 
-env_dir=/etc/turaword
-env_file=$env_dir/account-server.env
-db=turaword
-role=turaword
+env_dir=/etc/turaoffice
+env_file=$env_dir/server.env
+old_env=/etc/turaword/account-server.env
+data=/var/lib/turaoffice
+role=turaoffice
 
 export DEBIAN_FRONTEND=noninteractive
 
-step "Installing packages (PostgreSQL, Caddy)"
+step "Installing packages"
 apt-get update -q
-apt-get install -y -q postgresql curl ca-certificates openssl
-if ! apt-get install -y -q caddy; then
-    # Not in this release's archive: Caddy's own repository.
-    apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https gnupg
-    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-    apt-get update -q
-    apt-get install -y -q caddy
+apt-get install -y -q postgresql curl ca-certificates openssl jq unzip
+if [ "$cloudpanel" -eq 0 ] && ! command -v caddy >/dev/null; then
+    if ! apt-get install -y -q caddy; then
+        # Not in this release's archive: Caddy's own repository.
+        apt-get install -y -q debian-keyring debian-archive-keyring apt-transport-https gnupg
+        curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+        curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+        apt-get update -q
+        apt-get install -y -q caddy
+    fi
 fi
 systemctl enable --now postgresql
 
-step "Creating the turaword system user"
-if ! id -u turaword >/dev/null 2>&1; then
-    useradd --system --home-dir /var/lib/turaword --create-home --shell /usr/sbin/nologin turaword
+step "Creating the turaoffice system user and its folders"
+if ! id -u turaoffice >/dev/null 2>&1; then
+    useradd --system --home-dir "$data" --create-home --shell /usr/sbin/nologin turaoffice
 fi
+# Root writes these (turaoffice-update); the server only reads them.
+install -d -o root -g root -m 755 "$data" "$data/downloads" "$data/web"
 
 if [ "$build" -eq 1 ]; then
-    step "Building turaword-account-server from $repo"
-    [ -f "$repo/Cargo.toml" ] || die "$repo is not a TuraWord checkout"
+    step "Building turaoffice-server in $accounts"
+    { [ -f "$accounts/Cargo.toml" ] && [ -d "$accounts/server" ]; } || die "$accounts is not the accounts/ folder of a TuraOffice checkout"
     apt-get install -y -q build-essential pkg-config git
     if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ]; then
         curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
     fi
     # shellcheck disable=SC1091
     . "${CARGO_HOME:-$HOME/.cargo}/env"
-    (cd "$repo" && cargo build --release --locked -p turaword-account-server)
-    binary="$repo/target/release/turaword-account-server"
+    (cd "$accounts" && cargo build --release --locked -p turaoffice-server)
+    binary="$accounts/target/release/turaoffice-server"
 fi
 
 restart=0
 if [ -n "$binary" ]; then
     step "Installing the binary"
-    if ! cmp -s "$binary" /usr/local/bin/turaword-account-server; then
-        install -o root -g root -m 755 "$binary" /usr/local/bin/turaword-account-server.new
-        mv /usr/local/bin/turaword-account-server.new /usr/local/bin/turaword-account-server
+    if ! cmp -s "$binary" /usr/local/bin/turaoffice-server; then
+        install -o root -g root -m 755 "$binary" /usr/local/bin/turaoffice-server.new
+        mv /usr/local/bin/turaoffice-server.new /usr/local/bin/turaoffice-server
         restart=1
     fi
 fi
-install -o root -g root -m 755 "$here/turaword-admin" /usr/local/bin/turaword-admin
-install -o root -g root -m 755 "$here/backup.sh" /usr/local/sbin/turaword-backup
+install -o root -g root -m 755 "$here/turaoffice-admin" /usr/local/bin/turaoffice-admin
+install -o root -g root -m 755 "$here/backup.sh" /usr/local/sbin/turaoffice-backup
+install -o root -g root -m 755 "$here/turaoffice-update" /usr/local/sbin/turaoffice-update
 
-step "Setting up the database"
-install -d -o root -g turaword -m 750 "$env_dir"
-if [ -f "$env_file" ]; then
-    # Kept from the last run: the role's password is the one in the file.
-    password="$(sed -n "s#^TURAWORD_DATABASE_URL=postgres://$role:\\([^@]*\\)@.*#\\1#p" "$env_file" | head -n 1)"
-    [ -n "$password" ] || die "$env_file has no TURAWORD_DATABASE_URL for the role $role; fix or move it away and run again"
-else
+step "Settings and the database"
+install -d -o root -g turaoffice -m 750 "$env_dir"
+if [ ! -f "$env_file" ] && [ -f "$old_env" ]; then
+    # A machine set up with the old TuraWord kit: same database, same password, new names.
+    echo "Taking over the settings in $old_env (the old file is left in place)."
+    umask 027
+    tmp="$(mktemp "$env_dir/.server.env.XXXXXX")"
+    {
+        echo "# TuraOffice server settings, taken over from $old_env by install.sh."
+        # The old downloads folder was filled by the retired download site: the new one is used.
+        sed -e '/^TURAWORD_DOWNLOADS_DIR=/d' -e 's/^TURAWORD_ACCOUNT_LISTEN=/TURAOFFICE_LISTEN=/' -e 's/^TURAWORD_/TURAOFFICE_/' "$old_env" \
+            | grep -v '^# TuraWord account server settings' || true
+    } > "$tmp"
+    chown root:turaoffice "$tmp"
+    chmod 640 "$tmp"
+    mv "$tmp" "$env_file"
+    umask 022
+fi
+if [ ! -f "$env_file" ]; then
+    # A new install: a role with a random password and the database it owns.
+    if [ "$(runuser -u postgres -- psql -X -tAc "SELECT 1 FROM pg_database WHERE datname = '$database'" -d postgres)" = "1" ]; then
+        die "the database $database already exists but $env_file doesn't. Write $env_file yourself (root:turaoffice, mode 640) with
+  TURAOFFICE_DATABASE_URL=postgres://ROLE:PASSWORD@127.0.0.1:5432/$database
+and run install.sh again (it keeps that file), or give --database with a new name."
+    fi
     # Hex: nothing in it needs escaping in a URL or in SQL.
     password="$(openssl rand -hex 32)"
-fi
-case "$password" in
-    *[!0-9a-f]*) die "the password in $env_file is not one this script made; set the role's password by hand" ;;
-esac
-# The SQL goes to psql on standard input, so the password is never on a command line.
-runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d postgres <<SQL
+    # The SQL goes to psql on standard input, so the password is never on a command line.
+    runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d postgres <<SQL
 DO \$\$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$role') THEN
@@ -139,66 +180,101 @@ END
 SET log_statement = 'none';
 ALTER ROLE $role WITH LOGIN PASSWORD '$password';
 SQL
-if [ "$(runuser -u postgres -- psql -X -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'" -d postgres)" != "1" ]; then
-    runuser -u postgres -- createdb --owner="$role" "$db"
-fi
-
-if [ ! -f "$env_file" ]; then
+    runuser -u postgres -- createdb --owner="$role" -- "$database"
     umask 027
-    tmp="$(mktemp "$env_dir/.account-server.env.XXXXXX")"
+    tmp="$(mktemp "$env_dir/.server.env.XXXXXX")"
     {
-        echo "# TuraWord account server settings (install.sh). Keep this file private: it holds the database password."
-        echo "TURAWORD_DATABASE_URL=postgres://$role:$password@127.0.0.1:5432/$db"
-        echo "TURAWORD_ACCOUNT_LISTEN=127.0.0.1:8787"
+        echo "# TuraOffice server settings (install.sh). Keep this file private: it holds the database password."
+        echo "TURAOFFICE_DATABASE_URL=postgres://$role:$password@127.0.0.1:5432/$database"
+        echo "TURAOFFICE_LISTEN=127.0.0.1:8787"
         echo "# invite (sign-up with an invite code), open or closed"
-        echo "TURAWORD_SIGNUP=invite"
+        echo "TURAOFFICE_SIGNUP=invite"
     } > "$tmp"
-    chown root:turaword "$tmp"
+    unset password
+    chown root:turaoffice "$tmp"
     chmod 640 "$tmp"
     mv "$tmp" "$env_file"
     umask 022
+    echo "Made the database $database and the role $role; the URL is in $env_file."
+else
+    echo "Keeping $env_file (its database and password are left as they are)."
 fi
-unset password
-chown root:turaword "$env_file"
+# Settings this version adds, when the file doesn't have them yet.
+grep -q '^TURAOFFICE_DOWNLOADS_DIR=' "$env_file" || echo "TURAOFFICE_DOWNLOADS_DIR=$data/downloads" >> "$env_file"
+grep -q '^TURAOFFICE_WEB_DIR=' "$env_file" || echo "TURAOFFICE_WEB_DIR=$data/web" >> "$env_file"
+chown root:turaoffice "$env_file"
 chmod 640 "$env_file"
+if [ ! -f "$env_dir/update.env" ]; then
+    install -o root -g root -m 600 /dev/null "$env_dir/update.env"
+    cat > "$env_dir/update.env" <<'UPDATE'
+# turaoffice-update settings (root only).
+# The GitHub repository whose releases are published (tags turaword-v<version>, turappt-v<version>).
+REPO=atulteotia-turacoz/TuraOffice
+# Where installers and browser versions go: the server's TURAOFFICE_DOWNLOADS_DIR and TURAOFFICE_WEB_DIR.
+DOWNLOADS_DIR=/var/lib/turaoffice/downloads
+WEB_DIR=/var/lib/turaoffice/web
+# How many browser versions of each app to keep (the live one included), to go back quickly.
+KEEP_WEB=2
+# Only for a private repository, or if GitHub's rate limit is hit: a fine-grained token with
+# read-only access to contents.
+GITHUB_TOKEN=
+UPDATE
+fi
+
+step "Stopping the old TuraWord services, if any"
+for unit in turaword-account-server.service turaword-backup.timer turaword-site-update.timer; do
+    if systemctl is-enabled --quiet "$unit" 2>/dev/null || systemctl is-active --quiet "$unit" 2>/dev/null; then
+        systemctl disable --now "$unit"
+        echo "Stopped and disabled $unit (its files are left in place)."
+    fi
+done
 
 step "Installing the services"
-install -o root -g root -m 644 "$here/turaword-account-server.service" /etc/systemd/system/turaword-account-server.service
-install -o root -g root -m 644 "$here/turaword-backup.service" /etc/systemd/system/turaword-backup.service
-install -o root -g root -m 644 "$here/turaword-backup.timer" /etc/systemd/system/turaword-backup.timer
+for unit in turaoffice-server.service turaoffice-backup.service turaoffice-backup.timer turaoffice-update.service turaoffice-update.timer; do
+    install -o root -g root -m 644 "$here/$unit" "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
-systemctl enable turaword-account-server.service turaword-backup.timer
-systemctl start turaword-backup.timer
+systemctl enable turaoffice-server.service turaoffice-backup.timer turaoffice-update.timer
+systemctl start turaoffice-backup.timer turaoffice-update.timer
 if [ "$restart" -eq 1 ]; then
-    systemctl restart turaword-account-server.service
+    systemctl restart turaoffice-server.service
 else
-    systemctl start turaword-account-server.service
+    systemctl start turaoffice-server.service
 fi
 
-step "Configuring Caddy for https://$domain"
-sed "s/DOMAIN/$domain/g" "$here/Caddyfile.template" > /etc/caddy/turaword.caddy
-chmod 644 /etc/caddy/turaword.caddy
-install -d -o caddy -g caddy -m 755 /var/log/caddy
-if ! grep -qs '^import /etc/caddy/turaword.caddy' /etc/caddy/Caddyfile; then
-    if [ ! -s /etc/caddy/Caddyfile ] || grep -qs 'The Caddyfile is an easy way to configure' /etc/caddy/Caddyfile; then
-        # The package's sample site: replaced.
-        [ -f /etc/caddy/Caddyfile ] && cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.dist
-        echo 'import /etc/caddy/turaword.caddy' > /etc/caddy/Caddyfile
-    else
-        cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.before-turaword"
-        printf '\nimport /etc/caddy/turaword.caddy\n' >> /etc/caddy/Caddyfile
-        echo "Added an import line to your existing /etc/caddy/Caddyfile (a copy is in Caddyfile.before-turaword)."
+if [ "$cloudpanel" -eq 1 ]; then
+    step "The nginx block for CloudPanel"
+    sed "s/DOMAIN/$domain/g" "$here/nginx-cloudpanel.conf.template" > "$env_dir/nginx-cloudpanel.conf"
+    chmod 644 "$env_dir/nginx-cloudpanel.conf"
+    echo "Written to $env_dir/nginx-cloudpanel.conf:"
+    echo
+    cat "$env_dir/nginx-cloudpanel.conf"
+else
+    step "Configuring Caddy for https://$domain"
+    sed "s/DOMAIN/$domain/g" "$here/Caddyfile.template" > /etc/caddy/turaoffice.caddy
+    chmod 644 /etc/caddy/turaoffice.caddy
+    install -d -o caddy -g caddy -m 755 /var/log/caddy
+    if ! grep -qs '^import /etc/caddy/turaoffice.caddy' /etc/caddy/Caddyfile; then
+        if [ ! -s /etc/caddy/Caddyfile ] || grep -qs 'The Caddyfile is an easy way to configure' /etc/caddy/Caddyfile; then
+            # The package's sample site: replaced.
+            if [ -f /etc/caddy/Caddyfile ]; then cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.dist; fi
+            echo 'import /etc/caddy/turaoffice.caddy' > /etc/caddy/Caddyfile
+        else
+            cp /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.before-turaoffice"
+            printf '\nimport /etc/caddy/turaoffice.caddy\n' >> /etc/caddy/Caddyfile
+            echo "Added an import line to your existing /etc/caddy/Caddyfile (a copy is in Caddyfile.before-turaoffice)."
+        fi
+    fi
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+    systemctl enable caddy
+    systemctl reload caddy 2>/dev/null || systemctl restart caddy
+    if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+        ufw allow 80/tcp >/dev/null
+        ufw allow 443/tcp >/dev/null
     fi
 fi
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
-systemctl enable caddy
-systemctl reload caddy 2>/dev/null || systemctl restart caddy
-if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
-    ufw allow 80/tcp >/dev/null
-    ufw allow 443/tcp >/dev/null
-fi
 
-step "Waiting for the account server"
+step "Waiting for the server"
 ok=0
 for _ in $(seq 1 30); do
     if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
@@ -208,40 +284,52 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 if [ "$ok" -ne 1 ]; then
-    journalctl -u turaword-account-server -n 30 --no-pager >&2 || true
-    die "the account server didn't answer on 127.0.0.1:8787 (see the log above)"
+    journalctl -u turaoffice-server -n 30 --no-pager >&2 || true
+    die "the server didn't answer on 127.0.0.1:8787 (see the log above)"
 fi
-echo "The account server answers."
+echo "The server answers."
+
+if [ "$run_update" -eq 1 ]; then
+    step "Publishing the latest releases"
+    turaoffice-update || echo "Nothing published yet (see above). The hourly timer tries again; 'sudo turaoffice-update --from DIR --app turappt' publishes files you copied here."
+fi
 
 step "The first superadmin"
-if turaword-admin user list | grep -qiF " $admin_email ("; then
-    echo "$admin_email already has an account. To make it the superadmin: sudo turaword-admin superadmin grant --email $admin_email"
+if turaoffice-admin user list | grep -qiF " $admin_email ("; then
+    echo "$admin_email already has an account. To make it a superadmin: sudo turaoffice-admin superadmin grant --email $admin_email"
 elif [ -t 0 ]; then
-    turaword-admin superadmin create --email "$admin_email"
+    turaoffice-admin superadmin create --email "$admin_email"
 elif [ -r /dev/tty ]; then
-    turaword-admin superadmin create --email "$admin_email" </dev/tty
+    turaoffice-admin superadmin create --email "$admin_email" </dev/tty
 else
     echo "No terminal to ask for the password. Create the superadmin yourself:"
-    echo "  sudo turaword-admin superadmin create --email $admin_email"
+    echo "  sudo turaoffice-admin superadmin create --email $admin_email"
+fi
+
+if [ "$cloudpanel" -eq 1 ]; then
+    site_steps="  0. In CloudPanel: Add Site > Create a Reverse Proxy, domain $domain, reverse proxy URL
+     http://127.0.0.1:8787; issue its Let's Encrypt certificate; then paste the block above into
+     Sites > $domain > Vhost as $env_dir/nginx-cloudpanel.conf says."
+else
+    site_steps="  0. If https://$domain doesn't answer yet, check that its DNS record points here and that
+     ports 80 and 443 are open; Caddy keeps retrying the certificate (journalctl -u caddy)."
 fi
 
 cat <<NEXT
 
-Done. The Tura account server (TuraWord and TuraPPT) is at https://$domain
+Done. TuraOffice is at https://$domain
 
 Next steps:
+$site_steps
   1. Open https://$domain : the landing page, with Sign in and Sign up. Sign in with
-     $admin_email and open Admin to manage accounts, roles, app access and invites.
-  2. In TuraWord: File > Options > General > Account server: https://$domain; in TuraPPT:
-     Preferences > Account server (or set TURAWORD_ACCOUNT_SERVER / TURA_ACCOUNT_SERVER for
-     everyone, e.g. in your installers).
-  3. Invite codes can also be made in TuraWord (File > Account > Invites and users) or here:
-       sudo turaword-admin invite create --uses 1 --expires 7d --label "Name of the person"
-     The code is printed once; send it to the person, who enters it in Create account.
-  4. Other commands: sudo turaword-admin --help
-  5. Backups run nightly to /var/backups/turaword (sudo systemctl list-timers turaword-backup.timer);
-     copy them off this machine too.
-
-If https://$domain doesn't answer yet, check that its DNS record points to this machine and that
-ports 80 and 443 are open; Caddy keeps retrying the certificate (journalctl -u caddy).
+     $admin_email: the TuraWord, TuraPPT and TuraExcel cards open the browser versions
+     (/app/turaword/, /app/turappt/) and list the installers. Admin manages accounts, roles,
+     app access and invites.
+  2. Point the desktop apps at https://$domain (docs/deployment.md, "Point the apps at the server").
+  3. Invite people on the Admin page, or:
+       sudo turaoffice-admin invite create --uses 1 --expires 7d --label "Name" --apps turaword,turappt
+  4. New releases (tags turaword-v..., turappt-v...) are published every hour:
+       sudo turaoffice-update            # now
+       systemctl list-timers turaoffice-update.timer
+  5. Backups run nightly to /var/backups/turaoffice; copy them off this machine too.
 NEXT
