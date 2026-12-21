@@ -119,6 +119,7 @@ impl WordApp {
             font_notices: false,
             packs_rt: Default::default(),
             account_rt: Default::default(),
+            sign_in: Default::default(),
             control: None,
             capture_token: 0,
             screenshot: None,
@@ -341,6 +342,7 @@ impl WordApp {
         updates_ui::tick(self, ctx);
         crate::language_packs::tick(self);
         crate::account_ui::tick(self, ctx);
+        crate::sign_in_gate::tick(self, ctx);
         crate::addin_proofing::tick(self, ctx);
         coauthor_tick(self, ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the
@@ -372,7 +374,10 @@ impl WordApp {
         // The active window's own work; with native windows each window does it again as it
         // draws, for itself.
         self.window_work(ctx);
-        self.drain_inbox();
+        // Files handed over while the sign-in screen shows wait in the intake until it opens.
+        if !self.sign_in.closed() {
+            self.drain_inbox();
+        }
         crate::keys::tick_paste_wait(self, ctx);
         self.paste_arrived(ctx);
         // Focus hides the title bar's search box: a search left open there has no box to show it, and would keep
@@ -445,6 +450,13 @@ impl WordApp {
         let moved = |app: &WordApp| app.windows.shown() != window;
         let t0 = monotonic_ms();
         let ctx = ui.ctx().clone();
+        if self.sign_in.closed() {
+            // The sign-in screen instead of the editor.
+            crate::sign_in_gate::show(self, ui);
+            self.frame_ms = monotonic_ms() - t0;
+            self.control_ui(&ctx);
+            return;
+        }
         self.escape_free = self.dialog_host.is_empty()
             && !self.ui.backstage
             && !self.keytips_active

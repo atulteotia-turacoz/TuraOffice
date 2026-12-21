@@ -39,6 +39,9 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if let Some(error) = self.sign_in_refusal(id) {
+            return Err(error);
+        }
         if id == "file.close"
             && let Some(result) = self.raise_closing()
         {
@@ -148,6 +151,14 @@ impl WordApp {
     /// Run a command for a script or an agent (control channel, MCP bridge): never asks first.
     /// UI-level commands (`ui.*`) are handled here, the rest by the engine.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if let Some(error) = self.sign_in_refusal(id) {
+            return Err(error);
+        }
+        if id == "account.signOut"
+            && let Some(r) = self.sign_out_to_gate(&params)
+        {
+            return r;
+        }
         self.clear_command_targets(id);
         if let Some(error) = self.document_required_error(id) {
             return Err(error);
@@ -1375,6 +1386,9 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.touchpadScrollSpeed"
             | "ui.checkForUpdates"
     ) || id.starts_with("help.")
+        // The account is the app's, not a document's (signing out with the sign-in gate closes
+        // every document first).
+        || id.starts_with("account.")
 }
 
 /// Commands that save, export, print, send or replace the document: comment text still being

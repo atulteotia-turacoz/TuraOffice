@@ -367,7 +367,7 @@ impl PreferencesModel for OptionsModel<'_> {
                     vec![RowSpec::new("general.accountServer", tl!("Account server:"), RowKind::Text(&app.session.prefs.account_server))
                         .placeholder(turaword_account::DEFAULT_SERVER)
                         .help(tl!(
-                            "Where Sign in sends your email and password: https://, or http:// to this computer only. Empty: the server on this computer. TURAWORD_ACCOUNT_SERVER overrides it."
+                            "Where Sign in sends your email and password: https://, or http:// to this computer only. Empty: TuraOffice's server, https://turaoffice.turacoz.com. TURAWORD_ACCOUNT_SERVER overrides it."
                         ))],
                 ),
             ],

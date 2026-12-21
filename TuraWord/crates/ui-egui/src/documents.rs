@@ -193,7 +193,7 @@ impl WordApp {
     /// the others in the order they were opened. Unsaved changes, a save the browser hasn't
     /// confirmed, or comment text not yet written to the document. The Start screen's
     /// placeholder is never one, though other windows' documents are.
-    fn unsaved_documents(&self) -> Vec<u64> {
+    pub(crate) fn unsaved_documents(&self) -> Vec<u64> {
         let active = self.session.document_id();
         let mut out = Vec::new();
         if self.has_document() && (self.document_unsaved_by_id(active) || self.document_has_comment_drafts(active)) {

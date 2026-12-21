@@ -7,8 +7,10 @@
 //! * [`check_server`]: the server address rules;
 //! * [`Api`]: the server's API, over HTTP ([`HttpApi`]) or, for tests, in memory
 //!   (`fake::FakeApi`, feature `test-support`);
-//! * [`Vault`]: where the session token is kept between runs: the operating system's keychain
-//!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token is never written to a file or a log.
+//! * [`Vault`]: where the session is kept between runs: the operating system's keychain
+//!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token, whose account it is and when the
+//!   server last confirmed it ([`SessionRecord`]) are never written to a file or a log;
+//! * [`access`]: the desktop app's sign-in rule (sign-in required, 7 days offline).
 //!
 //! In the browser there is no HTTP client here: every call answers [`Error::Unavailable`].
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -21,6 +23,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+pub mod access;
 #[cfg(feature = "test-support")]
 pub mod fake;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,10 +36,14 @@ pub use http::HttpApi;
 #[cfg(not(target_arch = "wasm32"))]
 pub use keychain::KeychainVault;
 
-/// The server used when none is set: one on this computer.
-pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8787";
+pub use access::{Access, Blocked, Check, Decision, Refusal, SessionRecord, decide};
+
+/// The server used when none is set: TuraOffice's.
+pub const DEFAULT_SERVER: &str = "https://turaoffice.turacoz.com";
 /// The environment variable that overrides the server address.
 pub const SERVER_ENV: &str = "TURAWORD_ACCOUNT_SERVER";
+/// [`SERVER_ENV`]'s name before the rename to TuraWord, still read when it is unset.
+pub const LEGACY_SERVER_ENV: &str = "WORDCRAFT_ACCOUNT_SERVER";
 /// How long one request may take before it gives up.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The shortest password the server accepts, in characters.
@@ -59,6 +66,17 @@ pub struct User {
     /// The apps the account may use: `turaword`, `turappt`.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// The account is disabled (a server that says so; the TuraOffice server ends a disabled
+    /// account's sessions instead).
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+impl User {
+    /// Whether the account may use the app `app` (an id such as [`APP_ID`]).
+    pub fn may_use(&self, app: &str) -> bool {
+        self.apps.iter().any(|a| a == app)
+    }
 }
 
 /// The id this app gives the account server when it signs in.
@@ -188,6 +206,10 @@ pub enum Error {
     WrongLogin,
     /// The session ended or there is none.
     NotSignedIn,
+    /// The account may not use TuraWord (403 `no_app_access`); the server's message.
+    NoAccess(String),
+    /// The account is disabled (a sign-in with the right password answered 403); the server's message.
+    Disabled(String),
     /// Too many attempts; the server's message.
     RateLimited(String),
     /// The server refused the request; its message (a password too short, an email taken…).
@@ -211,6 +233,8 @@ impl std::fmt::Display for Error {
             Error::WrongLogin => f.write_str("The email or password is wrong."),
             Error::BadInvite => f.write_str(BAD_INVITE),
             Error::NotSignedIn => f.write_str("You are not signed in, or the session has ended. Sign in again."),
+            Error::NoAccess(_) => f.write_str(access::Blocked::NoAccess.message()),
+            Error::Disabled(_) => f.write_str(access::Blocked::Disabled.message()),
             Error::RateLimited(m) | Error::Rejected(m) | Error::Server(m) | Error::Invalid(m) => f.write_str(m),
             Error::Unavailable => f.write_str("Accounts aren't available in the browser."),
         }
@@ -297,18 +321,18 @@ pub fn http_api(server: &str) -> Box<dyn Api> {
     }
 }
 
-/// Where the session token is kept between runs, one per server address.
+/// Where the session is kept between runs, one per server address.
 pub trait Vault: Send + Sync {
-    fn get(&self, server: &str) -> Result<Option<Token>, String>;
-    fn put(&self, server: &str, token: &Token) -> Result<(), String>;
+    fn get(&self, server: &str) -> Result<Option<SessionRecord>, String>;
+    fn put(&self, server: &str, session: &SessionRecord) -> Result<(), String>;
     /// Already gone is success.
     fn remove(&self, server: &str) -> Result<(), String>;
 }
 
-/// Tokens in memory only: for tests, and for a run that should not stay signed in.
+/// Sessions in memory only: for tests, and for a run that should not stay signed in.
 #[derive(Default)]
 pub struct MemoryVault {
-    tokens: Mutex<HashMap<String, Token>>,
+    tokens: Mutex<HashMap<String, SessionRecord>>,
 }
 
 impl MemoryVault {
@@ -325,11 +349,11 @@ impl MemoryVault {
 }
 
 impl Vault for MemoryVault {
-    fn get(&self, server: &str) -> Result<Option<Token>, String> {
+    fn get(&self, server: &str) -> Result<Option<SessionRecord>, String> {
         Ok(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).get(server).cloned())
     }
-    fn put(&self, server: &str, token: &Token) -> Result<(), String> {
-        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).insert(server.to_string(), token.clone());
+    fn put(&self, server: &str, session: &SessionRecord) -> Result<(), String> {
+        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).insert(server.to_string(), session.clone());
         Ok(())
     }
     fn remove(&self, server: &str) -> Result<(), String> {
@@ -371,6 +395,18 @@ pub fn check_server(url: &str) -> Result<String, String> {
         return Err("Use https:// for an account server on another computer; plain http:// is only for this computer.".into());
     }
     Ok(format!("{scheme}://{}{}", authority.to_ascii_lowercase(), path.trim_end_matches('/')))
+}
+
+/// The server address the environment sets: [`SERVER_ENV`], else [`LEGACY_SERVER_ENV`]. None in
+/// the browser.
+pub fn server_env() -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let read = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        read(SERVER_ENV).or_else(|| read(LEGACY_SERVER_ENV))
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
 }
 
 /// The server to use: `TURAWORD_ACCOUNT_SERVER` when set (`env`), else the setting, else

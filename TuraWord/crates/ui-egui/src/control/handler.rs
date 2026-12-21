@@ -343,6 +343,11 @@ fn clipboard(ctx: &egui::Context, p: &Value) -> Reply {
 
 fn handle_request(app: &mut WordApp, ctx: &egui::Context, req: &ControlRequest) -> Reply {
     let p = &req.params;
+    // Behind the sign-in screen the documents are neither read nor changed (commands are refused
+    // in `WordApp::execute`); input and screenshots reach the sign-in screen itself.
+    if app.sign_in_gate_closed() && matches!(req.method.as_str(), "document.inspect" | "ui.render" | "ui.clickText") {
+        return err(tl!("Sign in to TuraWord first.").to_string());
+    }
     if DOC_METHODS.contains(&req.method.as_str()) {
         match addressed(app, p) {
             Ok(Some(doc)) => return handle_in(app, doc, &req.method, p),

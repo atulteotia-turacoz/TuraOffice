@@ -10,13 +10,18 @@
 //! (the CLI, MCP, tests) they finish before returning. Each request gives up after
 //! [`turaword_account::TIMEOUT`].
 //!
+//! Every check of a kept session applies TuraWord's sign-in rule ([`turaword_account::access`]):
+//! the server's answer, or the last time it confirmed the account when it can't be reached (7 days
+//! offline), decides [`access`]. The desktop app opens only while it allows; the CLI, MCP and the
+//! browser build don't ask.
+//!
 //! The session's user name and initials follow the account's display name ([`sync_author`]) unless
 //! the person typed their own in File › Options ([`crate::Prefs::own_user_name`]).
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use turaword_account::{AdminUser, Api, Error, Invite, MemoryVault, NewInvite, SignupMode, Token, User, Vault};
+use turaword_account::{Access, AdminUser, Api, Blocked, Check, Error, Invite, MemoryVault, NewInvite, SessionRecord, SignupMode, User, Vault};
 use zeroize::Zeroizing;
 
 use crate::Session;
@@ -33,7 +38,10 @@ struct State {
     /// The server the token and the user below belong to.
     server: Option<String>,
     user: Option<User>,
-    token: Option<Token>,
+    /// The session: its token, whose it is and when the server last confirmed it.
+    record: Option<SessionRecord>,
+    /// The sign-in rule's last answer, for this server.
+    access: Option<(String, Access)>,
     /// The request running now, by command name.
     busy: Option<&'static str>,
     /// How the last request failed, until the next one starts.
@@ -62,7 +70,8 @@ fn fresh() -> Mutex<State> {
         background: None,
         server: None,
         user: None,
-        token: None,
+        record: None,
+        access: None,
         busy: None,
         error: None,
         notice: None,
@@ -135,7 +144,8 @@ pub fn reset() {
     let mut s = state();
     s.server = None;
     s.user = None;
-    s.token = None;
+    s.record = None;
+    s.access = None;
     s.busy = None;
     s.error = None;
     s.notice = None;
@@ -159,14 +169,29 @@ pub fn user(server: &str) -> Option<User> {
     s.user.clone().filter(|_| s.server.as_deref() == Some(server))
 }
 
-/// The account server to use for `session`: `TURAWORD_ACCOUNT_SERVER`, else the setting, else
-/// the default.
+/// The account server to use for `session`: `TURAWORD_ACCOUNT_SERVER` (or the former
+/// `WORDCRAFT_ACCOUNT_SERVER`), else the setting, else [`turaword_account::DEFAULT_SERVER`].
 pub fn server(session: &Session) -> Result<String, String> {
-    #[cfg(not(target_arch = "wasm32"))]
-    let env = std::env::var(turaword_account::SERVER_ENV).ok();
-    #[cfg(target_arch = "wasm32")]
-    let env = None;
-    turaword_account::resolve_server(&session.prefs.account_server, env)
+    turaword_account::resolve_server(&session.prefs.account_server, turaword_account::server_env())
+}
+
+/// The sign-in rule's last answer for `server`: `None` until a kept session was checked or someone
+/// signed in or out. Only the desktop app acts on it.
+pub fn access(server: &str) -> Option<Access> {
+    let s = state();
+    s.access.as_ref().filter(|(at, _)| at == server).map(|(_, a)| *a)
+}
+
+/// The email of the kept session (also while it works offline, when [`user`] is `None`).
+pub fn session_email(server: &str) -> Option<String> {
+    let s = state();
+    s.record.as_ref().filter(|_| s.server.as_deref() == Some(server)).and_then(|r| r.email.clone())
+}
+
+/// Now, for the sign-in rule.
+fn now() -> chrono::DateTime<chrono::Utc> {
+    let secs = i64::try_from(crate::cmd::now_unix()).unwrap_or(i64::MAX);
+    chrono::DateTime::from_timestamp(secs, 0).unwrap_or_default()
 }
 
 /// A request, with what it needs. Passwords are wiped from memory when it is dropped.
@@ -226,8 +251,10 @@ impl Op {
 
 /// What a request found.
 enum Outcome {
-    SignedIn(Token, User, Option<String>),
-    Restored(Option<(Token, User)>),
+    SignedIn(SessionRecord, User, Option<String>),
+    /// A kept session checked: the rule's answer, the session to keep in memory (none when
+    /// refused) and the user when the server confirmed it.
+    Checked(Access, Option<SessionRecord>, Option<User>),
     SignedOut(Option<String>),
     Updated(User),
     PasswordChanged,
@@ -237,37 +264,62 @@ enum Outcome {
 }
 
 /// Runs `op` against `server` without holding the state's lock.
-fn perform(op: &Op, api: &dyn Api, vault: &dyn Vault, server: &str, token: Option<Token>) -> Result<Outcome, Error> {
-    let keep = |token: &Token| {
-        vault.put(server, token).err().map(|_| "You are signed in for this session only: the keychain couldn't keep the sign-in.".to_string())
+fn perform(op: &Op, api: &dyn Api, vault: &dyn Vault, server: &str, record: Option<SessionRecord>) -> Result<Outcome, Error> {
+    let keep = |record: &SessionRecord| {
+        vault.put(server, record).err().map(|_| "You are signed in for this session only: the keychain couldn't keep the sign-in.".to_string())
     };
+    // A new sign-in counts only for an account that may use TuraWord.
+    let signed_in = |token: turaword_account::Token, user: User| {
+        let fresh = SessionRecord::unverified(token);
+        let decision = turaword_account::decide(Some(&fresh), now(), &Check::from_answer(Ok(user.clone())));
+        match decision.access {
+            Access::Blocked(why) => {
+                let _ = api.logout(&fresh.token);
+                Err(match why {
+                    Blocked::Disabled => Error::Disabled(why.message().into()),
+                    _ => Error::NoAccess(why.message().into()),
+                })
+            }
+            _ => {
+                let record = SessionRecord::verified(fresh.token, &user, decision.verified_at.unwrap_or_else(now));
+                let notice = keep(&record);
+                Ok(Outcome::SignedIn(record, user, notice))
+            }
+        }
+    };
+    let token = record.as_ref().map(|r| r.token.clone());
     match op {
         Op::Restore => {
-            let Some(token) = (match token {
-                Some(t) => Some(t),
+            let stored = match record {
+                Some(r) => Some(r),
                 None => vault.get(server).unwrap_or_default(),
-            }) else {
-                return Ok(Outcome::Restored(None));
             };
-            match api.me(&token) {
-                Ok(user) => Ok(Outcome::Restored(Some((token, user)))),
-                Err(Error::NotSignedIn) => {
-                    let _ = vault.remove(server);
-                    Ok(Outcome::Restored(None))
+            let Some(stored) = stored else {
+                return Ok(Outcome::Checked(Access::Blocked(Blocked::NoSession), None, None));
+            };
+            let check = Check::from_answer(api.me(&stored.token));
+            let decision = turaword_account::decide(Some(&stored), now(), &check);
+            if decision.clear_session {
+                let _ = vault.remove(server);
+                return Ok(Outcome::Checked(decision.access, None, None));
+            }
+            match (decision.verified_at, check) {
+                (Some(at), Check::Verified(user)) => {
+                    let fresh = SessionRecord::verified(stored.token, &user, at);
+                    let _ = keep(&fresh);
+                    Ok(Outcome::Checked(decision.access, Some(fresh), Some(user)))
                 }
-                Err(e) => Err(e),
+                _ => Ok(Outcome::Checked(decision.access, Some(stored), None)),
             }
         }
         Op::SignIn { email, password } => {
             let (token, user) = api.login(email, password)?;
-            let notice = keep(&token);
-            Ok(Outcome::SignedIn(token, user, notice))
+            signed_in(token, user)
         }
         Op::Register { email, password, display_name, invite_code } => {
             api.register(email, password, display_name, invite_code.as_ref().map(|c| c.as_str()))?;
             let (token, user) = api.login(email, password)?;
-            let notice = keep(&token);
-            Ok(Outcome::SignedIn(token, user, notice))
+            signed_in(token, user)
         }
         Op::SignOut => {
             // Signed out here whatever the server says; it is told when it can be.
@@ -330,24 +382,26 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
     let signed_in_before = s.user.is_some();
     let user_before = s.user.as_ref().map(|u| u.id);
     match result {
-        Ok(Outcome::SignedIn(token, user, notice)) => {
+        Ok(Outcome::SignedIn(record, user, notice)) => {
             s.server = Some(server.to_string());
-            s.token = Some(token);
+            s.record = Some(record);
             s.user = Some(user);
             s.notice = notice;
             s.restored = Some(server.to_string());
+            s.access = Some((server.to_string(), Access::Granted));
         }
-        Ok(Outcome::Restored(found)) => {
-            if let Some((token, user)) = found {
-                s.server = Some(server.to_string());
-                s.token = Some(token);
-                s.user = Some(user);
-            }
+        Ok(Outcome::Checked(access, record, user)) => {
+            s.server = Some(server.to_string());
+            s.record = record;
+            // Offline the server hasn't said who it is now: the kept email stands in (`session_email`).
+            s.user = user;
+            s.access = Some((server.to_string(), access));
         }
         Ok(Outcome::SignedOut(notice)) => {
-            s.token = None;
+            s.record = None;
             s.user = None;
             s.notice = notice;
+            s.access = Some((server.to_string(), Access::Blocked(Blocked::NoSession)));
         }
         Ok(Outcome::Updated(user)) => s.user = Some(user),
         Ok(Outcome::PasswordChanged) => s.notice = Some("Your password is changed. Your other sessions are signed out.".into()),
@@ -362,9 +416,10 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
         Err(e) => {
             if e == Error::NotSignedIn && op != "restore" {
                 // The session ended on the server: signed out here too.
-                s.token = None;
+                s.record = None;
                 s.user = None;
                 let _ = s.vault.remove(server);
+                s.access = Some((server.to_string(), Access::Blocked(Blocked::SessionEnded)));
             }
             s.bad_invite = e == Error::BadInvite;
             s.error = Some(e.to_string());
@@ -396,7 +451,7 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
             Some(f) => f(server),
             None => turaword_account::http_api(server),
         };
-        let token = s.token.clone().filter(|_| s.server.as_deref() == Some(server));
+        let token = s.record.clone().filter(|_| s.server.as_deref() == Some(server));
         s.busy = Some(op.name());
         // A look for the saved sign-in or the sign-up mode keeps what the last request said.
         if !matches!(op, Op::Restore | Op::Signup) {
@@ -430,6 +485,14 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Checks the kept session with `server` again (the desktop app every few hours, and when the
+/// server changes): the answer lands in [`access`]. Does nothing while another request runs.
+pub fn recheck(server: &str) {
+    if state().busy.is_none() {
+        let _ = start(Op::Restore, server);
+    }
+}
+
 /// Tries the sign-in saved for `server` once (at start-up, or when the server changes).
 pub fn restore_once(server: &str) {
     let tried = {
@@ -445,7 +508,16 @@ pub fn restore_once(server: &str) {
 pub fn status(server: &str) -> Value {
     let s = state();
     let user = s.user.as_ref().filter(|_| s.server.as_deref() == Some(server));
+    let access = s.access.as_ref().filter(|(at, _)| at == server).map(|(_, a)| *a);
+    let email = s.record.as_ref().filter(|_| s.server.as_deref() == Some(server)).and_then(|r| r.email.clone());
+    let access = match access {
+        None => json!({"state": "checking"}),
+        Some(Access::Granted) => json!({"state": "granted"}),
+        Some(Access::OfflineGrace { days_left }) => json!({"state": "offline", "daysLeft": days_left, "email": email}),
+        Some(Access::Blocked(why)) => json!({"state": "blocked", "reason": why.message(), "reasonKind": why.kind()}),
+    };
     json!({
+        "access": access,
         "signedIn": user.is_some(),
         "user": user.map(|u| json!({"id": u.id, "email": u.email, "displayName": u.display_name, "initials": u.initials, "isAdmin": u.is_admin})),
         "server": server,

@@ -164,6 +164,7 @@ impl WordApp {
             packs_rt: _,
             // The account is app-wide; each window follows it on its own.
             account_rt: _,
+            sign_in: _,
             // The control channel's screenshots and input go to the active window, whichever it is.
             control: _,
             capture_token: _,

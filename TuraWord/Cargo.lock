@@ -8820,6 +8820,7 @@ dependencies = [
 name = "turaword-account"
 version = "0.20.0"
 dependencies = [
+ "chrono",
  "keyring",
  "keyring-core",
  "serde",
@@ -9152,6 +9153,7 @@ dependencies = [
  "turaword-zotero",
  "web-time",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

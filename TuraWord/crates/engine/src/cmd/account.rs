@@ -11,7 +11,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("account.status", "Account", "File › Account", status)
-            .params(r#"{} — who is signed in. The first call tries the sign-in saved in the keychain. Returns {"signedIn": bool, "user": {"id", "email", "displayName", "initials", "isAdmin"}|null, "server": string, "busy": string|null (the request running), "error": string|null (how the last request failed), "errorKind": "badInvite"|"other"|null, "notice": string|null, "signup": "invite"|"open"|"closed"|null (as account.signup last found), "available": bool}; never the token."#)
+            .params(r#"{} — who is signed in. The first call tries the sign-in saved in the keychain. Returns {"signedIn": bool, "user": {"id", "email", "displayName", "initials", "isAdmin"}|null, "server": string, "busy": string|null (the request running), "error": string|null (how the last request failed), "errorKind": "badInvite"|"other"|null, "notice": string|null, "signup": "invite"|"open"|"closed"|null (as account.signup last found), "available": bool, "access": {"state": "checking"|"granted"|"offline"|"blocked", "daysLeft"? (offline: days before the server must be reached), "email"? (offline), "reason"?, "reasonKind"?: "noSession"|"sessionEnded"|"noAccess"|"disabled"|"neverVerified"|"offlineTooLong" (blocked)}}; never the token. "access" is the sign-in rule the desktop app opens by: signed in and confirmed by the server, or confirmed in the last 7 days while the server can't be reached."#)
             .pure(),
         CommandSpec::new("account.signIn", "Sign In", "File › Account", sign_in)
             .params(r#"{"email": string, "password": string} — signs in to the account server and keeps the session in the keychain; the user name and initials follow the account's display name unless you typed your own in File › Options. The password is never returned. In the app it runs in the background and returns {"started": true}: follow it with account.status. Elsewhere it returns the status, or fails with the server's reason."#)
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure()
             .when(available),
         CommandSpec::new("account.server", "Account Server", "File › Options › General", set_server)
-            .params(r#"{"url"?: string (https://…, or http:// to this computer; "" for the default http://127.0.0.1:8787)} — without `url` returns {"server", "setting", "override"}; with it, saves the setting. TURAWORD_ACCOUNT_SERVER overrides the setting."#)
+            .params(r#"{"url"?: string (https://…, or http:// to this computer; "" for the default https://turaoffice.turacoz.com)} — without `url` returns {"server", "setting", "override"}; with it, saves the setting. TURAWORD_ACCOUNT_SERVER (or the former WORDCRAFT_ACCOUNT_SERVER) overrides the setting."#)
             .pure(),
     ]
 }
@@ -257,10 +257,7 @@ fn set_server(s: &mut Session, v: &Value) -> CmdResult {
         }
         Some(_) => return Err(CmdError::Params("`url` must be a string".into())),
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    let over = std::env::var(turaword_account::SERVER_ENV).ok().filter(|e| !e.trim().is_empty());
-    #[cfg(target_arch = "wasm32")]
-    let over: Option<String> = None;
+    let over = turaword_account::server_env();
     Ok(json!({"server": account::server(s).ok(), "setting": s.prefs.account_server, "override": over}))
 }
 
@@ -436,6 +433,86 @@ mod tests {
         assert_eq!(r["setting"], "https://accounts.example.com");
         let r = s.run("account.server", &json!({"url": ""})).unwrap();
         assert_eq!(r["setting"], "");
+    }
+
+    /// A session kept from an earlier run, confirmed `ago` before now.
+    fn kept_session(api: &FakeApi, vault: &MemoryVault, ago: chrono::TimeDelta) {
+        api.register("ada@example.com", "correct horse", "Ada", None).unwrap();
+        let (token, user) = api.login("ada@example.com", "correct horse").unwrap();
+        let at = chrono::DateTime::from_timestamp(i64::try_from(crate::cmd::now_unix()).unwrap(), 0).unwrap() - ago;
+        turaword_account::Vault::put(vault, "http://127.0.0.1:8787", &turaword_account::SessionRecord::verified(token, &user, at)).unwrap();
+    }
+
+    #[test]
+    fn the_status_reports_the_sign_in_rule() {
+        let (_g, api, vault) = setup();
+        let mut s = session();
+        // Nobody signed in: blocked.
+        let st = s.run("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["state"], "blocked");
+        assert_eq!(st["access"]["reasonKind"], "noSession");
+        // Signing in lifts it.
+        api.register("bob@example.com", "long enough", "Bob", None).unwrap();
+        let st = s.run("account.signIn", &json!({"email": "bob@example.com", "password": "long enough"})).unwrap();
+        assert_eq!(st["access"]["state"], "granted");
+        // The check time is kept with the token, for the offline days.
+        let kept = turaword_account::Vault::get(vault.as_ref(), "http://127.0.0.1:8787").unwrap().unwrap();
+        assert!(kept.last_verified.is_some() && kept.email.as_deref() == Some("bob@example.com"));
+        let st = s.run("account.signOut", &json!({})).unwrap();
+        assert_eq!(st["access"]["reasonKind"], "noSession");
+    }
+
+    #[test]
+    fn offline_a_recent_check_keeps_the_app_open() {
+        let (_g, api, vault) = setup();
+        kept_session(&api, &vault, chrono::TimeDelta::days(2));
+        api.set_down(true);
+        let mut s = session();
+        let st = s.run("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["state"], "offline");
+        assert_eq!(st["access"]["daysLeft"], 5);
+        assert_eq!(st["access"]["email"], "ada@example.com");
+        assert_eq!(vault.len(), 1, "a session that can't be checked is kept");
+    }
+
+    #[test]
+    fn offline_after_seven_days_the_server_must_be_reached() {
+        let (_g, api, vault) = setup();
+        let mut s = session();
+        kept_session(&api, &vault, chrono::TimeDelta::days(8));
+        api.set_down(true);
+        let st = s.run("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["reasonKind"], "offlineTooLong");
+        // Back online, the same session works again and its time is renewed.
+        api.set_down(false);
+        account::recheck("http://127.0.0.1:8787");
+        assert_eq!(account::access("http://127.0.0.1:8787"), Some(turaword_account::Access::Granted));
+    }
+
+    #[test]
+    fn a_refusal_blocks_and_forgets_the_session() {
+        let (_g, api, vault) = setup();
+        kept_session(&api, &vault, chrono::TimeDelta::hours(1));
+        let mut s = session();
+        assert_eq!(s.run("account.status", &json!({})).unwrap()["access"]["state"], "granted");
+        api.set_apps("ada@example.com", &["turappt"]);
+        account::recheck("http://127.0.0.1:8787");
+        let st = s.run("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["reasonKind"], "noAccess");
+        assert_eq!(st["signedIn"], false);
+        assert!(vault.is_empty());
+        // Signing in again is refused too, and keeps nothing.
+        let e = s.run("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap_err();
+        assert!(e.to_string().contains("can't use TuraWord"), "{e}");
+        assert!(vault.is_empty());
+        // A disabled account.
+        api.set_apps("ada@example.com", &["turaword"]);
+        s.run("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+        api.set_disabled("ada@example.com", true);
+        account::recheck("http://127.0.0.1:8787");
+        assert_eq!(s.run("account.status", &json!({})).unwrap()["access"]["reasonKind"], "sessionEnded");
+        let e = s.run("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap_err();
+        assert!(e.to_string().contains("disabled"), "{e}");
     }
 
     #[test]

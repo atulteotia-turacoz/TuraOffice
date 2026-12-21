@@ -262,6 +262,14 @@ pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
         let _ = Text::new(tl!(n).to_string()).show(ui);
     }
     let Some(user) = turaword_engine::account::user(&server) else {
+        if app.sign_in.required {
+            // Open without a user only while working offline (the server can't say who it is now).
+            let email = turaword_engine::account::session_email(&server).unwrap_or_default();
+            let _ =
+                Text::new(crate::i18n::fmt(tl!("Working offline as {email}. Connect to the internet to manage your account."), &[("email", &email)]))
+                    .show(ui);
+            return;
+        }
         let _ = Text::new(label(
             "You are not signed in. TuraWord works fully without an account; signing in puts your account's name on comments and tracked changes.",
         ))

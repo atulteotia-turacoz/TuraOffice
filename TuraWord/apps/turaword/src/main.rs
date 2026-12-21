@@ -374,6 +374,17 @@ fn without_launch_args(args: Vec<String>) -> Vec<String> {
 /// template starts a new document instead ([`WordApp::open_from_platform`]), which has no path.
 fn open_non_unicode(app: &mut WordApp, path: &std::path::Path) {
     let name = path.to_string_lossy();
+    // Behind the sign-in screen it waits with its bytes; it then has no path of its own to save
+    // to, so its first Save asks where.
+    if app.sign_in_gate_closed() {
+        match turaword_engine::io::read_document(path) {
+            Ok(bytes) => app.open_when_signed_in(&name, Some(&turaword_engine::cmd::insert::base64_encode(&bytes))),
+            Err(e) => {
+                app.report_open_failure(&name, &e);
+            }
+        }
+        return;
+    }
     let opened = turaword_engine::io::read_document(path)
         .and_then(|bytes| app.open_from_platform(&name, Some(&turaword_engine::cmd::insert::base64_encode(&bytes))));
     match opened {
@@ -810,7 +821,10 @@ fn main() -> eframe::Result {
             prefs::load_user_dictionary(&mut session, &settings, path);
         }
         let spool = Spool::new(host.jobs_shared().clone());
-        let mut app = WordApp::new(session, services(spool.clone(), intake, nightly)).with_host(host).with_settings(settings.clone());
+        // The desktop app works only after sign-in (and 7 days offline after the last check): set
+        // here, in the binary, so no setting, variable or flag can turn it off.
+        let mut app =
+            WordApp::new(session, services(spool.clone(), intake, nightly)).with_host(host).with_settings(settings.clone()).require_sign_in();
         // Drawn by the processor (WARP, llvmpipe; #2221), animations that follow the system stop.
         if let Some(state) = &cc.wgpu_render_state {
             let info = state.adapter.get_info();
@@ -879,11 +893,10 @@ fn main() -> eframe::Result {
         if files.is_empty() && other_files.is_empty() && !sample && control.port.is_none() {
             app.start_screen();
         }
-        // A Word template named here starts a new document based on it (#3433).
+        // A Word template named here starts a new document based on it (#3433). They open once
+        // the sign-in screen lets the app open.
         for f in files {
-            if let Err(e) = app.open_from_platform(&f, None) {
-                app.report_open_failure(&f, &e);
-            }
+            app.open_when_signed_in(&f, None);
         }
         for f in other_files {
             open_non_unicode(&mut app, &f);

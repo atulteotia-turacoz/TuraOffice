@@ -1,7 +1,9 @@
 //! The session token in the operating system's keychain: the macOS Keychain, Windows Credential
-//! Manager or the Secret Service, through `keyring` as craft-suite-account uses it.
+//! Manager or the Secret Service, through `keyring` as craft-suite-account uses it. The entry holds
+//! the [`SessionRecord`] as JSON (the token, the account and the last check time); an entry written
+//! before that is the bare token and still reads, as a session never checked.
 
-use crate::{Token, Vault};
+use crate::{SessionRecord, Vault};
 
 /// The keychain service every TuraWord token is filed under; the account is the server address.
 pub const SERVICE: &str = "TuraWord account";
@@ -26,16 +28,16 @@ impl KeychainVault {
 }
 
 impl Vault for KeychainVault {
-    fn get(&self, server: &str) -> Result<Option<Token>, String> {
+    fn get(&self, server: &str) -> Result<Option<SessionRecord>, String> {
         match Self::entry(server)?.get_password() {
-            Ok(t) => Ok(Some(Token::new(t))),
+            Ok(t) => Ok(SessionRecord::decode(&zeroize::Zeroizing::new(t))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
 
-    fn put(&self, server: &str, token: &Token) -> Result<(), String> {
-        Self::entry(server)?.set_password(token.expose()).map_err(|e| e.to_string())
+    fn put(&self, server: &str, session: &SessionRecord) -> Result<(), String> {
+        Self::entry(server)?.set_password(&session.encode()).map_err(|e| e.to_string())
     }
 
     fn remove(&self, server: &str) -> Result<(), String> {

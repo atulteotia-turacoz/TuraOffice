@@ -81,6 +81,7 @@ mod save_types;
 mod screenshot;
 pub mod scroll;
 mod selection_pane;
+mod sign_in_gate;
 pub use scroll::ScrollSpeed;
 pub mod desktop_theme; // owed by ribbon batch 2 (S-L348)
 pub mod system_clipboard;
@@ -465,6 +466,8 @@ pub struct WordApp {
     pub(crate) packs_rt: language_packs::Runtime,
     /// The account as the window last saw it (`account_ui`).
     pub(crate) account_rt: account_ui::Runtime,
+    /// The desktop app's sign-in gate ([`sign_in_gate`]); off unless the host requires it.
+    pub(crate) sign_in: sign_in_gate::Gate,
     /// The control channel's requests and replies, once a host started it.
     pub(crate) control: Option<craft::automation::control::ControlChannel>,
     /// The last screenshot token handed out; tokens start at 1.

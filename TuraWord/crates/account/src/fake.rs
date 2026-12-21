@@ -89,8 +89,31 @@ impl FakeApi {
             is_admin,
             role: if is_admin { "admin" } else { "user" }.into(),
             apps: vec!["turaword".into(), "turappt".into()],
+            disabled: false,
         };
         s.users.push(FakeUser { user, password: password.to_string(), disabled: false });
+    }
+
+    /// Sets the apps the account with `email` may use (as an administrator does on the website).
+    pub fn set_apps(&self, email: &str, apps: &[&str]) {
+        let mut s = self.lock();
+        if let Some(u) = s.users.iter_mut().find(|u| u.user.email == email) {
+            u.user.apps = apps.iter().map(|a| a.to_string()).collect();
+        }
+    }
+
+    /// Disables (ending its sessions) or enables the account with `email`.
+    pub fn set_disabled(&self, email: &str, disabled: bool) {
+        let mut s = self.lock();
+        let Some(id) = s.users.iter_mut().find(|u| u.user.email == email).map(|u| {
+            u.disabled = disabled;
+            u.user.id
+        }) else {
+            return;
+        };
+        if disabled {
+            s.sessions.retain(|(_, uid)| *uid != id);
+        }
     }
 
     /// Makes the account with `email` an administrator.
@@ -172,6 +195,7 @@ impl Api for FakeApi {
             is_admin: false,
             role: "user".into(),
             apps: vec!["turaword".into(), "turappt".into()],
+            disabled: false,
         };
         s.users.push(FakeUser { user: user.clone(), password: password.to_string(), disabled: false });
         Ok(user)
@@ -183,7 +207,10 @@ impl Api for FakeApi {
         let mut s = self.lock();
         let found = s.users.iter().find(|u| u.user.email == email && u.password == password).ok_or(Error::WrongLogin)?;
         if found.disabled {
-            return Err(Error::Rejected("This account is disabled. Ask the account server's administrator.".into()));
+            return Err(Error::Disabled("This account is disabled. Ask the account server's administrator.".into()));
+        }
+        if !found.user.may_use(crate::APP_ID) {
+            return Err(Error::NoAccess("Your account can't use TuraWord. Ask an administrator for access.".into()));
         }
         let user = found.user.clone();
         s.next += 1;

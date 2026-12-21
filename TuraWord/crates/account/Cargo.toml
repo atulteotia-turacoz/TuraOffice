@@ -16,6 +16,8 @@ test-support = []
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The time the server last confirmed the session (the 7-day offline rule).
+chrono = { workspace = true }
 # Tokens are wiped from memory when dropped.
 zeroize = { workspace = true }
 

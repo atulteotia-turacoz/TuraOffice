@@ -297,3 +297,58 @@ pub(crate) fn open(app: &mut WordApp, _name: &str, params: &Value, parent: Optio
     form.prepare(app);
     Some(open_form_with(app, parent, form, DialogHooks { prepare: None, settle }))
 }
+
+/// The dialog the sign-in gate opens when the account server refuses the account while TuraWord
+/// is open (`accessLocked`, [`crate::sign_in_gate`]): why, and Save all and quit, which asks about
+/// every document with unsaved work (Save, Don't Save, Cancel) before quitting. Nothing is
+/// discarded unasked; Close leaves the documents open to read, with editing off.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct LockedForm {
+    /// The English reason.
+    pub reason: String,
+}
+
+impl WordForm for LockedForm {
+    fn key(&self) -> &'static str {
+        crate::sign_in_gate::LOCKED_DIALOG
+    }
+
+    fn title(&self) -> Label {
+        Label::from(tl!("You can't edit in TuraWord now"))
+    }
+
+    fn ok_label(&self) -> Option<Label> {
+        Some(Label::from(tl!("Save all and quit")))
+    }
+
+    fn cancel_label(&self) -> Option<Label> {
+        Some(Label::from(tl!("Close")))
+    }
+
+    fn commands(&self) -> Vec<(String, Value)> {
+        vec![("ui.quit".into(), json!({}))]
+    }
+
+    fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
+        Notice::new(Tone::Bad, tl!(&self.reason).to_string()).show(ui);
+        Text::new(Label::from(tl!(
+            "Your documents stay open so you can save them, but editing is off. Save all and quit asks about each document with unsaved changes."
+        )))
+        .show(ui);
+        false
+    }
+
+    fn prepare(&mut self, app: &WordApp) {
+        if let Some(reason) = &app.sign_in.locked {
+            self.reason.clone_from(reason);
+        }
+    }
+}
+
+/// Opens the dialog (name `accessLocked`).
+pub(crate) fn open_locked(app: &mut WordApp, parent: Option<DialogId>) -> Option<DialogId> {
+    let mut form = LockedForm::default();
+    form.prepare(app);
+    Some(super::host::open_form(app, parent, form))
+}

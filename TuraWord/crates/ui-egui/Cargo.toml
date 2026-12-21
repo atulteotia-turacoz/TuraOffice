@@ -33,6 +33,8 @@ egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"
 egui_extras = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The sign-in screen's password is wiped from memory when dropped.
+zeroize = { workspace = true }
 log = { workspace = true }
 web-time = { workspace = true }
 # Pictures pasted from the system clipboard arrive as pixels and are inserted as PNG (#45).

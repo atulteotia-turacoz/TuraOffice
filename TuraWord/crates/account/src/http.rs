@@ -80,6 +80,11 @@ impl HttpApi {
             401 if login => Err(Error::WrongLogin),
             401 => Err(Error::NotSignedIn),
             403 if v.get("code").and_then(Value::as_str) == Some("invalid_invite") => Err(Error::BadInvite),
+            403 if v.get("code").and_then(Value::as_str) == Some("no_app_access") => {
+                Err(Error::NoAccess(message().unwrap_or_else(|| crate::Blocked::NoAccess.message().into())))
+            }
+            // A sign-in refused with the right password: the account is disabled.
+            403 if login => Err(Error::Disabled(message().unwrap_or_else(|| crate::Blocked::Disabled.message().into()))),
             429 => Err(Error::RateLimited(message().unwrap_or_else(|| "Too many attempts. Wait a while and try again.".into()))),
             400 | 403 | 404 | 409 | 413 | 422 => Err(Error::Rejected(message().unwrap_or_else(|| "The account server refused the request.".into()))),
             _ => Err(Error::Server(message().unwrap_or_else(|| format!("The account server answered with status {status}.")))),
