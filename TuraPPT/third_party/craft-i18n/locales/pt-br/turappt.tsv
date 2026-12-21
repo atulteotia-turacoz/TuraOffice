@@ -1,0 +1,1176 @@
+# Português (Brasil) (pt-br) interface catalog for TuraPPT.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+# TuraPPT: printing straight to a printer.
+# TuraPPT: slide shows on two displays.
+# TuraPPT: the macOS menu bar.
+# TuraPPT: organization policy (admin control).
+	  Fixed date (empty = update automatically):	  Data fixa (vazio = atualizar automaticamente):
+	  Footer text:	  Texto do rodapé:
+	  Present  	  Apresentar  
+	 (not checked)	 (não verificado)
+	 — Edited	 — Editado
+	(no spelling suggestions)	(nenhuma sugestão de ortografia)
+	+ Add	+ Adicionar
+	+ New Comment	+ Novo comentário
+	+ Row	+ Linha
+	+ Series	+ Série
+	3-D	3D
+	3-D Format	Formato 3D
+	3-D Rotation	Rotação 3D
+	About TuraPPT	Sobre o TuraPPT
+	Accept	Aceitar
+	Accept Revision	Aceitar revisão
+	Accept\nAll	Aceitar\ntudo
+	Accessibility Checker	Verificador de acessibilidade
+	Account	Conta
+	Action	Ação
+	Action Buttons	Botões de ação
+	Action Settings	Configurações de ação
+	Action Settings…	Configurações de ação…
+	Add a title with a picture or some text to get layout ideas.	Adicione um título com uma imagem ou algum texto para obter ideias de layout.
+	Add Animation	Adicionar animação
+	Add Pictures…	Adicionar imagens…
+	Add Point	Adicionar ponto
+	Add Section	Adicionar seção
+	Add Shape	Adicionar forma
+	Add\nAnimation	Adicionar\nanimação
+	Address:	Endereço:
+	Adjust Shape	Ajustar forma
+	After	Depois
+	After:	Depois:
+	Album theme	Tema do álbum
+	Align Cell Text	Alinhar texto da célula
+	All caps	Todas em maiúsculas
+	ALL pictures black and white	TODAS as imagens em preto e branco
+	Alt Text	Texto alternativo
+	Alt text	Texto alternativo
+	Alt\nText	Texto\nalternativo
+	An open-source, clean-room project. Not affiliated with Microsoft.	Um projeto de código aberto, desenvolvido em sala limpa. Sem afiliação com a Microsoft.
+	Animation Painter (double-click to keep it on)	Pincel de animação (clique duas vezes para mantê-lo ativo)
+	Animation Styles	Estilos de animação
+	Animation\nPainter	Pincel de\nanimação
+	Animation\nPane	Painel de\nanimação
+	Animations	Animações
+	Applies to this presentation's theme colours.	Aplica-se às cores do tema desta apresentação.
+	Apply Animation	Aplicar animação
+	Apply Design Idea	Aplicar ideia de design
+	Apply only to this picture	Aplicar somente a esta imagem
+	Apply to All	Aplicar a todos
+	Apply To All	Aplicar a todos
+	Apply\nTo All	Aplicar\na todos
+	Artistic Effects	Efeitos artísticos
+	Artistic\nEffects	Efeitos\nartísticos
+	As:	Como:
+	Audio from File…	Áudio do arquivo…
+	AutoCorrect	AutoCorreção
+	AutoCorrect as you type	AutoCorreção ao digitar
+	AutoCorrect Options…	Opções de AutoCorreção…
+	Autofit	Ajuste automático
+	Automatic bulleted and numbered lists	Listas automáticas com marcadores e numeração
+	Available formats:	Formatos disponíveis:
+	Back	Voltar
+	Back (Esc)	Voltar (Esc)
+	Background\nStyles	Estilos de\nplano de fundo
+	Banded Columns	Colunas em tiras
+	Banded Rows	Linhas em tiras
+	Blank Presentation	Apresentação em branco
+	Body:	Corpo:
+	Bring\nForward	Trazer para\nfrente
+	Browse for Themes…	Procurar temas…
+	Bullets	Marcadores
+	Bullets and Numbering	Marcadores e numeração
+	Bullets and Numbering…	Marcadores e numeração…
+	Camera capture is not available yet	A captura pela câmera ainda não está disponível
+	Capitalize first letter of sentences	Primeira letra das frases em maiúscula
+	Capitalize names of days	Nomes dos dias em maiúscula
+	Caps	Maiúsculas
+	Captions under pictures	Legendas abaixo das imagens
+	Cell Margins	Margens da célula
+	Change Chart Type	Alterar tipo de gráfico
+	Change Colors	Alterar cores
+	Change File Type	Alterar tipo de arquivo
+	Change Layout	Alterar layout
+	Change Picture	Alterar imagem
+	Change Picture…	Alterar imagem…
+	Change Shape	Alterar forma
+	Change Spelling	Alterar ortografia
+	Change to:	Alterar para:
+	Change\nChart Type	Alterar tipo\nde gráfico
+	Character Spacing	Espaçamento entre caracteres
+	Chart	Gráfico
+	Chart cell	Célula do gráfico
+	Chart Data	Dados do gráfico
+	Chart Design	Design do gráfico
+	Chart Elements	Elementos do gráfico
+	Chart…	Gráfico…
+	Check for Updates…	Verificar atualizações…
+	Check\nAccessibility	Verificar\nacessibilidade
+	Choose a SmartArt Graphic	Escolher um elemento gráfico SmartArt
+	Choosing a presentation to reuse needs the desktop app	Escolher uma apresentação para reutilizar requer o aplicativo para computador
+	Choosing a sound file needs the desktop app	Escolher um arquivo de som requer o aplicativo para computador
+	Clear All Formatting	Limpar toda a formatação
+	Click a colour in the picture to make it transparent	Clique em uma cor da imagem para torná-la transparente
+	Click a symbol to insert it at the insertion point.	Clique em um símbolo para inseri-lo no ponto de inserção.
+	Click the slide to take the colour under the pointer	Clique no slide para capturar a cor sob o ponteiro
+	Click to add notes	Clique para adicionar anotações
+	Click to add text	Clique para adicionar texto
+	Click to change this one; Shift-click to change all	Clique para alterar este; Shift+clique para alterar todos
+	Close Path	Fechar caminho
+	Close\nMaster View	Fechar\nexibição mestre
+	Collapse the Ribbon	Recolher a faixa de opções
+	Columns…	Colunas…
+	Command Palette	Paleta de comandos
+	Community Links	Links da comunidade
+	Compare this presentation with a revised copy from Review › Compare.	Compare esta apresentação com uma cópia revisada em Revisão › Comparar.
+	Compare…	Comparar…
+	Compress	Compactar
+	Compress Pictures	Compactar imagens
+	Compression options	Opções de compactação
+	Connect Shapes	Conectar formas
+	Convert to Shapes	Converter em formas
+	Convert to SmartArt	Converter em SmartArt
+	Convert to Text	Converter em texto
+	Copy path	Copiar caminho
+	Correct accidental use of cAPS LOCK key	Corrigir o uso acidental da tecla cAPS LOCK
+	Correct TWo INitial CApitals	Corrigir DUas INiciais MAiúsculas
+	Corrections	Correções
+	Create a PDF Document	Criar um documento PDF
+	Create Handouts	Criar folhetos
+	Create New Theme Colors	Criar novas cores de tema
+	Create New Theme Fonts	Criar novas fontes de tema
+	Crop to Shape	Cortar para a forma
+	Custom character:	Caractere personalizado:
+	Custom Show 1	Apresentação personalizada 1
+	Custom Shows	Apresentações personalizadas
+	Custom Slide Show	Apresentação de slides personalizada
+	Custom\nShow	Apresentação\npersonalizada
+	Customize Colors…	Personalizar cores…
+	Customize Fonts…	Personalizar fontes…
+	Customize Quick Access Toolbar	Personalizar barra de ferramentas de acesso rápido
+	Dark appearance	Aparência escura
+	Dark Mode	Modo escuro
+	Dark\nMode	Modo\nescuro
+	Dash	Traço
+	Date & Time	Data e hora
+	Date &\nTime	Data e\nhora
+	Date and time	Data e hora
+	TuraPPT has no accounts: there is nothing to sign in to, and your presentations stay on your device.	O TuraPPT não usa contas: não há nada em que entrar, e suas apresentações ficam no seu dispositivo.
+	TuraPPT prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	O TuraPPT imprime por meio de um PDF: ele é baixado, pronto para imprimir no navegador ou no visualizador de PDF.
+	TuraPPT prints through a PDF: it opens in your PDF viewer, where you choose the printer.	O TuraPPT imprime por meio de um PDF: ele abre no seu visualizador de PDF, onde você escolhe a impressora.
+	Decrease List Level	Diminuir nível da lista
+	Decrease {label}	Diminuir {label}
+	Default tab stops (in):	Paradas de tabulação padrão (pol):
+	Delay	Atraso
+	Delay:	Atraso:
+	Delete Columns	Excluir colunas
+	Delete Comment	Excluir comentário
+	Delete cropped areas of pictures	Excluir áreas cortadas das imagens
+	Delete Guide	Excluir guia
+	Delete Layout	Excluir layout
+	Delete Point	Excluir ponto
+	Delete Repeated Word	Excluir palavra repetida
+	Delete Rows	Excluir linhas
+	Delete Segment	Excluir segmento
+	Delete Slide	Excluir slide
+	Delete Table	Excluir tabela
+	Delete Text	Excluir texto
+	Demote	Rebaixar
+	Design	Design
+	Design\nIdeas	Ideias de\ndesign
+	Display drawing guides on screen	Exibir guias de desenho na tela
+	Display grid on screen	Exibir grade na tela
+	Distribute Columns	Distribuir colunas
+	Distribute Horizontally	Distribuir horizontalmente
+	Distribute Rows	Distribuir linhas
+	Distribute Vertically	Distribuir verticalmente
+	Distributed	Distribuído
+	Do not check spelling or grammar	Não verificar ortografia nem gramática
+	Don't show on title slide	Não mostrar no slide de título
+	Double	Duplo
+	Draw Table	Desenhar tabela
+	Duplicate Selected Slides	Duplicar slides selecionados
+	Duplicate Slide	Duplicar slide
+	Duration:	Duração:
+	e.g. 1-3, 5	ex.: 1-3, 5
+	Edit Alt Text…	Editar texto alternativo…
+	Edit Data	Editar dados
+	Edit Photo Album…	Editar álbum de fotos…
+	Edit Points	Editar pontos
+	Edit SmartArt Text	Editar texto do SmartArt
+	Edit Text	Editar texto
+	Edit the data: first row = series names, first column = categories.	Edite os dados: primeira linha = nomes das séries, primeira coluna = categorias.
+	Edit\nData	Editar\ndados
+	Edit\nShape	Editar\nforma
+	Effect Options	Opções de efeito
+	Effect\nOptions	Opções de\nefeito
+	Email address:	Endereço de email:
+	End Review	Encerrar revisão
+	End Show	Encerrar apresentação
+	End trim (s):	Corte final (s):
+	End\nReview	Encerrar\nrevisão
+	Equation	Equação
+	Exit Edit Points	Sair de Editar pontos
+	Export the presentation as:	Exportar a apresentação como:
+	Fade in (s):	Entrada gradual (s):
+	Fade out (s):	Saída gradual (s):
+	Find what:	Localizar:
+	Find whole words only	Localizar apenas palavras inteiras
+	First Column	Primeira coluna
+	First line	Primeira linha
+	Fit slide to current window	Ajustar slide à janela atual
+	Fit to Window	Ajustar à janela
+	Fit to\nWindow	Ajustar à\njanela
+	Follow Path	Seguir caminho
+	Font Color	Cor da fonte
+	Font name	Nome da fonte
+	Font…	Fonte…
+	Footer	Rodapé
+	Footers	Rodapés
+	For rectangles and rounded rectangles	Para retângulos e retângulos arredondados
+	Format Background	Formatar plano de fundo
+	Format Background…	Formatar plano de fundo…
+	Format Painter (double-click to keep it on)	Pincel de formatação (clique duas vezes para mantê-lo ativo)
+	Format Shape…	Formatar forma…
+	Format\nBackground	Formatar\nplano de fundo
+	Format\nPane	Painel de\nformatação
+	Frame shape	Forma da moldura
+	Frame Slides	Emoldurar slides
+	Freeform	Forma livre
+	From slide:	Do slide:
+	From the top-left corner of the slide	A partir do canto superior esquerdo do slide
+	From\nBeginning	Do\ninício
+	From\nCurrent Slide	Do slide\natual
+	Go to	Ir para
+	Gradient bar	Barra de gradiente
+	Gradient stops	Paradas de gradiente
+	Gradient…	Gradiente…
+	Grid Options	Opções de grade
+	Grid Options…	Opções de grade…
+	Grid\nOptions	Opções de\ngrade
+	Gridlines	Linhas de grade
+	Group Objects	Agrupar objetos
+	Handout Master	Folheto mestre
+	Handout Placeholders	Espaços reservados do folheto
+	Handout\nMaster	Folheto\nmestre
+	Hanging	Deslocamento
+	Header &\nFooter	Cabeçalho e\nrodapé
+	Header and Footer	Cabeçalho e rodapé
+	Header and Footer…	Cabeçalho e rodapé…
+	Header Row	Linha de cabeçalho
+	Heading and body fonts for this presentation.	Fontes de título e de corpo desta apresentação.
+	Heading:	Título:
+	Heavy	Grosso
+	Height ({abbr}):	Altura ({abbr}):
+	Hide background graphics	Ocultar gráficos de plano de fundo
+	Hide Background Graphics	Ocultar gráficos de plano de fundo
+	Hide During Show	Ocultar durante a apresentação
+	Hide Slide	Ocultar slide
+	Hide\nSlide	Ocultar\nslide
+	Highlight click	Realçar clique
+	How would you describe this object and its context to someone who is blind or has low vision?	Como você descreveria este objeto e seu contexto para alguém cego ou com baixa visão?
+	Icons	Ícones
+	Include hidden slides	Incluir slides ocultos
+	Increase List Level	Aumentar nível da lista
+	Increase {label}	Aumentar {label}
+	Indentation	Recuo
+	Ink to Math (coming soon)	Tinta em matemática (em breve)
+	Ink to Shape	Tinta em forma
+	Ink to Shape: turn drawn lines, rectangles, ovals and triangles into shapes	Tinta em forma: transforma linhas, retângulos, ovais e triângulos desenhados em formas
+	Ink to Text (coming soon)	Tinta em texto (em breve)
+	Ink to\nMath	Tinta em\nmatemática
+	Ink to\nShape	Tinta em\nforma
+	Ink to\nText	Tinta em\ntexto
+	Insert Above	Inserir acima
+	Insert Below	Inserir abaixo
+	Insert Hyperlink	Inserir hiperlink
+	Insert Layout	Inserir layout
+	Insert Left	Inserir à esquerda
+	Insert Picture	Inserir imagem
+	Insert picture from file…	Inserir imagem do arquivo…
+	Insert Picture in SmartArt	Inserir imagem no SmartArt
+	Insert Picture in SmartArt…	Inserir imagem no SmartArt…
+	Insert Placeholder	Inserir espaço reservado
+	Insert Right	Inserir à direita
+	Insert Synonym	Inserir sinônimo
+	Insert Table	Inserir tabela
+	Insert Table…	Inserir tabela…
+	Insert\nAbove	Inserir\nacima
+	Insert\nBelow	Inserir\nabaixo
+	Insert\nLayout	Inserir\nlayout
+	Insert\nLeft	Inserir à\nesquerda
+	Insert\nPlaceholder	Inserir espaço\nreservado
+	Insert\nRight	Inserir à\ndireita
+	Insert…	Inserir…
+	Interface language:	Idioma da interface:
+	Interface size	Tamanho da interface
+	Join our community on Discord	Participe da nossa comunidade no Discord
+	Join the ArtCraft community on Discord	Participe da comunidade ArtCraft no Discord
+	Justify low	Justificar abaixo
+	Keep source formatting	Manter formatação original
+	Keeps the layout, fonts and pictures	Mantém o layout, as fontes e as imagens
+	Language for All Text	Idioma para todo o texto
+	Last Column	Última coluna
+	Layout Placeholders	Espaços reservados do layout
+	Learn\nMore	Saiba\nmais
+	Leave the slide background out: only what is on the slide is drawn	Omitir o plano de fundo do slide: somente o conteúdo do slide é desenhado
+	Less Brightness	Menos brilho
+	Less Contrast	Menos contraste
+	Light/Dark appearance	Aparência clara/escura
+	Line Spacing	Espaçamento entre linhas
+	Line Spacing Options…	Opções de espaçamento entre linhas…
+	Lock aspect ratio	Bloquear proporção
+	Loop continuously until 'Esc'	Repetir continuamente até 'Esc'
+	Loop forever	Repetir indefinidamente
+	Loop until Stopped	Repetir até parar
+	Margins (pt)	Margens (pt)
+	Mark as decorative	Marcar como decorativo
+	Match case	Diferenciar maiúsculas e minúsculas
+	Maximize content (else ensure fit)	Maximizar conteúdo (senão, garantir ajuste)
+	Measurement units:	Unidades de medida:
+	Media position	Posição da mídia
+	Merge Shapes	Mesclar formas
+	Merge\nCells	Mesclar\ncélulas
+	Merge\nShapes	Mesclar\nformas
+	MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors · TuraPPT changes © 2026 Turacoz	MIT OR Apache-2.0 · © 2026 ArtCraft Team e colaboradores do DeckCraft · Alterações do TuraPPT © 2026 Turacoz
+	Month names and AM/PM are listed for English. Other languages list the numeric date and 24-hour time.	Os nomes dos meses e AM/PM são listados em inglês. Outros idiomas mostram a data numérica e o horário de 24 horas.
+	More Brightness	Mais brilho
+	More Colors… #	Mais cores… #
+	More Columns…	Mais colunas…
+	More Contrast	Mais contraste
+	More presentations	Mais apresentações
+	More templates	Mais modelos
+	More themes	Mais temas
+	Move Guide	Mover guia
+	Move Handle	Mover alça
+	Move Point	Mover ponto
+	Move Section	Mover seção
+	Move Section Down	Mover seção para baixo
+	Move Section Up	Mover seção para cima
+	Move Slide	Mover slide
+	New Comment	Novo comentário
+	New Photo Album…	Novo álbum de fotos…
+	New show name:	Nome da nova apresentação:
+	New Slide	Novo slide
+	New Slide (⇧⌘N)	Novo slide (⇧⌘N)
+	New Text Box	Nova caixa de texto
+	New\nComment	Novo\ncomentário
+	New\nSlide	Novo\nslide
+	New\nWindow	Nova\njanela
+	No accessibility issues found. People with disabilities should not have difficulty reading this document.	Nenhum problema de acessibilidade encontrado. Pessoas com deficiência não devem ter dificuldade para ler este documento.
+	No comments.	Nenhum comentário.
+	No contributor data was built into this copy.	Nenhum dado de colaboradores foi incluído nesta cópia.
+	No differences left.	Não há mais diferenças.
+	No Glow	Sem brilho
+	No icons match.	Nenhum ícone corresponde.
+	No model credits were built into this copy.	Nenhum crédito de modelo foi incluído nesta cópia.
+	No notes.	Nenhuma anotação.
+	No pictures yet	Nenhuma imagem ainda
+	No presentation is open.	Nenhuma apresentação está aberta.
+	Not a copy of this presentation: slides are matched by position.	Não é uma cópia desta apresentação: os slides são correspondidos pela posição.
+	Not saved yet	Ainda não salvo
+	Notes	Anotações
+	Notes Master	Anotações mestras
+	Notes Page	Página de anotações
+	Notes Placeholders	Espaços reservados das anotações
+	Notes\nMaster	Anotações\nmestras
+	Nothing to print: every slide in the range is hidden.	Nada para imprimir: todos os slides do intervalo estão ocultos.
+	Nudge	Mover levemente
+	Number of columns:	Número de colunas:
+	Number of rows:	Número de linhas:
+	Number:	Número:
+	Numbering	Numeração
+	On Click of… (none)	Ao clicar em… (nenhum)
+	On Mouse Click	Ao clicar com o mouse
+	Open a presentation from a folder (Ctrl+O)	Abrir uma apresentação de uma pasta (Ctrl+O)
+	Open another window on this presentation	Abrir outra janela desta apresentação
+	Open Dialog	Abrir caixa de diálogo
+	Open file location	Abrir local do arquivo
+	Open Path	Abrir caminho
+	Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.	Código aberto sob MIT OR Apache-2.0. Sem afiliação com a Microsoft.
+	Opens on any device with a PDF viewer	Abre em qualquer dispositivo com um visualizador de PDF
+	Order Objects	Ordenar objetos
+	Ordinals (1st) with superscript	Ordinais (1º) com sobrescrito
+	Other Sound…	Outro som…
+	Outline View	Exibição de tópicos
+	Page Setup…	Configurar página…
+	Paper size	Tamanho do papel
+	Paragraph…	Parágrafo…
+	Paste (⌘V)	Colar (⌘V)
+	Paste and Match Formatting	Colar e corresponder formatação
+	Paste Formatting	Colar formatação
+	Paste or type an outline. Unindented lines become slide titles; tab-indented lines become bullets.	Cole ou digite uma estrutura de tópicos. Linhas sem recuo viram títulos de slide; linhas com recuo de tabulação viram marcadores.
+	Paste Special…	Colar especial…
+	Pause animated GIF	Pausar GIF animado
+	Percent:	Porcentagem:
+	Photo Album	Álbum de fotos
+	Photo Album options	Opções do álbum de fotos
+	Photo Album…	Álbum de fotos…
+	Photo\nAlbum	Álbum de\nfotos
+	Pick a design for this slide. Ideas are generated on your device.	Escolha um design para este slide. As ideias são geradas no seu dispositivo.
+	Pick a graphic; type one item per line.	Escolha um elemento gráfico; digite um item por linha.
+	Picture	Imagem
+	Picture Border	Borda da imagem
+	Picture Format	Formato da imagem
+	Picture from File…	Imagem do arquivo…
+	Picture layout	Layout da imagem
+	Picture source	Origem da imagem
+	Picture Styles	Estilos de imagem
+	Pictures	Imagens
+	Pictures in album	Imagens no álbum
+	Play Across Slides	Reproduzir em todos os slides
+	Play animated GIF	Reproduzir GIF animado
+	Play from\nCurrent Slide	Reproduzir do\nslide atual
+	Play from\nStart	Reproduzir\ndo início
+	Play Full Screen	Reproduzir em tela cheia
+	Play Narrations	Reproduzir narrações
+	Play this slide's animations on the canvas	Reproduzir as animações deste slide na área de edição
+	Playback	Reprodução
+	Point Type	Tipo de ponto
+	Position and Size	Posição e tamanho
+	Position Objects	Posicionar objetos
+	Post	Publicar
+	Poster Frame	Quadro de capa
+	Presentations	Apresentações
+	Presentations and slide shows, rebuilt from scratch in pure Rust.	Apresentações e apresentações de slides, recriadas do zero em Rust puro.
+	Presentations you open show up here. Use Open to browse for one.	As apresentações que você abrir aparecem aqui. Use Abrir para procurar uma.
+	Presenter View	Modo do apresentador
+	Presenter\nView	Modo do\napresentador
+	Preset gradients	Gradientes predefinidos
+	Preview Animations	Visualizar animações
+	Print Hidden Slides	Imprimir slides ocultos
+	Print layout	Layout de impressão
+	Print layout:	Layout de impressão:
+	Print range	Intervalo de impressão
+	Print them for your audience	Imprima-os para o seu público
+	Product Information	Informações do produto
+	Program:	Programa:
+	Promote	Promover
+	Put a picture in the selected node's picture placeholder	Colocar uma imagem no espaço reservado de imagem do nó selecionado
+	Quick Access Toolbar	Barra de ferramentas de acesso rápido
+	Quick Styles	Estilos rápidos
+	Quick\nStyles	Estilos\nrápidos
+	Reading View	Modo de leitura
+	Recolor	Recolorir
+	Record	Gravar
+	Recording narration needs audio capture (coming soon)	Gravar narração requer captura de áudio (em breve)
+	Recover Unsaved Presentations	Recuperar apresentações não salvas
+	Reflection	Reflexo
+	Regroup	Reagrupar
+	Rehearse\nTimings	Testar\nintervalos
+	Reject	Rejeitar
+	Remove All Animations	Remover todas as animações
+	Remove All Sections	Remover todas as seções
+	Remove Animation	Remover animação
+	Remove bullets and numbering	Remover marcadores e numeração
+	Remove from Quick Access Toolbar	Remover da barra de ferramentas de acesso rápido
+	Remove from Recent	Remover dos recentes
+	Remove Section	Remover seção
+	Remove Section & Slides	Remover seção e slides
+	Remove Shape	Remover forma
+	Remove stop	Remover parada
+	Remove the picture style	Remover o estilo da imagem
+	Remove\nBackground	Remover\nplano de fundo
+	Rename Layout	Renomear layout
+	Rename Section	Renomear seção
+	Rename Section…	Renomear seção…
+	Rename Slide	Renomear slide
+	Reopen	Reabrir
+	Reorder Animation	Reordenar animação
+	Reorder Objects	Reordenar objetos
+	Repeated word	Palavra repetida
+	Replace All	Substituir tudo
+	Replace Font	Substituir fonte
+	Replace Fonts	Substituir fontes
+	Replace Fonts…	Substituir fontes…
+	Replace fractions (1/2) with fraction characters (½)	Substituir frações (1/2) por caracteres de fração (½)
+	Replace straight quotes with smart quotes	Substituir aspas retas por aspas inteligentes
+	Replace text as you type	Substituir texto ao digitar
+	Replace with:	Substituir por:
+	Replace…	Substituir…
+	Reply…	Responder…
+	Rescan Installed Fonts	Verificar novamente as fontes instaladas
+	Reset 3-D	Redefinir 3D
+	Reset Background	Redefinir plano de fundo
+	Reset Effects	Redefinir efeitos
+	Reset Picture	Redefinir imagem
+	Reset Slide	Redefinir slide
+	Reset Slide Background	Redefinir plano de fundo do slide
+	Reset Style	Redefinir estilo
+	Reset to Defaults	Restaurar padrões
+	Resolve	Resolver
+	Resolve Thread	Resolver conversa
+	Reuse Slides	Reutilizar slides
+	Reuse Slides…	Reutilizar slides…
+	Rewind after Playing	Retroceder após reproduzir
+	Ribbon Tab	Guia da faixa de opções
+	Right-click any ribbon button to add it.	Clique com o botão direito em qualquer botão da faixa de opções para adicioná-lo.
+	Right-to-Left Text Direction	Direção do texto da direita para a esquerda
+	Rotate Left	Girar para a esquerda
+	Rotate Left 90°	Girar 90° para a esquerda
+	Rotate Right	Girar para a direita
+	Rotate Right 90°	Girar 90° para a direita
+	Rotate with shape	Girar com a forma
+	Save as type	Salvar como tipo
+	Scheme name	Nome do esquema
+	Screenshot	Captura de tela
+	Screenshot (not available yet)	Captura de tela (ainda não disponível)
+	ScreenTip:	Dica de tela:
+	Scroll ribbon left	Rolar faixa de opções para a esquerda
+	Scroll ribbon right	Rolar faixa de opções para a direita
+	Search commands (⇧⌘P)	Pesquisar comandos (⇧⌘P)
+	Search commands…	Pesquisar comandos…
+	Search for a file	Pesquisar um arquivo
+	Search for a word	Pesquisar uma palavra
+	Search for themes and templates	Pesquisar temas e modelos
+	Search icons	Pesquisar ícones
+	Seconds per slide:	Segundos por slide:
+	Section	Seção
+	Segment Type	Tipo de segmento
+	Select a chart first.	Selecione um gráfico primeiro.
+	Select a shape to format it.	Selecione uma forma para formatá-la.
+	Select a SmartArt graphic to edit its text.	Selecione um elemento gráfico SmartArt para editar o texto.
+	Select a word on the slide, or type one above.	Selecione uma palavra no slide ou digite uma acima.
+	Select an object on the slide and add an animation from the Animations tab.	Selecione um objeto no slide e adicione uma animação na guia Animações.
+	Select None	Desmarcar tudo
+	Selection Pane…	Painel de seleção…
+	Selection\nPane	Painel de\nseleção
+	Send\nBackward	Enviar para\ntrás
+	Set as Default Shape	Definir como forma padrão
+	Set Text	Definir texto
+	Set Transparent Color	Definir cor transparente
+	Set Up Slide Show	Configurar apresentação de slides
+	Set Up Slide Show…	Configurar apresentação de slides…
+	Set Up\nSlide Show	Configurar\napresentação
+	Set Zoom	Definir zoom
+	Several slides on each page of a PDF	Vários slides em cada página de um PDF
+	Shading	Sombreamento
+	Shape Fill	Preenchimento da forma
+	Shape Format	Formato da forma
+	Shape Outline	Contorno da forma
+	Shape\nStyles	Estilos de\nforma
+	Show Media Controls	Mostrar controles de mídia
+	Show smart guides	Mostrar guias inteligentes
+	Show type	Tipo de apresentação
+	Show without animation	Apresentar sem animação
+	Show without narration	Apresentar sem narração
+	Show/Hide	Mostrar/ocultar
+	Show\nComments	Mostrar\ncomentários
+	Single	Simples
+	Size (% of text):	Tamanho (% do texto):
+	Size and Position	Tamanho e posição
+	Size and Position…	Tamanho e posição…
+	Slide Master	Slide mestre
+	Slide number	Número do slide
+	Slide Number	Número do slide
+	Slide Show	Apresentação de slides
+	Slide Size	Tamanho do slide
+	Slide Sorter	Classificação de slides
+	Slide {n} of {total}	Slide {n} de {total}
+	Slide\nMaster	Slide\nmestre
+	Slide\nNumber	Número\ndo slide
+	Slide\nSize	Tamanho\ndo slide
+	Slides	Slides
+	Slides (e.g. 1,3,5):	Slides (ex.: 1,3,5):
+	Slides from Outline	Slides a partir de tópicos
+	Slides from Outline…	Slides a partir de tópicos…
+	Slides per page	Slides por página
+	Slides sized for:	Tamanho dos slides para:
+	Slides:	Slides:
+	Small caps	Versalete
+	SmartArt Design	Design do SmartArt
+	SmartArt items	Itens do SmartArt
+	SmartArt Styles	Estilos de SmartArt
+	SmartArt text	Texto do SmartArt
+	Smooth Corners	Cantos suaves
+	Snap	Ajustar
+	Snap objects to grid	Ajustar objetos à grade
+	Snap objects to other objects	Ajustar objetos a outros objetos
+	Soft Edges	Bordas suaves
+	Spacing (in):	Espaçamento (pol):
+	Spacing (pt):	Espaçamento (pt):
+	Spelling is checked for languages marked (dictionary).	A ortografia é verificada nos idiomas marcados com (dicionário).
+	Split Cells	Dividir células
+	Split\nCells	Dividir\ncélulas
+	Standard Colors	Cores padrão
+	Start Automatically	Iniciar automaticamente
+	Start time (s):	Tempo inicial (s):
+	System language	Idioma do sistema
+	Tab stop position (in):	Posição da parada de tabulação (pol):
+	Tab stops:	Paradas de tabulação:
+	Table Design	Design da tabela
+	Table Eraser	Borracha de tabela
+	Table Style Options	Opções de estilo de tabela
+	Table Styles	Estilos de tabela
+	Table…	Tabela…
+	Tabs…	Tabulações…
+	Task Pane	Painel de tarefas
+	Text Box	Caixa de texto
+	Text Box Margins	Margens da caixa de texto
+	Text box:	Caixa de texto:
+	Text Direction	Direção do texto
+	Text Effects	Efeitos de texto
+	Text Fill	Preenchimento do texto
+	Text Highlight Color	Cor de realce do texto
+	Text Outline	Contorno do texto
+	Text ruler	Régua de texto
+	Text Shadow	Sombra do texto
+	Text Transform	Transformação do texto
+	Text Transparency	Transparência do texto
+	Text\nBox	Caixa de\ntexto
+	Text\nPane	Painel de\ntexto
+	The presentation keeps its own file	A apresentação mantém seu próprio arquivo
+	The spelling check is complete. No issues found.	A verificação ortográfica foi concluída. Nenhum problema encontrado.
+	Theme Colors	Cores do tema
+	Themes	Temas
+	Themes (whole presentation)	Temas (toda a apresentação)
+	This presentation has no custom shows (Slide Show ▸ Custom Slide Show).	Esta apresentação não tem apresentações personalizadas (Apresentação de slides ▸ Apresentação de slides personalizada).
+	Three a page leaves lines for notes	Três por página deixa linhas para anotações
+	Tile picture as texture	Colocar imagem lado a lado como textura
+	Timing	Intervalo
+	To slide:	Até o slide:
+	Total Row	Linha de total
+	Transition	Transição
+	Transitions	Transições
+	Translation needs a language model (not bundled)	A tradução requer um modelo de linguagem (não incluído)
+	Transparent background	Plano de fundo transparente
+	Trigger	Disparador
+	Trim	Cortar
+	Trim Media	Cortar mídia
+	Type an equation in linear form (e.g. a^2+b^2=c^2, x=(-b±√(b^2-4ac))/2a).	Digite uma equação em formato linear (ex.: a^2+b^2=c^2, x=(-b±√(b^2-4ac))/2a).
+	Type and organise the diagram's text	Digite e organize o texto do diagrama
+	Type Text	Digitar texto
+	Type your text here	Digite seu texto aqui
+	Update automatically	Atualizar automaticamente
+	Use Timings	Usar intervalos
+	Use timings, if present	Usar intervalos, se houver
+	User Information	Informações do usuário
+	Variants	Variantes
+	Vertical alignment	Alinhamento vertical
+	Video from File…	Vídeo do arquivo…
+	Volume	Volume
+	Wavy	Ondulado
+	Widescreen (16:9)	Widescreen (16:9)
+	Width (pixels):	Largura (pixels):
+	Width ({abbr}):	Largura ({abbr}):
+	Width: 	Largura: 
+	Window title bar	Barra de título da janela
+	With	Com
+	With:	Com:
+	Wrap text in shape	Quebrar texto na forma
+	Wrap Text in Shape	Quebrar texto na forma
+	Your name (comments):	Seu nome (comentários):
+	Zoom level	Nível de zoom
+	Zoom to	Zoom para
+	{label} value	Valor de {label}
+	{name} options	Opções de {name}
+	Open as PDF to Print	Abrir como PDF para imprimir
+	Sides	Lados
+	Collation	Agrupamento
+	Collated	Agrupadas
+	Uncollated	Desagrupadas
+	Printer Default	Padrão da impressora
+	Print One Sided	Imprimir em um lado
+	Print on Both Sides (Flip on Long Edge)	Imprimir nos dois lados (virar na borda longa)
+	Print on Both Sides (Flip on Short Edge)	Imprimir nos dois lados (virar na borda curta)
+	Sends the pages straight to the printer.	Envia as páginas diretamente para a impressora.
+	Opens the pages as a PDF in your PDF viewer, where you choose the printer.	Abre as páginas como PDF no seu visualizador de PDF, onde você escolhe a impressora.
+@plural	{n} page sent to {printer}|{n} pages sent to {printer}	{n} página enviada para {printer}|{n} páginas enviadas para {printer}
+	Swap Displays	Trocar telas
+	Slide show monitor	Monitor da apresentação de slides
+	Action…	Ação…
+	Align Bottom	Alinhar embaixo
+	Align Center	Centralizar
+	Align Middle	Alinhar ao meio
+	Align Top	Alinhar em cima
+	Alt Text…	Texto alternativo…
+	Animation Painter	Pincel de animação
+	Animation Pane	Painel de animação
+	Apply Transition to All Slides	Aplicar transição a todos os slides
+	Capitalize Each Word	Maiúscula Em Cada Palavra
+	Check Accessibility	Verificar acessibilidade
+	Close Master View	Fechar exibição mestre
+	Custom Slide Show…	Apresentação de slides personalizada…
+	Date & Time…	Data e hora…
+	Designer	Designer
+	Equation…	Equação…
+	Font Style	Estilo da fonte
+	Format Painter	Pincel de formatação
+	Format Pane	Painel de formatação
+	Fragment	Fragmentar
+	Hyperlink…	Hiperlink…
+	Keep Mouse Cursor Visible	Manter o ponteiro do mouse visível
+	Language…	Idioma…
+	Master	Mestre
+	New Presentation	Nova apresentação
+	New from Template…	Novo a partir de modelo…
+	Next Comment	Próximo comentário
+	Next Window	Próxima janela
+	No Recent Files	Nenhum arquivo recente
+	Play from Current Slide	Reproduzir do slide atual
+	Play from Start	Reproduzir do início
+	Previous Comment	Comentário anterior
+	Properties…	Propriedades…
+	Reduce File Size	Reduzir tamanho do arquivo
+	Rehearse Timings	Testar intervalos
+	Reset Quick Access Toolbar	Redefinir barra de ferramentas de acesso rápido
+	Rotate or Flip	Girar ou inverter
+	Search Commands	Pesquisar comandos
+	Selection Pane	Painel de seleção
+	Sentence case.	Primeira letra da frase em maiúscula.
+	Shape…	Forma…
+	Slide Background…	Plano de fundo do slide…
+	Slide Size…	Tamanho do slide…
+	Diagram…	Diagrama…
+	Spelling…	Ortografia…
+	Symbol…	Símbolo…
+	Theme Colors…	Cores do tema…
+	Theme Fonts…	Fontes do tema…
+	Thesaurus	Dicionário de sinônimos
+	Thesaurus…	Dicionário de sinônimos…
+	Decorative Text	Texto decorativo
+	Zoom…	Zoom…
+	tOGGLE cASE	iNVERTER mAIÚSCULAS
+	This command is turned off by {owner}.	Este comando foi desativado por {owner}.
+	Set by {owner}	Definido por {owner}
+	your organization	sua organização
+	Organization templates	Modelos da organização
+	{organization} templates	Modelos de {organization}
+	Managed by {organization}	Gerenciado por {organization}
+	Organization Policy	Política da organização
+	Diagram	Diagrama
+	Decorative Text style {n}	Texto decorativo {n}
+	Administrator	Administrador
+	Superadmin	Superadministrador
+	none	nenhum
+	Signed out	Desconectado
+	Signed in as {name}	Conectado como {name}
+	Sign in	Entrar
+	Sign in to your TuraPPT account	Entre na sua conta do TuraPPT
+	Account settings…	Configurações da conta…
+	Sign out	Sair
+	Signed in	Conectado
+	Change password	Alterar senha
+	Invites and users	Convites e usuários
+	Create an invite	Criar um convite
+	Invites	Convites
+	Users	Usuários
+	Accounts aren't available in the browser.	As contas não estão disponíveis no navegador.
+	Fix the account server address in Preferences.	Corrija o endereço do servidor de contas nas Preferências.
+	You are not signed in. TuraPPT works fully without an account.	Você não está conectado. O TuraPPT funciona por completo sem uma conta.
+	New accounts on this server need an invite code from its administrator.	Novas contas neste servidor precisam de um código de convite do administrador.
+	This account server isn't accepting new accounts. Ask its administrator.	Este servidor de contas não está aceitando novas contas. Fale com o administrador.
+	Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.	Sair encerra esta sessão no servidor e a esquece neste computador. Suas apresentações permanecem como estão.
+	New accounts on this server may need an invite code. Make one for each person, or one for several, and send it to them.	Novas contas neste servidor podem precisar de um código de convite. Crie um para cada pessoa, ou um para várias, e envie a elas.
+	This code won't be shown again. Copy it now and send it to the person you're inviting.	Este código não será mostrado novamente. Copie-o agora e envie-o à pessoa que você está convidando.
+	Loading the invites…	Carregando os convites…
+	No invites yet.	Nenhum convite ainda.
+	Loading the users…	Carregando os usuários…
+	Account server: {server}	Servidor de contas: {server}
+	Waiting for the account server…	Aguardando o servidor de contas…
+	Create account	Criar conta
+	Account action	Ação da conta
+	Email	Email
+	Confirm password	Confirmar senha
+	Invite code	Código de convite
+	Creating account…	Criando conta…
+	Signing in…	Entrando…
+	Enter your password.	Digite sua senha.
+	Enter the invite code you were sent.	Digite o código de convite que você recebeu.
+	Role: {role}	Função: {role}
+	Apps: {apps}	Aplicativos: {apps}
+	Save name	Salvar nome
+	Current password	Senha atual
+	New password	Nova senha
+	Confirm new password	Confirmar nova senha
+	Invite created. Copy the code now: it won't be shown again.	Convite criado. Copie o código agora: ele não será mostrado novamente.
+	Invite revoked	Convite revogado
+	Account disabled and signed out	Conta desativada e desconectada
+	Account enabled	Conta ativada
+	Apps changed	Aplicativos alterados
+	Role changed	Função alterada
+	Used up	Esgotado
+	Expired	Expirado
+	Revoked	Revogado
+	Uses	Usos
+	Expires after (days)	Expira após (dias)
+	never	nunca
+	Who the invite is for	Para quem é o convite
+	Create invite	Criar convite
+	Uses must be a whole number from 1 to 1000.	Usos deve ser um número inteiro de 1 a 1000.
+	Expires after must be a whole number of days from 1 to 365, or empty.	Expira após deve ser um número inteiro de dias de 1 a 365, ou ficar vazio.
+	New invite code: {code}	Novo código de convite: {code}
+	Copy code	Copiar código
+	Invite code copied	Código de convite copiado
+	(no label)	(sem rótulo)
+	never expires	nunca expira
+	expires {date}	expira em {date}
+	Invite {id}: {label}, {uses} of {max} used, {expires}, {status}	Convite {id}: {label}, {uses} de {max} usados, {expires}, {status}
+	Revoke	Revogar
+	Refresh lists	Atualizar listas
+	disabled	desativada
+	active	ativa
+	{name} ({email}), {state}, since {date}	{name} ({email}), {state}, desde {date}
+	(you)	(você)
+	Role of {name}	Função de {name}
+	{app} for {name}	{app} para {name}
+	Disable	Desativar
+	Can't reach the account server. Check the address and your connection, and try again.	Não foi possível acessar o servidor de contas. Verifique o endereço e sua conexão e tente novamente.
+	The account server didn't answer in time. Try again later.	O servidor de contas não respondeu a tempo. Tente novamente mais tarde.
+	The email or password is wrong.	O email ou a senha estão incorretos.
+	The invite code isn't valid. Check it, or ask for a new one.	O código de convite não é válido. Verifique-o ou peça um novo.
+	Your account can't use TuraPPT. Ask an administrator.	Sua conta não pode usar o TuraPPT. Fale com um administrador.
+	You are not signed in, or the session has ended. Sign in again.	Você não está conectado ou a sessão terminou. Entre novamente.
+	Enter a valid email address.	Digite um endereço de email válido.
+	The password must be at least 8 characters.	A senha deve ter pelo menos 8 caracteres.
+	Enter a display name.	Digite um nome de exibição.
+	The display name is too long.	O nome de exibição é muito longo.
+	The server address must start with https://	O endereço do servidor deve começar com https://
+	Enter a server address like https://accounts.example.com	Digite um endereço de servidor como https://accounts.example.com
+	Use https:// for an account server on another computer; plain http:// is only for this computer.	Use https:// para um servidor de contas em outro computador; http:// simples é só para este computador.
+	Signed out on this computer. The account server couldn't be told, so the session there ends on its own.	Você saiu neste computador. Não foi possível avisar o servidor de contas, então a sessão lá terminará sozinha.
+	Your password is changed. Your other sessions are signed out.	Sua senha foi alterada. Suas outras sessões foram encerradas.
+	You are signed in for this session only: the keychain couldn't keep the sign-in.	Você está conectado somente nesta sessão: o chaveiro do sistema não conseguiu guardar o login.
+	Account server	Servidor de contas
+	https://, or http:// for this computer only. Empty: the server on this computer.	https://, ou http:// somente para este computador. Vazio: o servidor neste computador.
+	Delete Row	Excluir linha
+	Delete Series	Excluir série
+	Chart Layouts	Layouts de gráfico
+	Add Chart Element	Adicionar elemento de gráfico
+	Axes	Eixos
+	Axis Titles	Títulos dos eixos
+	Primary Horizontal	Horizontal primário
+	Primary Vertical	Vertical primário
+	Chart Title	Título do gráfico
+	Above Chart	Acima do gráfico
+	Data Labels	Rótulos de dados
+	Data Table	Tabela de dados
+	With Legend Keys	Com chaves de legenda
+	No Legend Keys	Sem chaves de legenda
+	Primary Major Horizontal	Horizontais principais primárias
+	Primary Minor Horizontal	Horizontais secundárias primárias
+	Legend	Legenda
+	Trendline	Linha de tendência
+	Exponential	Exponencial
+	Linear Forecast	Previsão linear
+	Moving Average	Média móvel
+	Chart Data Sheet	Planilha de dados do gráfico
+	Edit Chart Data Cell	Editar célula de dados do gráfico
+	Insert Chart Category	Inserir categoria do gráfico
+	Delete Chart Category	Excluir categoria do gráfico
+	Insert Chart Series	Inserir série do gráfico
+	Delete Chart Series	Excluir série do gráfico
+	Shape Options	Opções de forma
+	Format pane options	Opções do painel de formatação
+	Text Fill & Outline	Preenchimento e contorno do texto
+	Gradient line	Linha de gradiente
+	Line transparency	Transparência da linha
+	Line gradient	Gradiente da linha
+	Begin arrow width	Largura da seta inicial
+	Begin arrow length	Comprimento da seta inicial
+	End arrow width	Largura da seta final
+	End arrow length	Comprimento da seta final
+	Narrow	Estreita
+	Wide	Larga
+	Short	Curta
+	Long	Longa
+	Text direction	Direção do texto
+	Rotate all text 90°	Girar todo o texto 90°
+	Rotate all text 270°	Girar todo o texto 270°
+	Text fill type	Tipo de preenchimento do texto
+	Text gradient	Gradiente do texto
+	Text outline type	Tipo de contorno do texto
+	Outline transparency	Transparência do contorno
+	Text shadow	Sombra do texto
+	No shadow	Sem sombra
+	Outer shadow	Sombra externa
+	Reflection, soft edges and 3-D on text are not drawn yet.	Reflexo, bordas suaves e 3D no texto ainda não são desenhados.
+	Pure Black and White	Preto e branco puro
+	Print Comments	Imprimir comentários
+	A page of each slide's comments follows the slide	Uma página com os comentários de cada slide vem após o slide
+	Scale to Fit Paper	Ajustar ao papel
+	Full-page slides fill the chosen paper instead of a page the slide's own size	Slides de página inteira preenchem o papel escolhido em vez de uma página do tamanho do próprio slide
+	High Quality	Alta qualidade
+	Shadows, glows and soft edges at 300 dpi	Sombras, brilhos e bordas suaves a 300 dpi
+	Theme Variants	Variantes de tema
+	Variant {n}	Variante {n}
+	No Layouts	Nenhum layout
+	New Slide with Layout	Novo slide com layout
+	Slide Layout	Layout do slide
+	Shape Style	Estilo de forma
+	Quick Style {n}	Estilo rápido {n}
+	Picture Style	Estilo de imagem
+	No Picture Style	Sem estilo de imagem
+	Sequence	Sequência
+	Spokes	Raios
+	Quarter Spin	Quarto de giro
+	Half Spin	Meio giro
+	Full Spin	Giro completo
+	Two Spins	Dois giros
+	Smaller	Menor
+	Larger	Maior
+	Huge	Enorme
+	25%	25%
+	50%	50%
+	75%	75%
+	100%	100%
+	Accent 1	Destaque 1
+	Accent 2	Destaque 2
+	Accent 3	Destaque 3
+	Accent 4	Destaque 4
+	Accent 5	Destaque 5
+	Accent 6	Destaque 6
+	Dark Red	Vermelho-escuro
+	Light Green	Verde-claro
+	Dark Blue	Azul-escuro
+	Subtle	Sutil
+	Moderate	Moderado
+	Exciting	Empolgante
+	Lines & Curves	Linhas e curvas
+	Entrance	Entrada
+	Emphasis	Ênfase
+	Motion Paths	Caminhos de movimento
+	As One Object	Como um objeto
+	By Paragraph	Por parágrafo
+	Inside End	Extremidade interna
+	Inside Base	Base interna
+	Outside End	Extremidade externa
+	Best Fit	Melhor ajuste
+	Above	Acima
+	Below	Abaixo
+	Data Callout	Texto explicativo de dados
+	Error Bars	Barras de erros
+	Standard Error	Erro padrão
+	Standard Deviation	Desvio padrão
+	Fixed Value	Valor fixo
+	Plus	Mais
+	Minus	Menos
+	Cap	Com terminação
+	No Cap	Sem terminação
+	Drop Lines	Linhas de projeção
+	High-Low Lines	Linhas de máximo e mínimo
+	Up/Down Bars	Barras de alta/baixa
+	1 Spoke	1 raio
+	2 Spokes	2 raios
+	3 Spokes	3 raios
+	4 Point Star	Estrela de 4 pontas
+	4 Spokes	4 raios
+	5 Point Star	Estrela de 5 pontas
+	6 Point Star	Estrela de 6 pontas
+	8 Point Star	Estrela de 8 pontas
+	8 Spokes	8 raios
+	Across	Transversal
+	Appear	Aparecer
+	Arcs	Arcos
+	Basic Swivel	Rodopio básico
+	Basic Zoom	Zoom básico
+	Bean	Feijão
+	Blinds	Persianas
+	Blink	Piscar
+	Bold Flash	Lampejo em negrito
+	Bold Reveal	Revelar em negrito
+	Boomerang	Bumerangue
+	Bounce	Quicar
+	Bounce Left	Quicar para a esquerda
+	Bounce Right	Quicar para a direita
+	Box	Caixa
+	Box In	Caixa para dentro
+	Box Out	Caixa para fora
+	Brush Color	Cor do pincel
+	Buzz Saw	Serra circular
+	Center Revolve	Girar pelo centro
+	Circle In	Círculo para dentro
+	Circle Out	Círculo para fora
+	Clockwise	Sentido horário
+	Color Pulse	Pulso de cor
+	Complementary Color	Cor complementar
+	Complementary Color 2	Cor complementar 2
+	Contract	Contrair
+	Contrasting Color	Cor contrastante
+	Counterclockwise	Sentido anti-horário
+	Credits	Créditos
+	Crescent Moon	Lua crescente
+	Curve Down	Curva para baixo
+	Curve Up	Curva para cima
+	Curved Square	Quadrado curvo
+	Curved X	X curvo
+	Curvy Left	Ondulado para a esquerda
+	Curvy Right	Ondulado para a direita
+	Curvy Star	Estrela ondulada
+	Custom Path	Caminho personalizado
+	Decaying Wave	Onda decrescente
+	Diagonal Down Right	Diagonal para baixo e à direita
+	Diagonal Up Right	Diagonal para cima e à direita
+	Diamond In	Losango para dentro
+	Diamond Out	Losango para fora
+	Disappear	Desaparecer
+	Dissolve In	Entrar dissolvendo
+	Dissolve Out	Sair dissolvendo
+	Drop	Cair
+	Equal Triangle	Triângulo equilátero
+	Fade	Esmaecer
+	Figure 8 Four	Quatro oitos
+	Fill Color	Cor de preenchimento
+	Float	Flutuar
+	Float In	Entrar flutuando
+	Float Out	Sair flutuando
+	Fly In	Entrar voando
+	Fly Out	Sair voando
+	Football	Bola de futebol americano
+	From Bottom	De baixo
+	From Bottom-Left	De baixo à esquerda
+	From Bottom-Right	De baixo à direita
+	From Left	Da esquerda
+	From Right	Da direita
+	From Top	De cima
+	From Top-Left	De cima à esquerda
+	From Top-Right	De cima à direita
+	Funnel	Funil
+	Grow & Turn	Ampliar e girar
+	Grow With Color	Ampliar com cor
+	Grow/Shrink	Ampliar/Reduzir
+	Heartbeat	Batimento cardíaco
+	Horizontal Figure 8	Oito horizontal
+	Horizontal In	Horizontal para dentro
+	Horizontal Out	Horizontal para fora
+	In	Para dentro
+	In From Screen Center	Para dentro, do centro da tela
+	In Slightly	Levemente para dentro
+	In To Screen Center	Para dentro, até o centro da tela
+	Inverted Square	Quadrado invertido
+	Inverted Triangle	Triângulo invertido
+	Left Down	Esquerda e para baixo
+	Left Up	Esquerda e para cima
+	Line Color	Cor da linha
+	Loop de Loop	Looping
+	Loops	Laços
+	Neutron	Nêutron
+	Object Center	Centro do objeto
+	Object Color	Cor do objeto
+	Out	Para fora
+	Out From Screen Bottom	Para fora, da parte inferior da tela
+	Out Slightly	Levemente para fora
+	Out To Screen Bottom	Para fora, até a parte inferior da tela
+	Parallelogram	Paralelogramo
+	Peanut	Amendoim
+	Peek In	Espiar para dentro
+	Peek Out	Espiar para fora
+	Pinwheel	Cata-vento
+	Plus In	Sinal de mais para dentro
+	Plus Out	Sinal de mais para fora
+	Pointy Star	Estrela pontiaguda
+	Pulse	Pulsar
+	Random Bars	Barras aleatórias
+	Right Down	Direita e para baixo
+	Right Triangle	Triângulo retângulo
+	Right Up	Direita e para cima
+	Rise Up	Subir
+	S Curve 1	Curva em S 1
+	S Curve 2	Curva em S 2
+	Shimmer	Cintilar
+	Shrink & Turn	Reduzir e girar
+	Sine Wave	Onda senoidal
+	Sink Down	Afundar
+	Slide Center	Centro do slide
+	Spin	Girar
+	Spinner	Pião
+	Spiral In	Entrar em espiral
+	Spiral Left	Espiral para a esquerda
+	Spiral Out	Sair em espiral
+	Spiral Right	Espiral para a direita
+	Spring	Mola
+	Stairs Down	Escada para baixo
+	Stretchy	Elástico
+	Strips	Faixas
+	Swivel	Rodopio
+	Swoosh	Rasante
+	Teardrop	Lágrima
+	Teeter	Balançar
+	To Bottom	Para baixo
+	To Bottom-Left	Para baixo à esquerda
+	To Bottom-Right	Para baixo à direita
+	To Left	Para a esquerda
+	To Right	Para a direita
+	To Top	Para cima
+	To Top-Left	Para cima à esquerda
+	To Top-Right	Para cima à direita
+	Trapezoid	Trapézio
+	Turn Down	Virar para baixo
+	Turn Down Right	Virar para baixo e à direita
+	Turn Up	Virar para cima
+	Turn Up Right	Virar para cima e à direita
+	Turns	Voltas
+	Vanishing Point	Ponto de fuga
+	Vertical Figure 8	Oito vertical
+	Vertical In	Vertical para dentro
+	Vertical Out	Vertical para fora
+	Wedge	Cunha
+	Wheel	Roda
+	Whip	Chicote
+	Wipe	Varrer
+	Zigzag	Zigue-zague
+	All at Once	Tudo de uma vez
+	Animate Text	Animar texto
+	By Word	Por palavra
+	By Letter	Por letra
+	Summary Zoom	Zoom de resumo
+	Section Zoom	Zoom de seção
+	Slide Zoom	Zoom de slide
+	No Sections	Nenhuma seção
+	No Slides	Nenhum slide
+	Table Style	Estilo de tabela
+	Chart Type	Tipo de gráfico
+	Diagram Style	Estilo do diagrama
+	Light Style 1	Estilo claro 1
+	Light Style 2	Estilo claro 2
+	Medium Style 2	Estilo médio 2
+	Medium Style 4	Estilo médio 4
+	Dark Style 1	Estilo escuro 1
+	No Style, No Grid	Sem estilo, sem grade
+	No Style, Table Grid	Sem estilo, grade da tabela
+	Depth color	Cor da profundidade
+	Contour color	Cor do contorno
+	Keep text flat	Manter o texto plano
+	Do not rotate text	Não girar o texto
+	Relative to original picture size	Em relação ao tamanho original da imagem
+	Text reflection	Reflexo do texto
+	Tight	Justo
+	Half	Metade
+	Dash type	Tipo de traço
+	Lock Aspect Ratio	Bloquear proporção
+	Reset Picture Size	Redefinir tamanho da imagem
+	Text 3-D	3D do texto
+	Do Not Rotate Text	Não girar o texto
+	Chart Styles	Estilos de gráfico
+	Chart Style	Estilo de gráfico
+	Chart Colors	Cores do gráfico
+	Change Chart Colors	Alterar cores do gráfico
+	Monochromatic	Monocromático
+	Colorful Palette 1	Paleta colorida 1
+	Colorful Palette 2	Paleta colorida 2
+	Colorful Palette 3	Paleta colorida 3
+	Colorful Palette 4	Paleta colorida 4
+	Monochromatic Palette 1	Paleta monocromática 1
+	Monochromatic Palette 2	Paleta monocromática 2
+	Monochromatic Palette 3	Paleta monocromática 3
+	Monochromatic Palette 4	Paleta monocromática 4
+	Monochromatic Palette 5	Paleta monocromática 5
+	Monochromatic Palette 6	Paleta monocromática 6
+	Plain	Simples
+	White Outline	Contorno branco
+	Dark Outline	Contorno escuro
+	Soft Tint	Tom suave
+	Dashed Gridlines	Linhas de grade tracejadas
+	Fine Grid	Grade fina
+	Shaded Plot Area	Área de plotagem sombreada
+	Dark Gradient	Gradiente escuro
+	Tinted Background	Plano de fundo tingido

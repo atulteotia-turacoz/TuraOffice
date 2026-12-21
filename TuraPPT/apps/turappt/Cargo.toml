@@ -1,0 +1,50 @@
+[package]
+name = "turappt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT desktop app"
+publish = false
+default-run = "turappt"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-nightly = { workspace = true }
+turappt-engine = { workspace = true }
+turappt-ui-egui = { workspace = true }
+turappt-media = { workspace = true }
+craft = { workspace = true, features = ["ui-app", "window", "gpu-startup", "quit", "dialogs", "platform", "platform-clipboard-system", "automation", "settings", "font-catalog"] }
+# `clipboard` is the OS clipboard (Ctrl+C/X/V with other apps). Without it egui simulates one inside
+# the app; the egui 0.37 migration (#1350) dropped it from this list.
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "clipboard", "links", "wayland", "x11"] }
+egui = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[build-dependencies]
+# Icon + VERSIONINFO for turappt.exe; build.rs only uses it when the target is Windows.
+winresource = "0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft-update = { workspace = true }
+rfd = { workspace = true }
+image = { workspace = true }
+cpal = { path = "../../third_party/cpal" }
+
+[target.'cfg(windows)'.dependencies]
+# An explicit AppUserModelID for TuraPPT Nightly, so its taskbar group and toasts are not stable's.
+winsafe = { version = "0.0.29", features = ["user", "shell"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+craft = { workspace = true, features = ["platform-apple-events"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+
+# GhostBSD ships a PulseAudio server.
+[target.'cfg(target_os = "freebsd")'.dependencies]
+cpal = { path = "../../third_party/cpal", features = ["pulseaudio"] }

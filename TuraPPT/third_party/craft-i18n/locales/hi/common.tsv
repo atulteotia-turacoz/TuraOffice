@@ -1,0 +1,1228 @@
+# हिन्दी (hi) interface catalog for every Crafting App.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+@id	language.name	हिन्दी
+@plural	{n} byte|{n} bytes	{n} बाइट|{n} बाइट
+	% of all commits	कुल कमिट का %
+	(Custom)	(कस्टम)
+	(none)	(कोई नहीं)
+	1 file	1 फ़ाइल
+	16 bit	16 बिट
+	24 bits/pixel	24 बिट/पिक्सेल
+	32 bits/pixel	32 बिट/पिक्सेल
+	8 bit	8 बिट
+	About	के बारे में
+	Absolute	निरपेक्ष
+	Absolute Colorimetric	निरपेक्ष वर्णमितीय
+	Accented Edges	उभरे किनारे
+	Accessibility	ऐक्सेसिबिलिटी
+	Accurate	सटीक
+	Actions	क्रियाएँ
+	Activate Panel	पैनल सक्रिय करें
+	Active	सक्रिय
+	Actual Size	वास्तविक आकार
+	Adaptive	अनुकूली
+	Add	जोड़ें
+	Add a comment	टिप्पणी जोड़ें
+	Add Guide	गाइड जोड़ें
+	Add to Dictionary	शब्दकोश में जोड़ें
+	Add to favorites	पसंदीदा में जोड़ें
+	Add to Swatches	स्वॉचेस में जोड़ें
+	Adjust	समायोजित करें
+	Adjustments	समायोजन
+	Advanced	उन्नत
+	Align	संरेखित करें
+	Align center	बीच में संरेखित करें
+	Align Left	बाएँ संरेखित करें
+	Align left	बाएँ संरेखित करें
+	Align Right	दाएँ संरेखित करें
+	Align right	दाएँ संरेखित करें
+	Align Text	टेक्स्ट संरेखित करें
+	Align to Selection	चयन के अनुसार संरेखित करें
+	Alignment	संरेखण
+	Alignment:	संरेखण:
+	All	सभी
+	All Caps	सभी बड़े अक्षर
+	All Categories	सभी श्रेणियाँ
+	All files	सभी फ़ाइलें
+	All Layers	सभी लेयर्स
+	All pages	सभी पृष्ठ
+	All Slices	सभी स्लाइस
+	Alpha	अल्फ़ा
+	Alt	Alt
+	Always	हमेशा
+	Amount	मात्रा
+	Amount:	मात्रा:
+	Angle	कोण
+	Angle:	कोण:
+	Angular	कोणीय
+	Animation	एनिमेशन
+	Animation effects	एनिमेशन प्रभाव
+	Anti-Alias	एंटी-एलियास
+	Anti-alias	एंटी-एलियास
+	Any	कोई भी
+	Appearance	स्वरूप
+theme	Appearance	स्वरूप
+	Appearance Settings…	स्वरूप सेटिंग्स…
+	Application	ऐप्लिकेशन
+	Apply	लागू करें
+	Apply Character Style	वर्ण शैली लागू करें
+	Apply Data Set	डेटा सेट लागू करें
+	Apply to:	इस पर लागू करें:
+	Arc	चाप
+	Area	क्षेत्रफल
+	Arrange	व्यवस्थित करें
+	Arrow	तीर
+	Arrows	तीर
+	Artboard	आर्टबोर्ड
+	Artboards	आर्टबोर्ड
+	ArtCraft	ArtCraft
+	ArtCraft Website	ArtCraft वेबसाइट
+	ArtCraft website	ArtCraft वेबसाइट
+	Artistic	कलात्मक
+	Ascending	आरोही
+	Aspect Ratio	पहलू अनुपात
+	Assign	असाइन करें
+	Assign Profile…	प्रोफ़ाइल असाइन करें…
+	Audio	ऑडियो
+	Author	लेखक
+	Author:	लेखक:
+	Auto	स्वतः
+	Auto ({percent}%)	स्वतः ({percent}%)
+	Auto Color	स्वतः रंग
+	Automate	स्वचालित करें
+	Automatic	स्वचालित
+	Automatically	स्वचालित
+	AutoSave	ऑटोसेव
+	Available	उपलब्ध
+	Average	औसत
+	Background	पृष्ठभूमि
+	Background Color	पृष्ठभूमि रंग
+	Background Contents	पृष्ठभूमि सामग्री
+	Backspace	Backspace
+	Balance	संतुलन
+	Bar	बार
+	Baseline	आधार रेखा
+	Baseline Shift	आधार रेखा खिसकाव
+	Basic	बुनियादी
+	Basic Latin	बुनियादी लैटिन
+	Batch	बैच
+	Batch…	बैच…
+	Bend:	मोड़:
+	Bicubic	बाइक्यूबिक
+	Binary assets added	जोड़े गए बाइनरी एसेट
+	Binary assets removed	हटाए गए बाइनरी एसेट
+	Bitmap	बिटमैप
+	Black	काला
+	Black & White	काला-सफ़ेद
+	Black and white	काला-सफ़ेद
+	Black Intensity	काले की तीव्रता
+	Blacks	ब्लैक्स
+	Blend Mode	ब्लेंड मोड
+	Blending Mode	ब्लेंडिंग मोड
+	Block	ब्लॉक
+	Blocks	ब्लॉक
+	Blue	नीला
+	Blur	धुंधला करें
+	Blur Angle	धुंधलेपन का कोण
+	Bold	बोल्ड
+	Borders	बॉर्डर
+	Both	दोनों
+	Both sides	दोनों ओर
+	Bottom	नीचे
+	Bottom Left	नीचे बाएँ
+	Bottom Right	नीचे दाएँ
+	Bottom:	नीचे:
+	Break Link	लिंक तोड़ें
+	Brightness	ब्राइटनेस
+	Bring Forward	आगे लाएँ
+	Bring to Front	सबसे आगे लाएँ
+	Brown	भूरा
+	Browse…	ब्राउज़ करें…
+	Brush Strokes	ब्रश स्ट्रोक
+	Brushes	ब्रश
+	Bulge	उभार
+	Bullet	बुलेट
+	Calculate	गणना करें
+	Cancel	रद्द करें
+	Canvas	कैनवास
+	Caption	कैप्शन
+	Cascade	कैस्केड
+	Case Sensitive	केस संवेदी
+	Category:	श्रेणी:
+	Cell Size	सेल का आकार
+	Center	मध्य
+	Center X	केंद्र X
+	Center Y	केंद्र Y
+	Centered	बीच में
+	Centimeters	सेंटीमीटर
+	Chamfer	चैम्फ़र
+	Change	बदलें
+	Change All	सभी बदलें
+	Change Case	केस बदलें
+	Change Panel Layout	पैनल लेआउट बदलें
+	Channel	चैनल
+	Channel Mixer	चैनल मिक्सर
+	Channels	चैनल्स
+	Character	वर्ण
+	Character Styles	वर्ण शैलियाँ
+	Characters	वर्ण
+	Check for Updates	अपडेट के लिए जाँचें
+	Check for updates	अपडेट के लिए जाँचें
+	Check Spelling…	वर्तनी जाँचें…
+	Checkerboard	चेकरबोर्ड
+	Choose…	चुनें…
+	Circle	वृत्त
+	City	शहर
+	Clarity	स्पष्टता
+	Classic	क्लासिक
+	Clear	साफ़ करें
+	Clear All	सभी साफ़ करें
+	Clear Guides	गाइड्स साफ़ करें
+	Clear History	हिस्ट्री साफ़ करें
+	Clear Recent Files	हाल की फ़ाइलें साफ़ करें
+	Clipboard	क्लिपबोर्ड
+	Clipping Mask	क्लिपिंग मास्क
+	Close	बंद करें
+	Close (Esc)	बंद करें (Esc)
+	Close All	सभी बंद करें
+	Close Panel	पैनल बंद करें
+	Cmd	Cmd
+	CMYK Color	CMYK रंग
+	CMYK:	CMYK:
+	Coarse Dots	मोटे बिंदु
+	Collapse	समेटें
+	Collate	कॉलेट करें
+	Color	रंग
+	Color Balance	रंग संतुलन
+	Color Burn	कलर बर्न
+	Color Dodge	कलर डॉज
+	Color Management	रंग प्रबंधन
+	Color Mode	रंग मोड
+	Color Picker	रंग चयनकर्ता
+	Color Settings	रंग सेटिंग्स
+	Color Settings…	रंग सेटिंग्स…
+	Color Space	रंग स्पेस
+	Color Swatches	रंग स्वॉचेस
+	Color Table	रंग तालिका
+	Color:	रंग:
+	Colorize	रंगीन करें
+	Colors	रंग
+	Colors:	रंग:
+	Color…	रंग…
+	Colour	रंग
+	Column width	कॉलम की चौड़ाई
+	Columns	कॉलम
+	Columns:	कॉलम:
+	Combine	संयोजित करें
+	Command	कमांड
+	Commands:	कमांड:
+	Comment	टिप्पणी
+	Comments	टिप्पणियाँ
+	Commits	कमिट
+	Community	समुदाय
+	Company	कंपनी
+	Compare	तुलना करें
+	Comparison	तुलना
+	Compatibility	संगतता
+	Compression	संपीड़न
+	Cone	शंकु
+	Contains	इसमें है
+	Continue	जारी रखें
+	Contrast	कंट्रास्ट
+	Contributors	योगदानकर्ता
+	Convert	रूपांतरित करें
+	Convert to Shape	आकृति में बदलें
+	Convert to sRGB	sRGB में बदलें
+	Copies	प्रतियाँ
+	Copies:	प्रतियाँ:
+	Copy	कॉपी करें
+	Copyright	कॉपीराइट
+	Copyrighted	कॉपीराइट सुरक्षित
+	Corner	कोना
+	Corners	कोने
+	Correction	सुधार
+	Couldn't open {name}: {e}	{name} खोला नहीं जा सका: {e}
+@msg	Couldn't open {name}: {e}	{name} खोला नहीं जा सका: {e}
+	Country	देश
+	Create	बनाएँ
+	Create Clipping Mask	क्लिपिंग मास्क बनाएँ
+	Crop	क्रॉप करें
+	Cross	क्रॉस
+	Crosshatch	क्रॉसहैच
+	Crystallize…	क्रिस्टलाइज़ करें…
+	Ctrl	Ctrl
+	Current	वर्तमान
+	Current page	वर्तमान पृष्ठ
+	Curvature	वक्रता
+	Curve	कर्व
+	Curves	कर्व्स
+	Curves…	कर्व्स…
+	Custom	कस्टम
+	Customize…	अनुकूलित करें…
+	Cut	काटें
+	Cyan	सियान
+	Dark	गहरा
+	Dark Gray	गहरा धूसर
+	Dark gray	गहरा धूसर
+	Dark Strokes	गहरे स्ट्रोक
+	Dark Theme	गहरी थीम
+	Darken	गहरा करें
+	Darkness	गहरापन
+	Dashed	डैश्ड
+	Data	डेटा
+	Data Sets	डेटा सेट
+	Date	दिनांक
+	Date and Time	दिनांक और समय
+	Date format	दिनांक फ़ॉर्मेट
+	Dates	तिथियाँ
+	Decrease Font Size	फ़ॉन्ट आकार घटाएँ
+	Default	डिफ़ॉल्ट
+	Delete	हटाएँ
+	Delete Brush	ब्रश हटाएँ
+	Delete Group	ग्रुप हटाएँ
+	Delete Layer	लेयर हटाएँ
+	Delete Style	शैली हटाएँ
+	Delete Workspace	कार्यस्थान हटाएँ
+	Deleted	हटाया गया
+	Depth	गहराई
+	Desaturate	डीसैचुरेट करें
+	Descending	अवरोही
+	Description	विवरण
+	Description:	विवरण:
+	Deselect	अचयनित करें
+	Deselect All	सभी का चयन हटाएँ
+	Destination	गंतव्य
+	Destination:	गंतव्य:
+	Details	विवरण
+	Diagonal	तिरछा
+	Diameter	व्यास
+	Diameter:	व्यास:
+	Diamond	डायमंड
+	Difference	अंतर
+	Diffuse Glow	विसरित चमक
+	Diffusion	विसरण
+	Digits	अंक
+	Dimensions	आयाम
+	Direct Selection Tool	डायरेक्ट चयन टूल
+	Direction	दिशा
+	Direction Balance	दिशा संतुलन
+	Direction:	दिशा:
+	Discard	छोड़ दें
+	Discord	Discord
+	Discretionary Ligatures	वैकल्पिक संयुक्ताक्षर
+	Dismiss	छिपाएँ
+	Display	डिस्प्ले
+	Display name	प्रदर्शित नाम
+	Distance	दूरी
+	Distort	विरूपित करें
+	Distortion	विरूपण
+	Distribute	वितरित करें
+	Divide	बाँटें
+	Dock Panel	पैनल डॉक करें
+	Document	दस्तावेज़
+	Document Title	दस्तावेज़ का शीर्षक
+	Documents	दस्तावेज़
+	Don't Save	सहेजें नहीं
+	Done	पूर्ण
+	Dot	बिंदु
+	Dots	बिंदु
+	Dotted	बिंदुदार
+	Double-click	डबल-क्लिक
+	Down	नीचे
+	Download	डाउनलोड
+	Draft	ड्राफ़्ट
+	Draw	ड्रॉ करें
+	Drop Shadow	ड्रॉप शैडो
+	Drop Shadow…	ड्रॉप शैडो…
+	Duplicate	प्रतिलिपि बनाएँ
+	Duplicate Layer	लेयर की प्रतिलिपि बनाएँ
+	Duplicate…	प्रतिलिपि बनाएँ…
+	Duplication	प्रतिलिपिकरण
+	Dutch	डच
+	Dynamic	डायनामिक
+	Edge	किनारा
+	Edge Brightness	किनारे की ब्राइटनेस
+	Edge Intensity	किनारे की तीव्रता
+	Edge Only	केवल किनारा
+	Edge Simplicity	किनारे की सरलता
+	Edge Thickness	किनारे की मोटाई
+	Edge Width	किनारे की चौड़ाई
+	Edit	संपादित करें
+	Edit Contents	सामग्री संपादित करें
+	Edit Original	मूल संपादित करें
+	Edit Toolbar	टूलबार संपादित करें
+	Editing	संपादन
+	Edit…	संपादित करें…
+	Effect	इफ़ेक्ट
+	Effects	इफ़ेक्ट्स
+	Elevation	ऊँचाई
+	Eliminate	समाप्त करें
+	Ellipse	दीर्घवृत्त
+	Ellipse Tool	एलिप्स टूल
+	Ellipsis	पदलोप चिह्न
+	Em Dash	एम डैश
+	Em Space	एम स्पेस
+	Embed	एम्बेड करें
+	Emboss	उभार
+	En Dash	एन डैश
+	En Space	एन स्पेस
+	Enable	सक्षम करें
+	Endpoint	अंत बिंदु
+	Enter	Enter
+	Entire Font	पूरा फ़ॉन्ट
+	Envelope DL	लिफ़ाफ़ा DL
+	Erase	मिटाएँ
+	Eraser	इरेज़र
+	Eraser Tool	इरेज़र टूल
+	Error	त्रुटि
+	Even Fields	सम फ़ील्ड
+	Even pages only	केवल सम पृष्ठ
+	Exact	एकदम सटीक
+	Example: {sample}	उदाहरण: {sample}
+	Exclusion	अपवर्जन
+	Exit	बाहर निकलें
+	Expand	विस्तृत करें
+	Export	निर्यात करें
+	Export As	इस रूप में निर्यात करें
+	Export As…	इस रूप में निर्यात करें…
+	Export PDF	PDF निर्यात करें
+	Export to	इसमें निर्यात करें
+	Exported to {path}	{path} पर निर्यात किया गया
+	Exported {path}	{path} निर्यात किया गया
+	Export…	निर्यात करें…
+	Exposure	एक्सपोज़र
+	Expression	एक्सप्रेशन
+	Extract	निकालें
+	Eyedropper	आईड्रॉपर
+	Eyedropper Tool	आईड्रॉपर टूल
+	Faded Film	फीकी फ़िल्म
+	Favorites	पसंदीदा
+	Feather	फ़ेदर
+	Field	फ़ील्ड
+	Field properties	फ़ील्ड गुण
+	Fields	फ़ील्ड
+	Fields:	फ़ील्ड:
+	File	फ़ाइल
+	File Handling	फ़ाइल प्रबंधन
+	File Info…	फ़ाइल जानकारी…
+	File Name	फ़ाइल का नाम
+	Files	फ़ाइलें
+	Fill	भरें
+	Fill:	भरें:
+	Filter	फ़िल्टर
+	Find	खोजें
+	Find and Replace	खोजें और बदलें
+	Find Next	अगला खोजें
+	Find:	खोजें:
+	Find…	खोजें…
+	Fine Dots	बारीक बिंदु
+	Finish	पूरा करें
+	First	पहला
+	First commit	पहला कमिट
+	Fit	फ़िट
+	Fit in View	दृश्य में फ़िट करें
+	Fixed	स्थिर
+	Flatten	फ़्लैटन करें
+	Flip	पलटें
+	Flip Horizontal	क्षैतिज पलटें
+	Flip Vertical	लंबवत पलटें
+	Focus	फ़ोकस
+	Folder	फ़ोल्डर
+	Font	फ़ॉन्ट
+	Font Size	फ़ॉन्ट आकार
+	Font size	फ़ॉन्ट आकार
+	Font Size:	फ़ॉन्ट आकार:
+	Font:	फ़ॉन्ट:
+	Fonts	फ़ॉन्ट
+	Format	फ़ॉर्मेट
+	Format:	फ़ॉर्मेट:
+	Fractions	भिन्न
+	Frame	फ़्रेम
+	Free	मुक्त
+	Free Transform	मुक्त रूपांतरण
+	French	फ़्रेंच
+	Frequency	आवृत्ति
+	From	से
+	Frosted	फ़्रॉस्टेड
+	Full	पूरा
+	Full Screen	फ़ुल स्क्रीन
+	Full Screen Mode	फ़ुल स्क्रीन मोड
+	Functions	फ़ंक्शन
+	Gamma	गामा
+	Gamma Correction	गामा सुधार
+	Gamut Warning	गैमट चेतावनी
+	Gaussian Blur	गॉसियन ब्लर
+	Gaussian Blur…	गॉसियन ब्लर…
+	General	सामान्य
+	General…	सामान्य…
+	Generate	जनरेट करें
+	Geometry	ज्यामिति
+	German	जर्मन
+	GitHub	GitHub
+	Glass	काँच
+	Global	ग्लोबल
+	Glow	चमक
+	Glow Brightness	चमक की ब्राइटनेस
+	Glow Size	चमक का आकार
+	Glyphs	ग्लिफ़
+	Good	अच्छा
+	Gradient	ग्रेडिएंट
+	Gradient Tool	ग्रेडिएंट टूल
+	Gradients	ग्रेडिएंट्स
+	Grain	ग्रेन
+	Graininess	दानेदारपन
+	Grainy Dots	दानेदार बिंदु
+	Graphic	ग्राफ़िक
+	Graphics	ग्राफ़िक्स
+	Gray	धूसर
+	Gray Gamma 2.2	ग्रे गामा 2.2
+	Grayscale	ग्रेस्केल
+	Green	हरा
+	Grid	ग्रिड
+	Grid Size:	ग्रिड का आकार:
+	Grid view	ग्रिड दृश्य
+	Gridline every	ग्रिडलाइन हर
+	Group	ग्रुप
+	Group with	इसके साथ ग्रुप करें
+	Groups	ग्रुप
+	Guides	गाइड्स
+	Halftone Pattern	हाफ़टोन पैटर्न
+	Hand Tool	हैंड टूल
+	Hard	सख़्त
+	Hard Light	हार्ड लाइट
+	Hard Mix	हार्ड मिक्स
+	Headings	शीर्षक
+	Heart	दिल
+	Height	ऊँचाई
+	Height:	ऊँचाई:
+	Help	सहायता
+	Hexagon	षट्भुज
+	Hidden	छिपा हुआ
+	Hidden text	छिपा हुआ पाठ
+	Hide	छिपाएँ
+	Hide All	सभी छिपाएँ
+	Hide Grid	ग्रिड छिपाएँ
+	Hide Others	अन्य छिपाएँ
+	High	उच्च
+	High Resolution	उच्च रिज़ॉल्यूशन
+	High resolution	उच्च रिज़ॉल्यूशन
+	Highlight Area	हाइलाइट क्षेत्र
+	Highlights	हाइलाइट्स
+	Hindi	हिन्दी
+	Histogram	हिस्टोग्राम
+	History	हिस्ट्री
+	Hollow	खोखला
+	Home	होम
+	Horizontal	क्षैतिज
+	Horizontal scale	क्षैतिज स्केल
+	Horizontally	क्षैतिज रूप से
+	Hue	ह्यू
+	Hue Shift	ह्यू बदलाव
+	Hue/Saturation…	ह्यू/सैचुरेशन…
+	Hyphenation	हाइफ़नेशन
+	Icon	आइकन
+	Ignore	अनदेखा करें
+	Ignore All	सभी को अनदेखा करें
+	Image	छवि
+	Image Size	छवि का आकार
+	Images	छवियाँ
+	Import	आयात करें
+	Import…	आयात करें…
+	Inches	इंच
+	Increase Font Size	फ़ॉन्ट आकार बढ़ाएँ
+	Index	इंडेक्स
+	Inflate	फुलाएँ
+	Info	जानकारी
+	Inner Glow…	आंतरिक चमक…
+	Input:	इनपुट:
+	Insert	प्रविष्ट करें
+	Inside	अंदर
+	Inspect Document	दस्तावेज़ जाँचें
+	Install Plug-in	प्लग-इन इंस्टॉल करें
+	Install Plug-in…	प्लग-इन इंस्टॉल करें…
+	Intensity	तीव्रता
+	Interface	इंटरफ़ेस
+	Interface Language	इंटरफ़ेस भाषा
+	Interface language	इंटरफ़ेस भाषा
+	Interface Theme	इंटरफ़ेस थीम
+	Interlaced	इंटरलेस्ड
+	Intersect	प्रतिच्छेद करें
+	Intersection	प्रतिच्छेदन
+	Invert	उलटा
+	Invert Mask	मास्क उलटें
+	Isolate	अलग करें
+	Italian	इतालवी
+	Italic	इटैलिक
+	Japanese	जापानी
+	Join	मिलाएँ
+	Join our Discord	हमारे Discord से जुड़ें
+	Join the ArtCraft Discord	ArtCraft Discord से जुड़ें
+	Join the ArtCraft Discord…	ArtCraft Discord से जुड़ें…
+	Join us on Discord	Discord पर हमसे जुड़ें
+	just now	अभी-अभी
+	Justification	संरेखण
+	Justify	जस्टिफ़ाई
+	Keep:	रखें:
+	Kerning	कर्निंग
+	Keyboard Shortcuts	कीबोर्ड शॉर्टकट
+	Keyboard Shortcuts…	कीबोर्ड शॉर्टकट…
+	Keywords	कीवर्ड
+	Kind	प्रकार
+	Korean	कोरियाई
+	Lab	Lab
+	Label	लेबल
+	Labels	लेबल
+	Landscape	लैंडस्केप
+	Language	भाषा
+	Language Options	भाषा विकल्प
+	Language:	भाषा:
+	Large	बड़ा
+	Lasso	लैसो
+	Lasso Tool	लैसो टूल
+	Last	आख़िरी
+	Last commit	आख़िरी कमिट
+	Later	बाद में
+	Layer	लेयर
+	Layers	लेयर्स
+	Layout	लेआउट
+	Layout:	लेआउट:
+	Leading	लीडिंग
+	Left	बाएँ
+	Left Diagonal	बाएँ विकर्ण
+	Left to Right	बाएँ से दाएँ
+	Left:	बाएँ:
+	Legal	लीगल
+	Length	लंबाई
+	Length:	लंबाई:
+	Less	कम
+	Letter	लेटर
+	Level	स्तर
+	Levels	स्तर
+	Levels…	स्तर…
+	Libraries	लाइब्रेरी
+	Library	लाइब्रेरी
+	Light	हल्का
+	Light Blue	हल्का नीला
+	Light Direction	प्रकाश की दिशा
+	Light Gray	हल्का धूसर
+	Light gray	हल्का धूसर
+	Light Intensity	प्रकाश की तीव्रता
+	Light Theme	हल्की थीम
+	Light Type	प्रकाश का प्रकार
+	Lighten	हल्का करें
+	Lighter Color	हल्का रंग
+	Lighting	प्रकाश व्यवस्था
+	Lightness	हल्कापन
+	Line	रेखा
+	Line delta	पंक्ति अंतर
+	Line spacing	पंक्ति अंतराल
+	Linear	रैखिक
+	Linear Burn	लीनियर बर्न
+	Linear Gradient	रैखिक ग्रेडिएंट
+	Linear Light	लीनियर लाइट
+	Lines	रेखाएँ
+	Lines +/−	पंक्तियाँ +/−
+	Lines added	जोड़ी गई पंक्तियाँ
+	Lines deleted	हटाई गई पंक्तियाँ
+	Link	लिंक
+	Links	लिंक
+	List	सूची
+	List View	सूची दृश्य
+	List view	सूची दृश्य
+	Location	स्थान
+	Location:	स्थान:
+	Lock	लॉक करें
+	Lock Guides	गाइड्स लॉक करें
+	Lock Slices	स्लाइस लॉक करें
+	Locked	लॉक किया गया
+	Long Lines	लंबी रेखाएँ
+	Long Strokes	लंबे स्ट्रोक
+	Low	कम
+	lowercase	छोटे अक्षर
+	Luminance	लुमिनेंस
+	Luminosity	ल्यूमिनोसिटी
+	Magenta	मैजेंटा
+	Magic Wand Tool	मैजिक वैंड टूल
+	Magnification	आवर्धन
+	Margins	हाशिये
+	Mask	मास्क
+	Matte	मैट
+	Maximize	अधिकतम करें
+	Maximum	अधिकतम
+	Measure	मापें
+	Median	माध्यिका
+	Medium	मध्यम
+	Medium Dots	मध्यम बिंदु
+	Medium Gray	मध्यम धूसर
+	Medium Lines	मध्यम रेखाएँ
+	Merge	मर्ज करें
+	Merge Cells	सेल मर्ज करें
+	Merge Layers	लेयर्स मर्ज करें
+	Merged PRs	मर्ज किए गए PR
+	Mesh	मेश
+	Message:	संदेश:
+	Metadata	मेटाडेटा
+	Method	विधि
+	Method:	विधि:
+	Mezzotint…	मेज़ोटिंट…
+	Middle	बीच
+	Midpoint	मध्य बिंदु
+	Midtones	मिडटोन्स
+	Millimeters	मिलीमीटर
+	Minimize	न्यूनतम करें
+	Minimum	न्यूनतम
+	Mirror	मिरर
+	Missing	अनुपलब्ध
+	Mobile	मोबाइल
+	Mode	मोड
+	Mode:	मोड:
+	Model	मॉडल
+	Models	मॉडल
+	Modern	आधुनिक
+	Modified	संशोधित
+	Modify	संशोधित करें
+	Monitor RGB	मॉनिटर RGB
+	Mono	मोनो
+	Monochrome	एकवर्णी
+	More	अधिक
+	Motion	गति
+	Move	स्थानांतरित करें
+	Move Down	नीचे ले जाएँ
+	Move Panel	पैनल स्थानांतरित करें
+	Move Up	ऊपर ले जाएँ
+	Multiply	गुणा
+	Name	नाम
+	Name (A–Z)	नाम (A–Z)
+	Name:	नाम:
+	Navigation	नेविगेशन
+	Navigator	नेविगेटर
+	Neon Glow	नियॉन चमक
+	Never	कभी नहीं
+	New	नया
+	New Document	नया दस्तावेज़
+	New document	नया दस्तावेज़
+	New from Template	टेम्पलेट से नया
+	New Group	नया ग्रुप
+	New Guide	नया गाइड
+	New Layer	नई लेयर
+	New Layer…	नई लेयर…
+	New Style…	नई शैली…
+	New Swatch…	नया स्वॉच…
+	New Window	नई विंडो
+	New Workspace	नया कार्यस्थान
+	New Workspace…	नया कार्यस्थान…
+	New…	नया…
+	Next	अगला
+	Next Appearance Mode	अगला स्वरूप मोड
+	Next Change	अगला परिवर्तन
+	Next Page	अगला पृष्ठ
+	Next page	अगला पृष्ठ
+	No	नहीं
+	No Color	कोई रंग नहीं
+	No Dither	कोई डिथर नहीं
+	No Document	कोई दस्तावेज़ नहीं
+	No document	कोई दस्तावेज़ नहीं
+	No document open	कोई दस्तावेज़ खुला नहीं है
+	No limit	कोई सीमा नहीं
+	No matches.	कोई मिलान नहीं।
+	No matching commands	कोई मेल खाता कमांड नहीं
+	No recent files	कोई हाल की फ़ाइल नहीं
+	No results	कोई परिणाम नहीं
+	No Selection	कोई चयन नहीं
+	No selection	कोई चयन नहीं
+	Noise	नॉइज़
+	Nonbreaking Space	नॉन-ब्रेकिंग स्पेस
+	None	कोई नहीं
+	Normal	सामान्य
+	Not available	उपलब्ध नहीं
+	NTSC Colors	NTSC रंग
+	Number	संख्या
+	Object	ऑब्जेक्ट
+	Octagon	अष्टभुज
+	Odd Fields	विषम फ़ील्ड
+	Odd pages only	केवल विषम पृष्ठ
+	Off	बंद
+	Offline	ऑफ़लाइन
+	Offset	ऑफ़सेट
+	Offset:	ऑफ़सेट:
+	OK	ठीक है
+	Omit	छोड़ दें
+	On	चालू
+	Only Web Colors	केवल वेब रंग
+	Opacity	अपारदर्शिता
+	Opacity:	अपारदर्शिता:
+	Open	खोलें
+	Open link	लिंक खोलें
+	Open Recent	हाल ही में खोले गए
+	OpenType	OpenType
+	Open…	खोलें…
+	Optimized	अनुकूलित
+	Options	विकल्प
+	Options…	विकल्प…
+	Orange	नारंगी
+	Ordinals	क्रमसूचक
+	Orientation	अभिविन्यास
+	Orientation:	अभिविन्यास:
+	Original	मूल
+	Other	अन्य
+	Outer Glow…	बाहरी चमक…
+	Outline	रूपरेखा
+	Output	आउटपुट
+	Output:	आउटपुट:
+	Outside	बाहर
+	Oval	अंडाकार
+	Overlap:	ओवरलैप:
+	Overlay	ओवरले
+	Package…	पैकेज करें…
+	Page	पृष्ठ
+	Page {page} of {pages}	पृष्ठ {page} / {pages}
+	Pages	पृष्ठ
+	Painting	पेंटिंग
+	Panel menu	पैनल मेनू
+	Panel Options…	पैनल विकल्प…
+	Panels	पैनल
+	Paper	काग़ज़
+	Paragraph	अनुच्छेद
+	Paragraph Styles	अनुच्छेद शैलियाँ
+	Password	पासवर्ड
+	Paste	चिपकाएँ
+	Paste Special	विशेष रूप से चिपकाएँ
+	Path	पथ
+	Path:	पथ:
+	Paths	पथ
+	Pattern	पैटर्न
+	Pattern Type	पैटर्न का प्रकार
+	Pause	रोकें
+	Pen	पेन
+	Pen Tool	पेन टूल
+	Pencil	पेंसिल
+	Pencil Tool	पेंसिल टूल
+	Pentagon	पंचभुज
+	Percent	प्रतिशत
+	Percentage	प्रतिशत
+	Performance	प्रदर्शन
+	Perimeter	परिमाप
+	Perspective	परिप्रेक्ष्य
+	Photo	फ़ोटो
+	Photocopy	फ़ोटोकॉपी
+	Picas	पाइका
+	Pin Light	पिन लाइट
+	Pink	गुलाबी
+	Pixel	पिक्सेल
+	Pixelate	पिक्सेलेट करें
+	Pixels	पिक्सेल
+	Play	चलाएँ
+	Plug-ins	प्लग-इन
+	Point	पॉइंट
+	Pointillize…	पॉइंटिलाइज़ करें…
+	Points	पॉइंट्स
+	Polygon	बहुभुज
+	Polygon Tool	बहुभुज टूल
+	Polyline	पॉलीलाइन
+	Portrait	पोर्ट्रेट
+	Portuguese	पुर्तगाली
+	Position	स्थिति
+	Position:	स्थिति:
+	Postcard	पोस्टकार्ड
+	Poster	पोस्टर
+	Poster Edges	पोस्टर किनारे
+	Posterization	पोस्टराइज़ेशन
+	Posterize	पोस्टराइज़ करें
+	Preferences	प्राथमिकताएँ
+	Preferences…	प्राथमिकताएँ…
+	Prefix	प्रीफ़िक्स
+	Preserve	सुरक्षित रखें
+	Preserve Luminosity	ल्यूमिनोसिटी सुरक्षित रखें
+	Preset	प्रीसेट
+	Preset:	प्रीसेट:
+	Presets	प्रीसेट्स
+	Presets:	प्रीसेट्स:
+	Press keys…	कुंजियाँ दबाएँ…
+	Pressure	दबाव
+	Preview	प्रीव्यू
+	Previous	पिछला
+	Previous Change	पिछला परिवर्तन
+	Previous Page	पिछला पृष्ठ
+	Previous page	पिछला पृष्ठ
+	Print	प्रिंट करें
+	Printer	प्रिंटर
+	Printer:	प्रिंटर:
+	Printing	प्रिंटिंग
+	Print…	प्रिंट करें…
+	Profile	प्रोफ़ाइल
+	Progressive	प्रोग्रेसिव
+	Proof Setup	प्रूफ़ सेटअप
+	Properties	गुण
+	Protect	सुरक्षित करें
+	PRs	PR
+	Public Domain	सार्वजनिक डोमेन
+	Punctuation	विराम चिह्न
+	Purple	बैंगनी
+	Pyramid	पिरामिड
+	Quality	गुणवत्ता
+	Quick Actions	त्वरित क्रियाएँ
+	Radial	रेडियल
+	Radial Blur	रेडियल ब्लर
+	Radial Blur…	रेडियल ब्लर…
+	Radial Gradient	रेडियल ग्रेडिएंट
+	Radius	त्रिज्या
+	Radius:	त्रिज्या:
+	Random	यादृच्छिक
+	Range	रेंज
+	Range:	रेंज:
+	Rasterize	रास्टराइज़ करें
+	Ratio	अनुपात
+	Rays	किरणें
+	Ready	तैयार
+	Real name	असली नाम
+	Recent	हाल के
+	Recent Colors	हाल के रंग
+	Recent Files	हाल की फ़ाइलें
+	Recover	पुनर्प्राप्त करें
+	Rectangle	आयत
+	Rectangle Tool	आयत टूल
+	Rectangular	आयताकार
+	Red	लाल
+	Redo	फिर से करें
+	Reduce Noise	नॉइज़ कम करें
+	Refine	परिष्कृत करें
+	Reflected	परावर्तित
+	Refresh	ताज़ा करें
+	Regular	सामान्य
+	Relative	सापेक्ष
+	Relative Colorimetric	सापेक्ष वर्णमितीय
+	Relaxed	ढीला
+	Reload	दोबारा लोड करें
+	Remove	हटाएँ
+	Remove Background	पृष्ठभूमि हटाएँ
+	Remove from favorites	पसंदीदा से हटाएँ
+	Rename	नाम बदलें
+	Rename Group…	ग्रुप का नाम बदलें…
+	Rename Style	शैली का नाम बदलें
+	Rename…	नाम बदलें…
+	Repeat	दोहराएँ
+	Replace	बदलें
+	Replace:	बदलें:
+	Reply	जवाब दें
+	Report	रिपोर्ट
+	Report an Issue…	समस्या की रिपोर्ट करें…
+	Reselect	पुनः चयन करें
+	Reset	रीसेट करें
+	Reset Preferences	प्राथमिकताएँ रीसेट करें
+	Reset…	रीसेट करें…
+	Resize panel window	पैनल विंडो का आकार बदलें
+	Resize panels	पैनल का आकार बदलें
+	Resolution	रिज़ॉल्यूशन
+	Resolution:	रिज़ॉल्यूशन:
+	Restore	पुनर्स्थापित करें
+	Result	परिणाम
+	Resume	फिर से शुरू करें
+	Reveal in Finder	Finder में दिखाएँ
+	Reverse	उलटें
+	Reverse the order	क्रम उल्टा करें
+	Revert	सहेजे गए संस्करण पर लौटें
+	Review	समीक्षा
+	RGB Color	RGB रंग
+	RGB:	RGB:
+	Right	दाएँ
+	Right Diagonal	दाएँ विकर्ण
+	Right:	दाएँ:
+	Rotate	घुमाएँ
+	Rotate:	घुमाएँ:
+	Rotation	घुमाव
+	Rotation:	घुमाव:
+	Rounded Rectangle	गोल कोनों वाला आयत
+	Roundness	राउंडनेस
+	Roundness:	राउंडनेस:
+	Rows	पंक्तियाँ
+	Ruler	रूलर
+	Rulers	रूलर
+	Rulers & Grids	रूलर और ग्रिड
+	Russian	रूसी
+	Saturation	सैचुरेशन
+	Save	सहेजें
+	Save a Copy	एक प्रति सहेजें
+	Save a Copy…	एक प्रति सहेजें…
+	Save As	इस रूप में सहेजें
+	Save as PDF	PDF के रूप में सहेजें
+	Save as Template	टेम्पलेट के रूप में सहेजें
+	Save as Template…	टेम्पलेट के रूप में सहेजें…
+	Save As…	इस रूप में सहेजें…
+	Save Preset…	प्रीसेट सहेजें…
+	Save Selection	चयन सहेजें
+	Save Selection…	चयन सहेजें…
+	Saved	सहेजा गया
+	Save…	सहेजें…
+	Scale	स्केल
+	Scale:	स्केल:
+	Scaling	स्केलिंग
+	Scratch Disks	स्क्रैच डिस्क
+	Scratch Disks…	स्क्रैच डिस्क…
+	Screen	स्क्रीन
+	Screen Mode	स्क्रीन मोड
+	Scripts	स्क्रिप्ट
+	Search	खोज
+	Security	सुरक्षा
+	Segments	खंड
+	Select	चुनें
+	Select All	सभी चुनें
+	Select Objects	ऑब्जेक्ट्स चुनें
+	Select:	चुनें:
+	Selected pages	चयनित पृष्ठ
+	Selection	चयन
+	Selection Tool	चयन टूल
+	Selective	चयनात्मक
+	Send Backward	पीछे भेजें
+	Send to Back	सबसे पीछे भेजें
+	Sensitivity	संवेदनशीलता
+	Sent to {printer}	{printer} को भेजा गया
+	Services	सेवाएँ
+	Set	सेट करें
+	Set as Default	डिफ़ॉल्ट के रूप में सेट करें
+	Set:	सेट:
+	Settings	सेटिंग्स
+	Settings…	सेटिंग्स…
+	Shadow	छाया
+	Shadows	शेडोज़
+	Shape	आकृति
+	Shape Effects	आकृति इफ़ेक्ट
+	Shape:	आकृति:
+	Shapes	आकृतियाँ
+	Share	साझा करें
+	Sharpen	शार्प करें
+	Sharpness	तीक्ष्णता
+	Shift	Shift
+	Short Lines	छोटी रेखाएँ
+	Short Strokes	छोटे स्ट्रोक
+	Shortcut	शॉर्टकट
+	Shortcuts	शॉर्टकट
+	Show	दिखाएँ
+	Show All	सभी दिखाएँ
+	Show Grid	ग्रिड दिखाएँ
+	Show Guides	गाइड्स दिखाएँ
+	Show in Folder	फ़ोल्डर में दिखाएँ
+	Show Mask	मास्क दिखाएँ
+	Show Mesh	मेश दिखाएँ
+	Show Rulers	रूलर दिखाएँ
+	Show rulers	रूलर दिखाएँ
+	Show Tool Tips	टूल टिप्स दिखाएँ
+	Show:	दिखाएँ:
+	Sides:	भुजाएँ:
+	Simplify	सरल करें
+	Size	आकार
+	Size:	आकार:
+	Sketch	स्केच
+	Skew	तिरछा करें
+	Slice	स्लाइस
+	Slice Options	स्लाइस विकल्प
+	Slice Options…	स्लाइस विकल्प…
+	Slice Tool	स्लाइस टूल
+	Slices	स्लाइस
+	Small	छोटा
+	Small Caps	छोटे बड़े अक्षर
+	Smart Blur	स्मार्ट ब्लर
+	Smart Blur…	स्मार्ट ब्लर…
+	Smart Guides	स्मार्ट गाइड्स
+	Smart quotes	स्मार्ट उद्धरण चिह्न
+	Smoothness	चिकनापन
+	Snap to Grid	ग्रिड पर स्नैप करें
+	Soft	मुलायम
+	Soft Light	सॉफ़्ट लाइट
+	Soften	नरम करें
+	Softness	कोमलता
+	Solarize	सोलराइज़ करें
+	Sort	क्रमबद्ध करें
+	Sort by	इसके अनुसार क्रमबद्ध करें
+	Source	स्रोत
+	Source code on GitHub	GitHub पर सोर्स कोड
+	Spaces	स्पेस
+	Spacing	अंतराल
+	Spacing:	अंतराल:
+	Spanish	स्पेनिश
+	Spatter	छींटे
+	Special	विशेष
+	Speed	गति
+	Spelling	वर्तनी
+	Split	विभाजित करें
+	Spot Color	स्पॉट रंग
+	Spray Radius	स्प्रे त्रिज्या
+	Square	वर्ग
+	Stacked	ऊपर-नीचे रखा
+	Stamp	स्टाम्प
+	Standard	मानक
+	Standard Ligatures	मानक संयुक्ताक्षर
+	Star	तारा
+	Start at:	यहाँ से शुरू करें:
+	Statistics	आँकड़े
+	Status	स्थिति
+	Status Bar	स्टेटस बार
+	Stop	रोकें
+	Strength	तीव्रता
+	Stretch	स्ट्रेच करें
+	Strikethrough	स्ट्राइकथ्रू
+	Stroke	स्ट्रोक
+	Stroke Color	स्ट्रोक रंग
+	Stroke Length	स्ट्रोक की लंबाई
+	Stroke Options	स्ट्रोक विकल्प
+	Stroke:	स्ट्रोक:
+	Studio	स्टूडियो
+	Style	शैली
+	Style:	शैली:
+	Styles	शैलियाँ
+	Stylize	शैलीबद्ध करें
+	Subdivisions	उपविभाजन
+	Subject	विषय
+	Subscript	सबस्क्रिप्ट
+	Subset	उपसमुच्चय
+	Subtract	घटाएँ
+	Sumi-e	सुमी-ए
+	Summary	सारांश
+	Superscript	सुपरस्क्रिप्ट
+	Swatches	स्वॉचेस
+	Symbol	सिंबल
+	Symbols	सिंबल
+	Sync with system	सिस्टम के अनुसार
+	System	सिस्टम
+	Tab	टैब
+	Table	तालिका
+	Table style	तालिका शैली
+	Tables	तालिकाएँ
+	Tabloid	टैब्लॉइड
+	Tabs	टैब
+	Taper	पतला करें
+	Target	लक्ष्य
+	Target:	लक्ष्य:
+	Temperature	तापमान
+	Templates	टेम्पलेट
+	Text	टेक्स्ट
+	Text color	टेक्स्ट का रंग
+	Text:	टेक्स्ट:
+	Texture	टेक्सचर
+	The passwords don't match.	पासवर्ड मेल नहीं खाते।
+	Theme	थीम
+	Thickness	मोटाई
+	This document has no bookmarks.	इस दस्तावेज़ में कोई बुकमार्क नहीं है।
+	Threshold	थ्रेशोल्ड
+	Thumbnails	थंबनेल
+	Tile	टाइल करें
+	Time	समय
+	Timecode	टाइमकोड
+	Timeline	टाइमलाइन
+	Tint	टिंट
+	Title	शीर्षक
+	To	तक
+	Tolerance	सहनशीलता
+	Tolerance:	सहनशीलता:
+	Tool	टूल
+	Toolbars	टूलबार
+	Tools	टूल्स
+	Top	ऊपर
+	Top Left	ऊपर बाएँ
+	Top Right	ऊपर दाएँ
+	Top:	ऊपर:
+	Total	कुल
+	Total:	कुल:
+	Tracking	ट्रैकिंग
+	Transform	रूपांतरण करें
+	Translate	अनुवाद करें
+	Transparency	पारदर्शिता
+	Transparent	पारदर्शी
+	Trap…	ट्रैप…
+	Triangle	त्रिभुज
+	Twirl	भँवर
+	Twist	मरोड़
+	Type	टाइप
+	Type Tool	टाइप टूल
+	Type:	प्रकार:
+	Typewriter	टाइपराइटर
+	Type…	टाइप…
+	Typing	टाइपिंग
+	Underline	अधोरेखन
+	Undo	पूर्ववत करें
+	Undo {action}	{action} पूर्ववत करें
+	Ungroup	समूहीकरण रद्द करें
+	Uniform	एकसमान
+	Union	संघ
+	Units	इकाइयाँ
+	Unknown	अज्ञात
+	Unlock	अनलॉक करें
+	Unsaved changes	न सहेजे गए बदलाव
+	Unsharp Mask	अनशार्प मास्क
+	Untitled	शीर्षकहीन
+	Up	ऊपर
+	Update	अपडेट करें
+	Updates	अपडेट
+	UPPERCASE	बड़े अक्षर
+	Use Default	डिफ़ॉल्ट का उपयोग करें
+	User	उपयोगकर्ता
+	Username	उपयोगकर्ता नाम
+	Value	मान
+	Value:	मान:
+	Variables	चर
+	Version	संस्करण
+	Version {version}	संस्करण {version}
+	Vertical	ऊर्ध्वाधर
+	Vertical Alignment	ऊर्ध्वाधर संरेखण
+	Vertical Type Tool	वर्टिकल टाइप टूल
+	Vertically	ऊर्ध्वाधर रूप से
+	Very High	बहुत उच्च
+	Vibrance	वाइब्रेंस
+	Video	वीडियो
+	View	दृश्य
+	Violet	बैंगनी
+	Visibility	दृश्यता
+	Vivid Light	विविड लाइट
+	Voice	आवाज़
+	W:	चौ:
+	Warnings	चेतावनियाँ
+	Warp	मोड़ें
+	Watermark	वॉटरमार्क
+	Wave	लहर
+	Wave…	लहर…
+	Web	वेब
+	Website	वेबसाइट
+	Weight	मोटाई
+	Wet	गीला
+	White	सफ़ेद
+	White Intensity	सफ़ेद की तीव्रता
+	White Is High	सफ़ेद उच्च है
+	Whites	व्हाइट्स
+	Width	चौड़ाई
+	Width and Height	चौड़ाई और ऊँचाई
+	Width:	चौड़ाई:
+	Window	विंडो
+	Windows	Windows
+	Words	शब्द
+	Working CMYK	कार्यशील CMYK
+	Workspace	कार्यस्थान
+	Workspaces	कार्यस्थान
+	Yellow	पीला
+	Yes	हाँ
+	yesterday	कल
+	Your changes will be lost if you don't save them.	यदि आप बदलाव सहेजते नहीं, तो वे खो जाएँगे।
+	Zoom	ज़ूम
+	Zoom In	ज़ूम इन
+	Zoom in	ज़ूम इन करें
+	Zoom Out	ज़ूम आउट
+	Zoom out	ज़ूम आउट करें
+	Zoom Tool	ज़ूम टूल
+@plural	{n} commit|{n} commits	{n} कमिट|{n} कमिट
+	{n} files	{n} फ़ाइलें
+	{n} h ago	{n} घंटे पहले
+@plural	{n} item|{n} items	{n} आइटम|{n} आइटम
+@plural	{n} Layer|{n} Layers	{n} लेयर|{n} लेयर
+	{n} min ago	{n} मिनट पहले
+@plural	{n} step|{n} steps	{n} चरण|{n} चरण
+	−Bin	−Bin
+	● Recording	● रिकॉर्डिंग
