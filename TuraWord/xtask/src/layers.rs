@@ -61,7 +61,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("coauthor-server", Class::Exempt),
-    ("turaword-account-server", Class::Exempt),
     ("xtask", Class::Exempt),
 ];
 
