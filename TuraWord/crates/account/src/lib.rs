@@ -475,7 +475,10 @@ mod tests {
         assert_eq!(super::server_env_from(all).as_deref(), Some("https://old.example"));
         let own = env(&[("TURA_ACCOUNT_SERVER", "https://shared.example"), ("TURAWORD_ACCOUNT_SERVER", "https://own.example")]);
         assert_eq!(super::server_env_from(own).as_deref(), Some("https://own.example"));
-        assert_eq!(super::server_env_from(env(&[("TURAWORD_ACCOUNT_SERVER", "  "), ("TURA_ACCOUNT_SERVER", "https://shared.example")])).as_deref(), Some("https://shared.example"));
+        assert_eq!(
+            super::server_env_from(env(&[("TURAWORD_ACCOUNT_SERVER", "  "), ("TURA_ACCOUNT_SERVER", "https://shared.example")])).as_deref(),
+            Some("https://shared.example")
+        );
         assert_eq!(super::server_env_from(env(&[])), None);
     }
 
