@@ -1,0 +1,18 @@
+[Unit]
+Description=Publish the latest TuraWord release on the download site
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turaword-site-update
+# It writes only the web root and its own staging folder (/var/lib/turaword-site); the rest of
+# the system stays read-only to it. A control-panel install widens this in a drop-in
+# (turaword-site-update.service.d/paths.conf) to the site's folder under /home.
+StateDirectory=turaword-site
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/www/turaword
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

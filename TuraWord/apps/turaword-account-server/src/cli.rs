@@ -1,0 +1,369 @@
+//! The server's command line for administrators: make the first superadmin, roles, app access,
+//! invite codes, disable or delete accounts and reset passwords, straight in the database (`turaword-account-server
+//! [--config FILE] COMMAND ...`; [`crate::config::USAGE`] lists the commands).
+//!
+//! Passwords come from standard input (without echo on a terminal), never from the command line,
+//! where other users of the machine could see them. An invite code is printed once, when it is
+//! made; only its hash is kept.
+
+use std::io::Write;
+use std::time::Duration;
+
+use crate::store::{Account, Invite, NewInvite, NewUser, Role, Store, StoreError, all_apps, normalize_apps};
+use crate::{MAX_INVITE_DAYS, crypto, invite_settings, validate};
+
+/// Asks for a password; the argument is what the password is for. `confirm` asks twice on a
+/// terminal.
+pub type AskPassword<'a> = dyn FnMut(&str, bool) -> Result<String, String> + 'a;
+
+fn store_error(e: StoreError) -> String {
+    match e {
+        StoreError::Taken => "An account with this email already exists.".into(),
+        StoreError::BadInvite => "The invite can't be used.".into(),
+        StoreError::LastSuperadmin => "Refused: the server needs at least one superadmin who can sign in.".into(),
+        StoreError::Unavailable(why) => format!("database: {why}"),
+    }
+}
+
+/// The value after `--name` among `args`.
+fn flag<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, String> {
+    match args.iter().position(|a| a == name) {
+        Some(i) => args.get(i + 1).map(|v| Some(v.as_str())).ok_or_else(|| format!("{name} needs a value")),
+        None => Ok(None),
+    }
+}
+
+/// Refuses an argument this command doesn't take (a typo shouldn't be ignored).
+fn only(args: &[String], flags: &[&str], positional: usize) -> Result<(), String> {
+    let mut seen = 0;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if flags.contains(&a.as_str()) {
+            it.next();
+        } else if a.starts_with("--") {
+            return Err(format!("unknown option `{a}`"));
+        } else {
+            seen += 1;
+            if seen > positional {
+                return Err(format!("unexpected argument `{a}`"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn positional(args: &[String], flags: &[&str]) -> Option<String> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if flags.contains(&a.as_str()) {
+            it.next();
+        } else if !a.starts_with("--") {
+            return Some(a.clone());
+        }
+    }
+    None
+}
+
+fn email_flag(args: &[String]) -> Result<String, String> {
+    let e = flag(args, "--email")?.ok_or("--email is required")?;
+    validate::email(e).map_err(str::to_string)
+}
+
+/// Reads `7d`, `12h` or a number of days; `never` or `0` is no expiry.
+pub fn parse_expiry(s: &str) -> Result<Option<Duration>, String> {
+    let s = s.trim().to_ascii_lowercase();
+    if s == "never" || s == "0" {
+        return Ok(None);
+    }
+    let (n, unit) = match s.strip_suffix('d') {
+        Some(n) => (n, 24 * 60 * 60),
+        None => match s.strip_suffix('h') {
+            Some(n) => (n, 60 * 60),
+            None => (s.as_str(), 24 * 60 * 60),
+        },
+    };
+    let n: u64 = n.parse().map_err(|_| format!("`{s}` is not a time like 7d or 12h"))?;
+    let secs = n.saturating_mul(unit);
+    if secs == 0 || secs > u64::from(MAX_INVITE_DAYS) * 24 * 60 * 60 {
+        return Err("An invite lasts from 1 hour to 365 days.".into());
+    }
+    Ok(Some(Duration::from_secs(secs)))
+}
+
+/// A time as `2026-12-12 09:30 UTC`.
+pub fn when(secs: i64) -> String {
+    chrono::DateTime::from_timestamp(secs, 0).map_or_else(|| secs.to_string(), |d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+}
+
+fn invite_line(i: &Invite) -> String {
+    format!(
+        "{:>6}  {:<7}  {:>9}  {:<20}  {}",
+        i.id,
+        i.status(),
+        format!("{}/{}", i.uses, i.max_uses),
+        i.expires_at.map_or_else(|| "never".to_string(), when),
+        i.label
+    )
+}
+
+fn account_line(a: &Account) -> String {
+    format!(
+        "{:>6}  {:<10}  {:<8}  {:<17}  {:<20}  {} ({})",
+        a.user.id,
+        a.user.role.name(),
+        if a.disabled { "disabled" } else { "active" },
+        a.user.usable_apps().join(","),
+        when(a.created_at),
+        a.user.email,
+        a.user.display_name
+    )
+}
+
+/// Reads `turaword,turappt` (or `none`).
+fn apps_flag(list: &str) -> Result<Vec<String>, String> {
+    if list.trim().eq_ignore_ascii_case("none") {
+        return Ok(Vec::new());
+    }
+    normalize_apps(&list.split(',').collect::<Vec<_>>())
+}
+
+async fn account_by_email<S: Store>(store: &S, args: &[String]) -> Result<Account, String> {
+    let email = email_flag(args)?;
+    store.find_account(&email).await.map_err(store_error)?.ok_or_else(|| format!("There is no account with the email {email}."))
+}
+
+fn hash(password: &str) -> Result<String, String> {
+    validate::password(password).map_err(str::to_string)?;
+    crypto::hash_password(password)
+}
+
+fn out_err(e: std::io::Error) -> String {
+    format!("can't write the output: {e}")
+}
+
+/// The commands about accounts' roles, app access and deletion; `None` for any other command.
+async fn roles_and_access<S: Store>(
+    store: &S,
+    group: &str,
+    action: &str,
+    rest: &[String],
+    ask: &mut AskPassword<'_>,
+    out: &mut dyn Write,
+) -> Option<Result<(), String>> {
+    let done = async {
+        match (group, action) {
+            ("superadmin", "create") | ("admin", "create") => {
+                only(rest, &["--email", "--name"], 0)?;
+                let role = if group == "superadmin" { Role::Superadmin } else { Role::Admin };
+                let email = email_flag(rest)?;
+                let name = match flag(rest, "--name")? {
+                    Some(n) => validate::display_name(n).map_err(str::to_string)?,
+                    None => email.split('@').next().unwrap_or("Administrator").to_string(),
+                };
+                if store.find_account(&email).await.map_err(store_error)?.is_some() {
+                    return Err(format!("An account with the email {email} already exists: use `{group} grant --email {email}`."));
+                }
+                let password = ask(&format!("Password for {email}: "), true)?;
+                let h = hash(&password)?;
+                let new = NewUser { email, display_name: name, password_hash: h, invite: None, role, apps: all_apps() };
+                let u = store.create_user(new).await.map_err(store_error)?;
+                writeln!(
+                    out,
+                    "Created {} {} (account {}). Sign in to TuraWord, TuraPPT or the website with this email.",
+                    role.label().to_lowercase(),
+                    u.email,
+                    u.id
+                )
+                .map_err(out_err)
+            }
+            ("superadmin", "grant") | ("admin", "grant") | ("admin", "revoke") => {
+                only(rest, &["--email"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let role = match (group, action) {
+                    ("superadmin", _) => Role::Superadmin,
+                    (_, "grant") => Role::Admin,
+                    _ => Role::User,
+                };
+                store.set_role(a.user.id, role).await.map_err(store_error)?;
+                writeln!(out, "{} is now {}.", a.user.email, role.label().to_lowercase()).map_err(out_err)
+            }
+            ("user", "role") => {
+                only(rest, &["--email", "--role"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let r = flag(rest, "--role")?.ok_or("--role is required (user, admin or superadmin)")?;
+                let role = Role::parse(r).ok_or_else(|| format!("`{r}` is not a role: use user, admin or superadmin"))?;
+                store.set_role(a.user.id, role).await.map_err(store_error)?;
+                writeln!(out, "{} is now {}.", a.user.email, role.label().to_lowercase()).map_err(out_err)
+            }
+            ("user", "apps") => {
+                only(rest, &["--email", "--apps"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let apps = apps_flag(flag(rest, "--apps")?.ok_or("--apps is required (turaword,turappt or none)")?)?;
+                store.set_apps(a.user.id, &apps).await.map_err(store_error)?;
+                let list =
+                    if apps.is_empty() { "no app".to_string() } else { apps.iter().map(|a| crate::app_name(a)).collect::<Vec<_>>().join(" and ") };
+                writeln!(out, "{} may use {list}.", a.user.email).map_err(out_err)
+            }
+            ("user", "delete") => {
+                only(rest, &["--email"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                store.delete_user(a.user.id).await.map_err(store_error)?;
+                writeln!(out, "{} is deleted.", a.user.email).map_err(out_err)
+            }
+            _ => Err(String::new()),
+        }
+    };
+    match (group, action) {
+        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "delete") => Some(done.await),
+        _ => None,
+    }
+}
+
+/// Runs the command `args` (`["invite", "create", ...]`) against `store`, writing what it did to
+/// `out`. `Err` is the message to print.
+pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>, out: &mut dyn Write) -> Result<(), String> {
+    let (group, action, rest) = match args {
+        [g, a, rest @ ..] => (g.as_str(), a.as_str(), rest),
+        _ => return Err(format!("expected a command\n\n{}", crate::config::USAGE)),
+    };
+    if let Some(done) = roles_and_access(store, group, action, rest, ask, out).await {
+        return done;
+    }
+    match (group, action) {
+        ("invite", "create") => {
+            only(rest, &["--uses", "--expires", "--label", "--apps"], 0)?;
+            let uses = match flag(rest, "--uses")? {
+                Some(u) => Some(u.parse::<i32>().map_err(|_| format!("`{u}` is not a number of uses"))?),
+                None => None,
+            };
+            let (max_uses, _, label) = invite_settings(uses, None, flag(rest, "--label")?).map_err(str::to_string)?;
+            let expires_in = match flag(rest, "--expires")? {
+                Some(e) => parse_expiry(e)?,
+                None => None,
+            };
+            let apps = match flag(rest, "--apps")? {
+                Some(list) => apps_flag(list)?,
+                None => all_apps(),
+            };
+            if apps.is_empty() {
+                return Err("An invite needs at least one app.".into());
+            }
+            let (code, code_hash) = crypto::new_invite_code()?;
+            let i = store.create_invite(NewInvite { code_hash, label, created_by: None, expires_in, max_uses, apps }).await.map_err(store_error)?;
+            writeln!(out, "{code}").map_err(out_err)?;
+            writeln!(
+                out,
+                "Invite {}: {} use{}, expires {}. This code is shown only now: send it to the person you invite.",
+                i.id,
+                i.max_uses,
+                if i.max_uses == 1 { "" } else { "s" },
+                i.expires_at.map_or_else(|| "never".to_string(), when)
+            )
+            .map_err(out_err)
+        }
+        ("invite", "list") => {
+            only(rest, &[], 0)?;
+            let list = store.list_invites().await.map_err(store_error)?;
+            writeln!(out, "{:>6}  {:<7}  {:>9}  {:<20}  LABEL", "ID", "STATUS", "USES", "EXPIRES").map_err(out_err)?;
+            for i in &list {
+                writeln!(out, "{}", invite_line(i)).map_err(out_err)?;
+            }
+            Ok(())
+        }
+        ("invite", "revoke") => {
+            only(rest, &[], 1)?;
+            let id = positional(rest, &[]).ok_or("invite revoke needs the invite's ID (see invite list)")?;
+            let id: i64 = id.parse().map_err(|_| format!("`{id}` is not an invite ID"))?;
+            match store.revoke_invite(id).await.map_err(store_error)? {
+                Some(i) => writeln!(out, "Invite {} is revoked.", i.id).map_err(out_err),
+                None => Err(format!("There is no invite {id}.")),
+            }
+        }
+        ("user", "list") => {
+            only(rest, &[], 0)?;
+            let list = store.list_accounts().await.map_err(store_error)?;
+            writeln!(out, "{:>6}  {:<10}  {:<8}  {:<17}  {:<20}  EMAIL (NAME)", "ID", "ROLE", "STATUS", "APPS", "CREATED").map_err(out_err)?;
+            for a in &list {
+                writeln!(out, "{}", account_line(a)).map_err(out_err)?;
+            }
+            Ok(())
+        }
+        ("user", "disable") | ("user", "enable") => {
+            only(rest, &["--email"], 0)?;
+            let a = account_by_email(store, rest).await?;
+            let disable = action == "disable";
+            store.set_disabled(a.user.id, disable).await.map_err(store_error)?;
+            let what = if disable { "is disabled and signed out everywhere" } else { "is enabled" };
+            writeln!(out, "{} {what}.", a.user.email).map_err(out_err)
+        }
+        ("user", "reset-password") => {
+            only(rest, &["--email"], 0)?;
+            let a = account_by_email(store, rest).await?;
+            let password = ask(&format!("New password for {}: ", a.user.email), true)?;
+            let h = hash(&password)?;
+            store.set_password(a.user.id, &h, None).await.map_err(store_error)?;
+            writeln!(out, "The password of {} is changed and its sessions are ended.", a.user.email).map_err(out_err)
+        }
+        _ => Err(format!("unknown command `{group} {action}`\n\n{}", crate::config::USAGE)),
+    }
+}
+
+/// Reads a password from standard input: on a terminal without echo (asking twice when
+/// `confirm`), otherwise one line.
+pub fn ask_password(prompt: &str, confirm: bool) -> Result<String, String> {
+    use std::io::IsTerminal as _;
+    if !std::io::stdin().is_terminal() {
+        return read_line().map_err(|e| format!("can't read the password from standard input: {e}"));
+    }
+    let first = read_hidden(prompt)?;
+    if confirm && read_hidden("Type it again: ")? != first {
+        return Err("The passwords don't match.".into());
+    }
+    Ok(first)
+}
+
+fn read_line() -> std::io::Result<String> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\n', '\r']).to_string())
+}
+
+/// Turns the terminal's echo off or on with `stty` (Unix); whether that worked.
+fn echo(on: bool) -> bool {
+    cfg!(unix)
+        && std::process::Command::new("stty")
+            .arg(if on { "echo" } else { "-echo" })
+            .stdin(std::process::Stdio::inherit())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+fn read_hidden(prompt: &str) -> Result<String, String> {
+    let mut err = std::io::stderr();
+    let hidden = echo(false);
+    let note = if hidden { "" } else { "(the password will show as you type) " };
+    let _ = write!(err, "{note}{prompt}");
+    let _ = err.flush();
+    let line = read_line();
+    if hidden {
+        echo(true);
+        let _ = writeln!(err);
+    }
+    line.map_err(|e| format!("can't read the password: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiries_read_days_and_hours_within_a_year() {
+        assert_eq!(parse_expiry("7d").unwrap(), Some(Duration::from_secs(7 * 86400)));
+        assert_eq!(parse_expiry("12h").unwrap(), Some(Duration::from_secs(12 * 3600)));
+        assert_eq!(parse_expiry("3").unwrap(), Some(Duration::from_secs(3 * 86400)));
+        assert_eq!(parse_expiry("never").unwrap(), None);
+        for bad in ["366d", "x", "-1d", "0h", "1w"] {
+            assert!(parse_expiry(bad).is_err(), "{bad}");
+        }
+    }
+}

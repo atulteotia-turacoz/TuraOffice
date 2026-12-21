@@ -1,0 +1,1119 @@
+//! The website: one landing page for TuraWord and TuraPPT with Sign in and Sign up in its header,
+//! the account page, the installers for the apps an account may use, and the administration page
+//! where administrators manage users and invites and a superadmin controls everything.
+//!
+//! Plain HTML forms and CSS: the pages run no scripts. A signed-in browser holds the same kind of
+//! session as the apps, in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` behind HTTPS). Every form
+//! that changes something carries a token derived from the session, and requests another site
+//! starts are refused.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::net::SocketAddr;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{ConnectInfo, Form, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use sha2::{Digest, Sha256};
+
+use crate::cli::when;
+use crate::crypto::{self, TokenHash};
+use crate::store::{APPS, Account, Invite, NewInvite, Role, Store, StoreError, User, normalize_apps};
+use crate::{
+    App, Early, SESSION_TTL, SignIn, Signup, WRONG_LOGIN, app_name, check_sign_in, do_register, hash, invite_settings, new_session, validate,
+};
+
+/// The cookie that holds a browser's session token.
+pub const COOKIE: &str = "tura_session";
+const STYLE: &str = include_str!("../site/style.css");
+
+type Fields = Vec<(String, String)>;
+
+/// The value of the form field `name`.
+fn field<'a>(f: &'a Fields, name: &str) -> &'a str {
+    f.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.as_str())
+}
+
+/// Every value of the form field `name` (checkboxes).
+fn fields<'a>(f: &'a Fields, name: &str) -> Vec<&'a str> {
+    f.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect()
+}
+
+/// `s` safe inside HTML text and attribute values.
+pub fn esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The token a form must send back: derived from the session, so another site can't know it.
+pub fn csrf_token(session_token: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(b"tura-form:");
+    h.update(session_token.as_bytes());
+    URL_SAFE_NO_PAD.encode(h.finalize())
+}
+
+/// The session token in the request's cookie.
+fn cookie_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == COOKIE)
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Whether the request reached the server over HTTPS (the reverse proxy says so).
+fn https(headers: &HeaderMap) -> bool {
+    headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("https"))
+}
+
+fn session_cookie(token: &str, headers: &HeaderMap) -> String {
+    let secure = if https(headers) { "; Secure" } else { "" };
+    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{secure}", SESSION_TTL.as_secs())
+}
+
+fn clear_cookie(headers: &HeaderMap) -> String {
+    let secure = if https(headers) { "; Secure" } else { "" };
+    format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}")
+}
+
+/// Whether a form post comes from this site: a browser's `Sec-Fetch-Site` or `Origin` naming
+/// another site refuses it.
+pub fn same_site(headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok())
+        && site.eq_ignore_ascii_case("cross-site")
+    {
+        return false;
+    }
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
+    if origin == "null" {
+        return false;
+    }
+    let origin_host = origin.split_once("://").map_or(origin, |(_, h)| h).trim_end_matches('/');
+    let host = headers.get("x-forwarded-host").or_else(|| headers.get(header::HOST)).and_then(|v| v.to_str().ok()).unwrap_or("");
+    origin_host.eq_ignore_ascii_case(host)
+}
+
+/// A signed-in browser.
+struct Visitor {
+    user: User,
+    token_hash: TokenHash,
+    csrf: String,
+}
+
+async fn visitor<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<Option<Visitor>, Early> {
+    let Some(token) = cookie_token(headers) else { return Ok(None) };
+    let Some(th) = crypto::token_hash(&token) else { return Ok(None) };
+    match app.store.session_user(th, SESSION_TTL).await {
+        Ok(Some(user)) => Ok(Some(Visitor { user, token_hash: th, csrf: csrf_token(&token) })),
+        Ok(None) => Ok(None),
+        Err(e) => Err(Box::new(unavailable(e))),
+    }
+}
+
+fn redirect(to: &str) -> Response {
+    (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_string())]).into_response()
+}
+
+fn redirect_with_cookie(to: &str, cookie: String) -> Response {
+    (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_string()), (header::SET_COOKIE, cookie)]).into_response()
+}
+
+/// A path on this site to go back to after signing in; anything else goes home.
+fn local_path(next: &str) -> &str {
+    if next.starts_with('/') && !next.starts_with("//") && !next.contains('\\') && !next.chars().any(char::is_control) { next } else { "/" }
+}
+
+fn html(status: StatusCode, body: String) -> Response {
+    let mut r = (status, body).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        ),
+    );
+    r
+}
+
+fn unavailable(e: StoreError) -> Response {
+    if let StoreError::Unavailable(why) = &e {
+        log::error!("database: {why}");
+    }
+    let body = page("Unavailable", None, "<section class=\"narrow\"><h1>The service is unavailable</h1><p>Try again in a moment.</p></section>");
+    html(StatusCode::SERVICE_UNAVAILABLE, body)
+}
+
+fn forbidden_form() -> Response {
+    let body =
+        page("Refused", None, "<section class=\"narrow\"><h1>That form has expired</h1><p>Go back, reload the page and try again.</p></section>");
+    html(StatusCode::FORBIDDEN, body)
+}
+
+/// The TuraWord mark: a page with lines.
+const WORD_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"5\" y=\"3\" width=\"22\" height=\"26\" rx=\"4\" fill=\"#0f766e\"/><path d=\"M10 11h12M10 16h12M10 21h8\" stroke=\"#fff\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>";
+/// The TuraPPT mark: a slide on a stand.
+const PPT_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"26\" height=\"18\" rx=\"3\" fill=\"#c2410c\"/><path d=\"M16 23v5M11 28h10\" stroke=\"#c2410c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M9 17l5-5 3 3 6-6\" stroke=\"#fff\" stroke-width=\"2.2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
+/// The site's mark: the two together.
+const TURA_MARK: &str = "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect x=\"2\" y=\"2\" width=\"28\" height=\"28\" rx=\"8\" fill=\"#102a27\"/><path d=\"M9 10h14M16 10v13\" stroke=\"#f59e0b\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>";
+
+fn mark(app: &str) -> &'static str {
+    if app == "turappt" { PPT_MARK } else { WORD_MARK }
+}
+
+/// A whole page: the header with Sign in and Sign up (or the account), `main` and the footer.
+fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> String {
+    let mut nav = String::from(
+        "<li><a href=\"/#turaword\">TuraWord</a></li><li><a href=\"/#turappt\">TuraPPT</a></li><li><a href=\"/#download\">Download</a></li>",
+    );
+    let auth = match who {
+        Some((u, csrf)) => {
+            if u.is_admin() {
+                nav.push_str("<li><a href=\"/admin\">Admin</a></li>");
+            }
+            format!(
+                "<a class=\"who\" href=\"/account\"><span class=\"avatar\" aria-hidden=\"true\">{}</span><span>{}</span></a>\
+                 <form method=\"post\" action=\"/signout\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{}\">\
+                 <button class=\"button ghost\" type=\"submit\">Sign out</button></form>",
+                esc(&validate::initials(&u.display_name)),
+                esc(&u.display_name),
+                esc(csrf)
+            )
+        }
+        None => "<a class=\"button ghost\" href=\"/signin\">Sign in</a><a class=\"button primary\" href=\"/signup\">Sign up</a>".to_string(),
+    };
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light dark\">\n<title>{} · Tura</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n\
+         <a class=\"skip\" href=\"#main\">Skip to content</a>\n\
+         <header class=\"top\"><div class=\"wrap top-row\">\
+         <a class=\"brand\" href=\"/\">{TURA_MARK}<span>Tura</span></a>\
+         <nav aria-label=\"Main\"><ul>{nav}</ul></nav>\
+         <div class=\"auth\">{auth}</div>\
+         </div></header>\n<main id=\"main\">\n{main}\n</main>\n\
+         <footer class=\"foot\"><div class=\"wrap\"><p>TuraWord and TuraPPT, by Turacoz. One account for both.</p></div></footer>\n</body>\n</html>\n",
+        esc(title)
+    )
+}
+
+fn notice(kind: &str, text: &str) -> String {
+    let role = if kind == "error" { "alert" } else { "status" };
+    format!("<p class=\"notice {kind}\" role=\"{role}\">{}</p>", esc(text))
+}
+
+/// Installers in the downloads folder: (app id, file name), newest name first within an app.
+pub fn installers(dir: &FsPath) -> Vec<(&'static str, String)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<(&'static str, String)> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .filter_map(|n| installer_app(&n).map(|a| (a, n)))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(b.0).then(b.1.cmp(&a.1)));
+    out
+}
+
+/// Which app an installer's file name belongs to: `turappt…` is TuraPPT, `turaword…` and
+/// `wordcraft…` are TuraWord.
+pub fn installer_app(name: &str) -> Option<&'static str> {
+    let n = name.to_ascii_lowercase();
+    let kind = [".dmg", ".pkg", ".msi", ".exe", ".zip", ".appimage", ".deb", ".rpm", ".tar.gz", ".flatpak"];
+    if !kind.iter().any(|k| n.ends_with(k)) {
+        return None;
+    }
+    if n.starts_with("turappt") {
+        Some("turappt")
+    } else if n.starts_with("turaword") || n.starts_with("wordcraft") {
+        Some("turaword")
+    } else {
+        None
+    }
+}
+
+/// A file name that names a file inside the folder: no separators, no parent, no hidden files.
+fn plain_file_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) && !name.chars().any(char::is_control) && name.len() <= 200
+}
+
+fn app_card(id: &str, who: Option<&User>, downloads: &[(&'static str, String)]) -> String {
+    let (blurb, points) = if id == "turappt" {
+        (
+            "Build and present slide decks: themes, layouts, animations and transitions, charts and tables, presenter view on a second screen, and export to PDF.",
+            ["Opens and saves .pptx", "Presenter view and slide show", "Vector PDF export and printing"],
+        )
+    } else {
+        (
+            "Write, edit and share documents: styles, tables, track changes, comments, references, and export to PDF.",
+            ["Opens and saves .docx", "Track changes and comments", "PDF export and printing"],
+        )
+    };
+    let mut li = String::new();
+    for p in points {
+        let _ = write!(li, "<li>{}</li>", esc(p));
+    }
+    let get = match who {
+        None => "<p class=\"hint\"><a href=\"/signin?next=/%23download\">Sign in</a> to download.</p>".to_string(),
+        Some(u) if !u.may_use(id) => {
+            format!("<p class=\"hint\">Your account can't use {} yet. Ask an administrator for access.</p>", app_name(id))
+        }
+        Some(_) => {
+            let files: Vec<&String> = downloads.iter().filter(|(a, _)| *a == id).map(|(_, n)| n).collect();
+            if files.is_empty() {
+                "<p class=\"hint\">No installer is on this server yet. Ask an administrator.</p>".to_string()
+            } else {
+                let mut s = String::from("<ul class=\"files\">");
+                for f in files {
+                    let _ = write!(s, "<li><a class=\"button primary\" href=\"/downloads/{0}\" download>Download {0}</a></li>", esc(f));
+                }
+                s.push_str("</ul>");
+                s
+            }
+        }
+    };
+    format!(
+        "<article class=\"card\" id=\"{id}\"><h3>{}{}</h3><p>{}</p><ul class=\"points\">{li}</ul>{get}</article>",
+        mark(id),
+        app_name(id),
+        esc(blurb)
+    )
+}
+
+async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> Response {
+    let v = match visitor(&app, &headers).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let downloads = app.downloads.as_deref().map(installers).unwrap_or_default();
+    let who = v.as_ref().map(|v| &v.user);
+    let cta = match who {
+        None => "<div class=\"actions\"><a class=\"button primary big\" href=\"/signup\">Create your account</a><a class=\"button ghost big\" href=\"/signin\">Sign in</a></div>".to_string(),
+        Some(u) => format!(
+            "<div class=\"actions\"><a class=\"button primary big\" href=\"#download\">Get the apps</a><a class=\"button ghost big\" href=\"/account\">Your account</a></div><p class=\"note\">Signed in as {}.</p>",
+            esc(&u.email)
+        ),
+    };
+    let mut cards = String::new();
+    for (id, _) in APPS {
+        cards.push_str(&app_card(id, who, &downloads));
+    }
+    let main = format!(
+        "<section class=\"hero\"><div class=\"wrap hero-row\"><div class=\"hero-text\">\
+         <p class=\"eyebrow\">Documents and presentations</p>\
+         <h1>One account for TuraWord and TuraPPT.</h1>\
+         <p class=\"lead\">Write documents in TuraWord and build presentations in TuraPPT, on macOS, Windows and the web. Sign in once, and both apps know you.</p>\
+         {cta}</div>\
+         <div class=\"hero-art\" aria-hidden=\"true\"><div class=\"tile\">{WORD_MARK}<span>TuraWord</span></div><div class=\"tile\">{PPT_MARK}<span>TuraPPT</span></div></div>\
+         </div></section>\
+         <section class=\"apps\" id=\"download\"><div class=\"wrap\"><h2>The apps</h2><div class=\"cards\">{cards}</div></div></section>\
+         <section class=\"why\"><div class=\"wrap\"><h2>How accounts work</h2><div class=\"cards three\">\
+         <article class=\"card\"><h3>One sign-in</h3><p>The same email and password open TuraWord and TuraPPT.</p></article>\
+         <article class=\"card\"><h3>Access by app</h3><p>Administrators choose which apps each person may use.</p></article>\
+         <article class=\"card\"><h3>Works offline</h3><p>Both apps keep working when you are signed out or offline.</p></article>\
+         </div></div></section>"
+    );
+    html(StatusCode::OK, page("Home", v.as_ref().map(|v| (&v.user, v.csrf.as_str())), &main))
+}
+
+async fn style() -> Response {
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], STYLE).into_response()
+}
+
+#[derive(serde::Deserialize, Default)]
+struct NextQuery {
+    #[serde(default)]
+    next: Option<String>,
+}
+
+fn signin_form(next: &str, email: &str, message: Option<&str>) -> String {
+    format!(
+        "<section class=\"narrow\"><h1>Sign in</h1>{}\
+         <form method=\"post\" action=\"/signin\" class=\"stack\">\
+         <input type=\"hidden\" name=\"next\" value=\"{}\">\
+         <label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"username\" required value=\"{}\"{}>\
+         <label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required>\
+         <button class=\"button primary\" type=\"submit\">Sign in</button></form>\
+         <p class=\"hint\">New here? <a href=\"/signup\">Create an account</a>.</p></section>",
+        message.map(|m| notice("error", m)).unwrap_or_default(),
+        esc(next),
+        esc(email),
+        if email.is_empty() { " autofocus" } else { "" }
+    )
+}
+
+async fn signin_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Query(q): Query<NextQuery>) -> Response {
+    let next = local_path(q.next.as_deref().unwrap_or("/")).to_string();
+    match visitor(&app, &headers).await {
+        Ok(Some(_)) => redirect(&next),
+        Ok(None) => html(StatusCode::OK, page("Sign in", None, &signin_form(&next, "", None))),
+        Err(r) => *r,
+    }
+}
+
+async fn signin<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Form(f): Form<Fields>,
+) -> Response {
+    if !same_site(&headers) {
+        return forbidden_form();
+    }
+    let next = local_path(field(&f, "next")).to_string();
+    let email = field(&f, "email").to_string();
+    let refuse = |status: StatusCode, m: &str| html(status, page("Sign in", None, &signin_form(&next, &email, Some(m))));
+    let user = match check_sign_in(&app, peer, &email, field(&f, "password").to_string(), None).await {
+        SignIn::Ok(u) => u,
+        SignIn::Blocked => return refuse(StatusCode::TOO_MANY_REQUESTS, "Too many failed sign-ins. Wait a while and try again."),
+        SignIn::Wrong => return refuse(StatusCode::UNAUTHORIZED, WRONG_LOGIN),
+        SignIn::Disabled => return refuse(StatusCode::FORBIDDEN, "This account is disabled. Ask an administrator."),
+        SignIn::NoApp(m) => return refuse(StatusCode::FORBIDDEN, &m),
+        SignIn::Failed(_) => return refuse(StatusCode::SERVICE_UNAVAILABLE, "The account service is unavailable. Try again later."),
+    };
+    match new_session(&app, &user).await {
+        Ok(token) => redirect_with_cookie(&next, session_cookie(&token, &headers)),
+        Err(_) => refuse(StatusCode::SERVICE_UNAVAILABLE, "The account service is unavailable. Try again later."),
+    }
+}
+
+fn signup_form(mode: Signup, f: Option<&Fields>, message: Option<(&str, bool)>) -> String {
+    if mode == Signup::Closed {
+        return "<section class=\"narrow\"><h1>Sign up</h1><p>New accounts are made by an administrator. Ask yours for one.</p>\
+                <p class=\"hint\">Have an account? <a href=\"/signin\">Sign in</a>.</p></section>"
+            .to_string();
+    }
+    let get = |k: &str| f.map_or("", |f| field(f, k));
+    let (msg, on_invite) = match message {
+        Some((m, invite)) => (notice("error", m), invite),
+        None => (String::new(), false),
+    };
+    let invite = if mode == Signup::Invite {
+        format!(
+            "<label for=\"invite\">Invite code</label><input id=\"invite\" name=\"invite_code\" autocomplete=\"off\" required placeholder=\"TURA-XXXX-XXXX-XXXX-XXXX\" value=\"{}\"{}{}>\
+             <p class=\"hint\" id=\"invite-help\">An administrator gives you this code.</p>",
+            esc(get("invite_code")),
+            if on_invite { " autofocus aria-invalid=\"true\"" } else { "" },
+            " aria-describedby=\"invite-help\""
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<section class=\"narrow\"><h1>Create your account</h1><p>One account for TuraWord and TuraPPT.</p>{msg}\
+         <form method=\"post\" action=\"/signup\" class=\"stack\">\
+         <label for=\"name\">Your name</label><input id=\"name\" name=\"display_name\" autocomplete=\"name\" required maxlength=\"100\" value=\"{}\"{}>\
+         <label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required value=\"{}\">\
+         <label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\" aria-describedby=\"pw-help\">\
+         <p class=\"hint\" id=\"pw-help\">At least 8 characters.</p>\
+         {invite}\
+         <button class=\"button primary\" type=\"submit\">Create account</button></form>\
+         <p class=\"hint\">Have an account? <a href=\"/signin\">Sign in</a>.</p></section>",
+        esc(get("display_name")),
+        if message.is_none() { " autofocus" } else { "" },
+        esc(get("email")),
+    )
+}
+
+async fn signup_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> Response {
+    match visitor(&app, &headers).await {
+        Ok(Some(_)) => redirect("/account"),
+        Ok(None) => html(StatusCode::OK, page("Sign up", None, &signup_form(app.signup, None, None))),
+        Err(r) => *r,
+    }
+}
+
+async fn signup<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Form(f): Form<Fields>,
+) -> Response {
+    if !same_site(&headers) {
+        return forbidden_form();
+    }
+    let code = Some(field(&f, "invite_code")).filter(|c| !c.trim().is_empty());
+    let user = match do_register(&app, peer, field(&f, "email"), field(&f, "password").to_string(), field(&f, "display_name"), code).await {
+        Ok(u) => u,
+        Err(r) => return html(r.status, page("Sign up", None, &signup_form(app.signup, Some(&f), Some((&r.message, r.bad_invite))))),
+    };
+    match new_session(&app, &user).await {
+        Ok(token) => redirect_with_cookie("/account?done=welcome", session_cookie(&token, &headers)),
+        Err(_) => redirect("/signin"),
+    }
+}
+
+async fn signout<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match visitor(&app, &headers).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    if let Some(v) = v {
+        if !same_site(&headers) || field(&f, "csrf") != v.csrf {
+            return forbidden_form();
+        }
+        if let Err(e) = app.store.delete_session(v.token_hash).await {
+            return unavailable(e);
+        }
+    }
+    redirect_with_cookie("/", clear_cookie(&headers))
+}
+
+#[derive(serde::Deserialize, Default)]
+struct DoneQuery {
+    #[serde(default)]
+    done: Option<String>,
+}
+
+/// Fixed messages a redirect may ask a page to show (never text from the request).
+fn done_text(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "welcome" => "Your account is ready. Welcome!",
+        "name" => "Your name is changed.",
+        "password" => "Your password is changed. Other devices are signed out.",
+        "apps" => "App access is changed.",
+        "role" => "The role is changed.",
+        "disabled" => "The account is disabled and signed out everywhere.",
+        "enabled" => "The account is enabled.",
+        "reset" => "The password is set and the account is signed out everywhere.",
+        "deleted" => "The account is deleted.",
+        "revoked" => "The invite is revoked.",
+        _ => return None,
+    })
+}
+
+/// Checks that a post comes from this site with the visitor's form token; the visitor, or the
+/// answer to give instead.
+async fn posted<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fields, back: &str) -> Result<Visitor, Early> {
+    let Some(v) = visitor(app, headers).await? else {
+        return Err(Box::new(redirect(&format!("/signin?next={back}"))));
+    };
+    if !same_site(headers) || field(f, "csrf") != v.csrf {
+        return Err(Box::new(forbidden_form()));
+    }
+    Ok(v)
+}
+
+fn account_page_body(v: &Visitor, message: Option<String>) -> String {
+    let u = &v.user;
+    let mut apps = String::new();
+    for (id, _) in APPS {
+        let ok = u.may_use(id);
+        let _ = write!(
+            apps,
+            "<li class=\"{}\">{}{}<span class=\"tag\">{}</span></li>",
+            if ok { "yes" } else { "no" },
+            mark(id),
+            app_name(id),
+            if ok { "Allowed" } else { "No access" }
+        );
+    }
+    let csrf = esc(&v.csrf);
+    format!(
+        "<section class=\"narrow wide\"><h1>Your account</h1>{}\
+         <dl class=\"facts\"><dt>Name</dt><dd>{}</dd><dt>Email</dt><dd>{}</dd><dt>Role</dt><dd>{}</dd></dl>\
+         <h2>Apps</h2><ul class=\"apps-list\">{apps}</ul>\
+         <h2>Change your name</h2>\
+         <form method=\"post\" action=\"/account/name\" class=\"stack\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <label for=\"name\">Name</label><input id=\"name\" name=\"display_name\" required maxlength=\"100\" value=\"{}\">\
+         <button class=\"button\" type=\"submit\">Save name</button></form>\
+         <h2>Change your password</h2>\
+         <form method=\"post\" action=\"/account/password\" class=\"stack\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <label for=\"old\">Current password</label><input id=\"old\" name=\"old\" type=\"password\" autocomplete=\"current-password\" required>\
+         <label for=\"new\">New password</label><input id=\"new\" name=\"new\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\">\
+         <button class=\"button\" type=\"submit\">Change password</button></form></section>",
+        message.unwrap_or_default(),
+        esc(&u.display_name),
+        esc(&u.email),
+        u.role.label(),
+        esc(&u.display_name),
+    )
+}
+
+async fn account_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Query(q): Query<DoneQuery>) -> Response {
+    let v = match visitor(&app, &headers).await {
+        Ok(Some(v)) => v,
+        Ok(None) => return redirect("/signin?next=/account"),
+        Err(r) => return *r,
+    };
+    let message = q.done.as_deref().and_then(done_text).map(|t| notice("ok", t));
+    html(StatusCode::OK, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, message)))
+}
+
+async fn account_name<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match posted(&app, &headers, &f, "/account").await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let name = match validate::display_name(field(&f, "display_name")) {
+        Ok(n) => n,
+        Err(m) => {
+            return html(StatusCode::BAD_REQUEST, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, Some(notice("error", m)))));
+        }
+    };
+    match app.store.set_display_name(v.user.id, &name).await {
+        Ok(_) => redirect("/account?done=name"),
+        Err(e) => unavailable(e),
+    }
+}
+
+async fn account_password<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match posted(&app, &headers, &f, "/account").await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let fail =
+        |status: StatusCode, m: &str| html(status, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, Some(notice("error", m)))));
+    let new = field(&f, "new").to_string();
+    if let Err(m) = validate::password(&new) {
+        return fail(StatusCode::BAD_REQUEST, m);
+    }
+    let stored = match app.store.password_hash(v.user.id).await {
+        Ok(Some(h)) => h,
+        Ok(None) => return redirect("/signin"),
+        Err(e) => return unavailable(e),
+    };
+    let old = field(&f, "old").to_string();
+    let ok = tokio::task::spawn_blocking(move || crypto::verify_password(&old, &stored)).await.unwrap_or(false);
+    if !ok {
+        return fail(StatusCode::FORBIDDEN, "The current password is wrong.");
+    }
+    let Ok(h) = hash(new).await else { return fail(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.") };
+    match app.store.set_password(v.user.id, &h, Some(v.token_hash)).await {
+        Ok(_) => redirect("/account?done=password"),
+        Err(e) => unavailable(e),
+    }
+}
+
+fn app_checkboxes(name_prefix: &str, chosen: &[String], disabled: bool) -> String {
+    let mut s = String::new();
+    for (id, _) in APPS {
+        let on = chosen.iter().any(|c| c == id);
+        let _ = write!(
+            s,
+            "<label class=\"check\"><input type=\"checkbox\" name=\"apps\" value=\"{id}\" id=\"{name_prefix}-{id}\"{}{}> {}</label>",
+            if on { " checked" } else { "" },
+            if disabled { " disabled" } else { "" },
+            app_name(id)
+        );
+    }
+    s
+}
+
+fn user_row(me: &User, a: &Account, csrf: &str) -> String {
+    let u = &a.user;
+    let id = u.id;
+    let can = me.may_manage(u) && u.id != me.id;
+    let status = if a.disabled { "<span class=\"tag no\">Disabled</span>" } else { "<span class=\"tag yes\">Active</span>" };
+    let last = a.last_login_at.map_or_else(|| "never".to_string(), when);
+    let hidden = format!("<input type=\"hidden\" name=\"csrf\" value=\"{}\">", esc(csrf));
+    let apps = if u.is_superadmin() {
+        "<span class=\"hint\">Every app</span>".to_string()
+    } else if me.may_manage(u) {
+        format!(
+            "<form method=\"post\" action=\"/admin/users/{id}/apps\" class=\"inline\">{hidden}{}<button class=\"button small\" type=\"submit\" aria-label=\"Save app access for {}\">Save</button></form>",
+            app_checkboxes(&format!("u{id}"), &u.apps, false),
+            esc(&u.email)
+        )
+    } else {
+        app_checkboxes(&format!("u{id}"), &u.apps, true)
+    };
+    let role = if me.is_superadmin() && u.id != me.id {
+        let mut opts = String::new();
+        for r in Role::ALL {
+            let _ = write!(opts, "<option value=\"{}\"{}>{}</option>", r.name(), if r == u.role { " selected" } else { "" }, r.label());
+        }
+        format!(
+            "<form method=\"post\" action=\"/admin/users/{id}/role\" class=\"inline\">{hidden}<label class=\"sr\" for=\"role{id}\">Role of {}</label>\
+             <select id=\"role{id}\" name=\"role\">{opts}</select><button class=\"button small\" type=\"submit\">Set</button></form>",
+            esc(&u.email)
+        )
+    } else {
+        u.role.label().to_string()
+    };
+    let mut actions = String::new();
+    if can {
+        let (path, label) = if a.disabled { ("enable", "Enable") } else { ("disable", "Disable") };
+        let _ = write!(
+            actions,
+            "<form method=\"post\" action=\"/admin/users/{id}/{path}\" class=\"inline\">{hidden}<button class=\"button small\" type=\"submit\" aria-label=\"{label} {}\">{label}</button></form>",
+            esc(&u.email)
+        );
+        let _ = write!(
+            actions,
+            "<form method=\"post\" action=\"/admin/users/{id}/password\" class=\"inline\">{hidden}<label class=\"sr\" for=\"pw{id}\">New password for {0}</label>\
+             <input id=\"pw{id}\" name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"8\" required placeholder=\"New password\">\
+             <button class=\"button small\" type=\"submit\" aria-label=\"Set the password of {0}\">Set password</button></form>",
+            esc(&u.email)
+        );
+        if me.is_superadmin() {
+            let _ = write!(
+                actions,
+                "<form method=\"post\" action=\"/admin/users/{id}/delete\" class=\"inline\">{hidden}\
+                 <label class=\"check\"><input type=\"checkbox\" name=\"confirm\" value=\"yes\" required> Sure</label>\
+                 <button class=\"button small danger\" type=\"submit\" aria-label=\"Delete {}\">Delete</button></form>",
+                esc(&u.email)
+            );
+        }
+    } else if u.id == me.id {
+        actions.push_str("<span class=\"hint\">You</span>");
+    }
+    format!(
+        "<tr><td><strong>{}</strong><br><span class=\"hint\">{}</span></td><td>{role}</td><td>{apps}</td><td>{status}</td><td>{}</td><td class=\"actions-cell\">{actions}</td></tr>",
+        esc(&u.display_name),
+        esc(&u.email),
+        esc(&last)
+    )
+}
+
+fn invite_row(i: &Invite, csrf: &str) -> String {
+    let apps: Vec<&str> = i.apps.iter().map(|a| app_name(a)).collect();
+    let revoke = if i.status() == "active" {
+        format!(
+            "<form method=\"post\" action=\"/admin/invites/{}/revoke\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{}\">\
+             <button class=\"button small\" type=\"submit\" aria-label=\"Revoke invite {}\">Revoke</button></form>",
+            i.id,
+            esc(csrf),
+            i.id
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}/{}</td><td>{}</td><td>{}</td><td>{revoke}</td></tr>",
+        i.id,
+        esc(&i.label),
+        i.status(),
+        i.uses,
+        i.max_uses,
+        i.expires_at.map_or_else(|| "never".to_string(), when),
+        esc(&apps.join(", "))
+    )
+}
+
+async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>) -> Result<String, Early> {
+    let accounts = app.store.list_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
+    let invites = app.store.list_invites().await.map_err(|e| Box::new(unavailable(e)))?;
+    let mut counts = BTreeMap::new();
+    for a in &accounts {
+        *counts.entry(a.user.role).or_insert(0usize) += 1;
+    }
+    let mut users = String::new();
+    for a in &accounts {
+        users.push_str(&user_row(&v.user, a, &v.csrf));
+    }
+    let mut inv = String::new();
+    for i in &invites {
+        inv.push_str(&invite_row(i, &v.csrf));
+    }
+    if inv.is_empty() {
+        inv.push_str("<tr><td colspan=\"7\" class=\"hint\">No invites yet.</td></tr>");
+    }
+    let csrf = esc(&v.csrf);
+    let scope = if v.user.is_superadmin() {
+        "As a superadmin you control every account: roles, app access, passwords and deleting accounts."
+    } else {
+        "As an administrator you manage the accounts of users and make invites. A superadmin manages administrators."
+    };
+    Ok(format!(
+        "<section class=\"wrap admin\"><h1>Administration</h1><p>{scope}</p>{}\
+         <p class=\"stats\"><span>Accounts: {}</span><span>Superadmins: {}</span><span>Administrators: {}</span><span>Sign-up: {}</span></p>\
+         <h2>Accounts</h2><div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Account</th><th scope=\"col\">Role</th><th scope=\"col\">Apps</th>\
+         <th scope=\"col\">Status</th><th scope=\"col\">Last sign-in</th><th scope=\"col\">Actions</th></tr></thead><tbody>{users}</tbody></table></div>\
+         <h2>Invites</h2>\
+         <form method=\"post\" action=\"/admin/invites\" class=\"row-form\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <label>Uses <input name=\"uses\" type=\"number\" min=\"1\" max=\"1000\" value=\"1\"></label>\
+         <label>Expires in days <input name=\"expires_days\" type=\"number\" min=\"0\" max=\"365\" value=\"7\"></label>\
+         <label>Label <input name=\"label\" maxlength=\"100\" placeholder=\"Who it is for\"></label>\
+         <fieldset><legend>Apps</legend>{}</fieldset>\
+         <button class=\"button primary\" type=\"submit\">Make invite</button></form>\
+         <div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">#</th><th scope=\"col\">Label</th><th scope=\"col\">Status</th><th scope=\"col\">Uses</th>\
+         <th scope=\"col\">Expires</th><th scope=\"col\">Apps</th><th scope=\"col\"><span class=\"sr\">Actions</span></th></tr></thead><tbody>{inv}</tbody></table></div></section>",
+        message.unwrap_or_default(),
+        accounts.len(),
+        counts.get(&Role::Superadmin).unwrap_or(&0),
+        counts.get(&Role::Admin).unwrap_or(&0),
+        app.signup.name(),
+        app_checkboxes("inv", &crate::all_apps(), false),
+    ))
+}
+
+async fn admin_visitor<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<Visitor, Early> {
+    match visitor(app, headers).await? {
+        Some(v) if v.user.is_admin() => Ok(v),
+        Some(v) => Err(Box::new(html(
+            StatusCode::FORBIDDEN,
+            page(
+                "Administration",
+                Some((&v.user, &v.csrf)),
+                "<section class=\"narrow\"><h1>Administrators only</h1><p>This page is for administrators.</p></section>",
+            ),
+        ))),
+        None => Err(Box::new(redirect("/signin?next=/admin"))),
+    }
+}
+
+async fn admin_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Query(q): Query<DoneQuery>) -> Response {
+    let v = match admin_visitor(&app, &headers).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let message = q.done.as_deref().and_then(done_text).map(|t| notice("ok", t));
+    match admin_body(&app, &v, message).await {
+        Ok(body) => html(StatusCode::OK, page("Administration", Some((&v.user, &v.csrf)), &body)),
+        Err(r) => *r,
+    }
+}
+
+/// The administration page again with an error.
+async fn admin_error<S: Store>(app: &App<S>, v: &Visitor, status: StatusCode, m: &str) -> Response {
+    match admin_body(app, v, Some(notice("error", m))).await {
+        Ok(body) => html(status, page("Administration", Some((&v.user, &v.csrf)), &body)),
+        Err(r) => *r,
+    }
+}
+
+/// An administrator's post: the visitor (an administrator, with a valid form token).
+async fn admin_post<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fields) -> Result<Visitor, Early> {
+    let v = posted(app, headers, f, "/admin").await?;
+    if !v.user.is_admin() {
+        return Err(admin_visitor(app, headers).await.err().unwrap_or_else(|| Box::new(forbidden_form())));
+    }
+    Ok(v)
+}
+
+/// The account `id` if `v` may manage it, or the page with the reason.
+async fn target<S: Store>(app: &App<S>, v: &Visitor, id: i64) -> Result<Account, Early> {
+    match app.store.account(id).await {
+        Ok(Some(a)) if v.user.may_manage(&a.user) => Ok(a),
+        Ok(Some(_)) => Err(Box::new(admin_error(app, v, StatusCode::FORBIDDEN, "Only a superadmin can change an administrator's account.").await)),
+        Ok(None) => Err(Box::new(admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await)),
+        Err(e) => Err(Box::new(unavailable(e))),
+    }
+}
+
+async fn store_refusal<S: Store>(app: &App<S>, v: &Visitor, e: StoreError) -> Response {
+    match e {
+        StoreError::LastSuperadmin => admin_error(app, v, StatusCode::CONFLICT, crate::LAST_SUPERADMIN).await,
+        e => unavailable(e),
+    }
+}
+
+async fn admin_user_action<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    headers: HeaderMap,
+    Path((id, action)): Path<(i64, String)>,
+    Form(f): Form<Fields>,
+) -> Response {
+    let v = match admin_post(&app, &headers, &f).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    match action.as_str() {
+        "apps" => set_apps_action(&app, &v, id, &f).await,
+        "role" => set_role_action(&app, &v, id, &f).await,
+        "disable" => set_disabled_action(&app, &v, id, true).await,
+        "enable" => set_disabled_action(&app, &v, id, false).await,
+        "password" => set_password_action(&app, &v, id, &f).await,
+        "delete" => delete_action(&app, &v, id, &f).await,
+        _ => crate::not_found().await,
+    }
+}
+
+async fn set_apps_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    let apps = match normalize_apps(&fields(f, "apps")) {
+        Ok(a) => a,
+        Err(m) => return admin_error(app, v, StatusCode::BAD_REQUEST, &m).await,
+    };
+    if let Err(r) = target(app, v, id).await {
+        return *r;
+    }
+    match app.store.set_apps(id, &apps).await {
+        Ok(_) => {
+            log::info!("account {id} may use {apps:?}, set by account {}", v.user.id);
+            redirect("/admin?done=apps")
+        }
+        Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn set_role_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    if !v.user.is_superadmin() {
+        return admin_error(app, v, StatusCode::FORBIDDEN, "Only a superadmin can change roles.").await;
+    }
+    if id == v.user.id {
+        return admin_error(app, v, StatusCode::CONFLICT, "You can't change your own role here.").await;
+    }
+    let Some(role) = Role::parse(field(f, "role")) else {
+        return admin_error(app, v, StatusCode::BAD_REQUEST, "Choose a role.").await;
+    };
+    match app.store.set_role(id, role).await {
+        Ok(Some(_)) => {
+            log::info!("account {id} is now {}, set by account {}", role.name(), v.user.id);
+            redirect("/admin?done=role")
+        }
+        Ok(None) => admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
+        Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn set_disabled_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, disable: bool) -> Response {
+    if disable && id == v.user.id {
+        return admin_error(app, v, StatusCode::CONFLICT, "You can't disable your own account.").await;
+    }
+    if let Err(r) = target(app, v, id).await {
+        return *r;
+    }
+    match app.store.set_disabled(id, disable).await {
+        Ok(_) => {
+            log::info!("account {id} {} by account {}", if disable { "disabled" } else { "enabled" }, v.user.id);
+            redirect(if disable { "/admin?done=disabled" } else { "/admin?done=enabled" })
+        }
+        Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn set_password_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    if id == v.user.id {
+        return redirect("/account");
+    }
+    let password = field(f, "password").to_string();
+    if let Err(m) = validate::password(&password) {
+        return admin_error(app, v, StatusCode::BAD_REQUEST, m).await;
+    }
+    if let Err(r) = target(app, v, id).await {
+        return *r;
+    }
+    let Ok(h) = hash(password).await else {
+        return admin_error(app, v, StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.").await;
+    };
+    match app.store.set_password(id, &h, None).await {
+        Ok(_) => {
+            log::info!("password of account {id} set by account {}", v.user.id);
+            redirect("/admin?done=reset")
+        }
+        Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn delete_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    if !v.user.is_superadmin() {
+        return admin_error(app, v, StatusCode::FORBIDDEN, "Only a superadmin can delete accounts.").await;
+    }
+    if id == v.user.id {
+        return admin_error(app, v, StatusCode::CONFLICT, "You can't delete your own account.").await;
+    }
+    if field(f, "confirm") != "yes" {
+        return admin_error(app, v, StatusCode::BAD_REQUEST, "Tick Sure to delete an account.").await;
+    }
+    match app.store.delete_user(id).await {
+        Ok(true) => {
+            log::info!("account {id} deleted by account {}", v.user.id);
+            redirect("/admin?done=deleted")
+        }
+        Ok(false) => admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
+        Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn admin_invite_create<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match admin_post(&app, &headers, &f).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    let num = |k: &str| field(&f, k).trim().parse::<i64>().ok();
+    let uses = num("uses").map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+    let days = num("expires_days").map(|n| u32::try_from(n.max(0)).unwrap_or(u32::MAX));
+    let (max_uses, expires_in, label) = match invite_settings(uses, days, Some(field(&f, "label"))) {
+        Ok(s) => s,
+        Err(m) => return admin_error(&app, &v, StatusCode::BAD_REQUEST, m).await,
+    };
+    let apps = match normalize_apps(&fields(&f, "apps")) {
+        Ok(a) if !a.is_empty() => a,
+        Ok(_) => return admin_error(&app, &v, StatusCode::BAD_REQUEST, "Choose at least one app for the invite.").await,
+        Err(m) => return admin_error(&app, &v, StatusCode::BAD_REQUEST, &m).await,
+    };
+    let Ok((code, code_hash)) = crypto::new_invite_code() else {
+        return admin_error(&app, &v, StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.").await;
+    };
+    match app.store.create_invite(NewInvite { code_hash, label, created_by: Some(v.user.id), expires_in, max_uses, apps }).await {
+        Ok(i) => {
+            log::info!("invite {} created by account {}", i.id, v.user.id);
+            // Shown in this answer only: the server keeps the code's hash.
+            let shown = format!(
+                "<div class=\"notice ok code\" role=\"status\"><p>Invite {} is ready. Send this code to the person you invite; it is shown only now:</p>\
+                 <p><output class=\"code-value\">{}</output></p></div>",
+                i.id,
+                esc(&code)
+            );
+            match admin_body(&app, &v, Some(shown)).await {
+                Ok(body) => html(StatusCode::CREATED, page("Administration", Some((&v.user, &v.csrf)), &body)),
+                Err(r) => *r,
+            }
+        }
+        Err(e) => store_refusal(&app, &v, e).await,
+    }
+}
+
+async fn admin_invite_revoke<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Path(id): Path<i64>, Form(f): Form<Fields>) -> Response {
+    let v = match admin_post(&app, &headers, &f).await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    match app.store.revoke_invite(id).await {
+        Ok(Some(_)) => {
+            log::info!("invite {id} revoked by account {}", v.user.id);
+            redirect("/admin?done=revoked")
+        }
+        Ok(None) => admin_error(&app, &v, StatusCode::NOT_FOUND, "There is no such invite.").await,
+        Err(e) => store_refusal(&app, &v, e).await,
+    }
+}
+
+async fn download<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let v = match visitor(&app, &headers).await {
+        Ok(Some(v)) => v,
+        Ok(None) => return redirect("/signin?next=/%23download"),
+        Err(r) => return *r,
+    };
+    let (Some(dir), Some(for_app)) = (app.downloads.as_deref(), installer_app(&name)) else { return crate::not_found().await };
+    if !plain_file_name(&name) {
+        return crate::not_found().await;
+    }
+    if !v.user.may_use(for_app) {
+        let body = format!(
+            "<section class=\"narrow\"><h1>No access</h1><p>Your account can't use {}. Ask an administrator for access.</p></section>",
+            app_name(for_app)
+        );
+        return html(StatusCode::FORBIDDEN, page("No access", Some((&v.user, &v.csrf)), &body));
+    }
+    let path: PathBuf = dir.join(&name);
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(_) => return crate::not_found().await,
+    };
+    let len = file.metadata().await.map(|m| m.len()).ok();
+    log::info!("account {} downloads {name}", v.user.id);
+    let mut r = Body::from_stream(tokio_util::io::ReaderStream::new(file)).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{}\"", name.replace('"', ""))) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    if let Some(len) = len {
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    }
+    r
+}
+
+/// The website's routes.
+pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
+    Router::new()
+        .route("/", get(home::<S>))
+        .route("/style.css", get(style))
+        .route("/signin", get(signin_page::<S>).post(signin::<S>))
+        .route("/signup", get(signup_page::<S>).post(signup::<S>))
+        .route("/signout", post(signout::<S>))
+        .route("/account", get(account_page::<S>))
+        .route("/account/name", post(account_name::<S>))
+        .route("/account/password", post(account_password::<S>))
+        .route("/admin", get(admin_page::<S>))
+        .route("/admin/users/{id}/{action}", post(admin_user_action::<S>))
+        .route("/admin/invites", post(admin_invite_create::<S>))
+        .route("/admin/invites/{id}/revoke", post(admin_invite_revoke::<S>))
+        .route("/downloads/{name}", get(download::<S>))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_is_escaped() {
+        assert_eq!(esc("<a href=\"x\">'&'</a>"), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
+    }
+
+    #[test]
+    fn only_local_paths_are_followed_after_sign_in() {
+        assert_eq!(local_path("/admin"), "/admin");
+        for bad in ["https://evil.example", "//evil.example", "/\\evil", "javascript:x", "", "/a\nb"] {
+            assert_eq!(local_path(bad), "/", "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn installers_belong_to_their_app_and_names_stay_in_the_folder() {
+        assert_eq!(installer_app("turappt-0.20.0-macos-universal.dmg"), Some("turappt"));
+        assert_eq!(installer_app("TuraWord-1.0.msi"), Some("turaword"));
+        assert_eq!(installer_app("wordcraft-cli-0.20.0-macos-universal.zip"), Some("turaword"));
+        assert_eq!(installer_app("turappt-notes.txt"), None);
+        assert_eq!(installer_app("other.dmg"), None);
+        assert!(plain_file_name("turappt.dmg"));
+        for bad in ["../turappt.dmg", "a/turappt.dmg", ".turappt.dmg", "a\\b.dmg", ""] {
+            assert!(!plain_file_name(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_session_cookie_is_read_among_others() {
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, HeaderValue::from_static("a=1; tura_session=abc ; b=2"));
+        assert_eq!(cookie_token(&h).as_deref(), Some("abc"));
+        assert_eq!(cookie_token(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn posts_from_other_sites_are_refused() {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, HeaderValue::from_static("accounts.example.com"));
+        assert!(same_site(&h));
+        h.insert(header::ORIGIN, HeaderValue::from_static("https://accounts.example.com"));
+        assert!(same_site(&h));
+        h.insert(header::ORIGIN, HeaderValue::from_static("https://evil.example"));
+        assert!(!same_site(&h));
+        let mut h2 = HeaderMap::new();
+        h2.insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        assert!(!same_site(&h2));
+    }
+
+    #[test]
+    fn form_tokens_follow_the_session() {
+        assert_eq!(csrf_token("a"), csrf_token("a"));
+        assert_ne!(csrf_token("a"), csrf_token("b"));
+    }
+
+    #[test]
+    fn the_cookie_is_secure_behind_https() {
+        let mut h = HeaderMap::new();
+        assert!(!session_cookie("t", &h).contains("Secure"));
+        h.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        let c = session_cookie("t", &h);
+        assert!(c.contains("Secure") && c.contains("HttpOnly") && c.contains("SameSite=Lax"));
+    }
+}

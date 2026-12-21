@@ -1,0 +1,395 @@
+//! The whole path: an in-process server and the app's own client (`wordcraft-account`'s
+//! `HttpApi`) over real HTTP on this computer. The same scenario runs against memory always and
+//! against PostgreSQL when `TURAWORD_TEST_DATABASE_URL` is set, in a schema of its own that is
+//! dropped afterwards.
+
+mod roles_site;
+
+use std::time::Duration;
+
+use turaword_account_server::pg::PgStore;
+use turaword_account_server::{
+    Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_in_background,
+};
+use wordcraft_account::{Api, Error, HttpApi, SignupMode, Token};
+
+fn memory_server(limits: Limits) -> Running {
+    start_in_background(|| async { Ok(MemoryStore::new()) }, limits, Signup::Open).unwrap()
+}
+
+/// Limits no test here reaches by accident.
+fn roomy() -> Limits {
+    let quarter = Duration::from_secs(900);
+    Limits { per_email: (100, quarter), per_address: (1000, quarter), registrations: (1000, quarter) }
+}
+
+const ROOT: &str = "root@example.com";
+const ROOT_PASSWORD: &str = "root password";
+/// An invite whose expiry has passed, made straight in the store.
+const EXPIRED_CODE: &str = "TURA-2345-6789-ABCD-EFGH";
+
+/// The first superadmin and an expired invite, as the command line would make them.
+async fn seed<S: Store>(store: S) -> Result<S, String> {
+    let h = crypto::hash_password(ROOT_PASSWORD)?;
+    let root =
+        NewUser { email: ROOT.into(), display_name: "Root Admin".into(), password_hash: h, invite: None, role: Role::Superadmin, apps: all_apps() };
+    store.create_user(root).await.map_err(|e| format!("{e:?}"))?;
+    let code_hash = crypto::typed_invite_hash(EXPIRED_CODE).ok_or("bad code")?;
+    store
+        .create_invite(NewInvite {
+            code_hash,
+            label: "old".into(),
+            created_by: None,
+            expires_in: Some(Duration::ZERO),
+            max_uses: 5,
+            apps: all_apps(),
+        })
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(store)
+}
+
+/// Sign-up by invite, the admin API and disabled accounts: the scenario every store must pass.
+fn invites_and_admins(api: &HttpApi) {
+    assert_eq!(api.signup_mode().unwrap(), SignupMode::Invite);
+    let (root, me) = api.login(ROOT, ROOT_PASSWORD).unwrap();
+    assert!(me.is_admin);
+    assert!(api.me(&root).unwrap().is_admin);
+
+    // No code, a made-up code, a malformed one and an expired one all get the same answer.
+    for code in [None, Some("TURA-ZZZZ-ZZZZ-ZZZZ-ZZZZ"), Some("hello"), Some(EXPIRED_CODE)] {
+        assert_eq!(api.register("eve@example.com", "long enough", "Eve", code).unwrap_err(), Error::BadInvite, "{code:?}");
+    }
+
+    // A single-use code works once, however it is typed.
+    let made = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: Some(7), label: "Ada".into() }).unwrap();
+    assert!(made.code.starts_with("TURA-"));
+    assert_eq!(made.invite.status, "active");
+    assert!(made.invite.expires_at.is_some());
+    let typed = made.code.to_lowercase().replace('-', " ");
+    let ada = api.register("ada@example.com", "correct horse", "Ada", Some(&typed)).unwrap();
+    assert!(!ada.is_admin);
+    assert_eq!(api.register("bob@example.com", "long enough", "Bob", Some(&made.code)).unwrap_err(), Error::BadInvite);
+    // The list shows it used, and never a code.
+    let list = api.list_invites(&root).unwrap();
+    let row = list.iter().find(|i| i.id == made.invite.id).unwrap();
+    assert_eq!((row.uses, row.status.as_str()), (1, "used"));
+    assert!(list.iter().any(|i| i.status == "expired"));
+
+    // A taken email doesn't use up the code.
+    let again = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).unwrap();
+    assert!(matches!(api.register("ada@example.com", "correct horse", "Ada", Some(&again.code)), Err(Error::Rejected(_))));
+    api.register("bob@example.com", "long enough", "Bob", Some(&again.code)).unwrap();
+
+    // A revoked code is refused.
+    let revoked = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 5, expires_days: None, label: "r".into() }).unwrap();
+    assert_eq!(api.revoke_invite(&root, revoked.invite.id).unwrap().status, "revoked");
+    assert_eq!(api.register("carol@example.com", "long enough", "Carol", Some(&revoked.code)).unwrap_err(), Error::BadInvite);
+
+    // Many people at once with a single-use code: exactly one account is made.
+    let race = api.create_invite(&root, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: "race".into() }).unwrap();
+    let code = race.code.to_string();
+    let results: Vec<Result<wordcraft_account::User, Error>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|n| {
+                let code = code.clone();
+                scope.spawn(move || api.register(&format!("racer{n}@example.com"), "long enough", "Racer", Some(&code)))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+    assert!(results.iter().filter(|r| r.is_err()).all(|r| r.as_ref().unwrap_err() == &Error::BadInvite));
+    let users = api.list_users(&root).unwrap();
+    assert_eq!(users.iter().filter(|u| u.email.starts_with("racer")).count(), 1);
+
+    // Someone who isn't an administrator can't reach the admin API.
+    let (ada_token, _) = api.login("ada@example.com", "correct horse").unwrap();
+    let forbidden = |r: Result<(), Error>| assert!(matches!(r, Err(Error::Rejected(_))), "{r:?}");
+    forbidden(api.list_invites(&ada_token).map(|_| ()));
+    forbidden(api.list_users(&ada_token).map(|_| ()));
+    forbidden(api.create_invite(&ada_token, &wordcraft_account::NewInvite { uses: 1, expires_days: None, label: String::new() }).map(|_| ()));
+    forbidden(api.revoke_invite(&ada_token, race.invite.id).map(|_| ()));
+    forbidden(api.set_user_disabled(&ada_token, me.id, true).map(|_| ()));
+
+    // Disabling ends the account's sessions and keeps it out; enabling lets it back in.
+    let off = api.set_user_disabled(&root, ada.id, true).unwrap();
+    assert!(off.disabled);
+    assert_eq!(api.me(&ada_token).unwrap_err(), Error::NotSignedIn);
+    assert!(matches!(api.login("ada@example.com", "correct horse"), Err(Error::Rejected(_))));
+    // A wrong password still says only that, so disabled accounts can't be found out.
+    assert_eq!(api.login("ada@example.com", "wrong horse").unwrap_err(), Error::WrongLogin);
+    assert!(!api.set_user_disabled(&root, ada.id, false).unwrap().disabled);
+    let (back, _) = api.login("ada@example.com", "correct horse").unwrap();
+    assert!(api.me(&back).is_ok());
+
+    // An administrator can't lock themself out.
+    assert!(matches!(api.set_user_disabled(&root, me.id, true), Err(Error::Rejected(_))));
+    assert!(api.me(&root).is_ok());
+}
+
+/// The server's command line, straight against a store.
+async fn command_line<S: Store>(store: &S) {
+    command_line_admins(store).await;
+    command_line_apps(store).await;
+    command_line_invites(store).await;
+    command_line_accounts(store).await;
+}
+
+/// Runs a command line (words split at spaces); every password asked is "typed password".
+async fn run<S: Store>(store: &S, args: &str) -> Result<String, String> {
+    let args: Vec<String> = args.split(' ').map(str::to_string).collect();
+    let mut out = Vec::new();
+    let mut ask = |_: &str, _: bool| Ok("typed password".to_string());
+    cli::run(store, &args, &mut ask, &mut out).await?;
+    Ok(String::from_utf8(out).unwrap())
+}
+
+async fn command_line_admins<S: Store>(store: &S) {
+    run(store, "superadmin create --email first@example.com --name First").await.unwrap();
+    assert!(run(store, "superadmin create --email first@example.com").await.unwrap_err().contains("already exists"));
+    // The only superadmin stays one, and stays able to sign in.
+    let last = "at least one superadmin";
+    assert!(run(store, "user role --email first@example.com --role admin").await.unwrap_err().contains(last));
+    assert!(run(store, "user disable --email first@example.com").await.unwrap_err().contains(last));
+    assert!(run(store, "user delete --email first@example.com").await.unwrap_err().contains(last));
+    run(store, "admin create --email second@example.com").await.unwrap();
+    assert_eq!(store.find_account("second@example.com").await.unwrap().unwrap().user.role, Role::Admin);
+    run(store, "admin revoke --email second@example.com").await.unwrap();
+    assert_eq!(store.find_account("second@example.com").await.unwrap().unwrap().user.role, Role::User);
+    run(store, "superadmin grant --email second@example.com").await.unwrap();
+    run(store, "user role --email first@example.com --role admin").await.unwrap();
+    assert!(run(store, "user disable --email second@example.com").await.unwrap_err().contains(last));
+    run(store, "superadmin grant --email first@example.com").await.unwrap();
+    run(store, "user disable --email second@example.com").await.unwrap();
+    // A disabled superadmin doesn't count: the other is now the last.
+    assert!(run(store, "user role --email first@example.com --role user").await.is_err());
+    run(store, "user enable --email second@example.com").await.unwrap();
+    assert!(run(store, "user role --email first@example.com --role owner").await.is_err());
+}
+
+/// App access, and the list shows it.
+async fn command_line_apps<S: Store>(store: &S) {
+    run(store, "admin create --email third@example.com").await.unwrap();
+    run(store, "user apps --email third@example.com --apps turappt").await.unwrap();
+    assert_eq!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps, vec!["turappt".to_string()]);
+    assert!(run(store, "user apps --email third@example.com --apps excel").await.is_err());
+    run(store, "user apps --email third@example.com --apps none").await.unwrap();
+    assert!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps.is_empty());
+    let list = run(store, "user list").await.unwrap();
+    assert!(list.contains("superadmin") && list.contains("third@example.com"), "{list}");
+    run(store, "user delete --email third@example.com").await.unwrap();
+    assert!(store.find_account("third@example.com").await.unwrap().is_none());
+}
+
+async fn command_line_invites<S: Store>(store: &S) {
+    // An invite is printed once; the list shows its settings, never the code.
+    let made = run(store, "invite create --uses 2 --expires 7d --label Team --apps turappt").await.unwrap();
+    let code = made.lines().next().unwrap().to_string();
+    assert!(crypto::typed_invite_hash(&code).is_some(), "{made}");
+    let list = run(store, "invite list").await.unwrap();
+    assert!(list.contains("active") && list.contains("0/2") && list.contains("Team"), "{list}");
+    assert_eq!(store.list_invites().await.unwrap()[0].apps, vec!["turappt".to_string()]);
+    assert!(run(store, "invite create --apps none").await.is_err());
+    assert!(!list.contains(&code));
+    let id = made.split("Invite ").nth(1).unwrap().split(':').next().unwrap().to_string();
+    run(store, &format!("invite revoke {id}")).await.unwrap();
+    assert!(run(store, "invite list").await.unwrap().contains("revoked"));
+    assert!(run(store, "invite revoke 999999").await.is_err());
+}
+
+async fn command_line_accounts<S: Store>(store: &S) {
+    // A reset password ends every session.
+    let account = store.find_account("second@example.com").await.unwrap().unwrap();
+    let (_, th) = crypto::new_token().unwrap();
+    store.create_session(th, account.user.id, Duration::from_secs(60)).await.unwrap();
+    assert!(store.session_user(th, Duration::from_secs(60)).await.unwrap().is_some());
+    run(store, "user reset-password --email second@example.com").await.unwrap();
+    assert!(store.session_user(th, Duration::from_secs(60)).await.unwrap().is_none());
+    let login = store.find_login("second@example.com").await.unwrap().unwrap();
+    assert!(crypto::verify_password("typed password", &login.password_hash));
+
+    // A disabled account's sessions end with it.
+    store.create_session(th, account.user.id, Duration::from_secs(60)).await.unwrap();
+    assert!(matches!(store.set_disabled(account.user.id, true).await, Ok(Some(_))));
+    assert!(store.session_user(th, Duration::from_secs(60)).await.unwrap().is_none());
+    assert!(matches!(store.set_disabled(-1, true).await, Ok(None)));
+    assert!(matches!(
+        store.set_role(store.find_account("first@example.com").await.unwrap().unwrap().user.id, Role::User).await,
+        Err(StoreError::LastSuperadmin)
+    ));
+
+    let users = run(store, "user list").await.unwrap();
+    assert!(users.contains("first@example.com") && users.contains("disabled"), "{users}");
+    assert!(run(store, "user frobnicate").await.is_err());
+    assert!(run(store, "invite create --usess 2").await.is_err());
+}
+
+#[test]
+fn invites_and_admins_in_memory() {
+    let server = start_in_background(|| async { seed(MemoryStore::new()).await }, roomy(), Signup::Invite).unwrap();
+    invites_and_admins(&HttpApi::new(&server.url()));
+}
+
+#[test]
+fn the_command_line_in_memory() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(command_line(&MemoryStore::new()));
+}
+
+#[test]
+fn wrong_invite_codes_count_as_failures() {
+    let quarter = Duration::from_secs(900);
+    let server = start_in_background(
+        || async { seed(MemoryStore::new()).await },
+        Limits { per_email: (100, quarter), per_address: (3, quarter), registrations: (100, quarter) },
+        Signup::Invite,
+    )
+    .unwrap();
+    let api = HttpApi::new(&server.url());
+    for _ in 0..3 {
+        assert_eq!(api.register("eve@example.com", "long enough", "Eve", Some("TURA-ZZZZ-ZZZZ-ZZZZ-ZZZZ")).unwrap_err(), Error::BadInvite);
+    }
+    assert!(matches!(api.register("eve@example.com", "long enough", "Eve", Some("TURA-ZZZZ-ZZZZ-ZZZZ-ZZZY")), Err(Error::RateLimited(_))));
+}
+
+#[test]
+fn closed_signup_refuses_everyone() {
+    let server = start_in_background(|| async { Ok(MemoryStore::new()) }, roomy(), Signup::Closed).unwrap();
+    let api = HttpApi::new(&server.url());
+    assert_eq!(api.signup_mode().unwrap(), SignupMode::Closed);
+    assert!(matches!(api.register("eve@example.com", "long enough", "Eve", None), Err(Error::Rejected(_))));
+}
+
+/// The scenario every store must pass.
+fn account_lifecycle(api: &HttpApi) {
+    // Register, with the email normalised.
+    let u = api.register("  Ada@Example.com ", "correct horse", "Ada Lovelace", None).unwrap();
+    assert_eq!(u.email, "ada@example.com");
+    assert_eq!(u.initials, "AL");
+    // The same email again is refused, whatever its case.
+    assert!(matches!(api.register("ADA@example.com", "another one", "Ada", None), Err(Error::Rejected(_))));
+    // Validation happens on the server too.
+    assert!(matches!(api.register("bob@example.com", "short", "Bob", None), Err(Error::Rejected(_))));
+    assert!(matches!(api.register("not-an-email", "long enough", "Bob", None), Err(Error::Rejected(_))));
+
+    // A wrong password and an unknown email fail the same way.
+    assert_eq!(api.login("ada@example.com", "wrong horse").unwrap_err(), Error::WrongLogin);
+    assert_eq!(api.login("nobody@example.com", "correct horse").unwrap_err(), Error::WrongLogin);
+
+    let (token, user) = api.login("ADA@example.com", "correct horse").unwrap();
+    assert_eq!(user, u);
+    assert_eq!(api.me(&token).unwrap(), u);
+
+    let renamed = api.update(&token, "  Ada King ").unwrap();
+    assert_eq!(renamed.display_name, "Ada King");
+    assert_eq!(api.me(&token).unwrap().display_name, "Ada King");
+    assert!(matches!(api.update(&token, "   "), Err(Error::Rejected(_))));
+
+    // A second session ends when the password changes from the first; the first stays.
+    let (other, _) = api.login("ada@example.com", "correct horse").unwrap();
+    assert!(matches!(api.change_password(&token, "wrong horse", "battery staple"), Err(Error::Rejected(_))));
+    api.change_password(&token, "correct horse", "battery staple").unwrap();
+    assert_eq!(api.me(&other).unwrap_err(), Error::NotSignedIn);
+    assert!(api.me(&token).is_ok());
+    assert_eq!(api.login("ada@example.com", "correct horse").unwrap_err(), Error::WrongLogin);
+
+    // Signing out ends the session for good.
+    api.logout(&token).unwrap();
+    assert_eq!(api.me(&token).unwrap_err(), Error::NotSignedIn);
+    assert_eq!(api.logout(&token).unwrap_err(), Error::NotSignedIn);
+    // A made-up token is no session.
+    assert_eq!(api.me(&Token::new("A".repeat(43))).unwrap_err(), Error::NotSignedIn);
+    let (again, _) = api.login("ada@example.com", "battery staple").unwrap();
+    api.logout(&again).unwrap();
+}
+
+#[test]
+fn the_client_and_server_agree_in_memory() {
+    let server = memory_server(Limits::default());
+    account_lifecycle(&HttpApi::new(&server.url()));
+}
+
+#[test]
+fn repeated_failures_are_slowed_down_per_email() {
+    let quarter = Duration::from_secs(900);
+    let server = memory_server(Limits { per_email: (3, quarter), per_address: (100, quarter), registrations: (100, quarter) });
+    let api = HttpApi::new(&server.url());
+    api.register("eve@example.com", "long enough", "Eve", None).unwrap();
+    for _ in 0..3 {
+        assert_eq!(api.login("eve@example.com", "nope nope").unwrap_err(), Error::WrongLogin);
+    }
+    // Now even the right password waits for the window.
+    assert!(matches!(api.login("eve@example.com", "long enough"), Err(Error::RateLimited(_))));
+    // Another email is not affected.
+    api.register("bob@example.com", "long enough", "Bob", None).unwrap();
+    assert!(api.login("bob@example.com", "long enough").is_ok());
+}
+
+#[test]
+fn oversized_and_malformed_bodies_are_refused() {
+    let server = memory_server(Limits::default());
+    let big = "x".repeat(turaword_account_server::MAX_BODY + 10);
+    let api = HttpApi::new(&server.url());
+    assert!(matches!(api.register("big@example.com", &big, "Big", None), Err(Error::Rejected(_))));
+    assert!(matches!(api.login("big@example.com", &big), Err(Error::Rejected(_))));
+}
+
+#[test]
+fn an_unreachable_server_is_an_error_not_a_hang() {
+    // A port nothing listens on: bind one and let it go.
+    let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let api = HttpApi::new(&format!("http://{addr}"));
+    assert!(matches!(api.login("ada@example.com", "whatever"), Err(Error::Unreachable(_))));
+}
+
+#[test]
+fn postgres_store_when_a_test_database_is_given() {
+    let Ok(url) = std::env::var("TURAWORD_TEST_DATABASE_URL") else {
+        eprintln!("note: TURAWORD_TEST_DATABASE_URL is not set; skipping the PostgreSQL test");
+        return;
+    };
+    let schema = format!("turaword_test_{}", std::process::id());
+    let (u2, s2) = (url.clone(), schema.clone());
+    let server = start_in_background(move || async move { PgStore::open(&u2, Some(&s2)).await }, Limits::default(), Signup::Open).unwrap();
+    let base = server.url();
+    let mut outcome = std::panic::catch_unwind(|| account_lifecycle(&HttpApi::new(&base)));
+    drop(server);
+    // The invite scenario and the command line, each in a fresh schema of their own.
+    if outcome.is_ok() {
+        let (u3, s3) = (url.clone(), format!("{schema}_inv"));
+        let server = start_in_background(move || async move { seed(PgStore::open(&u3, Some(&s3)).await?).await }, roomy(), Signup::Invite).unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| invites_and_admins(&HttpApi::new(&base)));
+        drop(server);
+    }
+    if outcome.is_ok() {
+        let (u5, s5) = (url.clone(), format!("{schema}_roles"));
+        let server = start_in_background(move || async move { seed(PgStore::open(&u5, Some(&s5)).await?).await }, roomy(), Signup::Open).unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| roles_site::roles_and_apps(&base));
+        drop(server);
+    }
+    let cli_schema = format!("{schema}_cli");
+    if outcome.is_ok() {
+        let (u4, s4) = (url.clone(), cli_schema.clone());
+        outcome = std::panic::catch_unwind(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                let store = PgStore::open(&u4, Some(&s4)).await.unwrap();
+                command_line(&store).await;
+            });
+        });
+    }
+    // Clean up in a runtime of its own: the schema and everything in it.
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        for s in [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), cli_schema] {
+            let store = PgStore::open(&url, Some(&s)).await.unwrap();
+            store.drop_schema().await.unwrap();
+        }
+    });
+    if let Err(e) = outcome {
+        std::panic::resume_unwind(e);
+    }
+}

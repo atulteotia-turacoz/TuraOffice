@@ -1,0 +1,100 @@
+//! `turaword-account-server`, the Tura account server for TuraWord and TuraPPT: see
+//! `docs/account-server.md`.
+
+use std::io::Write;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use turaword_account_server::pg::PgStore;
+use turaword_account_server::{App, Limits, config};
+
+/// Log lines to standard error. Levels: `RUST_LOG=warn|info|debug`. Nothing logged holds a password,
+/// a token or the database URL.
+struct Stderr;
+
+static LOGGER: Stderr = Stderr;
+
+impl log::Log for Stderr {
+    fn enabled(&self, m: &log::Metadata<'_>) -> bool {
+        m.level() <= log::max_level() && m.target().starts_with("turaword")
+    }
+    fn log(&self, r: &log::Record<'_>) {
+        if self.enabled(r.metadata()) {
+            let _ = writeln!(std::io::stderr(), "{} {}", r.level(), r.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+async fn shutdown() {
+    let _ = tokio::signal::ctrl_c().await;
+    log::info!("stopping");
+}
+
+fn main() -> ExitCode {
+    let level = match std::env::var("RUST_LOG").unwrap_or_default().as_str() {
+        "debug" => log::LevelFilter::Debug,
+        "warn" => log::LevelFilter::Warn,
+        "error" => log::LevelFilter::Error,
+        _ => log::LevelFilter::Info,
+    };
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(level);
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cfg = match config::from_args(&args, &|k| std::env::var(k).ok()) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "can't start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    rt.block_on(async move {
+        let store = match PgStore::open(&cfg.database_url, None).await {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if !cfg.command.is_empty() {
+            let mut out = std::io::stdout();
+            return match turaword_account_server::cli::run(&store, &cfg.command, &mut turaword_account_server::cli::ask_password, &mut out).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        let listener = match tokio::net::TcpListener::bind(cfg.listen).await {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "can't listen on {}: {e}", cfg.listen);
+                return ExitCode::FAILURE;
+            }
+        };
+        if cfg.allow_public_http {
+            log::warn!("serving plain HTTP on {}: make sure only an HTTPS reverse proxy reaches it", cfg.listen);
+        }
+        log::info!("listening on http://{} (database connected; sign-up: {})", cfg.listen, cfg.signup.name());
+        let app = App::new(store, Limits::default())
+            .with_signup(cfg.signup)
+            .with_default_apps(cfg.default_apps.clone())
+            .with_downloads(cfg.downloads.clone());
+        match turaword_account_server::serve(listener, Arc::new(app), shutdown()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "server failed: {e}");
+                ExitCode::FAILURE
+            }
+        }
+    })
+}

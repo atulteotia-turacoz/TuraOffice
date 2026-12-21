@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the TuraWord account database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/turaword-backup
