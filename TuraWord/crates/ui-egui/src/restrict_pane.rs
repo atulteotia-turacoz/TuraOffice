@@ -19,7 +19,7 @@ use craft::ui::sections::{DialogRole, FooterBar, FooterButton, Section};
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::json;
-use wordcraft_engine::Password;
+use turaword_engine::Password;
 
 use crate::WordApp;
 
@@ -60,7 +60,7 @@ pub(crate) const EDIT_MODES: [(&str, &str); 4] =
 
 /// The styles the formatting restriction lists: paragraph and character styles not hidden.
 fn listed_styles(app: &WordApp) -> Vec<(String, String)> {
-    use wordcraft_doc::StyleKind;
+    use turaword_doc::StyleKind;
     let mut v: Vec<(String, String)> = app
         .session
         .doc
@@ -244,8 +244,8 @@ fn enforced_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane, mode: &str
     let fields = app.session.doc.fillable_controls() as u64;
     if (regions > 0 || fields > 0) && Button::new(tl!("Find Next Editable Region")).show(ui).clicked() {
         let from = app.session.sel.ordered().1;
-        if let Some((a, b)) = wordcraft_engine::cmd::protect::next_region(&app.session, &from) {
-            app.session.set_selection(wordcraft_engine::Selection { anchor: a, focus: b });
+        if let Some((a, b)) = turaword_engine::cmd::protect::next_region(&app.session, &from) {
+            app.session.set_selection(turaword_engine::Selection { anchor: a, focus: b });
             app.canvas.focus_page(ui.ctx());
         }
     }
@@ -282,7 +282,7 @@ fn stop(app: &mut WordApp, st: &mut RestrictPane) {
             st.asking = false;
             st.message.clear();
         }
-        Err(e) if e.contains(wordcraft_engine::cmd::protect::UNSUPPORTED_PASSWORD) => {
+        Err(e) if e.contains(turaword_engine::cmd::protect::UNSUPPORTED_PASSWORD) => {
             st.message = tl!("This password type isn't supported.").to_string();
         }
         Err(e) => st.message = e,

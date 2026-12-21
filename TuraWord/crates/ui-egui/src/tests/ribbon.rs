@@ -90,7 +90,7 @@ fn picking_a_wordart_style_hands_the_keyboard_back_to_the_page() {
     // Insert › Decorative Text is the WordArt gallery's opener, under that name in production too.
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Decorative Text").click();
     h.run_steps(3);
-    // The first style of the WordArt table (`wordcraft_doc::wordart`) is "Solid Accent".
+    // The first style of the WordArt table (`turaword_doc::wordart`) is "Solid Accent".
     h.query_all(By::new().label_contains("Solid Accent")).next().expect("the first WordArt style tile").click();
     h.run_steps(3);
     assert!(canvas::in_text_box(h.state()), "the WordArt's text is selected");

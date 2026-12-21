@@ -16,7 +16,7 @@ use super::{WordApp, json};
 fn graphic_size(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     row.group(RibbonGroup::new("size", tl!("Size").to_string(), IconId::new("size").into()), |ui| {
         let (w0, h0) =
-            wordcraft_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h))).unwrap_or((0.0, 0.0));
+            turaword_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h))).unwrap_or((0.0, 0.0));
         // Two rows of fields spread over the ribbon's height, as Home's Font and Paragraph (`two_rows`).
         two_rows(ui, |ui, at| {
             let (label, key, v0) = if at == 0 { ("H:", "height", h0) } else { ("W:", "width", w0) };
@@ -28,8 +28,8 @@ fn graphic_size(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 /// SmartArt Design: the selected graphic's items (Add Shape, Promote, Demote, Text Pane), its
 /// layout (a gallery of previews), its colours and Reset.
 pub(super) fn smart_art_design(row: &mut RibbonRow<'_>, app: &mut WordApp) {
-    use wordcraft_doc::smart_art::{SmartArtColors, SmartArtLayout};
-    let Some(g) = wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session) else { return };
+    use turaword_doc::smart_art::{SmartArtColors, SmartArtLayout};
+    let Some(g) = turaword_engine::cmd::smart_art::selected_smart_art(&app.session) else { return };
     let theme = app.session.doc.settings.theme_colors.clone();
     // The Text Pane's current item, else the last.
     let current = app.smart_art_item.filter(|i| *i < g.items.len());
@@ -123,7 +123,7 @@ pub(super) fn smart_art_design(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 /// Chart Design: the selected chart's elements (title, legend, data labels), its data and type,
 /// and its size.
 pub(super) fn chart_design(row: &mut RibbonRow<'_>, app: &mut WordApp) {
-    let Some(chart) = wordcraft_engine::cmd::chart::selected_chart(&app.session) else { return };
+    let Some(chart) = turaword_engine::cmd::chart::selected_chart(&app.session) else { return };
     row.group(RibbonGroup::new("chartLayouts", tl!("Chart Layouts").to_string(), IconId::new("chartTitle").into()), |ui| {
         let chart = &chart;
         let face = Button::new(tl!("Chart Title").to_string()).icon(IconId::new("chartTitle")).arrangement(Arrangement::Stacked);
@@ -142,10 +142,10 @@ pub(super) fn chart_design(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 .radio_mark(chart.legend.is_none())
                 .show(ui);
             for (label, pos) in [
-                ("Right", wordcraft_doc::chart::LegendPos::Right),
-                ("Top", wordcraft_doc::chart::LegendPos::Top),
-                ("Left", wordcraft_doc::chart::LegendPos::Left),
-                ("Bottom", wordcraft_doc::chart::LegendPos::Bottom),
+                ("Right", turaword_doc::chart::LegendPos::Right),
+                ("Top", turaword_doc::chart::LegendPos::Top),
+                ("Left", turaword_doc::chart::LegendPos::Left),
+                ("Bottom", turaword_doc::chart::LegendPos::Bottom),
             ] {
                 MenuItem::command(CommandRef::with_params("chart.legend", json!({"pos": pos.id()})))
                     .label(tl!(label).to_string())

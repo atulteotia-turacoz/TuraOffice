@@ -26,7 +26,7 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
 /// can't hide a character the interface's own faces lack.
 pub(crate) fn ui_fonts_with_optional_faces(lang: Lang, faces: &[EmbeddedFace]) -> UiFonts<'static> {
     let codes: Vec<&str> = Lang::all().map(Lang::code).collect();
-    let os_locale = wordcraft_engine::system_locale();
+    let os_locale = turaword_engine::system_locale();
     let fonts = UiFonts::new(&I18nScripts).craft_faces(&own_inter()).craft_faces(faces).languages(&codes).ui_language(lang.code());
     let fonts = match os_locale {
         Some(locale) => fonts.os_locale(locale),
@@ -42,7 +42,7 @@ pub(crate) fn ui_fonts_with_optional_faces(lang: Lang, faces: &[EmbeddedFace]) -
 /// suite's faces and draw the rest of Inter (○ ✓ ★, the macOS key symbols) in the same design and row height, as the
 /// interface did before it moved onto the shared font stack (#7101).
 fn own_inter() -> [EmbeddedFace; 2] {
-    wordcraft_fonts::bundled_inter().map(|(style, bytes)| EmbeddedFace {
+    turaword_fonts::bundled_inter().map(|(style, bytes)| EmbeddedFace {
         family: "Inter",
         style,
         scripts: &["Latn", "Grek", "Cyrl"],
@@ -64,7 +64,7 @@ const MAX_FALLBACK_BYTES: usize = 16 << 20;
 /// user-added font covers still draws in file names, comments and search results.
 #[cfg(test)]
 pub fn add_document_fallbacks(stack: &mut Stack) {
-    let db = wordcraft_fonts::FontDb::global();
+    let db = turaword_fonts::FontDb::global();
     let families = [FontRef::proportional(), FontRef::named("medium"), FontRef::named("semibold")];
     for sample in FALLBACK_SAMPLES {
         let Some(f) = db.fallback_for(sample, u32::MAX) else { continue };
@@ -90,7 +90,7 @@ pub fn install_ui_fonts(ctx: &egui::Context, lang: Lang) -> Stack {
     stack.install(ctx);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let os_locale = wordcraft_engine::system_locale();
+        let os_locale = turaword_engine::system_locale();
         OnDemandFonts::new(Arc::new(SystemCandidates), han_for_locale(lang.code(), os_locale)).install(ctx);
     }
     stack
@@ -100,7 +100,7 @@ impl WordApp {
     /// Fonts were added or removed (a command, the web shell loading stored fonts): lay out
     /// again and refresh the font lists and their previews.
     pub(crate) fn watch_fonts(&mut self, ctx: &egui::Context) {
-        let db = wordcraft_fonts::FontDb::global();
+        let db = turaword_fonts::FontDb::global();
         let generation = db.generation();
         if generation == self.font_generation {
             return;

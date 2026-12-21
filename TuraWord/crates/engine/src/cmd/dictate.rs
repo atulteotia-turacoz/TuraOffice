@@ -1,6 +1,6 @@
 //! Dictate (Home › Voice): speech turned into text at the caret.
 //!
-//! Two recognisers: TuraWord's own (Whisper, `wordcraft-speech`), once its model has been downloaded with
+//! Two recognisers: TuraWord's own (Whisper, `turaword-speech`), once its model has been downloaded with
 //! `tools.speechModel`, and a `speech` add-in (`transcribe`, docs/addins.md). `engine` picks one; by default the
 //! built-in one when its model is there, else the add-in. The text goes in through typing ([`type_text`]), so one
 //! Undo takes it out again.
@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use wordcraft_speech::{Builtin, Recognizer};
+use turaword_speech::{Builtin, Recognizer};
 
 use super::addins::{MAX_TEXT, tag};
 use super::insert::{base64_decode, base64_encode};
@@ -63,7 +63,7 @@ pub fn builtin_language(s: &Session, v: &Value) -> Result<Option<&'static str>, 
         return Ok(None);
     }
     let tag = tag(v, "language")?.or_else(|| s.editing_lang.clone());
-    Ok(tag.as_deref().and_then(wordcraft_speech::whisper_code))
+    Ok(tag.as_deref().and_then(turaword_speech::whisper_code))
 }
 
 /// A recording as a speech add-in is sent it: a 16-bit PCM mono WAV file and its rate.
@@ -218,8 +218,8 @@ fn insert(s: &mut Session, text: &str) -> Result<String, CmdError> {
 }
 
 /// Has the built-in recogniser transcribe `wav`: the words, trimmed, and the language heard.
-pub fn transcribe_builtin(r: &dyn Recognizer, wav: &Wav, language: Option<&str>) -> Result<wordcraft_speech::Transcript, String> {
-    let samples = wordcraft_speech::resample::resample(&wav.samples(), wav.sample_rate, wordcraft_speech::mel::SAMPLE_RATE);
+pub fn transcribe_builtin(r: &dyn Recognizer, wav: &Wav, language: Option<&str>) -> Result<turaword_speech::Transcript, String> {
+    let samples = turaword_speech::resample::resample(&wav.samples(), wav.sample_rate, turaword_speech::mel::SAMPLE_RATE);
     let mut t = r.transcribe(&samples, language)?;
     t.text = t.text.trim().to_string();
     if t.text.len() > MAX_TEXT {
@@ -255,7 +255,7 @@ fn dictate(s: &mut Session, v: &Value) -> CmdResult {
     let wav = read_wav(&bytes).map_err(CmdError::Params)?;
     let recogniser = match engine {
         Some(false) => None,
-        Some(true) => Some(builtin().ok_or_else(|| CmdError::Disabled(wordcraft_speech::unavailable()))?),
+        Some(true) => Some(builtin().ok_or_else(|| CmdError::Disabled(turaword_speech::unavailable()))?),
         // A named add-in, or no model: the add-in.
         None if p::str(v, "addin").is_some() => None,
         None => builtin(),
@@ -281,9 +281,9 @@ fn no_recogniser(why: String) -> String {
 
 /// `tools.speechModel`.
 fn speech_model(_s: &mut Session, v: &Value) -> CmdResult {
-    let id = p::str(v, "model").unwrap_or(wordcraft_speech::DEFAULT_MODEL);
-    let m = wordcraft_speech::model(id).ok_or_else(|| {
-        CmdError::Params(format!("`model`: one of {}", wordcraft_speech::MODELS.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))
+    let id = p::str(v, "model").unwrap_or(turaword_speech::DEFAULT_MODEL);
+    let m = turaword_speech::model(id).ok_or_else(|| {
+        CmdError::Params(format!("`model`: one of {}", turaword_speech::MODELS.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))
     })?;
     match p::str(v, "action").unwrap_or("status") {
         "status" => {}
@@ -292,7 +292,7 @@ fn speech_model(_s: &mut Session, v: &Value) -> CmdResult {
                 return Err(CmdError::Params(format!(
                     "downloading {} fetches {} from {} ({} licence): pass \"accept\": true to agree",
                     m.name,
-                    wordcraft_speech::megabytes(m.download_size()),
+                    turaword_speech::megabytes(m.download_size()),
                     m.source(),
                     m.licence
                 )));
@@ -308,21 +308,21 @@ fn speech_model(_s: &mut Session, v: &Value) -> CmdResult {
 #[cfg(not(target_arch = "wasm32"))]
 mod speech_store {
     use serde_json::{Value, json};
-    use wordcraft_speech::store;
+    use turaword_speech::store;
 
     use crate::CmdError;
 
-    pub(super) fn download(m: &'static wordcraft_speech::ModelInfo) -> Result<(), CmdError> {
-        store::download(m, &wordcraft_speech::store::Cancel::new(), &mut |_, _| {}).map(|_| ()).map_err(CmdError::Failed)
+    pub(super) fn download(m: &'static turaword_speech::ModelInfo) -> Result<(), CmdError> {
+        store::download(m, &turaword_speech::store::Cancel::new(), &mut |_, _| {}).map(|_| ()).map_err(CmdError::Failed)
     }
 
-    pub(super) fn remove(m: &'static wordcraft_speech::ModelInfo) -> Result<(), CmdError> {
-        wordcraft_speech::unload();
+    pub(super) fn remove(m: &'static turaword_speech::ModelInfo) -> Result<(), CmdError> {
+        turaword_speech::unload();
         store::remove(m).map_err(CmdError::Failed)
     }
 
     pub(super) fn status() -> Value {
-        let models: Vec<Value> = wordcraft_speech::MODELS
+        let models: Vec<Value> = turaword_speech::MODELS
             .iter()
             .map(|m| {
                 let state = store::state(m);
@@ -344,16 +344,16 @@ mod speech_store {
 
     use crate::CmdError;
 
-    pub(super) fn download(_: &'static wordcraft_speech::ModelInfo) -> Result<(), CmdError> {
-        Err(CmdError::Disabled(wordcraft_speech::unavailable()))
+    pub(super) fn download(_: &'static turaword_speech::ModelInfo) -> Result<(), CmdError> {
+        Err(CmdError::Disabled(turaword_speech::unavailable()))
     }
 
-    pub(super) fn remove(_: &'static wordcraft_speech::ModelInfo) -> Result<(), CmdError> {
+    pub(super) fn remove(_: &'static turaword_speech::ModelInfo) -> Result<(), CmdError> {
         Ok(())
     }
 
     pub(super) fn status() -> Value {
-        json!({"models": [], "installed": null, "available": false, "note": wordcraft_speech::unavailable()})
+        json!({"models": [], "installed": null, "available": false, "note": turaword_speech::unavailable()})
     }
 }
 
@@ -363,7 +363,7 @@ mod tests {
 
     use super::*;
     use crate::addins::{StoreEntry, with_host};
-    use wordcraft_doc::StoryRef;
+    use turaword_doc::StoryRef;
 
     /// A speech add-in that "hears" one word per second of sound, and records what it was sent.
     #[derive(Default)]
@@ -435,7 +435,7 @@ mod tests {
     /// A recording goes to the speech add-in and its words land at the caret, after a space; one Undo takes them out.
     #[test]
     fn a_recording_is_transcribed_into_the_document_at_the_caret() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Notes:"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Notes:"));
         s.run("select.all", &json!({})).unwrap();
         s.run("caret.docEnd", &json!({})).ok();
         s.sel = crate::Selection::caret(s.sel.focus.clone());
@@ -461,9 +461,9 @@ mod tests {
     }
 
     impl Recognizer for Mock {
-        fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<wordcraft_speech::Transcript, String> {
+        fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<turaword_speech::Transcript, String> {
             self.asked.lock().unwrap().push((samples.len(), language.map(str::to_string)));
-            Ok(wordcraft_speech::Transcript {
+            Ok(turaword_speech::Transcript {
                 text: "  नमस्ते दुनिया ".into(), language: language.unwrap_or("hi").into(), seconds: 0.0
             })
         }
@@ -478,7 +478,7 @@ mod tests {
     fn the_builtin_recogniser_is_used_when_its_model_is_there() {
         let mock = Arc::new(Mock::default());
         let fake = Arc::new(Fake { caps: vec![SPEECH], ..Default::default() });
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.editing_lang = Some("hi-IN".into());
         let audio = base64_encode(&wav(48_000, 1, 2, 16));
         let out = with_recognizer(Some(mock.clone()), || with_host(fake.clone(), || s.run("tools.dictate", &json!({"audio": audio})))).unwrap();
@@ -506,7 +506,7 @@ mod tests {
     /// recogniser without its model says to download it. With no recording it opens the box.
     #[test]
     fn without_a_recogniser_dictation_says_to_get_one() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Text"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Text"));
         let audio = base64_encode(&wav(16_000, 1, 1, 16));
         let fake = Arc::new(Fake { caps: vec![addins::TRANSLATE], ..Default::default() });
         let err = with_recognizer(None, || with_host(fake, || s.run("tools.dictate", &json!({"audio": audio})))).unwrap_err();
@@ -522,7 +522,7 @@ mod tests {
     /// Downloading needs an explicit yes that names the size and source; an unknown model is refused.
     #[test]
     fn the_model_download_asks_for_agreement_first() {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         let err = s.run("tools.speechModel", &json!({"action": "download"})).unwrap_err().to_string();
         assert!(err.contains("MB") && err.contains("huggingface.co") && err.contains("accept"), "{err}");
         assert!(s.run("tools.speechModel", &json!({"action": "status", "model": "huge"})).is_err());
@@ -540,7 +540,7 @@ mod tests {
         let mut big = wav(16_000, 1, 1, 16);
         big.resize(MAX_WAV + 1, 0);
         assert!(read_wav(&big).is_err(), "over the cap");
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         let fake = Arc::new(Fake { caps: vec![SPEECH], ..Default::default() });
         let bad = base64_encode(&wav(16_000, 1, 1, 8));
         assert!(with_recognizer(None, || with_host(fake.clone(), || s.run("tools.dictate", &json!({"audio": bad})))).is_err());

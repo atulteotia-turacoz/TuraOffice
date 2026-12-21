@@ -14,7 +14,7 @@ use crate::WordApp;
 pub(crate) fn show(ui: &mut Ui, _cx: &mut BodyCx<'_>, app: &mut WordApp) {
     match Screen::of(&app.session.view) {
         Screen::Focus => {
-            let out = IconButton::new(IconId::new("wordcraft.more"))
+            let out = IconButton::new(IconId::new("turaword.more"))
                 .label(tl!("Show the ribbon").to_string())
                 .tooltip(TooltipSpec::new(tl!("Show the ribbon").to_string()))
                 .show(ui);

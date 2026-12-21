@@ -1,6 +1,6 @@
 //! The Read Aloud player: a small floating window with previous / play-pause / next / stop,
 //! a speed slider and "Skip citations & bibliography". Every control runs a `readAloud.*`
-//! command; the player itself is [`wordcraft_engine::speech::ReadAloud`].
+//! command; the player itself is [`turaword_engine::speech::ReadAloud`].
 //!
 //! While reading, the caret follows the sentence being spoken (so stopping leaves it where
 //! reading stopped) and the sentence is highlighted on the page.
@@ -19,7 +19,7 @@ use craft::ui::notices::Notice;
 use craft::ui::value_drag::Slider;
 use egui::{Align2, Ui, vec2};
 use serde_json::json;
-use wordcraft_engine::speech::{MAX_RATE, MIN_RATE, State};
+use turaword_engine::speech::{MAX_RATE, MIN_RATE, State};
 
 use crate::WordApp;
 
@@ -41,7 +41,7 @@ pub fn poll(app: &mut WordApp, ctx: &egui::Context) {
     let current = if reads_shown_document(app) { app.session.read_aloud.current().map(|u| u.start) } else { None };
     if current != app.read_aloud_at {
         if let Some(start) = &current {
-            app.session.set_selection(wordcraft_engine::Selection::caret(app.session.doc.clamp(start)));
+            app.session.set_selection(turaword_engine::Selection::caret(app.session.doc.clamp(start)));
             app.session.goal_x = None;
             app.canvas.scroll_to_caret = true;
         }
@@ -67,7 +67,7 @@ fn error_notice(shown: &mut Option<String>, now: Option<String>) -> Option<Strin
 }
 
 /// The page rectangles (in page units) of the sentence being read, to highlight.
-pub fn highlight(app: &mut WordApp) -> Option<(wordcraft_engine::doc::Pos, wordcraft_engine::doc::Pos)> {
+pub fn highlight(app: &mut WordApp) -> Option<(turaword_engine::doc::Pos, turaword_engine::doc::Pos)> {
     if !app.session.read_aloud.open || !reads_shown_document(app) {
         return None;
     }
@@ -198,7 +198,7 @@ mod tests {
     /// #1885: The Read Aloud player opens as a modeless dialog and closes from its title bar close action.
     #[test]
     fn read_aloud_player_closes_from_title_bar() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         app.session.read_aloud.open = true;
         let mut h = harness(app);
         h.run_steps(4);

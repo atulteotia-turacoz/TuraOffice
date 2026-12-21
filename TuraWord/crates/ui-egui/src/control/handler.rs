@@ -323,8 +323,8 @@ fn clipboard(ctx: &egui::Context, p: &Value) -> Reply {
         offered.push("rtf");
     }
     if let Some(b) = text("png") {
-        // PLAN: assumed `wordcraft_engine::cmd::insert::base64_decode` is exported beside `base64_encode`
-        let Some(bytes) = wordcraft_engine::cmd::insert::base64_decode(b) else { return err("`png` is not base64") };
+        // PLAN: assumed `turaword_engine::cmd::insert::base64_decode` is exported beside `base64_encode`
+        let Some(bytes) = turaword_engine::cmd::insert::base64_decode(b) else { return err("`png` is not base64") };
         let Ok(img) = image::load_from_memory(&bytes) else { return err("`png` is not a picture") };
         let rgba = img.to_rgba8();
         let (Ok(w), Ok(h)) = (usize::try_from(rgba.width()), usize::try_from(rgba.height())) else { return err("`png` is too large") };
@@ -389,7 +389,7 @@ fn handle_request(app: &mut WordApp, ctx: &egui::Context, req: &ControlRequest) 
             Err(e) => err(e),
         },
         "ui.inspect" => ok(inspect(app, ctx)),
-        "ui.parity" => ok(wordcraft_engine::catalog::parity(&app.session.registry)),
+        "ui.parity" => ok(turaword_engine::catalog::parity(&app.session.registry)),
         "ui.clickText" => click_text(app, ctx, p),
         "ui.screenshot" => match craft::automation::screenshot::ScreenshotParams::from_params(p) {
             Ok(params) => {

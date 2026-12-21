@@ -88,7 +88,7 @@ fn app_harness(app: WordApp) -> H {
 
 /// A new empty document.
 fn new_app() -> WordApp {
-    WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default())
+    WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default())
 }
 
 /// A focused harness over an empty document.
@@ -136,7 +136,7 @@ fn run(h: &mut H, command: &str, params: serde_json::Value) -> serde_json::Value
 
 /// Puts the caret in the first body paragraph at byte `off`.
 fn caret(h: &mut H, off: usize) {
-    h.state_mut().session.sel = wordcraft_engine::Selection::caret(wordcraft_doc::Pos::body(0, off));
+    h.state_mut().session.sel = turaword_engine::Selection::caret(turaword_doc::Pos::body(0, off));
 }
 
 /// Puts `items` on the window's clipboard.
@@ -536,7 +536,7 @@ fn alt_shortcuts_work_without_the_canvas_focused() {
     if cfg!(target_os = "macos") {
         return;
     }
-    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Text")), Default::default());
+    let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text("Text")), Default::default());
     app.run("view.focus", json!({})).unwrap();
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -572,9 +572,9 @@ fn alt_numpad_code_types_its_character_without_keytips() {
     // Windows reads codes in the system locale's code pages (0233 is é in 1252 and 1250, й in
     // 1251); elsewhere the ANSI page is 1252 and the OEM page the locale's own.
     let (ansi, oem_page) = if cfg!(target_os = "windows") {
-        wordcraft_engine::cmd::text::system_code_pages()
+        turaword_engine::cmd::text::system_code_pages()
     } else {
-        (1252, wordcraft_engine::cmd::text::system_oem_code_page())
+        (1252, turaword_engine::cmd::text::system_oem_code_page())
     };
     let typed = craft::codepage::alt_code_char("0233", ansi, oem_page).unwrap_or('?');
     let alt = Modifiers { alt: true, ..Default::default() };
@@ -663,7 +663,7 @@ fn disabled_alt_shortcut_leaves_the_typed_character() {
 }
 
 fn body(a: &WordApp) -> String {
-    a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim_end_matches(['\r', '\n']).to_string()
+    a.session.doc.plain_text(turaword_doc::StoryRef::Body).trim_end_matches(['\r', '\n']).to_string()
 }
 
 fn surround(before_chars: usize, after_chars: usize) -> egui::Event {
@@ -935,9 +935,9 @@ fn delete_surrounding_stays_inside_the_paragraph() {
         run(&mut h, "caret.right", json!({}));
     }
     alt_frame(&mut h, vec![surround(usize::MAX, usize::MAX)]);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim_end(), "one\n\nthree");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).trim_end(), "one\n\nthree");
     alt_frame(&mut h, vec![surround(5, 5), egui::Event::Text("2".into())]);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim_end(), "one\n2\nthree");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).trim_end(), "one\n2\nthree");
 }
 
 /// The agent's rewrite belongs to the typing it corrects: one Undo takes back the typing
@@ -1025,12 +1025,12 @@ fn a_refused_second_delete_surrounding_rolls_the_request_back() {
     let mut h = alt_frame_app();
     run(&mut h, "document.setText", json!({"text": "ab"}));
     // Wrap `b` in a rich-text control that refuses edits, leaving `a` editable.
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 1), focus: wordcraft_doc::Pos::body(0, 2) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 1), focus: turaword_doc::Pos::body(0, 2) };
     run(&mut h, "developer.richText", json!({"tag": "locked"}));
     run(&mut h, "developer.properties", json!({"control": "locked", "lockEdit": true}));
     caret(&mut h, 1);
     let depth = h.state().session.undo_depth();
-    let pending = wordcraft_doc::props::CharProps { bold: Some(true), ..Default::default() };
+    let pending = turaword_doc::props::CharProps { bold: Some(true), ..Default::default() };
     h.state_mut().session.pending = Some(pending.clone());
     h.state_mut().session.goal_x = Some(123.0);
     alt_frame(&mut h, vec![surround(1, 1)]);
@@ -1057,14 +1057,14 @@ fn a_refused_second_delete_surrounding_rolls_the_request_back() {
 fn a_refused_ime_commit_after_a_successful_delete_restores_pending_and_interrupts() {
     let mut h = alt_frame_app();
     run(&mut h, "document.setText", json!({"text": "zaXY"}));
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 0), focus: wordcraft_doc::Pos::body(0, 2) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 0), focus: turaword_doc::Pos::body(0, 2) };
     run(&mut h, "developer.richText", json!({"tag": "fill"}));
     run(&mut h, "select.text", json!({"text": "X"}));
     run(&mut h, "developer.richText", json!({"tag": "locked"}));
     run(&mut h, "developer.properties", json!({"control": "locked", "lockEdit": true}));
     run(&mut h, "review.restrict", json!({"mode": "forms"}));
     let locked = control(h.state(), "locked");
-    h.state_mut().session.sel = wordcraft_engine::Selection::caret(locked.content_start());
+    h.state_mut().session.sel = turaword_engine::Selection::caret(locked.content_start());
     h.state_mut().session.pending = None;
     h.state_mut().canvas.ime_reset = false;
     let _ = h.state_mut().session.take_pending_ime_application_change();
@@ -1106,7 +1106,7 @@ fn tracked_own_insertion_then_a_refused_side_rolls_the_whole_request_back() {
     run(&mut h, "document.setText", json!({"text": "aXY"}));
     // Lock the following `X`; inserting `b` before it under Track Changes is this author's own
     // insertion, which a tracked delete removes from the stored text instead of marking.
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 1), focus: wordcraft_doc::Pos::body(0, 2) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 1), focus: turaword_doc::Pos::body(0, 2) };
     run(&mut h, "developer.richText", json!({"tag": "locked"}));
     run(&mut h, "developer.properties", json!({"control": "locked", "lockEdit": true}));
     run(&mut h, "review.trackChanges", json!({"value": true}));
@@ -1116,7 +1116,7 @@ fn tracked_own_insertion_then_a_refused_side_rolls_the_whole_request_back() {
     caret(&mut h, 2);
     let depth = h.state().session.undo_depth();
     let revisions = h.state().session.doc.revisions.len();
-    let pending = wordcraft_doc::props::CharProps { bold: Some(true), ..Default::default() };
+    let pending = turaword_doc::props::CharProps { bold: Some(true), ..Default::default() };
     h.state_mut().session.pending = Some(pending.clone());
     h.state_mut().session.goal_x = Some(123.0);
     alt_frame(&mut h, vec![surround(1, 1)]);
@@ -1138,10 +1138,10 @@ fn a_refused_delete_surrounding_keeps_formatting_backspace_carried() {
     let mut h = alt_frame_app();
     run(&mut h, "document.setText", json!({"text": "abc"}));
     // Wrap `c` in a rich-text control that refuses edits, and make `b` bold.
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 2), focus: wordcraft_doc::Pos::body(0, 3) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 2), focus: turaword_doc::Pos::body(0, 3) };
     run(&mut h, "developer.richText", json!({"tag": "locked"}));
     run(&mut h, "developer.properties", json!({"control": "locked", "lockEdit": true}));
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 1), focus: wordcraft_doc::Pos::body(0, 2) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 1), focus: turaword_doc::Pos::body(0, 2) };
     run(&mut h, "format.bold", json!({"value": true}));
     caret(&mut h, 2);
     // Backspace the bold `b`: the caret, now after `a`, carries its bold.
@@ -1149,28 +1149,28 @@ fn a_refused_delete_surrounding_keeps_formatting_backspace_carried() {
     assert_eq!(h.state().session.typing_props().bold, Some(true));
     alt_frame(&mut h, vec![surround(1, 1)]);
     assert_eq!(body(h.state()), "ac", "the request is refused and rolled back");
-    assert_eq!(h.state().session.sel, wordcraft_engine::Selection::caret(wordcraft_doc::Pos::body(0, 1)));
+    assert_eq!(h.state().session.sel, turaword_engine::Selection::caret(turaword_doc::Pos::body(0, 1)));
     assert_eq!(h.state().session.typing_props().bold, Some(true), "the carried bold still applies at the restored caret");
     // It is still carried over by Backspace, not picked at the caret: a caret moved elsewhere
     // and back leaves it behind.
-    h.state_mut().session.set_selection(wordcraft_engine::Selection::caret(wordcraft_doc::Pos::body(0, 0)));
-    h.state_mut().session.set_selection(wordcraft_engine::Selection::caret(wordcraft_doc::Pos::body(0, 1)));
+    h.state_mut().session.set_selection(turaword_engine::Selection::caret(turaword_doc::Pos::body(0, 0)));
+    h.state_mut().session.set_selection(turaword_engine::Selection::caret(turaword_doc::Pos::body(0, 1)));
     assert_ne!(h.state().session.typing_props().bold, Some(true), "the caret has been elsewhere");
 }
 
 /// Selects a body range, wraps it in a rich-text content control with `tag`, and sets its
 /// placeholder.
 fn wrap_in_control(h: &mut H, start: usize, end: usize, tag: &str, placeholder: &str) {
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, start), focus: wordcraft_doc::Pos::body(0, end) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, start), focus: turaword_doc::Pos::body(0, end) };
     run(h, "developer.richText", json!({"tag": tag}));
     run(h, "developer.properties", json!({"control": tag, "placeholder": placeholder}));
 }
 
 /// Finds the body content control with `tag`, panicking if it is absent.
-fn control(a: &WordApp, tag: &str) -> wordcraft_doc::ControlRange {
+fn control(a: &WordApp, tag: &str) -> turaword_doc::ControlRange {
     a.session
         .doc
-        .control_ranges(wordcraft_doc::StoryRef::Body)
+        .control_ranges(turaword_doc::StoryRef::Body)
         .into_iter()
         .find(|r| r.control.tag == tag)
         .unwrap_or_else(|| panic!("the {tag} control remains"))
@@ -1188,7 +1188,7 @@ fn delete_surrounding_maps_after_text_and_caret_past_a_growing_placeholder() {
     let r = control(h.state(), "name");
     let placeholder = r.control.placeholder_shown().to_string();
     assert!(placeholder.len() > "Ada".len(), "the fixture grows the paragraph: {placeholder:?}");
-    h.state_mut().session.sel = wordcraft_engine::Selection::caret(r.end.clone());
+    h.state_mut().session.sel = turaword_engine::Selection::caret(r.end.clone());
     let depth = h.state().session.undo_depth();
 
     alt_frame(&mut h, vec![surround(3, 1)]);
@@ -1213,7 +1213,7 @@ fn delete_surrounding_maps_a_shrinking_placeholder_and_after_text() {
     run(&mut h, "document.setText", json!({"text": "Name: AdaX"}));
     wrap_in_control(&mut h, 6, 9, "name", "N");
     let r = control(h.state(), "name");
-    h.state_mut().session.sel = wordcraft_engine::Selection::caret(r.end.clone());
+    h.state_mut().session.sel = turaword_engine::Selection::caret(r.end.clone());
     let depth = h.state().session.undo_depth();
 
     alt_frame(&mut h, vec![surround(3, 1)]);
@@ -1312,7 +1312,7 @@ fn body_delete_join_does_not_leak_to_an_intervening_command() {
 fn cross_block_delete_surrounding_is_refused_and_interrupts() {
     let mut h = alt_frame_app();
     run(&mut h, "document.setText", json!({"text": "one\ntwo"}));
-    h.state_mut().session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, 1), focus: wordcraft_doc::Pos::body(1, 1) };
+    h.state_mut().session.sel = turaword_engine::Selection { anchor: turaword_doc::Pos::body(0, 1), focus: turaword_doc::Pos::body(1, 1) };
     alt_frame(&mut h, vec![surround(1, 0)]);
     assert_eq!(body(h.state()), "one\ntwo", "nothing is deleted across blocks");
     assert!(resynced(&h), "the refused request interrupts the composition");
@@ -1380,7 +1380,7 @@ fn over_cap_equation_delete_clears_the_painted_preedit() {
     run(&mut h, "insert.equation", json!({"linear": "abc"}));
     alt_frame(&mut h, vec![preedit("p")]);
     assert_eq!(h.state().canvas.ime_preedit, "p");
-    alt_frame(&mut h, vec![surround(wordcraft_engine::MAX_EQUATION_DELETE_UNITS + 1, 0)]);
+    alt_frame(&mut h, vec![surround(turaword_engine::MAX_EQUATION_DELETE_UNITS + 1, 0)]);
     assert_eq!(body(h.state()), "abc", "the over-cap request deletes nothing");
     assert!(h.state().canvas.ime_preedit.is_empty(), "the refused request's pre-edit is not left painted");
     assert_eq!(h.state().canvas.ime_preedit_range, None);
@@ -1393,7 +1393,7 @@ fn over_cap_equation_delete_clears_the_painted_preedit() {
 fn over_cap_equation_delete_clears_the_previous_replacement_join() {
     let mut h = alt_frame_app();
     run(&mut h, "insert.equation", json!({"linear": "abcd"}));
-    alt_frame(&mut h, vec![surround(1, 0), surround(wordcraft_engine::MAX_EQUATION_DELETE_UNITS + 1, 0)]);
+    alt_frame(&mut h, vec![surround(1, 0), surround(turaword_engine::MAX_EQUATION_DELETE_UNITS + 1, 0)]);
     assert_eq!(body(h.state()), "abc", "the first, valid deletion stands");
     assert!(resynced(&h), "the over-cap request interrupts the composition");
     let depth = h.state().session.undo_depth();
@@ -1451,7 +1451,7 @@ fn oversized_ime_events_are_ignored() {
     // The equation cap is lower than the byte cap: an over-cap commit is refused before the
     // command, with no prefix committed and the composition interrupted.
     run(&mut h, "insert.equation", json!({}));
-    let long = "c".repeat(wordcraft_engine::MAX_EQUATION_TYPE_CHARS + 1);
+    let long = "c".repeat(turaword_engine::MAX_EQUATION_TYPE_CHARS + 1);
     alt_frame(&mut h, vec![commit(&long)]);
     assert_eq!(body(h.state()), "", "no equation prefix is committed");
     assert!(resynced(&h), "the refused commit starts the composition afresh");
@@ -1459,7 +1459,7 @@ fn oversized_ime_events_are_ignored() {
 
 #[test]
 fn observe_ime_drops_a_preedit_without_focus() {
-    let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
     let mut h = crate::test_harness::builder().allow_missing_glyphs().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();
@@ -1492,10 +1492,10 @@ fn typing_with_smart_art_selected_types_into_an_item() {
     for t in ["x", "y"] {
         alt_frame(&mut h, vec![egui::Event::Text(t.into())]);
     }
-    let g = wordcraft_engine::cmd::smart_art::selected_smart_art(&h.state().session).expect("the graphic stays");
+    let g = turaword_engine::cmd::smart_art::selected_smart_art(&h.state().session).expect("the graphic stays");
     assert_eq!(g.items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["Adaxy", "Bea"]);
     assert!(h.state().session.view.smart_art_pane, "the Text Pane opens");
     run(&mut h, "edit.undo", json!({}));
-    let g = wordcraft_engine::cmd::smart_art::selected_smart_art(&h.state().session).expect("still there");
+    let g = turaword_engine::cmd::smart_art::selected_smart_art(&h.state().session).expect("still there");
     assert_eq!(g.items[0].text, "Ada", "one undo step for the typing");
 }

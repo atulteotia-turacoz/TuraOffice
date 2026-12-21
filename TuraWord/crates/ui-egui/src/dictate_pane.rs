@@ -19,7 +19,7 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::sections::Section;
 use egui::{Id, Ui};
 use serde_json::{Value, json};
-use wordcraft_engine::addins::{self, SPEECH};
+use turaword_engine::addins::{self, SPEECH};
 
 use crate::WordApp;
 use crate::dialogs::host::captioned;
@@ -75,7 +75,7 @@ struct Ids {
 }
 
 fn model_ready(app: &WordApp) -> bool {
-    wordcraft_speech::model(app.dictation.model).is_some_and(|m| crate::dictation::model_state(m).0 == "ready")
+    turaword_speech::model(app.dictation.model).is_some_and(|m| crate::dictation::model_state(m).0 == "ready")
 }
 
 fn body(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
@@ -114,7 +114,7 @@ fn body(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
         Entry::new("editing".to_string(), Label::from(tl!("The editing language").to_string())),
         Entry::new("auto".to_string(), Label::from(tl!("Detect the language").to_string())),
     ];
-    languages.extend(wordcraft_speech::LANGUAGES.iter().map(|(c, n)| Entry::new(c.to_string(), Label::from(tl!(n).to_string()))));
+    languages.extend(turaword_speech::LANGUAGES.iter().map(|(c, n)| Entry::new(c.to_string(), Label::from(tl!(n).to_string()))));
     let mut language = d.language.clone();
     captioned(ui, tl!("Language:"), |name, ui| Select::new(name, Bind::bound(&mut language), &languages).enabled(!listening).show(ui));
     if language != d.language {
@@ -148,15 +148,15 @@ fn status(app: &WordApp, ui: &mut Ui, ready: bool) {
 /// Ready and Remove.
 fn model_section(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
     let d = &app.dictation;
-    let Some(m) = wordcraft_speech::model(d.model) else { return };
+    let Some(m) = turaword_speech::model(d.model) else { return };
     let listening = d.listening();
     let downloading = d.download.as_ref().map(|x| x.fraction());
-    let size = wordcraft_speech::megabytes(m.download_size());
+    let size = turaword_speech::megabytes(m.download_size());
     Section::fixed(tl!("Speech model")).show(ui, |ui, _| {
-        let models: Vec<Entry<String>> = wordcraft_speech::MODELS
+        let models: Vec<Entry<String>> = turaword_speech::MODELS
             .iter()
             .map(|m| {
-                let label = crate::i18n::fmt(tl!("{name}, {size}"), &[("name", m.name), ("size", &wordcraft_speech::megabytes(m.download_size()))]);
+                let label = crate::i18n::fmt(tl!("{name}, {size}"), &[("name", m.name), ("size", &turaword_speech::megabytes(m.download_size()))]);
                 Entry::new(m.id.to_string(), Label::from(label))
             })
             .collect();
@@ -185,7 +185,7 @@ fn model_section(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
                 }
             }
             "unavailable" => {
-                Notice::new(Tone::Neutral, Label::from(crate::i18n::t(&wordcraft_speech::unavailable()).to_string())).layout(NoticeLayout::Inline).show(ui);
+                Notice::new(Tone::Neutral, Label::from(crate::i18n::t(&turaword_speech::unavailable()).to_string())).layout(NoticeLayout::Inline).show(ui);
             }
             state => {
                 let said = if state == "damaged" {
@@ -204,7 +204,7 @@ fn model_section(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
                 // The one-time yes: what is downloaded, from where, under which licence and what it costs.
                 let question = crate::i18n::fmt(
                     tl!("Download {name}? {size} from {source}, under the {licence} licence. It is kept in TuraWord's settings folder and needs about {memory} of memory while dictating."),
-                    &[("name", m.name), ("size", &size), ("source", &m.source()), ("licence", m.licence), ("memory", &wordcraft_speech::megabytes(m.memory))],
+                    &[("name", m.name), ("size", &size), ("source", &m.source()), ("licence", m.licence), ("memory", &turaword_speech::megabytes(m.memory))],
                 );
                 Notice::new(Tone::Neutral, Label::from(question)).layout(NoticeLayout::Inline).show(ui);
                 Row::new().wrap(true).show(ui, |ui, _| {

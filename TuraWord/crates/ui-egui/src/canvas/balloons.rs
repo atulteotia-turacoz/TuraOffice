@@ -97,7 +97,7 @@ fn apply(app: &mut WordApp, cards: &[Card], edit: CommentEdit) {
                 _ => None,
             });
             if let Some(pos) = pos {
-                app.session.set_selection(wordcraft_engine::Selection::caret(pos));
+                app.session.set_selection(turaword_engine::Selection::caret(pos));
             }
         }
         CommentEdit::Edit { thread, index, text, .. } => {
@@ -192,7 +192,7 @@ fn thread_of(app: &WordApp, id: u32, page: usize, anchor: Pos2, color: Color32) 
 fn collect_items(app: &WordApp, layout: &DocLayout, only_shown: bool, shown: Option<u32>, palette: &[Color32]) -> BalloonItems {
     let comments_by_id = &app.session.doc.comments;
     // Replies hang under the comment they answer rather than getting balloons of their own.
-    let is_reply = |comment: &wordcraft_doc::Comment| comment.parent.is_some_and(|parent| comments_by_id.contains_key(&parent));
+    let is_reply = |comment: &turaword_doc::Comment| comment.parent.is_some_and(|parent| comments_by_id.contains_key(&parent));
     let mut cards: Vec<Card> = Vec::new();
     let mut authors: Vec<String> = Vec::new();
     let mut color_of = |author: &str| {
@@ -203,7 +203,7 @@ fn collect_items(app: &WordApp, layout: &DocLayout, only_shown: bool, shown: Opt
         palette.get(ai % palette.len().max(1)).copied().unwrap_or(Color32::GRAY)
     };
     let markup = &app.session.prefs.markup;
-    let comments = if markup.comments { wordcraft_engine::cmd::review::comment_list(&app.session) } else { Vec::new() };
+    let comments = if markup.comments { turaword_engine::cmd::review::comment_list(&app.session) } else { Vec::new() };
     for (id, pos) in comments {
         let Some(pos) = pos else { continue };
         let Some(comment) = comments_by_id.get(&id) else { continue };
@@ -223,20 +223,20 @@ fn collect_items(app: &WordApp, layout: &DocLayout, only_shown: bool, shown: Opt
         }
     };
     if markup.formatting {
-        for (pos, author, props) in wordcraft_engine::cmd::review::format_changes(&app.session).into_iter().take(MAX_REVISIONS) {
+        for (pos, author, props) in turaword_engine::cmd::review::format_changes(&app.session).into_iter().take(MAX_REVISIONS) {
             let what = crate::panes::describe_props(&props).join(", ");
             let text = if what.is_empty() { tl!("Formatted").to_string() } else { format!("{}: {what}", tl!("Formatted")) };
             revision(&mut cards, pos, RevisionKind::Changed, author, text);
         }
     }
     if markup.insertions_deletions {
-        for (pos, author, from) in wordcraft_engine::cmd::review::move_changes(&app.session).into_iter().take(MAX_REVISIONS) {
+        for (pos, author, from) in turaword_engine::cmd::review::move_changes(&app.session).into_iter().take(MAX_REVISIONS) {
             let (kind, text) = if from { (RevisionKind::Deleted, tl!("Moved from")) } else { (RevisionKind::Inserted, tl!("Moved to")) };
             revision(&mut cards, pos, kind, author, text.to_string());
         }
     }
     if app.session.revisions_in_balloons() {
-        for deletion in wordcraft_engine::cmd::review::deletion_balloons(&app.session) {
+        for deletion in turaword_engine::cmd::review::deletion_balloons(&app.session) {
             let text = format!("{}: {}", tl!("Deleted"), deletion.text);
             revision(&mut cards, deletion.at, RevisionKind::Deleted, deletion.author, text);
         }

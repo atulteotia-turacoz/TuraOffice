@@ -66,10 +66,10 @@ mod tests {
     use super::*;
     use craft::behavior::{CancelReason, EditEvent, GestureId, Mixed};
     use serde_json::json;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     fn app() -> WordApp {
-        WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default())
+        WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default())
     }
 
     fn set_margin(app: &mut WordApp, v: Option<f64>) {

@@ -53,7 +53,7 @@ impl Process {
             return Err("the add-in's program has no input or output".into());
         };
         let (tx, lines) = channel();
-        let spawned = std::thread::Builder::new().name("wordcraft-addin".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("turaword-addin".into()).spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
                 let mut buf = Vec::new();

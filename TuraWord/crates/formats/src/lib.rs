@@ -22,10 +22,10 @@ pub mod rtf;
 pub mod sheet;
 pub mod txt;
 
-use wordcraft_doc::Document;
+use turaword_doc::Document;
 
 /// Most entries an ODT or spreadsheet package may declare, as many as a Word package
-/// (`wordcraft_docx::package::MAX_ENTRIES`); checked before `zip` parses them (#3660).
+/// (`turaword_docx::package::MAX_ENTRIES`); checked before `zip` parses them (#3660).
 pub const MAX_ZIP_ENTRIES: u64 = 20_000;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -88,7 +88,7 @@ pub(crate) fn to_shared(doc: &Document) -> Result<craft_wordmodel::Document, Str
     if let Some(err) = take_shared_error() {
         return Err(err);
     }
-    wordcraft_docx::to_shared_model(doc).map_err(|e| e.to_string())
+    turaword_docx::to_shared_model(doc).map_err(|e| e.to_string())
 }
 
 /// The shared model as the app's document model. A conversion that fails is an error, never
@@ -98,11 +98,11 @@ pub(crate) fn from_shared(shared: craft_wordmodel::Document) -> Result<Document,
     if let Some(err) = take_shared_error() {
         return Err(err);
     }
-    wordcraft_docx::from_shared_model(shared).map_err(|e| e.to_string())
+    turaword_docx::from_shared_model(shared).map_err(|e| e.to_string())
 }
 
 /// The page a file that gives no page size starts on, as the shared model.
-pub(crate) fn shared_section(page: &wordcraft_doc::SectionProps) -> Result<craft_wordmodel::SectionProps, String> {
+pub(crate) fn shared_section(page: &turaword_doc::SectionProps) -> Result<craft_wordmodel::SectionProps, String> {
     let mut d = Document::new();
     d.last_section = page.clone();
     Ok(to_shared(&d)?.last_section)
@@ -135,7 +135,7 @@ pub fn import(ext: &str, bytes: &[u8]) -> Option<Result<Document, String>> {
 /// [`import`] onto `page` (its size and margins) for the formats whose files give no page size:
 /// plain text, Markdown, HTML and MHT start on it, and their tables size to it (#1381). The other
 /// formats keep the page their file gives.
-pub fn import_on(ext: &str, bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Option<Result<Document, String>> {
+pub fn import_on(ext: &str, bytes: &[u8], page: &turaword_doc::SectionProps) -> Option<Result<Document, String>> {
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     let mut doc: Result<Document, String> = match ext.as_str() {
         "odt" | "ott" => return Some(odt::import_on(bytes, page)),

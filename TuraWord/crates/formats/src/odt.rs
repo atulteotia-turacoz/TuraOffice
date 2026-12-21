@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use wordcraft_doc::{Block, Document, SectionProps};
+use turaword_doc::{Block, Document, SectionProps};
 
 pub use craft_odf::text::{CryptError, TEMPLATE_MIME, TEXT_MIME, decrypt, encrypt, is_encrypted};
 
@@ -12,13 +12,13 @@ const MIN_TEXT_ROOM: f32 = 36.0;
 fn shared_section(page: &SectionProps) -> craft_wordmodel::SectionProps {
     let mut d = Document::new();
     d.last_section = page.clone();
-    wordcraft_docx::to_shared_model(&d).map(|s| s.last_section).unwrap_or_default()
+    turaword_docx::to_shared_model(&d).map(|s| s.last_section).unwrap_or_default()
 }
 
 /// A shared document opened as a TuraWord one, its pages keeping the text room the header and
 /// footer bands leave ([`keep_text_room`]).
 fn from_shared(shared: craft_wordmodel::Document) -> Result<Document, String> {
-    let mut doc = wordcraft_docx::from_shared_model(shared).map_err(|e| e.to_string())?;
+    let mut doc = turaword_docx::from_shared_model(shared).map_err(|e| e.to_string())?;
     keep_text_room(&mut doc);
     Ok(doc)
 }
@@ -84,7 +84,7 @@ pub fn import_flat_on(bytes: &[u8], page: &SectionProps) -> Result<Document, Str
 /// means UTC), so a tracked change is dated by its UTC time where it is known: its `date` is the
 /// local wall-clock time Word writes in `w:date` (#6851).
 fn odf_model(doc: &Document) -> Result<craft_wordmodel::Document, String> {
-    let mut shared = wordcraft_docx::to_shared_model(doc).map_err(|e| e.to_string())?;
+    let mut shared = turaword_docx::to_shared_model(doc).map_err(|e| e.to_string())?;
     for r in &mut shared.revisions {
         if let Some(utc) = &r.date_utc {
             r.date = utc.clone();

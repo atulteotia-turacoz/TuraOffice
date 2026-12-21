@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use wordcraft_doc::{Block, Blocks, Document, StoryRef};
+use turaword_doc::{Block, Blocks, Document, StoryRef};
 
 use super::{Selection, Session};
 

@@ -292,7 +292,7 @@ impl WordForm for MergeRecordsForm {
     /// An empty or out-of-range selection is refused before any save prompt.
     fn check(&self, app: &WordApp) -> Result<(), Label> {
         let p = self.params().ok_or_else(|| -> Label { tl!("Enter a number.").into() })?;
-        wordcraft_engine::cmd::mailings::merge_range(&app.session, &p).map(|_| ()).map_err(|e| Label::from(e.to_string()))
+        turaword_engine::cmd::mailings::merge_range(&app.session, &p).map(|_| ()).map_err(|e| Label::from(e.to_string()))
     }
     fn commands(&self) -> Vec<(String, Value)> {
         let id = if self.print { "mailings.printDocuments" } else { "mailings.finish" };

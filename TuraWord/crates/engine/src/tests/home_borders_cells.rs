@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use wordcraft_doc::props::{Border, Borders};
-use wordcraft_doc::{Block, Cell, Document, Paragraph, Path, Pos, StoryRef, Table, para_block};
+use turaword_doc::props::{Border, Borders};
+use turaword_doc::{Block, Cell, Document, Paragraph, Path, Pos, StoryRef, Table, para_block};
 
 use crate::{Selection, Session};
 
@@ -35,7 +35,7 @@ fn cell_borders(s: &Session, r: usize, c: usize) -> Borders {
 /// Which sides of cell (`r`, `c`) the layout draws a line on, the table style's lines included:
 /// top, left, bottom, right.
 fn drawn(s: &Session, r: usize, c: usize) -> [bool; 4] {
-    let b = wordcraft_layout::cell_borders(&s.doc, table(s), r, c);
+    let b = turaword_layout::cell_borders(&s.doc, table(s), r, c);
     [b.top, b.left, b.bottom, b.right].map(|x| x.is_some_and(|x| x.is_visible()))
 }
 
@@ -205,8 +205,8 @@ fn a_column_with_a_skipped_middle_cell_has_outer_edges_at_the_gap() {
 #[test]
 fn one_side_completes_a_line_drawn_along_part_of_the_edge() {
     let mut s = doc();
-    let nil = Border { style: wordcraft_doc::props::BorderStyle::None, width: 0.0, color: None, space: 0.0 };
-    let line = Border { style: wordcraft_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0 };
+    let nil = Border { style: turaword_doc::props::BorderStyle::None, width: 0.0, color: None, space: 0.0 };
+    let line = Border { style: turaword_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0 };
     let tb = s.doc.table_mut(StoryRef::Body, &Path(vec![0])).unwrap();
     tb.rows[0].cells.truncate(1);
     tb.rows[0].cells[0].props.span = 3;
@@ -224,7 +224,7 @@ fn one_side_completes_a_line_drawn_along_part_of_the_edge() {
 /// outline in the second row too.
 #[test]
 fn no_border_clears_all_of_a_vertically_merged_cell() {
-    use wordcraft_doc::props::VMerge;
+    use turaword_doc::props::VMerge;
     let mut s = doc();
     let tb = s.doc.table_mut(StoryRef::Body, &Path(vec![0])).unwrap();
     tb.rows[0].cells[1].props.vmerge = VMerge::Restart;
@@ -244,8 +244,8 @@ fn no_border_clears_all_of_a_vertically_merged_cell() {
 #[test]
 fn one_side_completes_a_line_over_a_row_that_skips_columns() {
     let mut s = doc();
-    let nil = Border { style: wordcraft_doc::props::BorderStyle::None, width: 0.0, color: None, space: 0.0 };
-    let line = Border { style: wordcraft_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0 };
+    let nil = Border { style: turaword_doc::props::BorderStyle::None, width: 0.0, color: None, space: 0.0 };
+    let line = Border { style: turaword_doc::props::BorderStyle::Single, width: 0.5, color: None, space: 0.0 };
     let tb = s.doc.table_mut(StoryRef::Body, &Path(vec![0])).unwrap();
     tb.rows[0].cells.truncate(1);
     tb.rows[0].cells[0].props.span = 3;

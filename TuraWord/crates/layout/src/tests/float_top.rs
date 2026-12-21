@@ -4,9 +4,9 @@
 
 use super::lay;
 use crate::{Arc, DocLayout, LayoutCache, LayoutOptions, Placed, StoryRef, ViewMode, layout};
-use wordcraft_doc::para::{Anchor, InlineObject};
-use wordcraft_doc::props::TableFloat;
-use wordcraft_doc::{Block, Document, Paragraph, Table, para_block};
+use turaword_doc::para::{Anchor, InlineObject};
+use turaword_doc::props::TableFloat;
+use turaword_doc::{Block, Document, Paragraph, Table, para_block};
 
 /// Positions are compared to a hundredth of a point; a kept 12 pt space before shows as at least
 /// 11.99 pt more.

@@ -288,7 +288,7 @@ pub fn client_key(random: [u8; 16]) -> String {
 /// The client's opening request.
 pub fn client_request(host: &str, path: &str, key: &str) -> String {
     format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: wordcraft-coauthor\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: turaword-coauthor\r\n\r\n"
     )
 }
 

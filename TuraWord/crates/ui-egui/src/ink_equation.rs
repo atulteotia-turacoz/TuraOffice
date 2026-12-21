@@ -2,7 +2,7 @@
 //! with the mouse or a pen in the drawing area (Write, Erase and Clear), and types or corrects it in linear format
 //! below; the preview shows the equation that will go in. Insert runs `insert.inkEquation` (or, for lasso-selected
 //! ink, `draw.inkToMath`) with the text, so the result is a real equation. Reading the handwriting is a handwriting
-//! add-in's job ([`wordcraft_engine::cmd::ink_math::recognize`]); without one the box says so and the text is typed.
+//! add-in's job ([`turaword_engine::cmd::ink_math::recognize`]); without one the box says so and the text is typed.
 
 use craft::ui::buttons::{Button, ToggleButton};
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _, clicked};
@@ -15,8 +15,8 @@ use craft::ui::text::TextField;
 use egui::{Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::math::parse_linear;
-use wordcraft_engine::cmd::ink_math::{MAX_STROKE_POINTS, MAX_STROKES, Strokes, recognize, strokes_param};
+use turaword_doc::math::parse_linear;
+use turaword_engine::cmd::ink_math::{MAX_STROKE_POINTS, MAX_STROKES, Strokes, recognize, strokes_param};
 
 use crate::WordApp;
 use crate::dialogs::host::{Asks, WordForm, captioned, open_form};
@@ -256,7 +256,7 @@ mod tests {
     /// real equation, through the engine command.
     #[test]
     fn typed_text_goes_in_and_the_missing_recogniser_is_said() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         let mut form = InkEquationForm { strokes: vec![vec![[10.0, 10.0], [40.0, 40.0]]], text: "a^2+b^2=c^2".into(), ..Default::default() };
         form.read(&app);
         assert!(form.note.as_deref().is_some_and(|n| n.contains("add-in")), "{:?}", form.note);
@@ -265,7 +265,7 @@ mod tests {
             app.session.run(&id, &params).unwrap();
         }
         let eqs = app.session.doc.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter());
-        assert_eq!(eqs.filter(|o| matches!(o, wordcraft_doc::para::InlineObject::Equation { .. })).count(), 1);
+        assert_eq!(eqs.filter(|o| matches!(o, turaword_doc::para::InlineObject::Equation { .. })).count(), 1);
         assert!(InkEquationForm::default().commands().is_empty(), "nothing typed: nothing to insert");
     }
 }

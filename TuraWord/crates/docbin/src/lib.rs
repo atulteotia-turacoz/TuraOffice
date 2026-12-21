@@ -18,12 +18,12 @@ pub fn is_encrypted(bytes: &[u8]) -> bool {
 }
 
 /// Read a Word 97-2003 binary document into TuraWord's document model.
-pub fn read(bytes: &[u8]) -> Result<wordcraft_doc::Document, DocbinError> {
+pub fn read(bytes: &[u8]) -> Result<turaword_doc::Document, DocbinError> {
     read_with_password(bytes, None)
 }
 
 /// Read a document that may be password-protected, preserving the shared reader's diagnostics.
-pub fn read_with_password(bytes: &[u8], password: Option<&str>) -> Result<wordcraft_doc::Document, DocbinError> {
+pub fn read_with_password(bytes: &[u8], password: Option<&str>) -> Result<turaword_doc::Document, DocbinError> {
     let shared = craft_doc_binary::read_with_password(bytes, password)?;
     from_shared_model(shared)
 }

@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-speech"
+name = "turaword-speech"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wordcraft-control-key = { workspace = true }
+turaword-control-key = { workspace = true }
 # Downloads through the suite's one HTTP client (ureq + rustls), and its sha256 helper.
 craft-font-store = { workspace = true }
 # Whisper in pure Rust, on the CPU (candle: MIT OR Apache-2.0).

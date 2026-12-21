@@ -1,29 +1,29 @@
 # MCP server
 
-> **Last updated:** 2026-11-20 · `wordcraft-cli mcp` starts only with both `--automation-read-root` and `--automation-write-root`, and `--connect` is refused until the desktop app confines its control channel (#7124, shared rule 18). Earlier: The bridge authenticates once per connection with the control token (`WORDCRAFT_CONTROL_TOKEN` or the app's token file). Earlier: The protocol core is the shared `craft-mcp-server` crate (#778); `click` and `key` list every argument they accept. Earlier: Keep the complete `type_text` description in one tool-table row; behavior wording unchanged. Delivery review fixes for #2596: unknown outcomes are not replayed, including image exports to a path; invalid UTF-8 returns a parse error without stopping later requests.
+> **Last updated:** 2026-11-20 · `turaword-cli mcp` starts only with both `--automation-read-root` and `--automation-write-root`, and `--connect` is refused until the desktop app confines its control channel (#7124, shared rule 18). Earlier: The bridge authenticates once per connection with the control token (`TURAWORD_CONTROL_TOKEN` or the app's token file). Earlier: The protocol core is the shared `craft-mcp-server` crate (#778); `click` and `key` list every argument they accept. Earlier: Keep the complete `type_text` description in one tool-table row; behavior wording unchanged. Delivery review fixes for #2596: unknown outcomes are not replayed, including image exports to a path; invalid UTF-8 returns a parse error without stopping later requests.
 
 TuraWord speaks the [Model Context Protocol](https://modelcontextprotocol.io) over stdio, so
 Claude and other agents can write and edit documents.
 
 ```sh
-wordcraft-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out
+turaword-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out
 ```
 
-Claude Code: `claude mcp add wordcraft -- wordcraft-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out`.
+Claude Code: `claude mcp add turaword -- turaword-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out`.
 
 The server runs a headless session (no window) and starts only with both roots: see
 [Confining file access](#confining-file-access). Without them it stops with an error naming the
 two flags (shared rule 18, #7124).
 
-**`--connect` is refused for now.** `wordcraft-cli mcp --connect HOST:PORT` bridged an agent to the
-running app (`wordcraft --control 7981`), with clicks, keys and screenshots. The app doesn't
+**`--connect` is refused for now.** `turaword-cli mcp --connect HOST:PORT` bridged an agent to the
+running app (`turaword --control 7981`), with clicks, keys and screenshots. The app doesn't
 confine its control channel to automation roots yet, so the bridge would give the agent every file
 the user can reach; it stops with an error pointing to #3695 and #5819. Once the app confines the
 channel, connected mode will be allowed when the app has both roots set. The rest of this page
 describes the connected mode as it will work then.
 
 With `--connect`, the bridge authenticates once per connection with the app's control token, which
-it reads from `WORDCRAFT_CONTROL_TOKEN` or from the token file the app writes at start. It sends
+it reads from `TURAWORD_CONTROL_TOKEN` or from the token file the app writes at start. It sends
 the token only to 127.0.0.1 and `localhost`; see [Token](control-protocol.md#token). The bridge serves even when the app
 isn't open yet: tool calls return "not reachable … will retry on each call" and succeed once the
 app's port opens (#4078), so a client that starts before TuraWord doesn't lose the server for
@@ -58,7 +58,7 @@ crate; TuraWord supplies the tools, resources and instructions. What that means 
 
 ## Scripts from the command line
 
-`wordcraft-cli run --script job.json` (`--script -` reads standard input) runs the commands in a
+`turaword-cli run --script job.json` (`--script -` reads standard input) runs the commands in a
 file, in order, exactly like repeated `--cmd`, and then saves. Use it to generate a DOCX and its
 PDF in one run without a window:
 
@@ -85,19 +85,19 @@ status 1, and nothing is saved. Every output is checked (known extension, folder
 
 Tracked changes and comments are recorded under the session's user name ("TuraWord User" by
 default). Name the agent so reviewers can tell its edits from people's: start the headless server
-with `wordcraft-cli mcp --automation-read-root DIR --automation-write-root DIR --author "Claude (copyedit)"`, or run
+with `turaword-cli mcp --automation-read-root DIR --automation-write-root DIR --author "Claude (copyedit)"`, or run
 `file.setAuthor {"name": "Claude (copyedit)"}`. Turn tracking on explicitly with
 `review.trackChanges {"value": true}`; without `value` it toggles, which turns tracking *off* in
-a document that was saved with it on. `wordcraft-cli run` takes `--author` too.
+a document that was saved with it on. `turaword-cli run` takes `--author` too.
 
 ## Confining file access
 
 ```sh
-wordcraft-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out
+turaword-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out
 ```
 
 ```json
-{"mcpServers": {"wordcraft": {"command": "/abs/path/target/release/wordcraft-cli",
+{"mcpServers": {"turaword": {"command": "/abs/path/target/release/turaword-cli",
   "args": ["mcp", "--automation-read-root", "/work/project", "--automation-write-root", "/work/project/out"]}}}
 ```
 
@@ -121,7 +121,7 @@ config works across the suite) keep the agent to the folders you give it:
   the name it is given, so that name must be inside the write root as well as what it leads to:
   a link outside the root pointing in is refused (#3735).
 - Read and write access are separate. Give the same folder twice for both; a root left out grants
-  none of its access at the engine level. `wordcraft-cli mcp` needs both flags and refuses to start
+  none of its access at the engine level. `turaword-cli mcp` needs both flags and refuses to start
   with one or neither.
 - A path is made absolute against the server's working directory, then its links are followed: a
   file (or folder) link that leads out of a root is outside it. For a file that doesn't exist yet,
@@ -137,7 +137,7 @@ config works across the suite) keep the agent to the folders you give it:
   given once (`--flag <dir>` or `--flag=<dir>`).
 
 The flags confine the headless server. TuraWord's desktop app has no equivalent flags yet, so a
-running app (`wordcraft --control`) is not confined, and `--connect` is refused, with the flags or
+running app (`turaword --control`) is not confined, and `--connect` is refused, with the flags or
 without (#3695, #5819).
 
 What the roots do not cover: commands that take no path (`text.insert`, `execute` of anything that
@@ -178,7 +178,7 @@ downloading on either: only the person's own click does; the app shows why inste
 
 Installing reads the pinned index of craft-i18n's language-packs-2 release (75 languages). For
 testing packs before they are released, set `CRAFT_LANGUAGE_PACK_INDEX` to another index (a URL or a path
-to an `index.json`) when starting TuraWord or `wordcraft-cli`. That index isn't pinned, so the
+to an `index.json`) when starting TuraWord or `turaword-cli`. That index isn't pinned, so the
 sha256 of each archive only matches what that index says: it catches a broken download, not a
 changed pack. `proof.packs` then returns `"index_override": "<url or path>"`, and the app shows the
 test source in File › Options › Language and on the bar's Install.
@@ -227,7 +227,7 @@ window, so they work on the document on screen.
 `insert.picture` and `insert.icon` leave the caret after the new picture, so typing next doesn't
 replace it; Picture Format commands (`picture.*`, `arrange.*`) still act on it.
 
-Resources: `wordcraft://document` (inspect) and `wordcraft://commands`.
+Resources: `turaword://document` (inspect) and `turaword://commands`.
 
 The acceptance test `crates/mcp/src/tests.rs` writes a formatted document using MCP only.
 

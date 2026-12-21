@@ -48,7 +48,7 @@ impl WordApp {
         crate::icons::register();
         // Numeral › System follows the system locale, found here rather than in layout.
         if let Some(tag) = sys_locale::get_locale() {
-            wordcraft_engine::set_system_locale(&tag);
+            turaword_engine::set_system_locale(&tag);
         }
         // What the window shows starts as a new window's.
         let window_ui::WindowUi {
@@ -141,7 +141,7 @@ impl WordApp {
             read_from: None,
             saves_in_flight: Vec::new(),
             fallback_chooser: false,
-            font_generation: wordcraft_fonts::FontDb::global().generation(),
+            font_generation: turaword_fonts::FontDb::global().generation(),
             recovery_seen: false,
             no_document: None,
             parked: Default::default(),
@@ -209,7 +209,7 @@ impl WordApp {
         #[cfg(windows)]
         let (ansi, oem) = craft::codepage::windows_code_pages(locale.as_deref());
         #[cfg(not(windows))]
-        let (ansi, oem) = (1252, wordcraft_engine::cmd::text::oem_code_page(locale.as_deref()));
+        let (ansi, oem) = (1252, turaword_engine::cmd::text::oem_code_page(locale.as_deref()));
         let line = self.ui.scroll_speed.wheel_factor();
         #[cfg(not(target_arch = "wasm32"))]
         let point = self.ui.touchpad_scroll_speed.touchpad_factor();
@@ -345,8 +345,8 @@ impl WordApp {
         coauthor_tick(self, ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the
         // interface's language, as Word prints them in its own.
-        wordcraft_engine::set_bookmark_error(i18n::tr(lang, "Error! Bookmark not defined."));
-        wordcraft_engine::set_reference_error(i18n::tr(lang, "Error! Reference source not found."));
+        turaword_engine::set_bookmark_error(i18n::tr(lang, "Error! Bookmark not defined."));
+        turaword_engine::set_reference_error(i18n::tr(lang, "Error! Reference source not found."));
         // New documents are written in the interface's language when TuraWord can proof it
         // (a Polish interface: Polish spelling, grammar and hyphenation from the first word).
         // An English interface writes the region's English (English (UK) on a British system,
@@ -483,7 +483,7 @@ fn coauthor_tick(app: &mut WordApp, ctx: &egui::Context) {
     if app.session.coauthor_pump() {
         ctx.request_repaint();
     }
-    let id = egui::Id::unique("wordcraft.coauthorNotices");
+    let id = egui::Id::unique("turaword.coauthorNotices");
     let seen = ctx.data(|d| d.get_temp::<u64>(id)).unwrap_or(0);
     let fresh = app.session.coauthor_notices_since(seen);
     if let Some((last, _)) = fresh.last() {

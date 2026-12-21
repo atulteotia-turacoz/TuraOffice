@@ -1,6 +1,6 @@
 //! HTML import and export via `craft-html`.
 
-use wordcraft_doc::{Document, SectionProps};
+use turaword_doc::{Document, SectionProps};
 
 pub use craft_html::doc::{ImageLoader, PAGE_FONT, css_len_pt, decode, decode_as, decode_entity, esc, export_flow, parse, parse_with, unescape};
 

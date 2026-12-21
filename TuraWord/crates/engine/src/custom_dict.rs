@@ -85,7 +85,7 @@ pub fn parse_dictionary_words(text: &str, path_for_err: Option<&str>) -> Result<
     let mut words = Vec::new();
     for line in text.lines() {
         let cleaned = line.trim_matches(|c: char| c == '\r' || c == '\n');
-        if let Some(w) = wordcraft_proof::custom_word(cleaned) {
+        if let Some(w) = turaword_proof::custom_word(cleaned) {
             if words.len() >= MAX_CUSTOM_WORDS {
                 if let Some(p) = path_for_err {
                     return Err(format!("{p}: dictionary exceeds limit of {MAX_CUSTOM_WORDS} words"));
@@ -132,7 +132,7 @@ pub fn load_custom_dictionary(path: &Path) -> Result<Vec<String>, String> {
     let words = read_custom_dictionary_words(path)?;
     let mut added = Vec::new();
     for w in words {
-        wordcraft_proof::add_word(&w);
+        turaword_proof::add_word(&w);
         added.push(w);
     }
     Ok(added)
@@ -150,15 +150,15 @@ pub fn load_custom_dictionary_replacing(path: &Path) -> Result<Vec<String>, Stri
     let words = read_custom_dictionary_words_checked(path)?;
     clear_user_dictionary();
     for w in &words {
-        wordcraft_proof::add_word(w);
+        turaword_proof::add_word(w);
     }
     Ok(words)
 }
 
 /// Clear all custom words currently held in the in-memory proofing dictionary.
 pub fn clear_user_dictionary() {
-    for w in wordcraft_proof::user_dictionary() {
-        wordcraft_proof::remove_word(&w);
+    for w in turaword_proof::user_dictionary() {
+        turaword_proof::remove_word(&w);
     }
 }
 
@@ -219,7 +219,7 @@ pub fn save_custom_dictionary(path: &Path, removed: &[String]) -> Result<(), Str
     let path_str = path.to_string_lossy();
     let mut encoding = DictEncoding::Utf8;
 
-    let removed_keys: HashSet<String> = removed.iter().filter_map(|w| wordcraft_proof::custom_word(w)).collect();
+    let removed_keys: HashSet<String> = removed.iter().filter_map(|w| turaword_proof::custom_word(w)).collect();
 
     let mut out_lines: Vec<String> = Vec::new();
     let mut existing_keys: HashSet<String> = HashSet::new();
@@ -236,14 +236,14 @@ pub fn save_custom_dictionary(path: &Path, removed: &[String]) -> Result<(), Str
 
         for raw_line in text.lines() {
             let line = raw_line.trim_matches(|c: char| c == '\r' || c == '\n');
-            let is_removed = removed.iter().any(|r| r == line || r.trim() == line)
-                || wordcraft_proof::custom_word(line).is_some_and(|k| removed_keys.contains(&k));
+            let is_removed =
+                removed.iter().any(|r| r == line || r.trim() == line) || turaword_proof::custom_word(line).is_some_and(|k| removed_keys.contains(&k));
             if is_removed {
                 continue;
             }
             out_lines.push(line.to_string());
-            if let Some(k) = wordcraft_proof::custom_word(line) {
-                wordcraft_proof::add_word(&k);
+            if let Some(k) = turaword_proof::custom_word(line) {
+                turaword_proof::add_word(&k);
                 existing_keys.insert(k);
             } else {
                 existing_keys.insert(line.to_lowercase());
@@ -252,10 +252,10 @@ pub fn save_custom_dictionary(path: &Path, removed: &[String]) -> Result<(), Str
     }
 
     for w in removed {
-        wordcraft_proof::remove_word(w);
+        turaword_proof::remove_word(w);
     }
 
-    for w in wordcraft_proof::user_dictionary() {
+    for w in turaword_proof::user_dictionary() {
         if !existing_keys.contains(&w) && !removed_keys.contains(&w) {
             out_lines.push(w.clone());
             existing_keys.insert(w);
@@ -358,7 +358,7 @@ mod tests {
         assert!(added.contains(&"beta".to_string()));
 
         // Add a new word and save
-        wordcraft_proof::add_word("gamma");
+        turaword_proof::add_word("gamma");
         save_custom_dictionary(&path, &[]).unwrap();
 
         let raw = std::fs::read(&path).unwrap();
@@ -367,7 +367,7 @@ mod tests {
         assert!(decoded.contains("alpha"));
         assert!(decoded.contains("beta"));
         assert!(decoded.contains("gamma"));
-        wordcraft_proof::remove_word("gamma");
+        turaword_proof::remove_word("gamma");
     }
 
     /// Test saving and loading a UTF-16BE dictionary file preserves big-endian BOM and content.
@@ -387,7 +387,7 @@ mod tests {
         assert!(added.contains(&"alpha".to_string()));
         assert!(added.contains(&"beta".to_string()));
 
-        wordcraft_proof::add_word("gamma");
+        turaword_proof::add_word("gamma");
         save_custom_dictionary(&path, &[]).unwrap();
 
         let raw = std::fs::read(&path).unwrap();
@@ -397,9 +397,9 @@ mod tests {
         assert!(decoded.contains("beta"));
         assert!(decoded.contains("gamma"));
 
-        wordcraft_proof::remove_word("alpha");
-        wordcraft_proof::remove_word("beta");
-        wordcraft_proof::remove_word("gamma");
+        turaword_proof::remove_word("alpha");
+        turaword_proof::remove_word("beta");
+        turaword_proof::remove_word("gamma");
     }
 
     /// Test saving and loading an ASCII-only BOM-less UTF-16LE dictionary writes Word-compatible UTF-16LE with BOM.
@@ -421,7 +421,7 @@ mod tests {
         assert!(added.contains(&"beta".to_string()));
 
         // Add a new word and save
-        wordcraft_proof::add_word("gamma");
+        turaword_proof::add_word("gamma");
         save_custom_dictionary(&path, &[]).unwrap();
 
         let raw = std::fs::read(&path).unwrap();
@@ -430,9 +430,9 @@ mod tests {
         assert!(decoded.contains("alpha"));
         assert!(decoded.contains("beta"));
         assert!(decoded.contains("gamma"));
-        wordcraft_proof::remove_word("gamma");
-        wordcraft_proof::remove_word("alpha");
-        wordcraft_proof::remove_word("beta");
+        turaword_proof::remove_word("gamma");
+        turaword_proof::remove_word("alpha");
+        turaword_proof::remove_word("beta");
     }
 
     /// Test that saving a custom dictionary merges external additions made on disk after loading.
@@ -450,7 +450,7 @@ mod tests {
         std::fs::write(&path, "alpha\nbeta\nexternalword\n").unwrap();
 
         // In-session addition "internalword"
-        wordcraft_proof::add_word("internalword");
+        turaword_proof::add_word("internalword");
         save_custom_dictionary(&path, &[]).unwrap();
 
         let words = read_custom_dictionary_words(&path).unwrap();
@@ -459,10 +459,10 @@ mod tests {
         assert!(words.contains(&"externalword".to_string()), "external additions merged on save");
         assert!(words.contains(&"internalword".to_string()), "internal additions preserved on save");
 
-        wordcraft_proof::remove_word("alpha");
-        wordcraft_proof::remove_word("beta");
-        wordcraft_proof::remove_word("externalword");
-        wordcraft_proof::remove_word("internalword");
+        turaword_proof::remove_word("alpha");
+        turaword_proof::remove_word("beta");
+        turaword_proof::remove_word("externalword");
+        turaword_proof::remove_word("internalword");
     }
 
     /// Test that reading a custom dictionary rejects files exceeding the byte limit.
@@ -536,11 +536,11 @@ mod tests {
     fn clear_user_dictionary_removes_all_words() {
         let _guard = DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear_user_dictionary();
-        wordcraft_proof::add_word("tempclearwordone");
-        wordcraft_proof::add_word("tempclearwordtwo");
-        assert!(wordcraft_proof::user_dictionary().contains(&"tempclearwordone".to_string()));
+        turaword_proof::add_word("tempclearwordone");
+        turaword_proof::add_word("tempclearwordtwo");
+        assert!(turaword_proof::user_dictionary().contains(&"tempclearwordone".to_string()));
         clear_user_dictionary();
-        assert!(wordcraft_proof::user_dictionary().is_empty());
+        assert!(turaword_proof::user_dictionary().is_empty());
     }
 
     /// Test that save_custom_dictionary returns an error and preserves an existing file that
@@ -554,13 +554,13 @@ mod tests {
         let large_content = vec![b'a'; (MAX_CUSTOM_FILE_BYTES + 1024) as usize];
         std::fs::write(&path, &large_content).unwrap();
 
-        wordcraft_proof::add_word("newword");
+        turaword_proof::add_word("newword");
         let result = save_custom_dictionary(&path, &[]);
         assert!(result.is_err(), "should reject oversized dictionary file");
 
         let read_back = std::fs::read(&path).unwrap();
         assert_eq!(read_back.len(), large_content.len());
-        wordcraft_proof::remove_word("newword");
+        turaword_proof::remove_word("newword");
     }
 
     /// Test that read_custom_dictionary_words returns Ok(empty) on a missing file.
@@ -596,7 +596,7 @@ mod tests {
         let word_count = 70_000;
         let prefix = "a".repeat(58);
         for i in 0..word_count {
-            wordcraft_proof::add_word(&format!("{prefix}{:05}", i));
+            turaword_proof::add_word(&format!("{prefix}{:05}", i));
         }
 
         let res = save_custom_dictionary(&path, &[]);
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(loaded.len(), 2);
 
         // Add a new word in session
-        wordcraft_proof::add_word("newword");
+        turaword_proof::add_word("newword");
 
         // Save back to the file
         save_custom_dictionary(&path, &[]).unwrap();
@@ -683,21 +683,21 @@ mod tests {
         let path = dir.path().join("custom.dic");
 
         clear_user_dictionary();
-        wordcraft_proof::add_word("stale_word");
-        assert!(wordcraft_proof::user_dictionary().contains(&"stale_word".to_string()));
+        turaword_proof::add_word("stale_word");
+        assert!(turaword_proof::user_dictionary().contains(&"stale_word".to_string()));
 
         // Non-existent file must return Err and not clear existing words
         let nonexistent = dir.path().join("missing.dic");
         let res = load_custom_dictionary_replacing(&nonexistent);
         assert!(res.is_err(), "missing file must error");
-        assert!(wordcraft_proof::user_dictionary().contains(&"stale_word".to_string()), "must preserve words on missing file");
+        assert!(turaword_proof::user_dictionary().contains(&"stale_word".to_string()), "must preserve words on missing file");
 
         // Existing file must replace stale words with its own words
         std::fs::write(&path, "fresh_word\r\n").unwrap();
         let loaded = load_custom_dictionary_replacing(&path).unwrap();
         assert_eq!(loaded, vec!["fresh_word".to_string()]);
 
-        let in_memory = wordcraft_proof::user_dictionary();
+        let in_memory = turaword_proof::user_dictionary();
         assert!(in_memory.contains(&"fresh_word".to_string()), "must contain fresh word");
         assert!(!in_memory.contains(&"stale_word".to_string()), "must have cleared stale word");
 

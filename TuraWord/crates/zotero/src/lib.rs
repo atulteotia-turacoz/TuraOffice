@@ -5,7 +5,7 @@
 //! ([`Command`]: add/edit citation, bibliography, refresh…); Zotero then shows its own dialogs
 //! and drives the document through calls such as `Document_insertField` and `Field_setText`,
 //! ending with `Document_complete`. [`client`] runs that exchange over a socket; [`Bridge`]
-//! answers each call against an engine [`wordcraft_engine::Session`].
+//! answers each call against an engine [`turaword_engine::Session`].
 //!
 //! Citations are stored the way Zotero's Word plugin stores them, so documents move freely
 //! between TuraWord and Word: range fields whose code is `ADDIN ZOTERO_ITEM CSL_CITATION {…}` or

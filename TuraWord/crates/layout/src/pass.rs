@@ -16,7 +16,7 @@ use super::{
     Arc, Block, Counters, DocLayout, Document, FieldCtx, HashMap, InlineObject, LayoutOptions, Page, Paragraph, Path, SectionProps, SectionStart,
     StoryRef, TextDirection, ViewMode, balloons, para, vertical,
 };
-use wordcraft_doc::legacy_form::LegacyForm;
+use turaword_doc::legacy_form::LegacyForm;
 
 /// How the view lays the document out: `web` for the continuous views, `reflow` for those and
 /// the reading view, which both ignore the sections' page geometry.
@@ -47,7 +47,7 @@ struct Tops {
 struct Sec<'p> {
     si: usize,
     sect: &'p SectionProps,
-    page_format: wordcraft_doc::section::NumFormat,
+    page_format: turaword_doc::section::NumFormat,
     start: SectionStart,
     tops: Tops,
 }
@@ -79,7 +79,7 @@ fn new_ctx<'a>(
     });
     Ctx {
         doc,
-        numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
+        numbering: turaword_doc::numbering::NumberingIndex::new(&doc.numbering),
         cache,
         opts,
         hide_deleted: opts.hides_deleted(StoryRef::Body),
@@ -104,7 +104,7 @@ fn new_ctx<'a>(
         notes_hash,
         numbers: HashMap::new(),
         eq_count: 0,
-        boxes: wordcraft_doc::BoxBudget::default(),
+        boxes: turaword_doc::BoxBudget::default(),
         chains: Default::default(),
         grid: para::Grid::default(),
         uses_totals: false,
@@ -184,13 +184,13 @@ fn reflow_sect(first: &SectionProps, opts: &LayoutOptions) -> SectionProps {
     s.margin_top = 18.0;
     s.gutter = 0.0;
     s.columns = Default::default();
-    s.valign = wordcraft_doc::section::PageVAlign::Top;
+    s.valign = turaword_doc::section::PageVAlign::Top;
     s
 }
 
 fn new_page_builder<'p>(
     sect: &'p SectionProps,
-    page_format: wordcraft_doc::section::NumFormat,
+    page_format: turaword_doc::section::NumFormat,
     early: &'p EarlyFloats,
     web: bool,
     settle: bool,
@@ -221,7 +221,7 @@ fn new_page_builder<'p>(
         line_no: 0,
         page_items_start: 0,
         block_marks: Vec::new(),
-        page_valign: wordcraft_doc::section::PageVAlign::Top,
+        page_valign: turaword_doc::section::PageVAlign::Top,
         seps: NoteSeps::default(),
         para_end: None,
         behind: Vec::new(),
@@ -264,7 +264,7 @@ fn endnote_queue(ctx: &Ctx) -> VecDeque<(u32, usize)> {
         .fields
         .notes
         .iter()
-        .filter(|(id, _)| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Endnote))
+        .filter(|(id, _)| ctx.doc.parts.get(id).is_some_and(|p| p.kind == turaword_doc::PartKind::Endnote))
         .map(|(id, n)| (n.order, *id, n.section))
         .collect();
     ids.sort();
@@ -306,7 +306,7 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
 fn begin_section_state<'p>(
     ctx: &mut Ctx,
     pb: &mut PageBuilder<'p>,
-    (si, sect, page_format): (usize, &'p SectionProps, wordcraft_doc::section::NumFormat),
+    (si, sect, page_format): (usize, &'p SectionProps, turaword_doc::section::NumFormat),
     totals: &Totals,
     web: bool,
 ) {
@@ -316,7 +316,7 @@ fn begin_section_state<'p>(
     pb.page_format = page_format;
     ctx.fields.page_format = page_format;
     pb.sect_idx = si;
-    pb.sect_beneath = doc.note_options(sect, false).pos == wordcraft_doc::section::NotePos::BeneathText;
+    pb.sect_beneath = doc.note_options(sect, false).pos == turaword_doc::section::NotePos::BeneathText;
     if !web && !doc.footnote_separators.is_empty() {
         pb.seps = NoteSeps::new(ctx, &doc.footnote_separators, sect.text_width());
     }
@@ -327,7 +327,7 @@ fn begin_section_state<'p>(
 /// The section's own grid and line numbering, once its header and footer room is known.
 fn apply_section_grid(ctx: &mut Ctx, pb: &mut PageBuilder<'_>, sect: &SectionProps) {
     ctx.grid = para::Grid::of(ctx.doc, sect);
-    if sect.line_numbers.as_ref().is_some_and(|l| l.restart == wordcraft_doc::section::LineNumberRestart::Section) {
+    if sect.line_numbers.as_ref().is_some_and(|l| l.restart == turaword_doc::section::LineNumberRestart::Section) {
         pb.line_no = 0;
     }
 }
@@ -390,7 +390,7 @@ fn prepare_section_end(pb: &mut PageBuilder, sections: &[(usize, &SectionProps)]
         Some(true) => next.is_none() || next == Some(SectionStart::Continuous),
         Some(false) => false,
     };
-    let balance = !web && pb.cols.len() > 1 && pb.sect.valign == wordcraft_doc::section::PageVAlign::Top && follows;
+    let balance = !web && pb.cols.len() > 1 && pb.sect.valign == turaword_doc::section::PageVAlign::Top && follows;
     pb.col_break_page = None;
     pb.next_starts_page = !web && next.is_some_and(|s| s != SectionStart::Continuous);
     balance
@@ -433,7 +433,7 @@ fn place_section_blocks<'p>(
 
 /// Endnotes at the end of the section: those referenced so far.
 fn section_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, endnotes: &mut VecDeque<(u32, usize)>, (sect, si, block): (&SectionProps, usize, usize)) {
-    if ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() {
+    if ctx.doc.note_options(sect, true).pos != turaword_doc::section::NotePos::SectEnd || pb.pages.is_empty() {
         return;
     }
     let mut here = Vec::new();

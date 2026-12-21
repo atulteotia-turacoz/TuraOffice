@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-formats"
+name = "turaword-formats"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,8 +14,8 @@ workspace = true
 test-support = ["craft-xls/test-support"]
 
 [dependencies]
-wordcraft-doc = { workspace = true }
-wordcraft-docx = { workspace = true }
+turaword-doc = { workspace = true }
+turaword-docx = { workspace = true }
 craft-wordmodel = { workspace = true }
 craft-rtf = { workspace = true }
 craft-flow = { workspace = true }
@@ -30,14 +30,14 @@ craft-ods = { workspace = true }
 craft-xls = { workspace = true }
 craft-xlsx = { workspace = true }
 craft-zip = { workspace = true }
-wordcraft-geom = { workspace = true, features = ["image"] }
+turaword-geom = { workspace = true, features = ["image"] }
 craft-metafile = { workspace = true }
 encoding_rs = { workspace = true }
 log = { workspace = true }
 chrono = { workspace = true }
 # Password-protected ODT (ODF 1.3 Part 2 §3.4): AES-256-CBC, SHA-1/SHA-256, PBKDF2 (HMAC-SHA-1).
 [dev-dependencies]
-wordcraft-doc = { workspace = true, features = ["test-support"] }
+turaword-doc = { workspace = true, features = ["test-support"] }
 craft-image-codecs = { workspace = true }
 proptest = { workspace = true }
 chardetng = { workspace = true }

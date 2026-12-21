@@ -2,10 +2,10 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use wordcraft_doc::para::{GroupChild, InlineObject};
-use wordcraft_doc::props::{Align, CharProps};
-use wordcraft_doc::{Block, Document, Paragraph, PartKind, Path, StoryRef, Table, para_block};
-use wordcraft_engine::{Selection, Session};
+use turaword_doc::para::{GroupChild, InlineObject};
+use turaword_doc::props::{Align, CharProps};
+use turaword_doc::{Block, Document, Paragraph, PartKind, Path, StoryRef, Table, para_block};
+use turaword_engine::{Selection, Session};
 
 fn fields(doc: &Document, story: StoryRef, name: &str) -> usize {
     doc.para_paths(story)
@@ -52,7 +52,7 @@ fn numbering_preserves_content_formatting_selection_and_undo_redo() {
             assert_eq!(s.doc, after, "repeated numbering must not duplicate or replace content");
             let mut back = after.clone();
             for _ in 0..2 {
-                back = wordcraft_docx::read(&wordcraft_docx::write(&back).unwrap()).unwrap();
+                back = turaword_docx::read(&turaword_docx::write(&back).unwrap()).unwrap();
                 let id = if position == "top" { back.last_section.headers.default } else { back.last_section.footers.default }.unwrap();
                 let reopened = StoryRef::Part(id);
                 assert_eq!(back.plain_text(StoryRef::Body), "Body text");
@@ -165,7 +165,7 @@ fn existing_page_field_in_nested_text_boxes_is_preserved() {
             assert_eq!(s.sel, selection);
             let mut back = s.doc.clone();
             for _ in 0..2 {
-                back = wordcraft_docx::read(&wordcraft_docx::write(&back).unwrap()).unwrap();
+                back = turaword_docx::read(&turaword_docx::write(&back).unwrap()).unwrap();
                 assert_eq!(back.parts.keys().map(|id| fields(&back, StoryRef::Part(*id), "PAGE")).sum::<usize>(), 1);
                 assert_eq!(back.parts.keys().map(|id| fields(&back, StoryRef::Part(*id), "NUMPAGES")).sum::<usize>(), 0);
             }
@@ -199,7 +199,7 @@ fn existing_page_field_in_grouped_text_boxes_is_preserved() {
         assert_eq!(s.sel, selection);
         let mut back = s.doc.clone();
         for _ in 0..2 {
-            back = wordcraft_docx::read(&wordcraft_docx::write(&back).unwrap()).unwrap();
+            back = turaword_docx::read(&turaword_docx::write(&back).unwrap()).unwrap();
             assert_eq!(back.parts.keys().map(|id| fields(&back, StoryRef::Part(*id), "PAGE")).sum::<usize>(), 1);
         }
     }
@@ -257,7 +257,7 @@ fn generated_numbers_switch_format_without_losing_neighboring_content() {
             s.run("edit.redo", &json!({})).unwrap();
             assert_eq!(s.doc, after);
         }
-        let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+        let back = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
         let id = if position == "top" { back.last_section.headers.default } else { back.last_section.footers.default }.unwrap();
         assert!(back.plain_text(StoryRef::Part(id)).starts_with("Keep this\nKeep table"));
         assert_eq!(fields(&back, StoryRef::Part(id), "PAGE"), 1);
@@ -288,7 +288,7 @@ fn reopened_empty_header_footer_mark_is_reused_without_a_blank_line() {
         let mut s = Session::new(Document::from_text("Body"));
         let id = s.run(command, &json!({"text": ""})).unwrap()["story"].as_u64().unwrap() as u32;
         s.doc.para_mut(StoryRef::Part(id), &Path::top(0)).unwrap().mark = CharProps { bold: Some(true), italic: Some(true), ..Default::default() };
-        let doc = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+        let doc = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
         let id = if position == "top" { doc.last_section.headers.default } else { doc.last_section.footers.default }.unwrap();
         let story = StoryRef::Part(id);
         let mark = doc.para(story, &Path::top(0)).unwrap().mark.clone();
@@ -352,7 +352,7 @@ fn reopened_cached_page_numbers_keep_noops_and_gallery_changes() {
                     *result = if instr == "PAGE" { "7" } else { "12" }.into();
                 }
             }
-            let doc = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+            let doc = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
             let id = if position == "top" { doc.last_section.headers.default } else { doc.last_section.footers.default }.unwrap();
             let story = StoryRef::Part(id);
             let mut s = Session::new(doc);

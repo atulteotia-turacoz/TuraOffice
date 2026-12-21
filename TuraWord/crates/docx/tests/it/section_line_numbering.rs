@@ -1,6 +1,6 @@
 //! Section line numbering (`w:lnNumType` in `w:sectPr`, ECMA-376 Part 1 §17.6.8).
 
-use wordcraft_doc::section::{LineNumberRestart, LineNumbering};
+use turaword_doc::section::{LineNumberRestart, LineNumbering};
 
 /// Builds a minimal in-memory DOCX package archive containing the given XML body.
 fn docx(body: &str) -> Vec<u8> {
@@ -26,11 +26,11 @@ fn document_xml(bytes: &[u8]) -> String {
 #[test]
 fn section_line_numbering_without_count_by_is_off() {
     let body = r#"<w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:sectPr><w:lnNumType w:distance="0"/></w:sectPr>"#;
-    let d = wordcraft_docx::read(&docx(body)).unwrap();
+    let d = turaword_docx::read(&docx(body)).unwrap();
     let sect = &d.last_section;
     assert_eq!(sect.line_numbers, None);
 
-    let out = wordcraft_docx::write(&d).unwrap();
+    let out = turaword_docx::write(&d).unwrap();
     let xml = document_xml(&out);
     assert!(!xml.contains("w:lnNumType"), "expected no lnNumType when line numbering is off: {xml}");
 }
@@ -40,11 +40,11 @@ fn section_line_numbering_without_count_by_is_off() {
 #[test]
 fn section_line_numbering_with_zero_count_by_is_off() {
     let body = r#"<w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:sectPr><w:lnNumType w:countBy="0" w:distance="0"/></w:sectPr>"#;
-    let d = wordcraft_docx::read(&docx(body)).unwrap();
+    let d = turaword_docx::read(&docx(body)).unwrap();
     let sect = &d.last_section;
     assert_eq!(sect.line_numbers, None);
 
-    let out = wordcraft_docx::write(&d).unwrap();
+    let out = turaword_docx::write(&d).unwrap();
     let xml = document_xml(&out);
     assert!(!xml.contains("w:lnNumType"), "expected no lnNumType when line numbering is off: {xml}");
 }
@@ -53,11 +53,11 @@ fn section_line_numbering_with_zero_count_by_is_off() {
 #[test]
 fn section_line_numbering_with_count_by_is_on() {
     let body = r#"<w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:sectPr><w:lnNumType w:countBy="1" w:distance="0" w:start="0" w:restart="newSection"/></w:sectPr>"#;
-    let d = wordcraft_docx::read(&docx(body)).unwrap();
+    let d = turaword_docx::read(&docx(body)).unwrap();
     let sect = &d.last_section;
     assert_eq!(sect.line_numbers, Some(LineNumbering { count_by: 1, start: 1, distance: 0.0, restart: LineNumberRestart::Section }));
 
-    let out = wordcraft_docx::write(&d).unwrap();
+    let out = turaword_docx::write(&d).unwrap();
     let xml = document_xml(&out);
     assert!(xml.contains("w:lnNumType"), "expected lnNumType when line numbering is on: {xml}");
     assert!(xml.contains(r#"w:countBy="1""#), "expected countBy in xml: {xml}");

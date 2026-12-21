@@ -4,7 +4,7 @@
 
 use image::{ImageFormat, Rgba, RgbaImage};
 use serde_json::{Value, json};
-use wordcraft_doc::props::Rgb;
+use turaword_doc::props::Rgb;
 
 use super::insert::{base64_decode, base64_encode, picture};
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -52,7 +52,7 @@ fn insert_model(s: &mut Session, v: &Value) -> CmdResult {
         None => Rgb(0x6F, 0x9F, 0xD8),
     };
     let img = render(&tris, deg("yaw", 30.0), deg("pitch", 20.0), color);
-    let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), ImageFormat::Png).map_err(CmdError::Failed)?;
+    let png = turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), ImageFormat::Png).map_err(CmdError::Failed)?;
     let mut params = json!({"data": base64_encode(&png), "alt": "3D model"});
     if let Some(w) = p::f32(v, "width") {
         params["width"] = json!(w);
@@ -330,7 +330,7 @@ mod tests {
         assert!(shades.len() >= 2, "turned, more than one face shows, each lit differently");
         assert_eq!(img.get_pixel(0, 0).0[3], 0, "the background is clear");
 
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         let data = base64_encode(cube_stl().as_bytes());
         s.run("insert.model3d", &json!({"data": data})).unwrap();
         assert_eq!(s.run("arrange.selectionPane", &json!({})).unwrap().as_array().map(Vec::len), Some(1));

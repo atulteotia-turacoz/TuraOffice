@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use craft_xml::Local;
-use wordcraft_doc::{MAX_GRID_EVERY, MAX_GRID_ORIGIN, Settings};
+use turaword_doc::{MAX_GRID_EVERY, MAX_GRID_ORIGIN, Settings};
 
 /// The passthrough key the shared reader keeps the original `word/settings.xml` under.
 const SETTINGS_ORIG: &str = "wordcraft:settings.orig";
@@ -249,14 +249,14 @@ mod tests {
     /// A custom origin and intervals survive a save and an open; the defaults add nothing to the file.
     #[test]
     fn grid_origin_and_intervals_round_trip_through_docx() {
-        let mut doc = wordcraft_doc::Document::from_text("Grid");
+        let mut doc = turaword_doc::Document::from_text("Grid");
         doc.settings.grid_origin = Some([36.0, 54.5]);
         doc.settings.grid_every = [0, 3];
         let back = crate::read(&crate::write(&doc).expect("write")).expect("read");
         assert_eq!(back.settings.grid_origin, doc.settings.grid_origin);
         assert_eq!(back.settings.grid_every, doc.settings.grid_every);
 
-        let plain = crate::read(&crate::write(&wordcraft_doc::Document::from_text("Grid")).expect("write")).expect("read");
+        let plain = crate::read(&crate::write(&turaword_doc::Document::from_text("Grid")).expect("write")).expect("read");
         assert_eq!(plain.settings.grid_origin, None);
         assert_eq!(plain.settings.grid_every, Settings::default().grid_every);
 

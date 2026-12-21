@@ -4,7 +4,7 @@ An add-in is a tool someone else makes that TuraWord hands work to. It might be 
 a picture library, a handwriting reader, or a set of extra commands. TuraWord does none of that work itself. It
 sends the add-in some text or a request and puts the answer in the document.
 
-Add-ins run only in the desktop app and `wordcraft-cli`. In the browser, every add-in command says add-ins aren't
+Add-ins run only in the desktop app and `turaword-cli`. In the browser, every add-in command says add-ins aren't
 available.
 
 - **Get Add-ins** (Insert › Add-ins) opens the Add-ins dialog. It lists the add-ins on your own store and installs
@@ -16,7 +16,7 @@ available.
 - **Online Pictures** (Insert › Illustrations) searches the first installed `pictures` add-in.
 - **Check with Add-ins** (Review › Proofing) lists what the installed `proofing` add-ins found.
 - A `handwriting` add-in reads drawn math for Ink Equation (Insert › Equation), through the engine's
-  `wordcraft_engine::addins::call_capability`.
+  `turaword_engine::addins::call_capability`.
 - A `speech` add-in transcribes recordings for **Dictate** (Home › Voice) when TuraWord's own speech model isn't downloaded,
   or when a script asks for it (`tools.dictate {"engine": "addin"}`).
 
@@ -31,9 +31,9 @@ Each add-in is a folder named after its id, inside the `add-ins/` folder of the 
 |---------|------------------------------------------------------|
 | macOS   | `~/Library/Application Support/TuraWord/add-ins/`   |
 | Windows | `%APPDATA%\TuraWord\add-ins\`                       |
-| Linux   | `$XDG_CONFIG_HOME/wordcraft/add-ins/` (or `~/.config/wordcraft/add-ins/`) |
+| Linux   | `$XDG_CONFIG_HOME/turaword/add-ins/` (or `~/.config/turaword/add-ins/`) |
 
-`WORDCRAFT_PROFILE_DIR` moves the whole settings folder, so it moves this folder too.
+`TURAWORD_PROFILE_DIR` moves the whole settings folder, so it moves this folder too.
 
 ## The manifest: `addin.json`
 
@@ -171,7 +171,7 @@ A `text` answer replaces the selection (or goes in at the caret). A `message` an
 
 ## Commands for scripts and agents
 
-Every add-in feature is also an engine command. They work in `wordcraft-cli run`, the control channel and the MCP
+Every add-in feature is also an engine command. They work in `turaword-cli run`, the control channel and the MCP
 server:
 
 | Command | Params | Does |
@@ -189,7 +189,7 @@ server:
 | `tools.dictate` | `{"audio": base64 WAV}` or `{"path": ".wav file"}`, `"engine"?: "builtin"\|"addin"`, `"language"?` (a tag or `auto`), `"addin"?` | Transcribes the recording with TuraWord's own recogniser when its model is downloaded, else with a `speech` add-in, and types the text at the caret. `{"text"}` types a transcript as given. With none of them the window opens the Dictate pane beside the page (or stops listening). |
 | `tools.speechModel` | `{"action": "status"\|"download"\|"remove", "model"?: "base"\|"tiny"\|"small", "accept"?: true}` | The built-in recogniser's model: its state, size, source and licence; download (needs `accept`) or remove it. |
 
-An agent limited to its folders (`wordcraft-cli mcp --automation-read-root … --automation-write-root …`) can use
+An agent limited to its folders (`turaword-cli mcp --automation-read-root … --automation-write-root …`) can use
 add-ins. It can't install or remove them.
 
 ## Hosting a store
@@ -280,7 +280,7 @@ for line in sys.stdin:
     print(json.dumps(answer), flush=True)
 ```
 
-To install it, give its folder in My Add-ins, or run `wordcraft-cli run` with
+To install it, give its folder in My Add-ins, or run `turaword-cli run` with
 `addins.install {"path": "reverse", "confirm": true}`. To put it on a store, zip the folder
 (`zip -r reverse-1.0.0.zip reverse`) and add an entry to `index.json`.
 

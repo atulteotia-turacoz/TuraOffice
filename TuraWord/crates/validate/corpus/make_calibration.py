@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calibration fixtures for the wordcraft-validate PR 1 rules.
+"""Calibration fixtures for the turaword-validate PR 1 rules.
 00-control.docx is a rich valid base (proven pattern from the smoke test).
 Every other file mutates exactly one thing; the filename says which rule it exercises.
 Output: ~/workspace/word-web-oracle/calibration/

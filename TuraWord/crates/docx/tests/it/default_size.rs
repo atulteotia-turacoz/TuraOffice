@@ -2,8 +2,8 @@
 //! reopen. An unset default is resolved as `DEFAULT_FONT_SIZE`; the writer must say so, because
 //! the reader reads an omitted size as 10 pt.
 use std::sync::Arc;
-use wordcraft_doc::Document;
-use wordcraft_doc::props::{CharProps, DEFAULT_FONT_SIZE};
+use turaword_doc::Document;
+use turaword_doc::props::{CharProps, DEFAULT_FONT_SIZE};
 fn resolved(d: &Document) -> f32 {
     d.styles.resolve_char(None, &CharProps::default()).size
 }
@@ -20,12 +20,12 @@ fn an_unset_default_size_keeps_its_effective_size_across_save_and_reopen() {
     let mut d = Document::new();
     Arc::make_mut(&mut d.styles).default_chr.size = None;
     assert_eq!(resolved(&d), DEFAULT_FONT_SIZE);
-    let bytes = wordcraft_docx::write(&d).unwrap();
+    let bytes = turaword_docx::write(&d).unwrap();
     assert!(defaults(&styles_xml(&bytes)).contains(r#"<w:sz w:val="22"/>"#));
-    let reopened = wordcraft_docx::read(&bytes).unwrap();
+    let reopened = turaword_docx::read(&bytes).unwrap();
     assert_eq!(resolved(&reopened), DEFAULT_FONT_SIZE);
     // Saving again changes nothing further.
-    let again = wordcraft_docx::read(&wordcraft_docx::write(&reopened).unwrap()).unwrap();
+    let again = turaword_docx::read(&turaword_docx::write(&reopened).unwrap()).unwrap();
     assert_eq!(resolved(&again), DEFAULT_FONT_SIZE);
 }
 #[test]
@@ -33,8 +33,8 @@ fn an_explicit_default_size_is_written_as_it_is() {
     for size in [8.0, 10.0, 11.0, 12.5, 18.0] {
         let mut d = Document::new();
         Arc::make_mut(&mut d.styles).default_chr.size = Some(size);
-        let bytes = wordcraft_docx::write(&d).unwrap();
-        assert_eq!(resolved(&wordcraft_docx::read(&bytes).unwrap()), size);
+        let bytes = turaword_docx::write(&d).unwrap();
+        assert_eq!(resolved(&turaword_docx::read(&bytes).unwrap()), size);
     }
 }
 #[test]
@@ -49,7 +49,7 @@ fn a_file_that_omits_the_default_size_is_still_read_as_ten_points() {
     for (name, body) in [("_rels/.rels", root), ("word/document.xml", doc), ("word/_rels/document.xml.rels", rels), ("word/styles.xml", styles)] {
         zw.add(name, body.as_bytes(), craft_zip::Compression::Deflated).unwrap();
     }
-    let d = wordcraft_docx::read(&zw.finish().unwrap()).unwrap();
+    let d = turaword_docx::read(&zw.finish().unwrap()).unwrap();
     assert_eq!(d.styles.default_chr.size, Some(10.0));
 }
 #[test]
@@ -61,7 +61,7 @@ fn an_unset_default_size_does_not_take_a_styles_size() {
     if let Some(normal) = Arc::make_mut(&mut d.styles).get_mut("Normal") {
         normal.chr.size = Some(14.0);
     }
-    let reopened = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+    let reopened = turaword_docx::read(&turaword_docx::write(&d).unwrap()).unwrap();
     assert_eq!(reopened.styles.default_chr.size, Some(DEFAULT_FONT_SIZE));
     assert_eq!(resolved(&reopened), resolved(&d));
 }

@@ -1,15 +1,15 @@
 use super::*;
-use wordcraft_doc::picfx::PicFx;
+use turaword_doc::picfx::PicFx;
 
 fn png(w: u32, h: u32) -> Vec<u8> {
     let img = image::RgbaImage::from_fn(w, h, |x, y| {
         if x > 2 && x < w - 3 && y > 2 && y < h - 3 { image::Rgba([200, 30, 30, 255]) } else { image::Rgba([255, 255, 255, 255]) }
     });
 
-    wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap()
+    turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap()
 }
 /// The laid-out area of the only picture or shape (not a text box).
-fn object_area(s: &mut Session) -> wordcraft_layout::hit::ObjectHit {
+fn object_area(s: &mut Session) -> turaword_layout::hit::ObjectHit {
     s.layout().find_object(0, |o| o.text_box.is_none()).unwrap()
 }
 
@@ -18,7 +18,7 @@ fn object_area(s: &mut Session) -> wordcraft_layout::hit::ObjectHit {
 /// thrown back to the page the paragraph starts on. One undo step puts it back.
 #[test]
 fn a_shape_dropped_on_a_page_a_paragraph_continues_onto_stays_there() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "The quick brown fox jumps over the lazy dog. ".repeat(400)})).unwrap();
     s.run("caret.docStart", &json!({})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
@@ -40,7 +40,7 @@ fn a_shape_dropped_on_a_page_a_paragraph_continues_onto_stays_there() {
 /// goes back to the paragraph's start rather than staying on the later page's line.
 #[test]
 fn a_shape_dragged_back_to_the_page_its_paragraph_starts_on_stays_there() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "The quick brown fox jumps over the lazy dog. ".repeat(400)})).unwrap();
     s.run("caret.docStart", &json!({})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
@@ -59,7 +59,7 @@ fn a_shape_dragged_back_to_the_page_its_paragraph_starts_on_stays_there() {
 /// on the page it was dropped on, anchored in that line.
 #[test]
 fn a_shape_dropped_just_after_a_page_break_in_a_paragraph_stays_there() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let text = "The quick brown fox jumps over the lazy dog. ";
     s.run("text.insert", &json!({"text": text.repeat(20)})).unwrap();
     s.run("insert.pageBreak", &json!({})).unwrap();
@@ -71,7 +71,7 @@ fn a_shape_dropped_just_after_a_page_break_in_a_paragraph_stays_there() {
     s.run("arrange.bounds", &json!({"page": 0, "x": 100, "y": 250, "width": 100, "height": 50})).unwrap();
     s.run("arrange.bounds", &json!({"page": 1, "x": 100, "y": 80})).unwrap();
     let o = object_area(&mut s);
-    let after_break = text.len() * 20 + wordcraft_doc::para::PAGE_BREAK.len_utf8();
+    let after_break = text.len() * 20 + turaword_doc::para::PAGE_BREAK.len_utf8();
     assert_eq!((o.page, o.off), (1, after_break), "on the page it was dropped on, anchored right after the break: {o:?}");
     assert!((o.rect.x - 100.0).abs() < 0.5 && (o.rect.y - 80.0).abs() < 0.5, "where it was dropped: {:?}", o.rect);
 }
@@ -81,7 +81,7 @@ fn a_shape_dropped_just_after_a_page_break_in_a_paragraph_stays_there() {
 #[test]
 fn a_picture_with_wrap_spacing_dropped_after_a_leading_break_stays_there() {
     for gap in [0.0, 6.0, 12.0] {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Source\nDestination"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Source\nDestination"));
         s.run("caret.set", &json!({"pos": Pos::body(1, 0)})).unwrap();
         s.run("layout.break", &json!({"kind": "page"})).unwrap();
         s.run("caret.set", &json!({"pos": Pos::body(0, 0)})).unwrap();
@@ -106,7 +106,7 @@ fn a_picture_with_wrap_spacing_dropped_after_a_leading_break_stays_there() {
         assert_eq!(serde_json::to_value(&s.doc.body).unwrap(), before);
         s.run("edit.redo", &json!({})).unwrap();
         assert_eq!(serde_json::to_value(&s.doc.body).unwrap(), after);
-        let mut copy = Session::new(wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap());
+        let mut copy = Session::new(turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap());
         let saved = object_area(&mut copy);
         assert_eq!(saved.page, 1, "DOCX gap={gap}: {saved:?}");
         assert!((saved.rect.x - hit.rect.x).abs() < 0.5 && (saved.rect.y - hit.rect.y).abs() < 0.5, "saved at the drop position");
@@ -116,8 +116,8 @@ fn a_picture_with_wrap_spacing_dropped_after_a_leading_break_stays_there() {
 /// What a click and a handle or body drag do in the editor (#142, #82): hit-test the object,
 /// select it, then resize and move it with `arrange.bounds`.
 fn click_resize_and_drag(insert: &str, params: Value) {
-    use wordcraft_doc::para::Wrap;
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    use turaword_doc::para::Wrap;
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "Some text "})).unwrap();
     s.run(insert, &params).unwrap();
     assert!(selected(&s).is_some(), "{insert}: a new object is selected");
@@ -129,7 +129,7 @@ fn click_resize_and_drag(insert: &str, params: Value) {
     let (cx, cy) = (o.rect.x + o.rect.w / 2.0, o.rect.y + o.rect.h / 2.0);
     let hit = s.layout().object_at(o.page, cx, cy, 4.0).unwrap_or_else(|| panic!("{insert}: click misses it"));
     assert_eq!(hit.pos(), o.pos());
-    let end = Pos { off: o.off + wordcraft_doc::para::OBJ.len_utf8(), ..o.pos() };
+    let end = Pos { off: o.off + turaword_doc::para::OBJ.len_utf8(), ..o.pos() };
     s.run("select.range", &json!({"anchor": o.pos(), "focus": end})).unwrap();
     assert!(selected(&s).is_some(), "{insert}: not selected");
     // Resize by a handle: stays inline.
@@ -147,7 +147,7 @@ fn click_resize_and_drag(insert: &str, params: Value) {
     let n = object_area(&mut s).rect;
     assert!((n.x - 256.0).abs() < 0.01 && (n.y - 298.0).abs() < 0.01, "{insert}: {n:?}");
     // The text around it is untouched, and each change is one undo step.
-    assert_eq!(s.doc.plain_text(StoryRef::Body).replace(wordcraft_doc::para::OBJ, ""), "Some text  more text");
+    assert_eq!(s.doc.plain_text(StoryRef::Body).replace(turaword_doc::para::OBJ, ""), "Some text  more text");
     s.run("edit.undo", &json!({})).unwrap();
     assert_eq!((object_area(&mut s).rect.x, object_area(&mut s).rect.y), (250.0, 300.0), "{insert}");
 }
@@ -157,21 +157,21 @@ fn click_resize_and_drag(insert: &str, params: Value) {
 #[test]
 fn moving_a_level_line_keeps_it_level() {
     let line = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Line,
+        kind: turaword_doc::para::ShapeKind::Line,
         w: 200.0,
         h: 0.0,
         fill: None,
         stroke: None,
         stroke_width: 1.0,
-        float: wordcraft_doc::para::Float { wrap: Wrap::InFrontOfText, x: 50.0, y: 100.0, ..Default::default() },
+        float: turaword_doc::para::Float { wrap: Wrap::InFrontOfText, x: 50.0, y: 100.0, ..Default::default() },
         story: None,
         freeform: None,
         effects: Default::default(),
         extra: Default::default(),
     };
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.doc.insert_object(&Pos::body(0, 0), line, &Default::default()).unwrap();
-    s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, wordcraft_doc::para::OBJ.len_utf8())})).unwrap();
+    s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, turaword_doc::para::OBJ.len_utf8())})).unwrap();
     s.run("arrange.bounds", &json!({"page": 0, "x": 150, "y": 300})).unwrap();
     let o = s.layout().object(&Pos::body(0, 0), 0).unwrap();
     assert_eq!((o.rect.x, o.rect.y, o.rect.w, o.rect.h), (150.0, 300.0, 200.0, 0.0));
@@ -183,7 +183,7 @@ fn moving_a_level_line_keeps_it_level() {
 /// text, not one In Line with Text or in a header.
 #[test]
 fn connect_is_offered_only_for_floating_lines_in_the_body() {
-    use wordcraft_doc::para::ShapeKind;
+    use turaword_doc::para::ShapeKind;
     let shape = |kind, wrap| InlineObject::Shape {
         kind,
         w: 200.0,
@@ -191,7 +191,7 @@ fn connect_is_offered_only_for_floating_lines_in_the_body() {
         fill: None,
         stroke: None,
         stroke_width: 1.0,
-        float: wordcraft_doc::para::Float { wrap, x: 50.0, y: 100.0, ..Default::default() },
+        float: turaword_doc::para::Float { wrap, x: 50.0, y: 100.0, ..Default::default() },
         story: None,
         freeform: None,
         effects: Default::default(),
@@ -199,9 +199,9 @@ fn connect_is_offered_only_for_floating_lines_in_the_body() {
     };
     for kind in [ShapeKind::Line, ShapeKind::StraightConnector] {
         for (wrap, offered) in [(Wrap::InFrontOfText, true), (Wrap::Inline, false)] {
-            let mut s = Session::new(wordcraft_doc::Document::new());
+            let mut s = Session::new(turaword_doc::Document::new());
             s.doc.insert_object(&Pos::body(0, 0), shape(kind, wrap), &Default::default()).unwrap();
-            s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, wordcraft_doc::para::OBJ.len_utf8())})).unwrap();
+            s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, turaword_doc::para::OBJ.len_utf8())})).unwrap();
             assert_eq!(s.why_disabled("shape.connect").is_none(), offered, "{kind:?} {wrap:?}");
             assert_eq!(s.run("shape.connect", &json!({"end": {"x": 300.0, "y": 150.0}})).is_ok(), offered, "{kind:?} {wrap:?}: runs when offered");
         }
@@ -212,7 +212,7 @@ fn connect_is_offered_only_for_floating_lines_in_the_body() {
 /// `shape.connect` reads and writes are the drawn ones (checked on the rendered page).
 #[test]
 fn moving_an_end_of_a_flipped_slanted_line_keeps_the_other() {
-    use wordcraft_doc::para::ShapeKind;
+    use turaword_doc::para::ShapeKind;
     // Flipped vertically, a line in the frame (300, 600) 100 × 100 runs from its bottom-left
     // (300, 700) to its top-right (400, 600), as in Word.
     let line = InlineObject::Shape {
@@ -220,12 +220,12 @@ fn moving_an_end_of_a_flipped_slanted_line_keeps_the_other() {
         w: 100.0,
         h: 100.0,
         fill: None,
-        stroke: Some(wordcraft_doc::props::Rgb::BLACK),
+        stroke: Some(turaword_doc::props::Rgb::BLACK),
         stroke_width: 3.0,
-        float: wordcraft_doc::para::Float {
+        float: turaword_doc::para::Float {
             wrap: Wrap::InFrontOfText,
-            h_rel: wordcraft_doc::para::Anchor::Page,
-            v_rel: wordcraft_doc::para::Anchor::Page,
+            h_rel: turaword_doc::para::Anchor::Page,
+            v_rel: turaword_doc::para::Anchor::Page,
             x: 300.0,
             y: 600.0,
             flip_v: true,
@@ -236,12 +236,12 @@ fn moving_an_end_of_a_flipped_slanted_line_keeps_the_other() {
         effects: Default::default(),
         extra: Default::default(),
     };
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.doc.insert_object(&Pos::body(0, 0), line, &Default::default()).unwrap();
-    s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, wordcraft_doc::para::OBJ.len_utf8())})).unwrap();
+    s.run("select.range", &json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, turaword_doc::para::OBJ.len_utf8())})).unwrap();
     let inked = |s: &Session, x: f32, y: f32| {
         let l = s.export_layout();
-        let r = wordcraft_render::render_page(&s.doc, &l.pages[0], 1.0, &Default::default());
+        let r = turaword_render::render_page(&s.doc, &l.pages[0], 1.0, &Default::default());
         let dark = |px: i64, py: i64| {
             let i = ((py * i64::from(r.width) + px) * 4) as usize;
             r.pixels.get(i..i + 3).is_some_and(|p| p.iter().all(|&c| c < 128))
@@ -261,12 +261,12 @@ fn moving_an_end_of_a_flipped_slanted_line_keeps_the_other() {
 /// is untouched, and it is one undo step.
 #[test]
 fn copy_to_drops_a_copy_and_leaves_the_original() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "Some text "})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     s.run("arrange.bounds", &json!({"width": 100, "height": 60, "page": 0, "x": 100, "y": 200})).unwrap();
     s.clipboard_text = "keep".into();
-    let count = |s: &Session| s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().objects.len();
+    let count = |s: &Session| s.doc.para(StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().objects.len();
     assert_eq!(count(&s), 1);
     s.run("arrange.copyTo", &json!({"page": 0, "x": 300, "y": 200})).unwrap();
     assert_eq!(count(&s), 2);
@@ -284,8 +284,8 @@ fn copy_to_drops_a_copy_and_leaves_the_original() {
 /// The body's top-level paragraphs, an object's character shown as ▣.
 fn body_text(s: &Session) -> String {
     (0..2)
-        .filter_map(|i| s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(i)))
-        .map(|p| p.text.replace(wordcraft_doc::para::OBJ, "▣"))
+        .filter_map(|i| s.doc.para(StoryRef::Body, &turaword_doc::Path::top(i)))
+        .map(|p| p.text.replace(turaword_doc::para::OBJ, "▣"))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -293,7 +293,7 @@ fn body_text(s: &Session) -> String {
 /// Two paragraphs, the second starting with an inline picture (bold, so its formatting can be
 /// followed), selected.
 fn inline_picture_session() -> Session {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "First paragraph."})).unwrap();
     s.run("text.newParagraph", &json!({})).unwrap();
     s.run("format.bold", &json!({})).unwrap();
@@ -302,7 +302,7 @@ fn inline_picture_session() -> Session {
     s.run("format.bold", &json!({})).unwrap();
     s.run("text.insert", &json!({"text": " second paragraph."})).unwrap();
     let pic = Pos::body(1, 0);
-    s.run("select.range", &json!({"anchor": pic, "focus": Pos { off: pic.off + wordcraft_doc::para::OBJ.len_utf8(), ..pic.clone() }})).unwrap();
+    s.run("select.range", &json!({"anchor": pic, "focus": Pos { off: pic.off + turaword_doc::para::OBJ.len_utf8(), ..pic.clone() }})).unwrap();
     assert!(selected(&s).is_some_and(|(_, o)| !o.is_floating()));
     s
 }
@@ -334,7 +334,7 @@ fn an_inline_picture_dragged_into_the_text_stays_inline() {
     // Dropped on itself (either side): nothing changes.
     let here = selected(&s).unwrap().0;
     s.run("arrange.bounds", &json!({"to": here})).unwrap();
-    s.run("arrange.bounds", &json!({"to": Pos { off: here.off + wordcraft_doc::para::OBJ.len_utf8(), ..here.clone() }})).unwrap();
+    s.run("arrange.bounds", &json!({"to": Pos { off: here.off + turaword_doc::para::OBJ.len_utf8(), ..here.clone() }})).unwrap();
     assert_eq!(text(&s), "First paragraph.\n▣ second paragraph.");
     assert_eq!(selected(&s).unwrap().0, here);
 }
@@ -397,7 +397,7 @@ fn pictures_can_be_clicked_resized_and_dragged() {
 fn typing_after_an_inserted_picture_keeps_it() {
     let data = super::super::insert::base64_encode(&png(20, 10));
     for (id, params) in [("insert.picture", json!({"data": data, "width": 100})), ("insert.icon", json!({"id": "sun"}))] {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("text.insert", &json!({"text": "x"})).unwrap();
         s.run("text.newParagraph", &json!({})).unwrap();
         s.run(id, &params).unwrap();
@@ -411,7 +411,7 @@ fn typing_after_an_inserted_picture_keeps_it() {
             .body
             .iter()
             .filter_map(|b| match &**b {
-                wordcraft_doc::Block::Para(p) => Some(p.text.replace(wordcraft_doc::para::OBJ, "#")),
+                turaword_doc::Block::Para(p) => Some(p.text.replace(turaword_doc::para::OBJ, "#")),
                 _ => None,
             })
             .collect();
@@ -426,7 +426,7 @@ fn typing_after_an_inserted_picture_keeps_it() {
 #[test]
 fn two_inserted_pictures_in_a_row_are_both_kept() {
     let data = super::super::insert::base64_encode(&png(20, 10));
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("insert.picture", &json!({"data": data})).unwrap();
     assert_eq!(s.run("arrange.selectionPane", &json!({})).unwrap().as_array().map(Vec::len), Some(2));
@@ -438,20 +438,20 @@ fn two_inserted_pictures_in_a_row_are_both_kept() {
 #[test]
 fn shapes_inserted_in_a_row_are_all_kept_and_keep_selected_text() {
     let objects = |s: &mut Session| s.run("arrange.selectionPane", &json!({})).unwrap().as_array().map(Vec::len);
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     for kind in ["rectangle", "ellipse", "star"] {
         s.run("insert.shape", &json!({"kind": kind})).unwrap();
     }
     assert_eq!(objects(&mut s), Some(3));
 
-    let mut s = Session::new(wordcraft_doc::Document::from_text("Kiln room"));
+    let mut s = Session::new(turaword_doc::Document::from_text("Kiln room"));
     s.run("select.text", &json!({"text": "Kiln"})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     let text = s.doc.plain_text(StoryRef::Body);
     assert!(text.starts_with("Kiln") && text.ends_with(" room"), "{text:?}");
     assert_eq!(objects(&mut s), Some(1));
     let (a, b) = s.sel.ordered();
-    let obj = wordcraft_doc::para::OBJ.len_utf8();
+    let obj = turaword_doc::para::OBJ.len_utf8();
     assert_eq!((a.off, b.off), (4, 4 + obj), "the new shape, after the text, is selected");
 }
 
@@ -460,9 +460,9 @@ fn shapes_inserted_in_a_row_are_all_kept_and_keep_selected_text() {
 #[test]
 fn an_inserted_picture_replaces_a_selected_picture() {
     let data = super::super::insert::base64_encode(&png(20, 10));
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.picture", &json!({"data": data})).unwrap();
-    s.sel = crate::Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, wordcraft_doc::para::OBJ.len_utf8()) };
+    s.sel = crate::Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, turaword_doc::para::OBJ.len_utf8()) };
     s.run("insert.picture", &json!({"data": data})).unwrap();
     assert_eq!(s.run("arrange.selectionPane", &json!({})).unwrap().as_array().map(Vec::len), Some(1));
 }
@@ -486,7 +486,7 @@ fn header_only_png(w: u32, h: u32) -> Vec<u8> {
 #[test]
 fn picture_edits_refuse_an_over_budget_header_before_decoding() {
     // Inserting reads the size only; every edit then refuses it from the header (#3644, #3647).
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.picture", &json!({"data": super::super::insert::base64_encode(&header_only_png(20_000, 20_000))})).unwrap();
     let media = s.doc.media.len();
     for (id, v) in [
@@ -556,9 +556,9 @@ fn remove_background_keeps_a_small_stack() {
 #[test]
 fn picture_styles_and_borders_check_the_size_they_draw() {
     let thin =
-        wordcraft_geom::picture::encode_format(&image::DynamicImage::from(image::GrayImage::new(1, 2_000_000).clone()), image::ImageFormat::Png)
+        turaword_geom::picture::encode_format(&image::DynamicImage::from(image::GrayImage::new(1, 2_000_000).clone()), image::ImageFormat::Png)
             .unwrap();
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.picture", &json!({"data": super::super::insert::base64_encode(&thin)})).unwrap();
     let media = s.doc.media.len();
     for (id, v) in [
@@ -576,7 +576,7 @@ fn picture_styles_and_borders_check_the_size_they_draw() {
 
 #[test]
 fn picture_pipeline() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     assert!(selected(&s).is_some());
@@ -611,7 +611,7 @@ fn picture_pipeline() {
 /// A `sharpen` too small to be a normal blur width must not reach the blur, which asserts on it.
 #[test]
 fn a_tiny_sharpen_value_does_not_panic() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     for sharpen in [-1e-40_f64, -1e-45, -1e-38, 1e-40, -1e-30, 0.0, -0.5] {
@@ -624,14 +624,14 @@ fn a_tiny_sharpen_value_does_not_panic() {
 /// re-set the same way: brightness 0 and saturation 100 restore the original.
 #[test]
 fn transparency_is_absolute_from_the_original() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     let rgba = |s: &Session| {
         let (_, o) = selected(s).unwrap();
         let InlineObject::Image { media, .. } = o else { panic!("a picture") };
         let bytes = s.doc.media.get(&media).cloned().unwrap();
-        wordcraft_geom::picture::decode_memory(&bytes).unwrap().to_rgba8().pixels().map(|p| p.0).collect::<Vec<_>>()
+        turaword_geom::picture::decode_memory(&bytes).unwrap().to_rgba8().pixels().map(|p| p.0).collect::<Vec<_>>()
     };
     let alpha = |s: &Session| rgba(s).iter().map(|p| p[3]).collect::<Vec<_>>();
     let orig = rgba(&s);
@@ -667,7 +667,7 @@ fn transparency_is_absolute_from_the_original() {
 /// file's included, as in Word.
 #[test]
 fn picture_edits_replace_the_file_corrections() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     let imported = PicFx::new(80_000, -80_000, 50_000);
@@ -684,7 +684,7 @@ fn picture_edits_replace_the_file_corrections() {
         let (_, o) = selected(s).unwrap();
         let InlineObject::Image { media, fx, .. } = o else { panic!("a picture") };
         let bytes = s.doc.media.get(&media).cloned().unwrap();
-        (media, fx, wordcraft_geom::picture::decode_memory(&bytes).unwrap().to_rgba8().pixels().map(|p| p.0).collect::<Vec<_>>())
+        (media, fx, turaword_geom::picture::decode_memory(&bytes).unwrap().to_rgba8().pixels().map(|p| p.0).collect::<Vec<_>>())
     };
     let (orig_media, _, orig) = state(&s);
     // Transparency 50%: 50% (not 75%), the file's transparency dropped, its lum kept.
@@ -720,10 +720,10 @@ fn picture_edits_replace_the_file_corrections() {
 /// corrections (it used to be able to pick up the other's).
 #[test]
 fn reset_never_borrows_another_pictures_corrections() {
-    let mut d = wordcraft_doc::Document::new();
+    let mut d = turaword_doc::Document::new();
     let media = d.add_media(png(20, 10), "png");
     let washout = PicFx::new(70_000, -70_000, 0);
-    let mut p = wordcraft_doc::Paragraph::new();
+    let mut p = turaword_doc::Paragraph::new();
     for fx in [PicFx::default(), washout] {
         let pic = InlineObject::Image {
             media: media.clone(),
@@ -737,7 +737,7 @@ fn reset_never_borrows_another_pictures_corrections() {
         };
         p.insert_object(0, pic, &Default::default()).unwrap();
     }
-    d.body = vec![wordcraft_doc::para_block(p)];
+    d.body = vec![turaword_doc::para_block(p)];
     let mut s = Session::new(d);
     let pick = |s: &mut Session, at: usize| {
         s.run("select.range", &json!({"anchor": {"block": 0, "off": at}, "focus": {"block": 0, "off": at + 3}})).unwrap();
@@ -768,14 +768,14 @@ fn reset_never_borrows_another_pictures_corrections() {
 #[test]
 fn picture_styles_borders_and_effects_replace_the_last_one() {
     let picture = || {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("insert.picture", &json!({"data": super::super::insert::base64_encode(&png(80, 40))})).unwrap();
         s
     };
     let bitmap = |s: &Session| {
         let (_, o) = selected(s).unwrap();
         let InlineObject::Image { media, .. } = o else { panic!("a picture") };
-        wordcraft_geom::picture::decode_memory(&s.doc.media.get(&media).cloned().unwrap()).unwrap().to_rgba8()
+        turaword_geom::picture::decode_memory(&s.doc.media.get(&media).cloned().unwrap()).unwrap().to_rgba8()
     };
     let after = |cmds: &[(&str, Value)]| {
         let mut s = picture();
@@ -819,8 +819,8 @@ fn picture_styles_borders_and_effects_replace_the_last_one() {
 /// vertically without moving it; one undo step each; an inline picture can't.
 #[test]
 fn move_with_text_and_fix_position_keep_the_picture_in_place() {
-    use wordcraft_doc::para::Anchor;
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    use turaword_doc::para::Anchor;
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "First paragraph\nSecond"})).unwrap();
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data, "width": 100})).unwrap();
@@ -848,7 +848,7 @@ fn move_with_text_and_fix_position_keep_the_picture_in_place() {
 /// angle is normalised; each is one undo step; the rotated frame takes its rotated room.
 #[test]
 fn rotate_and_flip_turn_the_frame_not_the_pixels() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data, "width": 200})).unwrap();
     let (pos, before) = selected(&s).unwrap();
@@ -869,13 +869,13 @@ fn rotate_and_flip_turn_the_frame_not_the_pixels() {
     assert_eq!(spin(&s).deg, 270.0);
     // A flip mirrors the page view: the angle reverses.
     s.run("arrange.rotate", &json!({"direction": "flipHorizontal"})).unwrap();
-    assert_eq!(spin(&s), wordcraft_geom::Spin::new(90.0, true, false));
+    assert_eq!(spin(&s), turaword_geom::Spin::new(90.0, true, false));
     s.run("arrange.rotation", &json!({"degrees": -30.0})).unwrap();
-    assert_eq!(spin(&s), wordcraft_geom::Spin::new(330.0, true, false));
+    assert_eq!(spin(&s), turaword_geom::Spin::new(330.0, true, false));
     assert!(s.run("arrange.rotation", &json!({"degrees": "NaN"})).is_err());
     assert!(s.run("arrange.rotate", &json!({"direction": "sideways"})).is_err());
     s.run("edit.undo", &json!({})).unwrap();
-    assert_eq!(spin(&s), wordcraft_geom::Spin::new(90.0, true, false));
+    assert_eq!(spin(&s), turaword_geom::Spin::new(90.0, true, false));
     // Shapes and text boxes turn too.
     s.run("select.collapse", &json!({"end": true})).unwrap();
     s.run("insert.shape", &json!({"kind": "textBox"})).unwrap();
@@ -898,7 +898,7 @@ fn near(a: [f32; 4], b: [f32; 4]) -> bool {
 /// selected, so Group regroups them.
 #[test]
 fn group_moves_as_one_and_ungroups() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("document.setText", &json!({"text": "one\ntwo\nthree\nfour"})).unwrap();
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
     s.run("insert.shape", &json!({"kind": "rectangle", "width": 100, "height": 50})).unwrap();
@@ -926,7 +926,7 @@ fn group_moves_as_one_and_ungroups() {
     let members: Vec<[f32; 4]> = obj.group_rects(x, y, w, h).into_iter().map(|(r, _)| r).collect();
     assert!(near(members[0], [120.0, 160.0, 100.0, 50.0]) && near(members[1], [320.0, 210.0, 60.0, 40.0]), "{members:?}");
     // Drawn there too: the page shows both shapes inside the group's frame.
-    let shapes = s.layout().pages[0].items.iter().filter(|i| matches!(i, wordcraft_layout::Placed::Shape { .. })).count();
+    let shapes = s.layout().pages[0].items.iter().filter(|i| matches!(i, turaword_layout::Placed::Shape { .. })).count();
     assert_eq!(shapes, 2);
 
     // Ungroup: two shapes again, where the group showed them, both still selected.
@@ -948,14 +948,14 @@ fn group_moves_as_one_and_ungroups() {
 fn pick_objects(s: &mut Session, at: &[usize]) {
     let list = all_objects(s);
     let first = &list[at[0]].0;
-    s.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + wordcraft_doc::para::OBJ.len_utf8(), ..first.clone() } };
+    s.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + turaword_doc::para::OBJ.len_utf8(), ..first.clone() } };
     s.also_selected = at[1..].iter().map(|i| list[*i].0.clone()).collect();
 }
 
 #[test]
 fn group_refuses_more_than_the_child_cap() {
-    let cap = wordcraft_doc::para::MAX_GROUP_CHILDREN;
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let cap = turaword_doc::para::MAX_GROUP_CHILDREN;
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("document.setText", &json!({"text": "one"})).unwrap();
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
     for _ in 0..=cap {
@@ -991,7 +991,7 @@ fn group_refuses_more_than_the_child_cap() {
 /// Page 1 as exported (`file.exportPng` at scale 1), its pixels.
 fn page_pixels(s: &Session) -> Vec<u8> {
     let l = s.export_layout();
-    wordcraft_render::render_page(&s.doc, &l.pages[0], 1.0, &Default::default()).pixels
+    turaword_render::render_page(&s.doc, &l.pages[0], 1.0, &Default::default()).pixels
 }
 
 /// How many pixels of two renders clearly differ (not just in antialiasing).
@@ -1003,7 +1003,7 @@ fn pixels_differing(a: &[u8], b: &[u8]) -> usize {
 /// A rectangle at (100, 100) and an arrow at (250, 100), both 80 × 40, on a blank page; the
 /// arrow turned `arrow_deg`.
 fn rectangle_and_arrow(arrow_deg: f32) -> Session {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.shape", &json!({"kind": "rectangle", "width": 80, "height": 40})).unwrap();
     s.run("arrange.bounds", &json!({"x": 100, "y": 100})).unwrap();
     s.run("select.collapse", &json!({"end": true})).unwrap();
@@ -1035,7 +1035,7 @@ fn group_keeps_a_rotated_members_orientation() {
         assert_eq!(float.rot, 0.0, "the group itself is unturned");
         assert!(pixels_differing(&before, &page_pixels(&s)) < 20, "{deg}°: grouping changes nothing on the page");
         // Saved and reopened, it looks the same.
-        let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+        let back = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
         let reopened = Session::new(back);
         assert!(pixels_differing(&before, &page_pixels(&reopened)) < 20, "{deg}°: reopened");
         // Undo gives back the two objects.
@@ -1049,7 +1049,7 @@ fn group_keeps_a_rotated_members_orientation() {
 #[test]
 fn size_resizes_a_group() {
     let grouped = || {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("insert.shape", &json!({"kind": "rectangle", "width": 80, "height": 40})).unwrap();
         s.run("arrange.bounds", &json!({"x": 100, "y": 100})).unwrap();
         s.run("select.collapse", &json!({"end": true})).unwrap();
@@ -1105,7 +1105,7 @@ fn ungroup_keeps_a_rotated_groups_arrangement() {
 
 #[test]
 fn picture_alt_and_crop_round_trip() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.altText", &json!({"text": "A red box"})).unwrap();
@@ -1121,7 +1121,7 @@ fn picture_alt_and_crop_round_trip() {
 /// Pictures doesn't change what the original is. Only a picture has one.
 #[test]
 fn picture_size_counts_from_the_original() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(40, 20));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     let size = |s: &Session| obj_size(&selected(s).unwrap().1);
@@ -1129,7 +1129,7 @@ fn picture_size_counts_from_the_original() {
     s.run("picture.size", &json!({"width": 300.0, "height": 100.0, "lockAspect": false})).unwrap();
     s.run("picture.compress", &json!({"maxPixels": 32})).unwrap();
     let Some((_, InlineObject::Image { media, .. })) = selected(&s) else { panic!("a picture") };
-    assert_eq!(wordcraft_render::image_size(&s.doc.media[&media]), Some((32, 16)), "compressed");
+    assert_eq!(turaword_render::image_size(&s.doc.media[&media]), Some((32, 16)), "compressed");
     assert_eq!(original_size(&s, &media), Some(OriginalSize { w: 30.0, h: 15.0, pixels: Some((40, 20)) }));
     s.run("picture.size", &json!({"original": true})).unwrap();
     assert_eq!(size(&s), (30.0, 15.0));
@@ -1149,7 +1149,7 @@ fn picture_size_counts_from_the_original() {
 /// instead of flattening against the limit; both sides given are clamped each on its own.
 #[test]
 fn picture_size_past_the_limit_keeps_the_proportions() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(40, 20));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     let size = |s: &Session| obj_size(&selected(s).unwrap().1);
@@ -1182,7 +1182,7 @@ fn picture_size_past_the_limit_keeps_the_proportions() {
 /// sides both have a length) fit the limits together; any other side the call sets, on its own.
 #[test]
 fn picture_size_keeps_the_side_it_leaves() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.shape", &json!({"kind": "straightConnector", "width": 100.0, "height": 0.0})).unwrap();
     let size = |s: &Session| obj_size(&selected(s).unwrap().1);
     // A side a scale sets on its own: 0 has no length to scale.
@@ -1240,7 +1240,7 @@ fn picture_size_keeps_the_side_it_leaves() {
 /// A crop handle drop: `picture.crop` with the new size is one edit, one undo step.
 #[test]
 fn picture_crop_with_size_is_one_undo_step() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.size", &json!({"width": 200.0, "height": 100.0, "lockAspect": false})).unwrap();
@@ -1264,7 +1264,7 @@ fn picture_crop_with_size_is_one_undo_step() {
 /// 0.95 (5% stays, as the renderer draws), and the two sides of an axis keep their 5%.
 #[test]
 fn a_picture_can_be_cropped_to_any_part_of_itself() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.size", &json!({"width": 200.0, "height": 100.0, "lockAspect": false})).unwrap();
@@ -1295,7 +1295,7 @@ fn a_picture_can_be_cropped_to_any_part_of_itself() {
 /// it is on the page: the frame moves by the trimmed amount, in the same undo step.
 #[test]
 fn cropping_a_floating_picture_keeps_the_visible_part_in_place() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.size", &json!({"width": 200.0, "height": 100.0, "lockAspect": false})).unwrap();
@@ -1316,7 +1316,7 @@ fn cropping_a_floating_picture_keeps_the_visible_part_in_place() {
 /// the frame; cropping the source's left (now on the right) doesn't.
 #[test]
 fn cropping_a_flipped_floating_picture_moves_it_by_the_side_on_its_left() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.size", &json!({"width": 200.0, "height": 100.0, "lockAspect": false})).unwrap();
@@ -1338,7 +1338,7 @@ fn cropping_a_flipped_floating_picture_moves_it_by_the_side_on_its_left() {
 /// and lands where dropped; the header hit test finds it.
 #[test]
 fn header_pictures_can_be_resized_and_dragged() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.editHeader", &json!({})).unwrap();
     let story = s.sel.focus.story;
     assert!(matches!(story, StoryRef::Part(_)), "editing the header, got {story:?}");
@@ -1361,7 +1361,7 @@ fn header_pictures_can_be_resized_and_dragged() {
     let u = s.layout().object(&selected(&s).unwrap().0, 0).expect("laid out");
     assert!((u.rect.x - 200.0).abs() < 1.0 && (u.rect.y - 60.0).abs() < 1.0, "{:?}", u.rect);
     let float = selected(&s).unwrap().1.frame().unwrap().2.clone();
-    assert_eq!((float.h_rel, float.v_rel), (wordcraft_doc::para::Anchor::Page, wordcraft_doc::para::Anchor::Page));
+    assert_eq!((float.h_rel, float.v_rel), (turaword_doc::para::Anchor::Page, turaword_doc::para::Anchor::Page));
     assert_eq!((float.x, float.y), (200.0, 60.0));
 }
 
@@ -1369,8 +1369,8 @@ fn header_pictures_can_be_resized_and_dragged() {
 /// and exports a page-anchored frame in .odt with coordinates relative to the page.
 #[test]
 fn arrange_bounds_on_header_picture_writes_page_anchored_odt_frame() {
-    use wordcraft_doc::para::Anchor;
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    use turaword_doc::para::Anchor;
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.editHeader", &json!({})).unwrap();
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data, "width": 100})).unwrap();
@@ -1380,7 +1380,7 @@ fn arrange_bounds_on_header_picture_writes_page_anchored_odt_frame() {
     assert_eq!((float.h_rel, float.v_rel), (Anchor::Page, Anchor::Page));
     assert_eq!((float.x, float.y), (0.0, 0.0));
 
-    let _z_bytes = wordcraft_formats::odt::export(&s.doc).unwrap();
+    let _z_bytes = turaword_formats::odt::export(&s.doc).unwrap();
     let mut z = craft_zip::Archive::open(&_z_bytes, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     let styles = String::from_utf8(z.read("styles.xml", 16 << 20).unwrap().unwrap()).unwrap();
     assert!(styles.contains(r#"text:anchor-type="page""#), "frame should be page-anchored: {styles}");
@@ -1394,7 +1394,7 @@ fn arrange_bounds_on_header_picture_writes_page_anchored_odt_frame() {
     assert_eq!((float.h_rel, float.v_rel), (Anchor::Page, Anchor::Page));
     assert_eq!((float.x, float.y), (10.0, 20.0));
 
-    let _z_bytes = wordcraft_formats::odt::export(&s.doc).unwrap();
+    let _z_bytes = turaword_formats::odt::export(&s.doc).unwrap();
     let mut z = craft_zip::Archive::open(&_z_bytes, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     let styles = String::from_utf8(z.read("styles.xml", 16 << 20).unwrap().unwrap()).unwrap();
     assert!(styles.contains(r#"text:anchor-type="page""#), "{styles}");
@@ -1406,8 +1406,8 @@ fn arrange_bounds_on_header_picture_writes_page_anchored_odt_frame() {
 /// (#5705). Header and footer pictures stay page-anchored (see above).
 #[test]
 fn a_moved_body_picture_is_placed_by_its_paragraph_even_when_fixed_to_the_page() {
-    use wordcraft_doc::para::Anchor;
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    use turaword_doc::para::Anchor;
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "First line of paragraph.\n"})).unwrap();
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data, "width": 100})).unwrap();
@@ -1431,7 +1431,7 @@ fn a_moved_body_picture_is_placed_by_its_paragraph_even_when_fixed_to_the_page()
     let hit = s.layout().object(&pos, 0).expect("laid out");
     assert!((hit.rect.x - 50.0).abs() < 1.0 && (hit.rect.y - 80.0).abs() < 1.0, "dropped: {:?}", hit.rect);
 
-    let _z_bytes = wordcraft_formats::odt::export(&s.doc).unwrap();
+    let _z_bytes = turaword_formats::odt::export(&s.doc).unwrap();
     let mut z = craft_zip::Archive::open(&_z_bytes, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     let content = String::from_utf8(z.read("content.xml", 16 << 20).unwrap().unwrap()).unwrap();
     assert!(content.contains(r#"text:anchor-type="paragraph""#), "body picture should export with paragraph anchor: {content}");
@@ -1442,8 +1442,8 @@ fn a_moved_body_picture_is_placed_by_its_paragraph_even_when_fixed_to_the_page()
 /// anchor relation and layout position without displacement.
 #[test]
 fn move_with_text_preserves_horizontal_position_when_h_align_set() {
-    use wordcraft_doc::para::{Anchor, FloatAlign};
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    use turaword_doc::para::{Anchor, FloatAlign};
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("text.insert", &json!({"text": "First body paragraph with some text.\n"})).unwrap();
     let data = super::super::insert::base64_encode(&png(20, 10));
     s.run("insert.picture", &json!({"data": data, "width": 100})).unwrap();
@@ -1488,9 +1488,9 @@ fn move_with_text_preserves_horizontal_position_when_h_align_set() {
 /// `Character`, `Column`, `Page`) and offset when the object has no horizontal alignment.
 #[test]
 fn move_with_text_preserves_horizontal_anchor_relations_without_alignment() {
-    use wordcraft_doc::para::Anchor;
+    use turaword_doc::para::Anchor;
     for rel in [Anchor::Margin, Anchor::RightMargin, Anchor::Character, Anchor::Column, Anchor::Page] {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("text.insert", &json!({"text": "A line of body text.\n"})).unwrap();
         let data = super::super::insert::base64_encode(&png(20, 10));
         s.run("insert.picture", &json!({"data": data, "width": 100})).unwrap();
@@ -1527,7 +1527,7 @@ fn move_with_text_preserves_horizontal_anchor_relations_without_alignment() {
 /// Create Link to an empty box and Break Link, each one undo step.
 #[test]
 fn text_direction_alignment_and_links() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.textBox", &json!({"text": "Some text that flows on"})).unwrap();
     let a = text_box_target(&s).unwrap().1;
     s.run("shape.textDirection", &json!({"dir": "vert270"})).unwrap();
@@ -1548,7 +1548,7 @@ fn text_direction_alignment_and_links() {
     assert!(can_link(&s).is_some(), "linked once: Break Link first");
     // The second box shows the first one's story.
     let l = s.layout();
-    assert_eq!(l.pages[0].items.iter().filter(|it| matches!(it, wordcraft_layout::Placed::Object { text_box: Some(t), .. } if *t == a)).count(), 2);
+    assert_eq!(l.pages[0].items.iter().filter(|it| matches!(it, turaword_layout::Placed::Object { text_box: Some(t), .. } if *t == a)).count(), 2);
     // Linking back to the start, or to a box with text, is refused.
     s.run("select.objects", &json!({"index": 1})).unwrap();
     assert!(s.run("shape.link", &json!({"target": 0})).is_err());
@@ -1563,7 +1563,7 @@ fn text_direction_alignment_and_links() {
 
 #[test]
 fn shape_alt_text_and_decorative_are_one_undo_step_each() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.shape", &json!({"kind": "ellipse"})).unwrap();
     s.run("object.altText", &json!({"text": "A green circle", "title": "Logo"})).unwrap();
     let (_, o) = selected(&s).unwrap();
@@ -1577,7 +1577,7 @@ fn shape_alt_text_and_decorative_are_one_undo_step_each() {
     assert_eq!(selected(&s).unwrap().1.alt_text(), "");
     // Hostile input is capped, and nothing to set is an error.
     s.run("object.altText", &json!({"text": "x".repeat(50_000)})).unwrap();
-    assert_eq!(selected(&s).unwrap().1.alt_text().len(), wordcraft_doc::para::MAX_ALT_TEXT);
+    assert_eq!(selected(&s).unwrap().1.alt_text().len(), turaword_doc::para::MAX_ALT_TEXT);
     assert!(s.run("object.altText", &json!({})).is_err());
     // A picture-only alias stays a picture-only alias.
     assert!(s.run("picture.altText", &json!({"text": "no"})).is_err());
@@ -1585,20 +1585,20 @@ fn shape_alt_text_and_decorative_are_one_undo_step_each() {
 
 #[test]
 fn table_alt_text_sets_title_and_description() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.table", &json!({"rows": 2, "cols": 2})).unwrap();
     s.run("table.altText", &json!({"title": "Prices", "text": "Prices by year"})).unwrap();
-    let t = s.doc.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t.clone()) } else { None }).unwrap();
+    let t = s.doc.body.iter().find_map(|b| if let turaword_doc::Block::Table(t) = &**b { Some(t.clone()) } else { None }).unwrap();
     assert_eq!((t.props.caption.as_deref(), t.props.description.as_deref()), (Some("Prices"), Some("Prices by year")));
     s.run("table.altText", &json!({"text": ""})).unwrap();
-    let t = s.doc.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t.clone()) } else { None }).unwrap();
+    let t = s.doc.body.iter().find_map(|b| if let turaword_doc::Block::Table(t) = &**b { Some(t.clone()) } else { None }).unwrap();
     assert_eq!((t.props.caption.as_deref(), t.props.description.as_deref()), (Some("Prices"), None));
 }
 
 /// The lines of `page` beside `r` vertically (top above its bottom, bottom below its top).
-fn lines_beside(s: &mut Session, page: usize, r: wordcraft_geom::Rect) -> Vec<(f32, f32, f32)> {
+fn lines_beside(s: &mut Session, page: usize, r: turaword_geom::Rect) -> Vec<(f32, f32, f32)> {
     let layout = s.layout();
-    wordcraft_layout::hit::page_lines(&layout.pages[page], StoryRef::Body)
+    turaword_layout::hit::page_lines(&layout.pages[page], StoryRef::Body)
         .iter()
         .filter(|l| l.top < r.bottom() - 0.5 && l.bottom > r.y + 0.5)
         .map(|l| (l.top, l.left, l.right))
@@ -1609,7 +1609,7 @@ fn lines_beside(s: &mut Session, page: usize, r: wordcraft_geom::Rect) -> Vec<(f
 /// column it lands in wraps around it there, and its old place closes up.
 #[test]
 fn dragged_square_shape_wraps_text_in_its_new_column() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("layout.columns", &json!({"count": 2})).unwrap();
     for i in 0..40 {
         if i > 0 {
@@ -1622,21 +1622,21 @@ fn dragged_square_shape_wraps_text_in_its_new_column() {
     s.run("arrange.bounds", &json!({"width": 80, "height": 60})).unwrap();
     let cols: Vec<(f32, f32)> = {
         let layout = s.layout();
-        let mut v: Vec<(f32, f32)> = wordcraft_layout::hit::page_lines(&layout.pages[0], StoryRef::Body).iter().map(|l| (l.left, l.right)).collect();
+        let mut v: Vec<(f32, f32)> = turaword_layout::hit::page_lines(&layout.pages[0], StoryRef::Body).iter().map(|l| (l.left, l.right)).collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
         v.dedup_by(|a, b| (a.0 - b.0).abs() < 1.0);
         v
     };
     assert_eq!(cols.len(), 2, "two columns: {cols:?}");
     let mid = |c: (f32, f32)| (c.0 + c.1) / 2.0 - 40.0;
-    let wrapped = |s: &mut Session, r: wordcraft_geom::Rect| {
+    let wrapped = |s: &mut Session, r: turaword_geom::Rect| {
         let beside = lines_beside(s, 0, r);
         assert!(!beside.is_empty(), "text beside {r:?}");
         for (top, left, right) in beside {
             assert!(right <= r.x + 0.5 || left >= r.right() - 0.5, "line at {top} ({left}..{right}) runs into {r:?}");
         }
     };
-    let full = |s: &mut Session, r: wordcraft_geom::Rect, c: (f32, f32)| {
+    let full = |s: &mut Session, r: turaword_geom::Rect, c: (f32, f32)| {
         for (top, left, right) in lines_beside(s, 0, r) {
             if left < c.1 && right > c.0 {
                 assert!((left - c.0).abs() < 0.5 && (right - c.1).abs() < 0.5, "line at {top} ({left}..{right}) still kept clear in {c:?}");
@@ -1658,7 +1658,7 @@ fn dragged_square_shape_wraps_text_in_its_new_column() {
 
 /// Two columns of `n` paragraphs.
 fn two_column_doc(n: usize) -> Session {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("layout.columns", &json!({"count": 2})).unwrap();
     for i in 0..n {
         if i > 0 {
@@ -1684,7 +1684,7 @@ fn page_columns(s: &mut Session, page: usize) -> Vec<(f32, f32)> {
 fn mirrored_indents_make_no_extra_column() {
     let mut s = two_column_doc(40);
     for i in (1..40).step_by(2) {
-        let p = s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(i)).unwrap();
+        let p = s.doc.para_mut(StoryRef::Body, &turaword_doc::Path::top(i)).unwrap();
         p.props.mirror_indents = Some(true);
         p.props.indent_right = Some(36.0);
         p.touch();
@@ -1698,7 +1698,7 @@ fn mirrored_indents_make_no_extra_column() {
         .items
         .iter()
         .filter_map(|it| match it {
-            wordcraft_layout::Placed::Lines { path, l0: 0, x, y, .. } if path.depth() == 0 && *x < cols[1].0 - 0.5 => Some((path.last(), *x, *y)),
+            turaword_layout::Placed::Lines { path, l0: 0, x, y, .. } if path.depth() == 0 && *x < cols[1].0 - 0.5 => Some((path.last(), *x, *y)),
             _ => None,
         })
         .collect();
@@ -1706,7 +1706,7 @@ fn mirrored_indents_make_no_extra_column() {
     let &(plain, _, top) = starts.iter().skip(1).find(|p| p.0 % 2 == 0).unwrap();
     let mid = (cols[0].0 + cols[0].1) / 2.0;
     let got = anchor_paragraph(&s.doc, &layout, 1, (mid, top + 1.0), StoryRef::Body);
-    assert_eq!(got, Some(wordcraft_doc::Path::top(plain)));
+    assert_eq!(got, Some(turaword_doc::Path::top(plain)));
 }
 
 /// A Word file whose only paragraph holds a group of a rectangle and Word's own ink (with its
@@ -1739,7 +1739,7 @@ fn group_with_word_ink() -> Vec<u8> {
     zw.finish().unwrap()
 }
 
-fn ink_members(doc: &wordcraft_doc::Document) -> usize {
+fn ink_members(doc: &turaword_doc::Document) -> usize {
     let groups: Vec<_> = doc.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter()).collect();
     let nested = groups
         .iter()
@@ -1756,18 +1756,18 @@ fn ink_members(doc: &wordcraft_doc::Document) -> usize {
 /// yet), so open → Ungroup → save → reopen keeps the ink in the group with its part.
 #[test]
 fn ungroup_refuses_a_group_holding_word_ink_and_the_ink_survives_saving() {
-    let mut s = Session::new(wordcraft_docx::read(&group_with_word_ink()).unwrap());
+    let mut s = Session::new(turaword_docx::read(&group_with_word_ink()).unwrap());
     assert_eq!(ink_members(&s.doc), 1, "the fixture's ink is read into the group");
     let pos = Pos::body(0, 0);
-    s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + wordcraft_doc::para::OBJ.len_utf8(), ..pos } };
+    s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + turaword_doc::para::OBJ.len_utf8(), ..pos } };
     assert!(matches!(selected(&s), Some((_, InlineObject::Group { .. }))));
-    let before = wordcraft_docx::write(&s.doc).unwrap();
+    let before = turaword_docx::write(&s.doc).unwrap();
     assert!(has_group(&s).is_some(), "Ungroup is greyed out");
     let err = s.run("arrange.ungroup", &json!({})).unwrap_err();
     assert!(matches!(err, CmdError::Disabled(_)), "{err:?}");
     let err = ungroup(&mut s, &json!({})).unwrap_err();
     assert!(matches!(err, CmdError::Disabled(_)), "{err:?}");
-    let bytes = wordcraft_docx::write(&s.doc).unwrap();
+    let bytes = turaword_docx::write(&s.doc).unwrap();
     let mut z = craft_zip::Archive::open(&bytes, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     let xml = String::from_utf8(z.read("word/document.xml", 16 << 20).unwrap().unwrap()).unwrap();
     assert_eq!(xml.matches("<w14:contentPart").count(), 1, "{xml}");
@@ -1777,17 +1777,17 @@ fn ungroup_refuses_a_group_holding_word_ink_and_the_ink_survives_saving() {
     assert_eq!(names.iter().filter(|n| n.starts_with("word/ink/")).count(), 1, "{names:?}");
     let rels = String::from_utf8(z.read("word/_rels/document.xml.rels", 16 << 20).unwrap().unwrap()).unwrap();
     assert_eq!(rels.matches("/customXml\"").count(), 1, "one ink relationship: {rels}");
-    let back = wordcraft_docx::read(&bytes).unwrap();
+    let back = turaword_docx::read(&bytes).unwrap();
     assert_eq!(ink_members(&back), 1);
 }
 
 /// Review: only Word's ink pins a group; a group of charts or diagrams ungroups as before.
 #[test]
 fn only_ink_members_pin_a_group() {
-    let s = Session::new(wordcraft_docx::read(&group_with_word_ink()).unwrap());
+    let s = Session::new(turaword_docx::read(&group_with_word_ink()).unwrap());
     let pos = Pos::body(0, 0);
     let mut s = s;
-    s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + wordcraft_doc::para::OBJ.len_utf8(), ..pos } };
+    s.sel = Selection { anchor: pos.clone(), focus: Pos { off: pos.off + turaword_doc::para::OBJ.len_utf8(), ..pos } };
     let Some((_, mut group)) = selected(&s) else { panic!("no group") };
     assert!(holds_ink(&group));
     let InlineObject::Group { children, .. } = &mut group else { panic!("not a group") };
@@ -1803,7 +1803,7 @@ fn only_ink_members_pin_a_group() {
 /// erasing stroke color, set dash and cap, and acts on a text box while typing inside it.
 #[test]
 fn shape_outline_and_fill_on_text_box() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.textBox", &json!({"text": "A text box with a frame"})).unwrap();
     // While typing inside the text box:
     // 1. shape.outline with {"color": null} removes the frame (stroke is None).
@@ -1819,8 +1819,8 @@ fn shape_outline_and_fill_on_text_box() {
     let InlineObject::Shape { stroke, stroke_width, extra, .. } = o else { panic!("{o:?}") };
     assert_eq!(*stroke, Some(Rgb(0x15, 0x60, 0x82)));
     assert_eq!(*stroke_width, 1.5);
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::Dash);
-    assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Round);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::Dash);
+    assert_eq!(extra.cap, turaword_doc::connector::LineCap::Round);
 
     // 3. Changing only the width preserves the stroke color:
     s.run("shape.outline", &json!({"width": 3.0})).unwrap();
@@ -1873,7 +1873,7 @@ fn shape_outline_and_fill_on_text_box() {
     s.run("arrange.moveWithText", &json!({"value": false})).unwrap();
     let o = s.doc.para_at(&pos).unwrap().object_at(pos.off).unwrap();
     let (_, _, float) = o.frame().unwrap();
-    assert_eq!(float.v_rel, wordcraft_doc::para::Anchor::Page, "moveWithText targets active floating text box");
+    assert_eq!(float.v_rel, turaword_doc::para::Anchor::Page, "moveWithText targets active floating text box");
 
     // 8. When a picture is selected, shape.fill, shape.effects, and shape.outline do not target the text box:
     let data = super::super::insert::base64_encode(&png(10, 10));
@@ -1891,7 +1891,7 @@ fn shape_outline_and_fill_on_text_box() {
 /// dimensions when invoked from a typing caret inside it, matching explicit object selection.
 #[test]
 fn arrange_align_and_position_on_active_text_box() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.textBox", &json!({"text": "Sized text box"})).unwrap();
     let caret_sel = s.sel.clone();
     let (pos, _) = text_box_target(&s).unwrap();
@@ -1937,7 +1937,7 @@ fn arrange_align_and_position_on_active_text_box() {
 /// canvas-owned placement commands disabled, and keeps commands disabled inside a regular group.
 #[test]
 fn typing_in_canvas_text_box_formats_member_not_canvas() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.canvas", &json!({"width": 400, "height": 300, "fill": "FFF2CC", "outline": "1F4E79"})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle", "width": 100, "height": 40})).unwrap();
     s.run("select.objects", &json!({"index": 0})).unwrap();
@@ -1964,7 +1964,7 @@ fn typing_in_canvas_text_box_formats_member_not_canvas() {
         panic!("expected canvas: {canvas:?}");
     };
     assert_eq!((*cw, *ch, cf.spin().deg), (400.0, 300.0, 0.0));
-    assert_eq!(style.fill, Rgb::parse("FFF2CC").map(wordcraft_doc::fill::Fill::solid));
+    assert_eq!(style.fill, Rgb::parse("FFF2CC").map(turaword_doc::fill::Fill::solid));
     assert_eq!(style.stroke, Rgb::parse("1F4E79"));
     assert_eq!(style.stroke_width, 0.75);
 
@@ -1977,11 +1977,11 @@ fn typing_in_canvas_text_box_formats_member_not_canvas() {
     };
     assert_eq!(*story, Some(tb_id));
     assert_eq!((*w, *h), (180.0, 90.0));
-    assert_eq!(*fill, Rgb::parse("FF0000").map(wordcraft_doc::fill::Fill::solid));
+    assert_eq!(*fill, Rgb::parse("FF0000").map(turaword_doc::fill::Fill::solid));
     assert_eq!(*stroke, Rgb::parse("00AA00"));
     assert_eq!(*stroke_width, 2.0);
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::Dash);
-    assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Round);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::Dash);
+    assert_eq!(extra.cap, turaword_doc::connector::LineCap::Round);
     assert!(effects.shadow.is_some());
     assert_eq!(float.spin().deg, 15.0);
 
@@ -1996,7 +1996,7 @@ fn typing_in_canvas_text_box_formats_member_not_canvas() {
     }
 
     // Regular group: typing inside a grouped text box leaves shape commands disabled without modifying the group.
-    let mut g = Session::new(wordcraft_doc::Document::new());
+    let mut g = Session::new(turaword_doc::Document::new());
     g.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     g.run("arrange.wrap", &json!({"wrap": "square"})).unwrap();
     g.sel = Selection::caret(g.doc.end_of(StoryRef::Body));
@@ -2023,7 +2023,7 @@ fn typing_in_canvas_text_box_formats_member_not_canvas() {
 /// instead of silently falling back to Solid / Flat.
 #[test]
 fn shape_outline_rejects_unknown_dash_and_cap() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     s.run("shape.outline", &json!({"color": "156082", "width": 2.0, "dash": "dash", "cap": "rnd"})).unwrap();
 
@@ -2037,14 +2037,14 @@ fn shape_outline_rejects_unknown_dash_and_cap() {
     let InlineObject::Shape { stroke, stroke_width, extra, .. } = o else { panic!("{o:?}") };
     assert_eq!(stroke, Rgb::parse("156082"));
     assert_eq!(stroke_width, 2.0);
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::Dash);
-    assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Round);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::Dash);
+    assert_eq!(extra.cap, turaword_doc::connector::LineCap::Round);
 }
 
 /// Issue #5896: with multiple shapes selected, Line and Layout commands update every selected target.
 #[test]
 fn multi_shape_selection_updates_outline_and_layout_on_all() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let id0 = s.run("insert.textBox", &json!({"text": "First", "width": 120.0, "height": 60.0})).unwrap()["story"].as_u64().unwrap() as u32;
     s.run("arrange.wrap", &json!({"wrap": "square"})).unwrap();
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Body));
@@ -2068,8 +2068,8 @@ fn multi_shape_selection_updates_outline_and_layout_on_all() {
         assert_eq!((*w, *h), (160.0, expected_h), "box {idx} kept its own height");
         assert_eq!(*stroke, Rgb::parse("156082"), "box {idx} stroke");
         assert_eq!(*stroke_width, 2.5, "box {idx} stroke width");
-        assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::LongDash, "box {idx} dash");
-        assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Square, "box {idx} cap");
+        assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::LongDash, "box {idx} dash");
+        assert_eq!(extra.cap, turaword_doc::connector::LineCap::Square, "box {idx} cap");
         assert_eq!(float.spin().deg, 30.0, "box {idx} rotation");
     }
     for id in [id0, id1] {
@@ -2088,7 +2088,7 @@ fn multi_shape_selection_updates_outline_and_layout_on_all() {
 /// Issue #5896: "No line", dash preset, and line cap set via `shape.outline` survive a DOCX save/open round trip.
 #[test]
 fn shape_outline_no_line_dash_and_cap_round_trip_docx() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.textBox", &json!({"text": "Borderless"})).unwrap();
     s.run("shape.outline", &json!({"color": null})).unwrap();
 
@@ -2101,7 +2101,7 @@ fn shape_outline_no_line_dash_and_cap_round_trip_docx() {
     s.run("shape.outline", &json!({"color": "C00000", "width": 1.5, "dash": "sysDot", "cap": "sq"})).unwrap();
 
     let bytes = crate::io::save_bytes("out.docx", &s.doc).unwrap();
-    let mut s2 = Session::new(wordcraft_doc::Document::new());
+    let mut s2 = Session::new(turaword_doc::Document::new());
     s2.run("file.open", &json!({"path": "out.docx", "data": crate::cmd::insert::base64_encode(&bytes)})).unwrap();
 
     let objs = all_objects(&s2);
@@ -2113,14 +2113,14 @@ fn shape_outline_no_line_dash_and_cap_round_trip_docx() {
     let InlineObject::Shape { stroke, stroke_width, extra, .. } = &objs[1].1 else { panic!("{:?}", objs[1]) };
     assert_eq!(*stroke, Rgb::parse("156082"));
     assert!((*stroke_width - 2.25).abs() < 0.05, "width {stroke_width}");
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::DashDot);
-    assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Round);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::DashDot);
+    assert_eq!(extra.cap, turaword_doc::connector::LineCap::Round);
 
     let InlineObject::Shape { stroke, stroke_width, extra, .. } = &objs[2].1 else { panic!("{:?}", objs[2]) };
     assert_eq!(*stroke, Rgb::parse("C00000"));
     assert!((*stroke_width - 1.5).abs() < 0.05, "width {stroke_width}");
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::SystemDot);
-    assert_eq!(extra.cap, wordcraft_doc::connector::LineCap::Square);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::SystemDot);
+    assert_eq!(extra.cap, turaword_doc::connector::LineCap::Square);
 }
 
 /// Issue #5896: mixed multi-selections enable `shape.fill`, `shape.outline`, `shape.effects`,
@@ -2128,7 +2128,7 @@ fn shape_outline_no_line_dash_and_cap_round_trip_docx() {
 #[test]
 fn mixed_object_multi_selection_enables_shape_and_text_box_commands() {
     // Picture selected first + rectangle added via select.addObject.
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(12, 12));
     s.run("insert.picture", &json!({"data": data, "width": 60})).unwrap();
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Body));
@@ -2145,13 +2145,13 @@ fn mixed_object_multi_selection_enables_shape_and_text_box_commands() {
     let objs = all_objects(&s);
     assert!(matches!(&objs[0].1, InlineObject::Image { .. }));
     let InlineObject::Shape { fill, stroke, effects, extra, .. } = &objs[1].1 else { panic!("{:?}", objs[1]) };
-    assert_eq!(*fill, Rgb::parse("00AA00").map(wordcraft_doc::fill::Fill::solid));
+    assert_eq!(*fill, Rgb::parse("00AA00").map(turaword_doc::fill::Fill::solid));
     assert_eq!(*stroke, Rgb::parse("FF0000"));
-    assert_eq!(extra.dash, wordcraft_doc::line_dash::LineDash::Dash);
+    assert_eq!(extra.dash, turaword_doc::line_dash::LineDash::Dash);
     assert!(effects.shadow.is_some());
 
     // Plain shape selected first + text box added via select.addObject.
-    let mut s2 = Session::new(wordcraft_doc::Document::new());
+    let mut s2 = Session::new(turaword_doc::Document::new());
     s2.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     s2.sel = Selection::caret(s2.doc.end_of(StoryRef::Body));
     let tb_id = s2.run("insert.textBox", &json!({"text": "Mixed box"})).unwrap()["story"].as_u64().unwrap() as u32;
@@ -2169,7 +2169,7 @@ fn mixed_object_multi_selection_enables_shape_and_text_box_commands() {
 /// a later section use that anchor section's margins rather than section 0's.
 #[test]
 fn arrange_align_and_position_use_text_box_anchor_section() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("layout.break", &json!({"kind": "nextPage"})).unwrap();
     s.run("layout.margins", &json!({"left": 144.0, "right": 144.0})).unwrap();
     let sect1_tw = crate::cmd::page::sect(&s).text_width();
@@ -2192,7 +2192,7 @@ fn arrange_align_and_position_use_text_box_anchor_section() {
 /// movable shape is added via `select.addObject`.
 #[test]
 fn chart_primary_with_added_shape_allows_rotation() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.chart", &json!({"type": "column"})).unwrap();
     s.sel = Selection::caret(s.doc.end_of(StoryRef::Body));
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
@@ -2212,7 +2212,7 @@ fn chart_primary_with_added_shape_allows_rotation() {
 /// Picture + Chart + Shape selection, while generic `picture.size` keeps resizing all targets.
 #[test]
 fn shape_size_and_rotation_only_affect_shapes_in_mixed_selection() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let data = super::super::insert::base64_encode(&png(12, 12));
     s.run("insert.picture", &json!({"data": data})).unwrap();
     s.run("picture.size", &json!({"width": 60.0, "height": 40.0, "lockAspect": false})).unwrap();
@@ -2252,7 +2252,7 @@ fn shape_size_and_rotation_only_affect_shapes_in_mixed_selection() {
 /// shape starts wrapping to be placed.
 #[test]
 fn more_layout_options_place_the_shape_from_the_page() {
-    let mut s = Session::new(wordcraft_doc::Document::from_text("Some text to wrap around the shape."));
+    let mut s = Session::new(turaword_doc::Document::from_text("Some text to wrap around the shape."));
     s.run("caret.docStart", &json!({})).unwrap();
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     s.run("arrange.wrap", &json!({"wrap": "inline"})).unwrap();
@@ -2281,7 +2281,7 @@ fn selection_pane_hides_and_shows_floating_shapes() {
         let list = s.run("arrange.selectionPane", &json!({})).unwrap();
         list.as_array().unwrap().iter().map(|o| o["hidden"].as_bool().unwrap()).collect()
     };
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     for kind in ["rectangle", "ellipse"] {
         s.run("insert.shape", &json!({"kind": kind})).unwrap();
         s.run("arrange.wrap", &json!({"wrap": "inFrontOfText"})).unwrap();
@@ -2305,7 +2305,7 @@ fn selection_pane_renames_an_object() {
         let list = s.run("arrange.selectionPane", &json!({})).unwrap();
         list.as_array().unwrap().iter().map(|o| o["name"].as_str().unwrap().to_owned()).collect()
     };
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
     s.run("insert.shape", &json!({"kind": "ellipse"})).unwrap();
     let before = names(&mut s);
@@ -2325,7 +2325,7 @@ fn selection_pane_renames_an_object() {
 /// Grid Settings changes the document's grid spacing, refuses a step out of range and undoes.
 #[test]
 fn grid_settings_change_the_spacing_and_undo() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     let before = (s.doc.settings.grid_h, s.doc.settings.grid_v);
     s.run("arrange.gridSettings", &json!({"horizontal": 18, "vertical": 4.5})).unwrap();
     assert!(s.doc.settings.grid_h > before.0 && s.doc.settings.grid_v < before.1);
@@ -2339,7 +2339,7 @@ fn grid_settings_change_the_spacing_and_undo() {
 /// alone, and going back to the margins drops it; the shown-line intervals take 0 (none) but not more than the cap.
 #[test]
 fn grid_settings_move_the_origin_and_space_the_shown_lines() {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     assert!(s.doc.settings.grid_origin.is_none(), "the margins by default");
     s.run("arrange.gridSettings", &json!({"useMargins": false})).unwrap();
     let corner = s.doc.settings.grid_origin.expect("an origin");
@@ -2358,22 +2358,22 @@ fn grid_settings_move_the_origin_and_space_the_shown_lines() {
     assert!(s.doc.settings.grid_every[1] > 1);
     assert!(s.run("arrange.gridSettings", &json!({"verticalEvery": 1000})).is_err());
     s.run("edit.undo", &json!({})).unwrap();
-    assert_eq!(s.doc.settings.grid_every, wordcraft_doc::Settings::default().grid_every);
+    assert_eq!(s.doc.settings.grid_every, turaword_doc::Settings::default().grid_every);
 }
 
 /// Two overlapping shapes, page-placed in front of the text, one per paragraph (the second's on top).
 fn overlapping_shapes() -> Session {
     let shape = |x: f32| InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 100.0,
         h: 100.0,
         fill: None,
         stroke: None,
         stroke_width: 1.0,
-        float: wordcraft_doc::para::Float {
+        float: turaword_doc::para::Float {
             wrap: Wrap::InFrontOfText,
-            h_rel: wordcraft_doc::para::Anchor::Page,
-            v_rel: wordcraft_doc::para::Anchor::Page,
+            h_rel: turaword_doc::para::Anchor::Page,
+            v_rel: turaword_doc::para::Anchor::Page,
             x,
             y: 400.0,
             ..Default::default()
@@ -2383,8 +2383,8 @@ fn overlapping_shapes() -> Session {
         effects: Default::default(),
         extra: Default::default(),
     };
-    let mut doc = wordcraft_doc::Document::from_text("One");
-    doc.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Two", Default::default())));
+    let mut doc = turaword_doc::Document::from_text("One");
+    doc.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("Two", Default::default())));
     doc.insert_object(&Pos::body(0, 3), shape(100.0), &Default::default()).unwrap();
     doc.insert_object(&Pos::body(1, 3), shape(150.0), &Default::default()).unwrap();
     Session::new(doc)
@@ -2416,7 +2416,7 @@ fn bring_forward_puts_the_lower_shape_on_top_and_it_is_saved() {
     assert_eq!(pane_rows(&mut s), [0, 1], "and listed first");
     // Already on top: nothing to move past.
     assert_eq!(s.run("arrange.bringForward", &json!({})).unwrap()["moved"], json!(false));
-    let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+    let back = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
     let mut t = Session::new(back);
     assert_eq!(grabbed(&mut t), 0, "the order is saved");
     assert_eq!(pane_rows(&mut t), [0, 1]);
@@ -2452,16 +2452,16 @@ fn front_back_and_layer_commands_restack() {
 /// first paragraph's on top (order 20 over 10). Returns the session and the two stories' second shapes.
 fn overlapping_in_containers() -> (Session, Pos, Pos) {
     let shape = |x: f32, y: f32, z: u32| InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 100.0,
         h: 100.0,
         fill: None,
         stroke: None,
         stroke_width: 1.0,
-        float: wordcraft_doc::para::Float {
+        float: turaword_doc::para::Float {
             wrap: Wrap::InFrontOfText,
-            h_rel: wordcraft_doc::para::Anchor::Page,
-            v_rel: wordcraft_doc::para::Anchor::Page,
+            h_rel: turaword_doc::para::Anchor::Page,
+            v_rel: turaword_doc::para::Anchor::Page,
             x,
             y,
             z,
@@ -2473,26 +2473,26 @@ fn overlapping_in_containers() -> (Session, Pos, Pos) {
         extra: Default::default(),
     };
     let paras = |y: f32| {
-        let mut one = wordcraft_doc::Paragraph::with_text("One", Default::default());
+        let mut one = turaword_doc::Paragraph::with_text("One", Default::default());
         one.insert_object(3, shape(100.0, y, 20), &Default::default()).unwrap();
-        let mut two = wordcraft_doc::Paragraph::with_text("Two", Default::default());
+        let mut two = turaword_doc::Paragraph::with_text("Two", Default::default());
         two.insert_object(3, shape(150.0, y, 10), &Default::default()).unwrap();
-        vec![wordcraft_doc::para_block(one), wordcraft_doc::para_block(two)]
+        vec![turaword_doc::para_block(one), turaword_doc::para_block(two)]
     };
-    let mut doc = wordcraft_doc::Document::from_text("Body");
-    let id = doc.add_part(wordcraft_doc::PartKind::Header, paras(20.0));
+    let mut doc = turaword_doc::Document::from_text("Body");
+    let id = doc.add_part(turaword_doc::PartKind::Header, paras(20.0));
     doc.last_section.headers.default = Some(id);
-    let mut t = wordcraft_doc::Table::new(1, 1, 468.0);
+    let mut t = turaword_doc::Table::new(1, 1, 468.0);
     t.rows[0].cells[0].blocks = paras(400.0);
-    doc.insert_block(StoryRef::Body, &wordcraft_doc::Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
-    let header = Pos { story: StoryRef::Part(id), path: wordcraft_doc::Path::top(1), off: 3 };
-    let cell = Pos { story: StoryRef::Body, path: wordcraft_doc::Path(vec![1, 0, 0, 1]), off: 3 };
+    doc.insert_block(StoryRef::Body, &turaword_doc::Path::top(1), turaword_doc::Block::Table(t)).unwrap();
+    let header = Pos { story: StoryRef::Part(id), path: turaword_doc::Path::top(1), off: 3 };
+    let cell = Pos { story: StoryRef::Body, path: turaword_doc::Path(vec![1, 0, 0, 1]), off: 3 };
     (Session::new(doc), header, cell)
 }
 
 /// Whether the first paragraph's shape (the one further left) is drawn last of the two in `items`, so on top.
-fn first_on_top(items: &[wordcraft_layout::Placed]) -> bool {
-    let xs: Vec<f32> = items.iter().filter_map(|i| if let wordcraft_layout::Placed::Shape { rect, .. } = i { Some(rect.x) } else { None }).collect();
+fn first_on_top(items: &[turaword_layout::Placed]) -> bool {
+    let xs: Vec<f32> = items.iter().filter_map(|i| if let turaword_layout::Placed::Shape { rect, .. } = i { Some(rect.x) } else { None }).collect();
     assert_eq!(xs.len(), 2, "two shapes drawn: {xs:?}");
     xs[1] < xs[0]
 }
@@ -2523,16 +2523,16 @@ fn restacking_works_in_headers_and_table_cells() {
 #[test]
 fn bring_forward_steps_among_the_objects_of_its_page() {
     let shape = |z: u32| InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 50.0,
         h: 50.0,
         fill: None,
         stroke: None,
         stroke_width: 1.0,
-        float: wordcraft_doc::para::Float {
+        float: turaword_doc::para::Float {
             wrap: Wrap::InFrontOfText,
-            h_rel: wordcraft_doc::para::Anchor::Column,
-            v_rel: wordcraft_doc::para::Anchor::Paragraph,
+            h_rel: turaword_doc::para::Anchor::Column,
+            v_rel: turaword_doc::para::Anchor::Paragraph,
             z,
             ..Default::default()
         },
@@ -2541,11 +2541,11 @@ fn bring_forward_steps_among_the_objects_of_its_page() {
         effects: Default::default(),
         extra: Default::default(),
     };
-    let mut doc = wordcraft_doc::Document::from_text("One");
-    doc.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Two", Default::default())));
-    let mut broken = wordcraft_doc::Paragraph::with_text("Three", Default::default());
+    let mut doc = turaword_doc::Document::from_text("One");
+    doc.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("Two", Default::default())));
+    let mut broken = turaword_doc::Paragraph::with_text("Three", Default::default());
     broken.props.page_break_before = Some(true);
-    doc.body.push(wordcraft_doc::para_block(broken));
+    doc.body.push(turaword_doc::para_block(broken));
     // Page 1: orders 1 and 3; page 2: order 2.
     doc.insert_object(&Pos::body(0, 3), shape(1), &Default::default()).unwrap();
     doc.insert_object(&Pos::body(1, 3), shape(3), &Default::default()).unwrap();
@@ -2556,7 +2556,7 @@ fn bring_forward_steps_among_the_objects_of_its_page() {
     let r = s.run("arrange.bringForward", &json!({})).unwrap();
     assert_eq!(r["moved"], json!(true));
     let z = |s: &Session, p: usize, off: usize| {
-        s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(p)).and_then(|p| p.object_at(off)).and_then(|o| o.frame()).map(|(_, _, f)| f.z)
+        s.doc.para(StoryRef::Body, &turaword_doc::Path::top(p)).and_then(|p| p.object_at(off)).and_then(|o| o.frame()).map(|(_, _, f)| f.z)
     };
     assert!(z(&s, 0, 3) > z(&s, 1, 3), "past the other object of its page");
     assert!(z(&s, 0, 3) > z(&s, 2, 5), "and so past the one between them on page 2 too");

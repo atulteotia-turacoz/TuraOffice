@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use wordcraft_doc::edit::Fragment;
-use wordcraft_doc::props::CharProps;
-use wordcraft_doc::{Document, PartKind, Path, Pos, StoryRef};
-use wordcraft_layout::{DocLayout, LayoutCache, LayoutOptions, ViewMode};
+use turaword_doc::edit::Fragment;
+use turaword_doc::props::CharProps;
+use turaword_doc::{Document, PartKind, Path, Pos, StoryRef};
+use turaword_layout::{DocLayout, LayoutCache, LayoutOptions, ViewMode};
 
 use crate::{CmdError, ImeEditOutcome, Registry};
 
@@ -68,14 +68,14 @@ pub struct Session {
     /// there) it is dropped (see [`Self::waiting`]). `None` for formatting picked at the caret.
     pub(crate) pending_at: Option<Pos>,
     /// Last highlighter choice for the shortcut; palette state, outside document undo.
-    pub(crate) last_highlight: wordcraft_doc::props::Highlight,
+    pub(crate) last_highlight: turaword_doc::props::Highlight,
     pub path: Option<std::path::PathBuf>,
     /// Name given to a document not saved yet (File › Info › Rename): what Save suggests. A file
     /// name, not document metadata, so it is not part of the document or its undo history.
     pub file_name: Option<String>,
     pub dirty: bool,
     /// Where the custom dictionary is kept on disk, if the host wired one up. Only the desktop
-    /// app does: headless sessions (MCP, `wordcraft-cli run`), tests and the web build leave
+    /// app does: headless sessions (MCP, `turaword-cli run`), tests and the web build leave
     /// `None`, so an agent's words stay in memory and never change the person's dictionary.
     /// Add to Dictionary and File › Options › Proofing save through it (#40).
     pub user_dict_path: Option<std::path::PathBuf>,
@@ -106,11 +106,11 @@ pub struct Session {
     /// Initials for comments (File › Options › General); empty = the name's initials.
     pub initials: String,
     /// Format painter: copied formatting waiting to be applied (and whether it stays on).
-    pub painter: Option<(CharProps, wordcraft_doc::props::ParaProps, bool)>,
+    pub painter: Option<(CharProps, turaword_doc::props::ParaProps, bool)>,
     /// Formatting picked up by Copy Formatting (Mod+Shift+C): Paste Formatting applies it as often
     /// as asked, as in Word, until the next Copy Formatting. A Format Painter pick is stored here
     /// as well.
-    pub copied_format: Option<(CharProps, wordcraft_doc::props::ParaProps)>,
+    pub copied_format: Option<(CharProps, turaword_doc::props::ParaProps)>,
     /// Last message for the status bar / agents.
     pub status: String,
     /// Headers/footers `insert.createHeader`/`insert.createFooter` made for a page that had none
@@ -226,7 +226,7 @@ pub struct Session {
     /// measurement unit and the decimal separator. The front end sets it from the platform (the
     /// browser's locale on the web); headless sessions keep `en-US`. A region the user chose
     /// ([`Prefs::region`]) wins: read it with [`Session::region`].
-    pub system_region: wordcraft_geom::Region,
+    pub system_region: turaword_geom::Region,
     /// Custom keyboard shortcuts (`tools.customizeKeyboard`) over the registry's keys; the front
     /// end saves them too. Read with [`Session::keymap`].
     keymap: craft_keymap::Overrides,

@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-fonts"
+name = "turaword-fonts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

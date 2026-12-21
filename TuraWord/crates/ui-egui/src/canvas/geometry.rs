@@ -14,7 +14,7 @@ pub(super) fn floating_comments(app: &WordApp) -> bool {
 /// The comment shown when only the selected one is: the clicked balloon, else the comment whose
 /// range holds the caret.
 pub(super) fn shown_comment(app: &WordApp) -> Option<u32> {
-    app.canvas.selected_balloon().or_else(|| wordcraft_engine::cmd::review::comment_range_at_caret(&app.session))
+    app.canvas.selected_balloon().or_else(|| turaword_engine::cmd::review::comment_range_at_caret(&app.session))
 }
 
 /// Width of the markup area beside each page for comment and revision balloons (points), or 0.
@@ -30,7 +30,7 @@ pub fn markup_width(app: &WordApp) -> f32 {
     let [has_formats, has_moves, has_deletions] = match app.canvas.markup_facts.get() {
         Some((rev, facts)) if rev == (s.document_id(), s.rev()) => facts,
         _ => {
-            use wordcraft_engine::cmd::{moves, review};
+            use turaword_engine::cmd::{moves, review};
             let facts = [review::has_format_changes(&s.doc), moves::has_moves(&s.doc), review::has_deletions(&s.doc)];
             app.canvas.markup_facts.set(Some(((s.document_id(), s.rev()), facts)));
             facts
@@ -48,7 +48,7 @@ pub fn markup_width(app: &WordApp) -> f32 {
 /// Page Width jumped to 110% (issue #67). `zoom` is the page view's shown zoom (1.0 = 100%).
 pub fn sync_fit_zoom(app: &mut WordApp, zoom: f64) {
     let v = &mut app.session.view;
-    if v.fit.is_empty() || v.read_mode || v.mode != wordcraft_layout::ViewMode::Print || !zoom.is_finite() {
+    if v.fit.is_empty() || v.read_mode || v.mode != turaword_layout::ViewMode::Print || !zoom.is_finite() {
         return;
     }
     v.zoom = zoom.clamp(0.1, 5.0) as f32;

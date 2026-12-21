@@ -64,7 +64,7 @@ fn run_actions(app: &mut WordApp, actions: Vec<StartAction>) {
 /// Home: a greeting, Blank plus a short row of templates with a link to New, then Recent.
 pub(super) fn home(ui: &mut Ui, app: &mut WordApp) {
     let ctx = ui.ctx().clone();
-    let hour = wordcraft_engine::cmd::local_now().3.0;
+    let hour = turaword_engine::cmd::local_now().3.0;
     let greeting = if hour < 12 {
         "Good morning"
     } else if hour < 18 {

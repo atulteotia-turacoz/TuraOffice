@@ -1,8 +1,8 @@
 //! Add-ins: tools other people make that TuraWord hands work to (translation, a grammar
 //! checker, a picture library, handwriting recognition, speech recognition, extra commands). See `docs/addins.md`.
 //!
-//! The engine only knows the [`AddinHost`] trait. The desktop app and `wordcraft-cli` install the
-//! native host from the `wordcraft-addins` crate, which reads the add-ins folder and talks to each
+//! The engine only knows the [`AddinHost`] trait. The desktop app and `turaword-cli` install the
+//! native host from the `turaword-addins` crate, which reads the add-ins folder and talks to each
 //! add-in over JSON lines (a local program) or HTTPS (an endpoint). Without a host (the web
 //! build, tests that don't set one) every add-in command says add-ins aren't available.
 //!
@@ -81,7 +81,7 @@ pub struct StoreEntry {
     pub download: String,
 }
 
-/// Finds, installs and calls add-ins. The native one is `wordcraft_addins::Host`.
+/// Finds, installs and calls add-ins. The native one is `turaword_addins::Host`.
 pub trait AddinHost: Send + Sync {
     /// The add-ins installed now.
     fn list(&self) -> Vec<AddinInfo>;

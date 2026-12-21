@@ -8,7 +8,7 @@ mod remote;
 pub use remote::Remote;
 
 /// Something that answers control-channel methods (`engine.execute`, `document.inspect`,
-/// `ui.pointer`, `ui.render`, …). See `wordcraft_ui_egui::control` for the full list.
+/// `ui.pointer`, `ui.render`, …). See `turaword_ui_egui::control` for the full list.
 pub trait Backend {
     /// Call one method. `Ok` carries the `result`, `Err` the error message.
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String>;

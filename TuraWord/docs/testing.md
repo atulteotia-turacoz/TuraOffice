@@ -8,7 +8,7 @@ or the optional `CRAFT_FONTS_DIR` input. No download or extra font checkout is r
 Layout entry points (`layout`, `layout_para`, `layout_equation` and
 `display::mark_text_width`) initialize the process-wide font database once in unit-test builds,
 including when a single test is run by name. Tests that resolve fonts before calling a layout
-entry point must first call `crate::test_fonts();`. The `wordcraft-fonts/test-support`
+entry point must first call `crate::test_fonts();`. The `turaword-fonts/test-support`
 development feature exposes the initializer; enabling the feature alone has no effect.
 Initialization fails if an application database already exists, rather than replacing a database
 whose faces may be in the shaping or math caches. Other test binaries and application builds
@@ -25,6 +25,6 @@ The fixed set does not cover every script or include an OpenType math font. Test
 existing unavailable-script guard still take that guard. Additional script or math font fixtures
 belong in craft-fonts, with a reproducible test input before enabling them here.
 
-Run the suite with `cargo test -p wordcraft-layout`. The isolated font initialization regression
-runs with `cargo test -p wordcraft-fonts --features test-support --test fixed_test_fonts`.
+Run the suite with `cargo test -p turaword-layout`. The isolated font initialization regression
+runs with `cargo test -p turaword-fonts --features test-support --test fixed_test_fonts`.
 `cargo xtask ci` also runs it through the layout crate's development dependency.

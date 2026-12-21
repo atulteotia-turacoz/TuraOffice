@@ -39,7 +39,7 @@ let breaks = hyphen_points_in("hyphenation", &Limits::default(), ProofLang::En);
 ```
 
 Hunspell dictionaries are not bundled; they are read from, in order: the folder given to
-`set_dictionaries_folder`, `WORDCRAFT_DICTIONARIES`, WordCraft's own folder under the user's
+`set_dictionaries_folder`, `TURAWORD_DICTIONARIES` (formerly `WORDCRAFT_DICTIONARIES`), TuraWord's own folder under the user's
 application data (`%LOCALAPPDATA%\WordCraft\dictionaries` and `%APPDATA%\WordCraft\dictionaries`,
 `~/Library/Application Support/WordCraft/dictionaries`, `$XDG_DATA_HOME/wordcraft/dictionaries`),
 then the usual Hunspell and LibreOffice locations. None on the web.
@@ -157,7 +157,7 @@ that leaves the pack (`..`, an absolute path, a drive, a backslash). Folders sta
 English spelling uses the first of these that is there; `english_source(lang)` says which.
 
 1. **Dictionaries folder:** the English's own `.aff`/`.dic` pair (`en_US`, `en_GB` or `en_CA`)
-   that the user put in the folder set with `set_dictionaries_folder`, in `WORDCRAFT_DICTIONARIES`
+   that the user put in the folder set with `set_dictionaries_folder`, in `TURAWORD_DICTIONARIES` (or the former `WORDCRAFT_DICTIONARIES`)
    or in WordCraft's own `dictionaries` folder. The user's choice comes first.
 2. **Installed English pack:** reserved for Language packs (craft-libs#485, CP4.2).
 3. **Embedded SCOWL:** the English's own SCOWL `rel-2026.02.25` Hunspell dictionary from
@@ -244,7 +244,7 @@ NFC/NFD lookup with original ranges, suggestions and pack hyphenation. The opt-i
 dictionary gate fails when its input is missing; it never silently skips its assertions:
 
 ```sh
-WORDCRAFT_DICTIONARIES=/absolute/isolated/french-dictionary cargo test -p craft-proof --test it -- french_dictionary:: --ignored
+TURAWORD_DICTIONARIES=/absolute/isolated/french-dictionary cargo test -p craft-proof --test it -- french_dictionary:: --ignored
 ```
 
 For a reproducible real-dictionary run, use Dicollecte 7.7 from LibreOffice/dictionaries

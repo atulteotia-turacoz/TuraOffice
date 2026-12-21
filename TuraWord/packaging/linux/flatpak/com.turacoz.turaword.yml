@@ -16,7 +16,7 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: wordcraft
+command: turaword
 finish-args:
   # The shared updater inspects and updates this installation via flatpak-spawn --host.
   - --talk-name=org.freedesktop.Flatpak
@@ -93,20 +93,20 @@ modules:
           - '  esac'
           - 'fi'
           - 'exec "/app/libexec/cups/${0##*/}" "$@"'
-  - name: wordcraft
+  - name: turaword
     buildsystem: simple
     build-options:
       env:
-        CARGO_HOME: /run/build/wordcraft/cargo
+        CARGO_HOME: /run/build/turaword/cargo
         CARGO_NET_OFFLINE: 'true'
         # The interface translations (the copy of craft-i18n in libs/), embedded by build.rs.
-        CRAFT_I18N_DIR: /run/build/wordcraft/libs/craft-i18n
+        CRAFT_I18N_DIR: /run/build/turaword/libs/craft-i18n
         CRAFT_I18N_REQUIRED: '1'
     build-commands:
-      - cargo --offline build --release --locked -p wordcraft -p wordcraft-cli
-      - install -Dm755 target/release/wordcraft /app/bin/wordcraft
-      - install -Dm644 NOTICE /app/share/doc/wordcraft/NOTICE
-      - install -Dm755 target/release/wordcraft-cli /app/bin/wordcraft-cli
+      - cargo --offline build --release --locked -p turaword -p turaword-cli
+      - install -Dm755 target/release/turaword /app/bin/turaword
+      - install -Dm644 NOTICE /app/share/doc/turaword/NOTICE
+      - install -Dm755 target/release/turaword-cli /app/bin/turaword-cli
       - install -Dm644 packaging/linux/com.turacoz.turaword.desktop /app/share/applications/com.turacoz.turaword.desktop
       - install -Dm644 packaging/linux/com.turacoz.turaword.mime.xml /app/share/mime/packages/com.turacoz.turaword.xml
       - mkdir -p /app/share/icons && cp -R assets/app-icon/hicolor /app/share/icons/

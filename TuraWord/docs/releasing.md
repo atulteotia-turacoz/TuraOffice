@@ -1,7 +1,8 @@
 # Releasing TuraWord
 
 TuraWord ships a macOS disk image (`.dmg`) and a Windows installer (`.msi`) with a portable zip.
-`.github/workflows/release.yml` builds and publishes them when a version tag is pushed. Signing is
+`.github/workflows/release.yml` (at the root of the TuraOffice repository) builds and publishes them
+when a `turaword-v<version>` tag is pushed. Signing is
 optional: without certificates the packages still build and install, and people see the warnings
 described at the end of this page.
 
@@ -27,7 +28,7 @@ packaging/macos/package.sh --arch universal   # Apple silicon and Intel in one a
 The output goes to `dist/release/` (set `DIST` to change it):
 
 - `turaword-<version>-macos-<arch>.dmg`: `TuraWord.app` on a drag-to-Applications disk image;
-- `wordcraft-cli-<version>-macos-<arch>.zip`: the command-line tool on its own.
+- `turaword-cli-<version>-macos-<arch>.zip`: the command-line tool on its own.
 
 Without `MACOS_SIGN_IDENTITY` the app is signed ad hoc. `--skip-build` repackages the binaries
 already in `target/`.
@@ -48,7 +49,7 @@ The output goes to `dist\release\`:
 
 - `turaword-<version>-windows-x64.msi`: the installer. It installs for the current user by default
   with no administrator rights, or for everyone on the computer if chosen;
-- `turaword-<version>-windows-x64-portable.zip`: `wordcraft.exe` and `wordcraft-cli.exe`, to run
+- `turaword-<version>-windows-x64-portable.zip`: `turaword.exe` and `turaword-cli.exe`, to run
   without installing.
 
 ## Cut a release
@@ -58,16 +59,18 @@ The output goes to `dist\release\`:
 2. Tag that commit and push the tag:
 
    ```sh
-   git tag v0.21.0 && git push origin v0.21.0
+   git tag turaword-v0.21.0 && git push origin turaword-v0.21.0
    ```
 
-The tag must be `v` followed by exactly the version in `Cargo.toml`; the workflow stops otherwise.
-It then:
+The tag must be `turaword-v` followed by exactly the version in `TuraWord/Cargo.toml`; the workflow
+stops otherwise. (A plain `v…` tag would be ambiguous in a repository that holds several apps.) The
+release is named "TuraWord <version>" and is never marked as the repository's latest release, so
+TuraWord's and the other apps' releases don't displace each other. It then:
 
 | Job | Runner | Produces |
 |---|---|---|
 | `version` | ubuntu | checks the tag against `Cargo.toml` |
-| `macos` | `macos-15` | `turaword-<version>-macos-universal.dmg`, `wordcraft-cli-<version>-macos-universal.zip` |
+| `macos` | `macos-15` | `turaword-<version>-macos-universal.dmg`, `turaword-cli-<version>-macos-universal.zip` |
 | `windows` | `windows-latest` | `turaword-<version>-windows-x64.msi`, `turaword-<version>-windows-x64-portable.zip` |
 | `release` | ubuntu | `SHA256SUMS.txt`; creates the GitHub Release for the tag, or updates it, and uploads everything |
 
@@ -84,6 +87,12 @@ the file named `<app id>-<version>-<os>-<arch>` with the app id `turaword`: on a
 `…-windows-x64.msi` or `…-windows-x64-portable.zip`. It checks each download against
 `SHA256SUMS.txt`. Do not rename these files, and keep `packaging/macos/package.sh`,
 `packaging/windows/package.ps1` and the workflow in step with `UPDATE_APP` if the app id changes.
+
+Not done yet: releases are now made in `atulteotia-turacoz/TuraOffice` with `turaword-v…` tags,
+but `UPDATE_APP` still names `atulteotia-turacoz/turaword`, and craft-update only reads a tag that
+is a plain version or starts with the repository's name (`TuraOffice-v…`). Until craft-update
+also accepts the app id as the tag prefix and `UPDATE_APP` names the new repository, the in-app
+updater does not see the new releases.
 
 An update is offered whenever a newer release has a matching file. Installing it inside the app
 also needs signed builds: on Windows the updater only installs over a copy with a valid

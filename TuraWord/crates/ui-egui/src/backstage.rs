@@ -82,7 +82,7 @@ pub(crate) fn scope() -> craft::ui::runtime::commands::CommandScope {
 }
 
 /// A personal template: what the gallery needs of a listing entry.
-type PersonalTemplate = wordcraft_engine::cmd::user_templates::PersonalTemplate;
+type PersonalTemplate = turaword_engine::cmd::user_templates::PersonalTemplate;
 
 /// The templates folder setting and the listing File › New shows for it.
 #[derive(Clone)]
@@ -325,7 +325,7 @@ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: 
             );
         })
         .show(ui, |ui, _| {
-            let _ = inspect::record(ui, egui::Id::unique("wordcraft-backstage-pages"), |ui| {
+            let _ = inspect::record(ui, egui::Id::unique("turaword-backstage-pages"), |ui| {
                 // The rows are the side menu place's: production's 38 pt rows of 14 pt names.
                 with_env(
                     ui,

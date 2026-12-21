@@ -9,14 +9,14 @@ use craft::ui::sections::{DialogRole, FooterButton, Section};
 use craft::ui::text::{NumberField, TextField};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_engine::cmd::mailings::{ENVELOPE_SIZES, LABEL_PRODUCTS};
-use wordcraft_geom::Region;
+use turaword_engine::cmd::mailings::{ENVELOPE_SIZES, LABEL_PRODUCTS};
+use turaword_geom::Region;
 
 use crate::WordApp;
 use crate::dialogs::host::{Asks, WordForm, labelled, open_form};
 
 /// A length field in the interface unit for a length kept in points; `None` while it is left empty (the default).
-fn length_field(ui: &mut egui::Ui, label: &'static str, pt: &mut Option<f32>, unit: wordcraft_geom::Unit, max_pt: f32, enabled: bool) {
+fn length_field(ui: &mut egui::Ui, label: &'static str, pt: &mut Option<f32>, unit: turaword_geom::Unit, max_pt: f32, enabled: bool) {
     let per = unit.pt_per_unit();
     let shown = pt.map(|v| f64::from(v / per));
     let out = labelled(ui, label, |name, ui| {
@@ -55,7 +55,7 @@ impl AddressOptions {
         v
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, unit: wordcraft_geom::Unit, enabled: bool) {
+    fn show(&mut self, ui: &mut egui::Ui, unit: turaword_geom::Unit, enabled: bool) {
         labelled(ui, tl!("Font:"), |name, ui| TextField::new(name, Bind::bound(&mut self.font)).enabled(enabled).show(ui));
         let mut size = self.size.map(f64::from);
         if let Some(Some(v)) = labelled(ui, tl!("Size:"), |name, ui| {
@@ -86,7 +86,7 @@ pub struct EnvelopeForm {
     pub delivery_options: AddressOptions,
     pub return_options: AddressOptions,
     /// Printing Options: how the envelope goes into the printer, as the document last kept it (or the first method).
-    pub feed: wordcraft_doc::EnvelopeFeed,
+    pub feed: turaword_doc::EnvelopeFeed,
     /// The document kept a feed when the dialog opened: it is sent back even unchanged.
     #[serde(skip)]
     pub had_feed: bool,
@@ -95,7 +95,7 @@ pub struct EnvelopeForm {
     pub region: Region,
     /// The interface's length unit, for the options' places.
     #[serde(skip)]
-    pub unit: wordcraft_geom::Unit,
+    pub unit: turaword_geom::Unit,
 }
 
 impl EnvelopeForm {
@@ -130,7 +130,7 @@ impl EnvelopeForm {
             "returnFormat": self.return_options.params(),
         });
         // A feed the document never had and nobody chose stays unset.
-        if self.had_feed || self.feed != wordcraft_doc::EnvelopeFeed::default() {
+        if self.had_feed || self.feed != turaword_doc::EnvelopeFeed::default() {
             v["feed"] = json!({"method": self.feed.method.name(), "faceDown": self.feed.face_down, "clockwise": self.feed.clockwise});
         }
         v
@@ -185,8 +185,8 @@ impl WordForm for EnvelopeForm {
 /// Envelope Options › Printing Options: where the envelope goes into the tray, which side up, and which way it is
 /// turned. Kept with the document; printing applies the turn and the place on the paper but not the side up, which the
 /// section says.
-fn feed_options(ui: &mut egui::Ui, feed: &mut wordcraft_doc::EnvelopeFeed) {
-    use wordcraft_doc::FeedMethod;
+fn feed_options(ui: &mut egui::Ui, feed: &mut turaword_doc::EnvelopeFeed) {
+    use turaword_doc::FeedMethod;
     let mut method = FeedMethod::ALL.iter().position(|m| *m == feed.method).unwrap_or(0);
     RadioGroup::new(tl!("Feed method"), Bind::bound(&mut method)).show(ui, |ui, _| {
         for (i, label) in [
@@ -263,7 +263,7 @@ pub struct LabelsForm {
     pub custom: CustomLabel,
     /// The interface's length unit, for the custom measurements.
     #[serde(skip)]
-    pub unit: wordcraft_geom::Unit,
+    pub unit: turaword_geom::Unit,
     /// The document's region, whose decimal separator words the product labels.
     #[serde(skip)]
     pub region: Region,
@@ -361,7 +361,7 @@ impl CustomLabel {
             && self.top.unwrap_or(0.0) + vp * (self.rows.max(1) - 1) as f32 + h <= ph + 0.5
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, unit: wordcraft_geom::Unit) {
+    fn show(&mut self, ui: &mut egui::Ui, unit: turaword_geom::Unit) {
         let mut paper = u8::from(self.a4);
         RadioGroup::new(tl!("Page size"), Bind::bound(&mut paper)).show(ui, |ui, _| {
             Radio::new(0u8).label(tl!("Letter")).show(ui);

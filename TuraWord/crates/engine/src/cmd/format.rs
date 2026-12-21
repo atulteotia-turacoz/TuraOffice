@@ -3,10 +3,10 @@
 use std::sync::{Arc, PoisonError};
 
 use serde_json::{Value, json};
-use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
-use wordcraft_doc::props::{Border, CharProps, Highlight, Rgb, TextColor, Underline, VertAlign};
-use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::{InlineObject, PartKind, Pos, RevisionKind, StoryRef};
+use turaword_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
+use turaword_doc::props::{Border, CharProps, Highlight, Rgb, TextColor, Underline, VertAlign};
+use turaword_doc::resolve::ResolvedChar;
+use turaword_doc::{InlineObject, PartKind, Pos, RevisionKind, StoryRef};
 
 use super::sel_result;
 use super::tools::{is_turkic, lower_char, upper_char};
@@ -44,7 +44,7 @@ fn state_key(s: &Session) -> StateKey {
         pending: s.pending.clone(),
         pending_at: s.pending_at.clone(),
         column: s.column.clone(),
-        font_gen: wordcraft_fonts::FontDb::global().generation(),
+        font_gen: turaword_fonts::FontDb::global().generation(),
     }
 }
 
@@ -182,7 +182,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"points": number}"#),
         // Font › Emphasis mark: a mark over (or under) each character.
         CommandSpec::new("format.emphasisMark", "Emphasis Mark", "Home › Font › Font", |s, v| {
-            use wordcraft_doc::props::EmphasisMark;
+            use turaword_doc::props::EmphasisMark;
             let name = p::str(v, "mark").unwrap_or("dot");
             let mark = EmphasisMark::ALL
                 .into_iter()
@@ -420,7 +420,7 @@ fn font(s: &mut Session, v: &Value) -> CmdResult {
     // Word; choosing a Latin font leaves that text's font as it was.
     let ea = east_asia.or_else(|| {
         name.clone().filter(|n| {
-            let r = wordcraft_fonts::word::resolve(n, false, false);
+            let r = turaword_fonts::word::resolve(n, false, false);
             !r.substituted && r.face.is_east_asian()
         })
     });
@@ -567,7 +567,7 @@ fn target_has_highlight(s: &Session, h: Highlight) -> bool {
 /// Whether the paragraph's mark (when `mark`) and the runs overlapping `from..to` all match
 /// `matches`; `seen` records that something was checked.
 fn span_matches(
-    p: &wordcraft_doc::Paragraph,
+    p: &turaword_doc::Paragraph,
     mark: bool,
     from: usize,
     to: usize,
@@ -749,7 +749,7 @@ enum Tracked {
 }
 
 /// The characters of `p` in `from..to` that aren't tracked deletions, with their offsets.
-fn live_chars(p: &wordcraft_doc::Paragraph, from: usize, to: usize) -> Vec<(usize, char)> {
+fn live_chars(p: &turaword_doc::Paragraph, from: usize, to: usize) -> Vec<(usize, char)> {
     let mut out = Vec::new();
     for (r, c) in p.run_ranges() {
         let (x, y) = (r.start.max(from), r.end.min(to));
@@ -766,7 +766,7 @@ fn live_chars(p: &wordcraft_doc::Paragraph, from: usize, to: usize) -> Vec<(usiz
 /// Group the characters `chars` (offsets in `p`) whose converted form `conv` differs into
 /// stretches of adjacent characters that stay inside one run: `(start, end, replacement)`, in
 /// text order.
-fn case_groups(p: &wordcraft_doc::Paragraph, chars: &[(usize, char)], conv: &[String]) -> Vec<(usize, usize, String)> {
+fn case_groups(p: &turaword_doc::Paragraph, chars: &[(usize, char)], conv: &[String]) -> Vec<(usize, usize, String)> {
     let runs: Vec<std::ops::Range<usize>> = p.run_ranges().map(|(r, _)| r).collect();
     let run_of = |off: usize| runs.iter().position(|r| r.contains(&off));
     let mut out: Vec<(usize, usize, String, Option<usize>)> = Vec::new();
@@ -1031,14 +1031,14 @@ pub struct EncloseTarget {
 
 /// The selection as Enclose Characters sees it (an error says why it can't be enclosed).
 pub fn enclose_target(s: &Session) -> Result<EncloseTarget, CmdError> {
-    use wordcraft_doc::para::OBJ;
+    use turaword_doc::para::OBJ;
     let (a, b) = s.sel.ordered();
     if a.story != b.story || a.path != b.path {
         return Err(CmdError::Failed("select characters within one paragraph".into()));
     }
     let para = s.doc.para_at(&a).ok_or_else(|| CmdError::Failed("no paragraph at the selection".into()))?;
     let enclosed = |off: usize| -> Option<EncloseTarget> {
-        let Some(wordcraft_doc::InlineObject::Field { instr, .. }) = para.object_at(off) else { return None };
+        let Some(turaword_doc::InlineObject::Field { instr, .. }) = para.object_at(off) else { return None };
         let e = Enclosure::parse(instr)?;
         let end = off + OBJ.len_utf8();
         Some(EncloseTarget {
@@ -1060,7 +1060,7 @@ pub fn enclose_target(s: &Session) -> Result<EncloseTarget, CmdError> {
     {
         return Ok(t);
     }
-    if !wordcraft_doc::eq::fits_enclosure(text) {
+    if !turaword_doc::eq::fits_enclosure(text) {
         return Err(CmdError::Failed("select one full-width character or up to two half-width characters".into()));
     }
     let first = text.chars().next().map(char::len_utf8).unwrap_or(0);
@@ -1068,7 +1068,7 @@ pub fn enclose_target(s: &Session) -> Result<EncloseTarget, CmdError> {
 }
 
 /// Home › Font › Enclose Characters: put the selected character(s) in a circle, square, triangle
-/// or diamond (an `EQ \o` field, see [`wordcraft_doc::eq`]), or (`shape: null`) take them out.
+/// or diamond (an `EQ \o` field, see [`turaword_doc::eq`]), or (`shape: null`) take them out.
 fn enclose(s: &mut Session, v: &Value) -> CmdResult {
     let shape = match v.get("shape") {
         None => return Err(CmdError::Params("`shape` is required: circle, square, triangle, diamond, or null to remove".into())),
@@ -1083,7 +1083,7 @@ fn enclose(s: &mut Session, v: &Value) -> CmdResult {
     };
     // Text typed in the dialog replaces the selection's (or goes in at the caret).
     let given = match p::str(v, "text") {
-        Some(t) if shape.is_some() && !wordcraft_doc::eq::fits_enclosure(t) => {
+        Some(t) if shape.is_some() && !turaword_doc::eq::fits_enclosure(t) => {
             return Err(CmdError::Params("text: one full-width character or up to two half-width characters".into()));
         }
         Some(t) if shape.is_some() => Some(t.to_string()),
@@ -1107,14 +1107,8 @@ fn enclose(s: &mut Session, v: &Value) -> CmdResult {
         Some(shape) => {
             let style = style.or(t.current.as_ref().map(|e| e.style)).unwrap_or_default();
             let e = Enclosure { shape, style, text: t.text.clone() };
-            let obj = wordcraft_doc::InlineObject::Field {
-                instr: e.instr(),
-                result: t.text,
-                locked: false,
-                dirty: false,
-                code: false,
-                form: String::new(),
-            };
+            let obj =
+                turaword_doc::InlineObject::Field { instr: e.instr(), result: t.text, locked: false, dirty: false, code: false, form: String::new() };
             s.doc.insert_object(&at, obj, &t.props)?
         }
         None => s.doc.insert_text(&at, &t.text, &t.props)?,
@@ -1149,7 +1143,7 @@ mod tests {
         use serde_json::json;
         use std::sync::Arc;
 
-        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        let mut s = crate::Session::new(turaword_doc::Document::new());
         let a = super::cached_state(&s);
         let b = super::cached_state(&s);
         assert!(Arc::ptr_eq(&a, &b), "unchanged session should reuse cached format state Arc");

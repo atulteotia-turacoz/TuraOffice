@@ -224,7 +224,7 @@ impl FieldForm {
                     .styles
                     .styles
                     .iter()
-                    .filter(|s| matches!(s.kind, wordcraft_doc::StyleKind::Paragraph | wordcraft_doc::StyleKind::Character) && !s.hidden)
+                    .filter(|s| matches!(s.kind, turaword_doc::StyleKind::Paragraph | turaword_doc::StyleKind::Character) && !s.hidden)
                     .map(|s| s.name.clone())
                     .collect();
                 v.sort_by_key(|n| n.to_lowercase());
@@ -327,7 +327,7 @@ impl FieldForm {
         if !self.codes {
             self.code = self.instruction();
         } else if takes_text_format(&self.name)
-            && (wordcraft_layout::fields::field_name(&self.code) == self.name || self.name == "MERGEFIELD" && is_merge_field(&self.code))
+            && (turaword_layout::fields::field_name(&self.code) == self.name || self.name == "MERGEFIELD" && is_merge_field(&self.code))
         {
             self.typed_text_formats = text_formats(&self.code);
             self.text_format = self.typed_text_formats.last().copied().unwrap_or_default().to_string();
@@ -341,7 +341,7 @@ impl FieldForm {
         if code.is_empty() || code.len() > 4096 {
             return None;
         }
-        let name = wordcraft_layout::fields::field_name(&code);
+        let name = turaword_layout::fields::field_name(&code);
         Some(if name == "MERGEFIELD" || is_merge_field(&code) {
             json!({"instr": code, "result": format!("«{}»", merge_field_name(&code))})
         } else {
@@ -377,7 +377,7 @@ impl FieldForm {
         match field_kind(&self.name) {
             FieldKind::Date => {
                 text_field(ui, "field_date", &word("Date formats:"), &mut self.date_format);
-                let samples: Vec<String> = DATE_FORMATS.iter().map(|p| wordcraft_engine::cmd::insert::format_date(p)).collect();
+                let samples: Vec<String> = DATE_FORMATS.iter().map(|p| turaword_engine::cmd::insert::format_date(p)).collect();
                 let current = DATE_FORMATS.iter().position(|p| *p == self.date_format);
                 if let Some(at) = list_index(ui, &word("Date formats:"), &samples, current).selected
                     && let Some(p) = DATE_FORMATS.get(at)

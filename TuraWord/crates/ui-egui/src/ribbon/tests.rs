@@ -5,7 +5,7 @@ use crate::WordApp;
 use egui::vec2;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
 type Harness = egui_kittest::Harness<'static, WordApp>;
 
@@ -72,7 +72,7 @@ fn checked(h: &Harness) -> Vec<String> {
 
 /// The size of the selected object, in points.
 fn object_size(a: &WordApp) -> Option<(f32, f32)> {
-    wordcraft_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)))
+    turaword_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h)))
 }
 
 /// #2601: Dropped / In margin send just the position and `keep`, so every selected paragraph keeps
@@ -83,17 +83,17 @@ fn drop_cap_menu_keeps_the_options() {
     assert_eq!(drop_cap_payload("dropped"), json!({"position": "dropped", "keep": true}));
     assert_eq!(drop_cap_payload("margin"), json!({"position": "margin", "keep": true}));
     assert_eq!(drop_cap_payload("none"), json!({"position": "none"}), "None takes it all away");
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Once")), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("Once")), crate::Services::default());
     app.run("insert.dropCap", json!({"position": "dropped", "lines": 5, "distance": 7.0, "font": "Liberation Mono"})).unwrap();
     app.run("insert.dropCap", drop_cap_payload("margin")).unwrap();
-    let state = wordcraft_engine::cmd::insert::drop_cap_state(&app.session);
+    let state = turaword_engine::cmd::insert::drop_cap_state(&app.session);
     assert_eq!((state.position, state.lines, state.distance, state.font.as_deref()), ("margin", 5, 7.0, Some("Liberation Mono")));
 }
 
 /// Two clicks arm and disarm the painter; the double-click handling then leaves it sticky (#2785).
 #[test]
 fn double_click_on_format_painter_makes_it_sticky() {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     app.run("edit.formatPainter", json!({})).unwrap();
     assert!(matches!(app.session.painter, Some((_, _, false))), "one click arms it for one use");
     app.run("edit.formatPainter", json!({})).unwrap();
@@ -106,7 +106,7 @@ fn double_click_on_format_painter_makes_it_sticky() {
 /// size box are a ribbon's short fields and its buttons sit flat and close.
 #[test]
 fn home_shows_the_paragraph_group_whole_in_a_1440_point_window() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let h = app_harness(app, vec2(1440.0, 900.0));
     let shown = |name: &str| h.query_all(By::new().label(name)).next().is_some();
     assert!(shown("Bullets"), "the Paragraph group shows its Bullets button");
@@ -117,8 +117,8 @@ fn png_data() -> String {
     let img = image::RgbaImage::from_fn(20, 10, |x, y| {
         if x > 2 && x < 17 && y > 2 && y < 7 { image::Rgba([200, 30, 30, 255]) } else { image::Rgba([255, 255, 255, 255]) }
     });
-    let b = wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap();
-    wordcraft_engine::cmd::insert::base64_encode(&b)
+    let b = turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap();
+    turaword_engine::cmd::insert::base64_encode(&b)
 }
 
 /// #3917 review: Shape Outline › Weight on a drawing canvas reads the canvas's border, so its
@@ -126,10 +126,10 @@ fn png_data() -> String {
 #[test]
 fn shape_outline_weight_keeps_a_canvas_borders_colour() {
     use super::shape::selected_outline;
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("insert.canvas", json!({})).unwrap();
     a.run("shape.outline", json!({"color": "1F4E79", "width": 1.5})).unwrap();
-    let blue = wordcraft_doc::Rgb::parse("1F4E79");
+    let blue = turaword_doc::Rgb::parse("1F4E79");
     assert_eq!(selected_outline(&a.session), blue.map(|c| (c, 1.5)), "the canvas's border");
     let mut h = tab_harness(a, "Shape Format");
     click_button(&mut h, "Shape Outline");
@@ -143,7 +143,7 @@ fn shape_outline_weight_keeps_a_canvas_borders_colour() {
 /// reached; with nothing selected it is off, and with two objects it offers Group.
 #[test]
 fn the_group_menu_stays_on_for_a_selected_group() {
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::from_text("one\ntwo\nthree")), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::from_text("one\ntwo\nthree")), crate::Services::default());
     assert!(a.session.why_disabled(group_menu_command(&a)).is_some(), "nothing selected");
     a.run("insert.shape", json!({"kind": "rectangle", "width": 80, "height": 40})).unwrap();
     a.run("arrange.bounds", json!({"page": 0, "x": 100, "y": 150})).unwrap();
@@ -171,7 +171,7 @@ fn the_group_menu_stays_on_for_a_selected_group() {
 /// does. Every value differs from a new document's, so a default can't satisfy it.
 #[test]
 fn page_setup_menus_mark_the_current_setting() {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     app.run("layout.margins", json!({"preset": "narrow"})).unwrap();
     app.run("layout.orientation", json!({"value": "landscape"})).unwrap();
     app.run("layout.size", json!({"name": "A4"})).unwrap();
@@ -347,7 +347,7 @@ fn language_names_resolve_aliases_and_tags() {
 /// holds the tabs that don't fit ("More tabs", not a glyph).
 #[test]
 fn the_tab_strip_buttons_have_names() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let mut h = app_harness(app, vec2(760.0, 700.0));
     h.get_by_role_and_label(egui::accesskit::Role::Button, tl!("Share"));
     let more = h.get_by_role_and_label(egui::accesskit::Role::Button, tl!("More tabs"));
@@ -368,7 +368,7 @@ fn contextual_tabs_follow_the_selection() {
         ("Chart Design", vec![("insert.chart", json!({"type": "doughnut"}))]),
     ];
     for (tab, setup) in cases {
-        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
         assert!(!contextual_tabs(&app.session).contains(&tab), "{tab}: none before the selection");
         for (command, params) in setup {
             app.run(command, params).unwrap();
@@ -398,7 +398,7 @@ fn contextual_tabs_follow_the_selection() {
 #[test]
 fn smart_art_design_layouts_are_one_strip_and_size_is_labelled() {
     use egui::accesskit::Role;
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("insert.smartArt", json!({"layout": "cycle"})).unwrap();
     let h = tab_harness(a, "SmartArt Design");
     let height = |name: &str| h.get_by_role_and_label(Role::Group, name).rect().height();
@@ -424,7 +424,7 @@ fn ribbon_groups_fit_above_their_labels() {
             rects(&child, out);
         }
     }
-    let app = WordApp::new(Session::new(wordcraft_engine::sample::sample_document()), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_engine::sample::sample_document()), crate::Services::default());
     let mut h = crate::test_harness::builder().with_size(vec2(2560.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();
@@ -472,7 +472,7 @@ fn ribbon_groups_fit_above_their_labels() {
 /// Language Preferences… opens Options › Language, and French text shows by name, checked.
 #[test]
 fn language_menu_reaches_every_language() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Bonjour")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Bonjour")), crate::Services::default());
     let mut h = tab_harness(app, "Review");
     click_button(&mut h, "Language");
     fn item(label: &str) -> By<'_> {
@@ -505,7 +505,7 @@ fn language_menu_reaches_every_language() {
 /// clicking it sets the selection's proofing language, and the entry is then the checked one.
 #[test]
 fn every_proofing_language_is_picked_from_the_language_menu() {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Colour")), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("Colour")), crate::Services::default());
     app.run("select.all", json!({})).unwrap();
     let mut h = tab_harness(app, "Review");
     for (tag, name) in PROOFING_LANGUAGES {
@@ -529,7 +529,7 @@ fn every_proofing_language_is_picked_from_the_language_menu() {
 #[test]
 fn picture_width_typed_in_pixels_keeps_the_proportions() {
     use egui::accesskit::Role;
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("file.options", json!({"units": "centimeters"})).unwrap();
     a.run("insert.picture", json!({"data": png_data()})).unwrap();
     assert_eq!(object_size(&a), Some((15.0, 7.5)), "20×10 px at 96 ppi");
@@ -568,7 +568,7 @@ fn picture_width_typed_in_pixels_keeps_the_proportions() {
 fn shape_size_fields_use_the_interface_unit() {
     use egui::accesskit::Role;
     let harness = |units: &str, picture: Option<&str>, wh: Option<(f32, f32)>| {
-        let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
         a.run("file.options", json!({"units": units})).unwrap();
         if let Some(data) = picture {
             a.run("insert.picture", json!({"data": data})).unwrap();
@@ -637,8 +637,8 @@ fn shape_size_fields_use_the_interface_unit() {
     // A size typed at the range's bound applies although the field shows that bound: a 1×1 px
     // picture (0.75 pt, below the fields' 1 pt) typed to 1 pt.
     let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
-    let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
-    let mut h = harness("points", Some(&wordcraft_engine::cmd::insert::base64_encode(&png)), None);
+    let png = turaword_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
+    let mut h = harness("points", Some(&turaword_engine::cmd::insert::base64_encode(&png)), None);
     assert_eq!(object_size(h.state()), Some((0.75, 0.75)));
     h.get_by_role_and_label(Role::SpinButton, "W:").click();
     crate::test_harness::frames(&mut h, 2);
@@ -652,10 +652,10 @@ fn shape_size_fields_use_the_interface_unit() {
 /// fields' range (a 1×1 px spacer is 0.75 pt): the field shows the value unsettled and writes nothing.
 #[test]
 fn picture_format_leaves_a_tiny_picture_alone() {
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
-    let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
-    a.run("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png)})).unwrap();
+    let png = turaword_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
+    a.run("insert.picture", json!({"data": turaword_engine::cmd::insert::base64_encode(&png)})).unwrap();
     assert_eq!(object_size(&a), Some((0.75, 0.75)));
     let undo = a.session.undo_depth();
     let mut h = tab_harness(a, "Picture Format");
@@ -669,16 +669,16 @@ fn picture_format_leaves_a_tiny_picture_alone() {
 /// ribbon short of dragging. Align now opens a menu, like Word's own Align dropdown.
 #[test]
 fn align_menu_reaches_left_and_right_not_just_center() {
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("insert.picture", json!({"data": png_data()})).unwrap();
-    let frame = |a: &crate::WordApp| wordcraft_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| (f.wrap, f.x)));
-    assert!(matches!(frame(&a), Some((wordcraft_doc::para::Wrap::Inline, _))), "a freshly inserted picture is inline");
+    let frame = |a: &crate::WordApp| turaword_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| (f.wrap, f.x)));
+    assert!(matches!(frame(&a), Some((turaword_doc::para::Wrap::Inline, _))), "a freshly inserted picture is inline");
     let mut h = tab_harness(a, "Picture Format");
     click_button(&mut h, "Align");
     assert!(h.query(By::new().label_contains("Align Left")).is_some(), "Align opens a menu, instead of running arrange.align with no value");
     click_row(&mut h, "Align Right");
     let (wrap, right_x) = frame(h.state()).unwrap();
-    assert_eq!(wrap, wordcraft_doc::para::Wrap::Square, "aligning floats an inline picture, as arrange.align already does");
+    assert_eq!(wrap, turaword_doc::para::Wrap::Square, "aligning floats an inline picture, as arrange.align already does");
     // A positive x alone doesn't pin Right down: Center's x is positive too whenever the
     // picture is narrower than the text column, so Right could silently dispatch Center.
     click_button(&mut h, "Align");
@@ -700,14 +700,14 @@ fn shape_and_chart_formats_leave_out_of_range_sizes_alone() {
         let a = h.state();
         (object_size(a), a.session.undo_depth())
     };
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
     a.run("picture.size", json!({"width": 3000.0, "height": 1.0, "lockAspect": false})).unwrap();
     let before = (object_size(&a), a.session.undo_depth());
     assert_eq!(before.0, Some((3000.0, 1.0)));
     assert_eq!(shown(a, "Shape Format"), before, "Shape Format shown, the shape untouched");
 
-    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut a = crate::WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     a.run("insert.chart", json!({"type": "doughnut"})).unwrap();
     a.run("picture.size", json!({"width": 20.0, "height": 2500.0, "lockAspect": false})).unwrap();
     let before = (object_size(&a), a.session.undo_depth());
@@ -731,7 +731,7 @@ fn table_shading_label_is_painted_beside_its_arrow() {
     };
     let ctx = crate::test_harness::context();
     ctx.enable_accesskit();
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0));
     for (idx, &(language, theme)) in cases.iter().enumerate() {
         app.run("ui.language", json!({"value": language})).unwrap();
@@ -784,7 +784,7 @@ fn table_shading_label_is_painted_beside_its_arrow() {
     crate::i18n::apply_language(crate::i18n::Lang::EN);
 }
 
-fn first_cell_shading(app: &WordApp) -> Option<wordcraft_doc::Rgb> {
+fn first_cell_shading(app: &WordApp) -> Option<turaword_doc::Rgb> {
     app.session.doc.body.iter().find_map(|b| b.as_table()).unwrap().rows[0].cells[0].props.shading
 }
 
@@ -792,13 +792,13 @@ fn first_cell_shading(app: &WordApp) -> Option<wordcraft_doc::Rgb> {
 /// picking a swatch remembers it, and the command half reapplies it after one-step undo.
 #[test]
 fn table_shading_split_keeps_palette_and_apply_separate() {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     app.canvas.last_shading = "0070C0".into();
     let mut h = tab_harness(app, "Table Design");
     let palette_open = |h: &Harness| h.query_by_label_contains("No Color").is_some();
     // A swatch of the document theme's palette (the Craft theme has no pure red); swatches are named by their hex.
-    let red = wordcraft_doc::Rgb(0xE9, 0x71, 0x32);
+    let red = turaword_doc::Rgb(0xE9, 0x71, 0x32);
     let original = first_cell_shading(h.state());
     click_button(&mut h, &shading_options());
     assert_eq!(first_cell_shading(h.state()), original, "opening the palette must not apply the last colour");
@@ -828,7 +828,7 @@ fn table_shading_split_keeps_palette_and_apply_separate() {
 fn table_styles_gallery_uses_large_landscape_thumbnails() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::{By, Queryable};
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     let mut h = tab_harness(app, "Design");
     let style_set_height = h
@@ -848,7 +848,7 @@ fn table_styles_gallery_uses_large_landscape_thumbnails() {
         .styles
         .styles
         .iter()
-        .filter(|s| s.kind == wordcraft_doc::StyleKind::Table && !s.hidden)
+        .filter(|s| s.kind == turaword_doc::StyleKind::Table && !s.hidden)
         .map(|s| (s.builtin, crate::i18n::style_name(s)))
         .collect();
     styles.sort_by_key(|(builtin, _)| *builtin);
@@ -889,7 +889,7 @@ fn home_font_and_paragraph_buttons_stay_icon_only_and_styles_shows_six_tiles() {
     // Wide enough that the ribbon keeps every group at GroupLevel::Full: without `icon_only`, both
     // Font and Paragraph render their full text labels, making longer names much wider than shorter
     // ones and wider than text-labelled buttons like Replace.
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let wide = tab_harness(app, "Home");
     let replace_w = button_width(&wide, "Replace");
 
@@ -910,7 +910,7 @@ fn home_font_and_paragraph_buttons_stay_icon_only_and_styles_shows_six_tiles() {
     }
 
     // At 1920 pt, Font no longer starves the Styles gallery: all six default quick styles show.
-    let app = WordApp::new(Session::new(wordcraft_engine::sample::sample_document()), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_engine::sample::sample_document()), crate::Services::default());
     let full_hd = app_harness(app, vec2(1920.0, 900.0));
     let shown = |name: &str| full_hd.query_all(By::new().label(name)).next().is_some();
     for style in ["Normal", "No Spacing", "Heading 1", "Title", "Heading 2", "Subtitle"] {
@@ -925,7 +925,7 @@ fn home_font_and_paragraph_buttons_stay_icon_only_and_styles_shows_six_tiles() {
 fn home_two_row_groups_spread_their_rows_over_the_three_row_height() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let h = tab_harness(app, "Home");
     let rect = |name: &str| h.get_by_role_and_label(Role::Button, name).rect();
     // Clipboard's column of Cut, Copy and Format Painter is the three rows' height.
@@ -947,7 +947,7 @@ fn home_two_row_groups_spread_their_rows_over_the_three_row_height() {
 fn home_large_buttons_reach_the_foot_of_the_three_small_rows() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let h = tab_harness(app, "Home");
     let rect = |name: &str| h.get_by_role_and_label(Role::Button, name).rect();
     let (paste, cut, format) = (rect("Paste"), rect("Cut"), rect("Format"));
@@ -968,7 +968,7 @@ fn named_rect(h: &Harness, label: &str) -> egui::Rect {
 /// so the fields line up with Page Setup's Line Numbers and Hyphenation beside them instead of leaving a band under them.
 #[test]
 fn layout_paragraph_fields_line_up_with_the_small_rows() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let h = tab_harness(app, "Layout");
     let (second, third) = (named_rect(&h, "Line Numbers"), named_rect(&h, "Hyphenation"));
     for (upper, lower) in [("Left", "Right"), ("Before", "After")] {
@@ -986,7 +986,7 @@ fn layout_paragraph_fields_line_up_with_the_small_rows() {
 fn layout_ribbon_is_as_tall_as_home() {
     use egui::accesskit::Role;
     let title = |tab: &str, group: &str| {
-        let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+        let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
         let h = tab_harness(app, tab);
         h.get_by_role_and_label(Role::Label, group).rect()
     };
@@ -998,7 +998,7 @@ fn layout_ribbon_is_as_tall_as_home() {
 /// if it were taller) sits in the middle of the body, as much room above it as under it, against the Borders button.
 #[test]
 fn short_galleries_sit_in_the_middle_of_the_body() {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     let h = tab_harness(app, "Table Design");
     let style = h
@@ -1008,7 +1008,7 @@ fn short_galleries_sit_in_the_middle_of_the_body() {
         .styles
         .styles
         .iter()
-        .find(|s| s.kind == wordcraft_doc::StyleKind::Table && !s.hidden)
+        .find(|s| s.kind == turaword_doc::StyleKind::Table && !s.hidden)
         .map(crate::i18n::style_name)
         .expect("a table style");
     // The Borders button, not its group of the same name, which also takes the title line.
@@ -1028,7 +1028,7 @@ fn short_galleries_sit_in_the_middle_of_the_body() {
 fn shape_size_rows_spread_over_the_three_row_height() {
     use egui::accesskit::Role;
 
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
     let h = tab_harness(app, "Shape Format");
     let field = |name: &str| h.get_by_role_and_label(Role::SpinButton, name).rect();
@@ -1048,7 +1048,7 @@ fn shape_size_rows_spread_over_the_three_row_height() {
 fn table_cell_size_fields_line_up_with_the_distribute_buttons() {
     use egui::accesskit::Role;
 
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     let h = tab_harness(app, "Table Layout");
     let field = |name: &str| h.get_by_role_and_label(Role::SpinButton, name).rect();
@@ -1066,7 +1066,7 @@ fn table_cell_size_fields_line_up_with_the_distribute_buttons() {
 fn home_small_buttons_are_at_least_24_points_square() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let h = tab_harness(app, "Home");
     for name in ["Cut", "Copy", "Format", "Increase Font Size", "Bold", "Italic", "Decrease Indent", "Align Left", "Justify", "Find", "Replace"] {
         let size = h.get_by_role_and_label(Role::Button, name).rect().size();
@@ -1080,7 +1080,7 @@ fn home_small_buttons_are_at_least_24_points_square() {
 fn bullets_dropdown_renders_compact_bullet_tiles() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Sample")), crate::Services::default());
     let mut h = tab_harness(app, "Home");
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
 
@@ -1111,7 +1111,7 @@ fn the_bullet_and_symbol_menus_draw_their_symbols_without_optional_or_installed_
     use egui::accesskit::Role;
 
     for (tab, menu, symbols) in [("Home", "Bullets options", ["○", "▪", "◆", "✓"]), ("Insert", "Symbol", ["✓", "★", "♥", "©"])] {
-        let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample")), crate::Services::default());
+        let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Sample")), crate::Services::default());
         let mut h = tab_harness(app, tab);
         crate::app::fonts::ui_fonts_with_optional_faces(crate::i18n::Lang::EN, &[])
             .system_fonts(craft::ui::fonts::SystemFonts::Off)
@@ -1145,7 +1145,7 @@ fn table_button_hint(h: &Harness, name: &str) -> String {
 
 /// A 2x2 table app on `tab`; `protected` sets read-only protection.
 fn table_tab_harness(tab: &str, protected: bool) -> Harness {
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     if protected {
         app.session.doc.settings.protection = Some("readOnly".into());
@@ -1158,10 +1158,10 @@ fn table_tab_harness(tab: &str, protected: bool) -> Harness {
 #[test]
 fn table_ribbon_menu_buttons_disable_when_unselected() {
     for tab in ["Table Design", "Table Layout"] {
-        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Hello")), crate::Services::default());
+        let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("Hello")), crate::Services::default());
         app.session.ribbon.tabs = vec![
-            wordcraft_engine::ribbon::TabEntry { name: "Table Design".to_string(), custom: false, hidden: false, groups: Vec::new() },
-            wordcraft_engine::ribbon::TabEntry { name: "Table Layout".to_string(), custom: false, hidden: false, groups: Vec::new() },
+            turaword_engine::ribbon::TabEntry { name: "Table Design".to_string(), custom: false, hidden: false, groups: Vec::new() },
+            turaword_engine::ribbon::TabEntry { name: "Table Layout".to_string(), custom: false, hidden: false, groups: Vec::new() },
         ];
         let h = tab_harness(app, tab);
         if tab == "Table Design" {
@@ -1237,7 +1237,7 @@ fn table_layout_menu_buttons_disable_when_protected() {
 fn decorative_text_dropdown_renders_compact_wordart_tiles() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Sample")), crate::Services::default());
     let mut h = tab_harness(app, "Insert");
     click_button(&mut h, "Decorative Text");
 
@@ -1264,7 +1264,7 @@ fn table_style_options_align_in_two_columns() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
 
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     let h = tab_harness(app, "Table Design");
     let rect = |label: &str| h.get_by_role_and_label(Role::CheckBox, label).rect();
@@ -1348,7 +1348,7 @@ fn styles_gallery_layout(rtl: bool) -> StylesGalleryLayout {
         crate::i18n::Lang::EN
     };
 
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     app.ui.language = "en".into();
     app.run("ui.tab", json!({"tab": "Home"})).unwrap();
 
@@ -1484,7 +1484,7 @@ fn the_styles_gallery_reads_from_the_right_in_a_right_to_left_interface() {
 fn a_combo_field_reached_with_tab_shows_its_hint_after_a_delay() {
     use egui::accesskit::Role;
 
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Sample")), crate::Services::default());
     let mut h = tab_harness(app, "Home");
 
     // Focus the Font box right before Font Size, then Tab onto Font Size.
@@ -1511,7 +1511,7 @@ fn a_combo_field_reached_with_tab_shows_its_hint_after_a_delay() {
 /// the character, not just the glyph.
 #[test]
 fn symbol_menu_cells_are_compact_and_the_tooltip_names_the_character() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let mut h = tab_harness(app, "Insert");
     click_button(&mut h, "Symbol");
     let cell_y = |h: &Harness| h.get_by_label("\u{A9}").rect().min.y;
@@ -1550,7 +1550,7 @@ fn picture_and_shape_size_fields_show_unit_hints() {
         (true, "Picture Format", "Type a size in any unit, such as 5 cm or 300 px. The other side follows, so the picture keeps its proportions."),
     ];
     for (picture, tab, expected) in cases {
-        let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
         if picture {
             a.run("insert.picture", json!({"data": png_data()})).unwrap();
         } else {
@@ -1572,7 +1572,7 @@ fn picture_and_shape_size_fields_show_unit_hints() {
 /// Distributed follows Justify. Distributed aligns the paragraph.
 #[test]
 fn home_font_and_paragraph_buttons_sit_in_words_order() {
-    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
     let mut h = tab_harness(app, "home");
     let (border, bold, phonetic) = (named_rect(&h, "Character Border"), named_rect(&h, "Bold"), named_rect(&h, "Phonetic Guide"));
     assert!(border.center().y < bold.top() && border.left() > phonetic.left(), "border {border:?} beside phonetic {phonetic:?}");
@@ -1584,6 +1584,6 @@ fn home_font_and_paragraph_buttons_sit_in_words_order() {
     let (indent, asian, sort) = (named_rect(&h, "Increase Indent"), named_rect(&h, "Asian Layout"), named_rect(&h, "Sort"));
     assert!(asian.left() >= indent.right() - 1.0 && sort.left() >= asian.right() - 1.0, "{indent:?} {asian:?} {sort:?}");
     click_button(&mut h, "Distributed");
-    let p = wordcraft_engine::cmd::para::selection_para(&h.state().session);
-    assert_eq!(p.align, wordcraft_doc::props::Align::Distribute);
+    let p = turaword_engine::cmd::para::selection_para(&h.state().session);
+    assert_eq!(p.align, turaword_doc::props::Align::Distribute);
 }

@@ -60,8 +60,8 @@ pub(super) fn table_design(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .doc
             .styles
             .get(&id)
-            .filter(|st| st.kind == wordcraft_doc::StyleKind::Table)
-            .map(wordcraft_engine::cmd::table_style::is_builtin_table_style)
+            .filter(|st| st.kind == turaword_doc::StyleKind::Table)
+            .map(turaword_engine::cmd::table_style::is_builtin_table_style)
     });
     let can_modify = current.is_some();
     // Built-in table styles can't be deleted.
@@ -123,7 +123,7 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
     let row = t.rows.get(r).map(|x| x.props.clone()).unwrap_or_default();
     let stored_w = t.grid.get(t.grid_col(r, c)).copied();
     let laid = app.session.layout().pages.iter().flat_map(|pg| pg.items.iter()).find_map(|it| match it {
-        wordcraft_layout::Placed::Cell { rect, table, row, cell, story: st, .. } if *table == tp && *row == r && *cell == c && *st == story => {
+        turaword_layout::Placed::Cell { rect, table, row, cell, story: st, .. } if *table == tp && *row == r && *cell == c && *st == story => {
             Some(*rect)
         }
         _ => None,
@@ -137,13 +137,13 @@ fn cell_size_boxes(ui: &mut Ui, app: &mut WordApp) {
         .iter()
         .flat_map(|pg| pg.items.iter())
         .filter_map(|it| match it {
-            wordcraft_layout::Placed::Cell { rect, table, row, story: st, .. } if *table == tp && *row == r && *st == story => Some(rect.h),
+            turaword_layout::Placed::Cell { rect, table, row, story: st, .. } if *table == tp && *row == r && *st == story => Some(rect.h),
             _ => None,
         })
         .reduce(f32::min);
     let h0 = row.height.or(row_h).unwrap_or(0.0);
     let w0 = laid.map(|x| x.w).or(stored_w).unwrap_or(0.0);
-    let exact = row.height_rule == wordcraft_doc::props::HeightRule::Exact;
+    let exact = row.height_rule == turaword_doc::props::HeightRule::Exact;
     let (height_units, width_units) = (crate::options::lengths(app.session.units()), crate::options::lengths(app.session.units()));
     // As the old ribbon and Layout › Paragraph: a visible label beside each field, two decimals ("0.20"). The fields are
     // as tall as the small buttons, so their rows line up with Distribute Rows and Distribute Columns beside them.
@@ -204,7 +204,7 @@ pub(super) fn table_layout(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .show(ui);
         ToggleButton::command(CommandRef::new("table.eraser"))
             .label(tl!("Eraser").to_string())
-            .icon(IconId::new("wordcraft.eraser"))
+            .icon(IconId::new("turaword.eraser"))
             .arrangement(Arrangement::Stacked)
             .selected(app.canvas.table_tool == Some(TableTool::Erase))
             .show(ui);

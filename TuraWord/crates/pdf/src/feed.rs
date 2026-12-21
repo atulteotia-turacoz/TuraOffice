@@ -8,7 +8,7 @@
 //! it goes into the tray. Face up or face down is the printer's business: a PDF can't say which
 //! side of the sheet a page goes on, so it is not applied here.
 
-use wordcraft_doc::{EnvelopeFeed, FeedMethod};
+use turaword_doc::{EnvelopeFeed, FeedMethod};
 
 /// A quarter turn of a page's content on its paper.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

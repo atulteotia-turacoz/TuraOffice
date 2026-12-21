@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::common::{CT_COMMENTS, CT_CUSTOM_PROPS, CT_GLOSSARY, CT_HEADER, Doc, NS, package_rels_xml, rels_xml};
-use wordcraft_validate::{Report, Verdict, validate_bytes};
+use turaword_validate::{Report, Verdict, validate_bytes};
 
 fn rel(kind: &str, target: &str) -> String {
     format!(r#"<Relationship Id="{target}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>"#)

@@ -3,7 +3,7 @@
 //! that handle idle rendering, typing, edit/undo bursts, scrolling, zooming, ribbon tabs, and
 //! window resizes. Prints numbers only (JSON), never document text.
 //!
-//! `cargo run --release -p wordcraft-ui-egui --example perf_probe -- [--synthetic | doc.docx] [block]`
+//! `cargo run --release -p turaword-ui-egui --example perf_probe -- [--synthetic | doc.docx] [block]`
 //!
 //! A frame's time is the CPU time of one harness step (`WordApp::logic` + `ui`: layout, page
 //! rasterisation, widgets). What the user sees adds the wait for the next frame and the
@@ -15,11 +15,11 @@ use std::time::Instant;
 
 use craft::automation::control::{ControlChannel, ControlRequest};
 use serde_json::{Value, json};
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::table::{Cell, Table};
-use wordcraft_doc::{Block, Document, Path, Pos, StoryRef};
-use wordcraft_engine::Session;
-use wordcraft_ui_egui::{Services, WordApp};
+use turaword_doc::para::InlineObject;
+use turaword_doc::table::{Cell, Table};
+use turaword_doc::{Block, Document, Path, Pos, StoryRef};
+use turaword_engine::Session;
+use turaword_ui_egui::{Services, WordApp};
 
 static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -109,7 +109,7 @@ fn synthetic_session() -> Session {
                 255,
             ]);
         }
-        if let Ok(png) = wordcraft_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(rgba)) {
+        if let Ok(png) = turaword_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(rgba)) {
             let key = doc.add_media(png, "png");
             let block_idx = 2 + usize::from(img_idx) * 2;
             let _ = doc.insert_object(
@@ -176,7 +176,7 @@ fn main() {
     let session = if path == "--synthetic" {
         synthetic_session()
     } else {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("file.open", &json!({"path": path})).expect("open");
         s
     };
@@ -201,9 +201,9 @@ fn main() {
             app,
         );
     // PLAN(app-hub): craft-ui `testing` feature and craft-automation in dev-dependencies
-    // PLAN(shell-w11): assumed `wordcraft_ui_egui::ui_fonts` and `i18n::Lang::EN`
+    // PLAN(shell-w11): assumed `turaword_ui_egui::ui_fonts` and `i18n::Lang::EN`
     if let Err(error) =
-        craft::ui::shell::embed::install(&h.ctx, craft::ui::testing::install_spec(), &wordcraft_ui_egui::ui_fonts(wordcraft_ui_egui::i18n::Lang::EN))
+        craft::ui::shell::embed::install(&h.ctx, craft::ui::testing::install_spec(), &turaword_ui_egui::ui_fonts(turaword_ui_egui::i18n::Lang::EN))
     {
         eprintln!("installing the UI runtime failed: {error:?}");
         std::process::exit(1);
@@ -260,7 +260,7 @@ fn main() {
     };
     out["typing_long_para"] = typing(&mut h, json!({"story": "body", "path": [doc_block], "off": mid}));
     out["typing_para_len"] = json!(h.state().session.doc.body.get(doc_block).and_then(|b| b.as_para()).map(|p| p.len()).unwrap_or(0));
-    let table = h.state().session.doc.body.iter().position(|b| matches!(&**b, wordcraft_doc::Block::Table(_)));
+    let table = h.state().session.doc.body.iter().position(|b| matches!(&**b, turaword_doc::Block::Table(_)));
     if let Some(t) = table {
         out["typing_table"] = typing(&mut h, json!({"story": "body", "path": [t, 0, 0, 0], "off": 0}));
     }

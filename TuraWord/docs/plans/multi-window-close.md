@@ -39,8 +39,8 @@ Code is in `crates/ui-egui/src/` unless noted.
 
 Tests: the table in the specification, in `windows/tests.rs` and `documents.rs`.
 
-Checks: `cargo fmt --all --check`, `cargo clippy -p wordcraft-ui-egui --all-targets -- -D warnings`,
-`cargo test -p wordcraft-ui-egui`, `cargo xtask layers`, `cargo xtask wasm`.
+Checks: `cargo fmt --all --check`, `cargo clippy -p turaword-ui-egui --all-targets -- -D warnings`,
+`cargo test -p turaword-ui-egui`, `cargo xtask layers`, `cargo xtask wasm`.
 
 Real-window checks before step 4 merges: KDE Wayland; Windows; GNOME (requested on craft-libs#584); macOS
 through CI plus a confirmation request in the PR. The release waits for this on all platforms.

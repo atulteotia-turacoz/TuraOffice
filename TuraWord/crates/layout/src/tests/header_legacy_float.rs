@@ -21,9 +21,9 @@
 
 use super::{lay, rect_shape};
 use crate::{DocLayout, Placed, StoryRef};
-use wordcraft_doc::para::{Anchor, Float, Wrap};
-use wordcraft_doc::props::LineSpacing;
-use wordcraft_doc::{Document, ParaProps, Paragraph, PartKind, Path, para_block};
+use turaword_doc::para::{Anchor, Float, Wrap};
+use turaword_doc::props::LineSpacing;
+use turaword_doc::{Document, ParaProps, Paragraph, PartKind, Path, para_block};
 
 const HEADER_TOP: f32 = 17.3;
 const BOX_H: f32 = 29.55;

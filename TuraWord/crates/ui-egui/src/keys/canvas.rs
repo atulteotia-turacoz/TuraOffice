@@ -395,7 +395,7 @@ fn equation_commit(app: &mut WordApp, ctx: &egui::Context, pass: &ToolPass, text
         app.session.clear_ime_joins();
         return;
     }
-    if text.len() > MAX_IME_COMMIT_BYTES || text.chars().count() > wordcraft_engine::MAX_EQUATION_TYPE_CHARS {
+    if text.len() > MAX_IME_COMMIT_BYTES || text.chars().count() > turaword_engine::MAX_EQUATION_TYPE_CHARS {
         // Refuse the whole commit (no prefix in either equation mode) and ask the platform to
         // start the composition afresh. It is not the replacement for a preceding deletion.
         log::warn!("ignoring an oversized IME equation commit of {} bytes", text.len());
@@ -666,7 +666,7 @@ fn cancel(app: &mut WordApp, ctx: &egui::Context) {
         return;
     }
     // Escape puts the pen or eraser down (back to selecting).
-    if app.session.view.draw.mode != wordcraft_engine::cmd::draw::DrawMode::Select {
+    if app.session.view.draw.mode != turaword_engine::cmd::draw::DrawMode::Select {
         let _ = app.run("draw.select", json!({}));
         return;
     }
@@ -679,15 +679,15 @@ fn cancel(app: &mut WordApp, ctx: &egui::Context) {
     // Escape in a text box (or WordArt) selects the box itself, so Delete then removes
     // it (#1538). The anchor position is just after the box's object character.
     if crate::canvas::in_text_box(app)
-        && let wordcraft_doc::StoryRef::Part(id) = app.session.sel.focus.story
+        && let turaword_doc::StoryRef::Part(id) = app.session.sel.focus.story
         && let Some(end) = app.session.doc.text_box_anchor(id)
-        && let Some(off) = end.off.checked_sub(wordcraft_doc::para::OBJ.len_utf8())
+        && let Some(off) = end.off.checked_sub(turaword_doc::para::OBJ.len_utf8())
     {
-        let start = wordcraft_doc::Pos { off, ..end.clone() };
+        let start = turaword_doc::Pos { off, ..end.clone() };
         let _ = app.run("select.range", json!({"anchor": start, "focus": end}));
         return;
     }
-    if matches!(app.session.sel.focus.story, wordcraft_doc::StoryRef::Part(_)) && app.session.sel.is_collapsed() {
+    if matches!(app.session.sel.focus.story, turaword_doc::StoryRef::Part(_)) && app.session.sel.is_collapsed() {
         let _ = app.run("insert.closeHeader", json!({}));
         return;
     }
@@ -819,7 +819,7 @@ fn type_text(app: &mut WordApp, pass: &ToolPass, ctx: &egui::Context, text: &str
 ///
 /// A smart quote, an AutoCorrect replacement or a relocated insert makes this false: the edit is
 /// AutoFormat work, not the input method's own change.
-fn inserted_literal_at(app: &WordApp, text: &str, start: &wordcraft_doc::Pos) -> bool {
+fn inserted_literal_at(app: &WordApp, text: &str, start: &turaword_doc::Pos) -> bool {
     let Some(para) = app.session.doc.para_at(start) else { return false };
     let Some(end) = start.off.checked_add(text.len()) else { return false };
     para.text.get(start.off..end) == Some(text)
@@ -832,14 +832,14 @@ mod tests {
     /// #7675: Cut and Copy with only a caret are silent (no "not available" status line) and change nothing.
     #[test]
     fn cut_and_copy_with_nothing_selected_stay_silent() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         app.run("text.insert", json!({"text": "Kilns fire clay"})).unwrap();
         assert!(app.session.sel.is_collapsed());
         let ctx = egui::Context::default();
         for cmd in [EditCommand::Copy, EditCommand::Cut] {
             edit_command(&mut app, &ctx, cmd);
             assert!(app.status.is_none(), "{cmd:?}: nothing selected, nothing said");
-            assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Kilns fire clay", "{cmd:?}: the text is untouched");
+            assert_eq!(app.session.doc.plain_text(turaword_doc::StoryRef::Body), "Kilns fire clay", "{cmd:?}: the text is untouched");
         }
     }
 }

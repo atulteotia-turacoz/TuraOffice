@@ -1,7 +1,7 @@
 use super::{CmdError, CmdResult, InlineObject, Paragraph, Pos, Selection, Session, StoryRef, Value, fmt_revisions, json, p, pos_json, sel_result};
 
 /// Accept or reject the tracked formatting and text of `from..to` in one paragraph (not its mark).
-fn resolve_runs(para: &mut wordcraft_doc::Paragraph, from: usize, to: usize, props: bool, accept: bool) -> Result<(), CmdError> {
+fn resolve_runs(para: &mut turaword_doc::Paragraph, from: usize, to: usize, props: bool, accept: bool) -> Result<(), CmdError> {
     if props && (para.props.fmt_change.is_some() || para.props.num_change.is_some()) {
         fmt_revisions::resolve_para(&mut para.props, accept);
         para.touch();
@@ -30,7 +30,7 @@ fn resolve_runs(para: &mut wordcraft_doc::Paragraph, from: usize, to: usize, pro
 fn resolve_para(
     s: &mut Session,
     story: StoryRef,
-    path: &wordcraft_doc::Path,
+    path: &turaword_doc::Path,
     (from, to): (usize, usize),
     (mark, props): (bool, bool),
     accept: bool,
@@ -81,7 +81,7 @@ fn resolve_para(
 /// removal and it is the last paragraph in its container and carries no section break: it goes
 /// away, as long as the container keeps another paragraph (a story or cell must never end up
 /// with none). `false`, changing nothing, otherwise.
-fn remove_trailing_para(s: &mut Session, story: StoryRef, path: &wordcraft_doc::Path) -> Result<bool, CmdError> {
+fn remove_trailing_para(s: &mut Session, story: StoryRef, path: &turaword_doc::Path) -> Result<bool, CmdError> {
     let Some(p) = s.doc.para(story, path) else { return Ok(false) };
     if !p.is_empty() || p.section.is_some() {
         return Ok(false);
@@ -96,7 +96,7 @@ fn remove_trailing_para(s: &mut Session, story: StoryRef, path: &wordcraft_doc::
 
 /// Accept or reject the changes of the table cell `path` is in: the table's, its row's and the
 /// cell's own. Returns whether there were any.
-fn resolve_cell(s: &mut Session, story: StoryRef, path: &wordcraft_doc::Path, accept: bool) -> Result<bool, CmdError> {
+fn resolve_cell(s: &mut Session, story: StoryRef, path: &turaword_doc::Path, accept: bool) -> Result<bool, CmdError> {
     let Some((tp, r, c)) = path.cell() else { return Ok(false) };
     let has = s.doc.table(story, &tp).is_some_and(|t| {
         let row = t.rows.get(r);
@@ -153,7 +153,7 @@ fn navigated_style(s: &Session) -> Option<StyleTarget> {
 /// Accept or reject the navigated style change alone: that revision in that style. Returns whether
 /// it was still there.
 fn resolve_style_change(s: &mut Session, t: &StyleTarget, accept: bool) -> bool {
-    let revs = |st: &wordcraft_doc::styles::Style| [st.para_change.as_ref().map(|c| c.rev), st.chr_change.as_ref().map(|c| c.rev)];
+    let revs = |st: &turaword_doc::styles::Style| [st.para_change.as_ref().map(|c| c.rev), st.chr_change.as_ref().map(|c| c.rev)];
     if !s.doc.styles.styles.iter().any(|st| st.id == t.style && revs(st).contains(&Some(t.rev))) {
         return false;
     }
@@ -189,7 +189,7 @@ impl Change {
 
 /// The tracked paragraph mark at the end of the paragraph at `path`, as a change range: from
 /// the paragraph's end to the start of the next paragraph (or the end itself when none follows).
-fn mark_change(s: &Session, story: StoryRef, path: &wordcraft_doc::Path) -> Option<Change> {
+fn mark_change(s: &Session, story: StoryRef, path: &turaword_doc::Path) -> Option<Change> {
     let p = s.doc.para(story, path)?;
     let kind = run_kind(&s.doc, p.mark.ins, p.mark.del);
     if kind.is_empty() {
@@ -206,7 +206,7 @@ fn mark_change(s: &Session, story: StoryRef, path: &wordcraft_doc::Path) -> Opti
 
 /// The kind of an insertion / deletion change: `insert`, `delete`, or for one end of a move
 /// `moveTo` / `moveFrom`; empty when neither.
-fn run_kind(doc: &wordcraft_doc::Document, ins: Option<u32>, del: Option<u32>) -> &'static str {
+fn run_kind(doc: &turaword_doc::Document, ins: Option<u32>, del: Option<u32>) -> &'static str {
     match (ins, del) {
         (Some(_), _) if doc.move_name(ins).is_some() => "moveTo",
         (Some(_), _) => "insert",
@@ -239,9 +239,9 @@ pub fn move_changes(s: &Session) -> Vec<(Pos, String, bool)> {
 
 /// Accept or reject the tracked text and paragraph marks of the top-level paragraphs in a block
 /// list that is not a story (a note separator).
-fn resolve_loose_blocks(blocks: &mut wordcraft_doc::Blocks, accept: bool) -> Result<(), CmdError> {
+fn resolve_loose_blocks(blocks: &mut turaword_doc::Blocks, accept: bool) -> Result<(), CmdError> {
     for b in blocks.iter_mut() {
-        let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) else { continue };
+        let turaword_doc::Block::Para(p) = std::sync::Arc::make_mut(b) else { continue };
         let len = p.len();
         resolve_runs(p, 0, len, true, accept)?;
         if p.mark.fmt_change.is_some() || p.section.as_ref().is_some_and(|x| x.fmt_change.is_some()) {
@@ -323,7 +323,7 @@ fn remap_opt_rev(slot: &mut Option<u32>, remap: &[Option<u32>]) -> bool {
 }
 
 fn step_prop_change<'a, T>(
-    slot: &'a mut Option<Box<wordcraft_doc::props::PropChange<T>>>,
+    slot: &'a mut Option<Box<turaword_doc::props::PropChange<T>>>,
     remap: &[Option<u32>],
     changed: &mut bool,
 ) -> Option<&'a mut T> {
@@ -341,7 +341,7 @@ fn step_prop_change<'a, T>(
     Some(&mut ch.old)
 }
 
-fn collect_char(mut c: &wordcraft_doc::CharProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_char(mut c: &turaword_doc::CharProps, f: &mut impl FnMut(u32) -> bool) {
     loop {
         if let Some(i) = c.ins {
             f(i);
@@ -357,7 +357,7 @@ fn collect_char(mut c: &wordcraft_doc::CharProps, f: &mut impl FnMut(u32) -> boo
     }
 }
 
-fn remap_char(mut c: &mut wordcraft_doc::CharProps, remap: &[Option<u32>]) -> bool {
+fn remap_char(mut c: &mut turaword_doc::CharProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     loop {
         changed |= remap_opt_rev(&mut c.ins, remap);
@@ -368,7 +368,7 @@ fn remap_char(mut c: &mut wordcraft_doc::CharProps, remap: &[Option<u32>]) -> bo
     changed
 }
 
-fn collect_para_props(mut p: &wordcraft_doc::ParaProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_para_props(mut p: &turaword_doc::ParaProps, f: &mut impl FnMut(u32) -> bool) {
     loop {
         if let Some(nc) = p.num_change.as_deref() {
             f(nc.rev);
@@ -381,7 +381,7 @@ fn collect_para_props(mut p: &wordcraft_doc::ParaProps, f: &mut impl FnMut(u32) 
     }
 }
 
-fn remap_para_props(mut p: &mut wordcraft_doc::ParaProps, remap: &[Option<u32>]) -> bool {
+fn remap_para_props(mut p: &mut turaword_doc::ParaProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     loop {
         if let Some(old) = p.num_change.as_deref().map(|nc| nc.rev) {
@@ -406,7 +406,7 @@ fn remap_para_props(mut p: &mut wordcraft_doc::ParaProps, remap: &[Option<u32>])
     changed
 }
 
-fn collect_section(mut s: &wordcraft_doc::SectionProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_section(mut s: &turaword_doc::SectionProps, f: &mut impl FnMut(u32) -> bool) {
     while let Some(ch) = s.fmt_change.as_deref() {
         if !f(ch.rev) {
             break;
@@ -415,7 +415,7 @@ fn collect_section(mut s: &wordcraft_doc::SectionProps, f: &mut impl FnMut(u32) 
     }
 }
 
-fn remap_section(mut s: &mut wordcraft_doc::SectionProps, remap: &[Option<u32>]) -> bool {
+fn remap_section(mut s: &mut turaword_doc::SectionProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     while let Some(old) = step_prop_change(&mut s.fmt_change, remap, &mut changed) {
         s = old;
@@ -423,7 +423,7 @@ fn remap_section(mut s: &mut wordcraft_doc::SectionProps, remap: &[Option<u32>])
     changed
 }
 
-fn collect_table_props(mut t: &wordcraft_doc::props::TableProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_table_props(mut t: &turaword_doc::props::TableProps, f: &mut impl FnMut(u32) -> bool) {
     while let Some(ch) = t.fmt_change.as_deref() {
         if !f(ch.rev) {
             break;
@@ -432,7 +432,7 @@ fn collect_table_props(mut t: &wordcraft_doc::props::TableProps, f: &mut impl Fn
     }
 }
 
-fn remap_table_props(mut t: &mut wordcraft_doc::props::TableProps, remap: &[Option<u32>]) -> bool {
+fn remap_table_props(mut t: &mut turaword_doc::props::TableProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     while let Some(old) = step_prop_change(&mut t.fmt_change, remap, &mut changed) {
         t = old;
@@ -440,7 +440,7 @@ fn remap_table_props(mut t: &mut wordcraft_doc::props::TableProps, remap: &[Opti
     changed
 }
 
-fn collect_row_props(mut r: &wordcraft_doc::props::RowProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_row_props(mut r: &turaword_doc::props::RowProps, f: &mut impl FnMut(u32) -> bool) {
     loop {
         if let Some(ex) = r.exceptions.as_deref() {
             collect_table_props(ex, f);
@@ -453,7 +453,7 @@ fn collect_row_props(mut r: &wordcraft_doc::props::RowProps, f: &mut impl FnMut(
     }
 }
 
-fn remap_row_props(mut r: &mut wordcraft_doc::props::RowProps, remap: &[Option<u32>]) -> bool {
+fn remap_row_props(mut r: &mut turaword_doc::props::RowProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     loop {
         if let Some(ex) = r.exceptions.as_deref_mut() {
@@ -465,7 +465,7 @@ fn remap_row_props(mut r: &mut wordcraft_doc::props::RowProps, remap: &[Option<u
     changed
 }
 
-fn collect_cell_props(mut c: &wordcraft_doc::props::CellProps, f: &mut impl FnMut(u32) -> bool) {
+fn collect_cell_props(mut c: &turaword_doc::props::CellProps, f: &mut impl FnMut(u32) -> bool) {
     while let Some(ch) = c.fmt_change.as_deref() {
         if !f(ch.rev) {
             break;
@@ -474,7 +474,7 @@ fn collect_cell_props(mut c: &wordcraft_doc::props::CellProps, f: &mut impl FnMu
     }
 }
 
-fn remap_cell_props(mut c: &mut wordcraft_doc::props::CellProps, remap: &[Option<u32>]) -> bool {
+fn remap_cell_props(mut c: &mut turaword_doc::props::CellProps, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     while let Some(old) = step_prop_change(&mut c.fmt_change, remap, &mut changed) {
         c = old;
@@ -549,7 +549,7 @@ fn remap_object(obj: &mut InlineObject, remap: &[Option<u32>]) -> bool {
     changed
 }
 
-fn collect_controls(wrap: &wordcraft_doc::ControlWrap, f: &mut impl FnMut(u32) -> bool) {
+fn collect_controls(wrap: &turaword_doc::ControlWrap, f: &mut impl FnMut(u32) -> bool) {
     for c in &wrap.open {
         if let Some(rp) = &c.run_props {
             collect_char(rp, f);
@@ -557,7 +557,7 @@ fn collect_controls(wrap: &wordcraft_doc::ControlWrap, f: &mut impl FnMut(u32) -
     }
 }
 
-fn remap_controls(wrap: &mut wordcraft_doc::ControlWrap, remap: &[Option<u32>]) -> bool {
+fn remap_controls(wrap: &mut turaword_doc::ControlWrap, remap: &[Option<u32>]) -> bool {
     let mut changed = false;
     for c in &mut wrap.open {
         if let Some(rp) = &mut c.run_props {
@@ -581,7 +581,7 @@ fn collect_para(p: &Paragraph, f: &mut impl FnMut(u32) -> bool) {
     }
 }
 
-fn collect_table(table: &wordcraft_doc::table::Table, f: &mut impl FnMut(u32) -> bool) {
+fn collect_table(table: &turaword_doc::table::Table, f: &mut impl FnMut(u32) -> bool) {
     let mut stack = Vec::new();
     let mut cur = table;
     loop {
@@ -595,8 +595,8 @@ fn collect_table(table: &wordcraft_doc::table::Table, f: &mut impl FnMut(u32) ->
                 collect_controls(&cell.controls, f);
                 for b in &cell.blocks {
                     match b.as_ref() {
-                        wordcraft_doc::Block::Para(p) => collect_para(p, f),
-                        wordcraft_doc::Block::Table(nested) => stack.push(nested),
+                        turaword_doc::Block::Para(p) => collect_para(p, f),
+                        turaword_doc::Block::Table(nested) => stack.push(nested),
                     }
                 }
             }
@@ -606,20 +606,20 @@ fn collect_table(table: &wordcraft_doc::table::Table, f: &mut impl FnMut(u32) ->
     }
 }
 
-fn collect_block(block: &wordcraft_doc::Block, f: &mut impl FnMut(u32) -> bool) {
+fn collect_block(block: &turaword_doc::Block, f: &mut impl FnMut(u32) -> bool) {
     match block {
-        wordcraft_doc::Block::Para(p) => collect_para(p, f),
-        wordcraft_doc::Block::Table(t) => collect_table(t, f),
+        turaword_doc::Block::Para(p) => collect_para(p, f),
+        turaword_doc::Block::Table(t) => collect_table(t, f),
     }
 }
 
-fn collect_blocks(blocks: &wordcraft_doc::Blocks, f: &mut impl FnMut(u32) -> bool) {
+fn collect_blocks(blocks: &turaword_doc::Blocks, f: &mut impl FnMut(u32) -> bool) {
     for b in blocks {
         collect_block(b, f);
     }
 }
 
-fn block_needs_rewrite(block: &wordcraft_doc::Block, remap: &[Option<u32>]) -> bool {
+fn block_needs_rewrite(block: &turaword_doc::Block, remap: &[Option<u32>]) -> bool {
     let mut needs = false;
     collect_block(block, &mut |idx| {
         let next = lookup_rev(idx, remap);
@@ -631,14 +631,14 @@ fn block_needs_rewrite(block: &wordcraft_doc::Block, remap: &[Option<u32>]) -> b
     needs
 }
 
-fn remap_blocks(blocks: &mut wordcraft_doc::Blocks, remap: &[Option<u32>]) {
-    let mut stack: Vec<&mut std::sync::Arc<wordcraft_doc::Block>> = blocks.iter_mut().collect();
+fn remap_blocks(blocks: &mut turaword_doc::Blocks, remap: &[Option<u32>]) {
+    let mut stack: Vec<&mut std::sync::Arc<turaword_doc::Block>> = blocks.iter_mut().collect();
     while let Some(arc_b) = stack.pop() {
         if !block_needs_rewrite(arc_b, remap) {
             continue;
         }
         match std::sync::Arc::make_mut(arc_b) {
-            wordcraft_doc::Block::Para(p) => {
+            turaword_doc::Block::Para(p) => {
                 let mut changed = remap_para_props(&mut p.props, remap);
                 for r in &mut p.runs {
                     changed |= remap_char(&mut r.props, remap);
@@ -654,7 +654,7 @@ fn remap_blocks(blocks: &mut wordcraft_doc::Blocks, remap: &[Option<u32>]) {
                     p.touch();
                 }
             }
-            wordcraft_doc::Block::Table(t) => {
+            turaword_doc::Block::Table(t) => {
                 remap_table_props(&mut t.props, remap);
                 remap_controls(&mut t.controls, remap);
                 for row in &mut t.rows {
@@ -671,7 +671,7 @@ fn remap_blocks(blocks: &mut wordcraft_doc::Blocks, remap: &[Option<u32>]) {
     }
 }
 
-fn collect_styles(styles: &wordcraft_doc::styles::StyleSheet, f: &mut impl FnMut(u32) -> bool) {
+fn collect_styles(styles: &turaword_doc::styles::StyleSheet, f: &mut impl FnMut(u32) -> bool) {
     collect_char(&styles.default_chr, f);
     collect_para_props(&styles.default_para, f);
     for st in &styles.styles {
@@ -698,7 +698,7 @@ fn collect_styles(styles: &wordcraft_doc::styles::StyleSheet, f: &mut impl FnMut
     }
 }
 
-fn remap_styles(styles: &mut std::sync::Arc<wordcraft_doc::styles::StyleSheet>, remap: &[Option<u32>]) {
+fn remap_styles(styles: &mut std::sync::Arc<turaword_doc::styles::StyleSheet>, remap: &[Option<u32>]) {
     let mut needs = false;
     collect_styles(styles, &mut |idx| {
         let next = lookup_rev(idx, remap);
@@ -736,7 +736,7 @@ fn remap_styles(styles: &mut std::sync::Arc<wordcraft_doc::styles::StyleSheet>, 
     }
 }
 
-fn collect_numbering(numbering: &wordcraft_doc::numbering::Numbering, f: &mut impl FnMut(u32) -> bool) {
+fn collect_numbering(numbering: &turaword_doc::numbering::Numbering, f: &mut impl FnMut(u32) -> bool) {
     for abs in &numbering.abstracts {
         for lvl in &abs.levels {
             collect_char(&lvl.chr, f);
@@ -749,7 +749,7 @@ fn collect_numbering(numbering: &wordcraft_doc::numbering::Numbering, f: &mut im
     }
 }
 
-fn remap_numbering(numbering: &mut std::sync::Arc<wordcraft_doc::numbering::Numbering>, remap: &[Option<u32>]) {
+fn remap_numbering(numbering: &mut std::sync::Arc<turaword_doc::numbering::Numbering>, remap: &[Option<u32>]) {
     let mut needs = false;
     collect_numbering(numbering, &mut |idx| {
         let next = lookup_rev(idx, remap);
@@ -774,7 +774,7 @@ fn remap_numbering(numbering: &mut std::sync::Arc<wordcraft_doc::numbering::Numb
     }
 }
 
-fn collect_doc_revisions(doc: &wordcraft_doc::Document, f: &mut impl FnMut(u32) -> bool) {
+fn collect_doc_revisions(doc: &turaword_doc::Document, f: &mut impl FnMut(u32) -> bool) {
     collect_blocks(&doc.body, f);
     collect_section(&doc.last_section, f);
     for part in doc.parts.values() {
@@ -792,7 +792,7 @@ fn collect_doc_revisions(doc: &wordcraft_doc::Document, f: &mut impl FnMut(u32) 
     collect_numbering(&doc.numbering, f);
 }
 
-fn rewrite_doc_revisions(doc: &mut wordcraft_doc::Document, remap: &[Option<u32>]) {
+fn rewrite_doc_revisions(doc: &mut turaword_doc::Document, remap: &[Option<u32>]) {
     remap_blocks(&mut doc.body, remap);
     remap_section(&mut doc.last_section, remap);
     for part in doc.parts.values_mut() {
@@ -816,7 +816,7 @@ fn rewrite_doc_revisions(doc: &mut wordcraft_doc::Document, remap: &[Option<u32>
 /// non-nested inline objects (an iterative stack allocates only for tables inside tables or groups
 /// inside groups), `BTreeSet::new()` never allocates, and `doc.revisions.clear()` runs directly
 /// without allocating `remap`/`kept` or running the rewrite pass.
-fn retain_referenced_revisions(doc: &mut wordcraft_doc::Document) {
+fn retain_referenced_revisions(doc: &mut turaword_doc::Document) {
     let old_len = doc.revisions.len();
     let mut used = std::collections::BTreeSet::new();
     let mut has_invalid = false;
@@ -977,7 +977,7 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
 
 fn changes(s: &Session) -> Vec<Change> {
     let mut out: Vec<Change> = Vec::new();
-    let mk = |path: &wordcraft_doc::Path, off| Pos { story: StoryRef::Body, path: path.clone(), off };
+    let mk = |path: &turaword_doc::Path, off| Pos { story: StoryRef::Body, path: path.clone(), off };
     // Style-definition changes sit at the start of the document, as Word shows them.
     let start = s.doc.start_of(StoryRef::Body);
     for st in &s.doc.styles.styles {
@@ -1052,7 +1052,7 @@ pub fn format_changes(s: &Session) -> Vec<(Pos, String, Vec<Value>)> {
 }
 
 /// Whether the document has any tracked formatting change (cheap: stops at the first).
-pub fn has_format_changes(doc: &wordcraft_doc::Document) -> bool {
+pub fn has_format_changes(doc: &turaword_doc::Document) -> bool {
     if doc.last_section.fmt_change.is_some() {
         return true;
     }
@@ -1095,7 +1095,7 @@ const MAX_DELETION_BALLOONS: usize = 500;
 pub fn deletion_balloons(s: &Session) -> Vec<DeletionBalloon> {
     let doc = &s.doc;
     let author = |rev: u32| doc.revisions.get(rev as usize).map(|r| r.author.clone()).unwrap_or_default();
-    let mk = |path: &wordcraft_doc::Path, off| Pos { story: StoryRef::Body, path: path.clone(), off };
+    let mk = |path: &turaword_doc::Path, off| Pos { story: StoryRef::Body, path: path.clone(), off };
     let mut out = Vec::new();
     for path in doc.para_paths(StoryRef::Body) {
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
@@ -1133,8 +1133,8 @@ fn push_deletion(out: &mut Vec<(DeletionBalloon, Pos, usize)>, at: Pos, end: Pos
         }
         let c = match c {
             // Pictures, fields and other objects show no text of their own.
-            wordcraft_doc::para::OBJ => continue,
-            '\t' | wordcraft_doc::para::LINE_BREAK | wordcraft_doc::para::PAGE_BREAK | wordcraft_doc::para::COLUMN_BREAK => ' ',
+            turaword_doc::para::OBJ => continue,
+            '\t' | turaword_doc::para::LINE_BREAK | turaword_doc::para::PAGE_BREAK | turaword_doc::para::COLUMN_BREAK => ' ',
             c if c.is_control() => continue,
             c => c,
         };
@@ -1145,13 +1145,13 @@ fn push_deletion(out: &mut Vec<(DeletionBalloon, Pos, usize)>, at: Pos, end: Pos
 
 /// A deletion revision that is not the source of a move (`w:moveFrom` is a deletion revision
 /// with a move name).
-fn plain_deletion(doc: &wordcraft_doc::Document, del: Option<u32>) -> Option<u32> {
+fn plain_deletion(doc: &turaword_doc::Document, del: Option<u32>) -> Option<u32> {
     del.filter(|_| doc.move_name(del).is_none())
 }
 
 /// Whether the body has any tracked deletion other than a move's source (cheap: stops at the
 /// first).
-pub fn has_deletions(doc: &wordcraft_doc::Document) -> bool {
+pub fn has_deletions(doc: &turaword_doc::Document) -> bool {
     doc.para_paths(StoryRef::Body).iter().any(|path| {
         doc.para(StoryRef::Body, path)
             .is_some_and(|p| plain_deletion(doc, p.mark.del).is_some() || p.runs.iter().any(|r| plain_deletion(doc, r.props.del).is_some()))
@@ -1216,8 +1216,8 @@ pub(super) fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
 
 /// Track Changes Options: change the fields given, return them all. A per-user preference.
 pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
-    use wordcraft_doc::Rgb;
-    use wordcraft_layout::display::{BalloonMode, ChangeBar, CommentDisplay, DeleteMark, InsertMark};
+    use turaword_doc::Rgb;
+    use turaword_layout::display::{BalloonMode, ChangeBar, CommentDisplay, DeleteMark, InsertMark};
     let mut m = s.prefs.markup.clone();
     let color = |k: &str, auto: &str, cur: Option<Rgb>| -> Result<Option<Rgb>, CmdError> {
         match p::str(v, k) {
@@ -1292,8 +1292,8 @@ pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// The Track Changes Options as `review.trackingOptions` takes them.
-pub fn tracking_json(m: &wordcraft_layout::display::MarkupOptions) -> Value {
-    let hex = |c: Option<wordcraft_doc::Rgb>, auto: &str| c.map(|c| c.hex()).unwrap_or_else(|| auto.to_string());
+pub fn tracking_json(m: &turaword_layout::display::MarkupOptions) -> Value {
+    let hex = |c: Option<turaword_doc::Rgb>, auto: &str| c.map(|c| c.hex()).unwrap_or_else(|| auto.to_string());
     json!({
         "comments": m.comments,
         "ink": m.ink,

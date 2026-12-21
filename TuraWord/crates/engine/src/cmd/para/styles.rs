@@ -85,7 +85,7 @@ const RESETS: [Reset; 24] = [
 ];
 
 /// Clear `resets` in `a..b` of `para` (bytes), and in its mark when `mark`.
-fn clear_resets(para: &mut wordcraft_doc::Paragraph, a: usize, b: usize, mark: bool, resets: &[fn(&mut CharProps)]) -> Result<(), CmdError> {
+fn clear_resets(para: &mut turaword_doc::Paragraph, a: usize, b: usize, mark: bool, resets: &[fn(&mut CharProps)]) -> Result<(), CmdError> {
     if resets.is_empty() {
         return Ok(());
     }

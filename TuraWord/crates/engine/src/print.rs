@@ -10,9 +10,9 @@
 //! resulting page list never exceeds [`MAX_PRINT_PAGES`].
 
 use serde_json::{Value, json};
-use wordcraft_layout::DocLayout;
-pub use wordcraft_pdf::feed::Turn;
-pub use wordcraft_pdf::imposition::{Imposition, Sheet};
+use turaword_layout::DocLayout;
+pub use turaword_pdf::feed::Turn;
+pub use turaword_pdf::imposition::{Imposition, Sheet};
 
 use crate::{CmdError, Session, p};
 
@@ -134,15 +134,15 @@ pub fn plan(v: &Value, total: usize, current: (usize, usize)) -> Result<PrintPla
     Ok(PrintPlan { pages: out, chosen, copies })
 }
 
-/// The `paper` param of a print job: the standard paper (see [`wordcraft_geom::PAPER_SIZES`]) to
+/// The `paper` param of a print job: the standard paper (see [`turaword_geom::PAPER_SIZES`]) to
 /// scale every page to (Scale to paper size, #2108), or `None` to print the document's own page
 /// sizes (absent, null, `""`, `none` or `document`). Any other value is an error.
 pub fn paper(v: &Value) -> Result<Option<(&'static str, f32, f32)>, CmdError> {
     match v.get("paper") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(name)) if name.trim().is_empty() || ["none", "document"].contains(&name.trim().to_ascii_lowercase().as_str()) => Ok(None),
-        Some(Value::String(name)) => wordcraft_geom::paper_by_name(name).map(Some).ok_or_else(|| {
-            let names: Vec<&str> = wordcraft_geom::PAPER_SIZES.iter().map(|(n, _, _)| *n).collect();
+        Some(Value::String(name)) => turaword_geom::paper_by_name(name).map(Some).ok_or_else(|| {
+            let names: Vec<&str> = turaword_geom::PAPER_SIZES.iter().map(|(n, _, _)| *n).collect();
             CmdError::Params(format!("unknown paper `{}`; use none or one of {}", name.chars().take(40).collect::<String>(), names.join(", ")))
         }),
         Some(_) => Err(CmdError::Params("paper must be a paper size name or none".into())),
@@ -150,7 +150,7 @@ pub fn paper(v: &Value) -> Result<Option<(&'static str, f32, f32)>, CmdError> {
 }
 
 /// Validate the physical sheet layout without touching document page setup.
-pub fn imposition(v: &Value) -> Result<wordcraft_pdf::imposition::Imposition, CmdError> {
+pub fn imposition(v: &Value) -> Result<turaword_pdf::imposition::Imposition, CmdError> {
     match v.get("pagesPerSheet") {
         None => Ok(Imposition::Single),
         Some(Value::Number(n)) => match n.as_u64() {
@@ -179,13 +179,13 @@ fn imposed_paper(v: &Value, lay: &DocLayout, pages: &[usize]) -> Result<Option<(
     }
 }
 
-/// The pages among `pages` in the envelope section ([`wordcraft_doc::SectionProps::envelope`]) and where print job `v`
+/// The pages among `pages` in the envelope section ([`turaword_doc::SectionProps::envelope`]) and where print job `v`
 /// puts each on its paper, as the document's envelope feed says (Envelope Options › Printing Options): standing feeds
 /// turn the envelope a quarter turn, and the tray's left, middle or right moves it across a feed path as wide as the
 /// job's paper (Scale to paper size), or the envelope's own width without one. Empty without a kept feed, with several
 /// pages per sheet, or for a document without an envelope. Face up or down is left to the printer: a PDF can't say
 /// which side of the sheet a page goes on.
-pub fn feed_placements(doc: &wordcraft_doc::Document, lay: &DocLayout, pages: &[usize], v: &Value) -> Result<FeedPlacements, CmdError> {
+pub fn feed_placements(doc: &turaword_doc::Document, lay: &DocLayout, pages: &[usize], v: &Value) -> Result<FeedPlacements, CmdError> {
     let mut out = FeedPlacements::new();
     let Some(feed) = doc.settings.envelope_feed else { return Ok(out) };
     if imposition(v)? != Imposition::Single {
@@ -198,7 +198,7 @@ pub fn feed_placements(doc: &wordcraft_doc::Document, lay: &DocLayout, pages: &[
         if !sections.get(page.section).is_some_and(|(_, s)| s.envelope) {
             continue;
         }
-        if let Some(at) = wordcraft_pdf::feed::Placement::envelope(&feed, page.w - page.markup, page.h, paper) {
+        if let Some(at) = turaword_pdf::feed::Placement::envelope(&feed, page.w - page.markup, page.h, paper) {
             out.insert(index, at);
         }
     }
@@ -206,13 +206,13 @@ pub fn feed_placements(doc: &wordcraft_doc::Document, lay: &DocLayout, pages: &[
 }
 
 /// Layout page index → where printing puts it on its paper.
-pub type FeedPlacements = std::collections::HashMap<usize, wordcraft_pdf::feed::Placement>;
+pub type FeedPlacements = std::collections::HashMap<usize, turaword_pdf::feed::Placement>;
 
 /// What a print job with several pages per sheet (or a booklet) can't do: feed an envelope. An envelope goes through
-/// the printer on its own, so a job that has a kept envelope feed ([`wordcraft_doc::Settings::envelope_feed`]) and
+/// the printer on its own, so a job that has a kept envelope feed ([`turaword_doc::Settings::envelope_feed`]) and
 /// puts the envelope section's pages several to a sheet is refused, saying why, rather than printed with the envelope
 /// shrunk onto a sheet the printer can't feed as one. Without a feed, or without the envelope's pages, it is fine.
-pub fn refuse_fed_envelope_in_n_up(doc: &wordcraft_doc::Document, lay: &DocLayout, pages: &[usize], v: &Value) -> Result<(), CmdError> {
+pub fn refuse_fed_envelope_in_n_up(doc: &turaword_doc::Document, lay: &DocLayout, pages: &[usize], v: &Value) -> Result<(), CmdError> {
     if doc.settings.envelope_feed.is_none() || imposition(v)? == Imposition::Single {
         return Ok(());
     }
@@ -229,13 +229,13 @@ pub fn refuse_fed_envelope_in_n_up(doc: &wordcraft_doc::Document, lay: &DocLayou
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewSheet {
     pub sheet: Sheet,
-    pub turn: wordcraft_pdf::feed::Turn,
+    pub turn: turaword_pdf::feed::Turn,
 }
 
 /// The sheets of print job `v` as [`sheets`] plans them, with the envelope feed applied as printing applies it: an
 /// envelope page's sheet is its printed paper, the page placed and turned on it as the feed says. Refuses, as printing
 /// does, a fed envelope with several pages per sheet ([`refuse_fed_envelope_in_n_up`]).
-pub fn preview_sheets(doc: &wordcraft_doc::Document, v: &Value, lay: &DocLayout, current: (usize, usize)) -> Result<Vec<PreviewSheet>, CmdError> {
+pub fn preview_sheets(doc: &turaword_doc::Document, v: &Value, lay: &DocLayout, current: (usize, usize)) -> Result<Vec<PreviewSheet>, CmdError> {
     let planned = sheets(v, lay, current)?;
     let pages: Vec<usize> = planned.iter().flat_map(|s| s.slots.iter().map(|slot| slot.page)).collect();
     refuse_fed_envelope_in_n_up(doc, lay, &pages, v)?;
@@ -250,18 +250,18 @@ pub fn preview_sheets(doc: &wordcraft_doc::Document, v: &Value, lay: &DocLayout,
             match at {
                 Some((page, at)) => {
                     let (w, h) = lay.pages.get(page).map_or((0.0, 0.0), |p| (p.w - p.markup, p.h));
-                    let (w, h) = if at.turn == wordcraft_pdf::feed::Turn::None { (w, h) } else { (h, w) };
-                    let slot = wordcraft_pdf::imposition::Slot { page, x: at.x, y: at.y, width: w, height: h };
+                    let (w, h) = if at.turn == turaword_pdf::feed::Turn::None { (w, h) } else { (h, w) };
+                    let slot = turaword_pdf::imposition::Slot { page, x: at.x, y: at.y, width: w, height: h };
                     PreviewSheet { sheet: Sheet { width: at.paper_w, height: at.paper_h, slots: vec![slot] }, turn: at.turn }
                 }
-                None => PreviewSheet { sheet, turn: wordcraft_pdf::feed::Turn::None },
+                None => PreviewSheet { sheet, turn: turaword_pdf::feed::Turn::None },
             }
         })
         .collect())
 }
 
 /// Plan physical sheet sides for one copy, using the same selection and geometry as printing.
-pub fn sheets(v: &Value, lay: &DocLayout, current: (usize, usize)) -> Result<Vec<wordcraft_pdf::imposition::Sheet>, CmdError> {
+pub fn sheets(v: &Value, lay: &DocLayout, current: (usize, usize)) -> Result<Vec<turaword_pdf::imposition::Sheet>, CmdError> {
     if !v.is_object() {
         return Err(CmdError::Params("print settings must be an object".into()));
     }
@@ -312,7 +312,7 @@ impl Session {
         let paper = imposed_paper(v, &lay, &single_plan.pages)?;
         refuse_fed_envelope_in_n_up(doc, &lay, &single_plan.pages, v)?;
         let placements = feed_placements(doc, &lay, &single_plan.pages, v)?;
-        let opts = wordcraft_pdf::PdfOptions {
+        let opts = turaword_pdf::PdfOptions {
             placements,
             pages: Some(single_plan.pages),
             imposition: imposition(v)?,
@@ -329,7 +329,7 @@ impl Session {
             compress: p::bool(v, "compress").unwrap_or(true),
             ..Default::default()
         };
-        let bytes = wordcraft_pdf::export_layout(doc, &lay, &opts).map_err(|e| CmdError::Failed(e.to_string()))?;
+        let bytes = turaword_pdf::export_layout(doc, &lay, &opts).map_err(|e| CmdError::Failed(e.to_string()))?;
         Ok((bytes, plan))
     }
 }
@@ -400,10 +400,10 @@ mod tests {
     /// one saved with Save these pages as PDF (`file.printPdf`) keep them.
     #[test]
     fn only_the_print_job_leaves_out_link_annotations() {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         s.run("insert.link", &json!({"url": "https://example.com", "text": "a link"})).unwrap();
         let lay = s.export_layout();
-        let exported = wordcraft_pdf::export_layout(&s.doc, &lay, &wordcraft_pdf::PdfOptions::default()).unwrap();
+        let exported = turaword_pdf::export_layout(&s.doc, &lay, &turaword_pdf::PdfOptions::default()).unwrap();
         let links = |bytes: &[u8]| {
             let raw = String::from_utf8_lossy(bytes);
             raw.contains("/Annots") && raw.contains("/Link")
@@ -471,7 +471,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let with_feed = |method: &str| {
-            let mut s = Session::new(wordcraft_doc::Document::from_text("Dear reader"));
+            let mut s = Session::new(turaword_doc::Document::from_text("Dear reader"));
             let feed = json!({"method": method, "faceDown": true, "clockwise": true});
             s.run("mailings.envelopes", &json!({"delivery": "Ada\nStreet", "add": true, "feed": feed})).unwrap();
             s
@@ -495,7 +495,7 @@ mod tests {
         // Several pages per sheet, and File › Export, leave the envelope as laid out.
         let s = with_feed("verticalCenter");
         assert!(feed_placements(&s.doc, &s.export_layout(), &[0], &json!({"pagesPerSheet": 2})).unwrap().is_empty());
-        let exported = wordcraft_pdf::export_layout(&s.doc, &s.export_layout(), &wordcraft_pdf::PdfOptions::default()).unwrap();
+        let exported = turaword_pdf::export_layout(&s.doc, &s.export_layout(), &turaword_pdf::PdfOptions::default()).unwrap();
         let first = media(&exported)[0];
         assert!(first.0 > first.1, "an exported envelope stays landscape: {first:?}");
     }
@@ -505,7 +505,7 @@ mod tests {
     /// and when printing, saying why; the letter alone still prints that way.
     #[test]
     fn the_preview_shows_the_fed_envelope_and_n_up_refuses_it() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Dear reader"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Dear reader"));
         let feed = json!({"method": "verticalCenter", "faceDown": false, "clockwise": true});
         s.run("mailings.envelopes", &json!({"delivery": "Ada\nStreet", "add": true, "feed": feed})).unwrap();
         let lay = s.export_layout();
@@ -514,13 +514,13 @@ mod tests {
         let planned = sheets(&job, &lay, (0, 0)).unwrap();
         assert_eq!(shown.len(), planned.len());
         let envelope = &shown[0];
-        assert_eq!(envelope.turn, wordcraft_pdf::feed::Turn::Clockwise);
+        assert_eq!(envelope.turn, turaword_pdf::feed::Turn::Clockwise);
         assert!(envelope.sheet.height > envelope.sheet.width, "a standing envelope's sheet is upright: {:?}", envelope.sheet);
         let slot = &envelope.sheet.slots[0];
         assert!(slot.x > 0.0 && slot.x + slot.width <= envelope.sheet.width + 0.01, "placed across the path: {slot:?}");
         assert!(slot.height > slot.width, "the turned page stands");
         assert_eq!(shown[1].sheet, planned[1], "the letter's sheet is as planned");
-        assert_eq!(shown[1].turn, wordcraft_pdf::feed::Turn::None);
+        assert_eq!(shown[1].turn, turaword_pdf::feed::Turn::None);
         let two = json!({"pagesPerSheet": 2});
         let refused = preview_sheets(&s.doc, &two, &lay, (0, 0)).unwrap_err().to_string();
         assert!(refused.contains("1 page per sheet"), "{refused}");
@@ -531,13 +531,13 @@ mod tests {
     /// A section break in the envelope's section leaves the envelope mark on the section before it only.
     #[test]
     fn a_section_break_in_the_envelope_keeps_the_mark_on_the_first_section() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Dear reader"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Dear reader"));
         s.run("mailings.envelopes", &json!({"delivery": "Ada\nStreet", "add": true})).unwrap();
         let marked = |s: &Session| s.doc.sections().iter().filter(|(_, p)| p.envelope).count();
         assert_eq!(marked(&s), 1);
-        let first = s.doc.para_paths(wordcraft_doc::StoryRef::Body).into_iter().next().unwrap();
-        let end = s.doc.para(wordcraft_doc::StoryRef::Body, &first).map_or(0, |p| p.text.len());
-        s.sel = crate::Selection::caret(wordcraft_doc::Pos { story: wordcraft_doc::StoryRef::Body, path: first, off: end });
+        let first = s.doc.para_paths(turaword_doc::StoryRef::Body).into_iter().next().unwrap();
+        let end = s.doc.para(turaword_doc::StoryRef::Body, &first).map_or(0, |p| p.text.len());
+        s.sel = crate::Selection::caret(turaword_doc::Pos { story: turaword_doc::StoryRef::Body, path: first, off: end });
         let before = s.doc.sections().len();
         s.run("layout.break", &json!({"kind": "nextPage"})).unwrap();
         assert_eq!(s.doc.sections().len(), before + 1);
@@ -579,7 +579,7 @@ mod imposition_tests {
     /// Sheet printing leaves document bytes, dirty state, selection and undo history untouched.
     #[test]
     fn print_imposition_is_pure_and_rejects_hostile_modes() {
-        let s = Session::new(wordcraft_doc::Document::from_text("one\u{c}two\u{c}three\u{c}four\u{c}five"));
+        let s = Session::new(turaword_doc::Document::from_text("one\u{c}two\u{c}three\u{c}four\u{c}five"));
         let before = (s.rev(), s.dirty, s.sel.clone(), serde_json::to_value(&s.doc).unwrap());
         for (mode, sides) in
             [(json!(2), 3), (json!(4), 2), (json!(6), 1), (json!(9), 1), (json!(16), 1), (json!("booklet"), 4), (json!("bookletReverse"), 4)]

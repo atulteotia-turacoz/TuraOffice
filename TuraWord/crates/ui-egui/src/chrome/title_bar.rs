@@ -228,8 +228,7 @@ fn undo_arrow(app: &mut WordApp, ui: &mut Ui, enabled: bool) -> egui::Rect {
 
 /// The menu button (…): common commands to show or hide, More Commands…, and Hide. Returns the button's rect.
 fn qat_menu(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
-    let out =
-        IconButton::new(IconId::new("wordcraft.more")).label(tl!("Customize Quick Access Toolbar").to_string()).glyphs(GlyphRole::Tool).show(ui);
+    let out = IconButton::new(IconId::new("turaword.more")).label(tl!("Customize Quick Access Toolbar").to_string()).glyphs(GlyphRole::Tool).show(ui);
     // No `open` binding: with one the framework leaves the opening to the app, without it the opener opens the menu.
     Menu::new(tl!("Customize Quick Access Toolbar").to_string()).opened_by(&out.response, Trigger::Click).show(ui, |ui, _| {
         MenuItem::heading(tl!("Customize Quick Access Toolbar").to_string()).show(ui);
@@ -266,8 +265,8 @@ fn trailing(app: &mut WordApp, ui: &mut Ui, step: usize) -> Option<egui::Rect> {
 /// while signed in, opening the account menu (name, email, Account settings…, Sign out). Returns its
 /// rect.
 fn account(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
-    let server = wordcraft_engine::account::server(&app.session).unwrap_or_default();
-    let Some(user) = wordcraft_engine::account::user(&server) else {
+    let server = turaword_engine::account::server(&app.session).unwrap_or_default();
+    let Some(user) = turaword_engine::account::user(&server) else {
         let out = Button::new(tl!("Sign in").to_string())
             .id_salt("title-sign-in")
             .tooltip(TooltipSpec::new(tl!("Sign in to your TuraWord account").to_string()))

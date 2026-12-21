@@ -10,7 +10,7 @@ pub(crate) struct Key {
     pub(crate) rev: u64,
     pub(crate) width: u32,
     pub(crate) label: Option<String>,
-    pub(crate) page: Option<(u32, u32, u32, u32, u64, wordcraft_doc::section::NumFormat)>,
+    pub(crate) page: Option<(u32, u32, u32, u32, u64, turaword_doc::section::NumFormat)>,
     /// The pages a split paragraph's fields are on after its first (`FieldCtx::page_from`).
     pub(crate) page_from: u64,
     pub(crate) table: u64,
@@ -36,10 +36,10 @@ pub(crate) struct Key {
 }
 
 pub(crate) struct StylesEnv {
-    styles: std::sync::Weak<wordcraft_doc::styles::StyleSheet>,
-    numbering: std::sync::Weak<wordcraft_doc::numbering::Numbering>,
+    styles: std::sync::Weak<turaword_doc::styles::StyleSheet>,
+    numbering: std::sync::Weak<turaword_doc::numbering::Numbering>,
     default_tab: u32,
-    footnote_format: wordcraft_doc::section::NumFormat,
+    footnote_format: turaword_doc::section::NumFormat,
     hash: u64,
 }
 
@@ -166,7 +166,7 @@ pub(crate) fn env_hash(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOpt
     opts.numeral.hash(&mut h);
     opts.field_codes.hash(&mut h);
     opts.proof.hash(&mut h);
-    wordcraft_proof::dictionary_generation().hash(&mut h);
+    turaword_proof::dictionary_generation().hash(&mut h);
     hyphenation_key(doc).hash(&mut h);
     outline.hash(&mut h);
     opts.filename.hash(&mut h);

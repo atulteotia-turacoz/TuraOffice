@@ -28,7 +28,7 @@ const SOURCES: &[(&str, &str)] = &[
 fn wordcraft_descriptive_feature_names_cover_offered_locales() {
     for locale in LOCALES {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../locales/{locale}/wordcraft.tsv"));
+            .join(format!("../../locales/{locale}/turaword.tsv"));
         let text = std::fs::read_to_string(path).unwrap();
         for (context, source) in SOURCES {
             let prefix = format!("{context}\t{source}\t");
@@ -86,7 +86,7 @@ const GRIDCRAFT_SHARED_GLOSSARY: &[(&str, &str, &str)] = &[
 fn wordcraft_shared_feature_terms_match_the_suite_glossary() {
     for (locale, diagram, decorative_text) in GRIDCRAFT_SHARED_GLOSSARY {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../locales/{locale}/wordcraft.tsv"));
+            .join(format!("../../locales/{locale}/turaword.tsv"));
         let text = std::fs::read_to_string(path).unwrap();
         for (source, expected) in [("Diagram", diagram), ("Decorative Text", decorative_text)] {
             let prefix = format!("\t{source}\t");
@@ -113,7 +113,7 @@ fn row<'a>(text: &'a str, source: &str) -> Option<&'a str> {
 fn wordcraft_diagram_labels_differ_from_chart_labels() {
     for locale in LOCALES {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../locales/{locale}/wordcraft.tsv"));
+            .join(format!("../../locales/{locale}/turaword.tsv"));
         let text = std::fs::read_to_string(path).unwrap();
         for (diagram, chart) in [("Diagram", "Chart"), ("Insert Diagram", "Insert Chart")] {
             let (Some(diagram_text), Some(chart_text)) = (row(&text, diagram), row(&text, chart))

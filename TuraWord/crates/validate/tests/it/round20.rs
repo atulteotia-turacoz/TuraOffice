@@ -5,7 +5,7 @@ mod raw_zip;
 use crate::common::*;
 use raw_zip::Record;
 use std::io::{Cursor, Write};
-use wordcraft_validate::{Report, Severity, Verdict, validate_bytes, validate_path};
+use turaword_validate::{Report, Severity, Verdict, validate_bytes, validate_path};
 
 // Deflated payloads from ZipWriter; unique placeholders let it write records that will collapse.
 fn zipit(records: &[Record]) -> Vec<u8> {
@@ -157,7 +157,7 @@ fn h6_p1_p7_p13_decoded_and_raw_note_duplicates_both_orders_and_path() {
                 pair.reverse();
             }
             all.extend(pair);
-            let path = std::env::temp_dir().join(format!("wordcraft-r20-{}-{reverse}-{}.docx", std::process::id(), name.len()));
+            let path = std::env::temp_dir().join(format!("turaword-r20-{}-{reverse}-{}.docx", std::process::id(), name.len()));
             std::fs::write(&path, zipit(&all)).unwrap();
             let report = validate_path(&path).unwrap();
             std::fs::remove_file(path).unwrap();

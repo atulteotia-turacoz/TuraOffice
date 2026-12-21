@@ -3,7 +3,7 @@
 //! one of them; and how far surrounding text keeps from it. Wrapping, size and rotation have their own commands.
 
 use serde_json::{Value, json};
-use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
 
 use super::arrange::MAX_OFFSET;
 use super::select::{has_placeable, selected_or_text_box, with_float};

@@ -36,24 +36,24 @@ pub enum Placed {
         path: Path,
         off: usize,
         spin: Spin,
-        /// Brightness, contrast and transparency (see [`wordcraft_doc::picfx`]).
-        fx: wordcraft_doc::picfx::PicFx,
+        /// Brightness, contrast and transparency (see [`turaword_doc::picfx`]).
+        fx: turaword_doc::picfx::PicFx,
     },
     Shape {
         rect: Rect,
-        kind: wordcraft_doc::para::ShapeKind,
-        fill: Option<wordcraft_doc::fill::Fill>,
+        kind: turaword_doc::para::ShapeKind,
+        fill: Option<turaword_doc::fill::Fill>,
         stroke: Option<Rgb>,
         stroke_width: f32,
         /// A freeform's paths (ink strokes among them).
-        freeform: Option<Arc<wordcraft_doc::freeform::Freeform>>,
-        effects: wordcraft_doc::effects::ShapeEffects,
+        freeform: Option<Arc<turaword_doc::freeform::Freeform>>,
+        effects: turaword_doc::effects::ShapeEffects,
         spin: Spin,
-        /// Arrowheads and text warp (see [`wordcraft_doc::connector::ShapeExtra`]).
-        extra: Box<wordcraft_doc::connector::ShapeExtra>,
+        /// Arrowheads and text warp (see [`turaword_doc::connector::ShapeExtra`]).
+        extra: Box<turaword_doc::connector::ShapeExtra>,
         /// The floating object it draws (a Drawing Canvas's members: the canvas's), for leaving
         /// exactly one object out of a page (see [`crate::display::DisplayOptions::hide_object`]).
-        object: Option<wordcraft_doc::Pos>,
+        object: Option<turaword_doc::Pos>,
         /// The description it is tagged with as a figure in tagged PDF (see
         /// [`shape_figure_alt`]); empty for a shape that is an artifact.
         alt: String,
@@ -62,7 +62,7 @@ pub enum Placed {
     /// byte `off` of paragraph `path` (its alt text).
     Graphic {
         rect: Rect,
-        graphic: Arc<wordcraft_doc::graphic::Graphic>,
+        graphic: Arc<turaword_doc::graphic::Graphic>,
         story: StoryRef,
         path: Path,
         off: usize,
@@ -104,7 +104,7 @@ pub enum Placed {
         wrap: Wrap,
         /// Its paragraph's column left and top: where offsets relative to the column and the
         /// paragraph (`Anchor::Column` / `Anchor::Paragraph`) start.
-        origin: wordcraft_geom::Point,
+        origin: turaword_geom::Point,
         /// A group's text boxes: each one's upright frame relative to `rect`'s top-left (so it
         /// moves with the group; [`Placed::turn`] turns it with the group) and the story it shows.
         /// Empty for anything else.

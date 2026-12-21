@@ -22,7 +22,7 @@ where
     serde_json::from_slice(&bytes).map_err(|error| DocbinError::Malformed(format!("shared model conversion: {error}")))
 }
 
-fn blocks(source: craft_wordmodel::Blocks) -> Result<wordcraft_doc::Blocks, DocbinError> {
+fn blocks(source: craft_wordmodel::Blocks) -> Result<turaword_doc::Blocks, DocbinError> {
     source
         .into_iter()
         .map(|block| {
@@ -32,19 +32,19 @@ fn blocks(source: craft_wordmodel::Blocks) -> Result<wordcraft_doc::Blocks, Docb
         .collect()
 }
 
-fn block_value(source: craft_wordmodel::Block) -> Result<wordcraft_doc::Block, DocbinError> {
+fn block_value(source: craft_wordmodel::Block) -> Result<turaword_doc::Block, DocbinError> {
     match source {
-        craft_wordmodel::Block::Para(paragraph) => paragraph_value(paragraph).map(wordcraft_doc::Block::Para),
-        craft_wordmodel::Block::Table(table) => table_value(table).map(wordcraft_doc::Block::Table),
+        craft_wordmodel::Block::Para(paragraph) => paragraph_value(paragraph).map(turaword_doc::Block::Para),
+        craft_wordmodel::Block::Table(table) => table_value(table).map(turaword_doc::Block::Table),
     }
 }
 
-fn paragraph_value(source: craft_wordmodel::para::Paragraph) -> Result<wordcraft_doc::para::Paragraph, DocbinError> {
+fn paragraph_value(source: craft_wordmodel::para::Paragraph) -> Result<turaword_doc::para::Paragraph, DocbinError> {
     let craft_wordmodel::para::Paragraph { text, runs, props, mark, objects, section, .. } = source;
-    let mut paragraph = wordcraft_doc::para::Paragraph::new();
+    let mut paragraph = turaword_doc::para::Paragraph::new();
     paragraph.text = text;
     paragraph.runs =
-        runs.into_iter().map(|run| Ok(wordcraft_doc::para::Run { len: run.len, props: convert(run.props)? })).collect::<Result<_, DocbinError>>()?;
+        runs.into_iter().map(|run| Ok(turaword_doc::para::Run { len: run.len, props: convert(run.props)? })).collect::<Result<_, DocbinError>>()?;
     paragraph.props = convert(props)?;
     paragraph.mark = convert(mark)?;
     paragraph.objects = objects.into_iter().map(object_value).collect::<Result<_, _>>()?;
@@ -52,9 +52,9 @@ fn paragraph_value(source: craft_wordmodel::para::Paragraph) -> Result<wordcraft
     Ok(paragraph)
 }
 
-fn object_value(source: craft_wordmodel::para::InlineObject) -> Result<wordcraft_doc::para::InlineObject, DocbinError> {
+fn object_value(source: craft_wordmodel::para::InlineObject) -> Result<turaword_doc::para::InlineObject, DocbinError> {
     use craft_wordmodel::para::InlineObject as Source;
-    use wordcraft_doc::para::InlineObject as Target;
+    use turaword_doc::para::InlineObject as Target;
 
     match source {
         Source::Group { w, h, float, ch_w, ch_h, children, canvas } => Ok(Target::Group {
@@ -70,12 +70,12 @@ fn object_value(source: craft_wordmodel::para::InlineObject) -> Result<wordcraft
     }
 }
 
-fn group_child_value(source: craft_wordmodel::para::GroupChild) -> Result<wordcraft_doc::para::GroupChild, DocbinError> {
-    Ok(wordcraft_doc::para::GroupChild { x: source.x, y: source.y, obj: object_value(source.obj)? })
+fn group_child_value(source: craft_wordmodel::para::GroupChild) -> Result<turaword_doc::para::GroupChild, DocbinError> {
+    Ok(turaword_doc::para::GroupChild { x: source.x, y: source.y, obj: object_value(source.obj)? })
 }
 
-fn table_value(source: craft_wordmodel::table::Table) -> Result<wordcraft_doc::table::Table, DocbinError> {
-    Ok(wordcraft_doc::table::Table {
+fn table_value(source: craft_wordmodel::table::Table) -> Result<turaword_doc::table::Table, DocbinError> {
+    Ok(turaword_doc::table::Table {
         props: convert(source.props)?,
         grid: source.grid,
         rows: source.rows.into_iter().map(row_value).collect::<Result<_, _>>()?,
@@ -83,24 +83,24 @@ fn table_value(source: craft_wordmodel::table::Table) -> Result<wordcraft_doc::t
     })
 }
 
-fn row_value(source: craft_wordmodel::table::Row) -> Result<wordcraft_doc::table::Row, DocbinError> {
-    Ok(wordcraft_doc::table::Row {
+fn row_value(source: craft_wordmodel::table::Row) -> Result<turaword_doc::table::Row, DocbinError> {
+    Ok(turaword_doc::table::Row {
         props: convert(source.props)?,
         cells: source.cells.into_iter().map(cell_value).collect::<Result<_, _>>()?,
         controls: convert(source.controls)?,
     })
 }
 
-fn cell_value(source: craft_wordmodel::table::Cell) -> Result<wordcraft_doc::table::Cell, DocbinError> {
-    Ok(wordcraft_doc::table::Cell { props: convert(source.props)?, blocks: blocks(source.blocks)?, controls: convert(source.controls)? })
+fn cell_value(source: craft_wordmodel::table::Cell) -> Result<turaword_doc::table::Cell, DocbinError> {
+    Ok(turaword_doc::table::Cell { props: convert(source.props)?, blocks: blocks(source.blocks)?, controls: convert(source.controls)? })
 }
 
-fn part_value(source: craft_wordmodel::Part) -> Result<wordcraft_doc::Part, DocbinError> {
-    Ok(wordcraft_doc::Part { kind: convert(source.kind)?, blocks: blocks(source.blocks)?, body: convert(source.body)? })
+fn part_value(source: craft_wordmodel::Part) -> Result<turaword_doc::Part, DocbinError> {
+    Ok(turaword_doc::Part { kind: convert(source.kind)?, blocks: blocks(source.blocks)?, body: convert(source.body)? })
 }
 
-fn glossary_value(source: craft_wordmodel::BuildingBlock) -> Result<wordcraft_doc::BuildingBlock, DocbinError> {
-    Ok(wordcraft_doc::BuildingBlock {
+fn glossary_value(source: craft_wordmodel::BuildingBlock) -> Result<turaword_doc::BuildingBlock, DocbinError> {
+    Ok(turaword_doc::BuildingBlock {
         name: source.name,
         gallery: source.gallery,
         category: source.category,
@@ -118,7 +118,7 @@ fn glossary_value(source: craft_wordmodel::BuildingBlock) -> Result<wordcraft_do
 /// The DOC reader leaves TuraWord-only transient fit state, editor fragments, and style change
 /// annotations at their defaults; the persistent document fields are transferred here. Body and
 /// table-cell stories are mapped one paragraph at a time, while shared media buffers are moved.
-pub fn from_shared_model(source: craft_wordmodel::Document) -> Result<wordcraft_doc::Document, DocbinError> {
+pub fn from_shared_model(source: craft_wordmodel::Document) -> Result<turaword_doc::Document, DocbinError> {
     let craft_wordmodel::Document {
         body,
         last_section,
@@ -139,7 +139,7 @@ pub fn from_shared_model(source: craft_wordmodel::Document) -> Result<wordcraft_
         ..
     } = source;
 
-    let mut document = wordcraft_doc::Document::new();
+    let mut document = turaword_doc::Document::new();
     document.body = blocks(body)?;
     document.last_section = convert(last_section)?;
     document.parts = parts.into_iter().map(|(id, part)| Ok((id, part_value(part)?))).collect::<Result<_, DocbinError>>()?;
@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(document.body.len(), 2);
         assert_eq!(document.body[0].as_para().map(|p| p.text.as_str()), Some(long_text.as_str()));
         let group = match &document.body[0].as_para().expect("paragraph").objects[0] {
-            wordcraft_doc::para::InlineObject::Group { children, ch_w, .. } => {
+            turaword_doc::para::InlineObject::Group { children, ch_w, .. } => {
                 assert_eq!(*ch_w, 64.0);
                 children
             }
@@ -219,7 +219,7 @@ mod tests {
         };
         assert_eq!((group[0].x, group[0].y), (4.0, 6.0));
         assert!(
-            matches!(&group[0].obj, wordcraft_doc::para::InlineObject::Field { instr, result, locked: true, .. } if instr == "PAGE" && result == "7")
+            matches!(&group[0].obj, turaword_doc::para::InlineObject::Field { instr, result, locked: true, .. } if instr == "PAGE" && result == "7")
         );
         let table = document.body[1].as_table().expect("table block");
         assert_eq!(table.rows[0].cells[0].blocks[0].as_para().map(|p| p.text.as_str()), Some("nested cell"));

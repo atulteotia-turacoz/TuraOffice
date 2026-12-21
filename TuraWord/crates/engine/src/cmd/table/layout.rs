@@ -16,7 +16,7 @@ pub(super) fn autofit(s: &mut Session, v: &Value) -> CmdResult {
         "contents" => {
             let t = s.doc.table(story, &tp).ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
             let avail = (tw - t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0)).max(72.0);
-            let widths = wordcraft_layout::autofit_widths(&wordcraft_layout::measure_table_columns(&s.doc, t), avail);
+            let widths = turaword_layout::autofit_widths(&turaword_layout::measure_table_columns(&s.doc, t), avail);
             with_table(s, |t| {
                 t.props.fixed = false;
                 t.props.width = None;
@@ -323,7 +323,7 @@ pub(crate) fn cell_block_borders(s: &mut Session, range: &crate::CellRange, kind
         })
         .collect();
     // Whether cell (`r`, `c`) draws a line on side `i`, its own or one the table or its style gives it.
-    let resolved = wordcraft_layout::CellBorders::new(&s.doc, t);
+    let resolved = turaword_layout::CellBorders::new(&s.doc, t);
     let draws = |r: usize, c: usize, i: usize| side(&resolved.of(r, c), i).is_some_and(|x| x.is_visible());
     // One side is taken off when a line already shows all along that edge, drawn by the cells
     // there or by cells beyond them that span the whole side, as the button toggles.
@@ -396,7 +396,7 @@ fn with_merge_runs(t: &Table, mut cells: Vec<(usize, usize)>) -> Vec<(usize, usi
     // The cell starting at grid column `g` of row `r`, when there is one.
     let at = |r: usize, g: usize| t.cell_at_grid(r, g).filter(|&c| t.grid_col(r, c) == g);
     let continues =
-        |r: usize, c: usize| t.rows.get(r).and_then(|row| row.cells.get(c)).is_some_and(|x| x.props.vmerge == wordcraft_doc::props::VMerge::Continue);
+        |r: usize, c: usize| t.rows.get(r).and_then(|row| row.cells.get(c)).is_some_and(|x| x.props.vmerge == turaword_doc::props::VMerge::Continue);
     let mut seen: std::collections::HashSet<(usize, usize)> = cells.iter().copied().collect();
     let mut i = 0;
     while let Some(&(r, c)) = cells.get(i) {

@@ -119,7 +119,7 @@ fn status(s: &mut Session, _: &Value) -> CmdResult {
 fn sign_in(s: &mut Session, v: &Value) -> CmdResult {
     let email = p::req_str(v, "email")?.trim().to_string();
     let password = secret(v, "password")?;
-    wordcraft_account::check_email(&email).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_email(&email).map_err(|e| CmdError::Params(e.to_string()))?;
     run(s, Op::SignIn { email, password })
 }
 
@@ -132,9 +132,9 @@ fn register(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(c)) => Some(c.trim().to_string()).filter(|c| !c.is_empty()).map(Zeroizing::new),
         Some(_) => return Err(CmdError::Params("`inviteCode` must be a string".into())),
     };
-    wordcraft_account::check_email(&email).map_err(|e| CmdError::Params(e.to_string()))?;
-    wordcraft_account::check_new_password(&password).map_err(|e| CmdError::Params(e.to_string()))?;
-    wordcraft_account::check_display_name(&display_name).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_email(&email).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_new_password(&password).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_display_name(&display_name).map_err(|e| CmdError::Params(e.to_string()))?;
     run(s, Op::Register { email, password, display_name, invite_code })
 }
 
@@ -177,8 +177,8 @@ fn invites_create(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(l)) => l.trim().to_string(),
         Some(_) => return Err(CmdError::Params("`label` must be a string".into())),
     };
-    let new = wordcraft_account::NewInvite { uses, expires_days, label };
-    wordcraft_account::check_new_invite(&new).map_err(|e| CmdError::Params(e.to_string()))?;
+    let new = turaword_account::NewInvite { uses, expires_days, label };
+    turaword_account::check_new_invite(&new).map_err(|e| CmdError::Params(e.to_string()))?;
     let server = server(s)?;
     let mut r = run(s, Op::CreateInvite(new))?;
     if r.get("started").is_none() {
@@ -232,7 +232,7 @@ fn sign_out(s: &mut Session, _: &Value) -> CmdResult {
 
 fn update(s: &mut Session, v: &Value) -> CmdResult {
     let display_name = p::req_str(v, "displayName")?.trim().to_string();
-    wordcraft_account::check_display_name(&display_name).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_display_name(&display_name).map_err(|e| CmdError::Params(e.to_string()))?;
     if account::user(&server(s)?).is_none() {
         return Err(CmdError::Disabled("account.update: you are not signed in".into()));
     }
@@ -242,7 +242,7 @@ fn update(s: &mut Session, v: &Value) -> CmdResult {
 fn change_password(s: &mut Session, v: &Value) -> CmdResult {
     let old = secret(v, "oldPassword")?;
     let new = secret(v, "newPassword")?;
-    wordcraft_account::check_new_password(&new).map_err(|e| CmdError::Params(e.to_string()))?;
+    turaword_account::check_new_password(&new).map_err(|e| CmdError::Params(e.to_string()))?;
     if account::user(&server(s)?).is_none() {
         return Err(CmdError::Disabled("account.changePassword: you are not signed in".into()));
     }
@@ -253,13 +253,12 @@ fn set_server(s: &mut Session, v: &Value) -> CmdResult {
     match v.get("url") {
         None | Some(Value::Null) => {}
         Some(Value::String(u)) => {
-            s.prefs.account_server =
-                if u.trim().is_empty() { String::new() } else { wordcraft_account::check_server(u).map_err(CmdError::Params)? };
+            s.prefs.account_server = if u.trim().is_empty() { String::new() } else { turaword_account::check_server(u).map_err(CmdError::Params)? };
         }
         Some(_) => return Err(CmdError::Params("`url` must be a string".into())),
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let over = std::env::var(wordcraft_account::SERVER_ENV).ok().filter(|e| !e.trim().is_empty());
+    let over = std::env::var(turaword_account::SERVER_ENV).ok().filter(|e| !e.trim().is_empty());
     #[cfg(target_arch = "wasm32")]
     let over: Option<String> = None;
     Ok(json!({"server": account::server(s).ok(), "setting": s.prefs.account_server, "override": over}))
@@ -270,8 +269,8 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
     use serde_json::json;
-    use wordcraft_account::fake::FakeApi;
-    use wordcraft_account::{Api as _, MemoryVault};
+    use turaword_account::fake::FakeApi;
+    use turaword_account::{Api as _, MemoryVault};
 
     use crate::Session;
     use crate::account;
@@ -285,7 +284,7 @@ mod tests {
         let api = FakeApi::new();
         let vault = Arc::new(MemoryVault::new());
         let a = api.clone();
-        account::set_api(Some(Arc::new(move |_: &str| Box::new(a.clone()) as Box<dyn wordcraft_account::Api>)));
+        account::set_api(Some(Arc::new(move |_: &str| Box::new(a.clone()) as Box<dyn turaword_account::Api>)));
         account::set_vault(vault.clone());
         account::set_background(None);
         account::reset();
@@ -377,7 +376,7 @@ mod tests {
     #[test]
     fn invite_codes_and_admin_commands() {
         let (_g, api, _) = setup();
-        api.set_signup(wordcraft_account::SignupMode::Invite);
+        api.set_signup(turaword_account::SignupMode::Invite);
         api.add_user("root@example.com", "root password", "Root Admin", true);
         let mut s = session();
         let st = s.run("account.signup", &json!({})).unwrap();

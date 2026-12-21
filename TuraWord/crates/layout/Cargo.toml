@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-layout"
+name = "turaword-layout"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,10 +9,10 @@ description = "TuraWord layout: shaping, line breaking, tabs, lists, tables, pag
 workspace = true
 
 [dependencies]
-wordcraft-geom = { workspace = true, features = ["image"] }
-wordcraft-doc = { workspace = true }
-wordcraft-fonts = { workspace = true }
-wordcraft-proof = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+turaword-doc = { workspace = true }
+turaword-fonts = { workspace = true }
+turaword-proof = { workspace = true }
 craft-metafile = { workspace = true }
 kurbo = { workspace = true }
 unicode-bidi = { workspace = true }
@@ -24,8 +24,8 @@ image = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
-wordcraft-doc = { workspace = true, features = ["test-support"] }
-wordcraft-fonts = { workspace = true, features = ["test-support"] }
+turaword-doc = { workspace = true, features = ["test-support"] }
+turaword-fonts = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 # The browser clock (`SystemTime::now()`/`Instant::now()` panic on wasm32-unknown-unknown).

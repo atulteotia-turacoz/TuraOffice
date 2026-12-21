@@ -43,7 +43,7 @@ pub(crate) struct FrameSizes {
 
 /// Lay the frame out around `bx` on `page`: the equation's width and its line's height, plus the
 /// strip.
-pub(in crate::canvas) fn equation_frame(page: &PlacedPage, bx: &wordcraft_layout::hit::EquationBox, sizes: &FrameSizes) -> EquationFrame {
+pub(in crate::canvas) fn equation_frame(page: &PlacedPage, bx: &turaword_layout::hit::EquationBox, sizes: &FrameSizes) -> EquationFrame {
     let at = |x: f32, y: f32| page.to_screen(Point::new(f64::from(x), f64::from(y)));
     let (top_left, bottom_right) = (at(bx.x, bx.top), at(bx.x + bx.math.width, bx.bottom));
     let (x0, x1) = (top_left.x - sizes.pad, bottom_right.x + sizes.pad);
@@ -78,14 +78,14 @@ struct EquationFrameControl<'a> {
     #[common]
     common: Common,
     page: &'a PlacedPage,
-    bx: &'a wordcraft_layout::hit::EquationBox,
+    bx: &'a turaword_layout::hit::EquationBox,
     /// The screen rect of the argument the caret is in.
     argument: Option<Rect>,
     clicked: Option<Pos2>,
 }
 
 impl<'a> EquationFrameControl<'a> {
-    fn new(label: impl Into<Label>, page: &'a PlacedPage, bx: &'a wordcraft_layout::hit::EquationBox, argument: Option<Rect>) -> Self {
+    fn new(label: impl Into<Label>, page: &'a PlacedPage, bx: &'a turaword_layout::hit::EquationBox, argument: Option<Rect>) -> Self {
         EquationFrameControl { common: Common::new(), page, bx, argument, clicked: None }.label(label)
     }
 }
@@ -238,7 +238,7 @@ pub(crate) fn equation_menu_rows(app: &mut WordApp) -> Vec<Entry<EquationAct>> {
         rows.push(Entry::separator());
     }
     // Read, not run: a command would consume an input method's pending replacement join.
-    let display = wordcraft_engine::cmd::equation::at_caret(&app.session).is_some_and(|(display, _)| display);
+    let display = turaword_engine::cmd::equation::at_caret(&app.session).is_some_and(|(display, _)| display);
     let items = [
         (if display { "Change to Inline" } else { "Change to Display" }, EquationAct::Display(!display)),
         ("Professional", EquationAct::Convert("professional")),

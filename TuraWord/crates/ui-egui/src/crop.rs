@@ -17,9 +17,9 @@ use craft::ui::runtime::env::Label;
 use craft::ui::style::{ComponentStyle, StyleCx};
 use egui::{Rect, Response, TextureId, Ui, pos2, vec2};
 use serde_json::{Value, json};
-use wordcraft_doc::Pos;
-use wordcraft_doc::para::InlineObject;
-use wordcraft_layout::DocLayout;
+use turaword_doc::Pos;
+use turaword_doc::para::InlineObject;
+use turaword_layout::DocLayout;
 
 use crate::WordApp;
 
@@ -116,7 +116,7 @@ struct Picture {
 
 fn picture(app: &WordApp) -> Option<Picture> {
     match crate::objects::selected(app)? {
-        (pos, InlineObject::Image { crop, float, media, .. }) if wordcraft_geom::normalize_degrees(float.rot) == 0.0 => {
+        (pos, InlineObject::Image { crop, float, media, .. }) if turaword_geom::normalize_degrees(float.rot) == 0.0 => {
             Some(Picture { pos, media: media.clone(), crop: *crop, flip_h: float.flip_h, flip_v: float.flip_v })
         }
         _ => None,
@@ -183,7 +183,7 @@ fn from_doc_rect(page: &PlacedPage, view: &CanvasView, r: DocRect) -> Rect {
 fn source_texture(app: &WordApp, ctx: &egui::Context, media: &str) -> Option<TextureId> {
     let bytes = app.session.doc.media.get(media)?;
     Some(TextureCache::texture(ctx, (media.to_owned(), bytes.len()), || {
-        let Ok(img) = wordcraft_geom::picture::decode(bytes, wordcraft_geom::MAX_DECODED_BYTES) else {
+        let Ok(img) = turaword_geom::picture::decode(bytes, turaword_geom::MAX_DECODED_BYTES) else {
             return egui::ColorImage::filled([1, 1], egui::Color32::TRANSPARENT);
         };
         let img = if img.width().max(img.height()) > SOURCE_MAX_PX { img.thumbnail(SOURCE_MAX_PX, SOURCE_MAX_PX) } else { img };
@@ -295,8 +295,8 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use wordcraft_doc::para::{InlineObject, OBJ};
-    use wordcraft_doc::{Document, Pos};
+    use turaword_doc::para::{InlineObject, OBJ};
+    use turaword_doc::{Document, Pos};
 
     use super::*;
     use crate::WordApp;
@@ -400,8 +400,8 @@ mod tests {
 
     /// An app whose first paragraph holds a picture, selected.
     fn app_with_picture(rot: f32) -> WordApp {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(Document::new()), crate::Services::default());
-        let float = wordcraft_doc::para::Float { rot, ..Default::default() };
+        let mut app = WordApp::new(turaword_engine::Session::new(Document::new()), crate::Services::default());
+        let float = turaword_doc::para::Float { rot, ..Default::default() };
         let pic = InlineObject::Image {
             media: "m".into(),
             w: 200.0,
@@ -446,7 +446,7 @@ mod tests {
 
     #[test]
     fn ui_crop_needs_an_unturned_selected_picture() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(Document::new()), crate::Services::default());
         assert!(app.run("ui.crop", json!({})).is_err());
         assert!(active(&app).is_none());
         let mut app = app_with_picture(30.0);
@@ -462,7 +462,7 @@ mod tests {
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255]));
 
-        wordcraft_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap()
+        turaword_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap()
     }
 
     fn test_picture() -> InlineObject {
@@ -481,7 +481,7 @@ mod tests {
     /// The whole window with `n` 200×100 pt pictures in the first paragraph, the first one
     /// selected and in crop mode.
     fn crop_window(n: usize) -> H {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(Document::new()), crate::Services::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(Document::new()), crate::Services::default());
         a.session.doc.media.insert("m".into(), std::sync::Arc::new(png(40, 20)));
         for _ in 0..n {
             a.session.doc.insert_object(&Pos::body(0, 0), test_picture(), &Default::default()).unwrap();
@@ -500,7 +500,7 @@ mod tests {
         h
     }
 
-    fn rect_of(h: &mut H, off: usize) -> wordcraft_geom::Rect {
+    fn rect_of(h: &mut H, off: usize) -> turaword_geom::Rect {
         h.state_mut().session.layout().object(&Pos::body(0, off), 0).expect("laid out").rect
     }
 

@@ -40,11 +40,11 @@ const PT_DATE_FORMATS: &[&str] = &[
 /// times as labels.
 #[cfg(test)]
 pub(crate) fn date_time_previews_at(unix: u64) -> impl Iterator<Item = String> {
-    let offset = wordcraft_engine::cmd::local_offset_secs(unix);
+    let offset = turaword_engine::cmd::local_offset_secs(unix);
     PT_DATE_FORMATS
         .iter()
         .chain(DATE_FORMATS.iter())
-        .flat_map(move |picture| ["pt-BR", "en-US"].map(|lang| wordcraft_engine::cmd::insert::format_date_at_in(picture, Some(lang), unix, offset)))
+        .flat_map(move |picture| ["pt-BR", "en-US"].map(|lang| turaword_engine::cmd::insert::format_date_at_in(picture, Some(lang), unix, offset)))
 }
 
 /// State of the Word-like Insert > Date & Time dialog.
@@ -96,7 +96,7 @@ impl WordForm for DateTimeForm {
             Stack::new().show(ui, |ui, _| {
                 Text::new(word("Date formats:")).show(ui);
                 let formats = self.formats();
-                let samples: Vec<String> = formats.iter().map(|p| wordcraft_engine::cmd::insert::format_date_in(p, Some(&self.language))).collect();
+                let samples: Vec<String> = formats.iter().map(|p| turaword_engine::cmd::insert::format_date_in(p, Some(&self.language))).collect();
                 let current = formats.iter().position(|p| *p == self.format);
                 if let Some(at) = list_index(ui, &word("Date formats:"), &samples, current).selected
                     && let Some(picture) = formats.get(at)

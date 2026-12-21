@@ -33,8 +33,8 @@ use craft::ui::tile_grid::{GridZoom, Tile, TileGrid};
 use egui::{Color32, CornerRadius, Pos2, Rect, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::props::Rgb;
-use wordcraft_doc::smart_art::{MAX_ITEMS, SmartArtColors, SmartArtLayout, SmartArtSpec};
+use turaword_doc::props::Rgb;
+use turaword_doc::smart_art::{MAX_ITEMS, SmartArtColors, SmartArtLayout, SmartArtSpec};
 
 use crate::WordApp;
 // PLAN: assumed dg.A5 `colors::{color_field, ColorFieldEmpty, AutoFace, Palette}` as the contract row gives them (ribbon-w11)
@@ -45,7 +45,7 @@ use crate::dialogs::host::{Asks, DialogHooks, Settle, WordForm, open_form, open_
 pub const CATEGORIES: [&str; 8] = ["All", "List", "Process", "Cycle", "Hierarchy", "Relationship", "Matrix", "Pyramid"];
 
 /// Insert › SmartArt: the category shown and the layout picked.
-// PLAN: assumed `SmartArtLayout: Deserialize` (wordcraft-doc)
+// PLAN: assumed `SmartArtLayout: Deserialize` (turaword-doc)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartArtForm {
@@ -402,15 +402,15 @@ pub fn items_without(g: &SmartArtSpec, i: usize) -> Value {
 
 /// Sets item `i` of the selected graphic to `text`: the one way typing, in the pane or on the canvas, changes an item.
 fn set_item_text(app: &mut WordApp, i: usize, text: &str) -> Result<(), String> {
-    let g = wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).ok_or_else(|| "no graphic is selected".to_string())?;
+    let g = turaword_engine::cmd::smart_art::selected_smart_art(&app.session).ok_or_else(|| "no graphic is selected".to_string())?;
     app.run("smartArt.items", items_with(&g, i, text)).map(|_| ())
 }
 
 /// The Text Pane button on the left edge of the selected graphic's frame, as in Word, while
 /// the pane is closed.
-pub fn frame_button(app: &mut WordApp, ui: &mut Ui, pages: &[PlacedPage], layout: &wordcraft_layout::DocLayout) {
+pub fn frame_button(app: &mut WordApp, ui: &mut Ui, pages: &[PlacedPage], layout: &turaword_layout::DocLayout) {
     // The pane goes with the graphic: it opens again only on request.
-    if wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).is_none() {
+    if turaword_engine::cmd::smart_art::selected_smart_art(&app.session).is_none() {
         app.session.view.smart_art_pane = false;
         return;
     }
@@ -475,7 +475,7 @@ fn current_item(app: &WordApp, g: &SmartArtSpec) -> Option<usize> {
 /// consumed without a change, or changed an item.
 // PLAN: `type_into` takes the context the run's gesture id comes from (`next_gesture_id`); canvas-w10 passes it at `keys/canvas.rs:439,540`
 pub(crate) fn type_into(app: &mut WordApp, ctx: &egui::Context, typed: &str) -> SmartArtTypeResult {
-    let Some(g) = wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session) else {
+    let Some(g) = turaword_engine::cmd::smart_art::selected_smart_art(&app.session) else {
         return SmartArtTypeResult::NotHandled;
     };
     let Some(i) = current_item(app, &g) else {
@@ -526,7 +526,7 @@ pub(crate) fn end_typing_run(app: &mut WordApp, canvas_focused: bool) {
     let Some(run) = &app.canvas.smart_art_run else { return };
     let item = run.item;
     let inside =
-        canvas_focused && wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).is_some_and(|g| current_item(app, &g) == Some(item));
+        canvas_focused && turaword_engine::cmd::smart_art::selected_smart_art(&app.session).is_some_and(|g| current_item(app, &g) == Some(item));
     if !inside {
         close_typing_run(app);
     }
@@ -536,7 +536,7 @@ pub(crate) fn end_typing_run(app: &mut WordApp, canvas_focused: bool) {
 pub(crate) fn close_typing_run(app: &mut WordApp) {
     let Some(run) = app.canvas.smart_art_run.take() else { return };
     let item = run.item;
-    let now = wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).and_then(|g| g.items.get(item).map(|it| it.text.clone()));
+    let now = turaword_engine::cmd::smart_art::selected_smart_art(&app.session).and_then(|g| g.items.get(item).map(|it| it.text.clone()));
     let mut events = EditEvents::new();
     match now {
         Some(text) => events.push(EditEvent::commit(run.id, Mixed::Same(run.before), text)),
@@ -582,7 +582,7 @@ fn color_name(g: &SmartArtSpec, i: usize) -> String {
 /// undo step per item typed in); Enter adds an item after the current one; Tab demotes the
 /// focused item and Shift+Tab promotes it, as Word's Text Pane does.
 pub fn text_pane(app: &mut WordApp, ui: &mut Ui) {
-    let Some(g) = wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session) else { return };
+    let Some(g) = turaword_engine::cmd::smart_art::selected_smart_art(&app.session) else { return };
     let theme = app.session.doc.settings.theme_colors.clone();
     // PLAN: assumed Palette::of (ribbon-w11, S-L284)
     let palette = Palette::of(app);

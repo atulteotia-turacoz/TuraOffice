@@ -1,4 +1,4 @@
-# Validation corpus for `wordcraft-validate`
+# Validation corpus for `turaword-validate`
 
 The evidence base for the checker in this crate: a seeded stress corpus of
 valid-by-construction documents, a set of one-defect calibration fixtures, and
@@ -28,14 +28,14 @@ the recorded outcomes of showing those files to a real Word consumer.
 
 ## Running the corpus against the checker
 
-The integration tests honour `WORDCRAFT_VALIDATE_CORPUS`: when set to a
+The integration tests honour `TURAWORD_VALIDATE_CORPUS`: when set to a
 directory of `.docx` files, every file must validate with no Corrupt/Error
 findings (a set-but-empty directory, or any INCOMPLETE verdict, fails the
 test). Point it at a regenerated stress corpus:
 
 ```sh
 python3 crates/validate/corpus/gen_stress.py --all   # writes corpus/ beside the script
-WORDCRAFT_VALIDATE_CORPUS=crates/validate/corpus/corpus cargo test -p wordcraft-validate
+TURAWORD_VALIDATE_CORPUS=crates/validate/corpus/corpus cargo test -p turaword-validate
 ```
 
 ## The two loops this corpus serves

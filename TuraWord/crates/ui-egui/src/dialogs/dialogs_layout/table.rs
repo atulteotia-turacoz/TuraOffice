@@ -53,11 +53,11 @@ impl FormulaForm {
         let s = &app.session;
         let (tp, r, c) = s.sel.focus.path.cell()?;
         let t = s.doc.table(s.sel.focus.story, &tp)?;
-        let lang = wordcraft_engine::cmd::default_lang(s);
+        let lang = turaword_engine::cmd::default_lang(s);
         let number = |row: Option<usize>, col: Option<usize>| {
             let cell = t.rows.get(row?)?.cells.get(col?)?;
             let text = cell.blocks.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).collect::<Vec<_>>().join(" ");
-            wordcraft_doc::locale_number::parse_number(text.trim(), lang.as_deref())
+            turaword_doc::locale_number::parse_number(text.trim(), lang.as_deref())
         };
         let formula = if number(r.checked_sub(1), Some(c)).is_some() {
             "=SUM(ABOVE)"
@@ -231,14 +231,14 @@ impl SplitCellsForm {
     pub fn read(app: &WordApp) -> Option<SplitCellsForm> {
         let s = &app.session;
         let (tp, _, _) = s.sel.focus.path.cell()?;
-        let mut cells = wordcraft_engine::cmd::table::selected_cells(s);
+        let mut cells = turaword_engine::cmd::table::selected_cells(s);
         cells.sort_unstable();
         cells.dedup();
         let mut rows: Vec<usize> = cells.iter().map(|&(r, _)| r).collect();
         rows.dedup();
         let per_row = rows.iter().map(|&r| cells.iter().filter(|c| c.0 == r).count()).max().unwrap_or(1);
         // A vertically merged cell is one cell, however many rows it covers.
-        let targets = wordcraft_engine::cmd::table::split_targets(s);
+        let targets = turaword_engine::cmd::table::split_targets(s);
         let t = s.doc.table(s.sel.focus.story, &tp);
         let (span, height) = match (targets.as_slice(), t) {
             ([(top, g)], Some(t)) => t
@@ -356,7 +356,7 @@ pub struct TextToTableForm {
 impl TextToTableForm {
     /// The selected paragraphs; none when the selection can't be converted (a table inside it).
     pub fn read(app: &WordApp) -> Option<TextToTableForm> {
-        let lines = wordcraft_engine::cmd::table::text_table_lines(&app.session).ok()?;
+        let lines = turaword_engine::cmd::table::text_table_lines(&app.session).ok()?;
         // Tabs when the text has them, else paragraphs (Word doesn't guess commas).
         let separator = if lines.iter().any(|l| l.contains('\t')) { "tab" } else { "paragraph" };
         let mut f = TextToTableForm {
@@ -384,14 +384,14 @@ impl TextToTableForm {
 
     /// The column count the text gives with the chosen separator.
     pub fn guess_columns(&mut self) {
-        let cols = wordcraft_engine::cmd::table::text_table_cells(&self.lines, self.sep(), None).1;
+        let cols = turaword_engine::cmd::table::text_table_cells(&self.lines, self.sep(), None).1;
         self.columns = cols.clamp(1, 63) as u32;
         self.count_rows();
     }
 
     /// The row count for the chosen separator and columns.
     pub fn count_rows(&mut self) {
-        self.rows = wordcraft_engine::cmd::table::text_table_cells(&self.lines, self.sep(), Some(self.columns as usize)).0.len();
+        self.rows = turaword_engine::cmd::table::text_table_cells(&self.lines, self.sep(), Some(self.columns as usize)).0.len();
     }
 
     /// `table.fromText` parameters for OK.

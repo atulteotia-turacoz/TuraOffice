@@ -139,9 +139,9 @@ impl Server {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {}, "resources": {}},
-                    "serverInfo": {"name": "wordcraft", "title": "TuraWord", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": "https://github.com/atulteotia-turacoz/turaword"},
+                    "serverInfo": {"name": "turaword", "title": "TuraWord", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": "https://github.com/atulteotia-turacoz/TuraOffice"},
                     "instructions": format!(
-                        "{INSTRUCTIONS} Backend: {}. Source: https://github.com/atulteotia-turacoz/turaword",
+                        "{INSTRUCTIONS} Backend: {}. Source: https://github.com/atulteotia-turacoz/TuraOffice",
                         self.backend.describe()
                     ),
                 }))

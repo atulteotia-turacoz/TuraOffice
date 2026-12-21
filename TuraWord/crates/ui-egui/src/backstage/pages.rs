@@ -242,14 +242,14 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
 /// and Create account while signed out. Every button runs an `account.*` command.
 pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
     heading(ui, "Account");
-    let server = match wordcraft_engine::account::server(&app.session) {
+    let server = match turaword_engine::account::server(&app.session) {
         Ok(s) => s,
         Err(e) => {
             error_line(ui, tl!(&e));
             return;
         }
     };
-    let st = wordcraft_engine::account::status(&server);
+    let st = turaword_engine::account::status(&server);
     let busy = !st["busy"].is_null();
     let _ = Text::new(crate::i18n::fmt(tl!("Account server: {server}"), &[("server", &server)])).show(ui);
     if busy {
@@ -261,7 +261,7 @@ pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
     if let Some(n) = st["notice"].as_str() {
         let _ = Text::new(tl!(n).to_string()).show(ui);
     }
-    let Some(user) = wordcraft_engine::account::user(&server) else {
+    let Some(user) = turaword_engine::account::user(&server) else {
         let _ = Text::new(label(
             "You are not signed in. TuraWord works fully without an account; signing in puts your account's name on comments and tracked changes.",
         ))
@@ -377,7 +377,7 @@ fn invite_status(status: &str) -> String {
 /// or enable accounts. Every button runs an `account.invites.*` or `account.users.*` command; a
 /// result that arrives later is announced.
 fn admin_section(ui: &mut Ui, app: &mut WordApp, server: &str, busy: bool, me: i64) {
-    use wordcraft_engine::account;
+    use turaword_engine::account;
     subheading(ui, "Invites and users");
     let _ = Text::new(label(
         "New accounts on this server need an invite code. Make one for each person (or one for several), send it to them, and they enter it in Create account.",

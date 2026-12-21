@@ -9,7 +9,7 @@ use crate::{Document, LayoutCache, LayoutOptions, Placed, layout};
 /// its line is taller (1.326 em against 1.21).
 fn fake_tinos() -> &'static str {
     const FAMILY: &str = "Tinos";
-    let inter = wordcraft_fonts::word::resolve("Inter", false, false).face;
+    let inter = turaword_fonts::word::resolve("Inter", false, false).face;
     assert!(!inter.covers('☐'));
     let mut data = inter.data().to_vec();
     let u16_at = |d: &[u8], o: usize| u16::from_be_bytes([d[o], d[o + 1]]) as usize;
@@ -27,14 +27,14 @@ fn fake_tinos() -> &'static str {
             }
         }
     }
-    wordcraft_fonts::FontDb::global().add_font(data);
+    turaword_fonts::FontDb::global().add_font(data);
     FAMILY
 }
 
 fn line_height(text: &str, font: &str) -> f32 {
-    let chr = wordcraft_doc::CharProps { font: Some(font.into()), size: Some(14.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some(font.into()), size: Some(14.0), ..Default::default() };
     let mut d = Document::new();
-    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr))];
+    d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, chr))];
     let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
     l.pages.iter().flat_map(|p| &p.items).find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.lines[0].height) } else { None }).unwrap()
 }
@@ -43,7 +43,7 @@ fn line_height(text: &str, font: &str) -> f32 {
 fn a_twin_fallback_keeps_the_twins_line_height() {
     crate::test_fonts();
     let tinos = fake_tinos();
-    assert_eq!(wordcraft_fonts::word::resolve(tinos, false, false).face.family, tinos, "the test font is installed under its own name");
+    assert_eq!(turaword_fonts::word::resolve(tinos, false, false).face.family, tinos, "the test font is installed under its own name");
     let plain = line_height("Aa", tinos);
     let boxed = line_height("A☐a", tinos);
     assert!((boxed - plain).abs() < 0.01, "a line with a fallback character is {boxed} pt, without it {plain} pt");

@@ -17,8 +17,8 @@ use craft::ui::runtime::env::Label;
 use craft::ui::tile_grid::{CaptionPlace, Tile, TileGrid};
 use egui::{Color32, Ui};
 use serde_json::json;
-use wordcraft_doc::math::{MNode, MRun, parse_linear};
-use wordcraft_engine::math_gallery::{BUILT_INS, STRUCTURES, SYMBOL_SETS};
+use turaword_doc::math::{MNode, MRun, parse_linear};
+use turaword_engine::math_gallery::{BUILT_INS, STRUCTURES, SYMBOL_SETS};
 
 use crate::WordApp;
 use crate::previews::{MathSource, math_key, math_painter, math_picture, math_thumbnails};
@@ -117,7 +117,7 @@ pub(crate) fn math_placeholder_with(linear: &str, covered: impl Fn(char) -> bool
     for c in linear.chars() {
         if c.is_whitespace() || covered(c) {
             result.push(c);
-        } else if let Some(name) = wordcraft_doc::math_symbols::name_of(c) {
+        } else if let Some(name) = turaword_doc::math_symbols::name_of(c) {
             result.push('\\');
             result.push_str(name);
         } else {
@@ -136,7 +136,7 @@ const EQUATION_PICTURE: &str = "∑_(i=1)^n";
 #[cfg(test)]
 pub(crate) fn placeholder_linears() -> impl Iterator<Item = String> {
     let pictures = STRUCTURES.iter().map(|g| button_picture(g.id).to_string());
-    let templates = wordcraft_engine::math_gallery::templates().map(|t| t.linear.to_string());
+    let templates = turaword_engine::math_gallery::templates().map(|t| t.linear.to_string());
     let symbols = SYMBOL_SETS.iter().flat_map(|(_, chars)| chars.chars()).map(|c| c.to_string());
     std::iter::once(EQUATION_PICTURE.to_string())
         .chain(pictures)
@@ -279,14 +279,14 @@ fn symbol_tooltip(c: char, display: &str) -> String {
         // Missing glyphs already display their linear name or codepoint.
         return display.to_owned();
     }
-    wordcraft_doc::math_symbols::name_of(c).map(|n| format!("{display}  \\{n}")).unwrap_or_else(|| format!("{display}  U+{:04X}", c as u32))
+    turaword_doc::math_symbols::name_of(c).map(|n| format!("{display}  \\{n}")).unwrap_or_else(|| format!("{display}  U+{:04X}", c as u32))
 }
 
 /// The Equation tab.
 pub fn show(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     // The equation under the caret: its display mode and linear text give the Display, Inline and Number states.
     // Read, not run: a command in every frame would consume an input method's pending replacement join.
-    let info = wordcraft_engine::cmd::equation::at_caret(&app.session);
+    let info = turaword_engine::cmd::equation::at_caret(&app.session);
     let display = info.is_some_and(|(display, _)| display);
     let numbered = info.is_some_and(|(_, linear)| linear.contains('#'));
     let latex = app.session.math_latex;

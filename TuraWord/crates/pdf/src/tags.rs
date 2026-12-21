@@ -180,19 +180,19 @@ fn into_tag_group(doc: &Document, node: StructNode) -> TagGroup {
     }
 }
 
-fn cell_row_span(table: &wordcraft_doc::Table, row_idx: usize, cell_idx: usize) -> Option<u32> {
+fn cell_row_span(table: &turaword_doc::Table, row_idx: usize, cell_idx: usize) -> Option<u32> {
     let row = table.rows.get(row_idx)?;
     let cell = row.cells.get(cell_idx)?;
-    if cell.props.vmerge != wordcraft_doc::props::VMerge::Restart {
+    if cell.props.vmerge != turaword_doc::props::VMerge::Restart {
         return None;
     }
-    let grid_col = row.first_grid().saturating_add(row.cells.get(..cell_idx)?.iter().map(wordcraft_doc::Cell::span).sum::<usize>());
+    let grid_col = row.first_grid().saturating_add(row.cells.get(..cell_idx)?.iter().map(turaword_doc::Cell::span).sum::<usize>());
     let mut span = 1u32;
     for next_row in table.rows.get(row_idx.saturating_add(1)..)? {
         let mut g = next_row.first_grid();
         let mut matched = false;
         for nc in &next_row.cells {
-            if g == grid_col && nc.props.vmerge == wordcraft_doc::props::VMerge::Continue {
+            if g == grid_col && nc.props.vmerge == turaword_doc::props::VMerge::Continue {
                 matched = true;
                 break;
             }

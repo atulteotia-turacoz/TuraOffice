@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{Range, RangeInclusive};
 
-use wordcraft_doc::Document;
-use wordcraft_fonts::ShapedGlyph;
+use turaword_doc::Document;
+use turaword_fonts::ShapedGlyph;
 
 use crate::DocLayout;
 use crate::display::{DisplayOptions, Draw, page_display};
@@ -137,13 +137,13 @@ impl DocLayout {
 /// character that font lacks shapes to glyph id 0. Strict export checks these same glyphs
 /// ([`missing_watermark_glyphs`]), so the check and the exporters can't drift. `None` for a
 /// blank watermark.
-pub fn watermark_run(wm: &wordcraft_doc::Watermark, max_chars: usize) -> Option<(wordcraft_fonts::FaceRef, String, Vec<ShapedGlyph>)> {
+pub fn watermark_run(wm: &turaword_doc::Watermark, max_chars: usize) -> Option<(turaword_fonts::FaceRef, String, Vec<ShapedGlyph>)> {
     if wm.text.trim().is_empty() {
         return None;
     }
-    let face = wordcraft_fonts::word::resolve(&wm.font, false, false).face;
+    let face = turaword_fonts::word::resolve(&wm.font, false, false).face;
     let text: String = wm.text.chars().take(max_chars).collect();
-    let shaped = wordcraft_fonts::shape(&face, &text, &[], |c| c);
+    let shaped = turaword_fonts::shape(&face, &text, &[], |c| c);
     Some((face, text, shaped))
 }
 
@@ -151,11 +151,11 @@ pub fn watermark_run(wm: &wordcraft_doc::Watermark, max_chars: usize) -> Option<
 /// in the face its font name resolves to (no fallback face), so a character that face lacks shapes
 /// to glyph id 0. Strict export checks these same glyphs, so the check and the exporters can't
 /// drift.
-pub fn metafile_text_run(t: &craft_metafile::Text) -> (wordcraft_fonts::FaceRef, Vec<ShapedGlyph>) {
+pub fn metafile_text_run(t: &craft_metafile::Text) -> (turaword_fonts::FaceRef, Vec<ShapedGlyph>) {
     let family = t.font.family.trim();
     let family = if family.is_empty() { METAFILE_DEFAULT_FONT } else { family };
-    let face = wordcraft_fonts::word::resolve(family, t.font.weight >= 600, t.font.italic).face;
-    let shaped = wordcraft_fonts::shape(&face, &t.text, &[], |c| c);
+    let face = turaword_fonts::word::resolve(family, t.font.weight >= 600, t.font.italic).face;
+    let shaped = turaword_fonts::shape(&face, &t.text, &[], |c| c);
     (face, shaped)
 }
 
@@ -248,7 +248,7 @@ pub fn layout_metafile_text(
 /// The characters of the watermark that draw as an empty box (glyph id 0), counted as
 /// [`DocLayout::missing_glyphs`] counts them; sorted by code point. The watermark is on every
 /// page, so it counts once.
-pub fn missing_watermark_glyphs(wm: &wordcraft_doc::Watermark, max_chars: usize) -> MissingGlyphs {
+pub fn missing_watermark_glyphs(wm: &turaword_doc::Watermark, max_chars: usize) -> MissingGlyphs {
     let mut found = Found::default();
     if let Some((face, text, shaped)) = watermark_run(wm, max_chars) {
         let ranges = cluster_ranges(&text, &shaped);
@@ -269,7 +269,7 @@ struct Found {
 
 /// A metafile text run as drawn: its face, text, per-glyph ranges and glyph ids.
 struct MetaRun {
-    face: wordcraft_fonts::FaceRef,
+    face: turaword_fonts::FaceRef,
     text: String,
     ranges: Vec<Range<usize>>,
     gids: Vec<u32>,
@@ -309,7 +309,7 @@ impl Found {
     }
 
     /// A run of glyphs of `face` (`gids`) showing `text`, glyph `k` showing `ranges[k]`.
-    fn run(&mut self, face: &wordcraft_fonts::FaceRef, gids: impl Iterator<Item = u32>, text: &str, ranges: &[Range<usize>]) {
+    fn run(&mut self, face: &turaword_fonts::FaceRef, gids: impl Iterator<Item = u32>, text: &str, ranges: &[Range<usize>]) {
         let glyph_count = gids.size_hint().1.unwrap_or(0);
         let one_each = ranges.is_empty() && text.chars().count() == glyph_count;
         let mut chars = text.chars();

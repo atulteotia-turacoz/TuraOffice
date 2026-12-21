@@ -7,7 +7,7 @@
 //! language's proofing tools.
 //!
 //! Search order: the folder set with [`set_dictionary_dir`], the directory in
-//! `WORDCRAFT_DICTIONARIES`, WordCraft's own `dictionaries` folder under the user's application
+//! `TURAWORD_DICTIONARIES` (formerly `WORDCRAFT_DICTIONARIES`), TuraWord's own `dictionaries` folder under the user's application
 //! data (on every desktop system), then an installed Language pack ([`crate::packs`]), then the
 //! usual system locations. On the web there are only the first and the packs.
 

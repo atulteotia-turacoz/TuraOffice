@@ -129,7 +129,7 @@ the name.
   ```json
   { "format": 1, "release": "language-packs-1",
     "packs": [ { "locale": "nl", "name": "Nederlands", "version": "<craft-i18n commit>",
-                 "url": "https://github.com/atulteotia-turacoz/turaword/releases/download/language-packs-1/nl.tar.zst",
+                 "url": "https://github.com/atulteotia-turacoz/TuraOffice/releases/download/language-packs-1/nl.tar.zst",
                  "sha256": "<hex of archive>", "size": 123456,
                  "licence": "BSD-3-Clause", "class": "Embeddable",
                  "spelling": true, "hyphenation": true,

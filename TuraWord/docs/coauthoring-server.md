@@ -1,8 +1,8 @@
 # Co-authoring server: running it, the protocol, and what is MVP
 
 Several people can edit one TuraWord document at the same time through a co-authoring server.
-TuraWord ships a small reference server, `wordcraft-coauthor-server` (`apps/wordcraft-coauthor-server`),
-and a client in the desktop app and `wordcraft-cli` (`crates/coauthor`). This guide says how to run the
+TuraWord ships a small reference server, `turaword-coauthor-server` (`apps/turaword-coauthor-server`),
+and a client in the desktop app and `turaword-cli` (`crates/coauthor`). This guide says how to run the
 server, how to put it behind TLS, what goes over the wire, and what this first version does not do.
 
 > **Status, December 2026: a working minimal version (MVP).** Paragraphs are merged as whole paragraphs,
@@ -40,18 +40,18 @@ server, how to put it behind TLS, what goes over the wire, and what this first v
 ## 2. Build and run the reference server
 
 ```sh
-cargo build --release -p wordcraft-coauthor-server
+cargo build --release -p turaword-coauthor-server
 # A shared secret: everyone who knows it may connect; the name others see is the one each person types.
 head -c 32 /dev/urandom | base64 > secret.txt
-./target/release/wordcraft-coauthor-server --listen 127.0.0.1:8787 --data-dir ./rooms --secret-file secret.txt
+./target/release/turaword-coauthor-server --listen 127.0.0.1:8787 --data-dir ./rooms --secret-file secret.txt
 ```
 
 Then in TuraWord: File › Share › Co-author on a Server…, address `ws://127.0.0.1:8787/`, the secret as the
 token, and any document id (`team-notes`). Plain `ws://` is accepted only to this computer; anything else
 must be `wss://` (section 4).
 
-From an agent or a script, use a session that stays open: the MCP server (`wordcraft-cli mcp`) or the
-app's control channel. (`wordcraft-cli run` ends when its commands end, which disconnects at once.)
+From an agent or a script, use a session that stays open: the MCP server (`turaword-cli mcp`) or the
+app's control channel. (`turaword-cli run` ends when its commands end, which disconnects at once.)
 
 ```json
 {"command": "share.coauthorConnect", "params": {"url": "wss://docs.example.com/v1/docs", "token": "…", "document": "team-notes"}}
@@ -66,10 +66,10 @@ apply what arrived at the start of each command; the desktop app does it once a 
 Flags, or a TOML file given with `--config` (flags win over the file):
 
 ```toml
-# /etc/wordcraft-coauthor/config.toml
+# /etc/turaword-coauthor/config.toml
 listen = "127.0.0.1:8787"                     # keep it on localhost behind the proxy
-data_dir = "/var/lib/wordcraft-coauthor"      # leave out to keep rooms in memory only
-tokens_file = "/etc/wordcraft-coauthor/tokens" # or secret_file = "…/secret"
+data_dir = "/var/lib/turaword-coauthor"      # leave out to keep rooms in memory only
+tokens_file = "/etc/turaword-coauthor/tokens" # or secret_file = "…/secret"
 lock_lease_secs = 120                         # how long a lock lasts without a heartbeat
 snapshot_every = 200                          # operations between snapshots
 max_message_bytes = 33554432                  # largest message, either way
@@ -81,7 +81,7 @@ max_locks_per_user = 50
 | `--config FILE` | the TOML file above |
 | `--listen ADDR` | where to listen (default `127.0.0.1:8787`) |
 | `--data-dir DIR` | where rooms are saved |
-| `--secret-file FILE` | a shared secret (at least 16 characters); or set `WORDCRAFT_COAUTHOR_SECRET` |
+| `--secret-file FILE` | a shared secret (at least 16 characters); or set `TURAWORD_COAUTHOR_SECRET` |
 | `--tokens-file FILE` | one person per line: `token name…` (tokens at least 16 characters, `#` comments) |
 | `--lock-lease-secs N`, `--snapshot-every N` | as in the file |
 
@@ -104,21 +104,21 @@ document content or tokens.
 ### systemd
 
 ```ini
-# /etc/systemd/system/wordcraft-coauthor.service
+# /etc/systemd/system/turaword-coauthor.service
 [Unit]
 Description=TuraWord co-authoring server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=wordcraft-coauthor
-Group=wordcraft-coauthor
-ExecStart=/usr/local/bin/wordcraft-coauthor-server --config /etc/wordcraft-coauthor/config.toml
+User=turaword-coauthor
+Group=turaword-coauthor
+ExecStart=/usr/local/bin/turaword-coauthor-server --config /etc/turaword-coauthor/config.toml
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/wordcraft-coauthor
+ReadWritePaths=/var/lib/turaword-coauthor
 PrivateTmp=true
 
 [Install]
@@ -126,12 +126,12 @@ WantedBy=multi-user.target
 ```
 
 ```sh
-sudo adduser --system --group --home /var/lib/wordcraft-coauthor wordcraft-coauthor
-sudo install -m 0755 target/release/wordcraft-coauthor-server /usr/local/bin/
-sudo install -d -m 0750 -o root -g wordcraft-coauthor /etc/wordcraft-coauthor
-sudo install -m 0640 -o root -g wordcraft-coauthor tokens /etc/wordcraft-coauthor/tokens
-sudo systemctl daemon-reload && sudo systemctl enable --now wordcraft-coauthor
-journalctl -u wordcraft-coauthor -f
+sudo adduser --system --group --home /var/lib/turaword-coauthor turaword-coauthor
+sudo install -m 0755 target/release/turaword-coauthor-server /usr/local/bin/
+sudo install -d -m 0750 -o root -g turaword-coauthor /etc/turaword-coauthor
+sudo install -m 0640 -o root -g turaword-coauthor tokens /etc/turaword-coauthor/tokens
+sudo systemctl daemon-reload && sudo systemctl enable --now turaword-coauthor
+journalctl -u turaword-coauthor -f
 ```
 
 ## 4. Behind nginx with TLS
@@ -141,7 +141,7 @@ the certificate against the usual public roots (Mozilla's list), so use a real c
 (Let's Encrypt).
 
 ```nginx
-# /etc/nginx/sites-available/wordcraft-coauthor
+# /etc/nginx/sites-available/turaword-coauthor
 map $http_upgrade $connection_upgrade { default upgrade; '' close; }
 
 server {
@@ -164,7 +164,7 @@ server {
 ```
 
 ```sh
-sudo ln -s /etc/nginx/sites-available/wordcraft-coauthor /etc/nginx/sites-enabled/
+sudo ln -s /etc/nginx/sites-available/turaword-coauthor /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d docs.example.com
 ```
@@ -243,7 +243,7 @@ are queued and sent the same way.
 | Locks | Server-granted, leased, enforced on the server and in every client, kept through short drops | Locks surviving a server restart; an owner who can release anyone's lock |
 | Identity | A shared secret, or a token file naming each person | Sign-in with OIDC and signed tokens (below) |
 | Scaling | One process, one thread per connection, a room per document in memory, files on disk | Several processes, a database, horizontal scaling |
-| Platforms | Desktop app and `wordcraft-cli` | The web build (it says co-authoring isn't available) |
+| Platforms | Desktop app and `turaword-cli` | The web build (it says co-authoring isn't available) |
 
 ### The production path
 
@@ -253,7 +253,7 @@ are queued and sent the same way.
   published keys (JWKS) and `iss`, `aud`, `exp` and `nbf`, takes `sub` as the user id and `name` as the
   display name, checks an access list for the document, and closes connections whose access is revoked.
   Tokens should be short-lived (5–15 minutes) and refreshed without reconnecting. The reference server's
-  `Auth` (`apps/wordcraft-coauthor-server/src/config.rs`) is where a JWT check goes.
+  `Auth` (`apps/turaword-coauthor-server/src/config.rs`) is where a JWT check goes.
 * **Storage:** Postgres for the operation log (`ops(doc_id, rev, author_id, op jsonb, created_at)`), locks,
   documents and access lists; S3-compatible storage for snapshots. Point-in-time backups of the database.
 * **Scaling:** route every connection for one document to the same process (hash the document id at the

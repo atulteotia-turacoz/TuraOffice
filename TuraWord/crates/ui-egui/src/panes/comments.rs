@@ -11,7 +11,7 @@ use craft::ui::sections::GroupBox;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
-use wordcraft_doc::StoryRef;
+use turaword_doc::StoryRef;
 
 use super::WordApp;
 

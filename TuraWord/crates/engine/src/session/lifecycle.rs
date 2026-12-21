@@ -95,7 +95,7 @@ impl Session {
             view,
             pending,
             pending_at,
-            last_highlight: wordcraft_doc::props::Highlight::Yellow,
+            last_highlight: turaword_doc::props::Highlight::Yellow,
             path,
             file_name,
             user_dict_path: None,

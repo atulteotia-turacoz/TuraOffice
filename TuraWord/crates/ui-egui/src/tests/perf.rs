@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use craft::host::{Host, ManualJobs};
-use wordcraft_doc::table::{Cell, Table};
-use wordcraft_doc::{Block, Document, Path, StoryRef};
+use turaword_doc::table::{Cell, Table};
+use turaword_doc::{Block, Document, Path, StoryRef};
 
 use crate::{Services, WordApp};
 
@@ -28,7 +28,7 @@ pub(crate) fn big_table_doc(rows: usize, cols: usize) -> Document {
 fn harness(doc: Document) -> (egui_kittest::Harness<'static, WordApp>, Arc<ManualJobs>) {
     let jobs = Arc::new(ManualJobs::new());
     let host = Host::builder(crate::APP).i18n(crate::i18n::catalogs()).lang(craft::i18n::Lang::EN).jobs(jobs.clone()).build();
-    let a = WordApp::new(wordcraft_engine::Session::new(doc), Services::default()).with_host(Arc::new(host));
+    let a = WordApp::new(turaword_engine::Session::new(doc), Services::default()).with_host(Arc::new(host));
     (crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| a), jobs)
 }
 

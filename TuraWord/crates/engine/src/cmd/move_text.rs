@@ -3,7 +3,7 @@
 //! the text there as one undo step; Escape, or any other edit, forgets it. `{"to": Pos}` does it at once.
 
 use serde_json::{Value, json};
-use wordcraft_doc::Pos;
+use turaword_doc::Pos;
 
 use super::{parse_pos, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
@@ -145,12 +145,12 @@ fn shifted(p: &Pos, a: &Pos, b: &Pos) -> Pos {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use wordcraft_doc::StoryRef;
+    use turaword_doc::StoryRef;
 
     use crate::Session;
 
     fn session(text: &str) -> Session {
-        Session::new(wordcraft_doc::Document::from_text(text))
+        Session::new(turaword_doc::Document::from_text(text))
     }
 
     fn body(s: &Session) -> String {

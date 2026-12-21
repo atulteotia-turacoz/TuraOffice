@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-addins"
+name = "turaword-addins"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,14 +9,14 @@ description = "TuraWord add-ins: the add-ins folder, manifests, installing from 
 workspace = true
 
 [dependencies]
-wordcraft-engine = { workspace = true }
+turaword-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 
 # Running programs and reaching the network: the desktop app and the CLI only.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wordcraft-control-key = { workspace = true }
+turaword-control-key = { workspace = true }
 craft-zip = { workspace = true }
 # Blocking HTTPS with rustls, as the font store already builds it: no new crate in the tree.
 ureq = { version = "3", default-features = false, features = ["rustls"] }

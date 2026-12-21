@@ -1,7 +1,7 @@
 # Flatpak manifest for the single-file bundle attached to every GitHub release
-# (wordcraft-<version>-linux-<arch>.flatpak). Build it with packaging/linux/flatpak-bundle.sh.
+# (turaword-<version>-linux-<arch>.flatpak). Build it with packaging/linux/flatpak-bundle.sh.
 #
-# It repackages the release's own Linux tarball (wordcraft-<version>-linux-<arch>.tar.gz,
+# It repackages the release's own Linux tarball (turaword-<version>-linux-<arch>.tar.gz,
 # built on Ubuntu 22.04 by package.sh) instead of compiling Rust inside flatpak-builder: no
 # network and no vendored crate sources during the build, a few seconds instead of 20+ minutes,
 # and byte-for-byte the same binaries as the AppImage/deb/rpm. The script unpacks the tarball
@@ -15,7 +15,7 @@ id: com.turacoz.turaword
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
-command: wordcraft
+command: turaword
 finish-args:
   # The shared updater inspects and updates this installation via flatpak-spawn --host.
   - --talk-name=org.freedesktop.Flatpak
@@ -95,17 +95,17 @@ modules:
           - '  esac'
           - 'fi'
           - 'exec "/app/libexec/cups/${0##*/}" "$@"'
-  - name: wordcraft
+  - name: turaword
     buildsystem: simple
     build-commands:
-      - install -Dm755 bin/wordcraft /app/bin/wordcraft
-      - install -Dm755 bin/wordcraft-cli /app/bin/wordcraft-cli
+      - install -Dm755 bin/turaword /app/bin/turaword
+      - install -Dm755 bin/turaword-cli /app/bin/turaword-cli
       - install -Dm644 share/applications/com.turacoz.turaword.desktop /app/share/applications/com.turacoz.turaword.desktop
       - install -Dm644 share/mime/packages/com.turacoz.turaword.xml /app/share/mime/packages/com.turacoz.turaword.xml
       # Already has the release's version and date substituted by package.sh.
       - install -Dm644 share/metainfo/com.turacoz.turaword.metainfo.xml /app/share/metainfo/com.turacoz.turaword.metainfo.xml
       # Docs include the licences of the embedded craft-fonts (OFL-*.txt).
-      - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/wordcraft /app/share/doc/
+      - mkdir -p /app/share/icons /app/share/doc && cp -R share/icons/hicolor /app/share/icons/ && cp -R share/doc/turaword /app/share/doc/
     sources:
       - type: dir
         path: stage

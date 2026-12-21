@@ -4,7 +4,7 @@
 set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 readonly dir
-target="$dir/wordcraft-bin"
+target="$dir/turaword-bin"
 readonly target
 profile_root="${XDG_DATA_HOME:-$HOME/.local/share}/com.turacoz.turaword.nightly"
 readonly profile_root

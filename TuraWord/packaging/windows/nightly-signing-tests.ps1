@@ -26,9 +26,9 @@ New-Item -ItemType Directory -Path $root | Out-Null
 $sha = "$(git -C $PSScriptRoot rev-parse HEAD)".Trim()
 $runDate = (Get-Date).ToUniversalTime().ToString('yyyyMMdd')
 $version = "0.23.1-nightly.$runDate.12345.1.g$($sha.Substring(0, 12))"
-$env:WORDCRAFT_VERSION = $version
-$env:WORDCRAFT_BUILD_SHA = $sha
-$env:WORDCRAFT_BUILD_DATE = "$($runDate.Substring(0, 4))-$($runDate.Substring(4, 2))-$($runDate.Substring(6, 2))"
+$env:TURAWORD_VERSION = $version
+$env:TURAWORD_BUILD_SHA = $sha
+$env:TURAWORD_BUILD_DATE = "$($runDate.Substring(0, 4))-$($runDate.Substring(4, 2))-$($runDate.Substring(6, 2))"
 function Invoke-Build([switch] $BuildOnly) {
   $arguments = @{Arch='x64';Version=$version;Target='x86_64-pc-windows-msvc';TargetDir=$root;Dist=(Join-Path $root 'dist')}
   if ($BuildOnly) { $arguments.BuildOnly = $true }

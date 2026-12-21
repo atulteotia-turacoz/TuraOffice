@@ -18,8 +18,8 @@ use craft::ui::text::NumberField;
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::Rgb;
-use wordcraft_doc::props::{CharProps, TextColor, Underline, VertAlign};
+use turaword_doc::Rgb;
+use turaword_doc::props::{CharProps, TextColor, Underline, VertAlign};
 
 use super::dialogs_bullet::DefineBulletForm;
 use super::host::{Asks, ChildAnswer, WordForm, open_form};

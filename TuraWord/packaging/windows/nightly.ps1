@@ -15,9 +15,9 @@ function Get-NightlyArchiveSpec([string] $Version, [string] $Arch) {
   if ($Arch -ne 'x64') { throw 'nightly-v1 supports only Windows x86_64' }
   if (-not $Version -or $Version -cnotmatch '^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+\.\d+\.g[0-9a-f]{12}\z') { throw 'invalid nightly artifact version' }
   return @{
-    Archive = "wordcraft-$Version-windows-x86_64-nightly.zip"
-    UnsignedArchive = "wordcraft-$Version-windows-x86_64-nightly.unsigned.zip"
-    Executables = @('wordcraft.exe')
+    Archive = "turaword-$Version-windows-x86_64-nightly.zip"
+    UnsignedArchive = "turaword-$Version-windows-x86_64-nightly.unsigned.zip"
+    Executables = @('turaword.exe')
     Channel = 'nightly-v1'
     AppId = 'com.turacoz.turaword.nightly-v1'
   }
@@ -26,10 +26,10 @@ function Get-NightlyArchiveSpec([string] $Version, [string] $Arch) {
 # The same source identity the Linux helper enforces (nightly-common.sh): the version names the
 # commit being built, the date is the original run's, and the tree is clean.
 function Assert-NightlySource([string] $Version, [string] $Sha, [string] $BuildDate, [string] $Head, [string] $Status) {
-  if ($Sha -cnotmatch '^[0-9a-f]{40}\z') { throw 'an exact source commit is required (WORDCRAFT_BUILD_SHA)' }
+  if ($Sha -cnotmatch '^[0-9a-f]{40}\z') { throw 'an exact source commit is required (TURAWORD_BUILD_SHA)' }
   if ($Version -cnotmatch '^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+\.\d+\.g[0-9a-f]{12}\z') { throw 'invalid nightly artifact version' }
   if ($Version.Substring($Version.Length - 12) -cne $Sha.Substring(0, 12)) { throw 'version/source commit mismatch' }
-  if ($BuildDate -cnotmatch '^\d{4}-\d{2}-\d{2}\z') { throw 'the original run-created UTC date is required (WORDCRAFT_BUILD_DATE)' }
+  if ($BuildDate -cnotmatch '^\d{4}-\d{2}-\d{2}\z') { throw 'the original run-created UTC date is required (TURAWORD_BUILD_DATE)' }
   $versionDate = ($Version -split '-nightly\.', 2)[1].Substring(0, 8)
   if ($BuildDate.Replace('-', '') -cne $versionDate) { throw 'version/original-run date mismatch' }
   if ($Head -cne $Sha) { throw 'prepared source is not the checked-out commit' }
@@ -67,7 +67,7 @@ function Copy-NightlyNotices([string] $RepositoryRoot, [string] $FontRepository,
 }
 
 if ($FunctionsOnly) { return }
-if (-not $env:WORDCRAFT_VERSION -or $Version -cne $env:WORDCRAFT_VERSION) { throw 'nightly-v1 requires explicit WORDCRAFT_VERSION, not the Cargo version fallback' }
+if (-not $env:TURAWORD_VERSION -or $Version -cne $env:TURAWORD_VERSION) { throw 'nightly-v1 requires explicit TURAWORD_VERSION, not the Cargo version fallback' }
 $Spec = Get-NightlyArchiveSpec $Version $Arch
 if ($SkipBuild) { throw 'nightly-v1 forbids -SkipBuild; the executable flavor must be built in this operation' }
 if ($Target -ne 'x86_64-pc-windows-msvc') { throw 'nightly-v1 target must be x86_64-pc-windows-msvc' }
@@ -76,21 +76,21 @@ if (-not $BuildOnly) { throw 'Nightly compilation requires -BuildOnly; final arc
 & (Join-Path $PSScriptRoot 'sign.ps1') -CheckBuildEnvironment
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Source = Get-NightlySourceState $Root
-Assert-NightlySource $Version $env:WORDCRAFT_BUILD_SHA $env:WORDCRAFT_BUILD_DATE $Source.Head $Source.Status
-$oldChannel = $env:WORDCRAFT_BUILD_CHANNEL
+Assert-NightlySource $Version $env:TURAWORD_BUILD_SHA $env:TURAWORD_BUILD_DATE $Source.Head $Source.Status
+$oldChannel = $env:TURAWORD_BUILD_CHANNEL
 try {
-  $env:WORDCRAFT_BUILD_CHANNEL = 'nightly-v1'
-  $env:WORDCRAFT_REQUIRE_WINRES = '1'
+  $env:TURAWORD_BUILD_CHANNEL = 'nightly-v1'
+  $env:TURAWORD_REQUIRE_WINRES = '1'
   $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
-  cargo build --release --locked -p wordcraft --target $Target
+  cargo build --release --locked -p turaword --target $Target
   if ($LASTEXITCODE -ne 0) { throw "nightly cargo build failed: $LASTEXITCODE" }
 } finally {
-  $env:WORDCRAFT_BUILD_CHANNEL = $oldChannel
+  $env:TURAWORD_BUILD_CHANNEL = $oldChannel
 }
 $Source = Get-NightlySourceState $Root
-try { Assert-NightlySource $Version $env:WORDCRAFT_BUILD_SHA $env:WORDCRAFT_BUILD_DATE $Source.Head $Source.Status }
+try { Assert-NightlySource $Version $env:TURAWORD_BUILD_SHA $env:TURAWORD_BUILD_DATE $Source.Head $Source.Status }
 catch { throw "source changed during the build: $_" }
-$Exe = Join-Path $TargetDir "$Target\release\wordcraft.exe"
+$Exe = Join-Path $TargetDir "$Target\release\turaword.exe"
 $pe = [System.IO.File]::ReadAllBytes($Exe)
 if ($pe.Length -lt 64) { throw 'truncated nightly PE executable' }
 $offset = [BitConverter]::ToInt32($pe, 0x3C)
@@ -109,7 +109,7 @@ Assert-NightlyFlavor $ProductName $VersionOutput $Version
 $Stage = Join-Path $TargetDir 'windows-package\nightly-v1-x86_64'
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
-Copy-Item -LiteralPath $Exe -Destination (Join-Path $Stage 'wordcraft.exe')
+Copy-Item -LiteralPath $Exe -Destination (Join-Path $Stage 'turaword.exe')
 # Signing happens only in the separate trusted step, using sign.ps1 -Required.
 # The intermediate's filename cannot satisfy the feed-ready archive contract.
 Copy-NightlyNotices $Root $env:CRAFT_FONTS_DIR $Stage
@@ -123,7 +123,7 @@ Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $Zip
 $Archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
 try {
   $Names = @($Archive.Entries | ForEach-Object { $_.FullName })
-  if ('wordcraft.exe' -notin $Names -or 'wordcraft-cli.exe' -in $Names -or 'portable.txt' -in $Names) {
+  if ('turaword.exe' -notin $Names -or 'turaword-cli.exe' -in $Names -or 'portable.txt' -in $Names) {
     throw 'nightly ZIP payload violates the GUI-only profile contract'
   }
 } finally { $Archive.Dispose() }

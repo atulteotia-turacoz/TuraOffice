@@ -52,7 +52,7 @@ pub fn apply() {
     }
     // `exec` replaces the current process in place and only returns on error.
     let err = cmd.args(args).env(TRIM_THRESHOLD_VAR, TRIM_THRESHOLD).exec();
-    let _ = writeln!(std::io::stderr(), "wordcraft: could not restart with {TRIM_THRESHOLD_VAR} set ({err})");
+    let _ = writeln!(std::io::stderr(), "turaword: could not restart with {TRIM_THRESHOLD_VAR} set ({err})");
 }
 
 /// No-op on platforms without Linux glibc.

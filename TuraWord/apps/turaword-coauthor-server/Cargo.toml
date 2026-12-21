@@ -1,0 +1,27 @@
+[package]
+name = "turaword-coauthor-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraWord's reference co-authoring server: document rooms with a server-ordered paragraph operation log, presence and Block Authors locks with leases, over WebSocket"
+
+[[bin]]
+name = "turaword-coauthor-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Protocol and framing only: no client, no engine.
+turaword-coauthor = { workspace = true }
+# Every block a client sends is checked to read as a TuraWord block.
+turaword-doc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+
+[dev-dependencies]
+turaword-engine = { workspace = true }
+turaword-coauthor = { workspace = true, features = ["client"] }

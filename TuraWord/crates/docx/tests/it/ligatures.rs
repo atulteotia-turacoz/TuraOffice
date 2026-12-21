@@ -1,8 +1,8 @@
 //! OpenType ligatures (`w14:ligatures`, [MS-DOCX]) in document defaults, styles and runs.
 //! Synthetic packages, written here; no external documents are needed.
 
-use wordcraft_doc::props::Ligatures;
-use wordcraft_doc::{Document, Paragraph};
+use turaword_doc::props::Ligatures;
+use turaword_doc::{Document, Paragraph};
 
 fn package(defaults: &str, style: &str, run: &str) -> Vec<u8> {
     let ns = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14""#;
@@ -40,23 +40,23 @@ fn lig(name: &str) -> Option<Ligatures> {
 fn ligatures_in_defaults_styles_and_runs_survive_saving() {
     let el = |v: &str| format!(r#"<w14:ligatures w14:val="{v}"/>"#);
     let bytes = package(&el("standardContextual"), &el("none"), &el("historicalDiscretional"));
-    let mut d = wordcraft_docx::read(&bytes).unwrap();
+    let mut d = turaword_docx::read(&bytes).unwrap();
     for generation in 0..3 {
         assert_eq!(d.styles.default_chr.ligatures, lig("standardContextual"), "defaults, generation {generation}");
         assert_eq!(d.styles.get("Fancy").and_then(|s| s.chr.ligatures), lig("none"), "style, generation {generation}");
         let run = &paragraph(&d).runs[0].props;
         assert_eq!(run.ligatures, lig("historicalDiscretional"), "run, generation {generation}");
         assert_eq!(run.text_effects, None, "not read as a WordArt effect");
-        d = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+        d = turaword_docx::read(&turaword_docx::write(&d).unwrap()).unwrap();
     }
 }
 
 /// A value [MS-DOCX] doesn't define is ignored, the run keeps inheriting.
 #[test]
 fn unknown_ligature_values_are_ignored() {
-    let d = wordcraft_docx::read(&package("", "", r#"<w14:ligatures w14:val="fancy"/>"#)).unwrap();
+    let d = turaword_docx::read(&package("", "", r#"<w14:ligatures w14:val="fancy"/>"#)).unwrap();
     assert_eq!(paragraph(&d).runs[0].props.ligatures, None);
-    let d = wordcraft_docx::read(&package("", "", "<w14:ligatures/>")).unwrap();
+    let d = turaword_docx::read(&package("", "", "<w14:ligatures/>")).unwrap();
     assert_eq!(paragraph(&d).runs[0].props.ligatures, None);
 }
 
@@ -64,8 +64,8 @@ fn unknown_ligature_values_are_ignored() {
 /// were.
 #[test]
 fn no_ligatures_element_without_a_value() {
-    let d = wordcraft_docx::read(&package("", "", "")).unwrap();
-    let out = wordcraft_docx::write(&d).unwrap();
+    let d = turaword_docx::read(&package("", "", "")).unwrap();
+    let out = turaword_docx::write(&d).unwrap();
     let mut z = craft_zip::Archive::open(&out, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     for name in ["word/document.xml", "word/styles.xml"] {
         let xml = String::from_utf8(z.read(name, 16 << 20).unwrap().unwrap()).unwrap();

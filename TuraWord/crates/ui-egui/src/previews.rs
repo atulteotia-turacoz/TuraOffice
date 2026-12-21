@@ -16,8 +16,8 @@ use craft::ui::primitives::textures::{
 };
 use craft::ui::runtime::env::Label;
 use egui::{Color32, ColorImage, Vec2};
-use wordcraft_doc::props::CharProps;
-use wordcraft_doc::{Block, Document, Paragraph, Table, para_block};
+use turaword_doc::props::CharProps;
+use turaword_doc::{Block, Document, Paragraph, Table, para_block};
 
 use crate::WordApp;
 
@@ -39,7 +39,7 @@ pub struct Previews {
 impl Previews {
     /// Ensure the cached family lists match the current font generation.
     fn check_fonts(&mut self) {
-        let generation = wordcraft_fonts::FontDb::global().generation();
+        let generation = turaword_fonts::FontDb::global().generation();
         if self.font_gen != generation {
             self.fonts_changed();
         }
@@ -51,9 +51,9 @@ impl Previews {
         self.check_fonts();
         let lang = crate::i18n::current().code();
         if self.families.as_ref().is_none_or(|(l, _)| *l != lang) {
-            let db = wordcraft_fonts::FontDb::global();
+            let db = turaword_fonts::FontDb::global();
             let mut f: Vec<String> = db.families_in(lang).into_iter().filter(|f| !f.starts_with('.')).collect();
-            for w in [wordcraft_doc::styles::BODY_FONT, wordcraft_doc::styles::HEADING_FONT] {
+            for w in [turaword_doc::styles::BODY_FONT, turaword_doc::styles::HEADING_FONT] {
                 if !f.iter().any(|x| x == w) {
                     f.push(w.to_string());
                 }
@@ -74,7 +74,7 @@ impl Previews {
     pub fn east_asian_families(&mut self) -> Vec<String> {
         self.families();
         if self.east_asian.is_none() {
-            let mut f: Vec<String> = wordcraft_fonts::FontDb::global()
+            let mut f: Vec<String> = turaword_fonts::FontDb::global()
                 .east_asian_families()
                 .into_iter()
                 .filter(|f| !f.starts_with('.'))
@@ -106,7 +106,7 @@ impl Previews {
     pub fn fonts_changed(&mut self) {
         self.families = None;
         self.east_asian = None;
-        self.font_gen = wordcraft_fonts::FontDb::global().generation();
+        self.font_gen = turaword_fonts::FontDb::global().generation();
     }
 
     /// Another document is shown: its revisions count apart from the last one's.
@@ -165,7 +165,7 @@ pub(crate) fn style_revision(app: &mut WordApp, mode: Mode) -> Revision {
     let styles = app.previews.styles_key(&app.session.doc, rev);
     preview_revision(
         styles,
-        wordcraft_fonts::FontDb::global().generation(),
+        turaword_fonts::FontDb::global().generation(),
         crate::i18n::current().code(),
         app.session.view.dark_mode,
         mode == Mode::Dark,
@@ -186,7 +186,7 @@ pub(crate) fn dim(img: &mut ColorImage) {
 /// can run on a queue lane.
 #[derive(Clone)]
 pub(crate) struct MathSource {
-    nodes: Arc<wordcraft_doc::math::Arg>,
+    nodes: Arc<turaword_doc::math::Arg>,
     display: bool,
     pt: f32,
     aspect: [u16; 2],
@@ -198,7 +198,7 @@ pub(crate) struct MathSource {
 impl MathSource {
     /// An equation of `nodes` (`display` style, font size `pt`) for a picture `aspect[0]` wide to `aspect[1]` high,
     /// inked `ink`. The picture is an ink mask baked in `ink`, so the theme's text colour is part of its revision.
-    pub(crate) fn new(nodes: wordcraft_doc::math::Arg, display: bool, pt: f32, aspect: [u16; 2], ink: Color32) -> Self {
+    pub(crate) fn new(nodes: turaword_doc::math::Arg, display: bool, pt: f32, aspect: [u16; 2], ink: Color32) -> Self {
         MathSource { nodes: Arc::new(nodes), display, pt, aspect, ink, fit: false }
     }
 
@@ -260,7 +260,7 @@ pub(crate) fn math_key(key: &str) -> u64 {
 
 /// The thumbnails the equation pictures are made and kept in, one set for the whole context.
 pub(crate) fn math_thumbnails(ctx: &egui::Context) -> Thumbnails<u64> {
-    Thumbnails::in_context(ctx, "wordcraft.math", ThumbnailOptions::new())
+    Thumbnails::in_context(ctx, "turaword.math", ThumbnailOptions::new())
 }
 
 /// The picture request for a tile `rect`: sized by its short side. The picture is fitted into the rect, so a
@@ -287,7 +287,7 @@ pub(crate) fn math_picture<'a>(label: impl Into<Label>, key: u64, thumbnails: &'
 
 /// [`math_image`], redrawn smaller while the ink reaches within a margin of the picture's edge, so a glyph
 /// wider than the tile in this platform's font is shrunk to fit and narrow ones keep `pt`. Measured, not assumed.
-fn math_image_fitted(nodes: &wordcraft_doc::math::Arg, display: bool, pt: f32, w: f32, h: f32, ppp: f32) -> Option<ColorImage> {
+fn math_image_fitted(nodes: &turaword_doc::math::Arg, display: bool, pt: f32, w: f32, h: f32, ppp: f32) -> Option<ColorImage> {
     let mut pt = pt;
     let mut img = math_image(nodes, display, pt, w, h, ppp)?;
     for _ in 0..4 {
@@ -307,15 +307,15 @@ fn math_image_fitted(nodes: &wordcraft_doc::math::Arg, display: bool, pt: f32, w
 }
 
 /// An equation rasterised for a tile of `w`×`h` points, as an ink mask.
-fn math_image(nodes: &wordcraft_doc::math::Arg, display: bool, pt: f32, w: f32, h: f32, ppp: f32) -> Option<ColorImage> {
-    use wordcraft_doc::math::{Math, to_linear};
+fn math_image(nodes: &turaword_doc::math::Arg, display: bool, pt: f32, w: f32, h: f32, ppp: f32) -> Option<ColorImage> {
+    use turaword_doc::math::{Math, to_linear};
     let props = CharProps { size: Some(pt), ..Default::default() };
     let mut p = Paragraph::with_text("", props.clone());
-    p.props.align = Some(wordcraft_doc::props::Align::Center);
+    p.props.align = Some(turaword_doc::props::Align::Center);
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
-    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
-    let eq = wordcraft_doc::InlineObject::Equation { linear: to_linear(nodes), display, math: Math { nodes: nodes.clone(), ..Default::default() } };
+    p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Multiple(1.0));
+    let eq = turaword_doc::InlineObject::Equation { linear: to_linear(nodes), display, math: Math { nodes: nodes.clone(), ..Default::default() } };
     p.insert_object(0, eq, &props).ok()?;
     let mut d = Document::new();
     d.body = vec![para_block(p)];
@@ -325,20 +325,20 @@ fn math_image(nodes: &wordcraft_doc::math::Arg, display: bool, pt: f32, w: f32, 
     d.last_section.margin_right = 0.0;
     d.last_section.margin_top = 0.0;
     d.last_section.margin_bottom = 0.0;
-    let l = wordcraft_layout::layout(&d, &mut wordcraft_layout::LayoutCache::new(), &Default::default());
+    let l = turaword_layout::layout(&d, &mut turaword_layout::LayoutCache::new(), &Default::default());
     let page = l.pages.first()?;
     // Centre the equation's line in the tile.
     let mid = page
         .items
         .iter()
         .find_map(|it| match it {
-            wordcraft_layout::Placed::Lines { para, y, .. } => Some(y + para.height / 2.0),
+            turaword_layout::Placed::Lines { para, y, .. } => Some(y + para.height / 2.0),
             _ => None,
         })
         .unwrap_or(h / 2.0);
-    let mut opts = wordcraft_render::RenderOptions::default();
+    let mut opts = turaword_render::RenderOptions::default();
     opts.display.placeholders = true;
-    let img = wordcraft_render::render_area(&d, page, wordcraft_geom::Rect::new(0.0, mid - h / 2.0, w, h), ppp, &opts);
+    let img = turaword_render::render_area(&d, page, turaword_geom::Rect::new(0.0, mid - h / 2.0, w, h), ppp, &opts);
     let px = img.to_straight();
     let mut out = ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &px);
     // An ink mask, tinted with the theme's text colour by `MathSource`, so the pictures read on dark tiles (#817).
@@ -362,20 +362,20 @@ pub fn ink_mask(img: &mut ColorImage) {
 pub fn font_sample(
     text: &str,
     props: &CharProps,
-    mark: Option<wordcraft_doc::props::VertAlign>,
+    mark: Option<turaword_doc::props::VertAlign>,
     (w, h, ppp): (f32, f32, f32),
-    paper: wordcraft_doc::Rgb,
+    paper: turaword_doc::Rgb,
     dark: bool,
 ) -> Option<ColorImage> {
     let mut p = Paragraph::with_text(text, props.clone());
     if let Some(v) = mark {
         let tail = CharProps { vert_align: Some(v), ..props.clone() };
         p.text.push('2');
-        p.runs.push(wordcraft_doc::Run { len: 1, props: tail });
+        p.runs.push(turaword_doc::Run { len: 1, props: tail });
     }
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
-    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+    p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Multiple(1.0));
     snippet_blocks(
         &Document::new(),
         vec![Block::Para(p)],
@@ -399,7 +399,7 @@ pub(crate) struct SnippetOptions {
     pub(crate) height: f32,
     pub(crate) pixels_per_point: f32,
     pub(crate) margin: f32,
-    pub(crate) paper: Option<wordcraft_doc::Rgb>,
+    pub(crate) paper: Option<turaword_doc::Rgb>,
     pub(crate) dark: bool,
 }
 
@@ -416,14 +416,14 @@ pub(crate) fn snippet_blocks(base: &Document, blocks: Vec<Block>, options: Snipp
     d.last_section.margin_right = margin;
     d.last_section.margin_top = margin;
     d.last_section.margin_bottom = 0.0;
-    let l = wordcraft_layout::layout(&d, &mut wordcraft_layout::LayoutCache::new(), &Default::default());
+    let l = turaword_layout::layout(&d, &mut turaword_layout::LayoutCache::new(), &Default::default());
     let page = l.pages.first()?;
     let mut opts = crate::canvas::screen_render_options();
     if let Some(p) = paper {
         opts.paper = p;
     }
     opts.dark = dark;
-    let img = wordcraft_render::render_area(&d, page, wordcraft_geom::Rect::new(0.0, 0.0, w + 2.0 * margin, h + margin), ppp, &opts);
+    let img = turaword_render::render_area(&d, page, turaword_geom::Rect::new(0.0, 0.0, w + 2.0 * margin, h + margin), ppp, &opts);
     let px = img.to_straight();
     Some(ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &px))
 }
@@ -433,7 +433,7 @@ pub(crate) fn snippet_blocks(base: &Document, blocks: Vec<Block>, options: Snipp
 pub fn glyph_image(ch: &str, chr: &CharProps, (w, h, ppp): (f32, f32, f32), dark: bool) -> Option<ColorImage> {
     let chr = CharProps { size: Some(chr.size.unwrap_or(h * 0.7)), ..chr.clone() };
     let mut p = Paragraph::with_text(ch, chr);
-    p.props.align = Some(wordcraft_doc::props::Align::Center);
+    p.props.align = Some(turaword_doc::props::Align::Center);
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
     snippet_blocks(

@@ -3,19 +3,19 @@
 
 use std::sync::Arc;
 
-use wordcraft_doc::numbering::ListKind;
-use wordcraft_doc::para::NoteKind;
-use wordcraft_doc::props::{Align, CharProps, NumRef, Rgb, TextColor};
-use wordcraft_doc::table::{Cell, Table};
-use wordcraft_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Revision, RevisionKind, para_block};
-use wordcraft_docx::{XmlKind, read_xml, sniff_xml, write_wordml2003};
+use turaword_doc::numbering::ListKind;
+use turaword_doc::para::NoteKind;
+use turaword_doc::props::{Align, CharProps, NumRef, Rgb, TextColor};
+use turaword_doc::table::{Cell, Table};
+use turaword_doc::{Block, Comment, Document, InlineObject, Paragraph, PartKind, Revision, RevisionKind, para_block};
+use turaword_docx::{XmlKind, read_xml, sniff_xml, write_wordml2003};
 
 fn tiny_png() -> Vec<u8> {
     let img = image::RgbaImage::from_fn(3, 2, |x, y| image::Rgba([x as u8 * 80, y as u8 * 120, 200, 255]));
     let mut out = std::io::Cursor::new(Vec::new());
     std::io::Write::write_all(
         &mut out,
-        &wordcraft_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap(),
+        &turaword_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap(),
     )
     .unwrap();
     out.into_inner()
@@ -197,7 +197,7 @@ fn big_and_deep_documents_write() {
 /// `blacklevel`; transparency has no place on `v:imagedata` and is dropped.
 #[test]
 fn picture_brightness_and_contrast_round_trip() {
-    use wordcraft_doc::picfx::PicFx;
+    use turaword_doc::picfx::PicFx;
     let cases = [PicFx::new(70_000, -70_000, 0), PicFx::new(-30_000, 50_000, 40_000), PicFx::default()];
     let mut d = Document::new();
     let key = d.add_media(tiny_png(), "png");
@@ -280,5 +280,5 @@ fn headers_past_the_inlined_byte_budget_fail_the_export() {
     }
     d.body = blocks;
     let out = write_wordml2003(&d);
-    assert!(matches!(out, Err(wordcraft_docx::DocxError::Limit(_))), "expected a limit error, got {:?}", out.map(|x| x.len()));
+    assert!(matches!(out, Err(turaword_docx::DocxError::Limit(_))), "expected a limit error, got {:?}", out.map(|x| x.len()));
 }

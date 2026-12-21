@@ -23,8 +23,8 @@ macro_rules! needs_catalogs {
 const UNSUPPORTED: &str = "qaa-QM";
 
 /// A new app over `doc`, and a frame that runs its logic the way the window does.
-fn new_app(doc: wordcraft_doc::Document) -> crate::WordApp {
-    crate::WordApp::new(wordcraft_engine::Session::new(doc), Default::default())
+fn new_app(doc: turaword_doc::Document) -> crate::WordApp {
+    crate::WordApp::new(turaword_engine::Session::new(doc), Default::default())
 }
 
 /// One frame as the shell gives it: the input the app hands the runtime first (it binds the
@@ -102,7 +102,7 @@ fn the_language_setting_is_a_ui_command_and_persists() {
     needs_catalogs!();
     let ctx = egui::Context::default();
     embedded_host(&ctx);
-    let mut app = new_app(wordcraft_doc::Document::new());
+    let mut app = new_app(turaword_doc::Document::new());
     assert_eq!(app.ui.language, AUTO);
     let r = app.run("ui.language", serde_json::json!({"value": "ZH-HANT"})).unwrap();
     assert_eq!(app.ui.language, "zh-hant");
@@ -158,7 +158,7 @@ const LOCALES: &[(&str, &[&str], Option<&str>)] = &[
 #[test]
 fn a_system_locale_and_a_saved_preference_pick_the_language_and_leave_the_document() {
     needs_catalogs!();
-    let mut app = new_app(wordcraft_engine::sample::sample_document());
+    let mut app = new_app(turaword_engine::sample::sample_document());
     let before = serde_json::to_value(&app.session.doc).unwrap();
     let editing = app.session.editing_lang.clone();
     for (code, tags, name) in LOCALES {
@@ -210,7 +210,7 @@ fn the_interface_language_sets_the_language_of_new_documents() {
     let ctx = egui::Context::default();
     embedded_host(&ctx);
     for (pref, editing, name) in rows {
-        let mut app = new_app(wordcraft_doc::Document::new());
+        let mut app = new_app(turaword_doc::Document::new());
         frame(&ctx, &mut app);
         assert_eq!(app.session.editing_lang, None, "English interface: TuraWord's default, US English");
         assert_eq!(app.session.doc.styles.default_chr.lang.as_deref(), Some("en-US"));
@@ -241,7 +241,7 @@ fn the_interface_language_sets_the_language_of_new_documents() {
 }
 
 #[test]
-fn the_editing_languages_are_the_ones_wordcraft_can_proof() {
+fn the_editing_languages_are_the_ones_turaword_can_proof() {
     let with: Vec<(&str, &str)> = LANGUAGES.iter().filter_map(|l| l.editing_lang.map(|e| (l.code, e))).collect();
     assert_eq!(with, [("pt-br", "pt-BR"), ("pl", "pl-PL"), ("cs", "cs-CZ"), ("tr", "tr-TR"), ("it", "it-IT")]);
 }
@@ -296,7 +296,7 @@ fn every_shipped_translation_is_drawn_by_the_interface_fonts() {
 #[test]
 fn built_in_style_names_are_translated_for_display_and_user_styles_are_not() {
     let ctx = egui::Context::default();
-    let sheet = wordcraft_doc::StyleSheet::builtin();
+    let sheet = turaword_doc::StyleSheet::builtin();
     let name = |id: &str| style_name(sheet.get(id).unwrap());
     fixture_host(
         &ctx,
@@ -311,7 +311,7 @@ fn built_in_style_names_are_translated_for_display_and_user_styles_are_not() {
     assert_eq!(name("TOC9"), "TOC-FX 9");
     assert_eq!(builtin_style_name("Index 2"), "Index-FX 2");
     // A style the author made keeps its name, even when it matches a built-in one.
-    let mine = wordcraft_doc::Style { name: "Normal".into(), builtin: false, ..Default::default() };
+    let mine = turaword_doc::Style { name: "Normal".into(), builtin: false, ..Default::default() };
     assert_eq!(style_name(&mine), "Normal");
     // A built-in name without a translation stays English.
     assert_eq!(builtin_style_name("Some Future Style"), "Some Future Style");
@@ -360,7 +360,7 @@ fn the_flatpak_manifest_embeds_the_craft_i18n_in_libs() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(root.join("libs/craft-i18n/locales").is_dir(), "the catalogs are in libs/craft-i18n");
     let manifest = std::fs::read_to_string(root.join("packaging/linux/flatpak/com.turacoz.turaword.yml")).unwrap();
-    assert!(manifest.contains("CRAFT_I18N_DIR: /run/build/wordcraft/libs/craft-i18n"), "the build embeds the catalogs");
+    assert!(manifest.contains("CRAFT_I18N_DIR: /run/build/turaword/libs/craft-i18n"), "the build embeds the catalogs");
     assert!(!manifest.contains("dest: craft-i18n"), "no second copy of the catalogs is fetched");
 }
 
@@ -455,7 +455,7 @@ fn a_path_in_a_message_is_isolated_in_a_right_to_left_interface() {
 
 #[test]
 fn diagram_tab_display_keeps_the_legacy_identity() {
-    assert!(wordcraft_engine::ribbon::CONTEXTUAL_TABS.contains(&"SmartArt Design"));
+    assert!(turaword_engine::ribbon::CONTEXTUAL_TABS.contains(&"SmartArt Design"));
     assert_eq!(tr(Lang::EN, "SmartArt Design"), "Diagram Design");
     assert_eq!(trc(Lang::EN, "preview", "SmartArt Design"), "Diagram Design");
     assert_eq!(tr(Lang::EN, "Home"), "Home");

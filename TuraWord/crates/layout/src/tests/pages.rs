@@ -2,8 +2,8 @@
 //! linked to the previous section), endnotes continuing over pages, and the caret in a footnote
 //! continued on the next page.
 use crate::*;
-use wordcraft_doc::para::{InlineObject, NoteKind};
-use wordcraft_doc::{PartKind, Pos, para_block};
+use turaword_doc::para::{InlineObject, NoteKind};
+use turaword_doc::{PartKind, Pos, para_block};
 
 fn lay(doc: &Document) -> DocLayout {
     let mut c = LayoutCache::new();
@@ -61,7 +61,7 @@ fn inside_and_outside_floats_swap_sides_on_even_pages() {
     // in the right margin. Inside 108 plus a 10pt gutter, outside 36; the paragraph on page 2
     // carries the same six shapes as page 1's, told apart by their widths.
     use super::{rect_shape, shapes};
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     let mut d = Document::from_text("Odd page\nEven page");
     d.last_section.margin_left = 108.0;
     d.last_section.margin_right = 36.0;
@@ -129,8 +129,8 @@ fn outside_floating_tables_swap_sides_on_even_pages() {
     crate::test_fonts();
     // #1181, for a floating table (`w:tblpXSpec="outside"`): on page 2 of a book the outside is
     // the left. One positioned from the page edge stays there on both pages.
-    use wordcraft_doc::para::{Anchor, FloatAlign};
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::{Anchor, FloatAlign};
+    use turaword_doc::props::TableFloat;
     let table_x = |page_two: bool, float: TableFloat| {
         let mut d = Document::from_text("First\nSecond\nAfter");
         d.last_section.margin_left = 108.0;
@@ -140,7 +140,7 @@ fn outside_floating_tables_swap_sides_on_even_pages() {
         if let Some(Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
             p.props.page_break_before = Some(page_two);
         }
-        let mut t = wordcraft_doc::Table::new(1, 1, 100.0);
+        let mut t = turaword_doc::Table::new(1, 1, 100.0);
         t.props.float = Some(float);
         d.insert_block(StoryRef::Body, &Path::top(2), Block::Table(t)).unwrap();
         let l = lay(&d);
@@ -181,7 +181,7 @@ fn a_tall_footer_pushes_the_body_up() {
     let placed: usize = l.pages.iter().flat_map(|p| &p.items).filter(|it| matches!(it, Placed::Lines { story: StoryRef::Body, l0: 0, .. })).count();
     assert_eq!(placed, d.body.len());
     // A one-line footer fits in the margin: the body keeps its full height.
-    d.parts.insert(id, wordcraft_doc::Part { kind: PartKind::Footer, blocks: paras("Footer", 1), body: Default::default() });
+    d.parts.insert(id, turaword_doc::Part { kind: PartKind::Footer, blocks: paras("Footer", 1), body: Default::default() });
     let l = lay(&d);
     assert!((l.pages[0].body.bottom() - (792.0 - 72.0)).abs() < 0.01, "{:?}", l.pages[0].body);
 }
@@ -192,7 +192,7 @@ fn a_linked_tall_header_pushes_the_next_sections_body_down() {
     // #454: section 2 has no header of its own and shows section 1's (link to previous).
     let mut d = Document::from_text("First section\nSecond section");
     let id = d.add_part(PartKind::Header, paras("Header line", 8));
-    let first = SectionProps { headers: wordcraft_doc::section::HeaderSet { default: Some(id), ..Default::default() }, ..d.last_section.clone() };
+    let first = SectionProps { headers: turaword_doc::section::HeaderSet { default: Some(id), ..Default::default() }, ..d.last_section.clone() };
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(first));
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2);
@@ -293,7 +293,7 @@ fn page_references_in_footers_show_their_bookmarks_page() {
     }
     let restart = |id| SectionProps {
         page_num_start: Some(1),
-        footers: wordcraft_doc::section::HeaderSet { default: Some(id), ..Default::default() },
+        footers: turaword_doc::section::HeaderSet { default: Some(id), ..Default::default() },
         ..d.last_section.clone()
     };
     let (a, b) = (restart(fa), restart(fb));
@@ -454,7 +454,7 @@ fn a_page_reference_to_a_missing_bookmark_shows_words_error_in_output() {
 /// anchor (measured in Word for Windows), not "Error! Bookmark not defined.".
 #[test]
 fn a_page_reference_to_a_bookmark_in_a_text_box_shows_its_anchors_page_in_output() {
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
     let mut d = Document::from_text("See \nSecond");
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.page_break_before = Some(true);
     let mut inner = Paragraph::with_text("Caption", Default::default());
@@ -514,7 +514,7 @@ fn pageref(instr: &str, result: &str) -> InlineObject {
 /// paragraph refers to "InNote" and "InHeader" too. Returns the document and the box's and the
 /// note's stories.
 fn refs_outside_the_body(body_refs: bool) -> (Document, StoryRef, StoryRef) {
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
     let mut d = Document::from_text("Intro \nSecond\nTarget");
     for i in [1, 2] {
         d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props.page_break_before = Some(true);
@@ -691,7 +691,7 @@ fn page_references_find_bookmarks_in_split_paragraphs_tables_and_roman_sections(
     // A table cell on the second page.
     let mut d = Document::from_text("First\nSecond");
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.page_break_before = Some(true);
-    d.insert_block(StoryRef::Body, &Path::top(2), Block::Table(wordcraft_doc::Table::new(1, 1, 300.0))).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(2), Block::Table(turaword_doc::Table::new(1, 1, 300.0))).unwrap();
     let cell = Path(vec![2, 0, 0, 0]);
     d.para_mut(StoryRef::Body, &cell).unwrap().insert_text(0, "In a cell", &Default::default()).unwrap();
     mark(&mut d, &cell, 0, "Cell");
@@ -706,7 +706,7 @@ fn page_references_find_bookmarks_in_split_paragraphs_tables_and_roman_sections(
     let first = d.last_section.clone();
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(first));
     d.last_section.page_num_start = Some(1);
-    d.last_section.page_num_format = wordcraft_doc::section::NumFormat::LowerRoman;
+    d.last_section.page_num_format = turaword_doc::section::NumFormat::LowerRoman;
     page_ref_footer(&mut d, &["End"]);
     assert_eq!(footer_shown(&lay(&d)), ["", "ii", "ii"], "the first section has no footer of its own");
 
@@ -723,7 +723,7 @@ fn page_references_find_bookmarks_in_split_paragraphs_tables_and_roman_sections(
 #[test]
 fn page_references_in_footer_text_boxes_are_resolved() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
     let text_box = |d: &mut Document| {
         let mut p = Paragraph::new();
         let field =
@@ -811,12 +811,12 @@ fn widow_control_moves_a_three_line_paragraph_whole() {
 #[test]
 fn footer_border_limits_body() {
     crate::test_fonts();
-    use wordcraft_doc::props::{Border, Borders, HeightRule};
+    use turaword_doc::props::{Border, Borders, HeightRule};
     let mut d = Document::from_text(&"Body line\n".repeat(40));
     d.last_section.page_h = 400.0;
     d.last_section.margin_bottom = 36.0;
     d.last_section.footer = 16.0;
-    let mut table = wordcraft_doc::Table::new(1, 1, d.last_section.text_width());
+    let mut table = turaword_doc::Table::new(1, 1, d.last_section.text_width());
     table.rows[0].props.height = Some(160.0);
     table.rows[0].props.height_rule = HeightRule::Exact;
     table.props.borders = Some(Borders::all(Border::single(4.0)));
@@ -863,13 +863,13 @@ fn a_roman_page_number_in_the_footer_stays_roman_with_the_page_count_in_the_body
     d.body.push(para_block(end));
     d.body.extend(paras(&"word ".repeat(40), 120));
     d.last_section.page_num_start = Some(1);
-    d.last_section.page_num_format = wordcraft_doc::section::NumFormat::LowerRoman;
+    d.last_section.page_num_format = turaword_doc::section::NumFormat::LowerRoman;
     let l = lay(&d);
     let roman: Vec<_> = l.pages.iter().filter(|p| p.section == 1).collect();
     assert!(roman.len() > 5);
     for p in roman {
         let glyphs: usize = p.footer.iter().map(|it| if let Placed::Lines { para, .. } = it { para.glyphs.len() } else { 0 }).sum();
-        let want = wordcraft_doc::section::NumFormat::LowerRoman.format(p.number);
+        let want = turaword_doc::section::NumFormat::LowerRoman.format(p.number);
         assert_eq!(glyphs, want.chars().count(), "page {}: the footer should show {want}", p.number);
     }
 }
@@ -883,7 +883,7 @@ fn a_multiple_spaced_lines_leading_may_run_past_a_footer_above_the_margin() {
     // page-number footer above the margin by 6.6pt and by 28pt, with a four-line footer, and with
     // an empty exact-height 120pt paragraph. Also when the footer is the first page's own (a title
     // page footer, the other pages' footer short): the first page's footer counts there.
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     // (footer lines, their text, the title page's own footer, footer distance from the page bottom)
     let cases: [(usize, &str, bool, Option<f32>); 4] =
         [(1, "", false, None), (1, "", true, None), (1, "7", false, Some(72.0)), (4, "Footer line", false, None)];
@@ -891,7 +891,7 @@ fn a_multiple_spaced_lines_leading_may_run_past_a_footer_above_the_margin() {
         let mut past_footer = 0;
         for shift in (0..28).step_by(2) {
             let mut d = Document::from_text(&"Several words wrap onto many lines of a long paragraph. ".repeat(60));
-            if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
+            if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
                 p.props.line_spacing = Some(LineSpacing::Multiple(1.5));
                 p.props.space_before = Some(shift as f32);
                 p.props.widow_control = Some(false);
@@ -946,12 +946,12 @@ fn a_page_ends_when_a_multiple_spaced_lines_text_no_longer_fits() {
     // holds one more line than when the whole line box must fit, for shifts up to about the
     // leading). Each shift moves the text down; on every page the last line's text ends within
     // the margin, and the next line's would not.
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     for multiple in [1.15, 1.5, 2.0] {
         let mut past_margin = 0;
         for shift in (0..28).step_by(2) {
             let mut d = Document::from_text(&"Several words wrap onto many lines of a long paragraph. ".repeat(60));
-            if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
+            if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(Arc::make_mut) {
                 p.props.line_spacing = Some(LineSpacing::Multiple(multiple));
                 p.props.space_before = Some(shift as f32);
                 p.props.widow_control = Some(false);
@@ -985,7 +985,7 @@ fn a_page_ends_when_a_multiple_spaced_lines_text_no_longer_fits() {
 fn a_sections_header_is_measured_without_the_previous_sections_grid() {
     // #4501 follow-up: section 1 has a line grid, section 2 a tall header of its own. The header
     // room is measured before section 2's grid is on, so section 1's pitch never reaches it.
-    let body_top = |grid: Option<wordcraft_doc::section::DocGrid>| {
+    let body_top = |grid: Option<turaword_doc::section::DocGrid>| {
         let mut d = Document::from_text("First section\nSecond section");
         let id = d.add_part(PartKind::Header, paras("Header line", 8));
         d.last_section.headers.default = Some(id);
@@ -995,7 +995,7 @@ fn a_sections_header_is_measured_without_the_previous_sections_grid() {
         assert_eq!(l.pages.len(), 2);
         l.pages[1].body.y
     };
-    let grid = wordcraft_doc::section::DocGrid { kind: wordcraft_doc::section::DocGridType::Lines, line_pitch: 18.0, char_space: 0 };
+    let grid = turaword_doc::section::DocGrid { kind: turaword_doc::section::DocGridType::Lines, line_pitch: 18.0, char_space: 0 };
     let plain = body_top(None);
     assert!(plain > 72.0, "the header reaches past the top margin: {plain}");
     assert_eq!(body_top(Some(grid)), plain, "section 1's grid leaked into section 2's header");
@@ -1041,7 +1041,7 @@ fn a_sections_header_is_measured_with_its_own_section_page_count() {
 #[test]
 fn body_page_field_uses_the_section_number_format() {
     let mut d = Document::from_text("Page \nPage ");
-    d.last_section.page_num_format = wordcraft_doc::section::NumFormat::CardinalText;
+    d.last_section.page_num_format = turaword_doc::section::NumFormat::CardinalText;
     for (i, instr) in ["PAGE", "PAGE \\* Upper"].into_iter().enumerate() {
         let p = d.para_mut(StoryRef::Body, &Path::top(i)).unwrap();
         let off = p.len();
@@ -1062,7 +1062,7 @@ fn reflow_page_field_uses_the_current_section_number_format() {
     let mut d = Document::from_text("First section\nSecond section");
     let first = d.last_section.clone();
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(first));
-    d.last_section.page_num_format = wordcraft_doc::section::NumFormat::CardinalText;
+    d.last_section.page_num_format = turaword_doc::section::NumFormat::CardinalText;
     let p = d.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
     let off = p.len();
     p.insert_object(
@@ -1090,7 +1090,7 @@ fn reflow_page_field_uses_the_current_section_number_format() {
             .collect();
         assert!(!shown.is_empty(), "{view:?}: no second-section text");
         for (number, text) in shown {
-            let expected = wordcraft_doc::section::NumFormat::CardinalText.format(number).to_lowercase();
+            let expected = turaword_doc::section::NumFormat::CardinalText.format(number).to_lowercase();
             assert!(text.ends_with(&expected), "{view:?}, page {number}: {text:?}, expected {expected:?}");
         }
     }
@@ -1100,11 +1100,11 @@ fn reflow_page_field_uses_the_current_section_number_format() {
 /// is placed without the paragraph path that sets it.
 #[test]
 fn table_cell_page_field_uses_the_section_number_format() {
-    use wordcraft_doc::Table;
+    use turaword_doc::Table;
     let mut d = Document::from_text("after");
-    d.last_section.page_num_format = wordcraft_doc::section::NumFormat::CardinalText;
+    d.last_section.page_num_format = turaword_doc::section::NumFormat::CardinalText;
     let mut t = Table::new(1, 1, 200.0);
-    let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+    let mut p = turaword_doc::Paragraph::with_text("", Default::default());
     let field = InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new() };
     p.insert_object(0, field, &Default::default()).unwrap();
     if let Some(c) = t.rows.first_mut().and_then(|r| r.cells.first_mut()) {
@@ -1127,11 +1127,11 @@ fn table_cell_page_field_uses_the_section_number_format() {
 }
 
 /// Printed or exported, a reference to a bookmark in a text box nested in text boxes shows the
-/// outermost box's anchor page as deep as layout shows the boxes ([`wordcraft_doc::MAX_TEXT_BOX_DEPTH`]
+/// outermost box's anchor page as deep as layout shows the boxes ([`turaword_doc::MAX_TEXT_BOX_DEPTH`]
 /// levels); one nested deeper, which layout doesn't show, keeps its stored result.
 #[test]
 fn a_page_reference_into_nested_text_boxes_stops_where_layout_does() {
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
     let shape = |story: u32| InlineObject::Shape {
         kind: ShapeKind::TextBox,
         w: 100.0,
@@ -1145,7 +1145,7 @@ fn a_page_reference_into_nested_text_boxes_stops_where_layout_does() {
         effects: Default::default(),
         extra: Default::default(),
     };
-    let deepest = wordcraft_doc::MAX_TEXT_BOX_DEPTH + 1;
+    let deepest = turaword_doc::MAX_TEXT_BOX_DEPTH + 1;
     let mut d = Document::from_text("See \nSecond");
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().props.page_break_before = Some(true);
     // From the deepest box out: box `level` holds bookmark "Level{level}" and the box inside it.
@@ -1160,7 +1160,7 @@ fn a_page_reference_into_nested_text_boxes_stops_where_layout_does() {
     }
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().insert_object(0, shape(inner.unwrap()), &Default::default()).unwrap();
     let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
-    for level in [1, wordcraft_doc::MAX_TEXT_BOX_DEPTH, deepest] {
+    for level in [1, turaword_doc::MAX_TEXT_BOX_DEPTH, deepest] {
         let n = p.len();
         p.insert_object(n, pageref(&format!("PAGEREF Level{level} \\h"), "9"), &Default::default()).unwrap();
     }

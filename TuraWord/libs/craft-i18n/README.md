@@ -62,12 +62,12 @@ language in an issue instead.
 2. **Make the starter files.** With a checkout and Python 3:
 
    ```sh
-   tools/new_locale.py eo "Esperanto" wordcraft      # locale, its name in that language, apps
+   tools/new_locale.py eo "Esperanto" turaword       # locale, its name in that language, apps
    ```
 
    This writes `locales/eo/common.tsv`, the strings every app shares, and
-   `locales/eo/wordcraft.tsv`, the strings only that app has. Name the apps you want to translate
-   (`wordcraft`, `pdfcraft`, `photocraft`, `vectorcraft`, `filmcraft`, `cadcraft`,
+   `locales/eo/turaword.tsv`, the strings only that app has. Name the apps you want to translate
+   (`turaword`, `pdfcraft`, `photocraft`, `vectorcraft`, `filmcraft`, `cadcraft`,
    `craft-launcher`). Each file starts with the header and holds every English string, commented
    out:
 

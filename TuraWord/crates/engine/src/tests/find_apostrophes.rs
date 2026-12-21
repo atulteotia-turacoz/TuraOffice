@@ -119,7 +119,7 @@ fn a_quote_typed_in_replace_with_is_curled_by_smart_quotes() {
     // decides: the second `x` follows an unreplaced `x` and closes.
     let mut s = super::s();
     run(&mut s, "document.setText", json!({"text": "xx"}));
-    run(&mut s, "select.range", json!({"anchor": wordcraft_doc::Pos::body(0, 1), "focus": wordcraft_doc::Pos::body(0, 2)}));
+    run(&mut s, "select.range", json!({"anchor": turaword_doc::Pos::body(0, 1), "focus": turaword_doc::Pos::body(0, 2)}));
     assert_eq!(run(&mut s, "edit.replace", json!({"text": "x", "with": "'\""}))["replaced"], 1);
     assert_eq!(text(&s), "x’”");
 }

@@ -1,7 +1,7 @@
 //! Numeric identity regressions for the representation lane.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use crate::common::{CT_COMMENTS, CT_COMMENTS_EXT, CT_COMMENTS_IDS, CT_NUMBERING, CT_STYLES, Doc, NS};
-use wordcraft_validate::{Report, validate_bytes};
+use turaword_validate::{Report, validate_bytes};
 
 fn rel(kind: &str, target: &str) -> String {
     format!(r#"<Relationship Id="{target}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>"#)
@@ -227,7 +227,7 @@ fn glossary_roots_keep_distinct_definitions_across_official_and_custom_edges() {
                 d.set(&format!("word/{folder}/_rels/document.xml.rels"), rels_xml(&links));
             }
             let report = report_in_all_orders(&mut d);
-            assert_eq!(report.verdict, wordcraft_validate::Verdict::Pass, "{edge} matching={matching}: {report:?}");
+            assert_eq!(report.verdict, turaword_validate::Verdict::Pass, "{edge} matching={matching}: {report:?}");
             assert!(report.findings.is_empty(), "{report:?}");
         }
     }

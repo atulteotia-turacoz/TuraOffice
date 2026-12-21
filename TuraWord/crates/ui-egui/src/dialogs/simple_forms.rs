@@ -28,7 +28,7 @@ pub(crate) fn open(app: &mut WordApp, name: &str, _params: &Value, parent: Optio
         "watermark" => Some(open_watermark(app, &ctx, parent)),
         "fieldCode" => Some(open_field_code(app, &ctx, parent, None)),
         "editFieldCode" => {
-            let field = wordcraft_engine::cmd::fields::selected(&app.session).into_iter().next()?;
+            let field = turaword_engine::cmd::fields::selected(&app.session).into_iter().next()?;
             Some(open_field_code(app, &ctx, parent, Some(field.instr.clone())))
         }
         "tableCellMargins" => open_cell_margins(app, &ctx, parent),
@@ -181,7 +181,7 @@ fn open_insert_video(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>)
         let ready = fields.text("source").is_some_and(|s| !s.trim().is_empty());
         let params = vec![
             Param::new("source", tl!("Video address or embed code").to_string(), ParamKind::text(""))
-                .max_chars(wordcraft_engine::cmd::insert::MAX_VIDEO_URL * 4)
+                .max_chars(turaword_engine::cmd::insert::MAX_VIDEO_URL * 4)
                 .field_chars(48),
             Param::new("title", tl!("Title (optional)").to_string(), ParamKind::text("")).max_chars(255).field_chars(48),
         ];
@@ -350,8 +350,8 @@ fn caret_list_level(app: &WordApp) -> Option<(u32, usize, Value)> {
     let para = s.doc.para_at(&s.sel.focus)?;
     let at = para.props.numbering.or_else(|| s.doc.styles.resolve_para(&para.props).numbering).filter(|n| n.num != 0)?;
     let level = usize::from(at.level).min(8);
-    let levels = wordcraft_engine::cmd::lists::levels_of(s, at.num)?;
-    Some((at.num, level, wordcraft_engine::cmd::lists::level_json(levels.get(level)?)))
+    let levels = turaword_engine::cmd::lists::levels_of(s, at.num)?;
+    Some((at.num, level, turaword_engine::cmd::lists::level_json(levels.get(level)?)))
 }
 
 /// Adjust List Indents (the list item's right-click menu): where the caret's list level puts its number and its text,
@@ -517,7 +517,7 @@ fn settle_table_of_authorities(app: &mut WordApp, _: &Context, id: DialogId) -> 
 /// Home › Numbering › Set Numbering Value (also a numbered item's right-click menu): the number the caret's item starts
 /// a new list at; the items after it in the list follow on. `None` outside a numbered list.
 fn open_numbering_value(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> Option<DialogId> {
-    wordcraft_engine::cmd::lists::caret_list(&app.session)?;
+    turaword_engine::cmd::lists::caret_list(&app.session)?;
     let fields = DialogFields::from_pairs([("value", FieldValue::from(1_i64))]);
     let dialog = HostedParamDialog::new(ctx, "setNumberingValue", fields, |fields| {
         let params = vec![Param::new("value", tl!("Set value to").to_string(), ParamKind::int(Some(0), Some(100_000), 1))];
@@ -571,7 +571,7 @@ fn open_two_lines(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) ->
     if app.session.sel.is_collapsed() {
         return None;
     }
-    let (on, brackets) = wordcraft_engine::cmd::asian_layout::two_lines_at(&app.session);
+    let (on, brackets) = turaword_engine::cmd::asian_layout::two_lines_at(&app.session);
     let brackets = brackets.ooxml();
     let fields = DialogFields::from_pairs([
         ("on", FieldValue::from(true)),
@@ -598,7 +598,7 @@ fn open_two_lines(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) ->
 /// characters there) set in one character's cell, two lines high, at a size; Remove gives combined characters back
 /// as plain text. Opens with text selected or combined characters at the caret.
 fn open_combine(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> Option<DialogId> {
-    use wordcraft_engine::cmd::asian_layout::{MAX_COMBINED, combined_at};
+    use turaword_engine::cmd::asian_layout::{MAX_COMBINED, combined_at};
     let current = combined_at(&app.session);
     if current.is_none() && app.session.sel.is_collapsed() {
         return None;
@@ -608,7 +608,7 @@ fn open_combine(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> O
         Some((_, text, size)) => (text, f64::from(size)),
         None => {
             let text: String = app.session.selected_text().chars().filter(|c| !c.is_control()).take(MAX_COMBINED).collect();
-            let full = wordcraft_engine::cmd::format::cached_state(&app.session).get("size").and_then(Value::as_f64).unwrap_or(10.5);
+            let full = turaword_engine::cmd::format::cached_state(&app.session).get("size").and_then(Value::as_f64).unwrap_or(10.5);
             (text, full / 2.0)
         }
     };
@@ -652,11 +652,11 @@ fn settle_combine(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
 /// Home › Paragraph › Asian Layout › Fit Text: the width the selected text is spread out or squeezed to fill, in
 /// points; Remove gives fitted text back its own width. Opens only with text selected.
 fn open_fit_text(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> Option<DialogId> {
-    use wordcraft_doc::props::FitText;
+    use turaword_doc::props::FitText;
     if app.session.sel.is_collapsed() {
         return None;
     }
-    let current = wordcraft_engine::cmd::asian_layout::fit_text_at(&app.session);
+    let current = turaword_engine::cmd::asian_layout::fit_text_at(&app.session);
     let has = current.is_some();
     let width = current.map_or(72.0, |f| f64::from(f.width));
     let fields = DialogFields::from_pairs([("width", FieldValue::from(width)), ("remove", FieldValue::from(false))]);
@@ -693,7 +693,7 @@ fn settle_two_lines(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
 }
 
 /// A colour as a colour field holds it.
-fn rgb_field(c: wordcraft_doc::props::Rgb) -> FieldValue {
+fn rgb_field(c: turaword_doc::props::Rgb) -> FieldValue {
     FieldValue::Color([f32::from(c.0) / 255.0, f32::from(c.1) / 255.0, f32::from(c.2) / 255.0])
 }
 
@@ -708,7 +708,7 @@ fn field_hex(c: Option<[f32; 3]>, default: &str) -> String {
 /// Design › Page Color › Fill Effects: the page background as a two-colour gradient, a two-colour pattern, a texture,
 /// a picture (picked after OK), or no fill effect. The page colour stays under it.
 fn open_fill_effects(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> DialogId {
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::props::Rgb;
     let page = app.session.doc.settings.page_color.unwrap_or(Rgb(0xFF, 0xFF, 0xFF));
     let current = app.session.doc.settings.page_picture.as_ref().map(|p| p.title.clone()).unwrap_or_default();
     let kind = if current.starts_with("gradient") {
@@ -728,7 +728,7 @@ fn open_fill_effects(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>)
         ("pattern", FieldValue::from("dots25")),
         (
             "texture",
-            FieldValue::from(current.strip_prefix("texture ").filter(|t| wordcraft_engine::cmd::page_fill::TEXTURES.contains(t)).unwrap_or("paper")),
+            FieldValue::from(current.strip_prefix("texture ").filter(|t| turaword_engine::cmd::page_fill::TEXTURES.contains(t)).unwrap_or("paper")),
         ),
         ("fore", rgb_field(Rgb(0x1F, 0x4E, 0x79))),
         ("back", rgb_field(page)),
@@ -824,7 +824,7 @@ fn settle_fill_effects(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
 /// Home › Paste › Set Default Paste: what Paste (Ctrl+V) keeps of a copy from this document and of one from another
 /// document or program.
 fn open_default_paste(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> DialogId {
-    let key = |m: wordcraft_engine::PasteMode| serde_json::to_value(m).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    let key = |m: turaword_engine::PasteMode| serde_json::to_value(m).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
     let fields = DialogFields::from_pairs([
         ("within", FieldValue::from(key(app.session.prefs.paste_within))),
         ("elsewhere", FieldValue::from(key(app.session.prefs.paste_from_elsewhere))),
@@ -880,22 +880,22 @@ fn open_grid_settings(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>
             Param::number("vertical", tl!("Grid spacing down (pt)").to_string(), 0.5, 0.25, 2).bounds(Some(1.0), Some(288.0)),
             Param::new("useMargins", tl!("Start the grid at the margins").to_string(), ParamKind::bool(true)),
             Param::number("horizontalOrigin", tl!("Grid origin from the page's left edge (pt)").to_string(), 72.0, 0.5, 2)
-                .bounds(Some(0.0), Some(f64::from(wordcraft_doc::MAX_GRID_ORIGIN)))
+                .bounds(Some(0.0), Some(f64::from(turaword_doc::MAX_GRID_ORIGIN)))
                 .enabled_when_in("useMargins", [false]),
             Param::number("verticalOrigin", tl!("Grid origin from the page's top edge (pt)").to_string(), 72.0, 0.5, 2)
-                .bounds(Some(0.0), Some(f64::from(wordcraft_doc::MAX_GRID_ORIGIN)))
+                .bounds(Some(0.0), Some(f64::from(turaword_doc::MAX_GRID_ORIGIN)))
                 .enabled_when_in("useMargins", [false]),
             Param::new("show", tl!("Show the grid on screen").to_string(), ParamKind::bool(false)),
             Param::new(
                 "horizontalEvery",
                 tl!("Show vertical lines every (grid steps, 0 for none)").to_string(),
-                ParamKind::int(Some(0), Some(i64::from(wordcraft_doc::MAX_GRID_EVERY)), 1),
+                ParamKind::int(Some(0), Some(i64::from(turaword_doc::MAX_GRID_EVERY)), 1),
             )
             .enabled_when_in("show", [true]),
             Param::new(
                 "verticalEvery",
                 tl!("Show horizontal lines every (grid steps, 0 for none)").to_string(),
-                ParamKind::int(Some(0), Some(i64::from(wordcraft_doc::MAX_GRID_EVERY)), 1),
+                ParamKind::int(Some(0), Some(i64::from(turaword_doc::MAX_GRID_EVERY)), 1),
             )
             .enabled_when_in("show", [true]),
             Param::new("hiddenGrid", tl!("Snap to the grid while it is hidden").to_string(), ParamKind::bool(false)).enabled_when_in("show", [false]),
@@ -926,7 +926,7 @@ fn settle_grid_settings(app: &mut WordApp, _: &Context, id: DialogId) -> Settle 
             // Leaving the margins sends both places; a kept origin sends only what changed.
             let old = settings.grid_origin.map(|o| o.map(f64::from));
             for (i, key) in ["horizontalOrigin", "verticalOrigin"].into_iter().enumerate() {
-                if let Some(n) = f.number(key).filter(|n| n.is_finite()).map(|n| n.clamp(0.0, f64::from(wordcraft_doc::MAX_GRID_ORIGIN)))
+                if let Some(n) = f.number(key).filter(|n| n.is_finite()).map(|n| n.clamp(0.0, f64::from(turaword_doc::MAX_GRID_ORIGIN)))
                     && old.is_none_or(|o| (n - o[i]).abs() > 1e-6)
                 {
                     spacing.insert(key.into(), json!(n));
@@ -934,7 +934,7 @@ fn settle_grid_settings(app: &mut WordApp, _: &Context, id: DialogId) -> Settle 
             }
         }
         for (i, key) in ["horizontalEvery", "verticalEvery"].into_iter().enumerate() {
-            if let Some(n) = f.int(key).map(|n| n.clamp(0, i64::from(wordcraft_doc::MAX_GRID_EVERY)))
+            if let Some(n) = f.int(key).map(|n| n.clamp(0, i64::from(turaword_doc::MAX_GRID_EVERY)))
                 && n != i64::from(settings.grid_every[i])
             {
                 spacing.insert(key.into(), json!(n));

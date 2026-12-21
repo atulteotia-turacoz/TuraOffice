@@ -35,7 +35,7 @@ impl DesktopTheme {
     /// and headless screenshots don't, so they never depend on the machine's desktop theme.
     pub fn start(changed: impl Fn() + Send + 'static) -> Self {
         let (tx, rx) = channel();
-        let started = std::thread::Builder::new().name("wordcraft-desktop-theme".into()).spawn(move || {
+        let started = std::thread::Builder::new().name("turaword-desktop-theme".into()).spawn(move || {
             // One session-bus connection for the life of the watcher, opened again only after
             // it fails.
             let mut bus = Bus::new();

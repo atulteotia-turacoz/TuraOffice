@@ -1,7 +1,7 @@
 //! TuraWord PDF export through the shared `craft-pdf` writer and Krilla drawing primitives.
 //!
 //! [`export`] lays the document out and draws each page's display list
-//! ([`wordcraft_layout::display::page_display`]) into a PDF page:
+//! ([`turaword_layout::display::page_display`]) into a PDF page:
 //!
 //! - **Text as real text:** glyph runs are written with embedded, subsetted fonts and a Unicode
 //!   mapping taken from the paragraph text, so text is selectable, searchable and extractable.
@@ -45,15 +45,15 @@ use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::tagging::{Artifact, ArtifactType, ContentTag, Identifier, Node, SpanTag, TableHeaderScope, Tag, TagGroup, TagKind, TagTree};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
-use wordcraft_doc::graphic::GraphicKind;
-use wordcraft_doc::para::{InlineObject, ShapeKind};
-use wordcraft_doc::{Document, Path as DocPath, Rgb, StoryRef};
-use wordcraft_fonts::FaceRef;
-use wordcraft_geom::Rect;
-use wordcraft_layout::display::Paint;
-use wordcraft_layout::display::{Draw, ItemDisplay, Stroke as LineStyle};
-use wordcraft_layout::para::{ClKind, LineEnd};
-use wordcraft_layout::{DocLayout, LayoutCache, NumeralMode, Page, Placed, layout};
+use turaword_doc::graphic::GraphicKind;
+use turaword_doc::para::{InlineObject, ShapeKind};
+use turaword_doc::{Document, Path as DocPath, Rgb, StoryRef};
+use turaword_fonts::FaceRef;
+use turaword_geom::Rect;
+use turaword_layout::display::Paint;
+use turaword_layout::display::{Draw, ItemDisplay, Stroke as LineStyle};
+use turaword_layout::para::{ClKind, LineEnd};
+use turaword_layout::{DocLayout, LayoutCache, NumeralMode, Page, Placed, layout};
 
 mod export;
 mod exporter;

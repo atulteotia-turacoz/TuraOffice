@@ -1,6 +1,6 @@
 //! TuraWord co-authoring on a server: the wire protocol shared by the client and the reference
 //! server ([`protocol`]), WebSocket framing ([`ws`]), and the native client ([`client`]) that the
-//! desktop app and `wordcraft-cli` install as the engine's co-authoring connector.
+//! desktop app and `turaword-cli` install as the engine's co-authoring connector.
 //!
 //! Nothing that touches the network builds for the browser: there the engine says co-authoring
 //! isn't available. See `docs/coauthoring-server.md`.

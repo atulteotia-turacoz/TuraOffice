@@ -30,7 +30,7 @@ pub(crate) struct PasteSpecialForm {
 impl PasteSpecialForm {
     /// The form for a clipboard `payload` (`text`, `html`, `rtf`; empty is TuraWord's own copy).
     pub(crate) fn read(app: &WordApp, payload: &Value) -> Self {
-        let formats: Vec<String> = wordcraft_engine::cmd::paste::available(&app.session, payload).into_iter().map(str::to_string).collect();
+        let formats: Vec<String> = turaword_engine::cmd::paste::available(&app.session, payload).into_iter().map(str::to_string).collect();
         let mut kept = json!({});
         for k in ["text", "html", "rtf", "picture"] {
             if let Some(t) = payload.get(k).and_then(Value::as_str) {
@@ -73,7 +73,7 @@ impl WordForm for PasteSpecialForm {
             RadioGroup::new(name, Bind::bound(&mut self.choice)).show(ui, |ui, _| {
                 Stack::new().show(ui, |ui, cx| {
                     for (at, f) in formats.iter().enumerate() {
-                        let label = wordcraft_engine::cmd::paste::FORMATS.iter().find(|(id, _)| id == f).map(|(_, l)| *l).unwrap_or(f.as_str());
+                        let label = turaword_engine::cmd::paste::FORMATS.iter().find(|(id, _)| id == f).map(|(_, l)| *l).unwrap_or(f.as_str());
                         cx.labelled(ui, at, Label::from(tl!(label).to_owned()), SideLabel::new().layout(FieldLayout::After), Radio::new(at));
                     }
                 });

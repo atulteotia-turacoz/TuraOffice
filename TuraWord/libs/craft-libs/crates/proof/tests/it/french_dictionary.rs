@@ -8,9 +8,9 @@
 use craft_proof::{IssueKind, Options, ProofLang, fr};
 
 #[test]
-#[ignore = "requires a real French dictionary in WORDCRAFT_DICTIONARIES"]
+#[ignore = "requires a real French dictionary in TURAWORD_DICTIONARIES"]
 fn real_french_dictionary_spelling_suggestions_and_dispatch() {
-    let directory = std::env::var_os("WORDCRAFT_DICTIONARIES").expect("set WORDCRAFT_DICTIONARIES to the test dictionary folder");
+    let directory = std::env::var_os("TURAWORD_DICTIONARIES").expect("set TURAWORD_DICTIONARIES to the test dictionary folder");
     craft_proof::set_dictionaries_folder(Some(std::path::PathBuf::from(&directory)));
     let french = ProofLang::from_tag(Some("fr-FR"));
     let installed = craft_proof::pack_dictionary_file(french).expect("the real French dictionary must be installed");

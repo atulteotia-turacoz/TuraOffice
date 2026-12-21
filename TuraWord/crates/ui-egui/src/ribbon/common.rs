@@ -127,7 +127,7 @@ pub(crate) fn body_gallery<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R
 
 /// Custom groups (Customize Ribbon, #379): up to three commands as stacked buttons, more as inline
 /// buttons in columns of three. Each shows the command's own icon and label.
-pub(super) fn custom_groups(row: &mut RibbonRow<'_>, app: &mut WordApp, groups: &[wordcraft_engine::ribbon::CustomGroup]) {
+pub(super) fn custom_groups(row: &mut RibbonRow<'_>, app: &mut WordApp, groups: &[turaword_engine::ribbon::CustomGroup]) {
     for g in groups {
         let ids: Vec<&'static str> = g.commands.iter().filter_map(|id| app.session.registry.get(id).map(|s| s.id)).collect();
         let Some(first) = ids.first() else { continue };
@@ -187,9 +187,9 @@ pub(super) fn size_field(ui: &mut Ui, app: &mut WordApp, label: &str, key: &str,
 /// Setup (#1433).
 pub(crate) fn size_menu(ui: &mut Ui, app: &mut WordApp) {
     // The current paper size is checked.
-    let x = wordcraft_engine::cmd::page::sect(&app.session);
-    let current = wordcraft_geom::paper_name(x.page_w, x.page_h);
-    for (n, w, h) in wordcraft_geom::PAPER_SIZES {
+    let x = turaword_engine::cmd::page::sect(&app.session);
+    let current = turaword_geom::paper_name(x.page_w, x.page_h);
+    for (n, w, h) in turaword_geom::PAPER_SIZES {
         // Paper names are the industry's (Letter, A4, B5 (JIS)) and stay as they are; the
         // envelopes say what they are. Sizes in the measurement unit, written the region's
         // way (`21 cm × 29,7 cm`, #838).

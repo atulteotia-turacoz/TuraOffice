@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-ui-egui"
+name = "turaword-ui-egui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,17 +18,17 @@ craft = { workspace = true, features = [
 ] }
 craft-html = { workspace = true }
 craft-fonts-build = { path = "../../libs/craft-libs/crates/fonts-build" }
-wordcraft-geom = { workspace = true, features = ["image"] }
-wordcraft-doc = { workspace = true }
-wordcraft-fonts = { workspace = true }
-wordcraft-layout = { workspace = true }
-wordcraft-render = { workspace = true }
-wordcraft-engine = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+turaword-doc = { workspace = true }
+turaword-fonts = { workspace = true }
+turaword-layout = { workspace = true }
+turaword-render = { workspace = true }
+turaword-engine = { workspace = true }
 # The account client's rules and messages for the Sign-in dialog.
-wordcraft-account = { workspace = true }
-wordcraft-zotero = { workspace = true }
+turaword-account = { workspace = true }
+turaword-zotero = { workspace = true }
 # Dictate: the built-in speech recogniser and its model store (a stub in the browser).
-wordcraft-speech = { workspace = true }
+turaword-speech = { workspace = true }
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 egui_extras = { workspace = true }
 serde = { workspace = true }
@@ -61,18 +61,18 @@ craft = { workspace = true, features = ["dialogs", "update", "platform-screen"] 
 # Live dictation from the microphone (cpal: CoreAudio through objc2 on macOS, WASAPI on Windows). Not yet on
 # Linux and the BSDs, where cpal needs the ALSA headers (libasound2-dev) in the build environment.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
-wordcraft-speech = { workspace = true, features = ["microphone"] }
+turaword-speech = { workspace = true, features = ["microphone"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The browser clock (`SystemTime::now()`/`Instant::now()` panic on wasm32).
 js-sys = "0.3"
 
 [dev-dependencies]
-wordcraft-account = { workspace = true, features = ["test-support"] }
+turaword-account = { workspace = true, features = ["test-support"] }
 cfb = { workspace = true }
 # Producer tests simulate a globally exhausted IME revision allocator through the engine's
 # explicit test-support feature; production builds of this crate never enable it.
-wordcraft-engine = { workspace = true, features = ["test-support"] }
+turaword-engine = { workspace = true, features = ["test-support"] }
 # kittest's own dev-dependencies do not propagate their font features. Declare the fonts the
 # interface tests lay out explicitly: default faces plus monochrome emoji fallbacks.
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }

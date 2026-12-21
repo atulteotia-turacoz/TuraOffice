@@ -24,8 +24,12 @@ list_documents gives their ids, and `doc` on execute, batch and the other docume
 without switching.";
 
 /// Resource URIs.
-pub const DOC_URI: &str = "wordcraft://document";
-pub const COMMANDS_URI: &str = "wordcraft://commands";
+pub const DOC_URI: &str = "turaword://document";
+pub const COMMANDS_URI: &str = "turaword://commands";
+/// [`DOC_URI`] and [`COMMANDS_URI`] under the scheme from before the rename to TuraWord: still
+/// read, not listed, so agents configured with them keep working.
+const LEGACY_DOC_URI: &str = "wordcraft://document";
+const LEGACY_COMMANDS_URI: &str = "wordcraft://commands";
 
 /// Longest request line accepted on stdin.
 pub const MAX_REQUEST_LINE: usize = 1 << 20;
@@ -73,13 +77,13 @@ pub(crate) fn read_bounded_line(reader: &mut impl BufRead, max: usize) -> std::i
 }
 
 /// TuraWord's tools, resources and instructions over one backend, for the shared server.
-struct WordcraftTools {
+struct TuraWordTools {
     backend: Box<dyn Backend>,
 }
 
-impl Tools for WordcraftTools {
+impl Tools for TuraWordTools {
     fn instructions(&self) -> String {
-        format!("{INSTRUCTIONS} Backend: {}. Source: https://github.com/atulteotia-turacoz/turaword", self.backend.describe())
+        format!("{INSTRUCTIONS} Backend: {}. Source: https://github.com/atulteotia-turacoz/TuraOffice", self.backend.describe())
     }
 
     fn list(&mut self) -> Vec<Value> {
@@ -102,8 +106,8 @@ impl Tools for WordcraftTools {
 
     fn read_resource(&mut self, uri: &str) -> Option<Result<Contents, String>> {
         let method = match uri {
-            DOC_URI => "document.inspect",
-            COMMANDS_URI => "engine.commands",
+            DOC_URI | LEGACY_DOC_URI => "document.inspect",
+            COMMANDS_URI | LEGACY_COMMANDS_URI => "engine.commands",
             _ => return None,
         };
         Some(
@@ -116,19 +120,19 @@ impl Tools for WordcraftTools {
 
 /// An MCP server bound to one backend.
 pub struct Server {
-    inner: craft_mcp_server::Server<WordcraftTools>,
+    inner: craft_mcp_server::Server<TuraWordTools>,
 }
 
 impl Server {
     pub fn new(backend: Box<dyn Backend>) -> Self {
-        let info = Info { name: "wordcraft", title: "TuraWord", version: env!("CARGO_PKG_VERSION"), max_line: MAX_REQUEST_LINE };
+        let info = Info { name: "turaword", title: "TuraWord", version: env!("CARGO_PKG_VERSION"), max_line: MAX_REQUEST_LINE };
         let options = Options {
-            website_url: Some("https://github.com/atulteotia-turacoz/turaword".into()),
+            website_url: Some("https://github.com/atulteotia-turacoz/TuraOffice".into()),
             // Clients read every tool failure from the result, as before the shared core.
             tool_errors_as_results: true,
             strict_request_ids: true,
         };
-        Self { inner: craft_mcp_server::Server::new(info, WordcraftTools { backend }).with_options(options) }
+        Self { inner: craft_mcp_server::Server::new(info, TuraWordTools { backend }).with_options(options) }
     }
 
     pub fn backend(&mut self) -> &mut dyn Backend {

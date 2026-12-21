@@ -21,7 +21,7 @@ impl std::fmt::Write for HashFmt<'_> {
 pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let v = &app.session.view;
-    (v.marks, app.session.prefs.marks, v.show_markup, v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
+    (v.marks, app.session.prefs.marks, v.show_markup, v.dark_mode, turaword_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
     (v.read_mode, v.read_page_color, app.session.prefs.paper_color).hash(&mut h);
     app.session.prefs.markup.hash(&mut h);
     dim_body.hash(&mut h);
@@ -159,26 +159,26 @@ pub(super) fn shown_layout(app: &mut WordApp) -> std::sync::Arc<DocLayout> {
 
 /// The document the pages of [`shown_layout`] are drawn from: the previewed copy while the page
 /// shows Insert › Table's preview, whose paragraph paths are the layout's (#3931).
-pub(crate) fn page_doc(app: &WordApp) -> &wordcraft_doc::Document {
+pub(crate) fn page_doc(app: &WordApp) -> &turaword_doc::Document {
     app.canvas.table_preview_layout.as_ref().map_or(&app.session.doc, |(_, doc, _, _)| doc)
 }
 
 /// The previewed copy's selection while the page shows Insert › Table's preview: the caret and
 /// selection are drawn from it, as the document's own name other places in the preview's layout.
-pub(crate) fn preview_sel(app: &WordApp) -> Option<&wordcraft_engine::Selection> {
+pub(crate) fn preview_sel(app: &WordApp) -> Option<&turaword_engine::Selection> {
     app.canvas.table_preview_layout.as_ref().map(|(_, _, sel, _)| sel)
 }
 
 /// Whether the pages are drawn dark: View › Switch Modes, or in Read Mode the Page color's
 /// Inverse (Switch Modes is ignored there). Drawing over the pages (ink, drag previews) follows it.
 pub(crate) fn dark_page(app: &WordApp) -> bool {
-    use wordcraft_engine::cmd::view::ReadPageColor;
+    use turaword_engine::cmd::view::ReadPageColor;
     let v = &app.session.view;
     if v.read_mode { v.read_page_color == ReadPageColor::Inverse } else { v.dark_mode }
 }
 
 /// Render options for this view's page rasters: marks, markup, dark page, header/body dimming.
-pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_render::RenderOptions {
+pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> turaword_render::RenderOptions {
     let mut opts = screen_render_options();
     opts.display.marks = app.session.view.marks;
     opts.display.always = app.session.prefs.marks;
@@ -188,7 +188,7 @@ pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_re
     opts.display.hide_ink = app.session.view.hide_ink || app.session.view.draw.replay;
     opts.display.revisions = app.session.prefs.markup.clone();
     opts.dark = dark_page(app);
-    opts.dark_paper = wordcraft_render::DARK_PAPER;
+    opts.dark_paper = turaword_render::DARK_PAPER;
     // A screen tint (View › Paper color) paints the page, unless the page is drawn dark.
     if !opts.dark {
         opts.paper = app.session.prefs.paper_color.color();
@@ -196,11 +196,11 @@ pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_re
     // In Read Mode the Page color sets the paper: Sepia and Inverse as before, None the
     // selected screen tint (white without one).
     if app.session.view.read_mode {
-        use wordcraft_engine::cmd::view::ReadPageColor;
+        use turaword_engine::cmd::view::ReadPageColor;
         opts.read_paper = Some(match app.session.view.read_page_color {
             ReadPageColor::None => app.session.prefs.paper_color.color(),
-            ReadPageColor::Sepia => wordcraft_render::SEPIA_PAPER,
-            ReadPageColor::Inverse => wordcraft_doc::props::Rgb::WHITE,
+            ReadPageColor::Sepia => turaword_render::SEPIA_PAPER,
+            ReadPageColor::Inverse => turaword_doc::props::Rgb::WHITE,
         });
     }
     opts.display.dim_header = !dim_body;
@@ -213,8 +213,8 @@ pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_re
 /// draws it; on Linux and the BSDs it is hinted lightly, as FreeType's `hintslight` draws it
 /// there (not darkened: hinted text already has FreeType's weight, and darkening made it
 /// look semi-bold).
-pub(crate) fn screen_render_options() -> wordcraft_render::RenderOptions {
-    wordcraft_render::RenderOptions {
+pub(crate) fn screen_render_options() -> turaword_render::RenderOptions {
+    turaword_render::RenderOptions {
         text_darkening: cfg!(target_os = "macos"),
         hinting: cfg!(all(unix, not(target_os = "macos"))),
         ..Default::default()

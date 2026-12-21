@@ -1,23 +1,26 @@
 # Hosting TuraWord for the web
 
-`wordcraft-web-<version>.zip` (from the GitHub release, or `packaging/web/package.sh`) holds a
-static site in `wordcraft-web-<version>/`:
+`turaword-web-<version>.zip` (from the GitHub release, or `packaging/web/package.sh`) holds a
+static site in `turaword-web-<version>/`:
 
 | File | What it is |
 |---|---|
 | `index.html` | The page. It loads everything through relative URLs. |
-| `wordcraft-web-<hash>.js` | wasm-bindgen glue (generated, ES module) |
-| `wordcraft-web-<hash>_bg.wasm` | The app, about 13 MB, or 5 MB with compression |
+| `turaword-web-<hash>.js` | wasm-bindgen glue (generated, ES module) |
+| `turaword-web-<hash>_bg.wasm` | The app, about 13 MB, or 5 MB with compression |
 | `_headers`, `.htaccess` | Sample header rules for Netlify/Cloudflare Pages and Apache |
 
 There is no server-side code. Upload the folder's contents anywhere that serves static files.
 
 ## Any path works
 
-All URLs in `index.html` are relative (`public_url = "./"` in `apps/wordcraft-web/Trunk.toml`),
+All URLs in `index.html` are relative (`public_url = "./"` in `apps/turaword-web/Trunk.toml`),
 so the site works at a domain root (`https://example.com/`), under a prefix
-(`https://example.com/tools/wordcraft/`) and from a CDN bucket. The asset names carry a content
+(`https://example.com/tools/turaword/`) and from a CDN bucket. The asset names carry a content
 hash, so they can be cached forever. Only `index.html` needs revalidation.
+
+TuraOffice serves it at `https://turaoffice.turacoz.com/app/turaword/`. Keep the trailing slash:
+relative URLs resolve against the folder, so `/app/turaword` (no slash) must redirect to it.
 
 ## Required server settings
 
@@ -39,7 +42,7 @@ hash, so they can be cached forever. Only `index.html` needs revalidation.
 nginx example:
 
 ```nginx
-location /wordcraft/ {
+location /turaword/ {
     types { application/wasm wasm; text/javascript js; text/html html; }
     gzip on;
     gzip_types application/wasm text/javascript text/html;
@@ -54,7 +57,7 @@ Local test: `python3 -m http.server 8765` inside the folder, then open http://lo
 
 ```html
 <iframe
-  src="https://example.com/wordcraft/"
+  src="https://example.com/turaword/"
   title="TuraWord word processor"
   style="width: 100%; height: 720px; border: 0;"
   allow="fullscreen; clipboard-read; clipboard-write"
@@ -76,16 +79,16 @@ Local test: `python3 -m http.server 8765` inside the folder, then open http://lo
 ## The parent bridge (`?host=parent`)
 
 A page framing TuraWord in a **same-origin** iframe can add `?host=parent` to the iframe's URL
-(`https://example.com/wordcraft/?host=parent`) and have TuraWord hand its files over instead of
+(`https://example.com/turaword/?host=parent`) and have TuraWord hand its files over instead of
 downloading them. The two sides talk `postMessage` with plain window messages that carry a `type`:
 
 | Message | Direction | Fields |
 |---|---|---|
-| `wordcraft:ready` | app → page | `version`, `appVersion`: the app is running and listening; send a file now |
-| `wordcraft:open` | page → app | `name`, `bytes` (an `ArrayBuffer` or `Uint8Array`): open like File › Open |
-| `wordcraft:save` | app → page | `name`, `saveAs`, `bytes` (a transferred `ArrayBuffer`): every file the app would otherwise download (Save, Save As, Export as PDF, Export Page as PNG). The page stores it and reports failures itself. `saveAs` says whether the file becomes the document's file: `false` after Save (the page's own file, written under its name) and for exports that are only copies (PDF, Markdown, plain text); `true` after Save As and for exports to a format that keeps everything (.docx, .odt, .rtf), after which the next Save carries that name with `false` |
-| `wordcraft:dirty` | app → page | `dirty`: unsaved changes appeared or went away |
-| `wordcraft:failed` | app → page | `error`: the app couldn't start (no WebGPU or WebGL2, for example) |
+| `turaword:ready` | app → page | `version`, `appVersion`: the app is running and listening; send a file now |
+| `turaword:open` | page → app | `name`, `bytes` (an `ArrayBuffer` or `Uint8Array`): open like File › Open |
+| `turaword:save` | app → page | `name`, `saveAs`, `bytes` (a transferred `ArrayBuffer`): every file the app would otherwise download (Save, Save As, Export as PDF, Export Page as PNG). The page stores it and reports failures itself. `saveAs` says whether the file becomes the document's file: `false` after Save (the page's own file, written under its name) and for exports that are only copies (PDF, Markdown, plain text); `true` after Save As and for exports to a format that keeps everything (.docx, .odt, .rtf), after which the next Save carries that name with `false` |
+| `turaword:dirty` | app → page | `dirty`: unsaved changes appeared or went away |
+| `turaword:failed` | app → page | `error`: the app couldn't start (no WebGPU or WebGL2, for example) |
 
 In host mode the app opens no sample document, so the framing page should send the file to edit
 and guard leaving the page while changes are unsaved. `&author=` on the iframe's URL names the
@@ -97,53 +100,53 @@ iframe gives the normal app with downloads.
 A host application can also run TuraWord from its own document: it loads the wasm-bindgen module
 itself and gives TuraWord one of its own canvases, so there is no iframe and no `?host=parent`.
 It opts in with `data-host="page"` on that canvas — the exact value `page` — and the canvas keeps
-the id the app looks up (`id="wordcraft_canvas"`).
+the id the app looks up (`id="turaword_canvas"`).
 
 ```html
-<canvas id="wordcraft_canvas" data-host="page" style="width: 100%; height: 720px; display: block;"></canvas>
+<canvas id="turaword_canvas" data-host="page" style="width: 100%; height: 720px; display: block;"></canvas>
 ```
 
 The page and the app then talk with DOM `CustomEvent`s on the canvas instead of `postMessage`.
-The app dispatches the same messages it would post to a parent — `wordcraft:ready`,
-`wordcraft:save`, `wordcraft:dirty`, `wordcraft:failed` — with the message fields (without the
+The app dispatches the same messages it would post to a parent — `turaword:ready`,
+`turaword:save`, `turaword:dirty`, `turaword:failed` — with the message fields (without the
 `type`) as the event's `detail`, and it opens a document when the page dispatches a
-`wordcraft:open` event with `detail: { name, bytes }`. Events do not bubble, so listen on the
+`turaword:open` event with `detail: { name, bytes }`. Events do not bubble, so listen on the
 canvas itself (two editors on one page can't hear each other).
 
-Add the listeners before `init`: the app announces itself with `wordcraft:ready` while `init` is
+Add the listeners before `init`: the app announces itself with `turaword:ready` while `init` is
 still running, and a file sent in reply would otherwise be missed.
 
 ```js
-import init from "./wordcraft-web-<hash>.js"; // the wasm-bindgen glue shipped with the app
+import init from "./turaword-web-<hash>.js"; // the wasm-bindgen glue shipped with the app
 
-const canvas = document.getElementById("wordcraft_canvas");
+const canvas = document.getElementById("turaword_canvas");
 
-canvas.addEventListener("wordcraft:ready", async () => {
+canvas.addEventListener("turaword:ready", async () => {
   // The app is listening; hand it a document now, if you have one.
   const bytes = await documentBytes(); // an ArrayBuffer or Uint8Array
-  canvas.dispatchEvent(new CustomEvent("wordcraft:open", {
+  canvas.dispatchEvent(new CustomEvent("turaword:open", {
     detail: { name: "Report.docx", bytes },
   }));
 });
 
 // Every file TuraWord would otherwise download (Save, Save As, Export as PDF) arrives here.
-canvas.addEventListener("wordcraft:save", (event) => {
+canvas.addEventListener("turaword:save", (event) => {
   const { name, saveAs, bytes } = event.detail; // bytes is an ArrayBuffer
   // Store the file under `name`; `saveAs` says whether it becomes the document's file.
   // Report your own errors.
   storeFile(name, bytes, saveAs);
 });
-canvas.addEventListener("wordcraft:dirty", (event) => {
+canvas.addEventListener("turaword:dirty", (event) => {
   unsaved = event.detail.dirty; // warn before leaving, as you like
 });
-canvas.addEventListener("wordcraft:failed", (event) => {
+canvas.addEventListener("turaword:failed", (event) => {
   showError(event.detail.error); // the app couldn't start
 });
 
-await init({ module_or_path: "./wordcraft-web-<hash>_bg.wasm" });
+await init({ module_or_path: "./turaword-web-<hash>_bg.wasm" });
 ```
 
-- Saves are not downloads in this mode: the `bytes` in `wordcraft:save` hold the saved document,
+- Saves are not downloads in this mode: the `bytes` in `turaword:save` hold the saved document,
   and the host decides where the file goes.
 - `?author=` on the page's URL still names the user for new comments and tracked changes.
 - An unframed page that uses `?host=parent` keeps the normal app with downloads.
@@ -151,22 +154,22 @@ await init({ module_or_path: "./wordcraft-web-<hash>_bg.wasm" });
   present it takes precedence, so a same-origin framed page uses the parent bridge, while an
   unframed or cross-origin page gets no bridge and keeps normal downloads.
 
-The messages and both transports are the shared contract of `craft-web-host` (upstream craft-libs #420), the same for every Craft app: its README lists every message, including `saved`, with the compatibility notes. In `wordcraft:ready`, `version` is the contract's (`"1"`) and `appVersion` is this app's release. TuraWord reads bytes, so a host sends `bytes`, not a `File`.
+The messages and both transports are the shared contract of `craft-web-host` (upstream craft-libs #420), the same for every Craft app: its README lists every message, including `saved`, with the compatibility notes. In `turaword:ready`, `version` is the contract's (`"1"`) and `appVersion` is this app's release. TuraWord reads bytes, so a host sends `bytes`, not a `File`.
 
 ### Trust and limits
 
 - **Who is trusted.** In page host mode the page and TuraWord share one document, so any script on the page can drive the app: open files in it and receive what it saves. Use this mode only for a page you control. The iframe mode (`?host=parent`) answers only the parent window, on the page's own origin.
 - **Files from the host are untrusted input.** An opened file goes through the same reading as one picked with File ▸ Open or dropped on the window, with the same format limits; before it is copied into the app's memory, its size is checked against the host open limit (512 MiB) and a larger file is refused, and a name is cut to 255 characters.
-- **The event and message names are the interface.** `wordcraft:ready`, `wordcraft:open`, `wordcraft:save`, `wordcraft:dirty` and `wordcraft:failed`, and the fields they carry (the same as the `?host=parent` messages), stay stable; changing one is a breaking change.
+- **The event and message names are the interface.** `turaword:ready`, `turaword:open`, `turaword:save`, `turaword:dirty` and `turaword:failed`, and the fields they carry (the same as the `?host=parent` messages), stay stable; changing one is a breaking change.
 
-### Driving it from the page (`window.wordcraft`)
+### Driving it from the page (`window.turaword`)
 
-Every TuraWord web build puts `window.wordcraft` on the page, from `craft-web-api` (upstream craft-libs #413), the same shape in every Craft app. `wordcraft.request(method, params)` calls any method of the control channel the desktop app serves (`docs/control-protocol.md`), and `execute(command, params)`, `commands()`, `docInspect(params)`, `uiInspect(params)` and `screenshot(params)` are shortcuts for the common ones. Each returns a Promise that resolves with the method's result and rejects with an `Error`; a call the app does not answer within 30 seconds rejects. TuraWord's control requests cannot be withdrawn, so a call that times out in the page still runs when the app reaches it, as it does for a desktop client.
+Every TuraWord web build puts `window.turaword` on the page, from `craft-web-api` (upstream craft-libs #413), the same shape in every Craft app. `turaword.request(method, params)` calls any method of the control channel the desktop app serves (`docs/control-protocol.md`), and `execute(command, params)`, `commands()`, `docInspect(params)`, `uiInspect(params)` and `screenshot(params)` are shortcuts for the common ones. Each returns a Promise that resolves with the method's result and rejects with an `Error`; a call the app does not answer within 30 seconds rejects. TuraWord's control requests cannot be withdrawn, so a call that times out in the page still runs when the app reaches it, as it does for a desktop client.
 
 ```js
-const doc = await wordcraft.docInspect();                  // a summary of the open document
-await wordcraft.execute("text.insert", { text: "Hello" });
-const { data } = await wordcraft.screenshot();            // the canvas as PNG (base64)
+const doc = await turaword.docInspect();                  // a summary of the open document
+await turaword.execute("text.insert", { text: "Hello" });
+const { data } = await turaword.screenshot();            // the canvas as PNG (base64)
 ```
 
 The API is there in every mode, with or without a host. Opening a file, handing a saved or exported file to the page, the file name and the unsaved flag stay with the host messages above.
@@ -181,6 +184,6 @@ TuraWord renders with wgpu. It uses **WebGPU** when the browser has it and falls
 | *(none)* | WebGPU if available, otherwise WebGL2 |
 | `?webgl` | Force the WebGL2 backend (useful when a WebGPU driver misbehaves) |
 
-For example: `<iframe src="https://example.com/wordcraft/?webgl" ...>`.
+For example: `<iframe src="https://example.com/turaword/?webgl" ...>`.
 
 A browser with neither WebGPU nor WebGL2 gets a message in place of the app.

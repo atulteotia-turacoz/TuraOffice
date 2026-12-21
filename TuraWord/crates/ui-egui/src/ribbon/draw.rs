@@ -10,10 +10,10 @@ use craft::ui::layout_components::Stack;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::IconMark;
 use craft::ui::style::DataColor;
-use wordcraft_doc::freeform::InkTool;
+use turaword_doc::freeform::InkTool;
 
 pub(super) fn draw(row: &mut RibbonRow<'_>, app: &mut WordApp) {
-    use wordcraft_engine::cmd::draw::{DrawMode, lasso_selection};
+    use turaword_engine::cmd::draw::{DrawMode, lasso_selection};
     let mode = app.session.view.draw.mode;
     // The pen the colour and thickness menus change: the one in use, else the pen.
     let tool = mode.pen().unwrap_or(InkTool::Pen);
@@ -134,8 +134,8 @@ pub(super) fn draw(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 }
 
 /// The command that picks up `tool`.
-fn pen_command(tool: wordcraft_doc::freeform::InkTool) -> &'static str {
-    use wordcraft_doc::freeform::InkTool;
+fn pen_command(tool: turaword_doc::freeform::InkTool) -> &'static str {
+    use turaword_doc::freeform::InkTool;
     match tool {
         InkTool::Pen => "draw.pen",
         InkTool::Pencil => "draw.pencil",
@@ -145,7 +145,7 @@ fn pen_command(tool: wordcraft_doc::freeform::InkTool) -> &'static str {
 
 /// After the colour or thickness menu changed `tool`'s settings, the gallery pen that was in use
 /// (`custom`) takes them too.
-fn update_gallery_pen(app: &mut WordApp, custom: Option<usize>, tool: wordcraft_doc::freeform::InkTool) {
+fn update_gallery_pen(app: &mut WordApp, custom: Option<usize>, tool: turaword_doc::freeform::InkTool) {
     let set = app.session.view.draw.settings(tool);
     if let Some(p) = custom.and_then(|i| app.session.view.draw.pens.get_mut(i))
         && p.kind == tool
@@ -157,7 +157,7 @@ fn update_gallery_pen(app: &mut WordApp, custom: Option<usize>, tool: wordcraft_
 
 /// A pen of the gallery: its kind's icon over a bar of its colour and thickness; a click picks it
 /// up, right-click offers Remove Pen.
-fn gallery_pen(ui: &mut egui::Ui, i: usize, pen: wordcraft_engine::cmd::draw::CustomPen, active: bool) {
+fn gallery_pen(ui: &mut egui::Ui, i: usize, pen: turaword_engine::cmd::draw::CustomPen, active: bool) {
     let (glyph, kind) = match pen.kind {
         InkTool::Pen => ("pen", crate::tl!("Pen")),
         InkTool::Pencil => ("pencil", crate::tl!("Pencil")),

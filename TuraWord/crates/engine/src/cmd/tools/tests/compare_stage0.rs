@@ -95,7 +95,7 @@ fn empty_run_at_a_token_start_does_not_shadow_its_props() {
             start += r.len;
         }
         // An empty run with different props exactly at "beta"'s start.
-        p.runs.insert(idx, wordcraft_doc::para::Run { len: 0, props: CharProps { bold: Some(true), ..CharProps::default() } });
+        p.runs.insert(idx, turaword_doc::para::Run { len: 0, props: CharProps { bold: Some(true), ..CharProps::default() } });
         s.doc.body[0] = std::sync::Arc::new(Block::Para(p));
     }
     s.run("review.compare", &json!({"text": "alpha delta gamma"})).unwrap();

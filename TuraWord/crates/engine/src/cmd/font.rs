@@ -8,9 +8,9 @@
 //! folder (desktop); without one it lasts for the session (the web shell stores it itself).
 
 use serde_json::{Value, json};
-use wordcraft_doc::Document;
-use wordcraft_fonts::{FontDb, UserFont};
-use wordcraft_layout::DocLayout;
+use turaword_doc::Document;
+use turaword_fonts::{FontDb, UserFont};
+use turaword_layout::DocLayout;
 
 use crate::cmd::insert::base64_decode;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -47,7 +47,7 @@ fn font_json(f: &UserFont) -> Value {
 #[cfg(not(target_arch = "wasm32"))]
 fn read_font_file(path: &str) -> Result<Vec<u8>, CmdError> {
     // Through `io`, which keeps automation inside its read root (#769).
-    crate::io::read_file_capped(path, wordcraft_fonts::MAX_FONT_FILE_BYTES as u64, "font file").map_err(CmdError::Failed)
+    crate::io::read_file_capped(path, turaword_fonts::MAX_FONT_FILE_BYTES as u64, "font file").map_err(CmdError::Failed)
 }
 
 /// Adding or removing a font writes to the user font folder: automation confined to a write root
@@ -67,8 +67,8 @@ fn add(s: &mut Session, v: &Value) -> CmdResult {
     }
     let (name, bytes) = if let Some(d) = p::str(v, "data") {
         // Base64 is a third larger than the file: refuse before decoding an oversized one.
-        if d.len() / 4 * 3 > wordcraft_fonts::MAX_FONT_FILE_BYTES + 3 {
-            return Err(CmdError::Failed(format!("the font file is larger than {} MB", wordcraft_fonts::MAX_FONT_FILE_BYTES >> 20)));
+        if d.len() / 4 * 3 > turaword_fonts::MAX_FONT_FILE_BYTES + 3 {
+            return Err(CmdError::Failed(format!("the font file is larger than {} MB", turaword_fonts::MAX_FONT_FILE_BYTES >> 20)));
         }
         let bytes = base64_decode(d).ok_or_else(|| CmdError::Params("bad base64 data".into()))?;
         (p::str(v, "name").unwrap_or("font").to_string(), bytes)
@@ -141,34 +141,34 @@ pub struct MissingFont {
     /// alike, though lines can wrap differently. Not a warning: only fonts with neither are.
     pub look_alike: bool,
     /// Its publisher's download page, when the publisher offers the font at no charge
-    /// ([`wordcraft_fonts::download`]): installing it shows the document as it was written.
-    pub download: Option<&'static wordcraft_fonts::download::FontDownload>,
+    /// ([`turaword_fonts::download`]): installing it shows the document as it was written.
+    pub download: Option<&'static turaword_fonts::download::FontDownload>,
 }
 
 /// The family text set in `font` is drawn in when `font` isn't installed (None when it is), as
 /// layout picks it for `doc`.
 pub fn shown_as(doc: &Document, font: &str) -> Option<String> {
-    wordcraft_layout::para::substitute_face(doc, font).map(|f| f.get().family.clone())
+    turaword_layout::para::substitute_face(doc, font).map(|f| f.get().family.clone())
 }
 
 /// The family Chinese, Japanese and Korean text is drawn in when its East Asian font `font_ea`
 /// isn't installed (None when it is), the run's font being `font`, as layout picks it for `doc`.
 pub fn east_asian_shown_as(doc: &Document, font_ea: &str, font: &str) -> Option<String> {
-    wordcraft_layout::para::east_asian_substitute_face(doc, font_ea, font).map(|f| f.get().family.clone())
+    turaword_layout::para::east_asian_substitute_face(doc, font_ea, font).map(|f| f.get().family.clone())
 }
 
 /// Whether text in `font` drawn in `substitute` can wrap differently: the substitute measures
 /// differently, and the font isn't a symbol font (drawn as its Unicode equivalents on purpose,
 /// which layout leaves out of [`missing_fonts`] too). Decides [`MissingFont::metric_compatible`].
 fn moves_lines(font: &str, substitute: &str) -> bool {
-    !wordcraft_doc::symbol_fonts::is_symbol_font(font) && !wordcraft_fonts::word::metric_compatible(font, substitute)
+    !turaword_doc::symbol_fonts::is_symbol_font(font) && !turaword_fonts::word::metric_compatible(font, substitute)
 }
 
 /// Whether text in `font` drawn in `substitute` is worth a warning: the substitute measures
 /// differently ([`moves_lines`]) and wasn't chosen to look like the font either
-/// ([`wordcraft_fonts::word::look_alike`]). The font box and the status bar both read it.
+/// ([`turaword_fonts::word::look_alike`]). The font box and the status bar both read it.
 pub fn warns(font: &str, substitute: &str) -> bool {
-    moves_lines(font, substitute) && !wordcraft_fonts::word::look_alike(font, substitute)
+    moves_lines(font, substitute) && !turaword_fonts::word::look_alike(font, substitute)
 }
 
 impl MissingFont {
@@ -198,8 +198,8 @@ pub fn missing_fonts(doc: &Document, layout: &DocLayout) -> Vec<MissingFont> {
                 font: font.to_string(),
                 shown_as: Vec::new(),
                 metric_compatible,
-                look_alike: !metric_compatible && sub.as_deref().is_some_and(|s| wordcraft_fonts::word::look_alike(font, s)),
-                download: wordcraft_fonts::download::download_for(font),
+                look_alike: !metric_compatible && sub.as_deref().is_some_and(|s| turaword_fonts::word::look_alike(font, s)),
+                download: turaword_fonts::download::download_for(font),
             }
         });
         if !m.shown_as.contains(&family) {
@@ -212,7 +212,7 @@ pub fn missing_fonts(doc: &Document, layout: &DocLayout) -> Vec<MissingFont> {
 /// A font name as [`missing_fonts`] lists it: as layout records it (at most 256 characters),
 /// trimmed.
 fn shown_name(font: &str) -> &str {
-    wordcraft_layout::para::reported_font_name(font).trim()
+    turaword_layout::para::reported_font_name(font).trim()
 }
 
 /// The key a font name is listed under in [`missing_fonts`]: two names with the same key are
@@ -264,8 +264,8 @@ mod tests {
 
     #[test]
     fn confined_automation_changes_only_a_font_store_inside_its_write_root() {
-        let root = std::env::temp_dir().join(format!("wordcraft-font-store-{}", std::process::id()));
-        let outside = std::env::temp_dir().join(format!("wordcraft-font-store-out-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("turaword-font-store-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("turaword-font-store-out-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         let write = crate::file_access::AutomationRoots::new(None, Some(&root)).unwrap();

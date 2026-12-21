@@ -73,9 +73,9 @@ fn choose(ui: &mut Ui, id: &'static str, label: String, value: &mut String, opti
 #[serde(rename_all = "camelCase", default)]
 pub struct CustomPropertiesForm {
     /// The working copy, in document order.
-    pub props: Vec<wordcraft_doc::CustomProp>,
+    pub props: Vec<turaword_doc::CustomProp>,
     /// What the document held when the dialog opened; OK sends only what differs.
-    start: Vec<wordcraft_doc::CustomProp>,
+    start: Vec<turaword_doc::CustomProp>,
     /// The row the list selection is on.
     pub selected: usize,
     /// The name/value boxes under the list.
@@ -113,13 +113,13 @@ impl CustomPropertiesForm {
     /// The typed name and value, validated against the engine's own limits
     /// (`file.properties`, which refuses them the same way).
     fn form(&self) -> Result<(String, String), String> {
-        let max_name = wordcraft_engine::cmd::file::MAX_CUSTOM_NAME;
+        let max_name = turaword_engine::cmd::file::MAX_CUSTOM_NAME;
         let name = self.name.trim();
         if name.is_empty() || name.chars().count() > max_name {
             return Err(crate::i18n::fmt(tl!("Property names are 1–{max} characters."), &[("max", &max_name.to_string())]));
         }
-        if self.value.len() > wordcraft_engine::cmd::file::MAX_CUSTOM_VALUE {
-            let max = wordcraft_engine::cmd::file::MAX_CUSTOM_VALUE;
+        if self.value.len() > turaword_engine::cmd::file::MAX_CUSTOM_VALUE {
+            let max = turaword_engine::cmd::file::MAX_CUSTOM_VALUE;
             return Err(crate::i18n::fmt(tl!("Property values are at most {max} bytes."), &[("max", &max.to_string())]));
         }
         Ok((name.to_string(), self.value.clone()))
@@ -140,7 +140,7 @@ impl CustomPropertiesForm {
                         self.selected = i;
                     }
                     None => {
-                        self.props.push(wordcraft_doc::CustomProp { name, kind: "lpwstr".into(), value, ..Default::default() });
+                        self.props.push(turaword_doc::CustomProp { name, kind: "lpwstr".into(), value, ..Default::default() });
                         self.selected = self.props.len().saturating_sub(1);
                     }
                 }
@@ -182,7 +182,7 @@ impl CustomPropertiesForm {
             }
             None => {
                 let i = self.selected.min(self.props.len());
-                self.props.insert(i, wordcraft_doc::CustomProp { name, value, ..old });
+                self.props.insert(i, turaword_doc::CustomProp { name, value, ..old });
                 self.selected = i;
             }
         }
@@ -275,7 +275,7 @@ impl WordForm for CustomPropertiesForm {
             }
         });
         let typed = labelled(ui, Label::from(tl!("Name:").to_string()), |name, ui| {
-            TextField::new(name, Bind::given(self.name.clone())).id_salt("name").limit(wordcraft_engine::cmd::file::MAX_CUSTOM_NAME).show(ui)
+            TextField::new(name, Bind::given(self.name.clone())).id_salt("name").limit(turaword_engine::cmd::file::MAX_CUSTOM_NAME).show(ui)
         });
         if let Some(text) = typed.and_then(|out| out.value().cloned()) {
             self.name = text;
@@ -325,30 +325,30 @@ pub struct TableForm {
     pub valign: String,
     /// The interface unit the length fields show, set when the dialog opens; not part of the dialog's values.
     #[serde(skip)]
-    unit: Option<wordcraft_geom::Unit>,
+    unit: Option<turaword_geom::Unit>,
 }
 
 impl TableForm {
     /// The caret's table, row, column and cell as the dialog shows them; a row check box the
     /// selected rows differ in is mixed.
     pub fn read(app: &WordApp) -> Option<TableForm> {
-        use wordcraft_doc::props::{Align, HeightRule, VAlign};
+        use turaword_doc::props::{Align, HeightRule, VAlign};
         let s = &app.session;
         let (tp, r, c) = s.sel.focus.path.cell()?;
         let t = s.doc.table(s.sel.focus.story, &tp)?;
         let row = t.rows.get(r).map(|x| x.props.clone()).unwrap_or_default();
-        let mut rows: Vec<usize> = wordcraft_engine::cmd::table::selected_cells(s).into_iter().map(|(r, _)| r).collect();
+        let mut rows: Vec<usize> = turaword_engine::cmd::table::selected_cells(s).into_iter().map(|(r, _)| r).collect();
         rows.sort_unstable();
         rows.dedup();
-        let selected: Vec<&wordcraft_doc::props::RowProps> = rows.iter().filter_map(|&i| t.rows.get(i)).map(|x| &x.props).collect();
-        let differ = |f: fn(&wordcraft_doc::props::RowProps) -> bool| selected.iter().any(|p| f(p) != f(&row));
+        let selected: Vec<&turaword_doc::props::RowProps> = rows.iter().filter_map(|&i| t.rows.get(i)).map(|x| &x.props).collect();
+        let differ = |f: fn(&turaword_doc::props::RowProps) -> bool| selected.iter().any(|p| f(p) != f(&row));
         let mixed = [("allowBreak", differ(|p| p.cant_split)), ("headerRow", differ(|p| p.header))]
             .into_iter()
             .filter(|(_, d)| *d)
             .map(|(k, _)| k.to_string())
             .collect();
         let cell = t.rows.get(r).and_then(|x| x.cells.get(c)).map(|x| x.props.clone()).unwrap_or_default();
-        let tw = wordcraft_engine::cmd::page::sect(s).text_width();
+        let tw = turaword_engine::cmd::page::sect(s).text_width();
         let width = t.props.width_pct.filter(|p| *p > 0.0).map(|p| tw * p.min(100.0) / 100.0).or(t.props.width.filter(|w| *w > 0.0));
         let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
         Some(TableForm {

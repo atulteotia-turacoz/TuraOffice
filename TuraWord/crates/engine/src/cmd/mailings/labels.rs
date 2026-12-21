@@ -43,12 +43,12 @@ fn label_text(v: &Value, key: &str) -> Result<Option<String>, CmdError> {
 
 /// Envelope Options › Printing Options from `feed`: `{"method": "horizontalLeft|…|verticalRight", "faceDown"?: bool,
 /// "clockwise"?: bool}`; `None` when it isn't given.
-fn envelope_feed(v: &Value) -> Result<Option<wordcraft_doc::EnvelopeFeed>, CmdError> {
+fn envelope_feed(v: &Value) -> Result<Option<turaword_doc::EnvelopeFeed>, CmdError> {
     let Some(f) = v.get("feed").filter(|f| !f.is_null()) else { return Ok(None) };
-    let names = || wordcraft_doc::FeedMethod::ALL.map(|m| m.name()).join(", ");
+    let names = || turaword_doc::FeedMethod::ALL.map(|m| m.name()).join(", ");
     let method = p::str(f, "method").ok_or_else(|| CmdError::Params(format!("`feed.method`: one of {}", names())))?;
-    let method = wordcraft_doc::FeedMethod::from_name(method).ok_or_else(|| CmdError::Params(format!("`feed.method`: one of {}", names())))?;
-    Ok(Some(wordcraft_doc::EnvelopeFeed {
+    let method = turaword_doc::FeedMethod::from_name(method).ok_or_else(|| CmdError::Params(format!("`feed.method`: one of {}", names())))?;
+    Ok(Some(turaword_doc::EnvelopeFeed {
         method,
         face_down: p::bool(f, "faceDown").unwrap_or(false),
         clockwise: p::bool(f, "clockwise").unwrap_or(false),
@@ -90,7 +90,7 @@ pub(super) fn envelopes(s: &mut Session, v: &Value) -> CmdResult {
     for l in &ret_lines {
         let mut p = Paragraph::with_text(l, ret_fmt.props(ret_size)).styled("NoSpacing");
         if placed {
-            p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(ret_size * LINE));
+            p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(ret_size * LINE));
         }
         blocks.push(para_block(p));
     }
@@ -397,12 +397,12 @@ pub(super) fn labels(s: &mut Session, v: &Value) -> CmdResult {
     for sheet in 0..sheets {
         let mut t = Table::new(grid_rows.len(), grid_cols.len(), width);
         t.props.style = None;
-        t.props.borders = Some(wordcraft_doc::props::Borders::default());
+        t.props.borders = Some(turaword_doc::props::Borders::default());
         t.props.fixed = true;
         t.grid = grid_cols.iter().map(|c| if c.is_some() { prod.width } else { h_gap }).collect();
         for (row, r) in t.rows.iter_mut().zip(&grid_rows) {
             row.props.height = Some(if r.is_some() { prod.height } else { v_gap });
-            row.props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+            row.props.height_rule = turaword_doc::props::HeightRule::Exact;
             for (cell, c) in row.cells.iter_mut().zip(&grid_cols) {
                 cell.props.width = Some(if c.is_some() { prod.width } else { h_gap });
                 let (Some(r), Some(c)) = (r, c) else { continue };
@@ -418,7 +418,7 @@ pub(super) fn labels(s: &mut Session, v: &Value) -> CmdResult {
                 if !content.is_empty() {
                     made += 1;
                 }
-                cell.props.valign = Some(wordcraft_doc::props::VAlign::Center);
+                cell.props.valign = Some(turaword_doc::props::VAlign::Center);
                 cell.blocks = content
                     .split('\n')
                     .take(20)

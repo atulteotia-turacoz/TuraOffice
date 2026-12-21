@@ -4,11 +4,11 @@
 
 Choose **File › Options › Interface language › Bosanski**, or follow a Bosnian system display
 language (`bs-BA`, `bs_BA.UTF-8`, `bs-Latn-BA`). The catalog code is `bs`; `ui.language` with
-`{"value":"bs"}` selects it explicitly, and `WORDCRAFT_LANGUAGE=bs-BA` does the same for a headless
+`{"value":"bs"}` selects it explicitly, and `TURAWORD_LANGUAGE=bs-BA` does the same for a headless
 screenshot or a launch while the preference is `auto`. Document text, command ids, CLI/MCP/control
 responses and file paths do not change.
 
-The catalog is craft-i18n's `locales/bs/wordcraft.tsv` (craft-i18n, 2,508 entries) over the
+The catalog is craft-i18n's `locales/bs/turaword.tsv` (craft-i18n, 2,508 entries) over the
 shared `locales/bs/common.tsv`. Both are embedded from the
 craft-i18n commit pinned in `craft-i18n.rev` (1e51542…), which includes them. The
 catalog is written from the meaning of the English labels; no proprietary translation resources were

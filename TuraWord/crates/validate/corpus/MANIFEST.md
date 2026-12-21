@@ -1,4 +1,4 @@
-# Corpus manifest — wordcraft-validate
+# Corpus manifest — turaword-validate
 
 Every entry below was computed from the shipped generator output on
 2026-11-06; regenerated 2026-11-07 after the generator learned to list

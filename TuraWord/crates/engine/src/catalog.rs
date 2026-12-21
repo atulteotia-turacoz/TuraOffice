@@ -571,7 +571,7 @@ Tools|Views|Full Screen View|view.fullScreenView
 /// `headless` is `no` or `partial`, `reach` is `window` (needs a desktop window, dialog or
 /// pointer), `os` (needs an OS or online service the engine doesn't wrap) or `engine-gap` (could
 /// be an engine command, isn't one yet). `yes` is never written here: a feature is `yes` only when
-/// its id is in the engine registry that `wordcraft-cli` and the MCP server load, and a mark on such
+/// its id is in the engine registry that `turaword-cli` and the MCP server load, and a mark on such
 /// an id is stale (`headless_errors`). A missing feature with no mark is `unknown`.
 pub const HEADLESS: &str = "";
 

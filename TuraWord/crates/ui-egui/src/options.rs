@@ -21,8 +21,8 @@ use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
-use wordcraft_engine::cmd::options::{MAX_INITIALS_CHARS, MAX_WORD_CHARS, PANES};
-use wordcraft_geom::Unit;
+use turaword_engine::cmd::options::{MAX_INITIALS_CHARS, MAX_WORD_CHARS, PANES};
+use turaword_geom::Unit;
 
 use crate::WordApp;
 
@@ -137,8 +137,8 @@ impl Strings {
     fn build(app: &mut WordApp, native: f32) -> Strings {
         use crate::i18n::{AUTO, Lang};
         use crate::theme::InterfaceSize;
-        use wordcraft_engine::cmd::view::PaperColor;
-        use wordcraft_layout::NumeralMode;
+        use turaword_engine::cmd::view::PaperColor;
+        use turaword_layout::NumeralMode;
 
         let drawn = InterfaceSize::AUTO.drawn_percent_within(native, app.auto_scale_limit);
         // The template keeps the percent sign outside its placeholder, so `fmt` isolates the number
@@ -308,7 +308,7 @@ impl PreferencesModel for OptionsModel<'_> {
         let s = &self.strings;
         let prefs = &app.session.prefs;
         let marks = prefs.marks;
-        let protected = wordcraft_engine::cmd::protect::enforced(&app.session.doc);
+        let protected = turaword_engine::cmd::protect::enforced(&app.session.doc);
         let settings = &app.session.doc.settings;
         let browser = app.autosave_block() == Some(crate::AutoSaveBlock::Browser);
         let b = |key, label, on| RowSpec::new(key, label, RowKind::Bool(on));
@@ -365,7 +365,7 @@ impl PreferencesModel for OptionsModel<'_> {
                 GroupSpec::new(
                     Some(tl!("Account")),
                     vec![RowSpec::new("general.accountServer", tl!("Account server:"), RowKind::Text(&app.session.prefs.account_server))
-                        .placeholder(wordcraft_account::DEFAULT_SERVER)
+                        .placeholder(turaword_account::DEFAULT_SERVER)
                         .help(tl!(
                             "Where Sign in sends your email and password: https://, or http:// to this computer only. Empty: the server on this computer. TURAWORD_ACCOUNT_SERVER overrides it."
                         ))],
@@ -644,7 +644,7 @@ impl PreferencesModel for OptionsModel<'_> {
             ("general.darkPage", Bool(v)) => self.run("view.darkMode", json!({"value": v})),
             ("general.startScreen", Bool(v)) => self.run("ui.startScreen", json!({"value": v})),
             ("general.userName", Text(t)) => {
-                if !wordcraft_engine::cmd::protect::enforced(&self.app.session.doc) {
+                if !turaword_engine::cmd::protect::enforced(&self.app.session.doc) {
                     self.app.session.author = t;
                     // Typed here: signing in leaves it alone.
                     self.app.session.prefs.own_user_name = true;
@@ -752,7 +752,7 @@ impl PreferencesModel for OptionsModel<'_> {
 
     fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
         if page == "agents" {
-            Text::new(tl!("Every command is available to scripts and AI agents: run `wordcraft-cli mcp` for an MCP server, or start the app with `--control <port>` for the JSON control channel."))
+            Text::new(tl!("Every command is available to scripts and AI agents: run `turaword-cli mcp` for an MCP server, or start the app with `--control <port>` for the JSON control channel."))
                 .show(ui);
         }
         false
@@ -790,7 +790,7 @@ impl OptionsModel<'_> {
 
     /// The Read Aloud speed: a slider with its number, as the player's.
     fn read_aloud_speed(&mut self, ui: &mut Ui) -> bool {
-        use wordcraft_engine::speech::{MAX_RATE, MIN_RATE};
+        use turaword_engine::speech::{MAX_RATE, MIN_RATE};
         let rate = f64::from(self.app.session.read_aloud.rate());
         let out = SliderField::new(tl!("Speed"), Bind::given(rate), f64::from(MIN_RATE)..=f64::from(MAX_RATE))
             .step(0.05)
@@ -856,7 +856,7 @@ impl OptionsModel<'_> {
     /// The custom dictionary: the words Add to Dictionary kept, each with a Remove button, and a
     /// field to add one.
     fn custom_dictionary(&mut self, ui: &mut Ui) -> bool {
-        let words = wordcraft_engine::proof::user_dictionary();
+        let words = turaword_engine::proof::user_dictionary();
         if words.is_empty() {
             Text::new(tl!("No words yet. Add to Dictionary on a misspelled word puts it here.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
         }
@@ -898,7 +898,7 @@ impl OptionsModel<'_> {
 /// couldn't be read. The engine keeps the report until the dictionaries change.
 fn dictionary_files(ui: &mut Ui) {
     let direction = if crate::i18n::current().rtl() { craft::i18n::Direction::Rtl } else { craft::i18n::Direction::Ltr };
-    for found in wordcraft_engine::packs::dictionaries_found().iter() {
+    for found in turaword_engine::packs::dictionaries_found().iter() {
         let language = language_name(found.lang);
         let file = found.file.as_ref().map(|f| craft::i18n::path(&f.to_string_lossy(), direction));
         let line = match (file, found.error.as_deref()) {
@@ -913,8 +913,8 @@ fn dictionary_files(ui: &mut Ui) {
 }
 
 /// The interface name of a language with a Hunspell dictionary.
-fn language_name(lang: wordcraft_engine::proof::ProofLang) -> &'static str {
-    use wordcraft_engine::proof::ProofLang;
+fn language_name(lang: turaword_engine::proof::ProofLang) -> &'static str {
+    use turaword_engine::proof::ProofLang;
     match lang {
         ProofLang::Pl => tl!("Polish"),
         ProofLang::Pt => tl!("Portuguese (Brazil)"),

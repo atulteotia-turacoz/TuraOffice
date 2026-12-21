@@ -4,7 +4,7 @@ use super::{
     Arc, Block, CharProps, CmdError, CmdResult, Document, InlineObject, Paragraph, RevisionKind, Selection, Session, StoryRef, Value, json, p,
     para_block,
 };
-use wordcraft_doc::para::OBJ;
+use turaword_doc::para::OBJ;
 
 /// Compare and Combine take the same settings.
 pub(super) const COMPARE_PARAMS: &str = r#"{"path"?: string (revised document), "text"?: string (revised text), "original"?: string (original document; default: this one), "author"?: string (label changes with), "caseChanges"?: bool, "whiteSpace"?: bool, "formatting"?: bool (default true: differences count), "level"?: "word|character" (character: paragraphs over 2000 characters fall back to word; see characterFallback/notHonoured), "showIn"?: "original|revised|new" (revised/new: an untitled document), "moves"|"comments"|"tables"|"headersFooters"|"textBoxes"|"fields"?: bool (accepted; not honoured yet except tables, always compared), "footnotes"?: bool (default true: compare footnotes and endnotes)}"#;
@@ -56,7 +56,7 @@ const MAX_CHAR_DIFF: usize = 2000;
 /// When character-level comparison is requested (`"level": "character"`) but any paragraph exceeds
 /// [`MAX_CHAR_DIFF`] characters, it falls back to word-level diff for that paragraph, surfaces the
 /// fallback count in `"characterFallback"`, and includes `"level"` in `"notHonoured"`. When a
-/// same-text table has media changes but an incompatible layout or exceeds [`wordcraft_doc::table::MAX_TABLE_DEPTH`],
+/// same-text table has media changes but an incompatible layout or exceeds [`turaword_doc::table::MAX_TABLE_DEPTH`],
 /// structural table replacement is deferred and `"tables"` is listed in `"notHonoured"`.
 pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
     // A revised side given as plain text carries no real runs or properties; one opened from a
@@ -97,7 +97,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
     let mut media_map = BTreeMap::new();
     let notes = prepare_notes(&mut s.doc, &mut revised, &mut raw_media, &mut media_map, &opts, compare_notes);
     let old: Vec<Arc<Block>> = s.doc.body.clone();
-    let new: Vec<Arc<Block>> = if revised.parts.values().any(|p| p.kind == wordcraft_doc::PartKind::TextBox) {
+    let new: Vec<Arc<Block>> = if revised.parts.values().any(|p| p.kind == turaword_doc::PartKind::TextBox) {
         let mut frag = revised.body_fragment();
         for b in &mut frag.blocks {
             remap_block_media(b, &mut |k| adopt_media_key(&mut s.doc, &mut raw_media, &mut media_map, k));
@@ -202,7 +202,7 @@ fn prepare_notes(
     let mut inserted_notes = Vec::new();
     let mut deleted_notes = Vec::new();
 
-    for kind in [wordcraft_doc::PartKind::Footnote, wordcraft_doc::PartKind::Endnote] {
+    for kind in [turaword_doc::PartKind::Footnote, turaword_doc::PartKind::Endnote] {
         let orig_ids = document_note_ids(doc, kind);
         let rev_ids = document_note_ids(revised, kind);
         let (paired, inserted, deleted) = align_notes(doc, &orig_ids, revised, &rev_ids, kind, opts, &mut note_budget);
@@ -342,7 +342,7 @@ fn collect_text_box_ids(blocks: &[Arc<Block>], todo: &mut Vec<u32>) {
 
 /// Collects the `TextBox` parts in `revised` reachable from `blocks` (including nested text boxes),
 /// stripping pre-existing source revision metadata from their blocks.
-fn reachable_text_boxes(revised: &Document, blocks: &[Arc<Block>]) -> std::collections::BTreeMap<u32, wordcraft_doc::Part> {
+fn reachable_text_boxes(revised: &Document, blocks: &[Arc<Block>]) -> std::collections::BTreeMap<u32, turaword_doc::Part> {
     let mut out = std::collections::BTreeMap::new();
     let mut todo = Vec::new();
     collect_text_box_ids(blocks, &mut todo);
@@ -350,7 +350,7 @@ fn reachable_text_boxes(revised: &Document, blocks: &[Arc<Block>]) -> std::colle
         if out.contains_key(&id) {
             continue;
         }
-        let Some(part) = revised.parts.get(&id).filter(|p| p.kind == wordcraft_doc::PartKind::TextBox) else {
+        let Some(part) = revised.parts.get(&id).filter(|p| p.kind == turaword_doc::PartKind::TextBox) else {
             continue;
         };
         collect_text_box_ids(&part.blocks, &mut todo);
@@ -386,7 +386,7 @@ fn adopt_revised_blocks(
     if parts.is_empty() {
         return frag_blocks.into_iter().map(Arc::new).collect();
     }
-    let frag = wordcraft_doc::edit::Fragment { parts, media: BTreeMap::new(), blocks: frag_blocks };
+    let frag = turaword_doc::edit::Fragment { parts, media: BTreeMap::new(), blocks: frag_blocks };
     doc.adopt_fragment(&frag).into_iter().map(Arc::new).collect()
 }
 
@@ -468,10 +468,10 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
 
 /// Collects the IDs of footnote or endnote parts in reading order: first walking all inline note
 /// references across the body and nested text boxes, then appending any unreferenced note parts.
-fn document_note_ids(doc: &Document, kind: wordcraft_doc::PartKind) -> Vec<u32> {
+fn document_note_ids(doc: &Document, kind: turaword_doc::PartKind) -> Vec<u32> {
     let note_kind = match kind {
-        wordcraft_doc::PartKind::Footnote => wordcraft_doc::para::NoteKind::Footnote,
-        wordcraft_doc::PartKind::Endnote => wordcraft_doc::para::NoteKind::Endnote,
+        turaword_doc::PartKind::Footnote => turaword_doc::para::NoteKind::Footnote,
+        turaword_doc::PartKind::Endnote => turaword_doc::para::NoteKind::Endnote,
         _ => return Vec::new(),
     };
     let mut ids = Vec::new();
@@ -558,10 +558,10 @@ fn prefix_chars(s: &str, max_chars: usize) -> &str {
 }
 
 /// Computes a map from note ID to its reference location and inline surrounding context.
-fn note_reference_map(doc: &Document, kind: wordcraft_doc::PartKind, opts: &CompareOptions) -> std::collections::HashMap<u32, RefContext> {
+fn note_reference_map(doc: &Document, kind: turaword_doc::PartKind, opts: &CompareOptions) -> std::collections::HashMap<u32, RefContext> {
     let note_kind = match kind {
-        wordcraft_doc::PartKind::Footnote => wordcraft_doc::para::NoteKind::Footnote,
-        wordcraft_doc::PartKind::Endnote => wordcraft_doc::para::NoteKind::Endnote,
+        turaword_doc::PartKind::Footnote => turaword_doc::para::NoteKind::Footnote,
+        turaword_doc::PartKind::Endnote => turaword_doc::para::NoteKind::Endnote,
         _ => return std::collections::HashMap::new(),
     };
     let mut map = std::collections::HashMap::new();
@@ -603,7 +603,7 @@ fn note_reference_map(doc: &Document, kind: wordcraft_doc::PartKind, opts: &Comp
 }
 
 /// Extracts [`NoteInfo`] for a list of note IDs in reading order.
-fn collect_note_info(doc: &Document, ids: &[u32], kind: wordcraft_doc::PartKind, opts: &CompareOptions) -> Vec<NoteInfo> {
+fn collect_note_info(doc: &Document, ids: &[u32], kind: turaword_doc::PartKind, opts: &CompareOptions) -> Vec<NoteInfo> {
     let mut ref_map = note_reference_map(doc, kind, opts);
     ids.iter()
         .map(|&id| {
@@ -1246,7 +1246,7 @@ fn align_notes(
     orig_ids: &[u32],
     rev_doc: &Document,
     rev_ids: &[u32],
-    kind: wordcraft_doc::PartKind,
+    kind: turaword_doc::PartKind,
     opts: &CompareOptions,
     budget: &mut u64,
 ) -> (Vec<(u32, u32)>, Vec<u32>, Vec<u32>) {
@@ -1300,7 +1300,7 @@ fn remap_note_refs(b: &Block, map: &std::collections::HashMap<u32, u32>, depth: 
         }
         Block::Table(t) => {
             let mut t = t.clone();
-            if depth < wordcraft_doc::table::MAX_TABLE_DEPTH {
+            if depth < turaword_doc::table::MAX_TABLE_DEPTH {
                 for c in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
                     c.blocks = c.blocks.iter().map(|x| Arc::new(remap_note_refs(x, map, depth + 1))).collect();
                 }
@@ -1312,13 +1312,13 @@ fn remap_note_refs(b: &Block, map: &std::collections::HashMap<u32, u32>, depth: 
 
 /// Emit a matched (`Op::Same`) table pair into `out`. Layout-only or media-identical matches keep
 /// the revised table as on `main`; tables with media differences are diffed cell by cell when
-/// compatible and within [`wordcraft_doc::table::MAX_TABLE_DEPTH`], or otherwise preserve the
+/// compatible and within [`turaword_doc::table::MAX_TABLE_DEPTH`], or otherwise preserve the
 /// original table and its media and record a `"tables"` fallback in `notHonoured` without
 /// emitting duplicate table shells.
 fn diff_matched_table(
     doc: &mut Document,
-    (a, ta): (Option<&Arc<Block>>, &wordcraft_doc::table::Table),
-    (b, tb): (Option<&Arc<Block>>, &wordcraft_doc::table::Table),
+    (a, ta): (Option<&Arc<Block>>, &turaword_doc::table::Table),
+    (b, tb): (Option<&Arc<Block>>, &turaword_doc::table::Table),
     ctx: &mut DiffCtx<'_>,
     depth: usize,
     out: &mut Vec<Arc<Block>>,
@@ -1327,7 +1327,7 @@ fn diff_matched_table(
         if let Some(x) = b.or(a) {
             out.push(x.clone());
         }
-    } else if depth < wordcraft_doc::table::MAX_TABLE_DEPTH && same_table_cells(ta, tb, ctx) {
+    } else if depth < turaword_doc::table::MAX_TABLE_DEPTH && same_table_cells(ta, tb, ctx) {
         out.push(Arc::new(Block::Table(diff_table(doc, ta, tb, ctx, depth))));
     } else {
         if let Some(x) = a.or(b) {
@@ -1340,7 +1340,7 @@ fn diff_matched_table(
 /// Whether two tables have compatible grid widths, content controls, row counts, cell counts,
 /// spans and vertical merges so their properties and cells can be diffed 1-to-1 without losing
 /// untrackable layout changes.
-fn same_table_cells(a: &wordcraft_doc::table::Table, b: &wordcraft_doc::table::Table, ctx: &DiffCtx<'_>) -> bool {
+fn same_table_cells(a: &turaword_doc::table::Table, b: &turaword_doc::table::Table, ctx: &DiffCtx<'_>) -> bool {
     let track_fmt = ctx.opts.formatting && !ctx.plain_revised;
     (!track_fmt || a.grid == b.grid)
         && a.controls == b.controls
@@ -1359,32 +1359,32 @@ fn same_table_cells(a: &wordcraft_doc::table::Table, b: &wordcraft_doc::table::T
 }
 
 /// Strip revision bookkeeping from table properties for formatting comparison.
-fn strip_table_props(t: &wordcraft_doc::props::TableProps) -> wordcraft_doc::props::TableProps {
-    wordcraft_doc::props::TableProps { fmt_change: None, ..t.clone() }
+fn strip_table_props(t: &turaword_doc::props::TableProps) -> turaword_doc::props::TableProps {
+    turaword_doc::props::TableProps { fmt_change: None, ..t.clone() }
 }
 
 /// Strip revision bookkeeping from row properties (and any nested row table-property exceptions).
-fn strip_row_props(r: &wordcraft_doc::props::RowProps) -> wordcraft_doc::props::RowProps {
-    wordcraft_doc::props::RowProps { fmt_change: None, exceptions: r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e))), ..r.clone() }
+fn strip_row_props(r: &turaword_doc::props::RowProps) -> turaword_doc::props::RowProps {
+    turaword_doc::props::RowProps { fmt_change: None, exceptions: r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e))), ..r.clone() }
 }
 
 /// Strip revision bookkeeping and structural merge fields from cell properties.
-fn strip_cell_props(c: &wordcraft_doc::props::CellProps) -> wordcraft_doc::props::CellProps {
-    wordcraft_doc::props::CellProps { fmt_change: None, span: 0, vmerge: wordcraft_doc::props::VMerge::None, ..c.clone() }
+fn strip_cell_props(c: &turaword_doc::props::CellProps) -> turaword_doc::props::CellProps {
+    turaword_doc::props::CellProps { fmt_change: None, span: 0, vmerge: turaword_doc::props::VMerge::None, ..c.clone() }
 }
 
-/// Build a formatting [`wordcraft_doc::props::PropChange`] when formatting tracking is active and
+/// Build a formatting [`turaword_doc::props::PropChange`] when formatting tracking is active and
 /// `old` differs from `new`.
-fn fmt_prop_change<T: PartialEq>(doc: &mut Document, ctx: &DiffCtx<'_>, old: T, new: &T) -> Option<Box<wordcraft_doc::props::PropChange<T>>> {
+fn fmt_prop_change<T: PartialEq>(doc: &mut Document, ctx: &DiffCtx<'_>, old: T, new: &T) -> Option<Box<turaword_doc::props::PropChange<T>>> {
     if !ctx.opts.formatting || ctx.plain_revised || old == *new {
         return None;
     }
     let fmt_rev = format_revision(doc, ctx.author, ctx.date);
-    wordcraft_doc::props::PropChange::boxed(fmt_rev, old)
+    turaword_doc::props::PropChange::boxed(fmt_rev, old)
 }
 
 /// Like [`fmt_prop_change`], also counting a container-level formatting change in `ctx.changes`.
-fn record_prop_change<T: PartialEq>(doc: &mut Document, ctx: &mut DiffCtx<'_>, old: T, new: &T) -> Option<Box<wordcraft_doc::props::PropChange<T>>> {
+fn record_prop_change<T: PartialEq>(doc: &mut Document, ctx: &mut DiffCtx<'_>, old: T, new: &T) -> Option<Box<turaword_doc::props::PropChange<T>>> {
     let ch = fmt_prop_change(doc, ctx, old, new);
     if ch.is_some() {
         ctx.changes = ctx.changes.saturating_add(1);
@@ -1397,9 +1397,9 @@ fn record_prop_change<T: PartialEq>(doc: &mut Document, ctx: &mut DiffCtx<'_>, o
 fn record_cell_change(
     doc: &mut Document,
     ctx: &mut DiffCtx<'_>,
-    ca: &wordcraft_doc::props::CellProps,
-    cb: &wordcraft_doc::props::CellProps,
-) -> Option<Box<wordcraft_doc::props::PropChange<wordcraft_doc::props::CellProps>>> {
+    ca: &turaword_doc::props::CellProps,
+    cb: &turaword_doc::props::CellProps,
+) -> Option<Box<turaword_doc::props::PropChange<turaword_doc::props::CellProps>>> {
     let old = strip_cell_props(ca);
     let new = strip_cell_props(cb);
     if ctx.plain_revised || (!ctx.opts.formatting && ca.picture == cb.picture) || old == new {
@@ -1407,18 +1407,18 @@ fn record_cell_change(
     }
     let fmt_rev = format_revision(doc, ctx.author, ctx.date);
     ctx.changes = ctx.changes.saturating_add(1);
-    wordcraft_doc::props::PropChange::boxed(fmt_rev, old)
+    turaword_doc::props::PropChange::boxed(fmt_rev, old)
 }
 
 /// Diff two compatible tables cell by cell, tracking table, row, and cell property differences
 /// alongside cell content edits.
 fn diff_table(
     doc: &mut Document,
-    a: &wordcraft_doc::table::Table,
-    b: &wordcraft_doc::table::Table,
+    a: &turaword_doc::table::Table,
+    b: &turaword_doc::table::Table,
     ctx: &mut DiffCtx<'_>,
     depth: usize,
-) -> wordcraft_doc::table::Table {
+) -> turaword_doc::table::Table {
     let mut t = b.clone();
     t.props = strip_table_props(&t.props);
     t.props.fmt_change = record_prop_change(doc, ctx, strip_table_props(&a.props), &t.props);
@@ -1484,7 +1484,7 @@ pub(super) fn remap_object_media(root: &mut InlineObject, map: &mut dyn FnMut(&s
             InlineObject::Graphic { graphic, .. } => {
                 let mut any = false;
                 for i in &graphic.items {
-                    if let wordcraft_doc::graphic::GraphicItem::Image { media, .. } = i
+                    if let turaword_doc::graphic::GraphicItem::Image { media, .. } = i
                         && map(media).is_some_and(|k| k != *media)
                     {
                         any = true;
@@ -1492,7 +1492,7 @@ pub(super) fn remap_object_media(root: &mut InlineObject, map: &mut dyn FnMut(&s
                 }
                 if any {
                     for i in &mut Arc::make_mut(graphic).items {
-                        if let wordcraft_doc::graphic::GraphicItem::Image { media, .. } = i
+                        if let turaword_doc::graphic::GraphicItem::Image { media, .. } = i
                             && let Some(k) = map(media.as_str())
                         {
                             *media = k;
@@ -1543,7 +1543,7 @@ fn remap_block_media(b: &mut Block, map: &mut dyn FnMut(&str) -> Option<String>)
 }
 
 /// Returns the plain text of a part's blocks.
-fn part_text(p: &wordcraft_doc::Part) -> String {
+fn part_text(p: &turaword_doc::Part) -> String {
     p.blocks.iter().map(|b| block_text(b, 0)).collect::<Vec<_>>().join("\n")
 }
 
@@ -1555,7 +1555,7 @@ fn collect_object_media<'a>(root: &'a InlineObject, out: &mut Vec<&'a str>) {
             InlineObject::Image { media, .. } => out.push(media.as_str()),
             InlineObject::Graphic { graphic, .. } => {
                 for item in &graphic.items {
-                    if let wordcraft_doc::graphic::GraphicItem::Image { media, .. } = item {
+                    if let turaword_doc::graphic::GraphicItem::Image { media, .. } = item {
                         out.push(media.as_str());
                     }
                 }
@@ -1572,9 +1572,9 @@ fn collect_object_media<'a>(root: &'a InlineObject, out: &mut Vec<&'a str>) {
 
 /// Collects media keys referenced by `table` across all cell pictures, paragraphs, and nested
 /// tables in document order without recursion.
-fn table_media_keys(table: &wordcraft_doc::table::Table) -> Vec<&str> {
+fn table_media_keys(table: &turaword_doc::table::Table) -> Vec<&str> {
     enum Item<'a> {
-        Table(&'a wordcraft_doc::table::Table),
+        Table(&'a turaword_doc::table::Table),
         Block(&'a Block),
     }
     let mut keys = Vec::new();
@@ -1610,7 +1610,7 @@ fn table_media_keys(table: &wordcraft_doc::table::Table) -> Vec<&str> {
 fn block_text(b: &Block, depth: usize) -> String {
     match b {
         Block::Para(p) => p.plain_text(),
-        Block::Table(t) if depth < wordcraft_doc::table::MAX_TABLE_DEPTH => {
+        Block::Table(t) if depth < turaword_doc::table::MAX_TABLE_DEPTH => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).map(|x| block_text(x, depth + 1)).collect::<Vec<_>>().join("\t")
         }
         Block::Table(_) => String::new(),
@@ -1833,7 +1833,7 @@ enum Key {
 }
 
 /// Computes a comparison key for an inline object, taking text box content from `parts` into account.
-fn obj_key(parts: &std::collections::BTreeMap<u32, wordcraft_doc::Part>, o: &InlineObject) -> Key {
+fn obj_key(parts: &std::collections::BTreeMap<u32, turaword_doc::Part>, o: &InlineObject) -> Key {
     let texts = o.text_boxes().into_iter().map(|id| parts.get(&id).map(part_text).unwrap_or_default()).collect();
     let mut o = o.clone();
     for story in o.text_box_slots() {
@@ -1865,7 +1865,7 @@ fn note_ref_positions(p: &Paragraph, opts: &CompareOptions) -> Vec<String> {
 
 /// Whether two paragraphs hold the same objects, as compared, with note references at the same
 /// normalized text positions.
-fn same_objects(parts: &std::collections::BTreeMap<u32, wordcraft_doc::Part>, opts: &CompareOptions, a: &Paragraph, b: &Paragraph) -> bool {
+fn same_objects(parts: &std::collections::BTreeMap<u32, turaword_doc::Part>, opts: &CompareOptions, a: &Paragraph, b: &Paragraph) -> bool {
     if a.objects.len() != b.objects.len() || !a.objects.iter().zip(&b.objects).all(|(x, y)| x == y || obj_key(parts, x) == obj_key(parts, y)) {
         return false;
     }

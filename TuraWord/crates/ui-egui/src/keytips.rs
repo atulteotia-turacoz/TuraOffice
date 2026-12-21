@@ -472,7 +472,7 @@ fn ascii_upper_str(c: char) -> Option<&'static str> {
 /// avoiding per-frame `registry.all()` scans and `KeytipControl` / `CommandRef` allocations while
 /// idle.
 pub(crate) struct KeytipCache {
-    registry: Arc<wordcraft_engine::Registry>,
+    registry: Arc<turaword_engine::Registry>,
     reserved: Vec<char>,
     tab: String,
     tab_controls: Vec<KeytipControl<'static>>,

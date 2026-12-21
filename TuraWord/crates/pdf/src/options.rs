@@ -52,7 +52,7 @@ pub struct PdfOptions {
     pub numeral: NumeralMode,
     /// How tracked changes are marked (Track Changes Options): the insertion and deletion marks
     /// and colours the screen shows (#5232). Default: marks as on screen, colours by author.
-    pub revisions: wordcraft_layout::display::MarkupOptions,
+    pub revisions: turaword_layout::display::MarkupOptions,
     /// What [`export`] shows for a page reference to a bookmark the document doesn't have, in the
     /// interface language (`None`: Word's English "Error! Bookmark not defined."). [`export_layout`]
     /// keeps the layout it is given.
@@ -70,8 +70,8 @@ impl PdfOptions {
     /// What a page shows when drawn into the PDF: no marks or dimming, tracked changes as markup
     /// only with `include_markup`. The one place that says so; strict export (#6005) checks the
     /// same display list.
-    pub fn display_options(&self) -> wordcraft_layout::display::DisplayOptions {
-        wordcraft_layout::display::DisplayOptions {
+    pub fn display_options(&self) -> turaword_layout::display::DisplayOptions {
+        turaword_layout::display::DisplayOptions {
             marks: false,
             dim_header: false,
             dim_body: false,
@@ -84,8 +84,8 @@ impl PdfOptions {
 
     /// How [`crate::export`] lays a document out for these options. Page references in the body
     /// show their bookmarks' pages, as Word's export fills them in.
-    pub fn layout_options(&self) -> wordcraft_layout::LayoutOptions {
-        wordcraft_layout::LayoutOptions {
+    pub fn layout_options(&self) -> turaword_layout::LayoutOptions {
+        turaword_layout::LayoutOptions {
             hide_deleted: !self.include_markup,
             hide_marked: self.revisions.hidden_deletions(),
             comment_balloons: self.comments,
@@ -114,7 +114,7 @@ impl Default for PdfOptions {
             links: true,
             paper: None,
             numeral: NumeralMode::Arabic,
-            revisions: wordcraft_layout::display::MarkupOptions::default(),
+            revisions: turaword_layout::display::MarkupOptions::default(),
             bookmark_error: None,
             placements: std::collections::HashMap::new(),
         }

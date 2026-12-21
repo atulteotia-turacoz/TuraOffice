@@ -1,4 +1,4 @@
-# Content-model tables for `wordcraft-validate`
+# Content-model tables for `turaword-validate`
 
 This directory holds the data behind the grammar (content-model) checks and the tools that
 produce it. The chain runs from the ECMA-376 schemas to JSON tables to Rust. Every step is a
@@ -90,7 +90,7 @@ python3 generate_model.py --model-dir . --xsd-dir <strict> --out ../src/model.rs
 
 Both scripts are deterministic. Re-running either one over the same inputs gives byte-identical
 output — and the output does not depend on the schema directories' paths or names, only on the
-schema bytes (each JSON records them in `meta.file_sha256`). Then run `cargo test -p wordcraft-validate`. The tests in `src/model_tests.rs` pin the
+schema bytes (each JSON records them in `meta.file_sha256`). Then run `cargo test -p turaword-validate`. The tests in `src/model_tests.rs` pin the
 table sizes, the spot values the grammar checks depend on, and the `ST_NumberFormat` count.
 
 To check the checked-in files have not drifted (no schemas needed):

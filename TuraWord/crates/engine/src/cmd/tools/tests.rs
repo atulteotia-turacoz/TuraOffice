@@ -22,8 +22,8 @@ fn compare_keeps_another_authors_deletion_stamp() {
     // must keep that author's revision on its runs and on its paragraph mark, not re-attribute
     // the block to its own deletion revision.
     let mut doc = Document::from_text("A\nOLD\nB");
-    doc.revisions.push(wordcraft_doc::Revision::new(RevisionKind::Delete, "Alice", ""));
-    let p = doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap();
+    doc.revisions.push(turaword_doc::Revision::new(RevisionKind::Delete, "Alice", ""));
+    let p = doc.para_mut(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap();
     for r in &mut p.runs {
         r.props.del = Some(0);
     }
@@ -87,10 +87,10 @@ fn reject_all_keeps_an_empty_inserted_paragraph_between_tables() {
     // An empty paragraph between two tables is not the container's last block: removing it
     // would make the tables adjacent, and they would join into one on reopen. Reject All only
     // clears its mark.
-    use wordcraft_doc::{Block, Paragraph, para_block};
+    use turaword_doc::{Block, Paragraph, para_block};
     let mut doc = Document::from_text("");
-    doc.revisions.push(wordcraft_doc::Revision::new(RevisionKind::Insert, "Alice", ""));
-    let table = || std::sync::Arc::new(Block::Table(wordcraft_doc::table::Table::new(1, 1, 100.0)));
+    doc.revisions.push(turaword_doc::Revision::new(RevisionKind::Insert, "Alice", ""));
+    let table = || std::sync::Arc::new(Block::Table(turaword_doc::table::Table::new(1, 1, 100.0)));
     let mut between = Paragraph::default();
     between.mark.ins = Some(0);
     doc.body = vec![table(), para_block(between), table(), para_block(Paragraph::with_text("end", Default::default()))];
@@ -98,7 +98,7 @@ fn reject_all_keeps_an_empty_inserted_paragraph_between_tables() {
     s.run("review.rejectAll", &json!({})).unwrap();
     let kinds: Vec<bool> = s.doc.body.iter().map(|b| matches!(**b, Block::Table(_))).collect();
     assert_eq!(kinds, [true, false, true, false]);
-    let kept = s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap();
+    let kept = s.doc.para(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap();
     assert!(kept.is_empty() && kept.mark.ins.is_none(), "{kept:?}");
 }
 
@@ -113,16 +113,16 @@ fn compare_pins_rejecting_an_inserted_section_keeps_the_next_paragraphs_style() 
     // the empty paragraph goes whole and the following paragraph keeps its own properties.
     // After Reject All the original is restored exactly.
     let mut original = Document::from_text("Intro\nBody");
-    original.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap().props.style = Some("Heading1".into());
+    original.para_mut(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap().props.style = Some("Heading1".into());
     let mut s = Session::new(original);
 
     let mut rev = Document::from_text("Intro\nAppendix\nBody");
     {
-        let p = rev.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap();
+        let p = rev.para_mut(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap();
         p.props.style = Some("Normal".into());
-        p.section = Some(Box::new(wordcraft_doc::section::SectionProps::default()));
+        p.section = Some(Box::new(turaword_doc::section::SectionProps::default()));
     }
-    rev.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(2)).unwrap().props.style = Some("Heading1".into());
+    rev.para_mut(StoryRef::Body, &turaword_doc::Path::top(2)).unwrap().props.style = Some("Heading1".into());
     let path = std::env::temp_dir().join(format!("wc-compare-section-{}.docx", std::process::id()));
     crate::io::save_path(&path, &rev).unwrap();
     s.run("review.compare", &json!({"path": path.to_string_lossy()})).unwrap();
@@ -145,15 +145,15 @@ fn compare_pins_accepting_a_deleted_section_keeps_the_next_paragraphs_style() {
     // Accept All the revised text stands exactly and `B` keeps its own properties.
     let mut original = Document::from_text("A\nOLD\nB");
     {
-        let p = original.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap();
+        let p = original.para_mut(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap();
         p.props.style = Some("Normal".into());
-        p.section = Some(Box::new(wordcraft_doc::section::SectionProps::default()));
+        p.section = Some(Box::new(turaword_doc::section::SectionProps::default()));
     }
-    original.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(2)).unwrap().props.style = Some("Heading1".into());
+    original.para_mut(StoryRef::Body, &turaword_doc::Path::top(2)).unwrap().props.style = Some("Heading1".into());
     let mut s = Session::new(original);
 
     let mut rev = Document::from_text("A\nB");
-    rev.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap().props.style = Some("Heading1".into());
+    rev.para_mut(StoryRef::Body, &turaword_doc::Path::top(1)).unwrap().props.style = Some("Heading1".into());
     let path = std::env::temp_dir().join(format!("wc-compare-section-accept-{}.docx", std::process::id()));
     crate::io::save_path(&path, &rev).unwrap();
     s.run("review.compare", &json!({"path": path.to_string_lossy()})).unwrap();
@@ -193,8 +193,8 @@ fn compare_keeps_terminal_paragraph_when_insertion_accepted_or_deletion_rejected
 #[test]
 fn compare_keeps_the_only_paragraphs_mark() {
     let mut s = Session::new(Document::from_text(""));
-    s.doc.revisions.push(wordcraft_doc::Revision::new(RevisionKind::Insert, s.author.clone(), ""));
-    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().mark.ins = Some(0);
+    s.doc.revisions.push(turaword_doc::Revision::new(RevisionKind::Insert, s.author.clone(), ""));
+    s.doc.para_mut(StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().mark.ins = Some(0);
     s.run("review.rejectAll", &json!({})).unwrap();
     assert_eq!(s.doc.body.len(), 1);
     assert!(s.doc.body[0].as_para().unwrap().mark.ins.is_none());
@@ -734,7 +734,7 @@ fn compare_keeps_text_boxes_of_the_original() {
             assert_eq!(s.doc.plain_text(StoryRef::Part(*id)), *text);
             let p = s.doc.para(anchor.story, &anchor.path).unwrap();
             assert!(
-                p.props_of_char(anchor.off - wordcraft_doc::para::OBJ.len_utf8()).del.is_some(),
+                p.props_of_char(anchor.off - turaword_doc::para::OBJ.len_utf8()).del.is_some(),
                 "{show_in}: the box \"{text}\" is not marked deleted"
             );
         }
@@ -884,7 +884,7 @@ fn compare_detects_replaced_image_bytes_with_unchanged_extents() {
             float: Default::default(),
             ch_w: 50.0,
             ch_h: 50.0,
-            children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: deep_obj }],
+            children: vec![turaword_doc::para::GroupChild { x: 0.0, y: 0.0, obj: deep_obj }],
             canvas: None,
         };
     }
@@ -912,7 +912,7 @@ fn compare_replaced_image_in_paragraph_tracks_matched_formatting_for_reject() {
     let base_png = vec![0x89, b'P', b'N', b'G', 7, 7, 7, 7];
     let rev_png = vec![0x89, b'P', b'N', b'G', 8, 8, 8, 8];
 
-    let make_para_doc = |bytes: Vec<u8>, bold: Option<bool>, align: Option<wordcraft_doc::props::Align>, mark_italic: Option<bool>| -> Document {
+    let make_para_doc = |bytes: Vec<u8>, bold: Option<bool>, align: Option<turaword_doc::props::Align>, mark_italic: Option<bool>| -> Document {
         let mut d = Document::new();
         let key = d.add_media(bytes, "png");
         let mut p = Paragraph::with_text("Logo", CharProps { bold, ..Default::default() });
@@ -939,7 +939,7 @@ fn compare_replaced_image_in_paragraph_tracks_matched_formatting_for_reject() {
     };
 
     let base_doc = make_para_doc(base_png.clone(), None, None, None);
-    let rev_doc = make_para_doc(rev_png.clone(), Some(true), Some(wordcraft_doc::props::Align::Center), Some(true));
+    let rev_doc = make_para_doc(rev_png.clone(), Some(true), Some(turaword_doc::props::Align::Center), Some(true));
     let rev_path = tmp.path("rev.docx");
     crate::io::save_path(&rev_path, &rev_doc).unwrap();
 
@@ -950,7 +950,7 @@ fn compare_replaced_image_in_paragraph_tracks_matched_formatting_for_reject() {
     let p = s.doc.body[0].as_para().expect("compared paragraph");
     assert_eq!(p.props_of_char(0).bold, Some(true), "matched text carries revised bold");
     assert!(p.props_of_char(0).fmt_change.is_some(), "matched text carries formatting revision");
-    assert_eq!(p.props.align, Some(wordcraft_doc::props::Align::Center));
+    assert_eq!(p.props.align, Some(turaword_doc::props::Align::Center));
     assert!(p.props.fmt_change.is_some(), "paragraph properties carry formatting revision");
     assert_eq!(p.mark.italic, Some(true));
     assert!(p.mark.fmt_change.is_some(), "paragraph mark carries formatting revision");
@@ -969,7 +969,7 @@ fn compare_replaced_image_in_paragraph_tracks_matched_formatting_for_reject() {
     let p_acc = accepted.doc.body[0].as_para().unwrap();
     assert_eq!(p_acc.props_of_char(0).bold, Some(true));
     assert!(p_acc.props_of_char(0).fmt_change.is_none());
-    assert_eq!(p_acc.props.align, Some(wordcraft_doc::props::Align::Center));
+    assert_eq!(p_acc.props.align, Some(turaword_doc::props::Align::Center));
     assert_eq!(p_acc.mark.italic, Some(true));
     let objs_acc: Vec<(usize, &InlineObject)> = p_acc.objects_with_offsets().collect();
     assert_eq!(objs_acc.len(), 1);
@@ -1028,7 +1028,7 @@ fn compare_detects_replaced_image_bytes_inside_unchanged_text_table() {
             &CharProps::default(),
         )
         .unwrap();
-        let mut t = wordcraft_doc::table::Table::new(1, 1, 200.0);
+        let mut t = turaword_doc::table::Table::new(1, 1, 200.0);
         t.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(p))];
         d.body = vec![Arc::new(Block::Table(t)), Arc::new(Block::Para(Paragraph::new()))];
         d
@@ -1067,7 +1067,7 @@ fn compare_detects_replaced_image_bytes_inside_unchanged_text_table() {
             &CharProps::default(),
         )
         .unwrap();
-    let hdr_part = rev_doc.add_part(wordcraft_doc::PartKind::Header, vec![Arc::new(Block::Para(hdr_para))]);
+    let hdr_part = rev_doc.add_part(turaword_doc::PartKind::Header, vec![Arc::new(Block::Para(hdr_para))]);
     rev_doc.last_section.headers.default = Some(hdr_part);
 
     let rev_path = tmp.path("tbl-rev.docx");
@@ -1152,7 +1152,7 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
     let rev_png = vec![0x89, b'P', b'N', b'G', 50, 60, 70, 80];
 
     let assert_single_table = |doc: &Document, want_rows: usize, want_cols: usize, label: &str| {
-        let tables: Vec<&wordcraft_doc::table::Table> = doc.body.iter().filter_map(|b| b.as_table()).collect();
+        let tables: Vec<&turaword_doc::table::Table> = doc.body.iter().filter_map(|b| b.as_table()).collect();
         assert_eq!(tables.len(), 1, "{label}: must keep a single table");
         assert_eq!(tables[0].rows.len(), want_rows, "{label}: row count");
         assert_eq!(tables[0].rows[0].cells.len(), want_cols, "{label}: col count");
@@ -1180,7 +1180,7 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
         &CharProps::default(),
     )
     .unwrap();
-    let mut t_1x2 = wordcraft_doc::table::Table::new(1, 2, 200.0);
+    let mut t_1x2 = turaword_doc::table::Table::new(1, 2, 200.0);
     t_1x2.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(p_c0))];
     t_1x2.rows[0].cells[1].blocks = vec![Arc::new(Block::Para(Paragraph::with_text("Caption", CharProps::default())))];
     base_1x2.body = vec![Arc::new(Block::Table(t_1x2)), Arc::new(Block::Para(Paragraph::new()))];
@@ -1204,7 +1204,7 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
         &CharProps::default(),
     )
     .unwrap();
-    let mut t_2x1 = wordcraft_doc::table::Table::new(2, 1, 200.0);
+    let mut t_2x1 = turaword_doc::table::Table::new(2, 1, 200.0);
     t_2x1.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(p_r0))];
     t_2x1.rows[1].cells[0].blocks = vec![Arc::new(Block::Para(Paragraph::with_text("Caption", CharProps::default())))];
     rev_2x1.body = vec![Arc::new(Block::Table(t_2x1)), Arc::new(Block::Para(Paragraph::new()))];
@@ -1258,7 +1258,7 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
             &CharProps::default(),
         )
         .unwrap();
-        let mut t = wordcraft_doc::table::Table::new(1, 3, 300.0);
+        let mut t = turaword_doc::table::Table::new(1, 3, 300.0);
         t.rows[0].cells.truncate(2);
         t.rows[0].cells[0].props.span = spans[0];
         t.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(p))];
@@ -1310,7 +1310,7 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
         .unwrap();
         let mut blk = Block::Para(p);
         for _ in 0..levels {
-            let mut t = wordcraft_doc::table::Table::new(1, 1, 200.0);
+            let mut t = turaword_doc::table::Table::new(1, 1, 200.0);
             // Every OOXML table cell containing a nested table ends with a trailing paragraph.
             t.rows[0].cells[0].blocks = vec![Arc::new(blk), Arc::new(Block::Para(Paragraph::new()))];
             blk = Block::Table(t);
@@ -1319,14 +1319,14 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
         d
     };
     let deep_path = tmp.path("tbl-deep.docx");
-    crate::io::save_path(&deep_path, &make_nested_table_doc(wordcraft_doc::table::MAX_TABLE_DEPTH, rev_png.clone())).unwrap();
-    let mut s_deep = Session::new(make_nested_table_doc(wordcraft_doc::table::MAX_TABLE_DEPTH, base_png.clone()));
+    crate::io::save_path(&deep_path, &make_nested_table_doc(turaword_doc::table::MAX_TABLE_DEPTH, rev_png.clone())).unwrap();
+    let mut s_deep = Session::new(make_nested_table_doc(turaword_doc::table::MAX_TABLE_DEPTH, base_png.clone()));
     let r_deep = s_deep.run("review.compare", &json!({"path": deep_path.to_string_lossy(), "showIn": "new"})).unwrap();
     assert_eq!(r_deep["changes"], 1, "replaced image at MAX_TABLE_DEPTH must still be tracked");
     assert!(!r_deep["notHonoured"].as_array().unwrap().iter().any(|v| v == "tables"));
     let mut cur_blocks = &s_deep.doc.body;
-    for level in 0..wordcraft_doc::table::MAX_TABLE_DEPTH {
-        let lvl_tables: Vec<&wordcraft_doc::table::Table> = cur_blocks.iter().filter_map(|b| b.as_table()).collect();
+    for level in 0..turaword_doc::table::MAX_TABLE_DEPTH {
+        let lvl_tables: Vec<&turaword_doc::table::Table> = cur_blocks.iter().filter_map(|b| b.as_table()).collect();
         assert_eq!(lvl_tables.len(), 1, "level {level} must retain one recursively diffed table");
         cur_blocks = &lvl_tables[0].rows[0].cells[0].blocks;
     }
@@ -1344,8 +1344,8 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
     // Beyond MAX_TABLE_DEPTH (19 nested tables, reaching depth == MAX_TABLE_DEPTH): defers structural
     // replacement (single table, no duplicate empty shell) and reports `tables` in notHonoured.
     let over_depth_path = tmp.path("tbl-over-depth.docx");
-    crate::io::save_path(&over_depth_path, &make_nested_table_doc(wordcraft_doc::table::MAX_TABLE_DEPTH + 1, rev_png.clone())).unwrap();
-    let mut s_over = Session::new(make_nested_table_doc(wordcraft_doc::table::MAX_TABLE_DEPTH + 1, base_png.clone()));
+    crate::io::save_path(&over_depth_path, &make_nested_table_doc(turaword_doc::table::MAX_TABLE_DEPTH + 1, rev_png.clone())).unwrap();
+    let mut s_over = Session::new(make_nested_table_doc(turaword_doc::table::MAX_TABLE_DEPTH + 1, base_png.clone()));
     let r_over = s_over.run("review.compare", &json!({"path": over_depth_path.to_string_lossy(), "showIn": "new"})).unwrap();
     assert_eq!(r_over["changes"], 0);
     assert!(
@@ -1353,12 +1353,12 @@ fn compare_table_image_replacement_handles_layout_fallbacks_and_max_depth() {
         "tables beyond MAX_TABLE_DEPTH with replaced media must report `tables` in notHonoured"
     );
     let mut over_blocks = &s_over.doc.body;
-    for _ in 0..wordcraft_doc::table::MAX_TABLE_DEPTH {
-        let lvl_tables: Vec<&wordcraft_doc::table::Table> = over_blocks.iter().filter_map(|b| b.as_table()).collect();
+    for _ in 0..turaword_doc::table::MAX_TABLE_DEPTH {
+        let lvl_tables: Vec<&turaword_doc::table::Table> = over_blocks.iter().filter_map(|b| b.as_table()).collect();
         assert_eq!(lvl_tables.len(), 1);
         over_blocks = &lvl_tables[0].rows[0].cells[0].blocks;
     }
-    let cap_tables: Vec<&wordcraft_doc::table::Table> = over_blocks.iter().filter_map(|b| b.as_table()).collect();
+    let cap_tables: Vec<&turaword_doc::table::Table> = over_blocks.iter().filter_map(|b| b.as_table()).collect();
     assert_eq!(cap_tables.len(), 1, "at depth == MAX_TABLE_DEPTH, keeps single table without duplicate shell");
     let over_leaf_p = cap_tables[0].rows[0].cells[0].blocks[0].as_para().expect("over-depth leaf para");
     let over_leaf_objs: Vec<(usize, &InlineObject)> = over_leaf_p.objects_with_offsets().collect();
@@ -1398,11 +1398,11 @@ fn compare_unchanged_text_table_tracks_table_row_cell_props_and_grid_widths() {
             &CharProps::default(),
         )
         .unwrap();
-        let mut t = wordcraft_doc::table::Table::new(1, 1, width);
+        let mut t = turaword_doc::table::Table::new(1, 1, width);
         if styled {
-            t.props.align = Some(wordcraft_doc::props::Align::Center);
+            t.props.align = Some(turaword_doc::props::Align::Center);
             t.rows[0].props.cant_split = true;
-            t.rows[0].cells[0].props.shading = Some(wordcraft_doc::props::Rgb(0xEE, 0xFF, 0xDD));
+            t.rows[0].cells[0].props.shading = Some(turaword_doc::props::Rgb(0xEE, 0xFF, 0xDD));
         }
         t.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(p))];
         d.body = vec![Arc::new(Block::Table(t)), Arc::new(Block::Para(Paragraph::new()))];
@@ -1428,9 +1428,9 @@ fn compare_unchanged_text_table_tracks_table_row_cell_props_and_grid_widths() {
     let mut accepted = Session::new(reopened.clone());
     accepted.run("review.acceptAll", &json!({})).unwrap();
     let t_acc = accepted.doc.body[0].as_table().unwrap();
-    assert_eq!(t_acc.props.align, Some(wordcraft_doc::props::Align::Center));
+    assert_eq!(t_acc.props.align, Some(turaword_doc::props::Align::Center));
     assert!(t_acc.rows[0].props.cant_split);
-    assert_eq!(t_acc.rows[0].cells[0].props.shading, Some(wordcraft_doc::props::Rgb(0xEE, 0xFF, 0xDD)));
+    assert_eq!(t_acc.rows[0].cells[0].props.shading, Some(turaword_doc::props::Rgb(0xEE, 0xFF, 0xDD)));
 
     let mut rejected = Session::new(reopened);
     rejected.run("review.rejectAll", &json!({})).unwrap();
@@ -1457,7 +1457,7 @@ fn compare_unchanged_text_table_tracks_table_row_cell_props_and_grid_widths() {
     // keeps the old single-table behavior without emitting two tables or empty shells.
     let make_grid_doc = |width: f32| -> Document {
         let mut d = Document::new();
-        let mut t = wordcraft_doc::table::Table::new(1, 1, width);
+        let mut t = turaword_doc::table::Table::new(1, 1, width);
         t.rows[0].cells[0].blocks = vec![Arc::new(Block::Para(Paragraph::with_text("Cell", CharProps::default())))];
         d.body = vec![Arc::new(Block::Table(t)), Arc::new(Block::Para(Paragraph::new()))];
         d
@@ -1470,7 +1470,7 @@ fn compare_unchanged_text_table_tracks_table_row_cell_props_and_grid_widths() {
     assert!(!r_grid["notHonoured"].as_array().unwrap().iter().any(|v| v == "tables"));
 
     let assert_single_grid_table = |doc: &Document| {
-        let tables: Vec<&wordcraft_doc::table::Table> = doc.body.iter().filter_map(|b| b.as_table()).collect();
+        let tables: Vec<&turaword_doc::table::Table> = doc.body.iter().filter_map(|b| b.as_table()).collect();
         assert_eq!(tables.len(), 1, "must keep a single table with no duplicate empty shell");
         assert_eq!(tables[0].grid, vec![260.0]);
         let p = tables[0].rows[0].cells[0].blocks[0].as_para().unwrap();
@@ -1554,7 +1554,7 @@ fn compare_with_a_revised_file_keeps_its_text_boxes_backed() {
             for (off, o) in p.objects_with_offsets() {
                 for id in o.text_boxes() {
                     let part = d.parts.get(&id).unwrap_or_else(|| panic!("an anchor shows story {id}, which the result lacks"));
-                    assert_eq!(part.kind, wordcraft_doc::PartKind::TextBox, "story {id}");
+                    assert_eq!(part.kind, turaword_doc::PartKind::TextBox, "story {id}");
                     let c = p.props_of_char(off);
                     out.push((d.plain_text(StoryRef::Part(id)), c.del.is_some(), c.ins.is_some()));
                 }
@@ -1882,7 +1882,7 @@ fn spreadsheet_rejects_hostile_values() {
 #[test]
 fn insert_spreadsheet_refuses_a_csv_a_table_cannot_hold() {
     use crate::cmd::insert::MAX_TABLE_ROWS;
-    use wordcraft_doc::table::MAX_COLS;
+    use turaword_doc::table::MAX_COLS;
     let mut s = Session::new(Document::new());
     // Wider than a table's columns.
     let wide = format!("{}\nvalue", "c,".repeat(MAX_COLS));
@@ -1966,7 +1966,7 @@ fn compare_diffs_footnote_text_changes() {
     assert!(p.runs.iter().all(|r| r.props.del.is_none() && r.props.ins.is_none()));
 
     // The footnote story holds the tracked changes.
-    let fn_part = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let fn_part = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     let fn_para = fn_part.blocks[0].as_para().unwrap();
     let deleted: Vec<String> = fn_para.run_ranges().filter(|(_, c)| c.del.is_some()).map(|(r, _)| fn_para.text[r].to_string()).collect();
     let inserted: Vec<String> = fn_para.run_ranges().filter(|(_, c)| c.ins.is_some()).map(|(r, _)| fn_para.text[r].to_string()).collect();
@@ -1975,7 +1975,7 @@ fn compare_diffs_footnote_text_changes() {
 
     // Accepting all changes applies the revised footnote text.
     s.run("review.acceptAll", &json!({})).unwrap();
-    let fn_part = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let fn_part = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     assert!(fn_part.blocks[0].as_para().unwrap().plain_text().contains("revised note text"));
 
     // Rejecting all changes restores the original footnote text.
@@ -1987,19 +1987,19 @@ fn compare_diffs_footnote_text_changes() {
     s2.run("review.compare", &json!({"path": rev_path2.to_string_lossy()})).unwrap();
     let _ = std::fs::remove_file(&rev_path2);
     s2.run("review.rejectAll", &json!({})).unwrap();
-    let fn_part2 = s2.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let fn_part2 = s2.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     assert!(fn_part2.blocks[0].as_para().unwrap().plain_text().contains("original note text"));
 }
 
 /// #5842: Compare records paragraph formatting changes within footnotes as `w:pPrChange`.
 #[test]
 fn compare_diffs_footnote_formatting_changes() {
-    use wordcraft_doc::props::Align;
+    use turaword_doc::props::Align;
     let orig = session_with_note("Body paragraph.", "formatted note text", false);
     let mut rev = session_with_note("Body paragraph.", "formatted note text", false);
     // Change paragraph alignment in the revised footnote.
-    let fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(k, _)| *k).unwrap();
-    let p = rev.doc.para_mut(StoryRef::Part(fn_id), &wordcraft_doc::Path::top(0)).unwrap();
+    let fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(k, _)| *k).unwrap();
+    let p = rev.doc.para_mut(StoryRef::Part(fn_id), &turaword_doc::Path::top(0)).unwrap();
     p.props.align = Some(Align::Center);
     let rev_path = std::env::temp_dir().join(format!("wc-rev-fnfmt-{}.docx", std::process::id()));
     crate::io::save_path(&rev_path, &rev.doc).unwrap();
@@ -2035,12 +2035,12 @@ fn compare_diffs_endnotes() {
     let _ = std::fs::remove_file(&rev_path);
 
     assert!(r["changes"].as_u64().unwrap() >= 1, "endnote changes counted: {r}");
-    let en_part = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Endnote).unwrap();
+    let en_part = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Endnote).unwrap();
     let en_para = en_part.blocks[0].as_para().unwrap();
     assert!(en_para.runs.iter().any(|r| r.props.del.is_some() || r.props.ins.is_some()));
 
     s.run("review.acceptAll", &json!({})).unwrap();
-    let en_part = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Endnote).unwrap();
+    let en_part = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Endnote).unwrap();
     assert!(en_part.blocks[0].as_para().unwrap().plain_text().contains("revised endnote"));
 }
 
@@ -2061,7 +2061,7 @@ fn compare_honours_footnotes_option_disabled() {
     let not_honoured = r["notHonoured"].as_array().unwrap();
     assert!(!not_honoured.iter().any(|v| v == "footnotes"), "footnotes option is honoured: {not_honoured:?}");
 
-    let fn_part = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let fn_part = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     let fn_para = fn_part.blocks[0].as_para().unwrap();
     assert!(fn_para.plain_text().contains("original note"));
     assert!(fn_para.runs.iter().all(|r| r.props.del.is_none() && r.props.ins.is_none()));
@@ -2209,7 +2209,7 @@ fn compare_footnote_docx_roundtrip() {
     let _ = std::fs::remove_file(&rev_path);
     let _ = std::fs::remove_file(&out_path);
 
-    let fn_part = loaded.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let fn_part = loaded.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     let fn_para = fn_part.blocks[0].as_para().unwrap();
     assert!(fn_para.runs.iter().any(|r| r.props.del.is_some()), "del preserved in docx footnotes.xml");
     assert!(fn_para.runs.iter().any(|r| r.props.ins.is_some()), "ins preserved in docx footnotes.xml");
@@ -2303,7 +2303,7 @@ fn compare_pairs_many_notes_when_budget_exhausted() {
     assert!(r["changes"].as_u64().unwrap() >= note_count as u64);
 
     // Ensure all 30 footnotes survived as paired footnotes in the result document.
-    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == wordcraft_doc::PartKind::Footnote).collect();
+    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == turaword_doc::PartKind::Footnote).collect();
     assert_eq!(footnotes.len(), note_count, "All 30 footnotes must be paired rather than deleted and re-inserted");
 
     // Verify every note paired with its counterpart and tracked the internal word substitution.
@@ -2393,8 +2393,8 @@ fn compare_pairs_notes_above_alignment_run_boundary() {
     s.run(
         "select.range",
         &json!({
-            "anchor": Pos::new(story, wordcraft_doc::Path::top(0), 0),
-            "focus": Pos::new(story, wordcraft_doc::Path::top(0), end),
+            "anchor": Pos::new(story, turaword_doc::Path::top(0), 0),
+            "focus": Pos::new(story, turaword_doc::Path::top(0), end),
         }),
     )
     .unwrap();
@@ -2432,7 +2432,7 @@ fn compare_preserves_note_run_formatting() {
     orig.run("references.footnote", &json!({"text": "Original note content."})).unwrap();
 
     // Style a specific word in the original footnote as bold.
-    let fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
     if let Some(fn_part) = orig.doc.parts.get_mut(&fn_id)
         && let Some(Block::Para(p)) = fn_part.blocks.get_mut(0).map(Arc::make_mut)
         && let Some(idx) = p.text.find("Original")
@@ -2443,7 +2443,7 @@ fn compare_preserves_note_run_formatting() {
     let mut rev = Session::new(Document::from_text("Body sentence."));
     rev.run("caret.set", &json!({"pos": Pos::body(0, "Body sentence.".len())})).unwrap();
     rev.run("references.footnote", &json!({"text": "Original note updated."})).unwrap();
-    let rev_fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let rev_fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
     if let Some(fn_part) = rev.doc.parts.get_mut(&rev_fn_id)
         && let Some(Block::Para(p)) = fn_part.blocks.get_mut(0).map(Arc::make_mut)
     {
@@ -2495,7 +2495,7 @@ fn compare_remaps_revised_note_refs_when_footnotes_false() {
     orig.run("caret.set", &json!({"pos": Pos::body(1, "Para two.".len())})).unwrap();
     orig.run("references.footnote", &json!({"text": "Second footnote content."})).unwrap();
 
-    let fn_ids: Vec<u32> = orig.doc.parts.iter().filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).collect();
+    let fn_ids: Vec<u32> = orig.doc.parts.iter().filter(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).collect();
     assert_eq!(fn_ids.len(), 2);
     let orig_fn1_id = fn_ids[0];
     let orig_fn2_id = fn_ids[1];
@@ -2525,7 +2525,7 @@ fn compare_remaps_revised_note_refs_when_footnotes_false() {
     assert_ne!(fn3_id, orig_fn1_id);
     assert_ne!(fn3_id, orig_fn2_id);
     let fn3_part = s.doc.parts.get(&fn3_id).expect("revised-only footnote was adopted into s.doc.parts");
-    assert_eq!(fn3_part.kind, wordcraft_doc::PartKind::Footnote);
+    assert_eq!(fn3_part.kind, turaword_doc::PartKind::Footnote);
     let fn3_para = fn3_part.blocks[0].as_para().unwrap();
     assert!(fn3_para.plain_text().contains("Third footnote content."));
     assert!(
@@ -2541,7 +2541,7 @@ fn compare_remaps_revised_note_refs_when_footnotes_false() {
         let p = loaded.body.iter().filter_map(|b| b.as_para()).find(|p| p.plain_text().contains(para_prefix)).unwrap();
         let ref_id = p.objects.iter().find_map(|o| if let InlineObject::NoteRef { id, .. } = o { Some(*id) } else { None }).unwrap();
         let part = loaded.parts.get(&ref_id).expect("reloaded footnote reference resolves to a footnote part");
-        assert_eq!(part.kind, wordcraft_doc::PartKind::Footnote);
+        assert_eq!(part.kind, turaword_doc::PartKind::Footnote);
         part.blocks.iter().filter_map(|b| b.as_para()).map(Paragraph::plain_text).collect::<Vec<_>>().join("\n")
     };
     assert!(loaded_note_text("Para two.").contains("Second footnote content."), "saved DOCX keeps Para two. -> second footnote");
@@ -2553,15 +2553,15 @@ fn compare_remaps_revised_note_refs_when_footnotes_false() {
 #[test]
 fn compare_paired_note_adopts_text_boxes_before_comparing() {
     let orig = session_with_note("Body paragraph.", "Footnote content.", false);
-    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
 
     let mut rev = session_with_note("Body paragraph.", "Footnote content with text box.", false);
-    let rev_fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let rev_fn_id = rev.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
 
     let tb_story_id =
-        rev.doc.add_part(wordcraft_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Box inside paired note.", CharProps::default()))]);
+        rev.doc.add_part(turaword_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Box inside paired note.", CharProps::default()))]);
     let shape_obj = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w: 50.0,
         h: 50.0,
         fill: None,
@@ -2590,13 +2590,13 @@ fn compare_paired_note_adopts_text_boxes_before_comparing() {
     assert!(r["changes"].as_u64().unwrap() >= 1);
 
     // Verify text box part from the paired note was adopted into s.doc:
-    let adopted_tb = s.doc.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::TextBox);
+    let adopted_tb = s.doc.parts.values().find(|p| p.kind == turaword_doc::PartKind::TextBox);
     assert!(adopted_tb.is_some(), "Text box from paired note was adopted into s.doc");
     let adopted_text = adopted_tb.unwrap().blocks[0].as_para().unwrap().plain_text();
     assert_eq!(adopted_text, "Box inside paired note.");
 
     // Verify footnote blocks reference the adopted ID:
-    let adopted_id = s.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::TextBox).map(|(&id, _)| id).unwrap();
+    let adopted_id = s.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::TextBox).map(|(&id, _)| id).unwrap();
     let fn_part = s.doc.parts.get(&orig_fn_id).expect("original footnote part");
     let mut found_slot = false;
     for b in &fn_part.blocks {
@@ -2697,7 +2697,7 @@ fn compare_keeps_prepaired_note_anchors_as_segment_boundaries() {
     let _ = s.run("review.compare", &json!({"path": rev_path.to_string_lossy()})).unwrap();
     let _ = std::fs::remove_file(&rev_path);
 
-    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == wordcraft_doc::PartKind::Footnote).collect();
+    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == turaword_doc::PartKind::Footnote).collect();
     assert_eq!(footnotes.len(), 5, "all five footnotes stay paired within their segments");
 
     for (i, &expected_id) in orig_ids.iter().enumerate() {
@@ -2732,7 +2732,7 @@ fn compare_pairs_duplicate_note_text_in_same_paragraph_by_inline_context() {
         let mut orig = Session::new(Document::from_text("First claim. Second claim."));
         orig.run("caret.set", &json!({"pos": Pos::body(0, "First claim".len())})).unwrap();
         orig.run("references.footnote", &json!({"text": "Identical note text."})).unwrap();
-        let second_pos = "First claim".len() + wordcraft_doc::para::OBJ.len_utf8() + ". Second claim".len();
+        let second_pos = "First claim".len() + turaword_doc::para::OBJ.len_utf8() + ". Second claim".len();
         orig.run("caret.set", &json!({"pos": Pos::body(0, second_pos)})).unwrap();
         orig.run("references.footnote", &json!({"text": "Identical note text."})).unwrap();
 
@@ -2773,12 +2773,12 @@ fn compare_pairs_duplicate_note_text_in_same_paragraph_by_inline_context() {
             .run_ranges()
             .filter_map(|(r, c)| {
                 let slice = &p.text[r.clone()];
-                if !slice.contains(wordcraft_doc::para::OBJ) {
+                if !slice.contains(turaword_doc::para::OBJ) {
                     return None;
                 }
                 let mut obj_k = 0usize;
                 for (off, ch) in p.text.char_indices() {
-                    if ch == wordcraft_doc::para::OBJ {
+                    if ch == turaword_doc::para::OBJ {
                         if r.contains(&off)
                             && let Some(InlineObject::NoteRef { id, .. }) = p.objects.get(obj_k)
                         {
@@ -2815,7 +2815,7 @@ fn compare_tracks_moved_note_reference_in_unchanged_paragraph() {
         let mut out = String::new();
         let mut obj_k = 0usize;
         for c in p.text.chars() {
-            if c == wordcraft_doc::para::OBJ {
+            if c == turaword_doc::para::OBJ {
                 if let Some(InlineObject::NoteRef { .. }) = p.objects.get(obj_k) {
                     return out;
                 }
@@ -2883,14 +2883,14 @@ fn compare_remaps_note_reference_at_max_table_depth() {
     let mut orig = Session::new(Document::from_text("Orig."));
     orig.run("caret.set", &json!({"pos": Pos::body(0, "Orig.".len())})).unwrap();
     orig.run("references.footnote", &json!({"text": "Alpha footnote."})).unwrap();
-    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
 
     let mut rev = Session::new(Document::from_text("Orig."));
     rev.run("caret.set", &json!({"pos": Pos::body(0, "Orig.".len())})).unwrap();
-    for _ in 0..wordcraft_doc::table::MAX_TABLE_DEPTH {
+    for _ in 0..turaword_doc::table::MAX_TABLE_DEPTH {
         rev.run("insert.table", &json!({"rows": 1, "cols": 1})).unwrap();
     }
-    assert_eq!(rev.sel.focus.path.depth(), wordcraft_doc::table::MAX_TABLE_DEPTH);
+    assert_eq!(rev.sel.focus.path.depth(), turaword_doc::table::MAX_TABLE_DEPTH);
     rev.run("text.insert", &json!({"text": "Deep cell."})).unwrap();
     rev.run("references.footnote", &json!({"text": "Gamma entry inside deepest cell."})).unwrap();
 
@@ -2901,7 +2901,7 @@ fn compare_remaps_note_reference_at_max_table_depth() {
     let _ = s.run("review.compare", &json!({"path": rev_path.to_string_lossy()})).unwrap();
     let _ = std::fs::remove_file(&rev_path);
 
-    let deep_para = find_deep_para(&s.doc.body, 0, wordcraft_doc::table::MAX_TABLE_DEPTH).expect("deepest cell paragraph exists");
+    let deep_para = find_deep_para(&s.doc.body, 0, turaword_doc::table::MAX_TABLE_DEPTH).expect("deepest cell paragraph exists");
     assert!(deep_para.plain_text().contains("Deep cell."));
     let remapped_id = deep_para.objects.iter().find_map(|o| if let InlineObject::NoteRef { id, .. } = o { Some(*id) } else { None }).unwrap();
     assert_ne!(remapped_id, orig_fn_id, "deepest table cell note reference must be remapped off original note ID");
@@ -2917,12 +2917,12 @@ fn compare_breaks_same_paragraph_note_tie_by_inline_context() {
     let mut orig = Session::new(Document::from_text("Alpha. Beta."));
     orig.run("caret.set", &json!({"pos": Pos::body(0, "Alpha".len())})).unwrap();
     orig.run("references.footnote", &json!({"text": "Mercury note."})).unwrap();
-    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
 
     let mut rev = Session::new(Document::from_text("Alpha. Beta."));
     rev.run("caret.set", &json!({"pos": Pos::body(0, "Alpha".len())})).unwrap();
     rev.run("references.footnote", &json!({"text": "Venus note."})).unwrap();
-    let second_pos = "Alpha".len() + wordcraft_doc::para::OBJ.len_utf8() + ". Beta".len();
+    let second_pos = "Alpha".len() + turaword_doc::para::OBJ.len_utf8() + ". Beta".len();
     rev.run("caret.set", &json!({"pos": Pos::body(0, second_pos)})).unwrap();
     rev.run("references.footnote", &json!({"text": "Saturn note."})).unwrap();
 
@@ -2937,7 +2937,7 @@ fn compare_breaks_same_paragraph_note_tie_by_inline_context() {
     assert!(paired_text.contains("Venus"), "original note pairs with Venus at Alpha: {paired_text}");
     assert!(!paired_text.contains("Saturn"), "original note must not pair with Saturn at Beta: {paired_text}");
 
-    let footnotes: Vec<_> = s.doc.parts.iter().filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).collect();
+    let footnotes: Vec<_> = s.doc.parts.iter().filter(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).collect();
     assert_eq!(footnotes.len(), 2);
     let inserted = footnotes.into_iter().find(|&(&id, _)| id != orig_fn_id).unwrap().1;
     let inserted_para = inserted.blocks[0].as_para().unwrap();
@@ -2985,7 +2985,7 @@ fn compare_anchors_unique_note_paragraphs_past_run_limit_when_shifted() {
     let _ = s.run("review.compare", &json!({"path": rev_path.to_string_lossy()})).unwrap();
     let _ = std::fs::remove_file(&rev_path);
 
-    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == wordcraft_doc::PartKind::Footnote).collect();
+    let footnotes: Vec<_> = s.doc.parts.values().filter(|p| p.kind == turaword_doc::PartKind::Footnote).collect();
     assert_eq!(footnotes.len(), note_count, "all {note_count} shifted notes remain paired");
     for (i, &note_id) in orig_note_ids.iter().enumerate() {
         let para = s.doc.parts.get(&note_id).unwrap().blocks[0].as_para().unwrap();
@@ -3001,7 +3001,7 @@ fn compare_strips_source_revisions_from_adopted_notes() {
     let mut orig = Session::new(Document::from_text("Para one.\nPara two."));
     orig.run("caret.set", &json!({"pos": Pos::body(0, "Para one.".len())})).unwrap();
     orig.run("references.footnote", &json!({"text": "Unchanged note."})).unwrap();
-    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let orig_fn_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
 
     let mut rev = Session::new(Document::from_text("Para one.\nPara two."));
     rev.run("caret.set", &json!({"pos": Pos::body(0, "Para one.".len())})).unwrap();
@@ -3009,7 +3009,7 @@ fn compare_strips_source_revisions_from_adopted_notes() {
     rev.run("caret.set", &json!({"pos": Pos::body(1, "Para two.".len())})).unwrap();
     rev.run("references.footnote", &json!({"text": "Inserted note."})).unwrap();
 
-    rev.doc.revisions.push(wordcraft_doc::Revision {
+    rev.doc.revisions.push(turaword_doc::Revision {
         kind: RevisionKind::Delete,
         author: "Other".into(),
         date: "2026-01-01T00:00:00Z".into(),
@@ -3017,7 +3017,7 @@ fn compare_strips_source_revisions_from_adopted_notes() {
         date_utc: None,
     });
     for part in rev.doc.parts.values_mut() {
-        if part.kind == wordcraft_doc::PartKind::Footnote
+        if part.kind == turaword_doc::PartKind::Footnote
             && let Some(Block::Para(p)) = part.blocks.first_mut().map(Arc::make_mut)
             && let Some(r) = p.runs.last_mut()
         {
@@ -3038,7 +3038,7 @@ fn compare_strips_source_revisions_from_adopted_notes() {
         "paired unchanged note does not inherit revised source revision indices"
     );
 
-    let inserted_part = s.doc.parts.iter().find(|&(&id, p)| id != orig_fn_id && p.kind == wordcraft_doc::PartKind::Footnote).unwrap().1;
+    let inserted_part = s.doc.parts.iter().find(|&(&id, p)| id != orig_fn_id && p.kind == turaword_doc::PartKind::Footnote).unwrap().1;
     let inserted_para = inserted_part.blocks[0].as_para().unwrap();
     assert!(inserted_para.runs.iter().all(|r| r.props.del.is_none()), "adopted inserted note has no leaked del index");
     assert!(inserted_para.runs.iter().all(|r| r.props.ins.is_some()), "adopted inserted note carries Compare's ins mark");
@@ -3051,7 +3051,7 @@ fn compare_strips_source_revisions_from_adopted_notes() {
 fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
     let solid_png = |rgba: [u8; 4]| {
         let img = image::RgbaImage::from_pixel(4, 4, image::Rgba(rgba));
-        wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap()
+        turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap()
     };
     let red_png = solid_png([220, 20, 20, 255]);
     let blue_png = solid_png([20, 40, 220, 255]);
@@ -3068,7 +3068,7 @@ fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
         ole: None,
     };
     let tb_obj = |story_id: u32| InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w: 50.0,
         h: 50.0,
         fill: None,
@@ -3093,7 +3093,7 @@ fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
     let mut orig = Session::new(Document::from_text("Para one.\nPara two."));
     orig.run("caret.set", &json!({"pos": Pos::body(0, "Para one.".len())})).unwrap();
     orig.run("references.footnote", &json!({"text": "Shared note "})).unwrap();
-    let orig_fn1_id = orig.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
+    let orig_fn1_id = orig.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).unwrap();
     orig.doc.media.insert("image1.png".into(), Arc::new(red_png.clone()));
     append_obj(&mut orig.doc, orig_fn1_id, image_obj("image1.png"));
 
@@ -3106,7 +3106,7 @@ fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
     rev.run("caret.set", &json!({"pos": Pos::body(1, "Para two.".len())})).unwrap();
     rev.run("references.footnote", &json!({"text": "Adopted note "})).unwrap();
 
-    let rev_fn_ids: Vec<u32> = rev.doc.parts.iter().filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Footnote).map(|(&id, _)| id).collect();
+    let rev_fn_ids: Vec<u32> = rev.doc.parts.iter().filter(|(_, p)| p.kind == turaword_doc::PartKind::Footnote).map(|(&id, _)| id).collect();
     assert_eq!(rev_fn_ids.len(), 2);
     let rev_fn1_id = rev_fn_ids[0];
     let rev_fn2_id = rev_fn_ids[1];
@@ -3115,9 +3115,9 @@ fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
     rev.doc.media.insert("image2.png".into(), Arc::new(green_png.clone()));
     append_obj(&mut rev.doc, rev_fn1_id, image_obj("image1.png"));
 
-    let nested_tb_id = rev.doc.add_part(wordcraft_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Nested ", CharProps::default()))]);
+    let nested_tb_id = rev.doc.add_part(turaword_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Nested ", CharProps::default()))]);
     append_obj(&mut rev.doc, nested_tb_id, image_obj("image2.png"));
-    let outer_tb_id = rev.doc.add_part(wordcraft_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Outer ", CharProps::default()))]);
+    let outer_tb_id = rev.doc.add_part(turaword_doc::PartKind::TextBox, vec![para_block(Paragraph::with_text("Outer ", CharProps::default()))]);
     append_obj(&mut rev.doc, outer_tb_id, tb_obj(nested_tb_id));
     append_obj(&mut rev.doc, rev_fn2_id, image_obj("image1.png"));
     append_obj(&mut rev.doc, rev_fn2_id, tb_obj(outer_tb_id));
@@ -3139,7 +3139,7 @@ fn compare_adopts_and_remaps_note_media_across_docx_roundtrip() {
     let loaded = crate::io::open_path(&out_path).unwrap();
     let _ = std::fs::remove_file(&out_path);
 
-    let mut loaded_fns: Vec<&wordcraft_doc::Part> = loaded.parts.values().filter(|p| p.kind == wordcraft_doc::PartKind::Footnote).collect();
+    let mut loaded_fns: Vec<&turaword_doc::Part> = loaded.parts.values().filter(|p| p.kind == turaword_doc::PartKind::Footnote).collect();
     assert_eq!(loaded_fns.len(), 2);
     loaded_fns.sort_by_key(|p| p.blocks[0].as_para().map(Paragraph::plain_text).unwrap_or_default());
     let (adopted_fn, paired_fn) = if loaded_fns[0].blocks[0].as_para().unwrap().plain_text().contains("Adopted note") {
@@ -3202,7 +3202,7 @@ fn proofing_rows(s: &Session) -> Vec<(StoryRef, Option<String>, Option<bool>)> {
 /// A document with its text in German in the body, a table cell, a header, a footnote, a comment
 /// and a text box, as a Word DOCX keeps a `w:lang` on each run, plus a glossary entry.
 fn multi_story_doc() -> Session {
-    use wordcraft_doc::{Block, BuildingBlock, CharProps, Paragraph, PartKind, Table};
+    use turaword_doc::{Block, BuildingBlock, CharProps, Paragraph, PartKind, Table};
     let de = || CharProps { lang: Some("de-DE".into()), ..Default::default() };
     let blk = |t: &str| Arc::new(Block::Para(Paragraph::with_text(t, de())));
     let mut d = Document::from_text("Guten Tag");
@@ -3283,7 +3283,7 @@ fn language_scope_document_skips_glossary_while_tracking_formatting() {
     assert_eq!(out["glossarySkipped"], true, "{out}");
     assert_eq!(gloss(&s), Some((Some("de-DE".into()), Some("de-DE".into()))));
     assert!(proofing_rows(&s).iter().all(|r| r.1.as_deref() == Some("fr-FR")));
-    assert!(s.doc.revisions.iter().any(|r| r.kind == wordcraft_doc::RevisionKind::Format), "the body change is tracked");
+    assert!(s.doc.revisions.iter().any(|r| r.kind == turaword_doc::RevisionKind::Format), "the body change is tracked");
     let mut s = multi_story_doc();
     s.run("review.trackChanges", &json!({"value": true})).unwrap();
     s.run("review.trackingOptions", &json!({"trackFormatting": false})).unwrap();

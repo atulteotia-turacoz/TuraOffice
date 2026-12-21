@@ -1,7 +1,7 @@
 use super::options::DisplayOptions;
 use super::paint::{Paint, paint_for};
 use super::{BezPath, Document, Draw, FaceRef, Graphic, GraphicItem, GraphicKind, InlineObject, PathSeg, Rect, Rgb, ShapeKind, Spin, TextAlign};
-use wordcraft_doc::connector::{ArrowStyle, LineCap};
+use turaword_doc::connector::{ArrowStyle, LineCap};
 
 /// The draws of a chart or diagram's items inside `rect` (page coordinates). The items were built
 /// for the size `g.w` × `g.h` (0: `rect`'s own size), so they are scaled to `rect`; strokes and text
@@ -10,8 +10,8 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
     let (sx, sy) = (scale_of(rect.w, g.w), scale_of(rect.h, g.h));
     let k = (sx + sy) / 2.0;
     let inside = |r: &[f32; 4]| Rect::new(rect.x + r[0] * sx, rect.y + r[1] * sy, r[2] * sx, r[3] * sy);
-    let joins = |c: char| c.is_whitespace() || wordcraft_doc::math_linear::is_combining(c);
-    let db = wordcraft_fonts::FontDb::global();
+    let joins = |c: char| c.is_whitespace() || turaword_doc::math_linear::is_combining(c);
+    let db = turaword_fonts::FontDb::global();
 
     // A graphic (SmartArt diagram or chart) should maintain a consistent fallback font family
     // across all its text nodes (#5672). Collect all characters across the graphic that each
@@ -20,7 +20,7 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
     // characters). The serif/sans preference comes from the first text item with a missing
     // character (or the first with a missing East Asian character on the East Asian-only retry),
     // so mixed-style graphics follow that leading label's style across nodes.
-    let mut text_resolved: Vec<Option<wordcraft_fonts::word::Resolved>> = Vec::with_capacity(g.items.len());
+    let mut text_resolved: Vec<Option<turaword_fonts::word::Resolved>> = Vec::with_capacity(g.items.len());
     let mut diagram_chars: Vec<char> = Vec::new();
     let mut cjk_chars: Vec<char> = Vec::new();
     let mut primary_face: Option<FaceRef> = None;
@@ -28,7 +28,7 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
     for it in &g.items {
         if let GraphicItem::Text { text, font, bold, .. } = it {
             let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(&doc.settings.minor_font);
-            let resolved = wordcraft_fonts::word::resolve(family, *bold, false);
+            let resolved = turaword_fonts::word::resolve(family, *bold, false);
             let primary = resolved.face;
             for c in text.chars() {
                 if !joins(c) && !primary.covers(c) {
@@ -170,12 +170,12 @@ fn page_segs(segs: &[PathSeg], map: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Path
 #[derive(Clone, Copy)]
 pub(super) struct ShapeLook<'a> {
     pub kind: ShapeKind,
-    pub fill: Option<&'a wordcraft_doc::fill::Fill>,
+    pub fill: Option<&'a turaword_doc::fill::Fill>,
     pub stroke: Option<Rgb>,
     pub stroke_width: f32,
-    pub effects: wordcraft_doc::effects::ShapeEffects,
-    pub freeform: Option<&'a wordcraft_doc::freeform::Freeform>,
-    pub extra: &'a wordcraft_doc::connector::ShapeExtra,
+    pub effects: turaword_doc::effects::ShapeEffects,
+    pub freeform: Option<&'a turaword_doc::freeform::Freeform>,
+    pub extra: &'a turaword_doc::connector::ShapeExtra,
 }
 
 /// The draws of a shape at `rect`: a preset outline, or a freeform's paths (an ink stroke left out
@@ -289,11 +289,11 @@ fn line_draws(
     kind: ShapeKind,
     stroke: Option<Rgb>,
     stroke_width: f32,
-    effects: wordcraft_doc::effects::ShapeEffects,
-    extra: &wordcraft_doc::connector::ShapeExtra,
+    effects: turaword_doc::effects::ShapeEffects,
+    extra: &turaword_doc::connector::ShapeExtra,
     out: &mut Vec<Draw>,
 ) {
-    use wordcraft_doc::connector::{connector_segs, end_direction};
+    use turaword_doc::connector::{connector_segs, end_direction};
     let start_dir = end_direction(kind, rect.w, rect.h, false);
     let end_dir = end_direction(kind, rect.w, rect.h, true);
     // An arrowed end stops inside its head, which the stroke would otherwise stick out of.
@@ -421,8 +421,8 @@ fn text_glyphs(
     it: &GraphicItem,
     alpha: f32,
     k: f32,
-    resolved: Option<wordcraft_fonts::word::Resolved>,
-    diagram_fallback: Option<&std::sync::Arc<wordcraft_fonts::FontFace>>,
+    resolved: Option<turaword_fonts::word::Resolved>,
+    diagram_fallback: Option<&std::sync::Arc<turaword_fonts::FontFace>>,
 ) -> Vec<Draw> {
     let GraphicItem::Text { rect, text, size, color, bold, align, font, .. } = it else { return Vec::new() };
     let size = *size * k;
@@ -432,18 +432,18 @@ fn text_glyphs(
     let size = size.clamp(1.0, 400.0);
     let resolved = resolved.unwrap_or_else(|| {
         let family = font.as_deref().filter(|f| !f.is_empty()).unwrap_or(&doc.settings.minor_font);
-        wordcraft_fonts::word::resolve(family, *bold, false)
+        turaword_fonts::word::resolve(family, *bold, false)
     });
     let primary = resolved.face;
     let scale = |f: FaceRef| size / f.upem.max(1.0) as f32;
     let runs: Vec<_> = face_runs(text, primary, *bold, diagram_fallback)
         .into_iter()
-        .map(|(face, s)| (face, s, wordcraft_fonts::shape(face.get(), s, &[], |c| c)))
+        .map(|(face, s)| (face, s, turaword_fonts::shape(face.get(), s, &[], |c| c)))
         .filter(|(_, _, shaped)| !shaped.is_empty())
         .collect();
     let width: f32 = runs.iter().map(|(f, _, shaped)| shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * scale(*f)).sum();
     // The font's own line metrics centre the line, whichever faces draw it.
-    let (ascent, descent) = wordcraft_fonts::word::line_metrics(primary.get());
+    let (ascent, descent) = turaword_fonts::word::line_metrics(primary.get());
     let baseline = r.y + r.h / 2.0 + (ascent - descent) as f32 * scale(primary) / 2.0;
     let mut pen = match align {
         TextAlign::Left => r.x,
@@ -487,9 +487,9 @@ fn face_runs<'a>(
     text: &'a str,
     primary: FaceRef,
     bold: bool,
-    diagram_fallback: Option<&std::sync::Arc<wordcraft_fonts::FontFace>>,
+    diagram_fallback: Option<&std::sync::Arc<turaword_fonts::FontFace>>,
 ) -> Vec<(FaceRef, &'a str)> {
-    let joins = |c: char| c.is_whitespace() || wordcraft_doc::math_linear::is_combining(c);
+    let joins = |c: char| c.is_whitespace() || turaword_doc::math_linear::is_combining(c);
     // (start, end, drawn by `primary`)
     let mut spans: Vec<(usize, usize, bool)> = Vec::new();
     for (i, c) in text.char_indices() {
@@ -500,7 +500,7 @@ fn face_runs<'a>(
             _ => spans.push((i, end, own)),
         }
     }
-    let db = wordcraft_fonts::FontDb::global();
+    let db = turaword_fonts::FontDb::global();
     let mut out: Vec<(FaceRef, &str)> = Vec::with_capacity(spans.len());
     for (start, end, own) in spans {
         let Some(s) = text.get(start..end) else { continue };
@@ -509,7 +509,7 @@ fn face_runs<'a>(
             continue;
         }
         let chars: Vec<char> = s.chars().filter(|c| !joins(*c)).collect();
-        let df_face_for = |df: &std::sync::Arc<wordcraft_fonts::FontFace>, covered: &[char]| {
+        let df_face_for = |df: &std::sync::Arc<turaword_fonts::FontFace>, covered: &[char]| {
             if bold {
                 let styled = db.face(&df.family, "Bold");
                 if styled.family.eq_ignore_ascii_case(&df.family) && covered.iter().all(|c| styled.covers(*c)) {
@@ -648,12 +648,12 @@ pub(super) fn object_draws(o: &InlineObject, rect: Rect, outer: Spin, alpha: f32
 /// A shape's `effects` as drawn turned by `spin` (all the turns it is drawn inside): glows and
 /// soft edges turn with the shape, and so does a shadow's offset when it rotates with the shape
 /// (`rotWithShape`); one that doesn't keeps its direction on the page, so its angle is turned back.
-pub(crate) fn effects_in(effects: wordcraft_doc::effects::ShapeEffects, spin: Spin) -> wordcraft_doc::effects::ShapeEffects {
+pub(crate) fn effects_in(effects: turaword_doc::effects::ShapeEffects, spin: Spin) -> turaword_doc::effects::ShapeEffects {
     let mut e = effects;
     if let Some(s) = e.shadow.as_mut().filter(|s| !s.rot_with_shape && !spin.is_identity()) {
         let a = s.angle.to_radians();
         let (dx, dy) = spin.unapply(0.0, 0.0, a.cos(), a.sin());
-        s.angle = wordcraft_geom::normalize_degrees(dy.atan2(dx).to_degrees());
+        s.angle = turaword_geom::normalize_degrees(dy.atan2(dx).to_degrees());
     }
     e
 }
@@ -663,7 +663,7 @@ pub(crate) fn effects_in(effects: wordcraft_doc::effects::ShapeEffects, spin: Sp
 /// A rotated one's unrotated frame, centred in that room.
 ///
 /// `line` is the room a horizontal rule is placed in, from `cx`; `modern`: Word 2013+ layout
-/// (see [`wordcraft_doc::para::Float::line_pad`]).
+/// (see [`turaword_doc::para::Float::line_pad`]).
 pub(crate) fn inline_rect(obj: Option<&InlineObject>, cx: f32, base: f32, adv: f32, (obj_h, obj_d): (f32, f32), line: f32, modern: bool) -> Rect {
     let frame = obj.and_then(InlineObject::frame);
     let [l, t, r, b] = frame.map_or([0.0; 4], |(_, _, float)| float.effect_extent());
@@ -680,7 +680,7 @@ pub(crate) fn inline_rect(obj: Option<&InlineObject>, cx: f32, base: f32, adv: f
     }
     let Some((w, h, float)) = frame.filter(|(_, _, f)| f.rot != 0.0) else { return room };
     // The room is what the line kept for the turned frame: undo that.
-    let (w, h) = (wordcraft_geom::finite(w).clamp(1.0, 4000.0), wordcraft_geom::finite(h).clamp(1.0, 4000.0));
+    let (w, h) = (turaword_geom::finite(w).clamp(1.0, 4000.0), turaword_geom::finite(h).clamp(1.0, 4000.0));
     let bw = w + 2.0 * float.line_pad(w, h, modern).0;
     let k = if bw > 0.0 { room.w / bw } else { 1.0 };
     let (fw, fh) = (w * k, h * k);
@@ -688,7 +688,7 @@ pub(crate) fn inline_rect(obj: Option<&InlineObject>, cx: f32, base: f32, adv: f
 }
 
 /// A Drawing Canvas's background and outline over its frame `rect`.
-fn canvas_background(rect: Rect, c: &wordcraft_doc::para::CanvasStyle) -> Draw {
+fn canvas_background(rect: Rect, c: &turaword_doc::para::CanvasStyle) -> Draw {
     Draw::Shape {
         rect,
         kind: ShapeKind::Rectangle,

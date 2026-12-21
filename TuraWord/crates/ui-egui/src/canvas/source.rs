@@ -9,8 +9,8 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Size;
 use craft::pages::ui::PageSource;
 use craft::ui::primitives::textures::{LoadedPicture, Revision, ThumbRender, ThumbRequest, ThumbSource};
-use wordcraft_doc::{Document, Pos};
-use wordcraft_layout::DocLayout;
+use turaword_doc::{Document, Pos};
+use turaword_layout::DocLayout;
 
 use super::WordApp;
 use super::pages::{PageKeys, page_render_options, page_shows, view_key};
@@ -27,7 +27,7 @@ pub(super) struct WordPages {
     layout: Arc<DocLayout>,
     keys: RefCell<PageKeys>,
     view: u64,
-    options: wordcraft_render::RenderOptions,
+    options: turaword_render::RenderOptions,
     /// The page a drag took an object off, and the object: rendered without it.
     hidden: Option<(usize, Pos)>,
 }
@@ -81,9 +81,9 @@ impl ThumbSource<usize> for WordPages {
             Some(r) => (r.min.x.clamp(0.0, 1.0), r.min.y.clamp(0.0, 1.0), r.max.x.clamp(0.0, 1.0), r.max.y.clamp(0.0, 1.0)),
             None => (0.0, 0.0, 1.0, 1.0),
         };
-        let area = wordcraft_geom::Rect::new(x0 * pw, y0 * ph, ((x1 - x0) * pw).max(0.01), ((y1 - y0) * ph).max(0.01));
+        let area = turaword_geom::Rect::new(x0 * pw, y0 * ph, ((x1 - x0) * pw).max(0.01), ((y1 - y0) * ph).max(0.01));
         let longest = area.w.max(area.h);
-        let cap = wordcraft_render::MAX_SIDE as f32 / longest;
+        let cap = turaword_render::MAX_SIDE as f32 / longest;
         let scale = request.side as f32 / longest;
         let scale = if scale.is_finite() { scale.clamp(0.01, cap.max(0.01)) } else { 1.0 };
         let (doc, layout) = (Arc::clone(&self.doc), Arc::clone(&self.layout));
@@ -92,9 +92,9 @@ impl ThumbSource<usize> for WordPages {
         ThumbRender::Later(Box::new(move |_cancel| {
             let Some(page) = layout.pages.get(index) else { return Ok(LoadedPicture::Blank) };
             let img = if whole {
-                wordcraft_render::render_page(&doc, page, scale, &options)
+                turaword_render::render_page(&doc, page, scale, &options)
             } else {
-                wordcraft_render::render_area(&doc, page, area, scale, &options)
+                turaword_render::render_area(&doc, page, area, scale, &options)
             };
             // Both are premultiplied RGBA8, so the pixels go across as they are.
             Ok(LoadedPicture::Image(egui::ColorImage::from_rgba_premultiplied([img.width as usize, img.height as usize], &img.pixels)))

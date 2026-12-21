@@ -41,7 +41,7 @@ pub fn has_named_substitutes(family: &str) -> bool {
 const SANS: &[&str] = &["Carlito", "Helvetica Neue", "Arial", "Liberation Sans", "Noto Sans", "DejaVu Sans", "Source Sans 3"];
 
 /// Word's symbol fonts (Symbol, Wingdings…) are proprietary: their characters are drawn as their
-/// Unicode equivalents (`wordcraft_doc::symbol_fonts`) from these faces or any face that has them.
+/// Unicode equivalents (`turaword_doc::symbol_fonts`) from these faces or any face that has them.
 /// A check box's ballot boxes take their face from this list too (`FontDb::fallback_for`, #7863).
 pub(crate) const SYMBOL: &[&str] = &["Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols", "Noto Sans Symbols 2", "Source Sans 3"];
 
@@ -205,7 +205,7 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
 }
 
 /// Ascent and descent (em) of Word's symbol fonts, which aren't open fonts. Their characters are
-/// drawn from other faces (`wordcraft_doc::symbol_fonts`), but Word sizes a line by the font
+/// drawn from other faces (`turaword_doc::symbol_fonts`), but Word sizes a line by the font
 /// itself: a Symbol bullet makes its line taller than the text alone. The values are those Word's
 /// PDFs give the fonts (`/Ascent`, `/Descent`).
 pub fn symbol_font_metrics(family: &str) -> Option<(f64, f64)> {
@@ -888,8 +888,8 @@ mod tests {
             assert_eq!(substitute(&db, font), Some(similar), "{font}");
             assert!(look_alike(font, similar) && !metric_compatible(font, similar), "{font}");
         }
-        let unknown = substitute(&db, "Wordcraft Nowhere Face").unwrap_or(crate::FALLBACK_FAMILY);
-        assert!(!look_alike("Wordcraft Nowhere Face", unknown) && !metric_compatible("Wordcraft Nowhere Face", unknown));
+        let unknown = substitute(&db, "TuraWord Nowhere Face").unwrap_or(crate::FALLBACK_FAMILY);
+        assert!(!look_alike("TuraWord Nowhere Face", unknown) && !metric_compatible("TuraWord Nowhere Face", unknown));
     }
 
     #[test]

@@ -28,10 +28,10 @@ const DOCUMENTS: &[&str] =
 pub fn open_filters(purpose: &str) -> &'static [(&'static str, &'static [&'static str])] {
     match purpose {
         "picture" => &[("Pictures", PICTURES)],
-        "model3d" => &[("3D models", &wordcraft_engine::cmd::model3d::EXTENSIONS)],
-        "font" => &[("Fonts", wordcraft_fonts::FONT_FILE_EXTS)],
+        "model3d" => &[("3D models", &turaword_engine::cmd::model3d::EXTENSIONS)],
+        "font" => &[("Fonts", turaword_fonts::FONT_FILE_EXTS)],
         "sources" => &[("Word sources", &["xml"]), ("All files", &["*"])],
-        "recipients" => &[("Recipient lists", wordcraft_engine::cmd::mailings::RECIPIENT_EXTENSIONS), ("All files", &["*"])],
+        "recipients" => &[("Recipient lists", turaword_engine::cmd::mailings::RECIPIENT_EXTENSIONS), ("All files", &["*"])],
         _ => &[("Documents", DOCUMENTS), ("Word document", &["docx"]), ("All files", &["*"])],
     }
 }
@@ -117,7 +117,7 @@ impl WordApp {
         self.file_dialog.is_some()
     }
 
-    /// Forces the fallback chooser for every file dialog (`WORDCRAFT_FILE_DIALOG=builtin`).
+    /// Forces the fallback chooser for every file dialog (`TURAWORD_FILE_DIALOG=builtin`).
     pub fn with_fallback_chooser(mut self, on: bool) -> Self {
         self.fallback_chooser = on;
         self
@@ -202,7 +202,7 @@ impl WordApp {
     /// Do what the dialog was for with files the host handed over as bytes (the browser's picker
     /// reads them: a name and the data, no path). Only Add Font takes more than one.
     fn finish_contents(&mut self, after: AfterPick, mut files: Vec<(String, Vec<u8>)>) -> Result<Value, String> {
-        use wordcraft_engine::cmd::insert::base64_encode;
+        use turaword_engine::cmd::insert::base64_encode;
         if files.is_empty() {
             return self.finish_pick(after, None);
         }
@@ -352,7 +352,7 @@ impl WordApp {
                         }
                     }
                     // Word XML even over a Word 2003 XML file, which a save by path would keep.
-                    let format = if ext == "xml" { wordcraft_engine::cmd::file::FORMAT_FLAT_OPC } else { crate::print_page::EXPORT_WORD_2003 };
+                    let format = if ext == "xml" { turaword_engine::cmd::file::FORMAT_FLAT_OPC } else { crate::print_page::EXPORT_WORD_2003 };
                     // An export is a copy: the document keeps its own file and changes (#6131).
                     self.run("file.saveAs", json!({"path": path, "format": format, "copy": true}))
                 } else {
@@ -478,7 +478,7 @@ impl WordApp {
         // app's own.
         let saved = self.session.prefs.user_templates_folder.as_deref().map(str::trim).filter(|f| !f.is_empty());
         match saved {
-            Some(f) if wordcraft_engine::cmd::user_templates::check_dir(f).is_ok() && std::path::Path::new(f).is_dir() => {
+            Some(f) if turaword_engine::cmd::user_templates::check_dir(f).is_ok() && std::path::Path::new(f).is_dir() => {
                 Some(std::path::PathBuf::from(f))
             }
             Some(f) => {
@@ -594,9 +594,9 @@ mod picture_dispatch_tests {
     #[test]
     fn a_picked_model_is_drawn_into_the_document() {
         let files = Arc::new(ScriptedFiles::held());
-        let host = Host::builder(AppInfo { id: "wordcraft-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
+        let host = Host::builder(AppInfo { id: "turaword-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
         let mut app =
-            WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default()).with_host(Arc::new(host));
+            WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default()).with_host(Arc::new(host));
         app.run("insert.model3d", json!({})).unwrap();
         let request = files.requests().pop().expect("the 3D Models button asks for a file");
         let extensions: Vec<_> = request.filters.iter().flat_map(|f| f.extensions.iter().map(String::as_str)).collect();
@@ -616,8 +616,8 @@ mod picture_dispatch_tests {
             // Routing depends on the supplied name; the insertion decoder probes these PNG bytes.
             let bytes = crate::paste_picture::png_from_rgba(4, 4, vec![200; 4 * 4 * 4]).unwrap();
             let files = Arc::new(ScriptedFiles::held());
-            let host = Host::builder(AppInfo { id: "wordcraft-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
-            let session = wordcraft_engine::Session::new(wordcraft_doc::Document::new());
+            let host = Host::builder(AppInfo { id: "turaword-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
+            let session = turaword_engine::Session::new(turaword_doc::Document::new());
             let mut app = WordApp::new(session, crate::Services::default()).with_host(Arc::new(host));
             let document = app.session.document_id();
             app.pick_picture();
@@ -633,7 +633,7 @@ mod picture_dispatch_tests {
 
             let (intake, sender) = FileIntake::new(craft::host::Wake::none());
             let services = crate::Services { intake: Some(intake), ..Default::default() };
-            let mut dropped = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), services);
+            let mut dropped = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), services);
             let document = dropped.session.document_id();
             sender.dropped(vec![DroppedFile { path: None, name, bytes: Some(bytes.into()) }]);
             dropped.drain_inbox();

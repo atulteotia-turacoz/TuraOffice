@@ -1,7 +1,7 @@
 //! TuraWord's account client.
 //!
 //! The app never talks to the database: it signs in through the account server
-//! (`apps/turaword-account-server`, `docs/account-server.md`) over HTTPS (plain HTTP only to this
+//! (`../accounts/server` in TuraOffice, `../docs/account-server.md`) over HTTPS (plain HTTP only to this
 //! computer). This crate has:
 //!
 //! * [`check_server`]: the server address rules;

@@ -19,8 +19,8 @@ use craft::ui::text::{NumberField, TextField};
 use egui::{Color32, Rect, Ui, pos2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::section::NumFormat;
-use wordcraft_engine::cmd::lists::{LEVELS, caret_list, level_json, levels_of};
+use turaword_doc::section::NumFormat;
+use turaword_engine::cmd::lists::{LEVELS, caret_list, level_json, levels_of};
 
 use super::dialogs_para::{color_row, pick, radios, radios_in_section, srgba, word};
 use super::host::{Asks, ChildAnswer, WordForm, open_form};
@@ -200,14 +200,14 @@ impl ListForm {
     pub fn read(app: &WordApp) -> ListForm {
         let s = &app.session;
         let levels =
-            caret_list(s).and_then(|n| levels_of(s, n)).unwrap_or_else(|| wordcraft_doc::numbering::levels_for(wordcraft_doc::ListKind::Numbered));
+            caret_list(s).and_then(|n| levels_of(s, n)).unwrap_or_else(|| turaword_doc::numbering::levels_for(turaword_doc::ListKind::Numbered));
         let levels = (0..LEVELS).map(|i| LevelForm::read(i, &levels.get(i).map(level_json).unwrap_or(Value::Null))).collect();
         let mut styles: Vec<(String, String)> = s
             .doc
             .styles
             .styles
             .iter()
-            .filter(|st| st.kind == wordcraft_doc::StyleKind::Paragraph && !st.hidden)
+            .filter(|st| st.kind == turaword_doc::StyleKind::Paragraph && !st.hidden)
             .map(|st| (st.id.clone(), st.name.clone()))
             .collect();
         styles.sort_by(|a, b| a.1.cmp(&b.1));
@@ -482,9 +482,9 @@ pub struct TrackForm {
 
 impl TrackForm {
     pub fn read(app: &WordApp) -> TrackForm {
-        let v = wordcraft_engine::cmd::review::tracking_json(&app.session.prefs.markup);
+        let v = turaword_engine::cmd::review::tracking_json(&app.session.prefs.markup);
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let c = |k: &str| wordcraft_doc::Rgb::parse(&s(k)).map(|c| c.hex()).unwrap_or_default();
+        let c = |k: &str| turaword_doc::Rgb::parse(&s(k)).map(|c| c.hex()).unwrap_or_default();
         let b = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(true);
         TrackForm {
             comments: b("comments"),
@@ -623,13 +623,10 @@ impl WordForm for TrackForm {
         let by_author = |name: &str| ColorFieldEmpty::Automatic {
             label: word(name),
             value: "",
-            face: AutoFace::Several((0..3).map(|k| srgba(wordcraft_layout::display::revision_color(k))).collect()),
+            face: AutoFace::Several((0..3).map(|k| srgba(turaword_layout::display::revision_color(k))).collect()),
         };
-        let automatic = ColorFieldEmpty::Automatic {
-            label: word(tl!("Automatic")),
-            value: "",
-            face: AutoFace::One(srgba(wordcraft_layout::display::CHANGE_BAR)),
-        };
+        let automatic =
+            ColorFieldEmpty::Automatic { label: word(tl!("Automatic")), value: "", face: AutoFace::One(srgba(turaword_layout::display::CHANGE_BAR)) };
         section(ui, word(tl!("Show")), |ui| {
             toggle(ui, word(tl!("Comments")), &mut self.comments, true);
             toggle(ui, word(tl!("Ink")), &mut self.ink, true);
@@ -677,7 +674,7 @@ impl WordForm for TrackForm {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     use super::super::host::FormHost;
     use super::super::host::testing::{confirm, harness};
@@ -685,7 +682,7 @@ mod tests {
     use crate::{Services, WordApp};
 
     fn app() -> WordApp {
-        WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default())
+        WordApp::new(Session::new(turaword_doc::Document::new()), Services::default())
     }
 
     /// The id of the open dialog `key`: the one the command opened (a command that answers `pending` has
@@ -741,15 +738,15 @@ mod tests {
         confirm(&mut h, id);
         let a = h.state_mut();
         let m = &a.session.prefs.markup;
-        assert_eq!(m.insert_mark, wordcraft_layout::display::InsertMark::DoubleUnderline);
-        assert_eq!(m.comment_display, wordcraft_layout::display::CommentDisplay::Selected);
-        assert_eq!(m.changed_lines_color, Some(wordcraft_doc::Rgb(0xFF, 0, 0)));
+        assert_eq!(m.insert_mark, turaword_layout::display::InsertMark::DoubleUnderline);
+        assert_eq!(m.comment_display, turaword_layout::display::CommentDisplay::Selected);
+        assert_eq!(m.changed_lines_color, Some(turaword_doc::Rgb(0xFF, 0, 0)));
         // Saved and restored with the preferences.
         // PLAN: the round trip reads `Prefs` once shell-w13 lands it; the lines stay `prefs()`/`apply_prefs` until then.
         let saved = a.prefs();
         let mut b = app();
         b.apply_prefs(saved);
-        assert_eq!(b.session.prefs.markup.changed_lines, wordcraft_layout::display::ChangeBar::Right);
+        assert_eq!(b.session.prefs.markup.changed_lines, turaword_layout::display::ChangeBar::Right);
     }
 
     /// Gap #5: the Moves rows (Moved from / Moved to: mark and colour) start at green double
@@ -757,7 +754,7 @@ mod tests {
     /// checkbox (as in Word for Mac), so OK leaves the document's setting alone.
     #[test]
     fn track_changes_options_moves_rows_apply_marks_and_colours() {
-        use wordcraft_layout::display::{DeleteMark, InsertMark, MOVE_COLOR};
+        use turaword_layout::display::{DeleteMark, InsertMark, MOVE_COLOR};
         let mut h = harness(app());
         h.state_mut().session.run("review.trackingOptions", &json!({"trackMoves": false})).unwrap();
         let id = crate::dialogs::open(h.state_mut(), "trackChangesOptions", &json!({})).expect("the dialog opens");
@@ -775,7 +772,7 @@ mod tests {
         confirm(&mut h, id);
         let a = h.state_mut();
         let m = &a.session.prefs.markup;
-        assert_eq!((m.move_from_mark, m.move_from_color), (DeleteMark::Strikethrough, Some(wordcraft_doc::Rgb(0xFF, 0, 0))));
+        assert_eq!((m.move_from_mark, m.move_from_color), (DeleteMark::Strikethrough, Some(turaword_doc::Rgb(0xFF, 0, 0))));
         assert_eq!((m.move_to_mark, m.move_to_color), (InsertMark::Bold, None), "empty = by author");
         assert!(!a.session.doc.settings.track_moves, "the document setting is untouched");
     }
@@ -784,7 +781,7 @@ mod tests {
     /// parses and `review.trackingOptions` accepts, so no choice of the dialog fails on OK.
     #[test]
     fn track_changes_options_mark_lists_follow_word() {
-        use wordcraft_layout::display::{DeleteMark, InsertMark};
+        use turaword_layout::display::{DeleteMark, InsertMark};
         assert!(DELETE_MARKS.iter().all(|(v, _)| DeleteMark::parse(v).is_some()));
         assert!(MOVE_TO_MARKS.iter().chain(INSERT_MARKS).all(|(v, _)| InsertMark::parse(v).is_some()));
         let mut a = app();
@@ -900,7 +897,7 @@ mod tests {
             fills_in(&clipped.shape, field, &mut fills);
         }
         for k in 0..3 {
-            let c = wordcraft_layout::display::revision_color(k);
+            let c = turaword_layout::display::revision_color(k);
             assert!(fills.contains(&egui::Color32::from_rgb(c.0, c.1, c.2)), "author {k}'s colour is in the swatch: {fills:?}");
         }
     }

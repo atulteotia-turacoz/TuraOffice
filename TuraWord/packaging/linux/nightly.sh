@@ -13,21 +13,21 @@ done
 # shellcheck source=../nightly-common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../nightly-common.sh"
 nightly_init linux "$ARCH" x86_64-unknown-linux-gnu
-OUTPUT="$DIST/wordcraft-$VERSION-linux-x86_64-nightly.tar.gz"
+OUTPUT="$DIST/turaword-$VERSION-linux-x86_64-nightly.tar.gz"
 [[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || nightly_die 'refusing to replace an existing nightly archive'
 nightly_build_gui
 STAGE="$NIGHTLY_WORK/stage"
 mkdir -p "$STAGE"
-# An unpacked GUI tar is isolated too: `wordcraft` is the channel's launcher and `wordcraft-bin`
+# An unpacked GUI tar is isolated too: `turaword` is the channel's launcher and `turaword-bin`
 # is the GUI it starts beside it. Redirecting XDG_* instead is refused by the build's root
 # validator. This launcher is craft-common-actions' canonical template rendered for this app
 # (scripts/nightly_app.py launcher); every packaged format keeps packaging/linux/nightly-launcher.sh.
-cp "$NIGHTLY_GUI" "$STAGE/wordcraft-bin"
-chmod 755 "$STAGE/wordcraft-bin"
-install -m 755 "$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/wordcraft"
-NIGHTLY_ICON="$ROOT/assets/app-icon/wordcraft-nightly.png"
-[[ -f "$NIGHTLY_ICON" ]] || NIGHTLY_ICON="$ROOT/assets/app-icon/wordcraft-1024.png"
-cp "$NIGHTLY_ICON" "$STAGE/wordcraft-nightly.png"
+cp "$NIGHTLY_GUI" "$STAGE/turaword-bin"
+chmod 755 "$STAGE/turaword-bin"
+install -m 755 "$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/turaword"
+NIGHTLY_ICON="$ROOT/assets/app-icon/turaword-nightly.png"
+[[ -f "$NIGHTLY_ICON" ]] || NIGHTLY_ICON="$ROOT/assets/app-icon/turaword-1024.png"
+cp "$NIGHTLY_ICON" "$STAGE/turaword-nightly.png"
 nightly_copy_notices "$STAGE"
 # The private mktemp cwd is the helper authority root, not a CLI path parent.
 (cd "$NIGHTLY_WORK" && python3 "$ROOT/packaging/nightly-archive.py" linux stage archive.tar.gz)

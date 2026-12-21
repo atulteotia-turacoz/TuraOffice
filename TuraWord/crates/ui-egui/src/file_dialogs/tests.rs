@@ -5,7 +5,7 @@ use craft::host::{PickKind, PickRequest, Picked, ScriptedFiles};
 
 use super::*;
 use crate::Services;
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
 const UNSAVED: &str = "My unsaved novel chapter";
 
@@ -40,16 +40,16 @@ fn legacy_word_bytes() -> Vec<u8> {
 }
 
 /// An app over `files`.
-fn app_over(files: &Arc<ScriptedFiles>, document: wordcraft_doc::Document) -> WordApp {
+fn app_over(files: &Arc<ScriptedFiles>, document: turaword_doc::Document) -> WordApp {
     // PLAN: assumed `WordApp::with_host(Arc<Host>) -> Self` (app.H1, S-L103)
-    let host = craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
+    let host = craft::host::Host::builder(craft::host::AppInfo { id: "turaword-test", name: "TuraWord", version: "0" }).files(files.clone()).build();
     WordApp::new(Session::new(document), Services::default()).with_host(Arc::new(host))
 }
 
 /// An app whose file service holds every pick until the test answers it.
 fn async_app() -> (WordApp, Arc<ScriptedFiles>) {
     let files = Arc::new(ScriptedFiles::held());
-    (app_over(&files, wordcraft_doc::Document::new()), files)
+    (app_over(&files, turaword_doc::Document::new()), files)
 }
 
 /// The answer for `paths` (none: cancelled).
@@ -87,7 +87,7 @@ fn imported_word_save_asks_for_docx_and_preserves_the_original() {
         std::fs::write(&original, &bytes).unwrap();
         let (mut a, files) = async_app();
         a.run("file.open", json!({"path": original.to_string_lossy()})).unwrap();
-        assert!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Legacy contract"));
+        assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Legacy contract"));
         a.run("text.insert", json!({"text": "Revised "})).unwrap();
         let draft = a.session.doc.clone();
         let revision = a.session.rev();
@@ -145,7 +145,7 @@ fn imported_word_close_waits_for_save_as_and_keeps_failed_or_cancelled_drafts() 
     assert!(a.has_document() && a.session.dirty && !a.quit_requested);
     assert_eq!(a.session.path.as_deref(), Some(original.as_path()));
     assert_eq!(std::fs::read(&original).unwrap(), bytes);
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body), draft.plain_text(wordcraft_doc::StoryRef::Body));
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body), draft.plain_text(turaword_doc::StoryRef::Body));
 
     a.run("ui.saveChanges", json!({"answer": "save"})).unwrap();
     answer(&files, None);
@@ -244,18 +244,18 @@ fn typed(a: &mut WordApp) {
 }
 
 fn body_text(a: &WordApp) -> String {
-    a.session.doc.plain_text(wordcraft_doc::StoryRef::Body)
+    a.session.doc.plain_text(turaword_doc::StoryRef::Body)
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::path::absolute(std::env::temp_dir().join(format!("wordcraft-ui-dialogs-{name}-{}", std::process::id()))).expect("temp dir");
+    let dir = std::path::absolute(std::env::temp_dir().join(format!("turaword-ui-dialogs-{name}-{}", std::process::id()))).expect("temp dir");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 fn saved_text(path: &std::path::Path) -> String {
-    wordcraft_engine::io::open_path(path).unwrap().plain_text(wordcraft_doc::StoryRef::Body)
+    turaword_engine::io::open_path(path).unwrap().plain_text(turaword_doc::StoryRef::Body)
 }
 
 /// Save as Word Template (#2852) suggests a .dotx in the user templates folder, which is made
@@ -280,7 +280,7 @@ fn save_as_template_starts_in_the_templates_folder() {
     ctx.run_ui(egui::RawInput::default(), |ui| a.logic(ui.ctx())).drop_without_applying_deltas();
     assert!(path.is_file(), "saved as a template");
     assert_eq!(saved_text(&path), UNSAVED);
-    let listed = wordcraft_engine::cmd::user_templates::list_templates(&own.to_string_lossy()).unwrap();
+    let listed = turaword_engine::cmd::user_templates::list_templates(&own.to_string_lossy()).unwrap();
     assert_eq!(listed.templates.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["Memo"]);
 
     // A folder chosen in Options wins.
@@ -302,7 +302,7 @@ fn save_as_template_starts_in_the_templates_folder() {
 fn save_as_starts_in_the_folder_of_the_open_file() {
     let dir = scratch("save-as-folder");
     let opened = dir.join("one.docx");
-    wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("original"))
+    turaword_engine::Session::new(turaword_doc::Document::from_text("original"))
         .run("file.save", &json!({"path": opened.to_string_lossy()}))
         .unwrap();
     let (mut a, files) = async_app();
@@ -324,7 +324,7 @@ fn save_as_starts_in_the_folder_of_the_open_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A file opened by a relative path (`wordcraft one.docx`) has an empty parent: Save As starts
+/// A file opened by a relative path (`turaword one.docx`) has an empty parent: Save As starts
 /// in the working folder, not with an empty folder the dialog would drop.
 #[test]
 fn save_as_starts_in_the_working_folder_for_a_relative_path() {
@@ -346,7 +346,7 @@ fn save_as_with_a_new_filename_saves_under_it() {
     let opened = dir.join("one.docx");
     let picked_path = dir.join("sub").join("two.docx");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
-    wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("original"))
+    turaword_engine::Session::new(turaword_doc::Document::from_text("original"))
         .run("file.save", &json!({"path": opened.to_string_lossy()}))
         .unwrap();
     let (mut a, files) = async_app();
@@ -438,7 +438,7 @@ fn failed_web_saves_restore_the_save_stamps() {
         for (name, dirty) in [("draft.unsupported", true), ("draft.docx", true), ("draft.docx", false)] {
             // PLAN(shell-w6): the web save is a `Files::save` ticket answered `Picked::Failed`.
             let files = Arc::new(ScriptedFiles::answering([Picked::Failed("host refused".into())]).in_browser());
-            let mut a = app_over(&files, wordcraft_doc::Document::from_text(UNSAVED));
+            let mut a = app_over(&files, turaword_doc::Document::from_text(UNSAVED));
             a.session.dirty = dirty;
             a.session.path = Some("original.docx".into());
             a.session.view.zoom = 1.37;
@@ -468,7 +468,7 @@ fn failed_web_saves_restore_the_save_stamps() {
         }
         // The browser takes the download: the scripted host files its bytes under the name it answers with.
         let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: PathBuf::from("draft.docx"), file_type: None }]).in_browser());
-        let mut a = app_over(&files, wordcraft_doc::Document::from_text(UNSAVED));
+        let mut a = app_over(&files, turaword_doc::Document::from_text(UNSAVED));
         a.session.dirty = true;
         let revision_before = a.session.doc.core.revision;
         assert_eq!(a.run(id, json!({"path": "draft.docx"})).unwrap()["downloaded"], "draft.docx");
@@ -484,7 +484,7 @@ fn failed_web_saves_restore_the_save_stamps() {
 #[test]
 fn web_pdf_export_keeps_an_existing_suffix_in_any_case() {
     let files = Arc::new(ScriptedFiles::new().in_browser());
-    let mut a = app_over(&files, wordcraft_doc::Document::new());
+    let mut a = app_over(&files, turaword_doc::Document::new());
     for (name, expected) in [
         ("Report.pdf", "Report.pdf"),
         ("Report.PDF", "Report.PDF"),
@@ -612,7 +612,7 @@ fn a_forced_pick_sets_the_fallback_request_field() {
     assert!(request(&files, 1).fallback, "ui.fileBrowser forces the chooser");
 
     let files = Arc::new(ScriptedFiles::held());
-    let mut b = app_over(&files, wordcraft_doc::Document::new()).with_fallback_chooser(true);
+    let mut b = app_over(&files, turaword_doc::Document::new()).with_fallback_chooser(true);
     b.open_dialog();
     assert!(request(&files, 0).fallback, "the forced chooser reaches every request");
 }
@@ -621,7 +621,7 @@ fn a_forced_pick_sets_the_fallback_request_field() {
 /// in TuraWord… takes over, instead of starting over on PDF.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn browse_in_wordcraft_keeps_a_pending_exports_format() {
+fn browse_in_turaword_keeps_a_pending_exports_format() {
     let (mut a, files) = async_app();
     a.export_dialog("rtf");
     assert!(a.file_dialog_open(), "waiting on the system dialog");
@@ -640,7 +640,7 @@ fn browse_in_wordcraft_keeps_a_pending_exports_format() {
 fn exporting_word_xml_over_a_word_2003_file_writes_word_xml() {
     let dir = scratch("export_xml");
     let path = dir.join("letter.xml").to_string_lossy().into_owned();
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     a.run("text.insert", json!({"text": "Dear reader"})).unwrap();
     a.finish_pick(AfterPick::Export { ext: crate::print_page::EXPORT_WORD_2003.into() }, Some(path.clone())).unwrap();
     assert!(std::fs::read_to_string(&path).unwrap().contains("w:wordDocument"));
@@ -655,7 +655,7 @@ fn exporting_word_xml_over_a_word_2003_file_writes_word_xml() {
 #[test]
 fn exporting_word_xml_to_a_name_without_xml_appends_the_extension() {
     let dir = scratch("export_xml_ext");
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     a.run("text.insert", json!({"text": "Dear reader"})).unwrap();
     let bare = dir.join("letter").to_string_lossy().into_owned();
     a.finish_pick(AfterPick::Export { ext: "xml".into() }, Some(bare)).unwrap();
@@ -680,7 +680,7 @@ fn exporting_word_xml_to_a_name_without_xml_appends_the_extension() {
 #[test]
 fn exporting_word_xml_to_a_dotfile_name_writes_the_file() {
     let dir = scratch("export_xml_dotfile");
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     a.run("text.insert", json!({"text": "Dear reader"})).unwrap();
     for format in ["xml", crate::print_page::EXPORT_WORD_2003] {
         let typed = dir.join(".docx").to_string_lossy().into_owned();
@@ -952,7 +952,7 @@ fn entries_expose_names_selection_and_picking() {
     let jobs = Arc::new(ManualJobs::new());
     let folders = FolderCache::new(fake, jobs.clone(), Wake::none());
 
-    let a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     let mut h = crate::test_harness::builder().with_size(vec2(760.0, 520.0)).build_eframe(|_| a);
 
     let req = PickRequest::open("document").directory("/d").fallback(true);
@@ -1034,7 +1034,7 @@ fn export_writes_a_copy_and_keeps_the_documents_file() {
 #[test]
 fn web_export_downloads_a_copy_and_keeps_unsaved_changes() {
     let files = Arc::new(ScriptedFiles::new().in_browser().saving_suggested());
-    let mut a = app_over(&files, wordcraft_doc::Document::new());
+    let mut a = app_over(&files, turaword_doc::Document::new());
     typed(&mut a);
     for ext in ["docx", "odt", "rtf"] {
         let revision = a.session.doc.core.revision;
@@ -1045,8 +1045,8 @@ fn web_export_downloads_a_copy_and_keeps_unsaved_changes() {
         assert_eq!(request.file_name.as_deref(), Some(name.as_str()), "{ext}");
         assert!(!request.save_as, "{ext}: a copy is never Save As");
         let bytes = files.file(std::path::Path::new(&name)).unwrap();
-        let back = wordcraft_engine::io::open_bytes(&name, &bytes).unwrap();
-        assert_eq!(back.plain_text(wordcraft_doc::StoryRef::Body), UNSAVED, "{ext}: the copy has the text");
+        let back = turaword_engine::io::open_bytes(&name, &bytes).unwrap();
+        assert_eq!(back.plain_text(turaword_doc::StoryRef::Body), UNSAVED, "{ext}: the copy has the text");
         a.settle_saves();
         assert!(a.session.dirty, "{ext}: the document keeps its unsaved changes");
         assert!(a.session.path.is_none(), "{ext}: the document keeps no file of its own");

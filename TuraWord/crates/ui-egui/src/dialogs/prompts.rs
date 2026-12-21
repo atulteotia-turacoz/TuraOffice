@@ -121,7 +121,7 @@ fn settle_password(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Set
             match app.execute(&then, p) {
                 Ok(_) => app.ui.backstage = false,
                 Err(e) => {
-                    let error = if wordcraft_engine::io::wrong_password(&e) {
+                    let error = if turaword_engine::io::wrong_password(&e) {
                         tl!("That password isn't right. Check it (passwords are case-sensitive) and try again.").to_string()
                     } else {
                         e

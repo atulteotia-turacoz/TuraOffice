@@ -87,8 +87,8 @@ impl WordForm for CoauthorForm {
     }
 
     fn check(&self, _app: &WordApp) -> Result<(), Label> {
-        wordcraft_engine::coauthor::check_url(&self.url).map_err(Label::from)?;
-        wordcraft_engine::coauthor::check_document(self.document.trim()).map_err(Label::from)
+        turaword_engine::coauthor::check_url(&self.url).map_err(Label::from)?;
+        turaword_engine::coauthor::check_document(self.document.trim()).map_err(Label::from)
     }
 
     fn commands(&self) -> Vec<(String, Value)> {

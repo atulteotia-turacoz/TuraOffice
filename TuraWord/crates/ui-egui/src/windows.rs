@@ -37,8 +37,8 @@ use craft::ui::style::StyleCx;
 use craft::window::{Document, WindowId, WindowList, WindowMenu};
 use egui::ViewportId;
 use serde_json::{Value, json};
-use wordcraft_engine::WindowView;
-use wordcraft_engine::cmd::view::OtherWindow;
+use turaword_engine::WindowView;
+use turaword_engine::cmd::view::OtherWindow;
 
 use crate::{WordApp, documents, window_geometry::MIN_SIZE, window_ui::WindowUi};
 
@@ -69,7 +69,7 @@ mod channel_title_tests {
 
 /// The id of the container that shows window `id`; the window host names its viewport by it.
 fn window_container_id(id: WindowId) -> egui::Id {
-    egui::Id::unique(("wordcraft.window", id.get()))
+    egui::Id::unique(("turaword.window", id.get()))
 }
 
 /// An open window.
@@ -606,7 +606,7 @@ impl WordApp {
             let main = windowless && self.windows.main_window == Some(id);
             if main {
                 // Every frame, so the place is saved as the user moves or sizes the window.
-                window = window.remember(SaveKey::new("wordcraft.main_window"));
+                window = window.remember(SaveKey::new("turaword.main_window"));
             }
             if place && let Some(rect) = self.cascade_from(ui, id, step) {
                 window = window.first_placed(rect);

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use wordcraft_doc::{Block, Document, Path, StoryRef};
+use turaword_doc::{Block, Document, Path, StoryRef};
 
 use super::diff::{Listed, Local, apply, diff};
 use super::{Incoming, JoinRequest, Link, LockInfo, Logged, Outgoing, ParaOp, Person, Seed, Snapshot};

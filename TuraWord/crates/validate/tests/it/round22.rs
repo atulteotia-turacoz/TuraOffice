@@ -3,7 +3,7 @@
 //! directory-selection decoys. Public `validate_bytes` only.
 
 use std::io::{Cursor, Write};
-use wordcraft_validate::{Report, Verdict, validate_bytes};
+use turaword_validate::{Report, Verdict, validate_bytes};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 

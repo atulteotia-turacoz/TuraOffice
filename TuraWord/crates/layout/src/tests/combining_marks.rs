@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use wordcraft_doc::{CharProps, Document, Paragraph, para_block};
-use wordcraft_fonts::{FaceRef, FontDb};
+use turaword_doc::{CharProps, Document, Paragraph, para_block};
+use turaword_fonts::{FaceRef, FontDb};
 
 use super::lay;
 use super::linear::assert_linear_steps;
@@ -19,7 +19,7 @@ const SERIF: &str = "Source Serif 4";
 
 fn serif() -> FaceRef {
     crate::test_fonts();
-    let face = wordcraft_fonts::word::resolve(SERIF, false, false).face;
+    let face = turaword_fonts::word::resolve(SERIF, false, false).face;
     assert_eq!(face.family, SERIF, "the fixed test fonts include {SERIF}");
     face
 }

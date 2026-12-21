@@ -10,8 +10,8 @@ use craft::text::ui::character::{
 use craft::ui::dialog::DialogId;
 use craft::ui::runtime::env::Label;
 use serde_json::{Map, Value, json};
-use wordcraft_doc::props::{Align, LineSpacing as DocSpacing, ParaProps};
-use wordcraft_doc::resolve::ResolvedPara;
+use turaword_doc::props::{Align, LineSpacing as DocSpacing, ParaProps};
+use turaword_doc::resolve::ResolvedPara;
 
 use super::host::{DialogHooks, Keyed, Settle, open_with};
 use crate::WordApp;
@@ -64,7 +64,7 @@ pub(super) fn read(app: &WordApp) -> Option<ParagraphFormat> {
     let s = &app.session;
     let story = s.sel.focus.story;
     let of = |props: &ParaProps| format_of(&s.doc.styles.resolve_para(props));
-    let mut each = wordcraft_engine::cmd::selected_paths(s).into_iter().filter_map(|path| s.doc.para(story, &path)).map(|p| of(&p.props));
+    let mut each = turaword_engine::cmd::selected_paths(s).into_iter().filter_map(|path| s.doc.para(story, &path)).map(|p| of(&p.props));
     let first = each.next().or_else(|| s.doc.para_at(&s.sel.focus).map(|p| of(&p.props)))?;
     Some(each.fold(first, |shared, other| intersect(shared, &other)))
 }

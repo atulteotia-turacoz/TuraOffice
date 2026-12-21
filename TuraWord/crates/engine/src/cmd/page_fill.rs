@@ -8,8 +8,8 @@ pub use textures::TEXTURES;
 
 use image::{ImageFormat, Rgba, RgbaImage};
 use serde_json::{Value, json};
-use wordcraft_doc::PagePicture;
-use wordcraft_doc::props::Rgb;
+use turaword_doc::PagePicture;
+use turaword_doc::props::Rgb;
 
 use super::insert::{base64_decode, image_ext};
 use super::sel_result;
@@ -81,7 +81,7 @@ fn page_fill(s: &mut Session, v: &Value) -> CmdResult {
         if bytes.len() > MAX_PICTURE_BYTES {
             return Err(CmdError::Failed("the picture is larger than 50 MB".into()));
         }
-        if wordcraft_geom::picture::background_size(&bytes).is_none() {
+        if turaword_geom::picture::background_size(&bytes).is_none() {
             return Err(CmdError::Failed("not a picture TuraWord can show as a page background (PNG, JPEG, GIF, WebP, BMP, TIFF)".into()));
         }
         let ext = image_ext(&bytes);
@@ -134,7 +134,7 @@ fn gradient(from: Rgb, to: Rgb, direction: &str) -> RgbaImage {
 }
 
 fn png(img: &RgbaImage) -> Result<Vec<u8>, CmdError> {
-    wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img.clone()), ImageFormat::Png).map_err(CmdError::Failed)
+    turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img.clone()), ImageFormat::Png).map_err(CmdError::Failed)
 }
 
 #[cfg(test)]
@@ -151,7 +151,7 @@ mod tests {
     /// background away and undo brings it back.
     #[test]
     fn fill_effects_set_the_page_background() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Hello"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Hello"));
         s.run("design.pageFill", &json!({"gradient": {"from": "000000", "to": "FFFFFF", "direction": "horizontal"}})).unwrap();
         let (fill, img) = background(&s).unwrap();
         assert_eq!(fill, "frame", "a gradient is stretched over the page");

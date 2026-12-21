@@ -41,7 +41,7 @@ impl Session {
                 || (id.starts_with("edit.paste") && id != "edit.pasteFormat"))
             && let Some(m) = self.math.take()
         {
-            let off = m.at.off + wordcraft_doc::para::OBJ.len_utf8();
+            let off = m.at.off + turaword_doc::para::OBJ.len_utf8();
             self.sel = Selection::caret(Pos { off, ..m.at });
             self.math_left = true;
         }
@@ -103,7 +103,7 @@ impl Session {
     /// Why a command that ran must be taken back: with `guard`, Restrict Editing allows changes
     /// only inside the exceptions; with `blocks_guard`, another author's blocked paragraphs may not
     /// change (Block Authors).
-    fn refused_after(&self, id: &str, guard: bool, blocks_guard: bool, before: &wordcraft_doc::Document) -> Option<CmdError> {
+    fn refused_after(&self, id: &str, guard: bool, blocks_guard: bool, before: &turaword_doc::Document) -> Option<CmdError> {
         if guard && !crate::cmd::protect::outside_unchanged(before, &self.doc, &self.author) {
             return Some(CmdError::Disabled(format!("{id}: only the editable regions of this protected document can change")));
         }

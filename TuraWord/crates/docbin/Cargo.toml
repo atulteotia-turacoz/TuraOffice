@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-docbin"
+name = "turaword-docbin"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,10 +11,10 @@ workspace = true
 [dependencies]
 craft-doc-binary = { workspace = true }
 craft-wordmodel = { workspace = true }
-wordcraft-doc = { workspace = true }
+turaword-doc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-wordcraft-doc = { workspace = true, features = ["test-support"] }
+turaword-doc = { workspace = true, features = ["test-support"] }
 cfb = { workspace = true }

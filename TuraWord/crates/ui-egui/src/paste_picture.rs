@@ -27,7 +27,7 @@ pub fn png_from_rgba(width: usize, height: usize, rgba: Vec<u8>) -> Result<Vec<u
         return Err("the clipboard picture is too large to paste".into());
     };
     let img = image::RgbaImage::from_raw(w, h, rgba).ok_or("the clipboard picture is damaged (its size doesn't match its pixels)")?;
-    wordcraft_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(img)).map_err(|e| format!("couldn't read the clipboard picture: {e}"))
+    turaword_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(img)).map_err(|e| format!("couldn't read the clipboard picture: {e}"))
 }
 
 fn is_picture_file(path: &Path) -> bool {
@@ -109,7 +109,7 @@ pub(crate) fn bitmap_png(clip: &ClipboardHandle) -> Result<Option<Vec<u8>>, Stri
 }
 
 pub(crate) fn insert_bitmap(app: &mut WordApp, png: &[u8]) -> Result<Value, String> {
-    let r = app.execute("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(png)}));
+    let r = app.execute("insert.picture", json!({"data": turaword_engine::cmd::insert::base64_encode(png)}));
     app.select_inserted_picture(&r);
     r
 }
@@ -122,14 +122,14 @@ pub(crate) fn clipboard_png(app: &WordApp) -> Option<Vec<u8>> {
         return png_from_rgba(image.width as usize, image.height as usize, image.rgba).ok();
     }
     let path = clip.read_files().ok().flatten()?.into_iter().take(MAX_FILES).find(|p| is_picture_file(p))?;
-    read_picture_file(&path, MAX_FILE_BYTES.min(wordcraft_engine::cmd::paste::MAX_PICTURE_BYTES as u64 / 4 * 3))
+    read_picture_file(&path, MAX_FILE_BYTES.min(turaword_engine::cmd::paste::MAX_PICTURE_BYTES as u64 / 4 * 3))
 }
 
 /// The bytes of the regular file at `path` when it holds at most `limit` of them; `None` for
 /// anything else, such as a device like `/dev/zero` that never ends (#3692). A file that says it
 /// is larger is refused before any of it is read.
 fn read_picture_file(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    wordcraft_engine::io::read_regular_file_within(path, limit)
+    turaword_engine::io::read_regular_file_within(path, limit)
 }
 
 #[cfg(test)]
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!((r["width"].as_f64(), r["height"].as_f64()), (Some(30.0), Some(15.0)));
         assert_eq!(pictures(&mut a), 1);
         let media = a.session.doc.media.values().next().unwrap();
-        assert_eq!(wordcraft_render::image_size(media), Some((40, 20)));
+        assert_eq!(turaword_render::image_size(media), Some((40, 20)));
         a.run("edit.undo", json!({})).unwrap();
         assert_eq!(pictures(&mut a), 0);
         // `/tmp/…` has no drive, so it isn't absolute on Windows.
@@ -223,7 +223,7 @@ mod tests {
             let mut app = app_holding(&[Flavor::text(text), Flavor::new(HTML, html.as_bytes().to_vec()), rgba8(4, 4, 200)]);
             app.run("edit.paste", json!({})).unwrap();
             assert_eq!(pictures(&mut app), 1);
-            assert!(!app.session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains(text));
+            assert!(!app.session.doc.plain_text(turaword_doc::StoryRef::Body).contains(text));
             app.run("edit.undo", json!({})).unwrap();
             assert_eq!(pictures(&mut app), 0);
         }
@@ -247,7 +247,7 @@ mod tests {
 
         let mut app = paste(malformed);
         assert_eq!(pictures(&mut app), 0);
-        assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Image fallback");
+        assert_eq!(app.session.doc.plain_text(turaword_doc::StoryRef::Body), "Image fallback");
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
             let mut app = app_holding(&flavors);
             app.run("edit.paste", json!({})).unwrap();
             assert_eq!(pictures(&mut app), 0);
-            assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), expected);
+            assert_eq!(app.session.doc.plain_text(turaword_doc::StoryRef::Body), expected);
         }
     }
 

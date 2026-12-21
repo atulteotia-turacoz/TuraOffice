@@ -4,7 +4,7 @@
 //! to install the download. "Don't show this again" turns the box off (File › Options › General
 //! turns it back on); the status bar's missing-fonts menu opens it by hand.
 //!
-//! The list is `font.missing`'s ([`wordcraft_engine::cmd::font::missing_fonts`]), so agents read
+//! The list is `font.missing`'s ([`turaword_engine::cmd::font::missing_fonts`]), so agents read
 //! the same fonts and pages without the box. TuraWord only links to the page: it never
 //! downloads or bundles the fonts.
 

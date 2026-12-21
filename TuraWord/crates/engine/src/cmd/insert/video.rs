@@ -8,8 +8,8 @@
 //! frames it; whether a site plays inside such a frame is the site's choice.
 
 use super::{CmdError, CmdResult, Float, InlineObject, Rgb, Selection, Session, Value, delete_selection, json, p};
-use wordcraft_doc::para::WebVideo;
-use wordcraft_doc::props::{Align, CharProps, TextColor};
+use turaword_doc::para::WebVideo;
+use turaword_doc::props::{Align, CharProps, TextColor};
 
 /// The longest video address taken, in bytes.
 pub const MAX_VIDEO_URL: usize = 2048;
@@ -64,7 +64,7 @@ pub(super) fn video(s: &mut Session, v: &Value) -> CmdResult {
         media: media.clone(),
         w,
         h,
-        alt: wordcraft_doc::para::cap_alt(&format!("Online video: {title} ({url})")),
+        alt: turaword_doc::para::cap_alt(&format!("Online video: {title} ({url})")),
         float,
         crop: [0.0; 4],
         fx: Default::default(),
@@ -157,29 +157,29 @@ pub fn embed_source(embed: &str) -> Option<String> {
 fn poster(title: &str) -> Option<Vec<u8>> {
     // The title in a line or two under the button; a longer one is cut with an ellipsis.
     let shown: String = if title.chars().count() > 70 { format!("{}…", title.chars().take(69).collect::<String>()) } else { title.to_string() };
-    let mut doc = wordcraft_doc::Document::new();
+    let mut doc = turaword_doc::Document::new();
     let props = CharProps { size: Some(16.0), bold: Some(true), color: Some(TextColor::Rgb(Rgb::WHITE)), ..Default::default() };
-    let mut para = wordcraft_doc::Paragraph::with_text(&shown, props.clone());
+    let mut para = turaword_doc::Paragraph::with_text(&shown, props.clone());
     para.mark = props;
     para.props.align = Some(Align::Center);
     para.props.space_before = Some(0.0);
     para.props.space_after = Some(0.0);
-    doc.body = vec![wordcraft_doc::para_block(para)];
+    doc.body = vec![turaword_doc::para_block(para)];
     let sect = &mut doc.last_section;
     (sect.page_w, sect.page_h) = POSTER;
     (sect.margin_top, sect.margin_bottom, sect.margin_left, sect.margin_right) = (POSTER.1 * 0.68, 4.0, 28.0, 28.0);
     (sect.header, sect.footer) = (0.0, 0.0);
     doc.settings.page_color = Some(FRAME);
-    let laid = wordcraft_layout::layout(&doc, &mut wordcraft_layout::LayoutCache::new(), &wordcraft_layout::LayoutOptions::default());
+    let laid = turaword_layout::layout(&doc, &mut turaword_layout::LayoutCache::new(), &turaword_layout::LayoutOptions::default());
     let page = laid.pages.first()?;
-    let mut image = wordcraft_render::render_page(&doc, page, POSTER_SCALE, &wordcraft_render::RenderOptions::default());
+    let mut image = turaword_render::render_page(&doc, page, POSTER_SCALE, &turaword_render::RenderOptions::default());
     play_button(&mut image);
     let png = image.to_png();
     (!png.is_empty()).then_some(png)
 }
 
 /// Paints a round play button, light with a dark triangle, a little above the poster's centre.
-fn play_button(image: &mut wordcraft_render::Rendered) {
+fn play_button(image: &mut turaword_render::Rendered) {
     let (w, h) = (image.width as f32, image.height as f32);
     if image.pixels.len() != (image.width as usize) * (image.height as usize) * 4 {
         return;

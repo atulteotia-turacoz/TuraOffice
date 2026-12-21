@@ -1,7 +1,7 @@
 //! Home › Voice › Dictate in the window.
 //!
 //! - Live dictation (macOS and Windows): the microphone is heard on threads of their own
-//!   (`wordcraft_speech::mic`); each utterance, cut at a pause, is transcribed by the built-in recogniser and typed
+//!   (`turaword_speech::mic`); each utterance, cut at a pause, is transcribed by the built-in recogniser and typed
 //!   at the caret with `tools.dictate {"text": …}`, one Undo step each. The status bar and a live region say when
 //!   it is listening and when it stops.
 //! - A recording: a WAV file picked in the Dictate pane is transcribed on a thread of its own, by the built-in
@@ -14,8 +14,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use wordcraft_engine::addins::{self, SPEECH};
-use wordcraft_engine::cmd::dictate::{MAX_WAV, builtin, builtin_language, read_wav, transcribe, transcribe_builtin};
+use turaword_engine::addins::{self, SPEECH};
+use turaword_engine::cmd::dictate::{MAX_WAV, builtin, builtin_language, read_wav, transcribe, transcribe_builtin};
 
 use crate::WordApp;
 use crate::dialogs::addins::Job;
@@ -25,11 +25,11 @@ pub(crate) const MICROPHONE: bool = cfg!(any(target_os = "macos", windows));
 
 /// A model download in progress.
 pub(crate) struct Download {
-    pub(crate) model: &'static wordcraft_speech::ModelInfo,
+    pub(crate) model: &'static turaword_speech::ModelInfo,
     /// Bytes done and in all.
     pub(crate) progress: Arc<Mutex<(u64, u64)>>,
     #[cfg(not(target_arch = "wasm32"))]
-    cancel: wordcraft_speech::store::Cancel,
+    cancel: turaword_speech::store::Cancel,
     job: Job<()>,
 }
 
@@ -67,7 +67,7 @@ pub(crate) struct Dictation {
     /// Utterances sent for transcription and not yet typed.
     pub(crate) pending: usize,
     #[cfg(any(target_os = "macos", windows))]
-    listener: Option<wordcraft_speech::mic::Listener>,
+    listener: Option<turaword_speech::mic::Listener>,
 }
 
 impl Default for Dictation {
@@ -76,7 +76,7 @@ impl Default for Dictation {
             job: Job::default(),
             document: 0,
             language: "editing".into(),
-            model: wordcraft_speech::DEFAULT_MODEL,
+            model: turaword_speech::DEFAULT_MODEL,
             download: None,
             message: None,
             pane: false,
@@ -127,17 +127,17 @@ fn picked_language(app: &WordApp) -> Option<&'static str> {
     match app.dictation.language.as_str() {
         "auto" => None,
         "editing" => builtin_language(&app.session, &json!({})).ok().flatten(),
-        code => wordcraft_speech::whisper_code(code),
+        code => turaword_speech::whisper_code(code),
     }
 }
 
 /// The model's state: `ready`, `missing`, `damaged`, or `unavailable` in the browser.
-pub(crate) fn model_state(model: &wordcraft_speech::ModelInfo) -> (&'static str, Option<String>) {
+pub(crate) fn model_state(model: &turaword_speech::ModelInfo) -> (&'static str, Option<String>) {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let state = wordcraft_speech::store::state(model);
+        let state = turaword_speech::store::state(model);
         let why = match &state {
-            wordcraft_speech::store::State::Damaged(why) => Some(why.clone()),
+            turaword_speech::store::State::Damaged(why) => Some(why.clone()),
             _ => None,
         };
         (state.code(), why)
@@ -181,7 +181,7 @@ pub(crate) fn start(app: &mut WordApp, bytes: &[u8]) -> Result<Value, String> {
         let host = addins::host().ok_or_else(|| tl!("Download the speech model first, or install a speech add-in.").to_string())?;
         let addin =
             addins::pick(host.as_ref(), SPEECH, None).map_err(|_| tl!("Download the speech model first, or install a speech add-in.").to_string())?;
-        let language = wordcraft_engine::cmd::dictate::language(&app.session, &json!({})).map_err(|e| e.to_string())?;
+        let language = turaword_engine::cmd::dictate::language(&app.session, &json!({})).map_err(|e| e.to_string())?;
         let name = addin.name.clone();
         let job = Job::start(&ctx, move || transcribe(host.as_ref(), &addin, &wav, &language));
         app.dictation.job = job;
@@ -202,18 +202,18 @@ pub(crate) fn start(app: &mut WordApp, bytes: &[u8]) -> Result<Value, String> {
 
 /// Starts downloading the picked model (the person has agreed to it).
 fn download(app: &mut WordApp) -> Result<Value, String> {
-    let model = wordcraft_speech::model(app.dictation.model).ok_or("no such speech model")?;
+    let model = turaword_speech::model(app.dictation.model).ok_or("no such speech model")?;
     if app.dictation.download.is_some() {
         return Err(tl!("The speech model is already being downloaded.").to_string());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let progress = Arc::new(Mutex::new((0u64, model.download_size())));
-        let cancel = wordcraft_speech::store::Cancel::new();
+        let cancel = turaword_speech::store::Cancel::new();
         let ctx = app.ctx.clone().unwrap_or_default();
         let (to, stop, wake) = (progress.clone(), cancel.clone(), ctx.clone());
         let job = Job::start(&ctx, move || {
-            wordcraft_speech::store::download(model, &stop, &mut |done, total| {
+            turaword_speech::store::download(model, &stop, &mut |done, total| {
                 *to.lock().unwrap_or_else(PoisonError::into_inner) = (done, total);
                 wake.request_repaint();
             })
@@ -223,14 +223,14 @@ fn download(app: &mut WordApp) -> Result<Value, String> {
         app.dictation.message = None;
         app.status_long(crate::i18n::fmt(
             tl!("Downloading the speech model ({size})…"),
-            &[("size", &wordcraft_speech::megabytes(model.download_size()))],
+            &[("size", &turaword_speech::megabytes(model.download_size()))],
         ));
         Ok(json!({"downloading": model.id}))
     }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = model;
-        Err(wordcraft_speech::unavailable())
+        Err(turaword_speech::unavailable())
     }
 }
 
@@ -248,8 +248,8 @@ fn listen(app: &mut WordApp) -> Result<Value, String> {
         };
         let language = picked_language(app).map(str::to_string);
         let ctx = app.ctx.clone().unwrap_or_default();
-        let wake: wordcraft_speech::mic::Wake = Arc::new(move || ctx.request_repaint());
-        match wordcraft_speech::mic::listen(r, language, wake) {
+        let wake: turaword_speech::mic::Wake = Arc::new(move || ctx.request_repaint());
+        match turaword_speech::mic::listen(r, language, wake) {
             Ok(l) => {
                 app.dictation.listener = Some(l);
                 app.dictation.document = app.session.document_id();
@@ -347,17 +347,17 @@ pub(crate) fn command(app: &mut WordApp, p: &Value) -> Result<Value, String> {
         }
         "language" => {
             let l = p.get("language").and_then(Value::as_str).unwrap_or("editing");
-            if !matches!(l, "editing" | "auto") && wordcraft_speech::whisper_code(l).is_none() {
+            if !matches!(l, "editing" | "auto") && turaword_speech::whisper_code(l).is_none() {
                 return Err(format!(
                     "`language`: editing, auto or one of {}",
-                    wordcraft_speech::LANGUAGES.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(", ")
+                    turaword_speech::LANGUAGES.iter().map(|(c, _)| *c).collect::<Vec<_>>().join(", ")
                 ));
             }
             app.dictation.language = l.to_string();
             Ok(status(app))
         }
         "model" => {
-            let m = p.get("model").and_then(Value::as_str).and_then(wordcraft_speech::model).ok_or("`model`: base, tiny or small")?;
+            let m = p.get("model").and_then(Value::as_str).and_then(turaword_speech::model).ok_or("`model`: base, tiny or small")?;
             app.dictation.model = m.id;
             Ok(status(app))
         }
@@ -371,7 +371,7 @@ fn status(app: &WordApp) -> Value {
     json!({
         "listening": d.listening(), "finishing": d.finishing(), "hearing": d.hearing, "pending": d.pending,
         "microphone": MICROPHONE, "language": d.language, "model": d.model, "pane": d.pane, "lastPhrase": d.last,
-        "modelState": wordcraft_speech::model(d.model).map(|m| model_state(m).0),
+        "modelState": turaword_speech::model(d.model).map(|m| model_state(m).0),
         "downloading": d.download.as_ref().map(|x| x.fraction()), "message": d.message, "transcribing": d.running(),
     })
 }
@@ -414,7 +414,7 @@ fn say(app: &mut WordApp, text: String) {
 
 #[cfg(any(target_os = "macos", windows))]
 fn poll_listener(app: &mut WordApp) {
-    use wordcraft_speech::mic::Event;
+    use turaword_speech::mic::Event;
     let Some(events) = app.dictation.listener.as_ref().map(|l| l.events()) else { return };
     for event in events {
         match event {
@@ -468,23 +468,23 @@ mod tests {
     /// A finished transcript goes in at the caret as typing, once.
     #[test]
     fn a_finished_transcript_is_typed_into_its_document() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
-        let before = app.session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
+        let before = app.session.doc.plain_text(turaword_doc::StoryRef::Body);
         app.dictation.job = Job::done(Ok("dictated words".into()));
         app.dictation.document = app.session.document_id();
         poll(&mut app);
-        let after = app.session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+        let after = app.session.doc.plain_text(turaword_doc::StoryRef::Body);
         assert!(after.contains("dictated words") && after != before, "{after:?}");
         poll(&mut app);
-        assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), after, "it goes in only once");
+        assert_eq!(app.session.doc.plain_text(turaword_doc::StoryRef::Body), after, "it goes in only once");
     }
 
     /// Without the model, listening says to download it instead of pretending to listen; the language picker takes
     /// only languages the recogniser knows.
     #[test]
     fn listening_without_the_model_says_what_is_missing() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
-        wordcraft_engine::cmd::dictate::with_recognizer(None, || {
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
+        turaword_engine::cmd::dictate::with_recognizer(None, || {
             assert!(command(&mut app, &json!({"action": "listen"})).is_err());
             assert!(!app.dictation.listening());
             assert!(app.dictation.message.is_some(), "the pane says why");
@@ -496,9 +496,9 @@ mod tests {
 
     /// A listener fed by the test instead of a microphone, and the sender that feeds it.
     #[cfg(any(target_os = "macos", windows))]
-    fn scripted(app: &mut WordApp) -> std::sync::mpsc::Sender<wordcraft_speech::mic::Event> {
+    fn scripted(app: &mut WordApp) -> std::sync::mpsc::Sender<turaword_speech::mic::Event> {
         let (tx, rx) = std::sync::mpsc::channel();
-        app.dictation.listener = Some(wordcraft_speech::mic::Listener::scripted(rx));
+        app.dictation.listener = Some(turaword_speech::mic::Listener::scripted(rx));
         app.dictation.document = app.session.document_id();
         tx
     }
@@ -507,16 +507,16 @@ mod tests {
     #[test]
     #[cfg(any(target_os = "macos", windows))]
     fn words_heard_with_the_pane_open_go_into_the_document() {
-        use wordcraft_speech::mic::Event;
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        use turaword_speech::mic::Event;
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         command(&mut app, &json!({"action": "open"})).unwrap();
         let tx = scripted(&mut app);
         assert!(app.dictation.listening());
-        let heard = wordcraft_speech::Transcript { text: "spoken words".into(), language: "en".into(), seconds: 1.0 };
+        let heard = turaword_speech::Transcript { text: "spoken words".into(), language: "en".into(), seconds: 1.0 };
         tx.send(Event::Transcribing).unwrap();
         tx.send(Event::Text(heard)).unwrap();
         poll(&mut app);
-        assert!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("spoken words"));
+        assert!(app.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("spoken words"));
         assert!(app.dictation.pane && app.dictation.listening(), "the pane stays open and listening");
         assert_eq!(status(&app)["lastPhrase"], "spoken words");
         assert_eq!(app.dictation.pending, 0);
@@ -528,7 +528,7 @@ mod tests {
     fn closing_the_dictate_pane_stops_listening() {
         use crate::panes::Pane;
         use craft::ui::patterns::dock::PaneRequest;
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         command(&mut app, &json!({"action": "open"})).unwrap();
         let _tx = scripted(&mut app);
         assert!(crate::panes::open(&app).contains(&Pane::Dictate));

@@ -206,7 +206,7 @@ fn focus_hides_the_chrome_drops_the_ribbon_and_esc_leaves() {
     assert!(h.state().canvas.focused(&h.ctx), "a click on the dropped ribbon gives the page the keyboard");
     h.event(egui::Event::Text("x".into()));
     h.run_steps(2);
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Hellox"), "typing after it reaches the page");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Hellox"), "typing after it reaches the page");
     assert!(h.state().ribbon_dropped, "typing leaves the dropped ribbon down");
     let page = crate::canvas::page_to_screen(h.state_mut(), 0, 300.0, 600.0).unwrap();
     h.event(egui::Event::PointerMoved(page));
@@ -330,7 +330,7 @@ fn start_screen_shows_file_home_and_esc_leaves_no_document() {
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     let a = h.state_mut();
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "");
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).trim(), "");
     assert!(!a.session.dirty && !a.has_document());
     assert!(a.close_requested(), "closing asks nothing");
     assert!(a.dialog_host.open_dialogs().is_empty());
@@ -361,7 +361,7 @@ fn blank_document_opens_a_document_from_the_start_screen() {
     assert_ne!(a.session.document_id(), first);
     assert!(enabled(&ctx, "format.bold"));
     a.run("text.insert", json!({"text": "Hello"})).unwrap();
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "Hello");
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).trim(), "Hello");
     let title = a.window_title();
     assert!(title.starts_with(&a.title_stem()), "{title}");
 }
@@ -404,7 +404,7 @@ fn empty_window_offers_ways_to_make_or_open_a_document() {
     // Typed through the harness, as a user types, so the text only lands if the page has focus.
     h.event(egui::Event::Text("Hello".into()));
     h.run_steps(2);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "Hello");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).trim(), "Hello");
 }
 
 /// #1129: a template or a file opened from the Start screen (or handed over later) is the
@@ -833,7 +833,7 @@ fn alt_q_opens_search_and_typing_goes_there() {
     h.event(egui::Event::Text("bold".into()));
     h.step();
     assert_eq!(search_text(&h).as_deref(), Some("bold"), "typing goes into the search box");
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Kilns");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Kilns");
     h.key_press(egui::Key::Escape);
     h.step();
     h.step();

@@ -33,7 +33,7 @@ fn a_word_broken_by_letters_ends_without_its_kerning_pair() {
 /// the two glyphs, half in the first one's advance and half in the second one's advance and offset.
 fn legacy_kern_family(family: &'static str, left: char, right: char, units: i16) -> &'static str {
     assert_eq!(family.len(), "Inter".len());
-    let inter = wordcraft_fonts::word::resolve("Inter", false, false).face;
+    let inter = turaword_fonts::word::resolve("Inter", false, false).face;
     let (a, v) = (inter.glyph_for(left) as u16, inter.glyph_for(right) as u16);
     let src = inter.data().to_vec();
     let u16_at = |d: &[u8], o: usize| u16::from_be_bytes([d[o], d[o + 1]]) as usize;
@@ -83,7 +83,7 @@ fn legacy_kern_family(family: &'static str, left: char, right: char, units: i16)
             }
         }
     }
-    wordcraft_fonts::FontDb::global().add_font(data);
+    turaword_fonts::FontDb::global().add_font(data);
     family
 }
 
@@ -294,7 +294,7 @@ fn a_justified_line_adjusts_spaces_without_the_line_end_pair() {
         let family = legacy_kern_family(family, 'A', 'V', units);
         let doc = |indent_right: f32| {
             let mut d = Document::from_text(j_text);
-            d.settings.compat_mode = wordcraft_doc::COMPAT_MODE_CURRENT;
+            d.settings.compat_mode = turaword_doc::COMPAT_MODE_CURRENT;
             let st = Arc::make_mut(&mut d.styles);
             st.default_chr.kern = Some(1.0);
             st.default_chr.font = Some(family.into());

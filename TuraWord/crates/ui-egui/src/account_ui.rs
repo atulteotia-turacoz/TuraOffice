@@ -1,10 +1,10 @@
-//! The window's side of the account (`wordcraft_engine::account`): account requests run on a
+//! The window's side of the account (`turaword_engine::account`): account requests run on a
 //! thread that repaints the window, the saved sign-in is tried once, the user name follows the
 //! account, and a sign-in or sign-out that happened away from the focus is announced.
 
 use std::sync::Arc;
 
-use wordcraft_engine::account;
+use turaword_engine::account;
 
 use crate::WordApp;
 

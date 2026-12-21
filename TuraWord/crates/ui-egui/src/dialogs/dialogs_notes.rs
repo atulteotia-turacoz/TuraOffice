@@ -223,7 +223,7 @@ impl WordForm for NoteForm {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     use super::NoteForm;
     use crate::dialogs::host::FormHost;
@@ -233,7 +233,7 @@ mod tests {
     /// caret's section. Scripts get the options, never the dialog.
     #[test]
     fn footnote_and_endnote_opens_from_the_launcher_and_applies() {
-        let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+        let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
         assert_eq!(a.run("references.noteOptions", json!({})).unwrap(), json!({"pending": "noteOptions"}));
         let host = a.dialog_host.get_mut::<FormHost<NoteForm>>().expect("dialog");
         let form = host.form_mut();
@@ -245,7 +245,7 @@ mod tests {
         crate::dialogs::host::close_all(&mut a, &egui::Context::default());
         a.run("references.noteOptions", params).unwrap();
         let o = a.session.doc.note_options(&a.session.doc.last_section, false);
-        assert_eq!(o.pos, wordcraft_doc::section::NotePos::BeneathText);
+        assert_eq!(o.pos, turaword_doc::section::NotePos::BeneathText);
         assert!(a.session.doc.settings.footnote_pr.is_empty(), "this section only");
         let got = a.execute("references.noteOptions", json!({})).unwrap();
         assert_eq!(got["footnote"]["numRestart"], "eachPage");

@@ -4,7 +4,7 @@
 
 use std::io::Write;
 
-use wordcraft_doc::{InlineObject, StoryRef};
+use turaword_doc::{InlineObject, StoryRef};
 
 fn zip(entries: &[(&str, &str)]) -> Vec<u8> {
     let mut zw = craft_zip::Writer::new();
@@ -31,16 +31,16 @@ fn field(instr: &str, cached: &str, locked: bool) -> String {
     )
 }
 
-fn open_body(body: &str) -> wordcraft_doc::Document {
+fn open_body(body: &str) -> turaword_doc::Document {
     let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
     let doc = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>{body}</w:body></w:document>"#
     );
-    wordcraft_engine::io::open_bytes("d.docx", &zip(&[("_rels/.rels", rels), ("word/document.xml", &doc)])).expect("opens")
+    turaword_engine::io::open_bytes("d.docx", &zip(&[("_rels/.rels", rels), ("word/document.xml", &doc)])).expect("opens")
 }
 
 /// Every field of the body, as (code, result).
-fn fields(d: &wordcraft_doc::Document) -> Vec<(String, String)> {
+fn fields(d: &turaword_doc::Document) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for path in d.para_paths(StoryRef::Body) {
         let Some(p) = d.para(StoryRef::Body, &path) else { continue };
@@ -64,8 +64,8 @@ fn unlocked_date_and_time_fields_are_refreshed_on_open() {
     let got = fields(&d);
     assert_eq!(got.len(), 2);
     // Compared against the same clock the refresh used, so the test does not age.
-    assert_eq!(got[0].1, wordcraft_engine::cmd::insert::format_date("yyyy-MM-dd"), "DATE is today");
-    assert_eq!(got[1].1, wordcraft_engine::cmd::insert::format_date("dddd, d MMMM yyyy"), "TIME is today");
+    assert_eq!(got[0].1, turaword_engine::cmd::insert::format_date("yyyy-MM-dd"), "DATE is today");
+    assert_eq!(got[1].1, turaword_engine::cmd::insert::format_date("dddd, d MMMM yyyy"), "TIME is today");
     assert_ne!(got[0].1, "2020-01-01", "not the stored result");
     // The code itself is untouched, so a save writes the field back as it was.
     assert_eq!(got[0].0, r#"DATE \@ "yyyy-MM-dd""#);
@@ -75,8 +75,8 @@ fn unlocked_date_and_time_fields_are_refreshed_on_open() {
 fn a_date_field_with_no_picture_uses_words_default() {
     let d = open_body(&format!("<w:p>{}</w:p><w:p>{}</w:p>", field("DATE", "2020-01-01", false), field("TIME", "00:00", false)));
     let got = fields(&d);
-    assert_eq!(got[0].1, wordcraft_engine::cmd::insert::format_date("M/d/yyyy"));
-    assert_eq!(got[1].1, wordcraft_engine::cmd::insert::format_date("h:mm am/pm"));
+    assert_eq!(got[0].1, turaword_engine::cmd::insert::format_date("M/d/yyyy"));
+    assert_eq!(got[1].1, turaword_engine::cmd::insert::format_date("h:mm am/pm"));
 }
 
 #[test]
@@ -111,12 +111,12 @@ fn a_date_field_in_a_header_is_refreshed_too() {
         field(r#"DATE \@ "yyyy-MM-dd""#, "2020-01-01", false)
     );
     let doc = r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rH1"/></w:sectPr></w:body></w:document>"#;
-    let d = wordcraft_engine::io::open_bytes(
+    let d = turaword_engine::io::open_bytes(
         "d.docx",
         &zip(&[("_rels/.rels", rels), ("word/document.xml", doc), ("word/_rels/document.xml.rels", drels), ("word/header1.xml", &header)]),
     )
     .expect("opens");
-    let today = wordcraft_engine::cmd::insert::format_date("yyyy-MM-dd");
+    let today = turaword_engine::cmd::insert::format_date("yyyy-MM-dd");
     let found: Vec<String> = d
         .parts
         .values()
@@ -131,7 +131,7 @@ fn a_date_field_in_a_header_is_refreshed_too() {
 
 /// A document whose `docDefaults` set `lang`, so a field run that names no language inherits it,
 /// as a German Word document does.
-fn open_body_in_lang(lang: &str, body: &str) -> wordcraft_doc::Document {
+fn open_body_in_lang(lang: &str, body: &str) -> turaword_doc::Document {
     let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
     let doc_rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
     let styles = format!(
@@ -140,7 +140,7 @@ fn open_body_in_lang(lang: &str, body: &str) -> wordcraft_doc::Document {
     let doc = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
     );
-    wordcraft_engine::io::open_bytes(
+    turaword_engine::io::open_bytes(
         "d.docx",
         &zip(&[("_rels/.rels", rels), ("word/document.xml", &doc), ("word/_rels/document.xml.rels", doc_rels), ("word/styles.xml", &styles)]),
     )
@@ -162,24 +162,24 @@ fn german_date_fields_inherit_the_document_default_language() {
                 field("DATE", "1/1/2020", false)
             ),
         );
-        let expected = wordcraft_engine::cmd::insert::format_date_in(PICTURE, Some(lang));
+        let expected = turaword_engine::cmd::insert::format_date_in(PICTURE, Some(lang));
         let got = fields(&d);
         assert_eq!(got.len(), 2, "{lang}");
         assert_eq!(got[0].1, expected, "{lang}: weekday and month names come from docDefaults");
-        assert_ne!(got[0].1, wordcraft_engine::cmd::insert::format_date_in(PICTURE, None), "{lang}: not the English names");
+        assert_ne!(got[0].1, turaword_engine::cmd::insert::format_date_in(PICTURE, None), "{lang}: not the English names");
         assert_eq!(
             got[1].1,
-            wordcraft_engine::cmd::insert::format_date_in("dd.MM.yyyy", Some(lang)),
+            turaword_engine::cmd::insert::format_date_in("dd.MM.yyyy", Some(lang)),
             "{lang}: a DATE field without a picture uses the German default"
         );
         // Saving and reopening keeps the inherited language, and an explicit refresh does not
         // fall back to English.
-        let written = wordcraft_docx::write(&d).unwrap();
-        let mut reopened = wordcraft_engine::io::open_bytes("reopened.docx", &written).unwrap();
-        wordcraft_engine::cmd::references::refresh_date_fields(&mut reopened);
+        let written = turaword_docx::write(&d).unwrap();
+        let mut reopened = turaword_engine::io::open_bytes("reopened.docx", &written).unwrap();
+        turaword_engine::cmd::references::refresh_date_fields(&mut reopened);
         let got = fields(&reopened);
         assert_eq!(got[0].1, expected, "{lang}: after round-trip");
-        assert_eq!(got[1].1, wordcraft_engine::cmd::insert::format_date_in("dd.MM.yyyy", Some(lang)), "{lang}: after round-trip");
+        assert_eq!(got[1].1, turaword_engine::cmd::insert::format_date_in("dd.MM.yyyy", Some(lang)), "{lang}: after round-trip");
     }
 }
 
@@ -192,7 +192,7 @@ fn a_german_time_field_uses_german_names() {
         open_body_in_lang("de-DE", &format!("<w:p>{}</w:p>", field(&format!(r#"TIME \@ "{PICTURE}""#), "Wednesday, 1 January 2020 um 00:00", false)));
     let got = fields(&d);
     assert_eq!(got[0].0, format!(r#"TIME \@ "{PICTURE}""#));
-    assert_eq!(got[0].1, wordcraft_engine::cmd::insert::format_date_in(PICTURE, Some("de-DE")));
+    assert_eq!(got[0].1, turaword_engine::cmd::insert::format_date_in(PICTURE, Some("de-DE")));
 }
 
 /// A minimal Word 97-2003 file whose only paragraph holds a `DATE` field cached as " 2001":
@@ -243,11 +243,11 @@ fn binary_doc_with_stale_date() -> Vec<u8> {
 fn binary_doc_opened_by_extension_refreshes_date_fields() {
     let bytes = binary_doc_with_stale_date();
     // The same bytes under a `.docx` name are read by content, which refreshes the field.
-    let expected = fields(&wordcraft_engine::io::open_bytes("d.docx", &bytes).expect("opens by content"));
+    let expected = fields(&turaword_engine::io::open_bytes("d.docx", &bytes).expect("opens by content"));
     assert_eq!(expected.len(), 1);
     assert!(!expected[0].1.contains("2001"), "reference should be refreshed: {expected:?}");
     for name in ["d.doc", "d.dot"] {
-        let got = fields(&wordcraft_engine::io::open_bytes(name, &bytes).expect("opens"));
+        let got = fields(&turaword_engine::io::open_bytes(name, &bytes).expect("opens"));
         assert_eq!(got, expected, "{name}: DATE field stale after opening");
     }
 }
@@ -267,9 +267,9 @@ fn a_word_time_field_inherits_pt_br_from_document_defaults() {
         field(CODE, "22 de setembro de 2026", false)
     );
     let source = zip(&[("_rels/.rels", rels), ("word/document.xml", &doc), ("word/_rels/document.xml.rels", doc_rels), ("word/styles.xml", styles)]);
-    let original = wordcraft_engine::io::open_bytes("pt-br-word.docx", &source).unwrap();
-    let expected = wordcraft_engine::cmd::insert::format_date_in(PICTURE, Some("pt-BR"));
-    let assert_correct = |document: &wordcraft_doc::Document| {
+    let original = turaword_engine::io::open_bytes("pt-br-word.docx", &source).unwrap();
+    let expected = turaword_engine::cmd::insert::format_date_in(PICTURE, Some("pt-BR"));
+    let assert_correct = |document: &turaword_doc::Document| {
         let got = fields(document);
         assert_eq!(got.len(), 2, "both original fields survive");
         for (code, result) in got {
@@ -280,7 +280,7 @@ fn a_word_time_field_inherits_pt_br_from_document_defaults() {
         }
     };
     assert_correct(&original);
-    let written = wordcraft_docx::write(&original).unwrap();
-    let reopened = wordcraft_engine::io::open_bytes("reopened.docx", &written).unwrap();
+    let written = turaword_docx::write(&original).unwrap();
+    let reopened = turaword_engine::io::open_bytes("reopened.docx", &written).unwrap();
     assert_correct(&reopened);
 }

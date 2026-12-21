@@ -1,4 +1,4 @@
-# Evidence record — wordcraft-validate
+# Evidence record — turaword-validate
 
 One row per (fixture × consumer). An `observed` evidence grade in the checker
 traces to a row here. New consumers add rows; a result for one consumer is

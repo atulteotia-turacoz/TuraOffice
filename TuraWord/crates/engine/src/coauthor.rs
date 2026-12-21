@@ -2,8 +2,8 @@
 //! document at once through a sync server. See `docs/coauthoring-server.md`.
 //!
 //! The engine holds no network code. It knows only the [`Connector`] and [`Link`] traits: an op
-//! sink ([`Link::send`]) and an op source ([`Link::poll`]). The desktop app and `wordcraft-cli`
-//! install the native connector from the `wordcraft-coauthor` crate, which speaks the WebSocket
+//! sink ([`Link::send`]) and an op source ([`Link::poll`]). The desktop app and `turaword-cli`
+//! install the native connector from the `turaword-coauthor` crate, which speaks the WebSocket
 //! protocol. Without a connector (the web build, tests that don't set one) the co-authoring
 //! commands say co-authoring isn't available.
 //!
@@ -22,7 +22,7 @@ use serde_json::Value;
 pub(crate) mod diff;
 pub(crate) mod sync;
 
-/// One paragraph-level operation, by stable block id. `block` is a [`wordcraft_doc::Block`] as
+/// One paragraph-level operation, by stable block id. `block` is a [`turaword_doc::Block`] as
 /// JSON: a paragraph with its text, runs and formatting, or a whole table.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -214,7 +214,7 @@ pub enum Incoming {
     },
 }
 
-/// One connection to a sync server. The native one is `wordcraft_coauthor::client`.
+/// One connection to a sync server. The native one is `turaword_coauthor::client`.
 pub trait Link: Send {
     /// This client's id ([`JoinRequest::client`]), unique among the room's clients.
     fn client(&self) -> String;
@@ -227,7 +227,7 @@ pub trait Link: Send {
     fn close(&mut self);
 }
 
-/// Opens connections. The native one is `wordcraft_coauthor::Connector`.
+/// Opens connections. The native one is `turaword_coauthor::Connector`.
 pub trait Connector: Send + Sync {
     /// Starts connecting to `url` (`wss://…`, or `ws://` to this computer). It returns at once:
     /// [`Incoming::Connected`] or [`Incoming::Disconnected`] follows.

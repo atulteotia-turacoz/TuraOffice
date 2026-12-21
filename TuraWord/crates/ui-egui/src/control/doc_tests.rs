@@ -1,7 +1,7 @@
 //! The control channel's `doc`: methods addressed to an open document that isn't the active one.
 
 use serde_json::{Value, json};
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
 use craft::automation::control::{ControlRequest, Reply};
 
@@ -9,7 +9,7 @@ use super::handle;
 use crate::{Services, WordApp};
 
 fn app() -> WordApp {
-    WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default())
+    WordApp::new(Session::new(turaword_doc::Document::new()), Services::default())
 }
 
 /// Send one request the way the control channel does and return the reply.
@@ -27,7 +27,7 @@ fn exec(a: &mut WordApp, command: &str, params: Value) -> Value {
 }
 
 fn body(a: &WordApp) -> String {
-    a.session.doc.plain_text(wordcraft_doc::StoryRef::Body)
+    a.session.doc.plain_text(turaword_doc::StoryRef::Body)
 }
 
 /// Two documents, the first typed in and parked behind the second: (first, second).

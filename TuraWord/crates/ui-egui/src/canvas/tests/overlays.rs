@@ -9,7 +9,7 @@ use crate::table_resize::tests::{H, steps};
 #[test]
 fn ctrl_drag_copies_an_object() {
     use egui::{Event, Modifiers, PointerButton};
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     a.run("text.insert", json!({"text": "Some text"})).unwrap();
     a.run("view.commentsPane", json!({"value": false})).unwrap();
     a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
@@ -27,7 +27,7 @@ fn ctrl_drag_copies_an_object() {
     }
     let objects = |h: &mut H| {
         let doc = &h.state().session.doc;
-        doc.para(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).map_or(0, |p| p.objects.len())
+        doc.para(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(0)).map_or(0, |p| p.objects.len())
     };
     let xs = |h: &mut H| {
         let mut v: Vec<i32> = Vec::new();
@@ -70,8 +70,8 @@ fn ctrl_drag_copies_an_object() {
 /// strip and grip keep their screen size at every zoom.
 #[test]
 fn the_equation_frame_holds_the_equation_and_its_strip() {
-    let math = wordcraft_layout::math::MathLayout { width: 40.0, ascent: 10.0, descent: 5.0, ..Default::default() };
-    let bx = wordcraft_layout::hit::EquationBox { page: 0, x: 100.0, base: 90.0, top: 76.0, bottom: 98.0, math: std::sync::Arc::new(math) };
+    let math = turaword_layout::math::MathLayout { width: 40.0, ascent: 10.0, descent: 5.0, ..Default::default() };
+    let bx = turaword_layout::hit::EquationBox { page: 0, x: 100.0, base: 90.0, top: 76.0, bottom: 98.0, math: std::sync::Arc::new(math) };
     let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(600.0, 800.0));
     let mut strips = Vec::new();
     for scale in [1.0f32, 2.5] {
@@ -113,15 +113,15 @@ fn behind_picture_dragged_over_text_without_being_selected_first() {
 
 fn drag_floating_picture(wrap: &str, header: bool, preselect: bool) {
     use egui::{Event, PointerButton};
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     if header {
         a.run("insert.editHeader", json!({})).unwrap();
     }
     a.run("text.insert", json!({"text": "The picture overlaps this line of text."})).unwrap();
     let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 30, 30, 255]));
-    let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap();
-    a.run("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png), "width": 160})).unwrap();
-    let pos = wordcraft_engine::cmd::objects::selected(&a.session).unwrap().0;
+    let png = turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap();
+    a.run("insert.picture", json!({"data": turaword_engine::cmd::insert::base64_encode(&png), "width": 160})).unwrap();
+    let pos = turaword_engine::cmd::objects::selected(&a.session).unwrap().0;
     a.run("arrange.bounds", json!({"x": 120, "y": 80})).unwrap();
     a.run("arrange.wrap", json!({"wrap": wrap})).unwrap();
     let before = a.session.layout().object(&pos, 0).unwrap().rect;
@@ -152,10 +152,10 @@ fn drag_floating_picture(wrap: &str, header: bool, preselect: bool) {
         }
         // In the header the picture lies over the body area, clear of the header's own text, so a
         // click on it selects it (Word); in the body a click still reaches the text behind it.
-        let picked = wordcraft_engine::cmd::objects::object_selection(&h.state().session).is_some();
+        let picked = turaword_engine::cmd::objects::object_selection(&h.state().session).is_some();
         assert_eq!(picked, header, "a click selects the header's picture, but only edits the body's text");
         if preselect {
-            let end = Pos { off: pos.off + wordcraft_doc::para::OBJ.len_utf8(), ..pos.clone() };
+            let end = Pos { off: pos.off + turaword_doc::para::OBJ.len_utf8(), ..pos.clone() };
             h.state_mut().run("select.range", json!({"anchor": pos, "focus": end})).unwrap();
         }
         for _ in 0..40 {
@@ -174,7 +174,7 @@ fn drag_floating_picture(wrap: &str, header: bool, preselect: bool) {
     for _ in 0..3 {
         h.app_frame();
     }
-    let picked = wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p);
+    let picked = turaword_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p);
     let moved = picked.and_then(|p| h.state_mut().session.layout().object(&p, 0)).map(|o| o.rect);
     assert!(moved.is_some_and(|after| (after.x - before.x).abs() > 1.0 || (after.y - before.y).abs() > 1.0), "{wrap}: {before:?} -> {moved:?}");
 }
@@ -185,7 +185,7 @@ const HALF_CM: f32 = 72.0 * 0.5 / 2.54;
 #[test]
 fn table_gridlines_include_header_and_footer_tables() {
     let cell = |y: f32, covered: bool, story: StoryRef| Placed::Cell {
-        rect: wordcraft_geom::Rect::new(0.0, y, 10.0, 10.0),
+        rect: turaword_geom::Rect::new(0.0, y, 10.0, 10.0),
         covered,
         table: Default::default(),
         row: 0,
@@ -213,9 +213,9 @@ fn table_gridlines_include_header_and_footer_tables() {
 /// border they tinted every bordered table blue.
 #[test]
 fn table_gridlines_skip_edges_a_border_draws() {
-    use wordcraft_geom::Point;
+    use turaword_geom::Point;
     let cell = Placed::Cell {
-        rect: wordcraft_geom::Rect::new(0.0, 0.0, 10.0, 20.0),
+        rect: turaword_geom::Rect::new(0.0, 0.0, 10.0, 20.0),
         covered: false,
         table: Default::default(),
         row: 0,
@@ -224,8 +224,8 @@ fn table_gridlines_skip_edges_a_border_draws() {
         clip: false,
     };
     let rule = |x0, y0, x1, y1, border| Placed::Rule { x0, y0, x1, y1, border };
-    let line = wordcraft_doc::props::Border::single(0.5);
-    let none = wordcraft_doc::props::Border::single(0.0);
+    let line = turaword_doc::props::Border::single(0.5);
+    let none = turaword_doc::props::Border::single(0.0);
     let page = Page {
         items: vec![
             // Top border over the whole edge (run on past the corners, as layout draws it).
@@ -264,7 +264,7 @@ fn table_gridlines_skip_edges_a_border_draws() {
 /// borders removed every edge shows one.
 #[test]
 fn a_bordered_table_shows_no_gridlines() {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     a.run("insert.table", json!({"rows": 2, "cols": 3})).unwrap();
     assert!(a.session.view.table_gridlines, "View Gridlines is on by default");
     let segs = |a: &mut WordApp| gridline_segments(&a.session.layout().pages[0], true, None).len();
@@ -278,12 +278,12 @@ fn a_bordered_table_shows_no_gridlines() {
 #[test]
 fn table_gridlines_of_a_many_row_table_are_fast() {
     const ROWS: usize = 30_000;
-    let line = wordcraft_doc::props::Border::single(0.5);
+    let line = turaword_doc::props::Border::single(0.5);
     let mut items = Vec::new();
     for i in 0..ROWS {
         let y = i as f32 * 10.0;
         items.push(Placed::Cell {
-            rect: wordcraft_geom::Rect::new(0.0, y, 10.0, 10.0),
+            rect: turaword_geom::Rect::new(0.0, y, 10.0, 10.0),
             covered: false,
             table: Default::default(),
             row: i,
@@ -311,15 +311,15 @@ fn table_gridlines_of_a_many_row_table_are_fast() {
 #[test]
 fn drawing_grid_starts_at_the_margins_and_stays_inside_them() {
     // Letter page with 1" margins: the text area is 468 x 648 pt from (72, 72).
-    let body = wordcraft_geom::Rect::new(72.0, 72.0, 468.0, 648.0);
-    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let body = turaword_geom::Rect::new(72.0, 72.0, 468.0, 648.0);
+    let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     app.session.view.gridlines = true;
     let mut page = app.session.layout().pages[0].clone();
     page.body = body;
     // The page hands the framework's `CanvasGrid` its origin, bounds and steps; the grid draws the lines from the
     // origin inside the bounds, one step apart (its own tests).
     for (h, v, want_x, want_y) in
-        [(HALF_CM, HALF_CM, HALF_CM, HALF_CM), (9.0, 18.0, 9.0, 18.0), (0.0, f32::NAN, wordcraft_doc::DEFAULT_GRID, wordcraft_doc::DEFAULT_GRID)]
+        [(HALF_CM, HALF_CM, HALF_CM, HALF_CM), (9.0, 18.0, 9.0, 18.0), (0.0, f32::NAN, turaword_doc::DEFAULT_GRID, turaword_doc::DEFAULT_GRID)]
     {
         app.session.doc.settings.grid_h = h;
         app.session.doc.settings.grid_v = v;
@@ -335,10 +335,10 @@ fn drawing_grid_starts_at_the_margins_and_stays_inside_them() {
 /// by whole steps), only every n-th step shows, and 0 shows none that way.
 #[test]
 fn drawing_grid_follows_its_origin_and_shows_every_nth_line() {
-    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     app.session.view.gridlines = true;
     let mut page = app.session.layout().pages[0].clone();
-    page.body = wordcraft_geom::Rect::new(72.0, 72.0, 468.0, 648.0);
+    page.body = turaword_geom::Rect::new(72.0, 72.0, 468.0, 648.0);
     app.session.doc.settings.grid_h = 10.0;
     app.session.doc.settings.grid_v = 10.0;
     let plain = gridlines::page_grid(&app, &page).unwrap();
@@ -357,8 +357,8 @@ fn drawing_grid_follows_its_origin_and_shows_every_nth_line() {
 #[test]
 fn context_menu_crop_item_activates_crop_mode() {
     use egui_kittest::kittest::Queryable;
-    use wordcraft_doc::para::{InlineObject, OBJ};
-    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    use turaword_doc::para::{InlineObject, OBJ};
+    let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     let pic = InlineObject::Image {
         media: "m".into(),
         w: 200.0,
@@ -409,8 +409,8 @@ fn context_menu_crop_item_activates_crop_mode() {
 
 #[test]
 fn crop_is_disabled_when_cursor_is_adjacent_without_selection() {
-    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
-    let pic = wordcraft_doc::para::InlineObject::Image {
+    let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
+    let pic = turaword_doc::para::InlineObject::Image {
         media: "m".into(),
         w: 200.0,
         h: 100.0,
@@ -422,7 +422,7 @@ fn crop_is_disabled_when_cursor_is_adjacent_without_selection() {
     };
     app.session.doc.insert_object(&Pos::body(0, 0), pic, &Default::default()).unwrap();
     // Caret is collapsed right at pos 0 (adjacent to the picture).
-    app.session.sel = wordcraft_engine::Selection::caret(Pos::body(0, 0));
+    app.session.sel = turaword_engine::Selection::caret(Pos::body(0, 0));
     assert!(crate::ribbon::has_picture_selected(&app.session), "adjacent caret sees picture in ribbon");
     // The state `ui.crop` shows is `can_toggle`'s; running it is refused for the same reason.
     assert!(!crate::crop::can_toggle(&app), "ui.crop is disabled when not selected as object");
@@ -482,7 +482,7 @@ fn dragging_a_header_picture_clear_of_header_text_moves_it() {
     steps(&mut h, 3);
     let moved = h.state_mut().session.layout().object(&pos, 0).unwrap().rect;
     assert!(moved.x > rect.x + 10.0 && moved.y > rect.y + 5.0, "the picture moved with the drag: {rect:?} -> {moved:?}");
-    assert_eq!(wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "and stays selected");
+    assert_eq!(turaword_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "and stays selected");
 }
 
 /// A right-click on the header picture repeated on page 2 while editing the header on page 1
@@ -496,7 +496,7 @@ fn right_clicking_a_repeated_header_picture_selects_it_on_its_own_page() {
     assert_eq!(h.state_mut().session.layout().object(&pos, 1).unwrap().page, 1, "the picture is repeated on page 2");
     let at = picture_point(&mut h, 1, rect);
     press(&mut h, at, egui::PointerButton::Secondary);
-    assert_eq!(wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "the right-click selected it");
+    assert_eq!(turaword_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "the right-click selected it");
     assert_eq!(h.state().session.page_hint, 1, "its frame is drawn on the page clicked");
 }
 
@@ -511,7 +511,7 @@ fn left_clicking_a_repeated_header_picture_selects_it_on_its_own_page() {
     assert_eq!(h.state_mut().session.layout().object(&pos, 1).unwrap().page, 1, "the picture is repeated on page 2");
     let at = picture_point(&mut h, 1, rect);
     press(&mut h, at, egui::PointerButton::Primary);
-    assert_eq!(wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "the left-click selected it");
+    assert_eq!(turaword_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p), Some(pos), "the left-click selected it");
     assert_eq!(h.state().session.page_hint, 1, "its frame is drawn on the page clicked");
 }
 
@@ -530,7 +530,7 @@ fn press(h: &mut H, at: egui::Pos2, button: egui::PointerButton) {
 
 /// Near the top-left corner of the picture's `rect` on `page`: on the header text line when the
 /// picture is placed over it.
-fn picture_point(h: &mut H, page: usize, rect: wordcraft_geom::Rect) -> egui::Pos2 {
+fn picture_point(h: &mut H, page: usize, rect: turaword_geom::Rect) -> egui::Pos2 {
     page_to_screen(h.state_mut(), page, rect.x + 10.0, rect.y + 6.0).expect("the page is on screen")
 }
 
@@ -555,8 +555,8 @@ fn edit_story(h: &mut H, footer: bool, page: usize) {
 /// A body-mode window on a document of `pages` pages whose header (or footer) holds text and a
 /// 160pt Behind Text picture at (`x`, `y`) on the page. Returns it, the picture's position and
 /// its first-page rectangle.
-fn header_picture_app(footer: bool, x: f32, y: f32, pages: usize) -> (H, Pos, wordcraft_geom::Rect) {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+fn header_picture_app(footer: bool, x: f32, y: f32, pages: usize) -> (H, Pos, turaword_geom::Rect) {
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     for _ in 1..pages {
         a.run("insert.pageBreak", json!({})).unwrap();
     }
@@ -565,8 +565,8 @@ fn header_picture_app(footer: bool, x: f32, y: f32, pages: usize) -> (H, Pos, wo
     let mut png = Vec::new();
     let img = image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 30, 30, 255]));
     image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    a.run("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png), "width": 160})).unwrap();
-    let pos = wordcraft_engine::cmd::objects::selected(&a.session).unwrap().0;
+    a.run("insert.picture", json!({"data": turaword_engine::cmd::insert::base64_encode(&png), "width": 160})).unwrap();
+    let pos = turaword_engine::cmd::objects::selected(&a.session).unwrap().0;
     a.run("arrange.bounds", json!({"x": x, "y": y})).unwrap();
     a.run("arrange.wrap", json!({"wrap": "behindText"})).unwrap();
     let rect = a.session.layout().object(&pos, 0).unwrap().rect;
@@ -595,7 +595,7 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
         assert!(rect.y >= lo && rect.y < hi, "the picture sits where the case wants it: {rect:?}");
     }
     let at = picture_point(&mut h, 0, rect);
-    let picked = |h: &H| wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p);
+    let picked = |h: &H| turaword_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p);
     press(&mut h, at, egui::PointerButton::Primary);
     assert!(picked(&h).is_none(), "from the body the picture isn't selectable");
     assert_eq!(h.state().session.sel.focus.story, StoryRef::Body);
@@ -607,7 +607,7 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
         assert_eq!(picked(&h), None, "over the text the click edits the text ({x}, {y})");
         assert!(matches!(h.state().session.sel.focus.story, StoryRef::Part(_)), "still in the header or footer");
     }
-    h.state_mut().session.sel = wordcraft_engine::Selection::caret(Pos { off: 0, ..pos.clone() });
+    h.state_mut().session.sel = turaword_engine::Selection::caret(Pos { off: 0, ..pos.clone() });
     press(&mut h, at, egui::PointerButton::Secondary);
     assert_eq!(picked(&h), selects.then(|| pos.clone()), "a right-click picks the picture only where a click does ({x}, {y})");
     h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });

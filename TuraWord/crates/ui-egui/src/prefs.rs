@@ -1,4 +1,4 @@
-//! The saved preferences: [`Prefs`] is the settings type of the `wordcraft` store, and
+//! The saved preferences: [`Prefs`] is the settings type of the `turaword` store, and
 //! [`legacy_ui_json`] and [`import_legacy_window`] read the `ui.json` older builds wrote, once.
 
 // PLAN: Cargo.toml of ui-egui needs craft-settings, craft-keymap, craft-font-manager, craft-platform,
@@ -76,7 +76,7 @@ pub struct Prefs {
     pub nav_pane: bool,
     /// Where the Styles pane sits (#1756). The session owns it while running (see [`crate::WordApp::prefs`]).
     #[serde(deserialize_with = "crate::lenient_styles_pane_dock")]
-    pub styles_pane_dock: wordcraft_engine::StylesPaneDock,
+    pub styles_pane_dock: turaword_engine::StylesPaneDock,
     /// The floating Styles pane's `[x, y, width, height]`, also kept while it is docked.
     #[serde(deserialize_with = "crate::lenient_float_rect", skip_serializing_if = "Option::is_none")]
     pub styles_pane_float: Option<[f32; 4]>,
@@ -92,7 +92,7 @@ pub struct Prefs {
     pub pane_order: Vec<String>,
     /// Headings whose sub-headings the Navigation pane hides (#1997); per session, not saved.
     #[serde(skip)]
-    pub nav_collapsed: std::collections::HashSet<wordcraft_doc::Path>,
+    pub nav_collapsed: std::collections::HashSet<turaword_doc::Path>,
     /// User name (File › Options) for comments and tracked changes. `None` (no saved name) keeps
     /// the default; a saved empty name stays empty (#4368).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -100,7 +100,7 @@ pub struct Prefs {
     /// Interface language: `auto` (follow the system) or a code from [`i18n::LANGUAGES`].
     pub language: String,
     /// Editing preferences; the session owns them while running (see [`crate::WordApp::prefs`]).
-    pub editing: wordcraft_engine::Prefs,
+    pub editing: turaword_engine::Prefs,
     /// Read Aloud speed (1 = normal) and whether it skips citations and bibliographies.
     pub read_aloud_rate: f32,
     pub read_aloud_skip_citations: bool,
@@ -119,7 +119,7 @@ pub struct Prefs {
     pub keyboard: Shortcuts,
     /// Custom ribbon tabs and groups, hidden tabs and the Quick Access Toolbar (Customize Ribbon,
     /// #379); the session owns them while running.
-    pub ribbon: wordcraft_engine::RibbonLayout,
+    pub ribbon: turaword_engine::RibbonLayout,
     /// Caption labels the user added (References › Insert Caption › New Label), kept between
     /// runs like Word keeps them in its Normal template (#402).
     pub caption_labels: Vec<String>,
@@ -127,12 +127,12 @@ pub struct Prefs {
     pub last_caption_label: String,
     /// Draw › Add Pen: the pens added to the pen gallery; the session owns them while running.
     /// Entries that aren't pens are dropped on reading.
-    #[serde(deserialize_with = "wordcraft_engine::cmd::draw::lenient_pens")]
-    pub ink_pens: Vec<wordcraft_engine::cmd::draw::CustomPen>,
+    #[serde(deserialize_with = "turaword_engine::cmd::draw::lenient_pens")]
+    pub ink_pens: Vec<turaword_engine::cmd::draw::CustomPen>,
     /// File › Options › General: initials for comments; empty = the user name's. The session
     /// owns them while running, like `author`.
     pub initials: String,
-    /// The File › Options pane last shown ([`wordcraft_engine::cmd::options::PANES`]).
+    /// The File › Options pane last shown ([`turaword_engine::cmd::options::PANES`]).
     pub options_pane: String,
     /// File › Options › Advanced: how many recent documents File › Home and Open list (0–50).
     pub recent_count: usize,
@@ -198,7 +198,7 @@ impl Default for Prefs {
             legacy_dark: None,
             nav_tab: "headings".into(),
             nav_pane: false,
-            styles_pane_dock: wordcraft_engine::StylesPaneDock::Right,
+            styles_pane_dock: turaword_engine::StylesPaneDock::Right,
             styles_pane_float: None,
             styles_pane_width: None,
             pane_places: Default::default(),
@@ -206,7 +206,7 @@ impl Default for Prefs {
             nav_collapsed: Default::default(),
             author: None,
             language: i18n::AUTO.into(),
-            editing: wordcraft_engine::Prefs::default(),
+            editing: turaword_engine::Prefs::default(),
             read_aloud_rate: 1.0,
             read_aloud_skip_citations: true,
             keytips_enabled: true,
@@ -214,7 +214,7 @@ impl Default for Prefs {
             check_spelling: true,
             caret_animation: true,
             keyboard: Shortcuts::default(),
-            ribbon: wordcraft_engine::RibbonLayout::default(),
+            ribbon: turaword_engine::RibbonLayout::default(),
             caption_labels: Vec::new(),
             last_caption_label: String::new(),
             ink_pens: Vec::new(),
@@ -246,7 +246,7 @@ impl Prefs {
 }
 
 impl Settings for Prefs {
-    const APP_ID: &'static str = "wordcraft";
+    const APP_ID: &'static str = "turaword";
     const SCHEMA_VERSION: u32 = 1;
 
     /// Recent lists merge as most-recently-used lists, user entry lists entry by entry, the
@@ -297,7 +297,7 @@ fn tab_name(v: &toml_edit::Value) -> Option<String> {
 }
 
 /// [`legacy_ui_json`] over the one `ui.json` slot craft-libs' legacy import hands the parse
-/// (desktop `ui.json`, web `wordcraft.ui`).
+/// (desktop `ui.json`, web `turaword.ui`).
 pub fn legacy_ui_json_slots(slots: &[Result<Option<&[u8]>, &std::io::Error>]) -> Result<(Prefs, Vec<SectionError>), String> {
     match slots.first() {
         Some(Ok(Some(bytes))) => legacy_ui_json(bytes),
@@ -349,8 +349,8 @@ fn legacy_keyboard(saved: &Value) -> Option<Shortcuts> {
         return None;
     }
     if saved.get("assigned").is_some() || saved.get("removed").is_some() {
-        let reg = wordcraft_engine::cmd::registry();
-        return Some(Shortcuts(wordcraft_engine::keymap::overrides_from_legacy(&reg, saved)));
+        let reg = turaword_engine::cmd::registry();
+        return Some(Shortcuts(turaword_engine::keymap::overrides_from_legacy(&reg, saved)));
     }
     serde_json::from_value(saved.clone()).ok()
 }

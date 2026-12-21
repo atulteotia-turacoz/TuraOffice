@@ -84,18 +84,18 @@ impl SignInForm {
 
     /// Checks the fields as the server will, so a slip is shown before anything is sent.
     fn local_error(&self) -> Option<String> {
-        let check = |r: Result<(), wordcraft_account::Error>| r.err().map(|e| tl!(&e.to_string()).to_string());
-        if let Some(e) = check(wordcraft_account::check_email(&self.email)) {
+        let check = |r: Result<(), turaword_account::Error>| r.err().map(|e| tl!(&e.to_string()).to_string());
+        if let Some(e) = check(turaword_account::check_email(&self.email)) {
             return Some(e);
         }
         if self.password.is_empty() {
             return Some(tl!("Enter your password.").to_string());
         }
         if self.create {
-            if let Some(e) = check(wordcraft_account::check_display_name(&self.display_name)) {
+            if let Some(e) = check(turaword_account::check_display_name(&self.display_name)) {
                 return Some(e);
             }
-            if let Some(e) = check(wordcraft_account::check_new_password(&self.password)) {
+            if let Some(e) = check(turaword_account::check_new_password(&self.password)) {
                 return Some(e);
             }
             if self.password != self.confirm {
@@ -240,7 +240,7 @@ impl WordForm for SignInForm {
     }
 
     fn prepare(&mut self, app: &WordApp) {
-        let server = match wordcraft_engine::account::server(&app.session) {
+        let server = match turaword_engine::account::server(&app.session) {
             Ok(s) => s,
             Err(e) => {
                 // A bad address in File › Options: nothing can be sent.
@@ -250,7 +250,7 @@ impl WordForm for SignInForm {
                 return;
             }
         };
-        let st = wordcraft_engine::account::status(&server);
+        let st = turaword_engine::account::status(&server);
         self.server = server;
         self.busy = !st["busy"].is_null();
         if let Some(m) = st["signup"].as_str() {

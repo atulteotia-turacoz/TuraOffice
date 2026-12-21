@@ -15,7 +15,7 @@ use craft::ui::text::{NamedOr, NumberName};
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::section::LineNumberRestart;
+use turaword_doc::section::LineNumberRestart;
 
 use super::{WordApp, count_field, length_field, named_field, number_or_zero, points};
 use crate::dialogs::host::{Asks, Filed, WordForm, captioned};
@@ -58,7 +58,7 @@ pub struct LineNumbersForm {
 
 impl LineNumbersForm {
     pub fn read(app: &WordApp) -> LineNumbersForm {
-        let sp = wordcraft_engine::cmd::page::sect(&app.session);
+        let sp = turaword_engine::cmd::page::sect(&app.session);
         let l = sp.line_numbers.clone();
         let cur = l.clone().unwrap_or_default();
         LineNumbersForm {
@@ -206,7 +206,7 @@ pub struct ManualForm {
 impl ManualForm {
     /// From the selection, or from the start of the document.
     pub fn start(app: &mut WordApp) -> ManualForm {
-        let from = if app.session.sel.is_collapsed() { Value::Null } else { wordcraft_engine::cmd::pos_json(&app.session.sel.ordered().0) };
+        let from = if app.session.sel.is_collapsed() { Value::Null } else { turaword_engine::cmd::pos_json(&app.session.sel.ordered().0) };
         let from = if from.is_null() { json!({"block": 0, "off": 0}) } else { from };
         Self::next(app, from)
     }

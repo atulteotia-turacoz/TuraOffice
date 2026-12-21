@@ -51,7 +51,7 @@ pub struct KeptXml {
     pub indexes: HashMap<u64, (usize, u64, Arc<str>)>,
     /// While reading: by the first paragraph's `rev`, how many paragraphs, and the markup.
     pub pending_indexes: HashMap<u64, (usize, Arc<str>)>,
-    /// The group of paragraphs written as read together (see `wordcraft_formats::model::Group`)
+    /// The group of paragraphs written as read together (see `turaword_formats::model::Group`)
     /// each paragraph kept belongs to, by its fingerprint: the group's id and size.
     pub groups: HashMap<u64, (u32, u32)>,
     /// While reading: the same by paragraph `rev`, until `seal_kept`.

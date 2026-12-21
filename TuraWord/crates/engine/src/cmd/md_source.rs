@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use wordcraft_doc::{Document, Path, Pos, StoryRef};
+use turaword_doc::{Document, Path, Pos, StoryRef};
 
 use crate::doc_state::Selection;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -220,7 +220,7 @@ fn enter(s: &mut Session) -> Result<(), CmdError> {
             (text, false, lines)
         }
         None => {
-            let text = wordcraft_formats::markdown::export(&s.doc)
+            let text = turaword_formats::markdown::export(&s.doc)
                 .map_err(|e| CmdError::Failed(format!("the document cannot be written as Markdown: {e}")))?;
             if text.len() > MAX_SOURCE_BYTES {
                 return Err(CmdError::Failed(too_long()));
@@ -327,7 +327,7 @@ pub fn apply(s: &mut Session) {
 /// `text` as a document and block lines, with what isn't in Markdown from `current`: its page, settings,
 /// properties and language, as opening the file gave it.
 fn parse_with_lines(current: &Document, text: &str) -> Result<(Document, Vec<usize>), CmdError> {
-    let (mut doc, lines) = wordcraft_formats::markdown::import_on_with_lines(text, &current.last_section)
+    let (mut doc, lines) = turaword_formats::markdown::import_on_with_lines(text, &current.last_section)
         .map_err(|e| CmdError::Failed(format!("the Markdown cannot be read: {e}")))?;
     doc.ensure_nonempty();
     doc.settings = current.settings.clone();
@@ -408,14 +408,14 @@ pub(crate) fn before_command(s: &mut Session, id: &str, mutates: bool) -> Result
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use wordcraft_layout::ViewMode;
+    use turaword_layout::ViewMode;
 
     const SAMPLE: &str = "# Title\n\nFirst paragraph.\n\n## Second\n\n- one\n- two\n\nLast **bold** paragraph.\n";
 
     /// Creates a test session with a Markdown document and a dummy path.
     fn session(md: &str) -> Session {
         let mut s = Session::new(crate::io::open_bytes("a.md", md.as_bytes()).unwrap());
-        s.path = Some(PathBuf::from("/tmp/wordcraft-md-source-test.md"));
+        s.path = Some(PathBuf::from("/tmp/turaword-md-source-test.md"));
         s.dirty = false;
         s
     }
@@ -469,7 +469,7 @@ mod tests {
     fn unique_temp_dir(tag: &str) -> PathBuf {
         let n = TEST_DIR_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        std::env::temp_dir().join(format!("wordcraft-md-{tag}-{}-{n}-{nanos}", std::process::id()))
+        std::env::temp_dir().join(format!("turaword-md-{tag}-{}-{n}-{nanos}", std::process::id()))
     }
 
     /// Verifies saving within source view writes text to disk while keeping view open and preserving undo.
@@ -915,12 +915,12 @@ mod tests {
     fn failed_markdown_conversion_keeps_document_and_reports_error() {
         let mut s = session(SAMPLE);
         s.md_file = FileText::default();
-        let err = wordcraft_formats::with_shared_conversion_error("bridge failed", || s.run(TOGGLE, &json!({}))).unwrap_err();
+        let err = turaword_formats::with_shared_conversion_error("bridge failed", || s.run(TOGGLE, &json!({}))).unwrap_err();
         assert!(err.to_string().contains("bridge failed"), "{err}");
         assert!(s.md_source.is_none());
 
         for skip in [1, 2] {
-            let err = wordcraft_formats::with_shared_conversion_error_after(skip, "bridge failed", || s.run(TOGGLE, &json!({}))).unwrap_err();
+            let err = turaword_formats::with_shared_conversion_error_after(skip, "bridge failed", || s.run(TOGGLE, &json!({}))).unwrap_err();
             assert!(err.to_string().contains("bridge failed"), "skip={skip}: {err}");
             assert!(s.md_source.is_none());
         }
@@ -929,7 +929,7 @@ mod tests {
         s.run(TOGGLE, &json!({})).unwrap();
         let before = body_text(&s);
         set_text(&mut s, "# Replaced\n");
-        wordcraft_formats::with_shared_conversion_error("bridge failed", || apply(&mut s));
+        turaword_formats::with_shared_conversion_error("bridge failed", || apply(&mut s));
         assert_eq!(body_text(&s), before, "failed apply leaves the document intact");
         assert!(s.status.contains("bridge failed"), "{}", s.status);
     }

@@ -1,7 +1,7 @@
 //! `cargo xtask docx-corpus --dir <path> [--out <report.json>]`: an opt-in, reproducible
 //! DOCX corpus runner.
 //!
-//! Every `.docx` under `--dir` is opened and inspected in a child `wordcraft-cli` process with a
+//! Every `.docx` under `--dir` is opened and inspected in a child `turaword-cli` process with a
 //! bounded timeout, rendered to PNG (page 1, or every page with `--all-pages`), saved to a
 //! temporary `.docx`, reopened and compared with its original plain text and page count. A
 //! failure in one file is recorded and the run continues. The report is stable JSON plus a short
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 
-const SCHEMA: &str = "wordcraft.docx-corpus/v1";
+const SCHEMA: &str = "turaword.docx-corpus/v1";
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const MAX_TIMEOUT_SECS: u64 = 3600;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -49,7 +49,7 @@ options:
                      so a report path ending in .md is refused
   --all-pages        render every page, not only page 1 (capped at 2000 pages)
   --timeout <secs>   timeout for each child process (default: 60, max: 3600)
-  --cli <path>       wordcraft-cli binary (default: build it and use the one beside this xtask binary)
+  --cli <path>       turaword-cli binary (default: build it and use the one beside this xtask binary)
   -h, --help         this help
 ";
 
@@ -118,7 +118,7 @@ struct CliOutput {
     stderr: Vec<u8>,
 }
 
-/// The seam between the runner and `wordcraft-cli`; tests supply an in-process fake.
+/// The seam between the runner and `turaword-cli`; tests supply an in-process fake.
 trait Cli {
     fn call(&self, args: &[OsString], timeout: Duration) -> Result<CliOutput, String>;
 }
@@ -237,11 +237,11 @@ fn read_capped<R: Read>(mut reader: R, cap: usize) -> io::Result<(Vec<u8>, bool)
     Ok((out, false))
 }
 
-/// Cargo arguments that build `wordcraft-cli`. `--release` is a `build` option, not a cargo
+/// Cargo arguments that build `turaword-cli`. `--release` is a `build` option, not a cargo
 /// global one, so it must follow the subcommand: `cargo build --release`, never
 /// `cargo --release build`.
 fn cli_build_args(release: bool) -> Vec<&'static str> {
-    let mut args = vec!["build", "-p", "wordcraft-cli"];
+    let mut args = vec!["build", "-p", "turaword-cli"];
     if release {
         args.push("--release");
     }
@@ -260,27 +260,27 @@ fn resolve_cli(explicit: Option<&Path>) -> Result<PathBuf, String> {
     resolve_cli_beside(dir, build_cli)
 }
 
-/// Build `wordcraft-cli` beside the running xtask binary and return its path.
+/// Build `turaword-cli` beside the running xtask binary and return its path.
 ///
 /// The build runs on every invocation: cargo is a no-op when the binary is current, and
 /// returning an existing candidate would let a stale binary produce a stale report.
 fn resolve_cli_beside(dir: &Path, build: impl FnOnce(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
-    eprintln!("docx-corpus: building wordcraft-cli ...");
+    eprintln!("docx-corpus: building turaword-cli ...");
     build(dir)?;
     let candidate = dir.join(cli_name());
     if candidate.is_file() { Ok(candidate) } else { Err(format!("{} was not built; pass --cli", candidate.display())) }
 }
 
 fn cli_name() -> &'static str {
-    if cfg!(windows) { "wordcraft-cli.exe" } else { "wordcraft-cli" }
+    if cfg!(windows) { "turaword-cli.exe" } else { "turaword-cli" }
 }
 
-/// Build `wordcraft-cli` in the xtask binary's directory (cargo is a no-op when it is current).
+/// Build `turaword-cli` in the xtask binary's directory (cargo is a no-op when it is current).
 fn build_cli(dir: &Path) -> Result<(), String> {
     let release = dir.file_name().is_some_and(|n| n == "release");
-    let status = crate::cargo().args(cli_build_args(release)).status().map_err(|e| format!("build wordcraft-cli: {e}"))?;
+    let status = crate::cargo().args(cli_build_args(release)).status().map_err(|e| format!("build turaword-cli: {e}"))?;
     if !status.success() {
-        return Err(format!("build wordcraft-cli failed ({status})"));
+        return Err(format!("build turaword-cli failed ({status})"));
     }
     Ok(())
 }
@@ -356,7 +356,7 @@ impl TempDir {
     fn new() -> Result<Self, String> {
         let base = std::env::temp_dir();
         for n in 0..100u32 {
-            let path = base.join(format!("wordcraft-docx-corpus-{}-{n}", std::process::id()));
+            let path = base.join(format!("turaword-docx-corpus-{}-{n}", std::process::id()));
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self { path }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -652,7 +652,7 @@ fn run_ok(cli: &dyn Cli, args: &[OsString], timeout: Duration) -> Result<CliOutp
             None => "no exit code".to_string(),
         };
         let stderr = stderr_excerpt(&output.stderr);
-        if stderr.is_empty() { Err(format!("wordcraft-cli exited with {code}")) } else { Err(format!("wordcraft-cli exited with {code}: {stderr}")) }
+        if stderr.is_empty() { Err(format!("turaword-cli exited with {code}")) } else { Err(format!("turaword-cli exited with {code}: {stderr}")) }
     }
 }
 
@@ -836,7 +836,7 @@ mod tests {
     }
 
     fn temp_case(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("wordcraft-docx-corpus-test-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("turaword-docx-corpus-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path
@@ -865,13 +865,13 @@ mod tests {
         let a = FileReport::new("b/second.docx".into(), 20).finish();
         let b = FileReport::new("a/first.docx".into(), 10).finish();
         let report = Report::new("corpus/docx".into(), vec![a, b]);
-        assert_eq!(report.schema, "wordcraft.docx-corpus/v1");
+        assert_eq!(report.schema, "turaword.docx-corpus/v1");
         assert_eq!(report.files.first().map(|f| f.file.as_str()), Some("a/first.docx"));
         assert_eq!(report.files.get(1).map(|f| f.file.as_str()), Some("b/second.docx"));
         assert_eq!(report.totals.files, 2);
         assert_eq!(report.totals.bytes, 30);
         let value = serde_json::to_value(&report).unwrap();
-        assert_eq!(value["schema"], "wordcraft.docx-corpus/v1");
+        assert_eq!(value["schema"], "turaword.docx-corpus/v1");
         for key in [
             "file",
             "bytes",
@@ -925,9 +925,9 @@ mod tests {
     #[test]
     fn cli_build_args_put_the_subcommand_before_flags() {
         // Regression: `--release` used to be appended first, producing the invalid
-        // `cargo --release build -p wordcraft-cli` and failing a release xtask run.
-        assert_eq!(cli_build_args(false), ["build", "-p", "wordcraft-cli"]);
-        assert_eq!(cli_build_args(true), ["build", "-p", "wordcraft-cli", "--release"]);
+        // `cargo --release build -p turaword-cli` and failing a release xtask run.
+        assert_eq!(cli_build_args(false), ["build", "-p", "turaword-cli"]);
+        assert_eq!(cli_build_args(true), ["build", "-p", "turaword-cli", "--release"]);
         for release in [false, true] {
             assert_eq!(cli_build_args(release).first().copied(), Some("build"));
         }
@@ -971,8 +971,8 @@ mod tests {
     #[test]
     fn resolve_cli_reports_build_problems() {
         let dir = temp_case("resolve-cli-build-errors");
-        let err = resolve_cli_beside(&dir, |_| Err("build wordcraft-cli failed (exit status: 1)".into())).unwrap_err();
-        assert!(err.contains("build wordcraft-cli failed"), "{err}");
+        let err = resolve_cli_beside(&dir, |_| Err("build turaword-cli failed (exit status: 1)".into())).unwrap_err();
+        assert!(err.contains("build turaword-cli failed"), "{err}");
         let err = resolve_cli_beside(&dir, |_| Ok(())).unwrap_err();
         assert!(err.contains("pass --cli"), "{err}");
         let _ = fs::remove_dir_all(&dir);
@@ -980,7 +980,7 @@ mod tests {
 
     #[test]
     fn missing_directory_is_not_an_error() {
-        let dir = std::env::temp_dir().join(format!("wordcraft-docx-corpus-missing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaword-docx-corpus-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let cli = FakeCli::new();
         let out = dir.join("report.json");

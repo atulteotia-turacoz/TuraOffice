@@ -4,14 +4,14 @@ members = ["crates/*", "apps/*", "xtask"]
 # Our own libraries (libs/craft-libs, its own workspace) and the third-party crates we keep a copy of (libs/third-party):
 # path dependencies, not members.
 exclude = ["libs"]
-default-members = ["crates/*", "apps/wordcraft", "apps/wordcraft-cli", "apps/wordcraft-coauthor-server", "xtask"]
+default-members = ["crates/*", "apps/turaword", "apps/turaword-cli", "apps/turaword-coauthor-server", "xtask"]
 
 [workspace.metadata.cl]
 # Port build loop (craft-ui-port-kit): every member but xtask, so the baseline covers the
 # non-UI crates whose framework dependencies the next pin moves too.
-selection = ["wordcraft", "wordcraft-ui-egui", "wordcraft-web", "wordcraft-cli", "wordcraft-control-key", "wordcraft-doc", "wordcraft-docbin", "wordcraft-docx", "wordcraft-engine", "wordcraft-fonts", "wordcraft-formats", "wordcraft-geom", "wordcraft-layout", "wordcraft-mcp", "wordcraft-addins", "wordcraft-coauthor", "wordcraft-coauthor-server", "wordcraft-account", "wordcraft-pdf", "wordcraft-render", "wordcraft-zotero"]
-tracked = ["egui", "eframe", "wordcraft-ui-egui"]
-unset_env = ["CARGO_INCREMENTAL", "WORDCRAFT_REQUIRE_WINRES", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_REQUIRED", "CRAFT_PROOF_EMBED"]
+selection = ["turaword", "turaword-ui-egui", "turaword-web", "turaword-cli", "turaword-control-key", "turaword-doc", "turaword-docbin", "turaword-docx", "turaword-engine", "turaword-fonts", "turaword-formats", "turaword-geom", "turaword-layout", "turaword-mcp", "turaword-addins", "turaword-coauthor", "turaword-coauthor-server", "turaword-account", "turaword-pdf", "turaword-render", "turaword-zotero"]
+tracked = ["egui", "eframe", "turaword-ui-egui"]
+unset_env = ["CARGO_INCREMENTAL", "TURAWORD_REQUIRE_WINRES", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_REQUIRED", "CRAFT_PROOF_EMBED"]
 run_slots = 3
 test_threads = 4
 
@@ -20,41 +20,41 @@ version = "0.20.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
-repository = "https://github.com/atulteotia-turacoz/turaword"
+repository = "https://github.com/atulteotia-turacoz/TuraOffice"
 
 [workspace.dependencies]
 # internal
-wordcraft-geom = { path = "crates/geom" }
-wordcraft-doc = { path = "crates/doc" }
-wordcraft-fonts = { path = "crates/fonts" }
-wordcraft-layout = { path = "crates/layout" }
-wordcraft-docx = { path = "crates/docx" }
-wordcraft-docbin = { path = "crates/docbin" }
-wordcraft-formats = { path = "crates/formats" }
-wordcraft-render = { path = "crates/render" }
-wordcraft-pdf = { path = "crates/pdf" }
+turaword-geom = { path = "crates/geom" }
+turaword-doc = { path = "crates/doc" }
+turaword-fonts = { path = "crates/fonts" }
+turaword-layout = { path = "crates/layout" }
+turaword-docx = { path = "crates/docx" }
+turaword-docbin = { path = "crates/docbin" }
+turaword-formats = { path = "crates/formats" }
+turaword-render = { path = "crates/render" }
+turaword-pdf = { path = "crates/pdf" }
 # Proofing is craft-libs' craft-proof (it was crates/proof); its Language data is craft-i18n's
 # language-data/, embedded from CRAFT_I18N_DIR (craft-i18n.rev). The package keeps the
-# `wordcraft-proof` name here so `wordcraft_proof::` paths are unchanged.
+# `turaword-proof` name here so `turaword_proof::` paths are unchanged.
 # craft-proof is craft-libs main at 93dac78c. That tree has #590 (ca-ES-valencia
 # reads the ca-valencia pack), #589 (French elision suggestions first), #497 (flag-based
 # compounding), #496 (review follow-ups, en-AU) and the merged #482–#490/#495 stack; the font
 # store's `language-pack` kind is #486 (CP4.1).
-wordcraft-proof = { package = "craft-proof", path = "libs/craft-libs/crates/proof", version = "=0.1.0" }
+turaword-proof = { package = "craft-proof", path = "libs/craft-libs/crates/proof", version = "=0.1.0" }
 craft-font-store = { path = "libs/craft-libs/crates/font-store", version = "=0.1.0" }
 craft-font-catalog = { path = "libs/craft-libs/crates/font-catalog", version = "=0.1.0" }
 craft-ssip = { path = "libs/craft-libs/crates/ssip", version = "=0.1.0" }
-wordcraft-engine = { path = "crates/engine" }
-wordcraft-mcp = { path = "crates/mcp" }
-wordcraft-addins = { path = "crates/addins" }
-wordcraft-coauthor = { path = "crates/coauthor", default-features = false }
-wordcraft-zotero = { path = "crates/zotero" }
-wordcraft-speech = { path = "crates/speech" }
+turaword-engine = { path = "crates/engine" }
+turaword-mcp = { path = "crates/mcp" }
+turaword-addins = { path = "crates/addins" }
+turaword-coauthor = { path = "crates/coauthor", default-features = false }
+turaword-zotero = { path = "crates/zotero" }
+turaword-speech = { path = "crates/speech" }
 # The account client (sign-in through the account server).
-wordcraft-account = { path = "crates/account" }
-wordcraft-control-key = { path = "crates/control-key" }
-wordcraft-ui-egui = { path = "crates/ui-egui" }
-wordcraft-validate = { path = "crates/validate" }
+turaword-account = { path = "crates/account" }
+turaword-control-key = { path = "crates/control-key" }
+turaword-ui-egui = { path = "crates/ui-egui" }
+turaword-validate = { path = "crates/validate" }
 craft-codepage = { path = "libs/craft-libs/crates/codepage", version = "=0.1.0" }
 craft = { path = "libs/craft-libs/crates/craft", version = "=0.1.0", default-features = false }
 craft-ui-test-kit = { path = "libs/craft-libs/crates/ui-test-kit", version = "=0.1.0" }

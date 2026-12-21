@@ -8,8 +8,8 @@
 //! the numbers are summed up to the next cell that holds none. A function needs its arguments:
 //! `=SUM()` is a syntax error, as it is in Word.
 
-use wordcraft_doc::table::{MAX_COLS, MAX_ROWS};
-use wordcraft_doc::{Cell, Table};
+use turaword_doc::table::{MAX_COLS, MAX_ROWS};
+use turaword_doc::{Cell, Table};
 
 use crate::CmdError;
 
@@ -30,7 +30,7 @@ pub fn evaluate(t: &Table, r: usize, c: usize, formula: &str) -> Result<f64, Cmd
 
 pub fn evaluate_with(
     t: &Table,
-    doc: Option<&wordcraft_doc::Document>,
+    doc: Option<&turaword_doc::Document>,
     default_lang: Option<&str>,
     r: usize,
     c: usize,
@@ -55,7 +55,7 @@ pub fn evaluate_with(
 
 /// The text a formula result shows: a whole number as is, otherwise two decimals.
 pub fn format_result(v: f64) -> String {
-    wordcraft_doc::locale_number::format_number(v, None)
+    turaword_doc::locale_number::format_number(v, None)
 }
 
 /// The text a formula field shows: its result under its `\#` numeric picture when it has one (see
@@ -67,7 +67,7 @@ pub fn evaluate_field(t: &Table, r: usize, c: usize, instr: &str) -> Result<Stri
 
 pub fn evaluate_field_with(
     t: &Table,
-    doc: Option<&wordcraft_doc::Document>,
+    doc: Option<&turaword_doc::Document>,
     default_lang: Option<&str>,
     r: usize,
     c: usize,
@@ -96,7 +96,7 @@ pub fn evaluate_field_with(
                     })
                 })
                 .or_else(|| default_lang.map(str::to_string));
-            wordcraft_doc::locale_number::format_number(value, out_lang.as_deref())
+            turaword_doc::locale_number::format_number(value, out_lang.as_deref())
         }
     };
     Ok(match switch {
@@ -112,27 +112,27 @@ pub fn evaluate_field_with(
 /// for CardText and OrdText. `\* Hex` writes a whole number from 0 to 4,294,967,295 in uppercase
 /// hexadecimal digits. `\* DollarText` writes a result from 0 to 999,999.99 in lowercase cardinal
 /// text with its first two decimals (rounded) over 100 (see
-/// [`wordcraft_layout::fields::dollar_text`]). Any other result keeps its digits. The capitalization
+/// [`turaword_layout::fields::dollar_text`]). Any other result keeps its digits. The capitalization
 /// switches (`\* Upper`, `\* Lower`, `\* Caps`, `\* FirstCap`) then apply to the text in order. Other
 /// `\*` switches leave the text as it is. Quoted text, such as a `\#` picture, is not a switch.
 fn format_switches(switches: &str, value: f64, text: String) -> String {
-    use wordcraft_doc::section::NumFormat;
+    use turaword_doc::section::NumFormat;
     let unquoted = switches.split('"').step_by(2).collect::<Vec<_>>().join(" ");
-    let fmt = wordcraft_layout::fields::format_switch(&unquoted).filter(|f| *f != NumFormat::Decimal);
+    let fmt = turaword_layout::fields::format_switch(&unquoted).filter(|f| *f != NumFormat::Decimal);
     match fmt {
         Some(NumFormat::DollarText) => {
-            let text = wordcraft_layout::fields::dollar_text(value).unwrap_or(text);
-            wordcraft_layout::fields::apply_case_switch(switches, text)
+            let text = turaword_layout::fields::dollar_text(value).unwrap_or(text);
+            turaword_layout::fields::apply_case_switch(switches, text)
         }
-        Some(fmt) if number_format_covers(fmt, value) => wordcraft_layout::fields::field_number(switches, fmt, value as u32),
-        _ => wordcraft_layout::fields::apply_case_switch(switches, text),
+        Some(fmt) if number_format_covers(fmt, value) => turaword_layout::fields::field_number(switches, fmt, value as u32),
+        _ => turaword_layout::fields::apply_case_switch(switches, text),
     }
 }
 
 /// Whether the `\*` number format `fmt` writes `value`: a whole number up to 999,999 for CardText
 /// and OrdText, 1 to 50,000 for roman, 1 to 780 for alphabetic, and 0 to `u32::MAX` otherwise.
-pub(crate) fn number_format_covers(fmt: wordcraft_doc::section::NumFormat, value: f64) -> bool {
-    use wordcraft_doc::section::NumFormat;
+pub(crate) fn number_format_covers(fmt: turaword_doc::section::NumFormat, value: f64) -> bool {
+    use turaword_doc::section::NumFormat;
     let range = match fmt {
         NumFormat::CardinalText | NumFormat::OrdinalText => 0.0..=999_999.0,
         NumFormat::LowerRoman | NumFormat::UpperRoman => 1.0..=50_000.0,
@@ -235,7 +235,7 @@ pub fn parse_number(text: &str, lang: Option<&str>) -> Option<f64> {
         Some(inner) => (inner.trim(), true),
         None => (t, false),
     };
-    if let Some(x) = wordcraft_doc::locale_number::parse_number(t, lang) {
+    if let Some(x) = turaword_doc::locale_number::parse_number(t, lang) {
         let x = if negative { -x.abs() } else { x };
         return x.is_finite().then_some(x);
     }
@@ -536,7 +536,7 @@ fn cell_ref(name: &str) -> Option<(usize, usize)> {
 /// Where the formula's cell sits.
 struct Here<'a> {
     t: &'a Table,
-    doc: Option<&'a wordcraft_doc::Document>,
+    doc: Option<&'a turaword_doc::Document>,
     default_lang: Option<&'a str>,
     r: usize,
     c: usize,
@@ -821,7 +821,7 @@ mod tests {
         for (r, row) in rows.iter().enumerate() {
             for (c, text) in row.iter().enumerate() {
                 if let Some(cl) = t.rows.get_mut(r).and_then(|x| x.cells.get_mut(c)) {
-                    cl.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+                    cl.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
                 }
             }
         }
@@ -933,7 +933,7 @@ mod tests {
         // as es-PA and the editing language as pl-PL the choice is observable: `1,250.50` is a
         // number under es-PA and not under pl-PL (whose decimal separator is `,`).
         let balboa = table(&[&["B/. 1,234.50"], &["(B/. 1,234.50)"], &[""]]);
-        let mut doc = wordcraft_doc::Document::new();
+        let mut doc = turaword_doc::Document::new();
         std::sync::Arc::make_mut(&mut doc.styles).default_chr.lang = Some("es-PA".into());
         assert_eq!(
             evaluate_with(&balboa, Some(&doc), Some("pl-PL"), 2, 0, "=SUM(ABOVE)"),
@@ -943,7 +943,7 @@ mod tests {
         assert_eq!(evaluate_with(&balboa, Some(&doc), Some("pl-PL"), 2, 0, "=COUNT(ABOVE)"), Ok(2.0), "both balboa cells are numbers",);
         // And the other way around: a balboa cell written with Polish separators is read only when
         // the document language reaches the parser, not when it falls back to English.
-        let mut polish = wordcraft_doc::Document::new();
+        let mut polish = turaword_doc::Document::new();
         std::sync::Arc::make_mut(&mut polish.styles).default_chr.lang = Some("pl-PL".into());
         let balboa_pl = table(&[&["B/. 1 250,50"], &[""]]);
         assert_eq!(

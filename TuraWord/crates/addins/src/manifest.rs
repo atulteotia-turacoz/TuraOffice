@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
-use wordcraft_engine::addins::{AddinCommand, AddinInfo, CAPABILITIES, COMMANDS};
+use turaword_engine::addins::{AddinCommand, AddinInfo, CAPABILITIES, COMMANDS};
 
 /// The manifest's file name.
 pub const FILE: &str = "addin.json";
@@ -90,7 +90,7 @@ fn text(field: &str, value: &str, max: usize, required: bool) -> Result<String, 
 
 /// Whether `url` may be an endpoint: `https://`, or `http://` to this computer.
 pub fn endpoint_ok(url: &str) -> bool {
-    wordcraft_engine::addins::store_url(url).is_ok_and(|u| !u.is_empty())
+    turaword_engine::addins::store_url(url).is_ok_and(|u| !u.is_empty())
 }
 
 /// A program path relative to the add-in's folder that stays inside it.
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn a_program_path_must_stay_in_its_folder_and_exist() {
-        let dir = std::env::temp_dir().join(format!("wordcraft-addins-prog-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaword-addins-prog-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::write(dir.join("bin/run"), b"#!/bin/sh\n").unwrap();
         assert!(resolve_program(&dir, "bin/run").is_ok_and(|p| p.ends_with("bin/run")));

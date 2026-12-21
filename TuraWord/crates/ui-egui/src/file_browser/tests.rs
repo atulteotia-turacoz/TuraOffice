@@ -5,7 +5,7 @@ use craft::dialogs::ui::FileChooser;
 use craft::host::{ManualJobs, PickRequest, Wake};
 use egui::vec2;
 use serde_json::json;
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
 use crate::{Services, WordApp};
 
@@ -14,7 +14,7 @@ use crate::{Services, WordApp};
 /// document doesn't take it back on the next frame.
 #[test]
 fn a_dialog_closing_into_the_browser_leaves_it_the_keyboard() {
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     a.run("text.insert", json!({"text": "Unsaved"})).unwrap();
     let _ = a.run("file.close", json!({}));
     assert!(a.dialog_host.shows_modal(), "Save Changes prompt opens");
@@ -38,18 +38,18 @@ fn a_dialog_closing_into_the_browser_leaves_it_the_keyboard() {
     assert!(h.state().dialog_host.is_open::<FileChooser>(), "Save As goes on in the browser");
     assert!(!h.state().canvas.focused(&h.ctx), "document does not take the keyboard back");
 
-    let before_doc = h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let before_doc = h.state().session.doc.plain_text(turaword_doc::StoryRef::Body);
     h.event(egui::Event::Text("x".into()));
     crate::test_harness::frames(&mut h, 2);
 
-    let after_doc = h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let after_doc = h.state().session.doc.plain_text(turaword_doc::StoryRef::Body);
     assert_eq!(after_doc, before_doc, "typing does not leak into the document behind the browser");
 }
 
 /// #3859: no keytips behind the browser.
 #[test]
 fn no_keytips_behind_the_browser() {
-    let a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     let mut h = crate::test_harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();

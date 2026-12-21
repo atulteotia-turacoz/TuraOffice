@@ -18,11 +18,11 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use egui::Rect;
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::TextDirection;
-use wordcraft_doc::{Document, Path, Pos, StoryRef};
-use wordcraft_layout::para::ClKind;
-use wordcraft_layout::{DocLayout, LineEnd, ParaLayout, Placed};
+use turaword_doc::para::InlineObject;
+use turaword_doc::props::TextDirection;
+use turaword_doc::{Document, Path, Pos, StoryRef};
+use turaword_layout::para::ClKind;
+use turaword_layout::{DocLayout, LineEnd, ParaLayout, Placed};
 
 use craft::pages::ui::PlacedPage;
 use craft::pages::ui::access::{AccessBuilder, AccessDescriber, AccessNode, AccessPosition, BlockRole, MAX_RUN};
@@ -99,8 +99,8 @@ struct LinePlace {
 }
 
 impl LinePlace {
-    fn rect(&self, r: wordcraft_geom::Rect) -> Rect {
-        let p = wordcraft_layout::turn_rect(self.turn, self.x, self.y, r);
+    fn rect(&self, r: turaword_geom::Rect) -> Rect {
+        let p = turaword_layout::turn_rect(self.turn, self.x, self.y, r);
         let s = self.scale;
         Rect::from_min_size(egui::pos2(self.origin.x + p.x * s, self.origin.y + p.y * s), egui::vec2(p.w * s, p.h * s))
     }
@@ -253,7 +253,7 @@ impl<'a, 'o> Walk<'a, 'o> {
                             flush(&mut cur, &mut pieces, &mut runs, false);
                             let rect = pictures.get(&(path.0.clone(), cl.start)).copied().or_else(|| {
                                 let (x0, x1) = (line.cl_left(k)?, line.cl_right(k)?);
-                                Some(at.rect(wordcraft_geom::Rect::new(x0.min(x1), top, (x1 - x0).abs(), line.height)))
+                                Some(at.rect(turaword_geom::Rect::new(x0.min(x1), top, (x1 - x0).abs(), line.height)))
                             });
                             pieces.push(Piece::Image(alt.clone(), rect));
                         }
@@ -301,7 +301,7 @@ impl<'a, 'o> Walk<'a, 'o> {
             flush(&mut cur, &mut pieces, &mut runs, first_run);
 
             let horizontal = at.turn == TextDirection::Horizontal && !(line.rtl || !line.vis.is_empty());
-            let line_rect = at.rect(wordcraft_geom::Rect::new(line.left, top, 0.0, line.height));
+            let line_rect = at.rect(turaword_geom::Rect::new(line.left, top, 0.0, line.height));
             let mut nodes: Vec<(AccessNode, usize)> = Vec::new();
             for piece in pieces {
                 match piece {
@@ -328,7 +328,7 @@ impl<'a, 'o> Walk<'a, 'o> {
                             seg.chars
                                 .iter()
                                 .map(|&(x, w)| {
-                                    let r = at.rect(wordcraft_geom::Rect::new(x, top, w, line.height));
+                                    let r = at.rect(turaword_geom::Rect::new(x, top, w, line.height));
                                     (r.min.x, r.width())
                                 })
                                 .collect()
@@ -375,7 +375,7 @@ fn push_chars(run: &mut Seg, text: &str, x: f32, w: f32) {
 }
 
 /// The paragraph's hyperlinked byte ranges and their targets.
-fn links(p: &wordcraft_doc::Paragraph) -> Vec<(Range<usize>, String)> {
+fn links(p: &turaword_doc::Paragraph) -> Vec<(Range<usize>, String)> {
     let mut out: Vec<(Range<usize>, String)> = Vec::new();
     let mut at = 0usize;
     for r in &p.runs {
@@ -451,7 +451,7 @@ mod tests {
     /// offsets of the caret and of the other end.
     fn selection_offsets(app: &crate::WordApp) -> Option<(usize, usize)> {
         let doc = crate::canvas::page_doc(app);
-        let layout = Arc::new(wordcraft_layout::layout(doc, &mut wordcraft_layout::LayoutCache::new(), &Default::default()));
+        let layout = Arc::new(turaword_layout::layout(doc, &mut turaword_layout::LayoutCache::new(), &Default::default()));
         let sel = crate::canvas::preview_sel(app).unwrap_or(app.session.sel_ends());
         let describer = DocumentDescriber::new(Arc::new(doc.clone()), layout.clone(), (sel.anchor.clone(), sel.focus.clone()));
         let placed: Vec<PlacedPage> = layout
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn the_preview_table_is_described_from_the_previewed_page() {
         let app = Rc::new(RefCell::new(crate::WordApp::new(
-            wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Lanterns\nKites")),
+            turaword_engine::Session::new(turaword_doc::Document::from_text("Lanterns\nKites")),
             Default::default(),
         )));
         let f = shown(&app, Some((2, 2)));
@@ -491,7 +491,7 @@ mod tests {
     /// rows and cells and a link, with the text in text runs and the caret at its paragraph and character.
     #[test]
     fn the_canvas_describes_the_document_to_screen_readers() {
-        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut app = crate::WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         for (cmd, p) in [
             ("text.insert", json!({"text": "Title here"})),
             ("para.style", json!({"style": "Heading1"})),
@@ -563,7 +563,7 @@ mod tests {
     /// Shift+Enter breaks — and it takes room where the caret is, so the view follows the caret onto it.
     #[test]
     fn a_magnifier_finds_the_caret_on_an_empty_line() {
-        let app = Rc::new(RefCell::new(crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default())));
+        let app = Rc::new(RefCell::new(crate::WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default())));
         {
             let mut a = app.borrow_mut();
             a.run("text.insert", json!({"text": "First line"})).unwrap();
@@ -595,8 +595,8 @@ mod tests {
     /// Hostile layouts and junk geometry don't panic and the description stays bounded.
     #[test]
     fn junk_geometry_is_harmless() {
-        let doc = wordcraft_doc::Document::from_text(&"word ".repeat(4000));
-        let layout = wordcraft_layout::layout(&doc, &mut wordcraft_layout::LayoutCache::new(), &Default::default());
+        let doc = turaword_doc::Document::from_text(&"word ".repeat(4000));
+        let layout = turaword_layout::layout(&doc, &mut turaword_layout::LayoutCache::new(), &Default::default());
         let n = layout.pages.len();
         let p = Pos::body(0, 1_000_000);
         let describer = DocumentDescriber::new(Arc::new(doc), Arc::new(layout), (p.clone(), p));

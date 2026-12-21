@@ -43,7 +43,7 @@ fn remove_number(s: &mut Session, f: &Pos, n: NumRef) -> CmdResult {
 /// author inserted it), and the caret sits before it. Cleaned up the way the caret's own
 /// formatting is: no hyperlink, symbol font, note-number style or revision marks, so typed text
 /// gets its own insertion mark and never the deletion.
-fn deleted_char_props(s: &Session, a: &Pos, f: &Pos) -> Option<wordcraft_doc::props::CharProps> {
+fn deleted_char_props(s: &Session, a: &Pos, f: &Pos) -> Option<turaword_doc::props::CharProps> {
     let p = s.doc.para_at(f)?;
     let text = p.text.get(a.off..f.off).filter(|t| !t.is_empty())?;
     if text.contains([OBJ, PAGE_BREAK, COLUMN_BREAK]) {
@@ -237,7 +237,7 @@ fn delete_inner(s: &mut Session, _: &Value) -> CmdResult {
                 *l -= 1;
             }
             path.extend([0, 0, 0]);
-            s.sel = Selection::caret(Pos { story: f.story, path: wordcraft_doc::Path(path), off: 0 });
+            s.sel = Selection::caret(Pos { story: f.story, path: turaword_doc::Path(path), off: 0 });
         }
     } else if f.story == StoryRef::Body && f.path.0.len() == 1 && !s.doc.settings.track_changes {
         // The last paragraph: no paragraph to join, but a section break on its mark (the last

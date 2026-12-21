@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-geom"
+name = "turaword-geom"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

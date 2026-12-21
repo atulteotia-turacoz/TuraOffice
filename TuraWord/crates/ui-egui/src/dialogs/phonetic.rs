@@ -44,7 +44,7 @@ pub(crate) struct PhoneticForm {
 impl PhoneticForm {
     /// The selection's base text and guide.
     pub(crate) fn read(app: &mut WordApp) -> PhoneticForm {
-        let v = wordcraft_engine::cmd::phonetic::state(&app.session);
+        let v = turaword_engine::cmd::phonetic::state(&app.session);
         let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         PhoneticForm {

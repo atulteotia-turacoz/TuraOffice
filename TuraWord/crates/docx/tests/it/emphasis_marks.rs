@@ -1,7 +1,7 @@
 //! Emphasis marks (`w:em`, ISO/IEC 29500-1 §17.3.2.12: Font › Emphasis mark) are read and
 //! saved again, in their place in `w:rPr`. Fixtures are hand-written from the spec.
 
-use wordcraft_doc::props::EmphasisMark;
+use turaword_doc::props::EmphasisMark;
 
 fn docx(body: &str) -> Vec<u8> {
     let root = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
@@ -15,7 +15,7 @@ fn docx(body: &str) -> Vec<u8> {
     zw.finish().unwrap()
 }
 
-fn marks(d: &wordcraft_doc::Document) -> Vec<Option<EmphasisMark>> {
+fn marks(d: &turaword_doc::Document) -> Vec<Option<EmphasisMark>> {
     d.body[0].as_para().unwrap().runs.iter().map(|r| r.props.emphasis).collect()
 }
 
@@ -31,14 +31,14 @@ fn emphasis_marks_are_read_and_saved() {
         run("e", r#"<w:em w:val="none"/>"#),
         run("f", r#"<w:em w:val="sparkle"/>"#),
     );
-    let d = wordcraft_docx::read(&docx(&body)).unwrap();
+    let d = turaword_docx::read(&docx(&body)).unwrap();
     // An unknown mark is none (and the run with it joins the one before, now alike).
     let want = [EmphasisMark::Dot, EmphasisMark::Comma, EmphasisMark::Circle, EmphasisMark::UnderDot, EmphasisMark::None].map(Some);
     assert_eq!(marks(&d), want);
-    let saved = wordcraft_docx::write(&d).unwrap();
+    let saved = turaword_docx::write(&d).unwrap();
     let mut z = craft_zip::Archive::open(&saved, craft_zip::Limits { max_entries: 10_000, max_total_bytes: 64 << 20 }).unwrap();
     let xml = String::from_utf8(z.read("word/document.xml", 16 << 20).unwrap().unwrap()).unwrap();
     // In its place: after w:cs, before w:lang.
     assert!(xml.contains(r#"<w:cs/><w:em w:val="underDot"/><w:lang"#), "{xml}");
-    assert_eq!(marks(&wordcraft_docx::read(&saved).unwrap()), want);
+    assert_eq!(marks(&turaword_docx::read(&saved).unwrap()), want);
 }

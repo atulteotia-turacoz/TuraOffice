@@ -8,7 +8,7 @@ use crate::{Services, WordApp};
 
 /// A window with an empty document.
 fn new_app() -> WordApp {
-    WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Services::default())
+    WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Services::default())
 }
 
 /// A window whose file service is `files`: every pick and save of the page goes to it.
@@ -50,7 +50,7 @@ fn every_side_menu_item_has_a_drawn_icon() {
     let mut names = std::collections::HashSet::new();
     for (id, _, icon) in super::PAGES {
         assert!(names.insert(icon), "{id}: {icon} is used twice");
-        let app_has = crate::icons::WORDCRAFT_ICONS.icons.iter().any(|(name, _)| *name == icon);
+        let app_has = crate::icons::TURAWORD_ICONS.icons.iter().any(|(name, _)| *name == icon);
         let catalogue_has = craft::ui::primitives::icon_names().contains(&icon);
         assert!(app_has || catalogue_has, "{id}: {icon} is in neither the app's icon set nor the catalogue");
     }
@@ -61,7 +61,7 @@ fn every_side_menu_item_has_a_drawn_icon() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn opening_a_missing_recent_file_keeps_file_open_with_the_error() {
-    let missing = std::env::temp_dir().join(format!("wordcraft-missing-{}.docx", std::process::id()));
+    let missing = std::env::temp_dir().join(format!("turaword-missing-{}.docx", std::process::id()));
     let name = missing.file_name().unwrap().to_string_lossy().into_owned();
     let mut a = new_app();
     a.ui.recent = vec![missing.to_string_lossy().into_owned()];
@@ -79,7 +79,7 @@ fn opening_a_missing_recent_file_keeps_file_open_with_the_error() {
 #[cfg(not(target_arch = "wasm32"))]
 fn recovery_fixture() -> (WordApp, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!(
-        "wordcraft-recovery-ui-{}-{}",
+        "turaword-recovery-ui-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ));
@@ -90,7 +90,7 @@ fn recovery_fixture() -> (WordApp, std::path::PathBuf) {
         dir.join("snapshot-00000000000000000001.json"),
         serde_json::to_vec(&json!({
             "version": 1, "generation": 1, "info": {"id": id, "name": "Synthetic draft", "savedAt": "2026-10-11T10:42:00Z"},
-            "document": wordcraft_doc::Document::from_text("Recovered synthetic work")
+            "document": turaword_doc::Document::from_text("Recovered synthetic work")
         }))
         .unwrap(),
     )
@@ -173,13 +173,13 @@ fn recovery_does_not_replace_an_explicit_new_document() {
         h.run_steps(4);
         assert!(!h.state().session.recovery_ready());
         let document = h.state().session.document_id();
-        let text = h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+        let text = h.state().session.doc.plain_text(turaword_doc::StoryRef::Body);
         assert_ne!(document, previous);
         poll.set(true);
         settle_recovery(&mut h);
         assert!(!h.state().ui.backstage, "the requested template must stay visible");
         assert_eq!(h.state().session.document_id(), document);
-        assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), text);
+        assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), text);
         assert_eq!(h.state().session.recovery_documents().len(), 1, "older copies remain available");
         h.state_mut().ui.backstage = true;
         h.run_steps(4);
@@ -216,7 +216,7 @@ fn recovery_does_not_replace_an_explicitly_opened_file() {
     settle_recovery(&mut h);
     assert!(!h.state().ui.backstage);
     assert_eq!(h.state().session.document_id(), document);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Requested synthetic document");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Requested synthetic document");
     assert_eq!(h.state().session.recovery_documents().len(), 1);
     h.state_mut().ui.backstage = true;
     h.run_steps(4);
@@ -272,11 +272,11 @@ fn recovery_restore_opens_beside_unsaved_work_without_autosave_permission() {
     settle_recovery(&mut h);
     assert!(h.state().dialog_host.open_dialogs().is_empty(), "nothing is replaced, so nothing to ask");
     assert_ne!(h.state().session.document_id(), work);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Recovered synthetic work");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Recovered synthetic work");
     assert!(h.state().session.dirty && h.state().session.path.is_none());
     assert!(h.state().autosave_path.is_none());
     assert!(!h.state().ui.backstage);
-    let kept = h.state_mut().session.with_document(work, |s| s.doc.plain_text(wordcraft_doc::StoryRef::Body)).unwrap();
+    let kept = h.state_mut().session.with_document(work, |s| s.doc.plain_text(turaword_doc::StoryRef::Body)).unwrap();
     assert_eq!(kept, "Current unsaved work");
     assert!(h.state().session.recovery_documents().is_empty(), "the restored document keeps the copy");
     assert!(!root.join("must-not-write.docx").exists());
@@ -292,14 +292,14 @@ fn personal_dir(tag: &str) -> std::path::PathBuf {
 }
 
 fn write_template(path: &std::path::Path, text: &str) {
-    let mut s = wordcraft_engine::Session::new(wordcraft_doc::Document::new());
+    let mut s = turaword_engine::Session::new(turaword_doc::Document::new());
     s.run("document.setText", &json!({"text": text})).unwrap();
-    wordcraft_engine::io::save_path(path, &s.doc).unwrap();
+    turaword_engine::io::save_path(path, &s.doc).unwrap();
 }
 
 fn new_page_harness(templates: Option<std::path::PathBuf>) -> egui_kittest::Harness<'static, WordApp> {
     let services = Services { templates_dir: templates, ..Default::default() };
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), services);
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), services);
     a.run("ui.backstage", json!({"value": true, "page": "new"})).unwrap();
     harness(a, egui::vec2(1440.0, 1100.0))
 }
@@ -348,7 +348,7 @@ fn new_lists_personal_templates_and_opens_one() {
     assert!(!a.ui.backstage, "File closes");
     assert_eq!(a.session.path, None, "an untitled document");
     assert_eq!(a.session.doc.settings.attached_template.as_deref(), Some(memo.to_string_lossy().as_ref()));
-    assert!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Memo from the template"));
+    assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Memo from the template"));
     drop(h);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -411,7 +411,7 @@ fn a_personal_template_opens_beside_unsaved_work() {
     let first = h.state().session.document_id();
     h.get_by_label("Memo").click();
     h.run_steps(3);
-    let body = |h: &egui_kittest::Harness<'static, WordApp>| h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let body = |h: &egui_kittest::Harness<'static, WordApp>| h.state().session.doc.plain_text(turaword_doc::StoryRef::Body);
     assert!(h.state().dialog_host.open_dialogs().is_empty(), "nothing is asked");
     assert!(body(&h).contains("From the template"));
     assert_eq!(h.state().session.doc.settings.attached_template.as_deref(), Some(memo.to_string_lossy().as_ref()));
@@ -454,7 +454,7 @@ fn personal_templates_are_listed_once_per_visit_and_on_refresh() {
 fn an_unusable_saved_folder_falls_back_to_the_apps_own() {
     let own = personal_dir("fallback");
     let services = Services { templates_dir: Some(own.clone()), ..Default::default() };
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), services);
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), services);
     for bad in [r"\\host\share".to_string(), "//host/share".into(), own.join("gone").to_string_lossy().into_owned(), "relative".into()] {
         a.session.prefs.user_templates_folder = Some(bad.clone());
         assert_eq!(a.user_templates_dir(), Some(own.clone()), "{bad}");
@@ -498,7 +498,7 @@ fn info_fields_keep_typed_properties_through_a_web_save() {
     // A browser host: the save is a download, answered with the suggested name.
     let files = Arc::new(ScriptedFiles::new().in_browser().saving_suggested());
     let mut a = app_with_files(&files);
-    a.session = wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("XYZ"));
+    a.session = turaword_engine::Session::new(turaword_doc::Document::from_text("XYZ"));
     a.session.author = "GAMMA".into();
     let mut h = file_page(a, "info");
     for (field, text) in [("Title", "ALPHA"), ("Author", "BETA")] {
@@ -521,7 +521,7 @@ fn info_fields_keep_typed_properties_through_a_web_save() {
     a.run("file.save", json!({})).unwrap();
     let name = files.requests().last().and_then(|r| r.file_name.clone()).expect("the save asked for a name");
     let bytes = files.file(std::path::Path::new(&name)).expect("the save handed over its bytes");
-    let back = wordcraft_engine::io::open_bytes(&name, &bytes).unwrap();
+    let back = turaword_engine::io::open_bytes(&name, &bytes).unwrap();
     assert_eq!((back.core.title.as_str(), back.core.creator.as_str()), ("ALPHA", "BETA"));
     assert_eq!(back.core.last_modified_by, "GAMMA");
     assert_eq!(back.core.revision, core.revision + 2, "each save advances the revision");
@@ -541,10 +541,10 @@ fn info_fields_keep_typed_properties_through_a_web_save() {
 /// where the document is saved.
 #[test]
 #[cfg(all(unix, not(target_os = "macos")))]
-fn save_as_saves_in_wordcraft_when_the_system_dialog_never_shows() {
+fn save_as_saves_in_turaword_when_the_system_dialog_never_shows() {
     // A native save writes the picked path itself (the file service only answers where), so the
     // path is one in a folder of our own.
-    let dir = std::env::temp_dir().join(format!("wordcraft-save-own-browser-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-save-own-browser-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let saved = dir.join("kept.docx");
     let files = Arc::new(ScriptedFiles::answering([Picked::Paths(vec![saved.clone()])]));
@@ -562,15 +562,15 @@ fn save_as_saves_in_wordcraft_when_the_system_dialog_never_shows() {
     assert!(!h.state().ui.backstage, "the page closes once saved");
     let bytes = std::fs::read(&saved).expect("the picked path holds the saved document");
     let _ = std::fs::remove_dir_all(&dir);
-    let back = wordcraft_engine::io::open_bytes("kept.docx", &bytes).unwrap();
-    assert!(back.plain_text(wordcraft_doc::StoryRef::Body).contains("Saved past a silent portal"));
+    let back = turaword_engine::io::open_bytes("kept.docx", &bytes).unwrap();
+    assert!(back.plain_text(turaword_doc::StoryRef::Body).contains("Saved past a silent portal"));
 }
 
 /// #3535: File › Export offers TuraWord's own chooser as well, for its formats: the request
 /// asks for the fallback with the PDF type.
 #[test]
 #[cfg(all(unix, not(target_os = "macos")))]
-fn export_page_offers_wordcrafts_own_browser() {
+fn export_page_offers_turawords_own_browser() {
     let files = Arc::new(ScriptedFiles::new());
     let mut h = file_page(app_with_files(&files), "export");
     h.get_by_label("Browse in TuraWord…").click();
@@ -596,7 +596,7 @@ fn backstage_save_navigates_to_save_as_when_unnamed() {
     assert!(files.requests().is_empty(), "no file dialog");
 
     // Save, named.
-    let dir = std::env::temp_dir().join(format!("wordcraft-backstage-save-named-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-backstage-save-named-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("named.docx");
@@ -649,7 +649,7 @@ fn backstage_save_navigates_to_save_as_when_unnamed() {
 #[test]
 fn backstage_save_browse_native_dialog_lands_on_the_document() {
     // A native save writes the picked path itself, so the path is one in a folder of our own.
-    let dir = std::env::temp_dir().join(format!("wordcraft-save-browse-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-save-browse-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Document1.docx");
     let files = Arc::new(ScriptedFiles::answering([Picked::Paths(vec![path.clone()])]));
@@ -766,7 +766,7 @@ fn the_side_menu_rows_are_production_s_rail_rows() {
 /// page itself: Backstage hides the status bar, so the person would otherwise see nothing.
 #[test]
 fn export_refusal_shows_on_the_export_page() {
-    let dir = std::env::temp_dir().join(format!("wordcraft-backstage-export-error-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-backstage-export-error-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("letter.xml"), "taken").unwrap();
@@ -787,7 +787,7 @@ fn export_refusal_shows_on_the_export_page() {
 /// page itself: Backstage hides the status bar, so the person would otherwise see nothing.
 #[test]
 fn export_refusal_shows_on_the_print_page() {
-    let dir = std::env::temp_dir().join(format!("wordcraft-backstage-print-export-error-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-backstage-print-export-error-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("letter.xml"), "taken").unwrap();
@@ -817,7 +817,7 @@ fn cancelling_an_export_clears_its_page_error() {
 /// frame outside Backstage must not erase it while this one still shows the Export page.
 #[test]
 fn export_error_belongs_to_its_window() {
-    let dir = std::env::temp_dir().join(format!("wordcraft-backstage-export-two-windows-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-backstage-export-two-windows-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("letter.xml"), "taken").unwrap();
@@ -861,12 +861,12 @@ fn a_file_pages_title_is_productions_size() {
 #[test]
 fn backstage_template_cards_aspect_and_zoom() {
     let mut letter_app = new_app();
-    letter_app.session.system_region = wordcraft_geom::Region::from_tag("en-US");
+    letter_app.session.system_region = turaword_geom::Region::from_tag("en-US");
     let (wide_us, high_us) = super::thumbs::page_aspect(&letter_app.session.region());
     assert_eq!((wide_us, high_us), (17, 22), "US region uses 17:22 (Letter) aspect");
 
     let mut a4_app = new_app();
-    a4_app.session.system_region = wordcraft_geom::Region::from_tag("en-GB");
+    a4_app.session.system_region = turaword_geom::Region::from_tag("en-GB");
     let (wide_gb, high_gb) = super::thumbs::page_aspect(&a4_app.session.region());
     assert_eq!((wide_gb, high_gb), (70, 99), "GB region uses 70:99 (A4) aspect");
 
@@ -898,7 +898,7 @@ fn file_open_recent_list_has_no_thumbnail_letterboxing() {
 #[test]
 fn blank_document_from_the_file_page_with_accessibility_on() {
     let work = || {
-        let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Work")), Services::default());
+        let a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text("Work")), Services::default());
         harness(a, egui::vec2(1440.0, 900.0))
     };
     for page in ["new", "home"] {
@@ -909,7 +909,7 @@ fn blank_document_from_the_file_page_with_accessibility_on() {
         h.get_by_label("Blank document").click();
         h.run_steps(4);
         assert!(!h.state().ui.backstage, "{page}: Blank document returns to the editor");
-        assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "", "{page}: a new blank document");
+        assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "", "{page}: a new blank document");
         assert!(h.state().dialog_host.is_empty(), "{page}: nothing asks first");
     }
     let mut h = work();
@@ -918,7 +918,7 @@ fn blank_document_from_the_file_page_with_accessibility_on() {
     h.get_by_label("Back").click();
     h.run_steps(4);
     assert!(!h.state().ui.backstage, "the Back button closes the File page");
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Work", "Back keeps the document");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Work", "Back keeps the document");
 }
 
 /// #3041: clicking the plain sidebar background next to the back arrow must not also close

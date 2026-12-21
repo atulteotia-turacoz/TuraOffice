@@ -23,8 +23,8 @@ fn document_xml(bytes: &[u8]) -> String {
 fn page_number_type_is_kept_even_when_it_only_repeats_the_defaults() {
     // A decimal format with no start changes nothing, but the file said it, so saving says it too.
     let body = r#"<w:p><w:r><w:t>One</w:t></w:r></w:p><w:sectPr><w:pgNumType w:fmt="decimal"/></w:sectPr>"#;
-    let d = wordcraft_docx::read(&docx(body)).unwrap();
-    let xml = document_xml(&wordcraft_docx::write(&d).unwrap());
+    let d = turaword_docx::read(&docx(body)).unwrap();
+    let xml = document_xml(&turaword_docx::write(&d).unwrap());
     assert!(xml.contains(r#"<w:pgNumType w:fmt="decimal"/>"#), "{xml}");
 }
 
@@ -33,18 +33,18 @@ fn page_number_type_with_a_start_and_format_still_round_trips() {
     for (format, start) in [("decimal", 0), ("upperRoman", 3)] {
         let page_number_type = format!(r#"<w:pgNumType w:fmt="{format}" w:start="{start}"/>"#);
         let body = format!(r#"<w:p><w:r><w:t>One</w:t></w:r></w:p><w:sectPr>{page_number_type}</w:sectPr>"#);
-        let d = wordcraft_docx::read(&docx(&body)).unwrap();
+        let d = turaword_docx::read(&docx(&body)).unwrap();
         assert_eq!(d.last_section.page_num_start, Some(start));
-        let saved = wordcraft_docx::write(&d).unwrap();
+        let saved = turaword_docx::write(&d).unwrap();
         let xml = document_xml(&saved);
         assert!(xml.contains(&page_number_type), "{xml}");
-        assert_eq!(wordcraft_docx::read(&saved).unwrap().last_section.page_num_start, Some(start));
+        assert_eq!(turaword_docx::read(&saved).unwrap().last_section.page_num_start, Some(start));
     }
 }
 
 #[test]
 fn a_section_without_page_number_type_writes_none() {
     let body = r#"<w:p><w:r><w:t>One</w:t></w:r></w:p><w:sectPr/>"#;
-    let d = wordcraft_docx::read(&docx(body)).unwrap();
-    assert!(!document_xml(&wordcraft_docx::write(&d).unwrap()).contains("pgNumType"));
+    let d = turaword_docx::read(&docx(body)).unwrap();
+    assert!(!document_xml(&turaword_docx::write(&d).unwrap()).contains("pgNumType"));
 }

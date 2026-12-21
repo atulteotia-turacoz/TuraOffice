@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::common::*;
-use wordcraft_validate::{Report, Verdict, validate_bytes};
+use turaword_validate::{Report, Verdict, validate_bytes};
 
 fn rel(id: &str, kind: &str, target: &str) -> String {
     let ns = match kind {

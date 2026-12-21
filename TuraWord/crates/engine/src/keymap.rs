@@ -130,7 +130,7 @@ mod tests {
     /// nothing, and Reset All brings the built-ins back; agents do it without the dialog.
     #[test]
     fn user_keys_override_and_remove_built_ins() {
-        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        let mut s = crate::Session::new(turaword_doc::Document::new());
         let bold = keys(&mut s, "format.bold");
         let italic = keys(&mut s, "format.italic");
         let underline = keys(&mut s, "format.underline");

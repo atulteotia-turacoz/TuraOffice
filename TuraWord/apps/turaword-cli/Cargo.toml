@@ -1,0 +1,33 @@
+[package]
+name = "turaword-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "TuraWord command line: convert, inspect, render, run commands, MCP server"
+
+[[bin]]
+name = "turaword-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+turaword-doc = { workspace = true }
+turaword-engine = { workspace = true }
+turaword-render = { workspace = true }
+turaword-mcp = { workspace = true }
+turaword-zotero = { workspace = true }
+turaword-addins = { workspace = true }
+# Co-authoring on a server: the native client behind the engine's link.
+turaword-coauthor = { workspace = true, features = ["client"] }
+turaword-validate = { workspace = true }
+serde_json = { workspace = true }
+sys-locale = "0.3"
+
+[dev-dependencies]
+turaword-fonts = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+image = { workspace = true }
+craft-zip = { workspace = true }

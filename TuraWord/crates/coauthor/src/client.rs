@@ -1,4 +1,4 @@
-//! The native client: the engine's [`Connector`](wordcraft_engine::coauthor::Connector). Each
+//! The native client: the engine's [`Connector`](turaword_engine::coauthor::Connector). Each
 //! link is one thread that connects (TCP, then TLS for `wss://`), does the WebSocket handshake,
 //! and then moves messages between the socket and two channels, sending a heartbeat as it goes.
 //! When the connection drops it tries again, waiting longer each time, until the engine closes it
@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use wordcraft_engine::coauthor::{self as hook, Incoming, Link, Outgoing};
+use turaword_engine::coauthor::{self as hook, Incoming, Link, Outgoing};
 
 use crate::protocol::{ClientMsg, LockMsg, LoggedOp, MAX_MESSAGE, Para, ParaOp, PersonMsg, Seed, ServerMsg, VERSION};
 use crate::ws::{self, Decoder, Message, Opcode, Role};
@@ -43,7 +43,7 @@ impl hook::Connector for Connector {
         let closed = Arc::new(AtomicBool::new(false));
         let flag = closed.clone();
         std::thread::Builder::new()
-            .name("wordcraft-coauthor".into())
+            .name("turaword-coauthor".into())
             .spawn(move || run(&target, &commands, &events_tx, &flag))
             .map_err(|e| format!("couldn't start the connection: {e}"))?;
         Ok(Box::new(ClientLink { client, to_thread, events, closed }))

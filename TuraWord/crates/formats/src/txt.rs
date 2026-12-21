@@ -4,9 +4,9 @@
 //! Export writes UTF-8 with CRLF line ends; list paragraphs get their label and a tab, table
 //! cells are separated by tabs.
 
-use wordcraft_doc::Document;
+use turaword_doc::Document;
 
-pub use wordcraft_doc::encoding::cp1252;
+pub use turaword_doc::encoding::cp1252;
 
 use crate::model::{FBlock, ListCounter, from_doc};
 
@@ -33,7 +33,7 @@ pub fn import(bytes: &[u8]) -> Document {
 }
 
 /// [`import`] onto `page`: plain text gives no page size (#1381).
-pub fn import_on(bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Document {
+pub fn import_on(bytes: &[u8], page: &turaword_doc::SectionProps) -> Document {
     let mut doc = import(bytes);
     doc.last_section = page.clone();
     doc
@@ -78,7 +78,7 @@ fn blocks_text(blocks: &[FBlock], out: &mut Vec<String>, lists: &mut ListCounter
 
 /// UTF-8 text, CRLF line ends.
 pub fn export(doc: &Document) -> Vec<u8> {
-    let Ok(shared) = wordcraft_docx::to_shared_model(doc) else {
+    let Ok(shared) = turaword_docx::to_shared_model(doc) else {
         return Vec::new();
     };
     let flow = from_doc(&shared);

@@ -10,17 +10,17 @@ use serde_json::{Value, json};
 
 use super::WordApp;
 
-pub const TABS: [&str; 13] = wordcraft_engine::ribbon::TABS;
+pub const TABS: [&str; 13] = turaword_engine::ribbon::TABS;
 
 /// True when the caret/selection touches a picture (#147).
-pub fn has_picture_selected(s: &wordcraft_engine::Session) -> bool {
-    matches!(wordcraft_engine::cmd::objects::selected(s), Some((_, wordcraft_doc::para::InlineObject::Image { .. })))
+pub fn has_picture_selected(s: &turaword_engine::Session) -> bool {
+    matches!(turaword_engine::cmd::objects::selected(s), Some((_, turaword_doc::para::InlineObject::Image { .. })))
 }
 
 /// Whether the selection is a shape, text box or Drawing Canvas (so Shape Format is shown).
-pub fn has_shape_selected(s: &wordcraft_engine::Session) -> bool {
-    match wordcraft_engine::cmd::objects::selected(s) {
-        Some((_, o)) => matches!(o, wordcraft_doc::para::InlineObject::Shape { .. }) || o.is_canvas(),
+pub fn has_shape_selected(s: &turaword_engine::Session) -> bool {
+    match turaword_engine::cmd::objects::selected(s) {
+        Some((_, o)) => matches!(o, turaword_doc::para::InlineObject::Shape { .. }) || o.is_canvas(),
         None => false,
     }
 }
@@ -64,7 +64,7 @@ pub(super) fn reading_toolbar(app: &mut WordApp, ui: &mut Ui) {
     let spacing_text = spacing.map_or_else(|| tl!("Document").to_owned(), |v| format!("{v}×"));
     let spacing_label = format!("{}: {}", tl!("Line spacing"), spacing_text);
 
-    use wordcraft_engine::cmd::view::ReadPageColor;
+    use turaword_engine::cmd::view::ReadPageColor;
     let current = view.read_page_color;
     let color_names = [
         (ReadPageColor::None, tl!("None"), "none"),
@@ -76,7 +76,7 @@ pub(super) fn reading_toolbar(app: &mut WordApp, ui: &mut Ui) {
         color_names.iter().map(|(color, name, value)| choice("view.readPageColor", json!(value), name.to_string(), current == *color)).collect();
     let color_label = format!("{}: {}", tl!("Page color"), color_name);
 
-    use wordcraft_engine::cmd::view::ReadLayout;
+    use turaword_engine::cmd::view::ReadLayout;
     let layout = view.read_layout;
     let layout_names = [(ReadLayout::Column, tl!("Column Layout")), (ReadLayout::Paper, tl!("Paper Layout"))];
     let layout_name = layout_names.iter().find(|l| l.0 == layout).map_or_else(|| tl!("Column Layout"), |l| l.1);
@@ -128,17 +128,17 @@ pub(super) fn reading_toolbar(app: &mut WordApp, ui: &mut Ui) {
 }
 
 /// Whether the selection is a SmartArt graphic TuraWord can edit (so SmartArt Design is shown).
-pub fn has_smart_art_selected(s: &wordcraft_engine::Session) -> bool {
-    wordcraft_engine::cmd::smart_art::selected_smart_art(s).is_some()
+pub fn has_smart_art_selected(s: &turaword_engine::Session) -> bool {
+    turaword_engine::cmd::smart_art::selected_smart_art(s).is_some()
 }
 
 /// Whether the selection is a chart TuraWord can edit (so Chart Design is shown).
-pub fn has_chart_selected(s: &wordcraft_engine::Session) -> bool {
-    wordcraft_engine::cmd::chart::selected_chart(s).is_some()
+pub fn has_chart_selected(s: &turaword_engine::Session) -> bool {
+    turaword_engine::cmd::chart::selected_chart(s).is_some()
 }
 
 /// Contextual tabs for the current selection (pure, tested).
-pub fn contextual_tabs(s: &wordcraft_engine::Session) -> Vec<&'static str> {
+pub fn contextual_tabs(s: &turaword_engine::Session) -> Vec<&'static str> {
     let mut tabs = Vec::new();
     if s.sel.focus.path.cell().is_some() {
         tabs.push("Table Design");
@@ -161,7 +161,7 @@ pub fn contextual_tabs(s: &wordcraft_engine::Session) -> Vec<&'static str> {
         tabs.push("Equation");
     }
     // Outline view (drawn first, next to File, as Word does).
-    if s.view.mode == wordcraft_layout::ViewMode::Outline {
+    if s.view.mode == turaword_layout::ViewMode::Outline {
         tabs.push("Outlining");
     }
     tabs
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn tab_underline_slides_and_can_reverse_mid_motion() {
         let ctx = crate::test_harness::context();
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         app.ui.animations = crate::theme::Animations::On;
 
         let mut now = 1.0;

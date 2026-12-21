@@ -40,6 +40,6 @@ pub fn write_automation_file(path: &str, bytes: &[u8]) -> Result<(), String> {
         if !path.to_ascii_lowercase().ends_with(".png") {
             return Err(format!("{path}: a screenshot path must end in .png"));
         }
-        wordcraft_engine::io::write_file(path, bytes).map(|_| ()).map_err(|e| e.to_string())
+        turaword_engine::io::write_file(path, bytes).map(|_| ()).map_err(|e| e.to_string())
     }
 }

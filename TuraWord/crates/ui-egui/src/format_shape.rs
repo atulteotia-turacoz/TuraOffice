@@ -27,11 +27,11 @@ use craft::ui::sections::{HeaderStrength, Section};
 use craft::ui::text::NumberField;
 use egui::{Ui, pos2};
 use serde_json::json;
-use wordcraft_doc::Rgb;
-use wordcraft_doc::fill::{Fill, Gradient, GradientKind, PathShape};
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::wordart::GradStop;
-use wordcraft_engine::cmd::shape_fill::{self, LINEAR_DIRECTIONS, PATH_DIRECTIONS};
+use turaword_doc::Rgb;
+use turaword_doc::fill::{Fill, Gradient, GradientKind, PathShape};
+use turaword_doc::para::InlineObject;
+use turaword_doc::wordart::GradStop;
+use turaword_engine::cmd::shape_fill::{self, LINEAR_DIRECTIONS, PATH_DIRECTIONS};
 
 use crate::WordApp;
 use crate::colors::{self, ColorFieldEmpty, Palette, Target, color_field};
@@ -39,14 +39,14 @@ use crate::colors::{self, ColorFieldEmpty, Palette, Target, color_field};
 /// The gradient a variation applied to the object at a position, and the colour it was built
 /// from. The window keeps the last one (`WindowUi.shape_variation`).
 #[derive(Clone)]
-pub(crate) struct Variation(pub(crate) wordcraft_doc::Pos, pub(crate) Fill, pub(crate) Rgb);
+pub(crate) struct Variation(pub(crate) turaword_doc::Pos, pub(crate) Fill, pub(crate) Rgb);
 
 /// The colour Shape Fill › Gradient builds from for the object at `pos` filled with `fill`:
 /// the colour the variation it shows was made from (so picking variations in turn, or No
 /// Gradient, doesn't drift), else the fill's main colour.
 // ponytail: remembered for the last variation only, in this window; a gradient from a file
 // uses its middle stop (Word keeps the scheme colour it was built from).
-pub(crate) fn variation_base(app: &WordApp, pos: &wordcraft_doc::Pos, fill: &Fill) -> Rgb {
+pub(crate) fn variation_base(app: &WordApp, pos: &turaword_doc::Pos, fill: &Fill) -> Rgb {
     // PLAN: assumed WindowUi.shape_variation: Option<Variation>, reached as `app.shape_variation` like `app.spelling_review` (app-hub)
     match &app.shape_variation {
         Some(Variation(p, f, base)) if p == pos && f == fill => *base,
@@ -55,17 +55,17 @@ pub(crate) fn variation_base(app: &WordApp, pos: &wordcraft_doc::Pos, fill: &Fil
 }
 
 /// Notes that `fill`, made from `base`, was applied to the object at `pos`.
-pub(crate) fn remember_variation(app: &mut WordApp, pos: wordcraft_doc::Pos, fill: Fill, base: Rgb) {
+pub(crate) fn remember_variation(app: &mut WordApp, pos: turaword_doc::Pos, fill: Fill, base: Rgb) {
     app.shape_variation = Some(Variation(pos, fill, base));
 }
 
 /// All selected shapes and drawing canvases (or the active text box containing the caret).
-fn target_shapes(app: &WordApp) -> Vec<(wordcraft_doc::Pos, InlineObject)> {
-    wordcraft_engine::cmd::objects::target_objects(&app.session, |o| matches!(o, InlineObject::Shape { .. }) || o.is_canvas())
+fn target_shapes(app: &WordApp) -> Vec<(turaword_doc::Pos, InlineObject)> {
+    turaword_engine::cmd::objects::target_objects(&app.session, |o| matches!(o, InlineObject::Shape { .. }) || o.is_canvas())
 }
 
 /// The first selected shape's or canvas's object: `None` with no shape or canvas active.
-pub(crate) fn current_object(app: &WordApp) -> Option<(wordcraft_doc::Pos, InlineObject)> {
+pub(crate) fn current_object(app: &WordApp) -> Option<(turaword_doc::Pos, InlineObject)> {
     target_shapes(app).into_iter().next()
 }
 
@@ -103,23 +103,23 @@ pub(crate) struct CurrentLine {
     /// The representative stroke width in points.
     pub width: f32,
     /// The representative dash style.
-    pub dash: wordcraft_doc::line_dash::LineDash,
+    pub dash: turaword_doc::line_dash::LineDash,
     /// Whether selected non-canvas shapes disagree on dash style.
     pub dash_mixed: bool,
     /// The representative line cap style.
-    pub cap: wordcraft_doc::connector::LineCap,
+    pub cap: turaword_doc::connector::LineCap,
     /// Whether selected non-canvas shapes disagree on cap style.
     pub cap_mixed: bool,
     /// Whether all targets are drawing canvases (canvas outlines do not support dash or cap styles).
     pub is_canvas: bool,
 }
 
-fn line_item(o: &InlineObject) -> Option<(Option<Rgb>, f32, wordcraft_doc::line_dash::LineDash, wordcraft_doc::connector::LineCap, bool)> {
+fn line_item(o: &InlineObject) -> Option<(Option<Rgb>, f32, turaword_doc::line_dash::LineDash, turaword_doc::connector::LineCap, bool)> {
     match o {
         InlineObject::Shape { stroke, stroke_width, extra, .. } => Some((*stroke, *stroke_width, extra.dash.clone(), extra.cap, false)),
         o => o
             .canvas_style()
-            .map(|c| (c.stroke, c.stroke_width, wordcraft_doc::line_dash::LineDash::Solid, wordcraft_doc::connector::LineCap::Flat, true)),
+            .map(|c| (c.stroke, c.stroke_width, turaword_doc::line_dash::LineDash::Solid, turaword_doc::connector::LineCap::Flat, true)),
     }
 }
 
@@ -160,7 +160,7 @@ pub(crate) struct CurrentLayout {
     /// Whether any target is a text box.
     pub is_text_box: bool,
     /// The primary target text box's body properties.
-    pub text_body: Option<wordcraft_doc::TextBody>,
+    pub text_body: Option<turaword_doc::TextBody>,
     /// Whether selected text boxes disagree on vertical alignment.
     pub anchor_mixed: bool,
     /// Whether selected text boxes disagree on text direction.
@@ -171,7 +171,7 @@ pub(crate) struct CurrentLayout {
 pub(crate) fn current_layout(app: &WordApp) -> Option<CurrentLayout> {
     let (_, o) = current_object(app)?;
     let (width, height, float) = o.frame()?;
-    let bodies: Vec<wordcraft_doc::TextBody> = wordcraft_engine::cmd::objects::text_box_targets(&app.session)
+    let bodies: Vec<turaword_doc::TextBody> = turaword_engine::cmd::objects::text_box_targets(&app.session)
         .into_iter()
         .filter_map(|(_, id)| app.session.doc.parts.get(&id).map(|p| p.body))
         .collect();
@@ -396,7 +396,7 @@ fn line_section(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], line: &CurrentLin
                 ("System Dash Dot", "sysDashDot"),
                 ("System Dash Dot Dot", "sysDashDotDot"),
             ];
-            let is_custom = !line.dash_mixed && matches!(line.dash, wordcraft_doc::line_dash::LineDash::Custom(_));
+            let is_custom = !line.dash_mixed && matches!(line.dash, turaword_doc::line_dash::LineDash::Custom(_));
             let orig_dash_idx = if line.dash_mixed || is_custom {
                 None
             } else {
@@ -470,10 +470,10 @@ fn layout_section(app: &mut WordApp, ui: &mut Ui, layout: &CurrentLayout) {
     if layout.is_text_box || layout.text_body.is_some() {
         let body = layout.text_body.unwrap_or_default();
         Section::fixed(tl!("Text Box")).strength(HeaderStrength::Caption).show(ui, |ui, _| {
-            const VALIGNS: [(wordcraft_doc::props::VAlign, &str, &str); 3] = [
-                (wordcraft_doc::props::VAlign::Top, "Top", "t"),
-                (wordcraft_doc::props::VAlign::Center, "Middle", "ctr"),
-                (wordcraft_doc::props::VAlign::Bottom, "Bottom", "b"),
+            const VALIGNS: [(turaword_doc::props::VAlign, &str, &str); 3] = [
+                (turaword_doc::props::VAlign::Top, "Top", "t"),
+                (turaword_doc::props::VAlign::Center, "Middle", "ctr"),
+                (turaword_doc::props::VAlign::Bottom, "Bottom", "b"),
             ];
             const VALIGN_OPTS: [(&str, &str); 3] = [("Top", "t"), ("Middle", "ctr"), ("Bottom", "b")];
             let orig_valign_idx = (!layout.anchor_mixed).then(|| VALIGNS.iter().position(|(a, _, _)| *a == body.anchor).unwrap_or(0));
@@ -483,11 +483,11 @@ fn layout_section(app: &mut WordApp, ui: &mut Ui, layout: &CurrentLayout) {
                 let _ = app.run("shape.alignText", json!({"anchor": anchor}));
             }
 
-            const DIRS: [(wordcraft_doc::props::TextVert, &str, &str); 4] = [
-                (wordcraft_doc::props::TextVert::Horz, "Horizontal", "horz"),
-                (wordcraft_doc::props::TextVert::Vert, "Rotate all text 90°", "vert"),
-                (wordcraft_doc::props::TextVert::Vert270, "Rotate all text 270°", "vert270"),
-                (wordcraft_doc::props::TextVert::Stacked, "Stacked", "wordArtVert"),
+            const DIRS: [(turaword_doc::props::TextVert, &str, &str); 4] = [
+                (turaword_doc::props::TextVert::Horz, "Horizontal", "horz"),
+                (turaword_doc::props::TextVert::Vert, "Rotate all text 90°", "vert"),
+                (turaword_doc::props::TextVert::Vert270, "Rotate all text 270°", "vert270"),
+                (turaword_doc::props::TextVert::Stacked, "Stacked", "wordArtVert"),
             ];
             const DIR_OPTS: [(&str, &str); 4] =
                 [("Horizontal", "horz"), ("Rotate all text 90°", "vert"), ("Rotate all text 270°", "vert270"), ("Stacked", "wordArtVert")];
@@ -705,11 +705,11 @@ mod tests {
     use crate::WordApp;
     use egui_kittest::kittest::Queryable;
     use serde_json::json;
-    use wordcraft_doc::fill::Fill;
-    use wordcraft_doc::para::InlineObject;
+    use turaword_doc::fill::Fill;
+    use turaword_doc::para::InlineObject;
 
     fn fill(app: &WordApp) -> Option<Fill> {
-        match wordcraft_engine::cmd::objects::selected(&app.session) {
+        match turaword_engine::cmd::objects::selected(&app.session) {
             Some((_, InlineObject::Shape { fill, .. })) => fill,
             o => panic!("{o:?}"),
         }
@@ -730,7 +730,7 @@ mod tests {
     /// step.
     #[test]
     fn gradient_menu_and_format_shape_pane_set_the_fill() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         let stops = json!([{"pos": 0, "color": "FFFFFF"}, {"pos": 100, "color": "156082"}]);
         a.run("shape.fill", json!({"gradient": {"stops": stops, "angle": 90}})).unwrap();
@@ -766,7 +766,7 @@ mod tests {
     /// edit, no undo step.
     #[test]
     fn format_shape_pane_leaves_an_angle_outside_the_field_alone() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         let stops = json!([{"pos": 0, "color": "FFFFFF"}, {"pos": 100, "color": "156082"}]);
         a.run("shape.fill", json!({"gradient": {"stops": stops, "angle": 359.95}})).unwrap();
@@ -776,12 +776,12 @@ mod tests {
         h.run_steps(6);
         assert!(h.query_by_label("Angle").is_some(), "the pane shows the gradient's fields");
         let Some(Fill::Gradient(g)) = fill(h.state()) else { panic!("{:?}", fill(h.state())) };
-        assert_eq!(g.kind, wordcraft_doc::fill::GradientKind::Linear { angle: 359.95, scaled: false });
+        assert_eq!(g.kind, turaword_doc::fill::GradientKind::Linear { angle: 359.95, scaled: false });
         assert!(h.state().session.doc == doc);
         assert_eq!(h.state().session.undo_depth(), depth);
     }
 
-    fn stroke(app: &WordApp) -> Option<wordcraft_doc::Rgb> {
+    fn stroke(app: &WordApp) -> Option<turaword_doc::Rgb> {
         match super::current_object(app) {
             Some((_, InlineObject::Shape { stroke, .. })) => stroke,
             o => panic!("{o:?}"),
@@ -792,12 +792,12 @@ mod tests {
     /// and "Solid line" restores it with color and width.
     #[test]
     fn format_shape_pane_removes_and_restores_line() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.textBox", json!({"text": "Hello"})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
         let mut h = harness(a);
         h.run_steps(4);
-        assert_eq!(stroke(h.state()), Some(wordcraft_doc::Rgb::BLACK), "default textbox has black frame");
+        assert_eq!(stroke(h.state()), Some(turaword_doc::Rgb::BLACK), "default textbox has black frame");
 
         // Click "No line" in the Format Shape pane:
         h.get_by_label("No line").click();
@@ -813,7 +813,7 @@ mod tests {
     /// Format Shape pane displays layout and text box sections, allowing layout adjustments.
     #[test]
     fn format_shape_pane_exposes_layout_and_text_box() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.textBox", json!({"text": "Box content"})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
         let mut h = harness(a);
@@ -827,7 +827,7 @@ mod tests {
     /// Showing the pane leaves a shape with dimensions outside the NumberField range alone.
     #[test]
     fn format_shape_pane_leaves_out_of_range_layout_alone() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("picture.size", json!({"width": 2500.0, "lockAspect": false})).unwrap();
         let (doc, depth) = (a.session.doc.clone(), a.session.undo_depth());
@@ -841,7 +841,7 @@ mod tests {
     /// A drawing canvas outline hides dash and cap type controls.
     #[test]
     fn format_shape_pane_hides_dash_and_cap_for_canvas() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.canvas", json!({"width": 300, "height": 200})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
         let mut h = harness(a);
@@ -855,31 +855,31 @@ mod tests {
     /// System dash presets and custom dashes are preserved and displayed correctly.
     #[test]
     fn format_shape_pane_preserves_custom_and_system_dashes() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.outline", json!({"dash": "sysDash"})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
         let mut h = harness(a);
         h.run_steps(4);
         let line = super::current_line(h.state()).expect("shape has line");
-        assert_eq!(line.dash, wordcraft_doc::line_dash::LineDash::SystemDash);
+        assert_eq!(line.dash, turaword_doc::line_dash::LineDash::SystemDash);
 
         // Custom dashes show as "Custom" and are preserved:
-        let (pos, _) = wordcraft_engine::cmd::objects::selected(&h.state().session).unwrap();
+        let (pos, _) = turaword_engine::cmd::objects::selected(&h.state().session).unwrap();
         let p = h.state_mut().session.doc.para_mut(pos.story, &pos.path).unwrap();
         let InlineObject::Shape { extra, .. } = p.object_at_mut(pos.off).unwrap() else { panic!("expected shape") };
-        extra.dash = wordcraft_doc::line_dash::LineDash::Custom(vec![(100_000, 100_000)]);
+        extra.dash = turaword_doc::line_dash::LineDash::Custom(vec![(100_000, 100_000)]);
         h.run_steps(4);
 
         let line = super::current_line(h.state()).expect("shape has line");
-        assert!(matches!(line.dash, wordcraft_doc::line_dash::LineDash::Custom(_)), "custom dash is preserved");
+        assert!(matches!(line.dash, turaword_doc::line_dash::LineDash::Custom(_)), "custom dash is preserved");
     }
 
     /// Issue #5896 P2: when typing inside a text box inside a drawing canvas, Format Shape shows
     /// the member's controls and "No line" removes the member's border without clearing the canvas's.
     #[test]
     fn format_shape_pane_targets_canvas_text_box_member_while_typing() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.canvas", json!({"width": 300, "height": 200, "outline": "1F4E79"})).unwrap();
         a.run("insert.textBox", json!({"text": "Canvas text"})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
@@ -892,7 +892,7 @@ mod tests {
         h.get_by_label("No line").click();
         h.run_steps(3);
         let canvas = h.state().session.doc.body.first().and_then(|b| b.as_para()).and_then(|p| p.objects.first()).unwrap();
-        assert_eq!(canvas.canvas_style().and_then(|st| st.stroke), Some(wordcraft_doc::Rgb(0x1F, 0x4E, 0x79)));
+        assert_eq!(canvas.canvas_style().and_then(|st| st.stroke), Some(turaword_doc::Rgb(0x1F, 0x4E, 0x79)));
         let InlineObject::Group { children, .. } = canvas else { panic!("{canvas:?}") };
         assert!(matches!(&children[0].obj, InlineObject::Shape { stroke: None, .. }));
     }
@@ -902,10 +902,10 @@ mod tests {
     /// to every selected shape and the Text Box section remains accessible.
     #[test]
     fn format_shape_pane_applies_line_choice_to_mixed_selection() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.outline", json!({"color": null})).unwrap();
-        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        a.session.sel = turaword_engine::Selection::caret(a.session.doc.end_of(turaword_doc::StoryRef::Body));
         a.run("insert.textBox", json!({"text": "Mixed"})).unwrap();
         a.run("select.objects", json!({"index": 0})).unwrap();
         a.run("select.addObject", json!({"index": 1})).unwrap();
@@ -934,7 +934,7 @@ mod tests {
     /// undo checkpoint on the fly so drags past MAX_UNDO (500) never evict earlier undo steps.
     #[test]
     fn format_shape_pane_drag_coalesces_into_single_undo_step() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.fill", json!({"color": "156082"})).unwrap();
         a.run("arrange.rotation", json!({"degrees": 180.0})).unwrap();
@@ -983,16 +983,16 @@ mod tests {
     /// to, so picking variations in turn doesn't drift; any other fill falls back to its colour.
     #[test]
     fn variations_dont_drift_and_no_gradient_restores_the_colour() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.fill", json!({"color": "156082"})).unwrap();
-        let (pos, _) = wordcraft_engine::cmd::objects::selected(&a.session).unwrap();
-        let base = wordcraft_doc::Rgb(0x15, 0x60, 0x82);
+        let (pos, _) = turaword_engine::cmd::objects::selected(&a.session).unwrap();
+        let base = turaword_doc::Rgb(0x15, 0x60, 0x82);
         let solid = super::current(&a).flatten().unwrap();
         assert_eq!(super::variation_base(&a, &pos, &solid), base);
-        let tiles = wordcraft_engine::cmd::shape_fill::variations(base);
+        let tiles = turaword_engine::cmd::shape_fill::variations(base);
         let (variation, _) = tiles[0][0].clone();
-        a.run("shape.fill", wordcraft_engine::cmd::shape_fill::params(Some(&variation))).unwrap();
+        a.run("shape.fill", turaword_engine::cmd::shape_fill::params(Some(&variation))).unwrap();
         let now = super::current(&a).flatten().unwrap();
         super::remember_variation(&mut a, pos.clone(), now.clone(), base);
         assert_eq!(super::variation_base(&a, &pos, &now), base, "the variation shown keeps the colour it was made from");
@@ -1003,9 +1003,9 @@ mod tests {
     /// not from the canvas placeholder.
     #[test]
     fn current_line_reads_dash_and_cap_from_non_canvas_shape() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.canvas", json!({"width": 300, "height": 200, "outline": "1F4E79"})).unwrap();
-        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        a.session.sel = turaword_engine::Selection::caret(a.session.doc.end_of(turaword_doc::StoryRef::Body));
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.outline", json!({"dash": "dash", "cap": "rnd"})).unwrap();
         a.run("select.objects", json!({"index": 0})).unwrap();
@@ -1014,18 +1014,18 @@ mod tests {
         let line = super::current_line(&a).expect("mixed selection has line info");
         assert!(!line.dash_mixed);
         assert!(!line.cap_mixed);
-        assert_eq!(line.dash, wordcraft_doc::line_dash::LineDash::Dash);
-        assert_eq!(line.cap, wordcraft_doc::connector::LineCap::Round);
+        assert_eq!(line.dash, turaword_doc::line_dash::LineDash::Dash);
+        assert_eq!(line.cap, turaword_doc::connector::LineCap::Round);
     }
 
     /// Mixed fill selection (first shape has no fill, second has solid fill) lets clicking
     /// "No fill" clear the second shape's fill.
     #[test]
     fn format_shape_pane_no_fill_clears_mixed_selection() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.fill", json!({"color": null})).unwrap();
-        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        a.session.sel = turaword_engine::Selection::caret(a.session.doc.end_of(turaword_doc::StoryRef::Body));
         a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
         a.run("shape.fill", json!({"color": "156082"})).unwrap();
         a.run("select.objects", json!({"index": 0})).unwrap();
@@ -1047,7 +1047,7 @@ mod tests {
     /// the chosen color through `shape.outline`.
     #[test]
     fn format_shape_pane_line_more_colors_applies_outline() {
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.textBox", json!({"text": "Hello"})).unwrap();
         a.run("view.formatShapePane", json!({"value": true})).unwrap();
         let mut h = harness(a);
@@ -1063,15 +1063,15 @@ mod tests {
         let ctx = h.ctx.clone();
         assert!(h.state_mut().dialog_host.confirm::<craft::color_ui::ui::ColorPickerDialog>(&ctx));
         crate::dialogs::host::settle(h.state_mut(), &ctx);
-        assert_eq!(stroke(h.state()), Some(wordcraft_doc::Rgb(255, 0, 0)));
+        assert_eq!(stroke(h.state()), Some(turaword_doc::Rgb(255, 0, 0)));
     }
 
     fn png_data() -> String {
         let img = image::RgbaImage::from_fn(20, 10, |x, y| {
             if x > 2 && x < 17 && y > 2 && y < 7 { image::Rgba([200, 30, 30, 255]) } else { image::Rgba([255, 255, 255, 255]) }
         });
-        let b = wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap();
-        wordcraft_engine::cmd::insert::base64_encode(&b)
+        let b = turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap();
+        turaword_engine::cmd::insert::base64_encode(&b)
     }
 
     fn body_objects(app: &WordApp) -> Vec<&InlineObject> {
@@ -1097,11 +1097,11 @@ mod tests {
     #[test]
     fn format_shape_pane_mixed_picture_and_shape_shows_and_updates_shape_only() {
         use egui_kittest::kittest::NodeT;
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.picture", json!({"data": png_data()})).unwrap();
         a.run("picture.size", json!({"width": 60.0, "height": 40.0, "lockAspect": false})).unwrap();
         a.run("arrange.rotation", json!({"degrees": 15.0})).unwrap();
-        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        a.session.sel = turaword_engine::Selection::caret(a.session.doc.end_of(turaword_doc::StoryRef::Body));
         a.run("insert.shape", json!({"kind": "rectangle", "width": 150.0, "height": 90.0})).unwrap();
         a.run("select.objects", json!({"index": 0})).unwrap();
         a.run("select.addObject", json!({"index": 1})).unwrap();
@@ -1129,7 +1129,7 @@ mod tests {
         assert_eq!((pw, ph, pf.spin().deg), (60.0, 40.0, 15.0), "picture dimensions and rotation stay untouched");
         let (sw, sh, sf) = objs[1].frame().unwrap();
         assert_eq!((sw, sh, sf.spin().deg), (210.0, 115.0, 35.0), "shape updated by Format Shape layout controls");
-        assert_eq!(wordcraft_engine::cmd::objects::picked_objects(&h.state().session).len(), 2, "multi-selection preserved");
+        assert_eq!(turaword_engine::cmd::objects::picked_objects(&h.state().session).len(), 2, "multi-selection preserved");
     }
 
     /// Issue #5896: with an editable Chart and a Shape selected (distinct dimensions),
@@ -1137,10 +1137,10 @@ mod tests {
     #[test]
     fn format_shape_pane_mixed_chart_and_shape_shows_and_updates_shape_only() {
         use egui_kittest::kittest::NodeT;
-        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         a.run("insert.chart", json!({"type": "column"})).unwrap();
         let (chart_w0, chart_h0, _) = body_objects(&a)[0].frame().unwrap();
-        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        a.session.sel = turaword_engine::Selection::caret(a.session.doc.end_of(turaword_doc::StoryRef::Body));
         a.run("insert.shape", json!({"kind": "rectangle", "width": 140.0, "height": 70.0})).unwrap();
         assert_ne!((chart_w0, chart_h0), (140.0, 70.0), "distinct initial dimensions");
         a.run("select.objects", json!({"index": 0})).unwrap();

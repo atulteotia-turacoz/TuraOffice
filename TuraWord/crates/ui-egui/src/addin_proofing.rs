@@ -9,9 +9,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use craft::behavior::kurbo::Point;
 use craft::pages::ui::PageBody;
 use egui::{Pos2, Rect, Sense, Stroke, Ui, pos2};
-use wordcraft_doc::{Path, Pos, StoryRef};
-use wordcraft_engine::cmd::addins::{AddinIssue, ProofPara, check_paragraphs, proof_paragraphs};
-use wordcraft_layout::DocLayout;
+use turaword_doc::{Path, Pos, StoryRef};
+use turaword_engine::cmd::addins::{AddinIssue, ProofPara, check_paragraphs, proof_paragraphs};
+use turaword_layout::DocLayout;
 
 use crate::WordApp;
 
@@ -64,7 +64,7 @@ impl AddinProofing {
     /// One frame at time `now` (seconds) for `session`: take a finished check's answer, drop issues whose text
     /// changed, and once typing has paused [`DEBOUNCE`] seconds send the changed paragraphs to the add-ins of the
     /// host in force on this (the UI) thread, on a worker. Returns how long until it wants to look again, if it does.
-    pub fn tick(&mut self, session: &wordcraft_engine::Session, now: f64) -> Option<f64> {
+    pub fn tick(&mut self, session: &turaword_engine::Session, now: f64) -> Option<f64> {
         let key = (session.document_id(), session.rev());
         if self.seen.map(|(doc, _)| doc) != Some(key.0) && self.seen.is_some() {
             // Another document: nothing found or ignored in the last one holds.
@@ -92,7 +92,7 @@ impl AddinProofing {
     }
 
     /// Sends the paragraphs changed since they were last checked, if a host is in force.
-    fn start(&mut self, session: &wordcraft_engine::Session) {
+    fn start(&mut self, session: &turaword_engine::Session) {
         let all = proof_paragraphs(&session.doc);
         let live: HashSet<(StoryRef, Path)> = all.iter().map(|p| (p.story, p.path.clone())).collect();
         self.checked.retain(|k, _| live.contains(k));
@@ -108,11 +108,11 @@ impl AddinProofing {
             return;
         }
         // The host is per thread in tests (a fake): take it here, on the UI thread, and hand it to the worker.
-        let Some(host) = wordcraft_engine::addins::host() else { return };
+        let Some(host) = turaword_engine::addins::host() else { return };
         let language = session.editing_lang.clone().unwrap_or_else(|| "en-US".into());
         let paras: Vec<ProofPara> = sent.iter().map(|(p, _)| p.clone()).collect();
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new().name("wordcraft-addin-proofing".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("turaword-addin-proofing".into()).spawn(move || {
             let _ = tx.send(check_paragraphs(host.as_ref(), &paras, &language));
         });
         if spawned.is_ok() {
@@ -122,7 +122,7 @@ impl AddinProofing {
 
     /// Takes a finished check's answer: each paragraph sent whose text is still there is checked, its old issues
     /// replaced by the new; the rest is dropped and checked again after the next pause.
-    fn receive(&mut self, session: &wordcraft_engine::Session) {
+    fn receive(&mut self, session: &turaword_engine::Session) {
         let Some(pending) = &self.pending else { return };
         let (issues, errors) = match pending.answer.try_recv() {
             Ok(answer) => answer,
@@ -132,7 +132,7 @@ impl AddinProofing {
         let Some(pending) = self.pending.take() else { return };
         let mut fresh = HashSet::new();
         for (p, h) in &pending.sent {
-            let now = session.doc.para(p.story, &p.path).map(|q| wordcraft_engine::cmd::addins::text_hash(&q.text));
+            let now = session.doc.para(p.story, &p.path).map(|q| turaword_engine::cmd::addins::text_hash(&q.text));
             if now == Some(*h) {
                 self.checked.insert((p.story, p.path.clone()), *h);
                 fresh.insert((p.story, p.path.clone()));
@@ -206,7 +206,7 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::{Value, json};
-    use wordcraft_engine::addins::{AddinHost, AddinInfo, PROOFING, StoreEntry, with_host};
+    use turaword_engine::addins::{AddinHost, AddinInfo, PROOFING, StoreEntry, with_host};
 
     use super::*;
 
@@ -246,7 +246,7 @@ mod tests {
     }
 
     /// Ticks until the worker's answer is in.
-    fn settle(p: &mut AddinProofing, s: &wordcraft_engine::Session, now: f64) {
+    fn settle(p: &mut AddinProofing, s: &turaword_engine::Session, now: f64) {
         for _ in 0..200 {
             p.tick(s, now);
             if !p.checking() {
@@ -261,7 +261,7 @@ mod tests {
     /// drops the issue it touched, and only the changed paragraph is sent again.
     #[test]
     fn issues_arrive_after_a_pause_and_go_when_their_text_changes() {
-        let mut s = wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("One teh two\nAlso teh"));
+        let mut s = turaword_engine::Session::new(turaword_doc::Document::from_text("One teh two\nAlso teh"));
         let mut p = AddinProofing::default();
         with_host(Arc::new(Fake), || {
             assert!(p.tick(&s, 0.0).is_some_and(|w| w > 1.0), "waits for the pause");
@@ -291,7 +291,7 @@ mod tests {
     /// An answer for text that changed while the check ran is dropped, and the paragraph is checked again.
     #[test]
     fn an_answer_for_changed_text_is_dropped() {
-        let mut s = wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("One teh two"));
+        let mut s = turaword_engine::Session::new(turaword_doc::Document::from_text("One teh two"));
         let mut p = AddinProofing::default();
         with_host(Arc::new(Fake), || {
             p.tick(&s, 0.0);

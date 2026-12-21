@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use wordcraft_doc::section::SectionStart;
-use wordcraft_doc::shrink::fit_document_typography;
-use wordcraft_doc::{CharProps, Document, ParaProps, StoryRef};
-use wordcraft_layout::{HideDeleted, LayoutCache, LayoutOptions, Page, Placed, ViewMode};
+use turaword_doc::section::SectionStart;
+use turaword_doc::shrink::fit_document_typography;
+use turaword_doc::{CharProps, Document, ParaProps, StoryRef};
+use turaword_layout::{HideDeleted, LayoutCache, LayoutOptions, Page, Placed, ViewMode};
 
 use crate::cmd::sel_result;
 use crate::{CmdError, CmdResult, Session, p};
@@ -50,8 +50,8 @@ const CANDIDATE_STEPS: [(f32, f32); 10] = [
 /// When `show_hidden` is false, runs with hidden text formatting are skipped because they are omitted from layout.
 fn min_para_font_size(
     doc: &Document,
-    p: &wordcraft_doc::para::Paragraph,
-    table_chr: Option<&wordcraft_doc::CharProps>,
+    p: &turaword_doc::para::Paragraph,
+    table_chr: Option<&turaword_doc::CharProps>,
     hides: HideDeleted,
     show_hidden: bool,
 ) -> f32 {
@@ -75,7 +75,7 @@ fn min_para_font_size(
         if resolved.hidden && !show_hidden {
             continue;
         }
-        if matches!(resolved.vert_align, wordcraft_doc::props::VertAlign::Superscript | wordcraft_doc::props::VertAlign::Subscript) {
+        if matches!(resolved.vert_align, turaword_doc::props::VertAlign::Superscript | turaword_doc::props::VertAlign::Subscript) {
             continue;
         }
         let uses_cs = resolved.cs || resolved.rtl || run_text.chars().any(|c| resolved.uses_complex(c));
@@ -96,12 +96,12 @@ fn min_para_font_size(
 /// When `show_hidden` is false, hidden text runs omitted from Print view are skipped.
 fn min_blocks_font_size(
     doc: &Document,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_chr: Option<&wordcraft_doc::CharProps>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_chr: Option<&turaword_doc::CharProps>,
     hides: HideDeleted,
     show_hidden: bool,
 ) -> f32 {
-    use wordcraft_doc::styles::PartSet;
+    use turaword_doc::styles::PartSet;
 
     let mut min_sz = f32::INFINITY;
     for b in blocks {
@@ -113,7 +113,7 @@ fn min_blocks_font_size(
             let ncols = tbl.cols();
             for (ri, row) in tbl.rows.iter().enumerate() {
                 for (ci, cell) in row.cells.iter().enumerate() {
-                    let mut cell_chr = wordcraft_doc::CharProps::default();
+                    let mut cell_chr = turaword_doc::CharProps::default();
                     if let Some(st) = &style {
                         let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
                         let g = tbl.grid_col(ri, ci);
@@ -136,7 +136,7 @@ fn min_blocks_font_size(
 /// True when a paragraph has a page-break character in a run that Print layout draws.
 fn paragraph_has_visible_page_break(
     doc: &Document,
-    p: &wordcraft_doc::para::Paragraph,
+    p: &turaword_doc::para::Paragraph,
     table_chr: Option<&CharProps>,
     hides: HideDeleted,
     show_hidden: bool,
@@ -145,7 +145,7 @@ fn paragraph_has_visible_page_break(
     if p.runs.is_empty() {
         let mark = doc.styles.resolve_char_in(style_id, table_chr, &p.mark);
         let visible = !(mark.hidden && !show_hidden) && !hides.hides(doc, p.mark.del);
-        return visible && p.text.contains(wordcraft_doc::para::PAGE_BREAK);
+        return visible && p.text.contains(turaword_doc::para::PAGE_BREAK);
     }
     let mut run_start = 0usize;
     for r in &p.runs {
@@ -159,7 +159,7 @@ fn paragraph_has_visible_page_break(
         if resolved.hidden && !show_hidden {
             continue;
         }
-        if run_text.contains(wordcraft_doc::para::PAGE_BREAK) {
+        if run_text.contains(turaword_doc::para::PAGE_BREAK) {
             return true;
         }
     }
@@ -170,7 +170,7 @@ fn paragraph_has_visible_page_break(
 /// `page_break_before`, including inside table cells (and nested tables).
 fn blocks_have_explicit_breaks(
     doc: &Document,
-    blocks: &[Arc<wordcraft_doc::Block>],
+    blocks: &[Arc<turaword_doc::Block>],
     table_para: Option<&ParaProps>,
     table_chr: Option<&CharProps>,
     hides: HideDeleted,
@@ -184,7 +184,7 @@ fn blocks_have_explicit_breaks(
                 return true;
             }
         } else if let Some(tbl) = b.as_table() {
-            use wordcraft_doc::styles::PartSet;
+            use turaword_doc::styles::PartSet;
 
             let style = tbl.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
             let cell_para = style.as_ref().map(|st| &st.para);
@@ -230,13 +230,13 @@ fn has_explicit_breaks(doc: &Document, hides: HideDeleted, show_hidden: bool) ->
 /// Note separators and continuation notices also use `DECOR_STORY`, but carry their block path.
 /// Line numbers sit outside the body column and must not count as page content.
 fn is_line_number_decoration(item: &Placed) -> bool {
-    matches!(item, Placed::Lines { story, path, .. } if *story == wordcraft_layout::DECOR_STORY && path.0.is_empty())
+    matches!(item, Placed::Lines { story, path, .. } if *story == turaword_layout::DECOR_STORY && path.0.is_empty())
 }
 
 /// True when `story` is a footnote part, whose text sits at the bottom of its page.
-fn is_footnote_story(doc: &Document, story: &wordcraft_doc::StoryRef) -> bool {
+fn is_footnote_story(doc: &Document, story: &turaword_doc::StoryRef) -> bool {
     match story {
-        wordcraft_doc::StoryRef::Part(id) => doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footnote),
+        turaword_doc::StoryRef::Part(id) => doc.parts.get(id).is_some_and(|p| p.kind == turaword_doc::PartKind::Footnote),
         _ => false,
     }
 }
@@ -290,7 +290,7 @@ fn final_page_volume(doc: &Document, page: &Page) -> (usize, f32) {
         if is_line_number_decoration(item) {
             continue;
         }
-        let is_note_separator = matches!(item, Placed::Lines { story, .. } if *story == wordcraft_layout::DECOR_STORY);
+        let is_note_separator = matches!(item, Placed::Lines { story, .. } if *story == turaword_layout::DECOR_STORY);
         let is_note = item_story(item).is_some_and(|story| is_footnote_story(doc, story));
         if is_note || is_note_separator {
             note_spans.push(item.vertical_span());
@@ -320,16 +320,16 @@ fn final_page_volume(doc: &Document, page: &Page) -> (usize, f32) {
 ///
 /// Uses the same deletion visibility as the session's Print layout for each story.
 fn min_body_font_size(doc: &Document, opts: &LayoutOptions) -> f32 {
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     let mut min_sz = min_blocks_font_size(doc, &doc.body, None, opts.hides_deleted(StoryRef::Body), opts.show_hidden);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             min_sz = min_sz.min(min_blocks_font_size(doc, &part.blocks, None, opts.hides_deleted(StoryRef::Part(*id)), opts.show_hidden));
         }
     }
-    if min_sz.is_finite() { min_sz } else { wordcraft_doc::props::DEFAULT_FONT_SIZE }
+    if min_sz.is_finite() { min_sz } else { turaword_doc::props::DEFAULT_FONT_SIZE }
 }
 
 /// Checks whether effective body font sizes are at or below the minimum readable font size (8.5 pt).
@@ -338,8 +338,8 @@ fn doc_has_unreadable_body_font(doc: &Document, opts: &LayoutOptions) -> bool {
 }
 
 /// Collects all effective font sizes in points across a slice of blocks.
-fn collect_blocks_font_sizes(doc: &Document, blocks: &[Arc<wordcraft_doc::Block>], table_chr: Option<&wordcraft_doc::CharProps>, out: &mut Vec<f32>) {
-    use wordcraft_doc::styles::PartSet;
+fn collect_blocks_font_sizes(doc: &Document, blocks: &[Arc<turaword_doc::Block>], table_chr: Option<&turaword_doc::CharProps>, out: &mut Vec<f32>) {
+    use turaword_doc::styles::PartSet;
 
     for b in blocks {
         if let Some(p) = b.as_para() {
@@ -351,7 +351,7 @@ fn collect_blocks_font_sizes(doc: &Document, blocks: &[Arc<wordcraft_doc::Block>
             }
             for r in &p.runs {
                 let resolved = doc.styles.resolve_char_in(style_id, table_chr, &r.props);
-                if !matches!(resolved.vert_align, wordcraft_doc::props::VertAlign::Superscript | wordcraft_doc::props::VertAlign::Subscript) {
+                if !matches!(resolved.vert_align, turaword_doc::props::VertAlign::Superscript | turaword_doc::props::VertAlign::Subscript) {
                     out.push(resolved.size);
                     out.push(resolved.size_cs);
                 }
@@ -362,7 +362,7 @@ fn collect_blocks_font_sizes(doc: &Document, blocks: &[Arc<wordcraft_doc::Block>
             let ncols = tbl.cols();
             for (ri, row) in tbl.rows.iter().enumerate() {
                 for (ci, cell) in row.cells.iter().enumerate() {
-                    let mut cell_chr = wordcraft_doc::CharProps::default();
+                    let mut cell_chr = turaword_doc::CharProps::default();
                     if let Some(st) = &style {
                         let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
                         let g = tbl.grid_col(ri, ci);
@@ -385,9 +385,9 @@ fn collect_blocks_font_sizes(doc: &Document, blocks: &[Arc<wordcraft_doc::Block>
 fn collect_body_font_sizes(doc: &Document) -> Vec<f32> {
     let mut sizes = Vec::new();
     collect_blocks_font_sizes(doc, &doc.body, None, &mut sizes);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             collect_blocks_font_sizes(doc, &part.blocks, None, &mut sizes);
@@ -399,9 +399,9 @@ fn collect_body_font_sizes(doc: &Document) -> Vec<f32> {
 /// Collects all effective line spacings across a slice of blocks while preserving table-style context.
 fn collect_blocks_line_spacings(
     doc: &Document,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_para: Option<&wordcraft_doc::ParaProps>,
-    out: &mut Vec<wordcraft_doc::props::LineSpacing>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_para: Option<&turaword_doc::ParaProps>,
+    out: &mut Vec<turaword_doc::props::LineSpacing>,
 ) {
     for b in blocks {
         if let Some(p) = b.as_para() {
@@ -420,12 +420,12 @@ fn collect_blocks_line_spacings(
 }
 
 /// Collects every effective line spacing across body paragraphs and editable parts, with duplicates.
-fn collect_body_line_spacings(doc: &Document) -> Vec<wordcraft_doc::props::LineSpacing> {
+fn collect_body_line_spacings(doc: &Document) -> Vec<turaword_doc::props::LineSpacing> {
     let mut spacings = Vec::new();
     collect_blocks_line_spacings(doc, &doc.body, None, &mut spacings);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             collect_blocks_line_spacings(doc, &part.blocks, None, &mut spacings);
@@ -437,8 +437,8 @@ fn collect_body_line_spacings(doc: &Document) -> Vec<wordcraft_doc::props::LineS
 /// Collects all effective paragraph spacing values across a slice of blocks, preserving table context.
 fn collect_blocks_paragraph_spacings(
     doc: &Document,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_para: Option<&wordcraft_doc::ParaProps>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_para: Option<&turaword_doc::ParaProps>,
     out: &mut Vec<f32>,
 ) {
     for b in blocks {
@@ -462,9 +462,9 @@ fn collect_blocks_paragraph_spacings(
 fn collect_body_paragraph_spacings(doc: &Document) -> Vec<f32> {
     let mut spacings = Vec::new();
     collect_blocks_paragraph_spacings(doc, &doc.body, None, &mut spacings);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             collect_blocks_paragraph_spacings(doc, &part.blocks, None, &mut spacings);
@@ -477,11 +477,11 @@ fn collect_body_paragraph_spacings(doc: &Document) -> Vec<f32> {
 fn collect_blocks_font_locations(
     doc: &Document,
     prefix: &str,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_chr: Option<&wordcraft_doc::CharProps>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_chr: Option<&turaword_doc::CharProps>,
     out: &mut BTreeMap<String, f32>,
 ) {
-    use wordcraft_doc::styles::PartSet;
+    use turaword_doc::styles::PartSet;
 
     for (bi, b) in blocks.iter().enumerate() {
         let block_prefix = format!("{prefix}/{bi}");
@@ -494,7 +494,7 @@ fn collect_blocks_font_locations(
             }
             for (ri, r) in p.runs.iter().enumerate() {
                 let resolved = doc.styles.resolve_char_in(style_id, table_chr, &r.props);
-                if !matches!(resolved.vert_align, wordcraft_doc::props::VertAlign::Superscript | wordcraft_doc::props::VertAlign::Subscript) {
+                if !matches!(resolved.vert_align, turaword_doc::props::VertAlign::Superscript | turaword_doc::props::VertAlign::Subscript) {
                     out.insert(format!("{block_prefix}/r{ri}/size"), resolved.size);
                     out.insert(format!("{block_prefix}/r{ri}/size_cs"), resolved.size_cs);
                 }
@@ -505,7 +505,7 @@ fn collect_blocks_font_locations(
             let ncols = tbl.cols();
             for (ri, row) in tbl.rows.iter().enumerate() {
                 for (ci, cell) in row.cells.iter().enumerate() {
-                    let mut cell_chr = wordcraft_doc::CharProps::default();
+                    let mut cell_chr = turaword_doc::CharProps::default();
                     if let Some(st) = &style {
                         let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
                         let g = tbl.grid_col(ri, ci);
@@ -529,9 +529,9 @@ fn collect_blocks_font_locations(
 fn collect_body_font_locations(doc: &Document) -> BTreeMap<String, f32> {
     let mut out = BTreeMap::new();
     collect_blocks_font_locations(doc, "body", &doc.body, None, &mut out);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             let prefix = format!("part:{id}");
@@ -545,9 +545,9 @@ fn collect_body_font_locations(doc: &Document) -> BTreeMap<String, f32> {
 fn collect_blocks_line_spacing_locations(
     doc: &Document,
     prefix: &str,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_para: Option<&wordcraft_doc::ParaProps>,
-    out: &mut BTreeMap<String, wordcraft_doc::props::LineSpacing>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_para: Option<&turaword_doc::ParaProps>,
+    out: &mut BTreeMap<String, turaword_doc::props::LineSpacing>,
 ) {
     for (bi, b) in blocks.iter().enumerate() {
         let block_prefix = format!("{prefix}/{bi}");
@@ -568,12 +568,12 @@ fn collect_blocks_line_spacing_locations(
 }
 
 /// Collects all effective line spacing values by formatting location key across body paragraphs and editable parts.
-fn collect_body_line_spacing_locations(doc: &Document) -> BTreeMap<String, wordcraft_doc::props::LineSpacing> {
+fn collect_body_line_spacing_locations(doc: &Document) -> BTreeMap<String, turaword_doc::props::LineSpacing> {
     let mut out = BTreeMap::new();
     collect_blocks_line_spacing_locations(doc, "body", &doc.body, None, &mut out);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             let prefix = format!("part:{id}");
@@ -587,8 +587,8 @@ fn collect_body_line_spacing_locations(doc: &Document) -> BTreeMap<String, wordc
 fn collect_blocks_paragraph_spacing_locations(
     doc: &Document,
     prefix: &str,
-    blocks: &[Arc<wordcraft_doc::Block>],
-    table_para: Option<&wordcraft_doc::ParaProps>,
+    blocks: &[Arc<turaword_doc::Block>],
+    table_para: Option<&turaword_doc::ParaProps>,
     out: &mut BTreeMap<String, f32>,
 ) {
     for (bi, b) in blocks.iter().enumerate() {
@@ -614,9 +614,9 @@ fn collect_blocks_paragraph_spacing_locations(
 fn collect_body_paragraph_spacing_locations(doc: &Document) -> BTreeMap<String, f32> {
     let mut out = BTreeMap::new();
     collect_blocks_paragraph_spacing_locations(doc, "body", &doc.body, None, &mut out);
-    let hf_boxes = wordcraft_doc::shrink::header_footer_text_boxes(doc);
+    let hf_boxes = turaword_doc::shrink::header_footer_text_boxes(doc);
     for (id, part) in &doc.parts {
-        if !matches!(part.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer | wordcraft_doc::PartKind::Comment)
+        if !matches!(part.kind, turaword_doc::PartKind::Header | turaword_doc::PartKind::Footer | turaword_doc::PartKind::Comment)
             && !hf_boxes.contains(id)
         {
             let prefix = format!("part:{id}");
@@ -631,7 +631,7 @@ fn collect_body_paragraph_spacing_locations(doc: &Document) -> BTreeMap<String, 
 /// Compares each formatting location against its recorded original value before the first fit,
 /// within the cumulative reduction that fit applied.
 #[cfg(test)]
-fn has_previously_reduced_text(doc: &Document, fit: &wordcraft_doc::shrink::FitState) -> bool {
+fn has_previously_reduced_text(doc: &Document, fit: &turaword_doc::shrink::FitState) -> bool {
     (fit.cum_delta > 0.0 && font_reduction_present(doc, fit)) || (fit.cum_space < 1.0 - 1e-4 && spacing_reduction_present(doc, fit))
 }
 
@@ -641,7 +641,7 @@ fn has_previously_reduced_text(doc: &Document, fit: &wordcraft_doc::shrink::FitS
 /// Treats locations without a recorded key as unknown and preserves the active budget when
 /// counts or keys do not match; clears it only when matching locations establish that
 /// reductions are fully restored.
-fn font_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::FitState) -> bool {
+fn font_reduction_present(doc: &Document, fit: &turaword_doc::shrink::FitState) -> bool {
     if fit.original_font_locations.is_empty() {
         if fit.original_font_sizes.is_empty() {
             return false;
@@ -682,7 +682,7 @@ fn font_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::FitState)
 /// Treats locations without a recorded key as unknown and preserves the active budget when
 /// counts or keys do not match; clears it only when matching locations establish that
 /// reductions are fully restored.
-fn line_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::FitState) -> bool {
+fn line_spacing_reduction_present(doc: &Document, fit: &turaword_doc::shrink::FitState) -> bool {
     if fit.original_line_spacing_locations.is_empty() {
         if fit.original_line_spacings.is_empty() {
             return false;
@@ -690,9 +690,9 @@ fn line_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::F
         let current_spacings = collect_body_line_spacings(doc);
         return current_spacings.iter().any(|cur| {
             fit.original_line_spacings.iter().any(|orig| match (cur, orig) {
-                (wordcraft_doc::props::LineSpacing::Multiple(c), wordcraft_doc::props::LineSpacing::Multiple(o))
-                | (wordcraft_doc::props::LineSpacing::AtLeast(c), wordcraft_doc::props::LineSpacing::AtLeast(o))
-                | (wordcraft_doc::props::LineSpacing::Exactly(c), wordcraft_doc::props::LineSpacing::Exactly(o)) => {
+                (turaword_doc::props::LineSpacing::Multiple(c), turaword_doc::props::LineSpacing::Multiple(o))
+                | (turaword_doc::props::LineSpacing::AtLeast(c), turaword_doc::props::LineSpacing::AtLeast(o))
+                | (turaword_doc::props::LineSpacing::Exactly(c), turaword_doc::props::LineSpacing::Exactly(o)) => {
                     let floor = o * fit.cum_space - 1e-4;
                     *c >= floor && *c < *o - 1e-4
                 }
@@ -707,9 +707,9 @@ fn line_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::F
         if let Some(cur) = current.get(key) {
             matching_count += 1;
             let is_reduced = match (cur, orig) {
-                (wordcraft_doc::props::LineSpacing::Multiple(c), wordcraft_doc::props::LineSpacing::Multiple(o))
-                | (wordcraft_doc::props::LineSpacing::AtLeast(c), wordcraft_doc::props::LineSpacing::AtLeast(o))
-                | (wordcraft_doc::props::LineSpacing::Exactly(c), wordcraft_doc::props::LineSpacing::Exactly(o)) => {
+                (turaword_doc::props::LineSpacing::Multiple(c), turaword_doc::props::LineSpacing::Multiple(o))
+                | (turaword_doc::props::LineSpacing::AtLeast(c), turaword_doc::props::LineSpacing::AtLeast(o))
+                | (turaword_doc::props::LineSpacing::Exactly(c), turaword_doc::props::LineSpacing::Exactly(o)) => {
                     let floor = o * fit.cum_space - 1e-4;
                     *c >= floor && *c < *o - 1e-4
                 }
@@ -729,9 +729,9 @@ fn line_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::F
         current
             .get(key)
             .map(|cur| match (cur, orig) {
-                (wordcraft_doc::props::LineSpacing::Multiple(c), wordcraft_doc::props::LineSpacing::Multiple(o))
-                | (wordcraft_doc::props::LineSpacing::AtLeast(c), wordcraft_doc::props::LineSpacing::AtLeast(o))
-                | (wordcraft_doc::props::LineSpacing::Exactly(c), wordcraft_doc::props::LineSpacing::Exactly(o)) => *c >= *o - 1e-4,
+                (turaword_doc::props::LineSpacing::Multiple(c), turaword_doc::props::LineSpacing::Multiple(o))
+                | (turaword_doc::props::LineSpacing::AtLeast(c), turaword_doc::props::LineSpacing::AtLeast(o))
+                | (turaword_doc::props::LineSpacing::Exactly(c), turaword_doc::props::LineSpacing::Exactly(o)) => *c >= *o - 1e-4,
                 _ => false,
             })
             .unwrap_or(false)
@@ -746,7 +746,7 @@ fn line_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::F
 /// Treats locations without a recorded key as unknown and preserves the active budget when
 /// counts or keys do not match; clears it only when matching locations establish that
 /// reductions are fully restored.
-fn paragraph_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::FitState) -> bool {
+fn paragraph_spacing_reduction_present(doc: &Document, fit: &turaword_doc::shrink::FitState) -> bool {
     if fit.original_paragraph_spacing_locations.is_empty() {
         if fit.original_paragraph_spacings.is_empty() {
             return false;
@@ -783,7 +783,7 @@ fn paragraph_spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shri
 }
 
 /// Checks whether line or paragraph spacing reductions from an earlier fit remain active in `doc`.
-fn spacing_reduction_present(doc: &Document, fit: &wordcraft_doc::shrink::FitState) -> bool {
+fn spacing_reduction_present(doc: &Document, fit: &turaword_doc::shrink::FitState) -> bool {
     line_spacing_reduction_present(doc, fit) || paragraph_spacing_reduction_present(doc, fit)
 }
 
@@ -815,10 +815,10 @@ fn active_budget(doc: &Document) -> ActiveBudget {
 #[derive(Clone, Debug, Default)]
 struct OriginalTypography {
     font_sizes: Vec<f32>,
-    line_spacings: Vec<wordcraft_doc::props::LineSpacing>,
+    line_spacings: Vec<turaword_doc::props::LineSpacing>,
     paragraph_spacings: Vec<f32>,
     font_locations: BTreeMap<String, f32>,
-    line_spacing_locations: BTreeMap<String, wordcraft_doc::props::LineSpacing>,
+    line_spacing_locations: BTreeMap<String, turaword_doc::props::LineSpacing>,
     paragraph_spacing_locations: BTreeMap<String, f32>,
 }
 
@@ -841,7 +841,7 @@ fn set_cumulative_shrink_state(doc: &mut Document, delta: f32, space: f32, orig:
     let sizes = collect_body_font_sizes(doc);
     let spacings = collect_body_line_spacings(doc);
     let paragraph_spacings = collect_body_paragraph_spacings(doc);
-    doc.fit_state = Some(wordcraft_doc::FitState {
+    doc.fit_state = Some(turaword_doc::FitState {
         cum_delta: delta,
         cum_space: space,
         reduced_font_sizes: sizes,
@@ -931,7 +931,7 @@ fn fit_layout_options(s: &Session) -> LayoutOptions {
         hide_marked: s.prefs.markup.hidden_deletions(),
         deletions_in_balloons: s.revisions_in_balloons(),
         proofing: false,
-        proof: wordcraft_layout::ProofOptions { grammar: false, spelling: Default::default() },
+        proof: turaword_layout::ProofOptions { grammar: false, spelling: Default::default() },
         numeral: s.view.numeral.resolve(crate::locale::system_locale()),
         filename: Some(Arc::from(fn_name.as_str())),
         filepath: Some(Arc::from(fn_path.as_str())),
@@ -981,7 +981,7 @@ pub fn fit_one_page(s: &mut Session, v: &Value) -> CmdResult {
 
     // 4. Initial page count evaluation
     let mut initial_cache = LayoutCache::new();
-    let initial_layout = wordcraft_layout::layout(&s.doc, &mut initial_cache, &print_opts);
+    let initial_layout = turaword_layout::layout(&s.doc, &mut initial_cache, &print_opts);
     let p0 = initial_layout.pages.len();
 
     if p0 <= 1 {
@@ -1063,7 +1063,7 @@ pub fn fit_one_page(s: &mut Session, v: &Value) -> CmdResult {
         }
 
         let mut trial_cache = LayoutCache::new();
-        let trial_layout = wordcraft_layout::layout(&trial_doc, &mut trial_cache, &print_opts);
+        let trial_layout = turaword_layout::layout(&trial_doc, &mut trial_cache, &print_opts);
 
         if trial_layout.pages.len() <= target_pages {
             final_pages = trial_layout.pages.len();
@@ -1154,11 +1154,11 @@ mod tests {
     #[test]
     fn final_page_volume_counts_non_text_body_items() {
         let page = Page {
-            body: wordcraft_geom::Rect::new(0.0, 0.0, 500.0, 700.0),
+            body: turaword_geom::Rect::new(0.0, 0.0, 500.0, 700.0),
             items: vec![Placed::Cell {
-                rect: wordcraft_geom::Rect::new(0.0, 0.0, 500.0, 300.0),
+                rect: turaword_geom::Rect::new(0.0, 0.0, 500.0, 300.0),
                 covered: false,
-                table: wordcraft_doc::Path::top(0),
+                table: turaword_doc::Path::top(0),
                 row: 0,
                 cell: 0,
                 story: StoryRef::Body,
@@ -1174,50 +1174,50 @@ mod tests {
     #[test]
     fn explicit_breaks_include_resolved_page_break_before_and_nested_tables() {
         let mut doc = Document::new();
-        doc.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("body", Default::default()))];
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        doc.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("body", Default::default()))];
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.props.page_break_before = Some(true);
         }
         assert!(has_explicit_breaks(&doc, HideDeleted::default(), false), "a direct page_break_before is an explicit break");
 
         let mut doc = Document::new();
-        doc.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("body", Default::default()))];
-        let style = wordcraft_doc::Style {
+        doc.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("body", Default::default()))];
+        let style = turaword_doc::Style {
             id: "BreakBefore".into(),
             name: "Break Before".into(),
-            kind: wordcraft_doc::StyleKind::Paragraph,
+            kind: turaword_doc::StyleKind::Paragraph,
             para: ParaProps { page_break_before: Some(true), ..Default::default() },
             ..Default::default()
         };
         Arc::make_mut(&mut doc.styles).upsert(style);
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.props.style = Some("BreakBefore".into());
         }
         assert!(has_explicit_breaks(&doc, HideDeleted::default(), false), "a style-inherited page_break_before is an explicit break");
 
         let mut doc = Document::new();
-        let mut table = wordcraft_doc::Table::new(1, 1, 100.0);
-        let mut cell_p = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+        let mut table = turaword_doc::Table::new(1, 1, 100.0);
+        let mut cell_p = turaword_doc::Paragraph::with_text("cell", Default::default());
         cell_p.props.page_break_before = Some(true);
-        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cell_p)];
-        doc.body = vec![Arc::new(wordcraft_doc::Block::Table(table))];
+        table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cell_p)];
+        doc.body = vec![Arc::new(turaword_doc::Block::Table(table))];
         assert!(has_explicit_breaks(&doc, HideDeleted::default(), false), "a page_break_before inside a table cell is an explicit break");
     }
 
     #[test]
     fn hidden_and_deleted_page_breaks_follow_print_visibility() {
-        let text = format!("before{}after", wordcraft_doc::para::PAGE_BREAK);
+        let text = format!("before{}after", turaword_doc::para::PAGE_BREAK);
         let mut doc = Document::new();
-        doc.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        doc.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.runs[0].props.hidden = Some(true);
         }
         assert!(!has_explicit_breaks(&doc, HideDeleted::default(), false), "hidden break is omitted in Print view");
         assert!(has_explicit_breaks(&doc, HideDeleted::default(), true), "hidden break counts when hidden marks are shown");
 
         let mut doc = Document::new();
-        doc.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        doc.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.runs[0].props.del = Some(0);
         }
         assert!(!has_explicit_breaks(&doc, HideDeleted::ALL, false), "deleted break is omitted while markup is hidden");
@@ -1226,18 +1226,18 @@ mod tests {
 
     #[test]
     fn conditional_table_style_hidden_override_hides_page_break() {
-        let text = format!("before{}after", wordcraft_doc::para::PAGE_BREAK);
-        let mut table = wordcraft_doc::Table::new(1, 1, 100.0);
-        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
+        let text = format!("before{}after", turaword_doc::para::PAGE_BREAK);
+        let mut table = turaword_doc::Table::new(1, 1, 100.0);
+        table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
         table.props.style = Some("HiddenHeader".into());
 
         let mut doc = Document::new();
-        doc.body = vec![Arc::new(wordcraft_doc::Block::Table(table))];
-        let style = wordcraft_doc::Style {
+        doc.body = vec![Arc::new(turaword_doc::Block::Table(table))];
+        let style = turaword_doc::Style {
             id: "HiddenHeader".into(),
             name: "Hidden Header".into(),
-            kind: wordcraft_doc::StyleKind::Table,
-            table: Some(wordcraft_doc::styles::TableStyleParts {
+            kind: turaword_doc::StyleKind::Table,
+            table: Some(turaword_doc::styles::TableStyleParts {
                 header_chr: CharProps { hidden: Some(true), ..Default::default() },
                 ..Default::default()
             }),
@@ -1253,7 +1253,7 @@ mod tests {
     fn provenance_resets_when_body_and_heading_are_restored() {
         let mut doc = Document::from_text("Alpha\nBeta\nGamma\nDelta");
         for (i, b) in doc.body.iter_mut().enumerate() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(b) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(b) {
                 let size = if i == 0 { 24.0 } else { 12.0 };
                 for r in &mut p.runs {
                     r.props.size = Some(size);
@@ -1261,12 +1261,12 @@ mod tests {
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
         set_cumulative_shrink_state(&mut doc, 1.0, 1.0, orig);
 
         assert!(has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
         // Restoring only the heading leaves the body reduced.
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
                 r.props.size = Some(24.0);
             }
@@ -1274,7 +1274,7 @@ mod tests {
         assert!(has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
         // Restoring the body too leaves no reduced text.
         for b in doc.body.iter_mut().skip(1) {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(b) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(b) {
                 for r in &mut p.runs {
                     r.props.size = Some(12.0);
                 }
@@ -1285,31 +1285,31 @@ mod tests {
 
     #[test]
     fn provenance_resets_when_mixed_line_spacings_are_restored() {
-        use wordcraft_doc::props::LineSpacing;
+        use turaword_doc::props::LineSpacing;
 
         let mut doc = Document::from_text("Alpha\nBeta");
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
         }
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             p.props.line_spacing = Some(LineSpacing::Multiple(2.0));
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 0.0, 0.9);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 0.0, 0.9);
         set_cumulative_shrink_state(&mut doc, 0.0, 0.9, orig);
 
         assert!(has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
         // Restoring the 2.0 spacing but leaving the 1.0 one reduced keeps the budget.
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             p.props.line_spacing = Some(LineSpacing::Multiple(2.0));
         }
         assert!(has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
         // Restoring both resets it.
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
         }
         assert!(!has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
@@ -1318,25 +1318,25 @@ mod tests {
     #[test]
     fn provenance_resets_when_neighbouring_sizes_are_restored() {
         let mut doc = Document::from_text("Alpha\nBeta");
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
                 r.props.size = Some(12.0);
             }
         }
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
                 r.props.size = Some(11.0);
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
         set_cumulative_shrink_state(&mut doc, 1.0, 1.0, orig);
         assert!(font_reduction_present(&doc, doc.fit_state.as_ref().unwrap()));
 
         // Restoring 12 pt and 11 pt makes 11 pt look like another size's reduction interval; the
         // exact original multiset must clear the budget.
         for (i, size) in [(0, 12.0), (1, 11.0)] {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[i]) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[i]) {
                 for r in &mut p.runs {
                     r.props.size = Some(size);
                 }
@@ -1348,18 +1348,18 @@ mod tests {
 
     #[test]
     fn paragraph_spacing_keeps_the_budget_when_line_spacing_rounds_back() {
-        use wordcraft_doc::props::LineSpacing;
+        use turaword_doc::props::LineSpacing;
 
         let mut doc = Document::from_text("Alpha\nBeta");
         for p in doc.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(p) {
                 p.props.line_spacing = Some(LineSpacing::Exactly(8.0));
                 p.props.space_before = Some(20.0);
                 p.props.space_after = Some(0.0);
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 0.0, 0.94);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 0.0, 0.94);
         set_cumulative_shrink_state(&mut doc, 0.0, 0.94, orig);
 
         // Exactly(8.0) rounds back to 8.0, but 20 pt paragraph spacing becomes 18.8 pt.
@@ -1368,7 +1368,7 @@ mod tests {
         assert!(spacing_reduction_present(&doc, doc.fit_state.as_ref().unwrap()));
 
         for p in doc.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(p) {
                 p.props.space_before = Some(20.0);
             }
         }
@@ -1377,11 +1377,11 @@ mod tests {
 
     #[test]
     fn font_and_spacing_budgets_reset_independently() {
-        use wordcraft_doc::props::LineSpacing;
+        use turaword_doc::props::LineSpacing;
 
         let mut doc = Document::from_text("Alpha\nBeta");
         for p in doc.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(p) {
                 p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
                 p.props.space_before = Some(10.0);
                 p.props.space_after = Some(0.0);
@@ -1391,7 +1391,7 @@ mod tests {
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 1.0, 0.9);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 1.0, 0.9);
         set_cumulative_shrink_state(&mut doc, 1.0, 0.9, orig);
 
         let both = active_budget(&doc);
@@ -1401,7 +1401,7 @@ mod tests {
 
         // Restore only the spacing: its budget resets while the font budget remains.
         for p in doc.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(p) {
                 p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
                 p.props.space_before = Some(10.0);
                 p.props.space_after = Some(0.0);
@@ -1415,7 +1415,7 @@ mod tests {
 
         // Restoring the fonts too clears the other budget.
         for p in doc.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(p) {
                 for r in &mut p.runs {
                     r.props.size = Some(12.0);
                 }
@@ -1432,9 +1432,9 @@ mod tests {
         let mut s = Session::new(Document::from_text("Alpha\nBeta"));
         s.view.mode = ViewMode::Print;
         s.view.show_markup = true;
-        s.prefs.markup.balloons = wordcraft_layout::display::BalloonMode::Revisions;
+        s.prefs.markup.balloons = turaword_layout::display::BalloonMode::Revisions;
         s.prefs.markup.insertions_deletions = true;
-        s.view.numeral = wordcraft_layout::NumeralMode::Hindi;
+        s.view.numeral = turaword_layout::NumeralMode::Hindi;
         s.view.proofing = false;
         s.prefs.mark_grammar = false;
 
@@ -1445,31 +1445,31 @@ mod tests {
         assert_eq!(opts.numeral, s.view.numeral.resolve(crate::locale::system_locale()));
 
         let mut cache = LayoutCache::new();
-        let fitted = wordcraft_layout::layout(&s.doc, &mut cache, &opts);
+        let fitted = turaword_layout::layout(&s.doc, &mut cache, &opts);
         assert_eq!(fitted.pages.len(), s.layout().pages.len());
     }
 
     #[test]
     fn provenance_tracks_reductions_per_location_not_sorted_multisets() {
         let mut doc = Document::from_text("Alpha\nBeta");
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
                 r.props.size = Some(12.0);
             }
         }
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
                 r.props.size = Some(11.0);
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
         set_cumulative_shrink_state(&mut doc, 1.0, 1.0, orig);
 
         // Setting the second run (reduced to 10 pt) to 12 pt yields sorted sizes [11.0, 12.0],
         // matching the sorted originals [11.0, 12.0]. However, the first run (Slot 0) is still reduced
         // from 12 pt to 11 pt, so the active budget must not be cleared.
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
                 r.props.size = Some(12.0);
             }
@@ -1478,12 +1478,12 @@ mod tests {
         assert_eq!(active_budget(&doc).delta, 1.0);
 
         // Restoring both runs to their respective original locations clears the budget.
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
                 r.props.size = Some(12.0);
             }
         }
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
                 r.props.size = Some(11.0);
             }
@@ -1495,18 +1495,18 @@ mod tests {
     #[test]
     fn paragraph_swap_preserves_active_budget() {
         let mut doc = Document::from_text("Alpha\nBeta");
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
                 r.props.size = Some(12.0);
             }
         }
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
                 r.props.size = Some(11.0);
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
-        wordcraft_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
+        turaword_doc::shrink::fit_document_typography(&mut doc, 1.0, 1.0);
         set_cumulative_shrink_state(&mut doc, 1.0, 1.0, orig);
 
         // Swap the two paragraphs: doc.body[0] is now Beta (10 pt), doc.body[1] is now Alpha (11 pt).

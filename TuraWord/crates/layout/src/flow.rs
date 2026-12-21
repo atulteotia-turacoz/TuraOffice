@@ -634,7 +634,7 @@ impl<'a> Flow<'a> {
             && !mark_only_after
             && p.text
                 .get(l.start..l.stop)
-                .is_some_and(|t| t.chars().all(|c| matches!(c, wordcraft_doc::para::PAGE_BREAK | wordcraft_doc::para::COLUMN_BREAK)));
+                .is_some_and(|t| t.chars().all(|c| matches!(c, turaword_doc::para::PAGE_BREAK | turaword_doc::para::COLUMN_BREAK)));
         only_break || (pb.next_starts_page && p.section.is_some() && p.text.is_empty())
     }
 
@@ -793,7 +793,7 @@ impl<'a> Flow<'a> {
         // there (Word).
         let starts_with_break = self.l0 == 1
             && self.pl.lines.first().is_some_and(|l| {
-                self.p.text.get(l.start..l.stop).is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == wordcraft_doc::para::PAGE_BREAK))
+                self.p.text.get(l.start..l.stop).is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == turaword_doc::para::PAGE_BREAK))
             });
         match forced {
             Some(LineEnd::PageBreak) if mark_with_break => {
@@ -926,7 +926,7 @@ fn notes_on_line(ctx: &mut Ctx, pb: &PageBuilder, l: &para::Line, notes: &[(usiz
         if *ci >= l.c0
             && *ci < l.c1
             && !pb.notes.iter().chain(new_notes).any(|x| x.id == *id)
-            && let Some(part) = ctx.doc.parts.get(id).filter(|p| p.kind == wordcraft_doc::PartKind::Footnote)
+            && let Some(part) = ctx.doc.parts.get(id).filter(|p| p.kind == turaword_doc::PartKind::Footnote)
         {
             let blocks = part.blocks.clone();
             let BoxLayout { items, height: h, .. } = layout_box(ctx, BoxInput::other(StoryRef::Part(*id), &blocks, pb.sect.text_width(), 0, None));
@@ -950,11 +950,11 @@ fn notes_limit(pb: &PageBuilder, new_notes: &[NoteBox], line_notes: &[NoteBox]) 
 /// while its text ends above the margin, about half a line lower than when the whole line must
 /// fit). Only the bottom margin takes that leading, or the top of a footer that reaches above it
 /// (see [`PageBuilder::at_margin`]): footnotes (`free` is false) keep the whole line clear of them.
-fn fit_height(pb: &PageBuilder, l: &para::Line, rp: &wordcraft_doc::resolve::ResolvedPara, free: bool) -> f32 {
+fn fit_height(pb: &PageBuilder, l: &para::Line, rp: &turaword_doc::resolve::ResolvedPara, free: bool) -> f32 {
     let at_margin = pb.at_margin();
     match rp.line_spacing {
         // The text (or a taller picture) ends `leading` above the line's bottom.
-        wordcraft_doc::props::LineSpacing::Multiple(m) if m > 1.0 && at_margin && free => (l.height - l.leading).clamp(0.0, l.height),
+        turaword_doc::props::LineSpacing::Multiple(m) if m > 1.0 && at_margin && free => (l.height - l.leading).clamp(0.0, l.height),
         _ => l.height,
     }
 }
@@ -1128,7 +1128,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
 /// control boundaries…), or nothing at all: a line of them takes no room after a page break.
 fn only_markers(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
     let Some(text) = p.text.get(range.clone()) else { return false };
-    text.char_indices().all(|(i, c)| c == wordcraft_doc::para::OBJ && p.object_at(range.start + i).is_some_and(InlineObject::is_marker))
+    text.char_indices().all(|(i, c)| c == turaword_doc::para::OBJ && p.object_at(range.start + i).is_some_and(InlineObject::is_marker))
 }
 
 /// The outline of the body for an Outline view pass.
@@ -1212,7 +1212,7 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
 
 /// How far a paragraph with mirrored indents (`w:mirrorIndents`) moves right on page `number`:
 /// its left and right indents are the inside and outside ones, which swap sides on even pages.
-fn mirror_shift(rp: &wordcraft_doc::resolve::ResolvedPara, number: u32, web: bool) -> f32 {
+fn mirror_shift(rp: &turaword_doc::resolve::ResolvedPara, number: u32, web: bool) -> f32 {
     if !rp.mirror_indents || web || !number.is_multiple_of(2) {
         return 0.0;
     }
@@ -1225,7 +1225,7 @@ fn mirror_shift(rp: &wordcraft_doc::resolve::ResolvedPara, number: u32, web: boo
 /// paragraph. Same tests as the spacing between paragraphs in `place_para_in_flow`: contextual
 /// spacing removes this paragraph's space after only when this one asks for it, and the next
 /// counts as a list item when it gets a label.
-fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::ResolvedPara, listed: bool) -> f32 {
+fn space_after_kept(ctx: &Ctx, block: usize, rp: &turaword_doc::resolve::ResolvedPara, listed: bool) -> f32 {
     let after = rp.space_after.max(0.0);
     if after <= 0.0 {
         return 0.0;
@@ -1325,9 +1325,9 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, depth: usize, new_pa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::Pos;
-    use wordcraft_doc::para::{Anchor, Float, LINE_BREAK, Wrap, WrapText};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::Pos;
+    use turaword_doc::para::{Anchor, Float, LINE_BREAK, Wrap, WrapText};
+    use turaword_doc::props::LineSpacing;
 
     #[test]
     fn strict_balancing_remeasures_kept_lines_in_the_next_column() {
@@ -1338,7 +1338,7 @@ mod tests {
         let mut p = Paragraph::with_text("One two three four five six", Default::default());
         p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
         p.props.keep_lines = Some(true);
-        doc.body = vec![wordcraft_doc::para_block(p)];
+        doc.body = vec![turaword_doc::para_block(p)];
         let p = doc.body[0].as_para().unwrap();
 
         crate::pass::with_flow_page(&doc, |ctx, pb| {
@@ -1370,7 +1370,7 @@ mod tests {
         let mut p = Paragraph::with_text(&format!("First{LINE_BREAK}Second{LINE_BREAK}Third"), Default::default());
         p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
         p.props.widow_control = Some(true);
-        doc.body = vec![wordcraft_doc::para_block(p)];
+        doc.body = vec![turaword_doc::para_block(p)];
         let anchor = Pos::body(0, "First".len() + LINE_BREAK.len_utf8());
         let float = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
         doc.insert_object(&anchor, crate::tests::rect_shape(20.0, 20.0, float), &Default::default()).unwrap();

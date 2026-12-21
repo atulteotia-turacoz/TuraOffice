@@ -14,7 +14,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde::Serialize;
 use serde_json::{Value, json};
-use wordcraft_engine::Selection;
+use turaword_engine::Selection;
 
 use crate::WordApp;
 
@@ -161,8 +161,8 @@ const ADDIN_ROWS: usize = 30;
 
 /// What a row of the add-in list asks for.
 enum AddinAsk {
-    Change(wordcraft_engine::cmd::addins::AddinIssue, String),
-    Ignore(wordcraft_engine::cmd::addins::AddinIssue),
+    Change(turaword_engine::cmd::addins::AddinIssue, String),
+    Ignore(turaword_engine::cmd::addins::AddinIssue),
 }
 
 /// The proofing add-ins' issues (checked as you type), each with Change (its first suggestion) and Ignore. Nothing
@@ -237,7 +237,7 @@ fn body(app: &mut WordApp, ui: &mut Ui, form: &mut SpellingForm) {
     ];
     Row::new().show(ui, |ui, _| {
         Text::styled(spans.clone()).show(ui);
-        // PLAN: assumed IconSpec::svg("readAloud") from WORDCRAFT_ICONS (rb.A7, ribbon-w13); the icon is registered by name
+        // PLAN: assumed IconSpec::svg("readAloud") from TURAWORD_ICONS (rb.A7, ribbon-w13); the icon is registered by name
         if IconButton::new(crate::icons::spec("readAloud")).label(tl!("Read Aloud")).show(ui).clicked() {
             ask = Some(Ask::ReadAloud);
         }
@@ -366,8 +366,8 @@ fn body(app: &mut WordApp, ui: &mut Ui, form: &mut SpellingForm) {
 #[cfg(test)]
 mod tests {
     use egui_kittest::kittest::Queryable;
-    use wordcraft_doc::{Document, Pos, StoryRef};
-    use wordcraft_engine::Session;
+    use turaword_doc::{Document, Pos, StoryRef};
+    use turaword_engine::Session;
 
     use super::*;
     use crate::Services;
@@ -494,10 +494,10 @@ mod tests {
     #[test]
     fn the_pane_lists_addin_issues_with_change_and_ignore() {
         let mut a = app("One teh two and teh end.");
-        let paras = wordcraft_engine::cmd::addins::proof_paragraphs(&a.session.doc);
-        let issue = |start: usize| wordcraft_engine::cmd::addins::AddinIssue {
+        let paras = turaword_engine::cmd::addins::proof_paragraphs(&a.session.doc);
+        let issue = |start: usize| turaword_engine::cmd::addins::AddinIssue {
             story: StoryRef::Body,
-            path: wordcraft_doc::Path::top(0),
+            path: turaword_doc::Path::top(0),
             start,
             end: start + 3,
             para: paras[0].hash(),

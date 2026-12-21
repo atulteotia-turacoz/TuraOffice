@@ -95,7 +95,7 @@ pub(crate) fn cjk_stand_in(ctx: &egui::Context) {
                 | 0x20000..=0x2FA1F
         )
     }
-    ctx.add_glyph_rasterizer(egui::GlyphRasterizer::new("wordcraft::test_harness::cjk", |req| {
+    ctx.add_glyph_rasterizer(egui::GlyphRasterizer::new("turaword::test_harness::cjk", |req| {
         let wanted = !req.cluster.is_empty() && req.cluster.chars().all(cjk);
         wanted.then(|| egui::RasterizedGlyph {
             bitmap: egui::GlyphBitmap {
@@ -133,7 +133,7 @@ pub(crate) fn logic(ctx: &egui::Context, app: &mut crate::WordApp) {
     craft::ui::shell::embed::logic(ctx, || app.close_decision());
 }
 
-/// The app as the desktop driver runs it (apps/wordcraft's `eframe::App`), for a `build_eframe` harness: kittest
+/// The app as the desktop driver runs it (apps/turaword's `eframe::App`), for a `build_eframe` harness: kittest
 /// calls the raw-input hook before every pass, so each pass has the app's input (the root env with the host, the
 /// command states, the fired commands), as in production.
 impl eframe::App for crate::WordApp {

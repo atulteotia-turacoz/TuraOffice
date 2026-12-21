@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-doc"
+name = "turaword-doc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,7 +17,7 @@ test-support = ["craft-zip/test-support"]
 
 [dependencies]
 craft-codepage = { workspace = true }
-wordcraft-geom = { workspace = true }
+turaword-geom = { workspace = true }
 craft-zip = { workspace = true }
 base64 = { workspace = true }
 log = { workspace = true }

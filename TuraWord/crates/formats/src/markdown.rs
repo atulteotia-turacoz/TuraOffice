@@ -1,6 +1,6 @@
 //! Markdown import and export via `craft-markdown`.
 
-use wordcraft_doc::{Block, Document, SectionProps};
+use turaword_doc::{Block, Document, SectionProps};
 
 pub use craft_markdown::{Refs, escape, parse, parse_inlines};
 

@@ -5,17 +5,17 @@
 //! user's data.
 
 use craft_docx::DocxError;
-use wordcraft_doc::EnvelopeFeed;
+use turaword_doc::EnvelopeFeed;
 
 /// The part this crate writes and reads back.
 pub(crate) const PART: &str = "customxml/wordcraftenvelope.xml";
 const ROOT: &str = "wordcraftEnvelope";
 const NS: &str = "urn:wordcraft:envelope";
 /// Marker attribute the parser keeps (namespace declarations are stripped from `El`).
-const KIND: &str = "wordcraft-envelope-v1";
+const KIND: &str = "turaword-envelope-v1";
 
 /// What the store keeps: the feed, and whether the document's first section is the envelope
-/// ([`wordcraft_doc::SectionProps::envelope`]), which `w:sectPr` has no element for.
+/// ([`turaword_doc::SectionProps::envelope`]), which `w:sectPr` has no element for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Stored {
     pub feed: Option<EnvelopeFeed>,
@@ -48,32 +48,32 @@ pub(crate) fn read_from_bytes(bytes: &[u8]) -> Option<Stored> {
 
 #[cfg(test)]
 mod tests {
-    use wordcraft_doc::FeedMethod;
+    use turaword_doc::FeedMethod;
 
     /// A feed survives a real DOCX write and read; a document without one saves none.
     #[test]
     fn envelope_feed_round_trips_through_docx() {
-        let mut doc = wordcraft_doc::Document::from_text("Envelope");
-        doc.settings.envelope_feed = Some(wordcraft_doc::EnvelopeFeed { method: FeedMethod::VerticalCenter, face_down: true, clockwise: true });
+        let mut doc = turaword_doc::Document::from_text("Envelope");
+        doc.settings.envelope_feed = Some(turaword_doc::EnvelopeFeed { method: FeedMethod::VerticalCenter, face_down: true, clockwise: true });
         let back = crate::read(&crate::write(&doc).expect("write")).expect("read");
         assert_eq!(back.settings.envelope_feed, doc.settings.envelope_feed);
         assert!(!back.passthrough.keys().any(|k| k.eq_ignore_ascii_case(super::PART)), "the store is read, not kept as a part");
-        let plain = crate::read(&crate::write(&wordcraft_doc::Document::from_text("Letter")).expect("write")).expect("read");
+        let plain = crate::read(&crate::write(&turaword_doc::Document::from_text("Letter")).expect("write")).expect("read");
         assert_eq!(plain.settings.envelope_feed, None);
     }
 
     /// The envelope section's mark survives a DOCX write and read, with or without a feed; a plain section stays plain.
     #[test]
     fn envelope_section_mark_round_trips_through_docx() {
-        for feed in [None, Some(wordcraft_doc::EnvelopeFeed { method: FeedMethod::VerticalRight, face_down: false, clockwise: false })] {
-            let mut doc = wordcraft_doc::Document::from_text("Envelope");
+        for feed in [None, Some(turaword_doc::EnvelopeFeed { method: FeedMethod::VerticalRight, face_down: false, clockwise: false })] {
+            let mut doc = turaword_doc::Document::from_text("Envelope");
             doc.last_section.envelope = true;
             doc.settings.envelope_feed = feed;
             let back = crate::read(&crate::write(&doc).expect("write")).expect("read");
             assert!(back.last_section.envelope, "{feed:?}");
             assert_eq!(back.settings.envelope_feed, feed);
         }
-        let plain = crate::read(&crate::write(&wordcraft_doc::Document::from_text("Letter")).expect("write")).expect("read");
+        let plain = crate::read(&crate::write(&turaword_doc::Document::from_text("Letter")).expect("write")).expect("read");
         assert!(!plain.last_section.envelope);
     }
 }

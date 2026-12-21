@@ -1,6 +1,6 @@
 //! Who is signed in to TuraWord, for the whole app (`account.*` commands, `cmd::account`).
 //!
-//! Requests go to the account server ([`wordcraft_account`]); the app never talks to a database.
+//! Requests go to the account server ([`turaword_account`]); the app never talks to a database.
 //! The token is kept in memory and in a [`Vault`]: the keychain when the app or the CLI calls
 //! [`use_keychain`], memory otherwise. Neither the token nor a password is ever in a command's
 //! result, the status or a log line.
@@ -8,7 +8,7 @@
 //! In the window, requests run on a thread ([`set_background`]) so drawing never waits for the
 //! server; the commands return `{"started": true}` and the window follows [`status`]. Elsewhere
 //! (the CLI, MCP, tests) they finish before returning. Each request gives up after
-//! [`wordcraft_account::TIMEOUT`].
+//! [`turaword_account::TIMEOUT`].
 //!
 //! The session's user name and initials follow the account's display name ([`sync_author`]) unless
 //! the person typed their own in File › Options ([`crate::Prefs::own_user_name`]).
@@ -16,7 +16,7 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use wordcraft_account::{AdminUser, Api, Error, Invite, MemoryVault, NewInvite, SignupMode, Token, User, Vault};
+use turaword_account::{AdminUser, Api, Error, Invite, MemoryVault, NewInvite, SignupMode, Token, User, Vault};
 use zeroize::Zeroizing;
 
 use crate::Session;
@@ -112,7 +112,7 @@ fn state() -> MutexGuard<'static, State> {
 /// Keep the token in the operating system's keychain from now on (the app and the CLI).
 pub fn use_keychain() {
     #[cfg(not(target_arch = "wasm32"))]
-    set_vault(Arc::new(wordcraft_account::KeychainVault));
+    set_vault(Arc::new(turaword_account::KeychainVault));
 }
 
 /// Where the token is kept (tests give a [`MemoryVault`]).
@@ -163,10 +163,10 @@ pub fn user(server: &str) -> Option<User> {
 /// the default.
 pub fn server(session: &Session) -> Result<String, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let env = std::env::var(wordcraft_account::SERVER_ENV).ok();
+    let env = std::env::var(turaword_account::SERVER_ENV).ok();
     #[cfg(target_arch = "wasm32")]
     let env = None;
-    wordcraft_account::resolve_server(&session.prefs.account_server, env)
+    turaword_account::resolve_server(&session.prefs.account_server, env)
 }
 
 /// A request, with what it needs. Passwords are wiped from memory when it is dropped.
@@ -394,7 +394,7 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
         }
         let api: Box<dyn Api> = match &s.factory {
             Some(f) => f(server),
-            None => wordcraft_account::http_api(server),
+            None => turaword_account::http_api(server),
         };
         let token = s.token.clone().filter(|_| s.server.as_deref() == Some(server));
         s.busy = Some(op.name());

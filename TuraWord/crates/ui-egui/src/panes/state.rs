@@ -4,7 +4,7 @@ use craft::ui::patterns::dock::{PanePlace, PaneState};
 use craft::ui::runtime::env::PaneEdge;
 use egui::{Rect, pos2, vec2};
 use serde_json::Value;
-use wordcraft_engine::StylesPaneDock;
+use turaword_engine::StylesPaneDock;
 
 use super::{Pane, WordApp};
 
@@ -45,7 +45,7 @@ pub(crate) fn lenient_order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Ve
 /// The panes open now, from the session's view flags, in the user's order.
 pub fn open(app: &WordApp) -> Vec<Pane> {
     let v = &app.session.view;
-    let smart_art = v.smart_art_pane && wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).is_some();
+    let smart_art = v.smart_art_pane && turaword_engine::cmd::smart_art::selected_smart_art(&app.session).is_some();
     let mut open = [
         (Pane::SmartArtText, smart_art),
         (Pane::Navigation, v.nav_pane),

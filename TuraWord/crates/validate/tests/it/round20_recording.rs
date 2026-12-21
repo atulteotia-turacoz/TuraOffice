@@ -1,7 +1,7 @@
 //! Round 20 N1 completion probes, including the explicitly retained recording residuals.
 #![allow(dead_code)]
 use crate::common::*;
-use wordcraft_validate::{Report, Verdict, validate_bytes};
+use turaword_validate::{Report, Verdict, validate_bytes};
 
 const NOTE: &str = r#"<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#;
 const RID: &str = r#"<w:p><w:hyperlink r:id="last"><w:r><w:t>link</w:t></w:r></w:hyperlink></w:p>"#;

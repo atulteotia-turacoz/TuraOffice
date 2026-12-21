@@ -139,11 +139,11 @@ fn text_doc_with(main: &[Piece], extra: &[Piece], spec: FibSpec, table_data: &[(
     cfb_file(&[("WordDocument", &word), ("0Table", &table)])
 }
 
-fn body_texts(doc: &wordcraft_doc::Document) -> Vec<String> {
+fn body_texts(doc: &turaword_doc::Document) -> Vec<String> {
     doc.body.iter().filter_map(|block| block.as_para().map(|paragraph| paragraph.text.clone())).collect()
 }
 
-fn assert_body_texts(doc: &wordcraft_doc::Document, expected: &[&str]) {
+fn assert_body_texts(doc: &turaword_doc::Document, expected: &[&str]) {
     assert_eq!(body_texts(doc), expected.iter().map(|text| String::from(*text)).collect::<Vec<_>>());
 }
 

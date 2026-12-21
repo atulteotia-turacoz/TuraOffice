@@ -38,7 +38,7 @@ pub(crate) struct EncloseForm {
 impl EncloseForm {
     /// The selection's text and its enclosure, if it has one.
     pub(crate) fn read(app: &WordApp) -> EncloseForm {
-        let t = wordcraft_engine::cmd::format::enclose_target(&app.session).ok();
+        let t = turaword_engine::cmd::format::enclose_target(&app.session).ok();
         let cur = t.as_ref().and_then(|t| t.current.clone());
         EncloseForm {
             style: cur.as_ref().map_or("shrink", |e| e.style.name()).into(),

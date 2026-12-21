@@ -1,8 +1,8 @@
 use super::*;
-use wordcraft_doc::fill::Fill;
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, ParaProps, TextDirection};
-use wordcraft_doc::{Pos, Table};
+use turaword_doc::fill::Fill;
+use turaword_doc::para::InlineObject;
+use turaword_doc::props::{Align, Border, BorderStyle, Borders, ParaProps, TextDirection};
+use turaword_doc::{Pos, Table};
 
 mod autospace;
 mod balanced_tail;
@@ -46,7 +46,7 @@ pub(super) fn pagination_fixture_document(text: &str) -> Document {
     Arc::make_mut(&mut doc.styles).default_chr.size = Some(12.0);
     for block in &mut doc.body {
         if let Block::Para(para) = Arc::make_mut(block) {
-            para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(14.0));
+            para.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(14.0));
             para.props.space_before = Some(0.0);
             para.props.space_after = Some(8.0);
         }
@@ -151,7 +151,7 @@ fn pagination_write_line_rows(out: &mut String, para: &ParaLayout, l0: usize, l1
 fn pagination_write_styles(out: &mut String, para: &ParaLayout) {
     use std::fmt::Write as _;
     for (si, st) in para.styles.iter().enumerate().filter(|(i, _)| *i == 0 || para.clusters.iter().any(|c| c.style as usize == *i)).take(4) {
-        let (asc, desc) = wordcraft_fonts::word::line_metrics(&st.face);
+        let (asc, desc) = turaword_fonts::word::line_metrics(&st.face);
         let raw_height = (asc + desc) * f64::from(st.size) / st.face.upem;
         let _ = writeln!(
             out,
@@ -245,18 +245,18 @@ fn legacy_table_gap(mode: u32, allow: bool, location: SpacingLocation) -> f32 {
     let mut d = Document::new();
     d.settings.compat_mode = mode;
     d.settings.allow_space_of_same_style_in_table = allow;
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
-    let mut a = wordcraft_doc::Paragraph::with_text("Alpha probe", chr.clone());
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let mut a = turaword_doc::Paragraph::with_text("Alpha probe", chr.clone());
     a.props = ParaProps {
         space_before: Some(0.0),
         space_after: Some(12.0),
-        line_spacing: Some(wordcraft_doc::props::LineSpacing::Exactly(24.0)),
+        line_spacing: Some(turaword_doc::props::LineSpacing::Exactly(24.0)),
         contextual_spacing: Some(true),
         ..Default::default()
     };
-    let mut b = wordcraft_doc::Paragraph::with_text("Beta probe", chr);
+    let mut b = turaword_doc::Paragraph::with_text("Beta probe", chr);
     b.props = ParaProps { space_after: Some(0.0), ..a.props.clone() };
-    let blocks = vec![wordcraft_doc::para_block(a), wordcraft_doc::para_block(b)];
+    let blocks = vec![turaword_doc::para_block(a), turaword_doc::para_block(b)];
     match location {
         SpacingLocation::Cell => {
             let mut table = Table::new(1, 1, 468.0);
@@ -264,11 +264,11 @@ fn legacy_table_gap(mode: u32, allow: bool, location: SpacingLocation) -> f32 {
             table.props.style = None;
             table.props.cell_margins = Some([0.0; 4]);
             table.rows[0].cells[0].blocks = blocks;
-            d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(table))];
+            d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(table))];
         }
         SpacingLocation::Body => d.body = blocks,
         SpacingLocation::Header => {
-            let id = d.add_part(wordcraft_doc::PartKind::Header, blocks);
+            let id = d.add_part(turaword_doc::PartKind::Header, blocks);
             d.last_section.headers.default = Some(id);
         }
     }
@@ -318,19 +318,19 @@ fn cell_end_gap(style: &str, contextual: bool) -> f32 {
 }
 
 fn cell_end_gap_in(mut d: Document, style: &str, contextual: bool, next_cell: Option<&str>, after_table: Option<&str>, text: &str) -> f32 {
-    use wordcraft_doc::props::LineSpacing;
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    use turaword_doc::props::LineSpacing;
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "Other".into(),
         name: "Other".into(),
         based_on: Some("Normal".into()),
         ..Default::default()
     });
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), line_spacing: Some(LineSpacing::Exactly(24.0)), ..Default::default() };
     let para = |text: &str, props: ParaProps| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = props;
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let styled = |s: Option<&str>| ParaProps { style: s.map(Into::into), ..props.clone() };
     let mut table = Table::new(1, if next_cell.is_some() { 2 } else { 1 }, 468.0);
@@ -341,7 +341,7 @@ fn cell_end_gap_in(mut d: Document, style: &str, contextual: bool, next_cell: Op
     if let Some(cell) = table.rows[0].cells.get_mut(1) {
         cell.blocks = vec![para("Delta probe", styled(next_cell))];
     }
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(table)), para("Gamma probe", styled(after_table))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(table)), para("Gamma probe", styled(after_table))];
     let l = lay(&d);
     let baseline = |at: &[u32]| {
         l.pages[0].items.iter().find_map(|i| match i {
@@ -386,12 +386,12 @@ fn contextual_spacing_drops_the_space_after_a_cells_last_normal_paragraph() {
 }
 
 fn contextual_gap(after: f32, before: f32, first: bool, second: bool, different_style: bool, header: bool) -> f32 {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let mut d = Document::new();
     for id in ["SpacingA", "SpacingB"] {
-        Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style { id: id.into(), name: id.into(), ..Default::default() });
+        Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style { id: id.into(), name: id.into(), ..Default::default() });
     }
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let props = ParaProps {
         style: Some("SpacingA".into()),
         space_before: Some(0.0),
@@ -399,18 +399,18 @@ fn contextual_gap(after: f32, before: f32, first: bool, second: bool, different_
         line_spacing: Some(LineSpacing::Exactly(24.0)),
         ..Default::default()
     };
-    let mut a = wordcraft_doc::Paragraph::with_text("Alpha probe", chr.clone());
+    let mut a = turaword_doc::Paragraph::with_text("Alpha probe", chr.clone());
     a.props = ParaProps { space_after: Some(after), contextual_spacing: Some(first), ..props.clone() };
-    let mut b = wordcraft_doc::Paragraph::with_text("Beta probe", chr);
+    let mut b = turaword_doc::Paragraph::with_text("Beta probe", chr);
     b.props = ParaProps {
         style: Some(if different_style { "SpacingB" } else { "SpacingA" }.into()),
         space_before: Some(before),
         contextual_spacing: Some(second),
         ..props
     };
-    let paragraphs = vec![wordcraft_doc::para_block(a), wordcraft_doc::para_block(b)];
+    let paragraphs = vec![turaword_doc::para_block(a), turaword_doc::para_block(b)];
     if header {
-        let id = d.add_part(wordcraft_doc::PartKind::Header, paragraphs);
+        let id = d.add_part(turaword_doc::PartKind::Header, paragraphs);
         d.last_section.headers.default = Some(id);
     } else {
         d.body = paragraphs;
@@ -466,16 +466,16 @@ fn contextual_spacing_preserves_each_side_and_style_identity() {
 #[test]
 fn contextual_spacing_removes_every_gap_in_a_four_paragraph_run() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     for table in [false, true] {
         let mut doc = Document::new();
-        Arc::make_mut(&mut doc.styles).upsert(wordcraft_doc::Style { id: "SpacingA".into(), name: "SpacingA".into(), ..Default::default() });
+        Arc::make_mut(&mut doc.styles).upsert(turaword_doc::Style { id: "SpacingA".into(), name: "SpacingA".into(), ..Default::default() });
         let paragraphs = ["One", "Two", "Three", "Four"]
             .into_iter()
             .map(|text| {
-                let mut p = wordcraft_doc::Paragraph::with_text(
+                let mut p = turaword_doc::Paragraph::with_text(
                     text,
-                    wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() },
+                    turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() },
                 );
                 p.props = ParaProps {
                     style: Some("SpacingA".into()),
@@ -485,7 +485,7 @@ fn contextual_spacing_removes_every_gap_in_a_four_paragraph_run() {
                     line_spacing: Some(LineSpacing::Exactly(24.0)),
                     ..Default::default()
                 };
-                wordcraft_doc::para_block(p)
+                turaword_doc::para_block(p)
             })
             .collect::<Vec<_>>();
         if table {
@@ -516,14 +516,14 @@ fn contextual_spacing_removes_every_gap_in_a_four_paragraph_run() {
 #[test]
 fn contextual_automatic_lists_do_not_subtract_the_gap_twice() {
     crate::test_fonts();
-    use wordcraft_doc::props::{LineSpacing, NumRef};
+    use turaword_doc::props::{LineSpacing, NumRef};
     for table in [false, true] {
         let mut doc = Document::new();
-        let num = Arc::make_mut(&mut doc.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let num = Arc::make_mut(&mut doc.numbering).add_list(turaword_doc::ListKind::Numbered);
         let paragraphs = ["First", "Second", "Third"]
             .into_iter()
             .map(|text| {
-                let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+                let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
                 p.props = ParaProps {
                     contextual_spacing: Some(true),
                     space_before_auto: Some(true),
@@ -532,7 +532,7 @@ fn contextual_automatic_lists_do_not_subtract_the_gap_twice() {
                     line_spacing: Some(LineSpacing::Exactly(24.0)),
                     ..Default::default()
                 };
-                wordcraft_doc::para_block(p)
+                turaword_doc::para_block(p)
             })
             .collect::<Vec<_>>();
         if table {
@@ -579,13 +579,13 @@ fn empty_doc_has_one_page() {
 fn hidden_marks_take_no_space() {
     crate::test_fonts();
     let mut d = Document::new();
-    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Before", Default::default()))];
+    d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Before", Default::default()))];
     for _ in 0..20 {
-        let mut p = wordcraft_doc::Paragraph::new();
+        let mut p = turaword_doc::Paragraph::new();
         p.mark.hidden = Some(true);
-        d.body.push(wordcraft_doc::para_block(p));
+        d.body.push(turaword_doc::para_block(p));
     }
-    d.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("After", Default::default())));
+    d.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("After", Default::default())));
     let l = lay(&d);
     let y = |block: usize| {
         l.pages
@@ -599,8 +599,8 @@ fn hidden_marks_take_no_space() {
     };
     let mut plain = Document::new();
     plain.body = vec![
-        wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Before", Default::default())),
-        wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("After", Default::default())),
+        turaword_doc::para_block(turaword_doc::Paragraph::with_text("Before", Default::default())),
+        turaword_doc::para_block(turaword_doc::Paragraph::with_text("After", Default::default())),
     ];
     let plain_layout = lay(&plain);
     let plain_after = plain_layout.pages[0]
@@ -676,7 +676,7 @@ fn reading_layout_fits_a_wide_table_to_the_column() {
         t.props.indent = Some(indent);
         t.props.bidi_visual = rtl;
         t.props.align = align;
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let opts = LayoutOptions { view: ViewMode::Read, web_width: 360.0, read_height: 600.0, ..Default::default() };
         let l = layout(&d, &mut LayoutCache::new(), &opts);
         let p = &l.pages[0];
@@ -750,7 +750,7 @@ fn selection_bar_finds_the_line_beside_the_pointer() {
     // #856: the left margin beside a line is Word's selection bar.
     let text = format!("{}\nShort.", "The quick brown fox jumps over the lazy dog. ".repeat(8));
     let mut d = Document::from_text(&text);
-    d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Table(Table::new(1, 1, 468.0))).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(2), turaword_doc::Block::Table(Table::new(1, 1, 468.0))).unwrap();
     let l = lay(&d);
     let p = &l.pages[0];
     let c = l.caret(&Pos::body(0, 0)).unwrap();
@@ -974,7 +974,7 @@ pub(crate) fn layout_time_ratio(doc: impl Fn(usize) -> Document, n: usize, opts:
 /// object: the word is wider than the span the object leaves, so the measurement that asks
 /// whether it would fit the full line runs for every line the word takes.
 fn long_word_beside_a_float(n: usize) -> Document {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&"a".repeat(n));
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
     d.insert_object(&Pos::body(0, 0), rect_shape(144.0, 100.0, f), &Default::default()).unwrap();
@@ -1021,7 +1021,7 @@ fn a_word_a_negative_advance_narrows_still_fits() {
     // The same word in a document: a font that pulls one glyph back takes the width off the
     // rest of the word too, and the strip a floating object leaves is the row's only span, so
     // the word is measured against it.
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     // Twelve characters, the sixth of them pulled back by thirty points.
     let word = |pull: f32| {
         let mut d = Document::from_text(&"a".repeat(12));
@@ -1187,15 +1187,15 @@ fn a_word_is_measured_by_the_sum_of_its_advances() {
 /// The word is wider than the line it is laid out on, so it takes a line per few characters, and
 /// measuring it must not walk it again for every one of those lines.
 fn long_word_with_alternating_advances_beside_a_float(n: usize) -> Document {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&"a".repeat(n));
     // One run per block of characters, alternating the spacing: half the glyphs are pulled back.
     let block = 64;
     let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     p.runs = (0..n.div_ceil(block))
-        .map(|i| wordcraft_doc::Run {
+        .map(|i| turaword_doc::Run {
             len: block.min(n - i * block),
-            props: wordcraft_doc::CharProps { spacing: Some(if i % 2 == 0 { 50.0 } else { -50.0 }), ..Default::default() },
+            props: turaword_doc::CharProps { spacing: Some(if i % 2 == 0 { 50.0 } else { -50.0 }), ..Default::default() },
         })
         .collect();
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
@@ -1261,10 +1261,10 @@ fn many_hidden_float_anchors_lay_out_in_linear_time() {
     // n square-wrapped shapes, each anchored in its own hidden run (bold alternating, so runs do not
     // merge), markup on: finding each anchor's formatting once rescanned the runs from the start.
     let doc = |n: usize| {
-        let float = wordcraft_doc::para::Float {
-            wrap: wordcraft_doc::para::Wrap::Square,
-            h_rel: wordcraft_doc::para::Anchor::Column,
-            v_rel: wordcraft_doc::para::Anchor::Paragraph,
+        let float = turaword_doc::para::Float {
+            wrap: turaword_doc::para::Wrap::Square,
+            h_rel: turaword_doc::para::Anchor::Column,
+            v_rel: turaword_doc::para::Anchor::Paragraph,
             x: 0.0,
             y: 0.0,
             dist: 9.0,
@@ -1273,7 +1273,7 @@ fn many_hidden_float_anchors_lay_out_in_linear_time() {
             ..Default::default()
         };
         let shape = InlineObject::Shape {
-            kind: wordcraft_doc::para::ShapeKind::Rectangle,
+            kind: turaword_doc::para::ShapeKind::Rectangle,
             w: 20.0,
             h: 20.0,
             fill: None,
@@ -1285,18 +1285,18 @@ fn many_hidden_float_anchors_lay_out_in_linear_time() {
             effects: Default::default(),
             extra: Default::default(),
         };
-        let obj = wordcraft_doc::para::OBJ.to_string();
-        let mut p = wordcraft_doc::Paragraph::with_text("Text ", Default::default());
+        let obj = turaword_doc::para::OBJ.to_string();
+        let mut p = turaword_doc::Paragraph::with_text("Text ", Default::default());
         p.text.push_str(&obj.repeat(n));
         p.objects = vec![shape; n];
-        p.runs = std::iter::once(wordcraft_doc::Run { len: 5, props: Default::default() })
-            .chain((0..n).map(|i| wordcraft_doc::Run {
+        p.runs = std::iter::once(turaword_doc::Run { len: 5, props: Default::default() })
+            .chain((0..n).map(|i| turaword_doc::Run {
                 len: obj.len(),
-                props: wordcraft_doc::CharProps { hidden: Some(true), bold: Some(i % 2 == 0), ..Default::default() },
+                props: turaword_doc::CharProps { hidden: Some(true), bold: Some(i % 2 == 0), ..Default::default() },
             }))
             .collect();
         let mut d = Document::from_text("");
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     // Correct first: hidden anchors place no shape, shown ones do.
@@ -1330,9 +1330,9 @@ fn fragmented_hidden_text_lays_out_like_the_visible_text() {
         let at = text.len();
         text.push('é');
         let n = d.para(StoryRef::Body, &Path::top(0)).unwrap().len();
-        let bold = wordcraft_doc::CharProps { bold: Some(i % 2 == 0), ..Default::default() };
+        let bold = turaword_doc::CharProps { bold: Some(i % 2 == 0), ..Default::default() };
         d.insert_text(&Pos::body(0, n), &c.to_string(), &bold).unwrap();
-        let hidden = wordcraft_doc::CharProps { hidden: Some(true), bold: Some(i % 2 == 1), ..Default::default() };
+        let hidden = turaword_doc::CharProps { hidden: Some(true), bold: Some(i % 2 == 1), ..Default::default() };
         d.insert_text(&Pos::body(0, at), "é", &hidden).unwrap();
         let n = plain.para(StoryRef::Body, &Path::top(0)).unwrap().len();
         plain.insert_text(&Pos::body(0, n), &c.to_string(), &bold).unwrap();
@@ -1433,15 +1433,15 @@ fn legacy_form_fields_are_drawn() {
         let mut d = Document::from_text("ab");
         d.insert_object(&Pos::body(0, 1), o, &Default::default()).unwrap();
         let l = lay(&d);
-        let b_x = l.caret(&Pos::body(0, 1 + wordcraft_doc::para::OBJ.len_utf8())).unwrap().x;
+        let b_x = l.caret(&Pos::body(0, 1 + turaword_doc::para::OBJ.len_utf8())).unwrap().x;
         let a_x = l.caret(&Pos::body(0, 1)).unwrap().x;
         (display::page_display(&d, &l.pages[0], &display::DisplayOptions::default()), b_x - a_x)
     };
-    let squares = |items: &[display::Draw]| -> Vec<wordcraft_geom::Rect> {
+    let squares = |items: &[display::Draw]| -> Vec<turaword_geom::Rect> {
         items
             .iter()
             .filter_map(|i| {
-                if let display::Draw::Shape { rect, kind: wordcraft_doc::para::ShapeKind::Rectangle, stroke: Some(_), .. } = i {
+                if let display::Draw::Shape { rect, kind: turaword_doc::para::ShapeKind::Rectangle, stroke: Some(_), .. } = i {
                     Some(*rect)
                 } else {
                     None
@@ -1494,7 +1494,7 @@ fn a_missing_roman_font_is_drawn_as_word_draws_it() {
         let first = para.clusters.first().expect("a cluster");
         para.styles[first.style as usize].face
     };
-    let cambria = wordcraft_fonts::word::resolve("Cambria", false, false).face;
+    let cambria = turaword_fonts::word::resolve("Cambria", false, false).face;
     assert_eq!(face(true), cambria);
     assert_ne!(face(false), cambria);
 }
@@ -1530,7 +1530,7 @@ fn a_missing_font_is_drawn_in_its_font_table_alternate() {
         para.styles[first.style as usize].face
     };
     let face = |alt: Option<&str>, roman: bool| face_of(alt, if roman { Family::Roman } else { Family::Swiss });
-    let resolve = |f: &str| wordcraft_fonts::word::resolve(f, false, false).face;
+    let resolve = |f: &str| turaword_fonts::word::resolve(f, false, false).face;
     let (courier, times, calibri, cambria) = (resolve("Courier New"), resolve("Times New Roman"), resolve("Calibri"), resolve("Cambria"));
     let generic = face(None, false);
     // Serif and sans faces are bundled, so these differ on any machine.
@@ -1573,7 +1573,7 @@ fn a_missing_font_is_drawn_in_its_font_table_alternate() {
 fn an_installed_font_ignores_its_font_table_alternate() {
     // The alternate is only for a font that isn't there: an installed (here bundled) font keeps its
     // own face.
-    let font = wordcraft_fonts::FALLBACK_FAMILY;
+    let font = turaword_fonts::FALLBACK_FAMILY;
     let mut d = Document::from_text("Lanterns");
     d.settings.font_alt_names = vec![(font.into(), "Times New Roman".into())];
     let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
@@ -1581,8 +1581,8 @@ fn an_installed_font_ignores_its_font_table_alternate() {
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!("no text") };
     let first = para.clusters.first().expect("a cluster");
-    let own = wordcraft_fonts::word::resolve(font, false, false).face;
-    assert_ne!(own, wordcraft_fonts::word::resolve("Times New Roman", false, false).face);
+    let own = turaword_fonts::word::resolve(font, false, false).face;
+    assert_ne!(own, turaword_fonts::word::resolve("Times New Roman", false, false).face);
     assert_eq!(para.styles[first.style as usize].face, own);
 }
 
@@ -1598,13 +1598,13 @@ fn a_missing_roman_font_with_its_own_substitute_keeps_it() {
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!("no text") };
     let first = para.clusters.first().expect("a cluster");
-    assert_eq!(para.styles[first.style as usize].face, wordcraft_fonts::word::resolve("Times New Roman", false, false).face);
+    assert_eq!(para.styles[first.style as usize].face, turaword_fonts::word::resolve("Times New Roman", false, false).face);
 }
 
 #[test]
 fn an_empty_section_mark_stays_on_a_full_page() {
     crate::test_fonts();
-    use wordcraft_doc::section::SectionProps;
+    use turaword_doc::section::SectionProps;
     // Measured in Word: a page filled to the bottom, then an empty paragraph carrying a next-page
     // section break, makes no page for the mark; the next section starts on page 2. A plain empty
     // paragraph moves on as usual.
@@ -1651,7 +1651,7 @@ fn a_bookmark_after_a_page_break_takes_no_line() {
 #[test]
 fn a_page_break_then_a_new_page_makes_one_page() {
     crate::test_fonts();
-    use wordcraft_doc::section::SectionProps;
+    use turaword_doc::section::SectionProps;
     // "Before", a paragraph of only a page break, then "After" starting a page by itself: a page
     // break before, or a next-page section break carried by the break's own paragraph. Word's
     // output for a report: the break's mark stays on the old page, and "After" starts the next.
@@ -1699,11 +1699,11 @@ fn center_and_right_alignment() {
 #[test]
 fn caret_on_an_empty_line_after_a_break_follows_alignment() {
     // "BAB I", Shift+Enter: the empty line's caret sits where its alignment puts it (#4283).
-    let text = format!("BAB I{}", wordcraft_doc::para::LINE_BREAK);
+    let text = format!("BAB I{}", turaword_doc::para::LINE_BREAK);
     for rtl in [false, true] {
         for (align, ltr_x) in [(Align::Left, 72.0), (Align::Center, 306.0), (Align::Right, 540.0), (Align::Justify, 72.0)] {
             let mut d = Document::new();
-            d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
+            d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
             let at = Pos::body(0, 0);
             d.format_paragraphs(&at, &at, &|p: &mut ParaProps| {
                 p.align = Some(align);
@@ -1756,7 +1756,7 @@ fn right_tab_aligns_text_end() {
     crate::test_fonts();
     let mut d = Document::from_text("left\tright");
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
-        p.tabs = Some(vec![wordcraft_doc::props::TabStop { pos: 400.0, align: wordcraft_doc::props::TabAlign::Right, leader: Default::default() }])
+        p.tabs = Some(vec![turaword_doc::props::TabStop { pos: 400.0, align: turaword_doc::props::TabAlign::Right, leader: Default::default() }])
     })
     .unwrap();
     let l = lay(&d);
@@ -1767,7 +1767,7 @@ fn right_tab_aligns_text_end() {
 /// Native Word moves every ordinary-tab group with centered or right paragraph alignment.
 #[test]
 fn ordinary_tabs_move_as_line() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     for stops in [
         vec![(180.0, TabAlign::Left)],
         vec![(234.0, TabAlign::Center)],
@@ -1802,14 +1802,14 @@ fn ptab_doc(before: &str, after: &str, ptab: InlineObject, indents: (f32, f32)) 
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
         p.indent_left = Some(indents.0);
         p.indent_right = Some(indents.1);
-        p.tabs = Some(vec![wordcraft_doc::props::TabStop { pos: 50.0, align: Default::default(), leader: Default::default() }]);
+        p.tabs = Some(vec![turaword_doc::props::TabStop { pos: 50.0, align: Default::default(), leader: Default::default() }]);
     })
     .unwrap();
     d.insert_object(&Pos::body(0, before.len()), ptab, &Default::default()).unwrap();
     d
 }
 
-fn ptab(align: wordcraft_doc::para::PTabAlign, relative_to: wordcraft_doc::para::PTabBase, leader: wordcraft_doc::props::TabLeader) -> InlineObject {
+fn ptab(align: turaword_doc::para::PTabAlign, relative_to: turaword_doc::para::PTabBase, leader: turaword_doc::props::TabLeader) -> InlineObject {
     InlineObject::PositionalTab { align, relative_to, leader }
 }
 
@@ -1819,13 +1819,13 @@ fn ptab(align: wordcraft_doc::para::PTabAlign, relative_to: wordcraft_doc::para:
 #[test]
 fn right_positional_tab_ends_text_on_the_right_margin() {
     crate::test_fonts();
-    use wordcraft_doc::para::{PTabAlign, PTabBase};
-    let d = ptab_doc("Left", "Right", ptab(PTabAlign::Right, PTabBase::Margin, wordcraft_doc::props::TabLeader::Dot), (0.0, 36.0));
+    use turaword_doc::para::{PTabAlign, PTabBase};
+    let d = ptab_doc("Left", "Right", ptab(PTabAlign::Right, PTabBase::Margin, turaword_doc::props::TabLeader::Dot), (0.0, 36.0));
     let l = lay(&d);
     let end = l.caret(&Pos::body(0, d.body[0].as_para().unwrap().len())).unwrap().x;
     assert!((end - 540.0).abs() < 1.0, "end of the text after the tab: {end}");
     let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
-    assert!(para.lines[0].leaders.iter().any(|(_, ld)| *ld == wordcraft_doc::props::TabLeader::Dot), "{:?}", para.lines[0].leaders);
+    assert!(para.lines[0].leaders.iter().any(|(_, ld)| *ld == turaword_doc::props::TabLeader::Dot), "{:?}", para.lines[0].leaders);
 }
 
 /// Relative to the indents, a centre positional tab centres the text after it between the left
@@ -1833,10 +1833,10 @@ fn right_positional_tab_ends_text_on_the_right_margin() {
 #[test]
 fn center_positional_tab_relative_to_indents_centres_between_them() {
     crate::test_fonts();
-    use wordcraft_doc::para::{PTabAlign, PTabBase};
-    let d = ptab_doc("a", "Mid", ptab(PTabAlign::Center, PTabBase::Indent, wordcraft_doc::props::TabLeader::None), (36.0, 108.0));
+    use turaword_doc::para::{PTabAlign, PTabBase};
+    let d = ptab_doc("a", "Mid", ptab(PTabAlign::Center, PTabBase::Indent, turaword_doc::props::TabLeader::None), (36.0, 108.0));
     let l = lay(&d);
-    let from = l.caret(&Pos::body(0, 1 + wordcraft_doc::para::OBJ.len_utf8())).unwrap().x;
+    let from = l.caret(&Pos::body(0, 1 + turaword_doc::para::OBJ.len_utf8())).unwrap().x;
     let to = l.caret(&Pos::body(0, d.body[0].as_para().unwrap().len())).unwrap().x;
     // Indents at 36 and 468 - 108 = 360 from the margin: centre 198, page x 270.
     assert!(((from + to) / 2.0 - 270.0).abs() < 1.0, "centre of the text after the tab: {}", (from + to) / 2.0);
@@ -1847,12 +1847,12 @@ fn center_positional_tab_relative_to_indents_centres_between_them() {
 #[test]
 fn positional_tab_behind_the_text_moves_to_the_next_line() {
     crate::test_fonts();
-    use wordcraft_doc::para::{PTabAlign, PTabBase};
+    use turaword_doc::para::{PTabAlign, PTabBase};
     let before = "word ".repeat(14);
-    let d = ptab_doc(&before, "X", ptab(PTabAlign::Left, PTabBase::Margin, wordcraft_doc::props::TabLeader::None), (0.0, 0.0));
+    let d = ptab_doc(&before, "X", ptab(PTabAlign::Left, PTabBase::Margin, turaword_doc::props::TabLeader::None), (0.0, 0.0));
     let l = lay(&d);
     let first = l.caret(&Pos::body(0, 0)).unwrap();
-    let x = l.caret(&Pos::body(0, before.len() + wordcraft_doc::para::OBJ.len_utf8())).unwrap();
+    let x = l.caret(&Pos::body(0, before.len() + turaword_doc::para::OBJ.len_utf8())).unwrap();
     assert!(x.top > first.top + 1.0, "X on the next line: {} vs {}", x.top, first.top);
     assert!((x.x - 72.0).abs() < 0.5, "X at the left margin: {}", x.x);
 }
@@ -1862,24 +1862,24 @@ fn positional_tab_behind_the_text_moves_to_the_next_line() {
 #[test]
 fn positional_tab_after_only_a_bookmark_stays_on_its_line() {
     crate::test_fonts();
-    use wordcraft_doc::para::{PTabAlign, PTabBase};
-    let mut d = ptab_doc("", "X", ptab(PTabAlign::Left, PTabBase::Margin, wordcraft_doc::props::TabLeader::None), (36.0, 0.0));
+    use turaword_doc::para::{PTabAlign, PTabBase};
+    let mut d = ptab_doc("", "X", ptab(PTabAlign::Left, PTabBase::Margin, turaword_doc::props::TabLeader::None), (36.0, 0.0));
     d.insert_object(&Pos::body(0, 0), InlineObject::BookmarkStart { name: "top".into() }, &Default::default()).unwrap();
     let l = lay(&d);
     let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
     assert_eq!(para.lines.len(), 1);
-    let x = l.caret(&Pos::body(0, 2 * wordcraft_doc::para::OBJ.len_utf8())).unwrap().x;
+    let x = l.caret(&Pos::body(0, 2 * turaword_doc::para::OBJ.len_utf8())).unwrap().x;
     assert!((x - 108.0).abs() < 0.5, "X at the indent: {x}");
 }
 
 #[test]
 fn narrow_cells_keep_their_width() {
     crate::test_fonts();
-    let mut p = wordcraft_doc::Paragraph::with_text("WW", wordcraft_doc::CharProps { size: Some(6.0), ..Default::default() });
+    let mut p = turaword_doc::Paragraph::with_text("WW", turaword_doc::CharProps { size: Some(6.0), ..Default::default() });
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
     let mut d = Document::new();
-    d.body = vec![wordcraft_doc::para_block(p.clone())];
+    d.body = vec![turaword_doc::para_block(p.clone())];
     let wide = lay(&d);
     let advance = wide.pages[0]
         .items
@@ -1896,7 +1896,7 @@ fn narrow_cells_keep_their_width() {
         table.props.style = None;
         table.props.fixed = true;
         table.props.cell_margins = Some([0.0; 4]);
-        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p.clone())];
+        table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p.clone())];
         d.body = vec![std::sync::Arc::new(Block::Table(table))];
         let l = lay(&d);
         let lines = l.pages[0]
@@ -1917,7 +1917,7 @@ fn right_tab_whose_text_does_not_fit_moves_to_the_next_line_with_it() {
     // text's length, the number is on the tab's line and ends at the stop (or past it, inside the
     // margin). With the stop short of the margin, text can also end past the stop, where the next
     // default stop is past the margin: then the tab wraps too.
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     for pos in [468.0, 400.0] {
         for m in 20..40 {
             for r in 0..4 {
@@ -1952,7 +1952,7 @@ fn right_tab_whose_text_does_not_fit_moves_to_the_next_line_with_it() {
 /// the last one that ends before the text after it.
 #[test]
 fn leader_dots_are_spaced_and_placed_as_in_word() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     // TH SarabunPSK at 16 pt, Tahoma at 22 pt, Times New Roman at 12 pt and Arial at 10 pt; Arial
     // at 14 pt and Tahoma at 20 pt, whose sizes (116.7 and 166.7 pixels) round up to 117 and 167.
     let pitch = |units, upem, size| display::leader_pitch(units, upem, size);
@@ -2017,7 +2017,7 @@ fn leader_dots_are_spaced_and_placed_as_in_word() {
 /// to the next line as before.
 #[test]
 fn right_tab_past_the_right_indent_takes_its_number_up_to_the_stop() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     let stop = 72.0 + 468.0;
     let mut close = 0;
     for indent in [28.35f32, 6.0] {
@@ -2063,7 +2063,7 @@ fn right_tab_past_the_right_indent_takes_its_number_up_to_the_stop() {
 /// stop (#8683).
 #[test]
 fn a_centre_tab_moved_to_the_next_line_centres_its_text_on_the_stop() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     crate::test_fonts();
     for n in 74..=83 {
         let text = format!("{}\tWXYZWXWXYZ1.5", "x".repeat(n));
@@ -2086,7 +2086,7 @@ fn a_centre_tab_moved_to_the_next_line_centres_its_text_on_the_stop() {
 /// going to a line of its own.
 #[test]
 fn left_tab_past_the_right_indent_does_not_add_a_line() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     let text = "Name\tPage";
     let mut d = Document::from_text(text);
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
@@ -2107,7 +2107,7 @@ fn left_tab_past_the_right_indent_does_not_add_a_line() {
 /// indent there (#6577).
 #[test]
 fn left_tab_past_the_right_indent_beside_a_float_moves_clear_of_it() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     crate::test_fonts();
     let mut d = Document::from_text("Name\tPage");
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
@@ -2116,10 +2116,10 @@ fn left_tab_past_the_right_indent_beside_a_float_moves_clear_of_it() {
     .unwrap();
     // A box in the middle of the column, anchored after the text so the offsets stay those of
     // "Name\tPage": the rows beside it have a span on each side.
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 184.0,
         y: 0.0,
         dist: 9.0,
@@ -2140,7 +2140,7 @@ fn left_tab_past_the_right_indent_beside_a_float_moves_clear_of_it() {
 /// not moved clear of the object (#6577).
 #[test]
 fn a_left_tab_inside_the_right_indent_beside_a_float_keeps_its_line() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     crate::test_fonts();
     let mut d = Document::from_text("Name\tPage");
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
@@ -2149,10 +2149,10 @@ fn a_left_tab_inside_the_right_indent_beside_a_float_keeps_its_line() {
     .unwrap();
     // A box against the right indent, anchored after the text: every row beside it has only the
     // span on its left, which ends before the 400 pt stop (inside the 468 pt text width).
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 360.0,
         y: 0.0,
         dist: 9.0,
@@ -2170,7 +2170,7 @@ fn a_left_tab_inside_the_right_indent_beside_a_float_keeps_its_line() {
 /// paragraph breaks as it does without the bookmark (no line holding only the bookmark).
 #[test]
 fn a_bookmark_before_a_left_tab_past_the_right_indent_is_not_a_line() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     let lines = |mark: bool| {
         let mut d = Document::from_text("\tPage");
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
@@ -2224,8 +2224,8 @@ fn a_bookmark_is_no_line_break_opportunity() {
 fn lists_get_labels_and_indent() {
     crate::test_fonts();
     let mut d = Document::from_text("one\ntwo\nthree");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
-    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 5), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 5), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let l = lay(&d);
     let labels: Vec<String> = l.pages[0]
         .items
@@ -2243,10 +2243,10 @@ fn a_none_format_label_shows_its_text_and_tabs_to_the_indent() {
     // #4985: Word draws a "none" level's literal text ("RESPONSE:"), and an empty one still tabs
     // the text to a hanging indent, as a numbered item's. An empty label already at the left indent
     // takes no tab (Word's Chapter 1 list: Heading 2 starts at the margin, not at 0.5").
-    use wordcraft_doc::section::NumFormat;
+    use turaword_doc::section::NumFormat;
     for (text, indent, hanging, want) in [("RESPONSE:", 72.0, 72.0, 144.0), ("", 72.0, 72.0, 144.0), ("", 0.0, 0.0, 72.0), ("", 50.0, 0.0, 122.0)] {
         let mut d = Document::from_text("X");
-        let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         for a in &mut std::sync::Arc::make_mut(&mut d.numbering).abstracts {
             if let Some(l) = a.levels.first_mut() {
                 l.format = NumFormat::None;
@@ -2254,7 +2254,7 @@ fn a_none_format_label_shows_its_text_and_tabs_to_the_indent() {
                 (l.indent, l.hanging) = (indent, hanging);
             }
         }
-        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 1), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 1), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
         let l = lay(&d);
         assert_eq!(labels(&l), [text]);
         let x = l.caret(&Pos::body(0, 0)).unwrap().x;
@@ -2271,10 +2271,10 @@ fn a_list_number_is_never_kerned() {
     // 15.55 pt), so the number passes a hanging indent the kerned one would fit in.
     let width = |kern: f32| {
         let mut d = Document::from_text("text");
-        let mut levels = wordcraft_doc::numbering::levels_for(wordcraft_doc::ListKind::Numbered);
+        let mut levels = turaword_doc::numbering::levels_for(turaword_doc::ListKind::Numbered);
         levels[0].text = "AVAVAV To Wo %1.".into();
         let id = Arc::make_mut(&mut d.numbering).try_add_levels(None, levels).unwrap();
-        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 4), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 4), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
         Arc::make_mut(&mut d.styles).default_chr.kern = Some(kern);
         let l = lay(&d);
         let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
@@ -2286,12 +2286,12 @@ fn a_list_number_is_never_kerned() {
 #[test]
 fn break_only_list_has_no_label() {
     crate::test_fonts();
-    use wordcraft_doc::ListKind;
+    use turaword_doc::ListKind;
     for kind in [ListKind::Numbered, ListKind::Bullet] {
         let mut d = Document::from_text("First\n\u{000C}\nLast\n\nAfter");
         let id = Arc::make_mut(&mut d.numbering).add_list(kind);
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(4, 5), &|p| {
-            p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         })
         .unwrap();
         let l = lay(&d);
@@ -2320,15 +2320,15 @@ fn break_only_list_has_no_label() {
 #[test]
 fn a_deleted_list_items_number_is_drawn_as_deleted_text() {
     let mut d = Document::from_text("Intro\nChapter two\nBody");
-    d.revisions.push(wordcraft_doc::Revision {
-        kind: wordcraft_doc::RevisionKind::Delete,
+    d.revisions.push(turaword_doc::Revision {
+        kind: turaword_doc::RevisionKind::Delete,
         author: "Ana".into(),
         date: String::new(),
         move_name: None,
         date_utc: None,
     });
-    let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
-    d.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 3), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
+    d.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 3), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     d.format_range(&Pos::body(1, 0), &Pos::body(1, 11), &|c| c.del = Some(0)).unwrap();
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().mark.del = Some(0);
     let l = lay(&d);
@@ -2393,8 +2393,8 @@ fn a_deleted_list_items_number_is_drawn_as_deleted_text() {
     assert!(glyph_color(&plain, "Chapter").is_none() && glyph_color(&plain, "1.").is_none());
     // A number whose paragraph mark isn't deleted is drawn as before.
     let mut kept = Document::from_text("Intro\nChapter two\nBody");
-    let id = std::sync::Arc::make_mut(&mut kept.numbering).add_list(wordcraft_doc::ListKind::Numbered);
-    kept.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 3), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let id = std::sync::Arc::make_mut(&mut kept.numbering).add_list(turaword_doc::ListKind::Numbered);
+    kept.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 3), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let kl = lay(&kept);
     let plain = display::page_display(&kept, &kl.pages[0], &display::DisplayOptions { markup: false, ..Default::default() });
     assert!(glyph_color(&plain, "1.").is_some());
@@ -2428,10 +2428,10 @@ fn empty_list_paragraph_with_a_hidden_mark_counts_but_shows_nothing() {
             None => "Alpha\nBeta\nGamma".to_string(),
         };
         let mut d = Document::from_text(&text);
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         let last = d.body.len() - 1;
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(last, 5), &|p| {
-            p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         })
         .unwrap();
         if let Some(item) = hidden {
@@ -2484,11 +2484,11 @@ fn a_paragraph_with_a_hidden_mark_goes_on_into_the_next_one() {
     let doc = |paras: &[(&str, bool)], in_cell: bool| {
         let text: Vec<&str> = paras.iter().map(|(t, _)| *t).collect();
         let mut d = Document::from_text(&text.join("\n"));
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         let last = d.body.len() - 1;
         let end = paras.last().map_or(0, |(t, _)| t.len());
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(last, end), &|p| {
-            p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         })
         .unwrap();
         for (i, (_, hidden)) in paras.iter().enumerate() {
@@ -2600,10 +2600,10 @@ fn a_text_box_anchored_in_a_paragraph_with_a_hidden_mark_is_not_joined() {
     // text, not from the box's, which is drawn after it.
     let mut d = Document::from_text("Alpha\nOmega");
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().mark.hidden = Some(true);
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::InFrontOfText,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::InFrontOfText,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 200.0,
         y: 100.0,
         dist: 0.0,
@@ -2636,9 +2636,9 @@ fn a_joined_paragraph_moved_to_the_next_page_has_its_own_number() {
         text.push("Alpha".into());
         text.push(omega.clone());
         let mut d = Document::from_text(&text.join("\n"));
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         d.format_paragraphs(&Pos::body(filler, 0), &Pos::body(filler + 1, omega.len()), &|p| {
-            p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         })
         .unwrap();
         d.para_mut(StoryRef::Body, &Path::top(filler)).unwrap().mark.hidden = Some(true);
@@ -2678,9 +2678,9 @@ fn a_joined_first_word_that_does_not_fit_goes_on_the_next_line_at_the_indent() {
         let alpha = vec!["aa"; n].join(" ");
         let omega = "Omegaomegaomega tail";
         let mut d = Document::from_text(&format!("{alpha}\n{omega}"));
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(1, omega.len()), &|p| {
-            p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         })
         .unwrap();
         d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().mark.hidden = Some(true);
@@ -2711,7 +2711,7 @@ fn a_shared_line_is_one_line_for_line_numbers_and_vertical_alignment() {
     // Word (#3986): the line two paragraphs share through a hidden mark is one line. Line
     // numbering gives it one number ("Line one", the shared line, "After": 1, 2, 3), and justified
     // vertical alignment keeps the two paragraphs together as one block.
-    let doc = |valign: wordcraft_doc::section::PageVAlign| {
+    let doc = |valign: turaword_doc::section::PageVAlign| {
         let mut d = Document::from_text("Line one\nAlpha\nOmega\nAfter");
         for b in d.body.iter_mut() {
             if let Block::Para(p) = std::sync::Arc::make_mut(b) {
@@ -2723,7 +2723,7 @@ fn a_shared_line_is_one_line_for_line_numbers_and_vertical_alignment() {
         d.last_section.valign = valign;
         d
     };
-    let mut d = doc(wordcraft_doc::section::PageVAlign::Top);
+    let mut d = doc(turaword_doc::section::PageVAlign::Top);
     d.last_section.line_numbers = Some(Default::default());
     let l = lay(&d);
     let numbers: Vec<f32> = l.pages[0]
@@ -2737,7 +2737,7 @@ fn a_shared_line_is_one_line_for_line_numbers_and_vertical_alignment() {
     assert_eq!(numbers.len(), 3, "one number per shown line: {numbers:?}");
     assert!(numbers.windows(2).all(|w| w[1] > w[0] + 5.0), "no two numbers on one line: {numbers:?}");
 
-    let l = lay(&doc(wordcraft_doc::section::PageVAlign::Justify));
+    let l = lay(&doc(turaword_doc::section::PageVAlign::Justify));
     let y = |off: (usize, usize)| l.caret(&Pos::body(off.0, off.1)).unwrap().top;
     assert!((y((2, 0)) - y((1, 0))).abs() < 0.01, "Omega stays on Alpha's line: {} vs {}", y((2, 0)), y((1, 0)));
     let (g1, g2) = (y((1, 0)) - y((0, 0)), y((3, 0)) - y((1, 0)));
@@ -2765,7 +2765,7 @@ fn a_joined_paragraphs_shading_and_borders_start_below_the_shared_line() {
     // mark is hidden, shows that one's shading and borders, not its own. Its own start on its next
     // line (no top border there), and a paragraph that is all on the shared line shows neither and
     // takes no room for its borders; what follows starts below the first one's bottom border.
-    let yellow = wordcraft_doc::props::Rgb(0xFF, 0xFF, 0);
+    let yellow = turaword_doc::props::Rgb(0xFF, 0xFF, 0);
     let boxed = || Some(Borders::all(Border { space: 1.0, ..Border::single(1.5) }));
     // "Alpha" (mark hidden) with `first`'s formatting, then `second` with its own, then "After".
     let doc = |first: &dyn Fn(&mut ParaProps), second_text: &str, second: &dyn Fn(&mut ParaProps), in_cell: bool| {
@@ -2885,8 +2885,8 @@ fn a_numbered_heading_opening_with_a_page_break_takes_its_number_along() {
     // "Before", then a numbered paragraph whose text opens with a page break: Word draws its
     // number on the next page with the text, not alone at the bottom of the first.
     let mut d = Document::from_text("Before\n\u{000C}Heading");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
-    d.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 1), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
+    d.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 1), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let l = lay(&d);
     let label_pages: Vec<usize> = l
         .pages
@@ -2904,16 +2904,16 @@ fn a_numbered_heading_opening_with_a_page_break_takes_its_number_along() {
 fn russian_letter_list_labels_draw_cyrillic() {
     crate::test_fonts();
     // russianLower labelled items 1, 2, 3 instead of а), б), в).
-    use wordcraft_doc::section::NumFormat;
+    use turaword_doc::section::NumFormat;
     let mut d = Document::from_text("один\nдва\nтри");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
         if let Some(l) = a.levels.first_mut() {
             l.format = NumFormat::RussianLower;
             l.text = "%1)".into();
         }
     }
-    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 3), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 3), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let l = lay(&d);
     let labels: Vec<(String, bool)> = l.pages[0]
         .items
@@ -2936,16 +2936,16 @@ fn russian_letter_list_labels_draw_cyrillic() {
 fn chinese_counting_list_labels_and_their_font_runs() {
     crate::test_fonts();
     // Issue #534: a "一、" list showed digits, drawn with glyph ids of another font.
-    use wordcraft_doc::section::NumFormat;
+    use turaword_doc::section::NumFormat;
     let mut d = Document::from_text("甲\n乙\n丙");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
         if let Some(l) = a.levels.first_mut() {
             l.format = NumFormat::ChineseCounting;
             l.text = "%1、".into();
         }
     }
-    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 3), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 3), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let labels = |d: &Document| -> Vec<(String, Vec<(String, bool)>)> {
         let l = lay(d);
         l.pages[0]
@@ -2987,13 +2987,13 @@ fn symbol_font_bullet_without_the_font_draws_a_bullet() {
     crate::test_fonts();
     // Word's default bullet: U+F0B7 in Symbol.
     let mut d = Document::from_text("one");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::BulletChar('\u{F0B7}'));
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::BulletChar('\u{F0B7}'));
     for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
         if let Some(l) = a.levels.first_mut() {
             l.chr.font = Some("Symbol".into());
         }
     }
-    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     let l = lay(&d);
     let label = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { para.label.clone() } else { None }).unwrap();
     // The label reads as the Unicode bullet (drawn from a real Symbol font where one is installed).
@@ -3006,13 +3006,13 @@ fn symbol_font_bullet_without_the_font_draws_a_bullet() {
 fn bullet_first_line(label_font: Option<&str>) -> (f32, f32, f32, f32) {
     let mut d = Document::from_text("one");
     if let Some(label_font) = label_font {
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::BulletChar('\u{F0B7}'));
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::BulletChar('\u{F0B7}'));
         for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
             if let Some(l) = a.levels.first_mut() {
                 l.chr.font = Some(label_font.into());
             }
         }
-        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 })).unwrap();
     }
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!("no text") };
@@ -3026,7 +3026,7 @@ fn a_symbol_bullet_sizes_its_line_by_the_symbol_font() {
     // Measured in Word: a Symbol bullet makes its line taller than the text alone (Calibri 11 pt
     // at 1.08 spacing: 15.1 pt, not 14.5 pt), the extra ascent added unscaled. Symbol isn't an open
     // font; without it the bullet is drawn from another face but its line keeps Symbol's height.
-    if !wordcraft_fonts::word::resolve("Symbol", false, false).substituted {
+    if !turaword_fonts::word::resolve("Symbol", false, false).substituted {
         return;
     }
     let (ascent, size, height, text_asc) = bullet_first_line(Some("Symbol"));
@@ -3064,14 +3064,14 @@ fn private_use_bullet_no_font_draws_shows_the_levels_default_bullet() {
     // #1683: a level-2 bullet stored as a private-use code in a font that isn't installed was
     // drawn from an installed icon font (U+F081 is the Twitter logo in Font Awesome).
     let mut d = Document::from_text("one");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
     for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
         if let Some(l) = a.levels.get_mut(1) {
             l.text = "\u{F081}".into();
             l.chr.font = Some("TuraWord Missing Font 1683".into());
         }
     }
-    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 1 })).unwrap();
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 1 })).unwrap();
     let l = lay(&d);
     let label = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { para.label.clone() } else { None }).unwrap();
     assert_eq!(label.text, "\u{25CB}");
@@ -3093,7 +3093,7 @@ fn wingdings_text_draws_and_reads_as_its_unicode_symbols() {
     assert_eq!(d.plain_text(StoryRef::Body), "Hi J\u{F0FC} ok");
     // Without Wingdings, each symbol is drawn from a face that has its Unicode character (never
     // the substitute's "J" or a missing glyph).
-    if wordcraft_fonts::word::resolve("Wingdings", false, false).substituted {
+    if turaword_fonts::word::resolve("Wingdings", false, false).substituted {
         for want in ['\u{263A}', '\u{2713}'] {
             let run = items.iter().find_map(|i| match i {
                 display::Draw::Glyphs { face, glyphs, text, .. } if text.contains(want) => Some((*face, glyphs.clone())),
@@ -3115,8 +3115,8 @@ fn tables_lay_out_cells() {
     crate::test_fonts();
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(2, 3, 468.0);
-    t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell text", Default::default()))];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("cell text", Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let pos = Pos { story: StoryRef::Body, path: Path(vec![1, 0, 1, 0]), off: 0 };
     let c = l.caret(&pos).unwrap();
@@ -3130,29 +3130,29 @@ fn tables_lay_out_cells() {
 
 #[test]
 fn clicking_in_a_table_cell_stays_in_that_cell_even_away_from_center() {
-    use wordcraft_doc::props::VAlign;
+    use turaword_doc::props::VAlign;
     crate::test_fonts();
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(2, 3, 468.0);
     // Row 0, Cell 0 has one short line:
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Short", Default::default()))];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Short", Default::default()))];
     // Row 0, Cell 1 has multiple lines, making the row tall:
     t.rows[0].cells[1].blocks =
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6", Default::default()))];
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6", Default::default()))];
     // Row 0, Cell 2 is empty:
-    t.rows[0].cells[2].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+    t.rows[0].cells[2].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::new())];
 
     // Row 1, Cell 0 is vertically centered:
     t.rows[1].cells[0].props.valign = Some(VAlign::Center);
-    t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Centered", Default::default()))];
+    t.rows[1].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Centered", Default::default()))];
     // Row 1, Cell 1 is tall:
     t.rows[1].cells[1].blocks =
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("R1 L1\nR1 L2\nR1 L3\nR1 L4\nR1 L5", Default::default()))];
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("R1 L1\nR1 L2\nR1 L3\nR1 L4\nR1 L5", Default::default()))];
     // Row 1, Cell 2 has turned text:
     t.rows[1].cells[2].props.text_direction = TextDirection::Down;
-    t.rows[1].cells[2].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Turned", Default::default()))];
+    t.rows[1].cells[2].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Turned", Default::default()))];
 
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
 
     let cell_rect = |r: usize, c: usize| {
@@ -3197,13 +3197,13 @@ fn clicking_in_a_nested_table_cell_stays_in_nested_cell() {
     let mut d = Document::new();
     let mut outer = Table::new(1, 1, 468.0);
     let mut inner = Table::new(1, 2, 300.0);
-    inner.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Inner", Default::default()))];
-    inner.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("L1\nL2\nL3\nL4\nL5", Default::default()))];
+    inner.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Inner", Default::default()))];
+    inner.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("L1\nL2\nL3\nL4\nL5", Default::default()))];
     outer.rows[0].cells[0].blocks = vec![
-        wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Outer\n\n\n\n\n\n", Default::default())),
-        wordcraft_doc::Block::Table(inner).into(),
+        turaword_doc::para_block(turaword_doc::Paragraph::with_text("Outer\n\n\n\n\n\n", Default::default())),
+        turaword_doc::Block::Table(inner).into(),
     ];
-    d.body = vec![wordcraft_doc::Block::Table(outer).into()];
+    d.body = vec![turaword_doc::Block::Table(outer).into()];
     let l = lay(&d);
 
     let inner_cell = l.pages[0]
@@ -3228,10 +3228,10 @@ fn clicking_in_a_turned_cell_on_an_all_turned_page_stays_in_that_cell() {
     // TextDirection::Up places text on the left side of each cell, so a click near the right
     // edge of cell 0 is much closer to cell 1's text than cell 0's own text.
     t.rows[0].cells[0].props.text_direction = TextDirection::Up;
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Left", Default::default()))];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Left", Default::default()))];
     t.rows[0].cells[1].props.text_direction = TextDirection::Up;
-    t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Right", Default::default()))];
-    d.body = vec![wordcraft_doc::Block::Table(t).into()];
+    t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Right", Default::default()))];
+    d.body = vec![turaword_doc::Block::Table(t).into()];
     let l = lay(&d);
 
     assert!(crate::hit::page_lines(&l.pages[0], StoryRef::Body).is_empty(), "page should have only turned lines");
@@ -3255,11 +3255,11 @@ fn clicking_near_shared_edge_within_turned_tolerance_stays_in_clicked_cell() {
     let mut t = Table::new(1, 2, 468.0);
     // Cell 0 is empty; Cell 1 has TextDirection::Up, which places turned text near Cell 1's left
     // edge (the shared border with Cell 0) so its 2pt expanded hit box reaches into Cell 0.
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::new())];
     t.rows[0].cells[1].props.margins = Some([0.0; 4]);
     t.rows[0].cells[1].props.text_direction = TextDirection::Up;
-    t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Turned", Default::default()))];
-    d.body = vec![wordcraft_doc::Block::Table(t).into()];
+    t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Turned", Default::default()))];
+    d.body = vec![turaword_doc::Block::Table(t).into()];
     let l = lay(&d);
 
     let cell0 = l.pages[0]
@@ -3283,8 +3283,8 @@ fn clicking_near_shared_edge_within_turned_tolerance_stays_in_clicked_cell() {
     // expanded turned_bounds of Cell 1.
     let click_x = cell0.right() - 0.5;
     let click_y = turned_bounds.y + turned_bounds.h * 0.5;
-    assert!(cell0.contains(wordcraft_geom::Point::new(click_x, click_y)));
-    assert!(turned_bounds.expand(2.0).contains(wordcraft_geom::Point::new(click_x, click_y)));
+    assert!(cell0.contains(turaword_geom::Point::new(click_x, click_y)));
+    assert!(turned_bounds.expand(2.0).contains(turaword_geom::Point::new(click_x, click_y)));
 
     let hit = l.hit(0, click_x, click_y, StoryRef::Body).unwrap();
     assert_eq!(hit.path, Path(vec![0, 0, 0, 0]), "click inside cell 0 within 2pt of cell 1's turned text must stay in cell 0, got {:?}", hit.path);
@@ -3294,11 +3294,9 @@ fn clicking_near_shared_edge_within_turned_tolerance_stays_in_clicked_cell() {
     let mut t_out = Table::new(1, 1, 468.0);
     t_out.rows[0].cells[0].props.margins = Some([0.0; 4]);
     t_out.rows[0].cells[0].props.text_direction = TextDirection::Up;
-    t_out.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Edge", Default::default()))];
-    d_out.body = vec![
-        wordcraft_doc::Block::Table(t_out).into(),
-        wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Upright", Default::default())),
-    ];
+    t_out.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Edge", Default::default()))];
+    d_out.body =
+        vec![turaword_doc::Block::Table(t_out).into(), turaword_doc::para_block(turaword_doc::Paragraph::with_text("Upright", Default::default()))];
     let l_out = lay(&d_out);
     let out_cell = l_out.pages[0]
         .items
@@ -3311,8 +3309,8 @@ fn clicking_near_shared_edge_within_turned_tolerance_stays_in_clicked_cell() {
     let out_bounds = l_out.pages[0].items.iter().find_map(|it| it.turned_bounds()).unwrap();
     let out_x = out_bounds.x - 1.0;
     let out_y = out_bounds.y + out_bounds.h * 0.5;
-    assert!(!out_cell.contains(wordcraft_geom::Point::new(out_x, out_y)));
-    assert!(out_bounds.expand(2.0).contains(wordcraft_geom::Point::new(out_x, out_y)));
+    assert!(!out_cell.contains(turaword_geom::Point::new(out_x, out_y)));
+    assert!(out_bounds.expand(2.0).contains(turaword_geom::Point::new(out_x, out_y)));
     let out_hit = l_out.hit(0, out_x, out_y, StoryRef::Body).unwrap();
     assert_eq!(out_hit.path, Path(vec![0, 0, 0, 0]));
     // Beyond the 2pt tolerance, the upright paragraph is hit instead (proving tolerance is required).
@@ -3326,15 +3324,15 @@ fn clicking_in_a_header_or_footer_table_cell_stays_in_that_cell() {
     let mut d = Document::from_text("Body text");
 
     let mut ht = Table::new(1, 2, 468.0);
-    ht.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Short", Default::default()))];
-    ht.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("H1\nH2\nH3\nH4\nH5", Default::default()))];
-    let hid = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::Block::Table(ht).into()]);
+    ht.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Short", Default::default()))];
+    ht.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("H1\nH2\nH3\nH4\nH5", Default::default()))];
+    let hid = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::Block::Table(ht).into()]);
     d.last_section.headers.default = Some(hid);
 
     let mut ft = Table::new(1, 2, 468.0);
-    ft.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("FShort", Default::default()))];
-    ft.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("F1\nF2\nF3\nF4\nF5", Default::default()))];
-    let fid = d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::Block::Table(ft).into()]);
+    ft.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("FShort", Default::default()))];
+    ft.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("F1\nF2\nF3\nF4\nF5", Default::default()))];
+    let fid = d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::Block::Table(ft).into()]);
     d.last_section.footers.default = Some(fid);
 
     let l = lay(&d);
@@ -3370,7 +3368,7 @@ fn a_tables_own_space_above_and_below_moves_the_text() {
         if let Some((a, b)) = space {
             (t.props.space_before, t.props.space_after) = (Some(a), Some(b));
         }
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let top = l.pages[0].items.iter().find_map(|i| if let Placed::Cell { rect, .. } = i { Some(rect.y) } else { None }).unwrap();
         (top, l.caret(&Pos::body(2, 0)).unwrap().top)
@@ -3390,9 +3388,9 @@ fn a_vertical_merge_lays_out_as_one_cell() {
     crate::test_fonts();
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(3, 2, 468.0);
-    t.rows[0].cells[0].props.vmerge = wordcraft_doc::props::VMerge::Restart;
-    t.rows[1].cells[0].props.vmerge = wordcraft_doc::props::VMerge::Continue;
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].props.vmerge = turaword_doc::props::VMerge::Restart;
+    t.rows[1].cells[0].props.vmerge = turaword_doc::props::VMerge::Continue;
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let cells: Vec<_> = l.pages[0]
         .items
@@ -3410,18 +3408,18 @@ fn a_vertical_merge_lays_out_as_one_cell() {
 #[test]
 fn a_vertical_merge_aligns_its_text_with_the_first_page() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, VAlign, VMerge};
+    use turaword_doc::props::{HeightRule, VAlign, VMerge};
     let mut d = Document::new();
     let mut t = Table::new(60, 2, 468.0);
     for (i, row) in t.rows.iter_mut().enumerate() {
         row.props.height = Some(40.0);
         row.props.height_rule = HeightRule::Exact;
-        row.cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("row", Default::default()))];
-        row.cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(if i == 0 { "MERGED LABEL" } else { "" }, Default::default()))];
+        row.cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text("row", Default::default()))];
+        row.cells[0].blocks = vec![turaword_doc::para_block(Paragraph::with_text(if i == 0 { "MERGED LABEL" } else { "" }, Default::default()))];
         row.cells[0].props.vmerge = if i == 0 { VMerge::Restart } else { VMerge::Continue };
     }
     t.rows[0].cells[0].props.valign = Some(VAlign::Center);
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let label = l.pages[0].items.iter().find_map(|item| match item {
         Placed::Lines { path, para, l0, l1, y, .. } if path.0 == [0, 0, 0, 0] => Some((*y, para.lines[*l1 - 1].top + para.lines[*l1 - 1].height)),
@@ -3433,17 +3431,16 @@ fn a_vertical_merge_aligns_its_text_with_the_first_page() {
 #[test]
 fn a_vertical_merge_that_starts_on_a_later_page_is_aligned_within_its_rows() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, VAlign, VMerge};
+    use turaword_doc::props::{HeightRule, VAlign, VMerge};
     for direction in [TextDirection::Horizontal, TextDirection::Up] {
         let mut d = Document::from_text("before");
         let mut t = Table::new(40, 2, 468.0);
         for (i, row) in t.rows.iter_mut().enumerate() {
             row.props.height = Some(40.0);
             row.props.height_rule = HeightRule::Exact;
-            row.cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("row", Default::default()))];
+            row.cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text("row", Default::default()))];
             let merged = (20..25).contains(&i);
-            row.cells[0].blocks =
-                vec![wordcraft_doc::para_block(Paragraph::with_text(if i == 20 { "MERGED LABEL" } else { "" }, Default::default()))];
+            row.cells[0].blocks = vec![turaword_doc::para_block(Paragraph::with_text(if i == 20 { "MERGED LABEL" } else { "" }, Default::default()))];
             row.cells[0].props.vmerge = match i {
                 20 => VMerge::Restart,
                 21..=24 => VMerge::Continue,
@@ -3454,7 +3451,7 @@ fn a_vertical_merge_that_starts_on_a_later_page_is_aligned_within_its_rows() {
                 row.cells[0].props.text_direction = direction;
             }
         }
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let (page, rect) = l
             .pages
@@ -3489,7 +3486,7 @@ fn a_vertical_merge_that_starts_on_a_later_page_is_aligned_within_its_rows() {
 #[test]
 fn a_vertical_merge_keeps_center_bottom_and_turned_text_in_first_page_body() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, VAlign, VMerge};
+    use turaword_doc::props::{HeightRule, VAlign, VMerge};
     for valign in [VAlign::Center, VAlign::Bottom] {
         for direction in [TextDirection::Horizontal, TextDirection::Up] {
             let mut d = Document::from_text("before");
@@ -3497,14 +3494,14 @@ fn a_vertical_merge_keeps_center_bottom_and_turned_text_in_first_page_body() {
             for (i, row) in t.rows.iter_mut().enumerate() {
                 row.props.height = Some(40.0);
                 row.props.height_rule = HeightRule::Exact;
-                row.cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("row", Default::default()))];
+                row.cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text("row", Default::default()))];
                 row.cells[0].blocks =
-                    vec![wordcraft_doc::para_block(Paragraph::with_text(if i == 0 { "MERGED LABEL" } else { "" }, Default::default()))];
+                    vec![turaword_doc::para_block(Paragraph::with_text(if i == 0 { "MERGED LABEL" } else { "" }, Default::default()))];
                 row.cells[0].props.vmerge = if i == 0 { VMerge::Restart } else { VMerge::Continue };
             }
             t.rows[0].cells[0].props.valign = Some(valign);
             t.rows[0].cells[0].props.text_direction = direction;
-            d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+            d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
             let l = lay(&d);
             let body = l.pages[0].body;
             let restart_top = l.pages[0]
@@ -3550,14 +3547,14 @@ fn a_vertical_merge_keeps_center_bottom_and_turned_text_in_first_page_body() {
 fn turned_table(dir: TextDirection, text: &str, row: Option<f32>) -> Document {
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(1, 3, 468.0);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("plain", Default::default()))];
-    t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("plain", Default::default()))];
+    t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
     t.rows[0].cells[1].props.text_direction = dir;
     if let Some(h) = row {
         t.rows[0].props.height = Some(h);
-        t.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+        t.rows[0].props.height_rule = turaword_doc::props::HeightRule::Exact;
     }
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     d
 }
 
@@ -3628,8 +3625,8 @@ fn turned_up_cell_text_reads_bottom_to_top() {
 #[test]
 fn a_click_just_outside_a_floating_table_skips_its_turned_cell_text() {
     use TextDirection::{Down, Horizontal, Up};
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     // (the section's direction, the cells' direction, whether the table floats)
     let cases = [
         (Horizontal, Down, true),
@@ -3645,7 +3642,7 @@ fn a_click_just_outside_a_floating_table_skips_its_turned_cell_text() {
         d.last_section.text_direction = section;
         let mut t = Table::new(2, 2, 200.0);
         for c in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
-            c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Turned", Default::default()))];
+            c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Turned", Default::default()))];
             c.props.text_direction = cells;
         }
         if floats {
@@ -3658,7 +3655,7 @@ fn a_click_just_outside_a_floating_table_skips_its_turned_cell_text() {
                 ..Default::default()
             });
         }
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let page = &l.pages[0];
         assert_eq!(page.float_tables.len(), usize::from(floats), "{case}");
@@ -3704,12 +3701,12 @@ fn a_click_just_outside_a_floating_table_skips_its_turned_cell_text() {
 /// upright one.
 #[test]
 fn a_click_by_a_floating_table_with_no_upright_text_beside_it_prefers_turned_text() {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let table = |dirs: [TextDirection; 2], floats: bool| {
         let mut t = Table::new(1, 2, 200.0);
         for (c, dir) in t.rows[0].cells.iter_mut().zip(dirs) {
-            c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Cell text", Default::default()))];
+            c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Cell text", Default::default()))];
             c.props.text_direction = dir;
         }
         if floats {
@@ -3722,7 +3719,7 @@ fn a_click_by_a_floating_table_with_no_upright_text_beside_it_prefers_turned_tex
                 ..Default::default()
             });
         }
-        wordcraft_doc::Block::Table(t)
+        turaword_doc::Block::Table(t)
     };
     let lay_bare = |d: &Document| {
         let mut l = lay(d);
@@ -3800,10 +3797,10 @@ fn turned_text_uses_min_height() {
         let mut t = Table::new(1, 2, 160.0);
         t.props.style = None;
         t.rows[0].props.height = Some(80.0);
-        t.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+        t.rows[0].props.height_rule = turaword_doc::props::HeightRule::AtLeast;
         t.rows[0].cells[1].props.text_direction = turn;
-        t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("Compensation pad type", Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text("Compensation pad type", Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let rect = l.pages[0]
             .items
@@ -3831,7 +3828,7 @@ fn turned_text_uses_min_height() {
 /// instead: it runs on past the minimum and the row grows to hold it, rather than spilling out.
 #[test]
 fn turned_text_in_a_narrow_cell_keeps_its_unwrapped_length() {
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     crate::test_fonts();
     for turn in [TextDirection::Up, TextDirection::Down] {
         let mut d = Document::from_text("After");
@@ -3840,8 +3837,8 @@ fn turned_text_in_a_narrow_cell_keeps_its_unwrapped_length() {
         t.rows[0].props.height = Some(80.0);
         t.rows[0].props.height_rule = HeightRule::AtLeast;
         t.rows[0].cells[1].props.text_direction = turn;
-        t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(&"word ".repeat(12), Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text(&"word ".repeat(12), Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let it = l.pages[0].items.iter().find(|it| matches!(it, Placed::Lines { path, .. } if path.0 == [0, 0, 1, 0])).unwrap();
         let lines = if let Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 };
@@ -3857,7 +3854,7 @@ fn turned_text_in_a_narrow_cell_keeps_its_unwrapped_length() {
 /// the cell (which is exactly when a body table would take the minimum as the length).
 #[test]
 fn a_text_box_skips_the_min_height_probe_for_turned_text() {
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     crate::test_fonts();
     let mut d = Document::from_text("Before\nafter");
     let mut t = Table::new(1, 2, 468.0);
@@ -3865,10 +3862,10 @@ fn a_text_box_skips_the_min_height_probe_for_turned_text() {
     t.rows[0].props.height = Some(80.0);
     t.rows[0].props.height_rule = HeightRule::AtLeast;
     t.rows[0].cells[1].props.text_direction = TextDirection::Down;
-    t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text(&"word ".repeat(12), Default::default()))];
-    let id = d.add_part(wordcraft_doc::PartKind::TextBox, vec![wordcraft_doc::Block::Table(t).into()]);
+    t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(Paragraph::with_text(&"word ".repeat(12), Default::default()))];
+    let id = d.add_part(turaword_doc::PartKind::TextBox, vec![turaword_doc::Block::Table(t).into()]);
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w: 468.0,
         h: 400.0,
         fill: None,
@@ -3899,7 +3896,7 @@ fn a_text_box_skips_the_min_height_probe_for_turned_text() {
 /// the column.
 #[test]
 fn a_word_longer_than_min_height_does_not_grow_an_at_least_row() {
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     crate::test_fonts();
     let min_h = 8.5;
     for turn in [TextDirection::Up, TextDirection::Down] {
@@ -3909,8 +3906,8 @@ fn a_word_longer_than_min_height_does_not_grow_an_at_least_row() {
         t.rows[0].props.height = Some(min_h);
         t.rows[0].props.height_rule = HeightRule::AtLeast;
         t.rows[0].cells[0].props.text_direction = turn;
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("WWWW", Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(Paragraph::with_text("WWWW", Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let (rect, clip) = l.pages[0]
             .items
@@ -3938,12 +3935,12 @@ fn a_word_longer_than_min_height_does_not_grow_an_at_least_row() {
 
 #[test]
 fn turned_text_wraps_to_merged_rows_height() {
-    use wordcraft_doc::props::{HeightRule, VMerge};
+    use turaword_doc::props::{HeightRule, VMerge};
     crate::test_fonts();
     let mut d = turned_table(TextDirection::Down, &"word ".repeat(15), None);
     if let Some(Block::Table(t)) = d.body.get_mut(1).map(Arc::make_mut) {
         t.rows.push(t.rows[0].clone());
-        t.rows[1].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("", Default::default()))];
+        t.rows[1].cells[1].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("", Default::default()))];
         t.rows[0].cells[1].props.vmerge = VMerge::Restart;
         t.rows[1].cells[1].props.vmerge = VMerge::Continue;
         for row in &mut t.rows {
@@ -3997,7 +3994,7 @@ fn table_style_borders_survive_empty_tbl_borders() {
             c.props.borders = Some(Borders::default());
         }
     }
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     assert!(rules_on_page0(&l).len() >= 8, "rules {:?}", rules_on_page0(&l));
 }
@@ -4015,7 +4012,7 @@ fn table_border_corners_close() {
             c.props.borders = Some(Borders { top: thick, left: thick, bottom: thick, right: thick, ..Borders::default() });
         }
     }
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let (mut h_left, mut v_left) = (f32::MAX, f32::MAX);
     for it in &l.pages[0].items {
@@ -4037,7 +4034,7 @@ fn grid_before_row_starts_after_skipped_columns() {
     let mut t = Table::new(2, 3, 468.0);
     t.rows[1].cells.remove(0);
     t.rows[1].props.grid_before = 1;
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let x_of = |r: usize, c: usize| {
         l.pages[0].items.iter().find_map(|i| match i {
@@ -4050,7 +4047,7 @@ fn grid_before_row_starts_after_skipped_columns() {
 }
 
 /// The area of cell `c` of row `r` of the table on page `page`.
-fn cell_rect(l: &DocLayout, page: usize, r: usize, c: usize) -> Option<wordcraft_geom::Rect> {
+fn cell_rect(l: &DocLayout, page: usize, r: usize, c: usize) -> Option<turaword_geom::Rect> {
     l.pages.get(page)?.items.iter().find_map(|i| match i {
         Placed::Cell { rect, row, cell, .. } if *row == r && *cell == c => Some(*rect),
         _ => None,
@@ -4075,19 +4072,19 @@ fn grid_before_and_after_rows_keep_their_columns_and_merges() {
             c.props.span = span;
             c.props.width = None;
         }
-        row.cells[1] = wordcraft_doc::Cell::with_text("Middle cell, wide enough for a few words on a line.");
+        row.cells[1] = turaword_doc::Cell::with_text("Middle cell, wide enough for a few words on a line.");
         row.cells[2].props.span = 2;
-        row.cells[2].props.vmerge = if ri == 0 { wordcraft_doc::props::VMerge::Restart } else { wordcraft_doc::props::VMerge::Continue };
+        row.cells[2].props.vmerge = if ri == 0 { turaword_doc::props::VMerge::Restart } else { turaword_doc::props::VMerge::Continue };
     }
     // A row without the gap, and one skipping the last column instead.
     t.rows[1].props = Default::default();
-    t.rows[1].cells.insert(0, wordcraft_doc::Cell::empty());
+    t.rows[1].cells.insert(0, turaword_doc::Cell::empty());
     t.rows[2].props.grid_before = 0;
     t.rows[2].props.grid_after = 1;
     t.rows[2].cells[0].props.span = 3;
     t.rows[2].cells[2].props.span = 1;
     let colx = |g: usize| grid[..g].iter().sum::<f32>();
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let rect = |r, c| cell_rect(&l, 0, r, c).unwrap();
     let x0 = rect(1, 0).x;
@@ -4114,7 +4111,7 @@ fn skipped_columns_put_the_side_borders_on_the_rows_cells() {
     t.rows[1].props.grid_before = 1;
     t.rows[2].cells.pop();
     t.rows[2].props.grid_after = 1;
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let rect = |r, c| cell_rect(&l, 0, r, c).unwrap();
     let vertical_at = |x: f32, y: f32| {
@@ -4133,13 +4130,13 @@ fn autofit_gives_skipped_columns_their_width() {
     t.props.style = None;
     for row in &mut t.rows {
         for c in &mut row.cells {
-            *c = wordcraft_doc::Cell::with_text("A");
+            *c = turaword_doc::Cell::with_text("A");
         }
     }
     t.rows[1].cells.remove(0);
     t.rows[1].props.grid_before = 1;
     t.rows[1].props.w_before = Some(150.0);
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let gap = cell_rect(&l, 0, 1, 0).unwrap().x - cell_rect(&l, 0, 0, 0).unwrap().x;
     assert!((gap - 150.0).abs() < 0.01, "skipped column {gap} wide");
@@ -4155,7 +4152,7 @@ fn grid_before_rows_stay_shifted_across_pages() {
         row.cells.remove(0);
         row.props.grid_before = 1;
     }
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     assert!(l.pages.len() >= 2, "pages {}", l.pages.len());
     let column1 = cell_rect(&l, 0, 0, 1).unwrap().x;
@@ -4177,7 +4174,7 @@ fn table_own_border_overrides_only_that_side() {
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(2, 2, 468.0);
     t.props.borders = Some(Borders { top: Some(Border::single(2.0)), ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let w = rules_on_page0(&l);
     assert!(w.contains(&2.0), "own top missing: {w:?}");
@@ -4190,7 +4187,7 @@ fn table_nil_border_hides_style_side() {
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(1, 1, 468.0); // 1×1: no inside edges
     t.props.borders = Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 }));
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     assert!(rules_on_page0(&lay(&d)).is_empty());
 }
 
@@ -4201,7 +4198,7 @@ fn table_without_style_stays_borderless() {
     let mut t = Table::new(2, 2, 468.0);
     t.props.style = None;
     t.props.borders = Some(Borders::default());
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     assert!(rules_on_page0(&lay(&d)).is_empty());
 }
 
@@ -4209,14 +4206,14 @@ fn table_without_style_stays_borderless() {
 fn headers_and_page_fields() {
     crate::test_fonts();
     let mut d = Document::from_text(&"para\n".repeat(120));
-    let mut hp = wordcraft_doc::Paragraph::new();
+    let mut hp = turaword_doc::Paragraph::new();
     hp.insert_object(
         0,
         InlineObject::Field { instr: "PAGE".into(), result: String::new(), locked: false, dirty: false, code: false, form: String::new() },
         &Default::default(),
     )
     .unwrap();
-    let id = d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(hp)]);
+    let id = d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(hp)]);
     d.last_section.footers.default = Some(id);
     let l = lay(&d);
     assert!(l.pages.len() >= 2);
@@ -4240,13 +4237,13 @@ fn caret_after_hanging_spaces_stays_at_the_margin() {
     for header in [false, true] {
         for text in [spaces.clone(), format!("{spaces}b")] {
             let mut d = Document::new();
-            let p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+            let p = turaword_doc::Paragraph::with_text(&text, Default::default());
             let pos = if header {
-                let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+                let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(p)]);
                 d.last_section.headers.default = Some(id);
                 Pos { story: StoryRef::Part(id), path: Path::top(0), off: text.len() }
             } else {
-                d.body = vec![wordcraft_doc::para_block(p)];
+                d.body = vec![turaword_doc::para_block(p)];
                 Pos::body(0, text.len())
             };
             let right = d.last_section.page_w - d.last_section.margin_right;
@@ -4266,16 +4263,16 @@ fn caret_after_hanging_spaces_stays_at_the_margin() {
 
 /// "a" and 200 spaces hanging past the right margin: at the paragraph's end, before a letter that
 /// wraps, before a bookmark (a zero-width marker) and before a line break.
-fn hanging_space_paragraphs() -> Vec<(&'static str, wordcraft_doc::Paragraph)> {
+fn hanging_space_paragraphs() -> Vec<(&'static str, turaword_doc::Paragraph)> {
     let spaces = format!("a{}", " ".repeat(200));
-    let mut marked = wordcraft_doc::Paragraph::with_text(&spaces, Default::default());
+    let mut marked = turaword_doc::Paragraph::with_text(&spaces, Default::default());
     marked.insert_object(spaces.len(), InlineObject::BookmarkStart { name: "end".into() }, &Default::default()).unwrap();
-    let text = |t: &str| wordcraft_doc::Paragraph::with_text(t, Default::default());
+    let text = |t: &str| turaword_doc::Paragraph::with_text(t, Default::default());
     vec![
         ("at the end", text(&spaces)),
         ("before a wrap", text(&format!("{spaces}b"))),
         ("before a bookmark", marked),
-        ("before a line break", text(&format!("{spaces}{}b", wordcraft_doc::para::LINE_BREAK))),
+        ("before a line break", text(&format!("{spaces}{}b", turaword_doc::para::LINE_BREAK))),
     ]
 }
 
@@ -4288,7 +4285,7 @@ fn selection_over_hanging_spaces_stops_at_the_margin() {
     for (case, p) in hanging_space_paragraphs() {
         let len = p.text.len();
         let mut d = Document::new();
-        d.body = vec![wordcraft_doc::para_block(p), wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+        d.body = vec![turaword_doc::para_block(p), turaword_doc::para_block(turaword_doc::Paragraph::new())];
         let right = d.last_section.page_w - d.last_section.margin_right;
         let l = lay(&d);
         let c = l.caret(&Pos::body(0, 201)).unwrap();
@@ -4310,7 +4307,7 @@ fn proofing_marks_over_hanging_spaces_stop_at_the_margin() {
     crate::test_fonts();
     for (case, p) in hanging_space_paragraphs() {
         let mut d = Document::new();
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let right = d.last_section.page_w - d.last_section.margin_right;
         let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions { proofing: true, ..Default::default() });
         let issues = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.issues.clone()) } else { None });
@@ -4332,8 +4329,8 @@ fn proofing_marks_over_hanging_spaces_stop_at_the_margin() {
 fn tall_first_page_header_pushes_body_down() {
     crate::test_fonts();
     let mut d = Document::from_text(&"para\n".repeat(120));
-    let tall: Vec<_> = (0..12).map(|_| wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())).collect();
-    let id = d.add_part(wordcraft_doc::PartKind::Header, tall);
+    let tall: Vec<_> = (0..12).map(|_| turaword_doc::para_block(turaword_doc::Paragraph::new())).collect();
+    let id = d.add_part(turaword_doc::PartKind::Header, tall);
     d.last_section.headers.first = Some(id);
     d.last_section.title_page = true;
     let l = lay(&d);
@@ -4366,11 +4363,11 @@ fn kept_headings_measure_the_next_paragraph_through_the_cache() {
     let mut d = Document::new();
     let kept = ParaProps { keep_next: Some(true), ..Default::default() };
     for i in 0..40 {
-        let mut heading = wordcraft_doc::Paragraph::with_text(&format!("Heading {i}"), Default::default());
+        let mut heading = turaword_doc::Paragraph::with_text(&format!("Heading {i}"), Default::default());
         heading.props = kept.clone();
-        d.body.push(wordcraft_doc::para_block(heading));
+        d.body.push(turaword_doc::para_block(heading));
         let body = format!("Body text {i} under its heading, long enough to wrap onto a second line in the column. ").repeat(3);
-        d.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&body, Default::default())));
+        d.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text(&body, Default::default())));
     }
     let mut c = LayoutCache::new();
     let l = layout(&d, &mut c, &LayoutOptions::default());
@@ -4401,11 +4398,11 @@ fn cache_keeps_one_layout_per_table_cell() {
     let mut t = Table::new(4, 3, 468.0);
     for (r, row) in t.rows.iter_mut().enumerate() {
         for (k, cell) in row.cells.iter_mut().enumerate() {
-            cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("row {r} cell {k}"), Default::default()))];
+            cell.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("row {r} cell {k}"), Default::default()))];
         }
     }
     assert!(!t.props.fixed);
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let mut c = LayoutCache::new();
     layout(&d, &mut c, &LayoutOptions::default());
     assert_eq!(c.len(), 2 + 12);
@@ -4445,7 +4442,7 @@ fn column_segments_take_the_same_x_range_on_every_line() {
 fn display_has_glyphs_and_marks() {
     crate::test_fonts();
     let mut d = Document::from_text("Hello\tworld");
-    d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.underline = Some(wordcraft_doc::props::Underline::Single)).unwrap();
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.underline = Some(turaword_doc::props::Underline::Single)).unwrap();
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions { marks: true, ..Default::default() });
     assert!(items.iter().any(|i| matches!(i, display::Draw::Glyphs { .. })));
@@ -4458,16 +4455,16 @@ fn display_has_glyphs_and_marks() {
 fn a_tracked_paragraph_mark_shows_in_its_authors_colour() {
     crate::test_fonts();
     let mut d = Document::from_text("Split\nhere");
-    d.revisions.push(wordcraft_doc::Revision {
-        kind: wordcraft_doc::RevisionKind::Insert,
+    d.revisions.push(turaword_doc::Revision {
+        kind: turaword_doc::RevisionKind::Insert,
         author: "Ana".into(),
         date: String::new(),
         move_name: None,
         date_utc: None,
     });
-    d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().mark.ins = Some(0);
+    d.para_mut(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().mark.ins = Some(0);
     let l = lay(&d);
-    let marks = |markup: bool| -> Vec<Option<wordcraft_doc::props::Rgb>> {
+    let marks = |markup: bool| -> Vec<Option<turaword_doc::props::Rgb>> {
         display::page_display(&d, &l.pages[0], &display::DisplayOptions { marks: true, markup, ..Default::default() })
             .into_iter()
             .filter_map(|i| if let display::Draw::Mark { ch: '¶', color, .. } = i { Some(color) } else { None })
@@ -4480,11 +4477,11 @@ fn a_tracked_paragraph_mark_shows_in_its_authors_colour() {
 #[test]
 fn section_breaks_show_with_formatting_marks() {
     crate::test_fonts();
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     // Two sections: "One" ends the first; the second starts as `start`.
     let doc = |start: SectionStart| {
         let mut d = Document::from_text("One\nTwo");
-        d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
+        d.para_mut(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
         d.last_section.start = start;
         d
     };
@@ -4510,7 +4507,7 @@ fn section_breaks_show_with_formatting_marks() {
 /// moves to the next page whole rather than splitting.
 #[test]
 fn a_kept_together_paragraph_counts_its_border_room() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let plain = ParaProps { space_before: Some(0.0), space_after: Some(0.0), line_spacing: Some(LineSpacing::Exactly(12.0)), ..Default::default() };
     let doc = |filler: f32| {
         let mut d = Document::from_text(&format!("Filler\n{}", "word ".repeat(200)));
@@ -4542,7 +4539,7 @@ fn a_kept_together_paragraph_counts_its_border_room() {
 /// that page: the next page starts with the next paragraph at the top.
 #[test]
 fn a_bottom_border_stays_with_a_closing_page_break() {
-    let brk = wordcraft_doc::para::PAGE_BREAK;
+    let brk = turaword_doc::para::PAGE_BREAK;
     let top = |border: bool| {
         let mut d = Document::from_text(&format!("First{brk}\nNext"));
         if border {
@@ -4586,7 +4583,7 @@ fn outline_view_makes_room_for_paragraph_borders() {
 /// first, with its top border) is a box of its own (Word).
 #[test]
 fn paragraphs_with_the_same_borders_join_in_one_shaded_box() {
-    let fill = wordcraft_doc::props::Rgb(0xFF, 0xF2, 0xCC);
+    let fill = turaword_doc::props::Rgb(0xFF, 0xF2, 0xCC);
     let bar = Some(Border { width: 2.5, space: 8.0, ..Border::single(2.5) });
     let top = Some(Border { color: Some(fill), space: 6.0, ..Border::single(0.25) });
     let mut d = Document::from_text("Before\nTitle\nOne\nTwo\nAfter");
@@ -4616,7 +4613,7 @@ fn paragraphs_with_the_same_borders_join_in_one_shaded_box() {
 #[test]
 fn side_borders_lie_beyond_their_distance_from_the_text() {
     // #5036: a thick border at no distance covered the first letter, in the shading's colour.
-    let fill = wordcraft_doc::props::Rgb(0x4F, 0x81, 0xBD);
+    let fill = turaword_doc::props::Rgb(0x4F, 0x81, 0xBD);
     for space in [0.0, 4.0] {
         let bar = Some(Border { color: Some(fill), space, ..Border::single(3.0) });
         let mut d = Document::from_text("Requirements");
@@ -4648,7 +4645,7 @@ fn space_between_paragraphs_is_the_larger_of_after_and_before() {
     let gap = |after: f32, before: f32, contextual: bool| -> f32 {
         let mut d = Document::from_text("One\nTwo");
         for (i, (a, b)) in [(after, 0.0), (0.0, before)].into_iter().enumerate() {
-            let p = d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(i)).unwrap();
+            let p = d.para_mut(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(i)).unwrap();
             (p.props.space_after, p.props.space_before, p.props.contextual_spacing) = (Some(a), Some(b), Some(contextual));
         }
         let l = lay(&d);
@@ -4680,7 +4677,7 @@ fn space_between_paragraphs_is_their_sum_when_html_auto_spacing_is_off() {
         }
         let mut t = Table::new(1, 1, 468.0);
         t.rows[0].cells[0].blocks = d.body.clone();
-        d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(2), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let tops = |cell: bool| -> Vec<(f32, f32)> {
             l.pages[0]
@@ -4709,12 +4706,12 @@ fn space_between_paragraphs_in_a_cell_follows_the_body_rule() {
         let mut t = Table::new(1, 1, 468.0);
         t.rows[0].cells[0].blocks = (0..3)
             .map(|k| {
-                let mut p = wordcraft_doc::Paragraph::with_text(&format!("p{k}"), Default::default());
+                let mut p = turaword_doc::Paragraph::with_text(&format!("p{k}"), Default::default());
                 (p.props.space_after, p.props.space_before, p.props.contextual_spacing) = (Some(6.0), Some(6.0), Some(contextual));
-                wordcraft_doc::para_block(p)
+                turaword_doc::para_block(p)
             })
             .collect();
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let mut ys: Vec<(u32, f32, f32)> = l.pages[0]
             .items
@@ -4737,11 +4734,11 @@ fn space_between_paragraphs_in_a_cell_follows_the_body_rule() {
 #[test]
 fn sections_land_on_the_side_their_break_and_numbering_ask_for() {
     crate::test_fonts();
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     // "One" ends the first section on page 1; the second section starts as `start`.
     let pages = |start: SectionStart, restart: Option<u32>, even_odd: bool| -> Vec<(usize, u32)> {
         let mut d = Document::from_text("One\nTwo");
-        d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
+        d.para_mut(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
         d.last_section.start = start;
         d.last_section.page_num_start = restart;
         d.settings.even_odd_headers = even_odd;
@@ -4764,21 +4761,21 @@ fn sections_land_on_the_side_their_break_and_numbering_ask_for() {
 
 #[test]
 fn a_section_starting_a_page_flushes_the_page_before_with_its_own_margins() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     // Section one ends its last page with a footnote pending; section two starts a new page
     // with a wider left margin. The footnotes on the page before keep section one's margin,
     // whichever way the new page starts (#5289).
     let note_x = |start: SectionStart| {
         let mut d = Document::from_text("Section one text.\nTwo");
-        let note = wordcraft_doc::Paragraph::with_text("The note text.", Default::default());
-        let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(note)]);
+        let note = turaword_doc::Paragraph::with_text("The note text.", Default::default());
+        let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(note)]);
         d.insert_object(
             &Pos::body(0, 5),
-            InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() },
+            InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() },
             &Default::default(),
         )
         .unwrap();
-        d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
+        d.para_mut(turaword_doc::StoryRef::Body, &turaword_doc::Path::top(0)).unwrap().section = Some(Box::new(SectionProps::default()));
         d.last_section.start = start;
         d.last_section.margin_left = 144.0;
         let l = lay(&d);
@@ -4844,7 +4841,7 @@ fn border_lines_in(d: &Document, l: &DocLayout) -> Vec<(f32, f32, f32, f32)> {
 #[test]
 fn character_border_draws_one_box_around_run() {
     crate::test_fonts();
-    use wordcraft_doc::props::Border;
+    use turaword_doc::props::Border;
     let mut d = Document::from_text("Hello world");
     assert!(border_lines(&d).is_empty());
     d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.border = Some(Border::single(0.5))).unwrap();
@@ -4867,7 +4864,7 @@ fn character_border_draws_one_box_around_run() {
 #[test]
 fn words_underline_draws_one_line_per_word() {
     let mut d = Document::from_text("ab cd");
-    d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.underline = Some(wordcraft_doc::props::Underline::Words)).unwrap();
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.underline = Some(turaword_doc::props::Underline::Words)).unwrap();
     assert_eq!(border_lines(&d).len(), 2, "{:?}", border_lines(&d));
     // A space condensed to no width still parts the words.
     d.format_range(&Pos::body(0, 0), &Pos::body(0, 5), &|c| c.spacing = Some(-4.0)).unwrap();
@@ -4876,13 +4873,13 @@ fn words_underline_draws_one_line_per_word() {
     let mut d = Document::from_text("ab cd");
     d.insert_object(&Pos::body(0, 1), InlineObject::BookmarkStart { name: "x".into() }, &Default::default()).unwrap();
     let end = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().text.len();
-    d.format_range(&Pos::body(0, 0), &Pos::body(0, end), &|c| c.underline = Some(wordcraft_doc::props::Underline::Words)).unwrap();
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, end), &|c| c.underline = Some(turaword_doc::props::Underline::Words)).unwrap();
     assert_eq!(border_lines(&d).len(), 2, "{:?}", border_lines(&d));
 }
 
 #[test]
 fn paragraph_border_lines_meet_in_square_corners() {
-    use wordcraft_doc::props::{Border, Borders};
+    use turaword_doc::props::{Border, Borders};
     let mut d = Document::from_text("Boxed");
     let (thick, thin) = (Some(Border::single(3.0)), Some(Border::single(1.0)));
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.borders = Some(Borders { top: thick, left: thin, bottom: thick, ..Borders::default() });
@@ -4910,7 +4907,7 @@ fn paragraph_border_lines_meet_in_square_corners() {
 #[test]
 fn equal_adjacent_borders_share_a_box() {
     crate::test_fonts();
-    use wordcraft_doc::props::Border;
+    use turaword_doc::props::Border;
     let mut d = Document::from_text("ab");
     d.format_range(&Pos::body(0, 0), &Pos::body(0, 2), &|c| c.border = Some(Border::single(0.5))).unwrap();
     d.format_range(&Pos::body(0, 1), &Pos::body(0, 2), &|c| c.bold = Some(true)).unwrap();
@@ -4922,7 +4919,7 @@ fn equal_adjacent_borders_share_a_box() {
 #[test]
 fn wrapped_border_boxes_each_line() {
     crate::test_fonts();
-    use wordcraft_doc::props::Border;
+    use turaword_doc::props::Border;
     let text = "boxed ".repeat(20);
     let mut d = Document::from_text(text.trim_end());
     let n = d.para_at(&Pos::body(0, 0)).unwrap().len();
@@ -4935,7 +4932,7 @@ fn wrapped_border_boxes_each_line() {
 fn runs_differing_only_in_link_or_decoration_keep_their_own_style() {
     crate::test_fonts();
     let mut d = Document::from_text("Alpha Beta Gamma Delta");
-    let set = |d: &mut Document, a: usize, b: usize, f: &dyn Fn(&mut wordcraft_doc::props::CharProps)| {
+    let set = |d: &mut Document, a: usize, b: usize, f: &dyn Fn(&mut turaword_doc::props::CharProps)| {
         d.format_range(&Pos::body(0, a), &Pos::body(0, b), f).unwrap();
     };
     set(&mut d, 0, 5, &|c| c.link = Some("https://a.example/".into()));
@@ -4953,11 +4950,11 @@ fn runs_differing_only_in_link_or_decoration_keep_their_own_style() {
     assert!(strokes.contains(&display::Stroke::Solid) && strokes.contains(&display::Stroke::Double), "{strokes:?}");
     // Underline colour is per run too.
     let mut d = Document::from_text("Red Blue");
-    let red = wordcraft_doc::props::Rgb(0xFF, 0, 0);
-    let blue = wordcraft_doc::props::Rgb(0, 0, 0xFF);
+    let red = turaword_doc::props::Rgb(0xFF, 0, 0);
+    let blue = turaword_doc::props::Rgb(0, 0, 0xFF);
     for (a, b, c) in [(0, 3, red), (4, 8, blue)] {
         d.format_range(&Pos::body(0, a), &Pos::body(0, b), &|p| {
-            p.underline = Some(wordcraft_doc::props::Underline::Single);
+            p.underline = Some(turaword_doc::props::Underline::Single);
             p.underline_color = Some(c);
         })
         .unwrap();
@@ -5024,22 +5021,22 @@ fn empty_center_tab_then_right_tab() {
 fn footnotes_sit_at_page_bottom() {
     crate::test_fonts();
     let mut d = Document::from_text(&"Body text line.\n".repeat(30));
-    let mut note = wordcraft_doc::Paragraph::with_text("The note text.", Default::default()).styled("FootnoteText");
+    let mut note = turaword_doc::Paragraph::with_text("The note text.", Default::default()).styled("FootnoteText");
     note.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(note)]);
+    let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(note)]);
     d.insert_object(
         &Pos::body(3, 4),
-        InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() },
+        InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() },
         &Default::default(),
     )
     .unwrap();
     let eid = d.add_part(
-        wordcraft_doc::PartKind::Endnote,
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("An endnote.", Default::default()))],
+        turaword_doc::PartKind::Endnote,
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("An endnote.", Default::default()))],
     );
     d.insert_object(
         &Pos::body(5, 2),
-        InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Endnote, id: eid, custom: String::new() },
+        InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Endnote, id: eid, custom: String::new() },
         &Default::default(),
     )
     .unwrap();
@@ -5059,22 +5056,22 @@ fn footnotes_sit_at_page_bottom() {
 #[test]
 fn deleted_note_anchors_take_no_number_and_print_no_note() {
     crate::test_fonts();
-    use wordcraft_doc::para::NoteKind;
+    use turaword_doc::para::NoteKind;
     let mut d = Document::from_text("Alpha Beta Gamma");
     let mut ids = Vec::new();
     // Footnotes after "Alpha" and "Beta", an endnote after "Gamma" (inserted back to front).
     for (off, kind, part) in [
-        (16, NoteKind::Endnote, wordcraft_doc::PartKind::Endnote),
-        (10, NoteKind::Footnote, wordcraft_doc::PartKind::Footnote),
-        (5, NoteKind::Footnote, wordcraft_doc::PartKind::Footnote),
+        (16, NoteKind::Endnote, turaword_doc::PartKind::Endnote),
+        (10, NoteKind::Footnote, turaword_doc::PartKind::Footnote),
+        (5, NoteKind::Footnote, turaword_doc::PartKind::Footnote),
     ] {
-        let id = d.add_part(part, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("A note.", Default::default()))]);
+        let id = d.add_part(part, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("A note.", Default::default()))]);
         d.insert_object(&Pos::body(0, off), InlineObject::NoteRef { kind, id, custom: String::new() }, &Default::default()).unwrap();
         ids.push(id);
     }
     let [end_id, second, first] = ids[..] else { panic!() };
     // Track-delete the first footnote's anchor and the endnote's anchor.
-    let obj = wordcraft_doc::para::OBJ.len_utf8();
+    let obj = turaword_doc::para::OBJ.len_utf8();
     d.format_range(&Pos::body(0, 5), &Pos::body(0, 5 + obj), &|c| c.del = Some(0)).unwrap();
     let end = d.para(StoryRef::Body, &Path::top(0)).unwrap().len();
     d.format_range(&Pos::body(0, end - obj), &Pos::body(0, end), &|c| c.del = Some(0)).unwrap();
@@ -5108,21 +5105,21 @@ fn hidden_note_anchors_keep_their_number_and_their_note() {
     crate::test_fonts();
     // Measured in Word (hidden text not printed): a hidden footnote or endnote reference mark still
     // takes its number, so the visible footnote after it is 2, and both notes are still printed.
-    use wordcraft_doc::para::NoteKind;
+    use turaword_doc::para::NoteKind;
     let mut d = Document::from_text("Alpha Beta Gamma");
     let mut ids = Vec::new();
     for (off, kind, part) in [
-        (16, NoteKind::Endnote, wordcraft_doc::PartKind::Endnote),
-        (10, NoteKind::Footnote, wordcraft_doc::PartKind::Footnote),
-        (5, NoteKind::Footnote, wordcraft_doc::PartKind::Footnote),
+        (16, NoteKind::Endnote, turaword_doc::PartKind::Endnote),
+        (10, NoteKind::Footnote, turaword_doc::PartKind::Footnote),
+        (5, NoteKind::Footnote, turaword_doc::PartKind::Footnote),
     ] {
-        let id = d.add_part(part, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("A note.", Default::default()))]);
+        let id = d.add_part(part, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("A note.", Default::default()))]);
         d.insert_object(&Pos::body(0, off), InlineObject::NoteRef { kind, id, custom: String::new() }, &Default::default()).unwrap();
         ids.push(id);
     }
     let [end_id, second, first] = ids[..] else { panic!() };
     // Hide the first footnote's anchor and the endnote's anchor.
-    let obj = wordcraft_doc::para::OBJ.len_utf8();
+    let obj = turaword_doc::para::OBJ.len_utf8();
     d.format_range(&Pos::body(0, 5), &Pos::body(0, 5 + obj), &|c| c.hidden = Some(true)).unwrap();
     let end = d.para(StoryRef::Body, &Path::top(0)).unwrap().len();
     d.format_range(&Pos::body(0, end - obj), &Pos::body(0, end), &|c| c.hidden = Some(true)).unwrap();
@@ -5154,17 +5151,17 @@ fn hidden_note_anchors_keep_their_number_and_their_note() {
 fn text_wraps_around_square_float() {
     crate::test_fonts();
     let mut d = Document::from_text(&"Words flow around the picture here. ".repeat(30));
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 0.0,
         y: 0.0,
         dist: 9.0,
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 144.0,
         h: 100.0,
         fill: None,
@@ -5194,25 +5191,25 @@ fn text_wraps_around_square_float() {
 fn word_2003_indent_lefts(
     mode: u32,
     rules: bool,
-    float: &dyn Fn(&mut wordcraft_doc::para::Float),
+    float: &dyn Fn(&mut turaword_doc::para::Float),
     numbered: bool,
     para: &dyn Fn(&mut ParaProps),
 ) -> (Vec<f32>, Option<f32>) {
     let mut d = Document::from_text(&"Words beside the picture here. ".repeat(20));
     d.settings.compat_mode = mode;
     d.settings.do_not_suppress_indentation = rules;
-    let num = numbered.then(|| Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered));
+    let num = numbered.then(|| Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered));
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
         p.indent_left = Some(216.0);
         p.indent_first = Some(0.0);
-        p.numbering = num.map(|num| wordcraft_doc::props::NumRef { num, level: 0 });
+        p.numbering = num.map(|num| turaword_doc::props::NumRef { num, level: 0 });
         para(p);
     })
     .unwrap();
-    let mut f = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let mut f = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 0.0,
         y: 0.0,
         dist: 9.0,
@@ -5220,7 +5217,7 @@ fn word_2003_indent_lefts(
     };
     float(&mut f);
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 144.0,
         h: 100.0,
         fill: None,
@@ -5269,8 +5266,8 @@ fn word_2003_indent_rules_start_lines_right_after_a_float_before_the_indent() {
 /// point at the top left, 144 pt wide (and 9 pt from text) only at its foot.
 #[test]
 fn word_2003_indent_rules_follow_a_tight_objects_outline() {
-    use wordcraft_doc::para::Wrap;
-    use wordcraft_doc::wrap::WrapPolygon;
+    use turaword_doc::para::Wrap;
+    use turaword_doc::wrap::WrapPolygon;
     let poly = WrapPolygon::new(true, [(0, 0), (0, 21_600), (21_600, 21_600)]).map(Arc::new);
     for wrap in [Wrap::Tight, Wrap::Through] {
         let (beside, _) = word_2003_indent_lefts(11, true, &|f| (f.wrap, f.wrap_polygon) = (wrap, poly.clone()), false, &|_| {});
@@ -5298,10 +5295,10 @@ fn word_2003_indent_rules_keep_the_indent_where_they_do_not_apply() {
 fn a_lines_arrowheads_sit_at_its_ends() {
     // A line runs from its frame's top left to its bottom right (DrawingML's `line`, as it is
     // drawn); its arrowheads point out of those two ends, not the other diagonal's.
-    use wordcraft_doc::connector::ShapeExtra;
-    use wordcraft_doc::graphic::PathSeg;
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::connector::ShapeExtra;
+    use turaword_doc::graphic::PathSeg;
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::props::Rgb;
 
     let shape = InlineObject::Shape {
         kind: ShapeKind::Line,
@@ -5349,9 +5346,9 @@ fn a_thick_lines_stroke_ends_inside_its_arrowheads() {
     // #6767: the stroke stopped at each arrowhead's tip, so a thick line's body and cap stuck out
     // of the narrow head. Each arrowed end now stops where the head is as wide as the stroke (and
     // its cap's reach before that), for lines and every connector.
-    use wordcraft_doc::connector::{LineCap, ShapeExtra};
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::connector::{LineCap, ShapeExtra};
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::props::Rgb;
 
     let width = 6.0;
     let kinds = [ShapeKind::Line, ShapeKind::StraightConnector, ShapeKind::ElbowConnector, ShapeKind::CurvedConnector];
@@ -5385,9 +5382,9 @@ fn a_thick_lines_stroke_ends_inside_its_arrowheads() {
 fn a_short_lines_lone_arrowhead_takes_the_room_its_other_end_does_not_need() {
     // #6767: an arrowed end moved at most half way along a straight line, even when the other end
     // had no arrowhead and stayed put, so a short thick line's stroke still stuck out of its head.
-    use wordcraft_doc::connector::{LineCap, ShapeExtra};
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::connector::{LineCap, ShapeExtra};
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::props::Rgb;
 
     let width = 6.0;
     // Each is shorter than twice its inset (6 pt flat, 9 pt with the cap's reach) but no shorter
@@ -5426,8 +5423,8 @@ fn a_short_lines_lone_arrowhead_takes_the_room_its_other_end_does_not_need() {
 /// The ends of the stroked line or connector `shape` draws, from its start to its end, its
 /// arrowheads (each tip first), and all its draws.
 fn line_ends_and_heads(shape: InlineObject) -> (Vec<(f32, f32)>, Vec<[(f32, f32); 3]>, Vec<display::Draw>) {
-    use wordcraft_doc::graphic::PathSeg;
-    use wordcraft_doc::para::ShapeKind;
+    use turaword_doc::graphic::PathSeg;
+    use turaword_doc::para::ShapeKind;
 
     let mut doc = Document::from_text("Scan");
     doc.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
@@ -5458,14 +5455,14 @@ fn line_ends_and_heads(shape: InlineObject) -> (Vec<(f32, f32)>, Vec<[(f32, f32)
 
 /// The corners of a `width` stroke's `end` under arrowhead `head`, its `cap` included (a round
 /// cap lies inside them).
-fn stroke_end_corners(end: (f32, f32), head: [(f32, f32); 3], width: f32, cap: wordcraft_doc::connector::LineCap) -> [(f32, f32); 2] {
+fn stroke_end_corners(end: (f32, f32), head: [(f32, f32); 3], width: f32, cap: turaword_doc::connector::LineCap) -> [(f32, f32); 2] {
     let [tip, a, b] = head;
     let base = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let len = (tip.0 - base.0).hypot(tip.1 - base.1);
     // The head's direction, and across it.
     let (dx, dy) = ((tip.0 - base.0) / len, (tip.1 - base.1) / len);
     let (nx, ny) = (-dy, dx);
-    let reach = if cap == wordcraft_doc::connector::LineCap::Flat { 0.0 } else { width / 2.0 };
+    let reach = if cap == turaword_doc::connector::LineCap::Flat { 0.0 } else { width / 2.0 };
     [-1.0, 1.0].map(|side| (end.0 + dx * reach + nx * side * width / 2.0, end.1 + dy * reach + ny * side * width / 2.0))
 }
 
@@ -5483,11 +5480,11 @@ fn in_triangle(p: (f32, f32), t: [(f32, f32); 3]) -> bool {
 fn freeform_arrow_end_draws_at_the_last_point() {
     crate::test_fonts();
     use std::sync::Arc;
-    use wordcraft_doc::connector::ShapeExtra;
-    use wordcraft_doc::freeform::{FreePath, Freeform};
-    use wordcraft_doc::graphic::PathSeg;
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::connector::ShapeExtra;
+    use turaword_doc::freeform::{FreePath, Freeform};
+    use turaword_doc::graphic::PathSeg;
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::props::Rgb;
 
     let shape = InlineObject::Shape {
         kind: ShapeKind::Freeform,
@@ -5529,10 +5526,10 @@ fn freeform_arrow_end_draws_at_the_last_point() {
 fn an_arrowhead_is_as_long_and_wide_as_its_sizes_make_it() {
     // Word draws an arrowhead 2, 3 or 5 times the line's width long and wide (small, medium,
     // large), and a line thinner than 2 points as if it were 2 points (measured in Word's PDFs).
-    use wordcraft_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
-    use wordcraft_doc::graphic::PathSeg;
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
+    use turaword_doc::graphic::PathSeg;
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::props::Rgb;
 
     let style = |width, length| ArrowStyle { kind: ArrowKind::Triangle, width, length };
     let cases = [
@@ -5586,14 +5583,14 @@ fn hidden_drawings_are_neither_drawn_nor_take_room() {
     // A hidden floating shape (VML `visibility:hidden`, `wp:docPr/@hidden`): no wrap area, nothing
     // drawn, as in Word for Windows. A hidden inline one takes no room in its line.
     let mut d = Document::from_text(&"Words flow around the picture here. ".repeat(30));
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         hidden: true,
         ..Default::default()
     };
-    let inline = wordcraft_doc::para::Float { hidden: true, ..Default::default() };
+    let inline = turaword_doc::para::Float { hidden: true, ..Default::default() };
     d.insert_object(&Pos::body(0, 0), picture(200.0, 200.0, inline), &Default::default()).unwrap();
     d.insert_object(&Pos::body(0, 0), picture(144.0, 100.0, float), &Default::default()).unwrap();
     let l = lay(&d);
@@ -5611,10 +5608,10 @@ fn hidden_drawings_are_neither_drawn_nor_take_room() {
 
     // A group draws its members but a hidden one.
     let mut d = Document::from_text("");
-    let member = |hidden: bool, x: f32| wordcraft_doc::para::GroupChild {
+    let member = |hidden: bool, x: f32| turaword_doc::para::GroupChild {
         x,
         y: 0.0,
-        obj: picture(50.0, 50.0, wordcraft_doc::para::Float { hidden, ..Default::default() }),
+        obj: picture(50.0, 50.0, turaword_doc::para::Float { hidden, ..Default::default() }),
     };
     let group = InlineObject::Group {
         w: 100.0,
@@ -5638,10 +5635,8 @@ fn hidden_drawings_are_neither_drawn_nor_take_room() {
 fn a_grouped_text_box_is_text_to_a_click() {
     crate::test_fonts();
     let mut d = Document::from_text("body text");
-    let id = d.add_part(
-        wordcraft_doc::PartKind::TextBox,
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("inside", Default::default()))],
-    );
+    let id =
+        d.add_part(turaword_doc::PartKind::TextBox, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("inside", Default::default()))]);
     let shape = |kind, w, h, story| InlineObject::Shape {
         kind,
         w,
@@ -5655,10 +5650,10 @@ fn a_grouped_text_box_is_text_to_a_click() {
         effects: Default::default(),
         extra: Default::default(),
     };
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::InFrontOfText,
-        h_rel: wordcraft_doc::para::Anchor::Page,
-        v_rel: wordcraft_doc::para::Anchor::Page,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::InFrontOfText,
+        h_rel: turaword_doc::para::Anchor::Page,
+        v_rel: turaword_doc::para::Anchor::Page,
         x: 100.0,
         y: 300.0,
         ..Default::default()
@@ -5670,8 +5665,8 @@ fn a_grouped_text_box_is_text_to_a_click() {
         ch_w: 200.0,
         ch_h: 100.0,
         children: vec![
-            wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: shape(wordcraft_doc::para::ShapeKind::Rectangle, 200.0, 30.0, None) },
-            wordcraft_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(wordcraft_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)) },
+            turaword_doc::para::GroupChild { x: 0.0, y: 0.0, obj: shape(turaword_doc::para::ShapeKind::Rectangle, 200.0, 30.0, None) },
+            turaword_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(turaword_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)) },
         ],
         canvas: None,
     };
@@ -5690,7 +5685,7 @@ fn a_grouped_text_box_is_text_to_a_click() {
     // The group keeps its text box's area relative to itself, so the area moves with it.
     let Some(Placed::Object { rect, group_boxes, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Object { .. })) else { panic!() };
     assert_eq!((rect.x, rect.y), (100.0, 300.0));
-    assert_eq!(group_boxes.as_slice(), [(wordcraft_geom::Rect::new(0.0, 40.0, 200.0, 60.0), id)]);
+    assert_eq!(group_boxes.as_slice(), [(turaword_geom::Rect::new(0.0, 40.0, 200.0, 60.0), id)]);
 }
 
 /// #6027: a group's text box areas turn with the group (a group in a cell or text box whose
@@ -5707,16 +5702,16 @@ fn grouped_text_box_areas_turn_with_the_group_and_work_in_headers() {
         text_box: None,
         wrap: Default::default(),
         origin: Default::default(),
-        group_boxes: vec![(wordcraft_geom::Rect::new(0.0, 40.0, 200.0, 60.0), id)],
+        group_boxes: vec![(turaword_geom::Rect::new(0.0, 40.0, 200.0, 60.0), id)],
     };
-    let mut g = group(wordcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0));
+    let mut g = group(turaword_geom::Rect::new(0.0, 0.0, 200.0, 100.0));
     g.turn(TextDirection::Down, 300.0, 50.0);
     let Placed::Object { rect, group_boxes, .. } = &g else { panic!() };
-    let want = crate::placed::turn_rect(TextDirection::Down, 300.0, 50.0, wordcraft_geom::Rect::new(0.0, 40.0, 200.0, 60.0));
+    let want = crate::placed::turn_rect(TextDirection::Down, 300.0, 50.0, turaword_geom::Rect::new(0.0, 40.0, 200.0, 60.0));
     let (r, _) = group_boxes[0];
-    assert_eq!(wordcraft_geom::Rect::new(rect.x + r.x, rect.y + r.y, r.w, r.h), want);
+    assert_eq!(turaword_geom::Rect::new(rect.x + r.x, rect.y + r.y, r.w, r.h), want);
     // A header's group: its box is where a click in the header edits text.
-    let page = Page { header: vec![group(wordcraft_geom::Rect::new(100.0, 30.0, 200.0, 100.0))], ..Default::default() };
+    let page = Page { header: vec![group(turaword_geom::Rect::new(100.0, 30.0, 200.0, 100.0))], ..Default::default() };
     let l = DocLayout { pages: vec![page], ..Default::default() };
     assert_eq!(l.header_footer_text_box_at(0, 150.0, 100.0), Some(id));
     assert_eq!(l.header_footer_text_box_at(0, 150.0, 40.0), None, "the group's bar is not text");
@@ -5736,11 +5731,11 @@ fn click_in_overlapping_grouped_text_boxes_enters_the_top_one() {
         text_box: None,
         wrap: Default::default(),
         origin: Default::default(),
-        group_boxes: vec![(wordcraft_geom::Rect::new(0.0, 0.0, 100.0, 100.0), low), (wordcraft_geom::Rect::new(50.0, 50.0, 100.0, 100.0), top)],
+        group_boxes: vec![(turaword_geom::Rect::new(0.0, 0.0, 100.0, 100.0), low), (turaword_geom::Rect::new(50.0, 50.0, 100.0, 100.0), top)],
     };
     let page = Page {
-        items: vec![group(wordcraft_geom::Rect::new(100.0, 100.0, 150.0, 150.0))],
-        header: vec![group(wordcraft_geom::Rect::new(100.0, 100.0, 150.0, 150.0))],
+        items: vec![group(turaword_geom::Rect::new(100.0, 100.0, 150.0, 150.0))],
+        header: vec![group(turaword_geom::Rect::new(100.0, 100.0, 150.0, 150.0))],
         ..Default::default()
     };
     let l = DocLayout { pages: vec![page], ..Default::default() };
@@ -5758,10 +5753,10 @@ fn deleted_float_leaves_no_wrap_area_without_markup() {
     // A square-wrapped shape anchored at the start of the paragraph, its anchor track-deleted.
     let text = "Words flow around the picture here. ".repeat(30);
     let mut d = Document::from_text(&text);
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 0.0,
         y: 0.0,
         dist: 9.0,
@@ -5770,7 +5765,7 @@ fn deleted_float_leaves_no_wrap_area_without_markup() {
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 144.0,
         h: 100.0,
         fill: None,
@@ -5783,7 +5778,7 @@ fn deleted_float_leaves_no_wrap_area_without_markup() {
         extra: Default::default(),
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
-    let obj = wordcraft_doc::para::OBJ.len_utf8();
+    let obj = turaword_doc::para::OBJ.len_utf8();
     d.format_range(&Pos::body(0, 0), &Pos::body(0, obj), &|c| c.del = Some(0)).unwrap();
     // Where the first line starts, and whether the shape is placed.
     let first = |hide_deleted: bool| {
@@ -5806,17 +5801,17 @@ fn hidden_float_leaves_no_wrap_area_when_hidden_text_is_not_shown() {
     // resolved formatting says so). Measured in Word: not printed, and the text runs full width.
     let text = "Words flow around the picture here. ".repeat(30);
     let mut d = Document::from_text(&text);
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "Secret".into(),
         name: "Secret".into(),
-        kind: wordcraft_doc::StyleKind::Character,
-        chr: wordcraft_doc::CharProps { hidden: Some(true), ..Default::default() },
+        kind: turaword_doc::StyleKind::Character,
+        chr: turaword_doc::CharProps { hidden: Some(true), ..Default::default() },
         ..Default::default()
     });
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 0.0,
         y: 0.0,
         dist: 9.0,
@@ -5825,7 +5820,7 @@ fn hidden_float_leaves_no_wrap_area_when_hidden_text_is_not_shown() {
         ..Default::default()
     };
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 144.0,
         h: 100.0,
         fill: None,
@@ -5838,7 +5833,7 @@ fn hidden_float_leaves_no_wrap_area_when_hidden_text_is_not_shown() {
         extra: Default::default(),
     };
     d.insert_object(&Pos::body(0, 0), shape, &Default::default()).unwrap();
-    let obj = wordcraft_doc::para::OBJ.len_utf8();
+    let obj = turaword_doc::para::OBJ.len_utf8();
     d.format_range(&Pos::body(0, 0), &Pos::body(0, obj), &|c| c.style = Some("Secret".into())).unwrap();
     // Where the first line starts, and whether the shape is placed.
     let first = |show_hidden: bool| {
@@ -5861,12 +5856,12 @@ fn extreme_page_and_line_number_starts_do_not_overflow() {
     crate::test_fonts();
     let mut d = Document::from_text("one\ntwo\nthree");
     for b in d.body.iter_mut() {
-        if let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) {
+        if let turaword_doc::Block::Para(p) = std::sync::Arc::make_mut(b) {
             p.props.page_break_before = Some(true);
         }
     }
     d.last_section.page_num_start = Some(u32::MAX);
-    d.last_section.line_numbers = Some(wordcraft_doc::section::LineNumbering { start: u32::MAX, ..Default::default() });
+    d.last_section.line_numbers = Some(turaword_doc::section::LineNumbering { start: u32::MAX, ..Default::default() });
     let l = lay(&d);
     assert!(l.pages.len() >= 3, "{} pages", l.pages.len());
 }
@@ -5891,13 +5886,13 @@ fn line_numbers_follow_the_line_number_style() {
     Arc::make_mut(&mut d.styles).default_chr.size = Some(12.0);
     let plain = number_runs(&d);
     assert_eq!(plain.len(), 3);
-    assert!(plain.iter().all(|(size, color)| *size == 12.0 && *color == wordcraft_doc::TextColor::Auto), "{plain:?}");
+    assert!(plain.iter().all(|(size, color)| *size == 12.0 && *color == turaword_doc::TextColor::Auto), "{plain:?}");
 
-    let red = wordcraft_doc::TextColor::Rgb(wordcraft_doc::Rgb(0xC0, 0, 0));
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    let red = turaword_doc::TextColor::Rgb(turaword_doc::Rgb(0xC0, 0, 0));
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "LineNumber".into(),
         name: "line number".into(),
-        kind: wordcraft_doc::StyleKind::Character,
+        kind: turaword_doc::StyleKind::Character,
         chr: CharProps { size: Some(8.0), color: Some(red), ..Default::default() },
         ..Default::default()
     });
@@ -5911,11 +5906,11 @@ fn line_numbers_follow_the_line_number_style() {
 fn line_numbers_follow_a_localised_line_number_style() {
     let mut d = Document::from_text("one\ntwo\nthree");
     d.last_section.line_numbers = Some(Default::default());
-    let red = wordcraft_doc::TextColor::Rgb(wordcraft_doc::Rgb(0xC0, 0, 0));
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    let red = turaword_doc::TextColor::Rgb(turaword_doc::Rgb(0xC0, 0, 0));
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "Zeilennummer".into(),
         name: "Line Number".into(),
-        kind: wordcraft_doc::StyleKind::Character,
+        kind: turaword_doc::StyleKind::Character,
         chr: CharProps { size: Some(8.0), color: Some(red), ..Default::default() },
         ..Default::default()
     });
@@ -5940,7 +5935,7 @@ fn line_numbers_stand_beside_each_column() {
     let text = (1..=120).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
     let mut d = Document::from_text(&text);
     d.last_section.line_numbers = Some(Default::default());
-    d.last_section.columns = wordcraft_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: Vec::new() };
+    d.last_section.columns = turaword_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: Vec::new() };
     let s = d.last_section.clone();
     let col2 = s.margin_left + s.gutter + (s.text_width() - 36.0) / 2.0 + 36.0;
     let l = lay(&d);
@@ -5980,13 +5975,13 @@ fn line_numbers_borders_text_boxes() {
     crate::test_fonts();
     let mut d = Document::from_text("one\ntwo\nthree");
     d.last_section.line_numbers = Some(Default::default());
-    d.last_section.page_borders = Some(wordcraft_doc::props::Borders::box_(wordcraft_doc::props::Border::single(1.0)));
+    d.last_section.page_borders = Some(turaword_doc::props::Borders::box_(turaword_doc::props::Border::single(1.0)));
     let id = d.add_part(
-        wordcraft_doc::PartKind::TextBox,
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("inside the box", Default::default()))],
+        turaword_doc::PartKind::TextBox,
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("inside the box", Default::default()))],
     );
     let tb = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w: 144.0,
         h: 72.0,
         fill: None,
@@ -6013,8 +6008,8 @@ fn tall_rows_split_across_pages() {
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(2, 2, 468.0);
     let long = "Row text that keeps going and going so the cell grows taller than a page. ".repeat(120);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&long, Default::default()))];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t.clone())).unwrap();
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&long, Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t.clone())).unwrap();
     let l = lay(&d);
     assert!(l.pages.len() >= 2, "pages {}", l.pages.len());
     // The cell's lines start on page 1 (row split, not moved) and continue on page 2.
@@ -6048,7 +6043,7 @@ fn tall_rows_split_across_pages() {
     // a shorter one moves on whole (`table_first_line`).
     let mut d2 = Document::from_text("before\nafter");
     t.rows[0].props.cant_split = true;
-    d2.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d2.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l2 = lay(&d2);
     assert!(l2.pages.len() >= 2);
 }
@@ -6058,7 +6053,7 @@ fn tall_rows_split_across_pages() {
 /// paragraph's lines per page.
 fn row_at_page_bottom(push: f32, paras: &[(&str, f32)], widow: bool) -> (DocLayout, Vec<Vec<usize>>) {
     let mut d = Document::from_text("Filler");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
         p.props.space_before = Some(push);
         p.props.space_after = Some(0.0);
     }
@@ -6067,14 +6062,14 @@ fn row_at_page_bottom(push: f32, paras: &[(&str, f32)], widow: bool) -> (DocLayo
     t.rows[0].cells[0].blocks = paras
         .iter()
         .map(|(text, after)| {
-            let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(*after);
             p.props.widow_control = Some(widow);
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         })
         .collect();
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let per_page = (0..paras.len())
         .map(|i| {
@@ -6146,7 +6141,7 @@ fn a_split_row_keeps_its_bottom_margin_and_widow_control() {
 #[test]
 fn a_cell_emptied_by_widow_control_takes_its_row_to_the_next_page() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     // Letter, 1 inch margins: 648 pt of text. `filler` lines of exactly 14 pt, then a row whose
     // second cell holds one paragraph of `lines` lines, 14 pt each.
     let pages_of = |filler: usize, lines: usize, widow: bool| {
@@ -6160,14 +6155,14 @@ fn a_cell_emptied_by_widow_control_takes_its_row_to_the_next_page() {
         let mut t = Table::new(1, 2, 400.0);
         t.props.cell_margins = Some([0.0, 5.4, 0.0, 5.4]);
         let cell_para = |s: &str| {
-            let mut p = wordcraft_doc::Paragraph::with_text(s, Default::default());
+            let mut p = turaword_doc::Paragraph::with_text(s, Default::default());
             p.props = ParaProps { widow_control: Some(widow), ..exact.clone() };
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         };
         t.rows[0].cells[0].blocks = vec![cell_para("A1")];
         let b: Vec<String> = (1..=lines).map(|i| format!("B{i}")).collect();
-        t.rows[0].cells[1].blocks = vec![cell_para(&b.join(&wordcraft_doc::para::LINE_BREAK.to_string()))];
-        d.insert_block(StoryRef::Body, &Path::top(filler), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[1].blocks = vec![cell_para(&b.join(&turaword_doc::para::LINE_BREAK.to_string()))];
+        d.insert_block(StoryRef::Body, &Path::top(filler), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         // Lines of each cell per page: (first cell, second cell).
         l.pages
@@ -6195,7 +6190,7 @@ fn a_cell_emptied_by_widow_control_takes_its_row_to_the_next_page() {
 
 // Use real paragraph and table layout to distinguish content from trailing spacing.
 fn row_content_pieces(text: &str, props: ParaProps, room: f32) -> Vec<(usize, usize)> {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
 
     let exact = ParaProps { line_spacing: Some(LineSpacing::Exactly(14.0)), space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
     let mut d = Document::from_text("Filler");
@@ -6203,7 +6198,7 @@ fn row_content_pieces(text: &str, props: ParaProps, room: f32) -> Vec<(usize, us
     let mut table = Table::new(1, 2, 400.0);
     table.props.style = None;
     table.props.cell_margins = Some([0.0; 4]);
-    let neighbor = ["First", "Second", "Third", "Fourth"].join(&wordcraft_doc::para::LINE_BREAK.to_string());
+    let neighbor = ["First", "Second", "Third", "Fourth"].join(&turaword_doc::para::LINE_BREAK.to_string());
     for (cell, text) in [text, neighbor.as_str()].into_iter().enumerate() {
         let mut p = Paragraph::with_text(text, Default::default());
         p.props = exact.clone();
@@ -6213,7 +6208,7 @@ fn row_content_pieces(text: &str, props: ParaProps, room: f32) -> Vec<(usize, us
         } else {
             p.props.widow_control = Some(false);
         }
-        table.rows[0].cells[cell].blocks = vec![wordcraft_doc::para_block(p)];
+        table.rows[0].cells[cell].blocks = vec![turaword_doc::para_block(p)];
     }
     d.body.push(std::sync::Arc::new(Block::Table(table)));
     lay(&d)
@@ -6237,7 +6232,7 @@ fn row_content_pieces(text: &str, props: ParaProps, room: f32) -> Vec<(usize, us
 #[test]
 fn row_split_ignores_afterspace() {
     crate::test_fonts();
-    let two = ["Top", "Bottom"].join(&wordcraft_doc::para::LINE_BREAK.to_string());
+    let two = ["Top", "Bottom"].join(&turaword_doc::para::LINE_BREAK.to_string());
     for (text, room, expected) in [("Label", 18.0, vec![(0, 1), (1, 3)]), (two.as_str(), 32.0, vec![(0, 2), (2, 2)])] {
         let props = ParaProps { space_after: Some(8.0), widow_control: Some(true), ..Default::default() };
         assert_eq!(row_content_pieces(text, props, room), expected, "text={text:?}, room={room}");
@@ -6247,8 +6242,8 @@ fn row_split_ignores_afterspace() {
 #[test]
 fn row_split_respects_widows() {
     crate::test_fonts();
-    let two = ["Top", "Bottom"].join(&wordcraft_doc::para::LINE_BREAK.to_string());
-    let three = ["Top", "Middle", "Bottom"].join(&wordcraft_doc::para::LINE_BREAK.to_string());
+    let two = ["Top", "Bottom"].join(&turaword_doc::para::LINE_BREAK.to_string());
+    let three = ["Top", "Middle", "Bottom"].join(&turaword_doc::para::LINE_BREAK.to_string());
     for (text, widow, room, expected) in [
         (two.as_str(), true, 18.0, vec![(0, 0), (2, 4)]),
         (two.as_str(), false, 18.0, vec![(1, 1), (1, 3)]),
@@ -6284,22 +6279,22 @@ fn split_row_cells_each_continue_at_the_top() {
     let text = "Dotted leader lines to fill in by hand later on. ".repeat(14);
     let row = |push: f32, singles: usize| {
         let mut d = Document::from_text("Filler");
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
             p.props.space_before = Some(push);
             p.props.space_after = Some(0.0);
         }
         let mut t = Table::new(1, 2, 400.0);
         t.props.cell_margins = Some([0.0, 5.4, 4.0, 5.4]);
         let para = |s: &str| {
-            let mut p = wordcraft_doc::Paragraph::with_text(s, Default::default());
+            let mut p = turaword_doc::Paragraph::with_text(s, Default::default());
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
             p.props.widow_control = Some(true);
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         };
         t.rows[0].cells[0].blocks = vec![para(&text)];
         t.rows[0].cells[1].blocks = (0..singles).map(|i| para(&format!("Item {i}"))).collect();
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         lay(&d)
     };
     // The long paragraph's line bottoms with the row at the top of the page; the neighbour gets
@@ -6343,9 +6338,9 @@ fn split_row_cells_each_continue_at_the_top() {
 fn exact_rows_move_on_whole() {
     crate::test_fonts();
     let text = "Dotted leader lines to fill in by hand later on. ".repeat(14);
-    let lay_row = |rule: wordcraft_doc::props::HeightRule| {
+    let lay_row = |rule: turaword_doc::props::HeightRule| {
         let mut d = Document::from_text("Filler");
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
             p.props.space_before = Some(560.0);
             p.props.space_after = Some(0.0);
         }
@@ -6353,10 +6348,10 @@ fn exact_rows_move_on_whole() {
         t.props.cell_margins = Some([0.0, 5.4, 4.0, 5.4]);
         t.rows[0].props.height = Some(120.0);
         t.rows[0].props.height_rule = rule;
-        let mut p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(&text, Default::default());
         p.props.space_after = Some(0.0);
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         l.pages
             .iter()
@@ -6368,10 +6363,10 @@ fn exact_rows_move_on_whole() {
             })
             .collect::<Vec<usize>>()
     };
-    let exact = lay_row(wordcraft_doc::props::HeightRule::Exact);
+    let exact = lay_row(turaword_doc::props::HeightRule::Exact);
     assert_eq!(exact.len(), 2);
     assert_eq!(exact[0], 0, "the exact row moves on whole: {exact:?}");
-    let at_least = lay_row(wordcraft_doc::props::HeightRule::AtLeast);
+    let at_least = lay_row(turaword_doc::props::HeightRule::AtLeast);
     assert_eq!(at_least[0], 0, "less than the minimum height remains: {at_least:?}");
     assert!(at_least.get(1).is_some_and(|n| *n > 0), "the at-least row moves: {at_least:?}");
 }
@@ -6384,19 +6379,19 @@ fn exact_rows_move_on_whole() {
 fn a_nested_cell_cut_by_the_page_bottom_keeps_its_rest() {
     crate::test_fonts();
     let mut d = Document::from_text("Filler");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.first_mut().map(std::sync::Arc::make_mut) {
         p.props.space_before = Some(400.0);
         p.props.space_after = Some(0.0);
     }
     let mut inner = Table::new(1, 1, 150.0);
     inner.rows[0].props.height = Some(300.0);
-    inner.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+    inner.rows[0].props.height_rule = turaword_doc::props::HeightRule::Exact;
     let mut t = Table::new(1, 2, 400.0);
     let text = "Dotted leader lines to fill in by hand later on. ".repeat(40);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
     t.rows[0].cells[1].blocks =
-        vec![std::sync::Arc::new(Block::Table(inner)), wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("After", Default::default()))];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        vec![std::sync::Arc::new(Block::Table(inner)), turaword_doc::para_block(turaword_doc::Paragraph::with_text("After", Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     assert!(l.pages.len() >= 2);
     let nested = |pg: usize| {
@@ -6434,10 +6429,10 @@ fn a_split_at_least_row_keeps_its_height() {
     let mut d = Document::from_text("Filler");
     let mut t = Table::new(1, 1, 400.0);
     t.rows[0].props.height = Some(1200.0);
-    t.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+    t.rows[0].props.height_rule = turaword_doc::props::HeightRule::AtLeast;
     let text = "Dotted leader lines to fill in by hand later on. ".repeat(80);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let parts: Vec<f32> = l
         .pages
@@ -6494,7 +6489,7 @@ fn repeated_header_is_followed_by_the_next_row_even_when_it_overflows() {
     // the table rows on each page, in order.
     let rows_per_page = |t: Table| -> Vec<Vec<usize>> {
         let mut d = Document::new();
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         l.pages
             .iter()
@@ -6507,7 +6502,7 @@ fn repeated_header_is_followed_by_the_next_row_even_when_it_overflows() {
         t.rows[0].props.header = true;
         for (row, h) in t.rows.iter_mut().zip(std::iter::once(&header).chain(rows)) {
             row.props.height = Some(*h);
-            row.props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+            row.props.height_rule = turaword_doc::props::HeightRule::AtLeast;
         }
         t
     };
@@ -6523,7 +6518,7 @@ fn repeated_header_is_followed_by_the_next_row_even_when_it_overflows() {
     // A row of text that is taller than the room under the header still splits across pages.
     let mut t = table(100.0, &[12.0]);
     let long = "Row text that keeps going and going so the cell grows taller than a page. ".repeat(120);
-    t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&long, Default::default()))];
+    t.rows[1].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&long, Default::default()))];
     let pages = rows_per_page(t);
     assert!(pages.len() >= 3, "{pages:?}");
     assert!(pages.iter().all(|p| p.first() == Some(&0) && p.contains(&1)), "{pages:?}");
@@ -6547,9 +6542,9 @@ fn repeated_header_moves_with_the_first_row_that_does_not_fit() {
         t.rows[0].props.header = true;
         for (row, h) in t.rows.iter_mut().zip([20.0, 40.0, 40.0]) {
             row.props.height = Some(h);
-            row.props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+            row.props.height_rule = turaword_doc::props::HeightRule::AtLeast;
         }
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         lay(&d)
             .pages
             .iter()
@@ -6591,23 +6586,23 @@ fn a_repeated_header_is_never_left_alone_when_the_table_starts_mid_page() {
     let table_doc = |fillers: usize, geo: &Geo| -> Document {
         let mut d = Document::new();
         for i in 0..fillers {
-            let mut p = wordcraft_doc::Paragraph::with_text(&format!("Filler {i}"), Default::default());
+            let mut p = turaword_doc::Paragraph::with_text(&format!("Filler {i}"), Default::default());
             p.props.space_after = Some(0.0);
-            d.body.push(wordcraft_doc::para_block(p));
+            d.body.push(turaword_doc::para_block(p));
         }
         let mut t = Table::new(geo.header_rows + 2, 1, 468.0);
         for (ri, row) in t.rows.iter_mut().enumerate() {
             row.props.header = ri < geo.header_rows;
             row.props.height = Some(if ri < geo.header_rows { geo.header } else { geo.body });
-            row.props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+            row.props.height_rule = turaword_doc::props::HeightRule::AtLeast;
             if ri >= geo.header_rows && geo.body_cant_split {
                 row.props.cant_split = true;
             }
             if ri >= geo.header_rows && geo.body_exact {
-                row.props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+                row.props.height_rule = turaword_doc::props::HeightRule::Exact;
             }
         }
-        d.insert_block(StoryRef::Body, &Path::top(d.body.len()), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(d.body.len()), turaword_doc::Block::Table(t)).unwrap();
         d
     };
     let pages_with = |fillers: usize, geo: &Geo| -> Vec<Vec<usize>> {
@@ -6690,11 +6685,11 @@ fn a_repeated_header_is_never_left_alone_when_the_table_starts_mid_page() {
 fn drop_cap_with_a_huge_font_lays_out() {
     crate::test_fonts();
     for size in [999.0, 1000.0, 1001.0, 1638.0] {
-        let cp = wordcraft_doc::CharProps { size: Some(size), ..Default::default() };
-        let mut p = wordcraft_doc::Paragraph::with_text("Hello drop cap world", cp);
+        let cp = turaword_doc::CharProps { size: Some(size), ..Default::default() };
+        let mut p = turaword_doc::Paragraph::with_text("Hello drop cap world", cp);
         p.props.drop_cap = Some(3);
         let mut d = Document::from_text("x");
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         let Some(pl) = l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }) else {
             panic!("no lines at size {size}")
@@ -6707,11 +6702,10 @@ fn drop_cap_with_a_huge_font_lays_out() {
 #[test]
 fn drop_cap_indents_its_lines() {
     crate::test_fonts();
-    let mut p =
-        wordcraft_doc::Paragraph::with_text(&"Every line of this paragraph wraps around a large first letter. ".repeat(6), Default::default());
+    let mut p = turaword_doc::Paragraph::with_text(&"Every line of this paragraph wraps around a large first letter. ".repeat(6), Default::default());
     p.props.drop_cap = Some(3);
     let mut d = Document::from_text("x");
-    d.body = vec![wordcraft_doc::para_block(p)];
+    d.body = vec![turaword_doc::para_block(p)];
     let l = lay(&d);
     let Some(pl) = l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }) else {
         panic!("no lines")
@@ -6734,13 +6728,12 @@ fn drop_cap_indents_its_lines() {
 }
 
 /// The first laid-out paragraph of a one-paragraph document with a drop cap set by `set`.
-fn drop_cap_layout(set: impl Fn(&mut wordcraft_doc::props::ParaProps)) -> std::sync::Arc<crate::para::ParaLayout> {
-    let mut p =
-        wordcraft_doc::Paragraph::with_text(&"Every line of this paragraph wraps around a large first letter. ".repeat(6), Default::default());
+fn drop_cap_layout(set: impl Fn(&mut turaword_doc::props::ParaProps)) -> std::sync::Arc<crate::para::ParaLayout> {
+    let mut p = turaword_doc::Paragraph::with_text(&"Every line of this paragraph wraps around a large first letter. ".repeat(6), Default::default());
     p.props.drop_cap = Some(3);
     set(&mut p.props);
     let mut d = Document::from_text("x");
-    d.body = vec![wordcraft_doc::para_block(p)];
+    d.body = vec![turaword_doc::para_block(p)];
     let l = lay(&d);
     let Some(pl) = l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }) else {
         panic!("no lines")
@@ -6792,7 +6785,7 @@ fn drop_cap_options_place_the_letter() {
 /// left), never beside centred text or inside the column.
 #[test]
 fn drop_cap_font_covers_scripts_and_alignment_keeps_the_gap() {
-    use wordcraft_doc::props::Align;
+    use turaword_doc::props::Align;
     let font = drop_cap_layout(|p| p.drop_cap_font = Some("Liberation Mono".into()));
     let rc = font.clusters.first().and_then(|c| font.styles.get(c.style as usize)).map(|s| s.rc.clone());
     let Some(rc) = rc else { panic!("no style") };
@@ -6892,10 +6885,10 @@ fn styled_table_doc(style: Option<&str>, rows: usize) -> Document {
     t.props.style = style.map(str::to_string);
     for (r, row) in t.rows.iter_mut().enumerate() {
         for (c, cell) in row.cells.iter_mut().enumerate() {
-            cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("R{r} C{c}"), Default::default()))];
+            cell.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("R{r} C{c}"), Default::default()))];
         }
     }
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     d
 }
 
@@ -6922,9 +6915,9 @@ fn table_style_paragraph_props_beat_document_defaults() {
     let plain = styled_table_doc(None, 3);
     let (lg, lp) = (lay(&d), lay(&plain));
     let p = cell_para(&lg, 1, 0);
-    assert_eq!((p.rp.space_after, p.rp.line_spacing), (0.0, wordcraft_doc::props::LineSpacing::Multiple(1.0)));
+    assert_eq!((p.rp.space_after, p.rp.line_spacing), (0.0, turaword_doc::props::LineSpacing::Multiple(1.0)));
     let q = cell_para(&lp, 1, 0);
-    assert_eq!((q.rp.space_after, q.rp.line_spacing), (8.0, wordcraft_doc::props::LineSpacing::Multiple(1.15)));
+    assert_eq!((q.rp.space_after, q.rp.line_spacing), (8.0, turaword_doc::props::LineSpacing::Multiple(1.15)));
     let (g, n) = (row_height(&lg, 1), row_height(&lp, 1));
     assert!(g + 8.0 < n, "Table Grid row {g}, unstyled row {n}");
     assert!(g < 18.0, "one 12 pt line, single spaced: {g}");
@@ -6935,10 +6928,10 @@ fn table_style_paragraph_props_beat_document_defaults() {
 /// first and third body rows shade.
 #[test]
 fn row_bands_shade_only_with_a_band_size() {
-    let band = wordcraft_doc::props::Rgb(0xC1, 0xE4, 0xF5);
+    let band = turaword_doc::props::Rgb(0xC1, 0xE4, 0xF5);
     let shaded_rows = |d: &Document| {
         let l = lay(d);
-        let cells: Vec<(usize, wordcraft_geom::Rect)> =
+        let cells: Vec<(usize, turaword_geom::Rect)> =
             l.pages[0].items.iter().filter_map(|i| if let Placed::Cell { rect, row, .. } = i { Some((*row, *rect)) } else { None }).collect();
         let mut rows: Vec<usize> = l.pages[0]
             .items
@@ -6967,7 +6960,7 @@ fn row_bands_shade_only_with_a_band_size() {
 fn paragraph_style_and_direct_formatting_beat_table_style() {
     crate::test_fonts();
     let mut d = styled_table_doc(Some("TableGrid"), 3);
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "Spaced".into(),
         name: "Spaced".into(),
         based_on: Some("Normal".into()),
@@ -6989,7 +6982,7 @@ fn paragraph_style_and_direct_formatting_beat_table_style() {
     let l = lay(&d);
     let styled = cell_para(&l, 0, 0);
     assert_eq!(styled.rp.space_after, 12.0, "paragraph style");
-    assert_eq!(styled.rp.line_spacing, wordcraft_doc::props::LineSpacing::Multiple(1.0), "unset by the style: from the table style");
+    assert_eq!(styled.rp.line_spacing, turaword_doc::props::LineSpacing::Multiple(1.0), "unset by the style: from the table style");
     assert_eq!(cell_para(&l, 1, 0).rp.space_after, 3.0, "direct formatting");
     assert_eq!(cell_para(&l, 2, 0).rp.space_after, 0.0, "table style");
     // Normal setting its own spacing wins too, even where it equals nothing in the defaults.
@@ -7004,15 +6997,15 @@ fn paragraph_style_and_direct_formatting_beat_table_style() {
 #[test]
 fn derived_table_style_merges_its_base() {
     crate::test_fonts();
-    use wordcraft_doc::styles::TableStyleParts;
-    let red = wordcraft_doc::Rgb(0xC0, 0, 0);
+    use turaword_doc::styles::TableStyleParts;
+    let red = turaword_doc::Rgb(0xC0, 0, 0);
     let mut d = styled_table_doc(Some("RedGrid"), 3);
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "RedGrid".into(),
         name: "Red Grid".into(),
-        kind: wordcraft_doc::StyleKind::Table,
+        kind: turaword_doc::StyleKind::Table,
         based_on: Some("TableGrid".into()),
-        chr: CharProps { bold: Some(true), color: Some(wordcraft_doc::TextColor::Rgb(red)), ..Default::default() },
+        chr: CharProps { bold: Some(true), color: Some(turaword_doc::TextColor::Rgb(red)), ..Default::default() },
         table: Some(TableStyleParts { header_chr: CharProps { italic: Some(true), ..Default::default() }, ..Default::default() }),
         ..Default::default()
     });
@@ -7022,7 +7015,7 @@ fn derived_table_style_merges_its_base() {
     let body = cell_para(&l, 1, 1);
     let rc = &body.styles[0].rc;
     assert!(rc.bold && !rc.italic, "{rc:?}");
-    assert_eq!(rc.color, wordcraft_doc::TextColor::Rgb(red));
+    assert_eq!(rc.color, turaword_doc::TextColor::Rgb(red));
     assert_eq!(body.rp.space_after, 0.0, "Table Grid's paragraph formatting");
     let head = &cell_para(&l, 0, 0).styles[0].rc;
     assert!(head.bold && head.italic, "{head:?}");
@@ -7036,15 +7029,15 @@ fn derived_table_style_merges_its_base() {
     assert!(!cell_para(&lay(&d2), 2, 0).styles[0].rc.bold);
 }
 
-fn text_box(d: &mut Document, at: usize, text: &str, w: f32, h: f32, float: wordcraft_doc::para::Float) -> u32 {
+fn text_box(d: &mut Document, at: usize, text: &str, w: f32, h: f32, float: turaword_doc::para::Float) -> u32 {
     text_box_at(d, &Pos::body(0, at), text, w, h, float)
 }
 
-fn text_box_at(d: &mut Document, pos: &Pos, text: &str, w: f32, h: f32, float: wordcraft_doc::para::Float) -> u32 {
+fn text_box_at(d: &mut Document, pos: &Pos, text: &str, w: f32, h: f32, float: turaword_doc::para::Float) -> u32 {
     let id =
-        d.add_part(wordcraft_doc::PartKind::TextBox, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))]);
+        d.add_part(turaword_doc::PartKind::TextBox, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))]);
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w,
         h,
         fill: None,
@@ -7066,8 +7059,7 @@ fn a_turned_text_box_turns_its_text_with_it() {
     // flipped across, but never mirrors it): its lines are drawn inside the box's rotation.
     let rotated_text = |rot: f32, flip_h: bool, flip_v: bool| {
         let mut d = Document::from_text("Body text.");
-        let float =
-            wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot, flip_h, flip_v, ..Default::default() };
+        let float = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot, flip_h, flip_v, ..Default::default() };
         text_box(&mut d, 0, "Turned words", 140.0, 50.0, float);
         let l = lay(&d);
         let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
@@ -7089,7 +7081,7 @@ fn a_turned_text_box_turns_its_text_with_it() {
     let s = rotated_text(0.0, false, true).expect("upside down");
     assert_eq!((s.deg, s.flip_h, s.flip_v), (180.0, false, false)); // Drawn item by item (as PDF export draws, to tag each paragraph): the same.
     let mut d = Document::from_text("Body text.");
-    let float = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot: 30.0, ..Default::default() };
+    let float = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot: 30.0, ..Default::default() };
     text_box(&mut d, 0, "Turned words", 140.0, 50.0, float);
     let l = lay(&d);
     let shown = display::ItemDisplay::new(&d, &l.pages[0]);
@@ -7099,7 +7091,7 @@ fn a_turned_text_box_turns_its_text_with_it() {
     assert!(turned);
 }
 
-fn box_rect(l: &DocLayout, id: u32) -> wordcraft_geom::Rect {
+fn box_rect(l: &DocLayout, id: u32) -> turaword_geom::Rect {
     l.pages[0]
         .items
         .iter()
@@ -7128,17 +7120,17 @@ fn clicks_inside_a_text_box_hit_its_story() {
     assert_ne!(l.story_at(0, r.right() + 8.0, r.y + 10.0), Some(box_story));
     // The caret in the box sits inside it.
     let bc = l.caret(&Pos { story: box_story, path: Path::top(0), off: 0 }).unwrap();
-    assert!(r.contains(wordcraft_geom::Point::new(bc.x, bc.top)), "{bc:?} outside {r:?}");
+    assert!(r.contains(turaword_geom::Point::new(bc.x, bc.top)), "{bc:?} outside {r:?}");
 }
 
 #[test]
 fn body_text_wins_over_a_text_box_behind_it() {
     crate::test_fonts();
     let mut d = Document::from_text("Hi");
-    let float = wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::BehindText,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::BehindText,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x: 0.0,
         y: 0.0,
         dist: 0.0,
@@ -7148,7 +7140,7 @@ fn body_text_wins_over_a_text_box_behind_it() {
     let l = lay(&d);
     let r = box_rect(&l, id);
     let c = l.caret(&Pos::body(0, 0)).unwrap();
-    assert!(r.contains(wordcraft_geom::Point::new(c.x + 2.0, c.top + 2.0)), "box covers the text: {r:?} {c:?}");
+    assert!(r.contains(turaword_geom::Point::new(c.x + 2.0, c.top + 2.0)), "box covers the text: {r:?} {c:?}");
     assert_eq!(l.story_at(0, c.x + 2.0, c.top + c.height / 2.0), Some(StoryRef::Body));
     assert_eq!(l.story_at(0, r.right() - 10.0, r.bottom() - 10.0), Some(StoryRef::Part(id)));
 }
@@ -7159,7 +7151,7 @@ fn presses_grab_pictures_anywhere_and_text_boxes_by_their_border() {
     let mut d = Document::from_text("Words before the objects.");
     let id = text_box(&mut d, 0, "Inside", 144.0, 72.0, Default::default());
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w: 60.0,
         h: 40.0,
         fill: None,
@@ -7193,7 +7185,7 @@ fn presses_grab_pictures_anywhere_and_text_boxes_by_their_border() {
 fn a_press_inside_a_text_box_over_a_picture_goes_to_its_text() {
     // A form scanned as a picture, with text boxes laid over it to fill in: a press inside a box
     // grabbed the picture under it, so the box's text could not be reached.
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let float =
         |wrap: Wrap, z: u32| Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 0.0, z, ..Default::default() };
     let form = |wrap: Wrap, picture_z: u32, rot: f32| {
@@ -7230,7 +7222,7 @@ fn a_press_inside_a_text_box_over_a_picture_goes_to_its_text() {
     let (l, id) = form(Wrap::InFrontOfText, 1, 90.0);
     let b = box_rect(&l, id);
     let (cx, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0 + 80.0);
-    assert!(!b.contains(wordcraft_geom::Point::new(cx, y)), "{b:?}");
+    assert!(!b.contains(turaword_geom::Point::new(cx, y)), "{b:?}");
     assert!(l.object_at(0, cx, y, 4.0).is_none());
     assert_eq!(l.story_at(0, cx, y), Some(StoryRef::Part(id)));
     assert_eq!(l.hit(0, cx, y, StoryRef::Part(id)).map(|p| p.story), Some(StoryRef::Part(id)));
@@ -7247,7 +7239,7 @@ fn a_press_inside_a_text_box_over_a_picture_goes_to_its_text() {
 }
 
 /// (lines placed, lines laid out) of a text box's story, and its area.
-fn box_lines(l: &DocLayout, id: u32) -> (usize, usize, wordcraft_geom::Rect) {
+fn box_lines(l: &DocLayout, id: u32) -> (usize, usize, turaword_geom::Rect) {
     let mut shown = 0;
     let mut total = 0;
     for it in &l.pages[0].items {
@@ -7290,10 +7282,10 @@ fn text_box_hides_text_that_does_not_fit() {
 #[test]
 fn square_wrap_flows_text_on_both_sides() {
     crate::test_fonts();
-    let float = |x: f32| wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::Square,
-        h_rel: wordcraft_doc::para::Anchor::Column,
-        v_rel: wordcraft_doc::para::Anchor::Paragraph,
+    let float = |x: f32| turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::Square,
+        h_rel: turaword_doc::para::Anchor::Column,
+        v_rel: turaword_doc::para::Anchor::Paragraph,
         x,
         y: 0.0,
         dist: 9.0,
@@ -7341,7 +7333,7 @@ fn square_wrap_flows_text_on_both_sides() {
 #[test]
 fn a_word_too_wide_for_the_strip_beside_a_float_moves_on_whole() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     // A `w` x 150pt square at `x` in the 468pt column, leaving a 32pt strip on its right. Each
     // line: (top, left, beside the object's far side, ends inside a word, where its text ends).
     let lines = |text: &str, x: f32, w: f32| {
@@ -7403,17 +7395,17 @@ fn ink_end(pl: &ParaLayout, ln: &para::Line) -> f32 {
 
 fn footnote(d: &mut Document, pos: &Pos, text: &str) -> u32 {
     let id =
-        d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))]);
-    d.insert_object(pos, InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() }, &Default::default())
+        d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))]);
+    d.insert_object(pos, InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() }, &Default::default())
         .unwrap();
     id
 }
 
-fn page_float(x: f32, y: f32) -> wordcraft_doc::para::Float {
-    wordcraft_doc::para::Float {
-        wrap: wordcraft_doc::para::Wrap::InFrontOfText,
-        h_rel: wordcraft_doc::para::Anchor::Page,
-        v_rel: wordcraft_doc::para::Anchor::Page,
+fn page_float(x: f32, y: f32) -> turaword_doc::para::Float {
+    turaword_doc::para::Float {
+        wrap: turaword_doc::para::Wrap::InFrontOfText,
+        h_rel: turaword_doc::para::Anchor::Page,
+        v_rel: turaword_doc::para::Anchor::Page,
         x,
         y,
         dist: 0.0,
@@ -7427,7 +7419,7 @@ fn text_boxes_show_in_headers_footers_cells_and_notes() {
     let mut d = Document::from_text(&"Body paragraph.\n".repeat(4));
     // Header: an inline box and a box placed on the page.
     let hid =
-        d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Head", Default::default()))]);
+        d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Head", Default::default()))]);
     d.last_section.headers.default = Some(hid);
     let e = d.end_of(StoryRef::Part(hid));
     let inline = text_box_at(&mut d, &e, "Inline in header", 100.0, 30.0, Default::default());
@@ -7435,12 +7427,12 @@ fn text_boxes_show_in_headers_footers_cells_and_notes() {
     let placed = text_box_at(&mut d, &e, "On the page", 100.0, 40.0, page_float(400.0, 20.0));
     // Footer: a box placed on the page (the footer is laid out twice to find it).
     let fid =
-        d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Foot", Default::default()))]);
+        d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Foot", Default::default()))]);
     d.last_section.footers.default = Some(fid);
     let e = d.end_of(StoryRef::Part(fid));
     let in_footer = text_box_at(&mut d, &e, "Footer box", 100.0, 30.0, page_float(300.0, 740.0));
     // A table cell and a footnote.
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(wordcraft_doc::Table::new(1, 1, 300.0))).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(turaword_doc::Table::new(1, 1, 300.0))).unwrap();
     let cell = Pos { story: StoryRef::Body, path: Path(vec![1, 0, 0, 0]), off: 0 };
     let in_cell = text_box_at(&mut d, &cell, "In a cell", 120.0, 30.0, Default::default());
     let note = footnote(&mut d, &Pos::body(0, 4), "Note: ");
@@ -7491,13 +7483,13 @@ fn box_fan_out(levels: usize, fan: usize) -> Document {
     let ids: Vec<u32> = (0..levels)
         .map(|k| {
             d.add_part(
-                wordcraft_doc::PartKind::TextBox,
-                vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Level {k}"), Default::default()))],
+                turaword_doc::PartKind::TextBox,
+                vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Level {k}"), Default::default()))],
             )
         })
         .collect();
     let shape = |story| InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w,
         h,
         fill: None,
@@ -7527,7 +7519,7 @@ fn self_showing_and_fanned_out_text_boxes_stay_bounded() {
     // Chains of boxes each showing the next 30 times (30^4 expansions unbounded).
     let d = box_fan_out(5, 30);
     let l = lay(&d);
-    assert!(l.text_boxes <= 1 + wordcraft_doc::BoxBudget::MAX_NESTED, "{} boxes laid out", l.text_boxes);
+    assert!(l.text_boxes <= 1 + turaword_doc::BoxBudget::MAX_NESTED, "{} boxes laid out", l.text_boxes);
     // Footnote numbering's walk is bounded the same way.
     let mut visits = 0usize;
     d.objects_in_reading_order(&mut |_| visits += 1);
@@ -7546,7 +7538,7 @@ fn many_text_boxes_and_a_header_box_all_show() {
     }
     let ids: Vec<u32> = (0..400).map(|k| text_box_at(&mut d, &Pos::body(k, 0), &format!("Box {k}"), 100.0, 30.0, Default::default())).collect();
     let hid =
-        d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Head", Default::default()))]);
+        d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Head", Default::default()))]);
     d.last_section.headers.default = Some(hid);
     let e = d.end_of(StoryRef::Part(hid));
     let in_header = text_box_at(&mut d, &e, "Header box", 100.0, 30.0, Default::default());
@@ -7573,9 +7565,9 @@ fn a_text_box_inside_a_text_box_still_shows_its_text() {
     assert!(l.caret(&d.start_of(StoryRef::Part(inner))).is_some(), "the inner box's text is laid out");
 }
 
-fn picture(w: f32, h: f32, float: wordcraft_doc::para::Float) -> InlineObject {
+fn picture(w: f32, h: f32, float: turaword_doc::para::Float) -> InlineObject {
     InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w,
         h,
         fill: None,
@@ -7592,9 +7584,9 @@ fn picture(w: f32, h: f32, float: wordcraft_doc::para::Float) -> InlineObject {
 #[test]
 fn line_spacing_does_not_scale_pictures() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let mut d = Document::from_text("");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.props.line_spacing = Some(LineSpacing::Multiple(1.15));
         p.insert_object(0, picture(144.0, 144.0, Default::default()), &Default::default()).unwrap();
     }
@@ -7614,7 +7606,7 @@ fn a_picture_is_as_high_as_its_whole_twips_and_fits_by_them_at_the_page_bottom()
     // Word drops the EMUs past a whole twip: a picture 1 EMU short of a twip taller than the room
     // left is 400pt high and stays, one 1.2tw taller is 400.05pt and moves on (Word for Mac and
     // Windows: a 209.552pt picture is drawn 209.55pt high).
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let room = 400.0;
     let doc = |pic: f32| {
         let mut d = Document::from_text("Text");
@@ -7623,11 +7615,11 @@ fn a_picture_is_as_high_as_its_whole_twips_and_fits_by_them_at_the_page_bottom()
         p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
         p.props.space_before = Some(0.0);
         p.props.space_after = Some(s.page_h - s.margin_bottom - s.margin_top - 20.0 - room);
-        let mut q = wordcraft_doc::Paragraph::with_text("", Default::default());
+        let mut q = turaword_doc::Paragraph::with_text("", Default::default());
         q.props.line_spacing = Some(LineSpacing::Multiple(1.0));
         q.props.space_before = Some(0.0);
         q.insert_object(0, picture(100.0, pic, Default::default()), &Default::default()).unwrap();
-        d.body.push(wordcraft_doc::para_block(q));
+        d.body.push(turaword_doc::para_block(q));
         d
     };
     let first_line = |l: &DocLayout| {
@@ -7646,11 +7638,11 @@ fn a_picture_is_as_high_as_its_whole_twips_and_fits_by_them_at_the_page_bottom()
 #[test]
 fn multiple_line_spacing_adds_its_leading_below_the_text() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     // (spacing, expected baseline below the line top as a share of the ascent)
     for (spacing, share) in [(LineSpacing::Multiple(1.15), 1.0), (LineSpacing::Multiple(2.0), 1.0), (LineSpacing::Multiple(0.8), 0.8)] {
         let mut d = Document::from_text(&"Several words wrap onto more lines. ".repeat(30));
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.props.line_spacing = Some(spacing);
         }
         let l = lay(&d);
@@ -7669,7 +7661,7 @@ fn multiple_line_spacing_adds_its_leading_below_the_text() {
     }
     // Exact spacing still keeps the descent below the baseline.
     let mut d = Document::from_text("Exact");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.props.line_spacing = Some(LineSpacing::Exactly(30.0));
     }
     let l = lay(&d);
@@ -7684,7 +7676,7 @@ fn a_picture_alone_in_multiple_spacing_fits_at_the_page_foot_without_its_leading
     // it stays as soon as the picture fits above the bottom margin (57 pt of room: its bottom
     // 0.4 pt above it), the spacing and the font's descent running into the margin; at 56 pt it
     // moves on.
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let pic = 56.7;
     let doc = |spare: f32| {
         let mut d = Document::from_text("Text");
@@ -7693,11 +7685,11 @@ fn a_picture_alone_in_multiple_spacing_fits_at_the_page_foot_without_its_leading
         p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
         p.props.space_before = Some(0.0);
         p.props.space_after = Some(s.page_h - s.margin_bottom - s.margin_top - 20.0 - pic - spare);
-        let mut q = wordcraft_doc::Paragraph::with_text("", Default::default());
+        let mut q = turaword_doc::Paragraph::with_text("", Default::default());
         q.props.line_spacing = Some(LineSpacing::Multiple(1.5));
         q.props.space_before = Some(0.0);
         q.insert_object(0, picture(56.7, pic, Default::default()), &Default::default()).unwrap();
-        d.body.push(wordcraft_doc::para_block(q));
+        d.body.push(turaword_doc::para_block(q));
         d
     };
     let on_first = |spare: f32| {
@@ -7711,10 +7703,10 @@ fn a_picture_alone_in_multiple_spacing_fits_at_the_page_foot_without_its_leading
 #[test]
 fn list_label_does_not_inflate_an_inline_picture_floor() {
     crate::test_fonts();
-    use wordcraft_doc::props::{LineSpacing, NumRef};
+    use turaword_doc::props::{LineSpacing, NumRef};
     for spacing in [LineSpacing::Multiple(1.25), LineSpacing::AtLeast(12.0)] {
         let mut d = Document::from_text("");
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
         Arc::make_mut(&mut d.numbering).abstracts[0].levels[0].chr.size = Some(24.0);
         let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         p.props.line_spacing = Some(spacing);
@@ -7742,10 +7734,10 @@ fn a_line_of_only_pictures_keeps_its_fonts_height_in_odt_documents() {
     // takes a taller picture's.
     let height = |h: f32| {
         let mut d = Document::from_text("");
-        d.settings.odf = Some(wordcraft_doc::OdfLayout::default());
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+        d.settings.odf = Some(turaword_doc::OdfLayout::default());
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.props.space_after = Some(0.0);
-            p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+            p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Multiple(1.0));
             p.insert_object(0, picture(200.0, h, Default::default()), &Default::default()).unwrap();
         }
         let l = lay(&d);
@@ -7761,15 +7753,15 @@ fn padding_without_a_border_takes_room_in_odt_documents() {
     // LibreOffice keeps a paragraph's padding on a side without a line; Word drops it.
     let place = |odf: bool| {
         let mut d = Document::from_text("Above\nPadded\nBelow");
-        d.settings.odf = odf.then_some(wordcraft_doc::OdfLayout::default());
+        d.settings.odf = odf.then_some(turaword_doc::OdfLayout::default());
         for b in d.body.iter_mut() {
-            if let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) {
+            if let turaword_doc::Block::Para(p) = std::sync::Arc::make_mut(b) {
                 (p.props.space_before, p.props.space_after) = (Some(0.0), Some(0.0));
             }
         }
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
-            let pad = wordcraft_doc::props::Border { style: wordcraft_doc::props::BorderStyle::None, width: 0.0, color: None, space: 20.0 };
-            p.props.borders = Some(wordcraft_doc::props::Borders::box_(pad));
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
+            let pad = turaword_doc::props::Border { style: turaword_doc::props::BorderStyle::None, width: 0.0, color: None, space: 20.0 };
+            p.props.borders = Some(turaword_doc::props::Borders::box_(pad));
         }
         let l = lay(&d);
         let padded = l.caret(&Pos::body(1, 0)).unwrap();
@@ -7785,10 +7777,10 @@ fn padding_without_a_border_takes_room_in_odt_documents() {
 fn body_starts_right_below_a_tall_header() {
     crate::test_fonts();
     let mut d = Document::from_text("Body");
-    let mut hp = wordcraft_doc::Paragraph::with_text("", Default::default());
+    let mut hp = turaword_doc::Paragraph::with_text("", Default::default());
     hp.insert_object(0, picture(100.0, 80.0, Default::default()), &Default::default()).unwrap();
     hp.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+    let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
     d.last_section.headers.default = Some(id);
     let l = lay(&d);
     let Some(Placed::Lines { para, y, .. }) = l.pages[0].header.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
@@ -7810,8 +7802,8 @@ fn body_starts_right_below_a_tall_header() {
 fn inline_picture_keeps_room_for_its_effects() {
     crate::test_fonts();
     let mut d = Document::from_text("");
-    let shadow = wordcraft_doc::para::Float { effect: [6.0, 12.0, 18.0, 27.0], ..Default::default() };
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    let shadow = turaword_doc::para::Float { effect: [6.0, 12.0, 18.0, 27.0], ..Default::default() };
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.insert_object(0, picture(100.0, 50.0, shadow.clone()), &Default::default()).unwrap();
     }
     let l = lay(&d);
@@ -7830,7 +7822,7 @@ fn an_inline_picture_moves_with_its_runs_position() {
     // it reaches below the baseline and the line grows down to hold it; raised, it rises off it.
     let line_of = |position: f32| {
         let mut d = Document::from_text("");
-        let props = wordcraft_doc::CharProps { position: Some(position), ..Default::default() };
+        let props = turaword_doc::CharProps { position: Some(position), ..Default::default() };
         let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         p.insert_object(0, picture(40.0, 30.0, Default::default()), &props).unwrap();
         let l = lay(&d);
@@ -7871,15 +7863,15 @@ fn bare_turned_inline_picture_keeps_its_frame() {
     let room = |rot: f32, bare_turn: bool, compat: u32| {
         let mut d = Document::from_text("");
         d.settings.compat_mode = compat;
-        let float = wordcraft_doc::para::Float { rot, bare_turn, ..Default::default() };
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+        let float = turaword_doc::para::Float { rot, bare_turn, ..Default::default() };
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.insert_object(0, picture(120.0, 60.0, float), &Default::default()).unwrap();
         }
         let l = lay(&d);
         let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
         let c = para.clusters.iter().find(|c| matches!(c.kind, para::ClKind::Object(_))).unwrap();
         // Drawn unscaled, centred in that room.
-        let obj = picture(120.0, 60.0, wordcraft_doc::para::Float { rot, bare_turn, ..Default::default() });
+        let obj = picture(120.0, 60.0, turaword_doc::para::Float { rot, bare_turn, ..Default::default() });
         let r = display::inline_rect(Some(&obj), 0.0, 200.0, c.adv, (c.obj_h, c.obj_d), c.adv, compat >= 15);
         assert_eq!((r.w, r.h), (120.0, 60.0), "{rot}° bare {bare_turn} compat {compat}");
         assert_eq!((r.x + r.w / 2.0, r.y + r.h / 2.0), (c.adv / 2.0, 200.0 - c.obj_h / 2.0));
@@ -7916,7 +7908,7 @@ fn line_tops(l: &DocLayout) -> Vec<f32> {
 #[test]
 fn at_least_rows_add_cell_margins_and_border_bands() {
     crate::test_fonts();
-    use wordcraft_doc::props::{Border, BorderStyle, Borders, HeightRule};
+    use turaword_doc::props::{Border, BorderStyle, Borders, HeightRule};
     let mut d = Document::from_text("");
     let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0 });
     let mut t = Table::new(2, 1, 200.0);
@@ -7925,9 +7917,9 @@ fn at_least_rows_add_cell_margins_and_border_bands() {
     for (r, text) in t.rows.iter_mut().zip(["one", "two"]) {
         r.props.height = Some(30.0);
         r.props.height_rule = HeightRule::AtLeast;
-        r.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+        r.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
     }
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t))];
     let tops = line_tops(&lay(&d));
     // Word: a 30pt at-least row with 5pt margins and 0.5pt borders steps 40.5pt, and the text
     // starts below the top border and the top margin.
@@ -7947,10 +7939,10 @@ fn a_row_shares_its_largest_top_and_bottom_margins() {
     t.rows[0].cells[1].props.margins = Some([2.0, 5.4, 7.0, 5.4]);
     for (ri, row) in t.rows.iter_mut().enumerate() {
         for (c, text) in row.cells.iter_mut().zip(["one", "two"]) {
-            c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("{text}{ri}"), Default::default()))];
+            c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("{text}{ri}"), Default::default()))];
         }
     }
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t))];
     let tops = line_tops(&lay(&d));
     assert_eq!(tops.len(), 6, "{tops:?}");
     assert!((tops[0] - tops[1]).abs() < 0.01, "both cells start 6pt down: {tops:?}");
@@ -7966,16 +7958,16 @@ fn a_row_shares_its_largest_top_and_bottom_margins() {
 #[test]
 fn exact_rows_add_only_the_bottom_margin() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     let mut d = Document::from_text("");
     let mut t = Table::new(2, 1, 200.0);
     t.props.cell_margins = Some([4.0, 5.4, 4.0, 5.4]);
     for (r, text) in t.rows.iter_mut().zip(["one", "two"]) {
         r.props.height = Some(35.0);
         r.props.height_rule = HeightRule::Exact;
-        r.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+        r.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
     }
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t))];
     let tops = line_tops(&lay(&d));
     assert!((tops[1] - tops[0] - 39.0).abs() < 0.01, "row pitch {}", tops[1] - tops[0]);
     assert!((tops[0] - (72.0 + 0.5 + 4.0)).abs() < 0.01, "first cell text at {}", tops[0]);
@@ -7986,21 +7978,21 @@ fn exact_rows_add_only_the_bottom_margin() {
 #[test]
 fn exact_row_moves_whole() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     let mut t = Table::new(1, 1, 400.0);
     t.rows[0].props.height = Some(63.6);
     t.rows[0].props.height_rule = HeightRule::Exact;
     for height in [40.0, 50.0] {
-        let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("", Default::default());
         p.insert_object(0, picture(30.0, height, Default::default()), &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks.push(wordcraft_doc::para_block(p));
+        t.rows[0].cells[0].blocks.push(turaword_doc::para_block(p));
     }
     // The same intact row moves with only 50pt left, and stays when 90pt is available.
     for (room, expected_page) in [(50.0, 1), (90.0, 0)] {
         assert_eq!(room < 63.6, expected_page == 1);
         let mut d = pagination_filler_leaving(room);
         let end = d.body.len();
-        d.insert_block(StoryRef::Body, &Path::top(end), wordcraft_doc::Block::Table(t.clone())).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(end), turaword_doc::Block::Table(t.clone())).unwrap();
         let l = lay(&d);
         assert_pagination_fixture_font(&l);
         let row_pages: Vec<_> = l
@@ -8028,13 +8020,13 @@ fn cell_margins_are_where_cell_text_starts() {
     t.props.cell_margins = Some([0.0, 9.0, 0.0, 3.0]);
     t.rows[0].cells[1].props.margins = Some([0.0, 20.0, 0.0, 4.0]);
     for (c, text) in t.rows[0].cells.iter_mut().zip(["one", "two"]) {
-        c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+        c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
     }
     assert_eq!(cell_margins(&d, &t, 0, 0), [0.0, 9.0, 0.0, 3.0]);
     assert_eq!(cell_margins(&d, &t, 0, 1), [0.0, 20.0, 0.0, 4.0]);
     assert_eq!(cell_margins(&d, &t, 5, 9), [0.0, 9.0, 0.0, 3.0], "no such cell: the table's");
     assert_eq!(cell_margins(&d, &Table::new(1, 1, 100.0), 0, 0), [0.0, 5.4, 0.0, 5.4], "Word's");
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t.clone()))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t.clone()))];
     let l = lay(&d);
     let items = &l.pages[0].items;
     for c in 0..2 {
@@ -8147,13 +8139,13 @@ fn leading_spaces_keep_their_width_in_justified_lines() {
 /// early and short ones too late.
 #[test]
 fn justified_spaces_shrink_a_quarter_at_most_and_by_the_word() {
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let para = |text: &str, align: Align, right: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps { align: Some(align), indent_right: Some(right), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     // Words on the first line.
@@ -8191,22 +8183,22 @@ fn justified_spaces_shrink_a_quarter_at_most_and_by_the_word() {
 /// numbered paragraph's first line wrapped a word earlier than Word's (#4845, #5847).
 #[test]
 fn justified_line_with_a_tab_shrinks_only_the_spaces_after_it() {
-    use wordcraft_doc::props::{TabAlign, TabStop};
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    use turaword_doc::props::{TabAlign, TabStop};
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let word = "nnnn";
     let (lead, n) = ("n n n n n n n n n n n n", 12);
     let tab_at = 200.0;
     let para = |text: &str, right: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps {
             align: Some(Align::Justify),
             indent_right: Some(right),
             tabs: Some(vec![TabStop { pos: tab_at, align: TabAlign::Left, leader: Default::default() }]),
             ..Default::default()
         };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     // Words after the tab on the first line.
@@ -8265,8 +8257,8 @@ fn justified_line_with_a_tab_shrinks_only_the_spaces_after_it() {
 /// and only spaces after the last tab count toward space_room.
 #[test]
 fn justified_line_with_multiple_tabs_shrinks_only_spaces_after_last_tab() {
-    use wordcraft_doc::props::{TabAlign, TabStop};
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    use turaword_doc::props::{TabAlign, TabStop};
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let word = "nnnn";
     let (lead1, lead2, n) = ("n n n n n n", "n n n n n n", 12);
     let tab1_at = 120.0;
@@ -8274,7 +8266,7 @@ fn justified_line_with_multiple_tabs_shrinks_only_spaces_after_last_tab() {
     let para = |text: &str, right: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps {
             align: Some(Align::Justify),
             indent_right: Some(right),
@@ -8284,7 +8276,7 @@ fn justified_line_with_multiple_tabs_shrinks_only_spaces_after_last_tab() {
             ]),
             ..Default::default()
         };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     // Words after the second tab on the first line.
@@ -8343,22 +8335,22 @@ fn justified_line_with_multiple_tabs_shrinks_only_spaces_after_last_tab() {
 /// or shifting pre-tab clusters when there are no spaces to shrink after the tab.
 #[test]
 fn justified_line_with_tab_and_no_spaces_after_it_does_not_shrink() {
-    use wordcraft_doc::props::{TabAlign, TabStop};
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    use turaword_doc::props::{TabAlign, TabStop};
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let lead = "n n n n n n n n";
     let word = "OverlongWordWithoutAnySpace";
     let tab_at = 200.0;
     let para = |text: &str, right: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps {
             align: Some(Align::Justify),
             indent_right: Some(right),
             tabs: Some(vec![TabStop { pos: tab_at, align: TabAlign::Left, leader: Default::default() }]),
             ..Default::default()
         };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
 
@@ -8400,16 +8392,16 @@ fn justified_line_with_tab_and_no_spaces_after_it_does_not_shrink() {
 /// mode, fitting more text than legacy mode 14 just as non-tab lines do.
 #[test]
 fn justified_lines_with_tab_shrink_spaces_in_word_2013_mode() {
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let word = "nnnn";
     let n = 12;
     let tab_at = 36.0; // default 0.5" tab stop
     let para = |text: &str, right: f32, mode: u32| {
         let mut d = Document::new();
         d.settings.compat_mode = mode;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps { align: Some(Align::Justify), indent_right: Some(right), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     let first = |d: &Document| {
@@ -8452,16 +8444,16 @@ fn justified_lines_with_tab_shrink_spaces_in_word_2013_mode() {
 /// #5847: leading tab on a justified line shrinks spaces after the tab when fitting words.
 #[test]
 fn justified_line_with_leading_tab_shrinks_spaces() {
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let word = "nnnn";
     let n = 12;
     let tab_at = 36.0; // default 0.5" tab stop
     let para = |text: &str, right: f32| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps { align: Some(Align::Justify), indent_right: Some(right), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     let first = |d: &Document| {
@@ -8490,14 +8482,14 @@ fn justified_line_with_leading_tab_shrinks_spaces() {
 /// right, center, or decimal tabs whose anchors are resolved with unshrunk widths.
 #[test]
 fn justified_line_with_non_left_tab_preserves_anchor_and_does_not_shrink() {
-    use wordcraft_doc::props::{TabAlign, TabStop};
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    use turaword_doc::props::{TabAlign, TabStop};
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let para = |text: &str, right: f32, tabs: Vec<TabStop>| {
         let mut d = Document::new();
         d.settings.compat_mode = 15;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
         p.props = ParaProps { align: Some(Align::Justify), indent_right: Some(right), tabs: Some(tabs), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     let first_pl = |d: &Document| {
@@ -8621,9 +8613,9 @@ fn justified_line_ending_in_line_break_is_stretched() {
     let ends = |no_expand: bool| {
         let mut d = Document::from_text("");
         d.settings.do_not_expand_shift_return = no_expand;
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = ParaProps { align: Some(Align::Justify), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         let mut out = Vec::new();
         for pg in &l.pages {
@@ -8657,9 +8649,9 @@ fn distributed_line_ending_in_line_break_reaches_the_margin() {
     // The left edge of the first line's last character and the position after it, on the page.
     let last = |align: Align| {
         let mut d = Document::from_text("");
-        let mut p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(&text, Default::default());
         p.props = ParaProps { align: Some(align), ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         let (para, x) =
             l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, x, .. } = it { Some((para.clone(), *x)) } else { None }).unwrap();
@@ -8685,9 +8677,9 @@ fn lines_with_tabs_never_shrink() {
     }
 }
 
-pub(super) fn rect_shape(w: f32, h: f32, float: wordcraft_doc::para::Float) -> InlineObject {
+pub(super) fn rect_shape(w: f32, h: f32, float: turaword_doc::para::Float) -> InlineObject {
     InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         w,
         h,
         fill: None,
@@ -8713,7 +8705,7 @@ fn first_line_top(items: &[Placed]) -> f32 {
 #[test]
 fn floats_align_within_their_reference_area() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     let mut d = Document::from_text("Some text beside the pictures.");
     let centred = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Margin, h_align: Some(FloatAlign::Center), x: 999.0, ..Default::default() };
     let right = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Page, h_align: Some(FloatAlign::End), ..Default::default() };
@@ -8735,7 +8727,7 @@ fn floats_align_within_their_reference_area() {
 #[test]
 fn top_and_bottom_float_pushes_its_own_first_line_down() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&"Text that starts below the picture. ".repeat(10));
     let f = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist_bottom: 6.0, ..Default::default() };
     d.insert_object(&Pos::body(0, 0), rect_shape(144.0, 100.0, f), &Default::default()).unwrap();
@@ -8755,8 +8747,8 @@ fn top_and_bottom_float_pushes_its_own_first_line_down() {
 #[test]
 fn paragraph_drops_below_an_object_in_its_space_before() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     const BEFORE: f32 = 12.0;
     const RULE_H: f32 = 1.0;
@@ -8767,7 +8759,7 @@ fn paragraph_drops_below_an_object_in_its_space_before() {
     let document = |rule_y: Option<f32>, before: f32, after: f32| {
         let mut d = Document::from_text("Anchor line.\nProbe line with several words in it.");
         for block in &mut d.body {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(block) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(block) {
                 p.props.space_before = Some(0.0);
                 p.props.space_after = Some(after);
                 p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
@@ -8777,7 +8769,7 @@ fn paragraph_drops_below_an_object_in_its_space_before() {
             let f = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y, ..Default::default() };
             d.insert_object(&Pos::body(0, 0), rect_shape(144.0, RULE_H, f), &Default::default()).unwrap();
         }
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
             p.props.space_before = Some(before);
         }
         d
@@ -8831,8 +8823,8 @@ fn paragraph_drops_below_an_object_in_its_space_before() {
 #[test]
 fn top_and_bottom_float_in_space_before_not_laid_out_takes_no_room() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     const RULE_H: f32 = 1.0;
 
@@ -8842,14 +8834,14 @@ fn top_and_bottom_float_in_space_before_not_laid_out_takes_no_room() {
     let document = |after: f32, before: f32, contextual: bool, page_break: bool| {
         let mut d = Document::from_text("Anchor line.\nProbe line with several words in it.");
         for block in &mut d.body {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(block) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(block) {
                 p.props.space_before = Some(0.0);
                 p.props.space_after = Some(after);
                 p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
                 p.props.contextual_spacing = Some(false);
             }
         }
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
             p.props.space_before = Some(before);
             p.props.contextual_spacing = Some(contextual);
             p.props.page_break_before = Some(page_break);
@@ -8923,8 +8915,8 @@ fn top_and_bottom_float_in_space_before_not_laid_out_takes_no_room() {
 #[test]
 fn moved_kept_paragraph_lays_out_no_space_before_under_an_object_at_its_top() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     // 53 lines of 12 pt leave one line of the 648 pt body, too little for the kept paragraph.
     const FILL: usize = 53;
@@ -8968,21 +8960,21 @@ fn moved_kept_paragraph_lays_out_no_space_before_under_an_object_at_its_top() {
 #[test]
 fn side_wrapping_push_does_not_shift_space_before_band_into_para_area() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     const BEFORE: f32 = 12.0;
 
     let build = |with_top_bottom: bool| {
         let mut d = Document::from_text("Anchor line.\nProbe line with several words in it.");
         for block in &mut d.body {
-            if let wordcraft_doc::Block::Para(p) = Arc::make_mut(block) {
+            if let turaword_doc::Block::Para(p) = Arc::make_mut(block) {
                 p.props.space_before = Some(0.0);
                 p.props.space_after = Some(0.0);
                 p.props.line_spacing = Some(LineSpacing::Exactly(14.0));
             }
         }
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
             p.props.space_before = Some(BEFORE);
         }
         let plain = lay(&d);
@@ -9031,11 +9023,11 @@ fn side_wrapping_push_does_not_shift_space_before_band_into_para_area() {
 #[test]
 fn float_follows_its_paragraph_to_the_next_page() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&format!("First page.\n{}", "Text beside the picture on page two. ".repeat(20)));
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
     d.insert_object(&Pos::body(1, 0), rect_shape(144.0, 100.0, f), &Default::default()).unwrap();
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
         p.props.page_break_before = Some(true);
     }
     let l = lay(&d);
@@ -9052,7 +9044,7 @@ fn float_follows_its_paragraph_to_the_next_page() {
 #[test]
 fn a_float_anchored_after_a_page_break_stays_on_its_paragraph_s_first_page() {
     crate::test_fonts();
-    let mut d = Document::from_text(&format!("{}\nAfter the cover", wordcraft_doc::para::PAGE_BREAK));
+    let mut d = Document::from_text(&format!("{}\nAfter the cover", turaword_doc::para::PAGE_BREAK));
     d.insert_object(&Pos::body(0, 1), rect_shape(200.0, 100.0, page_float(100.0, 300.0)), &Default::default()).unwrap();
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2);
@@ -9068,7 +9060,7 @@ fn a_float_anchored_after_a_page_break_stays_on_its_paragraph_s_first_page() {
 #[test]
 fn a_cover_box_stays_on_the_cover_with_a_bookmark_after_it_but_not_with_a_picture() {
     let cover = |after: InlineObject| {
-        let mut d = Document::from_text(&format!("{}\nAfter the cover", wordcraft_doc::para::PAGE_BREAK));
+        let mut d = Document::from_text(&format!("{}\nAfter the cover", turaword_doc::para::PAGE_BREAK));
         d.insert_object(&Pos::body(0, 1), after, &Default::default()).unwrap();
         d.insert_object(&Pos::body(0, 1), rect_shape(200.0, 100.0, page_float(100.0, 300.0)), &Default::default()).unwrap();
         let l = lay(&d);
@@ -9086,10 +9078,10 @@ fn a_cover_box_stays_on_the_cover_with_a_bookmark_after_it_but_not_with_a_pictur
 /// on the new page, positioned from the paragraph's top there.
 #[test]
 fn a_float_anchored_before_text_after_a_page_break_is_drawn_on_the_next_page() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let text = "The quick brown fox jumps over the lazy dog. ";
-    let mut d = Document::from_text(&format!("{}{}{}", text.repeat(5), wordcraft_doc::para::PAGE_BREAK, text.repeat(5)));
-    let at = text.len() * 5 + wordcraft_doc::para::PAGE_BREAK.len_utf8();
+    let mut d = Document::from_text(&format!("{}{}{}", text.repeat(5), turaword_doc::para::PAGE_BREAK, text.repeat(5)));
+    let at = text.len() * 5 + turaword_doc::para::PAGE_BREAK.len_utf8();
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 60.0, y: 1.0, ..Default::default() };
     d.insert_object(&Pos::body(0, at), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
@@ -9120,12 +9112,12 @@ fn lines_on(l: &DocLayout, pi: usize) -> Vec<(f32, f32, usize)> {
 /// That page's text wraps around it; the page before is laid out as without it.
 #[test]
 fn a_float_anchored_on_a_later_page_of_its_paragraph_is_drawn_on_that_page() {
-    use wordcraft_doc::para::Wrap;
+    use turaword_doc::para::Wrap;
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
     let plain = lay(&d);
     assert!(plain.pages.len() >= 3, "pages {}", plain.pages.len());
     let anchor = lines_on(&plain, 1)[5].2;
-    let f = wordcraft_doc::para::Float { wrap: Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     assert!(shapes(&l.pages[0].items).is_empty(), "not on the page the paragraph starts on");
@@ -9147,7 +9139,7 @@ fn a_float_anchored_on_a_later_page_of_its_paragraph_is_drawn_on_that_page() {
 /// onto page two as `relativeFrom="paragraph"` with its offset from that page's top line).
 #[test]
 fn a_float_from_its_paragraph_on_a_later_page_is_measured_from_the_paragraph_s_top_there() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
     let plain = lay(&d);
     let (top, _, _) = lines_on(&plain, 1)[0];
@@ -9168,10 +9160,10 @@ fn a_float_from_its_paragraph_on_a_later_page_is_measured_from_the_paragraph_s_t
 /// space, as on its first page.
 #[test]
 fn a_float_after_a_leading_page_break_is_measured_from_above_the_space_before() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    let text = format!("Page one.\n{}{}", wordcraft_doc::para::PAGE_BREAK, "The quick brown fox jumps over the lazy dog. ".repeat(20));
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    let text = format!("Page one.\n{}{}", turaword_doc::para::PAGE_BREAK, "The quick brown fox jumps over the lazy dog. ".repeat(20));
     let mut d = Document::from_text(&text);
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
         p.props.space_before = Some(24.0);
     }
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y: 150.0, dist: 9.0, ..Default::default() };
@@ -9186,14 +9178,14 @@ fn a_float_after_a_leading_page_break_is_measured_from_above_the_space_before() 
 /// but a picture positioned from its paragraph on page two stays where it is there.
 #[test]
 fn text_added_on_page_one_leaves_a_float_on_page_two_where_it_is() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
     let anchor = lines_on(&lay(&d), 1)[8].2;
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y: 150.0, ..Default::default() };
     d.insert_object(&Pos::body(0, anchor), rect_shape(130.0, 100.0, f), &Default::default()).unwrap();
     let before = shapes(&lay(&d).pages[1].items);
     for _ in 0..3 {
-        d.body.insert(0, wordcraft_doc::para_block(wordcraft_doc::Paragraph::new()));
+        d.body.insert(0, turaword_doc::para_block(turaword_doc::Paragraph::new()));
     }
     let l = lay(&d);
     assert!(shapes(&l.pages[0].items).is_empty());
@@ -9207,7 +9199,7 @@ fn a_float_anchored_two_pages_into_its_paragraph_is_drawn_on_that_page() {
     let plain = lay(&d);
     assert!(plain.pages.len() >= 4, "pages {}", plain.pages.len());
     let anchor = lines_on(&plain, 2)[3].2;
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     let per_page: Vec<usize> = l.pages.iter().map(|p| shapes(&p.items).len()).collect();
@@ -9219,17 +9211,17 @@ fn a_float_anchored_two_pages_into_its_paragraph_is_drawn_on_that_page() {
 /// line `k` of page two as laid out without it.
 fn footnoted_float(k: usize) -> DocLayout {
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
-    let mut note = wordcraft_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
+    let mut note = turaword_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
     note.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(note)]);
+    let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(note)]);
     d.insert_object(
         &Pos::body(0, 4),
-        InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() },
+        InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() },
         &Default::default(),
     )
     .unwrap();
     let anchor = lines_on(&lay(&d), 1)[k].2;
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     lay(&d)
 }
@@ -9259,21 +9251,21 @@ fn a_float_whose_anchor_comes_back_to_page_one_stays_there_with_the_text_around_
 fn a_footnote_pushed_on_by_a_float_coming_back_is_on_its_reference_s_page_only() {
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
     let note = |text: &str| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default()).styled("FootnoteText");
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default()).styled("FootnoteText");
         p.props.space_after = Some(0.0);
-        vec![wordcraft_doc::para_block(p)]
+        vec![turaword_doc::para_block(p)]
     };
-    let noteref = |id| InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() };
-    let long = d.add_part(wordcraft_doc::PartKind::Footnote, note(&"The note text runs on for a while. ".repeat(25)));
+    let noteref = |id| InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() };
+    let long = d.add_part(turaword_doc::PartKind::Footnote, note(&"The note text runs on for a while. ".repeat(25)));
     d.insert_object(&Pos::body(0, 4), noteref(long), &Default::default()).unwrap();
     let anchor = lines_on(&lay(&d), 1)[0].2;
-    let short = d.add_part(wordcraft_doc::PartKind::Footnote, note("A short note."));
+    let short = d.add_part(turaword_doc::PartKind::Footnote, note("A short note."));
     d.insert_object(&Pos::body(0, anchor), noteref(short), &Default::default()).unwrap();
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     assert_eq!(shapes(&l.pages[0].items).len(), 1, "the float stays on page one");
-    let at = anchor + wordcraft_doc::para::OBJ.len_utf8();
+    let at = anchor + turaword_doc::para::OBJ.len_utf8();
     let ref_page = (0..l.pages.len()).rfind(|&pi| lines_on(&l, pi).first().is_some_and(|f| f.2 <= at));
     assert_eq!(ref_page, Some(1), "the reference is pushed on to page two");
     let notes: Vec<usize> = l
@@ -9289,13 +9281,13 @@ fn a_footnote_pushed_on_by_a_float_coming_back_is_on_its_reference_s_page_only()
 #[test]
 fn of_two_floats_held_back_only_the_one_whose_anchor_comes_back_stays_on_page_one() {
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(400));
-    let mut note = wordcraft_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
+    let mut note = turaword_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
     note.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(note)]);
-    let noteref = InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() };
+    let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(note)]);
+    let noteref = InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() };
     d.insert_object(&Pos::body(0, 4), noteref, &Default::default()).unwrap();
     let lines = lines_on(&lay(&d), 1);
-    let f = |y| wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, y) };
+    let f = |y| turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, y) };
     d.insert_object(&Pos::body(0, lines[3].2), rect_shape(100.0, 50.0, f(400.0)), &Default::default()).unwrap();
     d.insert_object(&Pos::body(0, lines[0].2), rect_shape(100.0, 50.0, f(300.0)), &Default::default()).unwrap();
     let l = lay(&d);
@@ -9308,15 +9300,15 @@ fn of_two_floats_held_back_only_the_one_whose_anchor_comes_back_stays_on_page_on
 #[test]
 fn a_float_anchored_on_a_line_a_footnote_pushes_on_is_drawn_on_the_next_page() {
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(600));
-    let mut note = wordcraft_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
+    let mut note = turaword_doc::Paragraph::with_text(&"The note text runs on for a while. ".repeat(30), Default::default()).styled("FootnoteText");
     note.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(note)]);
-    let noteref = InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() };
+    let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(note)]);
+    let noteref = InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() };
     let at = lines_on(&lay(&d), 1)[1].2;
     d.insert_object(&Pos::body(0, at), noteref, &Default::default()).unwrap();
     // A word into the line: an anchor at its very start goes with the line before.
     let anchor = lines_on(&lay(&d), 2)[0].2 + "The ".len();
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     let anchor_page = (0..l.pages.len()).rfind(|&pi| lines_on(&l, pi).first().is_some_and(|f| f.2 <= anchor));
@@ -9353,7 +9345,7 @@ fn a_float_whose_wrap_pushes_its_own_line_on_stays_with_the_text_around_it() {
     let mut d = Document::from_text(&"The quick brown fox jumps over the lazy dog. ".repeat(600));
     let last = *lines_on(&lay(&d), 1).last().unwrap();
     let anchor = last.2 + "The ".len();
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(200.0, 100.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     let anchor_page = (0..l.pages.len()).rfind(|&pi| lines_on(&l, pi).first().is_some_and(|f| f.2 <= anchor));
@@ -9371,11 +9363,11 @@ fn a_paragraph_with_a_float_for_a_later_page_keeps_its_equation_numbers() {
     let eq = |s: &str| InlineObject::Equation {
         linear: s.into(),
         display: true,
-        math: wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear(s), ..Default::default() },
+        math: turaword_doc::math::Math { nodes: turaword_doc::math::parse_linear(s), ..Default::default() },
     };
     let mut d = Document::from_text(&format!("{}\n", "The quick brown fox jumps over the lazy dog. ".repeat(400)));
     let anchor = lines_on(&lay(&d), 1)[5].2;
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 300.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let n = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().len();
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(n, eq("a=b#"), &Default::default()).unwrap();
@@ -9395,7 +9387,7 @@ fn a_float_anchored_in_the_next_column_of_the_page_stays_with_its_first_piece() 
     let lines = lines_on(&plain, 0);
     let second = lines.iter().position(|w| w.0 < lines[0].0 + 0.5 && w.2 > 0).expect("a second column on page one");
     let anchor = lines[second + 2].2;
-    let f = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, ..page_float(72.0, 200.0) };
+    let f = turaword_doc::para::Float { wrap: turaword_doc::para::Wrap::Square, ..page_float(72.0, 200.0) };
     d.insert_object(&Pos::body(0, anchor), rect_shape(100.0, 50.0, f), &Default::default()).unwrap();
     let l = lay(&d);
     assert_eq!(shapes(&l.pages[0].items).len(), 1, "on page one");
@@ -9408,7 +9400,7 @@ fn a_float_anchored_in_the_next_column_of_the_page_stays_with_its_first_piece() 
 /// drawn first so the box stays visible over it. Objects without an order keep theirs.
 #[test]
 fn floats_are_drawn_in_their_stacking_order() {
-    let at = |x: f32, z: u32| rect_shape(50.0, 50.0, wordcraft_doc::para::Float { z, ..page_float(x, 100.0) });
+    let at = |x: f32, z: u32| rect_shape(50.0, 50.0, turaword_doc::para::Float { z, ..page_float(x, 100.0) });
     let mut d = Document::from_text("Text");
     for (x, z) in [(100.0, 30), (200.0, 10), (300.0, 20)] {
         d.insert_object(&Pos::body(0, 4), at(x, z), &Default::default()).unwrap();
@@ -9417,18 +9409,17 @@ fn floats_are_drawn_in_their_stacking_order() {
     assert_eq!(xs, [200.0, 300.0, 100.0], "lowest first");
     let mut d = Document::from_text("Text");
     for (i, x) in [100.0, 200.0].into_iter().enumerate() {
-        let off = 4 + i * wordcraft_doc::para::OBJ.len_utf8();
+        let off = 4 + i * turaword_doc::para::OBJ.len_utf8();
         d.insert_object(&Pos::body(0, off), at(x, 0), &Default::default()).unwrap();
     }
     let xs: Vec<f32> = shapes(&lay(&d).pages[0].items).iter().map(|r| r.x).collect();
     assert_eq!(xs, [100.0, 200.0], "no order: as anchored");
     // Behind the text too: the higher one comes first in the XML and stays on top.
-    let behind = |x: f32, z: u32| {
-        rect_shape(50.0, 50.0, wordcraft_doc::para::Float { z, wrap: wordcraft_doc::para::Wrap::BehindText, ..page_float(x, 100.0) })
-    };
+    let behind =
+        |x: f32, z: u32| rect_shape(50.0, 50.0, turaword_doc::para::Float { z, wrap: turaword_doc::para::Wrap::BehindText, ..page_float(x, 100.0) });
     let mut d = Document::from_text("Text");
     for (i, (x, z)) in [(100.0, 20), (200.0, 10)].into_iter().enumerate() {
-        let off = 4 + i * wordcraft_doc::para::OBJ.len_utf8();
+        let off = 4 + i * turaword_doc::para::OBJ.len_utf8();
         d.insert_object(&Pos::body(0, off), behind(x, z), &Default::default()).unwrap();
     }
     let xs: Vec<f32> = shapes(&lay(&d).pages[0].items).iter().map(|r| r.x).collect();
@@ -9436,7 +9427,7 @@ fn floats_are_drawn_in_their_stacking_order() {
     // One without an order, anchored after ordered ones, is drawn above them.
     let mut d = Document::from_text("Text");
     for (i, (x, z)) in [(100.0, 30), (200.0, 10), (300.0, 0)].into_iter().enumerate() {
-        let off = 4 + i * wordcraft_doc::para::OBJ.len_utf8();
+        let off = 4 + i * turaword_doc::para::OBJ.len_utf8();
         d.insert_object(&Pos::body(0, off), at(x, z), &Default::default()).unwrap();
     }
     let xs: Vec<f32> = shapes(&lay(&d).pages[0].items).iter().map(|r| r.x).collect();
@@ -9448,10 +9439,10 @@ fn floats_are_drawn_in_their_stacking_order() {
 /// grabs it, whichever paragraph comes first. The same holds behind the text.
 #[test]
 fn floats_of_different_paragraphs_stack_by_their_order() {
-    for wrap in [wordcraft_doc::para::Wrap::InFrontOfText, wordcraft_doc::para::Wrap::BehindText] {
-        let at = |x: f32, z: u32| rect_shape(100.0, 100.0, wordcraft_doc::para::Float { z, wrap, ..page_float(x, 300.0) });
+    for wrap in [turaword_doc::para::Wrap::InFrontOfText, turaword_doc::para::Wrap::BehindText] {
+        let at = |x: f32, z: u32| rect_shape(100.0, 100.0, turaword_doc::para::Float { z, wrap, ..page_float(x, 300.0) });
         let mut d = Document::from_text("One");
-        d.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Two", Default::default())));
+        d.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("Two", Default::default())));
         // The first paragraph's shape is on top of the second's.
         d.insert_object(&Pos::body(0, 3), at(100.0, 20), &Default::default()).unwrap();
         d.insert_object(&Pos::body(1, 3), at(150.0, 10), &Default::default()).unwrap();
@@ -9459,7 +9450,7 @@ fn floats_of_different_paragraphs_stack_by_their_order() {
         let xs: Vec<f32> = shapes(&l.pages[0].items).iter().map(|r| r.x).collect();
         assert_eq!(xs, [150.0, 100.0], "{wrap:?}: the lower one is drawn first");
         // Where they overlap, away from any text.
-        if wrap == wordcraft_doc::para::Wrap::InFrontOfText {
+        if wrap == turaword_doc::para::Wrap::InFrontOfText {
             let hit = l.object_at(0, 175.0, 350.0, 2.0).expect("a shape there");
             assert_eq!(hit.path.0, vec![0], "the one on top is grabbed");
         }
@@ -9472,22 +9463,22 @@ fn floats_of_different_paragraphs_stack_by_their_order() {
 #[test]
 fn floats_in_headers_and_cells_stack_by_their_order() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, Wrap};
+    use turaword_doc::para::{Float, Wrap};
     for wrap in [Wrap::InFrontOfText, Wrap::BehindText] {
         let at = |x: f32, y: f32, z: u32| rect_shape(100.0, 100.0, Float { z, wrap, ..page_float(x, y) });
         let paras = |a: (f32, f32), b: (f32, f32)| {
-            let mut one = wordcraft_doc::Paragraph::with_text("One", Default::default());
+            let mut one = turaword_doc::Paragraph::with_text("One", Default::default());
             one.insert_object(3, at(a.0, a.1, 20), &Default::default()).unwrap();
-            let mut two = wordcraft_doc::Paragraph::with_text("Two", Default::default());
+            let mut two = turaword_doc::Paragraph::with_text("Two", Default::default());
             two.insert_object(3, at(b.0, b.1, 10), &Default::default()).unwrap();
-            vec![wordcraft_doc::para_block(one), wordcraft_doc::para_block(two)]
+            vec![turaword_doc::para_block(one), turaword_doc::para_block(two)]
         };
         let mut d = Document::from_text("Body text.");
-        let id = d.add_part(wordcraft_doc::PartKind::Header, paras((100.0, 20.0), (150.0, 20.0)));
+        let id = d.add_part(turaword_doc::PartKind::Header, paras((100.0, 20.0), (150.0, 20.0)));
         d.last_section.headers.default = Some(id);
         let mut t = Table::new(1, 1, 468.0);
         t.rows[0].cells[0].blocks = paras((100.0, 400.0), (150.0, 400.0));
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let xs = |items: &[Placed]| shapes(items).iter().map(|r| r.x).collect::<Vec<f32>>();
         assert_eq!(xs(&l.pages[0].header), [150.0, 100.0], "{wrap:?}: in a header the lower one is drawn first");
@@ -9506,19 +9497,19 @@ fn floats_in_headers_and_cells_stack_by_their_order() {
 #[test]
 fn floats_in_headers_and_table_cells_are_drawn() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text("Body text.");
     let logo = Float { wrap: Wrap::BehindText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 400.0, y: 20.0, ..Default::default() };
-    let mut hp = wordcraft_doc::Paragraph::with_text("Header", Default::default());
+    let mut hp = turaword_doc::Paragraph::with_text("Header", Default::default());
     hp.insert_object(0, rect_shape(120.0, 60.0, logo), &Default::default()).unwrap();
-    let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+    let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
     d.last_section.headers.default = Some(id);
     let mut t = Table::new(1, 2, 468.0);
-    let mut cp = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+    let mut cp = turaword_doc::Paragraph::with_text("cell", Default::default());
     let in_cell = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 5.0, ..Default::default() };
     cp.insert_object(0, rect_shape(40.0, 20.0, in_cell), &Default::default()).unwrap();
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let h = shapes(&l.pages[0].header);
     assert_eq!(h.len(), 1, "header float drawn");
@@ -9533,16 +9524,16 @@ fn floats_in_headers_and_table_cells_are_drawn() {
 /// moved in to the cell's outer side (a letterhead logo anchored left of its header cell). One laid out on the page (`layoutInCell="0"`) keeps its offset.
 #[test]
 fn cell_floats_laid_out_in_the_cell_stay_in_it() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let cell_w = 234.0;
     let place = |x: f32, outside_cell: bool, wrap: Wrap| {
         let mut d = Document::from_text("Body text.");
         let mut t = Table::new(1, 2, 468.0);
-        let mut cp = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+        let mut cp = turaword_doc::Paragraph::with_text("cell", Default::default());
         let f = Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x, dist: 9.0, outside_cell, ..Default::default() };
         cp.insert_object(0, rect_shape(80.0, 48.0, f), &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let c = shapes(&lay(&d).pages[0].items);
         assert_eq!(c.len(), 1, "cell float drawn");
         c[0].x
@@ -9571,15 +9562,15 @@ fn cell_floats_laid_out_in_the_cell_stay_in_it() {
 /// Cell confinement uses the finite, nonnegative width that float placement actually draws.
 #[test]
 fn cell_float_bounds_use_the_placed_width() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let place = |width, x, wrap, outside_cell| {
         let mut d = Document::from_text("Body");
         let mut t = Table::new(1, 2, 468.0);
-        let mut p = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("cell", Default::default());
         let f = Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x, dist: 9.0, outside_cell, ..Default::default() };
         p.insert_object(0, rect_shape(width, 48.0, f), &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let objects = shapes(&lay(&d).pages[0].items);
         assert_eq!(objects.len(), 1);
         objects[0]
@@ -9636,7 +9627,7 @@ fn keep_in_cell_bounds() {
 /// Paragraph anchors exclude space-before; line and frameless page/margin anchors retain it.
 #[test]
 fn box_float_origins_respect_vertical_anchor_with_space_before() {
-    use wordcraft_doc::{
+    use turaword_doc::{
         PartKind,
         para::{Anchor, Float, Wrap},
     };
@@ -9656,14 +9647,14 @@ fn box_float_origins_respect_vertical_anchor_with_space_before() {
             }
             let gap = |before| {
                 let mut d = Document::from_text("Body");
-                let mut p = wordcraft_doc::Paragraph::with_text("Anchor", Default::default());
+                let mut p = turaword_doc::Paragraph::with_text("Anchor", Default::default());
                 p.props.space_before = Some(before);
                 let float = Float { wrap: Wrap::BehindText, v_rel: anchor, y: 7.0, ..Default::default() };
                 p.insert_object(0, rect_shape(37.0, 9.0, float), &Default::default()).unwrap();
                 let story = match context {
                     "header" | "footer" => {
                         let kind = if context == "header" { PartKind::Header } else { PartKind::Footer };
-                        let id = d.add_part(kind, vec![wordcraft_doc::para_block(p)]);
+                        let id = d.add_part(kind, vec![turaword_doc::para_block(p)]);
                         if context == "header" {
                             d.last_section.headers.default = Some(id);
                         } else {
@@ -9673,13 +9664,13 @@ fn box_float_origins_respect_vertical_anchor_with_space_before() {
                     }
                     "cell" => {
                         let mut t = Table::new(1, 1, 468.0);
-                        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
-                        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+                        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
+                        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
                         StoryRef::Body
                     }
                     _ => {
                         let id = text_box(&mut d, 0, "", 200.0, 100.0, page_float(100.0, 200.0));
-                        d.parts.get_mut(&id).unwrap().blocks = vec![wordcraft_doc::para_block(p)];
+                        d.parts.get_mut(&id).unwrap().blocks = vec![turaword_doc::para_block(p)];
                         StoryRef::Part(id)
                     }
                 };
@@ -9717,9 +9708,9 @@ fn automatic_text_in_a_styled_text_box_takes_the_box_s_colour() {
         let id = text_box(&mut d, 4, "Auto", 200.0, 60.0, page_float(100.0, 300.0));
         if let Some(p) = d.parts.get_mut(&id) {
             p.body.auto_color = auto_color;
-            if let Some(wordcraft_doc::Block::Para(q)) = p.blocks.first_mut().map(std::sync::Arc::make_mut) {
-                let mut own = wordcraft_doc::Paragraph::with_text("Green", Default::default());
-                own.runs[0].props.color = Some(wordcraft_doc::props::TextColor::Rgb(Rgb(0, 0x80, 0)));
+            if let Some(turaword_doc::Block::Para(q)) = p.blocks.first_mut().map(std::sync::Arc::make_mut) {
+                let mut own = turaword_doc::Paragraph::with_text("Green", Default::default());
+                own.runs[0].props.color = Some(turaword_doc::props::TextColor::Rgb(Rgb(0, 0x80, 0)));
                 q.text.push_str(&own.text);
                 q.runs.extend(own.runs);
             }
@@ -9743,7 +9734,7 @@ fn automatic_text_in_a_styled_text_box_takes_the_box_s_colour() {
 #[test]
 fn header_cell_float_placed_on_the_page() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     let mut d = Document::from_text(&"Body text of the contract. ".repeat(400));
     let wm = |outside_cell: bool| Float {
         wrap: Wrap::BehindText,
@@ -9756,16 +9747,15 @@ fn header_cell_float_placed_on_the_page() {
     };
     let header = |d: &mut Document, outside_cell: bool| {
         let mut t = Table::new(1, 2, 468.0);
-        let mut cp = wordcraft_doc::Paragraph::with_text("Right cell", Default::default());
+        let mut cp = turaword_doc::Paragraph::with_text("Right cell", Default::default());
         // This page-centering control keeps its header within the declared margin.
-        cp.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(12.0));
+        cp.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(12.0));
         cp.props.space_before = Some(0.0);
         cp.props.space_after = Some(0.0);
-        let tail = wordcraft_doc::Paragraph { props: cp.props.clone(), ..Default::default() };
+        let tail = turaword_doc::Paragraph { props: cp.props.clone(), ..Default::default() };
         cp.insert_object(0, rect_shape(360.0, 288.0, wm(outside_cell)), &Default::default()).unwrap();
-        t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(cp)];
-        let id =
-            d.add_part(wordcraft_doc::PartKind::Header, vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t)), wordcraft_doc::para_block(tail)]);
+        t.rows[0].cells[1].blocks = vec![turaword_doc::para_block(cp)];
+        let id = d.add_part(turaword_doc::PartKind::Header, vec![std::sync::Arc::new(turaword_doc::Block::Table(t)), turaword_doc::para_block(tail)]);
         d.last_section.headers.default = Some(id);
     };
     header(&mut d, true);
@@ -9792,15 +9782,15 @@ fn header_cell_float_placed_on_the_page() {
 
 #[test]
 fn a_centred_float_in_a_cell_is_not_pushed_above_its_anchor_line() {
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     for align in [FloatAlign::Center, FloatAlign::End] {
         let mut d = Document::from_text("Before.");
         let mut t = Table::new(1, 1, 468.0);
-        let mut cp = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+        let mut cp = turaword_doc::Paragraph::with_text("cell", Default::default());
         let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Margin, v_align: Some(align), ..Default::default() };
         cp.insert_object(0, rect_shape(100.0, 200.0, f), &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let c = shapes(&l.pages[0].items);
         assert_eq!(c.len(), 1, "cell float drawn");
@@ -9812,7 +9802,7 @@ fn a_centred_float_in_a_cell_is_not_pushed_above_its_anchor_line() {
 #[test]
 fn wrap_area_uses_each_distance() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, Wrap};
+    use turaword_doc::para::{Float, Wrap};
     let f = Float { wrap: Wrap::Square, dist: 9.0, dist_top: 0.0, dist_bottom: 4.0, ..Default::default() };
     let (r, tb, ..) = wrap_area(Rect::new(10.0, 20.0, 100.0, 50.0), &f, None).unwrap();
     assert_eq!((r.x, r.y, r.w, r.h, tb), (1.0, 20.0, 118.0, 54.0, false));
@@ -9825,11 +9815,11 @@ fn wrap_area_uses_each_distance() {
 #[test]
 fn float_moved_to_a_new_page_sits_at_its_paragraph_top() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&format!("First page.\n{}", "Text beside the picture on page two. ".repeat(20)));
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
     d.insert_object(&Pos::body(1, 0), rect_shape(144.0, 100.0, f), &Default::default()).unwrap();
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(1).map(std::sync::Arc::make_mut) {
         p.props.page_break_before = Some(true);
         p.props.space_before = Some(24.0);
     }
@@ -9845,13 +9835,13 @@ fn float_moved_to_a_new_page_sits_at_its_paragraph_top() {
 #[test]
 fn page_relative_header_float_wraps_where_it_is_drawn() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let body_top = |wrap| {
         let mut d = Document::from_text("Body text.");
         let logo = Float { wrap, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 72.0, y: 0.0, ..Default::default() };
-        let mut hp = wordcraft_doc::Paragraph::with_text("Header", Default::default());
+        let mut hp = turaword_doc::Paragraph::with_text("Header", Default::default());
         hp.insert_object(0, rect_shape(400.0, 20.0, logo), &Default::default()).unwrap();
-        let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+        let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
         d.last_section.headers.default = Some(id);
         first_line_top(&lay(&d).pages[0].items)
     };
@@ -9867,7 +9857,7 @@ fn page_relative_header_float_wraps_where_it_is_drawn() {
 #[test]
 fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     let body: Vec<String> = (1..=40).map(|i| format!("Body paragraph {i}: synthetic public test content.")).collect();
     let make = |float: Option<Float>| {
         let mut d = Document::from_text(&body.join("\n"));
@@ -9877,12 +9867,12 @@ fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
         d.last_section.header = 18.0;
         // A label, then the paragraph the box is anchored to (empty in the control).
         let tight = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
-        let mut label = wordcraft_doc::Paragraph::with_text("Header label", Default::default());
+        let mut label = turaword_doc::Paragraph::with_text("Header label", Default::default());
         label.props = tight.clone();
-        let mut anchor = wordcraft_doc::Paragraph { props: tight, ..Default::default() };
+        let mut anchor = turaword_doc::Paragraph { props: tight, ..Default::default() };
         if let Some(float) = float {
-            let text = wordcraft_doc::Paragraph::with_text("WATERMARK", Default::default());
-            let story = d.add_part(wordcraft_doc::PartKind::TextBox, vec![wordcraft_doc::para_block(text)]);
+            let text = turaword_doc::Paragraph::with_text("WATERMARK", Default::default());
+            let story = d.add_part(turaword_doc::PartKind::TextBox, vec![turaword_doc::para_block(text)]);
             let tb = InlineObject::Shape {
                 kind: ShapeKind::TextBox,
                 w: 405.0,
@@ -9898,7 +9888,7 @@ fn floating_header_text_box_leaves_the_body_at_the_top_margin() {
             };
             anchor.insert_object(0, tb, &Default::default()).unwrap();
         }
-        let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(label), wordcraft_doc::para_block(anchor)]);
+        let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(label), turaword_doc::para_block(anchor)]);
         d.last_section.headers.default = Some(id);
         let l = lay(&d);
         (l.pages.len(), first_line_top(&l.pages[0].items))
@@ -9924,13 +9914,13 @@ fn labels(l: &DocLayout) -> Vec<String> {
         .collect()
 }
 
-fn numbered(d: &mut Document, texts: &[&str], props: ParaProps) -> Vec<wordcraft_doc::Paragraph> {
-    let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+fn numbered(d: &mut Document, texts: &[&str], props: ParaProps) -> Vec<turaword_doc::Paragraph> {
+    let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     texts
         .iter()
         .map(|t| {
-            let mut p = wordcraft_doc::Paragraph::with_text(t, Default::default());
-            p.props = ParaProps { numbering: Some(wordcraft_doc::props::NumRef { num, level: 0 }), ..props.clone() };
+            let mut p = turaword_doc::Paragraph::with_text(t, Default::default());
+            p.props = ParaProps { numbering: Some(turaword_doc::props::NumRef { num, level: 0 }), ..props.clone() };
             p
         })
         .collect()
@@ -9945,7 +9935,7 @@ fn list_items_are_counted_once_when_laid_out_again() {
     let mut items = numbered(&mut d, &["one", "two", "three"], props);
     // A page break before moves the last item after its first layout.
     items[2].props.page_break_before = Some(true);
-    d.body = items.into_iter().map(wordcraft_doc::para_block).collect();
+    d.body = items.into_iter().map(turaword_doc::para_block).collect();
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2);
     assert_eq!(labels(&l), ["1.", "2.", "3."]);
@@ -9954,30 +9944,30 @@ fn list_items_are_counted_once_when_laid_out_again() {
 #[test]
 fn list_items_beside_a_float_in_a_cell_are_counted_once() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text("Body.");
     let mut items = numbered(&mut d, &["first item", "second item", "third item"], ParaProps::default());
     // The float makes the cell's paragraphs wrap, so they are laid out a second time.
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     items[0].insert_object(0, rect_shape(40.0, 60.0, f), &Default::default()).unwrap();
     let mut t = Table::new(1, 1, 468.0);
-    t.rows[0].cells[0].blocks = items.into_iter().map(wordcraft_doc::para_block).collect();
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = items.into_iter().map(turaword_doc::para_block).collect();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     assert_eq!(labels(&lay(&d)), ["1.", "2.", "3."]);
 }
 
 #[test]
 fn compatibility_mode_decides_where_a_table_s_edge_sits() {
     crate::test_fonts();
-    use wordcraft_doc::props::{Border, BorderStyle, Borders};
+    use turaword_doc::props::{Border, BorderStyle, Borders};
     let cell_text_x = |mode: u32| {
         let mut d = Document::from_text("");
         d.settings.compat_mode = mode;
         let line = Some(Border { style: BorderStyle::Single, width: 0.5, color: None, space: 0.0 });
         let mut t = Table::new(1, 1, 200.0);
         t.props.borders = Some(Borders { top: line, left: line, bottom: line, right: line, between: line, inside_v: line });
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell", Default::default()))];
-        d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("cell", Default::default()))];
+        d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t))];
         let l = lay(&d);
         l.pages[0].items.iter().find_map(|i| if let Placed::Lines { x, .. } = i { Some(*x) } else { None }).unwrap()
     };
@@ -9990,11 +9980,11 @@ fn compatibility_mode_decides_where_a_table_s_edge_sits() {
 #[test]
 fn floating_tables_take_no_room_and_text_wraps_beside_them() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let mut d = Document::from_text("Body text beside the narrow table.");
     let cell = |t: &mut Table, text: &str| {
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))]
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))]
     };
     let mut wide = Table::new(1, 1, 468.0);
     cell(&mut wide, "Wide");
@@ -10003,8 +9993,8 @@ fn floating_tables_take_no_room_and_text_wraps_beside_them() {
     cell(&mut narrow, "Narrow");
     narrow.props.float =
         Some(TableFloat { h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: [9.0, 0.0, 9.0, 0.0], overlap: false, ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(wide)).unwrap();
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(narrow)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(wide)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(narrow)).unwrap();
     let l = lay(&d);
     let lines: Vec<(f32, f32, f32)> = l.pages[0]
         .items
@@ -10027,27 +10017,27 @@ fn floating_tables_take_no_room_and_text_wraps_beside_them() {
 /// the body and in a table cell.
 #[test]
 fn a_floating_table_moved_below_another_keeps_its_edge_before_word_2013_layout() {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let narrow_x = |mode: u32, in_cell: bool| {
         let mut d = Document::from_text("Body.");
         d.settings.compat_mode = mode;
         let table = |w: f32, text: &str, dist: [f32; 4]| {
             let mut t = Table::new(1, 1, w);
             t.props.cell_margins = Some([0.0; 4]);
-            t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+            t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
             t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, dist, overlap: false, ..Default::default() });
             t
         };
         let floats = [table(300.0, "Wide", [0.0; 4]), table(100.0, "Narrow", [9.0, 0.0, 9.0, 0.0])];
         if in_cell {
             let mut outer = Table::new(1, 1, 468.0);
-            outer.rows[0].cells[0].blocks = floats.into_iter().map(|t| std::sync::Arc::new(wordcraft_doc::Block::Table(t))).collect();
-            outer.rows[0].cells[0].blocks.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Cell.", Default::default())));
-            d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(outer)).unwrap();
+            outer.rows[0].cells[0].blocks = floats.into_iter().map(|t| std::sync::Arc::new(turaword_doc::Block::Table(t))).collect();
+            outer.rows[0].cells[0].blocks.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("Cell.", Default::default())));
+            d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(outer)).unwrap();
         } else {
             for (i, t) in floats.into_iter().enumerate() {
-                d.insert_block(StoryRef::Body, &Path::top(i), wordcraft_doc::Block::Table(t)).unwrap();
+                d.insert_block(StoryRef::Body, &Path::top(i), turaword_doc::Block::Table(t)).unwrap();
             }
         }
         let l = lay(&d);
@@ -10070,16 +10060,16 @@ fn a_floating_table_moved_below_another_keeps_its_edge_before_word_2013_layout()
 #[test]
 fn a_floating_table_ignores_a_paragraphs_empty_lines() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
 
     let mut doc = pagination_fixture_document(&[""; 9].join("\n"));
     // Visible's line breaks belong inside its paragraph, not separate body paragraphs.
-    doc.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Visible\n\n\n", Default::default())));
-    doc.body.extend((0..14).map(|_| wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())));
+    doc.body.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text("Visible\n\n\n", Default::default())));
+    doc.body.extend((0..14).map(|_| turaword_doc::para_block(turaword_doc::Paragraph::new())));
     for block in &mut doc.body {
         if let Block::Para(para) = Arc::make_mut(block) {
-            para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(14.0));
+            para.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(14.0));
             para.props.space_before = Some(0.0);
             para.props.space_after = Some(8.0);
         }
@@ -10104,11 +10094,11 @@ fn a_floating_table_ignores_a_paragraphs_empty_lines() {
     );
     let mut table = Table::new(12, 1, 300.0);
     for (i, row) in table.rows.iter_mut().enumerate() {
-        row.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Approval {i}"), Default::default()))];
+        row.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Approval {i}"), Default::default()))];
     }
     table.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Margin, x: 100.0, y: 50.0, ..Default::default() });
     let at = doc.body.len();
-    doc.insert_block(StoryRef::Body, &Path::top(at), wordcraft_doc::Block::Table(table)).unwrap();
+    doc.insert_block(StoryRef::Body, &Path::top(at), turaword_doc::Block::Table(table)).unwrap();
 
     let layout = lay(&doc);
     assert_pagination_fixture_font(&layout);
@@ -10144,15 +10134,15 @@ fn a_floating_table_ignores_a_paragraphs_empty_lines() {
 #[test]
 fn a_floating_table_taller_than_a_page_runs_across_pages() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let mut d = Document::from_text("After the table.");
     let mut t = Table::new(80, 1, 300.0);
     for (i, r) in t.rows.iter_mut().enumerate() {
-        r.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Row {i}"), Default::default()))];
+        r.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Row {i}"), Default::default()))];
     }
     t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: -30.0, overlap: false, ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     assert!(l.pages.len() >= 2, "{} page(s)", l.pages.len());
     // Every row is drawn on a page, none past a page's bottom margin, and all from the table's
@@ -10177,16 +10167,16 @@ fn a_floating_table_taller_than_a_page_runs_across_pages() {
 #[test]
 fn a_page_anchored_floating_table_after_a_full_page_moves_to_the_next() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let text: Vec<String> = (0..24).map(|i| format!("Paragraph {i} before the table.")).collect();
     let mut d = Document::from_text(&(text.join("\n") + "\nAfter the table."));
     let mut t = Table::new(15, 1, 300.0);
     for (i, r) in t.rows.iter_mut().enumerate() {
-        r.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Row {i}"), Default::default()))];
+        r.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Row {i}"), Default::default()))];
     }
     t.props.float = Some(TableFloat { h_rel: Anchor::Page, v_rel: Anchor::Page, x: 70.0, y: 71.0, ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(24), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(24), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let page_of = |want: &dyn Fn(&Path) -> bool| -> Vec<usize> {
         l.pages
@@ -10208,12 +10198,12 @@ fn a_page_anchored_floating_table_after_a_full_page_moves_to_the_next() {
 #[test]
 fn a_page_break_at_the_bottom_of_a_full_page_leaves_no_blank_page() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let props = ParaProps { line_spacing: Some(LineSpacing::Exactly(24.0)), space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
     let para = |text: &str| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = props.clone();
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let mut d = Document::from_text("");
     // 27 lines of 24pt fill the 648pt of text on a Letter page.
@@ -10231,14 +10221,14 @@ fn a_page_break_at_the_bottom_of_a_full_page_leaves_no_blank_page() {
 /// TuraWord kept both on the page, so a paper's references started a page early.
 #[test]
 fn a_paragraph_of_only_a_page_break_moves_when_it_does_not_fit() {
-    use wordcraft_doc::props::LineSpacing;
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    use turaword_doc::props::LineSpacing;
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let doc = |spacing: LineSpacing, room: f32, tail: &[&str]| {
         let para = |text: &str| {
-            let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+            let mut p = turaword_doc::Paragraph::with_text(text, chr.clone());
             p.mark = chr.clone();
             p.props = ParaProps { line_spacing: Some(spacing), space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         };
         let mut d = Document::new();
         d.body = (0..20).map(|i| para(&format!("Line {i}"))).chain(tail.iter().map(|t| para(t))).collect();
@@ -10270,13 +10260,13 @@ fn a_paragraph_of_only_a_page_break_moves_when_it_does_not_fit() {
 #[test]
 fn character_indents_use_the_paragraph_mark_size() {
     crate::test_fonts();
-    let mut p = wordcraft_doc::Paragraph::with_text(&"字".repeat(80), Default::default());
+    let mut p = turaword_doc::Paragraph::with_text(&"字".repeat(80), Default::default());
     p.props.indent_first = Some(5.0);
     p.props.indent_first_chars = Some(2.0);
     p.props.indent_left_chars = Some(1.0);
     p.mark.size = Some(20.0);
     let mut d = Document::from_text("");
-    d.body = vec![wordcraft_doc::para_block(p)];
+    d.body = vec![turaword_doc::para_block(p)];
     let l = lay(&d);
     let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
     assert!((para.lines[0].left - 60.0).abs() < 0.01, "first line at {}", para.lines[0].left);
@@ -10309,15 +10299,15 @@ fn multiple_spacing_adds_a_multiple_of_the_tallest_run_not_of_the_mixed_line() {
     // A line mixing fonts is taller than either font's own line; Word adds (m - 1) x the tallest
     // run's own height to it, not (m - 1) x the line's (Word for Mac and Windows: 10pt Times New
     // Roman with 10pt Courier New, 18.09pt at 1.5 spacing where 1.5 x the 12.34pt line gives 18.51).
-    let font = |(f, size): (&str, f32)| wordcraft_doc::CharProps { font: Some(f.into()), size: Some(size), ..Default::default() };
+    let font = |(f, size): (&str, f32)| turaword_doc::CharProps { font: Some(f.into()), size: Some(size), ..Default::default() };
     let height = |fonts: &[(&str, f32)], m: f32| {
-        let mut p = wordcraft_doc::Paragraph::with_text("run ", font(fonts[0]));
+        let mut p = turaword_doc::Paragraph::with_text("run ", font(fonts[0]));
         for &f in &fonts[1..] {
-            p.append(wordcraft_doc::Paragraph::with_text("run ", font(f)));
+            p.append(turaword_doc::Paragraph::with_text("run ", font(f)));
         }
-        p.props = ParaProps { line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(m)), ..Default::default() };
+        p.props = ParaProps { line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(m)), ..Default::default() };
         let mut d = Document::new();
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.lines[0].height) } else { None }).unwrap()
     };
@@ -10438,20 +10428,20 @@ fn a_word_after_a_slash_wraps_whole() {
     crate::test_fonts();
     let (head, slash, tail) = ("ЖСН енгізілмеген жағдайда толтырылады", " /", "заполняется в случае неприсвоения ИИН");
     let text = format!("{head}{slash}{tail}");
-    let italic = wordcraft_doc::CharProps { italic: Some(true), ..Default::default() };
-    let mut p = wordcraft_doc::Paragraph::new();
+    let italic = turaword_doc::CharProps { italic: Some(true), ..Default::default() };
+    let mut p = turaword_doc::Paragraph::new();
     p.text = text.clone();
     p.runs = vec![
-        wordcraft_doc::Run { len: head.len(), props: italic.clone() },
-        wordcraft_doc::Run { len: slash.len(), props: Default::default() },
-        wordcraft_doc::Run { len: tail.len(), props: italic },
+        turaword_doc::Run { len: head.len(), props: italic.clone() },
+        turaword_doc::Run { len: slash.len(), props: Default::default() },
+        turaword_doc::Run { len: tail.len(), props: italic },
     ];
     let mut wrapped = 0;
     // Down to the width where the longest word still fits on a line: from there on, a line may
     // only end at a space.
     for m in 100..=450 {
         let mut d = Document::from_text("");
-        d.body = vec![wordcraft_doc::para_block(p.clone())];
+        d.body = vec![turaword_doc::para_block(p.clone())];
         d.last_section.margin_right = m as f32;
         let l = lay(&d);
         let lines: Vec<String> = l.pages[0]
@@ -10483,13 +10473,13 @@ fn a_word_after_a_slash_wraps_whole_in_a_fixed_cell() {
     crate::test_fonts();
     let (head, slash, tail) = ("ЖСН енгізілмеген жағдайда толтырылады", " /", "заполняется в случае неприсвоения ИИН");
     let text = format!("{head}{slash}{tail}");
-    let italic = wordcraft_doc::CharProps { italic: Some(true), ..Default::default() };
-    let mut p = wordcraft_doc::Paragraph::new();
+    let italic = turaword_doc::CharProps { italic: Some(true), ..Default::default() };
+    let mut p = turaword_doc::Paragraph::new();
     p.text = text.clone();
     p.runs = vec![
-        wordcraft_doc::Run { len: head.len(), props: italic.clone() },
-        wordcraft_doc::Run { len: slash.len(), props: Default::default() },
-        wordcraft_doc::Run { len: tail.len(), props: italic },
+        turaword_doc::Run { len: head.len(), props: italic.clone() },
+        turaword_doc::Run { len: slash.len(), props: Default::default() },
+        turaword_doc::Run { len: tail.len(), props: italic },
     ];
     let mut wrapped = 0;
     // From the width where the longest word fits in the cell.
@@ -10498,7 +10488,7 @@ fn a_word_after_a_slash_wraps_whole_in_a_fixed_cell() {
         table.props.style = None;
         table.props.fixed = true;
         table.props.cell_margins = Some([0.0; 4]);
-        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p.clone())];
+        table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p.clone())];
         let mut d = Document::new();
         d.body = vec![std::sync::Arc::new(Block::Table(table))];
         let l = lay(&d);
@@ -10562,16 +10552,16 @@ fn unequal_formats_lay_out_in_linear_time() {
     // Runs whose formats never compare equal (NaN spacing from a hostile file) each get a style;
     // finding a run's style must not compare it against every earlier one.
     let doc = |n: usize| {
-        let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("", Default::default());
         p.text = "ab ".repeat(n);
         p.runs = (0..n)
-            .map(|i| wordcraft_doc::Run {
+            .map(|i| turaword_doc::Run {
                 len: 3,
-                props: wordcraft_doc::CharProps { spacing: Some(f32::NAN), bold: Some(i % 2 == 0), ..Default::default() },
+                props: turaword_doc::CharProps { spacing: Some(f32::NAN), bold: Some(i % 2 == 0), ..Default::default() },
             })
             .collect();
         let mut d = Document::from_text("");
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         d
     };
     let (t1, tk, ratio) = layout_time_ratio(doc, 5_000, &LayoutOptions::default());
@@ -10585,17 +10575,17 @@ fn formats_past_65536_in_a_paragraph_keep_their_own_style() {
     // More distinct formats than a 16-bit index counts (the paragraph mark takes a style too): every
     // run past that limit still draws with its own link, deletion and size, not an earlier run's.
     let n = usize::from(u16::MAX) + 3;
-    let props = |i: usize| wordcraft_doc::CharProps {
+    let props = |i: usize| turaword_doc::CharProps {
         link: Some(format!("#r{i}")),
         del: (i % 2 == 1).then_some(0),
         size: Some(if i.is_multiple_of(3) { 9.0 } else { 11.0 }),
         ..Default::default()
     };
-    let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+    let mut p = turaword_doc::Paragraph::with_text("", Default::default());
     p.text = "ab ".repeat(n);
-    p.runs = (0..n).map(|i| wordcraft_doc::Run { len: 3, props: props(i) }).collect();
+    p.runs = (0..n).map(|i| turaword_doc::Run { len: 3, props: props(i) }).collect();
     let mut d = Document::from_text("");
-    d.body = vec![wordcraft_doc::para_block(p)];
+    d.body = vec![turaword_doc::para_block(p)];
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages.iter().flat_map(|pg| pg.items.iter()).find(|i| matches!(i, Placed::Lines { .. })) else {
         panic!("no lines")
@@ -10615,16 +10605,16 @@ fn formats_past_65536_in_a_paragraph_keep_their_own_style() {
 #[test]
 fn hidden_float_in_a_table_cell_takes_no_room() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     // A square-wrapped shape anchored in hidden text inside a table cell, beside wrapping text.
     let mut d = Document::from_text("Body text.");
     let mut t = Table::new(1, 2, 468.0);
-    let mut cp = wordcraft_doc::Paragraph::with_text(&"Cell words wrap around it. ".repeat(8), Default::default());
+    let mut cp = turaword_doc::Paragraph::with_text(&"Cell words wrap around it. ".repeat(8), Default::default());
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
-    let hidden = wordcraft_doc::CharProps { hidden: Some(true), ..Default::default() };
+    let hidden = turaword_doc::CharProps { hidden: Some(true), ..Default::default() };
     cp.insert_object(0, rect_shape(60.0, 40.0, f), &hidden).unwrap();
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     // (shapes placed, the cell text's widest first-line indent)
     let run = |show_hidden: bool| {
         let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions { show_hidden, ..Default::default() });
@@ -10644,10 +10634,10 @@ fn hidden_float_in_a_table_cell_takes_no_room() {
 fn objects_left_out_through_the_table_style_formatting() {
     crate::test_fonts();
     // The table style's character formatting sits under the runs' own, as the cell is laid out.
-    let mut p = wordcraft_doc::Paragraph::with_text("ab", Default::default());
+    let mut p = turaword_doc::Paragraph::with_text("ab", Default::default());
     p.insert_object(1, rect_shape(10.0, 10.0, Default::default()), &Default::default()).unwrap();
     let d = Document::from_text("");
-    let hidden = wordcraft_doc::CharProps { hidden: Some(true), ..Default::default() };
+    let hidden = turaword_doc::CharProps { hidden: Some(true), ..Default::default() };
     assert!(!left_out_objects(&d, &p, None, false, HideDeleted::default())(0));
     assert!(left_out_objects(&d, &p, Some(&hidden), false, HideDeleted::default())(0));
     assert!(!left_out_objects(&d, &p, Some(&hidden), true, HideDeleted::default())(0), "hidden text shown");
@@ -10656,12 +10646,12 @@ fn objects_left_out_through_the_table_style_formatting() {
 #[test]
 fn hidden_float_in_a_text_box_is_not_placed() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     // A shape anchored in hidden text inside a text box: no drawing, no hit area.
     let mut d = Document::from_text("Body text.");
     let id = text_box(&mut d, 0, "Box words.", 200.0, 120.0, Default::default());
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
-    let hidden = wordcraft_doc::CharProps { hidden: Some(true), ..Default::default() };
+    let hidden = turaword_doc::CharProps { hidden: Some(true), ..Default::default() };
     let at = Pos { story: StoryRef::Part(id), path: Path::top(0), off: 0 };
     d.insert_object(&at, rect_shape(30.0, 20.0, f), &hidden).unwrap();
     let count = |show_hidden: bool| {
@@ -10690,12 +10680,12 @@ fn inline_graphic_reserves_its_height() {
 #[test]
 fn graphic_items_draw_inside_the_object() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg, TextAlign};
+    use turaword_doc::props::Rgb;
     let items = vec![
         GraphicItem::Shape {
             rect: [10.0, 5.0, 20.0, 20.0],
-            kind: wordcraft_doc::para::ShapeKind::Rectangle,
+            kind: turaword_doc::para::ShapeKind::Rectangle,
             fill: Some(Rgb::BLACK),
             stroke: None,
             stroke_width: 0.0,
@@ -10735,8 +10725,8 @@ fn graphic_items_draw_inside_the_object() {
 #[test]
 fn graphic_text_in_a_degenerate_rectangle_is_not_drawn() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use turaword_doc::props::Rgb;
     let text = |rect: [f32; 4], size: f32| GraphicItem::Text {
         rect,
         text: "Q1".into(),
@@ -10761,8 +10751,8 @@ fn graphic_text_in_a_degenerate_rectangle_is_not_drawn() {
 #[test]
 fn turned_graphic_text_is_drawn_turned_about_its_box() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use turaword_doc::props::Rgb;
     let items = vec![GraphicItem::Text {
         rect: [0.0, 20.0, 20.0, 100.0],
         text: "Sales".into(),
@@ -10799,10 +10789,10 @@ fn turned_graphic_text_is_drawn_turned_about_its_box() {
 fn chart_text_the_font_lacks_is_drawn_in_a_fallback_face() {
     crate::test_fonts();
     // #4720: a Chinese legend in a chart drawn in the body font (which has no Chinese) showed boxes.
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use turaword_doc::props::Rgb;
     crate::test_fonts();
-    if wordcraft_fonts::FontDb::global().fallback_for('销', 0).is_none() {
+    if turaword_fonts::FontDb::global().fallback_for('销', 0).is_none() {
         eprintln!("skipped: no Chinese font installed");
         return;
     }
@@ -10843,7 +10833,7 @@ fn chart_text_the_font_lacks_is_drawn_in_a_fallback_face() {
 }
 
 /// A bundled Source Sans 3 font patched so its last cmap group (U+1F916) maps `first..=last`,
-/// registered in [`wordcraft_fonts::FontDb::global`] under `family`.
+/// registered in [`turaword_fonts::FontDb::global`] under `family`.
 fn diagram_test_font(family: &str, first: u32, last: u32) -> (Vec<u8>, String) {
     let mut data = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/SourceSans3-Regular.ttf")).unwrap();
     let from = [0x0001_F916_u32.to_be_bytes(); 2].concat();
@@ -10857,8 +10847,8 @@ fn diagram_test_font(family: &str, first: u32, last: u32) -> (Vec<u8>, String) {
     (data, family.to_string())
 }
 
-/// RAII guard to clean up test document fonts added to [`wordcraft_fonts::FontDb::global`].
-struct CleanupDocumentFonts<'a>(&'a wordcraft_fonts::FontDb, &'static [&'static str]);
+/// RAII guard to clean up test document fonts added to [`turaword_fonts::FontDb::global`].
+struct CleanupDocumentFonts<'a>(&'a turaword_fonts::FontDb, &'static [&'static str]);
 
 impl Drop for CleanupDocumentFonts<'_> {
     fn drop(&mut self) {
@@ -10875,9 +10865,9 @@ fn smart_art_diagram_cjk_labels_maintain_consistent_fallback_font() {
     // (first node serif Mincho, rest sans). The diagram must maintain a consistent fallback font
     // matching the diagram's primary font style, even when another character needs a separate symbol
     // fallback face. Both sans-serif and serif primaries are tested with synthetic fonts.
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
-    use wordcraft_doc::props::Rgb;
-    let db = wordcraft_fonts::FontDb::global();
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use turaword_doc::props::Rgb;
+    let db = turaword_fonts::FontDb::global();
     const TEST_FONTS: &[&str] = &["DiagBothMincho", "DiagBothGothic", "DiagOnlySymbol"];
     let _cleanup = CleanupDocumentFonts(db, TEST_FONTS);
     db.add_document_fonts(vec![
@@ -10968,7 +10958,7 @@ fn smart_art_diagram_cjk_labels_maintain_consistent_fallback_font() {
     // fallback face across nodes.
     let labels = ["新建文档", "施加样式", "导出验证"];
     let label_chars: Vec<char> = labels.iter().flat_map(|s| s.chars()).collect();
-    let minor = wordcraft_fonts::word::resolve(&Document::default().settings.minor_font, false, false);
+    let minor = turaword_fonts::word::resolve(&Document::default().settings.minor_font, false, false);
     if db.fallback_for_diagram(&label_chars, minor.face.id(), false).is_some_and(|f| !f.is_serif()) {
         let real_items = ["新建文档 \u{F0129}", "施加样式", "导出验证", "\u{F0129}"]
             .iter()
@@ -11012,9 +11002,9 @@ fn smart_art_diagram_cjk_labels_maintain_consistent_fallback_font() {
 #[test]
 fn mixed_font_diagram_uses_covering_fallback_for_later_missing_characters() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
-    use wordcraft_doc::props::Rgb;
-    let db = wordcraft_fonts::FontDb::global();
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, TextAlign};
+    use turaword_doc::props::Rgb;
+    let db = turaword_fonts::FontDb::global();
     const TEST_FONTS: &[&str] = &["DiagPartAGothic", "DiagPartBGothic", "DiagWholeGothic"];
     let _cleanup = CleanupDocumentFonts(db, TEST_FONTS);
     db.add_document_fonts(vec![
@@ -11064,8 +11054,8 @@ fn flat(draws: Vec<display::Draw>) -> Vec<display::Draw> {
 #[test]
 fn inline_chart_is_a_figure_with_its_alt_text() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
+    use turaword_doc::props::Rgb;
     let items = vec![GraphicItem::Path {
         segs: vec![PathSeg::Move(1.0, 1.0), PathSeg::Line(2.0, 2.0)],
         fill: None,
@@ -11084,8 +11074,8 @@ fn inline_chart_is_a_figure_with_its_alt_text() {
 #[test]
 fn graphic_paths_drop_segments_that_cannot_be_drawn() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind, PathSeg};
+    use turaword_doc::props::Rgb;
     // The line before the first move, the move with a NaN, the infinite line and the line after the
     // close are all dropped.
     let segs = vec![
@@ -11111,12 +11101,12 @@ fn graphic_paths_drop_segments_that_cannot_be_drawn() {
 #[test]
 fn graphic_items_scale_with_their_frame() {
     crate::test_fonts();
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind};
-    use wordcraft_doc::props::Rgb;
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind};
+    use turaword_doc::props::Rgb;
     // A chart drawn for 1000 x 500 pt in a 500 x 250 pt frame: its items and strokes scale by half.
     let items = vec![GraphicItem::Shape {
         rect: [0.0, 0.0, 1000.0, 500.0],
-        kind: wordcraft_doc::para::ShapeKind::Rectangle,
+        kind: turaword_doc::para::ShapeKind::Rectangle,
         fill: None,
         stroke: Some(Rgb::BLACK),
         stroke_width: 4.0,
@@ -11140,11 +11130,11 @@ fn inline_picture_wider_than_a_text_box_is_fitted_to_it() {
     // Text boxes don't clip what runs past their sides, so a 400 x 100 pt picture in a 144 pt box
     // is fitted to the box's 129.6 pt inside its margins instead of spilling over the page.
     let mut d = Document::from_text("Before");
-    let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+    let mut p = turaword_doc::Paragraph::with_text("", Default::default());
     p.insert_object(0, picture(400.0, 100.0, Default::default()), &Default::default()).unwrap();
-    let id = d.add_part(wordcraft_doc::PartKind::TextBox, vec![wordcraft_doc::para_block(p)]);
+    let id = d.add_part(turaword_doc::PartKind::TextBox, vec![turaword_doc::para_block(p)]);
     let shape = InlineObject::Shape {
-        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        kind: turaword_doc::para::ShapeKind::TextBox,
         w: 144.0,
         h: 72.0,
         fill: None,
@@ -11162,7 +11152,7 @@ fn inline_picture_wider_than_a_text_box_is_fitted_to_it() {
     let r = draws
         .iter()
         .find_map(|x| match x {
-            display::Draw::Shape { rect, kind: wordcraft_doc::para::ShapeKind::Rectangle, .. } => Some(*rect),
+            display::Draw::Shape { rect, kind: turaword_doc::para::ShapeKind::Rectangle, .. } => Some(*rect),
             _ => None,
         })
         .expect("the picture");
@@ -11175,7 +11165,7 @@ fn inline_picture_wider_than_the_text_keeps_its_size() {
     // A 1000 x 100 pt picture in 468 pt of text: Word draws it at its size, past the margin, and the
     // page edge clips it; the line is as tall as the picture (docxide-pdf's case179).
     let mut d = Document::from_text("");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.insert_object(0, picture(1000.0, 100.0, Default::default()), &Default::default()).unwrap();
     }
     let l = lay(&d);
@@ -11200,7 +11190,7 @@ fn a_float_anchor_does_not_push_a_wide_picture_to_a_second_line() {
             at = d.insert_object(&at, rect_shape(50.0, 30.0, page_float(300.0, 300.0)), &Default::default()).unwrap();
         }
         // 480 pt wide on a 468 pt line.
-        d.insert_object(&at, picture(480.0, 100.0, wordcraft_doc::para::Float::default()), &Default::default()).unwrap();
+        d.insert_object(&at, picture(480.0, 100.0, turaword_doc::para::Float::default()), &Default::default()).unwrap();
         let l = lay(&d);
         para_at(&l, &[0])[0].2
     };
@@ -11215,7 +11205,7 @@ fn a_picture_too_wide_after_a_content_control_start_stays_on_the_first_line() {
     // narrow for it): the control's start marker before it takes no room, so the picture is
     // still the line's first item and stays there instead of leaving an empty line above it.
     let mut d = Document::from_text("");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.insert_object(0, picture(500.0, 100.0, Default::default()), &Default::default()).unwrap();
         let start = InlineObject::ControlStart { control: Box::default() };
         p.insert_object(0, start, &Default::default()).unwrap();
@@ -11242,18 +11232,18 @@ fn para_at(l: &DocLayout, path: &[u32]) -> Vec<(f32, f32, usize)> {
 #[test]
 fn a_floating_table_in_a_cell_takes_no_room_and_the_cell_holds_it() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
-    let text = |s: &str| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()));
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
+    let text = |s: &str| turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()));
     let mut inner = Table::new(3, 1, 200.0);
     for (i, r) in inner.rows.iter_mut().enumerate() {
         r.cells[0].blocks = vec![text(&format!("Inner {i}"))];
     }
     inner.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, dist: [9.0, 0.0, 9.0, 0.0], ..Default::default() });
     let mut outer = Table::new(1, 1, 468.0);
-    outer.rows[0].cells[0].blocks = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(inner)), text("Beside")];
+    outer.rows[0].cells[0].blocks = vec![std::sync::Arc::new(turaword_doc::Block::Table(inner)), text("Beside")];
     let mut d = Document::from_text("Below");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(outer)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(outer)).unwrap();
     let l = lay(&d);
     let (&[(ix, iy, _)], &[(_, last_y, _)], &[(bx, by, _)], &[(_, below_y, _)]) =
         (&para_at(&l, &[0, 0, 0, 0, 0, 0, 0])[..], &para_at(&l, &[0, 0, 0, 0, 2, 0, 0])[..], &para_at(&l, &[0, 0, 0, 1])[..], &para_at(&l, &[1])[..])
@@ -11272,16 +11262,16 @@ fn a_floating_table_in_a_cell_takes_no_room_and_the_cell_holds_it() {
 /// whatever follows the table (#3108).
 #[test]
 fn a_floating_picture_in_a_cell_grows_the_row_to_hold_it() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut t = Table::new(1, 1, 468.0);
-    let mut cp = wordcraft_doc::Paragraph::with_text("Caption", Default::default());
+    let mut cp = turaword_doc::Paragraph::with_text("Caption", Default::default());
     // Short text alone would need one line (well under 100pt); the floated picture is much
     // taller than that, so only its own height should set the row's height.
     let picture = Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Margin, x: 0.0, y: 0.0, ..Default::default() };
     cp.insert_object(0, rect_shape(200.0, 300.0, picture), &Default::default()).unwrap();
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
     let mut d = Document::from_text("Below the table");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let [(_, row_y, _)] = para_at(&l, &[0, 0, 0, 0])[..] else { panic!("cell text line missing") };
     let [(_, below_y, _)] = para_at(&l, &[1])[..] else { panic!("line after the table missing") };
@@ -11290,17 +11280,17 @@ fn a_floating_picture_in_a_cell_grows_the_row_to_hold_it() {
 
 #[test]
 fn a_rotated_floating_picture_grows_the_row_by_its_rotated_extent() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut t = Table::new(1, 1, 468.0);
-    let mut cp = wordcraft_doc::Paragraph::with_text("Caption", Default::default());
+    let mut cp = turaword_doc::Paragraph::with_text("Caption", Default::default());
     // Unrotated this shape's own `rect.bottom()` is only 40pt down. Rotated 90° about its centre
     // (`Spin::bounds`: width and height swap), its drawn bottom moves to (w+h)/2 = 220pt down —
     // using the unrotated rect here would undergrow the row to a fraction of that.
     let picture = Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Margin, x: 0.0, y: 0.0, rot: 90.0, ..Default::default() };
     cp.insert_object(0, rect_shape(400.0, 40.0, picture), &Default::default()).unwrap();
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
     let mut d = Document::from_text("Below the table");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let [(_, row_y, _)] = para_at(&l, &[0, 0, 0, 0])[..] else { panic!("cell text line missing") };
     let [(_, below_y, _)] = para_at(&l, &[1])[..] else { panic!("line after the table missing") };
@@ -11315,15 +11305,15 @@ fn a_rotated_floating_picture_grows_the_row_by_its_rotated_extent() {
 /// in Word — a page-anchored logo or watermark behind a cell must not stretch its row.
 #[test]
 fn a_behind_or_in_front_of_text_picture_in_a_cell_leaves_the_row_alone() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let row_gap = |wrap: Wrap| {
         let mut t = Table::new(1, 1, 468.0);
-        let mut cp = wordcraft_doc::Paragraph::with_text("Caption", Default::default());
+        let mut cp = turaword_doc::Paragraph::with_text("Caption", Default::default());
         let picture = Float { wrap, h_rel: Anchor::Margin, v_rel: Anchor::Margin, x: 0.0, y: 0.0, ..Default::default() };
         cp.insert_object(0, rect_shape(200.0, 300.0, picture), &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cp)];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cp)];
         let mut d = Document::from_text("Below the table");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let [(_, row_y, _)] = para_at(&l, &[0, 0, 0, 0])[..] else { panic!("cell text line missing") };
         let [(_, below_y, _)] = para_at(&l, &[1])[..] else { panic!("line after the table missing") };
@@ -11338,14 +11328,14 @@ fn a_behind_or_in_front_of_text_picture_in_a_cell_leaves_the_row_alone() {
 #[test]
 fn autofit_sizes_columns_by_their_content() {
     crate::test_fonts();
-    let text = |s: &str| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()));
+    let text = |s: &str| turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()));
     // No width anywhere: the columns come from their content.
     let mut t = Table::new(1, 2, 468.0);
     t.rows[0].cells[0].blocks = vec![text("Short")];
     t.rows[0].cells[1].blocks = vec![text(&"A long cell that needs most of the width. ".repeat(4))];
     t.rows[0].cells.iter_mut().for_each(|c| c.props.width = None);
     let mut d = Document::from_text("After");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let (&[(sx, _, _)], &[(lx, _, _)]) = (&para_at(&l, &[0, 0, 0, 0])[..], &para_at(&l, &[0, 0, 1, 0])[..]) else { panic!("lines missing") };
     assert!(lx - sx < 80.0, "the short column is {}pt wide", lx - sx);
@@ -11354,7 +11344,7 @@ fn autofit_sizes_columns_by_their_content() {
     t.grid = vec![400.0, 20.0, 48.0];
     t.rows[0].cells[1].blocks = vec![text("Unbreakable")];
     let mut d = Document::from_text("After");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let [(_, _, n)] = para_at(&l, &[0, 0, 1, 0])[..] else { panic!("line missing") };
     assert_eq!(n, 1, "the word is broken over {n} lines");
@@ -11363,10 +11353,10 @@ fn autofit_sizes_columns_by_their_content() {
 #[test]
 fn autofit_handles_spanning_cells_long_words_and_empty_tables() {
     crate::test_fonts();
-    let text = |s: &str| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()));
+    let text = |s: &str| turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()));
     let table_x = |t: Table, path: &[u32]| {
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         para_at(&lay(&d), path)
     };
     let automatic = |rows: usize, cols: usize| {
@@ -11405,7 +11395,7 @@ fn autofit_handles_spanning_cells_long_words_and_empty_tables() {
 #[test]
 fn an_inherited_footer_sizes_its_percentage_table_by_its_own_section() {
     crate::test_fonts();
-    use wordcraft_doc::section::SectionProps;
+    use turaword_doc::section::SectionProps;
     // Measured in Word: a 100%-wide footer table defined by a portrait section keeps that width on
     // a landscape page that inherits the footer, centred there; a landscape section naming the
     // same footer itself gets the landscape width.
@@ -11413,7 +11403,7 @@ fn an_inherited_footer_sizes_its_percentage_table_by_its_own_section() {
         let mut d = Document::from_text("Portrait\nLandscape");
         let mut t = Table::new(1, 2, 100.0);
         t.props.width_pct = Some(100.0);
-        let footer = d.add_part(wordcraft_doc::PartKind::Footer, vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))]);
+        let footer = d.add_part(turaword_doc::PartKind::Footer, vec![std::sync::Arc::new(turaword_doc::Block::Table(t))]);
         let mut portrait = SectionProps::default();
         portrait.footers.default = Some(footer);
         d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(portrait.clone()));
@@ -11440,7 +11430,7 @@ fn an_inherited_footer_sizes_its_percentage_table_by_its_own_section() {
 #[test]
 fn a_row_with_less_room_than_its_minimum_height_moves_on_whole() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // Exactly 50pt of measured room remains. The same eight paragraphs split without a minimum,
     // but an at-least height of 63.6pt moves the row to the next page whole.
     let first_row_line_page = |min: Option<f32>| {
@@ -11449,9 +11439,9 @@ fn a_row_with_less_room_than_its_minimum_height_moves_on_whole() {
         t.rows[0].props.height = min;
         t.rows[0].props.height_rule = HeightRule::AtLeast;
         t.rows[0].cells[0].blocks =
-            (1..=8).map(|k| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Row line {k}"), Default::default()))).collect();
+            (1..=8).map(|k| turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Row line {k}"), Default::default()))).collect();
         let end = d.body.len();
-        d.insert_block(StoryRef::Body, &Path::top(end), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(end), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         assert_pagination_fixture_font(&l);
         let row_lines: Vec<_> = l
@@ -11508,7 +11498,7 @@ fn set_at_least_row_spacing(t: &mut Table) {
         for cell in &mut row.cells {
             for block in &mut cell.blocks {
                 if let Block::Para(para) = Arc::make_mut(block) {
-                    para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(14.0));
+                    para.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(14.0));
                     para.props.space_before = Some(0.0);
                     para.props.space_after = Some(0.0);
                 }
@@ -11568,7 +11558,7 @@ fn at_least_rows(room: f32, rows: usize, build: impl Fn(&mut Table)) -> (DocLayo
     let mut t = Table::new(rows, 1, 468.0);
     build(&mut t);
     set_at_least_row_spacing(&mut t);
-    d.insert_block(StoryRef::Body, &Path::top(at), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(at), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     assert_pagination_fixture_font(&l);
     let trailing = at_least_rows_trailing(&l, at);
@@ -11581,14 +11571,14 @@ fn at_least_rows(room: f32, rows: usize, build: impl Fn(&mut Table)) -> (DocLayo
     (l, pages)
 }
 
-fn lines_in_cell(n: usize, what: &str) -> Vec<std::sync::Arc<wordcraft_doc::Block>> {
-    (1..=n).map(|k| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("{what} {k}"), Default::default()))).collect()
+fn lines_in_cell(n: usize, what: &str) -> Vec<std::sync::Arc<turaword_doc::Block>> {
+    (1..=n).map(|k| turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("{what} {k}"), Default::default()))).collect()
 }
 
 #[test]
 fn an_at_least_row_with_no_room_starts_the_next_page_whole_either_way_breaking_is_set() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // Word for Mac 16.113, A4 with about 2.6 cm (74 pt) left: row 2, at least 8 cm (226.8 pt),
     // starts page 2 whole and row 1 stays on page 1, whether the row may break across pages or not.
     for cant_split in [false, true] {
@@ -11604,7 +11594,7 @@ fn an_at_least_row_with_no_room_starts_the_next_page_whole_either_way_breaking_i
 #[test]
 fn an_at_least_row_with_centred_lines_moves_whole_and_centres_them_in_its_height() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, VAlign};
+    use turaword_doc::props::{HeightRule, VAlign};
     // Word: 10 short lines, centred vertically, in an "at least 8 cm" row with 2.6 cm left. The
     // lines would split there, but the whole row goes to page 2 and they sit in the middle of it.
     let (l, pages) = at_least_rows(74.0, 2, |t| {
@@ -11633,7 +11623,7 @@ fn an_at_least_row_with_centred_lines_moves_whole_and_centres_them_in_its_height
 #[test]
 fn an_at_least_row_taller_than_a_page_splits_from_the_top_of_the_next_page() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // A row at least 700 pt tall (the body is 648 pt) holding 80 lines: it can't fit on any page,
     // so it splits, but it starts on a fresh page rather than in the 200 pt left under the text.
     let (_, pages) = at_least_rows(200.0, 1, |t| {
@@ -11649,7 +11639,7 @@ fn an_at_least_row_taller_than_a_page_splits_from_the_top_of_the_next_page() {
 /// on, keeps all 80 cell paragraphs, and pagination terminates.
 #[test]
 fn an_at_least_row_at_the_top_of_a_page_splits_instead_of_moving_on() {
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // At the top of a page (or under the header rows repeated there) moving on gains nothing: a
     // row taller than the room splits, and pagination ends.
     let (l, pages) = at_least_rows(648.0, 1, |t| {
@@ -11709,7 +11699,7 @@ fn an_at_least_row_at_the_top_of_a_page_splits_instead_of_moving_on() {
 #[test]
 fn repeated_header_moves_with_a_first_row_that_moves_on_whole() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // A 20 pt header, then a row at least 200 pt holding eight lines, with 100 pt left: the row
     // moves on whole, so the header goes with it rather than staying alone at the foot of page 1.
     let (_, pages) = at_least_rows(100.0, 2, |t| {
@@ -11728,7 +11718,7 @@ fn repeated_header_moves_with_a_first_row_that_moves_on_whole() {
 /// tall (one line, single spacing) and whose other cells hold `lines` short lines each. Returns
 /// the layout and, per page, the rows with a first cell there.
 fn picture_row(room: f32, min: f32, pic_h: f32, lines: usize) -> (DocLayout, Vec<Vec<usize>>) {
-    use wordcraft_doc::props::{HeightRule, LineSpacing};
+    use turaword_doc::props::{HeightRule, LineSpacing};
     let (mut d, at) = at_least_rows_filler(room);
     let mut t = Table::new(2, 3, 468.0);
     if min > 0.0 {
@@ -11739,13 +11729,13 @@ fn picture_row(room: f32, min: f32, pic_h: f32, lines: usize) -> (DocLayout, Vec
         cell.blocks = lines_in_cell(lines, "N/A");
     }
     set_at_least_row_spacing(&mut t);
-    let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+    let mut p = turaword_doc::Paragraph::with_text("", Default::default());
     p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
     p.insert_object(0, picture(114.0, pic_h, Default::default()), &Default::default()).unwrap();
-    t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
-    d.insert_block(StoryRef::Body, &Path::top(at), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[1].cells[0].blocks = vec![turaword_doc::para_block(p)];
+    d.insert_block(StoryRef::Body, &Path::top(at), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let pages = at_least_rows_pages(&l);
     (l, pages)
@@ -11808,17 +11798,17 @@ fn a_picture_row_that_fits_stays_and_text_rows_beside_a_short_picture_still_spli
 #[test]
 fn text_overflowing_an_exact_row_is_clipped_to_it() {
     crate::test_fonts();
-    use wordcraft_doc::props::HeightRule;
+    use turaword_doc::props::HeightRule;
     // An exactly 12 pt row holding three lines: Word shows what fits and cuts the rest at the row's
     // edge, rather than drawing it over the rows below.
     let mut t = Table::new(2, 1, 200.0);
     t.rows[0].props.height = Some(12.0);
     t.rows[0].props.height_rule = HeightRule::Exact;
     t.rows[0].cells[0].blocks =
-        ["one", "two", "three"].iter().map(|s| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()))).collect();
-    t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("below", Default::default()))];
+        ["one", "two", "three"].iter().map(|s| turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()))).collect();
+    t.rows[1].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("below", Default::default()))];
     let mut d = Document::from_text("After");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let draws = display::page_display(&d, &lay(&d).pages[0], &Default::default());
     let clipped = |want: &str| {
         draws.iter().any(|x| match x {
@@ -11841,10 +11831,10 @@ fn a_percentage_width_past_the_text_column_is_kept() {
     t.props.width_pct = Some(131.28);
     t.props.indent = Some(-72.0);
     for (c, s) in t.rows[0].cells.iter_mut().zip(["Left", "Right"]) {
-        c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()))];
+        c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()))];
     }
     let mut d = Document::from_text("After");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let [(x, _, _)] = para_at(&lay(&d), &[0, 0, 1, 0])[..] else { panic!("second cell missing") };
     // Two equal columns of 614.4 pt from x = 0: the second starts past the middle of the page.
     assert!(x > 307.0, "the second column starts at {x}");
@@ -11853,20 +11843,20 @@ fn a_percentage_width_past_the_text_column_is_kept() {
 #[test]
 fn a_floating_table_in_the_footer_leaves_the_footer_where_it_is() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let footer_y = |float: bool| {
         let mut d = Document::from_text("Body");
         let mut t = Table::new(1, 1, 100.0);
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Float", Default::default()))];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Float", Default::default()))];
         if float {
             t.props.float = Some(TableFloat { h_rel: Anchor::Page, v_rel: Anchor::Page, y: 720.0, ..Default::default() });
         }
         let blocks = vec![
-            wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Footer", Default::default())),
-            std::sync::Arc::new(wordcraft_doc::Block::Table(t)),
+            turaword_doc::para_block(turaword_doc::Paragraph::with_text("Footer", Default::default())),
+            std::sync::Arc::new(turaword_doc::Block::Table(t)),
         ];
-        let id = d.add_part(wordcraft_doc::PartKind::Footer, blocks);
+        let id = d.add_part(turaword_doc::PartKind::Footer, blocks);
         d.last_section.footers.default = Some(id);
         let l = lay(&d);
         l.pages[0].footer.iter().find_map(|it| if let Placed::Lines { y, path, .. } = it { (path.0 == [0]).then_some(*y) } else { None }).unwrap()
@@ -11887,7 +11877,7 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
         };
         Placed::Lines { story, path, para, l0: 0, l1: 1, x: 0.0, y, turn: TextDirection::Horizontal }
     };
-    let fill = |y: f32, h: f32| Placed::Fill { rect: wordcraft_geom::Rect::new(0.0, y, 100.0, h), color: wordcraft_doc::props::Rgb(200, 0, 0) };
+    let fill = |y: f32, h: f32| Placed::Fill { rect: turaword_geom::Rect::new(0.0, y, 100.0, h), color: turaword_doc::props::Rgb(200, 0, 0) };
     // The row's own shading (from its top) and a nested cell's shading starting below the cut.
     let row = RowLayout {
         edge: 0.0,
@@ -11914,7 +11904,7 @@ fn kinsoku_keeps_a_manual_line_break_before_a_closing_bracket() {
     // before one still ends the line there.
     let text = "日本語\n」テスト";
     let mut d = Document::from_text("");
-    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+    d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
     let l = lay(&d);
     let mut lines = Vec::new();
     for p in &l.pages {
@@ -11964,17 +11954,17 @@ fn rotated_float_wraps_around_its_rotated_bounds() {
     let text = "Words flow around the turned shape here. ".repeat(30);
     let place = |rot: f32| {
         let mut d = Document::from_text(&text);
-        let float = wordcraft_doc::para::Float {
-            wrap: wordcraft_doc::para::Wrap::Square,
-            h_rel: wordcraft_doc::para::Anchor::Column,
-            v_rel: wordcraft_doc::para::Anchor::Paragraph,
+        let float = turaword_doc::para::Float {
+            wrap: turaword_doc::para::Wrap::Square,
+            h_rel: turaword_doc::para::Anchor::Column,
+            v_rel: turaword_doc::para::Anchor::Paragraph,
             x: 0.0,
             y: 40.0,
             rot,
             ..Default::default()
         };
         let shape = InlineObject::Shape {
-            kind: wordcraft_doc::para::ShapeKind::Rectangle,
+            kind: turaword_doc::para::ShapeKind::Rectangle,
             w: 144.0,
             h: 40.0,
             fill: None,
@@ -12017,13 +12007,13 @@ fn rotated_float_wraps_around_its_rotated_bounds() {
 #[test]
 fn rotated_group_turns_its_members_and_their_shadows() {
     crate::test_fonts();
-    use wordcraft_doc::effects::{Shadow, ShapeEffects};
-    use wordcraft_doc::para::{Anchor, Float, GroupChild, ShapeKind, Wrap};
+    use turaword_doc::effects::{Shadow, ShapeEffects};
+    use turaword_doc::para::{Anchor, Float, GroupChild, ShapeKind, Wrap};
     let member = |rot_with_shape: bool, rot: f32| InlineObject::Shape {
         kind: ShapeKind::Rectangle,
         w: 60.0,
         h: 40.0,
-        fill: Some(Fill::solid(wordcraft_doc::props::Rgb(1, 2, 3))),
+        fill: Some(Fill::solid(turaword_doc::props::Rgb(1, 2, 3))),
         stroke: None,
         stroke_width: 0.0,
         float: Float { rot, ..Default::default() },
@@ -12152,13 +12142,13 @@ fn long_footnotes_continue_on_the_next_page() {
 /// sentences, with widow control `widow` in the note; the note's id.
 fn long_note_after(body: usize, note: usize, widow: bool) -> (Document, u32) {
     let mut d = Document::from_text(&"Body text line.\n".repeat(body));
-    let mut p = wordcraft_doc::Paragraph::with_text(&"A long footnote that runs on. ".repeat(note), Default::default());
+    let mut p = turaword_doc::Paragraph::with_text(&"A long footnote that runs on. ".repeat(note), Default::default());
     p.props.widow_control = Some(widow);
     p.props.space_after = Some(0.0);
-    let id = d.add_part(wordcraft_doc::PartKind::Footnote, vec![wordcraft_doc::para_block(p)]);
+    let id = d.add_part(turaword_doc::PartKind::Footnote, vec![turaword_doc::para_block(p)]);
     d.insert_object(
         &Pos::body(body.saturating_sub(1), 4),
-        InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: String::new() },
+        InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: String::new() },
         &Default::default(),
     )
     .unwrap();
@@ -12206,7 +12196,7 @@ fn a_footnote_beneath_the_text_stays_under_it_when_it_continues() {
     // Footnotes placed beneath the text (`w:pos w:val="beneathText"`) start right under the page's
     // last line even when one continues on the next page: the room left stays below them, not
     // above the separator as for notes at the page bottom.
-    use wordcraft_doc::section::{NotePos, NoteProps};
+    use turaword_doc::section::{NotePos, NoteProps};
     let mut gaps = Vec::new();
     for body in 11..24 {
         let (mut d, id) = long_note_after(body, 60, false);
@@ -12233,7 +12223,7 @@ fn a_footnote_continued_onto_pages_of_notes_stays_above_the_bottom_margin_when_c
     // A centred (or bottom-aligned) section whose last page's note runs on over pages of notes
     // alone: each page is aligned once, before its notes are placed, so no note line is moved
     // past the bottom margin by aligning a page again after its notes went on it.
-    use wordcraft_doc::section::PageVAlign;
+    use turaword_doc::section::PageVAlign;
     let bottom = Document::default().last_section.page_h - Document::default().last_section.margin_bottom;
     for va in [PageVAlign::Center, PageVAlign::Bottom] {
         let (mut d, id) = long_note_after(3, 400, false);
@@ -12323,9 +12313,9 @@ fn footnote_longer_than_pages_ends() {
 
 /// A comment by `author` saying `text` on body paragraph `para`, bytes `a..b`; its id.
 fn comment_on(d: &mut Document, para: usize, a: usize, b: usize, author: &str, text: &str, parent: Option<u32>) -> u32 {
-    let part = d.add_part(wordcraft_doc::PartKind::Comment, vec![wordcraft_doc::para_block(Paragraph::with_text(text, CharProps::default()))]);
+    let part = d.add_part(turaword_doc::PartKind::Comment, vec![turaword_doc::para_block(Paragraph::with_text(text, CharProps::default()))]);
     let id = d.comments.keys().next_back().map_or(0, |k| k + 1);
-    d.comments.insert(id, wordcraft_doc::Comment { author: author.into(), part, parent, ..Default::default() });
+    d.comments.insert(id, turaword_doc::Comment { author: author.into(), part, parent, ..Default::default() });
     if parent.is_none() {
         let p = CharProps::default();
         d.insert_object(&Pos::body(para, b), InlineObject::CommentEnd { id }, &p).unwrap();
@@ -12429,10 +12419,10 @@ fn line_spans(l: &DocLayout) -> Vec<(f32, f32, f32, f32)> {
 }
 
 /// A shape floating at the column's top-left with `wrap`, beside a long paragraph.
-fn wrapped_shape_doc(kind: wordcraft_doc::para::ShapeKind, w: f32, h: f32, float: wordcraft_doc::para::Float) -> Document {
+fn wrapped_shape_doc(kind: turaword_doc::para::ShapeKind, w: f32, h: f32, float: turaword_doc::para::Float) -> Document {
     let mut d = Document::from_text(&"Words flow around the shape here. ".repeat(40));
     let float =
-        wordcraft_doc::para::Float { h_rel: wordcraft_doc::para::Anchor::Column, v_rel: wordcraft_doc::para::Anchor::Paragraph, dist: 9.0, ..float };
+        turaword_doc::para::Float { h_rel: turaword_doc::para::Anchor::Column, v_rel: turaword_doc::para::Anchor::Paragraph, dist: 9.0, ..float };
     let shape = InlineObject::Shape {
         kind,
         w,
@@ -12453,7 +12443,7 @@ fn wrapped_shape_doc(kind: wordcraft_doc::para::ShapeKind, w: f32, h: f32, float
 #[test]
 fn tight_wrap_follows_an_ellipse() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
     let spans = |wrap| {
         let mut d = wrapped_shape_doc(ShapeKind::Ellipse, 160.0, 160.0, Float { wrap, ..Default::default() });
         Arc::make_mut(&mut d.styles).default_chr.font = Some(WRAP_TEST_FONT.into());
@@ -12495,8 +12485,8 @@ fn tight_wrap_follows_an_ellipse() {
 #[test]
 fn contour_wrap_turns_with_the_object() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap};
-    use wordcraft_doc::wrap::WrapPolygon;
+    use turaword_doc::para::{Float, ShapeKind, Wrap};
+    use turaword_doc::wrap::WrapPolygon;
     // A wrap polygon covering the left half of a 200 × 100 frame.
     let poly = WrapPolygon::new(true, [(0, 0), (10_800, 0), (10_800, 21_600), (0, 21_600)]).map(Arc::new);
     // Where text goes on the first row: (left, right) of each line there.
@@ -12523,7 +12513,7 @@ fn contour_wrap_turns_with_the_object() {
 #[test]
 fn enclosed_characters_draw_a_shape_around_the_text() {
     crate::test_fonts();
-    use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
+    use turaword_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
     let draw = |shape: EncloseShape, style: EncloseStyle| {
         let mut d = Document::from_text("a  b");
         let e = Enclosure { shape, style, text: "A".into() };
@@ -12551,14 +12541,14 @@ fn enclosed_characters_draw_a_shape_around_the_text() {
         (shape.expect("a shape"), at("A"), at("b"))
     };
     let ((rect, kind, stroked), (size, gx), (base, bx)) = draw(EncloseShape::Circle, EncloseStyle::Shrink);
-    assert_eq!(kind, wordcraft_doc::para::ShapeKind::Ellipse);
+    assert_eq!(kind, turaword_doc::para::ShapeKind::Ellipse);
     assert!(stroked);
     assert!(size < base * 0.8, "the text shrinks: {size} vs {base}");
     assert!((rect.h - base * 1.05).abs() < 0.1 && (rect.w - rect.h).abs() < 0.1, "{rect:?}");
     assert!(gx > rect.x && gx < rect.x + rect.w, "the text is inside: {gx} {rect:?}");
     assert!(bx >= rect.x + rect.w, "the next text follows the shape: {bx} {rect:?}");
     let ((rect, kind, _), (size, _), (base, _)) = draw(EncloseShape::Diamond, EncloseStyle::Enlarge);
-    assert_eq!(kind, wordcraft_doc::para::ShapeKind::Diamond);
+    assert_eq!(kind, turaword_doc::para::ShapeKind::Diamond);
     assert!((size - base).abs() < 0.01 && rect.h > base * 1.5, "the shape grows: {rect:?}");
 
     // A general overstrike: both arguments at the same place, no shape.
@@ -12577,27 +12567,27 @@ fn enclosed_characters_draw_a_shape_around_the_text() {
 
 #[test]
 fn superscript_and_subscript_lines_are_as_tall_as_full_size_text() {
-    use wordcraft_doc::props::VertAlign;
+    use turaword_doc::props::VertAlign;
     // Word sizes the line at the full font size and leaves out the raise or drop (Word for Mac:
     // an 11pt subscript beside 11pt text keeps the 12.675pt line; 24pt subscript alone makes the
     // 27.6pt line of plain 24pt text). A `w:position` lowering still counts.
     let height = |runs: &[(&str, f32, VertAlign, f32)]| {
-        let mut p = wordcraft_doc::Paragraph::new();
-        p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+        let mut p = turaword_doc::Paragraph::new();
+        p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Multiple(1.0));
         for (text, size, vert_align, position) in runs {
-            let props = wordcraft_doc::CharProps {
+            let props = turaword_doc::CharProps {
                 font: Some("Source Sans 3".into()),
                 size: Some(*size),
                 vert_align: Some(*vert_align),
                 position: Some(*position),
                 ..Default::default()
             };
-            p.runs.push(wordcraft_doc::para::Run { len: text.len(), props: props.clone() });
+            p.runs.push(turaword_doc::para::Run { len: text.len(), props: props.clone() });
             p.text.push_str(text);
             p.mark = props;
         }
         let mut d = Document::new();
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { para.lines.first().map(|x| x.height) } else { None }).unwrap()
     };
@@ -12613,18 +12603,18 @@ fn superscript_and_subscript_lines_are_as_tall_as_full_size_text() {
 
 #[test]
 fn superscript_digits_advance_at_the_half_point_size() {
-    use wordcraft_doc::props::VertAlign;
+    use turaword_doc::props::VertAlign;
     // Word sets an 11pt superscript at 7pt (0.65 × 11 = 7.15, rounded to the half point): its
     // digits advance by 7pt digit widths (Word for Mac, measured from its PDF export).
     let width = |size: f32, vert_align: VertAlign| {
-        let mut p = wordcraft_doc::Paragraph::new();
+        let mut p = turaword_doc::Paragraph::new();
         let props =
-            wordcraft_doc::CharProps { font: Some(WRAP_TEST_FONT.into()), size: Some(size), vert_align: Some(vert_align), ..Default::default() };
-        p.runs.push(wordcraft_doc::para::Run { len: 10, props: props.clone() });
+            turaword_doc::CharProps { font: Some(WRAP_TEST_FONT.into()), size: Some(size), vert_align: Some(vert_align), ..Default::default() };
+        p.runs.push(turaword_doc::para::Run { len: 10, props: props.clone() });
         p.text.push_str("1234567890");
         p.mark = props;
         let mut d = Document::new();
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         // From the first digit's start to the last's: nine digit advances.
         let xs = l.pages[0]
@@ -12642,7 +12632,7 @@ fn superscript_digits_advance_at_the_half_point_size() {
 #[test]
 fn ruby_text_sits_over_its_base_and_the_line_grows_to_fit() {
     crate::test_fonts();
-    use wordcraft_doc::para::RubyAlign;
+    use turaword_doc::para::RubyAlign;
     let plain = Document::from_text("Plain words here");
     let mut d = Document::from_text("Plain  here");
     let ruby = InlineObject::Ruby {
@@ -12688,7 +12678,7 @@ fn ruby_text_sits_over_its_base_and_the_line_grows_to_fit() {
 #[test]
 fn two_lines_in_one_sets_the_run_on_two_half_size_lines() {
     crate::test_fonts();
-    use wordcraft_doc::props::{CharProps, CombineBrackets, EastAsianLayout};
+    use turaword_doc::props::{CharProps, CombineBrackets, EastAsianLayout};
     let doc = |combine: bool| {
         let mut d = Document::from_text("ab  cd");
         let east_asian_layout =
@@ -12721,7 +12711,7 @@ fn two_lines_in_one_sets_the_run_on_two_half_size_lines() {
 #[test]
 fn fit_text_spreads_or_squeezes_the_run_to_its_width() {
     crate::test_fonts();
-    use wordcraft_doc::props::{CharProps, FitText};
+    use turaword_doc::props::{CharProps, FitText};
     let doc = |fit: Option<FitText>| {
         let mut d = Document::from_text("ab  cd");
         d.insert_text(&Pos::body(0, 3), "WXYZ", &CharProps { fit_text: fit, ..Default::default() }).unwrap();
@@ -12754,7 +12744,7 @@ fn fit_text_spreads_or_squeezes_the_run_to_its_width() {
 #[test]
 fn wrap_text_keeps_text_on_one_side() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Float, ShapeKind, Wrap, WrapText};
+    use turaword_doc::para::{Float, ShapeKind, Wrap, WrapText};
     // A 100pt shape at `x` in the 468pt column; the lines beside it.
     let beside = |kind, wrap, x: f32, side| {
         let f = Float { wrap, wrap_text: side, x, ..Default::default() };
@@ -12784,17 +12774,17 @@ fn document_note_separators_and_continuation_notice() {
     let mut d = Document::from_text(&"Body text line.\n".repeat(16));
     let long = footnote(&mut d, &Pos::body(4, 4), &"A long footnote that runs on and on. ".repeat(100));
     let sep = |cont: bool| {
-        let mut p = wordcraft_doc::Paragraph::new();
+        let mut p = turaword_doc::Paragraph::new();
         p.props.space_after = Some(0.0);
         p.insert_object(0, InlineObject::note_separator(cont), &Default::default()).unwrap();
-        Some(vec![wordcraft_doc::para_block(p)])
+        Some(vec![turaword_doc::para_block(p)])
     };
-    let mut notice = wordcraft_doc::Paragraph::with_text("(continued)", Default::default());
+    let mut notice = turaword_doc::Paragraph::with_text("(continued)", Default::default());
     notice.props.space_after = Some(0.0);
-    d.footnote_separators = wordcraft_doc::NoteSeparators {
+    d.footnote_separators = turaword_doc::NoteSeparators {
         separator: sep(false),
         continuation_separator: sep(true),
-        continuation_notice: Some(vec![wordcraft_doc::para_block(notice)]),
+        continuation_notice: Some(vec![turaword_doc::para_block(notice)]),
     };
     let l = lay(&d);
     let pieces = note_pieces(&l, long);
@@ -12838,12 +12828,12 @@ fn document_note_separators_and_continuation_notice() {
 fn rotated_canvas_draws_its_clipped_members_inside_the_turn() {
     crate::test_fonts();
     use crate::display::Draw;
-    use wordcraft_doc::para::{Anchor, CanvasStyle, Float, GroupChild, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, CanvasStyle, Float, GroupChild, ShapeKind, Wrap};
     let member = InlineObject::Shape {
         kind: ShapeKind::Rectangle,
         w: 60.0,
         h: 40.0,
-        fill: Some(Fill::solid(wordcraft_doc::props::Rgb(1, 2, 3))),
+        fill: Some(Fill::solid(turaword_doc::props::Rgb(1, 2, 3))),
         stroke: None,
         stroke_width: 0.0,
         float: Float { rot: 10.0, ..Default::default() },
@@ -12859,7 +12849,7 @@ fn rotated_canvas_draws_its_clipped_members_inside_the_turn() {
         ch_w: 200.0,
         ch_h: 100.0,
         children: vec![GroupChild { x: 20.0, y: 30.0, obj: member.clone() }],
-        canvas: Some(CanvasStyle { fill: Some(Fill::solid(wordcraft_doc::props::Rgb(0xF0, 0xF4, 0xFF))), stroke: None, stroke_width: 0.0 }),
+        canvas: Some(CanvasStyle { fill: Some(Fill::solid(turaword_doc::props::Rgb(0xF0, 0xF4, 0xFF))), stroke: None, stroke_width: 0.0 }),
     };
     // Turned draws: (turn, background rect, clip rect, member rect and its own turn).
     let turned = |draws: &[Draw]| -> (Vec<f32>, Vec<Rect>, Vec<(Rect, Vec<(Rect, f32)>)>) {
@@ -12947,8 +12937,8 @@ fn mirror_indents_swap_sides_on_even_pages() {
 
 /// Ten short paragraphs in a two-column section (`widths`: unequal columns), then one paragraph
 /// in a one-column section starting `start`.
-fn two_column_section(start: wordcraft_doc::section::SectionStart, widths: Vec<(f32, f32)>) -> Document {
-    use wordcraft_doc::section::SectionProps;
+fn two_column_section(start: turaword_doc::section::SectionStart, widths: Vec<(f32, f32)>) -> Document {
+    use turaword_doc::section::SectionProps;
     let text: Vec<String> = (0..10).map(|i| format!("Short paragraph {i}")).chain(["After the break".to_string()]).collect();
     let mut d = Document::from_text(&text.join("\n"));
     let mut s = SectionProps::default();
@@ -12974,7 +12964,7 @@ fn vertical_rules(l: &DocLayout, p: usize) -> Vec<(f32, f32, f32)> {
 /// bottom of its text, not of the page.
 #[test]
 fn the_line_between_columns_spans_the_section_s_text() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let text: Vec<String> =
         ["Intro".to_string()].into_iter().chain((1..=8).map(|i| format!("Column text {i}"))).chain(["After".to_string()]).collect();
     let mut d = Document::from_text(&text.join("\n"));
@@ -13030,7 +13020,7 @@ fn the_line_between_columns_spans_the_section_s_text() {
     let filler = late.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     filler.props.space_after = Some(600.0);
     filler.section = Some(Box::default());
-    late.format_range(&Pos::body(1, 0), &Pos::body(1, 3), &|c: &mut wordcraft_doc::CharProps| c.size = Some(40.0)).unwrap();
+    late.format_range(&Pos::body(1, 0), &Pos::body(1, 3), &|c: &mut turaword_doc::CharProps| c.size = Some(40.0)).unwrap();
     let p = late.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
     p.props.space_before = Some(6.0);
     p.section = Some(Box::new(two.clone()));
@@ -13044,14 +13034,14 @@ fn the_line_between_columns_spans_the_section_s_text() {
     // isn't the columns' text: the line stays with the columns.
     let mut floated = Document::from_text("Intro\nEnd of one\nCol one\nCol two\nAfter");
     let mut t = Table::new(1, 1, 200.0);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Low table", Default::default()))];
-    t.props.float = Some(wordcraft_doc::props::TableFloat {
-        h_rel: wordcraft_doc::para::Anchor::Margin,
-        v_rel: wordcraft_doc::para::Anchor::Page,
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Low table", Default::default()))];
+    t.props.float = Some(turaword_doc::props::TableFloat {
+        h_rel: turaword_doc::para::Anchor::Margin,
+        v_rel: turaword_doc::para::Anchor::Page,
         y: 500.0,
         ..Default::default()
     });
-    floated.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    floated.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     floated.para_mut(StoryRef::Body, &Path::top(2)).unwrap().section = Some(Box::default());
     floated.para_mut(StoryRef::Body, &Path::top(4)).unwrap().section = Some(Box::new(two.clone()));
     floated.last_section.start = SectionStart::Continuous;
@@ -13102,7 +13092,7 @@ fn column_bottoms(l: &DocLayout) -> (usize, f32, usize, f32, (usize, f32)) {
 #[test]
 fn columns_before_a_continuous_break_are_balanced() {
     crate::test_fonts();
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     for widths in [vec![], vec![(150.0, 36.0), (282.0, 0.0)]] {
         let l = lay(&two_column_section(SectionStart::Continuous, widths.clone()));
         let (nl, bl, nr, br, (page, after)) = column_bottoms(&l);
@@ -13118,7 +13108,7 @@ fn columns_before_a_continuous_break_are_balanced() {
 #[test]
 fn columns_before_a_page_break_or_a_column_break_are_not_balanced() {
     crate::test_fonts();
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     // Next-page break: the ten paragraphs fill the first column; the next section is on page 2.
     let l = lay(&two_column_section(SectionStart::NextPage, vec![]));
     let (nl, _, nr, _, (page, _)) = column_bottoms(&l);
@@ -13127,7 +13117,7 @@ fn columns_before_a_page_break_or_a_column_break_are_not_balanced() {
     let mut d = two_column_section(SectionStart::Continuous, vec![]);
     let p = d.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
     let end = p.text.len();
-    p.insert_text(end, &wordcraft_doc::para::COLUMN_BREAK.to_string(), &Default::default()).unwrap();
+    p.insert_text(end, &turaword_doc::para::COLUMN_BREAK.to_string(), &Default::default()).unwrap();
     let l = lay(&d);
     let (nl, bl, nr, br, (page, after)) = column_bottoms(&l);
     assert_eq!((nl, nr, page), (2, 8, 0));
@@ -13137,7 +13127,7 @@ fn columns_before_a_page_break_or_a_column_break_are_not_balanced() {
 
 #[test]
 fn an_odf_section_says_whether_its_columns_are_balanced() {
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     // The document's last section in two columns: Word's rule leaves it unbalanced (nothing
     // follows); an ODF section asking for balance gets it there too.
     let text: Vec<String> = (0..10).map(|i| format!("Short paragraph {i}")).collect();
@@ -13178,7 +13168,7 @@ fn note_marks(l: &DocLayout) -> HashMap<u32, Vec<u32>> {
 #[test]
 fn footnotes_restart_on_each_page_and_section() {
     crate::test_fonts();
-    use wordcraft_doc::section::{NoteProps, NoteRestart};
+    use turaword_doc::section::{NoteProps, NoteRestart};
     let mut d = Document::from_text(&"Body text line.\n".repeat(120));
     let a = footnote(&mut d, &Pos::body(2, 4), "First note.");
     let b = footnote(&mut d, &Pos::body(4, 4), "Second note.");
@@ -13204,15 +13194,15 @@ fn footnotes_restart_on_each_page_and_section() {
 #[test]
 fn endnotes_at_section_end_and_footnotes_below_text() {
     crate::test_fonts();
-    use wordcraft_doc::section::{NotePos, NoteProps};
+    use turaword_doc::section::{NotePos, NoteProps};
     let mut d = Document::from_text("Alpha\nBeta\nGamma\nDelta");
     let eid = d.add_part(
-        wordcraft_doc::PartKind::Endnote,
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("An endnote.", Default::default()))],
+        turaword_doc::PartKind::Endnote,
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("An endnote.", Default::default()))],
     );
     d.insert_object(
         &Pos::body(0, 5),
-        InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Endnote, id: eid, custom: String::new() },
+        InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Endnote, id: eid, custom: String::new() },
         &Default::default(),
     )
     .unwrap();
@@ -13241,7 +13231,7 @@ fn endnotes_at_section_end_and_footnotes_below_text() {
 fn hyphenation_and_proofing_follow_each_runs_language() {
     crate::test_fonts();
     // A tiny synthetic Polish dictionary (real ones are installed on the system, not bundled).
-    wordcraft_proof::pl::install_dictionary("SET UTF-8\nSFX B Y 1\nSFX B y ego y\n", "2\nkonstytucyjny/B\npłynie\n").unwrap();
+    turaword_proof::pl::install_dictionary("SET UTF-8\nSFX B Y 1\nSFX B y ego y\n", "2\nkonstytucyjny/B\npłynie\n").unwrap();
     let text = "Konstytucyjnego żeka typography beautifull";
     let mut d = Document::from_text(text);
     d.settings.auto_hyphenation = true;
@@ -13265,9 +13255,9 @@ fn hyphenation_and_proofing_follow_each_runs_language() {
     // The layout and the Review commands report the same issues.
     let p = d.para(StoryRef::Body, &Path::top(0)).unwrap();
     let issues = para::paragraph_issues(p, &para::proof_runs(&d, p, None), &Default::default(), true, false);
-    assert_eq!(issues.iter().map(|i| (i.start, i.end, i.kind == wordcraft_proof::IssueKind::Grammar)).collect::<Vec<_>>(), para.issues);
-    assert_eq!(issues[0].lang, wordcraft_proof::ProofLang::Pl);
-    assert_eq!(issues[1].lang, wordcraft_proof::ProofLang::En);
+    assert_eq!(issues.iter().map(|i| (i.start, i.end, i.kind == turaword_proof::IssueKind::Grammar)).collect::<Vec<_>>(), para.issues);
+    assert_eq!(issues[0].lang, turaword_proof::ProofLang::Pl);
+    assert_eq!(issues[1].lang, turaword_proof::ProofLang::En);
 }
 
 /// A list item may be a fragment: the drawn squiggles skip its first word's missing capital, a
@@ -13276,14 +13266,14 @@ fn hyphenation_and_proofing_follow_each_runs_language() {
 #[test]
 fn list_item_first_word_gets_no_capital_squiggle() {
     crate::test_fonts();
-    use wordcraft_doc::props::NumRef;
+    use turaword_doc::props::NumRef;
     let opts = LayoutOptions { proofing: true, ..LayoutOptions::default() };
     let grammar_squiggles = |d: &Document| -> usize {
         let l = layout(d, &mut LayoutCache::new(), &opts);
         l.pages[0].items.iter().map(|i| if let Placed::Lines { para, .. } = i { para.issues.iter().filter(|x| x.2).count() } else { 0 }).sum()
     };
     let mut d = Document::from_text("item one");
-    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+    let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
     assert_eq!(grammar_squiggles(&d), 1, "plain paragraph");
     // Direct numbering.
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(NumRef { num: id, level: 0 })).unwrap();
@@ -13294,10 +13284,10 @@ fn list_item_first_word_gets_no_capital_squiggle() {
         p.style = Some("Bullets".into());
     })
     .unwrap();
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "Bullets".into(),
         name: "Bullets".into(),
-        kind: wordcraft_doc::StyleKind::Paragraph,
+        kind: turaword_doc::StyleKind::Paragraph,
         para: ParaProps { numbering: Some(NumRef { num: id, level: 0 }), ..Default::default() },
         ..Default::default()
     });
@@ -13313,7 +13303,7 @@ fn list_item_first_word_gets_no_capital_squiggle() {
 fn unproofed_languages_and_no_proof_runs_are_not_marked() {
     crate::test_fonts();
     // A tiny synthetic Polish dictionary (real ones are installed on the system, not bundled).
-    wordcraft_proof::pl::install_dictionary("SET UTF-8\nSFX B Y 1\nSFX B y ego y\n", "2\nkonstytucyjny/B\npłynie\n").unwrap();
+    turaword_proof::pl::install_dictionary("SET UTF-8\nSFX B Y 1\nSFX B y ego y\n", "2\nkonstytucyjny/B\npłynie\n").unwrap();
     let opts = LayoutOptions { proofing: true, ..LayoutOptions::default() };
     let issues = |d: &Document| -> usize {
         let l = layout(d, &mut LayoutCache::new(), &opts);
@@ -13337,8 +13327,8 @@ fn unproofed_languages_and_no_proof_runs_are_not_marked() {
 #[test]
 fn shared_section_page_totals() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::props::LineSpacing;
+    use turaword_doc::section::{SectionProps, SectionStart};
     #[derive(Clone, Copy)]
     enum FieldPlace {
         BodyAndFooter,
@@ -13359,7 +13349,7 @@ fn shared_section_page_totals() {
         for instr in ["PAGE", "SECTIONPAGES"] {
             footer.insert_object(footer.len(), field(instr), &Default::default()).unwrap();
         }
-        let id = doc.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(footer)]);
+        let id = doc.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(footer)]);
         for index in 0..4 {
             let p = doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap();
             p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
@@ -13416,9 +13406,9 @@ fn body_page_totals_count_every_page() {
         let n = p.len();
         p.insert_object(n, field("SECTIONPAGES"), &Default::default()).unwrap();
     }
-    let mut fp = wordcraft_doc::Paragraph::new();
+    let mut fp = turaword_doc::Paragraph::new();
     fp.insert_object(0, field("NUMPAGES"), &Default::default()).unwrap();
-    let id = d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(fp)]);
+    let id = d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(fp)]);
     d.last_section.footers.default = Some(id);
     let l = lay(&d);
     assert_eq!(l.pages.len(), 3);
@@ -13445,7 +13435,7 @@ fn body_page_totals_count_every_page() {
 fn table_cell_footnotes_are_placed() {
     crate::test_fonts();
     let mut d = Document::from_text("After the table.");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(wordcraft_doc::Table::new(1, 1, 300.0))).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(turaword_doc::Table::new(1, 1, 300.0))).unwrap();
     let cell = Pos { story: StoryRef::Body, path: Path(vec![0, 0, 0, 0]), off: 0 };
     d.para_mut(StoryRef::Body, &cell.path).unwrap().insert_text(0, "Table reference", &Default::default()).unwrap();
     let id = footnote(&mut d, &Pos { off: "Table reference".len(), ..cell }, "Table note payload.");
@@ -13462,9 +13452,9 @@ fn east_asian_text_takes_the_asian_font_and_latin_text_the_latin_font() {
     crate::test_fonts();
     // #505: one run with a Latin font and an Asian font (w:eastAsia) of its own sets each script in
     // its font. Prefer an installed CJK font other than the one fallback would pick anyway.
-    let resolve = |f: &str| wordcraft_fonts::word::resolve(f, false, false);
-    let fallback = wordcraft_fonts::FontDb::global().fallback_for('你', 0).map(|f| f.family.clone());
-    let mut fonts: Vec<String> = wordcraft_fonts::FontDb::global()
+    let resolve = |f: &str| turaword_fonts::word::resolve(f, false, false);
+    let fallback = turaword_fonts::FontDb::global().fallback_for('你', 0).map(|f| f.family.clone());
+    let mut fonts: Vec<String> = turaword_fonts::FontDb::global()
         .east_asian_families()
         .into_iter()
         .filter(|f| {
@@ -13477,7 +13467,7 @@ fn east_asian_text_takes_the_asian_font_and_latin_text_the_latin_font() {
         eprintln!("skipped: no Chinese font installed");
         return;
     };
-    let latin = wordcraft_doc::styles::BODY_FONT;
+    let latin = turaword_doc::styles::BODY_FONT;
     let text = "Hello 你好 World";
     let mut d = Document::from_text(text);
     d.format_range(&Pos::body(0, 0), &Pos::body(0, text.len()), &|c| {
@@ -13502,7 +13492,7 @@ fn east_asian_text_takes_the_asian_font_and_latin_text_the_latin_font() {
 /// as the committed text is drawn, not on the line's own baseline.
 #[test]
 fn typing_style_takes_the_runs_baseline_shift() {
-    use wordcraft_doc::props::VertAlign;
+    use turaword_doc::props::VertAlign;
     let mut d = Document::from_text("x2");
     d.format_range(&Pos::body(0, 1), &Pos::body(0, 2), &|c| c.vert_align = Some(VertAlign::Superscript)).unwrap();
     let l = lay(&d);
@@ -13538,9 +13528,9 @@ fn a_missing_east_asian_font_is_drawn_in_its_font_table_alternate() {
     // #2702 for the run's East Asian font (`w:eastAsia`): one that isn't installed is drawn in the
     // alternate its font table names, when that one is installed and has the characters. Take an
     // installed CJK font other than the one fallback would pick anyway, so the test tells them apart.
-    let resolve = |f: &str| wordcraft_fonts::word::resolve(f, false, false);
-    let fallback = wordcraft_fonts::FontDb::global().fallback_for('你', 0).map(|f| f.family.clone());
-    let Some(asian) = wordcraft_fonts::FontDb::global().east_asian_families().into_iter().find(|f| {
+    let resolve = |f: &str| turaword_fonts::word::resolve(f, false, false);
+    let fallback = turaword_fonts::FontDb::global().fallback_for('你', 0).map(|f| f.family.clone());
+    let Some(asian) = turaword_fonts::FontDb::global().east_asian_families().into_iter().find(|f| {
         let r = resolve(f);
         Some(f) != fallback.as_ref() && !r.substituted && r.face.covers('你') && r.face.covers('好')
     }) else {
@@ -13555,7 +13545,7 @@ fn a_missing_east_asian_font_is_drawn_in_its_font_table_alternate() {
             d.settings.font_alt_names = vec![(missing.into(), asian.clone())];
         }
         d.format_range(&Pos::body(0, 0), &Pos::body(0, text.len()), &|c| {
-            c.font = Some(wordcraft_doc::styles::BODY_FONT.into());
+            c.font = Some(turaword_doc::styles::BODY_FONT.into());
             c.font_ea = Some(missing.into());
         })
         .unwrap();
@@ -13589,9 +13579,9 @@ fn footer_page_total_needs_one_body_pass() {
     for i in 1..3 {
         d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props.page_break_before = Some(true);
     }
-    let mut fp = wordcraft_doc::Paragraph::new();
+    let mut fp = turaword_doc::Paragraph::new();
     fp.insert_object(0, field(), &Default::default()).unwrap();
-    let id = d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(fp)]);
+    let id = d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(fp)]);
     d.last_section.footers.default = Some(id);
     let first = |d: &Document| {
         let totals = Totals::first_guess(d.sections().len());
@@ -13633,11 +13623,11 @@ fn bulgarian_text_is_hyphenated_by_its_own_rules() {
     d.format_range(&Pos::body(0, 0), &Pos::body(0, text.len()), &|c| c.lang = Some("bg-BG".into())).unwrap();
     let splits = hyphenated(&d);
     assert!(!splits.is_empty(), "no hyphenated lines");
-    let lim = wordcraft_proof::hyphen::Limits::default();
+    let lim = turaword_proof::hyphen::Limits::default();
     for (head, tail) in &splits {
         let word = format!("{head}{tail}");
         let at = head.chars().count();
-        assert!(wordcraft_proof::hyphen::hyphen_points_in(&word, &lim, wordcraft_proof::ProofLang::Bg).contains(&at), "{head}-{tail}");
+        assert!(turaword_proof::hyphen::hyphen_points_in(&word, &lim, turaword_proof::ProofLang::Bg).contains(&at), "{head}-{tail}");
     }
 }
 
@@ -13648,21 +13638,21 @@ fn bulgarian_text_is_hyphenated_by_its_own_rules() {
 #[test]
 fn spaces_and_tabs_do_not_make_a_line_taller() {
     crate::test_fonts();
-    use wordcraft_doc::props::CharProps;
+    use turaword_doc::props::CharProps;
     let small = CharProps { size: Some(9.0), ..Default::default() };
     let big = CharProps { size: Some(20.0), ..Default::default() };
     let pitch = |middle: &str, middle_props: &CharProps| {
         let mut d = Document::new();
         d.body = (0..3)
             .map(|i| {
-                let mut p = wordcraft_doc::Paragraph::with_text(&format!("L{i}A"), small.clone());
+                let mut p = turaword_doc::Paragraph::with_text(&format!("L{i}A"), small.clone());
                 let n = p.len();
                 p.insert_text(n, middle, middle_props).unwrap();
                 let n = p.len();
                 p.insert_text(n, "B", &small).unwrap();
                 p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
                 p.mark = small.clone();
-                wordcraft_doc::para_block(p)
+                turaword_doc::para_block(p)
             })
             .collect();
         let l = lay(&d);
@@ -13686,18 +13676,18 @@ fn a_list_label_adds_ascent_but_not_descent() {
     crate::test_fonts();
     let first_line = |label_size: Option<f32>| {
         let mut d = Document::new();
-        let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
             for l in &mut a.levels {
                 l.chr.size = label_size;
             }
         }
-        let ten = wordcraft_doc::props::CharProps { size: Some(10.0), ..Default::default() };
-        let mut p = wordcraft_doc::Paragraph::with_text("Item", ten.clone());
-        p.props.numbering = Some(wordcraft_doc::props::NumRef { num, level: 0 });
+        let ten = turaword_doc::props::CharProps { size: Some(10.0), ..Default::default() };
+        let mut p = turaword_doc::Paragraph::with_text("Item", ten.clone());
+        p.props.numbering = Some(turaword_doc::props::NumRef { num, level: 0 });
         p.mark = ten;
-        p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
-        d.body = vec![wordcraft_doc::para_block(p)];
+        p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Multiple(1.0));
+        d.body = vec![turaword_doc::para_block(p)];
         let l = lay(&d);
         l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { para.lines.first().cloned() } else { None }).unwrap()
     };
@@ -13720,21 +13710,21 @@ fn a_hidden_cell_mark_takes_no_room() {
         let mut t = Table::new(3, 2, 300.0);
         for (r, text) in [(0, "R1"), (2, "R3")] {
             for cell in &mut t.rows[r].cells {
-                cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+                cell.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))];
             }
         }
         for (cell, hide) in t.rows[1].cells.iter_mut().zip(hide) {
             cell.props.hide_mark = hide;
             let mut blocks = Vec::new();
             if let Some(text) = second {
-                blocks.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default())));
+                blocks.push(turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default())));
             }
-            let mut mark = wordcraft_doc::Paragraph::with_text("", Default::default());
+            let mut mark = turaword_doc::Paragraph::with_text("", Default::default());
             mark.props.space_before = Some(10.0);
-            blocks.push(wordcraft_doc::para_block(mark));
+            blocks.push(turaword_doc::para_block(mark));
             cell.blocks = blocks;
         }
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let at = |r: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, r, 0, 0]), off: 0 }).unwrap().top;
         // Rows 1 and 2 together.
@@ -13745,9 +13735,9 @@ fn a_hidden_cell_mark_takes_no_room() {
         let both = row3_top([false, false], Some("Tx"));
         let mut d = Document::from_text("Above");
         let mut t = Table::new(2, 1, 300.0);
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("R1", Default::default()))];
-        t.rows[1].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("R3", Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("R1", Default::default()))];
+        t.rows[1].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("R3", Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let at = |r: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, r, 0, 0]), off: 0 }).unwrap().top;
         assert!(both > at(1) - at(0));
@@ -13770,10 +13760,10 @@ fn a_hidden_cell_mark_takes_no_room() {
 #[test]
 fn a_text_frame_in_a_cell_floats_beside_the_text() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let mut d = Document::from_text("Above");
     let mut t = Table::new(1, 1, 300.0);
-    let mut framed = wordcraft_doc::Paragraph::with_text("7", Default::default());
+    let mut framed = turaword_doc::Paragraph::with_text("7", Default::default());
     framed.props.frame = Some(TextFrame {
         x_align: Some("right".into()),
         h_anchor: "text".into(),
@@ -13781,9 +13771,9 @@ fn a_text_frame_in_a_cell_floats_beside_the_text() {
         wrap: "around".into(),
         ..Default::default()
     });
-    let text = wordcraft_doc::Paragraph::with_text("Cell text", Default::default());
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(framed), wordcraft_doc::para_block(text)];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    let text = turaword_doc::Paragraph::with_text("Cell text", Default::default());
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(framed), turaword_doc::para_block(text)];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let at = |i: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 0, i]), off: 0 }).unwrap();
     let (frame, text) = (at(0), at(1));
@@ -13796,14 +13786,14 @@ fn a_text_frame_in_a_cell_floats_beside_the_text() {
 /// apart at the page offset, past the page's foot, and added a blank page per divider.
 #[test]
 fn a_page_anchored_frame_in_a_cell_stays_in_the_cell() {
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let mut d = Document::from_text("Above");
     let mut t = Table::new(1, 1, 300.0);
-    let mut framed = wordcraft_doc::Paragraph::with_text("Divider", Default::default());
+    let mut framed = turaword_doc::Paragraph::with_text("Divider", Default::default());
     framed.props.frame = Some(TextFrame { y: 777.5, h_anchor: "page".into(), v_anchor: "page".into(), wrap: "around".into(), ..Default::default() });
-    let text = wordcraft_doc::Paragraph::with_text("Cell text", Default::default());
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(framed), wordcraft_doc::para_block(text)];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    let text = turaword_doc::Paragraph::with_text("Cell text", Default::default());
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(framed), turaword_doc::para_block(text)];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let at = |i: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 0, i]), off: 0 }).unwrap();
     let (frame, text) = (at(0), at(1));
@@ -13818,14 +13808,14 @@ fn a_page_anchored_frame_in_a_cell_stays_in_the_cell() {
 #[test]
 fn a_frame_inside_a_text_box_flows_with_its_text() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let mut d = Document::from_text("Body");
     let id = text_box(&mut d, 0, "", 150.0, 120.0, Default::default());
     let frame = TextFrame { x: 27.3, y: 7.05, h_anchor: "page".into(), v_anchor: "text".into(), wrap: "notBeside".into(), ..Default::default() };
     let para = |text: &str, framed: bool| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props.frame = framed.then(|| frame.clone());
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     d.parts.get_mut(&id).unwrap().blocks = vec![para("Name", true), para("Secretary", true), para("Commissioner", false)];
     let l = lay(&d);
@@ -13844,11 +13834,11 @@ fn a_frame_inside_a_text_box_flows_with_its_text() {
 #[test]
 fn list_indents_and_style_indents_combine_like_word() {
     crate::test_fonts();
-    use wordcraft_doc::props::NumRef;
-    use wordcraft_doc::styles::{Style, StyleKind};
+    use turaword_doc::props::NumRef;
+    use turaword_doc::styles::{Style, StyleKind};
     let text_x = |style: &str, own: ParaProps| {
         let mut d = Document::new();
-        let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         let style_of = |id: &str, based: Option<&str>, para: ParaProps| Style {
             id: id.into(),
             name: id.into(),
@@ -13867,9 +13857,9 @@ fn list_indents_and_style_indents_combine_like_word() {
         Arc::make_mut(&mut d.styles).upsert(style_of("ListOnIndent", Some("IndentBase"), list.clone()));
         let own =
             ParaProps { style: Some(style.into()), numbering: own.numbering.map(|n| NumRef { num: if n.num == 0 { 0 } else { num }, ..n }), ..own };
-        let mut p = wordcraft_doc::Paragraph::with_text("Text", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("Text", Default::default());
         p.props = own;
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         lay(&d).caret(&Pos::body(0, 0)).unwrap().x
     };
     let listed = || ParaProps { numbering: Some(NumRef { num: 1, level: 0 }), ..Default::default() };
@@ -13902,13 +13892,13 @@ fn keep_with_next_moves_a_paragraph_only_when_it_would_fit() {
         let plain = ParaProps {
             space_before: Some(0.0),
             space_after: Some(0.0),
-            line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(1.0)),
+            line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(1.0)),
             ..Default::default()
         };
         let para = |text: &str, p: &ParaProps| {
-            let mut x = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut x = turaword_doc::Paragraph::with_text(text, Default::default());
             x.props = ParaProps { keep_next: p.keep_next, keep_lines: p.keep_lines, ..plain.clone() };
-            wordcraft_doc::para_block(x)
+            turaword_doc::para_block(x)
         };
         d.body = (0..fillers).map(|i| para(&format!("F{i}"), &plain)).collect();
         d.body.push(para("Ka\nKb\nKc\nKd\nKe", &kept));
@@ -13949,19 +13939,19 @@ fn keep_with_next_carries_the_heading_when_widow_control_moves_the_next_paragrap
         let plain = ParaProps {
             space_before: Some(0.0),
             space_after: Some(0.0),
-            line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(1.0)),
+            line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(1.0)),
             widow_control: Some(widow),
             ..Default::default()
         };
         let para = |text: &str, p: &ParaProps| {
-            let mut x = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut x = turaword_doc::Paragraph::with_text(text, Default::default());
             x.props = p.clone();
-            wordcraft_doc::para_block(x)
+            turaword_doc::para_block(x)
         };
         d.body = (0..fillers).map(|i| para(&format!("F{i}"), &plain)).collect();
-        let mut heading = wordcraft_doc::Paragraph::with_text("HEADING", Default::default());
+        let mut heading = turaword_doc::Paragraph::with_text("HEADING", Default::default());
         heading.props = ParaProps { keep_next: Some(true), ..plain.clone() };
-        d.body.push(wordcraft_doc::para_block(heading));
+        d.body.push(turaword_doc::para_block(heading));
         d.body.push(para("Bb\nBc\nBd\nBe\nBf", &plain));
         let l = lay(&d);
         [
@@ -13994,14 +13984,14 @@ fn keep_with_next_carries_the_heading_when_a_three_line_paragraph_moves_whole() 
         let plain = ParaProps {
             space_before: Some(0.0),
             space_after: Some(0.0),
-            line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(1.0)),
+            line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(1.0)),
             widow_control: Some(widow),
             ..Default::default()
         };
         let para = |text: &str, p: &ParaProps| {
-            let mut x = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut x = turaword_doc::Paragraph::with_text(text, Default::default());
             x.props = p.clone();
-            wordcraft_doc::para_block(x)
+            turaword_doc::para_block(x)
         };
         d.body = (0..fillers).map(|i| para(&format!("F{i}"), &plain)).collect();
         let kept = ParaProps { keep_next: Some(true), keep_lines: Some(true), ..plain.clone() };
@@ -14033,14 +14023,14 @@ fn keep_with_next_chain_carries_over_when_the_last_paragraph_cannot_start() {
         let plain = ParaProps {
             space_before: Some(0.0),
             space_after: Some(0.0),
-            line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(1.0)),
+            line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(1.0)),
             widow_control: Some(widow),
             ..Default::default()
         };
         let para = |text: &str, p: &ParaProps| {
-            let mut x = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut x = turaword_doc::Paragraph::with_text(text, Default::default());
             x.props = p.clone();
-            wordcraft_doc::para_block(x)
+            turaword_doc::para_block(x)
         };
         d.body = (0..fillers).map(|i| para(&format!("F{i}"), &plain)).collect();
         let kept = ParaProps { keep_next: Some(true), ..plain.clone() };
@@ -14076,19 +14066,19 @@ fn keep_with_next_carries_the_heading_when_keep_lines_moves_the_next_paragraph()
         let plain = ParaProps {
             space_before: Some(0.0),
             space_after: Some(0.0),
-            line_spacing: Some(wordcraft_doc::props::LineSpacing::Multiple(1.0)),
+            line_spacing: Some(turaword_doc::props::LineSpacing::Multiple(1.0)),
             widow_control: Some(false),
             ..Default::default()
         };
         let para = |text: &str, p: &ParaProps| {
-            let mut x = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            let mut x = turaword_doc::Paragraph::with_text(text, Default::default());
             x.props = p.clone();
-            wordcraft_doc::para_block(x)
+            turaword_doc::para_block(x)
         };
         d.body = (0..fillers).map(|i| para(&format!("F{i}"), &plain)).collect();
-        let mut heading = wordcraft_doc::Paragraph::with_text("HEADING", Default::default());
+        let mut heading = turaword_doc::Paragraph::with_text("HEADING", Default::default());
         heading.props = ParaProps { keep_next: Some(true), ..plain.clone() };
-        d.body.push(wordcraft_doc::para_block(heading));
+        d.body.push(turaword_doc::para_block(heading));
         let body = ParaProps { keep_lines: Some(kept_lines), ..plain.clone() };
         d.body.push(para("Bb\nBc\nBd", &body));
         let l = lay(&d);
@@ -14110,9 +14100,9 @@ fn keep_with_next_carries_the_heading_when_keep_lines_moves_the_next_paragraph()
 #[test]
 fn section_mark_hidden_styles() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
-    use wordcraft_doc::section::{SectionProps, SectionStart};
-    use wordcraft_doc::{CharProps, Style, StyleKind};
+    use turaword_doc::props::LineSpacing;
+    use turaword_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::{CharProps, Style, StyleKind};
 
     let position = |kind: Option<StyleKind>, show_hidden| {
         let mut doc = Document::from_text("\nAfter marker");
@@ -14156,11 +14146,11 @@ fn section_mark_hidden_styles() {
 #[test]
 fn empty_page_section_keeps_line() {
     crate::test_fonts();
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let mut doc = Document::from_text("\nAfter empty section\n\nReference prefix\n\nAfter middle mark");
     for index in 0..6 {
         let para = doc.para_mut(StoryRef::Body, &Path::top(index)).unwrap();
-        para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(12.0));
+        para.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(12.0));
         para.props.space_before = Some(0.0);
         para.props.space_after = Some(0.0);
     }
@@ -14188,7 +14178,7 @@ fn empty_page_section_keeps_line() {
 /// "Heading" with page break before puts "Heading" on page 2.
 #[test]
 fn a_page_break_before_after_a_continuous_mark_starts_a_page() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let mut d = Document::from_text("Cover\n\nHeading");
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().section =
         Some(Box::new(SectionProps { start: SectionStart::Continuous, ..Default::default() }));
@@ -14200,7 +14190,7 @@ fn a_page_break_before_after_a_continuous_mark_starts_a_page() {
 #[test]
 fn an_empty_continuous_section_mark_takes_no_room() {
     crate::test_fonts();
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     // "Pa", the section's last paragraph (`mark`), "Pb", "Pc" in the next section of `cols`
     // columns, then "Pd" after a second break.
     let tops = |mark: &str, cols: u32, start: SectionStart| {
@@ -14237,8 +14227,8 @@ fn an_empty_continuous_section_mark_takes_no_room() {
 /// text.
 #[test]
 fn a_hidden_mark_with_an_inline_picture_keeps_its_room() {
-    use wordcraft_doc::para::{Float, ShapeKind};
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::para::{Float, ShapeKind};
+    use turaword_doc::section::{SectionProps, SectionStart};
     // Where Pb starts, and the bottom of the closing mark's picture (none: no picture).
     let tops = |float: Option<Float>, run: CharProps| {
         let mut d = Document::from_text("Pa\n\nPb");
@@ -14286,7 +14276,7 @@ fn a_hidden_mark_with_an_inline_picture_keeps_its_room() {
 /// the box is drawn with a line's room, so the next section starts below it (#5288).
 #[test]
 fn a_hidden_mark_with_a_check_box_keeps_its_room() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let top = |boxed: bool| {
         let mut d = Document::from_text("Pa\n\nPb");
         let closer = d.para_mut(StoryRef::Body, &Path::top(1)).unwrap();
@@ -14310,7 +14300,7 @@ fn a_hidden_mark_with_a_check_box_keeps_its_room() {
 /// 10 put "End" about 9 cm down page 1; 50, 100 and 200 all put it on page 2's first line.
 #[test]
 fn a_run_of_empty_continuous_section_marks_keeps_a_line_each() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let tops_sized = |marks: usize, size: Option<f32>| {
         let mut d = Document::from_text(&format!("Start\n{}End", "\n".repeat(marks)));
         for i in 1..=marks {
@@ -14346,15 +14336,15 @@ fn a_run_of_empty_continuous_section_marks_keeps_a_line_each() {
 fn paragraph_relative_floats_start_above_the_space_before() {
     crate::test_fonts();
     let shape_top = |before: f32, prev_after: f32, y: f32| {
-        let float = wordcraft_doc::para::Float {
-            wrap: wordcraft_doc::para::Wrap::InFrontOfText,
-            h_rel: wordcraft_doc::para::Anchor::Column,
-            v_rel: wordcraft_doc::para::Anchor::Paragraph,
+        let float = turaword_doc::para::Float {
+            wrap: turaword_doc::para::Wrap::InFrontOfText,
+            h_rel: turaword_doc::para::Anchor::Column,
+            v_rel: turaword_doc::para::Anchor::Paragraph,
             y,
             ..Default::default()
         };
         let shape = InlineObject::Shape {
-            kind: wordcraft_doc::para::ShapeKind::Rectangle,
+            kind: turaword_doc::para::ShapeKind::Rectangle,
             w: 20.0,
             h: 20.0,
             fill: None,
@@ -14367,15 +14357,15 @@ fn paragraph_relative_floats_start_above_the_space_before() {
             extra: Default::default(),
         };
         let plain = ParaProps { space_before: Some(0.0), space_after: Some(prev_after), ..Default::default() };
-        let mut first = wordcraft_doc::Paragraph::with_text("First", Default::default());
+        let mut first = turaword_doc::Paragraph::with_text("First", Default::default());
         first.props = plain;
-        let mut p = wordcraft_doc::Paragraph::with_text("Text ", Default::default());
-        p.text.push(wordcraft_doc::para::OBJ);
+        let mut p = turaword_doc::Paragraph::with_text("Text ", Default::default());
+        p.text.push(turaword_doc::para::OBJ);
         p.objects = vec![shape];
-        p.runs = vec![wordcraft_doc::Run { len: p.text.len(), props: Default::default() }];
+        p.runs = vec![turaword_doc::Run { len: p.text.len(), props: Default::default() }];
         p.props = ParaProps { space_before: Some(before), space_after: Some(0.0), ..Default::default() };
         let mut d = Document::from_text("");
-        d.body = vec![wordcraft_doc::para_block(first), wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(first), turaword_doc::para_block(p)];
         let l = lay(&d);
         let first_bottom = l.pages[0]
             .items
@@ -14405,10 +14395,10 @@ fn paragraph_relative_floats_start_above_the_space_before() {
 fn text_after_a_column_break_takes_the_new_column_s_width() {
     crate::test_fonts();
     let mut d = Document::new();
-    d.last_section.columns = wordcraft_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: vec![(67.0, 52.0), (348.0, 0.0)] };
-    let brk = wordcraft_doc::para::COLUMN_BREAK;
+    d.last_section.columns = turaword_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: vec![(67.0, 52.0), (348.0, 0.0)] };
+    let brk = turaword_doc::para::COLUMN_BREAK;
     let text = format!("Label{brk}Provide a description of the planned recruitment methods including use of contact lists and databases.");
-    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
+    d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&text, Default::default()))];
     let l = lay(&d);
     let lines: Vec<(f32, usize)> =
         l.pages[0].items.iter().filter_map(|it| if let Placed::Lines { x, l0, l1, .. } = it { Some((*x, l1 - l0)) } else { None }).collect();
@@ -14426,11 +14416,11 @@ fn text_after_a_column_break_takes_the_new_column_s_width() {
 fn space_before_at_the_top_of_a_page_like_word() {
     crate::test_fonts();
     let para = |text: &str, before: f32, pbb: bool| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = ParaProps { space_before: Some(before), space_after: Some(0.0), page_break_before: Some(pbb), ..Default::default() };
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
-    let probe_top = |blocks: Vec<std::sync::Arc<wordcraft_doc::Block>>, mode: u32| {
+    let probe_top = |blocks: Vec<std::sync::Arc<turaword_doc::Block>>, mode: u32| {
         let mut d = Document::new();
         d.settings.compat_mode = mode;
         let n = blocks.len();
@@ -14440,7 +14430,7 @@ fn space_before_at_the_top_of_a_page_like_word() {
         (c.page, c.top)
     };
     let plain_top = probe_top(vec![para("first", 0.0, false), para("PROBE", 0.0, true)], 15).1;
-    let brk = wordcraft_doc::para::PAGE_BREAK;
+    let brk = turaword_doc::para::PAGE_BREAK;
     // A paragraph ending with a page break, then one with 24 pt before: no space, in both modes.
     for mode in [12, 15] {
         let (page, top) = probe_top(vec![para(&format!("first{brk}"), 0.0, false), para("PROBE", 24.0, false)], mode);
@@ -14450,14 +14440,14 @@ fn space_before_at_the_top_of_a_page_like_word() {
     // Its space after stays behind too (modes 12 to 15), also when it holds only the break: the next
     // paragraph, one with a page break before (no blank page) or a table starts at the top.
     let after = |text: &str| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(12.4), ..Default::default() };
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
-    let table_top = |blocks: Vec<std::sync::Arc<wordcraft_doc::Block>>| {
+    let table_top = |blocks: Vec<std::sync::Arc<turaword_doc::Block>>| {
         let mut d = Document::new();
         d.body = blocks;
-        d.body.push(std::sync::Arc::new(wordcraft_doc::Block::Table(Table::new(1, 1, 468.0))));
+        d.body.push(std::sync::Arc::new(turaword_doc::Block::Table(Table::new(1, 1, 468.0))));
         let l = lay(&d);
         let page = l.pages.len() - 1;
         let y = l.pages[page].items.iter().find_map(|i| if let Placed::Cell { rect, .. } = i { Some(rect.y) } else { None });
@@ -14486,13 +14476,13 @@ fn space_before_at_the_top_of_a_page_like_word() {
     let (_, dropped) = probe_top(vec![para("first", 0.0, false), para("PROBE", 24.0, true)], 15);
     assert!((kept - plain_top - 24.0).abs() < 0.05 && (dropped - plain_top).abs() < 0.05, "{kept} {dropped} {plain_top}");
     // After a page break before (mode 14) the previous paragraph's space after comes off: 24 - 10.
-    let mut first = wordcraft_doc::Paragraph::with_text("first", Default::default());
+    let mut first = turaword_doc::Paragraph::with_text("first", Default::default());
     first.props = ParaProps { space_before: Some(0.0), space_after: Some(10.0), ..Default::default() };
-    let (_, top) = probe_top(vec![wordcraft_doc::para_block(first.clone()), para("PROBE", 24.0, true)], 14);
+    let (_, top) = probe_top(vec![turaword_doc::para_block(first.clone()), para("PROBE", 24.0, true)], 14);
     assert!((top - plain_top - 14.0).abs() < 0.05, "{top} vs {}", plain_top + 14.0);
     // More after than before: nothing left.
     first.props.space_after = Some(30.0);
-    let (_, top) = probe_top(vec![wordcraft_doc::para_block(first), para("PROBE", 24.0, true)], 14);
+    let (_, top) = probe_top(vec![turaword_doc::para_block(first), para("PROBE", 24.0, true)], 14);
     assert!((top - plain_top).abs() < 0.05, "{top} vs {plain_top}");
     // The caret can still reach the end of a paragraph whose mark stayed with its page break.
     let mut d = Document::new();
@@ -14508,11 +14498,11 @@ fn space_before_at_the_top_of_a_page_like_word() {
 #[test]
 fn kerning_follows_kerning_for_fonts_like_word() {
     crate::test_fonts();
-    use wordcraft_doc::props::CharProps;
+    use turaword_doc::props::CharProps;
     let width = |kern: Option<f32>| {
         let mut d = Document::new();
         let chr = CharProps { size: Some(14.0), kern, ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("AVAVAV To Wo Ty Yo AWAY", chr))];
+        d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("AVAVAV To Wo Ty Yo AWAY", chr))];
         let l = lay(&d);
         let end = d.para_at(&Pos::body(0, 0)).map_or(0, |p| p.len());
         l.caret(&Pos::body(0, end)).unwrap().x - l.caret(&Pos::body(0, 0)).unwrap().x
@@ -14534,11 +14524,11 @@ fn kerning_follows_kerning_for_fonts_like_word() {
 #[test]
 fn ligatures_follow_w14_ligatures() {
     crate::test_fonts();
-    use wordcraft_doc::props::{CharProps, Ligatures};
-    use wordcraft_doc::styles::{Style, StyleKind};
+    use turaword_doc::props::{CharProps, Ligatures};
+    use turaword_doc::styles::{Style, StyleKind};
     let text = "office affinity";
-    let face = wordcraft_fonts::word::resolve("Source Serif 4", false, false).face;
-    assert_eq!(wordcraft_fonts::shape(&face, "fi", &[], |c| c).len(), 1, "the test font draws fi as one glyph");
+    let face = turaword_fonts::word::resolve("Source Serif 4", false, false).face;
+    assert_eq!(turaword_fonts::shape(&face, "fi", &[], |c| c).len(), 1, "the test font draws fi as one glyph");
     let glyphs = |style: Option<Ligatures>, run: Option<Ligatures>| {
         let mut d = Document::new();
         Arc::make_mut(&mut d.styles).upsert(Style {
@@ -14550,7 +14540,7 @@ fn ligatures_follow_w14_ligatures() {
         });
         let chr =
             CharProps { style: Some("Plain".into()), font: Some("Source Serif 4".into()), size: Some(14.0), ligatures: run, ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr))];
+        d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, chr))];
         let l = lay(&d);
         l.pages
             .iter()
@@ -14573,8 +14563,8 @@ fn ligatures_follow_w14_ligatures() {
 #[test]
 fn ligature_flags_map_to_opentype_features() {
     crate::test_fonts();
-    use wordcraft_doc::props::Ligatures;
-    let f = |t: &[u8; 4], v: u32| wordcraft_fonts::feature_value(t, v);
+    use turaword_doc::props::Ligatures;
+    let f = |t: &[u8; 4], v: u32| turaword_fonts::feature_value(t, v);
     let hd = Ligatures { historical: true, discretional: true, ..Default::default() };
     assert_eq!(para::ligature_features(hd), [f(b"liga", 0), f(b"clig", 0), f(b"hlig", 1), f(b"dlig", 1)]);
     let sc = Ligatures { standard: true, contextual: true, ..Default::default() };
@@ -14601,9 +14591,9 @@ fn automatic_paragraph_spacing_like_word() {
             .iter()
             .zip(props)
             .map(|(t, p)| {
-                let mut para = wordcraft_doc::Paragraph::with_text(t, Default::default());
+                let mut para = turaword_doc::Paragraph::with_text(t, Default::default());
                 para.props = p;
-                wordcraft_doc::para_block(para)
+                turaword_doc::para_block(para)
             })
             .collect();
         let l = lay(&d);
@@ -14641,7 +14631,7 @@ fn automatic_paragraph_spacing_drops_at_cell_edges() {
         t.rows[0].cells[0].blocks = ["SECOND", "THIRD"]
             .iter()
             .map(|s| {
-                let mut p = wordcraft_doc::Paragraph::with_text(s, Default::default());
+                let mut p = turaword_doc::Paragraph::with_text(s, Default::default());
                 p.props = ParaProps {
                     space_before: Some(0.0),
                     space_after: Some(0.0),
@@ -14649,11 +14639,11 @@ fn automatic_paragraph_spacing_drops_at_cell_edges() {
                     space_after_auto: auto.then_some(true),
                     ..Default::default()
                 };
-                wordcraft_doc::para_block(p)
+                turaword_doc::para_block(p)
             })
             .collect();
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
-        d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::with_text("Below", Default::default())))
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(2), turaword_doc::Block::Para(turaword_doc::Paragraph::with_text("Below", Default::default())))
             .unwrap();
         let l = lay(&d);
         let in_cell = |i: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 0, i]), off: 0 }).unwrap().top;
@@ -14674,7 +14664,7 @@ fn automatic_paragraph_spacing_drops_at_cell_edges() {
 #[test]
 fn automatic_spacing_drops_between_list_items() {
     crate::test_fonts();
-    use wordcraft_doc::props::NumRef;
+    use turaword_doc::props::NumRef;
     let auto = ParaProps {
         space_before: Some(5.0),
         space_after: Some(5.0),
@@ -14685,8 +14675,8 @@ fn automatic_spacing_drops_between_list_items() {
     let plain = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
     let tops = |items: [ParaProps; 3], in_cell: bool| {
         let mut d = Document::new();
-        let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
-        let other = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
+        let other = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         let fix = |p: ParaProps| ParaProps {
             numbering: p.numbering.map(|n| NumRef {
                 num: match n.num {
@@ -14703,15 +14693,15 @@ fn automatic_spacing_drops_between_list_items() {
             .chain(std::iter::once(plain.clone()))
             .enumerate()
             .map(|(i, p)| {
-                let mut para = wordcraft_doc::Paragraph::with_text(&format!("P{i}"), Default::default());
+                let mut para = turaword_doc::Paragraph::with_text(&format!("P{i}"), Default::default());
                 para.props = p;
-                wordcraft_doc::para_block(para)
+                turaword_doc::para_block(para)
             })
             .collect();
         if in_cell {
             let mut t = Table::new(1, 1, 300.0);
             t.rows[0].cells[0].blocks = paras;
-            d.body = vec![wordcraft_doc::Block::Table(t).into()];
+            d.body = vec![turaword_doc::Block::Table(t).into()];
         } else {
             d.body = paras;
         }
@@ -14768,21 +14758,21 @@ fn automatic_hyphenation_leaves_vietnamese_whole() {
 #[test]
 fn highlight_fill_is_marked_as_a_text_background() {
     crate::test_fonts();
-    use wordcraft_doc::props::Highlight;
-    let cp = wordcraft_doc::CharProps { highlight: Some(Highlight::Yellow), ..Default::default() };
-    let mut p = wordcraft_doc::Paragraph::with_text("Marked", cp);
-    p.props.shading = Some(wordcraft_doc::Rgb(0xDD, 0xEE, 0xFF));
-    let plain = wordcraft_doc::Paragraph::with_text("Plain", Default::default());
+    use turaword_doc::props::Highlight;
+    let cp = turaword_doc::CharProps { highlight: Some(Highlight::Yellow), ..Default::default() };
+    let mut p = turaword_doc::Paragraph::with_text("Marked", cp);
+    p.props.shading = Some(turaword_doc::Rgb(0xDD, 0xEE, 0xFF));
+    let plain = turaword_doc::Paragraph::with_text("Plain", Default::default());
     let mut d = Document::from_text("x");
-    d.body = vec![wordcraft_doc::para_block(p), wordcraft_doc::para_block(plain)];
+    d.body = vec![turaword_doc::para_block(p), turaword_doc::para_block(plain)];
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
-    let fills: Vec<(wordcraft_doc::Rgb, bool)> =
+    let fills: Vec<(turaword_doc::Rgb, bool)> =
         items.iter().filter_map(|i| if let display::Draw::Fill { color, text_bg, .. } = i { Some((*color, *text_bg)) } else { None }).collect();
-    assert!(fills.contains(&(wordcraft_doc::Rgb(255, 255, 0), true)), "highlight is a text background: {fills:?}");
-    assert!(fills.contains(&(wordcraft_doc::Rgb(0xDD, 0xEE, 0xFF), false)), "paragraph shading is not: {fills:?}");
-    let yellow = Some(wordcraft_doc::Rgb(255, 255, 0));
-    let glyphs: Vec<(String, Option<wordcraft_doc::Rgb>)> = items
+    assert!(fills.contains(&(turaword_doc::Rgb(255, 255, 0), true)), "highlight is a text background: {fills:?}");
+    assert!(fills.contains(&(turaword_doc::Rgb(0xDD, 0xEE, 0xFF), false)), "paragraph shading is not: {fills:?}");
+    let yellow = Some(turaword_doc::Rgb(255, 255, 0));
+    let glyphs: Vec<(String, Option<turaword_doc::Rgb>)> = items
         .iter()
         .filter_map(|i| if let display::Draw::Glyphs { text, text_bg, .. } = i { Some((text.clone(), *text_bg)) } else { None })
         .collect();
@@ -14795,16 +14785,16 @@ fn highlight_fill_is_marked_as_a_text_background() {
 #[test]
 fn underline_on_a_highlight_carries_the_text_background() {
     crate::test_fonts();
-    use wordcraft_doc::props::{Highlight, Underline};
+    use turaword_doc::props::{Highlight, Underline};
     let cp =
-        wordcraft_doc::CharProps { highlight: Some(Highlight::Teal), underline: Some(Underline::Single), strike: Some(true), ..Default::default() };
+        turaword_doc::CharProps { highlight: Some(Highlight::Teal), underline: Some(Underline::Single), strike: Some(true), ..Default::default() };
     let mut d = Document::from_text("x");
-    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Marked", cp))];
+    d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Marked", cp))];
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
-    let lines: Vec<Option<wordcraft_doc::Rgb>> =
+    let lines: Vec<Option<turaword_doc::Rgb>> =
         items.iter().filter_map(|i| if let display::Draw::Line { text_bg, .. } = i { Some(*text_bg) } else { None }).collect();
-    assert_eq!(lines, vec![Some(wordcraft_doc::Rgb(0, 128, 128)); 2], "underline and strikethrough");
+    assert_eq!(lines, vec![Some(turaword_doc::Rgb(0, 128, 128)); 2], "underline and strikethrough");
 }
 
 /// #1352 helpers: a body paragraph with a PAGE field after each piece of `pieces` (a piece may
@@ -14813,11 +14803,11 @@ fn page_field_doc(before: usize, pieces: &[&str]) -> Document {
     let mut d = Document::new();
     let mut body = Vec::new();
     for i in 0..before {
-        let mut q = wordcraft_doc::Paragraph::with_text(&format!("Filler {i}"), Default::default());
+        let mut q = turaword_doc::Paragraph::with_text(&format!("Filler {i}"), Default::default());
         q.props.page_break_before = Some(i > 0);
-        body.push(wordcraft_doc::para_block(q));
+        body.push(turaword_doc::para_block(q));
     }
-    let mut p = wordcraft_doc::Paragraph::new();
+    let mut p = turaword_doc::Paragraph::new();
     for piece in pieces {
         let n = p.len();
         p.insert_text(n, piece, &Default::default()).unwrap();
@@ -14830,7 +14820,7 @@ fn page_field_doc(before: usize, pieces: &[&str]) -> Document {
         .unwrap();
     }
     p.props.page_break_before = Some(before > 0);
-    body.push(wordcraft_doc::para_block(p));
+    body.push(turaword_doc::para_block(p));
     d.body = body;
     d
 }
@@ -14870,7 +14860,7 @@ fn assert_contiguous(ranges: &[std::ops::Range<usize>], len: usize) {
 #[test]
 fn page_field_after_intra_paragraph_break_shows_its_page() {
     crate::test_fonts();
-    let brk = wordcraft_doc::para::PAGE_BREAK;
+    let brk = turaword_doc::para::PAGE_BREAK;
     let d = page_field_doc(0, &["A", &format!("{brk}B")]);
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2);
@@ -14936,10 +14926,10 @@ fn footnote_page_field_from_a_split_paragraph_shows_its_page() {
     let end = d.end_of(StoryRef::Body);
     // A custom mark, so the note marks aren't mistaken for page numbers.
     let id = d.add_part(
-        wordcraft_doc::PartKind::Footnote,
-        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Note on page ", Default::default()))],
+        turaword_doc::PartKind::Footnote,
+        vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Note on page ", Default::default()))],
     );
-    d.insert_object(&end, InlineObject::NoteRef { kind: wordcraft_doc::para::NoteKind::Footnote, id, custom: "*".into() }, &Default::default())
+    d.insert_object(&end, InlineObject::NoteRef { kind: turaword_doc::para::NoteKind::Footnote, id, custom: "*".into() }, &Default::default())
         .unwrap();
     let note = d.para_mut(StoryRef::Part(id), &Path::top(0)).unwrap();
     let n = note.len();
@@ -15007,7 +14997,7 @@ fn equation_numbers(l: &DocLayout) -> Vec<String> {
 #[test]
 fn an_equations_box_spans_its_width_and_its_line() {
     let mut d = Document::from_text("Inline  and text after it.");
-    let math = wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear("x=(a+b)/c"), ..Default::default() };
+    let math = turaword_doc::math::Math { nodes: turaword_doc::math::parse_linear("x=(a+b)/c"), ..Default::default() };
     let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     p.insert_object(7, InlineObject::Equation { linear: "x=(a+b)/c".into(), display: false, math }, &Default::default()).unwrap();
     let l = lay(&d);
@@ -15031,7 +15021,7 @@ fn relaid_paragraphs_keep_their_equation_numbers() {
     let eq = |s: &str| InlineObject::Equation {
         linear: s.into(),
         display: true,
-        math: wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear(s), ..Default::default() },
+        math: turaword_doc::math::Math { nodes: turaword_doc::math::parse_linear(s), ..Default::default() },
     };
     let mut d = Document::from_text("Before\n\nTail");
     // Paragraph 1: a numbered equation on a new page (laid out again there).
@@ -15053,7 +15043,7 @@ fn relaid_paragraphs_keep_their_equation_numbers() {
     let n = p2.len();
     p2.insert_object(n, eq("c=d#"), &Default::default()).unwrap();
     // Paragraph 3: one more.
-    d.body.push(wordcraft_doc::para_block(wordcraft_doc::Paragraph::new()));
+    d.body.push(turaword_doc::para_block(turaword_doc::Paragraph::new()));
     let p3 = d.para_mut(StoryRef::Body, &Path::top(3)).unwrap();
     p3.insert_object(0, eq("e=f#"), &Default::default()).unwrap();
     let l = lay(&d);
@@ -15067,10 +15057,10 @@ fn space_after_doc(before: f32, note: bool) -> (Document, usize, Option<u32>) {
     let text = format!("Top.\n{}{}\nAfter.", "Body text line.\n".repeat(14), "Words in a paragraph that wraps. ".repeat(14));
     let mut d = Document::from_text(&text);
     let t = 15;
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.props.space_before = Some(before);
     }
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(t).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(t).map(std::sync::Arc::make_mut) {
         p.props.space_after = Some(6.0);
         p.props.widow_control = Some(true);
     }
@@ -15177,7 +15167,7 @@ fn space_after_clear_with(tweak: impl Fn(&mut Document, usize), need: f32) {
 
 fn para_props(d: &mut Document, i: usize) -> &mut ParaProps {
     match d.body.get_mut(i).map(std::sync::Arc::make_mut) {
-        Some(wordcraft_doc::Block::Para(p)) => &mut p.props,
+        Some(turaword_doc::Block::Para(p)) => &mut p.props,
         _ => panic!("no paragraph {i}"),
     }
 }
@@ -15195,16 +15185,16 @@ fn space_after_stays_clear_before_a_numbered_paragraph_without_a_label() {
     crate::test_fonts();
     // Automatic spacing drops only between two list items with labels: before a paragraph whose
     // list doesn't exist (no label) a list item's automatic space after stays clear.
-    use wordcraft_doc::props::NumRef;
+    use turaword_doc::props::NumRef;
     space_after_clear_with(
         |d, t| {
-            let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+            let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
             let p = para_props(d, t);
             p.numbering = Some(NumRef { num, level: 0 });
             p.space_after_auto = Some(true);
             para_props(d, t + 1).numbering = Some(NumRef { num: 9999, level: 0 });
         },
-        wordcraft_doc::resolve::AUTO_SPACING,
+        turaword_doc::resolve::AUTO_SPACING,
     );
 }
 
@@ -15214,8 +15204,8 @@ fn space_after_stays_clear_before_a_numbered_paragraph_without_a_label() {
 fn shape_fills_paint_their_frame() {
     use display::{Paint, paint_for};
     use std::sync::Arc;
-    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind, PathShape};
-    use wordcraft_doc::wordart::GradStop;
+    use turaword_doc::fill::{Gradient, GradientFlip, GradientKind, PathShape};
+    use turaword_doc::wordart::GradStop;
     let frame = Rect::new(10.0, 20.0, 100.0, 50.0);
     let stops = vec![GradStop { pos: 0.0, color: Rgb::BLACK, transparency: 0.0 }, GradStop { pos: 100.0, color: Rgb::WHITE, transparency: 40.0 }];
     let grad = |kind| Fill::Gradient(Arc::new(Gradient { stops: stops.clone(), kind, tile: None, rot_with_shape: true, flip: GradientFlip::None }));
@@ -15261,11 +15251,11 @@ fn cell_widths_override_grid() {
         for row in &mut t.rows {
             for (cell, width) in row.cells.iter_mut().zip([50.0, 60.0, 340.0]) {
                 cell.props.width = Some(width);
-                cell.blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("A", Default::default()))];
+                cell.blocks = vec![turaword_doc::para_block(Paragraph::with_text("A", Default::default()))];
             }
         }
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let [(x0, _, _)] = para_at(&l, &[0, 0, 0, 0])[..] else { panic!("cell missing") };
         let [(x1, _, _)] = para_at(&l, &[0, 0, 1, 0])[..] else { panic!("cell missing") };
@@ -15282,7 +15272,7 @@ fn percentage_cell_widths_that_disagree_or_span_columns() {
     // largest); a merged cell asking 50% over the first two columns, beside 10% and 40%, gives
     // those two 50% between them; a merged 20% over columns asking 40% and 10% changes nothing;
     // and a nested table's percentages are of its own width.
-    let cell_text = |s: &str| vec![wordcraft_doc::para_block(Paragraph::with_text(s, Default::default()))];
+    let cell_text = |s: &str| vec![turaword_doc::para_block(Paragraph::with_text(s, Default::default()))];
     let table = |rows: &[&[(Option<f32>, u32)]]| {
         let mut t = Table::new(rows.len(), 4, 460.3);
         t.grid = vec![107.3, 37.2, 31.95, 283.85];
@@ -15300,7 +15290,7 @@ fn percentage_cell_widths_that_disagree_or_span_columns() {
     };
     let starts_at = |t: Table, prefix: &[u32], row: u32| {
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let x: Vec<f32> = (0..4)
             .map(|c| {
@@ -15340,7 +15330,7 @@ fn percentage_cell_widths_that_disagree_or_span_columns() {
     let mut outer = Table::new(1, 1, 468.0);
     outer.props.width_pct = Some(100.0);
     outer.rows[0].cells[0].props.width_pct = Some(100.0);
-    outer.rows[0].cells[0].blocks = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(inner)), wordcraft_doc::para_block(Paragraph::new())];
+    outer.rows[0].cells[0].blocks = vec![std::sync::Arc::new(turaword_doc::Block::Table(inner)), turaword_doc::para_block(Paragraph::new())];
     let nested = starts_at(outer, &[0, 0, 0, 0], 1);
     let w = nested[3] / 0.6;
     near(nested, [0.0, 0.4 * w, 0.5 * w, 0.6 * w], "nested");
@@ -15355,7 +15345,7 @@ fn percentage_cell_widths_size_the_columns_whichever_rows_ask() {
     // 20/5/5/20 scaled up to fill the table.
     let starts = |t: Table| {
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let x: Vec<f32> = (0..4)
             .map(|c| {
@@ -15372,7 +15362,7 @@ fn percentage_cell_widths_size_the_columns_whichever_rows_ask() {
             for (cell, p) in row.cells.iter_mut().zip(pcts) {
                 cell.props.width = None;
                 cell.props.width_pct = (r == pct_row).then_some(p);
-                cell.blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("A", Default::default()))];
+                cell.blocks = vec![turaword_doc::para_block(Paragraph::with_text("A", Default::default()))];
             }
         }
         t
@@ -15418,11 +15408,11 @@ fn percentage_cell_widths_size_the_columns_whichever_rows_ask() {
     let mut fixed_over = table(0, [60.0, 20.0, 20.0, 60.0]);
     fixed_over.props.fixed = true;
     for row in &mut fixed_over.rows {
-        row.cells[3].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("Lorem ipsum", Default::default()))];
+        row.cells[3].blocks = vec![turaword_doc::para_block(Paragraph::with_text("Lorem ipsum", Default::default()))];
     }
     near(starts(fixed_over.clone()), [0.0, 0.6, 0.8, 1.0].map(|f| f * (460.3 - 2.0)));
     let mut d = Document::from_text("After");
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(fixed_over)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(fixed_over)).unwrap();
     let l = lay(&d);
     let cells: Vec<(usize, f32, bool)> = l.pages[0]
         .items
@@ -15437,7 +15427,7 @@ fn percentage_cell_widths_size_the_columns_whichever_rows_ask() {
     // autofit table they get their longest words, the first two giving up the same width.
     let widths = |t: Table| {
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let mut w: Vec<(usize, f32)> = l.pages[0]
             .items
@@ -15496,7 +15486,7 @@ fn ambiguous_widths_keep_grid() {
     for row in &mut t.rows {
         for (cell, width) in row.cells.iter_mut().zip([50.0, 60.0, 340.0]) {
             cell.props.width = Some(width);
-            cell.blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("A", Default::default()))];
+            cell.blocks = vec![turaword_doc::para_block(Paragraph::with_text("A", Default::default()))];
         }
     }
     let mut conflicting = t.clone();
@@ -15512,7 +15502,7 @@ fn ambiguous_widths_keep_grid() {
     spanned.rows[0].cells[0].props.span = 2;
     for table in [conflicting, percentage, invalid, different_total, spanned] {
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(table)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(table)).unwrap();
         let l = lay(&d);
         let [(x0, _, _)] = para_at(&l, &[0, 1, 0, 0])[..] else { panic!("cell missing") };
         let [(x1, _, _)] = para_at(&l, &[0, 1, 1, 0])[..] else { panic!("cell missing") };
@@ -15522,7 +15512,7 @@ fn ambiguous_widths_keep_grid() {
 
 /// #1374 helpers: a page-anchored, square-wrapped rectangle `w`×`h` at (`x`, `y`) on the page.
 fn page_shape(x: f32, y: f32, w: f32, h: f32) -> InlineObject {
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x, y, dist: 9.0, ..Default::default() };
     InlineObject::Shape {
         kind: ShapeKind::Rectangle,
@@ -15656,7 +15646,7 @@ fn paragraph_continued_into_next_column_without_shapes_is_not_laid_out_again() {
 #[test]
 fn paragraph_own_float_is_not_replaced_when_its_rest_wraps_in_the_next_column() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     let r = Rect::new(340.0, 300.0, 100.0, 100.0);
     let mut d = column_wrap_doc(2, Some(page_shape(r.x, r.y, r.w, r.h)), 450);
     let own = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, dist: 9.0, ..Default::default() };
@@ -15698,7 +15688,7 @@ fn paragraph_own_float_is_not_replaced_when_its_rest_wraps_in_the_next_column() 
 }
 
 /// "Straße" laid out with `f` applied to all of it: its first line's layout.
-fn strasse_with(f: &dyn Fn(&mut wordcraft_doc::props::CharProps)) -> ParaLayout {
+fn strasse_with(f: &dyn Fn(&mut turaword_doc::props::CharProps)) -> ParaLayout {
     let mut d = Document::from_text("Straße");
     d.format_range(&Pos::body(0, 0), &Pos::body(0, "Straße".len()), f).unwrap();
     let l = lay(&d);
@@ -15730,8 +15720,8 @@ fn caps_draw_sharp_s_as_two_capitals_in_one_cluster() {
         let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some((**para).clone()) } else { None }).unwrap();
         width(&pl)
     };
-    let caps: &dyn Fn(&mut wordcraft_doc::props::CharProps) = &|c| c.caps = Some(true);
-    let small: &dyn Fn(&mut wordcraft_doc::props::CharProps) = &|c| c.small_caps = Some(true);
+    let caps: &dyn Fn(&mut turaword_doc::props::CharProps) = &|c| c.caps = Some(true);
+    let small: &dyn Fn(&mut turaword_doc::props::CharProps) = &|c| c.small_caps = Some(true);
     for (name, f) in [("All Caps", caps), ("Small Caps", small)] {
         let pl = strasse_with(f);
         let cl = text_clusters(&pl);
@@ -15789,11 +15779,11 @@ fn caps_in_a_symbol_font_never_expand_characters() {
 #[test]
 fn section_vertical_alignment_top_center_justify_bottom() {
     crate::test_fonts();
-    use wordcraft_doc::section::PageVAlign;
+    use turaword_doc::section::PageVAlign;
     let para = |text: &str| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let laid = |texts: &[&str], va: PageVAlign| {
         let mut d = Document::new();
@@ -15824,7 +15814,7 @@ fn section_vertical_alignment_top_center_justify_bottom() {
     let one = para_boxes(&laid(&["Only"], PageVAlign::Justify));
     assert!((one[0].2 - body_top).abs() < 0.5, "a single block stays at the top: {one:?}");
     // A manual page break: its paragraph is page 1's last block; "Four" alone on page 2 stays up.
-    let brk = wordcraft_doc::para::PAGE_BREAK.to_string();
+    let brk = turaword_doc::para::PAGE_BREAK.to_string();
     let p = para_boxes(&laid(&["One", "Two", "Three", &brk, "Four"], PageVAlign::Justify));
     assert_eq!(p.iter().map(|e| e.0).collect::<Vec<_>>(), vec![0, 0, 0, 0, 1], "{p:?}");
     assert!((p[0].2 - body_top).abs() < 0.5, "{p:?}");
@@ -15839,11 +15829,11 @@ fn section_vertical_alignment_top_center_justify_bottom() {
 #[test]
 fn a_sections_last_page_keeps_its_own_vertical_alignment() {
     crate::test_fonts();
-    use wordcraft_doc::section::{PageVAlign, SectionProps};
+    use turaword_doc::section::{PageVAlign, SectionProps};
     let para = |text: &str| {
-        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        let mut p = turaword_doc::Paragraph::with_text(text, Default::default());
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let laid = |first: PageVAlign, second: PageVAlign| {
         let mut d = Document::new();
@@ -15872,12 +15862,12 @@ fn justified_page_keeps_the_last_paragraphs_space_after() {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let mut p = wordcraft_doc::Paragraph::with_text(t, Default::default());
+            let mut p = turaword_doc::Paragraph::with_text(t, Default::default());
             p.props = ParaProps { space_before: Some(0.0), space_after: Some(if i == 2 { 72.0 } else { 0.0 }), ..Default::default() };
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         })
         .collect();
-    d.last_section.valign = wordcraft_doc::section::PageVAlign::Justify;
+    d.last_section.valign = turaword_doc::section::PageVAlign::Justify;
     let l = lay(&d);
     let body = l.pages[0].body;
     let b = para_boxes(&l);
@@ -15891,11 +15881,11 @@ fn justified_page_keeps_the_last_paragraphs_space_after() {
 fn justified_multi_column_pages_stay_at_the_top() {
     crate::test_fonts();
     let laid = |va| {
-        let mut d = two_column_section(wordcraft_doc::section::SectionStart::NextPage, Vec::new());
+        let mut d = two_column_section(turaword_doc::section::SectionStart::NextPage, Vec::new());
         d.para_mut(StoryRef::Body, &Path::top(9)).unwrap().section.as_mut().unwrap().valign = va;
         para_boxes(&lay(&d))
     };
-    use wordcraft_doc::section::PageVAlign;
+    use turaword_doc::section::PageVAlign;
     assert_eq!(laid(PageVAlign::Justify), laid(PageVAlign::Top));
     // The document's last section in two columns.
     let last = |va| {
@@ -15934,11 +15924,11 @@ fn a_paragraph_left_out_whole_takes_no_room() {
 /// text stays under the shading.
 #[test]
 fn a_floating_object_is_drawn_over_the_shading_of_the_paragraphs_below_it() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     crate::test_fonts();
     for (wrap, over) in [(Wrap::Square, true), (Wrap::InFrontOfText, true), (Wrap::BehindText, false)] {
         let mut d = Document::from_text("Anchor\n\n\n\n\n\nAfter");
-        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(6, 0), &|p| p.shading = Some(wordcraft_doc::Rgb(0xFF, 0xFF, 0xFF))).unwrap();
+        d.format_paragraphs(&Pos::body(0, 0), &Pos::body(6, 0), &|p| p.shading = Some(turaword_doc::Rgb(0xFF, 0xFF, 0xFF))).unwrap();
         let f = Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 100.0, y: 4.0, ..Default::default() };
         d.insert_object(&Pos::body(0, 0), rect_shape(144.0, 100.0, f), &Default::default()).unwrap();
         let l = lay(&d);
@@ -15966,7 +15956,7 @@ fn a_paragraph_left_out_whole_draws_no_borders_or_shading() {
     let line = Some(Border::single(1.0));
     d.format_paragraphs(&Pos::body(1, 0), &Pos::body(1, 0), &|p| {
         p.borders = Some(Borders { top: line, left: line, bottom: line, right: line, ..Borders::default() });
-        p.shading = Some(wordcraft_doc::Rgb(0xEE, 0xEE, 0xEE));
+        p.shading = Some(turaword_doc::Rgb(0xEE, 0xEE, 0xEE));
     })
     .unwrap();
     d.format_range(&Pos::body(1, 0), &Pos::body(2, 0), &|c| c.del = Some(0)).unwrap();
@@ -15985,9 +15975,9 @@ fn row_borders_stay_on_row() {
     let mut t = Table::new(2, 2, 200.0);
     t.props.style = None;
     t.rows[0].props.exceptions =
-        Some(Box::new(wordcraft_doc::props::TableProps { borders: Some(Borders::all(Border::single(1.0))), ..Default::default() }));
+        Some(Box::new(turaword_doc::props::TableProps { borders: Some(Borders::all(Border::single(1.0))), ..Default::default() }));
     t.rows[0].cells[0].props.borders = Some(Borders { top: Some(Border::single(2.0)), ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let rules = rules_on_page0(&lay(&d));
     assert_eq!(rules.len(), 8);
     assert_eq!(rules.iter().filter(|w| **w == 2.0).count(), 1);
@@ -16004,7 +15994,7 @@ fn triple_table_borders_draw_triple_lines() {
     let double = Border { style: BorderStyle::Double, width: 0.5, color: None, space: 0.0 };
     t.props.borders =
         Some(Borders { top: Some(triple), bottom: Some(double), left: Some(triple), right: Some(Border::single(0.5)), ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
     let mut strokes: Vec<_> = items.iter().filter_map(|i| if let display::Draw::Line { stroke, .. } = i { Some(*stroke) } else { None }).collect();
@@ -16017,12 +16007,12 @@ fn row_nil_overrides_style() {
     crate::test_fonts();
     let mut d = Document::from_text("before\nafter");
     let mut t = Table::new(1, 1, 200.0);
-    t.rows[0].props.exceptions = Some(Box::new(wordcraft_doc::props::TableProps {
+    t.rows[0].props.exceptions = Some(Box::new(turaword_doc::props::TableProps {
         borders: Some(Borders::all(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 })),
         ..Default::default()
     }));
     t.rows[0].cells[0].props.borders = Some(Borders { right: Some(Border::single(2.0)), ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     assert_eq!(rules_on_page0(&lay(&d)), vec![2.0]);
 }
 
@@ -16030,7 +16020,7 @@ fn row_nil_overrides_style() {
 #[test]
 fn split_cell_reuses_top_inset() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, LineSpacing};
+    use turaword_doc::props::{HeightRule, LineSpacing};
     for (width, margin) in [(0.0, 0.0), (0.5, 0.0), (2.0, 0.0), (0.0, 6.0), (0.5, 6.0), (2.0, 6.0)] {
         for spacing in [LineSpacing::Exactly(10.0), LineSpacing::AtLeast(10.0)] {
             let mut d = Document::new();
@@ -16045,13 +16035,13 @@ fn split_cell_reuses_top_inset() {
             t.rows[0].props.height_rule = HeightRule::AtLeast;
             let mut p = Paragraph::with_text(
                 &["Line"; 35].join("\n"),
-                wordcraft_doc::CharProps { font: Some("Arial".into()), size: Some(9.0), ..Default::default() },
+                turaword_doc::CharProps { font: Some("Arial".into()), size: Some(9.0), ..Default::default() },
             );
             p.props.line_spacing = Some(spacing);
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
             p.props.widow_control = Some(false);
-            t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+            t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
             d.body = vec![std::sync::Arc::new(Block::Table(t))];
             let l = lay(&d);
             assert_eq!(l.pages.len(), 2);
@@ -16083,7 +16073,7 @@ fn split_cell_reuses_top_inset() {
 fn split_cell_moves_image_frame() {
     crate::test_fonts();
     use crate::table::{CellPart, RowLayout, split_row};
-    use wordcraft_doc::para::Wrap;
+    use turaword_doc::para::Wrap;
     for top in [0.0, 0.5, 6.5, 8.0] {
         let rect = Rect::new(7.0, 150.0, 20.0, 20.0);
         let image = Placed::Image {
@@ -16104,7 +16094,7 @@ fn split_cell_moves_image_frame() {
             off: 0,
             text_box: None,
             wrap: Wrap::Square,
-            origin: wordcraft_geom::Point::new(3.0, 145.0),
+            origin: turaword_geom::Point::new(3.0, 145.0),
             group_boxes: Vec::new(),
         };
         let mut kept = image.clone();
@@ -16142,7 +16132,7 @@ fn split_cell_moves_image_frame() {
 }
 
 fn row_keep_doc() -> Document {
-    use wordcraft_doc::props::{HeightRule, LineSpacing};
+    use turaword_doc::props::{HeightRule, LineSpacing};
     let plain = ParaProps {
         space_before: Some(0.0),
         space_after: Some(0.0),
@@ -16153,7 +16143,7 @@ fn row_keep_doc() -> Document {
     let para = |text: &str, props: ParaProps| {
         let mut p = Paragraph::with_text(text, Default::default());
         p.props = props;
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let mut d = Document::new();
     d.last_section.page_w = 400.0;
@@ -16162,7 +16152,7 @@ fn row_keep_doc() -> Document {
     d.last_section.margin_bottom = 36.0;
     d.last_section.margin_left = 36.0;
     d.last_section.margin_right = 36.0;
-    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(turaword_doc::Style {
         id: "KeptRow".into(),
         name: "Kept row".into(),
         para: ParaProps { keep_next: Some(true), keep_lines: Some(true), ..Default::default() },
@@ -16184,8 +16174,8 @@ fn row_keep_doc() -> Document {
 /// The tops of the lines of each cell of a two-cell row split across pages, by page: the
 /// first cell aligned with `valign` and `left` lines long, the second 30 lines long, every line a
 /// paragraph with `after` points after it.
-fn split_valign_lines(valign: wordcraft_doc::props::VAlign, left: usize, after: f32) -> Vec<[Vec<f32>; 2]> {
-    use wordcraft_doc::props::LineSpacing;
+fn split_valign_lines(valign: turaword_doc::props::VAlign, left: usize, after: f32) -> Vec<[Vec<f32>; 2]> {
+    use turaword_doc::props::LineSpacing;
     let plain = ParaProps {
         space_before: Some(0.0),
         space_after: Some(after),
@@ -16196,7 +16186,7 @@ fn split_valign_lines(valign: wordcraft_doc::props::VAlign, left: usize, after: 
     let para = |text: &str, props: ParaProps| {
         let mut p = Paragraph::with_text(text, Default::default());
         p.props = props;
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let mut d = Document::new();
     d.last_section.page_w = 400.0;
@@ -16232,7 +16222,7 @@ fn split_valign_lines(valign: wordcraft_doc::props::VAlign, left: usize, after: 
 
 #[test]
 fn a_middle_or_bottom_cell_of_a_split_row_lines_up_on_the_first_page() {
-    use wordcraft_doc::props::VAlign;
+    use turaword_doc::props::VAlign;
     // Measured in Word: a centred or bottom cell whose text fits in the part of the row left on
     // the page is aligned within that part (as tall as the other cells' text there), not left
     // for the top of the next page.
@@ -16266,13 +16256,13 @@ fn a_middle_or_bottom_cell_of_a_split_row_lines_up_on_the_first_page() {
 
 /// The line tops on the first page of a row split across pages, by cell: a label aligned with
 /// `valign`, 30 lines that split, and a 160 pt spacer above `note`.
-fn split_row_beside_a_note(valign: wordcraft_doc::props::VAlign, note: &ParaProps) -> [Vec<f32>; 3] {
-    use wordcraft_doc::props::LineSpacing;
+fn split_row_beside_a_note(valign: turaword_doc::props::VAlign, note: &ParaProps) -> [Vec<f32>; 3] {
+    use turaword_doc::props::LineSpacing;
     let plain = split_note_plain();
     let para = |text: &str, props: ParaProps| {
         let mut p = Paragraph::with_text(text, Default::default());
         p.props = props;
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     let mut d = Document::new();
     (d.last_section.page_w, d.last_section.page_h) = (400.0, 360.0);
@@ -16309,7 +16299,7 @@ fn split_note_plain() -> ParaProps {
     ParaProps {
         space_before: Some(0.0),
         space_after: Some(0.0),
-        line_spacing: Some(wordcraft_doc::props::LineSpacing::Exactly(12.0)),
+        line_spacing: Some(turaword_doc::props::LineSpacing::Exactly(12.0)),
         widow_control: Some(false),
         ..Default::default()
     }
@@ -16317,7 +16307,7 @@ fn split_note_plain() -> ParaProps {
 
 #[test]
 fn a_bottom_cell_of_a_split_row_ignores_a_dropped_space_after_beside_it() {
-    use wordcraft_doc::props::VAlign;
+    use turaword_doc::props::VAlign;
     // The note's space after (contextual 300 pt, or automatic) drops at the cell's end and would
     // otherwise reach below the split lines: a bottom label lines up with those, a middle one is
     // centred between their top and bottom.
@@ -16336,7 +16326,7 @@ fn a_bottom_cell_of_a_split_row_ignores_a_dropped_space_after_beside_it() {
 
 #[test]
 fn a_bottom_cell_of_a_split_row_lines_up_with_a_kept_space_after_beside_it() {
-    use wordcraft_doc::props::VAlign;
+    use turaword_doc::props::VAlign;
     // A note that keeps its 14 pt after (no contextual spacing) still ends there: the bottom
     // label's line ends 14 pt below the note's.
     let note = ParaProps { space_after: Some(14.0), ..split_note_plain() };
@@ -16363,7 +16353,7 @@ fn row_keep_pages(d: &Document) -> Vec<usize> {
 #[test]
 fn kept_row_moves_with_next() {
     crate::test_fonts();
-    for rule in [wordcraft_doc::props::HeightRule::AtLeast, wordcraft_doc::props::HeightRule::Exact] {
+    for rule in [turaword_doc::props::HeightRule::AtLeast, turaword_doc::props::HeightRule::Exact] {
         let mut d = row_keep_doc();
         d.table_mut(StoryRef::Body, &Path::top(1)).unwrap().rows[1].props.height_rule = rule;
         d.para_mut(StoryRef::Body, &Path(vec![1, 0, 0, 0])).unwrap().props.keep_next = Some(false);
@@ -16390,14 +16380,14 @@ fn kept_row_allows_next_split() {
 fn kept_rows_move_as_chain() {
     crate::test_fonts();
     let mut d = row_keep_doc();
-    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(170.0));
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(170.0));
     let t = d.table_mut(StoryRef::Body, &Path::top(1)).unwrap();
     let mut middle = t.rows[0].clone();
     middle.props.height = Some(80.0);
-    middle.props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+    middle.props.height_rule = turaword_doc::props::HeightRule::AtLeast;
     let mut p = Paragraph::with_text("Middle", Default::default());
     p.props = middle.cells[0].blocks[0].as_para().unwrap().props.clone();
-    middle.cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+    middle.cells[0].blocks = vec![turaword_doc::para_block(p)];
     t.rows.insert(1, middle);
     assert_eq!(row_keep_pages(&d), [1, 1, 1]);
     d.para_mut(StoryRef::Body, &Path(vec![1, 0, 0, 0])).unwrap().props.keep_next = Some(false);
@@ -16420,7 +16410,7 @@ fn kept_row_can_split_itself() {
     let mut d = row_keep_doc();
     let t = d.table_mut(StoryRef::Body, &Path::top(1)).unwrap();
     t.rows[0].props.height = None;
-    t.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::Auto;
+    t.rows[0].props.height_rule = turaword_doc::props::HeightRule::Auto;
     t.rows[1].props.height = Some(20.0);
     let p = d.para_mut(StoryRef::Body, &Path(vec![1, 0, 0, 0])).unwrap();
     let mut props = p.props.clone();
@@ -16443,7 +16433,7 @@ fn first_cell_controls_keep() {
                 let mut p = Paragraph::with_text("Cell", Default::default());
                 p.props = cell.blocks[0].as_para().unwrap().props.clone();
                 p.props.keep_next = Some(ri == 0 && if ci == 0 { first } else { last });
-                cell.blocks = vec![wordcraft_doc::para_block(p)];
+                cell.blocks = vec![turaword_doc::para_block(p)];
             }
         }
         assert_eq!(row_keep_pages(&d), pages, "first={first}, last={last}");
@@ -16457,7 +16447,7 @@ fn first_para_controls_row_keep() {
     let mut p = Paragraph::with_text("Last paragraph", Default::default());
     p.props = d.para(StoryRef::Body, &Path(vec![1, 0, 0, 0])).unwrap().props.clone();
     p.props.keep_next = Some(false);
-    d.table_mut(StoryRef::Body, &Path::top(1)).unwrap().rows[0].cells[0].blocks.push(wordcraft_doc::para_block(p));
+    d.table_mut(StoryRef::Body, &Path::top(1)).unwrap().rows[0].cells[0].blocks.push(turaword_doc::para_block(p));
     assert_eq!(row_keep_pages(&d), [1, 1], "Word honors the first paragraph even when the last opts out");
     d.para_mut(StoryRef::Body, &Path(vec![1, 0, 0, 0])).unwrap().props.keep_next = Some(false);
     d.para_mut(StoryRef::Body, &Path(vec![1, 0, 0, 1])).unwrap().props.keep_next = Some(true);
@@ -16474,7 +16464,7 @@ fn nested_keep_leaves_outer_row() {
     nested.rows[0].cells[0].blocks = vec![t.rows[0].cells[0].blocks[0].clone()];
     let mut p = Paragraph::with_text("Outer tail", Default::default());
     p.props.keep_next = Some(false);
-    t.rows[0].cells[0].blocks = vec![Arc::new(Block::Table(nested)), wordcraft_doc::para_block(p)];
+    t.rows[0].cells[0].blocks = vec![Arc::new(Block::Table(nested)), turaword_doc::para_block(p)];
     assert_eq!(row_keep_pages(&d), [0, 1]);
 }
 
@@ -16486,7 +16476,7 @@ fn kept_prefix_stays_together() {
     t.rows[1].props.height = Some(400.0);
     let mut middle = t.rows[0].clone();
     middle.props.height = Some(80.0);
-    middle.props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+    middle.props.height_rule = turaword_doc::props::HeightRule::AtLeast;
     t.rows.insert(1, middle);
     assert_eq!(row_keep_pages(&d), [1, 1, 2], "an oversized follower cannot separate an already placed kept prefix");
 }
@@ -16496,8 +16486,8 @@ fn kept_prefix_stays_together() {
 #[test]
 fn cell_frame_centres_empty() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::{HeightRule, VAlign};
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::{HeightRule, VAlign};
     let mut d = Document::new();
     let mut t = Table::new(1, 2, 468.0);
     t.rows[0].props.height = Some(182.5);
@@ -16505,7 +16495,7 @@ fn cell_frame_centres_empty() {
     for (ci, cell) in t.rows[0].cells.iter_mut().enumerate() {
         cell.props.valign = Some(VAlign::Center);
         cell.props.margins = Some([0.0; 4]);
-        let mut p = wordcraft_doc::Paragraph::with_text("", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("", Default::default());
         p.props.space_before = Some(0.0);
         p.props.space_after = Some(0.0);
         let float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y: -12.75, ..Default::default() };
@@ -16513,9 +16503,9 @@ fn cell_frame_centres_empty() {
         if ci == 0 {
             p.insert_object(p.text.len(), picture(207.0, 155.25, Default::default()), &Default::default()).unwrap();
         }
-        cell.blocks = vec![wordcraft_doc::para_block(p)];
+        cell.blocks = vec![turaword_doc::para_block(p)];
     }
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let frames: Vec<_> = l.pages[0]
         .items
@@ -16563,10 +16553,10 @@ fn partial_margins_inherit() {
         cell.props.margins = None;
         cell.props.partial_margins = Some([None, Some(0.0), None, None]);
         let mut para = Paragraph::with_text("Point", Default::default());
-        para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(11.0));
+        para.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(11.0));
         para.props.space_before = Some(0.0);
         para.props.space_after = Some(0.0);
-        cell.blocks = vec![wordcraft_doc::para_block(para)];
+        cell.blocks = vec![turaword_doc::para_block(para)];
         let mut doc = Document::new();
         doc.body = vec![std::sync::Arc::new(Block::Table(table))];
         let layout = lay(&doc);
@@ -16587,14 +16577,14 @@ fn partial_margins_inherit() {
 #[test]
 fn exact_math_keeps_run_baseline() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     for display in [false, true] {
         for spacing in [LineSpacing::Exactly(12.0), LineSpacing::AtLeast(12.0), LineSpacing::Multiple(1.0)] {
             let mut baseline = Vec::new();
             let mut following = Vec::new();
             for equation in [None, Some("a/(b/c)")] {
-                let chr = wordcraft_doc::CharProps { font: Some(wordcraft_doc::styles::BODY_FONT.into()), size: Some(12.0), ..Default::default() };
-                let mut p = wordcraft_doc::Paragraph::new();
+                let chr = turaword_doc::CharProps { font: Some(turaword_doc::styles::BODY_FONT.into()), size: Some(12.0), ..Default::default() };
+                let mut p = turaword_doc::Paragraph::new();
                 p.props.line_spacing = Some(spacing);
                 match equation {
                     None => {
@@ -16606,14 +16596,14 @@ fn exact_math_keeps_run_baseline() {
                             InlineObject::Equation {
                                 linear: text.into(),
                                 display,
-                                math: wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear(text), ..Default::default() },
+                                math: turaword_doc::math::Math { nodes: turaword_doc::math::parse_linear(text), ..Default::default() },
                             },
                             &chr,
                         )
                         .unwrap(),
                 }
                 let mut d = Document::from_text("After");
-                d.body.insert(0, wordcraft_doc::para_block(p));
+                d.body.insert(0, turaword_doc::para_block(p));
                 let l = lay(&d);
                 let (y, para) = l.pages[0]
                     .items
@@ -16640,17 +16630,17 @@ fn exact_math_keeps_run_baseline() {
 #[test]
 fn float_font_keeps_line_height() {
     crate::test_fonts();
-    use wordcraft_doc::CharProps;
-    use wordcraft_doc::para::{Float, Wrap};
+    use turaword_doc::CharProps;
+    use turaword_doc::para::{Float, Wrap};
 
     let pitch = |wrap, size| {
         let small = CharProps { size: Some(9.0), ..Default::default() };
-        let mut p = wordcraft_doc::Paragraph::with_text("Anchor", small.clone());
+        let mut p = turaword_doc::Paragraph::with_text("Anchor", small.clone());
         p.mark = small;
         p.props.space_after = Some(0.0);
         p.insert_object(0, picture(1.0, 1.0, Float { wrap, ..Default::default() }), &CharProps { size: Some(size), ..Default::default() }).unwrap();
         let mut d = Document::from_text("After");
-        d.body.insert(0, wordcraft_doc::para_block(p));
+        d.body.insert(0, turaword_doc::para_block(p));
         let l = lay(&d);
         l.caret(&Pos::body(1, 0)).unwrap().top - l.caret(&Pos::body(0, 0)).unwrap().top
     };
@@ -16667,8 +16657,8 @@ fn ink_member_of_a_group_draws_its_fallback_picture() {
     crate::test_fonts();
     use crate::display::Draw;
     use std::sync::Arc;
-    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind};
-    use wordcraft_doc::para::{Float, GroupChild};
+    use turaword_doc::graphic::{Graphic, GraphicItem, GraphicKind};
+    use turaword_doc::para::{Float, GroupChild};
     let items = vec![GraphicItem::Image { rect: [0.0, 0.0, 60.0, 30.0], media: "preview".into() }];
     let ink = InlineObject::Graphic {
         w: 60.0,
@@ -16752,7 +16742,7 @@ fn the_word_being_typed_has_no_spelling_squiggle() {
 }
 
 fn cell_break_doc(text: &str) -> Document {
-    use wordcraft_doc::props::{HeightRule, LineSpacing, VAlign};
+    use turaword_doc::props::{HeightRule, LineSpacing, VAlign};
     let mut d = Document::new();
     d.last_section.page_w = 344.0;
     d.last_section.margin_left = 72.0;
@@ -16761,14 +16751,14 @@ fn cell_break_doc(text: &str) -> Document {
     p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
     p.props.space_before = Some(3.0);
     p.props.space_after = Some(3.0);
-    let prefix = text.bytes().take_while(|&c| c == wordcraft_doc::para::PAGE_BREAK as u8 || c == b'\n').count();
+    let prefix = text.bytes().take_while(|&c| c == turaword_doc::para::PAGE_BREAK as u8 || c == b'\n').count();
     p.format(0, prefix, &|props| props.size = Some(3.0)).unwrap();
     let mut t = Table::new(1, 1, 200.0);
     t.props.cell_margins = Some([0.0; 4]);
     t.rows[0].props.height = Some(20.0);
     t.rows[0].props.height_rule = HeightRule::AtLeast;
     t.rows[0].cells[0].props.valign = Some(VAlign::Center);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
     d.body = vec![Arc::new(Block::Table(t))];
     d
 }
@@ -16955,16 +16945,16 @@ fn tiny_grid_scales_to_width() {
 }
 
 fn absolute_footer(text: &str, height: f32) -> Document {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
-    let para = |text| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()));
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
+    let para = |text| turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()));
     let mut table = Table::new(1, 1, 468.0);
     table.props.float = Some(TableFloat { y: 650.0, h_rel: Anchor::Page, v_rel: Anchor::Page, ..Default::default() });
     table.rows[0].props.height = Some(height);
-    table.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::AtLeast;
+    table.rows[0].props.height_rule = turaword_doc::props::HeightRule::AtLeast;
     table.rows[0].cells[0].blocks = vec![para(text)];
     let mut doc = Document::from_text("Body");
-    let id = doc.add_part(wordcraft_doc::PartKind::Footer, vec![para("Footer label"), Arc::new(Block::Table(table)), para("")]);
+    let id = doc.add_part(turaword_doc::PartKind::Footer, vec![para("Footer label"), Arc::new(Block::Table(table)), para("")]);
     doc.last_section.footers.default = Some(id);
     doc
 }
@@ -17009,7 +16999,7 @@ fn footer_absolute_height() {
 #[test]
 fn footer_float_wraps_body() {
     crate::test_fonts();
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     const FLOAT_TOP: f32 = 100.0;
     const FLOAT_RIGHT: f32 = 468.0;
     for text in ["", "Decoration"] {
@@ -17022,14 +17012,14 @@ fn footer_float_wraps_body() {
             doc.body = (0..17)
                 .map(|i| {
                     let mut p =
-                        wordcraft_doc::Paragraph::with_text(&format!("Body row {i:02}: original footer wrapping control."), Default::default());
+                        turaword_doc::Paragraph::with_text(&format!("Body row {i:02}: original footer wrapping control."), Default::default());
                     p.props = ParaProps {
                         space_before: Some(0.0),
                         space_after: Some(0.0),
                         line_spacing: Some(LineSpacing::Exactly(24.0)),
                         ..Default::default()
                     };
-                    wordcraft_doc::para_block(p)
+                    turaword_doc::para_block(p)
                 })
                 .collect();
             let layout = lay(&doc);
@@ -17053,8 +17043,8 @@ fn footer_float_wraps_body() {
 #[test]
 fn footer_table_wrap_bounds() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::{HeightRule, LineSpacing, TableFloat};
     const FLOAT_TOP: f32 = 100.0;
     const ROW_HEIGHT: f32 = 40.0;
     const TABLE_WIDTH: f32 = 468.0;
@@ -17072,7 +17062,7 @@ fn footer_table_wrap_bounds() {
     }
     table.rows[1].cells.truncate(1);
     table.rows[1].props.grid_after = 1;
-    let id = doc.add_part(wordcraft_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
+    let id = doc.add_part(turaword_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
     doc.last_section.footers.default = Some(id);
     let layout = lay(&doc);
     let lines = line_boxes(&layout, 0, 1, doc.last_section.margin_left);
@@ -17084,8 +17074,8 @@ fn footer_table_wrap_bounds() {
 #[test]
 fn header_table_collision() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::{HeightRule, TableFloat};
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::{HeightRule, TableFloat};
 
     for (overlap, expected) in [(false, 140.0), (true, 100.0)] {
         let mut doc = Document::new();
@@ -17098,7 +17088,7 @@ fn header_table_collision() {
             t.rows[0].props.height_rule = HeightRule::Exact;
             t
         };
-        let id = doc.add_part(wordcraft_doc::PartKind::Header, vec![Arc::new(Block::Table(table(60.0, 80.0)))]);
+        let id = doc.add_part(turaword_doc::PartKind::Header, vec![Arc::new(Block::Table(table(60.0, 80.0)))]);
         doc.last_section.headers.default = Some(id);
         doc.body = vec![Arc::new(Block::Table(table(100.0, 48.0)))];
         let laid = lay(&doc);
@@ -17128,7 +17118,7 @@ enum KeepAfter {
 }
 
 fn band_row_table(top: Option<Border>) -> Table {
-    use wordcraft_doc::props::{HeightRule, LineSpacing};
+    use turaword_doc::props::{HeightRule, LineSpacing};
     let line = Border { style: BorderStyle::Single, width: SHARED_BAND, color: None, space: 0.0 };
     let mut table = Table::new(4, 1, 200.0);
     table.props.style = None;
@@ -17142,7 +17132,7 @@ fn band_row_table(top: Option<Border>) -> Table {
         let mut para = Paragraph::with_text("Original cell", Default::default());
         para.props =
             ParaProps { space_before: Some(0.0), space_after: Some(0.0), line_spacing: Some(LineSpacing::Exactly(10.0)), ..Default::default() };
-        row.cells[0].blocks = vec![wordcraft_doc::para_block(para)];
+        row.cells[0].blocks = vec![turaword_doc::para_block(para)];
     }
     table
 }
@@ -17172,7 +17162,7 @@ fn shared_band_row_minimum() {
 #[test]
 fn shared_band_carries_heading() {
     crate::test_fonts();
-    use wordcraft_doc::props::{HeightRule, LineSpacing};
+    use turaword_doc::props::{HeightRule, LineSpacing};
     for (page_height, heading_page) in [(150.0, 1), (156.0, 0)] {
         let mut doc = Document::new();
         doc.last_section.page_h = page_height;
@@ -17187,7 +17177,7 @@ fn shared_band_carries_heading() {
                 keep_next: Some(matches!(keep, KeepAfter::Next)),
                 ..Default::default()
             };
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         };
         let mut next = Table::new(1, 1, 200.0);
         next.props.style = None;
@@ -17214,7 +17204,7 @@ fn shared_band_exact_rows() {
     crate::test_fonts();
     let mut table = band_row_table(None);
     for row in &mut table.rows {
-        row.props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+        row.props.height_rule = turaword_doc::props::HeightRule::Exact;
     }
     let mut doc = Document::new();
     doc.body = vec![std::sync::Arc::new(Block::Table(table))];
@@ -17255,7 +17245,7 @@ fn shared_band_borderless() {
 #[test]
 fn shared_band_merge_boundary() {
     crate::test_fonts();
-    use wordcraft_doc::props::VMerge;
+    use turaword_doc::props::VMerge;
     let mut table = band_row_table(None);
     table.rows[0].cells[0].props.vmerge = VMerge::Restart;
     table.rows[1].cells[0].props.vmerge = VMerge::Continue;
@@ -17311,13 +17301,13 @@ fn shared_band_grid_spans() {
 fn caret_height_ignores_line_spacing() {
     crate::test_fonts();
     // #2920: extra line spacing is leading below the text; the caret stays the height of the font.
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let caret_height = |spacing: Option<LineSpacing>| {
         let mut d = Document::new();
-        let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
-        let mut p = wordcraft_doc::Paragraph::with_text("Alpha probe", chr);
+        let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+        let mut p = turaword_doc::Paragraph::with_text("Alpha probe", chr);
         p.props = ParaProps { line_spacing: spacing, ..Default::default() };
-        d.body = vec![wordcraft_doc::para_block(p)];
+        d.body = vec![turaword_doc::para_block(p)];
         lay(&d).caret(&Pos::body(0, 3)).unwrap().height
     };
     let single = caret_height(Some(LineSpacing::Multiple(1.0)));
@@ -17329,8 +17319,8 @@ fn caret_height_ignores_line_spacing() {
 
 #[test]
 fn bottom_border_reserves_gap() {
-    use wordcraft_doc::props::{BorderStyle, Borders};
-    for part in [None, Some(wordcraft_doc::PartKind::Header), Some(wordcraft_doc::PartKind::Footer)] {
+    use turaword_doc::props::{BorderStyle, Borders};
+    for part in [None, Some(turaword_doc::PartKind::Header), Some(turaword_doc::PartKind::Footer)] {
         let mut positions = Vec::new();
         for style in [BorderStyle::None, BorderStyle::Single] {
             let mut d = Document::from_text("First\nNext");
@@ -17338,15 +17328,15 @@ fn bottom_border_reserves_gap() {
                 Some(Borders { bottom: Some(Border { style, width: 0.5, space: 2.0, color: None }), ..Default::default() });
             if let Some(kind) = part {
                 let id = d.add_part(kind, d.body.clone());
-                d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Body", Default::default()))];
+                d.body = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Body", Default::default()))];
                 match kind {
-                    wordcraft_doc::PartKind::Header => d.last_section.headers.default = Some(id),
+                    turaword_doc::PartKind::Header => d.last_section.headers.default = Some(id),
                     _ => d.last_section.footers.default = Some(id),
                 }
             }
             let l = lay(&d);
             let items = match part {
-                Some(wordcraft_doc::PartKind::Header) => &l.pages[0].header,
+                Some(turaword_doc::PartKind::Header) => &l.pages[0].header,
                 Some(_) => &l.pages[0].footer,
                 None => &l.pages[0].items,
             };
@@ -17367,7 +17357,7 @@ fn bottom_border_reserves_gap() {
 
 #[test]
 fn bottom_border_keeps_chain() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     const LINE_HEIGHT: f32 = 12.0;
     for bordered in [1, 2] {
         for style in [BorderStyle::None, BorderStyle::Single] {
@@ -17397,15 +17387,15 @@ fn bottom_border_keeps_chain() {
 
 #[test]
 fn border_break_keeps_preflight() {
-    use wordcraft_doc::para::PAGE_BREAK;
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::PAGE_BREAK;
+    use turaword_doc::props::LineSpacing;
     const BODY_HEIGHT: f32 = 160.0;
     const MARGIN: f32 = 20.0;
     const LINE_HEIGHT: f32 = 10.0;
     const BORDER_GAP: f32 = 20.0;
 
     let make_para = |text: &str| {
-        let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
+        let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
         let mut p = Paragraph::with_text(text, chr);
         p.props.space_before = Some(0.0);
         p.props.space_after = Some(0.0);
@@ -17419,7 +17409,7 @@ fn border_break_keeps_preflight() {
     let fitting = format!("One{PAGE_BREAK}");
     let tall = format!("One\nTwo{PAGE_BREAK}");
     let mut measured = Document::new();
-    measured.body = vec![wordcraft_doc::para_block(make_para(&fitting))];
+    measured.body = vec![turaword_doc::para_block(make_para(&fitting))];
     let l = lay(&measured);
     let room = l.pages[0]
         .items
@@ -17443,7 +17433,7 @@ fn border_break_keeps_preflight() {
         after.props.space_before = Some(0.0);
         after.props.space_after = Some(0.0);
         after.props.line_spacing = Some(LineSpacing::Exactly(LINE_HEIGHT));
-        d.body = vec![wordcraft_doc::para_block(filler), wordcraft_doc::para_block(make_para(text)), wordcraft_doc::para_block(after)];
+        d.body = vec![turaword_doc::para_block(filler), turaword_doc::para_block(make_para(text)), turaword_doc::para_block(after)];
         let l = lay(&d);
         assert_eq!(l.caret(&Pos::body(1, 0)).unwrap().page, expected, "{text:?}: omit only the terminal break border extent");
         let pieces: Vec<_> = l
@@ -17475,19 +17465,19 @@ fn banner_layout(width: SpanWidth) -> DocLayout {
     t.rows[0].cells.truncate(1);
     t.rows[0].cells[0].props.span = 4;
     t.rows[0].cells[0].props.width = t.props.width;
-    let mut banner = wordcraft_doc::Paragraph::new();
+    let mut banner = turaword_doc::Paragraph::new();
     if !matches!(width, SpanWidth::TextOnly) {
         banner.insert_object(0, picture(300.0, 30.0, Default::default()), &Default::default()).unwrap();
     }
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(banner)];
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(banner)];
     for (i, cell) in t.rows[1].cells.iter_mut().enumerate() {
         cell.props.width = match width {
             SpanWidth::Preferred => Some(widths[i]),
             SpanWidth::Automatic | SpanWidth::TextOnly => None,
         };
-        cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("A", Default::default()))];
+        cell.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("A", Default::default()))];
     }
-    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
     lay(&d)
 }
 
@@ -17541,7 +17531,7 @@ fn nested_spans_use_grid_weights() {
                 row.cells[0].props.width = None;
                 let mut p = Paragraph::new();
                 p.insert_object(0, picture(IMAGE_WIDTH, 10.0, Default::default()), &Default::default()).unwrap();
-                row.cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+                row.cells[0].blocks = vec![turaword_doc::para_block(p)];
             }
             let mut outer = Table::new(1, 1, OUTER_WIDTH);
             outer.props.style = None;
@@ -17569,7 +17559,7 @@ fn nested_spans_use_grid_weights() {
 /// too, as in Word, not just its own paragraph's.
 #[test]
 fn a_float_placed_above_its_anchor_wraps_the_paragraphs_before_it() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let text = "Earlier text flows beside the picture placed above its anchor. ".repeat(3);
     for (v_rel, y) in [(Anchor::Page, 72.0), (Anchor::Paragraph, -200.0)] {
         let mut d = Document::from_text(&format!("{text}\n{text}\n{text}\n\nThe anchor paragraph."));
@@ -17616,7 +17606,7 @@ fn text_under_shapes(l: &DocLayout) -> (Option<String>, usize) {
 /// A square-wrapped 150 x 260 picture fixed on the page at `y`, anchored in the last paragraph
 /// (at `anchor`) after paragraphs of `text`.
 fn picture_above_anchor(text: &str, anchor: usize, y: f32) -> Document {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut d = Document::from_text(&format!("{}The anchor paragraph.", format!("{text}\n").repeat(anchor)));
     let f = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Page, x: 0.0, y, dist: 9.0, ..Default::default() };
     d.insert_object(&Pos::body(anchor, 0), rect_shape(150.0, 260.0, f), &Default::default()).unwrap();
@@ -17678,9 +17668,9 @@ fn last_rewrap_pass_keeps_early_floats_clear_of_text() {
 /// ending in a column break first when `skip_first_column`, then an anchor paragraph holding a
 /// 100 x 200 picture (wrapped `wrap`) fixed on the page at the column's top, and a column break
 /// into the other column (#2048 review).
-fn early_float_with_column_break(skip_first_column: bool, wrap: wordcraft_doc::para::Wrap) -> Document {
-    use wordcraft_doc::para::{Anchor, Float};
-    let brk = wordcraft_doc::para::COLUMN_BREAK;
+fn early_float_with_column_break(skip_first_column: bool, wrap: turaword_doc::para::Wrap) -> Document {
+    use turaword_doc::para::{Anchor, Float};
+    let brk = turaword_doc::para::COLUMN_BREAK;
     let earlier = "Earlier text in this column flows beside the picture above its anchor. ".repeat(2);
     let after = "Text after the column break is broken for the width of its own column. ".repeat(4);
     let mut paras = Vec::new();
@@ -17691,7 +17681,7 @@ fn early_float_with_column_break(skip_first_column: bool, wrap: wordcraft_doc::p
     paras.push(format!("The anchor paragraph.{brk}{after}"));
     let anchor = paras.len() - 1;
     let mut d = Document::from_text(&paras.join("\n"));
-    d.last_section.columns = wordcraft_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: vec![(260.0, 36.0), (172.0, 0.0)] };
+    d.last_section.columns = turaword_doc::section::Columns { count: 2, space: 36.0, separator: false, widths: vec![(260.0, 36.0), (172.0, 0.0)] };
     let f = Float { wrap, h_rel: Anchor::Column, v_rel: Anchor::Page, x: 0.0, y: 72.0, dist: 9.0, ..Default::default() };
     d.insert_object(&Pos::body(anchor, 0), rect_shape(100.0, 200.0, f), &Default::default()).unwrap();
     d
@@ -17716,7 +17706,7 @@ fn line_spots(l: &DocLayout, page: usize, min_x: f32) -> Vec<(i32, i32, usize)> 
 /// text on the picture's page clear of it, and wraps nothing around it where it isn't drawn.
 #[test]
 fn early_float_survives_a_column_break_into_another_width() {
-    use wordcraft_doc::para::Wrap;
+    use turaword_doc::para::Wrap;
     // (anchor in the second column, so the break goes onto the next page; where the text after the
     // break goes: page and the left of its column)
     for (skip, page, min_x) in [(false, 0, 72.0 + 260.0 + 36.0), (true, 1, 72.0)] {
@@ -17749,13 +17739,13 @@ fn early_float_survives_a_column_break_into_another_width() {
 /// without is still squeezed to the margins.
 #[test]
 fn table_with_its_own_width_is_not_squeezed_to_the_margins() {
-    let text = |s: &str| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(s, Default::default()));
+    let text = |s: &str| turaword_doc::para_block(turaword_doc::Paragraph::with_text(s, Default::default()));
     let second_column_x = |own: Option<f32>| {
         let mut t = Table::new(1, 3, 936.0);
         t.props.width = own;
         t.rows[0].cells[1].blocks = vec![text("Address")];
         let mut d = Document::from_text("After");
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let [(x, _, _)] = para_at(&l, &[0, 0, 1, 0])[..] else { panic!("second cell missing") };
         x
@@ -17772,7 +17762,7 @@ fn table_with_its_own_width_is_not_squeezed_to_the_margins() {
 /// rectangle 0.25 pt high), and a flat `line` stays flat instead of running down a point.
 #[test]
 fn anchored_objects_thinner_than_a_point_keep_their_size() {
-    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    use turaword_doc::para::{Anchor, Float, ShapeKind, Wrap};
     let float = |y: f32| Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 72.0, y, ..Default::default() };
     let mut d = Document::from_text("Rules");
     for (i, h) in [0.25f32, 0.5, 1.0, 2.0].into_iter().enumerate() {
@@ -17814,7 +17804,7 @@ fn anchored_objects_thinner_than_a_point_keep_their_size() {
 
 #[test]
 fn keep_next_counts_list_indent() {
-    use wordcraft_doc::props::{LineSpacing, NumRef};
+    use turaword_doc::props::{LineSpacing, NumRef};
     let mut doc = Document::new();
     doc.last_section.page_w = 240.0;
     doc.last_section.page_h = 200.0;
@@ -17822,7 +17812,7 @@ fn keep_next_counts_list_indent() {
     doc.last_section.margin_bottom = 20.0;
     doc.last_section.margin_left = 20.0;
     doc.last_section.margin_right = 20.0;
-    let id = Arc::make_mut(&mut doc.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let id = Arc::make_mut(&mut doc.numbering).add_list(turaword_doc::ListKind::Numbered);
     let level = &mut Arc::make_mut(&mut doc.numbering).abstracts[0].levels[0];
     level.indent = 100.0;
     level.hanging = 0.0;
@@ -17835,9 +17825,9 @@ fn keep_next_counts_list_indent() {
     };
     let para = |text: &str, props: ParaProps| {
         let mut p =
-            Paragraph::with_text(text, wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() });
+            Paragraph::with_text(text, turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() });
         p.props = props;
-        wordcraft_doc::para_block(p)
+        turaword_doc::para_block(p)
     };
     doc.body = vec![
         para("Filler", ParaProps { line_spacing: Some(LineSpacing::Exactly(136.0)), ..props.clone() }),
@@ -18080,7 +18070,7 @@ fn layout_cache_invalidates_on_changed_filename() {
         &Default::default(),
     )
     .unwrap();
-    doc.body = vec![wordcraft_doc::para_block(p)];
+    doc.body = vec![turaword_doc::para_block(p)];
 
     let shown = |l: &DocLayout| -> String {
         l.pages[0]
@@ -18112,7 +18102,7 @@ fn layout_cache_invalidates_on_changed_filepath() {
         &Default::default(),
     )
     .unwrap();
-    doc.body = vec![wordcraft_doc::para_block(p)];
+    doc.body = vec![turaword_doc::para_block(p)];
 
     let shown = |l: &DocLayout| -> String {
         l.pages[0]
@@ -18138,7 +18128,7 @@ fn layout_cache_invalidates_on_changed_filepath() {
 /// the next one's first line that fill the page to within it stay on the page.
 #[test]
 fn keep_with_next_fits_to_the_hundredth_of_a_point() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let exact =
         |h: f32| ParaProps { space_before: Some(0.0), space_after: Some(0.0), line_spacing: Some(LineSpacing::Exactly(h)), ..Default::default() };
     let mut d = Document::from_text("Filler\nKept\nNext");
@@ -18158,9 +18148,9 @@ fn ruled_table(fill: usize, rows: usize, border: f32) -> Document {
     t.props.style = None;
     t.props.borders = Some(Borders::all(Border::single(border)));
     for row in &mut t.rows {
-        row.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("row", Default::default()))];
+        row.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("row", Default::default()))];
     }
-    d.insert_block(StoryRef::Body, &Path::top(fill), wordcraft_doc::Block::Table(t)).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(fill), turaword_doc::Block::Table(t)).unwrap();
     d
 }
 
@@ -18190,8 +18180,8 @@ fn a_row_leaves_room_for_the_border_below_it() {
 /// follows its column instead of widening the table.
 #[test]
 fn horizontal_rules_take_their_line() {
-    use wordcraft_doc::connector::HorizontalRule;
-    use wordcraft_doc::props::Align;
+    use turaword_doc::connector::HorizontalRule;
+    use turaword_doc::props::Align;
     let rule = |pct: f32, align: Align| {
         let mut o = rect_shape(0.0, 1.5, Default::default());
         if let InlineObject::Shape { extra, .. } = &mut o {
@@ -18199,12 +18189,12 @@ fn horizontal_rules_take_their_line() {
         }
         o
     };
-    let drawn = |d: &Document| -> Vec<wordcraft_geom::Rect> {
+    let drawn = |d: &Document| -> Vec<turaword_geom::Rect> {
         let l = lay(d);
         display::page_display(d, &l.pages[0], &display::DisplayOptions::default())
             .iter()
             .filter_map(
-                |i| if let display::Draw::Shape { rect, kind: wordcraft_doc::para::ShapeKind::Rectangle, .. } = i { Some(*rect) } else { None },
+                |i| if let display::Draw::Shape { rect, kind: turaword_doc::para::ShapeKind::Rectangle, .. } = i { Some(*rect) } else { None },
             )
             .collect()
     };
@@ -18218,7 +18208,7 @@ fn horizontal_rules_take_their_line() {
     let mut cell = Table::new(1, 1, 200.0);
     let mut p = Paragraph::default();
     p.insert_object(0, rule(100.0, Align::Left), &Default::default()).unwrap();
-    cell.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+    cell.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
     d.body = vec![Arc::new(Block::Table(cell))];
     let s = drawn(&d);
     assert!(s.first().is_some_and(|r| r.w > 150.0 && r.w < 200.0), "the cell's width, not the page's: {s:?}");
@@ -18226,7 +18216,7 @@ fn horizontal_rules_take_their_line() {
     // and is placed in what the line has left, a first-line indent moving the end of that room
     // along, so a whole-line rule runs past the margin as in Word.
     let beside = |pct: f32, align: Align, side: Option<f32>, first: f32| {
-        use wordcraft_doc::para::{Anchor, Float, Wrap};
+        use turaword_doc::para::{Anchor, Float, Wrap};
         let mut d = Document::from_text("a");
         if first != 0.0 {
             let mut p = d.body[0].as_para().unwrap().clone();
@@ -18242,9 +18232,7 @@ fn horizontal_rules_take_their_line() {
         display::page_display(&d, &l.pages[0], &display::DisplayOptions::default())
             .iter()
             .find_map(|i| match i {
-                display::Draw::Shape { rect, kind: wordcraft_doc::para::ShapeKind::Rectangle, .. } if rect.h < 10.0 => {
-                    Some((rect.x, rect.x + rect.w))
-                }
+                display::Draw::Shape { rect, kind: turaword_doc::para::ShapeKind::Rectangle, .. } if rect.h < 10.0 => Some((rect.x, rect.x + rect.w)),
                 _ => None,
             })
             .unwrap()
@@ -18277,7 +18265,7 @@ fn horizontal_rules_take_their_line() {
         let mut t = Table::new(1, 1, 200.0);
         let mut p = Paragraph::default();
         p.insert_object(0, o, &Default::default()).unwrap();
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(p)];
         crate::autofit_widths(&crate::measure_table_columns(&d, &t), 451.0)[0]
     };
     assert!(measured(0.0) >= 150.0, "{}", measured(0.0));
@@ -18288,12 +18276,12 @@ fn horizontal_rules_take_their_line() {
 /// (Arial at 10 and 20 pt, single, 1.15 and 1.5 spacing).
 #[test]
 fn lowered_pictures_and_check_boxes_take_words_line_heights() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     // A paragraph at `m` spacing from a lead, a picture and how far its run is raised: the line's
     // height, its picture's top under the line's, and the font's height.
     let line_of = |lead: &str, m: f32, h: f32, raise: f32| {
         let mut d = Document::from_text(lead);
-        let props = wordcraft_doc::CharProps { position: Some(raise), ..Default::default() };
+        let props = turaword_doc::CharProps { position: Some(raise), ..Default::default() };
         let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         p.props.line_spacing = Some(LineSpacing::Multiple(m));
         let at = p.len();
@@ -18337,7 +18325,7 @@ fn lowered_pictures_and_check_boxes_take_words_line_heights() {
     // where one lowered by its height does.
     let exact = |raise: f32| {
         let mut d = Document::from_text("x");
-        let props = wordcraft_doc::CharProps { position: Some(raise), ..Default::default() };
+        let props = turaword_doc::CharProps { position: Some(raise), ..Default::default() };
         let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
         let at = p.len();
@@ -18354,7 +18342,7 @@ fn lowered_pictures_and_check_boxes_take_words_line_heights() {
         let mut d = Document::from_text(lead);
         let form = format!(r#"<w:ffData><w:name w:val="Box"/><w:checkBox><w:size w:val="{size}"/></w:checkBox></w:ffData>"#);
         let field = InlineObject::Field { instr: "FORMCHECKBOX".into(), result: String::new(), locked: false, dirty: false, code: false, form };
-        let props = wordcraft_doc::CharProps { size: Some(10.0), ..Default::default() };
+        let props = turaword_doc::CharProps { size: Some(10.0), ..Default::default() };
         let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         p.props.line_spacing = Some(LineSpacing::Multiple(m));
         let at = p.len();
@@ -18377,10 +18365,10 @@ fn lowered_pictures_and_check_boxes_take_words_line_heights() {
 /// after a word 30 pt plus the descent).
 #[test]
 fn a_line_of_only_pictures_takes_no_descent() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let line_of = |lead: &str| {
         let mut d = Document::from_text(lead);
-        if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+        if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
             p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
             let at = p.len();
             p.insert_object(at, picture(60.0, 30.0, Default::default()), &Default::default()).unwrap();
@@ -18397,11 +18385,11 @@ fn a_line_of_only_pictures_takes_no_descent() {
     assert!((h - (30.0 + desc)).abs() < 0.01 && (base - 30.0).abs() < 0.01, "with text: line {h}, baseline {base}");
     // A line break ending the picture's line is no text.
     let mut d = Document::from_text("");
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
         p.insert_object(0, picture(60.0, 30.0, Default::default()), &Default::default()).unwrap();
         let at = p.len();
-        p.insert_text(at, &format!("{}Next", wordcraft_doc::para::LINE_BREAK), &Default::default()).unwrap();
+        p.insert_text(at, &format!("{}Next", turaword_doc::para::LINE_BREAK), &Default::default()).unwrap();
     }
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
@@ -18412,8 +18400,8 @@ fn a_line_of_only_pictures_takes_no_descent() {
 /// one of its lines, moves whole to the next page, where it fits (#3907 review).
 #[test]
 fn kept_lines_at_a_low_continuous_section_move_to_the_next_page() {
-    use wordcraft_doc::props::LineSpacing;
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::props::LineSpacing;
+    use turaword_doc::section::{SectionProps, SectionStart};
     let fill = 53; // 53 lines of 12 pt leave one line of a 648 pt body
     let text = format!("{}{}", "x\n".repeat(fill), "word ".repeat(40));
     let mut d = Document::from_text(&text);
@@ -18441,9 +18429,9 @@ fn kept_lines_at_a_low_continuous_section_move_to_the_next_page() {
 /// body but does page 2's, so it moves there whole (#3907 CodeRabbit).
 #[test]
 fn kept_lines_below_a_tall_first_page_header_move_whole_to_page_two() {
-    use wordcraft_doc::props::LineSpacing;
-    use wordcraft_doc::section::SectionStart;
-    let exact = |p: &mut wordcraft_doc::Paragraph, h: f32| {
+    use turaword_doc::props::LineSpacing;
+    use turaword_doc::section::SectionStart;
+    let exact = |p: &mut turaword_doc::Paragraph, h: f32| {
         p.props.line_spacing = Some(LineSpacing::Exactly(h));
         p.props.space_before = Some(0.0);
         p.props.space_after = Some(0.0);
@@ -18464,9 +18452,9 @@ fn kept_lines_below_a_tall_first_page_header_move_whole_to_page_two() {
     // The first section's first-page header leaves page 1, below the 12 pt filler, room for all
     // but 36 pt of the kept paragraph.
     let header_h = bottom - 12.0 - (h - 36.0) - s.header;
-    let mut head = wordcraft_doc::Paragraph::with_text("Title", Default::default());
+    let mut head = turaword_doc::Paragraph::with_text("Title", Default::default());
     exact(&mut head, header_h);
-    let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(head)]);
+    let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(head)]);
     let mut first_sect = s.clone();
     first_sect.title_page = true;
     first_sect.headers.first = Some(id);
@@ -18491,12 +18479,12 @@ fn kept_lines_below_a_tall_first_page_header_move_whole_to_page_two() {
 /// its first-page header is never seen. One that starts on a new page shows it there.
 #[test]
 fn continuous_section_first_page_header_is_not_shown_on_its_second_page() {
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     for start in [SectionStart::Continuous, SectionStart::NextPage] {
         let text = (0..140).map(|i| format!("Paragraph {i}")).collect::<Vec<_>>().join("\n");
         let mut d = Document::from_text(&text);
         let part = |d: &mut Document, t: &str| {
-            d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(Paragraph::with_text(t, Default::default()))])
+            d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(Paragraph::with_text(t, Default::default()))])
         };
         let (one, first, two) = (part(&mut d, "ONE"), part(&mut d, "FIRST"), part(&mut d, "TWO"));
         let mut s1 = d.last_section.clone();
@@ -18534,14 +18522,14 @@ fn continuous_section_first_page_header_is_not_shown_on_its_second_page() {
 /// header, not its first-page one.
 #[test]
 fn continuous_section_first_paragraph_running_over_keeps_first_page_header_hidden() {
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     let mut paras: Vec<String> = (0..44).map(|i| format!("Paragraph {i}")).collect();
     // Section 2's first paragraph: long enough to start low on page 1 and run onto page 2.
     paras.push("word ".repeat(1200));
     paras.extend((0..60).map(|i| format!("After {i}")));
     let mut d = Document::from_text(&paras.join("\n"));
     let part = |d: &mut Document, t: &str| {
-        d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(Paragraph::with_text(t, Default::default()))])
+        d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(Paragraph::with_text(t, Default::default()))])
     };
     let (one, first, two) = (part(&mut d, "ONE"), part(&mut d, "FIRST"), part(&mut d, "TWO"));
     let mut s1 = d.last_section.clone();
@@ -18566,9 +18554,9 @@ fn continuous_section_first_paragraph_running_over_keeps_first_page_header_hidde
 /// `header_table_areas` checks its default header rather than its first-page header.
 #[test]
 fn continuous_section_second_page_ignores_first_page_header_table() {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::{HeightRule, LineSpacing, TableFloat};
+    use turaword_doc::section::SectionStart;
     for start in [SectionStart::Continuous, SectionStart::NextPage] {
         let mut paras: Vec<String> = (0..10).map(|i| format!("Section 1 {i}")).collect();
         paras.extend((0..24).map(|i| format!("Section 2 {i}")));
@@ -18587,7 +18575,7 @@ fn continuous_section_second_page_ignores_first_page_header_table() {
             t.rows[0].props.height_rule = HeightRule::Exact;
             t
         };
-        let first_hdr = d.add_part(wordcraft_doc::PartKind::Header, vec![Arc::new(Block::Table(make_table(60.0, 80.0)))]);
+        let first_hdr = d.add_part(turaword_doc::PartKind::Header, vec![Arc::new(Block::Table(make_table(60.0, 80.0)))]);
         let s1 = d.last_section.clone();
         d.para_mut(StoryRef::Body, &Path::top(9)).unwrap().section = Some(Box::new(s1));
         d.last_section.start = start;
@@ -18620,9 +18608,9 @@ fn continuous_section_second_page_ignores_first_page_header_table() {
 /// around a floating table in the section's first-page footer.
 #[test]
 fn continuous_section_second_page_ignores_first_page_footer_table_wrap() {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::{HeightRule, LineSpacing, TableFloat};
+    use turaword_doc::section::SectionStart;
     const FLOAT_TOP: f32 = 100.0;
     const TABLE_HEIGHT: f32 = 80.0;
     const TABLE_WIDTH: f32 = 468.0;
@@ -18641,7 +18629,7 @@ fn continuous_section_second_page_ignores_first_page_footer_table_wrap() {
         table.props.float = Some(TableFloat { y: FLOAT_TOP, h_rel: Anchor::Page, v_rel: Anchor::Page, ..Default::default() });
         table.rows[0].props.height = Some(TABLE_HEIGHT);
         table.rows[0].props.height_rule = HeightRule::Exact;
-        let first_ftr = d.add_part(wordcraft_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
+        let first_ftr = d.add_part(turaword_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
         let s1 = d.last_section.clone();
         d.para_mut(StoryRef::Body, &Path::top(9)).unwrap().section = Some(Box::new(s1));
         d.last_section.start = start;
@@ -18682,12 +18670,12 @@ fn continuous_section_second_page_ignores_first_page_footer_table_wrap() {
 /// paragraph runs over onto the next page.
 #[test]
 fn continuous_section_first_page_footer_is_not_shown_on_its_second_page() {
-    use wordcraft_doc::section::SectionStart;
+    use turaword_doc::section::SectionStart;
     for start in [SectionStart::Continuous, SectionStart::NextPage] {
         let text = (0..140).map(|i| format!("Paragraph {i}")).collect::<Vec<_>>().join("\n");
         let mut d = Document::from_text(&text);
         let part = |d: &mut Document, t: &str| {
-            d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(Paragraph::with_text(t, Default::default()))])
+            d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(Paragraph::with_text(t, Default::default()))])
         };
         let (one, first, two) = (part(&mut d, "ONE"), part(&mut d, "FIRST"), part(&mut d, "TWO"));
         let mut s1 = d.last_section.clone();
@@ -18722,7 +18710,7 @@ fn continuous_section_first_page_footer_is_not_shown_on_its_second_page() {
     paras.extend((0..60).map(|i| format!("After {i}")));
     let mut d = Document::from_text(&paras.join("\n"));
     let part = |d: &mut Document, t: &str| {
-        d.add_part(wordcraft_doc::PartKind::Footer, vec![wordcraft_doc::para_block(Paragraph::with_text(t, Default::default()))])
+        d.add_part(turaword_doc::PartKind::Footer, vec![turaword_doc::para_block(Paragraph::with_text(t, Default::default()))])
     };
     let (one, first, two) = (part(&mut d, "ONE"), part(&mut d, "FIRST"), part(&mut d, "TWO"));
     let mut s1 = d.last_section.clone();
@@ -18747,7 +18735,7 @@ fn continuous_section_first_page_footer_is_not_shown_on_its_second_page() {
 /// hundred one-line sections lay out like a hundred plain paragraphs.
 #[test]
 fn continuous_sections_running_off_a_page_go_onto_the_next() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let marks = 100;
     let text = format!("Start\n{}End", "x\n".repeat(marks));
     let mut d = Document::from_text(&text);
@@ -18766,15 +18754,15 @@ fn continuous_sections_running_off_a_page_go_onto_the_next() {
 /// those that fit keep theirs (#3907 review: a stray bullet below the column).
 #[test]
 fn stacked_marks_past_the_bottom_draw_no_label() {
-    use wordcraft_doc::ListKind;
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::ListKind;
+    use turaword_doc::section::{SectionProps, SectionStart};
     let marks = 100;
     let mut d = Document::from_text(&format!("Start\n{}End", "\n".repeat(marks)));
     let id = Arc::make_mut(&mut d.numbering).add_list(ListKind::Bullet);
     for i in 1..=marks {
         let p = d.para_mut(StoryRef::Body, &Path::top(i)).unwrap();
         p.section = Some(Box::new(SectionProps { start: SectionStart::Continuous, ..Default::default() }));
-        p.props.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+        p.props.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
     }
     d.last_section.start = SectionStart::Continuous;
     let l = lay(&d);
@@ -18809,7 +18797,7 @@ fn stacked_marks_past_the_bottom_draw_no_label() {
 /// as after any text: only marks after an empty mark stack (#3907 review).
 #[test]
 fn an_empty_mark_after_a_text_section_mark_stays_quiet() {
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::section::{SectionProps, SectionStart};
     let gap = |text_closes: bool| {
         let mut d = Document::from_text("Start\n\nEnd");
         let cont = || Some(Box::new(SectionProps { start: SectionStart::Continuous, ..Default::default() }));
@@ -18829,8 +18817,8 @@ fn an_empty_mark_after_a_text_section_mark_stays_quiet() {
 /// bullet for the empty one wherever the text above ends, down to the foot of the page.
 #[test]
 fn an_empty_bulleted_mark_after_a_bulleted_section_closer_draws_no_bullet() {
-    use wordcraft_doc::ListKind;
-    use wordcraft_doc::section::{SectionProps, SectionStart};
+    use turaword_doc::ListKind;
+    use turaword_doc::section::{SectionProps, SectionStart};
     for filler in (40..140).step_by(3) {
         let mut d = Document::from_text(&format!("{}file this form\n\nFailure to comply", "Instructions\n".repeat(filler)));
         let id = Arc::make_mut(&mut d.numbering).add_list(ListKind::Bullet);
@@ -18839,7 +18827,7 @@ fn an_empty_bulleted_mark_after_a_bulleted_section_closer_draws_no_bullet() {
         for i in [filler, filler + 1] {
             let p = d.para_mut(StoryRef::Body, &Path::top(i)).unwrap();
             p.section = Some(Box::new(two.clone()));
-            p.props.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+            p.props.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
         }
         d.last_section.start = SectionStart::Continuous;
         let l = lay(&d);
@@ -18865,14 +18853,14 @@ fn an_empty_bulleted_mark_after_a_bulleted_section_closer_draws_no_bullet() {
 fn a_page_break_in_a_tables_first_row_moves_the_table() {
     let mut d = Document::from_text("Before the table.");
     let mut table = Table::new(1, 1, 468.0);
-    let mut first = wordcraft_doc::Paragraph::with_text("First cell", Default::default());
+    let mut first = turaword_doc::Paragraph::with_text("First cell", Default::default());
     first.props.page_break_before = Some(true);
-    table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(first)];
-    d.body.push(std::sync::Arc::new(wordcraft_doc::Block::Table(table.clone())));
+    table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(first)];
+    d.body.push(std::sync::Arc::new(turaword_doc::Block::Table(table.clone())));
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2, "the table starts page two");
     // At the top of the document it starts no extra page.
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(table))];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(table))];
     assert_eq!(lay(&d).pages.len(), 1);
 }
 
@@ -18880,13 +18868,13 @@ fn a_page_break_in_a_tables_first_row_moves_the_table() {
 fn a_cells_background_picture_is_drawn_clipped_to_the_cell() {
     // An ODF cell's background picture: once at its own size at the cell's top left, under the
     // text and cut off at the cell's edges; tiled, as many copies as cover the cell.
-    use wordcraft_doc::props::{CellPicture, PictureRepeat};
+    use turaword_doc::props::{CellPicture, PictureRepeat};
     let mut d = Document::new();
-    let mut t = wordcraft_doc::Table::new(1, 1, 200.0);
+    let mut t = turaword_doc::Table::new(1, 1, 200.0);
     let media = d.add_media(vec![0u8; 8], "png");
     let pic = |repeat| Some(Box::new(CellPicture { media: media.clone(), size: [30.0, 6.0], repeat, align: [0.0, 0.0] }));
     t.rows[0].cells[0].props.picture = pic(PictureRepeat::None);
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t.clone())), wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t.clone())), turaword_doc::para_block(turaword_doc::Paragraph::new())];
     let clips = |l: &DocLayout| -> Vec<(Rect, Vec<Rect>)> {
         l.pages[0]
             .items
@@ -18908,17 +18896,17 @@ fn a_cells_background_picture_is_drawn_clipped_to_the_cell() {
         "{images:?} in {cell:?}"
     );
     t.rows[0].cells[0].props.picture = pic(PictureRepeat::Tile);
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t)), wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t)), turaword_doc::para_block(turaword_doc::Paragraph::new())];
     let c = clips(&lay(&d));
     let (cell, images) = &c[0];
     let want = (cell.w / 30.0).ceil() as usize * (cell.h / 6.0).ceil() as usize;
     assert_eq!(images.len(), want, "{cell:?}");
     // More tiles than are drawn (a small pattern in a big cell): stretched over the whole cell,
     // not tiled over its top rows only.
-    let mut t = wordcraft_doc::Table::new(1, 1, 400.0);
+    let mut t = turaword_doc::Table::new(1, 1, 400.0);
     t.rows[0].cells[0].props.picture =
         Some(Box::new(CellPicture { media: media.clone(), size: [2.0, 1.0], repeat: PictureRepeat::Tile, align: [0.0, 0.0] }));
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t)), wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t)), turaword_doc::para_block(turaword_doc::Paragraph::new())];
     let c = clips(&lay(&d));
     let (cell, images) = &c[0];
     assert!((cell.w / 2.0).ceil() * (cell.h / 1.0).ceil() > 400.0, "{cell:?}");
@@ -18938,7 +18926,7 @@ fn default_tab_stops_count_from_the_indent_in_odt_documents_that_say_so() {
     let x_of_b = |from_indent: bool, left: f32, first: f32| {
         let mut d = Document::from_text("a\tb");
         d.settings.default_tab = 36.0;
-        d.settings.odf = Some(wordcraft_doc::OdfLayout { tabs_from_indent: from_indent });
+        d.settings.odf = Some(turaword_doc::OdfLayout { tabs_from_indent: from_indent });
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| {
             p.indent_left = Some(left);
             p.indent_first = Some(first);
@@ -18958,24 +18946,24 @@ fn a_list_item_that_shows_nothing_reports_no_missing_font() {
     // Its number is shaped in its mark's font before the paragraph turns out to show nothing
     // (#3982): that font isn't shown in another, so it isn't missing from what's drawn.
     let mut d = Document::from_text("Alpha\n\nBeta");
-    let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let id = std::sync::Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(2, 4), &|p| {
-        p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 });
+        p.numbering = Some(turaword_doc::props::NumRef { num: id, level: 0 });
     })
     .unwrap();
     let mark = &mut d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().mark;
-    mark.font = Some("Wordcraft Gone Number Face".into());
+    mark.font = Some("TuraWord Gone Number Face".into());
     let missing = |d: &Document| layout(d, &mut LayoutCache::new(), &LayoutOptions::default()).substituted_fonts();
     let shown = missing(&d);
-    assert!(shown.iter().any(|(f, _)| f == "Wordcraft Gone Number Face"), "a shown number counts: {shown:?}");
+    assert!(shown.iter().any(|(f, _)| f == "TuraWord Gone Number Face"), "a shown number counts: {shown:?}");
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().mark.hidden = Some(true);
     let gone = missing(&d);
-    assert!(!gone.iter().any(|(f, _)| f == "Wordcraft Gone Number Face"), "{gone:?}");
+    assert!(!gone.iter().any(|(f, _)| f == "TuraWord Gone Number Face"), "{gone:?}");
 }
 
 fn boundary_header_para() -> Paragraph {
     let mut p = Paragraph::with_text("One\nTwo\nThree\nFour\nFive", Default::default());
-    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(10.0));
+    p.props.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(10.0));
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
     p
@@ -18983,7 +18971,7 @@ fn boundary_header_para() -> Paragraph {
 
 #[test]
 fn header_boundary_pinned() {
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     for anchor in [Anchor::Margin, Anchor::Page, Anchor::TopMargin] {
         for align in [None, Some(FloatAlign::Center)] {
             let mut doc = Document::from_text("Body");
@@ -19002,12 +18990,12 @@ fn header_boundary_pinned() {
             };
             cell.insert_object(0, rect_shape(40.0, 10.0, float), &Default::default()).unwrap();
             let mut table = Table::new(1, 1, 40.0);
-            table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(cell)];
+            table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(cell)];
             let header = doc.add_part(
-                wordcraft_doc::PartKind::Header,
-                vec![wordcraft_doc::para_block(boundary_header_para()), Arc::new(Block::Table(table.clone()))],
+                turaword_doc::PartKind::Header,
+                vec![turaword_doc::para_block(boundary_header_para()), Arc::new(Block::Table(table.clone()))],
             );
-            let footer = doc.add_part(wordcraft_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
+            let footer = doc.add_part(turaword_doc::PartKind::Footer, vec![Arc::new(Block::Table(table))]);
             doc.last_section.headers.default = Some(header);
             doc.last_section.footers.default = Some(footer);
             let laid = lay(&doc);
@@ -19041,8 +19029,8 @@ fn header_boundary_pinned() {
 
 #[test]
 fn header_boundary_obstacle() {
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::{HeightRule, TableFloat};
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::{HeightRule, TableFloat};
     const FLOAT_HEIGHT: f32 = 10.0;
     for overlap in [false, true] {
         let mut doc = Document::from_text("Body");
@@ -19053,7 +19041,7 @@ fn header_boundary_obstacle() {
         header_table.rows[0].props.height_rule = HeightRule::Exact;
         header_table.props.float = Some(TableFloat { h_rel: Anchor::Page, v_rel: Anchor::Margin, x: 300.0, y: -20.0, ..Default::default() });
         let id = doc
-            .add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(boundary_header_para()), Arc::new(Block::Table(header_table))]);
+            .add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(boundary_header_para()), Arc::new(Block::Table(header_table))]);
         doc.last_section.headers.default = Some(id);
         let target = lay(&doc).pages[0].body.y - 20.0;
         let mut body_table = Table::new(1, 1, 40.0);
@@ -19085,8 +19073,8 @@ fn header_boundary_obstacle() {
 
 #[test]
 fn header_margin_tracks_body_top() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
     for margin in [60.0, 120.0] {
         for anchor in [Anchor::Margin, Anchor::Page, Anchor::Paragraph] {
             let mut d = Document::from_text("Body");
@@ -19098,7 +19086,7 @@ fn header_margin_tracks_body_top() {
             hp.props.space_after = Some(0.0);
             let float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Page, v_rel: anchor, x: 300.0, y: -20.0, ..Default::default() };
             hp.insert_object(0, rect_shape(40.0, 10.0, float), &Default::default()).unwrap();
-            let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+            let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
             d.last_section.headers.default = Some(id);
             let l = lay(&d);
             let page = &l.pages[0];
@@ -19119,8 +19107,8 @@ fn header_margin_tracks_body_top() {
 
 #[test]
 fn header_anchor_extents_stay() {
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::props::LineSpacing;
     for margin in [60.0, 120.0] {
         for anchor in
             [Anchor::Margin, Anchor::TopMargin, Anchor::InsideMargin, Anchor::Page, Anchor::Paragraph, Anchor::BottomMargin, Anchor::OutsideMargin]
@@ -19136,7 +19124,7 @@ fn header_anchor_extents_stay() {
                 let float =
                     Float { wrap: Wrap::BehindText, h_rel: Anchor::Page, v_rel: anchor, v_align: align, x: 300.0, y: -20.0, ..Default::default() };
                 hp.insert_object(0, rect_shape(40.0, 10.0, float), &Default::default()).unwrap();
-                let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+                let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
                 d.last_section.headers.default = Some(id);
                 let l = lay(&d);
                 let page = &l.pages[0];
@@ -19174,8 +19162,8 @@ fn header_anchor_extents_stay() {
 
 #[test]
 fn header_margin_table_area() {
-    use wordcraft_doc::para::{Anchor, FloatAlign};
-    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
+    use turaword_doc::para::{Anchor, FloatAlign};
+    use turaword_doc::props::{HeightRule, LineSpacing, TableFloat};
     for margin in [60.0, 120.0] {
         for align in [None, Some(FloatAlign::Center), Some(FloatAlign::End)] {
             let mut d = Document::from_text("Body");
@@ -19189,7 +19177,7 @@ fn header_margin_table_area() {
             t.rows[0].props.height = Some(10.0);
             t.rows[0].props.height_rule = HeightRule::Exact;
             t.props.float = Some(TableFloat { h_rel: Anchor::Page, v_rel: Anchor::Margin, v_align: align, x: 300.0, y: -20.0, ..Default::default() });
-            let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp), Arc::new(Block::Table(t))]);
+            let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp), Arc::new(Block::Table(t))]);
             d.last_section.headers.default = Some(id);
             let l = lay(&d);
             let page = &l.pages[0];
@@ -19223,14 +19211,14 @@ mod shape_alpha;
 /// top (the picture is the cell's background, not content moving on with the text).
 #[test]
 fn a_split_cells_background_picture_is_drawn_on_both_parts() {
-    use wordcraft_doc::props::{CellPicture, PictureRepeat};
+    use turaword_doc::props::{CellPicture, PictureRepeat};
     let mut d = Document::new();
-    let mut t = wordcraft_doc::Table::new(1, 1, 200.0);
+    let mut t = turaword_doc::Table::new(1, 1, 200.0);
     let media = d.add_media(vec![0u8; 8], "png");
     t.rows[0].cells[0].props.picture = Some(Box::new(CellPicture { media, size: [30.0, 6.0], repeat: PictureRepeat::Tile, align: [0.0, 0.0] }));
     t.rows[0].cells[0].blocks =
-        (0..90).map(|i| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Line {i}"), Default::default()))).collect();
-    d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t)), wordcraft_doc::para_block(wordcraft_doc::Paragraph::new())];
+        (0..90).map(|i| turaword_doc::para_block(turaword_doc::Paragraph::with_text(&format!("Line {i}"), Default::default()))).collect();
+    d.body = vec![std::sync::Arc::new(turaword_doc::Block::Table(t)), turaword_doc::para_block(turaword_doc::Paragraph::new())];
     let l = lay(&d);
     assert!(l.pages.len() >= 2, "the row splits");
     for (n, page) in l.pages.iter().take(2).enumerate() {
@@ -19252,12 +19240,12 @@ fn a_split_cells_background_picture_is_drawn_on_both_parts() {
 fn a_table_moved_by_a_page_break_shows_its_new_page_number() {
     let mut d = Document::from_text("Before the table.");
     let mut table = Table::new(1, 1, 468.0);
-    let mut first = wordcraft_doc::Paragraph::with_text("Page ", Default::default());
+    let mut first = turaword_doc::Paragraph::with_text("Page ", Default::default());
     first.props.page_break_before = Some(true);
     let page = InlineObject::Field { instr: "PAGE".into(), result: "9".into(), locked: false, dirty: true, code: false, form: String::new() };
     first.insert_object(first.len(), page, &Default::default()).unwrap();
-    table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(first)];
-    d.body.push(std::sync::Arc::new(wordcraft_doc::Block::Table(table)));
+    table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(first)];
+    d.body.push(std::sync::Arc::new(turaword_doc::Block::Table(table)));
     let l = lay(&d);
     assert_eq!(l.pages.len(), 2);
     let shown: Vec<String> = l.pages[1]
@@ -19274,17 +19262,17 @@ fn a_table_moved_by_a_page_break_shows_its_new_page_number() {
 /// Cell confinement must not change page-vertical placement through the rotated text axis.
 #[test]
 fn turned_cell_float_keeps_its_along_text_offset() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let place = |direction, outside_cell| {
         let mut doc = Document::from_text("Synthetic body");
         let mut table = Table::new(1, 2, 468.0);
         table.rows[0].props.height = Some(100.0);
-        table.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::Exact;
+        table.rows[0].props.height_rule = turaword_doc::props::HeightRule::Exact;
         table.rows[0].cells[0].props.text_direction = direction;
         let mut para = Paragraph::with_text("Synthetic cell", Default::default());
         let float = Float { wrap: Wrap::Tight, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 150.0, outside_cell, ..Default::default() };
         para.insert_object(0, rect_shape(20.0, 10.0, float), &Default::default()).unwrap();
-        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(para)];
+        table.rows[0].cells[0].blocks = vec![turaword_doc::para_block(para)];
         doc.insert_block(StoryRef::Body, &Path::top(1), Block::Table(table)).unwrap();
         let objects = shapes(&lay(&doc).pages[0].items);
         assert_eq!(objects.len(), 1);
@@ -19303,7 +19291,7 @@ fn turned_cell_float_keeps_its_along_text_offset() {
 /// above the page from the pre-wrap origin.
 #[test]
 fn negative_offset_floats_in_a_paragraph_pushed_down_by_a_wrapping_float_stay_on_the_page() {
-    use wordcraft_doc::para::{Anchor, Float, FloatAlign, Wrap};
+    use turaword_doc::para::{Anchor, Float, FloatAlign, Wrap};
     let mut doc = Document::from_text("");
     doc.last_section.page_w = 595.3;
     doc.last_section.page_h = 841.9;
@@ -19321,7 +19309,7 @@ fn negative_offset_floats_in_a_paragraph_pushed_down_by_a_wrapping_float_stay_on
     para.insert_object(para.len(), rect_shape(378.5, 105.75, title), &Default::default()).unwrap();
     para.insert_object(para.len(), rect_shape(194.55, 38.45, row), &Default::default()).unwrap();
     para.insert_object(para.len(), rect_shape(556.46, 802.52, frame), &Default::default()).unwrap();
-    doc.body = vec![wordcraft_doc::para_block(para)];
+    doc.body = vec![turaword_doc::para_block(para)];
 
     let l = lay(&doc);
     assert_eq!(l.pages.len(), 1);
@@ -19342,7 +19330,7 @@ fn negative_offset_floats_in_a_paragraph_pushed_down_by_a_wrapping_float_stay_on
 #[test]
 fn a_wrapping_float_isnt_moved_onto_a_first_line_laid_out_without_it() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let mut doc = Document::from_text("Words in the first line of the paragraph.");
     let frame = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     let square = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, y: -10.0, ..Default::default() };
@@ -19382,10 +19370,10 @@ fn a_caption_kept_with_a_table_goes_over_with_the_start_of_its_first_row() {
         .unwrap();
         let mut t = Table::new(2, 1, 468.0);
         t.rows[0].props.header = true;
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Header", Default::default()))];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Header", Default::default()))];
         t.rows[1].cells[0].blocks =
-            vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(fill + 1), wordcraft_doc::Block::Table(t)).unwrap();
+            vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(fill + 1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let page = l
             .pages
@@ -19419,8 +19407,8 @@ fn list_items_in_a_table_after_a_kept_caption_are_counted_once() {
     d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.keep_next = Some(true)).unwrap();
     let items = numbered(&mut d, &["first item", "second item"], ParaProps::default());
     let mut t = Table::new(1, 1, 468.0);
-    t.rows[0].cells[0].blocks = items.into_iter().map(wordcraft_doc::para_block).collect();
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = items.into_iter().map(turaword_doc::para_block).collect();
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     assert_eq!(labels(&lay(&d)), ["1.", "2."]);
 }
 
@@ -19433,14 +19421,14 @@ fn a_caption_kept_with_an_unsplittable_row_counts_the_border_below_it() {
     for fill in 20..34 {
         for push in 0..24 {
             let mut d = ruled_table(fill, 3, 6.0);
-            let Some(wordcraft_doc::Block::Table(t)) = d.body.get_mut(fill).map(std::sync::Arc::make_mut) else { panic!("no table") };
+            let Some(turaword_doc::Block::Table(t)) = d.body.get_mut(fill).map(std::sync::Arc::make_mut) else { panic!("no table") };
             t.rows[0].props.cant_split = true;
-            let mut caption = wordcraft_doc::Paragraph::with_text("Caption", Default::default());
+            let mut caption = turaword_doc::Paragraph::with_text("Caption", Default::default());
             caption.props.keep_next = Some(true);
             caption.props.space_before = Some(push as f32);
             // No space after: what a kept paragraph's space after adds is not this test's.
             caption.props.space_after = Some(0.0);
-            d.insert_block(StoryRef::Body, &Path::top(fill), wordcraft_doc::Block::Para(caption)).unwrap();
+            d.insert_block(StoryRef::Body, &Path::top(fill), turaword_doc::Block::Para(caption)).unwrap();
             let l = lay(&d);
             let page_of = |hit: &dyn Fn(&Placed) -> bool| l.pages.iter().position(|p| p.items.iter().any(hit)).unwrap();
             let caption = page_of(&|it| matches!(it, Placed::Lines { story: StoryRef::Body, path, .. } if *path == Path::top(fill)));
@@ -19457,7 +19445,7 @@ fn a_caption_kept_with_an_unsplittable_row_counts_the_border_below_it() {
 /// foot of page 1; kept, it starts page 2 with the table.
 #[test]
 fn a_kept_caption_whose_leading_runs_into_the_bottom_margin_goes_with_the_table() {
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
     let fill = 52;
     for push in [0.0f32, 4.0, 8.0] {
         for keep in [false, true] {
@@ -19475,9 +19463,9 @@ fn a_kept_caption_whose_leading_runs_into_the_bottom_margin_goes_with_the_table(
             let mut t = Table::new(3, 1, 468.0);
             t.rows[0].props.cant_split = true;
             for row in &mut t.rows {
-                row.cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("row", Default::default()))];
+                row.cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("row", Default::default()))];
             }
-            d.insert_block(StoryRef::Body, &Path::top(fill + 1), wordcraft_doc::Block::Table(t)).unwrap();
+            d.insert_block(StoryRef::Body, &Path::top(fill + 1), turaword_doc::Block::Table(t)).unwrap();
             let l = lay(&d);
             let caption = l
                 .pages
@@ -19506,10 +19494,10 @@ fn a_caption_kept_with_a_table_counts_its_space_after() {
         .unwrap();
         let mut t = Table::new(2, 1, 468.0);
         t.rows[0].props.header = true;
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Header", Default::default()))];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Header", Default::default()))];
         t.rows[1].cells[0].blocks =
-            vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(fill + 1), wordcraft_doc::Block::Table(t)).unwrap();
+            vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(fill + 1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let page = l
             .pages
@@ -19533,9 +19521,9 @@ fn before_word_2013_layout_a_kept_caption_goes_with_the_header_row_only() {
     let fill = 44;
     for push in 0..120 {
         let mut d = Document::from_text(&format!("{}Caption", "filler\n".repeat(fill)));
-        d.settings.compat_mode = wordcraft_doc::LEGACY_COMPAT_MODE;
+        d.settings.compat_mode = turaword_doc::LEGACY_COMPAT_MODE;
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(fill - 1, 0), &|p| {
-            p.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(12.0));
+            p.line_spacing = Some(turaword_doc::props::LineSpacing::Exactly(12.0));
             p.space_before = Some(0.0);
             p.space_after = Some(0.0);
         })
@@ -19549,10 +19537,10 @@ fn before_word_2013_layout_a_kept_caption_goes_with_the_header_row_only() {
         .unwrap();
         let mut t = Table::new(2, 1, 468.0);
         t.rows[0].props.header = true;
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Header", Default::default()))];
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Header", Default::default()))];
         t.rows[1].cells[0].blocks =
-            vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(fill + 1), wordcraft_doc::Block::Table(t)).unwrap();
+            vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(&"first row words go on and on ".repeat(60), Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(fill + 1), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let page = l
             .pages
@@ -19580,7 +19568,7 @@ fn before_word_2013_layout_a_kept_caption_goes_with_the_header_row_only() {
 #[test]
 fn before_word_2013_layout_cells_of_a_table_without_a_style_drop_widow_control() {
     for (mode, styled) in
-        [(wordcraft_doc::LEGACY_COMPAT_MODE, true), (wordcraft_doc::LEGACY_COMPAT_MODE, false), (wordcraft_doc::COMPAT_MODE_CURRENT, false)]
+        [(turaword_doc::LEGACY_COMPAT_MODE, true), (turaword_doc::LEGACY_COMPAT_MODE, false), (turaword_doc::COMPAT_MODE_CURRENT, false)]
     {
         let mut d = Document::from_text("before");
         d.settings.compat_mode = mode;
@@ -19588,10 +19576,10 @@ fn before_word_2013_layout_cells_of_a_table_without_a_style_drop_widow_control()
         if !styled {
             t.props.style = None;
         }
-        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell", Default::default()))];
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("cell", Default::default()))];
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let widow = cell_para(&lay(&d), 0, 0).rp.widow_control;
-        assert_eq!(widow, mode == wordcraft_doc::COMPAT_MODE_CURRENT, "compatibility mode {mode}, table style {styled}");
+        assert_eq!(widow, mode == turaword_doc::COMPAT_MODE_CURRENT, "compatibility mode {mode}, table style {styled}");
     }
 }
 
@@ -19601,12 +19589,12 @@ fn before_word_2013_layout_cells_of_a_table_without_a_style_drop_widow_control()
 fn a_reused_layout_cache_follows_a_change_of_compatibility_mode() {
     let mut d = Document::from_text("before");
     let mut t = Table::new(1, 1, 468.0);
-    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("cell", Default::default()))];
-    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+    t.rows[0].cells[0].blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("cell", Default::default()))];
+    d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
     let mut cache = LayoutCache::new();
-    d.settings.compat_mode = wordcraft_doc::LEGACY_COMPAT_MODE;
+    d.settings.compat_mode = turaword_doc::LEGACY_COMPAT_MODE;
     assert!(!cell_para(&layout(&d, &mut cache, &LayoutOptions::default()), 0, 0).rp.widow_control);
-    d.settings.compat_mode = wordcraft_doc::COMPAT_MODE_CURRENT;
+    d.settings.compat_mode = turaword_doc::COMPAT_MODE_CURRENT;
     assert!(cell_para(&layout(&d, &mut cache, &LayoutOptions::default()), 0, 0).rp.widow_control);
 }
 
@@ -19615,14 +19603,13 @@ fn a_reused_layout_cache_follows_a_change_of_compatibility_mode() {
 /// text, so a Behind Text picture under it is not grabbed there (#5601 review).
 #[test]
 fn header_text_covers_the_whole_width_of_a_wrapped_first_line() {
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::para::{Anchor, Float, Wrap};
     let text = "Header words that wrap across the whole line and carry on over several lines of the header \
         paragraph so there are three lines here and the last one is cut short by the float beside it";
     let mut d = Document::new();
-    let id =
-        d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))]);
+    let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text(text, Default::default()))]);
     d.last_section.headers.default = Some(id);
-    let at = |off| Pos::new(wordcraft_doc::StoryRef::Part(id), wordcraft_doc::Path(vec![0]), off);
+    let at = |off| Pos::new(turaword_doc::StoryRef::Part(id), turaword_doc::Path(vec![0]), off);
     // The Square float narrows the lines below the first two, on the right.
     let square = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 300.0, y: 30.0, ..Default::default() };
     d.insert_object(&at(0), rect_shape(160.0, 80.0, square), &Default::default()).unwrap();
@@ -19645,7 +19632,7 @@ fn header_text_covers_the_whole_width_of_a_wrapped_first_line() {
     let (first, last) = (ls.first().expect("first"), ls.last().expect("last"));
     assert!(last.2 + 40.0 < first.2 - 20.0, "the last line is shorter than the first: {ls:?}");
     let (px, py) = (x + first.2 - 15.0, y + first.0 + first.1 / 2.0);
-    assert!(l.object_at_in(0, px, py, 0.0, wordcraft_doc::StoryRef::Part(id)).is_none(), "on the first line's text, not the picture: {lines:?}");
+    assert!(l.object_at_in(0, px, py, 0.0, turaword_doc::StoryRef::Part(id)).is_none(), "on the first line's text, not the picture: {lines:?}");
 }
 
 /// `Line::left`/`right` are the edges available to a line, not where its ink sits: a centred or
@@ -19654,17 +19641,17 @@ fn header_text_covers_the_whole_width_of_a_wrapped_first_line() {
 /// beside a float) and 40pt of slack the picture is hit (#5601 review).
 #[test]
 fn header_text_covers_the_whole_band_of_centred_and_right_lines() {
-    use wordcraft_doc::Align;
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::Align;
+    use turaword_doc::para::{Anchor, Float, Wrap};
     for align in [Align::Center, Align::Right] {
         let mut d = Document::new();
-        let mut p = wordcraft_doc::Paragraph::with_text("Header", Default::default());
+        let mut p = turaword_doc::Paragraph::with_text("Header", Default::default());
         p.props.align = Some(align);
         p.props.indent_left = Some(150.0);
-        let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+        let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(p)]);
         d.last_section.headers.default = Some(id);
-        let story = wordcraft_doc::StoryRef::Part(id);
-        let at = Pos::new(story, wordcraft_doc::Path(vec![0]), 0);
+        let story = turaword_doc::StoryRef::Part(id);
+        let at = Pos::new(story, turaword_doc::Path(vec![0]), 0);
         // A Behind Text picture across the whole text width, level with the header line.
         let behind = Float { wrap: Wrap::BehindText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, ..Default::default() };
         d.insert_object(&at, rect_shape(460.0, 20.0, behind), &Default::default()).unwrap();
@@ -19701,21 +19688,21 @@ fn header_text_covers_the_whole_band_of_centred_and_right_lines() {
 #[test]
 fn a_floating_table_placed_by_an_offset_takes_its_indent_before_word_2013_only() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let text_x = |mode: u32, indent: Option<f32>| {
         let mut t = Table::new(1, 2, 300.0);
         t.props.fixed = true;
         t.props.indent = indent;
         t.props.cell_margins = Some([0.0, 5.4, 0.0, 5.4]);
-        t.props.borders = Some(wordcraft_doc::props::Borders::all(wordcraft_doc::props::Border::single(0.5)));
+        t.props.borders = Some(turaword_doc::props::Borders::all(turaword_doc::props::Border::single(0.5)));
         t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, ..Default::default() });
         for c in &mut t.rows[0].cells {
-            c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Cell", Default::default()))];
+            c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Cell", Default::default()))];
         }
         let mut d = Document::from_text("Below");
         d.settings.compat_mode = mode;
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         lay(&d).pages[0]
             .items
             .iter()
@@ -19739,8 +19726,8 @@ fn a_floating_table_placed_by_an_offset_takes_its_indent_before_word_2013_only()
 #[test]
 fn a_first_rows_exception_border_is_the_half_border_a_table_moves_in_by() {
     crate::test_fonts();
-    use wordcraft_doc::para::Anchor;
-    use wordcraft_doc::props::TableFloat;
+    use turaword_doc::para::Anchor;
+    use turaword_doc::props::TableFloat;
     let text_x = |float: bool, exception: bool| {
         let mut t = Table::new(2, 2, 300.0);
         t.props.fixed = true;
@@ -19751,19 +19738,19 @@ fn a_first_rows_exception_border_is_the_half_border_a_table_moves_in_by() {
             t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, ..Default::default() });
         }
         if exception {
-            t.rows[0].props.exceptions = Some(Box::new(wordcraft_doc::props::TableProps {
+            t.rows[0].props.exceptions = Some(Box::new(turaword_doc::props::TableProps {
                 borders: Some(Borders { left: Some(Border::single(2.0)), ..Default::default() }),
                 ..Default::default()
             }));
         }
         for r in &mut t.rows {
             for c in &mut r.cells {
-                c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Cell", Default::default()))];
+                c.blocks = vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("Cell", Default::default()))];
             }
         }
         let mut d = Document::from_text("Below");
         d.settings.compat_mode = 15;
-        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), turaword_doc::Block::Table(t)).unwrap();
         let l = lay(&d);
         let at = |row: u32| {
             l.pages[0]
@@ -19802,7 +19789,7 @@ fn reading_layout_keeps_a_negatively_indented_table_in_the_column() {
         t.props.indent = Some(indent);
         t.props.bidi_visual = rtl;
         t.props.align = align;
-        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), turaword_doc::Block::Table(t)).unwrap();
         let opts = LayoutOptions { view: ViewMode::Read, web_width: 360.0, read_height: 600.0, ..Default::default() };
         let l = layout(&d, &mut LayoutCache::new(), &opts);
         let p = &l.pages[0];
@@ -19821,8 +19808,8 @@ fn reading_layout_keeps_a_negatively_indented_table_in_the_column() {
 
 #[test]
 fn many_list_definitions_keep_the_list_numbering_in_order() {
-    use wordcraft_doc::numbering::{AbstractNum, Level, Num};
-    use wordcraft_doc::props::NumRef;
+    use turaword_doc::numbering::{AbstractNum, Level, Num};
+    use turaword_doc::props::NumRef;
 
     let mut doc = Document::from_text(&(0..512).map(|i| format!("Item {i}")).collect::<Vec<_>>().join("\n"));
     let numbering = Arc::make_mut(&mut doc.numbering);
@@ -19854,7 +19841,7 @@ fn many_list_definitions_keep_the_list_numbering_in_order() {
 /// the number stayed on the line and ran 38 pt past the margin).
 #[test]
 fn a_decimal_tab_by_the_margin_still_wraps_its_number() {
-    use wordcraft_doc::props::{TabAlign, TabLeader, TabStop};
+    use turaword_doc::props::{TabAlign, TabLeader, TabStop};
     let text = format!("{}\t12.3456789", "x".repeat(84));
     let n = text.chars().count();
     let mut d = Document::from_text(&text);
@@ -19872,17 +19859,17 @@ fn a_decimal_tab_by_the_margin_still_wraps_its_number() {
 #[test]
 fn a_body_text_frame_respects_its_anchors() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let mut d = Document::new();
     for i in 0..5 {
         d.insert_block(
             StoryRef::Body,
             &Path::top(i),
-            (*wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Body line", Default::default()))).clone(),
+            (*turaword_doc::para_block(turaword_doc::Paragraph::with_text("Body line", Default::default()))).clone(),
         )
         .unwrap();
     }
-    let mut framed = wordcraft_doc::Paragraph::with_text("Framed line", Default::default());
+    let mut framed = turaword_doc::Paragraph::with_text("Framed line", Default::default());
     framed.props.frame = Some(TextFrame {
         w: Some(150.0),
         x: 340.0,
@@ -19892,7 +19879,7 @@ fn a_body_text_frame_respects_its_anchors() {
         wrap: "notBeside".into(),
         ..Default::default()
     });
-    d.insert_block(StoryRef::Body, &Path::top(5), (*wordcraft_doc::para_block(framed)).clone()).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(5), (*turaword_doc::para_block(framed)).clone()).unwrap();
     let note = footnote(&mut d, &Pos::body(5, "Framed line".len()), "Frame note payload.");
     let l = lay(&d);
     let at = l.caret(&Pos { story: StoryRef::Body, path: Path::top(5), off: 0 }).unwrap();
@@ -19900,10 +19887,10 @@ fn a_body_text_frame_respects_its_anchors() {
     assert!((at.top - 180.0).abs() < 0.5, "page-anchored frame y: {}", at.top);
     assert!(l.caret(&d.start_of(StoryRef::Part(note))).is_some(), "the framed paragraph's footnote is placed");
 
-    let mut flowing = wordcraft_doc::Paragraph::with_text("Margin-anchored line", Default::default());
+    let mut flowing = turaword_doc::Paragraph::with_text("Margin-anchored line", Default::default());
     flowing.props.frame =
         Some(TextFrame { w: Some(150.0), h_anchor: "margin".into(), v_anchor: "page".into(), wrap: "notBeside".into(), ..Default::default() });
-    d.insert_block(StoryRef::Body, &Path::top(6), (*wordcraft_doc::para_block(flowing)).clone()).unwrap();
+    d.insert_block(StoryRef::Body, &Path::top(6), (*turaword_doc::para_block(flowing)).clone()).unwrap();
     let l = lay(&d);
     let at = l.caret(&Pos { story: StoryRef::Body, path: Path::top(6), off: 0 }).unwrap();
     assert!((at.x - 72.0).abs() < 0.5, "margin-anchored frame x: {}", at.x);
@@ -19915,10 +19902,10 @@ fn a_body_text_frame_respects_its_anchors() {
 #[test]
 fn body_text_wraps_around_a_page_anchored_text_frame() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let caret_after = |wrap: &str, h: f32| {
         let mut d = Document::new();
-        let mut framed = wordcraft_doc::Paragraph::with_text("Framed line", Default::default());
+        let mut framed = turaword_doc::Paragraph::with_text("Framed line", Default::default());
         framed.props.frame = Some(TextFrame {
             w: Some(150.0),
             h: Some(h),
@@ -19930,11 +19917,11 @@ fn body_text_wraps_around_a_page_anchored_text_frame() {
             wrap: wrap.into(),
             ..Default::default()
         });
-        d.insert_block(StoryRef::Body, &Path::top(0), (*wordcraft_doc::para_block(framed)).clone()).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(0), (*turaword_doc::para_block(framed)).clone()).unwrap();
         d.insert_block(
             StoryRef::Body,
             &Path::top(1),
-            (*wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Body line", Default::default()))).clone(),
+            (*turaword_doc::para_block(turaword_doc::Paragraph::with_text("Body line", Default::default()))).clone(),
         )
         .unwrap();
         let l = lay(&d);
@@ -19958,10 +19945,10 @@ fn body_text_wraps_around_a_page_anchored_text_frame() {
 #[test]
 fn a_page_break_before_after_a_page_anchored_frame_keeps_one_page() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let caret_after = |wrap: &str| {
         let mut d = Document::new();
-        let mut framed = wordcraft_doc::Paragraph::with_text("Framed line", Default::default());
+        let mut framed = turaword_doc::Paragraph::with_text("Framed line", Default::default());
         framed.props.frame = Some(TextFrame {
             w: Some(150.0),
             h: Some(100.0),
@@ -19973,10 +19960,10 @@ fn a_page_break_before_after_a_page_anchored_frame_keeps_one_page() {
             wrap: wrap.into(),
             ..Default::default()
         });
-        d.insert_block(StoryRef::Body, &Path::top(0), (*wordcraft_doc::para_block(framed)).clone()).unwrap();
-        let mut body = wordcraft_doc::Paragraph::with_text("Body line", Default::default());
+        d.insert_block(StoryRef::Body, &Path::top(0), (*turaword_doc::para_block(framed)).clone()).unwrap();
+        let mut body = turaword_doc::Paragraph::with_text("Body line", Default::default());
         body.props.page_break_before = Some(true);
-        d.insert_block(StoryRef::Body, &Path::top(1), (*wordcraft_doc::para_block(body)).clone()).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), (*turaword_doc::para_block(body)).clone()).unwrap();
         let l = lay(&d);
         (l.caret(&Pos { story: StoryRef::Body, path: Path::top(1), off: 0 }).unwrap(), l.pages.len())
     };
@@ -19996,10 +19983,10 @@ fn a_page_break_before_after_a_page_anchored_frame_keeps_one_page() {
 #[test]
 fn a_frame_beside_the_column_blocks_text_with_a_negative_indent() {
     crate::test_fonts();
-    use wordcraft_doc::props::TextFrame;
+    use turaword_doc::props::TextFrame;
     let page_of_body = |frame_x: f32, rtl: bool| {
         let mut d = Document::new();
-        let mut framed = wordcraft_doc::Paragraph::with_text("Framed line", Default::default());
+        let mut framed = turaword_doc::Paragraph::with_text("Framed line", Default::default());
         framed.props.frame = Some(TextFrame {
             w: Some(50.0),
             h: Some(720.0),
@@ -20011,11 +19998,11 @@ fn a_frame_beside_the_column_blocks_text_with_a_negative_indent() {
             wrap: "notBeside".into(),
             ..Default::default()
         });
-        d.insert_block(StoryRef::Body, &Path::top(0), (*wordcraft_doc::para_block(framed)).clone()).unwrap();
-        let mut body = wordcraft_doc::Paragraph::with_text("Body line", Default::default());
+        d.insert_block(StoryRef::Body, &Path::top(0), (*turaword_doc::para_block(framed)).clone()).unwrap();
+        let mut body = turaword_doc::Paragraph::with_text("Body line", Default::default());
         body.props.indent_left = Some(-72.0);
         body.props.bidi = Some(rtl);
-        d.insert_block(StoryRef::Body, &Path::top(1), (*wordcraft_doc::para_block(body)).clone()).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(1), (*turaword_doc::para_block(body)).clone()).unwrap();
         let l = lay(&d);
         l.caret(&Pos { story: StoryRef::Body, path: Path::top(1), off: 0 }).unwrap().page
     };
@@ -20044,7 +20031,7 @@ fn env_hash_memoizes_styles_and_invalidates_on_change() {
     let h3 = crate::cache::env_hash(&d, &mut cache, &opts);
     assert_ne!(h3, h2, "modifying default tab must invalidate env hash");
 
-    d.settings.footnote_format = wordcraft_doc::section::NumFormat::LowerRoman;
+    d.settings.footnote_format = turaword_doc::section::NumFormat::LowerRoman;
     let h4 = crate::cache::env_hash(&d, &mut cache, &opts);
     assert_ne!(h4, h3, "modifying footnote format must invalidate env hash");
 
@@ -20074,18 +20061,18 @@ fn evict_unused_caps_stale_entries_across_repeated_edits() {
 #[test]
 fn top_and_bottom_float_above_space_before_keeps_cache_hits_on_shift() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     let mut d = Document::from_text(&"line\n".repeat(12));
     for block in &mut d.body {
-        if let wordcraft_doc::Block::Para(p) = Arc::make_mut(block) {
+        if let turaword_doc::Block::Para(p) = Arc::make_mut(block) {
             p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
         }
     }
-    if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(4).map(Arc::make_mut) {
+    if let Some(turaword_doc::Block::Para(p)) = d.body.get_mut(4).map(Arc::make_mut) {
         p.props.space_before = Some(12.0);
     }
     let f = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
@@ -20109,8 +20096,8 @@ fn top_and_bottom_float_above_space_before_keeps_cache_hits_on_shift() {
 #[test]
 fn top_and_bottom_float_in_cell_keeps_cache_hits_on_shift() {
     crate::test_fonts();
-    use wordcraft_doc::para::{Anchor, Float, Wrap};
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::para::{Anchor, Float, Wrap};
+    use turaword_doc::props::LineSpacing;
 
     let mut d = Document::new();
     let mut t = Table::new(1, 1, 468.0);
@@ -20121,10 +20108,10 @@ fn top_and_bottom_float_in_cell_keeps_cache_hits_on_shift() {
             p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
             p.props.space_before = Some(0.0);
             p.props.space_after = Some(0.0);
-            wordcraft_doc::para_block(p)
+            turaword_doc::para_block(p)
         })
         .collect();
-    d.body = vec![Arc::new(wordcraft_doc::Block::Table(t))];
+    d.body = vec![Arc::new(turaword_doc::Block::Table(t))];
     let cell_pos = |para: usize| Pos { story: StoryRef::Body, path: Path(vec![0, 0, 0, para as u32]), off: 0 };
     let f = Float { wrap: Wrap::TopAndBottom, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, ..Default::default() };
     d.insert_object(&cell_pos(0), rect_shape(100.0, 10.0, f), &Default::default()).unwrap();

@@ -116,7 +116,7 @@ pub(super) fn references(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 crate::tl!("Citation Style"),
                 Some("references.citationStyle"),
                 |ui, _| {
-                    for st in &wordcraft_engine::cmd::citations::STYLES {
+                    for st in &turaword_engine::cmd::citations::STYLES {
                         MenuItem::command(CommandRef::with_params("references.citationStyle", json!({"style": st.name})))
                             .label(crate::tl!(st.name))
                             .radio_mark(st.name == current)

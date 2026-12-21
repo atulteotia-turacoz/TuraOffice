@@ -11,14 +11,14 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::patterns::form_dialogs::{PreviewPane, PreviewState, PreviewZoom};
 use craft::ui::primitives::textures::{Priority, Revision, TextureState, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails};
 use egui::{Color32, ColorImage, Ui};
-use wordcraft_engine::print::Turn;
-use wordcraft_layout::DocLayout;
+use turaword_engine::print::Turn;
+use turaword_layout::DocLayout;
 
 use super::{PrintPage, layout_key, preview_options};
 use crate::WordApp;
 
 /// The salt of the preview's thumbnail store.
-const SALT: &str = "wordcraft.print_preview";
+const SALT: &str = "turaword.print_preview";
 
 /// The store the sheets are drawn into. Its side limit is the GPU's, so a sheet never asks for more than a
 /// texture can hold (#6284). A store keeps the options it was first made with, so the limit is part of the salt:
@@ -37,13 +37,13 @@ pub(super) fn inputs(app: &WordApp) -> Revision {
 pub(super) struct SheetSource<'a> {
     app: &'a WordApp,
     lay: &'a Arc<DocLayout>,
-    sheets: &'a [wordcraft_engine::print::PreviewSheet],
+    sheets: &'a [turaword_engine::print::PreviewSheet],
     inputs: Revision,
 }
 
 impl<'a> SheetSource<'a> {
     /// A source over `sheets` of `lay`.
-    pub(super) fn new(app: &'a WordApp, lay: &'a Arc<DocLayout>, sheets: &'a [wordcraft_engine::print::PreviewSheet]) -> Self {
+    pub(super) fn new(app: &'a WordApp, lay: &'a Arc<DocLayout>, sheets: &'a [turaword_engine::print::PreviewSheet]) -> Self {
         SheetSource { app, lay, sheets, inputs: inputs(app) }
     }
 }
@@ -73,7 +73,7 @@ impl ThumbSource<usize> for SheetSource<'_> {
             }
             let x0 = ((slot.x + (slot.width - pw * k) / 2.0) * scale).round() as i64;
             let y0 = ((slot.y + (slot.height - ph * k) / 2.0) * scale).round() as i64;
-            let page = wordcraft_render::render_page(&self.app.session.doc, pg, page_scale, &preview_options(self.app));
+            let page = turaword_render::render_page(&self.app.session.doc, pg, page_scale, &preview_options(self.app));
             let straight = page.to_straight();
             let (src_w, src_h) = ((page.width as usize).max(1), (page.height as usize).max(1));
             let row_len = src_w * 4;
@@ -105,7 +105,7 @@ impl ThumbSource<usize> for SheetSource<'_> {
 pub(super) fn show(app: &mut WordApp, ui: &mut Ui, lay: &Arc<DocLayout>) {
     let params = app.print.settings.params();
     // As it prints: an envelope page on its fed paper, turned as the feed says.
-    let sheets = match wordcraft_engine::print::preview_sheets(&app.session.doc, &params, lay, app.session.current_pages(lay)) {
+    let sheets = match turaword_engine::print::preview_sheets(&app.session.doc, &params, lay, app.session.current_pages(lay)) {
         Ok(sheets) => sheets,
         Err(error) => {
             Text::new(error.to_string()).show(ui);

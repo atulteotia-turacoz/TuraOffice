@@ -169,7 +169,7 @@ def recognize(sources):
                              check=True, stdout=subprocess.PIPE, text=True)
         if _TIMINGS: print(f'recognizer build: {time.perf_counter()-build_start:.3f}s', file=sys.stderr)
         executable=recognizer_artifact(build.stdout, manifest)
-        directory=tempfile.TemporaryDirectory(prefix='wordcraft-observation-recognizer-')
+        directory=tempfile.TemporaryDirectory(prefix='turaword-observation-recognizer-')
         try:
             binary=recognizer_binary(executable, directory.name)
             if _TIMINGS: print(f'recognizer artifact: {executable}', file=sys.stderr)

@@ -66,8 +66,8 @@ impl ControlForm {
         let b = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
         let at = v.get("start").cloned().unwrap_or(Value::Null);
         // The content starts just after the start marker.
-        let at = match serde_json::from_value::<wordcraft_doc::Pos>(at) {
-            Ok(p) => serde_json::to_value(wordcraft_doc::Pos { off: p.off + wordcraft_doc::para::OBJ.len_utf8(), ..p }).unwrap_or(Value::Null),
+        let at = match serde_json::from_value::<turaword_doc::Pos>(at) {
+            Ok(p) => serde_json::to_value(turaword_doc::Pos { off: p.off + turaword_doc::para::OBJ.len_utf8(), ..p }).unwrap_or(Value::Null),
             Err(_) => Value::Null,
         };
         let items = v
@@ -229,7 +229,7 @@ impl ControlForm {
             {
                 self.items.remove(at);
             }
-            if self.items.len() < wordcraft_doc::control::MAX_LIST_ITEMS && clicked(&Button::new(word("Add")).show(ui)) {
+            if self.items.len() < turaword_doc::control::MAX_LIST_ITEMS && clicked(&Button::new(word("Add")).show(ui)) {
                 self.items.push(Entry::default());
             }
         });

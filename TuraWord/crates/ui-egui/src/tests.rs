@@ -130,7 +130,7 @@ fn press(h: &mut Rig, key: egui::Key, modifiers: egui::Modifiers) {
 
 /// The style of the first paragraph.
 fn first_style(h: &Rig) -> Option<String> {
-    h.state().session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props.style.clone())
+    h.state().session.doc.para_at(&turaword_doc::Pos::body(0, 0)).and_then(|p| p.props.style.clone())
 }
 
 /// The shown selection's bold state.
@@ -169,7 +169,7 @@ fn row_ctrl_q_resets_the_paragraph() {
     h.step();
     h.state_mut().run("para.alignCenter", json!({})).unwrap();
     h.step();
-    let align = |h: &Rig| h.state().session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props.align);
+    let align = |h: &Rig| h.state().session.doc.para_at(&turaword_doc::Pos::body(0, 0)).and_then(|p| p.props.align);
     assert!(align(&h).is_some());
     // Off the Mac, Ctrl is the command key: egui sets both `ctrl` and `command`.
     let ctrl_q = if cfg!(target_os = "macos") { egui::Modifiers::CTRL } else { egui::Modifiers::CTRL | egui::Modifiers::COMMAND };
@@ -342,9 +342,9 @@ fn row_mod_shift_equals_stays_superscript() {
     // The chord fires its command in that pass; the app runs it before the next pass (`raw_input_hook`).
     h.step();
     assert_eq!(h.state().ui.interface_size.percent(), Some(300), "Ctrl+Shift+= doesn't reset");
-    let pos = wordcraft_doc::Pos { story: wordcraft_doc::StoryRef::Body, path: wordcraft_doc::Path::top(0), off: 0 };
+    let pos = turaword_doc::Pos { story: turaword_doc::StoryRef::Body, path: turaword_doc::Path::top(0), off: 0 };
     let props = h.state().session.doc.para_at(&pos).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
-    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
+    assert_eq!(props.vert_align, Some(turaword_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
 }
 
 /// The default chords reach their commands through the app's catalog and the board, and each does
@@ -595,7 +595,7 @@ fn app_over(session: Session, files: Arc<ScriptedFiles>) -> WordApp {
 
 /// A new-document app whose host answers file requests from `files`.
 fn app_with_files(files: Arc<ScriptedFiles>) -> WordApp {
-    app_over(Session::new(wordcraft_doc::Document::new()), files)
+    app_over(Session::new(turaword_doc::Document::new()), files)
 }
 
 /// The next picker answer of `files`: the path chosen, or a cancel.
@@ -918,7 +918,7 @@ fn web_layout_fills_the_window_width() {
             .pages
             .iter()
             .flat_map(|p| p.items.iter())
-            .map(|it| if let wordcraft_layout::Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 })
+            .map(|it| if let turaword_layout::Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 })
             .sum::<usize>()
     };
     let tick = 1.0 / 60.0;
@@ -1297,7 +1297,7 @@ fn a_click_in_the_footer_while_editing_the_header_moves_there() {
     }
     let page = a.session.layout().pages[0].clone();
     let (header, footer) = (page.header_story.expect("a header"), page.footer_story.expect("a footer"));
-    assert_eq!(a.session.sel.focus.story, wordcraft_doc::StoryRef::Part(header));
+    assert_eq!(a.session.sel.focus.story, turaword_doc::StoryRef::Part(header));
     let (x, foot_y) = (page.body.x + 20.0, (page.body.bottom() + page.h) / 2.0);
     // Scroll down to page 1's footer a wheel notch at a time: page 1's header goes off screen.
     let vp = a.canvas.canvas_rect().expect("the canvas laid out");
@@ -1328,7 +1328,7 @@ fn a_click_in_the_footer_while_editing_the_header_moves_there() {
     for _ in 0..40 {
         frame(&mut a, Vec::new());
     }
-    assert_eq!(a.session.sel.focus.story, wordcraft_doc::StoryRef::Part(footer), "editing the footer");
+    assert_eq!(a.session.sel.focus.story, turaword_doc::StoryRef::Part(footer), "editing the footer");
     assert_eq!(a.session.page_hint, 0, "on the clicked page");
     assert!((offset(&a).y - before.y).abs() < 1.0, "the view stays put: {before:?} -> {:?}", offset(&a));
     // The next page's header, just below: back in the header, still without scrolling.
@@ -1341,10 +1341,10 @@ fn a_click_in_the_footer_while_editing_the_header_moves_there() {
     for _ in 0..40 {
         frame(&mut a, Vec::new());
     }
-    assert_eq!(a.session.sel.focus.story, wordcraft_doc::StoryRef::Part(header), "editing the header again");
+    assert_eq!(a.session.sel.focus.story, turaword_doc::StoryRef::Part(header), "editing the header again");
     assert_eq!(a.session.page_hint, 1, "on the clicked page");
     assert!((offset(&a).y - before.y).abs() < 1.0, "the view stays put: {before:?} -> {:?}", offset(&a));
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Part(footer)), "Foot");
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Part(footer)), "Foot");
 }
 
 /// #2103: double-clicking the page number in a later page's footer opens the footer there;
@@ -1418,7 +1418,7 @@ fn double_clicking_a_later_pages_footer_does_not_scroll_to_the_top() {
     }
     let footer = page.footer_story.expect("the clicked page has a footer");
     assert!(page.header_story.is_some_and(|h| h != footer), "the page has a separate header: {:?}", page.header_story);
-    assert_eq!(a.session.sel.focus.story, wordcraft_doc::StoryRef::Part(footer), "editing the clicked page's footer");
+    assert_eq!(a.session.sel.focus.story, turaword_doc::StoryRef::Part(footer), "editing the clicked page's footer");
     assert_eq!(a.session.page_hint, last, "on the clicked page");
     assert!((offset(&a).y - before.y).abs() < 1.0, "the view stays put: {before:?} -> {:?}", offset(&a));
 }
@@ -1522,7 +1522,7 @@ fn typed_scripted() -> (WordApp, Arc<ScriptedFiles>) {
 }
 
 fn body_text(a: &WordApp) -> String {
-    a.session.doc.plain_text(wordcraft_doc::StoryRef::Body)
+    a.session.doc.plain_text(turaword_doc::StoryRef::Body)
 }
 
 /// The reason the Save Changes prompt shows (a failed save), if that prompt is open.
@@ -1600,7 +1600,7 @@ fn copying_a_picture_replaces_the_clipboards_old_text() {
     assert_eq!(last_copied(&ctx).as_deref(), Some(UNSAVED));
 
     a.run("select.collapse", json!({"end": true})).unwrap();
-    let data = wordcraft_engine::cmd::insert::base64_encode(&png_bytes([200, 30, 30, 255]));
+    let data = turaword_engine::cmd::insert::base64_encode(&png_bytes([200, 30, 30, 255]));
     a.run("insert.picture", json!({"data": data})).unwrap();
     assert!(crate::objects::selected(&a).is_some());
     a.run("edit.copy", json!({})).unwrap();
@@ -1652,7 +1652,7 @@ fn every_cut_entry_point_publishes_to_the_clipboard() {
 
 /// A fresh scratch folder for one test.
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("wordcraft-ui-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-ui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -1661,7 +1661,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 /// A .docx on disk that the app didn't write.
 fn docx_on_disk(dir: &std::path::Path, text: &str) -> std::path::PathBuf {
     let path = dir.join("contract.docx");
-    let mut s = Session::new(wordcraft_doc::Document::from_text(text));
+    let mut s = Session::new(turaword_doc::Document::from_text(text));
     s.run("file.save", &json!({"path": path.to_string_lossy()})).unwrap();
     path
 }
@@ -1697,7 +1697,7 @@ fn a_clean_document_is_replaced_without_asking() {
 fn a_command_line_file_still_asks_for_its_password_after_the_startup_document_is_replaced() {
     let dir = scratch("password-startup");
     let path = dir.join("locked.docx");
-    let mut s = Session::new(wordcraft_doc::Document::from_text("Locked away"));
+    let mut s = Session::new(turaword_doc::Document::from_text("Locked away"));
     s.run("file.save", &json!({"path": path.to_string_lossy(), "password": "sesame"})).unwrap();
 
     let mut a = app();
@@ -1718,7 +1718,7 @@ fn a_command_line_file_still_asks_for_its_password_after_the_startup_document_is
 
 /// A template TuraWord can be handed, saved by the engine with `text` (and `password`).
 fn template_file(path: &std::path::Path, text: &str, password: Option<&str>) -> Vec<u8> {
-    let mut s = Session::new(wordcraft_doc::Document::from_text(text));
+    let mut s = Session::new(turaword_doc::Document::from_text(text));
     s.run("file.save", &json!({"path": path.to_string_lossy(), "password": password})).unwrap();
     std::fs::read(path).unwrap()
 }
@@ -1886,7 +1886,7 @@ fn window_close_save_writes_the_file_and_quits() {
     assert!(!a.close_requested());
     assert_eq!(prompt(&a), Some("saveChanges"));
     a.run("ui.saveChanges", json!({"answer": "save"})).unwrap();
-    let on_disk = wordcraft_engine::io::open_path(&path).unwrap().plain_text(wordcraft_doc::StoryRef::Body);
+    let on_disk = turaword_engine::io::open_path(&path).unwrap().plain_text(turaword_doc::StoryRef::Body);
     assert!(on_disk.contains("Revised Draft"), "the edit is on disk: {on_disk:?}");
     assert!(a.quit_requested, "the app may close");
     assert!(a.close_requested(), "the close that follows goes ahead");
@@ -2117,15 +2117,15 @@ fn title_and_account_buttons_work() {
 fn signing_in_and_out_changes_the_account_button() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
-    use wordcraft_account::Api as _;
-    use wordcraft_engine::account;
+    use turaword_account::Api as _;
+    use turaword_engine::account;
     // This test's own account: tests beside it stay signed out.
     account::isolate_this_thread();
-    let api = wordcraft_account::fake::FakeApi::new();
+    let api = turaword_account::fake::FakeApi::new();
     api.register("ada@example.com", "correct horse", "Ada Lovelace", None).unwrap();
     let fake = api.clone();
-    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn wordcraft_account::Api>)));
-    account::set_vault(std::sync::Arc::new(wordcraft_account::MemoryVault::new()));
+    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn turaword_account::Api>)));
+    account::set_vault(std::sync::Arc::new(turaword_account::MemoryVault::new()));
     account::reset();
     let mut h = harness(app());
     h.run_steps(2);
@@ -2156,13 +2156,13 @@ fn signing_in_and_out_changes_the_account_button() {
 }
 
 /// A fake account server for this test's own account (tests beside it stay signed out).
-fn fake_account_server() -> wordcraft_account::fake::FakeApi {
-    use wordcraft_engine::account;
+fn fake_account_server() -> turaword_account::fake::FakeApi {
+    use turaword_engine::account;
     account::isolate_this_thread();
-    let api = wordcraft_account::fake::FakeApi::new();
+    let api = turaword_account::fake::FakeApi::new();
     let fake = api.clone();
-    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn wordcraft_account::Api>)));
-    account::set_vault(std::sync::Arc::new(wordcraft_account::MemoryVault::new()));
+    account::set_api(Some(std::sync::Arc::new(move |_: &str| Box::new(fake.clone()) as Box<dyn turaword_account::Api>)));
+    account::set_vault(std::sync::Arc::new(turaword_account::MemoryVault::new()));
     account::reset();
     api
 }
@@ -2185,7 +2185,7 @@ fn step_until(h: &mut egui_kittest::Harness<'_, WordApp>, mut done: impl FnMut(&
 fn the_invites_section_is_for_administrators_only() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
-    use wordcraft_engine::account;
+    use turaword_engine::account;
     let api = fake_account_server();
     api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
     api.add_user("root@example.com", "root password", "Root Admin", true);
@@ -2225,9 +2225,9 @@ fn the_invites_section_is_for_administrators_only() {
 #[test]
 fn create_account_asks_for_an_invite_code_when_the_server_needs_one() {
     use egui_kittest::kittest::Queryable;
-    use wordcraft_engine::account;
+    use turaword_engine::account;
     let api = fake_account_server();
-    api.set_signup(wordcraft_account::SignupMode::Invite);
+    api.set_signup(turaword_account::SignupMode::Invite);
     let mut h = harness(app());
     h.run_steps(2);
     let server = account::server(&h.state().session).unwrap();
@@ -2238,7 +2238,7 @@ fn create_account_asks_for_an_invite_code_when_the_server_needs_one() {
     h.state_mut().dialog_host.close_by_id(id);
     h.run_steps(2);
     account::reset();
-    api.set_signup(wordcraft_account::SignupMode::Open);
+    api.set_signup(turaword_account::SignupMode::Open);
     let _ = crate::dialogs::open(h.state_mut(), "signIn", &json!({"create": true}));
     assert!(step_until(&mut h, |_| account::signup_mode(&server).is_some()), "the dialog asks the server");
     h.run_steps(3);
@@ -2438,7 +2438,7 @@ fn the_host_hears_about_edits_made_while_drawing() {
 
 #[test]
 fn paragraph_alignment_keeps_the_canvas_focused_for_typing() {
-    use wordcraft_doc::Align;
+    use turaword_doc::Align;
 
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| typed());
     for _ in 0..6 {
@@ -2529,10 +2529,10 @@ fn clicks_on_ribbon_and_status_bar_chrome_keep_typing_in_the_document() {
     }
     status_view_button(&h, "Web Layout").click();
     type_after_click(&mut h, "Web Layout", " web");
-    assert_eq!(h.state().session.view.mode, wordcraft_layout::ViewMode::Web);
+    assert_eq!(h.state().session.view.mode, turaword_layout::ViewMode::Web);
     status_view_button(&h, "Print Layout").click();
     type_after_click(&mut h, "Print Layout", " print");
-    assert_eq!(h.state().session.view.mode, wordcraft_layout::ViewMode::Print);
+    assert_eq!(h.state().session.view.mode, turaword_layout::ViewMode::Print);
 
     // The language item opens its menu; a click elsewhere on the status bar cancels it.
     let lang_label = crate::ribbon::caret_language(h.state());
@@ -2591,7 +2591,7 @@ fn escape_selects_a_wordart_box_and_delete_removes_it() {
     h.run_steps(4);
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert!(wordcraft_engine::cmd::objects::object_selection(&h.state().session).is_some(), "Escape selects the box");
+    assert!(turaword_engine::cmd::objects::object_selection(&h.state().session).is_some(), "Escape selects the box");
     h.key_press(egui::Key::Delete);
     h.run_steps(2);
     assert_eq!(h.state().session.doc.text_box_anchor(id), None, "Delete removed the WordArt");
@@ -2603,7 +2603,7 @@ fn escape_selects_a_wordart_box_and_delete_removes_it() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     let s = &h.state().session;
-    assert!(s.sel.is_collapsed() && s.sel.focus.story == wordcraft_doc::StoryRef::Body, "a second Escape leaves a caret in the body");
+    assert!(s.sel.is_collapsed() && s.sel.focus.story == turaword_doc::StoryRef::Body, "a second Escape leaves a caret in the body");
 }
 
 /// Save writes the document first, then carries on with what the user asked for.
@@ -2619,8 +2619,8 @@ fn save_then_continue() {
     a.run("ui.saveChanges", json!({"answer": "save"})).unwrap();
     assert_eq!(prompt(&a), None);
     assert!(!a.has_document(), "the saved document closed");
-    let saved = wordcraft_engine::io::open_path(&path).unwrap();
-    assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains("Revised Draft"));
+    let saved = turaword_engine::io::open_path(&path).unwrap();
+    assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains("Revised Draft"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2702,8 +2702,8 @@ impl HostSaves {
 
 /// Open `name` as the host page sends it (bytes of the typed document in that format).
 fn host_open(a: &mut WordApp, name: &str) {
-    let bytes = wordcraft_engine::io::save_bytes_with(name, &typed().session.doc, None, &Default::default()).unwrap();
-    a.execute("file.open", json!({"path": name, "data": wordcraft_engine::cmd::insert::base64_encode(&bytes)})).unwrap();
+    let bytes = turaword_engine::io::save_bytes_with(name, &typed().session.doc, None, &Default::default()).unwrap();
+    a.execute("file.open", json!({"path": name, "data": turaword_engine::cmd::insert::base64_encode(&bytes)})).unwrap();
     a.run("text.insert", json!({"text": "Edited "})).unwrap();
     assert!(a.session.dirty);
 }
@@ -2836,8 +2836,8 @@ fn autosave_covers_macro_enabled_documents_and_templates() {
         a.run("text.insert", json!({"text": "More "})).unwrap();
         a.autosave_tick(monotonic_ms() + 10_000.0);
         assert!(!a.session.dirty, "{ext}: AutoSave wrote the file");
-        let saved = wordcraft_engine::io::open_path(&path).unwrap();
-        assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains("More "), "{ext}");
+        let saved = turaword_engine::io::open_path(&path).unwrap();
+        assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains("More "), "{ext}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -2858,8 +2858,8 @@ fn renaming_a_saved_file_keeps_autosave_and_replaces_its_recent_entry() {
     a.run("text.insert", json!({"text": "More "})).unwrap();
     a.autosave_tick(monotonic_ms() + 10_000.0);
     assert!(!a.session.dirty, "AutoSave wrote the renamed file");
-    let saved = wordcraft_engine::io::open_path(&renamed).unwrap();
-    assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains("More "));
+    let saved = turaword_engine::io::open_path(&renamed).unwrap();
+    assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains("More "));
     assert!(!path.exists());
 
     // A file opened but not saved in this session doesn't gain AutoSave by being renamed.
@@ -3047,7 +3047,7 @@ fn web_open_opens_beside_a_save_in_flight() {
     let (mut a, _saves) = web_picker_app();
     let first = a.session.document_id();
     a.execute("file.save", json!({})).unwrap();
-    let data = wordcraft_engine::cmd::insert::base64_encode(&bytes);
+    let data = turaword_engine::cmd::insert::base64_encode(&bytes);
     a.run("file.open", json!({"path": "picked.docx", "data": data})).unwrap();
     assert_eq!(prompt(&a), None);
     assert!(body_text(&a).contains("Picked document"), "the picked file opened: {:?}", body_text(&a));
@@ -3091,7 +3091,7 @@ fn web_picker_save_ending_after_the_document_changed_leaves_the_new_one_alone() 
             // again with the reason (`ask_prompt`). The new document is only left alone: it is open, unchanged and
             // not marked unsaved, and no Close ran on it.
             assert!(a.session.is_open(second), "{outcome:?}: the held-back Close didn't run on it");
-            let (text, dirty) = a.session.with_document(second, |s| (s.doc.plain_text(wordcraft_doc::StoryRef::Body), s.dirty)).unwrap();
+            let (text, dirty) = a.session.with_document(second, |s| (s.doc.plain_text(turaword_doc::StoryRef::Body), s.dirty)).unwrap();
             assert!(text.contains("Second document"), "{outcome:?}: the new document keeps its text");
             assert!(!dirty, "{outcome:?}: the new document isn't marked unsaved");
         }
@@ -3120,8 +3120,8 @@ fn save_as_picked_saves_then_continues() {
     a.run("file.close", json!({})).unwrap();
     a.run("ui.saveChanges", json!({"answer": "save"})).unwrap();
     assert!(!a.has_document(), "closed once saved");
-    let saved = wordcraft_engine::io::open_path(&path).unwrap();
-    assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains(UNSAVED));
+    let saved = turaword_engine::io::open_path(&path).unwrap();
+    assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains(UNSAVED));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3294,7 +3294,7 @@ fn redo_after_a_mailing_cannot_put_the_result_under_a_saved_file() {
         let dir = scratch(&format!("mailings-redo-{}", id.len()));
         let path = docx_on_disk(&dir, "Signed contract");
         let copy = dir.join("copy.docx");
-        let on_file = |p: &std::path::Path| wordcraft_engine::io::open_path(p).unwrap().plain_text(wordcraft_doc::StoryRef::Body);
+        let on_file = |p: &std::path::Path| turaword_engine::io::open_path(p).unwrap().plain_text(turaword_doc::StoryRef::Body);
         let mut a = app();
         a.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
         a.run("mailings.recipients", json!({"csv": "Name\nAda"})).unwrap();
@@ -3337,8 +3337,8 @@ fn opened_files_are_not_autosaved_until_the_user_saves() {
     assert!(a.session.dirty);
     a.autosave_tick(monotonic_ms() + 10_000.0);
     assert!(!a.session.dirty);
-    let saved = wordcraft_engine::io::open_path(&path).unwrap();
-    assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains("Typed More Original"));
+    let saved = turaword_engine::io::open_path(&path).unwrap();
+    assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains("Typed More Original"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3438,7 +3438,7 @@ fn the_autosave_switch_refuses_a_document_opened_from_bytes() {
     let on_disk = std::fs::read(&path).unwrap();
     let files = Arc::new(ScriptedFiles::new());
     let mut b = app_with_files(files.clone());
-    let data = wordcraft_engine::cmd::insert::base64_encode(&on_disk);
+    let data = turaword_engine::cmd::insert::base64_encode(&on_disk);
     b.execute("file.open", json!({"path": path.to_string_lossy(), "data": data})).unwrap();
     assert_eq!(b.autosave_block(), Some(AutoSaveBlock::NotSavedHere));
     assert_eq!(b.autosave_switch_block(), Some(AutoSaveBlock::NotSavedHere), "the switch shows the block");
@@ -3497,8 +3497,8 @@ fn manual_save_preserves_a_documents_autosave_opt_out() {
     assert!(a.autosaves());
     a.autosave_tick(monotonic_ms() + 20_000.0);
     assert!(!a.session.dirty);
-    let reloaded = wordcraft_engine::io::open_path(&first_path).unwrap();
-    assert!(reloaded.plain_text(wordcraft_doc::StoryRef::Body).contains("Later edit."));
+    let reloaded = turaword_engine::io::open_path(&first_path).unwrap();
+    assert!(reloaded.plain_text(turaword_doc::StoryRef::Body).contains("Later edit."));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3517,8 +3517,8 @@ fn cancelling_open_keeps_autosave() {
     a.run("text.insert", json!({"text": " continues"})).unwrap();
     a.autosave_tick(monotonic_ms() + 10_000.0);
     assert!(!a.session.dirty);
-    let saved = wordcraft_engine::io::open_path(&path).unwrap();
-    assert!(saved.plain_text(wordcraft_doc::StoryRef::Body).contains("chapter continues"));
+    let saved = turaword_engine::io::open_path(&path).unwrap();
+    assert!(saved.plain_text(turaword_doc::StoryRef::Body).contains("chapter continues"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3549,10 +3549,10 @@ fn autosave_failures_are_reported_once() {
 /// Web Save of an opened .docm downloads a .docm, so its macros stay (Codex review, docm lane).
 #[test]
 fn web_save_keeps_the_opened_word_format() {
-    let mut doc = wordcraft_doc::Document::new();
+    let mut doc = turaword_doc::Document::new();
     doc.passthrough.insert("word/vbaProject.bin".into(), std::sync::Arc::new(vec![0xD0, 0xCF, 0x11, 0xE0, 1, 2, 3]));
     doc.passthrough.insert("word/vbaData.xml".into(), std::sync::Arc::new(b"<wne:vbaSuppData/>".to_vec()));
-    // The docx reader's list of parts the project relates to (wordcraft_docx VBA_RELATED).
+    // The docx reader's list of parts the project relates to (turaword_docx VBA_RELATED).
     let related = "http://schemas.microsoft.com/office/2006/relationships/wordVbaData\tword/vbaData.xml\tapplication/vnd.ms-word.vbaData+xml\n";
     doc.passthrough.insert("wordcraft:vbaProject.related".into(), std::sync::Arc::new(related.as_bytes().to_vec()));
     let files = Arc::new(ScriptedFiles::new().in_browser().saving_suggested());
@@ -3568,7 +3568,7 @@ fn web_save_keeps_the_opened_word_format() {
         a.run("file.save", json!({})).unwrap();
         let (name, bytes) = last_save();
         assert_eq!(name, expect);
-        let back = wordcraft_engine::io::open_bytes(&name, &bytes).unwrap();
+        let back = turaword_engine::io::open_bytes(&name, &bytes).unwrap();
         let macros = name.to_ascii_lowercase().ends_with('m');
         for part in ["word/vbaProject.bin", "word/vbaData.xml"] {
             assert_eq!(back.passthrough.contains_key(part), macros, "{opened}: {part}");
@@ -3579,7 +3579,7 @@ fn web_save_keeps_the_opened_word_format() {
     a.run("file.saveAs", json!({"path": "m.docx"})).unwrap();
     let (name, bytes) = last_save();
     assert_eq!(name, "m.docx");
-    assert!(!wordcraft_engine::io::open_bytes(&name, &bytes).unwrap().passthrough.contains_key("word/vbaProject.bin"));
+    assert!(!turaword_engine::io::open_bytes(&name, &bytes).unwrap().passthrough.contains_key("word/vbaProject.bin"));
 }
 
 /// Task panes: two open panes on one edge sit side by side, the first outermost; a pane's ×
@@ -3630,18 +3630,18 @@ fn task_panes_share_an_edge_close_and_keep_the_styles_place() {
     h.run_steps(2);
     h.get_by_label("Float").click();
     h.run_steps(3);
-    assert_eq!(h.state().session.view.styles_pane_dock, wordcraft_engine::StylesPaneDock::Floating);
+    assert_eq!(h.state().session.view.styles_pane_dock, turaword_engine::StylesPaneDock::Floating);
     let rect = h.state().ui.styles_pane_float.expect("the float rect is kept");
 
     let saved = serde_json::to_vec(&h.state().prefs()).unwrap();
     let mut next = app();
     next.apply_prefs(serde_json::from_slice(&saved).unwrap());
-    assert_eq!(next.session.view.styles_pane_dock, wordcraft_engine::StylesPaneDock::Floating);
+    assert_eq!(next.session.view.styles_pane_dock, turaword_engine::StylesPaneDock::Floating);
     assert_eq!(next.ui.styles_pane_float, Some(rect));
 
     let mut junk = app();
     junk.apply_prefs(serde_json::from_str(r#"{"stylesPaneDock": "top", "stylesPaneFloat": [1, "x", 3, 4], "navPane": true}"#).unwrap());
-    assert_eq!(junk.session.view.styles_pane_dock, wordcraft_engine::StylesPaneDock::Right, "junk reads as the default");
+    assert_eq!(junk.session.view.styles_pane_dock, turaword_engine::StylesPaneDock::Right, "junk reads as the default");
     assert_eq!(junk.ui.styles_pane_float, None);
     assert!(junk.session.view.nav_pane, "the rest of the file still loads");
 }
@@ -3887,9 +3887,9 @@ fn ctrl_shift_equals_on_the_zero_key_stays_superscript() {
     // The chord fires its command in that pass; the app runs it before the next pass (`raw_input_hook`).
     h.step();
     assert_eq!(h.state().ui.interface_size.percent(), Some(300), "Ctrl+Shift+= doesn't reset");
-    let pos = wordcraft_doc::Pos { story: wordcraft_doc::StoryRef::Body, path: wordcraft_doc::Path::top(0), off: 0 };
+    let pos = turaword_doc::Pos { story: turaword_doc::StoryRef::Body, path: turaword_doc::Path::top(0), off: 0 };
     let props = h.state().session.doc.para_at(&pos).map(|p| p.props_of_char(0).clone()).unwrap_or_default();
-    assert_eq!(props.vert_align, Some(wordcraft_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
+    assert_eq!(props.vert_align, Some(turaword_doc::props::VertAlign::Superscript), "Ctrl+Shift+= runs Superscript");
 }
 
 /// #980: F11 and View › Full Screen (`view.fullScreen`) take the window to full screen; a
@@ -3941,11 +3941,11 @@ fn f11_and_escape_toggle_full_screen() {
 #[test]
 fn the_full_screen_button_reports_the_commands_own_enabled_state() {
     use egui_kittest::kittest::{NodeT, Queryable};
-    use wordcraft_engine::{CommandSpec, Registry};
+    use turaword_engine::{CommandSpec, Registry};
 
     // The browser build's reason for refusing full screen, forced here so the test says
     /// something on every platform.
-    fn unavailable(_: &wordcraft_engine::Session) -> Option<&'static str> {
+    fn unavailable(_: &turaword_engine::Session) -> Option<&'static str> {
         Some("Use the browser's full screen (F11)")
     }
 
@@ -4088,11 +4088,11 @@ fn dark_page_leaves_the_interface_theme_alone() {
 fn png_bytes(c: [u8; 4]) -> Vec<u8> {
     let img = image::RgbaImage::from_fn(20, 10, |_, _| image::Rgba(c));
 
-    wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap()
+    turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img).clone(), image::ImageFormat::Png).unwrap()
 }
 
 fn insert_picture(a: &mut WordApp, c: [u8; 4]) {
-    let data = wordcraft_engine::cmd::insert::base64_encode(&png_bytes(c));
+    let data = turaword_engine::cmd::insert::base64_encode(&png_bytes(c));
     a.session.run("insert.picture", &json!({"data": data})).unwrap();
 }
 
@@ -4104,7 +4104,7 @@ fn object_count(a: &mut WordApp) -> usize {
 /// script inserts (control channel, MCP bridge) leaves the caret after it, and typing keeps it.
 #[test]
 fn inserted_picture_is_selected_for_the_user_not_for_scripts() {
-    let data = wordcraft_engine::cmd::insert::base64_encode(&png_bytes([200, 30, 30, 255]));
+    let data = turaword_engine::cmd::insert::base64_encode(&png_bytes([200, 30, 30, 255]));
     for (id, params) in [("insert.picture", json!({"data": data})), ("insert.icon", json!({"id": "sun"}))] {
         let mut a = app();
         a.run(id, params.clone()).unwrap();
@@ -4412,7 +4412,7 @@ fn render_without_a_path_replies_with_the_png() {
     let Reply::Done(v) = control::handle(&mut a, &ctx, &req) else { panic!("ui.render replies at once") };
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["result"].get("path").is_none(), "no file: {v}");
-    let png = wordcraft_engine::cmd::insert::base64_decode(v["result"]["png"].as_str().expect("png")).expect("base64");
+    let png = turaword_engine::cmd::insert::base64_decode(v["result"]["png"].as_str().expect("png")).expect("base64");
     assert_eq!(&png[..4], b"\x89PNG", "{v}");
     assert!(v["result"]["width"].as_u64().unwrap() > 0 && v["result"]["pages"].as_u64().unwrap() >= 1, "{v}");
 }
@@ -4456,7 +4456,7 @@ fn shift_f10_opens_the_context_menu_at_the_caret() {
     h.step();
     h.step();
     assert!(h.state().canvas.context_menu_open);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Kilns fire");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Kilns fire");
 }
 
 /// #7673: with nothing selected the text menu greys Cut and Copy, as production did; a selection enables them.
@@ -4488,12 +4488,12 @@ fn the_context_menu_greys_cut_and_copy_without_a_selection() {
 #[test]
 fn a_drop_before_font_warm_up_is_not_lost() {
     let mut app = app();
-    let path = std::env::temp_dir().join(format!("wordcraft-drop-warmup-{}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("turaword-drop-warmup-{}.txt", std::process::id()));
     std::fs::write(&path, b"dropped text").expect("write the dropped document");
     drop_files(&mut app, vec![DroppedFile { path: Some(path.clone()), name: "warmup.txt".into(), bytes: None }]);
     let mut h = harness(app);
     h.run_steps(4);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim_end_matches(['\r', '\n']), "dropped text");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).trim_end_matches(['\r', '\n']), "dropped text");
     let _ = std::fs::remove_file(&path);
 }
 
@@ -4504,12 +4504,12 @@ fn a_drop_before_font_warm_up_is_not_lost() {
 fn a_drop_behind_a_modal_dialog_does_nothing() {
     let mut app = app();
     app.run("ui.dialog", json!({"name": "font"})).unwrap();
-    let path = std::env::temp_dir().join(format!("wordcraft-drop-modal-{}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("turaword-drop-modal-{}.txt", std::process::id()));
     std::fs::write(&path, b"dropped text").expect("write the dropped document");
     drop_files(&mut app, vec![DroppedFile { path: Some(path.clone()), name: "modal.txt".into(), bytes: None }]);
     let mut h = harness(app);
     h.run_steps(4);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "", "nothing opened behind the dialog");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "", "nothing opened behind the dialog");
     assert_eq!(open_dialog(h.state()).map(|d| d.0).as_deref(), Some("font"), "the dialog stays");
     let _ = std::fs::remove_file(&path);
 }
@@ -4546,7 +4546,7 @@ fn format_painter_single_click_formats_the_target_word_and_finishes() {
     let para = h.state().session.doc.para_at(&target).unwrap();
     let got = para.props_of_char(target.off);
     assert_eq!((&got.bold, &got.italic, &got.underline), (&source.bold, &source.italic, &source.underline));
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), text);
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), text);
     assert_ne!(para.props_of_char(text.find("DESTINO").unwrap() + "DESTINO".len()).bold, source.bold, "trailing space stays plain");
     assert_ne!(para.props_of_char(text.len() - 2).bold, source.bold, "surrounding text stays plain");
 }
@@ -4622,7 +4622,7 @@ fn format_painter_double_click_drag_and_copy_paste_preserve_target_scope() {
         }
         assert_ne!(para.props_of_char(target_end.off).bold, source.bold, "{gesture}: trailing space stays plain");
         assert_ne!(para.props_of_char(text.len() - 2).bold, source.bold, "{gesture}: surrounding text stays plain");
-        assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), text);
+        assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), text);
     }
 }
 
@@ -4708,7 +4708,7 @@ fn move_text_then_enter_on_the_page_moves_the_selected_text() {
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert!(!h.state().session.text_move_pending());
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "two threeone ");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "two threeone ");
 
     h.state_mut().run("select.text", json!({"text": "two "})).unwrap();
     h.state_mut().run("edit.moveText", json!({})).unwrap();
@@ -4719,4 +4719,20 @@ fn move_text_then_enter_on_the_page_moves_the_selected_text() {
     h.key_press(egui::Key::Enter);
     h.run_steps(2);
     assert_eq!(h.state().session.doc.body.len(), 2, "so Enter makes a paragraph");
+}
+
+/// TuraOffice releases every app from one repository. TuraWord's update check looks only at its
+/// own `turaword-v<version>` releases there, never at TuraPPT's or a plain `v` tag.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_update_check_takes_only_turawords_releases_from_the_turaoffice_repository() {
+    let app = crate::UPDATE_APP;
+    assert_eq!((app.repo, app.tag_stem), ("atulteotia-turacoz/TuraOffice", Some("turaword")));
+    let releases = r#"[{"tag_name":"turappt-v0.30.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"v0.40.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"turaword-v0.21.0","prerelease":false,"draft":false,"assets":[]},
+        {"tag_name":"turaword-v0.20.1","prerelease":false,"draft":false,"assets":[]}]"#;
+    let newest = craft::update::parse_github_release_list_for(releases, app.repo, app.tag_stem, false).unwrap().unwrap();
+    assert_eq!(newest.tag, "turaword-v0.21.0");
+    assert_eq!(newest.version.map(|v| v.to_string()).as_deref(), Some("0.21.0"));
 }

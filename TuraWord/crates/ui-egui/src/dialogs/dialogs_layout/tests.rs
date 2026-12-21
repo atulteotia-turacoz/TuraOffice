@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
-use wordcraft_doc::section::LineNumberRestart;
-use wordcraft_engine::cmd::mailings::{ENVELOPE_SIZES, LABEL_PRODUCTS};
+use turaword_doc::section::LineNumberRestart;
+use turaword_engine::cmd::mailings::{ENVELOPE_SIZES, LABEL_PRODUCTS};
 
 use super::*;
 use crate::dialogs::host::{Filed, FormHost, WordForm, open_form};
 use crate::{Services, WordApp};
 
 fn app() -> WordApp {
-    WordApp::new(Session::new(wordcraft_doc::Document::from_text("Dear Jo,\nThanks.")), Services::default())
+    WordApp::new(Session::new(turaword_doc::Document::from_text("Dear Jo,\nThanks.")), Services::default())
 }
 
 /// The form of the dialog the host has open.
@@ -53,7 +53,7 @@ fn line_numbers_and_hyphenation_options_apply() {
 /// command call without `start` keeps the section's start.
 #[test]
 fn page_numbers_dialog_sets_the_format_and_start() {
-    use wordcraft_doc::section::NumFormat;
+    use turaword_doc::section::NumFormat;
     let mut a = app();
     a.run("ui.dialog", json!({"name": "pageNumbers"})).unwrap();
     let mut f: PageNumbersForm = form(&mut a);
@@ -91,7 +91,7 @@ fn page_numbers_dialog_sets_the_format_and_start() {
     a.run("caret.end", json!({})).unwrap();
     a.run("layout.break", json!({"kind": "continuous"})).unwrap();
     a.run("caret.end", json!({})).unwrap();
-    assert_eq!(wordcraft_engine::cmd::page::section_index_of_focus(&a.session), 1, "the caret is in the new section");
+    assert_eq!(turaword_engine::cmd::page::section_index_of_focus(&a.session), 1, "the caret is in the new section");
     a.run("layout.pageNumberFormat", json!({"format": "lowerRoman", "start": 9})).unwrap();
     f.follow(&a);
     assert_eq!((f.section, f.format.as_str(), f.start), (1, "lowerRoman", 9));
@@ -176,14 +176,14 @@ fn language_dialog_reads_inherited_proofing() {
     for source in ["default", "paragraph", "character"] {
         let mut a = app();
         a.run("select.all", json!({})).unwrap();
-        let proofing = wordcraft_doc::CharProps { lang: Some("en-GB".into()), no_proof: Some(true), ..Default::default() };
+        let proofing = turaword_doc::CharProps { lang: Some("en-GB".into()), no_proof: Some(true), ..Default::default() };
         match source {
             "default" => Arc::make_mut(&mut a.session.doc.styles).default_chr.overlay(&proofing),
             "paragraph" => Arc::make_mut(&mut a.session.doc.styles).styles.iter_mut().find(|s| s.id == "Normal").unwrap().chr.overlay(&proofing),
             _ => {
-                Arc::make_mut(&mut a.session.doc.styles).styles.push(wordcraft_doc::Style {
+                Arc::make_mut(&mut a.session.doc.styles).styles.push(turaword_doc::Style {
                     id: "ProofingCharacter".into(),
-                    kind: wordcraft_doc::StyleKind::Character,
+                    kind: turaword_doc::StyleKind::Character,
                     chr: proofing,
                     ..Default::default()
                 });
@@ -264,7 +264,7 @@ fn language_dialog_default_survives_a_restart() {
     h.get_by_label("OK").click();
     h.run_steps(3);
     let saved = serde_json::to_vec(&h.state().prefs()).unwrap();
-    let mut b = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut b = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
     b.apply_prefs(serde_json::from_slice(&saved).unwrap());
     b.logic(&egui::Context::default());
     assert_eq!(LanguageForm::read(&b).lang, "fr-FR");
@@ -290,8 +290,8 @@ fn language_dialog_whole_document_checkbox_sends_scope() {
     assert_eq!(LanguageForm { whole_document: true, ..f.clone() }.params()["scope"], "document");
     let mut a = app();
     a.ui.language = "en".into();
-    let para = wordcraft_doc::Paragraph::with_text("Header", Default::default());
-    let header = a.session.doc.add_part(wordcraft_doc::PartKind::Header, vec![Arc::new(wordcraft_doc::Block::Para(para))]);
+    let para = turaword_doc::Paragraph::with_text("Header", Default::default());
+    let header = a.session.doc.add_part(turaword_doc::PartKind::Header, vec![Arc::new(turaword_doc::Block::Para(para))]);
     open_form(&mut a, None, f);
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -307,7 +307,7 @@ fn language_dialog_whole_document_checkbox_sends_scope() {
     h.run_steps(3);
     // The header, which the caret isn't in, took the language.
     let doc = &h.state().session.doc;
-    let hp = doc.para(wordcraft_doc::StoryRef::Part(header), &wordcraft_doc::Path::top(0)).unwrap();
+    let hp = doc.para(turaword_doc::StoryRef::Part(header), &turaword_doc::Path::top(0)).unwrap();
     assert_eq!(hp.runs.first().and_then(|r| r.props.lang.as_deref()), Some("fr-FR"));
 }
 
@@ -432,7 +432,7 @@ fn envelope_dialog_adds_an_envelope_section() {
     let secs = a.session.doc.sections();
     assert_eq!(secs.len(), 2);
     assert!((secs[0].1.page_w - 623.6).abs() < 0.1);
-    assert!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Thanks."));
+    assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Thanks."));
 }
 
 /// A table `cols` wide, typed cell by cell (empty cells are skipped over); the caret ends in
@@ -567,7 +567,7 @@ fn labels_dialog_builds_a_sheet() {
     f.product = LABEL_PRODUCTS.iter().position(|p| p.id == "a4-3x8").unwrap();
     let r = a.session.run("mailings.labels", &f.params()).unwrap();
     assert_eq!(r["labels"], 24);
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).matches("Ada Lovelace").count(), 24);
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).matches("Ada Lovelace").count(), 24);
     f.single = true;
     (f.row, f.col) = (3, 2);
     assert_eq!(a.session.run("mailings.labels", &f.params()).unwrap()["filled"], 1);
@@ -587,7 +587,7 @@ fn custom_labels_and_envelope_options_reach_the_document() {
     f.custom.width = Some(180.0);
     f.custom.h_pitch = Some(190.0);
     a.session.run("mailings.labels", &f.params()).unwrap();
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).matches("Ada").count(), 12, "3 across, 4 down");
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).matches("Ada").count(), 12, "3 across, 4 down");
 
     assert_eq!(a.run("mailings.envelopes", json!({})).unwrap(), json!({"pending": "envelopes"}));
     let mut e: EnvelopeForm = form(&mut a);
@@ -601,19 +601,19 @@ fn custom_labels_and_envelope_options_reach_the_document() {
 /// A `w`×`h` pixel PNG, base64 for `insert.picture`.
 fn png_data(w: u32, h: u32) -> String {
     let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255]));
-    let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
-    wordcraft_engine::cmd::insert::base64_encode(&png)
+    let png = turaword_geom::picture::encode_format(&image::DynamicImage::from(img.clone()), image::ImageFormat::Png).unwrap();
+    turaword_engine::cmd::insert::base64_encode(&png)
 }
 
 /// An app with a `w`×`h` pixel picture, inserted and selected as by Insert › Pictures.
 fn picture_app(w: u32, h: u32) -> WordApp {
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::new()), Services::default());
     a.run("insert.picture", json!({"data": png_data(w, h)})).unwrap();
     a
 }
 
 fn selected_size(a: &WordApp) -> (f32, f32) {
-    let (_, o) = wordcraft_engine::cmd::objects::selected(&a.session).unwrap();
+    let (_, o) = turaword_engine::cmd::objects::selected(&a.session).unwrap();
     o.frame().map(|(w, h, _)| (w, h)).unwrap()
 }
 
@@ -850,7 +850,7 @@ fn press(f: &mut ManualForm, a: &mut WordApp, extra: usize) {
 #[test]
 fn manual_hyphenation_yes_and_no_walk_the_words_by_byte_offsets() {
     let text = "überraschenderweise überwältigenderweise ".repeat(40);
-    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::from_text(&text)), Services::default());
+    let mut a = WordApp::new(Session::new(turaword_doc::Document::from_text(&text)), Services::default());
     let mut f = ManualForm::start(&mut a);
     if f.done {
         // No hyphenation data in this build, as the engine's own test skips.
@@ -862,16 +862,16 @@ fn manual_hyphenation_yes_and_no_walk_the_words_by_byte_offsets() {
     assert!(in_word > choice, "the multi-byte letter inside the word makes byte {in_word} differ from char {choice}");
     let expected = off + in_word;
     press(&mut f, &mut a, 0);
-    let body = a.session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let body = a.session.doc.plain_text(turaword_doc::StoryRef::Body);
     assert_eq!(body.find('\u{ad}'), Some(expected), "the hyphen goes at the chosen point");
     assert!(f.done || f.pos != pos, "Yes moves on to the next word");
 
     let mut g = ManualForm::start(&mut a);
     if !g.done {
-        let before = a.session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+        let before = a.session.doc.plain_text(turaword_doc::StoryRef::Body);
         let at = g.pos.clone();
         press(&mut g, &mut a, 1);
-        assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body), before, "No leaves the text alone");
+        assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body), before, "No leaves the text alone");
         assert!(g.done || g.pos != at, "No moves on to the next word");
     }
     for _ in 0..500 {

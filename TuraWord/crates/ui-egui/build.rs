@@ -10,7 +10,7 @@
 //!
 //! - `CRAFT_I18N_DIR`, a craft-i18n checkout (craft-i18n, at the SHA in
 //!   `craft-i18n.rev`): `craft_i18n.rs` holds `CRAFT_I18N`, one (locale, shared catalog, TuraWord
-//!   catalog) entry per locale that has a `wordcraft.tsv`. Unset, or not a checkout (a warning),
+//!   catalog) entry per locale that has a `turaword.tsv`. Unset, or not a checkout (a warning),
 //!   it is empty and the interface is English only; with `CRAFT_I18N_REQUIRED=1` (releases) that
 //!   is an error instead. Recipe: craft-i18n's `docs/integration.md`.
 
@@ -55,11 +55,15 @@ fn embed_fonts(catalogs: Vec<std::path::PathBuf>) {
     }
 }
 
-/// The catalog this app reads in each locale: `locales/<locale>/wordcraft.tsv`.
-const APP_CATALOG: &str = "wordcraft.tsv";
+/// The catalog this app reads in each locale: `locales/<locale>/turaword.tsv`.
+const APP_CATALOG: &str = "turaword.tsv";
+
+/// The catalog's name before the rename to TuraWord, read when a locale has no [`APP_CATALOG`]
+/// (a `CRAFT_I18N_DIR` that points at an older craft-i18n checkout).
+const LEGACY_APP_CATALOG: &str = "wordcraft.tsv";
 
 /// `CRAFT_I18N` from `CRAFT_I18N_DIR`: the `Embedded` list the craft-i18n crate reads, and the
-/// catalog files it names (`wordcraft.tsv` and `common.tsv`).
+/// catalog files it names (`turaword.tsv` and `common.tsv`).
 fn craft_i18n() -> (String, Vec<std::path::PathBuf>) {
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_DIR");
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_REQUIRED");
@@ -112,7 +116,7 @@ fn locales(dir: &std::path::Path) -> Result<Vec<Locale>, String> {
     for entry in list.flatten() {
         let path = entry.path();
         let Some(code) = path.file_name().and_then(std::ffi::OsStr::to_str).map(str::to_string) else { continue };
-        let app = path.join(APP_CATALOG);
+        let app = Some(path.join(APP_CATALOG)).filter(|p| p.is_file()).unwrap_or_else(|| path.join(LEGACY_APP_CATALOG));
         if !app.is_file() {
             continue;
         }

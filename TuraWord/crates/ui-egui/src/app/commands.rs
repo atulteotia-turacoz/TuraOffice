@@ -11,7 +11,7 @@ use super::{
 use crate::colors;
 
 /// The document's own save stamps: zoom, last-modified-by, created, modified and revision.
-type SaveStamps = (Option<wordcraft_doc::Zoom>, String, String, String, u32);
+type SaveStamps = (Option<turaword_doc::Zoom>, String, String, String, u32);
 
 impl WordApp {
     /// Runs a command from a pointer gesture without automatically scrolling to the caret.
@@ -195,7 +195,7 @@ impl WordApp {
             if matches!(id, "file.save" | "file.saveAs")
                 && let Some(pw) = params.get("password").filter(|v| !v.is_null())
             {
-                if !wordcraft_engine::io::can_encrypt(&name) || pw.as_str().is_none_or(str::is_empty) {
+                if !turaword_engine::io::can_encrypt(&name) || pw.as_str().is_none_or(str::is_empty) {
                     return Err("only Word documents (.docx, .docm, .dotx, .dotm) and OpenDocument text files (.odt, .ott) can be saved with a password, and it can't be empty".into());
                 }
                 self.session.run("file.encrypt", &json!({"password": pw})).map_err(|e| e.to_string())?;
@@ -216,9 +216,9 @@ impl WordApp {
             }
             // Word documents are encrypted with the document's password, if it has one.
             let password =
-                if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(wordcraft_engine::Password::as_str) } else { None };
-            let opts = wordcraft_engine::cmd::file::export_options(&self.session, &params);
-            let bytes = match wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
+                if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(turaword_engine::Password::as_str) } else { None };
+            let opts = turaword_engine::cmd::file::export_options(&self.session, &params);
+            let bytes = match turaword_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     (
@@ -237,10 +237,10 @@ impl WordApp {
             let marked_saved = matches!(id, "file.save" | "file.saveAs") && !as_copy && keeps_everything(&name);
             // The ticket's answer may be a failure: what the save stamped is put back then (`settle_saves`).
             // A copy already restored its stamps above, so settling it leaves the document's own stamps alone.
-            let undo_stamp: Option<Box<dyn FnOnce(&mut wordcraft_engine::Session)>> =
+            let undo_stamp: Option<Box<dyn FnOnce(&mut turaword_engine::Session)>> =
                 (matches!(id, "file.save" | "file.saveAs") && !as_copy).then(|| {
                     let dirty = dirty_before;
-                    Box::new(move |session: &mut wordcraft_engine::Session| {
+                    Box::new(move |session: &mut turaword_engine::Session| {
                         (
                             session.doc.settings.zoom,
                             session.doc.core.last_modified_by,
@@ -249,7 +249,7 @@ impl WordApp {
                             session.doc.core.revision,
                         ) = before_stamp;
                         session.dirty = dirty;
-                    }) as Box<dyn FnOnce(&mut wordcraft_engine::Session)>
+                    }) as Box<dyn FnOnce(&mut turaword_engine::Session)>
                 });
             // Save As tells the host page the document is now this file, which it only is when the
             // save marks it saved. A Save under a name the page never sent (an untitled document,
@@ -360,7 +360,7 @@ impl WordApp {
             "font.add" => {
                 if let (Some(store), Some(file), Some(data)) =
                     (&self.services.store_font, result.get("file").and_then(Value::as_str), params.get("data").and_then(Value::as_str))
-                    && let Some(bytes) = wordcraft_engine::cmd::insert::base64_decode(data)
+                    && let Some(bytes) = turaword_engine::cmd::insert::base64_decode(data)
                 {
                     store(file, &bytes);
                 }
@@ -400,7 +400,7 @@ impl WordApp {
         let retry_path = retry.clone();
         let r = self.execute(id, params);
         if let (Err(e), Some(params)) = (&r, retry)
-            && wordcraft_engine::io::needs_password(e)
+            && turaword_engine::io::needs_password(e)
         {
             let path = params.get("path").and_then(Value::as_str).unwrap_or("");
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
@@ -1032,7 +1032,7 @@ impl WordApp {
                 Err(e) => return Some(Err(e)),
             },
             "ui.linkTextBox" => {
-                let from = wordcraft_engine::cmd::objects::text_box_target(&self.session).filter(|_| command_enabled(self, "shape.link"));
+                let from = turaword_engine::cmd::objects::text_box_target(&self.session).filter(|_| command_enabled(self, "shape.link"));
                 let Some((pos, _)) = from else { return Some(Err("select a text box that isn't linked yet first".into())) };
                 self.canvas.link_from = Some(pos);
                 self.status(tl!("Click the empty text box the text should continue in (Esc cancels)"));
@@ -1125,7 +1125,7 @@ impl WordApp {
             _ => (PickRequest::open("document"), file_dialogs::AfterPick::OpenDocument { document }),
         };
         let request = request.fallback(true);
-        let inside_roots = |dir: &std::path::PathBuf| wordcraft_engine::file_access::check_read(&dir.to_string_lossy()).is_ok();
+        let inside_roots = |dir: &std::path::PathBuf| turaword_engine::file_access::check_read(&dir.to_string_lossy()).is_ok();
         let request = match folder.map(std::path::PathBuf::from).filter(inside_roots) {
             Some(dir) => request.directory(dir),
             None => request,

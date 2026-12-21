@@ -7,14 +7,14 @@
 # boundary from the environment, so the chosen profile would sit inside that boundary.
 #
 # The GUI sits beside the launcher in one of these layouts:
-#   wordcraft-bin                         an unpacked app-owned nightly tar (nightly.sh)
-#   .wordcraft-nightly/wordcraft          the Arch handoff (nightly-arch-tar.sh)
-#   ../lib/wordcraft-nightly/wordcraft    deb/rpm and the plain FHS tar (package.sh)
-#   usr/bin/wordcraft                     an AppImage, whose AppRun is this launcher
+#   turaword-bin                         an unpacked app-owned nightly tar (nightly.sh)
+#   .turaword-nightly/turaword          the Arch handoff (nightly-arch-tar.sh)
+#   ../lib/turaword-nightly/turaword    deb/rpm and the plain FHS tar (package.sh)
+#   usr/bin/turaword                     an AppImage, whose AppRun is this launcher
 # The path is resolved from this script, never from the working directory, and only a regular
 # executable is used.
 #
-# The ArtCraft Launcher starts the tar's `wordcraft` with the profile form already supplied
+# The ArtCraft Launcher starts the tar's `turaword` with the profile form already supplied
 # (`--launch-profile nightly-v1 --profile-root <abs> -- files`, or `--version` for its check).
 # That form passes straight through: wrapping it again would turn its tokens into file names and
 # ignore the root the Launcher chose. `--version`/`-V` do too, so a version check opens no window
@@ -23,24 +23,24 @@ set -eu
 
 case $0 in
   */*) self=$0 ;;
-  *) self=$(command -v -- "$0") || { echo "wordcraft: cannot locate this launcher" >&2; exit 2; } ;;
+  *) self=$(command -v -- "$0") || { echo "turaword: cannot locate this launcher" >&2; exit 2; } ;;
 esac
 here=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd -P) \
-  || { echo "wordcraft: cannot resolve this launcher's folder" >&2; exit 2; }
+  || { echo "turaword: cannot resolve this launcher's folder" >&2; exit 2; }
 
 real_bin=
 for candidate in \
-  "$here/wordcraft-bin" \
-  "$here/.wordcraft-nightly/wordcraft" \
-  "$here/../lib/wordcraft-nightly/wordcraft" \
-  "$here/usr/bin/wordcraft"
+  "$here/turaword-bin" \
+  "$here/.turaword-nightly/turaword" \
+  "$here/../lib/turaword-nightly/turaword" \
+  "$here/usr/bin/turaword"
 do
   if [ -f "$candidate" ] && [ -x "$candidate" ]; then
     real_bin=$candidate
     break
   fi
 done
-[ -n "$real_bin" ] || { echo "wordcraft: cannot find the Nightly GUI next to $here" >&2; exit 2; }
+[ -n "$real_bin" ] || { echo "turaword: cannot find the Nightly GUI next to $here" >&2; exit 2; }
 
 case ${1:-} in
   --launch-profile | --version | -V) exec "$real_bin" "$@" ;;
@@ -50,4 +50,4 @@ data_home=${XDG_DATA_HOME:-}
 if [ -z "$data_home" ]; then
   data_home=${HOME:?HOME is required}/.local/share
 fi
-exec "$real_bin" --launch-profile nightly-v1 --profile-root "$data_home/wordcraft-nightly" -- "$@"
+exec "$real_bin" --launch-profile nightly-v1 --profile-root "$data_home/turaword-nightly" -- "$@"

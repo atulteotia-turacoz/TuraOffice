@@ -1,8 +1,8 @@
 use crate::doc_state::{ColumnBlock, Selection, Undo};
 use std::sync::Arc;
 
-use wordcraft_doc::Document;
-use wordcraft_layout::{DocLayout, NumeralMode, ViewMode};
+use turaword_doc::Document;
+use turaword_layout::{DocLayout, NumeralMode, ViewMode};
 
 /// What [`Session::restore`] needs to take commands back exactly: the document, the selection,
 /// the undo and redo stacks (also the oldest undo steps the undo limit pushes out meanwhile), the
@@ -15,8 +15,8 @@ pub struct EditSnapshot {
     pub(super) sel: Selection,
     /// `Session::pending` and `Session::pending_at` then: they go together, so a restored caret
     /// gets back the formatting it had, carried by Backspace or set there (#6518).
-    pub(super) pending: Option<wordcraft_doc::props::CharProps>,
-    pub(super) pending_at: Option<wordcraft_doc::Pos>,
+    pub(super) pending: Option<turaword_doc::props::CharProps>,
+    pub(super) pending_at: Option<turaword_doc::Pos>,
     pub(super) history_len: usize,
     /// `Session::undo_evicted` when the snapshot was taken.
     pub(super) evicted: u64,
@@ -72,10 +72,10 @@ pub(super) type LayoutEntry = (
     Option<u32>,
     Arc<DocLayout>,
     bool,
-    Option<wordcraft_layout::outline::OutlineView>,
-    (bool, wordcraft_layout::HideDeleted, bool),
+    Option<turaword_layout::outline::OutlineView>,
+    (bool, turaword_layout::HideDeleted, bool),
     NumeralMode,
-    Option<wordcraft_layout::TypingWord>,
+    Option<turaword_layout::TypingWord>,
     (bool, bool),
 );
 

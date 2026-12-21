@@ -4,15 +4,15 @@
 //! (crate::display::Draw::Art), which [`art_layers`] turns into plain fills and strokes for the
 //! raster and PDF back ends: reflection, shadow, glow, fill, outline, in that order. A warped
 //! text box's outlines are bent by [`Warp`] before that. Blurs are approximated with
-//! [`wordcraft_doc::effects::bands`], as for shapes.
+//! [`turaword_doc::effects::bands`], as for shapes.
 
 use kurbo::{Affine, BezPath, PathEl, Point, Shape};
-use wordcraft_doc::effects::Shadow;
-use wordcraft_doc::props::Rgb;
-use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::wordart::{TextEffects, TextFill, TextOutline, TextWarp};
-use wordcraft_fonts::FaceRef;
-use wordcraft_geom::Rect;
+use turaword_doc::effects::Shadow;
+use turaword_doc::props::Rgb;
+use turaword_doc::resolve::ResolvedChar;
+use turaword_doc::wordart::{TextEffects, TextFill, TextOutline, TextWarp};
+use turaword_fonts::FaceRef;
+use turaword_geom::Rect;
 
 use crate::display::Paint;
 
@@ -30,7 +30,7 @@ pub struct ArtLayer {
 /// The outlines of `glyphs` (glyph id, pen x, baseline y in page points) of `face` at `size`, as
 /// one path in page coordinates (slanted for synthetic italics).
 pub fn glyph_path(face: &FaceRef, size: f32, glyphs: &[(u32, f32, f32)], synth_italic: bool) -> BezPath {
-    let db = wordcraft_fonts::FontDb::global();
+    let db = turaword_fonts::FontDb::global();
     let k = f64::from(size) / face.upem.max(1.0);
     let skew = if synth_italic { Affine::new([1.0, 0.0, -0.21, 1.0, 0.0, 0.0]) } else { Affine::IDENTITY };
     let mut out = BezPath::new();
@@ -104,7 +104,7 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
     if let Some(sh) = fx.shadow {
         let (dx, dy) = sh.offset();
         let moved = Affine::translate((f64::from(dx), f64::from(dy))) * path.clone();
-        for (g, a) in wordcraft_doc::effects::bands(0.0, sh.blur / 2.0, sh.opacity() * alpha) {
+        for (g, a) in turaword_doc::effects::bands(0.0, sh.blur / 2.0, sh.opacity() * alpha) {
             let paint = Paint::Solid(sh.color, a);
             out.push(ArtLayer { path: moved.clone(), paint: paint.clone(), stroke: None, letters: false });
             if g > 0.05 {
@@ -113,7 +113,7 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
         }
     }
     if let Some(gl) = fx.glow {
-        for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity() * alpha) {
+        for (g, a) in turaword_doc::effects::bands(0.0, gl.size, gl.opacity() * alpha) {
             if g > 0.05 {
                 out.push(ArtLayer { path: path.clone(), paint: Paint::Solid(gl.color, a), stroke: Some(2.0 * g), letters: false });
             }
@@ -156,7 +156,7 @@ pub fn run_effects(rc: &ResolvedChar, color: Rgb) -> Option<TextEffects> {
 /// (the raster glyphs' synthetic-bold stroke), or such an outline in a solid fill's colour and
 /// transparency (`color` for the default fill) when there is none.
 pub fn embolden(fx: &mut TextEffects, color: Rgb, size: f32) {
-    let w = if size.is_finite() { (size * 0.03).clamp(0.0, wordcraft_doc::wordart::MAX_OUTLINE) } else { 0.0 };
+    let w = if size.is_finite() { (size * 0.03).clamp(0.0, turaword_doc::wordart::MAX_OUTLINE) } else { 0.0 };
     match &mut fx.outline {
         Some(o) if o.color.is_some() => o.width += w,
         _ => {
@@ -365,8 +365,8 @@ mod tests {
     #[test]
     fn legacy_font_effects_are_drawn_as_text_effects() {
         crate::test_fonts();
-        use wordcraft_doc::CharProps;
-        let rc = |c: CharProps| wordcraft_doc::styles::StyleSheet::default().resolve_char(None, &CharProps { size: Some(20.0), ..c });
+        use turaword_doc::CharProps;
+        let rc = |c: CharProps| turaword_doc::styles::StyleSheet::default().resolve_char(None, &CharProps { size: Some(20.0), ..c });
         let red = Rgb(200, 0, 0);
         assert_eq!(run_effects(&rc(CharProps::default()), red), None);
         let o = run_effects(&rc(CharProps { outline: Some(true), ..Default::default() }), red).unwrap();
@@ -411,7 +411,7 @@ mod tests {
         let mut glass = TextEffects { fill: Some(TextFill::Solid { color: red, transparency: 40.0 }), ..Default::default() };
         embolden(&mut glass, Rgb::BLACK, 20.0);
         assert_eq!(glass.outline, Some(TextOutline { color: Some(red), width: 20.0 * 0.03, transparency: 40.0 }));
-        let stops = vec![wordcraft_doc::wordart::GradStop { pos: 0.0, color: red, transparency: 0.0 }];
+        let stops = vec![turaword_doc::wordart::GradStop { pos: 0.0, color: red, transparency: 0.0 }];
         let mut grad = TextEffects { fill: Some(TextFill::Gradient { stops, angle: 0.0 }), ..Default::default() };
         embolden(&mut grad, red, 20.0);
         assert_eq!(grad.outline, None);
@@ -423,8 +423,8 @@ mod tests {
     fn effects_on_tracked_and_turned_text() {
         crate::test_fonts();
         use crate::display::{DisplayOptions, Draw, InsertMark, page_display};
-        use wordcraft_doc::props::TextDirection;
-        use wordcraft_doc::{CharProps, Document, Paragraph, Revision, RevisionKind, para_block};
+        use turaword_doc::props::TextDirection;
+        use turaword_doc::{CharProps, Document, Paragraph, Revision, RevisionKind, para_block};
         let mut d = Document::new();
         d.revisions.push(Revision { kind: RevisionKind::Insert, author: "Ada".into(), date: String::new(), move_name: None, date_utc: None });
         let cp = CharProps { outline: Some(true), size: Some(20.0), ins: Some(0), ..Default::default() };

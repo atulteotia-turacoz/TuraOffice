@@ -6,9 +6,9 @@
 //! Fixed page size and exact line heights, so no font metrics are assumed. Invented text only.
 
 use crate::*;
-use wordcraft_doc::props::LineSpacing;
-use wordcraft_doc::section::{SectionProps, SectionStart};
-use wordcraft_doc::{ParaProps, Paragraph};
+use turaword_doc::props::LineSpacing;
+use turaword_doc::section::{SectionProps, SectionStart};
+use turaword_doc::{ParaProps, Paragraph};
 
 fn lay(doc: &Document) -> DocLayout {
     let mut c = LayoutCache::new();
@@ -49,14 +49,14 @@ fn build(filler: usize, keep: bool, start: SectionStart, closes: bool, empty: bo
     let mut d = Document::new();
     d.body.clear();
     for i in 0..filler {
-        d.body.push(wordcraft_doc::para_block(exact(&format!("Filler line {i}"), 20.0, false)));
+        d.body.push(turaword_doc::para_block(exact(&format!("Filler line {i}"), 20.0, false)));
     }
     let mut last = exact(if empty { "" } else { "Closing paragraph of the first part" }, 15.0, keep);
     if closes {
         last.section = Some(Box::new(small_page(SectionStart::NextPage)));
     }
-    d.body.push(wordcraft_doc::para_block(last));
-    d.body.push(wordcraft_doc::para_block(exact("First paragraph of the second part", 20.0, false)));
+    d.body.push(turaword_doc::para_block(last));
+    d.body.push(turaword_doc::para_block(exact("First paragraph of the second part", 20.0, false)));
     d.last_section = small_page(if closes { start } else { SectionStart::NextPage });
     d
 }

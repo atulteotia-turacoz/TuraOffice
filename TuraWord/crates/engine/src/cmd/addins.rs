@@ -4,7 +4,7 @@
 //! put its answer in. See [`crate::addins`] and `docs/addins.md`.
 
 use serde_json::{Value, json};
-use wordcraft_doc::{Path, Pos, StoryRef};
+use turaword_doc::{Path, Pos, StoryRef};
 
 use super::insert::{base64_decode, base64_encode, picture};
 use super::{parse_pos, pos_json, sel_result, type_text};
@@ -62,7 +62,7 @@ fn failed(e: String) -> CmdError {
     CmdError::Failed(e)
 }
 
-/// An agent confined to its folders (`wordcraft-cli mcp`) may use add-ins but not change which are installed: an
+/// An agent confined to its folders (`turaword-cli mcp`) may use add-ins but not change which are installed: an
 /// add-in runs code.
 fn refuse_confined() -> Result<(), CmdError> {
     if crate::file_access::current().is_some() {
@@ -400,7 +400,7 @@ pub struct AddinIssue {
 
 impl AddinIssue {
     /// Whether the paragraph still holds the text the issue was found in.
-    pub fn current(&self, doc: &wordcraft_doc::Document) -> bool {
+    pub fn current(&self, doc: &turaword_doc::Document) -> bool {
         doc.para(self.story, &self.path).is_some_and(|p| text_hash(&p.text) == self.para)
     }
 
@@ -421,8 +421,8 @@ const MAX_PROOF_PARA: usize = 100_000;
 
 /// The stories checked as you type: the body, then the headers, footers, footnotes, endnotes and text boxes, as the
 /// layout underlines spelling in all of them. Comments are left out.
-pub fn proof_stories(doc: &wordcraft_doc::Document) -> Vec<StoryRef> {
-    use wordcraft_doc::PartKind;
+pub fn proof_stories(doc: &turaword_doc::Document) -> Vec<StoryRef> {
+    use turaword_doc::PartKind;
     let mut parts: Vec<u32> = doc
         .parts
         .iter()
@@ -435,7 +435,7 @@ pub fn proof_stories(doc: &wordcraft_doc::Document) -> Vec<StoryRef> {
 
 /// The paragraphs with text in the stories checked as you type ([`proof_stories`]), in order, at most
 /// [`MAX_PROOF_PARAS`].
-pub fn proof_paragraphs(doc: &wordcraft_doc::Document) -> Vec<ProofPara> {
+pub fn proof_paragraphs(doc: &turaword_doc::Document) -> Vec<ProofPara> {
     let mut out = Vec::new();
     for story in proof_stories(doc) {
         for path in doc.para_paths(story) {
@@ -637,17 +637,17 @@ mod tests {
     #[test]
     fn ink_equation_reads_strokes_through_a_handwriting_addin() {
         let strokes = json!({"strokes": [[[0, 0], [10, 10]], [[10, 0], [0, 10]]]});
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         assert!(with_host(Fake::with(&[("words", "translate")]), || s.run("insert.inkEquation", &strokes)).is_err(), "no handwriting add-in");
-        let before = s.doc.plain_text(wordcraft_doc::StoryRef::Body);
+        let before = s.doc.plain_text(turaword_doc::StoryRef::Body);
         let out = with_host(Fake::with(&[("pen", "handwriting")]), || s.run("insert.inkEquation", &strokes)).unwrap();
         assert_eq!(out["recognized"], true);
-        assert_ne!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), before, "the equation is in");
+        assert_ne!(s.doc.plain_text(turaword_doc::StoryRef::Body), before, "the equation is in");
     }
 
     fn red_png() -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(4, 3, image::Rgba([255, 0, 0, 255]));
-        wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap()
+        turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).unwrap()
     }
 
     fn select_all(s: &mut Session) {
@@ -657,7 +657,7 @@ mod tests {
     /// Translate replaces the selection with the add-in's answer, and says what to do when no add-in translates.
     #[test]
     fn translate_replaces_the_selection_with_the_addins_answer() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("hello"));
+        let mut s = Session::new(turaword_doc::Document::from_text("hello"));
         select_all(&mut s);
         let none = with_host(Fake::with(&[("pics", PICTURES)]), || s.run("review.translate", &json!({"to": "fr", "insert": true})));
         assert!(none.is_err_and(|e| e.to_string().contains("Get Add-ins")), "points at Get Add-ins");
@@ -674,7 +674,7 @@ mod tests {
     /// A picture search keeps only results that have a picture, and inserting one puts its picture in the document.
     #[test]
     fn an_online_picture_is_searched_then_inserted() {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         with_host(Fake::with(&[("pics", PICTURES)]), || {
             let found = s.run("insert.onlinePicture", &json!({"query": "red"})).unwrap();
             let results = found["results"].as_array().unwrap().clone();
@@ -688,7 +688,7 @@ mod tests {
     /// flagged text only while it is still there.
     #[test]
     fn proofing_addin_issues_point_at_their_words() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Ünïcode teh end\nfine"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Ünïcode teh end\nfine"));
         let r = with_host(Fake::with(&[("g", PROOFING)]), || s.run("review.addinCheck", &json!({}))).unwrap();
         let issues = r["issues"].as_array().unwrap().clone();
         assert_eq!(issues.len(), 1, "one real issue, the out-of-range ones dropped: {issues:?}");
@@ -702,10 +702,10 @@ mod tests {
     /// Checking as you type covers headers and footers too, and an issue holds only while its paragraph's text does.
     #[test]
     fn background_checks_cover_headers_and_go_stale_when_the_text_changes() {
-        let mut doc = wordcraft_doc::Document::from_text("Body teh text");
+        let mut doc = turaword_doc::Document::from_text("Body teh text");
         let id = doc.add_part(
-            wordcraft_doc::PartKind::Header,
-            vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("teh head", Default::default()))],
+            turaword_doc::PartKind::Header,
+            vec![turaword_doc::para_block(turaword_doc::Paragraph::with_text("teh head", Default::default()))],
         );
         doc.last_section.headers.default = Some(id);
         let paras = proof_paragraphs(&doc);
@@ -726,7 +726,7 @@ mod tests {
     /// Installing describes the add-in first and installs only when confirmed; an agent limited to folders can't.
     #[test]
     fn installing_asks_first() {
-        let mut s = Session::new(wordcraft_doc::Document::new());
+        let mut s = Session::new(turaword_doc::Document::new());
         let fake = Fake::with(&[]);
         with_host(fake.clone(), || {
             let asked = s.run("addins.install", &json!({"url": "https://store.example.org/new.zip"})).unwrap();

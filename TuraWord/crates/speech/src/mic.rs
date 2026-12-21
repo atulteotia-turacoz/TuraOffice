@@ -101,7 +101,7 @@ pub fn listen(recognizer: Arc<dyn Recognizer>, language: Option<String>, wake: W
         let stop = stop.clone();
         let say = say.clone();
         std::thread::Builder::new()
-            .name("wordcraft-microphone".into())
+            .name("turaword-microphone".into())
             .spawn(move || {
                 let stream = match open(audio_tx, say.clone()) {
                     Ok((stream, name, rate)) => {
@@ -135,7 +135,7 @@ pub fn listen(recognizer: Arc<dyn Recognizer>, language: Option<String>, wake: W
     {
         let say = say.clone();
         std::thread::Builder::new()
-            .name("wordcraft-dictation".into())
+            .name("turaword-dictation".into())
             .spawn(move || {
                 for chunk in chunks_rx {
                     say(Event::Transcribing);
@@ -155,7 +155,7 @@ pub fn listen(recognizer: Arc<dyn Recognizer>, language: Option<String>, wake: W
     {
         let stop = stop.clone();
         std::thread::Builder::new()
-            .name("wordcraft-listening".into())
+            .name("turaword-listening".into())
             .spawn(move || {
                 let mut chunker = Chunker::new(rate, Settings::default());
                 let started = Instant::now();

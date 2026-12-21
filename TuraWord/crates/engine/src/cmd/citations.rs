@@ -3,10 +3,10 @@
 //! of authorities, footnote options.
 
 use serde_json::{Value, json};
-use wordcraft_doc::collate::{SortKey, heading_letter, sort_key};
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
-use wordcraft_doc::{Block, Document, Paragraph, Path, Pos, Source, StoryRef};
+use turaword_doc::collate::{SortKey, heading_letter, sort_key};
+use turaword_doc::para::InlineObject;
+use turaword_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
+use turaword_doc::{Block, Document, Paragraph, Path, Pos, Source, StoryRef};
 
 use super::references::FieldCode;
 use super::{delete_selection, sel_result};

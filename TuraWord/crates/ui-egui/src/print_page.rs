@@ -23,7 +23,7 @@ use craft::ui::runtime::memory::Remember as _;
 use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
-use wordcraft_layout::DocLayout;
+use turaword_layout::DocLayout;
 
 use crate::WordApp;
 
@@ -88,7 +88,7 @@ impl PrintSettings {
 
     /// The paper pages are scaled to, as (width, height) in points, or `None` for their own size.
     pub fn paper_size(&self) -> Option<(f32, f32)> {
-        wordcraft_geom::paper_by_name(&self.paper).map(|(_, w, h)| (w, h))
+        turaword_geom::paper_by_name(&self.paper).map(|(_, w, h)| (w, h))
     }
 }
 
@@ -146,7 +146,7 @@ pub(crate) const PAGES_PER_SHEET: [(&str, &str); 8] = [
 
 /// The settings that decide how tracked changes and comments look in the print preview:
 /// Print Markup and Track Changes Options.
-type MarkupKey = (bool, wordcraft_layout::display::MarkupOptions);
+type MarkupKey = (bool, turaword_layout::display::MarkupOptions);
 
 /// The [`MarkupKey`] now.
 fn markup_key(app: &WordApp) -> MarkupKey {
@@ -158,7 +158,7 @@ fn markup_key(app: &WordApp) -> MarkupKey {
 /// (#6282: Save As and Rename change them without an edit), the numeral mode (#6265: it changes
 /// the display without an edit or a revision), and the font database generation the app has seen
 /// (#6283: `WordApp::watch_fonts` moves it when fonts are added or removed).
-type LayoutKey = (u64, u64, MarkupKey, wordcraft_layout::NumeralMode, (String, String), u64);
+type LayoutKey = (u64, u64, MarkupKey, turaword_layout::NumeralMode, (String, String), u64);
 
 /// The [`LayoutKey`] now.
 fn layout_key(app: &WordApp) -> LayoutKey {
@@ -181,8 +181,8 @@ fn layout_of(app: &WordApp, cache: &mut Option<(LayoutKey, Arc<DocLayout>)>) -> 
 
 /// How the preview draws a page: tracked changes marked as the print job marks them, headers and
 /// footers at full strength (the preview is the printed page, not the editing view).
-pub(super) fn preview_options(app: &WordApp) -> wordcraft_render::RenderOptions {
-    let mut opts = wordcraft_render::RenderOptions::default();
+pub(super) fn preview_options(app: &WordApp) -> turaword_render::RenderOptions {
+    let mut opts = turaword_render::RenderOptions::default();
     opts.display.markup = app.session.prefs.print_markup;
     opts.display.revisions = app.session.prefs.markup.clone();
     opts.display.dim_header = false;
@@ -323,10 +323,10 @@ fn settings(app: &mut WordApp, ui: &mut Ui, lay: &Arc<DocLayout>, hide_message: 
         Field::new(tl!("Copies")).id_salt("copies").layout(FieldLayout::Above).show(ui, |ui, _| {
             let field = NumberField::new(tl!("Copies"), Bind::given(Some(f64::from(print.settings.copies))))
                 .step(1.0)
-                .range(1.0..=f64::from(wordcraft_engine::print::MAX_COPIES))
+                .range(1.0..=f64::from(turaword_engine::print::MAX_COPIES))
                 .commit_decimals(0);
             if let Some(n) = field.show(ui).value().copied().flatten() {
-                print.settings.copies = (n.round() as u32).clamp(1, wordcraft_engine::print::MAX_COPIES);
+                print.settings.copies = (n.round() as u32).clamp(1, turaword_engine::print::MAX_COPIES);
             }
         });
         if print.settings.copies > 1 {
@@ -338,7 +338,7 @@ fn settings(app: &mut WordApp, ui: &mut Ui, lay: &Arc<DocLayout>, hide_message: 
     if print.settings.range == "custom" {
         let edited = TextField::new(tl!("Pages"), Bind::given(print.settings.pages.clone()))
             .placeholder(tl!("Pages like 1-3, 5"))
-            .limit(wordcraft_engine::print::MAX_SPEC_CHARS)
+            .limit(turaword_engine::print::MAX_SPEC_CHARS)
             .show(ui);
         if let Some(text) = edited.value() {
             print.settings.pages.clone_from(text);
@@ -364,10 +364,10 @@ fn settings(app: &mut WordApp, ui: &mut Ui, lay: &Arc<DocLayout>, hide_message: 
     }
     // Word: Pages per sheet › Scale to paper size. Only the printout changes.
     let papers: Vec<(&str, &str)> =
-        std::iter::once((NO_SCALING, "No Scaling")).chain(wordcraft_geom::PAPER_SIZES.iter().map(|(n, _, _)| (*n, *n))).collect();
+        std::iter::once((NO_SCALING, "No Scaling")).chain(turaword_geom::PAPER_SIZES.iter().map(|(n, _, _)| (*n, *n))).collect();
     choice(ui, tl!("Scale to paper size"), "print_paper", &mut sheet.paper, &papers);
 
-    match wordcraft_engine::print::plan(&app.print.settings.params(), total, current) {
+    match turaword_engine::print::plan(&app.print.settings.params(), total, current) {
         Ok(plan) => {
             let msg =
                 crate::i18n::fmt(tl!("{count} of {total} pages will print"), &[("count", &plan.chosen.to_string()), ("total", &total.to_string())]);
@@ -466,12 +466,12 @@ pub fn export_formats(app: &mut WordApp, ui: &mut Ui) {
 mod tests {
     use super::*;
     use crate::Services;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     /// Print Markup changes layout and pixels without changing the document revision.
     #[test]
     fn preview_refreshes_layout_and_texture_when_print_markup_toggles() {
-        let mut session = Session::new(wordcraft_doc::Document::from_text("Synthetic print preview"));
+        let mut session = Session::new(turaword_doc::Document::from_text("Synthetic print preview"));
         session.run("select.text", &json!({"text": "preview"})).unwrap();
         session.run("review.newComment", &json!({"text": "Synthetic printed comment"})).unwrap();
         session.prefs.markup.comments = true;
@@ -501,7 +501,7 @@ mod tests {
     /// (#6265): the preview must not reuse either cache.
     #[test]
     fn preview_refreshes_layout_and_texture_when_the_numeral_mode_changes() {
-        let session = Session::new(wordcraft_doc::Document::from_text("2026 Report"));
+        let session = Session::new(turaword_doc::Document::from_text("2026 Report"));
         let mut app = WordApp::new(session, Services::default());
         let mut cache = None;
         let rev = app.session.rev();
@@ -523,7 +523,7 @@ mod tests {
 
     /// A one-page synthetic document in a fresh preview.
     fn synthetic_app() -> (WordApp, egui::Context) {
-        let session = Session::new(wordcraft_doc::Document::from_text("Synthetic print preview"));
+        let session = Session::new(turaword_doc::Document::from_text("Synthetic print preview"));
         (WordApp::new(session, Services::default()), egui::Context::default())
     }
 
@@ -531,9 +531,9 @@ mod tests {
     /// preview lays the page out and draws it again.
     #[test]
     fn preview_follows_the_name_a_filename_field_shows() {
-        let mut doc = wordcraft_doc::Document::new();
-        let mut p = wordcraft_doc::Paragraph::new();
-        let field = wordcraft_doc::InlineObject::Field {
+        let mut doc = turaword_doc::Document::new();
+        let mut p = turaword_doc::Paragraph::new();
+        let field = turaword_doc::InlineObject::Field {
             instr: "FILENAME".into(),
             result: String::new(),
             locked: false,
@@ -542,7 +542,7 @@ mod tests {
             form: String::new(),
         };
         p.insert_object(0, field, &Default::default()).unwrap();
-        doc.body = vec![wordcraft_doc::para_block(p)];
+        doc.body = vec![turaword_doc::para_block(p)];
         let mut app = WordApp::new(Session::new(doc), Services::default());
         let mut cache = None;
         let shown = |l: &DocLayout| -> String {
@@ -550,7 +550,7 @@ mod tests {
                 .items
                 .iter()
                 .filter_map(|it| {
-                    if let wordcraft_layout::Placed::Lines { para, .. } = it {
+                    if let turaword_layout::Placed::Lines { para, .. } = it {
                         Some(para.shown.iter().map(|s| s.1.as_str()).collect::<String>())
                     } else {
                         None
@@ -634,8 +634,8 @@ mod tests {
     #[test]
     fn the_preview_pages_as_the_print_job() {
         let text: Vec<String> = (0..200).map(|i| format!("Line {i} of the old text")).collect();
-        let doc = wordcraft_doc::Document::from_text(&text.join("\n"));
-        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(doc), Default::default());
+        let doc = turaword_doc::Document::from_text(&text.join("\n"));
+        let mut app = crate::WordApp::new(turaword_engine::Session::new(doc), Default::default());
         let mut cache = None;
         app.run("review.trackChanges", json!({"value": true})).unwrap();
         app.run("select.all", json!({})).unwrap();
@@ -664,7 +664,7 @@ mod tests {
     #[test]
     fn the_preview_cache_tells_documents_apart() {
         let long: Vec<String> = (0..200).map(|i| format!("Line {i}")).collect();
-        let app = |text: &str| crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text(text)), Default::default());
+        let app = |text: &str| crate::WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text(text)), Default::default());
         let (long, short) = (app(&long.join("\n")), app("One line"));
         assert_eq!(long.session.rev(), short.session.rev(), "the test needs equal revisions");
         let mut cache = None;

@@ -99,7 +99,7 @@ fn settle(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Settle {
 /// plain text in one line of one paragraph (#8286). `insert.link` keeps such a selection as it is,
 /// so the placeholder is never written. lean: still editable, craft-libs has no read-only field.
 fn display_text(app: &WordApp) -> String {
-    if wordcraft_engine::cmd::insert::selection_is_one_line(&app.session) {
+    if turaword_engine::cmd::insert::selection_is_one_line(&app.session) {
         app.session.selected_text()
     } else {
         tl!("<<Selection in document>>").to_string()

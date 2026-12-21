@@ -37,9 +37,9 @@ unsaved documents leaves a copy of each, and the next start lists them all.
 
 ## Storage and timing
 
-Copies live in `recovery/` under the app's profile folder. `WORDCRAFT_PROFILE_DIR` selects a
+Copies live in `recovery/` under the app's profile folder. `TURAWORD_PROFILE_DIR` selects a
 separate profile for isolated runs, including preferences, logs and control keys.
-`WORDCRAFT_NO_PREFS` disables recovery as well as preferences. Headless engine/CLI sessions
+`TURAWORD_NO_PREFS` disables recovery as well as preferences. Headless engine/CLI sessions
 and the browser do not create recovery files implicitly.
 
 One worker thread and one store serve every open document, so a record is locked once per
@@ -91,9 +91,9 @@ dialogs.
 `ui.recoveryDiscard={"id":"id"}` opens confirmation; `{"answer":"discard"}` or
 `{"answer":"cancel"}` answers it.
 
-Focused tests are `cargo test -p wordcraft-engine recovery`,
-`cargo test -p wordcraft-engine --test it recovery_format::`, and
-`cargo test -p wordcraft-ui-egui recovery`. They cover lifecycle, preservation, original-file
+Focused tests are `cargo test -p turaword-engine recovery`,
+`cargo test -p turaword-engine --test it recovery_format::`, and
+`cargo test -p turaword-ui-egui recovery`. They cover lifecycle, preservation, original-file
 protection, failed writes, corruption, locks, password cleanup and the actual recovery buttons.
 The contribution also uses a native SIGKILL/restart replay in temporary profiles for both new
 drafts and edited existing files. It uses synthetic inputs and hashes the original before and

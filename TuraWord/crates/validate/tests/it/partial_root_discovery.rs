@@ -1,6 +1,6 @@
 #![allow(dead_code, clippy::unwrap_used)]
 use crate::common::{Doc, document_xml, rels_xml};
-use wordcraft_validate::validate_bytes;
+use turaword_validate::validate_bytes;
 #[test]
 fn retained_root_with_hidden_competitor_cannot_prove_absence() {
     let mut d = Doc::minimal();
@@ -17,6 +17,6 @@ fn retained_root_with_hidden_competitor_cannot_prove_absence() {
     d.set("_rels/.rels", rels_xml(&format!("{a}{dummy}{b}")));
     let truncated = validate_bytes(&d.build());
 
-    assert_eq!(truncated.verdict, wordcraft_validate::Verdict::Incomplete, "{truncated:?}");
+    assert_eq!(truncated.verdict, turaword_validate::Verdict::Incomplete, "{truncated:?}");
     assert!(!truncated.findings.iter().any(|f| f.rule == "REF-NOTE"), "{truncated:?}");
 }

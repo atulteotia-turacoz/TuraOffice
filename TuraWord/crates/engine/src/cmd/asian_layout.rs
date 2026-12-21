@@ -1,14 +1,14 @@
 //! Home › Paragraph › Asian Layout: Two Lines in One, which sets the selected text as two half-size lines inside one
 //! line, optionally between brackets (`w:eastAsianLayout w:combine`); and Combine Characters, which puts up to six
-//! characters in one character's cell, in two lines (an `EQ \o\ad` field, see [`wordcraft_doc::eq::combine_instr`]).
+//! characters in one character's cell, in two lines (an `EQ \o\ad` field, see [`turaword_doc::eq::combine_instr`]).
 
 use serde_json::{Value, json};
-use wordcraft_doc::props::{CharProps, CombineBrackets, EastAsianLayout, FitText};
+use turaword_doc::props::{CharProps, CombineBrackets, EastAsianLayout, FitText};
 
 use super::format::apply;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
-use wordcraft_doc::para::OBJ;
-use wordcraft_doc::{InlineObject, Pos};
+use turaword_doc::para::OBJ;
+use turaword_doc::{InlineObject, Pos};
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
@@ -30,7 +30,7 @@ pub fn combined_at(s: &Session) -> Option<(Pos, String, f32)> {
     let para = s.doc.para_at(&a)?;
     let at = |off: usize| -> Option<(Pos, String, f32)> {
         let Some(InlineObject::Field { instr, .. }) = para.object_at(off) else { return None };
-        let text = wordcraft_doc::eq::combined_text(instr)?;
+        let text = turaword_doc::eq::combined_text(instr)?;
         Some((Pos { off, ..a.clone() }, text, para.props_at(off + OBJ.len_utf8()).size.unwrap_or(5.0)))
     };
     if a.off != b.off {
@@ -80,7 +80,7 @@ fn combine_characters(s: &mut Session, v: &Value) -> CmdResult {
     let small = size.unwrap_or(full / 2.0).clamp(1.0, 1584.0);
     props.size = Some(small);
     let obj = InlineObject::Field {
-        instr: wordcraft_doc::eq::combine_instr(&text, small * 2.0),
+        instr: turaword_doc::eq::combine_instr(&text, small * 2.0),
         result: text,
         locked: false,
         dirty: false,
@@ -178,15 +178,15 @@ mod tests {
     /// turned off leaves the text as it was.
     #[test]
     fn two_lines_in_one_marks_the_selection_and_comes_off_again() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("before WXYZ after"));
+        let mut s = Session::new(turaword_doc::Document::from_text("before WXYZ after"));
         s.run("select.text", &json!({"text": "WXYZ"})).unwrap();
         s.run("format.twoLinesInOne", &json!({"brackets": "round"})).unwrap();
         assert_eq!(two_lines_at(&s), (true, CombineBrackets::Round));
-        let p = |s: &Session, off| s.doc.para_at(&wordcraft_doc::Pos::body(0, off)).unwrap().props_of_char(off).east_asian_layout.clone();
+        let p = |s: &Session, off| s.doc.para_at(&turaword_doc::Pos::body(0, off)).unwrap().props_of_char(off).east_asian_layout.clone();
         assert_eq!(p(&s, 0), None, "only the selection");
-        let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+        let back = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
         assert_eq!(
-            back.para_at(&wordcraft_doc::Pos::body(0, 8)).unwrap().props_of_char(8).east_asian_layout.clone().and_then(|l| l.combine),
+            back.para_at(&turaword_doc::Pos::body(0, 8)).unwrap().props_of_char(8).east_asian_layout.clone().and_then(|l| l.combine),
             Some(true)
         );
         s.run("format.twoLinesInOne", &json!({"value": false})).unwrap();
@@ -200,8 +200,8 @@ mod tests {
     /// the one beside it, survives saving as .docx, refuses a width out of range, and Remove takes it off.
     #[test]
     fn fit_text_fits_the_selection_and_comes_off_again() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("before WXYZ after"));
-        let fit = |s: &Session, off| s.doc.para_at(&wordcraft_doc::Pos::body(0, off)).unwrap().props_of_char(off).fit_text;
+        let mut s = Session::new(turaword_doc::Document::from_text("before WXYZ after"));
+        let fit = |s: &Session, off| s.doc.para_at(&turaword_doc::Pos::body(0, off)).unwrap().props_of_char(off).fit_text;
         s.run("select.text", &json!({"text": "WX"})).unwrap();
         s.run("format.fitText", &json!({"width": 72})).unwrap();
         s.run("select.text", &json!({"text": "YZ"})).unwrap();
@@ -211,8 +211,8 @@ mod tests {
         assert!(first.width > 0.0 && first.width == second.width);
         assert!(!first.joins(&second), "two fittings are two regions: {first:?} {second:?}");
 
-        let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
-        assert_eq!(back.para_at(&wordcraft_doc::Pos::body(0, 7)).unwrap().props_of_char(7).fit_text, Some(first));
+        let back = turaword_docx::read(&turaword_docx::write(&s.doc).unwrap()).unwrap();
+        assert_eq!(back.para_at(&turaword_doc::Pos::body(0, 7)).unwrap().props_of_char(7).fit_text, Some(first));
 
         assert!(s.run("format.fitText", &json!({"width": 0})).is_err());
         assert!(s.run("format.fitText", &json!({"width": 99999})).is_err());
@@ -229,7 +229,7 @@ mod tests {
     /// than six characters, and Remove gives the text back at its size.
     #[test]
     fn combine_characters_puts_the_selection_in_one_cell_and_remove_gives_it_back() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("before ABCD after"));
+        let mut s = Session::new(turaword_doc::Document::from_text("before ABCD after"));
         s.run("select.all", &json!({})).unwrap();
         s.run("format.size", &json!({"size": 12})).unwrap();
         s.run("select.text", &json!({"text": "ABCD"})).unwrap();

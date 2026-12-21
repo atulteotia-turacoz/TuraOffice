@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
-use wordcraft_engine::addins::{self, AddinHost, AddinInfo, StoreEntry};
+use turaword_engine::addins::{self, AddinHost, AddinInfo, StoreEntry};
 
 use crate::http::Client;
 use crate::manifest::{self, Manifest, Transport};
@@ -15,7 +15,7 @@ use crate::transport::{self, Process};
 
 /// The folder add-ins are installed in: `<settings>/add-ins`.
 pub fn default_dir() -> Option<PathBuf> {
-    wordcraft_control_key::settings_dir().map(|d| d.join("add-ins"))
+    turaword_control_key::settings_dir().map(|d| d.join("add-ins"))
 }
 
 /// Puts the native host over `dir` (or [`default_dir`]) in force for the whole process. Returns whether there is a
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("wordcraft-addins-host-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("turaword-addins-host-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

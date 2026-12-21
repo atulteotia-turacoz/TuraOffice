@@ -3,7 +3,7 @@
 //! page defaults, then `\sectd` + section words + the section's header/footer groups, a `\sect`
 //! after the last `\par` (or after a table), and a `\sectd` inside a footer's field result.
 
-use wordcraft_engine::io;
+use turaword_engine::io;
 
 const RTF: &str = r"{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0 Times New Roman;}}
 \paperw11906\paperh16838\margl1134\margr1134\margt1417\margb1134

@@ -211,7 +211,7 @@ mod tests {
     /// command's own path) ends in the reason instead of a release to install (#5653).
     #[test]
     fn with_the_self_update_off_a_check_finds_nothing_and_says_why() {
-        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = crate::WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         app.set_startup_update_check(true);
         app.disable_self_update();
         assert!(!app.updates_rt.startup_check, "no check at start");
@@ -240,12 +240,12 @@ mod tests {
             ("data/logs/self-update-error.txt", "disk full", |s| matches!(s, Status::InstallFailed(why) if why == "disk full")),
         ];
         for (n, (file, text, expected)) in cases.into_iter().enumerate() {
-            let root = std::env::temp_dir().join(format!("wordcraft-last-update-{n}-{}", std::process::id()));
+            let root = std::env::temp_dir().join(format!("turaword-last-update-{n}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let record = root.join(file);
             std::fs::create_dir_all(record.parent().unwrap()).unwrap();
             std::fs::write(&record, text).unwrap();
-            let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+            let mut app = crate::WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
             app.updates_rt.updater = craft::update::updater::Updater::new(&crate::UPDATE_APP, version)
                 .with_source(std::sync::Arc::new(|| Ok(None)))
                 .with_paths(craft::update::Paths::under(&root))

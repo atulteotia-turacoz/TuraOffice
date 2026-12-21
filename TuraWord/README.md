@@ -31,7 +31,7 @@
 
 <p align="center">
   <a href="#a-tour">A tour</a> ·
-  <a href="#why-wordcraft">Why TuraWord</a> ·
+  <a href="#why-turaword">Why TuraWord</a> ·
   <a href="#what-works-today">What works today</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#for-agents-cli-and-mcp">For agents</a> ·
@@ -44,7 +44,7 @@
 ## A tour
 
 Every screenshot below is TuraWord itself, rendered offscreen by its own UI test harness
-(`cargo run -p wordcraft-ui-egui --example ui_shot`).
+(`cargo run -p turaword-ui-egui --example ui_shot`).
 
 <table>
 <tr>
@@ -106,9 +106,9 @@ The honest picture, area by area, is in [ROADMAP.md](ROADMAP.md), the
 ## Quick start
 
 ```sh
-cd wordcraft
-cargo run --release -p wordcraft -- --sample        # the desktop app with the sample document
-cargo run --release -p wordcraft -- report.docx     # open a document
+cd turaword
+cargo run --release -p turaword -- --sample        # the desktop app with the sample document
+cargo run --release -p turaword -- report.docx     # open a document
 ```
 
 Everything the build needs is in this repository: our libraries in `libs/craft-libs`, copies of the
@@ -119,25 +119,25 @@ spelling and hyphenation data (`libs/craft-i18n`) and bundled fonts (`libs/craft
 Command line:
 
 ```sh
-wordcraft-cli convert report.docx report.pdf        # docx, pdf, odt, rtf, html, md, tex, txt, png
-wordcraft-cli convert report.docx report.pdf --strict   # exit 3, no file, if a character or picture would be left out
-wordcraft-cli text report.docx                      # plain text
-wordcraft-cli inspect report.docx                   # structure as JSON
-wordcraft-cli run --template sample \
+turaword-cli convert report.docx report.pdf        # docx, pdf, odt, rtf, html, md, tex, txt, png
+turaword-cli convert report.docx report.pdf --strict   # exit 3, no file, if a character or picture would be left out
+turaword-cli text report.docx                      # plain text
+turaword-cli inspect report.docx                   # structure as JSON
+turaword-cli run --template sample \
   --cmd 'select.text={"text":"Membership"}' --cmd format.bold --save out.docx
-wordcraft-cli run --script job.json                 # the same from a file: commands, then save to docx and pdf
+turaword-cli run --script job.json                 # the same from a file: commands, then save to docx and pdf
 ```
 
 `convert --strict` (a `.pdf` or `.png` output only) and `render --strict` (a PNG of one page) refuse a silently incomplete render: they exit 3
 and write nothing if the output would draw a character no font has (an empty box) or leave out a
 picture. Exit codes are 0 (written), 1 (unreadable input, usage error, or `--strict` with another
 output type, checked before the input is read) and 3 (strict refusal). On exit 3, stderr has one
-`wordcraft-cli: strict: …` line per kind, then one JSON line:
+`turaword-cli: strict: …` line per kind, then one JSON line:
 
 ```sh
-wordcraft-cli convert in.docx out.pdf --strict
-# wordcraft-cli: strict: 1 character cannot be drawn: U+2D30 (×3)
-# wordcraft-cli: strict: 1 picture(s) left out: word/media/image2.bin (header2.xml): unsupported format
+turaword-cli convert in.docx out.pdf --strict
+# turaword-cli: strict: 1 character cannot be drawn: U+2D30 (×3)
+# turaword-cli: strict: 1 picture(s) left out: word/media/image2.bin (header2.xml): unsupported format
 # {"schema":1,"strict":"failed","missing_glyphs":[{"cp":"U+2D30","count":3}],"missing_pictures":[{"part":"word/media/image2.bin","source_part":"word/header2.xml","reason":"unsupported_format"}],"truncated":false,"total_missing_glyphs":1,"total_missing_pictures":1,"glyphs_truncated":false,"pictures_truncated":false}
 ```
 
@@ -162,7 +162,7 @@ writes (`--page`; `--scale` doesn't matter), prints nothing on stdout when it re
 same way. The engine takes `strict: true` on `file.save`, `file.saveAs`, `file.exportPdf` and
 `file.exportPng`, and `file.strictReport {markup?, page?}` returns the report without writing.
 
-Web: `cd apps/wordcraft-web && trunk serve`, then open <http://127.0.0.1:8771/?sample>.
+Web: `cd apps/turaword-web && trunk serve`, then open <http://127.0.0.1:8771/?sample>.
 
 ## For agents: CLI and MCP
 
@@ -170,7 +170,7 @@ TuraWord was designed to be driven by people *and* by AI agents.
 
 ```sh
 # headless documents; the agent reads only inside the first folder and writes only inside the second
-claude mcp add wordcraft -- wordcraft-cli mcp --automation-read-root DIR --automation-write-root DIR
+claude mcp add turaword -- turaword-cli mcp --automation-read-root DIR --automation-write-root DIR
 ```
 
 Both roots are required. Bridging an agent to the running app (`mcp --connect`) is refused until
@@ -184,35 +184,35 @@ play it back (`tools.recordMacro`, `tools.macros`).
 
 ## Logs
 
-The desktop app writes its log records to standard error and to `logs/wordcraft.log` next to its
-preferences: on Linux `$XDG_CONFIG_HOME/wordcraft/logs/` (by default `~/.config/wordcraft/logs/`),
+The desktop app writes its log records to standard error and to `logs/turaword.log` next to its
+preferences: on Linux `$XDG_CONFIG_HOME/turaword/logs/` (by default `~/.config/turaword/logs/`),
 on macOS `~/Library/Application Support/TuraWord/logs/`, on Windows `%APPDATA%\TuraWord\logs\`.
 A start from a desktop menu or the Dock has no terminal, so this file is what to attach to a bug
 report: unreadable parts of a .docx, pictures or fonts a PDF export had to leave out and panics the
-command guard recovered from land there. Each launch moves the previous log to `wordcraft.1.log`
-(and that one to `wordcraft.2.log`), so the log of a run that crashed survives the next start; a
-log stops growing at 16 MiB. `--version` writes no file, and runs with `WORDCRAFT_NO_PREFS` (agents'
+command guard recovered from land there. Each launch moves the previous log to `turaword.1.log`
+(and that one to `turaword.2.log`), so the log of a run that crashed survives the next start; a
+log stops growing at 16 MiB. `--version` writes no file, and runs with `TURAWORD_NO_PREFS` (agents'
 test runs) log to standard error only. Document text is never logged; a panic message leaves out
 the text it quotes.
 
 By default TuraWord's own crates log at `info` and everything else at `warn`. `RUST_LOG` replaces
 that with env_logger-style directives, for example `RUST_LOG=debug`,
-`RUST_LOG=warn,wordcraft_docx=trace` or `RUST_LOG=info,wgpu_core=warn`; a directive ending in `*`
-covers every target starting with it (`wordcraft*=debug`). The logger is
-`apps/wordcraft/src/logging.rs`.
+`RUST_LOG=warn,turaword_docx=trace` or `RUST_LOG=info,wgpu_core=warn`; a directive ending in `*`
+covers every target starting with it (`turaword*=debug`). The logger is
+`apps/turaword/src/logging.rs`.
 
 ## Architecture
 
 | Layer | Crate | Job |
 |---|---|---|
-| L0 | `wordcraft-geom` | units and measurements |
-| L1 | `wordcraft-doc`, `wordcraft-fonts`, `wordcraft-proof` (`craft-proof` from `libs/craft-libs`) | document model and editing; fonts and shaping; spelling, grammar, hyphenation (data: `libs/craft-i18n/language-data/`) |
-| L2 | `wordcraft-layout`, `wordcraft-docx`, `wordcraft-formats` | line breaking, pagination, tables, notes, hit testing; OOXML; ODT/RTF/HTML/Markdown/TXT |
-| L3 | `wordcraft-render`, `wordcraft-pdf` | rasteriser (vello_cpu); PDF ([craft-pdf](docs/shared-pdf.md), Krilla) |
-| L4 | `wordcraft-engine` | session, undo, 422 commands, document feature catalog |
-| L5 | `wordcraft-mcp` | MCP server |
-| L6 | `wordcraft-ui-egui` | the word processor front end (swappable) |
-| apps | `wordcraft`, `wordcraft-cli`, `wordcraft-web` | desktop, command line, browser |
+| L0 | `turaword-geom` | units and measurements |
+| L1 | `turaword-doc`, `turaword-fonts`, `turaword-proof` (`craft-proof` from `libs/craft-libs`) | document model and editing; fonts and shaping; spelling, grammar, hyphenation (data: `libs/craft-i18n/language-data/`) |
+| L2 | `turaword-layout`, `turaword-docx`, `turaword-formats` | line breaking, pagination, tables, notes, hit testing; OOXML; ODT/RTF/HTML/Markdown/TXT |
+| L3 | `turaword-render`, `turaword-pdf` | rasteriser (vello_cpu); PDF ([craft-pdf](docs/shared-pdf.md), Krilla) |
+| L4 | `turaword-engine` | session, undo, 422 commands, document feature catalog |
+| L5 | `turaword-mcp` | MCP server |
+| L6 | `turaword-ui-egui` | the word processor front end (swappable) |
+| apps | `turaword`, `turaword-cli`, `turaword-web` | desktop, command line, browser |
 
 `cargo xtask ci` runs formatting, clippy, ~800 tests, the asset-attribution check, the layering
 check and the wasm build. Contributor and agent instructions: [AGENTS.md](AGENTS.md).
@@ -235,9 +235,9 @@ Builds are made from this repository with `cargo build --release`; the files bel
 
 | Build | Installer | Portable |
 |---|---|---|
-| x64 (64-bit Intel/AMD) | `wordcraft-<ver>-windows-x64.msi` | `wordcraft-<ver>-windows-x64-portable.zip` |
-| arm64 (Snapdragon and other ARM PCs) | `wordcraft-<ver>-windows-arm64.msi` | `wordcraft-<ver>-windows-arm64-portable.zip` |
-| x86 (32-bit) | `wordcraft-<ver>-windows-x86.msi` | `wordcraft-<ver>-windows-x86-portable.zip` |
+| x64 (64-bit Intel/AMD) | `turaword-<ver>-windows-x64.msi` | `turaword-<ver>-windows-x64-portable.zip` |
+| arm64 (Snapdragon and other ARM PCs) | `turaword-<ver>-windows-arm64.msi` | `turaword-<ver>-windows-arm64-portable.zip` |
+| x86 (32-bit) | `turaword-<ver>-windows-x86.msi` | `turaword-<ver>-windows-x86-portable.zip` |
 
 The installer is one dual-scope package. By default it installs for your account only,
 into `%LOCALAPPDATA%\Programs\Turacoz\TuraWord`, and needs no administrator rights; choosing
@@ -254,7 +254,7 @@ PowerShell, from the folder containing the executable:
 
 ```powershell
 $env:WGPU_BACKEND = "vulkan"
-& .\wordcraft.exe
+& .\turaword.exe
 Remove-Item Env:WGPU_BACKEND                     # restore the default for later launches
 ```
 
@@ -269,7 +269,7 @@ window appears. `WGPU_BACKEND=vulkan` (or `dx12`) still overrides that.
 TuraWord compiles DirectX 12 shaders with FXC, the compiler built into Windows, so it needs no
 `dxcompiler.dll`/`dxil.dll` and ignores any copy another program put on `PATH` (#603).
 `WGPU_DX12_COMPILER` (`fxc`, `dxc`, `auto`) overrides this; with `dxc`, a matching
-`dxcompiler.dll` *and* `dxil.dll` must sit next to `wordcraft.exe`. `WGPU_BACKEND = "vulkan"`
+`dxcompiler.dll` *and* `dxil.dll` must sit next to `turaword.exe`. `WGPU_BACKEND = "vulkan"`
 also avoids DirectX 12 altogether.
 
 **If the app is slow on an older Windows PC:** when DirectX 12 finds no graphics card with a
@@ -283,20 +283,20 @@ adapter. The log file records the choice (lines starting with
 
 | Build | File | Notes |
 |---|---|---|
-| App, universal (Apple silicon + Intel) | `wordcraft-<ver>-macos-universal.dmg` | Signed and notarized |
-| Command-line tool, universal | `wordcraft-cli-<ver>-macos-universal.zip` | Signed and notarized |
+| App, universal (Apple silicon + Intel) | `turaword-<ver>-macos-universal.dmg` | Signed and notarized |
+| Command-line tool, universal | `turaword-cli-<ver>-macos-universal.zip` | Signed and notarized |
 
 ### Linux
 
 | Format | x86_64 | aarch64 (ARM64) | Notes |
 |---|---|---|---|
-| AppImage | `wordcraft-<ver>-linux-x86_64.AppImage` | `wordcraft-<ver>-linux-aarch64.AppImage` | Runs anywhere; updates itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (`.zsync` files) |
-| Flatpak | `wordcraft-<ver>-linux-x86_64.flatpak` | `wordcraft-<ver>-linux-aarch64.flatpak` | Sandboxed; `flatpak install --user <file>` |
-| Debian/Ubuntu | `wordcraft-<ver>-linux-x86_64.deb` | `wordcraft-<ver>-linux-aarch64.deb` | |
-| Fedora/RHEL/openSUSE | `wordcraft-<ver>-linux-x86_64.rpm` | `wordcraft-<ver>-linux-aarch64.rpm` | |
-| Tarball | `wordcraft-<ver>-linux-x86_64.tar.gz` | `wordcraft-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
+| AppImage | `turaword-<ver>-linux-x86_64.AppImage` | `turaword-<ver>-linux-aarch64.AppImage` | Runs anywhere; updates itself with [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (`.zsync` files) |
+| Flatpak | `turaword-<ver>-linux-x86_64.flatpak` | `turaword-<ver>-linux-aarch64.flatpak` | Sandboxed; `flatpak install --user <file>` |
+| Debian/Ubuntu | `turaword-<ver>-linux-x86_64.deb` | `turaword-<ver>-linux-aarch64.deb` | |
+| Fedora/RHEL/openSUSE | `turaword-<ver>-linux-x86_64.rpm` | `turaword-<ver>-linux-aarch64.rpm` | |
+| Tarball | `turaword-<ver>-linux-x86_64.tar.gz` | `turaword-<ver>-linux-aarch64.tar.gz` | Unpack anywhere |
 
-RISC-V (riscv64): `wordcraft-<ver>-linux-riscv64.tar.gz`, a tarball cross-compiled for glibc 2.39+
+RISC-V (riscv64): `turaword-<ver>-linux-riscv64.tar.gz`, a tarball cross-compiled for glibc 2.39+
 (Ubuntu 24.04, Debian 13 and newer).
 
 **Read Aloud** (Review › Read Aloud) speaks through a speech program installed on the system: it
@@ -312,11 +312,11 @@ winit (the windowing library) supports dragging files into the window only on X1
 native Wayland backend instead (for example for sharper text with fractional scaling, at the cost
 of file drag-and-drop), choose **File › Options › Advanced › Linux display server › Wayland**; it
 applies the next time TuraWord starts, and **X11 (XWayland)** or **Automatic** switches back. The
-`WORDCRAFT_WAYLAND` environment variable overrides the setting: `1` for native Wayland, `0` for
+`TURAWORD_WAYLAND` environment variable overrides the setting: `1` for native Wayland, `0` for
 XWayland:
 
 ```sh
-WORDCRAFT_WAYLAND=1 wordcraft
+TURAWORD_WAYLAND=1 turaword
 ```
 
 XWayland needs the X11 libraries, which the packages only recommend and the tarball doesn't
@@ -324,40 +324,35 @@ install: libX11, libX11-xcb, libXcursor, libXi and libxkbcommon-x11 (on Debian a
 `libx11-6`, `libx11-xcb1`, `libxcursor1`, `libxi6` and `libxkbcommon-x11-0`). Without them the app
 opens on native Wayland, whatever the setting says, and logs which ones are missing.
 
-**Arch Linux (AUR).** Community members maintain three AUR packages; the project doesn't publish
-to the AUR itself. Install one of them:
-| Package | What it installs | Choose it when |
-|---|---|---|
-| [`wordcraft-bin`](https://aur.archlinux.org/packages/wordcraft-bin) | The release tarball above, prebuilt (x86_64, aarch64) | You want the latest release without compiling (quickest) |
-| [`wordcraft`](https://aur.archlinux.org/packages/wordcraft) | The latest release, built from source with `cargo` | You prefer to build releases yourself |
-| [`wordcraft-git`](https://aur.archlinux.org/packages/wordcraft-git) | The current `main` branch, built from source | You want unreleased changes and accept an occasional broken build |
-For example `yay -S wordcraft-bin` or `paru -S wordcraft-bin`.
+**Arch Linux (AUR).** There are no TuraWord packages in the AUR. The AUR packages named
+`wordcraft`, `wordcraft-bin` and `wordcraft-git` install the original WordCraft, not TuraWord; use
+the release tarball above instead.
 
 #### Community packages
 
 These packages are maintained by community members, not by the TuraWord team.
 
 On Gentoo, the [::snakebyte overlay](https://github.com/switch87/snakebyte-overlay) packages the
-Linux release as `app-office/wordcraft-bin` (prebuilt) and `app-office/wordcraft` (built from source):
+Linux release as `app-office/turaword-bin` (prebuilt) and `app-office/turaword` (built from source):
 
 ```sh
 eselect repository add snakebyte git https://github.com/switch87/snakebyte-overlay.git
 emaint sync -r snakebyte
-echo 'app-office/wordcraft-bin ~amd64' >> /etc/portage/package.accept_keywords/wordcraft
-emerge --ask app-office/wordcraft-bin
+echo 'app-office/turaword-bin ~amd64' >> /etc/portage/package.accept_keywords/turaword
+emerge --ask app-office/turaword-bin
 ```
 
 ### FreeBSD
 
 | Build | File |
 |---|---|
-| x86_64 | `wordcraft-<ver>-freebsd-x86_64.tar.gz` |
+| x86_64 | `turaword-<ver>-freebsd-x86_64.tar.gz` |
 
 ### Web (WebAssembly)
 
 | Build | File | Notes |
 |---|---|---|
-| Static site | `wordcraft-web-<ver>.zip` | Runs in a modern browser; host it on any static server |
+| Static site | `turaword-web-<ver>.zip` | Runs in a modern browser; host it on any static server |
 
 ## License and credits
 

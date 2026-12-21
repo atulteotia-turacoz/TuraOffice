@@ -1,7 +1,7 @@
 use super::*;
 
 fn app() -> WordApp {
-    WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default())
+    WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default())
 }
 
 fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
@@ -56,7 +56,7 @@ fn every_keytip_command_is_registered() {
     // when the Word feature catalog lists them (the ribbon shows them too); `ui.*` commands are
     // the app's own (`WordApp::run`).
     let a = app();
-    let catalog: Vec<&str> = wordcraft_engine::catalog::entries().into_iter().map(|e| e.3).collect();
+    let catalog: Vec<&str> = turaword_engine::catalog::entries().into_iter().map(|e| e.3).collect();
     let mut missing = Vec::new();
     for (tab, _) in TAB_LETTERS.iter().chain(&TABLE_TAB_LETTERS) {
         for ctrl in controls(tab) {
@@ -118,7 +118,7 @@ fn a_menu_buttons_keytip_does_not_depend_on_the_language() {
     }
 
     let mut h = harness(app());
-    h.ctx.add_glyph_rasterizer(egui::GlyphRasterizer::new("wordcraft::keytips::pseudo_markers", |request| {
+    h.ctx.add_glyph_rasterizer(egui::GlyphRasterizer::new("turaword::keytips::pseudo_markers", |request| {
         matches!(request.cluster, "⟦" | "⟧").then(|| egui::RasterizedGlyph {
             bitmap: egui::GlyphBitmap {
                 image: egui::ColorImage::new([1, 1], vec![egui::Color32::WHITE]),
@@ -250,7 +250,7 @@ fn the_legacy_hint_hangs_under_the_slim_bar_without_a_ribbon() {
     h.input_mut().events.extend([key_event(egui::Key::U, true, egui::Modifiers::NONE), egui::Event::Text("u".into())]);
     crate::test_harness::frames(&mut h, 3);
     assert!(!h.state().session.view.full_screen_view, "Alt/F10, V, U leaves Full Screen View");
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "no letter typed into the document");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "no letter typed into the document");
 }
 
 fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
@@ -326,7 +326,7 @@ fn long_qat_badges_wait_for_the_complete_number_and_escape_cancels() {
     crate::test_harness::frames(&mut h, 3);
     assert!(bold(&mut h), "001 runs Bold");
     assert!(!h.state().keytips_active, "completing 001 ends keytips");
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "QAT digits never type into the document");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "QAT digits never type into the document");
 
     h.input_mut().events.push(key_event(egui::Key::F10, true, egui::Modifiers::NONE));
     crate::test_harness::frame(&mut h);
@@ -350,7 +350,7 @@ fn long_qat_badges_wait_for_the_complete_number_and_escape_cancels() {
         true,
         "after Escape, F10 then 1 runs the first button"
     );
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "no keytip digit typed into the document");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "no keytip digit typed into the document");
 
     // Verify production `craft::menu::Keytips` assigns distinct, prefix-free digit badges across
     // single- and multi-digit QAT lengths without any test-only label helper.
@@ -413,7 +413,7 @@ fn alt_then_q_opens_search() {
     crate::test_harness::frames(&mut h, 2);
     assert!(!h.state().keytips_active, "Q ends keytips");
     assert!(crate::chrome::search::is_open(h.state()), "F10, Q opens Search");
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "Q does not type into the document");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "Q does not type into the document");
 
     // On non-macOS, a bare Alt tap followed by Q opens Search without typing into the document.
     if !cfg!(target_os = "macos") {
@@ -433,7 +433,7 @@ fn alt_then_q_opens_search() {
         crate::test_harness::frames(&mut h, 2);
         assert!(!h.state().keytips_active, "Q ends keytips after bare Alt");
         assert!(crate::chrome::search::is_open(h.state()), "Alt, Q opens Search");
-        assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "Alt, Q does not type into the document");
+        assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "Alt, Q does not type into the document");
     }
 
     // With Backstage open, Q does not open Search behind it.
@@ -510,7 +510,7 @@ fn legacy_menu_keys_through_the_app_never_type() {
     h.input_mut().events.extend([key(egui::Key::U), egui::Event::Text("u".into())]);
     crate::test_harness::frames(&mut h, 3);
     assert!(h.state().session.view.full_screen_view, "Alt, V, U: Full Screen View");
-    assert!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).is_empty(), "no letter typed");
+    assert!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).is_empty(), "no letter typed");
 }
 
 #[test]
@@ -567,7 +567,7 @@ fn keytips_update_controls_when_switching_tabs() {
     press_keytip_seq(&mut h, &page_break_badge);
     crate::test_harness::frames(&mut h, 3);
     assert!(
-        h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).contains('\u{000C}'),
+        h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).contains('\u{000C}'),
         "Insert keytip badge {page_break_badge} runs insert.pageBreak after switching from Home"
     );
     assert!(!bold(&mut h), "switching to Insert does not fire Home's Bold command");
@@ -608,5 +608,5 @@ fn closing_the_backstage_ends_its_keytips() {
     assert!(!h.state().keytips_active);
     assert!(h.state().has_document(), "C does not close the document");
     assert!(!h.state().ui.backstage);
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "c", "C is typed");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body).trim(), "c", "C is typed");
 }

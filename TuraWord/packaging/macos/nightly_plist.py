@@ -37,7 +37,7 @@ def render(template: bytes, version: str, commit: str) -> bytes:
         CFBundleName="TuraWord Nightly",
         CFBundleIdentifier=IDENTIFIER,
         CFBundleExecutable="TuraWord",
-        CFBundleIconFile="wordcraft-nightly",
+        CFBundleIconFile="turaword-nightly",
         CFBundleShortVersionString=match[1],
         CFBundleVersion=match[1],
         TuraWordVersion=version,

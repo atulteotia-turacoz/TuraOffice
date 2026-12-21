@@ -1,20 +1,20 @@
 //! Format crates registered with the I/O dispatcher.
 
-use wordcraft_doc::Document;
+use turaword_doc::Document;
 
 /// Open a format other than plain text / JSON; files that give no page size (Markdown, HTML)
 /// start on `page`.
-pub fn open(ext: &str, bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Option<Result<Document, String>> {
+pub fn open(ext: &str, bytes: &[u8], page: &turaword_doc::SectionProps) -> Option<Result<Document, String>> {
     match ext {
         "docx" | "docm" | "dotx" | "dotm" => Some(crate::io::read_docx(bytes, None).map_err(|e| e.to_string())),
-        "doc" | "dot" => Some(wordcraft_docbin::read(bytes).map_err(|e| e.to_string())),
+        "doc" | "dot" => Some(turaword_docbin::read(bytes).map_err(|e| e.to_string())),
         // Word XML Document (Flat OPC) or Word 2003 XML, told apart by the root element.
-        "xml" => Some(wordcraft_docx::read_xml(bytes).map_err(|e| e.to_string())),
+        "xml" => Some(turaword_docx::read_xml(bytes).map_err(|e| e.to_string())),
         // HTML, Markdown, RTF…: pictures fit the text width (see `io::fit_pictures`). An
         // OpenDocument file says how big they are, and one wider than the text is meant to be;
         // changing it would take its paragraph off being written as read. Its reader fits those
         // that state no size.
-        other => wordcraft_formats::import_on(other, bytes, page).map(|r| {
+        other => turaword_formats::import_on(other, bytes, page).map(|r| {
             r.map(|mut doc| {
                 let odf = matches!(other, "odt" | "ott" | "fodt");
                 if !odf {
@@ -31,7 +31,7 @@ pub fn open(ext: &str, bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Opti
 /// document's theme colours, at their size. With `odf`, scatter series are set to markers without
 /// a line first (see `markers_only_scatter`).
 pub(crate) fn draw_charts(doc: &mut Document, odf: bool) {
-    use wordcraft_doc::para::InlineObject;
+    use turaword_doc::para::InlineObject;
     /// Groups nest at most this deep here (the readers flatten deeper ones).
     const DEPTH: usize = 16;
     fn undrawn(o: &InlineObject, depth: usize) -> bool {
@@ -41,7 +41,7 @@ pub(crate) fn draw_charts(doc: &mut Document, odf: bool) {
             _ => false,
         }
     }
-    fn draw(o: &mut InlineObject, theme: &[wordcraft_doc::Rgb], odf: bool, depth: usize) {
+    fn draw(o: &mut InlineObject, theme: &[turaword_doc::Rgb], odf: bool, depth: usize) {
         match o {
             InlineObject::Group { children, .. } if depth < DEPTH => children.iter_mut().for_each(|c| draw(&mut c.obj, theme, odf, depth + 1)),
             o if undrawn(o, depth) => {
@@ -59,7 +59,7 @@ pub(crate) fn draw_charts(doc: &mut Document, odf: bool) {
     fn markers_only_scatter(o: &mut InlineObject) {
         if let InlineObject::Graphic { graphic, .. } = o
             && let Some(spec) = graphic.chart.as_deref()
-            && spec.kind == wordcraft_doc::chart::ChartType::Scatter
+            && spec.kind == turaword_doc::chart::ChartType::Scatter
             && spec.series.iter().any(|s| !s.no_line || s.markers == Some(false))
         {
             let mut spec = spec.clone();
@@ -81,12 +81,12 @@ pub(crate) fn draw_charts(doc: &mut Document, odf: bool) {
 /// Save to a format other than plain text / JSON.
 pub fn save(ext: &str, doc: &Document, opts: &crate::io::ExportOptions) -> Option<Result<Vec<u8>, String>> {
     // .docx/.docm/.dotx/.dotm: the extension picks the package flavour Word expects.
-    if let Some(flavor) = wordcraft_docx::Flavor::from_ext(ext) {
-        return Some(wordcraft_docx::write_as(doc, flavor).map_err(|e| e.to_string()));
+    if let Some(flavor) = turaword_docx::Flavor::from_ext(ext) {
+        return Some(turaword_docx::write_as(doc, flavor).map_err(|e| e.to_string()));
     }
     match ext {
-        "xml" if opts.word2003 => Some(wordcraft_docx::write_wordml2003(doc).map_err(|e| e.to_string())),
-        "xml" => Some(wordcraft_docx::write_flat(doc).map_err(|e| e.to_string())),
+        "xml" if opts.word2003 => Some(turaword_docx::write_wordml2003(doc).map_err(|e| e.to_string())),
+        "xml" => Some(turaword_docx::write_flat(doc).map_err(|e| e.to_string())),
         "png" => Some(render_png(doc, 0, 2.0, opts)),
         "pdf" => {
             // Output shows the fields Word fills in as it prints (see `output_fields`).
@@ -94,7 +94,7 @@ pub fn save(ext: &str, doc: &Document, opts: &crate::io::ExportOptions) -> Optio
             let doc = out.as_ref().unwrap_or(doc);
             Some(crate::strict::export_pdf(doc, opts))
         }
-        other => wordcraft_formats::export_with(other, doc, &wordcraft_formats::ExportOptions { comments: opts.markup && opts.comments }),
+        other => turaword_formats::export_with(other, doc, &turaword_formats::ExportOptions { comments: opts.markup && opts.comments }),
     }
 }
 
@@ -110,8 +110,8 @@ pub(crate) fn word_date(date: &str, zone: impl Fn(u64) -> i64) -> Option<String>
 /// How a page image is drawn: the printed page, headers and footers at full strength, tracked
 /// changes marked as Track Changes Options mark them. One place for `file.exportPng`,
 /// `file.strictReport`'s page check and a downloaded page image.
-pub(crate) fn page_image_options(opts: &crate::io::ExportOptions) -> wordcraft_render::RenderOptions {
-    let mut ro = wordcraft_render::RenderOptions { display: crate::strict::png_display(), ..Default::default() };
+pub(crate) fn page_image_options(opts: &crate::io::ExportOptions) -> turaword_render::RenderOptions {
+    let mut ro = turaword_render::RenderOptions { display: crate::strict::png_display(), ..Default::default() };
     ro.display.revisions = opts.revisions.clone();
     ro
 }
@@ -121,7 +121,7 @@ pub(crate) fn page_image_options(opts: &crate::io::ExportOptions) -> wordcraft_r
 pub fn render_png(doc: &Document, page: usize, scale: f32, opts: &crate::io::ExportOptions) -> Result<Vec<u8>, String> {
     let out = crate::cmd::references::output_fields(doc);
     let doc = out.as_ref().unwrap_or(doc);
-    let lo = wordcraft_layout::LayoutOptions {
+    let lo = turaword_layout::LayoutOptions {
         comment_balloons: opts.markup && opts.comments,
         hide_marked: opts.revisions.hidden_deletions(),
         numeral: opts.numeral,
@@ -129,16 +129,16 @@ pub fn render_png(doc: &Document, page: usize, scale: f32, opts: &crate::io::Exp
         bookmark_error: crate::locale::bookmark_error(),
         ..Default::default()
     };
-    let l = wordcraft_layout::layout(doc, &mut wordcraft_layout::LayoutCache::new(), &lo);
+    let l = turaword_layout::layout(doc, &mut turaword_layout::LayoutCache::new(), &lo);
     let p = l.pages.get(page).ok_or_else(|| format!("no page {}", page + 1))?;
     if opts.strict {
         let display = page_image_options(opts).display;
-        let report = crate::strict::strict_report(doc, &l, &display, Some(page..=page), wordcraft_layout::StrictOutput::Png);
+        let report = crate::strict::strict_report(doc, &l, &display, Some(page..=page), turaword_layout::StrictOutput::Png);
         if !report.passed() {
             return Err(report.refusal());
         }
     }
-    let img = wordcraft_render::render_page(doc, p, scale, &page_image_options(opts));
+    let img = turaword_render::render_page(doc, p, scale, &page_image_options(opts));
     Ok(img.to_png())
 }
 
@@ -191,14 +191,14 @@ pub(crate) mod tests {
         assert_eq!(ro.display.revisions, opts.revisions, "the Track Changes Options reach the image");
 
         let mut d = Document::from_text("body");
-        let png = wordcraft_geom::picture::encode_format(
+        let png = turaword_geom::picture::encode_format(
             &image::DynamicImage::from(image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 0, 0, 255]))),
             image::ImageFormat::Png,
         )
         .unwrap();
         let media = d.add_media(png, "png");
-        let mut hp = wordcraft_doc::Paragraph::new();
-        let obj = wordcraft_doc::para::InlineObject::Image {
+        let mut hp = turaword_doc::Paragraph::new();
+        let obj = turaword_doc::para::InlineObject::Image {
             media,
             w: 40.0,
             h: 40.0,
@@ -209,13 +209,13 @@ pub(crate) mod tests {
             ole: None,
         };
         hp.insert_object(0, obj, &Default::default()).unwrap();
-        let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(hp)]);
+        let id = d.add_part(turaword_doc::PartKind::Header, vec![turaword_doc::para_block(hp)]);
         d.last_section.headers.default = Some(id);
 
         let rendered = render_png(&d, 0, 1.0, &opts).unwrap();
-        let l = wordcraft_layout::layout(&d, &mut wordcraft_layout::LayoutCache::new(), &wordcraft_layout::LayoutOptions::default());
-        let full = wordcraft_render::render_page(&d, &l.pages[0], 1.0, &ro).to_png();
-        let dimmed = wordcraft_render::render_page(&d, &l.pages[0], 1.0, &wordcraft_render::RenderOptions::default()).to_png();
+        let l = turaword_layout::layout(&d, &mut turaword_layout::LayoutCache::new(), &turaword_layout::LayoutOptions::default());
+        let full = turaword_render::render_page(&d, &l.pages[0], 1.0, &ro).to_png();
+        let dimmed = turaword_render::render_page(&d, &l.pages[0], 1.0, &turaword_render::RenderOptions::default()).to_png();
         assert_eq!(rendered, full, "render_png draws headers at full strength");
         assert_ne!(rendered, dimmed, "render_png does not dim headers");
     }

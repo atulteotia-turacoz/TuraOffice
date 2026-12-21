@@ -17,7 +17,7 @@
 /// test threads.
 #[cfg(test)]
 fn test_fonts() {
-    assert!(wordcraft_fonts::FontDb::init_test_fonts(), "layout tests must initialize fixed fonts before any global font lookup");
+    assert!(turaword_fonts::FontDb::init_test_fonts(), "layout tests must initialize fixed fonts before any global font lookup");
 }
 
 pub mod balloons;
@@ -40,12 +40,12 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use wordcraft_doc::numbering::{Counters, Level};
-use wordcraft_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap, WrapText};
-use wordcraft_doc::props::{Border, CharProps, HeightRule, Rgb, TableFloat, TextDirection};
-use wordcraft_doc::section::{HeaderSet, SectionProps, SectionStart};
-use wordcraft_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
-use wordcraft_geom::{Point, Rect, Spin};
+use turaword_doc::numbering::{Counters, Level};
+use turaword_doc::para::{Anchor, Float, FloatAlign, InlineObject, Wrap, WrapText};
+use turaword_doc::props::{Border, CharProps, HeightRule, Rgb, TableFloat, TextDirection};
+use turaword_doc::section::{HeaderSet, SectionProps, SectionStart};
+use turaword_doc::{Block, Blocks, Document, Paragraph, Path, StoryRef};
+use turaword_geom::{Point, Rect, Spin};
 
 pub use fields::FieldCtx;
 pub use hit::VisualStep;
@@ -258,12 +258,12 @@ pub struct TypingWord {
 pub struct ProofOptions {
     /// Mark grammar errors as you type.
     pub grammar: bool,
-    pub spelling: wordcraft_proof::Options,
+    pub spelling: turaword_proof::Options,
 }
 
 impl Default for ProofOptions {
     fn default() -> Self {
-        ProofOptions { grammar: true, spelling: wordcraft_proof::Options::default() }
+        ProofOptions { grammar: true, spelling: turaword_proof::Options::default() }
     }
 }
 
@@ -351,7 +351,7 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
     // paginating: lay out again with the totals found until they hold (bounded). Footnotes
     // numbered again on each page likewise settle over a few more passes.
     let per_page = opts.view == ViewMode::Print
-        && doc.sections().iter().any(|(_, s)| doc.note_options(s, false).num_restart == wordcraft_doc::section::NoteRestart::EachPage);
+        && doc.sections().iter().any(|(_, s)| doc.note_options(s, false).num_restart == turaword_doc::section::NoteRestart::EachPage);
     let mut note_pages = HashMap::new();
     let mut note_passes = 1;
     let mut totals = Totals::first_guess(doc.sections().len());

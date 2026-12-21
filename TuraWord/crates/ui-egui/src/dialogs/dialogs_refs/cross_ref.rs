@@ -33,7 +33,7 @@ pub(super) fn ref_types(app: &WordApp) -> Vec<(String, String)> {
 
 /// The document's targets of reference type `to`.
 fn targets_of(app: &WordApp, to: &str) -> Vec<String> {
-    wordcraft_engine::cmd::citations::ref_targets(&app.session, to).into_iter().map(|(t, _)| t).collect()
+    turaword_engine::cmd::citations::ref_targets(&app.session, to).into_iter().map(|(t, _)| t).collect()
 }
 
 /// Opens the Cross-reference dialog on type `to`. The dialog stays beside the document, so its

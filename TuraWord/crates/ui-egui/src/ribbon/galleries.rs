@@ -17,8 +17,8 @@ use craft::ui::runtime::env::Env;
 use craft::ui::tile_grid::{CaptionPlace, GridZoom, Tile, TileGrid};
 use egui::{Color32, ColorImage, Pos2, Ui};
 use serde_json::json;
-use wordcraft_doc::props::CharProps;
-use wordcraft_doc::{Block, Document, Paragraph, Table, para_block};
+use turaword_doc::props::CharProps;
+use turaword_doc::{Block, Document, Paragraph, Table, para_block};
 
 use super::common::{body_gallery, gallery_rows};
 use crate::WordApp;
@@ -79,7 +79,7 @@ pub(crate) fn style_tile_image(doc: &Document, id: &str, ppp: f32, dark_page: bo
     // Sample letters in the interface's script (`АаБбВвГг` in Russian).
     let mut p = Paragraph::with_text(tl!("AaBbCcDd"), CharProps::default()).styled(id);
     p.props.space_before = Some(0.0);
-    p.props.align = Some(wordcraft_doc::Align::Left);
+    p.props.align = Some(turaword_doc::Align::Left);
     // Keep hanging indents (bullets) but start the first line at the tile's left edge.
     let first = doc.styles.resolve_para(&p.props).indent_first;
     p.props.indent_left = Some(if first.is_finite() { (-first).max(0.0) } else { 0.0 });
@@ -95,7 +95,7 @@ pub(crate) fn style_tile_image(doc: &Document, id: &str, ppp: f32, dark_page: bo
 
 /// A Style Sets tile: a title, a heading and a paragraph in the set `name`.
 fn style_set_image(name: &str, ppp: f32, dark: bool) -> ColorImage {
-    let mut s = wordcraft_engine::Session::new(Document::new());
+    let mut s = turaword_engine::Session::new(Document::new());
     let _ = s.run("design.styleSet", &json!({"name": name}));
     let blocks = vec![
         Block::Para(Paragraph::with_text(crate::i18n::tc("preview", "Title"), CharProps::default()).styled("Title")),
@@ -197,7 +197,7 @@ pub(crate) fn style_sets(ui: &mut Ui, app: &mut WordApp) {
     let dark = interface_mode(ui) == Mode::Dark;
     let ppp = ui.ctx().pixels_per_point();
     // The tiles draw a fresh document: no styles hash, but the fonts they are set in are an input.
-    let revision = preview_revision(0, wordcraft_fonts::FontDb::global().generation(), crate::i18n::current().code(), false, dark);
+    let revision = preview_revision(0, turaword_fonts::FontDb::global().generation(), crate::i18n::current().code(), false, dark);
     let entries: Vec<(String, String)> = STYLE_SETS.iter().map(|name| ((*name).to_string(), format!("Style set: {name}"))).collect();
     let makers: Vec<Maker<'_>> = entries.iter().map(|(name, _)| Box::new(move || style_set_image(name, ppp, dark)) as Maker<'_>).collect();
     let items = image_items("set", &entries, &makers, ppp, revision);
@@ -224,7 +224,7 @@ pub(crate) fn table_styles(ui: &mut Ui, app: &mut WordApp) {
         .styles
         .styles
         .iter()
-        .filter(|s| s.kind == wordcraft_doc::StyleKind::Table && !s.hidden)
+        .filter(|s| s.kind == turaword_doc::StyleKind::Table && !s.hidden)
         .map(|s| (s.builtin, s.id.clone(), crate::i18n::style_name(s)))
         .collect();
     styles.sort_by_key(|(builtin, _, _)| *builtin);
@@ -303,7 +303,7 @@ pub(crate) fn shapes(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
 // PLAN: takes the menu body's `cx` (S-L371) beside `ui`; callers are ribbon-w15, w16 and w18.
 pub(crate) fn wordart(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp, command: &str) {
     let theme = app.session.doc.settings.theme_colors.clone();
-    let styles = wordcraft_doc::wordart::ART_STYLES;
+    let styles = turaword_doc::wordart::ART_STYLES;
     let out = TileGrid::new(tl!("Decorative Text Styles"))
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
@@ -413,7 +413,7 @@ mod tests {
     fn a_hanging_indent_style_previews_from_the_tile_edge() {
         let mut doc = Document::new();
         let mut style =
-            wordcraft_doc::styles::Style { id: "Hanging".into(), name: "Hanging".into(), quick: true, priority: Some(0), ..Default::default() };
+            turaword_doc::styles::Style { id: "Hanging".into(), name: "Hanging".into(), quick: true, priority: Some(0), ..Default::default() };
         style.para.indent_left = Some(0.0);
         style.para.indent_first = Some(-36.0);
         Arc::make_mut(&mut doc.styles).upsert(style);

@@ -49,7 +49,7 @@ fn read_listing(app: &WordApp) -> PersonalListing {
     let folder = app.user_templates_dir();
     let templates = match &folder {
         Some(f) if f.is_dir() => {
-            wordcraft_engine::cmd::user_templates::list_templates(&f.to_string_lossy()).map(|l| l.templates).unwrap_or_else(|e| {
+            turaword_engine::cmd::user_templates::list_templates(&f.to_string_lossy()).map(|l| l.templates).unwrap_or_else(|e| {
                 log::debug!("personal templates: {e}");
                 Vec::new()
             })

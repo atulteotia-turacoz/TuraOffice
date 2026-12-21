@@ -50,7 +50,7 @@ pub(super) fn toggle_unicode(s: &mut Session, _: &Value) -> CmdResult {
 /// undo step, AutoFormat as for a typed character). `ansi` and `oem` are the system's code pages
 /// (Windows-1252 and the locale's OEM page by default). The result's `char` is the character.
 pub(super) fn insert_code(s: &mut Session, v: &Value) -> CmdResult {
-    use wordcraft_doc::encoding::{OEM_CODE_PAGES, SINGLE_BYTE_CODE_PAGES};
+    use turaword_doc::encoding::{OEM_CODE_PAGES, SINGLE_BYTE_CODE_PAGES};
     let code = p::req_str(v, "code")?;
     let page = |key: &str, known: &[u16], default: u16| match p::u64(v, key) {
         Some(cp) => u16::try_from(cp).ok().filter(|cp| known.contains(cp)).ok_or_else(|| CmdError::Params(format!("{key} must be one of {known:?}"))),
@@ -97,7 +97,7 @@ fn hex_char(code: &str) -> Option<char> {
 
 /// Characters Alt+X converts (not control characters, breaks or object placeholders).
 fn codeable(c: char) -> bool {
-    !c.is_control() && c != wordcraft_doc::para::OBJ
+    !c.is_control() && c != turaword_doc::para::OBJ
 }
 
 /// A character's code as Word writes it: at least four upper-case hex digits.

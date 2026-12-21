@@ -1,10 +1,12 @@
-name: Release
+name: TuraWord Release
 
-# Builds the macOS DMG and the Windows MSI and portable zip, and publishes them with
-# SHA256SUMS.txt on the GitHub Release for the tag. See docs/releasing.md.
+# Builds TuraWord's macOS DMG and Windows MSI and portable zip from TuraWord/, and publishes them
+# with SHA256SUMS.txt on the GitHub Release for the tag. See TuraWord/docs/releasing.md.
 #
-# - Pushing a tag `v<version>` (it must equal `[workspace.package] version` in Cargo.toml) builds
-#   and publishes that release.
+# - Pushing a tag `turaword-v<version>` (it must equal `[workspace.package] version` in
+#   TuraWord/Cargo.toml) builds and publishes that release, named "TuraWord <version>". Tags are
+#   prefixed with the app id because this repository holds several apps; the release is never
+#   marked as the repository's latest, so the apps' releases don't displace each other.
 # - Running it by hand builds the packages as workflow artifacts. Give it an existing tag to
 #   (re)publish that release as well.
 #
@@ -18,14 +20,14 @@ name: Release
 #   turaword-<version>-windows-x64.msi
 #   turaword-<version>-windows-x64-portable.zip
 #   SHA256SUMS.txt
-# plus wordcraft-cli-<version>-macos-universal.zip, which the updater ignores.
+# plus turaword-cli-<version>-macos-universal.zip, which the updater ignores.
 on:
   push:
-    tags: ['v*']
+    tags: ['turaword-v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and publish (e.g. v0.21.0). Empty: build the selected branch only, publish nothing.'
+        description: 'Existing tag to build and publish (e.g. turaword-v0.21.0). Empty: build the selected branch only, publish nothing.'
         required: false
         default: ''
 
@@ -33,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref }}
+  group: turaword-release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -42,9 +44,14 @@ env:
   # The tag being released; empty for a build-only manual run.
   RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
+# Every build step runs in TuraWord/, its own Cargo workspace.
+defaults:
+  run:
+    working-directory: TuraWord
+
 jobs:
   version:
-    name: Check the tag against Cargo.toml
+    name: Check the tag against TuraWord/Cargo.toml
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -57,8 +64,8 @@ jobs:
         run: |
           version="$(awk '/^\[/ { p = ($0 == "[workspace.package]"); next } p && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }' Cargo.toml)"
           if [[ -z "$version" ]]; then echo "::error::no [workspace.package] version in Cargo.toml"; exit 1; fi
-          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]]; then
-            echo "::error::tag $RELEASE_TAG does not match the version in Cargo.toml ($version); expected v$version"
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "turaword-v$version" ]]; then
+            echo "::error::tag $RELEASE_TAG does not match the version in TuraWord/Cargo.toml ($version); expected turaword-v$version"
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
@@ -106,8 +113,8 @@ jobs:
         with:
           name: macos
           path: |
-            dist/release/turaword-*-macos-*.dmg
-            dist/release/wordcraft-cli-*-macos-*.zip
+            TuraWord/dist/release/turaword-*-macos-*.dmg
+            TuraWord/dist/release/turaword-cli-*-macos-*.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -121,6 +128,7 @@ jobs:
     defaults:
       run:
         shell: pwsh
+        working-directory: TuraWord
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -161,8 +169,8 @@ jobs:
         with:
           name: windows
           path: |
-            dist/release/turaword-*-windows-x64.msi
-            dist/release/turaword-*-windows-x64-portable.zip
+            TuraWord/dist/release/turaword-*-windows-x64.msi
+            TuraWord/dist/release/turaword-*-windows-x64-portable.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -173,6 +181,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Only the downloaded packages are used here; there is no checkout, so no TuraWord/ folder.
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -194,7 +206,7 @@ jobs:
             prerelease=()
             # A version with a pre-release part (0.21.0-rc.1) is marked so; the updater skips those.
             if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
-            gh release create "$RELEASE_TAG" --verify-tag --title "TuraWord $VERSION" --generate-notes "${prerelease[@]}"
+            gh release create "$RELEASE_TAG" --verify-tag --title "TuraWord $VERSION" --generate-notes --latest=false "${prerelease[@]}"
           fi
           gh release upload "$RELEASE_TAG" dist/* --clobber
           gh release view "$RELEASE_TAG"

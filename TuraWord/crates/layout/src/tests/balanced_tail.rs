@@ -9,10 +9,10 @@
 //! picture. Mode 14's other layouts (a three-line tail, two and one; the text after the section)
 //! and keep with next on the last lines of a paragraph that began on the page before remain open.
 use crate::*;
-use wordcraft_doc::para::{Anchor, Float, InlineObject, NoteKind, ShapeKind, Wrap};
-use wordcraft_doc::props::{LineSpacing, ParaProps};
-use wordcraft_doc::section::{SectionProps, SectionStart};
-use wordcraft_doc::{PartKind, Pos, para_block};
+use turaword_doc::para::{Anchor, Float, InlineObject, NoteKind, ShapeKind, Wrap};
+use turaword_doc::props::{LineSpacing, ParaProps};
+use turaword_doc::section::{SectionProps, SectionStart};
+use turaword_doc::{PartKind, Pos, para_block};
 
 const LINE: f32 = 14.0;
 
@@ -22,7 +22,7 @@ fn lay(doc: &Document) -> DocLayout {
 }
 
 fn para_with(text: &str, keep_lines: bool, keep_next: bool) -> Arc<Block> {
-    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let chr = turaword_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
     let mut p = Paragraph::with_text(text, chr);
     p.props = ParaProps {
         space_before: Some(0.0),
@@ -41,7 +41,7 @@ fn para(text: &str) -> Arc<Block> {
 
 /// A paragraph of `k` lines, each ended by a line break: "P1", "P2"…
 fn lines_text(k: usize) -> String {
-    (1..=k).map(|i| format!("P{i}")).collect::<Vec<_>>().join(&wordcraft_doc::para::LINE_BREAK.to_string())
+    (1..=k).map(|i| format!("P{i}")).collect::<Vec<_>>().join(&turaword_doc::para::LINE_BREAK.to_string())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,7 +146,7 @@ fn build(c: &Case) -> (Document, usize, Option<usize>, Vec<usize>) {
         };
         d.insert_object(&Pos::body(qi, 0), shape, &Default::default()).unwrap();
     }
-    let breaks = text.char_indices().filter(|(_, ch)| *ch == wordcraft_doc::para::LINE_BREAK);
+    let breaks = text.char_indices().filter(|(_, ch)| *ch == turaword_doc::para::LINE_BREAK);
     let starts: Vec<usize> = std::iter::once(0).chain(breaks.map(|(i, ch)| i + ch.len_utf8())).collect();
     if c.note {
         let id = d.add_part(PartKind::Footnote, vec![para("Note")]);

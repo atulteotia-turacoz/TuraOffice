@@ -10,9 +10,9 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use wordcraft_doc::props::{TextDirection, TextVert, VAlign};
-use wordcraft_doc::{Block, Blocks, Path, StoryRef, TextBody};
-use wordcraft_geom::Rect;
+use turaword_doc::props::{TextDirection, TextVert, VAlign};
+use turaword_doc::{Block, Blocks, Path, StoryRef, TextBody};
+use turaword_geom::Rect;
 
 use crate::{BoxInput, Ctx, Placed, fit_box, layout_box};
 
@@ -28,7 +28,7 @@ pub(crate) struct Chains {
 }
 
 impl Chains {
-    fn build(&mut self, doc: &wordcraft_doc::Document) {
+    fn build(&mut self, doc: &turaword_doc::Document) {
         if self.built {
             return;
         }
@@ -57,7 +57,7 @@ pub(crate) fn shown_story(ctx: &mut Ctx, id: u32) -> u32 {
 /// Line length and the depth lines stack in, for a `w` × `h` box whose text runs as `body`
 /// says, inside its internal margins.
 fn frame(body: &TextBody, w: f32, h: f32) -> (f32, f32) {
-    let (w, h) = (wordcraft_geom::finite(w), wordcraft_geom::finite(h));
+    let (w, h) = (turaword_geom::finite(w), turaword_geom::finite(h));
     let [l, t, r, b] = body.insets_pt();
     let (along, across) = match body.vert.turn() {
         TextDirection::Horizontal => (w - l - r, h - t - b),
@@ -216,7 +216,7 @@ struct Cut {
 /// deleted, very wide lines, or cut by a box inside) still costs what shaping it does. So the
 /// layouts of a chain shape at most about 64 MB of text, plus the one that crosses the cap and
 /// the first in each other direction. Within this every box of an ordinary story (even all
-/// [`wordcraft_doc::MAX_LINKED_BOXES`]) keeps its exact width; past it, a box whose length isn't
+/// [`turaword_doc::MAX_LINKED_BOXES`]) keeps its exact width; past it, a box whose length isn't
 /// among those laid out takes the nearest narrower one laid out in its text direction, so its
 /// lines still fit across it (they stop short of its far edge), else the narrowest, whose lines
 /// are longer than the box. Only a huge story gets there.

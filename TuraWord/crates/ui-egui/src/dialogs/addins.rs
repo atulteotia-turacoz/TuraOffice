@@ -24,9 +24,9 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::Path as DocPath;
-use wordcraft_engine::addins::{self, AddinHost, AddinInfo, PICTURES, PROOFING, SPEECH, StoreEntry, TRANSLATE};
-use wordcraft_engine::cmd::addins::{RUNS_CODE, check_issues, check_request, picture_bytes, picture_search};
+use turaword_doc::Path as DocPath;
+use turaword_engine::addins::{self, AddinHost, AddinInfo, PICTURES, PROOFING, SPEECH, StoreEntry, TRANSLATE};
+use turaword_engine::cmd::addins::{RUNS_CODE, check_issues, check_request, picture_bytes, picture_search};
 
 use crate::WordApp;
 use crate::dialogs::host::{Asks, Filed, WordForm, labelled, open_form};
@@ -64,7 +64,7 @@ impl<T: Send + 'static> Job<T> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (to, ctx) = (slot.clone(), ctx.clone());
-            let spawned = std::thread::Builder::new().name("wordcraft-addin-job".into()).spawn(move || {
+            let spawned = std::thread::Builder::new().name("turaword-addin-job".into()).spawn(move || {
                 let out = work();
                 *to.lock().unwrap_or_else(PoisonError::into_inner) = Some(out);
                 ctx.request_repaint();
@@ -594,13 +594,13 @@ const THUMB_SIDE: u32 = 160;
 
 fn thumbnail(host: &dyn AddinHost, r: &Value) -> Thumb {
     let bytes = if let Some(d) = r.get("thumbnailData").and_then(Value::as_str) {
-        wordcraft_engine::cmd::insert::base64_decode(d)?
+        turaword_engine::cmd::insert::base64_decode(d)?
     } else if let Some(url) = r.get("thumbnail").and_then(Value::as_str) {
         host.fetch(url, MAX_THUMB_BYTES).ok()?
     } else {
         picture_bytes(Some(host), r).ok()?
     };
-    let img = wordcraft_geom::picture::decode_memory(&bytes).ok()?.thumbnail(THUMB_SIDE, THUMB_SIDE).to_rgba8();
+    let img = turaword_geom::picture::decode_memory(&bytes).ok()?.thumbnail(THUMB_SIDE, THUMB_SIDE).to_rgba8();
     Some(([img.width() as usize, img.height() as usize], img.into_raw()))
 }
 
@@ -666,7 +666,7 @@ impl OnlinePicturesForm {
                 .map(|(i, t)| {
                     t.map(|(size, rgba)| {
                         ctx.load_texture(
-                            format!("wordcraft.onlinePicture.{i}"),
+                            format!("turaword.onlinePicture.{i}"),
                             egui::ColorImage::from_rgba_unmultiplied(size, &rgba),
                             egui::TextureOptions::LINEAR,
                         )
@@ -675,7 +675,7 @@ impl OnlinePicturesForm {
                 .collect();
         }
         match self.downloading.take() {
-            Some(Ok((at, bytes))) => self.ready = Some((at, wordcraft_engine::cmd::insert::base64_encode(&bytes))),
+            Some(Ok((at, bytes))) => self.ready = Some((at, turaword_engine::cmd::insert::base64_encode(&bytes))),
             Some(Err(e)) => self.message = Some(tl!("The picture couldn't be downloaded: {why}").replace("{why}", &e)),
             None => {}
         }
@@ -941,8 +941,8 @@ pub(super) fn open(app: &mut WordApp, name: &str, _params: &Value, parent: Optio
 
 #[cfg(test)]
 mod tests {
-    use wordcraft_engine::Session;
-    use wordcraft_engine::addins::with_host;
+    use turaword_engine::Session;
+    use turaword_engine::addins::with_host;
 
     use super::*;
 
@@ -977,7 +977,7 @@ mod tests {
     #[test]
     fn translate_inserts_the_addins_translation() {
         with_host(Arc::new(Reverser), || {
-            let mut s = Session::new(wordcraft_doc::Document::from_text("stressed"));
+            let mut s = Session::new(turaword_doc::Document::from_text("stressed"));
             s.run("select.all", &json!({})).unwrap();
             let mut app = WordApp::new(s, crate::Services::default());
             let mut form = TranslateForm::default();
@@ -989,14 +989,14 @@ mod tests {
             for (id, params) in form.commands() {
                 app.session.run(&id, &params).unwrap();
             }
-            assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "desserts");
+            assert_eq!(app.session.doc.plain_text(turaword_doc::StoryRef::Body).trim(), "desserts");
         });
     }
 
     /// Without a host, the dialogs say add-ins aren't available instead of offering what can't work.
     #[test]
     fn the_addin_dialogs_open_and_say_when_there_are_no_addins() {
-        let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+        let app = WordApp::new(Session::new(turaword_doc::Document::from_text("Text")), crate::Services::default());
         let mut h = crate::dialogs::host::testing::harness(app);
         for name in ["addins", "translate", "onlinePictures", "addinIssues"] {
             let opened = crate::dialogs::open(h.state_mut(), name, &json!({}));

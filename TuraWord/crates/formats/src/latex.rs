@@ -1,6 +1,6 @@
 //! LaTeX (`.tex`) import and export via `craft-latex`.
 
-use wordcraft_doc::{Document, SectionProps};
+use turaword_doc::{Document, SectionProps};
 
 pub use craft_latex::{escape_text, latex_to_linear, linear_to_latex};
 

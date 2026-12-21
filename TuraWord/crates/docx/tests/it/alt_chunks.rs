@@ -1,8 +1,8 @@
 //! Alternative format chunks (`w:altChunk`, ECMA-376 §17.17.2.1): content in another format that
 //! is brought in where the chunk stands. All markup here is synthetic.
 
-use wordcraft_doc::{Block, Document, InlineObject, StoryRef};
-use wordcraft_docx::{AltChunk, ReadOptions, read, read_with};
+use turaword_doc::{Block, Document, InlineObject, StoryRef};
+use turaword_docx::{AltChunk, ReadOptions, read, read_with};
 
 const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
 const ROOT_RELS: &str = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
@@ -94,7 +94,7 @@ fn a_bookmark_opened_between_a_table_and_a_chunk_starts_the_chunk() {
     let d = read_with(&bytes, &ReadOptions { chunks: Some(&import), ..Default::default() }).unwrap();
     let marks = d.bookmarks();
     assert_eq!(marks.len(), 1);
-    assert_eq!((marks[0].1.path.clone(), marks[0].1.off), (wordcraft_doc::Path::top(1), 0), "not in the table's cell");
+    assert_eq!((marks[0].1.path.clone(), marks[0].1.off), (turaword_doc::Path::top(1), 0), "not in the table's cell");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn permission_ranges_of_chunks_and_their_host_stay_apart() {
         assert!(ranges.iter().filter(|r| r.editor == "them").all(|r| r.start.path == r.end.path));
     };
     check(&d);
-    check(&read(&wordcraft_docx::write(&d).unwrap()).unwrap());
+    check(&read(&turaword_docx::write(&d).unwrap()).unwrap());
 }
 
 /// A package whose body is `body`, with story parts (relationship type, part name, XML) and the
@@ -255,7 +255,7 @@ fn match_src_gives_each_renamed_style_its_own_id() {
         assert_eq!((ten_size, fourteen_size), (10.0, 14.0));
     };
     check(&d);
-    check(&read(&wordcraft_docx::write(&d).unwrap()).unwrap());
+    check(&read(&turaword_docx::write(&d).unwrap()).unwrap());
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn a_chunks_pictures_come_with_it() {
     let import = |_: &AltChunk| {
         let mut d = Document::new();
         let key = d.add_media(vec![1, 2, 3], "png");
-        let mut para = wordcraft_doc::Paragraph::new();
+        let mut para = turaword_doc::Paragraph::new();
         let image = InlineObject::Image {
             media: key,
             w: 10.0,
@@ -406,8 +406,7 @@ fn inner_with_dropped_pictures(n: usize, external: bool) -> Vec<u8> {
 /// A picture the chunk's own reader dropped is the file's too (#6005), named by the chunk part.
 #[test]
 fn a_picture_dropped_inside_a_chunk_is_recorded_against_the_chunk() {
-    for (external, reason) in [(false, wordcraft_doc::MissingPictureReason::MissingPart), (true, wordcraft_doc::MissingPictureReason::ExternalTarget)]
-    {
+    for (external, reason) in [(false, turaword_doc::MissingPictureReason::MissingPart), (true, turaword_doc::MissingPictureReason::ExternalTarget)] {
         let inner = inner_with_dropped_picture(external);
         let bytes = package(&format!("{}{CHUNK}", p("Before")), Some(("docx", DOCX_MAIN, &inner)));
         let d = read(&bytes).unwrap();
@@ -421,10 +420,10 @@ fn a_picture_dropped_inside_a_chunk_is_recorded_against_the_chunk() {
 /// A chunk with more dropped pictures than the list holds still counts them all (#6005).
 #[test]
 fn a_chunks_total_of_dropped_pictures_counts_past_the_list() {
-    let n = wordcraft_doc::MAX_MISSING_PICTURES + 44;
+    let n = turaword_doc::MAX_MISSING_PICTURES + 44;
     let inner = inner_with_dropped_pictures(n, false);
     let d = read(&package(&format!("{}{CHUNK}", p("Before")), Some(("docx", DOCX_MAIN, &inner)))).unwrap();
-    assert_eq!(d.missing_pictures.list.len(), wordcraft_doc::MAX_MISSING_PICTURES);
+    assert_eq!(d.missing_pictures.list.len(), turaword_doc::MAX_MISSING_PICTURES);
     assert!(d.missing_pictures.truncated);
     assert_eq!(d.missing_pictures.total, n as u64);
 }
@@ -432,9 +431,9 @@ fn a_chunks_total_of_dropped_pictures_counts_past_the_list() {
 /// The same chunk imported twice counts its unlisted pictures once, as it dedupes its listed ones.
 #[test]
 fn a_chunk_imported_twice_counts_its_dropped_pictures_past_the_list_once() {
-    let n = wordcraft_doc::MAX_MISSING_PICTURES + 44;
+    let n = turaword_doc::MAX_MISSING_PICTURES + 44;
     let inner = inner_with_dropped_pictures(n, false);
     let d = read(&package(&format!("{}{CHUNK}{CHUNK}", p("Before")), Some(("docx", DOCX_MAIN, &inner)))).unwrap();
-    assert_eq!(d.missing_pictures.list.len(), wordcraft_doc::MAX_MISSING_PICTURES);
+    assert_eq!(d.missing_pictures.list.len(), turaword_doc::MAX_MISSING_PICTURES);
     assert_eq!(d.missing_pictures.total, n as u64);
 }

@@ -16,8 +16,8 @@
 //! `docs/coauthoring-server.md` describes the server.
 
 use serde_json::{Value, json};
-use wordcraft_doc::para::{InlineObject, OBJ};
-use wordcraft_doc::{Document, Paragraph, Path, PermRange, Pos, StoryRef};
+use turaword_doc::para::{InlineObject, OBJ};
+use turaword_doc::{Document, Paragraph, Path, PermRange, Pos, StoryRef};
 
 use super::protect::enforced;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -228,7 +228,7 @@ fn block(s: &mut Session, v: &Value) -> CmdResult {
     if on {
         let id = s.doc.perm_ranges().iter().map(|r| r.id).max().map_or(0, |m| m.saturating_add(1));
         let end_off = s.doc.para(story, &hi).map_or(0, |p| p.text.len());
-        let props = wordcraft_doc::CharProps::default();
+        let props = turaword_doc::CharProps::default();
         // The end first: inserting it can't move the start.
         s.doc.insert_object(&Pos { story, path: hi.clone(), off: end_off }, InlineObject::PermEnd { id }, &props)?;
         s.doc.insert_object(&Pos { story, path: lo.clone(), off: 0 }, InlineObject::PermStart { id, group: String::new(), editor: me }, &props)?;

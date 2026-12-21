@@ -29,7 +29,7 @@ pub(in crate::canvas) struct PageGrid {
 
 /// Where the drawing grid counts from on a page whose text area is `body`, page points: the text area's top left, or
 /// the origin Grid and Guides sets from the page's edges.
-pub(crate) fn grid_origin(app: &WordApp, body: wordcraft_geom::Rect) -> (f64, f64) {
+pub(crate) fn grid_origin(app: &WordApp, body: turaword_geom::Rect) -> (f64, f64) {
     match app.session.doc.settings.grid_origin {
         Some([x, y]) if x.is_finite() && y.is_finite() => (f64::from(x), f64::from(y)),
         _ => (f64::from(body.x), f64::from(body.y)),
@@ -43,7 +43,7 @@ fn back_to(origin: f64, step: f64, start: f64) -> f64 {
 
 /// A step that is not a positive finite number falls back to the spec's 1/8 inch.
 fn step(spacing: f32) -> f64 {
-    if spacing.is_finite() && spacing > 0.0 { f64::from(spacing) } else { f64::from(wordcraft_doc::DEFAULT_GRID) }
+    if spacing.is_finite() && spacing > 0.0 { f64::from(spacing) } else { f64::from(turaword_doc::DEFAULT_GRID) }
 }
 
 /// The drawing grid's spacing across and down on a page of section `section`, points: a section with a document grid
@@ -65,13 +65,13 @@ pub(crate) fn grid_step(app: &WordApp, section: usize) -> (f64, f64) {
 /// document grid (`w:docGrid`) shows lines at its line pitch and, for a character grid, columns at
 /// its character pitch; without one the document's own spacing applies both ways.
 pub(in crate::canvas) fn page_grid(app: &WordApp, page: &Page) -> Option<PageGrid> {
-    if !(app.session.view.gridlines && app.session.view.mode == wordcraft_layout::ViewMode::Print && !app.session.view.read_mode) {
+    if !(app.session.view.gridlines && app.session.view.mode == turaword_layout::ViewMode::Print && !app.session.view.read_mode) {
         return None;
     }
     let (across, down) = grid_step(app, page.section);
     // Only every n-th line shows; 0 shows none that way.
     let every = app.session.doc.settings.grid_every;
-    let shown = |step: f64, n: u32| if n == 0 { f64::INFINITY } else { step * f64::from(n.min(wordcraft_doc::MAX_GRID_EVERY)) };
+    let shown = |step: f64, n: u32| if n == 0 { f64::INFINITY } else { step * f64::from(n.min(turaword_doc::MAX_GRID_EVERY)) };
     let (across, down) = (shown(across, every[0]), shown(down, every[1]));
     let body = page.body;
     let (x0, y0) = (f64::from(body.x), f64::from(body.y));
@@ -174,7 +174,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
                 .show_at(ui, body.rect);
         }
         if all || editing.is_some() {
-            let at = |p: &wordcraft_geom::Point| placed.to_screen(Point::new(f64::from(p.x), f64::from(p.y)));
+            let at = |p: &turaword_geom::Point| placed.to_screen(Point::new(f64::from(p.x), f64::from(p.y)));
             lines.extend(gridline_segments(page, all, editing).iter().map(|(a, b)| [at(a), at(b)]));
         }
     }
@@ -185,7 +185,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
 
 /// Global View Gridlines outlines every table (#1628). While editing a header/footer, also
 /// outline that story's cells (#2197), without adding printable borders or changing the view flag.
-pub(in crate::canvas) fn gridline_cells(page: &Page, all: bool, editing: Option<StoryRef>) -> impl Iterator<Item = wordcraft_geom::Rect> + '_ {
+pub(in crate::canvas) fn gridline_cells(page: &Page, all: bool, editing: Option<StoryRef>) -> impl Iterator<Item = turaword_geom::Rect> + '_ {
     // Automatic header/footer guides need not scan a potentially large body placement list.
     let body = if all { page.items.as_slice() } else { &[] };
     body.iter().chain(&page.header).chain(&page.footer).filter_map(move |it| match it {
@@ -198,8 +198,8 @@ pub(in crate::canvas) fn gridline_cells(page: &Page, all: bool, editing: Option<
 /// [`gridline_cells`] minus the parts a printed border already draws. Word shows gridlines only
 /// where a cell has no border; drawn over a border, the thin blue guide tinted every bordered
 /// table blue and made its lines look uneven when zoomed out (#5967).
-pub(in crate::canvas) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef>) -> Vec<(wordcraft_geom::Point, wordcraft_geom::Point)> {
-    use wordcraft_geom::Point;
+pub(in crate::canvas) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef>) -> Vec<(turaword_geom::Point, turaword_geom::Point)> {
+    use turaword_geom::Point;
     // A rule this close to a cell edge (points) is drawn on it.
     const ON_EDGE: f32 = 0.25;
     // Rules by the line they run along (horizontal or not, coordinate in quarter points), so

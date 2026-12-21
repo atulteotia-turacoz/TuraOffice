@@ -8,9 +8,9 @@
 //! The expectations were measured in Word for Windows 16.0 (compatibility mode 15, widow control
 //! on, Letter with 1 inch margins) on synthetic documents laid out like these.
 use crate::*;
-use wordcraft_doc::para::{Anchor, Float, InlineObject, Wrap};
-use wordcraft_doc::props::{LineSpacing, ParaProps};
-use wordcraft_doc::{Table, para_block};
+use turaword_doc::para::{Anchor, Float, InlineObject, Wrap};
+use turaword_doc::props::{LineSpacing, ParaProps};
+use turaword_doc::{Table, para_block};
 
 fn lay(doc: &Document) -> DocLayout {
     let mut c = LayoutCache::new();
@@ -33,7 +33,7 @@ fn lines_para(lines: usize, height: f32, widow: bool, name: &str) -> Arc<Block> 
 
 fn lines_paragraph(lines: usize, height: f32, widow: bool, name: &str) -> Paragraph {
     let text: Vec<String> = (1..=lines).map(|i| format!("{name}{i}")).collect();
-    let mut p = Paragraph::with_text(&text.join(&wordcraft_doc::para::LINE_BREAK.to_string()), Default::default());
+    let mut p = Paragraph::with_text(&text.join(&turaword_doc::para::LINE_BREAK.to_string()), Default::default());
     p.props = exact(height, widow);
     p
 }

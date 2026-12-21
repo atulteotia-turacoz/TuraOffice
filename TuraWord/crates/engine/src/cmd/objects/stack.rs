@@ -3,8 +3,8 @@
 //! behind the text and those in front of it are two layers, each stacked on its own, as the layout draws them.
 
 use serde_json::json;
-use wordcraft_doc::para::{InlineObject, Wrap};
-use wordcraft_doc::{Pos, StoryRef};
+use turaword_doc::para::{InlineObject, Wrap};
+use turaword_doc::{Pos, StoryRef};
 
 use super::select::{edit_float, has_placeable, selected};
 use crate::{CmdError, CmdResult, Session};
@@ -77,13 +77,13 @@ pub(crate) fn pane_order(s: &Session) -> Vec<(Pos, InlineObject)> {
 /// The pages each object of `story` is drawn on, by position: an object in a table cell (drawn inside the cell's clip)
 /// or a text box counts too, and one in a header or footer is on every page that shows it.
 fn pages_of(s: &mut Session, story: StoryRef) -> Vec<(Pos, usize)> {
-    fn walk(items: &[wordcraft_layout::Placed], story: StoryRef, page: usize, out: &mut Vec<(Pos, usize)>) {
+    fn walk(items: &[turaword_layout::Placed], story: StoryRef, page: usize, out: &mut Vec<(Pos, usize)>) {
         for it in items {
             match it {
-                wordcraft_layout::Placed::Object { story: st, path, off, .. } if *st == story => {
+                turaword_layout::Placed::Object { story: st, path, off, .. } if *st == story => {
                     out.push((Pos { story, path: path.clone(), off: *off }, page));
                 }
-                wordcraft_layout::Placed::Clip { items, .. } => walk(items, story, page, out),
+                turaword_layout::Placed::Clip { items, .. } => walk(items, story, page, out),
                 _ => {}
             }
         }

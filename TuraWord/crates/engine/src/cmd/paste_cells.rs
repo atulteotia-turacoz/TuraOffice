@@ -14,10 +14,10 @@
 //! done yet). What this does not cover falls back to the old behaviour, a nested table (see
 //! [`paste_cells`]).
 
-use wordcraft_doc::edit::Fragment;
-use wordcraft_doc::props::VMerge;
-use wordcraft_doc::table::{MAX_COLS, MAX_ROWS};
-use wordcraft_doc::{Block, Cell, InlineObject, Path, Pos, Row, StoryRef, Table};
+use turaword_doc::edit::Fragment;
+use turaword_doc::props::VMerge;
+use turaword_doc::table::{MAX_COLS, MAX_ROWS};
+use turaword_doc::{Block, Cell, InlineObject, Path, Pos, Row, StoryRef, Table};
 
 use crate::{CmdError, Selection, Session};
 

@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-render"
+name = "turaword-render"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,10 +9,10 @@ description = "TuraWord rasteriser: pages and thumbnails from the layout display
 workspace = true
 
 [dependencies]
-wordcraft-geom = { workspace = true, features = ["image"] }
-wordcraft-doc = { workspace = true }
-wordcraft-fonts = { workspace = true }
-wordcraft-layout = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+turaword-doc = { workspace = true }
+turaword-fonts = { workspace = true }
+turaword-layout = { workspace = true }
 craft-metafile = { workspace = true }
 vello_cpu = { workspace = true }
 image = { workspace = true }

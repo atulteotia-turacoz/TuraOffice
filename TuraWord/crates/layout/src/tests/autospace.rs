@@ -18,8 +18,8 @@
 
 use crate::para::ClKind;
 use crate::*;
-use wordcraft_doc::props::Align;
-use wordcraft_doc::section::{DocGrid, DocGridType};
+use turaword_doc::props::Align;
+use turaword_doc::section::{DocGrid, DocGridType};
 
 fn lay(doc: &Document) -> DocLayout {
     layout(doc, &mut LayoutCache::new(), &LayoutOptions::default())
@@ -168,7 +168,7 @@ fn an_east_asian_font_without_ideographs_turns_it_off() {
 #[test]
 fn east_asian_theme_slot_overrides_inherited_named_font() {
     crate::test_fonts();
-    use wordcraft_doc::props::ThemeFont;
+    use turaword_doc::props::ThemeFont;
 
     // Base default names an installed font without ideographs (`Source Serif 4`).
     // A style or run setting `minorEastAsia` overrides it: with no non-CJK `a:ea` face, spaces stay.

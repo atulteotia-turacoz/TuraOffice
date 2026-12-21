@@ -3,9 +3,9 @@
 
 use super::lay;
 use crate::{Arc, DocLayout, Placed, StoryRef, hit};
-use wordcraft_doc::para::{Anchor, Float, Wrap};
-use wordcraft_doc::props::{Border, Borders, LineSpacing, NumRef, TextFrame};
-use wordcraft_doc::{Block, Document, Path, Pos, Table};
+use turaword_doc::para::{Anchor, Float, Wrap};
+use turaword_doc::props::{Border, Borders, LineSpacing, NumRef, TextFrame};
+use turaword_doc::{Block, Document, Path, Pos, Table};
 
 /// A table around the document's paragraphs (the cell paths are `[0, 0, 0, i]`).
 fn in_cell(d: &mut Document) {
@@ -111,7 +111,7 @@ fn a_text_frame_after_a_hidden_mark_is_not_joined() {
         TextFrame { x_align: Some("right".into()), h_anchor: "text".into(), v_anchor: "text".into(), wrap: "around".into(), ..Default::default() };
     for from_style in [false, true] {
         let mut d = Document::from_text("Alpha\n7");
-        let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        let id = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
         d.format_paragraphs(&Pos::body(0, 0), &Pos::body(1, 1), &|p| p.numbering = Some(NumRef { num: id, level: 0 })).unwrap();
         d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().mark.hidden = Some(true);
         // From the table's style, the frame is given to "Alpha" too: zero dimensions cancel it there.

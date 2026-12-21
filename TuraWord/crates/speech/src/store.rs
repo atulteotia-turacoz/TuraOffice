@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 use crate::models::{MODELS, ModelInfo};
 
-/// `WORDCRAFT_SPEECH_DIR` points TuraWord at another folder of models (tests, a shared install).
-pub const DIR_ENV: &str = "WORDCRAFT_SPEECH_DIR";
+/// `TURAWORD_SPEECH_DIR` points TuraWord at another folder of models (tests, a shared install).
+/// The former `WORDCRAFT_SPEECH_DIR` is read when it is unset.
+pub const DIR_ENV: &str = "TURAWORD_SPEECH_DIR";
 
 const MANIFEST: &str = "manifest.json";
 
@@ -42,10 +43,10 @@ impl State {
 
 /// The folder all models are kept in.
 pub fn speech_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os(DIR_ENV).filter(|d| !d.is_empty()) {
+    if let Some(dir) = turaword_control_key::env_var_os(DIR_ENV).filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    wordcraft_control_key::settings_dir().map(|d| d.join("speech"))
+    turaword_control_key::settings_dir().map(|d| d.join("speech"))
 }
 
 /// The folder of model `m`.
@@ -208,7 +209,7 @@ mod tests {
     const FAKE: ModelInfo = ModelInfo { id: "fake", name: "Fake", repo: "x/fake", revision: "r", licence: "MIT", files: FILES, memory: 0 };
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("wordcraft-speech-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("turaword-speech-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

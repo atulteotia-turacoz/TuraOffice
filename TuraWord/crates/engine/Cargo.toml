@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-engine"
+name = "turaword-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,20 +18,20 @@ test-support = []
 craft-mime.workspace = true
 craft-keymap.workspace = true
 craft-codepage.workspace = true
-wordcraft-geom = { workspace = true, features = ["image"] }
-wordcraft-doc = { workspace = true }
-wordcraft-fonts = { workspace = true }
-wordcraft-layout = { workspace = true }
-wordcraft-render = { workspace = true }
-wordcraft-proof = { workspace = true }
-wordcraft-docx = { workspace = true }
-wordcraft-docbin = { workspace = true }
-wordcraft-pdf = { workspace = true }
-wordcraft-formats = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+turaword-doc = { workspace = true }
+turaword-fonts = { workspace = true }
+turaword-layout = { workspace = true }
+turaword-render = { workspace = true }
+turaword-proof = { workspace = true }
+turaword-docx = { workspace = true }
+turaword-docbin = { workspace = true }
+turaword-pdf = { workspace = true }
+turaword-formats = { workspace = true }
 # The built-in speech recogniser for Dictate (a stub in the browser).
-wordcraft-speech = { workspace = true }
+turaword-speech = { workspace = true }
 # Sign-in through the account server (an always-unavailable stub in the browser).
-wordcraft-account = { workspace = true }
+turaword-account = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -68,9 +68,9 @@ libc = { workspace = true }
 rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
 
 [dev-dependencies]
-wordcraft-account = { workspace = true, features = ["test-support"] }
-wordcraft-doc = { workspace = true, features = ["test-support"] }
-wordcraft-formats = { workspace = true, features = ["test-support"] }
+turaword-account = { workspace = true, features = ["test-support"] }
+turaword-doc = { workspace = true, features = ["test-support"] }
+turaword-formats = { workspace = true, features = ["test-support"] }
 encoding_rs = { workspace = true }
 craft-zip = { workspace = true }
 cfb = { workspace = true }

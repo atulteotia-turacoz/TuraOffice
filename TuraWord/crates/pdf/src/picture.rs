@@ -6,7 +6,7 @@ use super::{
 };
 use craft_metafile::Item;
 use kurbo::Shape as _;
-use wordcraft_doc::picfx::PicFx;
+use turaword_doc::picfx::PicFx;
 
 /// Largest picture side we embed (pixels).
 const MAX_IMAGE_SIDE: u32 = 30_000;
@@ -39,7 +39,7 @@ pub(crate) fn build_vector(bytes: &[u8]) -> Option<Vector> {
                     let n = (tile.width as usize).saturating_mul(tile.height as usize).saturating_mul(4);
                     let img = (tile.width > 0 && tile.height > 0 && tile.rgba.len() == n)
                         .then(|| Image::from_rgba8(tile.rgba.clone(), tile.width, tile.height));
-                    (img, wordcraft_layout::metafile_average_color(&tile.rgba))
+                    (img, turaword_layout::metafile_average_color(&tile.rgba))
                 })
                 .clone(),
             _ => (it.take_pixels().map(|(w, h, px)| Image::from_rgba8(px, w, h)), [0; 4]),
@@ -70,7 +70,7 @@ pub(crate) fn vector_picture(ex: &mut Exporter, s: &mut Surface, v: &Vector, r: 
         s.push_opacity(norm(alpha));
     }
     s.push_clip_path(clip, &FillRule::NonZero);
-    for it in v.pic.place(target, wordcraft_layout::crop_sides(*crop)) {
+    for it in v.pic.place(target, turaword_layout::crop_sides(*crop)) {
         match it {
             PlacedItem::Path { path, fill, stroke, line, even_odd, region, clips } => {
                 let Some(p) = path_from(&path) else { continue };
@@ -172,7 +172,7 @@ fn pop_clips(s: &mut Surface, n: usize) {
 }
 
 /// A metafile pen for `path`: `width` (points, at least [`HAIRLINE`]), the pen's caps, joins,
-/// miter limit and dashes (`wordcraft_layout::metafile_dashes`, with the hairline as the pixel).
+/// miter limit and dashes (`turaword_layout::metafile_dashes`, with the hairline as the pixel).
 fn pen(paint: krilla::paint::Paint, opacity: NormalizedF32, width: f64, line: &craft_metafile::LineStyle, path: &kurbo::BezPath) -> Stroke {
     let line_cap = match line.cap {
         craft_metafile::Cap::Round => LineCap::Round,
@@ -184,11 +184,11 @@ fn pen(paint: krilla::paint::Paint, opacity: NormalizedF32, width: f64, line: &c
         craft_metafile::Join::Bevel => LineJoin::Bevel,
         craft_metafile::Join::Miter => LineJoin::Miter,
     };
-    let dash = if line.dash.is_empty() { None } else { wordcraft_layout::metafile_dashes(&line.dash, width == 0.0, HAIRLINE, path.perimeter(1.0)) };
+    let dash = if line.dash.is_empty() { None } else { turaword_layout::metafile_dashes(&line.dash, width == 0.0, HAIRLINE, path.perimeter(1.0)) };
     Stroke {
         paint,
         width: width.max(HAIRLINE) as f32,
-        miter_limit: wordcraft_layout::metafile_miter_limit(line.miter_limit),
+        miter_limit: turaword_layout::metafile_miter_limit(line.miter_limit),
         line_cap,
         line_join,
         opacity,
@@ -228,18 +228,18 @@ fn path_from(b: &kurbo::BezPath) -> Option<Path> {
 /// fails here only because it has corrections.
 pub(crate) fn load_image(data: &Arc<Vec<u8>>, fx: PicFx) -> Option<Image> {
     // The shared probe also charges what the decoder holds beside its output (#3644).
-    if !wordcraft_geom::picture::probe(data).is_ok_and(|p| p.fits(wordcraft_geom::MAX_DECODED_BYTES)) {
+    if !turaword_geom::picture::probe(data).is_ok_and(|p| p.fits(turaword_geom::MAX_DECODED_BYTES)) {
         return None;
     }
-    load_image_within(data, fx, wordcraft_geom::MAX_DECODED_BYTES)
+    load_image_within(data, fx, turaword_geom::MAX_DECODED_BYTES)
 }
 
 /// [`load_image`] with an explicit RGBA byte budget (a small one in tests).
 pub(crate) fn load_image_within(data: &Arc<Vec<u8>>, fx: PicFx, budget: u64) -> Option<Image> {
-    let fmt = wordcraft_geom::picture::guess_format(data)?;
-    // The decision to draw or not is the shared one (`wordcraft_geom::picture`), the one strict
+    let fmt = turaword_geom::picture::guess_format(data)?;
+    // The decision to draw or not is the shared one (`turaword_geom::picture`), the one strict
     // export checks with.
-    let dec = wordcraft_geom::picture::decode_for_drawing(data, budget, MAX_IMAGE_SIDE).ok()?;
+    let dec = turaword_geom::picture::decode_for_drawing(data, budget, MAX_IMAGE_SIDE).ok()?;
     let (w, h) = (dec.width(), dec.height());
     if !fx.changes_pixels() && fmt == image::ImageFormat::Jpeg && matches!(dec.color(), image::ColorType::L8 | image::ColorType::Rgb8) {
         return Image::from_jpeg(data.clone().into(), true).ok();

@@ -28,7 +28,7 @@ impl Default for Client {
 /// Whether `url` is `http://` to this computer.
 pub fn is_loopback_http(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("http://") && wordcraft_engine::addins::store_url(url).is_ok()
+    lower.starts_with("http://") && turaword_engine::addins::store_url(url).is_ok()
 }
 
 fn agent(overall: Duration, https_only: bool) -> ureq::Agent {

@@ -5,7 +5,7 @@
 //! `docProps/custom.xml`.
 
 use craft_docx::DocxError;
-use wordcraft_doc::FitState;
+use turaword_doc::FitState;
 
 /// The part this crate writes and reads back.
 pub(crate) const PART: &str = "customxml/wordcraftfit.xml";
@@ -14,7 +14,7 @@ pub(crate) const ROOT: &str = "wordcraftFit";
 /// Namespace of the store.
 pub(crate) const NS: &str = "urn:wordcraft:fit";
 /// Marker attribute the parser keeps (namespace declarations are stripped from `El`).
-pub(crate) const KIND: &str = "wordcraft-fit-v1";
+pub(crate) const KIND: &str = "turaword-fit-v1";
 
 /// Serialize `fit` as the custom XML store.
 pub(crate) fn write(fit: &FitState) -> Result<Vec<u8>, DocxError> {
@@ -36,7 +36,7 @@ pub(crate) fn read_from_bytes(bytes: &[u8]) -> Option<FitState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::props::LineSpacing;
+    use turaword_doc::props::LineSpacing;
 
     fn state() -> FitState {
         FitState {
@@ -55,7 +55,7 @@ mod tests {
     /// The cumulative budget survives a real DOCX write and read, not just `serde_json`.
     #[test]
     fn fit_state_round_trips_through_docx() {
-        let mut doc = wordcraft_doc::Document::from_text("Alpha\nBeta");
+        let mut doc = turaword_doc::Document::from_text("Alpha\nBeta");
         doc.fit_state = Some(state());
         let bytes = crate::write(&doc).expect("write docx");
         let back = crate::read(&bytes).expect("read docx");

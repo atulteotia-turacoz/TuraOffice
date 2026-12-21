@@ -1,5 +1,5 @@
 //! TuraWord's egui front end: a Word-style window (title bar with Quick Access Toolbar, ribbon,
-//! rulers, page canvas, panes, status bar, Backstage, dialogs) over `wordcraft-engine`.
+//! rulers, page canvas, panes, status bar, Backstage, dialogs) over `turaword-engine`.
 //!
 //! The UI is thin: it reads `Session` state and acts through [`WordApp::run`] (command ids), so
 //! the menus, ribbon, shortcuts, control channel and MCP all reach the same behaviour.
@@ -14,12 +14,14 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     developer: "Turacoz",
     bundle_id_override: Some("com.turacoz.turaword"),
     // Our own name and releases (the suite entry names another organisation's repository).
-    ..craft::update::app::App::new("turaword", "TuraWord", "Writing and document design", "atulteotia-turacoz/turaword")
+    // TuraOffice releases every app from one repository: TuraWord's are tagged `turaword-v<version>`.
+    tag_stem: Some("turaword"),
+    ..craft::update::app::App::new("turaword", "TuraWord", "Writing and document design", "atulteotia-turacoz/TuraOffice")
 };
 
 /// TuraWord as the host and the theme pins know it. [`UPDATE_APP`] stays beside it: the updater
 /// takes that type, which carries the icon and accent this one has no place for.
-pub const APP: craft::host::AppInfo = craft::host::AppInfo { id: "wordcraft", name: "TuraWord", version: env!("CARGO_PKG_VERSION") };
+pub const APP: craft::host::AppInfo = craft::host::AppInfo { id: "turaword", name: "TuraWord", version: env!("CARGO_PKG_VERSION") };
 
 /// An English UI string in the current interface language ([`i18n::t`]).
 #[macro_export]
@@ -97,7 +99,7 @@ pub mod zotero;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_engine::Session;
+use turaword_engine::Session;
 
 pub use dialogs::dialogs_bullet;
 pub use dialogs::dialogs_chart;
@@ -148,12 +150,12 @@ struct SaveInFlight {
     rev: u64,
     /// Puts back what a Save stamped (zoom, author, dates, revision) and the dirty flag, when the
     /// save doesn't reach its destination and nothing was edited since. `None` for an export.
-    undo_stamp: Option<Box<dyn FnOnce(&mut wordcraft_engine::Session)>>,
+    undo_stamp: Option<Box<dyn FnOnce(&mut turaword_engine::Session)>>,
 }
 
 /// File › Options › Advanced › Linux display server (#2184, `ui.displayServer`): how the desktop
 /// app connects on Linux and the BSDs. It's read before the window opens, so a change applies at
-/// the next launch; `WORDCRAFT_WAYLAND` overrides it. An unknown saved value reads as Automatic.
+/// the next launch; `TURAWORD_WAYLAND` overrides it. An unknown saved value reads as Automatic.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum DisplayServer {
@@ -261,8 +263,8 @@ impl From<StatusCount> for String {
 }
 
 /// Whole-document counts the status bar shows (#2797), computed together whenever the document
-/// changes: words ([`wordcraft_engine::Session::word_count`]), characters and characters without
-/// spaces (the Word Count dialog's [`wordcraft_doc::count_chars`] and [`wordcraft_doc::count_chars_no_spaces`]).
+/// changes: words ([`turaword_engine::Session::word_count`]), characters and characters without
+/// spaces (the Word Count dialog's [`turaword_doc::count_chars`] and [`turaword_doc::count_chars_no_spaces`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StatusCounts {
     pub words: usize,
@@ -284,9 +286,9 @@ impl StatusCounts {
 /// `s` (a selection, say) counted in the unit the status bar is showing.
 pub fn count_in_unit(s: &str, unit: StatusCount) -> usize {
     match unit {
-        StatusCount::Words => wordcraft_doc::count_words(s),
-        StatusCount::Characters => wordcraft_doc::count_chars(s),
-        StatusCount::CharactersNoSpaces => wordcraft_doc::count_chars_no_spaces(s),
+        StatusCount::Words => turaword_doc::count_words(s),
+        StatusCount::Characters => turaword_doc::count_chars(s),
+        StatusCount::CharactersNoSpaces => turaword_doc::count_chars_no_spaces(s),
     }
 }
 
@@ -341,9 +343,9 @@ pub fn recent_fonts_from<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<St
 }
 
 /// An unknown saved position reads as the default.
-pub(crate) fn lenient_styles_pane_dock<'de, D: serde::Deserializer<'de>>(d: D) -> Result<wordcraft_engine::StylesPaneDock, D::Error> {
+pub(crate) fn lenient_styles_pane_dock<'de, D: serde::Deserializer<'de>>(d: D) -> Result<turaword_engine::StylesPaneDock, D::Error> {
     let v = Value::deserialize(d)?;
-    Ok(v.as_str().and_then(wordcraft_engine::StylesPaneDock::parse).unwrap_or_default())
+    Ok(v.as_str().and_then(turaword_engine::StylesPaneDock::parse).unwrap_or_default())
 }
 
 /// Anything but four finite numbers reads as no saved rect; `craft_ui::panes` brings a saved one
@@ -400,7 +402,7 @@ pub struct WordApp {
     pub(crate) settings_notices: craft::ui::notices::SettingsNoticeState,
     /// The app's commands as the keymap knows them, and the registry they were built from
     /// ([`WordApp::catalog`]).
-    pub(crate) command_catalog: Option<(std::sync::Arc<wordcraft_engine::Registry>, craft::ui::runtime::commands::AppCatalog)>,
+    pub(crate) command_catalog: Option<(std::sync::Arc<turaword_engine::Registry>, craft::ui::runtime::commands::AppCatalog)>,
     /// Whether the window's operating system was macOS when the catalog was built: the interface
     /// chords differ per platform, so the catalog is rebuilt when it changes.
     pub(crate) command_catalog_mac: bool,
@@ -446,7 +448,7 @@ pub struct WordApp {
     /// Web: a recipient list was asked for (Select Recipients › Use an Existing List…), so the
     /// next text file from the picker loads as recipients instead of opening (#240).
     pub recipient_list_pending: bool,
-    /// The font database's [`generation`](wordcraft_fonts::FontDb::generation) last seen: when
+    /// The font database's [`generation`](turaword_fonts::FontDb::generation) last seen: when
     /// fonts are added or removed (by any route) the font lists and the layout are refreshed.
     font_generation: u64,
     /// Focus (#1678): the ribbon is dropped down from the Focus bar, over the page. The shell
@@ -521,7 +523,7 @@ pub struct WordApp {
     /// ([`WordApp::execute`]): only a user's command opens the dialog an engine request asks for.
     pub(crate) user_origin: bool,
     /// Read Aloud: the start of the sentence the caret was last moved to, and the last error shown.
-    pub(crate) read_aloud_at: Option<wordcraft_engine::doc::Pos>,
+    pub(crate) read_aloud_at: Option<turaword_engine::doc::Pos>,
     pub(crate) read_aloud_error: Option<String>,
     /// The file the document was last explicitly saved to in this session.
     autosave_path: Option<std::path::PathBuf>,

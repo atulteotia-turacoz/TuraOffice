@@ -23,7 +23,7 @@ fn choices(items: &[(&str, &str)]) -> Vec<(String, Label)> {
 
 /// Opens the dialog on the selected object's layout; `None` with no picture or shape selected.
 pub(crate) fn open(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> Option<DialogId> {
-    let now = wordcraft_engine::cmd::objects::layout_of(&app.session)?;
+    let now = turaword_engine::cmd::objects::layout_of(&app.session)?;
     let text = |path: &[&str], default: &str| path.iter().try_fold(&now, |v, k| v.get(*k)).and_then(Value::as_str).unwrap_or(default).to_string();
     let number = |path: &[&str]| path.iter().try_fold(&now, |v, k| v.get(*k)).and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0);
     let h_align = now["horizontal"]["align"].as_str().map(str::to_string);

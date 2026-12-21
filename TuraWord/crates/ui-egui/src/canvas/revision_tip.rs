@@ -1,8 +1,8 @@
 //! The hover tip on a tracked change (#7887): what kind of change it is, who made it and when.
 
 use super::{DocLayout, Pos, WordApp};
-use wordcraft_doc::props::CharProps;
-use wordcraft_layout::display::MarkupOptions;
+use turaword_doc::props::CharProps;
+use turaword_layout::display::MarkupOptions;
 
 /// The tip for the tracked change under the pointer at (x, y) on `page`, where `pos` is the caret
 /// position the point hits: its kind, its author and its time, a line each. Only changes the page
@@ -20,7 +20,7 @@ pub(super) fn revision_under(app: &WordApp, layout: &DocLayout, page: usize, x: 
     let doc = &session.doc;
     let para = doc.para_at(pos)?;
     let para_change = para.props.fmt_change.as_ref().filter(|_| markup.formatting).map(|c| (c.rev, tl!("Formatted")));
-    let at = wordcraft_geom::Point::new(x, y);
+    let at = turaword_geom::Point::new(x, y);
     // The caret falls between characters: the one under the point is on either side of it.
     [(pos.off, para.next_boundary(pos.off)), (para.prev_boundary(pos.off), pos.off)].into_iter().filter(|(a, b)| a < b).find_map(|(a, b)| {
         let (rev, kind) = change_of(para.props_of_char(a), markup, |i| doc.move_name(Some(i)).is_some()).or(para_change)?;
@@ -60,7 +60,7 @@ fn tip(kind: &str, author: &str, when: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::props::PropChange;
+    use turaword_doc::props::PropChange;
 
     /// A deletion over an insertion is the change shown; formatting counts only while the markup
     /// shows formatting, and insertions and deletions only while it shows them.

@@ -1,19 +1,31 @@
-name: CI
+name: TuraWord CI
 
-# Quality gates for every push to main and every pull request: `cargo xtask ci` on Linux.
-# Everything it builds from is in this repository (libs/), so no other repository is checked out.
+# Quality gates for TuraWord on every push to main and every pull request that touches it:
+# `cargo xtask ci` on Linux, run in TuraWord/ (its own Cargo workspace). Everything it builds from is
+# in TuraWord/ (libs/), so no other repository is checked out. The other folders of the repository
+# (TuraPPT/, accounts/, TuraExcel/) are not built here.
 on:
   push:
     branches: [main]
+    paths:
+      - 'TuraWord/**'
+      - '.github/workflows/ci.yml'
   pull_request:
+    paths:
+      - 'TuraWord/**'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: turaword-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: TuraWord
 
 jobs:
   gate:

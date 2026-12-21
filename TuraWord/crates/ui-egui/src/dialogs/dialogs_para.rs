@@ -24,7 +24,7 @@ use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use wordcraft_doc::props::{Border, BorderStyle, Borders, Rgb, TabAlign, TabLeader, TabStop};
+use turaword_doc::props::{Border, BorderStyle, Borders, Rgb, TabAlign, TabLeader, TabStop};
 
 use super::host::{Asks, ChildAnswer, DialogHooks, Keyed, Settle, WordForm, captioned, open_form, open_with};
 use crate::WordApp;
@@ -417,7 +417,7 @@ impl BordersForm {
     pub fn read(app: &WordApp, tab: u8) -> Option<BordersForm> {
         let s = &app.session;
         let rp = s.doc.para_at(&s.sel.focus).map(|p| s.doc.styles.resolve_para(&p.props))?;
-        let sect = wordcraft_engine::cmd::page::sect(s);
+        let sect = turaword_engine::cmd::page::sect(s);
         let mut f = BordersForm {
             tab: tab.min(2),
             para: LineForm::read(rp.borders.as_ref()),
@@ -600,7 +600,7 @@ mod tests {
     use super::super::host::FormHost;
     use super::super::host::testing::{confirm, harness};
     use super::*;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     fn open_tabs(h: &mut egui_kittest::Harness<'static, WordApp>) -> DialogId {
         let id = crate::dialogs::open(h.state_mut(), "tabs", &json!({})).expect("Tabs opens without params");
@@ -609,7 +609,7 @@ mod tests {
     }
 
     fn app_with(text: &str) -> WordApp {
-        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(Session::new(turaword_doc::Document::new()), crate::Services::default());
         let _ = app.run("document.setText", json!({"text": text}));
         app
     }

@@ -1,5 +1,5 @@
 use serde_json::json;
-use wordcraft_doc::{Path, Pos, StoryRef};
+use turaword_doc::{Path, Pos, StoryRef};
 
 use crate::{CmdError, Selection, Session};
 
@@ -9,7 +9,7 @@ fn at(para: usize, off: usize) -> Pos {
 
 /// Three paragraphs, the second blocked by Ada, now opened by Grace.
 fn blocked_by_ada() -> Session {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("document.setText", &json!({"text": "Intro paragraph.\nAda's section.\nClosing words."})).unwrap();
     s.author = "Ada".into();
     s.sel = Selection::caret(at(1, 3));
@@ -80,8 +80,8 @@ fn the_holder_edits_and_unblocks() {
 #[test]
 fn a_block_survives_docx_and_still_holds() {
     let s = blocked_by_ada();
-    let bytes = wordcraft_docx::write(&s.doc).unwrap();
-    let mut back = Session::new(wordcraft_docx::read(&bytes).unwrap());
+    let bytes = turaword_docx::write(&s.doc).unwrap();
+    let mut back = Session::new(turaword_docx::read(&bytes).unwrap());
     back.author = "Grace".into();
     let blocks = super::blocks(&back);
     assert_eq!(blocks.iter().map(|b| (b.author.as_str(), b.mine)).collect::<Vec<_>>(), [("Ada", false)]);

@@ -400,7 +400,7 @@ impl<W: Write, R: Read> Conversation<'_, W, R> {
     /// ended or the server holds ours back until it has. Cancelled again after that, paused, or
     /// never begun, the sentence halts reading.
     fn speak(&mut self, req: &Request<'_>) -> std::io::Result<Outcome> {
-        ok(self.command("SET SELF CLIENT_NAME user:wordcraft:read-aloud")?)?;
+        ok(self.command("SET SELF CLIENT_NAME user:turaword:read-aloud")?)?;
         ok(self.command("SET SELF NOTIFICATION BEGIN on")?)?;
         ok(self.command("SET SELF NOTIFICATION END on")?)?;
         ok(self.command("SET SELF NOTIFICATION CANCEL on")?)?;
@@ -855,7 +855,7 @@ mod tests {
         let run = |script: &str| start_server(std::process::Command::new("sh").args(["-c", script]), far, &|| false);
         assert!(matches!(run("exit 0"), Started::Exited(true)));
         assert!(matches!(run("exit 1"), Started::Exited(false)));
-        let missing = start_server(&mut std::process::Command::new("no-such-program-for-wordcraft"), far, &|| false);
+        let missing = start_server(&mut std::process::Command::new("no-such-program-for-turaword"), far, &|| false);
         assert!(matches!(missing, Started::Missing), "{missing:?}");
     }
 
@@ -868,7 +868,7 @@ mod tests {
 
     /// A fresh path for a start command's process id.
     fn pid_file(name: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("wordcraft-ssip-{}-{name}.pid", std::process::id()));
+        let p = std::env::temp_dir().join(format!("turaword-ssip-{}-{name}.pid", std::process::id()));
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("pid.part"));
         p

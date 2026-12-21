@@ -5,24 +5,24 @@ teal tile (`#14b8a6` to `#0f5f56`). On it a T, with a saffron bar (`#f59e0b`) ov
 stem (`#0b2b27`), heads one teal line of text. It is our own drawing, and unlike other word
 processors' marks it uses no blue tile and no letter W.
 
-`wordcraft.svg` is the canonical master: a full-bleed 512-unit tile with a rounded square
+`turaword.svg` is the canonical master: a full-bleed 512-unit tile with a rounded square
 (`rx=112`) and no border. Windows and Linux use the tile as it is; the macOS renders sit on
 Apple's grid, an 824/1024 body with a transparent margin.
 
 ## Files
 
-- `wordcraft.svg`: canonical master (also the hicolor scalable icon).
-- `wordcraft-1024.png`: 1024 px full-bleed render.
-- `wordcraft-macos-512.png`: the padded macOS render (Dock, window icon; embedded by the app).
-- `wordcraft.icns`: macOS bundle icon (`CFBundleIconFile`), padded frames.
-- `wordcraft.ico`: Windows icon, 16–256 px, embedded in `wordcraft.exe` by
-  `apps/wordcraft/build.rs`.
+- `turaword.svg`: canonical master (also the hicolor scalable icon).
+- `turaword-1024.png`: 1024 px full-bleed render.
+- `turaword-macos-512.png`: the padded macOS render (Dock, window icon; embedded by the app).
+- `turaword.icns`: macOS bundle icon (`CFBundleIconFile`), padded frames.
+- `turaword.ico`: Windows icon, 16–256 px, embedded in `turaword.exe` by
+  `apps/turaword/build.rs`.
 - `hicolor/<size>/apps/com.turacoz.turaword.png` (16–512) and `hicolor/scalable/...svg`:
   Linux icon theme.
 
 ## Regenerate
 
-Replace `wordcraft.svg`, then run `packaging/icons.sh`. It needs `resvg`, plus `iconutil` on macOS;
+Replace `turaword.svg`, then run `packaging/icons.sh`. It needs `resvg`, plus `iconutil` on macOS;
 `cargo run -p xtask -- ico` packs the Windows icon.
 
 ## Nightly channel

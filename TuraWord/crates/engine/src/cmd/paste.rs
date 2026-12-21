@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use wordcraft_doc::edit::Fragment;
-use wordcraft_doc::{Block, Document, Paragraph};
+use turaword_doc::edit::Fragment;
+use turaword_doc::{Block, Document, Paragraph};
 
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
@@ -160,7 +160,7 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
         return Ok(json!({"formats": formats_json(&ids)}));
     };
     let fmt = match fmt.to_ascii_lowercase().as_str() {
-        "formatted" | "keep" | "wordcraft" => "formatted",
+        "formatted" | "keep" | "turaword" => "formatted",
         "rtf" => "rtf",
         "html" => "html",
         "picture" | "png" | "image" => "picture",
@@ -188,7 +188,7 @@ fn paste_special(s: &mut Session, v: &Value) -> CmdResult {
         }
         "formatted" => s.clipboard.clone().ok_or_else(|| CmdError::Failed("the clipboard is empty".into()))?,
         "html" => adopt(s, import_html(&src).map_err(|e| CmdError::Failed(format!("bad HTML: {e}")))?),
-        _ => adopt(s, wordcraft_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
+        _ => adopt(s, turaword_formats::rtf::import(src.as_bytes()).map_err(|e| CmdError::Failed(format!("bad RTF: {e}")))?),
     };
     insert(s, frag)?;
     let mut r = sel_result(s)?;
@@ -205,7 +205,7 @@ const BLOCKQUOTE_INDENT: f32 = 36.0;
 /// an inch each side, rather than in the (centred, italic) Quote style. Opening an .html file keeps
 /// `<blockquote>` as Quote, so HTML round-trips.
 fn import_html(html: &str) -> Result<Document, String> {
-    let mut doc = wordcraft_formats::html::import(html_fragment(html))?;
+    let mut doc = turaword_formats::html::import(html_fragment(html))?;
     let (left, right) = blockquote_margins(html);
     for b in &mut doc.body {
         each_para(Arc::make_mut(b), 0, &mut |p| {
@@ -223,7 +223,7 @@ fn import_html(html: &str) -> Result<Document, String> {
 /// The left and right margins (points) the payload's `<style>` sheets give `blockquote` — LibreOffice
 /// writes `blockquote { margin-left: 1cm; margin-right: 1cm }` — else [`BLOCKQUOTE_INDENT`].
 fn blockquote_margins(html: &str) -> (f32, f32) {
-    let len = |v: &str| wordcraft_formats::html::css_len_pt(v).map(|x| x.clamp(0.0, 1584.0));
+    let len = |v: &str| turaword_formats::html::css_len_pt(v).map(|x| x.clamp(0.0, 1584.0));
     let (mut left, mut right) = (BLOCKQUOTE_INDENT, BLOCKQUOTE_INDENT);
     let lower = html.to_ascii_lowercase();
     let mut rest = lower.as_str();
@@ -299,7 +299,7 @@ pub fn rich_fragment(s: &mut Session, v: &Value) -> Option<Fragment> {
         Some(d) => d,
         None => {
             let rtf = fits("rtf").filter(|t| looks_like_rtf(t))?;
-            wordcraft_formats::rtf::import(rtf.as_bytes()).ok().filter(has_content)?
+            turaword_formats::rtf::import(rtf.as_bytes()).ok().filter(has_content)?
         }
     };
     Some(adopt(s, doc))
@@ -385,7 +385,7 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
                     run.props.italic = Some(true);
                     run.props.italic_cs = Some(true);
                 }
-                if e.underline.is_some_and(|u| u != wordcraft_doc::props::Underline::None) {
+                if e.underline.is_some_and(|u| u != turaword_doc::props::Underline::None) {
                     run.props.underline = e.underline;
                 }
                 if e.strike == Some(true) {
@@ -405,9 +405,9 @@ pub fn merge_formatting(s: &Session, frag: &mut Fragment) {
 /// chain's. Word keeps the bold, italic, underline and strikethrough a character style gives the
 /// source, as direct formatting, but not a paragraph style's (measured in Word for Windows), so
 /// the paragraph style isn't consulted.
-fn emphasis_of(s: &Session, src: &wordcraft_doc::CharProps) -> wordcraft_doc::CharProps {
-    use wordcraft_doc::styles::StyleKind;
-    let mut e = wordcraft_doc::CharProps::default();
+fn emphasis_of(s: &Session, src: &turaword_doc::CharProps) -> turaword_doc::CharProps {
+    use turaword_doc::styles::StyleKind;
+    let mut e = turaword_doc::CharProps::default();
     if let Some(id) = src.style.as_deref() {
         for st in s.doc.styles.chain(id) {
             if st.kind == StyleKind::Character || st.kind == StyleKind::Paragraph {
@@ -415,7 +415,7 @@ fn emphasis_of(s: &Session, src: &wordcraft_doc::CharProps) -> wordcraft_doc::Ch
             }
         }
     }
-    e.overlay(&wordcraft_doc::CharProps { style: None, ..src.clone() });
+    e.overlay(&turaword_doc::CharProps { style: None, ..src.clone() });
     e
 }
 
@@ -423,7 +423,7 @@ fn emphasis_of(s: &Session, src: &wordcraft_doc::CharProps) -> wordcraft_doc::Ch
 /// it anywhere, as the resolved formatting draws it: a run marked `w:cs` or `w:rtl` draws all
 /// its text with the complex-script value, which borrows the Latin one unless the run is marked
 /// `w:cs`; other runs draw their Latin text with the Latin value.
-fn shown(latin: Option<bool>, complex: Option<bool>, run: &wordcraft_doc::CharProps) -> bool {
+fn shown(latin: Option<bool>, complex: Option<bool>, run: &turaword_doc::CharProps) -> bool {
     let complex_shown = complex.or(latin.filter(|_| run.cs != Some(true))) == Some(true);
     let all_complex = run.cs == Some(true) || run.rtl == Some(true);
     complex_shown || (!all_complex && latin == Some(true))
@@ -452,7 +452,7 @@ pub fn insert_as_is(s: &mut Session, mut frag: Fragment) -> Result<(), CmdError>
         // What the last command cut, pasted again: the two ends of a move.
         let r = match super::moves::take_paste(s, &frag) {
             Some(r) => r,
-            None => super::new_revision(s, wordcraft_doc::RevisionKind::Insert),
+            None => super::new_revision(s, turaword_doc::RevisionKind::Insert),
         };
         rid = Some(r);
         for b in &mut frag.blocks {
@@ -537,7 +537,7 @@ fn adopt(s: &mut Session, src: Document) -> Fragment {
             has_picture |= p
                 .objects
                 .iter()
-                .any(|o| matches!(o, wordcraft_doc::InlineObject::Image { float, .. } if float.wrap == wordcraft_doc::para::Wrap::Inline));
+                .any(|o| matches!(o, turaword_doc::InlineObject::Image { float, .. } if float.wrap == turaword_doc::para::Wrap::Inline));
         });
     }
     if has_picture {

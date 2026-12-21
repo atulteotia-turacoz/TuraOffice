@@ -139,7 +139,7 @@ fn ink_equation(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// The lasso-selected ink strokes: where each is, and its paths in page points.
-fn selected_ink(s: &mut Session) -> Result<Vec<(wordcraft_doc::Pos, Strokes)>, CmdError> {
+fn selected_ink(s: &mut Session) -> Result<Vec<(turaword_doc::Pos, Strokes)>, CmdError> {
     let Some(sel) = lasso_selection(s).cloned() else {
         return Err(CmdError::Failed("select the handwritten equation with the lasso first (Draw › Lasso Select)".into()));
     };

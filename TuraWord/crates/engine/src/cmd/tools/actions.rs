@@ -1,8 +1,8 @@
 use super::{Arc, CmdError, CmdResult, Document, Pos, Selection, Session, StoryRef, Value, delete_selection, json, p, sel_result};
 use crate::cmd::insert::MAX_TABLE_ROWS;
 use crate::cmd::mailings::{CsvLimits, MAX_TEXT_BYTES};
-use wordcraft_doc::CharProps;
-use wordcraft_doc::table::MAX_COLS;
+use turaword_doc::CharProps;
+use turaword_doc::table::MAX_COLS;
 
 const TABLE_LIMITS: CsvLimits = CsvLimits { fields: MAX_COLS, cells: MAX_TABLE_ROWS * MAX_COLS, text: MAX_TEXT_BYTES };
 
@@ -11,7 +11,7 @@ const TABLE_LIMITS: CsvLimits = CsvLimits { fields: MAX_COLS, cells: MAX_TABLE_R
 /// document, the selection, the undo history and the modified flag are left alone.
 pub(super) fn preferred_language(s: &mut Session, v: &Value) -> CmdResult {
     let t = p::str(v, "lang").ok_or_else(|| CmdError::Params("`lang` is required".into()))?;
-    let l = wordcraft_proof::lang::normalize_tag(t)
+    let l = turaword_proof::lang::normalize_tag(t)
         .ok_or_else(|| CmdError::Params(format!("`lang` must be a language tag such as pl-PL or en-US, not {t:?}")))?;
     s.prefs.default_language = Some(l.clone());
     Ok(json!({"preferred": l}))
@@ -35,7 +35,7 @@ pub(super) fn language(s: &mut Session, v: &Value) -> CmdResult {
     }
     let lang = match p::str(v, "lang") {
         Some(t) => Some(
-            wordcraft_proof::lang::normalize_tag(t)
+            turaword_proof::lang::normalize_tag(t)
                 .ok_or_else(|| CmdError::Params(format!("`lang` must be a language tag such as pl-PL or en-US, not {t:?}")))?,
         ),
         None => None,
@@ -123,20 +123,20 @@ fn set_document_props(s: &mut Session, f: &dyn Fn(&mut CharProps)) -> Result<boo
 }
 
 /// [`set_document_props`] for a block list outside any story (depth-limited like `para_paths`).
-fn format_blocks(blocks: &mut wordcraft_doc::Blocks, f: &dyn Fn(&mut CharProps), depth: usize) {
-    if depth > wordcraft_doc::PARA_WALK_DEPTH {
+fn format_blocks(blocks: &mut turaword_doc::Blocks, f: &dyn Fn(&mut CharProps), depth: usize) {
+    if depth > turaword_doc::PARA_WALK_DEPTH {
         return;
     }
     for blk in blocks.iter_mut() {
         match Arc::make_mut(blk) {
-            wordcraft_doc::Block::Para(p) => {
+            turaword_doc::Block::Para(p) => {
                 let len = p.len();
                 // A range inside the paragraph can't fail; the mark is formatted regardless.
                 let _ = p.format(0, len, f);
                 f(&mut p.mark);
                 p.touch();
             }
-            wordcraft_doc::Block::Table(t) => {
+            turaword_doc::Block::Table(t) => {
                 for row in &mut t.rows {
                     for cell in &mut row.cells {
                         format_blocks(&mut cell.blocks, f, depth + 1);
@@ -192,10 +192,10 @@ pub(super) fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResul
             if name.trim().is_empty() {
                 return Err(CmdError::Params("a building block needs a name".into()));
             }
-            let blocks: wordcraft_doc::Blocks = frag.blocks.into_iter().map(Arc::new).collect();
+            let blocks: turaword_doc::Blocks = frag.blocks.into_iter().map(Arc::new).collect();
             match s.doc.glossary.iter_mut().find(|e| e.name == name && e.gallery == gallery) {
                 Some(e) => e.blocks = blocks,
-                None => s.doc.glossary.push(wordcraft_doc::BuildingBlock {
+                None => s.doc.glossary.push(turaword_doc::BuildingBlock {
                     name: name.to_string(),
                     gallery: gallery.to_string(),
                     category: "General".into(),
@@ -221,7 +221,7 @@ pub(super) fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResul
                 let e = e.ok_or_else(|| CmdError::Params(format!("no Quick Part `{name}`")))?;
                 let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
                 let media = s.doc.media_of_blocks(&blocks);
-                wordcraft_doc::edit::Fragment { blocks, parts: Default::default(), media }
+                turaword_doc::edit::Fragment { blocks, parts: Default::default(), media }
             }
         };
         let at = delete_selection(s)?;

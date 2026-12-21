@@ -19,17 +19,17 @@ const VARIATION_GRID: [ColumnWidth; 5] = [ColumnWidth::Content; 5];
 
 /// Shape Fill › Gradient: No Gradient, Light and Dark Variations of the shape's colour, More
 /// Gradients… (the Format Shape pane). A pick closes the menus, as a colour pick does.
-pub(crate) fn gradient_menu(ui: &mut Ui, app: &mut WordApp, fill: Option<&wordcraft_doc::fill::Fill>) {
-    use wordcraft_engine::cmd::shape_fill;
-    let pos = wordcraft_engine::cmd::objects::selected(&app.session).map(|(p, _)| p);
+pub(crate) fn gradient_menu(ui: &mut Ui, app: &mut WordApp, fill: Option<&turaword_doc::fill::Fill>) {
+    use turaword_engine::cmd::shape_fill;
+    let pos = turaword_engine::cmd::objects::selected(&app.session).map(|(p, _)| p);
     let main = match (fill, &pos) {
         (Some(f), Some(p)) => crate::format_shape::variation_base(app, p, f),
         (Some(f), None) => f.main_color(),
-        _ => app.session.doc.settings.theme_colors.get(4).copied().unwrap_or(wordcraft_doc::Rgb(68, 114, 196)),
+        _ => app.session.doc.settings.theme_colors.get(4).copied().unwrap_or(turaword_doc::Rgb(68, 114, 196)),
     };
     // No Gradient: the shape's colour, solid.
     MenuItem::heading(tl!("No Gradient")).show(ui);
-    let solid = wordcraft_doc::fill::Fill::solid(main);
+    let solid = turaword_doc::fill::Fill::solid(main);
     let (stops, tile) = crate::format_shape::fill_tile(&solid);
     if GradientSwatch::new(tl!("No Gradient"), &stops).tile(tile).show(ui).clicked {
         let _ = app.run("shape.fill", json!({"color": main.hex()}));
@@ -56,9 +56,9 @@ pub(crate) fn gradient_menu(ui: &mut Ui, app: &mut WordApp, fill: Option<&wordcr
 
 /// The outline (colour, width) Shape Outline changes: the selected shape's, or the selected
 /// drawing canvas's border.
-pub(super) fn selected_outline(s: &wordcraft_engine::Session) -> Option<(wordcraft_doc::Rgb, f32)> {
-    match wordcraft_engine::cmd::objects::selected(s)?.1 {
-        wordcraft_doc::para::InlineObject::Shape { stroke, stroke_width, .. } => stroke.map(|c| (c, stroke_width)),
+pub(super) fn selected_outline(s: &turaword_engine::Session) -> Option<(turaword_doc::Rgb, f32)> {
+    match turaword_engine::cmd::objects::selected(s)?.1 {
+        turaword_doc::para::InlineObject::Shape { stroke, stroke_width, .. } => stroke.map(|c| (c, stroke_width)),
         o => o.canvas_style().and_then(|c| c.stroke.map(|stroke| (stroke, c.stroke_width))),
     }
 }
@@ -66,19 +66,19 @@ pub(super) fn selected_outline(s: &wordcraft_engine::Session) -> Option<(wordcra
 /// Shape Outline › Weight: a new weight keeps the outline's colour (black when it has none).
 pub(super) fn shape_weight_menu(ui: &mut Ui, app: &mut WordApp) {
     let outline = selected_outline(&app.session);
-    let color = outline.map_or(wordcraft_doc::Rgb::BLACK, |o| o.0).hex();
+    let color = outline.map_or(turaword_doc::Rgb::BLACK, |o| o.0).hex();
     weight_menu(ui, app, "shape.outline", outline.map(|o| o.1), |w| json!({"color": color, "width": w}));
 }
 
 /// Shape Format: fill, outline and effects of the selected shape, and its arrangement.
 pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
-    let (glow_size, fill) = match wordcraft_engine::cmd::objects::selected(&app.session) {
-        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, fill, .. })) => (effects.glow.map(|g| g.size), fill),
+    let (glow_size, fill) = match turaword_engine::cmd::objects::selected(&app.session) {
+        Some((_, turaword_doc::para::InlineObject::Shape { effects, fill, .. })) => (effects.glow.map(|g| g.size), fill),
         Some((_, o)) => (None, o.canvas_style().and_then(|c| c.fill.clone())),
         _ => (None, None),
     };
     let theme = app.session.doc.settings.theme_colors.clone();
-    row.group(RibbonGroup::new("shape.styles", tl!("Shape Styles"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("shape.styles", tl!("Shape Styles"), IconId::new("turaword.more").into()), |ui| {
         Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
             menu_button(ui, Button::new(tl!("Shape Fill")).icon(IconId::new("shading")), tl!("Shape Fill"), Some("shape.fill"), |ui, _| {
                 MenuItem::command(CommandRef::with_params("shape.fill", json!({"color": null}))).label(tl!("No Color")).show(ui);
@@ -97,8 +97,8 @@ pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
         });
     });
     alt_text_group(row);
-    if wordcraft_engine::cmd::canvas::selected_canvas(&app.session).is_some() {
-        row.group(RibbonGroup::new("shape.canvas", tl!("Drawing Canvas"), IconId::new("wordcraft.more").into()), |ui| {
+    if turaword_engine::cmd::canvas::selected_canvas(&app.session).is_some() {
+        row.group(RibbonGroup::new("shape.canvas", tl!("Drawing Canvas"), IconId::new("turaword.more").into()), |ui| {
             let face =
                 Button::new(tl!("Drawing\nCanvas")).icon(IconId::new("canvas")).tooltip(tl!("Drawing Canvas")).arrangement(Arrangement::Stacked);
             menu_button(ui, face, tl!("Drawing Canvas"), None, |ui, _| {
@@ -115,7 +115,7 @@ pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             });
         });
     }
-    row.group(RibbonGroup::new("shape.wordart", tl!("Decorative Text Styles"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("shape.wordart", tl!("Decorative Text Styles"), IconId::new("turaword.more").into()), |ui| {
         let styles =
             Button::new(tl!("Styles")).icon(crate::icons::spec("wordArt")).tooltip(tl!("Decorative Text Styles")).arrangement(Arrangement::Stacked);
         menu_button(ui, styles, tl!("Decorative Text Styles"), None, |ui, cx| super::galleries::wordart(ui, cx, app, "wordArt.style"));
@@ -133,7 +133,7 @@ pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
         });
     });
     shape_text_group(row, app);
-    row.group(RibbonGroup::new("shape.arrange", tl!("Arrange"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("shape.arrange", tl!("Arrange"), IconId::new("turaword.more").into()), |ui| {
         Button::command(CommandRef::new("arrange.position")).icon(IconId::new("position")).arrangement(Arrangement::Stacked).show(ui);
         wrap_menu(ui, app);
         Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
@@ -141,9 +141,9 @@ pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             align_menu(ui);
         });
     });
-    row.group(RibbonGroup::new("shape.size", tl!("Size"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("shape.size", tl!("Size"), IconId::new("turaword.more").into()), |ui| {
         let (w0, h0) =
-            wordcraft_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h))).unwrap_or((0.0, 0.0));
+            turaword_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(w, h, _)| (w, h))).unwrap_or((0.0, 0.0));
         // As Picture Format › Size, each side on its own; the two rows spread over the ribbon's height, as Home's Font
         // and Paragraph (`two_rows`).
         two_rows(ui, |ui, at| {
@@ -163,10 +163,10 @@ pub(super) fn shape_format(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 /// Shape Format › Text: the text box's Text Direction and Align Text, and Create Link (Break Link
 /// once it is linked to another box).
 fn shape_text_group(row: &mut RibbonRow<'_>, app: &mut WordApp) {
-    use wordcraft_doc::props::{TextVert, VAlign};
-    let target = wordcraft_engine::cmd::objects::text_box_target(&app.session);
+    use turaword_doc::props::{TextVert, VAlign};
+    let target = turaword_engine::cmd::objects::text_box_target(&app.session);
     let body = target.and_then(|(_, id)| app.session.doc.parts.get(&id).map(|p| p.body)).unwrap_or_default();
-    row.group(RibbonGroup::new("shape.text", tl!("Text"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("shape.text", tl!("Text"), IconId::new("turaword.more").into()), |ui| {
         Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
             menu_button(ui, Button::new(tl!("Text Direction")).icon(crate::icons::spec("textDirection")), tl!("Text Direction"), None, |ui, _| {
                 for (label, vert) in [
@@ -183,7 +183,7 @@ fn shape_text_group(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             });
             menu_button(ui, Button::new(tl!("Align Text")).icon(IconId::new("alignText")), tl!("Align Text"), None, |ui, _| {
                 for (label, anchor) in [("Top", VAlign::Top), ("Middle", VAlign::Center), ("Bottom", VAlign::Bottom)] {
-                    MenuItem::command(CommandRef::with_params("shape.alignText", json!({"anchor": wordcraft_doc::props::anchor_ooxml(anchor)})))
+                    MenuItem::command(CommandRef::with_params("shape.alignText", json!({"anchor": turaword_doc::props::anchor_ooxml(anchor)})))
                         .label(tl!(label))
                         .radio_mark(body.anchor == anchor)
                         .show(ui);
@@ -204,7 +204,7 @@ fn shape_text_group(row: &mut RibbonRow<'_>, app: &mut WordApp) {
 
 /// Picture/Shape Format › Accessibility: Alt Text opens the Alt Text pane.
 pub(super) fn alt_text_group(row: &mut RibbonRow<'_>) {
-    row.group(RibbonGroup::new("accessibility", tl!("Accessibility"), IconId::new("wordcraft.more").into()), |ui| {
+    row.group(RibbonGroup::new("accessibility", tl!("Accessibility"), IconId::new("turaword.more").into()), |ui| {
         Button::command(CommandRef::with_params("view.altTextPane", json!({"value": true})))
             .label(tl!("Alt\nText"))
             .icon(IconId::new("altText"))
@@ -218,7 +218,7 @@ fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, glow_size: Option<f32>) {
     Menu::submenu_row(ui, tl!("Shadow"), |ui, _| {
         MenuItem::command(CommandRef::with_params("shape.effects", json!({"shadow": null}))).label(tl!("No Shadow")).show(ui);
         Divider::horizontal().show(ui);
-        for (id, label) in wordcraft_doc::effects::SHADOW_PRESETS {
+        for (id, label) in turaword_doc::effects::SHADOW_PRESETS {
             MenuItem::command(CommandRef::with_params("shape.effects", json!({"shadow": id}))).label(tl!(label)).show(ui);
         }
     });

@@ -30,7 +30,7 @@ pub(crate) fn own_labels(app: &WordApp) -> Vec<String> {
 /// those the document's captions already use, each once.
 pub(crate) fn caption_labels(app: &WordApp) -> Vec<String> {
     let mut labels: Vec<String> = BUILT_IN_LABELS.iter().map(ToString::to_string).collect();
-    let in_document = wordcraft_engine::cmd::citations::caption_labels(&app.session);
+    let in_document = turaword_engine::cmd::citations::caption_labels(&app.session);
     for l in app.ui.caption_labels.iter().chain(&in_document) {
         if !labels.contains(l) {
             labels.push(l.clone());

@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-zotero"
+name = "turaword-zotero"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,13 +9,13 @@ description = "TuraWord Zotero integration: Zotero's word-processor wire protoco
 workspace = true
 
 [dependencies]
-wordcraft-doc = { workspace = true }
-wordcraft-engine = { workspace = true }
-wordcraft-formats = { workspace = true }
+turaword-doc = { workspace = true }
+turaword-engine = { workspace = true }
+turaword-formats = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]
-wordcraft-docx = { workspace = true }
+turaword-docx = { workspace = true }
 proptest = { workspace = true }

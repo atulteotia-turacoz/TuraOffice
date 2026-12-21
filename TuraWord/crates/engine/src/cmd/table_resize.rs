@@ -8,11 +8,11 @@
 //! don't yet (`ResizeTarget::resizable_columns`).
 
 use serde_json::Value;
-use wordcraft_doc::props::{Align, HeightRule, VMerge};
-use wordcraft_doc::table::MAX_COLS;
-use wordcraft_doc::{Cell, Document, Path, StoryRef, Table};
-use wordcraft_geom::Rect;
-use wordcraft_layout::{DocLayout, Placed};
+use turaword_doc::props::{Align, HeightRule, VMerge};
+use turaword_doc::table::MAX_COLS;
+use turaword_doc::{Cell, Document, Path, StoryRef, Table};
+use turaword_geom::Rect;
+use turaword_layout::{DocLayout, Placed};
 
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -366,7 +366,7 @@ pub(crate) fn cell_boxes(l: &DocLayout, page: usize) -> Vec<CellBox> {
 /// left to right, and its rows.
 fn geometry(t: &Table, boxes: &[&CellBox]) -> Option<(Vec<f32>, Vec<DrawnRow>)> {
     let n = t.cols();
-    if n == 0 || n > wordcraft_doc::table::MAX_COLS || boxes.is_empty() {
+    if n == 0 || n > turaword_doc::table::MAX_COLS || boxes.is_empty() {
         return None;
     }
     // Lines are counted from the left as drawn. A right-to-left table's grid runs from its right
@@ -376,7 +376,7 @@ fn geometry(t: &Table, boxes: &[&CellBox]) -> Option<(Vec<f32>, Vec<DrawnRow>)> 
     let mut rows: Vec<DrawnRow> = Vec::new();
     for b in boxes {
         let g = t.grid_col(b.row, b.cell);
-        let span = t.rows.get(b.row).and_then(|r| r.cells.get(b.cell)).map_or(1, wordcraft_doc::Cell::span);
+        let span = t.rows.get(b.row).and_then(|r| r.cells.get(b.cell)).map_or(1, turaword_doc::Cell::span);
         let end = g.saturating_add(span).min(n);
         let (g, end) = if rtl { (n.saturating_sub(end), n.saturating_sub(g)) } else { (g, end) };
         if let Some(x) = lines.get_mut(g) {

@@ -1,5 +1,5 @@
 [package]
-name = "wordcraft-pdf"
+name = "turaword-pdf"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,10 +9,10 @@ description = "TuraWord PDF export (craft-pdf / Krilla): embedded font subsets w
 workspace = true
 
 [dependencies]
-wordcraft-doc = { workspace = true }
-wordcraft-geom = { workspace = true, features = ["image"] }
-wordcraft-fonts = { workspace = true }
-wordcraft-layout = { workspace = true }
+turaword-doc = { workspace = true }
+turaword-geom = { workspace = true, features = ["image"] }
+turaword-fonts = { workspace = true }
+turaword-layout = { workspace = true }
 craft-metafile = { workspace = true }
 craft-pdf = { workspace = true }
 kurbo = { workspace = true }

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use std::sync::Arc;
-use wordcraft_doc::{Block, Document, StoryRef};
+use turaword_doc::{Block, Document, StoryRef};
 
 use super::{pos_json, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -379,7 +379,7 @@ fn encrypt(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::Null) => None,
         Some(Value::String(pw)) if pw.is_empty() => None,
         Some(Value::String(pw)) => {
-            wordcraft_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
+            turaword_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
             Some(crate::io::Password::new(pw))
         }
         _ => return Err(CmdError::Params("`password` must be a string, or null to remove the password".into())),
@@ -425,7 +425,7 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
                 "only Word documents (.docx, .docm, .dotx, .dotm) and OpenDocument text files (.odt, .ott) can be saved with a password".into(),
             ));
         }
-        wordcraft_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
+        turaword_docx::check_password(pw).map_err(|e| CmdError::Params(e.to_string()))?;
         s.clear_recovery_before_password()?;
         s.password = Some(crate::io::Password::new(pw));
     }
@@ -486,7 +486,7 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
 fn is_word_2003_file(path: &std::path::Path) -> bool {
     // The root element and its namespaces come first.
     let Ok(head) = crate::io::read_file_head(&path.to_string_lossy(), 64 * 1024) else { return false };
-    wordcraft_docx::sniff_xml(&head) == wordcraft_docx::XmlKind::WordMl2003
+    turaword_docx::sniff_xml(&head) == turaword_docx::XmlKind::WordMl2003
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -539,7 +539,7 @@ fn strict_report(s: &mut Session, v: &Value) -> CmdResult {
             // The page image `file.exportPng` writes: the printed page, tracked changes marked as
             // Track Changes Options mark them.
             let display = crate::io_ext::page_image_options(&opts).display;
-            crate::strict::strict_report(&s.doc, &l, &display, Some(page..=page), wordcraft_layout::StrictOutput::Png)
+            crate::strict::strict_report(&s.doc, &l, &display, Some(page..=page), turaword_layout::StrictOutput::Png)
         }
         None => {
             let out = super::references::output_fields(&s.doc);
@@ -570,12 +570,12 @@ fn export_png(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params("path must end in .png".into()));
     }
     if strict {
-        let report = crate::strict::strict_report(&s.doc, &l, &opts.display, Some(page..=page), wordcraft_layout::StrictOutput::Png);
+        let report = crate::strict::strict_report(&s.doc, &l, &opts.display, Some(page..=page), turaword_layout::StrictOutput::Png);
         if !report.passed() {
             return Err(CmdError::Failed(report.refusal()));
         }
     }
-    let img = wordcraft_render::render_page(&s.doc, pg, scale, &opts);
+    let img = turaword_render::render_page(&s.doc, pg, scale, &opts);
     let png = img.to_png();
     crate::io::write_file(path, &png).map_err(CmdError::Failed)?;
     Ok(json!({"path": path, "width": img.width, "height": img.height, "bytes": png.len()}))
@@ -685,7 +685,7 @@ const MAX_STORY_DEPTH: usize = 8;
 /// stored result of a page field (`1` for a PAGE, the page count when it was inserted for a
 /// NUMPAGES); each page shows its own, as the layout draws it. A STYLEREF counts too: the layout
 /// looks its text up from the page it lands on. False when a limit cut the list short.
-fn story_fields(blocks: &wordcraft_doc::Blocks, depth: usize, out: &mut Vec<Value>) -> bool {
+fn story_fields(blocks: &turaword_doc::Blocks, depth: usize, out: &mut Vec<Value>) -> bool {
     if depth > MAX_STORY_DEPTH {
         return false;
     }
@@ -693,7 +693,7 @@ fn story_fields(blocks: &wordcraft_doc::Blocks, depth: usize, out: &mut Vec<Valu
         match &**b {
             Block::Para(p) => {
                 for o in &p.objects {
-                    if let wordcraft_doc::para::InlineObject::Field { instr, result, .. } = o {
+                    if let turaword_doc::para::InlineObject::Field { instr, result, .. } = o {
                         if out.len() >= MAX_STORY_FIELDS {
                             return false;
                         }
@@ -723,9 +723,9 @@ fn range_fields(doc: &Document, story: StoryRef, out: &mut Vec<Value>) -> bool {
         if out.len() >= MAX_STORY_FIELDS {
             return false;
         }
-        let from = wordcraft_doc::Pos { off: r.start.off.saturating_add(wordcraft_doc::para::OBJ.len_utf8()), ..r.start.clone() };
+        let from = turaword_doc::Pos { off: r.start.off.saturating_add(turaword_doc::para::OBJ.len_utf8()), ..r.start.clone() };
         let text = doc.copy_range(&from, &r.end).plain_text();
-        let mut chars = text.chars().filter(|c| *c != wordcraft_doc::para::OBJ);
+        let mut chars = text.chars().filter(|c| *c != turaword_doc::para::OBJ);
         let result: String = chars.by_ref().take(MAX_RANGE_RESULT).collect();
         let mut field = field_json(&r.instr, &result);
         if chars.next().is_some() {
@@ -742,7 +742,7 @@ const MAX_RANGE_RESULT: usize = 2000;
 /// A field as `document.inspect` lists it: its code, its stored result, and whether each page
 /// shows a value of its own.
 fn field_json(instr: &str, result: &str) -> Value {
-    let name = wordcraft_layout::fields::field_name(instr);
+    let name = turaword_layout::fields::field_name(instr);
     let per_page = matches!(name.as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION" | "PAGEREF" | "STYLEREF");
     json!({"code": instr.trim(), "result": result, "perPage": per_page})
 }
@@ -833,7 +833,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
 fn paragraph(s: &mut Session, v: &Value) -> CmdResult {
     let path: Vec<u32> = serde_json::from_value(v.get("path").cloned().unwrap_or(json!([0]))).map_err(|e| CmdError::Params(e.to_string()))?;
     let story = super::story_param(s, v);
-    let p = s.doc.para(story, &wordcraft_doc::Path(path)).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
+    let p = s.doc.para(story, &turaword_doc::Path(path)).ok_or_else(|| CmdError::Params("no paragraph there".into()))?;
     let resolved = s.doc.styles.resolve_para(&p.props);
     Ok(json!({"paragraph": p, "resolved": resolved}))
 }
@@ -844,7 +844,7 @@ fn layout_summary(s: &mut Session, _: &Value) -> CmdResult {
         .pages
         .iter()
         .map(|p| {
-            let lines: usize = p.items.iter().map(|it| if let wordcraft_layout::Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 }).sum();
+            let lines: usize = p.items.iter().map(|it| if let turaword_layout::Placed::Lines { l0, l1, .. } = it { l1 - l0 } else { 0 }).sum();
             json!({"number": p.number, "w": p.w, "h": p.h, "section": p.section, "lines": lines, "firstBlock": p.first_block, "header": p.header_story, "footer": p.footer_story})
         })
         .collect();

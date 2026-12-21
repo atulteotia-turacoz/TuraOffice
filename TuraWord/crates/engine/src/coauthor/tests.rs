@@ -1,9 +1,9 @@
 //! Co-authoring's engine side; the whole path through a server is tested in
-//! `apps/wordcraft-coauthor-server/tests`.
+//! `apps/turaword-coauthor-server/tests`.
 
 use std::sync::Arc;
 
-use wordcraft_doc::{Block, Document};
+use turaword_doc::{Block, Document};
 
 use super::diff::{Local, apply, diff};
 use super::{check_document, check_url};

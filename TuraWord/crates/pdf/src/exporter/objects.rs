@@ -2,8 +2,8 @@
 //! Scan only the requested prefixes, once, and borrow objects without copying their contents.
 
 use std::collections::HashMap;
-use wordcraft_doc::para::OBJ;
-use wordcraft_doc::{Document, InlineObject, Path, StoryRef};
+use turaword_doc::para::OBJ;
+use turaword_doc::{Document, InlineObject, Path, StoryRef};
 
 #[derive(Default)]
 struct ParagraphObjects<'a> {
@@ -50,7 +50,7 @@ impl<'a> ObjectLookup<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::{CharProps, Paragraph, Part, PartKind, Table, para_block};
+    use turaword_doc::{CharProps, Paragraph, Part, PartKind, Table, para_block};
 
     #[test]
     fn lookups_keep_utf8_offsets_story_paths_and_missing_storage() {
@@ -63,7 +63,7 @@ mod tests {
         let mut d = Document::new();
         let mut table = Table::new(1, 1, 200.0);
         table.rows[0].cells[0].blocks = vec![para_block(para("cell"))];
-        d.body = vec![para_block(para("body")), std::sync::Arc::new(wordcraft_doc::Block::Table(table))];
+        d.body = vec![para_block(para("body")), std::sync::Arc::new(turaword_doc::Block::Table(table))];
         d.parts.insert(7, Part { kind: PartKind::Header, blocks: vec![para_block(para("header"))], ..Default::default() });
         let mut lookup = ObjectLookup::new(&d);
         for (story, path, name) in

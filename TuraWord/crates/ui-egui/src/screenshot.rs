@@ -115,8 +115,8 @@ impl Shot {
 
     fn png(&self, part: [u32; 4]) -> Option<Value> {
         let img = image::RgbaImage::from_raw(self.w, self.h, self.rgba.to_vec())?;
-        let png = wordcraft_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).ok()?;
-        let data = wordcraft_engine::cmd::insert::base64_encode(&png);
+        let png = turaword_geom::picture::encode_format(&image::DynamicImage::ImageRgba8(img), image::ImageFormat::Png).ok()?;
+        let data = turaword_engine::cmd::insert::base64_encode(&png);
         let [x, y, w, h] = part;
         Some(if part == [0, 0, self.w, self.h] {
             json!({"data": data})
@@ -176,7 +176,7 @@ impl ClipForm {
                 // GPU's biggest texture: upload a copy scaled down to fit both.
                 let limit = ui.ctx().input(|i| i.max_texture_side).max(1) as f32;
                 let img = preview_image(w, h, &shot.rgba, limit.min(VIEW.x.max(VIEW.y) * 2.0) as u32);
-                ui.ctx().load_texture("wordcraft.screenClipping", img, egui::TextureOptions::LINEAR)
+                ui.ctx().load_texture("turaword.screenClipping", img, egui::TextureOptions::LINEAR)
             })
             .clone();
         let (rect, resp) = ui.allocate_exact_size(size, Sense::drag());
@@ -303,7 +303,7 @@ mod tests {
         let mut form = ClipForm { shot: Some(shot), part: [30, 20, 50, 50], dragged: None };
         form.clamp();
         assert!(form.part[0] + form.part[2] <= 40 && form.part[1] + form.part[3] <= 30, "inside the capture: {:?}", form.part);
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         for (id, params) in form.commands().into_iter().chain(form.extra(0)) {
             app.session.run(&id, &params).unwrap();
         }

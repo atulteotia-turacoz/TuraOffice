@@ -796,12 +796,12 @@ mod tests {
     use super::*;
     use egui_kittest::kittest::Queryable;
     use serde_json::json;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     use crate::{Services, WordApp};
 
     fn app() -> WordApp {
-        WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default())
+        WordApp::new(Session::new(turaword_doc::Document::new()), Services::default())
     }
 
     /// #379: Tools › Customize Ribbon opens the dialog; a custom tab with a group, a hidden tab and

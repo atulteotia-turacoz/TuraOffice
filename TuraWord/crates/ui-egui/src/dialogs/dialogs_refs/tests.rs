@@ -1,14 +1,14 @@
 use egui::vec2;
 use serde_json::json;
-use wordcraft_doc::{InlineObject, StoryRef};
-use wordcraft_engine::Session;
+use turaword_doc::{InlineObject, StoryRef};
+use turaword_engine::Session;
 
 use super::*;
 use crate::Services;
 use crate::dialogs::host::{FormHost, WordForm, close_all, open_form};
 
 fn app(text: &str) -> WordApp {
-    WordApp::new(Session::new(wordcraft_doc::Document::from_text(text)), Services::default())
+    WordApp::new(Session::new(turaword_doc::Document::from_text(text)), Services::default())
 }
 
 /// The form of the open dialog of type `F`.
@@ -310,7 +310,7 @@ fn table_of_figures_dialog_picks_the_caption_label() {
     assert!(!is_open::<FiguresForm>(h.state()), "OK closes the dialog");
     let mut a = h.into_state();
     assert!(instrs(&a).contains(&r#"TOC \c "Table""#.to_string()), "{:?}", instrs(&a));
-    let entries: Vec<(String, Option<wordcraft_doc::props::TabLeader>)> = a
+    let entries: Vec<(String, Option<turaword_doc::props::TabLeader>)> = a
         .session
         .doc
         .body
@@ -319,7 +319,7 @@ fn table_of_figures_dialog_picks_the_caption_label() {
         .filter(|p| p.props.style.as_deref() == Some("ListEntry"))
         .map(|p| (p.plain_text(), p.props.tabs.as_ref().and_then(|t| t.last()).map(|t| t.leader)))
         .collect();
-    assert_eq!(entries, [("Table 1: Press\t1".to_string(), Some(wordcraft_doc::props::TabLeader::Underscore))]);
+    assert_eq!(entries, [("Table 1: Press\t1".to_string(), Some(turaword_doc::props::TabLeader::Underscore))]);
     a.run("caret.docEnd", json!({})).unwrap();
     a.run("ui.dialog", json!({"name": "tableOfFigures"})).unwrap();
     let mut f = form::<FiguresForm>(&a);

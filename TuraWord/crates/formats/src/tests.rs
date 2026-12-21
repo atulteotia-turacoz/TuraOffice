@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::{Align, Block, CharProps, Document, Paragraph, Table, para_block};
+use turaword_doc::para::InlineObject;
+use turaword_doc::{Align, Block, CharProps, Document, Paragraph, Table, para_block};
 
 use crate::{export, import};
 use craft_flow::{self as model, FBlock, Kind};
@@ -42,17 +42,17 @@ fn sample() -> Document {
     p.insert_text(n, ".", &CharProps::default()).unwrap();
     blocks.push(para_block(p));
     blocks.push(para_block(Paragraph::with_text("Second Level", CharProps::default()).styled("Heading2")));
-    let bul = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
-    let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let bul = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
+    let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     for (t, nm, lvl) in [("first bullet", bul, 0u8), ("second bullet", bul, 0), ("nested bullet", bul, 1)] {
         let mut q = Paragraph::with_text(t, CharProps::default()).styled("ListParagraph");
-        q.props.numbering = Some(wordcraft_doc::props::NumRef { num: nm, level: lvl });
+        q.props.numbering = Some(turaword_doc::props::NumRef { num: nm, level: lvl });
         blocks.push(para_block(q));
     }
     blocks.push(para_block(Paragraph::with_text("Between lists", CharProps::default())));
     for t in ["step one", "step two"] {
         let mut q = Paragraph::with_text(t, CharProps::default()).styled("ListParagraph");
-        q.props.numbering = Some(wordcraft_doc::props::NumRef { num, level: 0 });
+        q.props.numbering = Some(turaword_doc::props::NumRef { num, level: 0 });
         blocks.push(para_block(q));
     }
     let mut t = Table::new(2, 2, 400.0);
@@ -89,7 +89,7 @@ fn sample() -> Document {
 }
 
 fn flat(doc: &Document) -> Vec<FBlock> {
-    model::from_doc(&wordcraft_docx::to_shared_model(doc).unwrap()).blocks
+    model::from_doc(&turaword_docx::to_shared_model(doc).unwrap()).blocks
 }
 
 fn para_texts(doc: &Document) -> Vec<String> {
@@ -179,12 +179,12 @@ fn check_round_trip(ext: &str, rich: bool) {
 /// Two bullets directly followed by two numbered items.
 fn bullets_then_numbers() -> Document {
     let mut d = Document::new();
-    let bul = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
-    let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    let bul = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
+    let num = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Numbered);
     let mut blocks = Vec::new();
     for (t, nm) in [("dot one", bul), ("dot two", bul), ("num one", num), ("num two", num)] {
         let mut q = Paragraph::with_text(t, CharProps::default()).styled("ListParagraph");
-        q.props.numbering = Some(wordcraft_doc::props::NumRef { num: nm, level: 0 });
+        q.props.numbering = Some(turaword_doc::props::NumRef { num: nm, level: 0 });
         blocks.push(para_block(q));
     }
     d.body = blocks;
@@ -211,9 +211,9 @@ fn numbered_list_after_bullets_keeps_its_kind() {
 fn markdown_list_items_that_start_like_blocks_keep_their_text() {
     for text in ["---", "--", "1. Intro", "# Agenda", "ordinary item"] {
         let mut d = Document::new();
-        let bul = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+        let bul = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
         let mut p = Paragraph::with_text(text, CharProps::default()).styled("ListParagraph");
-        p.props.numbering = Some(wordcraft_doc::props::NumRef { num: bul, level: 0 });
+        p.props.numbering = Some(turaword_doc::props::NumRef { num: bul, level: 0 });
         d.body = vec![para_block(p)];
         let bytes = export("md", &d).unwrap().unwrap();
         let blocks = flat(&import("md", &bytes).unwrap().unwrap());
@@ -343,7 +343,7 @@ fn a_format_that_cannot_be_read_is_an_error_not_a_blank_document() {
 #[test]
 fn shared_conversion_errors_propagate_through_all_formats_without_empty_fallback() {
     let doc = sample();
-    let page = wordcraft_doc::SectionProps::default();
+    let page = turaword_doc::SectionProps::default();
     let mht_bytes = b"MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>hello</p>\r\n--b--\r\n";
     let msg = "simulated shared conversion failure";
     let assert_err = |res: Result<String, String>, label: &str| {
@@ -497,7 +497,7 @@ fn page_break_char_splits_paragraph() {
 fn txt_round_trip() {
     check_round_trip("txt", false);
     let d = import("txt", "a\r\nb\nc".as_bytes()).unwrap().unwrap();
-    assert_eq!(d.plain_text(wordcraft_doc::StoryRef::Body), "a\nb\nc");
+    assert_eq!(d.plain_text(turaword_doc::StoryRef::Body), "a\nb\nc");
     // UTF-16 LE with BOM, UTF-16 without BOM, Windows-1252.
     let mut u16le = vec![0xFF, 0xFE];
     for u in "héllo".encode_utf16() {
@@ -512,19 +512,19 @@ fn txt_round_trip() {
 #[test]
 fn txt_export_writes_symbol_font_text_as_unicode() {
     let mut d = Document::from_text("Done J\u{F0FC}");
-    d.format_range(&wordcraft_doc::Pos::body(0, 5), &wordcraft_doc::Pos::body(0, 9), &|c| c.font = Some("Wingdings".into())).unwrap();
+    d.format_range(&turaword_doc::Pos::body(0, 5), &turaword_doc::Pos::body(0, 9), &|c| c.font = Some("Wingdings".into())).unwrap();
     let out = export("txt", &d).unwrap().unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "Done \u{263A}\u{2713}");
 }
 
-/// #1080: `txt` export (and so `wordcraft-cli text`) keeps list labels, so a list item reads
+/// #1080: `txt` export (and so `turaword-cli text`) keeps list labels, so a list item reads
 /// apart from an ordinary paragraph.
 #[test]
 fn txt_export_keeps_list_labels() {
     let mut d = Document::new();
-    let bul = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+    let bul = Arc::make_mut(&mut d.numbering).add_list(turaword_doc::ListKind::Bullet);
     let mut p = Paragraph::with_text("alpha", CharProps::default());
-    p.props.numbering = Some(wordcraft_doc::props::NumRef { num: bul, level: 0 });
+    p.props.numbering = Some(turaword_doc::props::NumRef { num: bul, level: 0 });
     d.body = vec![para_block(p), para_block(Paragraph::with_text("plain", CharProps::default()))];
     let out = String::from_utf8(export("txt", &d).unwrap().unwrap()).unwrap();
     let mut lines = out.split("\r\n");
@@ -564,16 +564,16 @@ fn rtf_merged_cells_and_lists() {
     let mut d = Document::new();
     let mut t = Table::new(3, 2, 300.0);
     t.rows[0].cells[0].blocks = vec![para_block(Paragraph::with_text("tall", CharProps::default()))];
-    t.rows[0].cells[0].props.vmerge = wordcraft_doc::props::VMerge::Restart;
-    t.rows[1].cells[0].props.vmerge = wordcraft_doc::props::VMerge::Continue;
+    t.rows[0].cells[0].props.vmerge = turaword_doc::props::VMerge::Restart;
+    t.rows[1].cells[0].props.vmerge = turaword_doc::props::VMerge::Continue;
     d.body = vec![Arc::new(Block::Table(t))];
     d.ensure_nonempty();
     for ext in ["rtf", "html", "odt"] {
         let back = import(ext, &export(ext, &d).unwrap().unwrap()).unwrap().unwrap();
         let Some(Block::Table(bt)) = back.body.first().map(|b| &**b) else { panic!("{ext}: no table") };
         assert_eq!(bt.rows.len(), 3, "{ext}");
-        assert_eq!(bt.rows[0].cells[0].props.vmerge, wordcraft_doc::props::VMerge::Restart, "{ext}");
-        assert_eq!(bt.rows[1].cells[0].props.vmerge, wordcraft_doc::props::VMerge::Continue, "{ext}");
+        assert_eq!(bt.rows[0].cells[0].props.vmerge, turaword_doc::props::VMerge::Restart, "{ext}");
+        assert_eq!(bt.rows[1].cells[0].props.vmerge, turaword_doc::props::VMerge::Continue, "{ext}");
     }
 }
 
@@ -693,14 +693,14 @@ fn latex_labels_in_a_row_are_read_in_linear_time() {
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     let d = crate::latex::import("\\label{one}First \\label{two}second \\label{three}third.".as_bytes()).unwrap();
-    let p = d.para_at(&wordcraft_doc::Pos::body(0, 0)).unwrap();
+    let p = d.para_at(&turaword_doc::Pos::body(0, 0)).unwrap();
     let names: Vec<&str> = p
         .objects
         .iter()
-        .filter_map(|o| if let wordcraft_doc::InlineObject::BookmarkStart { name } = o { Some(name.as_str()) } else { None })
+        .filter_map(|o| if let turaword_doc::InlineObject::BookmarkStart { name } = o { Some(name.as_str()) } else { None })
         .collect();
     assert_eq!(names, ["one", "two", "three"]);
-    assert_eq!(d.plain_text(wordcraft_doc::StoryRef::Body).replace('\u{FFFC}', ""), "First second third.");
+    assert_eq!(d.plain_text(turaword_doc::StoryRef::Body).replace('\u{FFFC}', ""), "First second third.");
 }
 
 #[test]
@@ -813,7 +813,7 @@ fn html_img_sources_go_through_the_loader() {
     .unwrap();
     assert_eq!(*seen.borrow(), ["logo.png", "gone.png"]);
     assert_eq!(d.media.len(), 1);
-    let text = d.plain_text(wordcraft_doc::StoryRef::Body);
+    let text = d.plain_text(turaword_doc::StoryRef::Body);
     assert!(text.contains("Missing") && !text.contains("Sample Logo"), "{text:?}");
     // Without a loader only data: URIs load.
     assert!(import("html", html.as_bytes()).unwrap().unwrap().media.is_empty());
@@ -839,7 +839,7 @@ fn chart_alt_text_is_an_image_alt_never_body_text() {
 /// so screen readers skip it; the same picture not marked decorative keeps its alt text.
 #[test]
 fn decorative_picture_exports_with_empty_alt_text() {
-    use wordcraft_doc::para::{AltText, Float};
+    use turaword_doc::para::{AltText, Float};
     let doc = |decorative: bool| {
         let mut d = Document::new();
         let media = d.add_media(png(), "png");
@@ -1033,8 +1033,8 @@ fn exported_links_keep_only_safe_targets() {
 
 /// The note and comment texts of `d` as `(kind, text)` strings, and the references in the body.
 fn rtf_notes(d: &Document) -> (Vec<String>, Vec<String>) {
-    use wordcraft_doc::PartKind;
-    let story = |bl: &wordcraft_doc::Blocks| {
+    use turaword_doc::PartKind;
+    let story = |bl: &turaword_doc::Blocks| {
         bl.iter().filter_map(|b| if let Block::Para(p) = &**b { Some(p.plain_text().trim().to_string()) } else { None }).collect::<Vec<_>>().join("|")
     };
     let notes = d
@@ -1049,7 +1049,7 @@ fn rtf_notes(d: &Document) -> (Vec<String>, Vec<String>) {
 
 #[test]
 fn rtf_footnote_and_endnote_round_trip() {
-    use wordcraft_doc::para::NoteKind;
+    use turaword_doc::para::NoteKind;
     let rtf = br"{\rtf1\ansi{\fonttbl{\f0 Arial;}}
 \pard Alpha{\super\chftn}{\footnote \pard\plain {\super\chftn} First {\b note}\par} beta 
 gamma{\super\chftn}{\footnote\ftnalt \pard\plain {\super\chftn} The end\par\pard second line\par} delta.\par}";
@@ -1062,7 +1062,7 @@ gamma{\super\chftn}{\footnote\ftnalt \pard\plain {\super\chftn} The end\par\pard
     let (notes, _) = rtf_notes(&d);
     assert_eq!(notes, ["Footnote:First note", "Endnote:The end|second line"]);
     // The note's own number sits at the start of its text, and its first words are bold.
-    let foot = d.parts.values().find(|p| p.kind == wordcraft_doc::PartKind::Footnote).unwrap();
+    let foot = d.parts.values().find(|p| p.kind == turaword_doc::PartKind::Footnote).unwrap();
     let fp = foot.blocks.iter().find_map(|b| b.as_para()).unwrap();
     assert!(matches!(fp.objects.first(), Some(InlineObject::NoteRef { kind: NoteKind::Footnote, .. })));
     // Out and in again keeps both.
@@ -1181,11 +1181,11 @@ fn markdown_link_targets_with_unicode_spaces_read_back() {
 
 #[test]
 fn hidden_drawings_are_left_out_of_exports() {
-    let mut d = wordcraft_doc::Document::from_text("x");
+    let mut d = turaword_doc::Document::from_text("x");
     let key = d.add_media(vec![0x89, b'P', b'N', b'G'], "png");
     for hidden in [false, true] {
-        let float = wordcraft_doc::para::Float { hidden, ..Default::default() };
-        let image = wordcraft_doc::InlineObject::Image {
+        let float = turaword_doc::para::Float { hidden, ..Default::default() };
+        let image = turaword_doc::InlineObject::Image {
             media: key.clone(),
             w: 10.0,
             h: 10.0,
@@ -1195,7 +1195,7 @@ fn hidden_drawings_are_left_out_of_exports() {
             fx: Default::default(),
             ole: None,
         };
-        d.insert_object(&wordcraft_doc::Pos::body(0, 0), image, &Default::default()).unwrap();
+        d.insert_object(&turaword_doc::Pos::body(0, 0), image, &Default::default()).unwrap();
     }
     // Two pictures, one hidden: one comes out.
     assert_eq!(crate::html::export(&d).unwrap().matches("<img").count(), 1);
@@ -1343,25 +1343,25 @@ fn html_container_shading_is_paragraph_shading_while_inline_highlight_stays_on_r
     assert_eq!(doc.body.len(), 7);
 
     let Block::Para(code) = &*doc.body[0] else { panic!("expected code paragraph") };
-    assert_eq!(code.props.shading, Some(wordcraft_doc::Rgb(0x1e, 0x1e, 0x1e)));
+    assert_eq!(code.props.shading, Some(turaword_doc::Rgb(0x1e, 0x1e, 0x1e)));
     assert!(code.runs.iter().all(|r| r.props.shading.is_none()), "container background must not leak to runs");
 
     let Block::Para(span_hl) = &*doc.body[1] else { panic!("expected highlighted paragraph") };
     assert_eq!(span_hl.props.shading, None, "inline span highlight must not become paragraph shading");
-    assert_eq!(span_hl.runs.first().and_then(|r| r.props.shading), Some(wordcraft_doc::Rgb(0xff, 0xff, 0x00)));
+    assert_eq!(span_hl.runs.first().and_then(|r| r.props.shading), Some(turaword_doc::Rgb(0xff, 0xff, 0x00)));
 
     let Block::Para(mark_hl) = &*doc.body[2] else { panic!("expected mark paragraph") };
     assert_eq!(mark_hl.props.shading, None, "inline <mark> must not become paragraph shading");
-    assert_eq!(mark_hl.runs.first().and_then(|r| r.props.shading), Some(wordcraft_doc::Rgb(0xff, 0xff, 0x00)));
+    assert_eq!(mark_hl.runs.first().and_then(|r| r.props.shading), Some(turaword_doc::Rgb(0xff, 0xff, 0x00)));
 
     let Block::Para(mixed) = &*doc.body[3] else { panic!("expected mixed paragraph") };
-    assert_eq!(mixed.props.shading, Some(wordcraft_doc::Rgb(0x1e, 0x1e, 0x1e)));
+    assert_eq!(mixed.props.shading, Some(turaword_doc::Rgb(0x1e, 0x1e, 0x1e)));
     assert_eq!(mixed.props_of_char(0).shading, None, "unhighlighted text in shaded container has no run shading");
-    assert_eq!(mixed.props_of_char(5).shading, Some(wordcraft_doc::Rgb(0xee, 0xee, 0xee)), "inline <code> keeps its own run shading");
+    assert_eq!(mixed.props_of_char(5).shading, Some(turaword_doc::Rgb(0xee, 0xee, 0xee)), "inline <code> keeps its own run shading");
 
     for idx in [4, 5, 6] {
         let Block::Para(line) = &*doc.body[idx] else { panic!("expected block {idx}") };
-        assert_eq!(line.props.shading, Some(wordcraft_doc::Rgb(0x1e, 0x1e, 0x1e)), "line {idx} (blank included) keeps container shading");
+        assert_eq!(line.props.shading, Some(turaword_doc::Rgb(0x1e, 0x1e, 0x1e)), "line {idx} (blank included) keeps container shading");
     }
 
     for exported in [crate::html::export(&doc).unwrap(), crate::html::export_fragment(&doc).unwrap()] {
@@ -1369,12 +1369,12 @@ fn html_container_shading_is_paragraph_shading_while_inline_highlight_stays_on_r
         let Block::Para(p0) = &*back.body[0] else { panic!("expected paragraph 0") };
         let Block::Para(p1) = &*back.body[1] else { panic!("expected paragraph 1") };
         let Block::Para(p2) = &*back.body[2] else { panic!("expected paragraph 2") };
-        assert_eq!(p0.props.shading, Some(wordcraft_doc::Rgb(0x1e, 0x1e, 0x1e)), "{exported}");
+        assert_eq!(p0.props.shading, Some(turaword_doc::Rgb(0x1e, 0x1e, 0x1e)), "{exported}");
         assert!(p0.runs.iter().all(|r| r.props.shading.is_none()), "{exported}");
         assert_eq!(p1.props.shading, None, "{exported}");
-        assert_eq!(p1.runs.first().and_then(|r| r.props.shading), Some(wordcraft_doc::Rgb(0xff, 0xff, 0x00)), "{exported}");
+        assert_eq!(p1.runs.first().and_then(|r| r.props.shading), Some(turaword_doc::Rgb(0xff, 0xff, 0x00)), "{exported}");
         assert_eq!(p2.props.shading, None, "<p><mark>x</mark></p> round-trips as run shading: {exported}");
-        assert_eq!(p2.runs.first().and_then(|r| r.props.shading), Some(wordcraft_doc::Rgb(0xff, 0xff, 0x00)), "{exported}");
+        assert_eq!(p2.runs.first().and_then(|r| r.props.shading), Some(turaword_doc::Rgb(0xff, 0xff, 0x00)), "{exported}");
     }
 }
 

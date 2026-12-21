@@ -13,7 +13,7 @@ use craft::ui::primitives::{FaceRun, PaintShape, StrokeWidth, TextRun};
 use craft::ui::runtime::env::Label;
 use craft::ui::style::{ComponentStyle, DataColor, StyleColor, StyleCx};
 use egui::{Color32, Pos2, Rect, Response, Ui, pos2, vec2};
-use wordcraft_layout::DocLayout;
+use turaword_layout::DocLayout;
 
 use super::cursor::{caret_color_at, preedit_cursor_chars};
 use super::story::dims_body;
@@ -47,7 +47,7 @@ struct Placement {
 #[derive(Clone, Copy)]
 struct TypingFace {
     /// The face the run's font resolves to, not a fallback face that drew the character before the caret.
-    face: wordcraft_fonts::FaceRef,
+    face: turaword_fonts::FaceRef,
     /// The run's size times the page's scale on screen.
     size: f32,
     /// The run's baseline on screen.
@@ -292,13 +292,13 @@ impl Outcome for CaretMarksOutput {
 
 /// The key a document face is drawn under among the context's document faces: one per loaded face, whose id is unique
 /// in the process and stands for its file, index and variation setting.
-pub(crate) fn face_key(face: wordcraft_fonts::FaceRef) -> String {
-    format!("wordcraft-face:{}", face.id())
+pub(crate) fn face_key(face: turaword_fonts::FaceRef) -> String {
+    format!("turaword-face:{}", face.id())
 }
 
 /// The bytes, index and variation setting of `face`, read the first time it is drawn. The framework's document-face
 /// registry keeps the faces within its byte budget.
-fn face_bytes(face: wordcraft_fonts::FaceRef) -> Option<FaceBytes> {
+fn face_bytes(face: turaword_fonts::FaceRef) -> Option<FaceBytes> {
     let data = face.data();
     Some(FaceBytes::new(std::sync::Arc::from(data), face.index()).coords(face.coords.iter().copied()))
 }

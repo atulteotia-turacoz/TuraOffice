@@ -1,8 +1,8 @@
-//! The names the Selection Pane lists objects by ([`wordcraft_doc::para::Float::name`]), kept in each drawing's
+//! The names the Selection Pane lists objects by ([`turaword_doc::para::Float::name`]), kept in each drawing's
 //! `wp:docPr/@name` (ECMA-376 Part 1, §20.4.2.5): the shared reader and writer carry them now.
 use std::sync::Arc;
-use wordcraft_doc::para::{Float, InlineObject, ShapeKind, Wrap};
-use wordcraft_doc::{Block, Document};
+use turaword_doc::para::{Float, InlineObject, ShapeKind, Wrap};
+use turaword_doc::{Block, Document};
 
 fn shape(name: &str) -> InlineObject {
     InlineObject::Shape {
@@ -43,12 +43,12 @@ fn object_names_round_trip_through_docx() {
     let doc = doc_with(vec![shape("Logo"), shape(""), shape("Arrow to the left")]);
     let before = names(&doc);
     assert!(before.iter().any(String::is_empty) && before.iter().any(|n| !n.is_empty()));
-    let back = wordcraft_docx::read(&wordcraft_docx::write(&doc).expect("write")).expect("read");
+    let back = turaword_docx::read(&turaword_docx::write(&doc).expect("write")).expect("read");
     assert_eq!(names(&back), before);
     let mut alts = Vec::new();
     back.objects_in_reading_order(&mut |o| alts.push(o.alt_text().to_string()));
     assert!(alts.iter().all(String::is_empty), "a name is not put in the description: {alts:?}");
-    let flat = wordcraft_docx::read_xml(&wordcraft_docx::write_flat(&doc).expect("write")).expect("read");
+    let flat = turaword_docx::read_xml(&turaword_docx::write_flat(&doc).expect("write")).expect("read");
     assert_eq!(names(&flat), before);
 }
 
@@ -59,13 +59,13 @@ fn header_object_names_round_trip_through_docx() {
     let mut header = doc_with(vec![shape("Watermark")]).body;
     header.truncate(1);
     let id = 7;
-    doc.parts.insert(id, wordcraft_doc::Part { kind: wordcraft_doc::PartKind::Header, blocks: header, ..Default::default() });
+    doc.parts.insert(id, turaword_doc::Part { kind: turaword_doc::PartKind::Header, blocks: header, ..Default::default() });
     doc.last_section.headers.default = Some(id);
-    let back = wordcraft_docx::read(&wordcraft_docx::write(&doc).expect("write")).expect("read");
+    let back = turaword_docx::read(&turaword_docx::write(&doc).expect("write")).expect("read");
     let got: Vec<String> = back
         .parts
         .values()
-        .filter(|p| p.kind == wordcraft_doc::PartKind::Header)
+        .filter(|p| p.kind == turaword_doc::PartKind::Header)
         .flat_map(|p| p.blocks.iter())
         .flat_map(|b| match &**b {
             Block::Para(p) => p.objects.iter().filter_map(|o| o.frame().map(|(_, _, f)| f.name.clone())).collect(),
@@ -82,7 +82,7 @@ fn object_names_with_markup_characters_round_trip_safely() {
     let mut o = shape(tricky);
     o.set_alt_text("A described shape");
     let doc = doc_with(vec![o]);
-    let back = wordcraft_docx::read(&wordcraft_docx::write(&doc).expect("write")).expect("read");
+    let back = turaword_docx::read(&turaword_docx::write(&doc).expect("write")).expect("read");
     assert_eq!(names(&back), vec![tricky.to_string()]);
     let mut alts = Vec::new();
     back.objects_in_reading_order(&mut |o| alts.push(o.alt_text().to_string()));

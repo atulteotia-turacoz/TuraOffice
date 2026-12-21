@@ -6,7 +6,7 @@ use crate::WordApp;
 use crate::dialogs::host::{FormHost, open_form, testing};
 
 fn app() -> WordApp {
-    WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("one\ntwo")), Default::default())
+    WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text("one\ntwo")), Default::default())
 }
 
 fn drop_cap_form(a: &mut WordApp) -> Option<DropCapForm> {
@@ -27,22 +27,22 @@ fn drop_cap_dialog_prefills_and_applies() {
     assert_eq!(f.params(), json!({"position": "none"}));
     f.position = "margin".into();
     f.lines = 4;
-    f.distance = wordcraft_geom::PT_PER_CM;
+    f.distance = turaword_geom::PT_PER_CM;
     a.run("insert.dropCap", f.params()).unwrap();
     let props = |a: &WordApp| a.session.doc.body.first().and_then(|b| b.as_para()).map(|p| p.props.clone()).unwrap_or_default();
     let p = props(&a);
     assert_eq!((p.drop_cap, p.drop_cap_margin, p.drop_cap_font.as_deref()), (Some(4), Some(true), None));
-    assert!((p.drop_cap_distance.unwrap_or_default() - wordcraft_geom::PT_PER_CM).abs() < 0.01, "1 cm: {:?}", p.drop_cap_distance);
+    assert!((p.drop_cap_distance.unwrap_or_default() - turaword_geom::PT_PER_CM).abs() < 0.01, "1 cm: {:?}", p.drop_cap_distance);
     let mut f = drop_cap_form(&mut a).expect("the dialog");
     assert_eq!((f.position.as_str(), f.lines), ("margin", 4));
-    assert!((f.distance - wordcraft_geom::PT_PER_CM).abs() < 0.01, "{} pt", f.distance);
+    assert!((f.distance - turaword_geom::PT_PER_CM).abs() < 0.01, "{} pt", f.distance);
     f.position = "dropped".into();
     f.font = "Liberation Mono".into();
     a.run("insert.dropCap", f.params()).unwrap();
     let p = props(&a);
     assert_eq!((p.drop_cap, p.drop_cap_margin, p.drop_cap_font.as_deref()), (Some(4), None, Some("Liberation Mono")));
     assert_eq!(drop_cap_form(&mut a).map(|f| f.font), Some("Liberation Mono".to_string()));
-    assert_eq!(wordcraft_engine::cmd::insert::drop_cap_state(&a.session).position, "dropped", "the menu checks Dropped");
+    assert_eq!(turaword_engine::cmd::insert::drop_cap_state(&a.session).position, "dropped", "the menu checks Dropped");
 
     // Where Word greys Drop Cap out, there is no dialog.
     a.run("caret.docEnd", json!({})).unwrap();
@@ -72,7 +72,7 @@ fn columns_dialog_applies_unequal_columns_in_one_step() {
     let undo_before = h.state().session.undo_depth();
     testing::confirm(&mut h, id);
     let a = h.state();
-    let c = wordcraft_engine::cmd::page::sect(&a.session).columns;
+    let c = turaword_engine::cmd::page::sect(&a.session).columns;
     assert_eq!((c.count, c.widths.len(), c.separator), (2, 2, true));
     assert_eq!(a.session.undo_depth(), undo_before + 1, "one undo step");
     assert!(a.dialog_host.get_dyn(id).is_none(), "the accepted dialog closed");
@@ -80,7 +80,7 @@ fn columns_dialog_applies_unequal_columns_in_one_step() {
     assert_eq!((again.equal_width, again.widths.len()), (Some(false), 2), "the dialog reopens unequal");
     let a = h.state_mut();
     a.run("edit.undo", json!({})).unwrap();
-    assert_eq!(wordcraft_engine::cmd::page::sect(&a.session).columns.count, 1);
+    assert_eq!(turaword_engine::cmd::page::sect(&a.session).columns.count, 1);
 }
 
 /// With text selected, More Columns applies to the selected text by default, as in Word
@@ -111,7 +111,7 @@ fn symbol_dialog_inserts_with_its_font() {
     assert_eq!(p, json!({"char": "\u{2665}", "font": "DejaVu Sans"}));
     a.run("insert.symbol", p).unwrap();
     remember_symbol(&mut a, "\u{2665}", "DejaVu Sans");
-    assert!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).starts_with('\u{2665}'));
+    assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).starts_with('\u{2665}'));
     assert_eq!(a.ui.recent_symbols.first().map(|r| r.font.as_str()), Some("DejaVu Sans"));
     assert_eq!(subset_of('\u{2665}'), Some("Miscellaneous Symbols"));
     // (normal text) inserts without a font.
@@ -169,7 +169,7 @@ fn insert_diagram_dialog_shows_every_layout() {
     // The tiles' heights settle over a few passes.
     h.run_steps(10);
     let grid = h.get_by_role_and_label(Role::ListBox, "Layouts").rect();
-    for layout in wordcraft_doc::smart_art::SmartArtLayout::ALL {
+    for layout in turaword_doc::smart_art::SmartArtLayout::ALL {
         let shown = h.query_all_by_label(layout.label()).any(|n| grid.contains(n.rect().center()));
         assert!(shown, "{} is shown in the grid", layout.label());
     }
@@ -291,7 +291,7 @@ fn field_dialog_text_format_follows_the_typed_code() {
 /// shows what the typed code shows; choosing another Format writes that one switch only.
 #[test]
 fn field_dialog_text_format_keeps_every_typed_case_switch() {
-    use wordcraft_layout::fields::apply_case_switch;
+    use turaword_layout::fields::apply_case_switch;
     let a = app();
     let mut f = FieldForm::new(&a);
     f.select("SUBJECT");
@@ -346,7 +346,7 @@ fn field_dialog_reads_a_typed_merge_field_with_no_space_before_its_quote() {
 /// The Date & Time dialog uses the saved pt-BR editing language when present in UI preferences.
 #[test]
 fn date_time_dialog_uses_saved_pt_br_language() {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     a.ui.date_time_language = "pt-BR".into();
     let mut f = DateTimeForm::new(&a);
     assert_eq!(f.format, "dd/MM/yyyy");
@@ -359,7 +359,7 @@ fn date_time_dialog_uses_saved_pt_br_language() {
 /// Language tags with primary subtag `pt` (such as `pt_BR` or `pt-PT`) are normalized to `pt-BR`.
 #[test]
 fn date_time_dialog_normalizes_portuguese_language_tags() {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     a.ui.date_time_language = "pt_BR".into();
     let f = DateTimeForm::new(&a);
     assert_eq!(f.language, "pt-BR");
@@ -376,19 +376,19 @@ fn date_time_dialog_normalizes_portuguese_language_tags() {
 fn date_time_dialog_controls_insert_portuguese_fixed_text() {
     let picture = "d 'de' MMMM 'de' yyyy";
     for (language, update) in [("pt-BR", false), ("en-US", true)] {
-        let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         let form = DateTimeForm { format: if language == "pt-BR" { picture.into() } else { "M/d/yyyy".into() }, language: language.into(), update };
         let mut h = testing::harness(a);
         let id = open_form(h.state_mut(), None, form);
         h.run_steps(2);
         testing::confirm(&mut h, id);
         let doc = &h.state().session.doc;
-        let para = doc.para_at(&doc.start_of(wordcraft_doc::StoryRef::Body)).expect("inserted paragraph");
-        let has_field = para.objects.iter().any(|o| matches!(o, wordcraft_doc::para::InlineObject::Field { .. }));
+        let para = doc.para_at(&doc.start_of(turaword_doc::StoryRef::Body)).expect("inserted paragraph");
+        let has_field = para.objects.iter().any(|o| matches!(o, turaword_doc::para::InlineObject::Field { .. }));
         assert_eq!(has_field, update, "{language}: update gives a field");
         if !update {
-            let sample = wordcraft_engine::cmd::insert::format_date_in(picture, Some("pt-BR"));
-            assert_eq!(doc.plain_text(wordcraft_doc::StoryRef::Body), sample);
+            let sample = turaword_engine::cmd::insert::format_date_in(picture, Some("pt-BR"));
+            assert_eq!(doc.plain_text(turaword_doc::StoryRef::Body), sample);
             assert_eq!(para.props_of_char(0).lang.as_deref(), Some("pt-BR"));
         }
     }
@@ -398,7 +398,7 @@ fn date_time_dialog_controls_insert_portuguese_fixed_text() {
 /// is unchanged.
 #[test]
 fn date_time_dialog_keeps_open_and_displays_invalid_picture_error() {
-    let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
     let form = DateTimeForm { format: "invalid\\picture".into(), language: "en-US".into(), update: false };
     let mut h = testing::harness(a);
     let id = open_form(h.state_mut(), None, form);
@@ -410,7 +410,7 @@ fn date_time_dialog_keeps_open_and_displays_invalid_picture_error() {
         other => panic!("expected a refusal, got {other:?}"),
     }
     assert!(a.dialog_host.get_dyn(id).is_some(), "the dialog stays open");
-    assert_eq!(a.session.doc.plain_text(wordcraft_doc::StoryRef::Body), "");
+    assert_eq!(a.session.doc.plain_text(turaword_doc::StoryRef::Body), "");
 }
 
 /// #4832: Document Information fields are offered and format instructions match the chosen

@@ -4,7 +4,7 @@
 use craft::behavior::kurbo::Point;
 use craft::pages::ui::PageBody;
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
-use wordcraft_engine::cmd::block_authors::{AuthorBlock, blocks};
+use turaword_engine::cmd::block_authors::{AuthorBlock, blocks};
 
 use super::{DocLayout, Pos, WordApp};
 
@@ -29,7 +29,7 @@ fn name(b: &AuthorBlock) -> String {
 
 /// The blocks of the document as it is now, read once per document revision.
 fn current(app: &WordApp, ui: &Ui) -> std::sync::Arc<Vec<AuthorBlock>> {
-    let id = egui::Id::unique("wordcraft.authorBlocks");
+    let id = egui::Id::unique("turaword.authorBlocks");
     // The server's locks change without an edit: their stamp is part of the key.
     let key = (app.session.document_id(), app.session.rev(), app.session.author.clone(), app.session.coauthor_stamp());
     if let Some((k, v)) = ui.ctx().data(|d| d.get_temp::<((u64, u64, String, u64), std::sync::Arc<Vec<AuthorBlock>>)>(id))
@@ -104,9 +104,9 @@ mod tests {
             id: 0,
             author: "Ada".into(),
             mine: false,
-            story: wordcraft_doc::StoryRef::Body,
-            first: wordcraft_doc::Path::top(0),
-            last: wordcraft_doc::Path::top(0),
+            story: turaword_doc::StoryRef::Body,
+            first: turaword_doc::Path::top(0),
+            last: turaword_doc::Path::top(0),
         };
         assert!(name(&b).starts_with("Ada"), "the name starts with the label shown: {}", name(&b));
         assert!(tip(&b).contains("Ada"));

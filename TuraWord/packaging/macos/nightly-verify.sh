@@ -2,8 +2,8 @@
 # Check an Apple-silicon Nightly archive as the Launcher unpacks it, then ask the GUI its version.
 # For a job without signing material (it refuses to run with any), after nightly-sign.sh:
 #
-#   nightly-verify.sh --input /abs/wordcraft-<version>-macos-aarch64-nightly.zip --expect signed [--team ID]
-#   nightly-verify.sh --input /abs/wordcraft-<version>-macos-aarch64-nightly.zip --expect unsigned
+#   nightly-verify.sh --input /abs/turaword-<version>-macos-aarch64-nightly.zip --expect signed [--team ID]
+#   nightly-verify.sh --input /abs/turaword-<version>-macos-aarch64-nightly.zip --expect unsigned
 #
 # Both: the archive holds only the GUI-only Nightly bundle with the exact TuraWordVersion, unpacked
 # without extended attributes. `signed` (the feed artifact): Developer ID of the team (--team, else
@@ -38,7 +38,7 @@ done
 VERSION="$(mac_nightly_version_from_asset "$(basename -- "$INPUT")")" || mac_nightly_die 'the input is not a prepared Nightly archive name'
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || mac_nightly_die 'needs an Apple silicon Mac'
 
-WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/wordcraft-nightly-verify.XXXXXX")"
+WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/turaword-nightly-verify.XXXXXX")"
 trap 'rm -rf -- "$WORK"' EXIT
 mac_nightly_check_zip_entries "$INPUT"
 ditto -x -k --norsrc --noextattr "$INPUT" "$WORK/payload"

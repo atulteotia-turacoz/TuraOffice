@@ -1,10 +1,10 @@
 use serde_json::json;
-use wordcraft_doc::para::InlineObject;
+use turaword_doc::para::InlineObject;
 
 use crate::{CmdError, Session};
 
 fn session() -> Session {
-    let mut s = Session::new(wordcraft_doc::Document::new());
+    let mut s = Session::new(turaword_doc::Document::new());
     s.run("document.setText", &json!({"text": "Area of a circle: \nNext line."})).unwrap();
     s
 }
@@ -31,7 +31,7 @@ fn ink_count(s: &Session) -> usize {
 #[test]
 fn typed_text_inserts_a_real_equation_in_one_undo_step() {
     let mut s = session();
-    let before = s.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let before = s.doc.plain_text(turaword_doc::StoryRef::Body);
     let r = s.run("insert.inkEquation", &json!({"text": " A=πr^2 ", "strokes": [[[0, 0], [10, 10]]]})).unwrap();
     assert_eq!(r["recognized"], json!(false), "typed, not read");
     let eqs = equations(&s);
@@ -40,7 +40,7 @@ fn typed_text_inserts_a_real_equation_in_one_undo_step() {
     assert!(s.math.is_none(), "the inserted equation isn't left open for editing");
     s.run("edit.undo", &json!({})).unwrap();
     assert!(equations(&s).is_empty());
-    assert_eq!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), before);
+    assert_eq!(s.doc.plain_text(turaword_doc::StoryRef::Body), before);
 }
 
 /// Strokes alone need a recogniser; without a handwriting add-in the command says so and changes

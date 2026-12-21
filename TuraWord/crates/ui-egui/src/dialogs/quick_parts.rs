@@ -48,8 +48,8 @@ pub(crate) fn parts(app: &WordApp) -> Vec<Part> {
         .iter()
         .filter_map(|e| {
             let command = match e.gallery.as_str() {
-                g if g == wordcraft_doc::QUICK_PARTS_GALLERY => "insert.quickParts",
-                g if g == wordcraft_doc::AUTO_TEXT_GALLERY => "insert.autoText",
+                g if g == turaword_doc::QUICK_PARTS_GALLERY => "insert.quickParts",
+                g if g == turaword_doc::AUTO_TEXT_GALLERY => "insert.autoText",
                 _ => return None,
             };
             Some(Part { name: e.name.clone(), command, in_document: true })

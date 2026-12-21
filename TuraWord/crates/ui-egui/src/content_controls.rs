@@ -19,9 +19,9 @@ use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::{ComponentStyle, StyleColor, StyleCx, TypeRole};
 use egui::{CornerRadius, Rect, Response, Ui, Vec2, pos2, vec2};
 use serde_json::json;
-use wordcraft_doc::Pos;
-use wordcraft_doc::control::{ControlKind, ControlRange};
-use wordcraft_layout::DocLayout;
+use turaword_doc::Pos;
+use turaword_doc::control::{ControlKind, ControlRange};
+use turaword_layout::DocLayout;
 
 use crate::WordApp;
 
@@ -370,14 +370,14 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
 fn date_of(app: &WordApp, at: &Pos) -> Option<(i64, u32, u32)> {
     let r = app.session.doc.control_at(at)?;
     match &r.control.kind {
-        ControlKind::Date { full_date, .. } => wordcraft_engine::cmd::controls::parse_date(full_date),
+        ControlKind::Date { full_date, .. } => turaword_engine::cmd::controls::parse_date(full_date),
         _ => None,
     }
 }
 
 fn today() -> (i64, u32, u32) {
     // The local day, as Word's date picker shows it (#1707).
-    let (y, m, d, ..) = wordcraft_engine::cmd::local_now();
+    let (y, m, d, ..) = turaword_engine::cmd::local_now();
     (y, m, d)
 }
 
@@ -389,7 +389,7 @@ mod tests {
     /// A harness showing a drop-down control followed by text, with the caret in the control and
     /// its list button on screen.
     fn dropdown_harness() -> egui_kittest::Harness<'static, WordApp> {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         app.run("text.insert", json!({"text": "tail text"})).unwrap();
         app.run("caret.docStart", json!({})).unwrap();
         app.run("developer.dropDown", json!({"items": ["A", "B"]})).unwrap();
@@ -511,7 +511,7 @@ mod tests {
     /// #7862: a click on a check box control ticks it and leaves the keyboard with the page.
     #[test]
     fn ticking_a_check_box_leaves_the_keyboard_with_the_page() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), Default::default());
         app.run("developer.checkBox", json!({})).unwrap();
         let mut h = harness(app);
         focus_page(&mut h);
@@ -521,7 +521,7 @@ mod tests {
             .state()
             .session
             .doc
-            .control_ranges(wordcraft_doc::StoryRef::Body)
+            .control_ranges(turaword_doc::StoryRef::Body)
             .iter()
             .any(|r| matches!(r.control.kind, ControlKind::CheckBox { checked: true, .. }));
         assert!(ticked, "the click ticks the box");

@@ -248,7 +248,7 @@ pub(crate) fn header_table_areas(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<Rect> {
 /// Whether a header, a footer or a text box shows a `PAGEREF` field, which they resolve from the
 /// paginated body (see [`bookmark_pages`]).
 pub(crate) fn headers_footers_refer_to_pages(doc: &Document) -> bool {
-    use wordcraft_doc::PartKind;
+    use turaword_doc::PartKind;
     doc.parts.iter().filter(|(_, part)| matches!(part.kind, PartKind::Header | PartKind::Footer | PartKind::TextBox)).any(|(id, _)| {
         let story = StoryRef::Part(*id);
         doc.para_paths(story)
@@ -263,7 +263,7 @@ pub(crate) fn headers_footers_refer_to_pages(doc: &Document) -> bool {
 /// ([`crate::LayoutOptions::output_page_refs`]); a locked one keeps its result, so it needs no
 /// extra pass. Headers and footers are filled in after pagination and need none either.
 pub(crate) fn flow_refers_to_pages(doc: &Document) -> bool {
-    use wordcraft_doc::PartKind;
+    use turaword_doc::PartKind;
     let refers = |story: StoryRef| {
         doc.para_paths(story).iter().filter_map(|path| doc.para(story, path)).any(|p| {
             p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, locked, .. } if !*locked && fields::field_name(instr) == "PAGEREF"))
@@ -300,7 +300,7 @@ pub(crate) fn bookmark_names(doc: &Document) -> HashSet<String> {
 /// name, the first found). A bookmark in a text box is on the page of the box's anchor (measured
 /// in Word for Windows); one in a note, on the page that shows that part of the note.
 pub(crate) fn bookmark_pages(doc: &Document, pages: &[Page], sections: &[(usize, &SectionProps)]) -> fields::BookmarkPages {
-    use wordcraft_doc::PartKind;
+    use turaword_doc::PartKind;
     // Each paragraph's bookmarks: name, offset, and its line in the paragraph layout last looked
     // up (the pieces of a paragraph usually share one).
     let mut wanted: Wanted = HashMap::new();
@@ -332,7 +332,7 @@ pub(crate) fn bookmark_pages(doc: &Document, pages: &[Page], sections: &[(usize,
                 let Some(p) = doc.para(story, &path) else { continue };
                 for (off, o) in p.object_offsets().into_iter().zip(&p.objects) {
                     for id in o.text_boxes() {
-                        box_bookmarks(doc, id, (story, &path, off), &mut boxes, &mut wordcraft_doc::BoxBudget::default(), &mut seen, &mut wanted);
+                        box_bookmarks(doc, id, (story, &path, off), &mut boxes, &mut turaword_doc::BoxBudget::default(), &mut seen, &mut wanted);
                     }
                 }
             }
@@ -381,14 +381,14 @@ type Wanted = HashMap<StoryRef, HashMap<Path, Vec<(String, usize, Option<(usize,
 
 /// Add the bookmarks of text box `id`, and of the boxes inside it, to `wanted` at `anchor` (the
 /// story, paragraph and offset of the outermost box). A box shown twice, or inside itself, counts
-/// once, and the boxes inside one go as deep as layout shows them ([`wordcraft_doc::BoxBudget`]): a
+/// once, and the boxes inside one go as deep as layout shows them ([`turaword_doc::BoxBudget`]): a
 /// bookmark in a box nested deeper has no page.
 fn box_bookmarks<'d>(
     doc: &'d Document,
     id: u32,
     anchor: (StoryRef, &Path, usize),
     boxes: &mut HashSet<u32>,
-    budget: &mut wordcraft_doc::BoxBudget,
+    budget: &mut turaword_doc::BoxBudget,
     seen: &mut HashSet<&'d str>,
     wanted: &mut Wanted,
 ) {

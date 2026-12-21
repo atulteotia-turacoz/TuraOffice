@@ -13,7 +13,7 @@ use craft::ui::notices::Notice;
 use craft::ui::text::{AltText, AltTextField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
-use wordcraft_doc::Pos;
+use turaword_doc::Pos;
 
 use crate::WordApp;
 
@@ -100,7 +100,7 @@ fn go_to(app: &mut WordApp, ctx: &egui::Context, issue: &Value) {
 /// Alt Text: the selected picture's, shape's, chart's or group's description and decorative mark,
 /// or the title and description of the table the caret is in.
 pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
-    if let Some((pos, obj)) = wordcraft_engine::cmd::objects::selected(&app.session) {
+    if let Some((pos, obj)) = turaword_engine::cmd::objects::selected(&app.session) {
         let current = AltText::new(obj.alt_text()).decorative(obj.is_decorative());
         let mut out = None;
         Stack::new().show(ui, |ui, _| {
@@ -152,7 +152,7 @@ pub fn alt_text(app: &mut WordApp, ui: &mut Ui) {
 }
 
 fn still_selected(app: &WordApp, pos: &Pos) -> bool {
-    wordcraft_engine::cmd::objects::selected(&app.session).is_some_and(|(p, _)| &p == pos)
+    turaword_engine::cmd::objects::selected(&app.session).is_some_and(|(p, _)| &p == pos)
 }
 
 #[cfg(test)]
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn table_title_and_description_are_named_and_commit_independently() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         app.run("insert.table", json!({"rows": 1, "cols": 1})).unwrap();
         let mut h = harness(app);
         h.get_by_role_and_label(Role::TextInput, "Title:").click();
@@ -200,9 +200,9 @@ mod tests {
 
     #[test]
     fn object_description_commits_only_while_the_object_is_selected() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         app.run("insert.shape", json!({"kind": "ellipse"})).unwrap();
-        let (pos, _) = wordcraft_engine::cmd::objects::selected(&app.session).unwrap();
+        let (pos, _) = turaword_engine::cmd::objects::selected(&app.session).unwrap();
         assert!(still_selected(&app, &pos));
         let mut h = harness(app);
         h.get_by_role_and_label(Role::MultilineTextInput, "Description:").click();
@@ -211,25 +211,25 @@ mod tests {
         h.run_steps(2);
         h.get_by_role_and_label(Role::CheckBox, "Mark as decorative").click();
         h.run_steps(2);
-        let (_, object) = wordcraft_engine::cmd::objects::selected(&h.state().session).unwrap();
+        let (_, object) = turaword_engine::cmd::objects::selected(&h.state().session).unwrap();
         assert_eq!(object.alt_text(), "A green circle");
         assert!(object.is_decorative(), "the decorative mark commits with the object selected");
     }
 
     #[test]
     fn object_description_is_dropped_when_the_selection_moved_before_it_landed() {
-        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        let mut app = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default());
         // Text before the shape: a caret at the start of an empty paragraph sits on the shape, which
         // the engine counts as selecting it, so the move off it needs somewhere else to go.
         app.run("text.insert", json!({"text": "Before the shape "})).unwrap();
         app.run("insert.shape", json!({"kind": "ellipse"})).unwrap();
-        let (pos, _) = wordcraft_engine::cmd::objects::selected(&app.session).unwrap();
+        let (pos, _) = turaword_engine::cmd::objects::selected(&app.session).unwrap();
         let mut h = harness(app);
         h.get_by_role_and_label(Role::MultilineTextInput, "Description:").click();
         h.run_steps(2);
         let depth = h.state().session.undo_depth();
         h.get_by_role_and_label(Role::MultilineTextInput, "Description:").type_text("Stale");
-        h.state_mut().run("caret.set", json!({"pos": wordcraft_doc::Pos::body(0, 0)})).unwrap();
+        h.state_mut().run("caret.set", json!({"pos": turaword_doc::Pos::body(0, 0)})).unwrap();
         assert!(!still_selected(h.state(), &pos), "the caret moved off the object");
         h.run_steps(3);
         assert_eq!(h.state().session.undo_depth(), depth, "an edit that lands after the selection moved writes nothing");

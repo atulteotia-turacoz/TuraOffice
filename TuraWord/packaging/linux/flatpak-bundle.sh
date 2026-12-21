@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Repackage a TuraWord Linux tarball as a single-file Flatpak bundle:
 #
-#   $DIST/wordcraft-<version>-linux-<arch>.flatpak
+#   $DIST/turaword-<version>-linux-<arch>.flatpak
 #
 # Usage: packaging/linux/flatpak-bundle.sh [--no-test] [TARBALL]
 #
-# TARBALL defaults to $DIST/wordcraft-<version>-linux-<arch>.tar.gz from package.sh. The bundle
+# TARBALL defaults to $DIST/turaword-<version>-linux-<arch>.tar.gz from package.sh. The bundle
 # is built for the host architecture (x86_64 or aarch64), which must match the tarball's.
 # Needs flatpak, flatpak-builder and the SVG pixbuf loader (librsvg2-common) for the host's
 # `appstreamcli compose`; the freedesktop runtime and SDK named in the manifest are
 # installed per-user from Flathub. Unless --no-test, the bundle is then installed per-user and
-# `wordcraft-cli --version` is run inside the sandbox as a smoke test.
+# `turaword-cli --version` is run inside the sandbox as a smoke test.
 # Manifest: packaging/linux/flatpak/com.turacoz.turaword.bundle.yml.
 set -euo pipefail
 # shellcheck source=../env.sh
@@ -20,7 +20,7 @@ APP_ID=com.turacoz.turaword
 FLATPAK_ID="$APP_ID"
 # The remote indexes both app IDs on the stable ref branch; IDs isolate installations.
 FLATPAK_BRANCH=stable
-if [[ "${WORDCRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
+if [[ "${TURAWORD_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
   FLATPAK_ID="$APP_ID.nightly"
 fi
 FLATHUB=https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -48,7 +48,7 @@ BASENAME_VERSION="$VERSION"
 if [[ "$FLATPAK_ID" != "$APP_ID" && "$BASENAME_VERSION" != *-nightly* ]]; then
   BASENAME_VERSION="$BASENAME_VERSION-nightly"
 fi
-BASENAME="wordcraft-$BASENAME_VERSION-linux-$ARCH"
+BASENAME="turaword-$BASENAME_VERSION-linux-$ARCH"
 TARBALL="${TARBALL:-$DIST/$BASENAME.tar.gz}"
 [[ -f "$TARBALL" ]] || { echo "error: $TARBALL not found (run packaging/linux/package.sh --formats tar first)" >&2; exit 1; }
 for tool in flatpak flatpak-builder; do
@@ -61,7 +61,7 @@ WORK="$CARGO_TARGET_DIR/flatpak-bundle"
 rm -rf "$WORK"
 mkdir -p "$WORK/stage"
 tar -xzf "$TARBALL" -C "$WORK/stage" --strip-components=1
-[[ -x "$WORK/stage/bin/wordcraft" ]] || { echo "error: $TARBALL has no bin/wordcraft" >&2; exit 1; }
+[[ -x "$WORK/stage/bin/turaword" ]] || { echo "error: $TARBALL has no bin/turaword" >&2; exit 1; }
 if [[ "$FLATPAK_ID" != "$APP_ID" ]]; then
   sed -e "s|^Icon=$APP_ID$|Icon=$FLATPAK_ID|" \
       -e "s|^Name=TuraWord$|Name=TuraWord Nightly|" \
@@ -78,18 +78,18 @@ if [[ "$FLATPAK_ID" != "$APP_ID" ]]; then
   rm -f "$WORK/stage/share/metainfo/$APP_ID.metainfo.xml"
   mv "$WORK/stage/share/mime/packages/$APP_ID.xml" "$WORK/stage/share/mime/packages/$FLATPAK_ID.xml"
   rm -rf "$WORK/stage/share/icons/hicolor"
-  NIGHTLY_ICON="$ROOT/assets/app-icon/wordcraft-nightly.png"
+  NIGHTLY_ICON="$ROOT/assets/app-icon/turaword-nightly.png"
   [[ -f "$NIGHTLY_ICON" ]] || NIGHTLY_ICON="$ROOT/assets/app-icon/hicolor/256x256/apps/$APP_ID.png"
   install -Dm644 "$NIGHTLY_ICON" \
     "$WORK/stage/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png"
-  # The nightly tar carries the launcher in bin/wordcraft and the GUI in lib/wordcraft-nightly/;
+  # The nightly tar carries the launcher in bin/turaword and the GUI in lib/turaword-nightly/;
   # the bundle must install both. The launcher keeps the profile under XDG_DATA_HOME, which inside
   # the sandbox is this app's own persistent data directory
   # (~/.var/app/com.turacoz.turaword.nightly/data), not the throwaway sandbox home.
-  sed -e "s|ai\.storyteller\.wordcraft|$FLATPAK_ID|g" \
-      -e 's|^\(      - install -Dm755 bin/wordcraft /app/bin/wordcraft\)$|\1\n      - install -Dm755 lib/wordcraft-nightly/wordcraft /app/lib/wordcraft-nightly/wordcraft|' \
+  sed -e "s|ai\.storyteller\.turaword|$FLATPAK_ID|g" \
+      -e 's|^\(      - install -Dm755 bin/turaword /app/bin/turaword\)$|\1\n      - install -Dm755 lib/turaword-nightly/turaword /app/lib/turaword-nightly/turaword|' \
       "$HERE/flatpak/$APP_ID.bundle.yml" >"$WORK/$FLATPAK_ID.yml"
-  grep -qx '      - install -Dm755 lib/wordcraft-nightly/wordcraft /app/lib/wordcraft-nightly/wordcraft' \
+  grep -qx '      - install -Dm755 lib/turaword-nightly/turaword /app/lib/turaword-nightly/turaword' \
     "$WORK/$FLATPAK_ID.yml" || { echo "error: the nightly manifest did not take the launcher's binary" >&2; exit 1; }
 else
   cp "$HERE/flatpak/$APP_ID.bundle.yml" "$WORK/$FLATPAK_ID.yml"
@@ -114,10 +114,10 @@ fi
 if [[ "$TEST" = 1 ]]; then
   flatpak install --user -y --noninteractive --reinstall "$OUT"
   flatpak info --user "$FLATPAK_ID"
-  flatpak run --command=wordcraft-cli "$FLATPAK_ID" --version
+  flatpak run --command=turaword-cli "$FLATPAK_ID" --version
   if [[ "$FLATPAK_ID" != "$APP_ID" ]]; then
     # The launcher and the GUI it starts are both installed, and the version query answers.
-    flatpak run --command=wordcraft "$FLATPAK_ID" --version
+    flatpak run --command=turaword "$FLATPAK_ID" --version
   fi
   flatpak run --command=sh "$FLATPAK_ID" -c 'ls /app/share/applications /app/share/metainfo /app/share/mime/packages /app/share/icons/hicolor/*/apps'
 fi

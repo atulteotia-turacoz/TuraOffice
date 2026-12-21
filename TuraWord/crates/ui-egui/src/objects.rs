@@ -41,10 +41,10 @@ use craft::ui::runtime::env::Label;
 use craft::ui::style::{ComponentStyle, DataColor, StyleColor, StyleCx};
 use egui::{Color32, CornerRadius, Pos2, Rect, Ui};
 use serde_json::json;
-use wordcraft_doc::para::{InlineObject, OBJ, Wrap};
-use wordcraft_doc::{PartKind, Pos, StoryRef};
-use wordcraft_layout::DocLayout;
-use wordcraft_layout::hit::ObjectHit;
+use turaword_doc::para::{InlineObject, OBJ, Wrap};
+use turaword_doc::{PartKind, Pos, StoryRef};
+use turaword_layout::DocLayout;
+use turaword_layout::hit::ObjectHit;
 
 use crate::WordApp;
 
@@ -65,7 +65,7 @@ struct Drop {
     color: Color32,
     /// The page the cursor is on and its box there, points.
     page: usize,
-    caret: wordcraft_geom::Rect,
+    caret: turaword_geom::Rect,
 }
 
 /// The object drawn alone over its rotated bounds, made once a move starts.
@@ -95,10 +95,10 @@ pub(crate) struct ObjectGesture {
     grab: (f32, f32),
     /// The page and rect the object started on, points.
     page: usize,
-    start: wordcraft_geom::Rect,
+    start: turaword_geom::Rect,
     /// Where it would land: page and rect, points.
     to_page: usize,
-    rect: wordcraft_geom::Rect,
+    rect: turaword_geom::Rect,
     /// Past the drag threshold (a press that never gets there is a click).
     moved: bool,
     /// A selected Behind Text picture overlaps text: the press also goes to that text until the
@@ -253,8 +253,8 @@ fn show_turning(app: &mut WordApp, _ui: &mut Ui, layout: &DocLayout, body: &Page
         app.canvas.turning = None;
         return;
     }
-    let deg = wordcraft_geom::normalize_degrees((c[1].y - c[0].y).atan2(c[1].x - c[0].x).to_degrees() as f32);
-    let delta = wordcraft_geom::normalize_degrees(deg - o.spin.deg);
+    let deg = turaword_geom::normalize_degrees((c[1].y - c[0].y).atan2(c[1].x - c[0].x).to_degrees() as f32);
+    let delta = turaword_geom::normalize_degrees(deg - o.spin.deg);
     if app.canvas.turning.as_ref().is_none_or(|t| t.pos != o.pos()) {
         app.canvas.turning = preview(app, layout, o, pp.scale as f32, body).map(|preview| Turning { pos: o.pos(), preview, delta });
     }
@@ -299,7 +299,7 @@ fn pt(x: f32, y: f32) -> Point {
 }
 
 /// `r` on screen, on page `pp`.
-fn screen_rect(pp: &PlacedPage, r: wordcraft_geom::Rect) -> Rect {
+fn screen_rect(pp: &PlacedPage, r: turaword_geom::Rect) -> Rect {
     Rect::from_two_pos(pp.to_screen(pt(r.x, r.y)), pp.to_screen(pt(r.right(), r.bottom())))
 }
 
@@ -317,14 +317,14 @@ fn connector_ends(app: &WordApp, layout: &DocLayout) -> Option<(ObjectHit, (f32,
     }
     let (flip_h, flip_v) = (float.flip_h, float.flip_v);
     let o = layout.object(&pos, app.session.page_hint)?;
-    let (a, b) = wordcraft_engine::cmd::connectors::page_ends(o.rect, flip_h, flip_v, o.spin.deg);
+    let (a, b) = turaword_engine::cmd::connectors::page_ends(o.rect, flip_h, flip_v, o.spin.deg);
     Some((o, a, b))
 }
 
 /// The selected object: the selection is exactly one picture, shape or text box, in the body
 /// or in a header/footer.
 pub fn selected(app: &WordApp) -> Option<(Pos, &InlineObject)> {
-    wordcraft_engine::cmd::objects::object_selection(&app.session).filter(|(p, _)| selectable_story(app, p.story))
+    turaword_engine::cmd::objects::object_selection(&app.session).filter(|(p, _)| selectable_story(app, p.story))
 }
 
 /// Whether objects of `story` can be selected and dragged on the canvas: the body and
@@ -396,13 +396,13 @@ fn pickable_canvas<'a>(app: &'a WordApp, canvas: &ObjectHit) -> Option<&'a Inlin
 /// already worked out.
 fn member_with_frame(app: &WordApp, canvas: &ObjectHit, o: &InlineObject, index: usize, [x, y, w, h]: [f32; 4]) -> Option<ObjectHit> {
     let InlineObject::Group { children, .. } = o else { return None };
-    let member = children.get(index).filter(|c| wordcraft_engine::cmd::canvas::pickable(c))?;
+    let member = children.get(index).filter(|c| turaword_engine::cmd::canvas::pickable(c))?;
     let text_box = match &member.obj {
         InlineObject::Shape { story: Some(id), .. } if app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox) => Some(*id),
         _ => None,
     };
     Some(ObjectHit {
-        rect: wordcraft_geom::Rect::new(x, y, w, h),
+        rect: turaword_geom::Rect::new(x, y, w, h),
         spin: member.obj.frame().map(|(_, _, f)| f.spin()).unwrap_or_default(),
         text_box,
         // Placed by the canvas, not the text: dragging any handle may move its top-left.
@@ -418,7 +418,7 @@ fn member_with_frame(app: &WordApp, canvas: &ObjectHit, o: &InlineObject, index:
 fn member_at(app: &WordApp, canvas: &ObjectHit, x: f32, y: f32, edge: f32) -> Option<ObjectHit> {
     let (o, r) = (pickable_canvas(app, canvas)?, canvas.rect);
     // Members are drawn clipped to the canvas: only what shows is grabbed.
-    if !r.contains(wordcraft_geom::Point::new(x, y)) {
+    if !r.contains(turaword_geom::Point::new(x, y)) {
         return None;
     }
     o.member_rects(r.x, r.y, r.w, r.h)
@@ -435,7 +435,7 @@ fn in_text(m: &ObjectHit, x: f32, y: f32, edge: f32) -> bool {
 
 /// The story of the selected text box (a picked canvas member too).
 fn selected_text_box(app: &WordApp) -> Option<u32> {
-    if let Some((_, _, InlineObject::Shape { story: Some(id), .. })) = wordcraft_engine::cmd::canvas::selected_member(&app.session) {
+    if let Some((_, _, InlineObject::Shape { story: Some(id), .. })) = turaword_engine::cmd::canvas::selected_member(&app.session) {
         return app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox).then_some(*id);
     }
     match selected(app)? {
@@ -449,7 +449,7 @@ pub fn active(app: &WordApp, layout: &DocLayout) -> Option<(ObjectHit, bool)> {
     let hint = app.session.page_hint;
     if let Some((pos, _)) = selected(app) {
         let canvas = layout.object(&pos, hint)?;
-        if let Some((_, i, _)) = wordcraft_engine::cmd::canvas::selected_member(&app.session) {
+        if let Some((_, i, _)) = turaword_engine::cmd::canvas::selected_member(&app.session) {
             return member_hit(app, &canvas, i).or(Some(canvas)).map(|o| (o, false));
         }
         return Some((canvas, false));
@@ -468,9 +468,9 @@ impl ObjectGesture {
             press: Pos2::ZERO,
             grab: (0.0, 0.0),
             page: 0,
-            start: wordcraft_geom::Rect::new(0.0, 0.0, 0.0, 0.0),
+            start: turaword_geom::Rect::new(0.0, 0.0, 0.0, 0.0),
             to_page: 0,
-            rect: wordcraft_geom::Rect::new(0.0, 0.0, 0.0, 0.0),
+            rect: turaword_geom::Rect::new(0.0, 0.0, 0.0, 0.0),
             moved: false,
             pending_behind: false,
             copy: false,
@@ -535,7 +535,7 @@ impl ObjectGesture {
         let hit = front.is_some();
         let object = front.or_else(|| behind_drag_at(app, layout, body, at))?;
         // Double-click a SmartArt graphic (selected by the first click) to edit its text.
-        if p.clicks >= 2 && wordcraft_engine::cmd::smart_art::selected_smart_art(&app.session).is_some() {
+        if p.clicks >= 2 && turaword_engine::cmd::smart_art::selected_smart_art(&app.session).is_some() {
             let _ = app.run("smartArt.textPane", json!({"value": true}));
             return Some(Self::inert());
         }
@@ -561,7 +561,7 @@ impl ObjectGesture {
         // Ctrl on the object that is already selected starts a copy-drag instead, including
         // Ctrl+Shift for an aligned copy. Shift alone keeps its additive-selection behavior.
         let again = selected(app).is_some_and(|(pos, _)| pos == object.pos())
-            || (mods.cmd && mods.shift && wordcraft_engine::cmd::objects::picked_objects(&app.session).contains(&object.pos()));
+            || (mods.cmd && mods.shift && turaword_engine::cmd::objects::picked_objects(&app.session).contains(&object.pos()));
         let shift_only = mods.shift && !mods.cmd;
         if adding && selected(app).is_some() && (shift_only || !again) {
             let _ = app.run_keep_view("select.addObject", json!({"pos": object.pos()}));
@@ -632,7 +632,7 @@ impl ObjectGesture {
         };
         let Some((pp, x, y)) = found else { return };
         self.to_page = pp.page;
-        self.rect = wordcraft_geom::Rect::new(x - self.grab.0, y - self.grab.1, self.start.w, self.start.h);
+        self.rect = turaword_geom::Rect::new(x - self.grab.0, y - self.grab.1, self.start.w, self.start.h);
         match lock {
             Some(true) => self.rect.y = self.start.y,
             Some(false) => self.rect.x = self.start.x,
@@ -708,7 +708,7 @@ impl ObjectGesture {
             let tex = TextureCache::texture(ctx, ("object-drag", object.pos(), pv.scale_bits), || (*pv.image).clone());
             // A turned object's pixels fill its rotated bounds, which move with it.
             let r = preview_bounds(object);
-            let moved = wordcraft_geom::Rect::new(r.x + self.rect.x - self.start.x, r.y + self.rect.y - self.start.y, r.w, r.h);
+            let moved = turaword_geom::Rect::new(r.x + self.rect.x - self.start.x, r.y + self.rect.y - self.start.y, r.w, r.h);
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             let s = screen_rect(pp, moved);
             let corners = [s.left_top(), s.right_top(), s.right_bottom(), s.left_bottom()];
@@ -788,7 +788,7 @@ fn drop_point(app: &WordApp, layout: &DocLayout, body: &PageBody, at: Pos2, g: &
     }
     let c = layout.caret_on(&pos, pp.page)?;
     let color = crate::canvas::caret_color_on(app, layout, c.page, c.x, c.top + c.height / 2.0);
-    Some(Drop { pos, color, page: c.page, caret: wordcraft_geom::Rect::new(c.x, c.top, 0.0, c.height) })
+    Some(Drop { pos, color, page: c.page, caret: turaword_geom::Rect::new(c.x, c.top, 0.0, c.height) })
 }
 
 /// The snapping of an object's move (View › Snap To, as the alignment guides): the page's edges and
@@ -842,21 +842,21 @@ pub(crate) struct SnapGrid {
 const MAX_GRID_LINES: usize = 2000;
 
 /// Axis-aligned bounds of `rect` turned by `spin`, or `None` when any input or bound is non-finite.
-fn finite_spin_bounds(rect: wordcraft_geom::Rect, spin: wordcraft_geom::Spin) -> Option<wordcraft_geom::Rect> {
+fn finite_spin_bounds(rect: turaword_geom::Rect, spin: turaword_geom::Spin) -> Option<turaword_geom::Rect> {
     if !rect.x.is_finite() || !rect.y.is_finite() || !rect.w.is_finite() || !rect.h.is_finite() || !spin.deg.is_finite() {
         return None;
     }
     let (bw, bh) = spin.extent(rect.w, rect.h);
     let x = rect.x + (rect.w - bw) / 2.0;
     let y = rect.y + (rect.h - bh) / 2.0;
-    (x.is_finite() && y.is_finite() && bw.is_finite() && bh.is_finite()).then(|| wordcraft_geom::Rect::new(x, y, bw, bh))
+    (x.is_finite() && y.is_finite() && bw.is_finite() && bh.is_finite()).then(|| turaword_geom::Rect::new(x, y, bw, bh))
 }
 
 /// The snap targets of `pg` in its own page points, each spanning the page's own range:
 /// its edges and centre, its margins, and the floating objects on it that `me` can snap to (all but
 /// itself and, for a text box, the objects in its text: they move with it). The page's own width
 /// leaves out the comment balloons' markup area.
-fn snap_targets(pg: &wordcraft_layout::Page, me: Option<&ObjectHit>, to: SnapTo, grid: Option<SnapGrid>) -> Vec<SnapTarget> {
+fn snap_targets(pg: &turaword_layout::Page, me: Option<&ObjectHit>, to: SnapTo, grid: Option<SnapGrid>) -> Vec<SnapTarget> {
     if !pg.w.is_finite() || !pg.h.is_finite() || !pg.markup.is_finite() {
         return Vec::new();
     }
@@ -923,7 +923,7 @@ fn snap_targets(pg: &wordcraft_layout::Page, me: Option<&ObjectHit>, to: SnapTo,
     let pos = me.map(ObjectHit::pos);
     let own = me.and_then(|m| m.text_box).map(StoryRef::Part);
     for it in pg.items.iter().chain(&pg.header).chain(&pg.footer) {
-        let wordcraft_layout::Placed::Object { rect, spin, story, path, off, wrap, .. } = it else { continue };
+        let turaword_layout::Placed::Object { rect, spin, story, path, off, wrap, .. } = it else { continue };
         let is_me = pos.as_ref().is_some_and(|p| *story == p.story && *path == p.path && *off == p.off);
         if *wrap == Wrap::Inline || is_me || Some(*story) == own {
             continue;
@@ -951,7 +951,7 @@ fn link_click(app: &mut WordApp, layout: &DocLayout, body: &PageBody, at: Pos2) 
     let Some(from) = app.canvas.link_from.take() else { return };
     let target = page_at(body, layout, at).and_then(|(pp, x, y)| {
         let page = pp.page;
-        layout.find_object(page, |o| o.page == page && o.text_box.is_some() && o.rect.contains(wordcraft_geom::Point::new(x, y)))
+        layout.find_object(page, |o| o.page == page && o.text_box.is_some() && o.rect.contains(turaword_geom::Point::new(x, y)))
     });
     let Some(target) = target else {
         app.status(tl!("Not linked: click a text box"));
@@ -972,7 +972,7 @@ pub fn select_at(app: &mut WordApp, layout: &DocLayout, body: &PageBody, at: Pos
     let Some(object) = grab_at(app, layout, body, at) else { return false };
     let pos = object.pos();
     // Already selected (alone or among several picked for Group): keep the selection.
-    if !wordcraft_engine::cmd::objects::picked_objects(&app.session).contains(&pos) {
+    if !turaword_engine::cmd::objects::picked_objects(&app.session).contains(&pos) {
         let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
         // The object is under the pointer, so it is in view: following the new selection would
         // scroll a picture taller than the window, or one partly off its edge, as it is clicked
@@ -1073,7 +1073,7 @@ fn behind_drag_at(app: &WordApp, layout: &DocLayout, body: &PageBody, at: Pos2) 
 /// The pixels-per-page-point for a `w` x `h` preview, lowered so neither side exceeds the GPU's
 /// `max_side` (the texture is painted into the object's rect, so a smaller one is only stretched).
 fn preview_scale(px: f32, w: f32, h: f32, max_side: usize) -> f32 {
-    let room = (max_side.min(wordcraft_render::MAX_SIDE as usize).max(2) - 1) as f32;
+    let room = (max_side.min(turaword_render::MAX_SIDE as usize).max(2) - 1) as f32;
     let px = if px.is_finite() { px } else { 1.0 };
     px.min(room / w.max(h).max(1.0))
 }
@@ -1084,10 +1084,10 @@ const MIN_PREVIEW_SIDE: f32 = 2.0;
 
 /// `o`'s rotated bounds for its drag preview, grown about their centre to at least
 /// [`MIN_PREVIEW_SIDE`] each way.
-fn preview_bounds(o: &ObjectHit) -> wordcraft_geom::Rect {
+fn preview_bounds(o: &ObjectHit) -> turaword_geom::Rect {
     let b = o.bounds();
     let (w, h) = (b.w.max(MIN_PREVIEW_SIDE), b.h.max(MIN_PREVIEW_SIDE));
-    wordcraft_geom::Rect::new(b.x - (w - b.w) / 2.0, b.y - (h - b.h) / 2.0, w, h)
+    turaword_geom::Rect::new(b.x - (w - b.w) / 2.0, b.y - (h - b.h) / 2.0, w, h)
 }
 
 /// `o` drawn alone over its rotated bounds, at `scale` screen points per page point.
@@ -1096,12 +1096,12 @@ fn preview(app: &WordApp, layout: &DocLayout, o: &ObjectHit, scale: f32, body: &
     let page = layout.pages.get(o.page)?;
     let mut opts = crate::canvas::screen_render_options();
     opts.dark = crate::canvas::dark_page(app);
-    let items = wordcraft_layout::display::object_display(&app.session.doc, page, obj, o.rect, o.text_box, &opts.display);
+    let items = turaword_layout::display::object_display(&app.session.doc, page, obj, o.rect, o.text_box, &opts.display);
     let b = preview_bounds(o);
     let max_side = app.ctx.as_ref().map_or(2048, |c| c.input(|i| i.max_texture_side));
     let ppp = body.pass.and_then(|p| p.space.as_ref()).map_or(1.0, |s| s.pixels_per_point);
     let px = preview_scale(scale * ppp, b.w, b.h, max_side);
-    let img = wordcraft_render::render_items(&app.session.doc, &items, wordcraft_geom::Rect::new(b.x, b.y, b.w, b.h), px, &opts);
+    let img = turaword_render::render_items(&app.session.doc, &items, turaword_geom::Rect::new(b.x, b.y, b.w, b.h), px, &opts);
     // A texture over the device limit panics wgpu outside `Session::run`; fall back to no preview.
     if img.width as usize > max_side || img.height as usize > max_side {
         return None;
@@ -1173,7 +1173,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
     // Set again below while the frame's box has a press open.
     app.canvas.frame_held = false;
     let active = active(app, layout);
-    let others: Vec<BezPath> = wordcraft_engine::cmd::objects::picked_objects(&app.session)
+    let others: Vec<BezPath> = turaword_engine::cmd::objects::picked_objects(&app.session)
         .iter()
         .filter(|pos| active.as_ref().is_none_or(|(o, _)| o.pos() != **pos))
         .filter_map(|pos| layout.object(pos, app.session.page_hint))
@@ -1206,7 +1206,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, layout: &DocLayout, body: &Pa
     let ends = connector_ends(app, layout);
     let size_only = size_only(app, &o);
     let (min, picture) = match hit_object(app, &o) {
-        Some(obj) => (wordcraft_engine::cmd::objects::min_size(obj), matches!(obj, InlineObject::Image { .. })),
+        Some(obj) => (turaword_engine::cmd::objects::min_size(obj), matches!(obj, InlineObject::Image { .. })),
         None => return,
     };
     // The framework turns a box about its pivot: the centre of the object's (possibly turned) bounds, not the origin.
@@ -1266,13 +1266,13 @@ fn commit_box(app: &mut WordApp, o: &ObjectHit, pp: &PlacedPage, view: &CanvasVi
     let c = after.quad.map(|q| pp.from_doc(view, q));
     let (w, h) = ((c[1] - c[0]).hypot() as f32, (c[3] - c[0]).hypot() as f32);
     let centre = ((c[0].x + c[2].x) / 2.0, (c[0].y + c[2].y) / 2.0);
-    let deg = wordcraft_geom::normalize_degrees((c[1].y - c[0].y).atan2(c[1].x - c[0].x).to_degrees() as f32);
+    let deg = turaword_geom::normalize_degrees((c[1].y - c[0].y).atan2(c[1].x - c[0].x).to_degrees() as f32);
     let turned = (deg - o.spin.deg + 540.0).rem_euclid(360.0) - 180.0;
     if turned.abs() > 0.05 {
         let _ = app.run("arrange.rotation", json!({"degrees": deg}));
         return;
     }
-    let r = wordcraft_geom::Rect::new((centre.0 - f64::from(w) / 2.0) as f32, (centre.1 - f64::from(h) / 2.0) as f32, w, h);
+    let r = turaword_geom::Rect::new((centre.0 - f64::from(w) / 2.0) as f32, (centre.1 - f64::from(h) / 2.0) as f32, w, h);
     let same = |a: f32, b: f32| (a - b).abs() < 0.01;
     if same(r.x, o.rect.x) && same(r.y, o.rect.y) && same(r.w, o.rect.w) && same(r.h, o.rect.h) {
         return;
@@ -1290,12 +1290,12 @@ fn commit_box(app: &mut WordApp, o: &ObjectHit, pp: &PlacedPage, view: &CanvasVi
 /// The connection sites, on screen, of the shapes near a connector end dragged to `at` (page points),
 /// and whether each is the one the end would glue to. A line's end doesn't glue, so it has none.
 fn glue_sites(app: &WordApp, layout: &DocLayout, pp: &PlacedPage, o: &ObjectHit, at: (f32, f32)) -> Vec<(Pos2, bool)> {
-    let snap = wordcraft_engine::cmd::connectors::SNAP;
+    let snap = turaword_engine::cmd::connectors::SNAP;
     let glues = matches!(selected(app), Some((_, InlineObject::Shape { kind, .. })) if kind.is_connector());
     let mut sites: Vec<((f32, f32), f32)> = Vec::new();
     if glues && let Some(pg) = layout.pages.get(o.page) {
         for it in &pg.items {
-            let wordcraft_layout::Placed::Object { rect, spin, story: StoryRef::Body, path, off, .. } = it else { continue };
+            let turaword_layout::Placed::Object { rect, spin, story: StoryRef::Body, path, off, .. } = it else { continue };
             let pos = Pos { story: StoryRef::Body, path: path.clone(), off: *off };
             let Some(InlineObject::Shape { kind, .. }) = app.session.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)) else { continue };
             if kind.is_connector() || pos == o.pos() {
@@ -1306,8 +1306,8 @@ fn glue_sites(app: &WordApp, layout: &DocLayout, pp: &PlacedPage, o: &ObjectHit,
             if at.0 < rect.x - 4.0 * snap || at.0 > rect.right() + 4.0 * snap || at.1 < rect.y - 4.0 * snap || at.1 > rect.bottom() + 4.0 * snap {
                 continue;
             }
-            for (i, _) in wordcraft_doc::connector::sites(*kind, rect.w, rect.h).iter().enumerate() {
-                let Some(p) = wordcraft_doc::connector::site_point(*kind, r, *spin, i as u32) else { continue };
+            for (i, _) in turaword_doc::connector::sites(*kind, rect.w, rect.h).iter().enumerate() {
+                let Some(p) = turaword_doc::connector::site_point(*kind, r, *spin, i as u32) else { continue };
                 let dist = ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt();
                 sites.push((p, dist));
             }

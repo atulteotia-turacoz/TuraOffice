@@ -73,7 +73,7 @@ fn drag_moves_the_window(h: &mut egui_kittest::Harness<'static, WordApp>, at: eg
 }
 
 fn new_app() -> WordApp {
-    WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default())
+    WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default())
 }
 
 /// How [`autosave_harness`] has the saved file in its window.
@@ -93,20 +93,20 @@ fn autosave_harness(
     reopen: Reopen,
     files: &std::sync::Arc<craft::host::ScriptedFiles>,
 ) -> (egui_kittest::Harness<'static, WordApp>, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("wordcraft-ui-autosave-label-{}-{reopen:?}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaword-ui-autosave-label-{}-{reopen:?}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("draft.docx");
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default())
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default())
         .with_host(std::sync::Arc::new(craft::host::Host::builder(crate::APP).files(files.clone()).build()));
     a.run("text.insert", json!({"text": "Hello"})).unwrap();
     a.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
     assert!(a.autosaves(), "a saved .docx is covered by AutoSave");
     if reopen != Reopen::No {
-        a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default())
+        a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::new()), crate::Services::default())
             .with_host(std::sync::Arc::new(craft::host::Host::builder(crate::APP).files(files.clone()).build()));
         if reopen == Reopen::FromBytes {
-            let data = wordcraft_engine::cmd::insert::base64_encode(&std::fs::read(&path).unwrap());
+            let data = turaword_engine::cmd::insert::base64_encode(&std::fs::read(&path).unwrap());
             a.execute("file.open", json!({"path": path.to_string_lossy(), "data": data})).unwrap();
         } else {
             a.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
@@ -184,7 +184,7 @@ fn undo_list_matches_the_session_and_undoes_up_to_the_clicked_row() {
     h.get_by_role_and_label(Role::ListBoxOption, "Bold").click();
     crate::test_harness::frames(&mut h, 3);
     assert_eq!(h.state().session.undo_history(), ["Typing"], "three steps undone in one go");
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Hello");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "Hello");
     assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 0, "the list closes");
 }
 
@@ -209,13 +209,13 @@ fn undo_list_row_returns_focus_to_the_document() {
     click_at(&mut h, row, egui::PointerButton::Primary);
     assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 0, "picking a row closes the Undo list");
     assert!(h.state().session.undo_history().is_empty(), "the step was undone");
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "", "the undone text is gone");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), "", "the undone text is gone");
     assert!(h.state().canvas.focused(&h.ctx), "the row click returns focus to the document");
 
     h.event(egui::Event::Text("!".into()));
     crate::test_harness::frames(&mut h, 2);
     assert_eq!(
-        h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body),
+        h.state().session.doc.plain_text(turaword_doc::StoryRef::Body),
         "!",
         "typing reaches the document immediately after picking an Undo list row"
     );
@@ -229,7 +229,7 @@ fn undo_list_cancel_closes_without_undoing() {
     a.run("text.insert", json!({"text": "Hello"})).unwrap();
     let before: Vec<String> = a.session.undo_history().into_iter().map(str::to_string).collect();
     assert!(!before.is_empty());
-    let text_before = a.session.doc.plain_text(wordcraft_doc::StoryRef::Body).to_string();
+    let text_before = a.session.doc.plain_text(turaword_doc::StoryRef::Body).to_string();
 
     let mut h = harness(a);
     h.get_by_label("Undo History").click();
@@ -242,7 +242,7 @@ fn undo_list_cancel_closes_without_undoing() {
 
     let after: Vec<String> = h.state().session.undo_history().into_iter().map(str::to_string).collect();
     assert_eq!(after, before, "nothing undone");
-    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), text_before, "document text unchanged");
+    assert_eq!(h.state().session.doc.plain_text(turaword_doc::StoryRef::Body), text_before, "document text unchanged");
     assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 0, "Cancel closes the list");
 }
 
@@ -451,7 +451,7 @@ fn hide_quick_access_toolbar_takes_the_toolbar_out_of_the_title_bar() {
 #[test]
 fn the_font_box_warns_where_the_status_bar_does_and_before_typing() {
     let mut a = new_app();
-    let missing = "Wordcraft Nowhere Face";
+    let missing = "TuraWord Nowhere Face";
     // An empty paragraph in a missing font: no letters show it yet, still worth a warning.
     a.session.run("select.all", &json!({})).unwrap();
     a.session.run("format.font", &json!({"name": missing})).unwrap();
@@ -467,22 +467,22 @@ fn the_font_box_warns_where_the_status_bar_does_and_before_typing() {
     a.session.run("select.all", &json!({})).unwrap();
     a.session.run("format.font", &json!({"name": "JetBrains Mono"})).unwrap();
     a.session.run("caret.docEnd", &json!({})).unwrap();
-    a.session.run("format.font", &json!({"name": "Wordcraft Just Picked"})).unwrap();
-    assert!(a.font_box_warning("Wordcraft Just Picked").is_some(), "picked at the caret");
+    a.session.run("format.font", &json!({"name": "TuraWord Just Picked"})).unwrap();
+    assert!(a.font_box_warning("TuraWord Just Picked").is_some(), "picked at the caret");
     // Over a selection the box shows the selected text's font, which the list decides.
     a.session.run("select.all", &json!({})).unwrap();
-    assert!(a.font_box_warning("Wordcraft Half Typed").is_none());
+    assert!(a.font_box_warning("TuraWord Half Typed").is_none());
 }
 
 #[test]
 fn the_east_asian_font_box_names_the_face_its_text_is_drawn_in() {
     // MS Mincho is roman in many font tables; the run's font is drawn in Cambria then, but CJK
     // text never is: it goes to the run's font or a fallback face.
-    let mincho = "Wordcraft Mincho Gone";
-    let mut doc = wordcraft_doc::Document::new();
+    let mincho = "TuraWord Mincho Gone";
+    let mut doc = turaword_doc::Document::new();
     doc.settings.roman_fonts = vec![mincho.into()];
-    let mut a = WordApp::new(wordcraft_engine::Session::new(doc), crate::Services::default());
-    let want = wordcraft_engine::cmd::font::east_asian_shown_as(&a.session.doc, mincho, "JetBrains Mono");
+    let mut a = WordApp::new(turaword_engine::Session::new(doc), crate::Services::default());
+    let want = turaword_engine::cmd::font::east_asian_shown_as(&a.session.doc, mincho, "JetBrains Mono");
     assert!(want.is_some(), "not installed");
     assert_eq!(a.east_asian_font_box_warning(mincho, "JetBrains Mono"), want, "an empty paragraph warns");
 }
@@ -495,24 +495,24 @@ fn the_font_dialog_warns_for_a_missing_font_over_a_selection() {
     a.session.run("text.insert", &json!({"text": "Hello"})).unwrap();
     a.session.run("select.all", &json!({})).unwrap();
     a.session.run("format.font", &json!({"name": "JetBrains Mono"})).unwrap();
-    assert!(a.east_asian_font_box_warning("Wordcraft Mincho Gone", "JetBrains Mono").is_some(), "the Asian box");
-    assert!(a.font_dialog_warning("Wordcraft Dialog Gone").is_some(), "the Latin box");
+    assert!(a.east_asian_font_box_warning("TuraWord Mincho Gone", "JetBrains Mono").is_some(), "the Asian box");
+    assert!(a.font_dialog_warning("TuraWord Dialog Gone").is_some(), "the Latin box");
     assert!(a.font_dialog_warning("JetBrains Mono").is_none(), "an installed font");
     // The ribbon's box over the selection shows the selected text's font: the list decides.
-    assert!(a.font_box_warning("Wordcraft Dialog Gone").is_none());
+    assert!(a.font_box_warning("TuraWord Dialog Gone").is_none());
 }
 
 #[test]
 fn the_asian_box_names_the_face_cjk_text_gets_even_for_a_font_latin_text_uses() {
     // The status bar lists the font with the face its Latin text is drawn in; Chinese, Japanese
     // and Korean text in it would go to the Latin text font or a fallback face instead.
-    let gone = "Wordcraft Both Ways Gone";
+    let gone = "TuraWord Both Ways Gone";
     let mut a = new_app();
     a.session.run("text.insert", &json!({"text": "Hello"})).unwrap();
     a.session.run("select.all", &json!({})).unwrap();
     a.session.run("format.font", &json!({"name": gone})).unwrap();
     assert!(a.font_box_warning(gone).is_some(), "listed for its Latin text");
-    let want = wordcraft_engine::cmd::font::east_asian_shown_as(&a.session.doc, gone, "JetBrains Mono");
+    let want = turaword_engine::cmd::font::east_asian_shown_as(&a.session.doc, gone, "JetBrains Mono");
     assert!(want.is_some());
     assert_eq!(a.east_asian_font_box_warning(gone, "JetBrains Mono"), want);
 }
@@ -520,7 +520,7 @@ fn the_asian_box_names_the_face_cjk_text_gets_even_for_a_font_latin_text_uses() 
 /// The whole app at `width` × 700 with the interface at `percent`, a selection over a document with
 /// Track Changes on, past the frames the fonts need.
 fn narrow_harness(width: f32, percent: u16) -> egui_kittest::Harness<'static, WordApp> {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Several words here")), crate::Services::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text("Several words here")), crate::Services::default());
     a.run("ui.interfaceSize", json!({"percent": percent})).unwrap();
     a.run("review.trackChanges", json!({"value": true})).unwrap();
     a.run("select.all", json!({})).unwrap();
@@ -645,7 +645,7 @@ fn status_bar_controls_width_cache_is_per_window_and_avoids_discard_loops() {
     // 1. Multi-window rendering (`Kit`): both wide (800 pt root) and narrow (400 pt child) windows
     // render together on the same egui context each frame without overwriting each other's `status_fit`.
     let kit = Kit::new();
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello")), crate::Services::default());
+    let mut a = WordApp::new(turaword_engine::Session::new(turaword_doc::Document::from_text("Hello")), crate::Services::default());
 
     let win1 = a.windows.shown();
     a.new_window();
@@ -1047,7 +1047,7 @@ fn the_title_bar_search_keeps_its_index_until_the_commands_or_the_language_chang
     crate::test_harness::frames(&mut h, 4);
     assert!(std::sync::Arc::ptr_eq(&built, &index(&h)), "idle passes keep the index");
 
-    let same_commands = wordcraft_engine::Registry::new(h.state().session.registry.all().to_vec());
+    let same_commands = turaword_engine::Registry::new(h.state().session.registry.all().to_vec());
     h.state_mut().session.registry = std::sync::Arc::new(same_commands);
     crate::test_harness::frames(&mut h, 1);
     let rebuilt = index(&h);

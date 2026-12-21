@@ -6,10 +6,10 @@ use craft::print::spool::{Pending, Spool, SpoolBackend};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use wordcraft_engine::Session;
-use wordcraft_ui_egui::control::handle;
-use wordcraft_ui_egui::printing::{Feedback, Printer};
-use wordcraft_ui_egui::{Services, WordApp};
+use turaword_engine::Session;
+use turaword_ui_egui::control::handle;
+use turaword_ui_egui::printing::{Feedback, Printer};
+use turaword_ui_egui::{Services, WordApp};
 
 /// What the status bar says, as `ui.inspect` reports it; empty once the message has expired.
 fn status_text(app: &mut WordApp) -> String {
@@ -78,7 +78,7 @@ impl SpoolBackend for Fake {
 
 /// An app whose spool is `fake`, with a blank document.
 fn app_over(fake: &Arc<Fake>) -> WordApp {
-    app_with(Session::new(wordcraft_doc::Document::new()), fake)
+    app_with(Session::new(turaword_doc::Document::new()), fake)
 }
 
 /// An app on `session` whose spool is `fake`.
@@ -269,7 +269,7 @@ fn repeated_fast_jobs_each_surface_an_identical_receipt() {
 fn native_ranges_and_parity_do_not_duplicate_spooler_copies() {
     // A fixed creation date: without one each PDF is stamped with the current time, and the two
     // compared below differ when a clock second ticks over between them (#987).
-    let mut doc = wordcraft_doc::Document::new();
+    let mut doc = turaword_doc::Document::new();
     doc.core.created = "2026-01-01T00:00:00Z".into();
     let fake = Fake::accepting();
     let mut app = app_with(Session::new(doc), &fake);
@@ -412,7 +412,7 @@ fn native_print_requests_the_documents_own_paper() {
 #[test]
 fn native_booklet_uses_landscape_sheets_without_multiplying_copies() {
     let fake = Fake::answering(Ok("test spooler".into()));
-    let mut app = app_with(Session::new(wordcraft_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5")), &fake);
+    let mut app = app_with(Session::new(turaword_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5")), &fake);
     choose_queue(&mut app, json!({"copies":2,"duplex":"shortEdge"}));
     app.run("ui.printSubmit", json!({"pagesPerSheet":"booklet"})).unwrap();
     let sent = fake.sent.lock().unwrap();
@@ -428,7 +428,7 @@ fn native_booklet_uses_landscape_sheets_without_multiplying_copies() {
 #[test]
 fn print_booklet_choice_updates_sheet_preview() {
     use egui_kittest::kittest::{By, Queryable};
-    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5")), Services::default());
+    let mut app = WordApp::new(Session::new(turaword_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5")), Services::default());
     app.ui.language = "en".into();
     app.run("file.print", json!({})).unwrap();
     let mut h = crate::harness::builder().with_size(egui::vec2(1440.0, 1000.0)).with_pixels_per_point(1.0).build_ui_state(
@@ -459,7 +459,7 @@ fn print_range_changes_start_at_the_first_planned_sheet() {
     use egui_kittest::kittest::{By, Queryable};
     for (range, selection, per_sheet, sheets) in [("selection", "3\u{c}4\u{c}5", "1", 3), ("custom", "9", "2", 5), ("custom", "9", "4", 3)] {
         let mut app = WordApp::new(
-            Session::new(wordcraft_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5\u{c}6\u{c}7\u{c}8\u{c}9\u{c}10")),
+            Session::new(turaword_doc::Document::from_text("1\u{c}2\u{c}3\u{c}4\u{c}5\u{c}6\u{c}7\u{c}8\u{c}9\u{c}10")),
             Services::default(),
         );
         app.ui.language = "en".into();
@@ -503,7 +503,7 @@ fn print_range_changes_start_at_the_first_planned_sheet() {
 /// Native N-up accepts comment balloons and custom ranges from preferences or an explicit markup override.
 #[test]
 fn native_imposed_print_accepts_comment_markup_and_explicit_overrides() {
-    use wordcraft_doc::{Comment, Document, InlineObject, Paragraph, PartKind, Pos, para_block};
+    use turaword_doc::{Comment, Document, InlineObject, Paragraph, PartKind, Pos, para_block};
     let mut doc = Document::from_text("First page\u{c}Second page\u{c}Third page");
     let part = doc.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text("Check these totals", Default::default()))]);
     doc.comments.insert(0, Comment { author: "Synthetic reviewer".into(), part, ..Default::default() });

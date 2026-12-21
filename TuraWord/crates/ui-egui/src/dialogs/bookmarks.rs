@@ -11,7 +11,7 @@ use craft::ui::pickers::{IconPicker, IconPickerGroup, IconPickerGroups, IconPick
 use craft::ui::primitives::{Glyph, IconSpec};
 use craft::ui::runtime::env::{Env, Label};
 use serde::{Deserialize, Serialize};
-use wordcraft_render::icon_lib::{self, Category};
+use turaword_render::icon_lib::{self, Category};
 
 use super::host::{Asks, DialogHooks, Settle, WordForm, captioned, open_form, open_with};
 use super::{Value, WordApp};
@@ -20,20 +20,20 @@ use serde_json::json;
 
 /// The innermost bookmark around the caret, which the Bookmark dialog opens on (as Word does);
 /// empty when the caret is in none.
-pub(super) fn bookmark_at_caret(s: &wordcraft_engine::Session) -> String {
+pub(super) fn bookmark_at_caret(s: &turaword_engine::Session) -> String {
     let at = &s.sel.focus;
     s.doc
         .bookmarks()
         .into_iter()
         .rev()
-        .find(|(name, start)| !name.starts_with('_') && start <= at && *at <= wordcraft_engine::cmd::insert::bookmark_span(&s.doc, name, start).1)
+        .find(|(name, start)| !name.starts_with('_') && start <= at && *at <= turaword_engine::cmd::insert::bookmark_span(&s.doc, name, start).1)
         .map(|(name, _)| name)
         .unwrap_or_default()
 }
 
 /// The bookmarks the Bookmark dialog lists: by name or in document order, the hidden ones
 /// (`_Toc…`, `_Ref…`) only when asked for.
-pub(super) fn bookmark_names(doc: &wordcraft_doc::Document, by_location: bool, hidden: bool) -> Vec<String> {
+pub(super) fn bookmark_names(doc: &turaword_doc::Document, by_location: bool, hidden: bool) -> Vec<String> {
     let mut names: Vec<String> = doc.bookmarks().into_iter().map(|(n, _)| n).filter(|n| hidden || !n.starts_with('_')).collect();
     if !by_location {
         names.sort_by_key(|n| n.to_lowercase());
@@ -98,7 +98,7 @@ impl StackDialog for BookmarkDialog {
 
     fn confirm(&mut self, _ctx: &egui::Context) -> Option<Self::Result> {
         let name = self.name.trim();
-        if !wordcraft_engine::cmd::insert::bookmark_name_ok(name) {
+        if !turaword_engine::cmd::insert::bookmark_name_ok(name) {
             return None;
         }
         Some(Some(name.to_string()))
@@ -113,7 +113,7 @@ impl StackDialog for BookmarkDialog {
             .framed(true)
             .cancel_last(true)
             .name_box(Bind::bound(name))
-            .name_check(|n| wordcraft_engine::cmd::insert::bookmark_name_ok(n.trim()))
+            .name_check(|n| turaword_engine::cmd::insert::bookmark_name_ok(n.trim()))
             .under_list(move |ui| {
                 captioned(ui, Label::from(tl!("Sort by:")), |name, ui| {
                     RadioGroup::new(name, Bind::bound(&mut *by_location)).show(ui, |ui, _| {

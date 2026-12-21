@@ -2,7 +2,7 @@
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
 #   $DIST/turaword-<version>-macos-<arch>.dmg           TuraWord.app on a drag-to-Applications DMG
-#   $DIST/wordcraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#   $DIST/turaword-cli-<version>-macos-<arch>.zip      the headless CLI
 #
 # The DMG's name is the one the in-app updater looks for: `<app id>-<version>-<os>-<arch>.dmg`
 # with the app id `turaword` (UPDATE_APP in crates/ui-egui/src/lib.rs). Keep them in step.
@@ -47,13 +47,13 @@ export CRAFT_FONTS_DIR="${CRAFT_FONTS_DIR:-$ROOT/libs/craft-fonts}"
 export CRAFT_I18N_DIR="${CRAFT_I18N_DIR:-$ROOT/libs/craft-i18n}"
 export CRAFT_FONTS_REQUIRED=1
 export CRAFT_I18N_REQUIRED=1
-export WORDCRAFT_BUILD_CHANNEL=stable
+export TURAWORD_BUILD_CHANNEL=stable
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 SHORT_VERSION="${VERSION%%-*}"
 WORK="$CARGO_TARGET_DIR/macos-package"
 APP="$WORK/TuraWord.app"
 DMG="$DIST/turaword-$VERSION-macos-$ARCH.dmg"
-CLI_ZIP="$DIST/wordcraft-cli-$VERSION-macos-$ARCH.zip"
+CLI_ZIP="$DIST/turaword-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
 if [[ "$IDENTITY" = "-" ]]; then
@@ -70,12 +70,12 @@ echo "==> TuraWord $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $N
 if [[ "$SKIP_BUILD" = 0 ]]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p wordcraft -p wordcraft-cli "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p turaword -p turaword-cli "${args[@]}")
 fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK/bin"
-for bin in wordcraft wordcraft-cli; do
+for bin in turaword turaword-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
@@ -128,16 +128,16 @@ notarize() {
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
-cp "$WORK/bin/wordcraft" "$APP/Contents/MacOS/TuraWord"
-# The CLI rides in the bundle too, so `TuraWord.app/Contents/MacOS/wordcraft-cli` is there for
-# agents and scripts, and `wordcraft-cli mcp` opens the app from there (`open -a`). The CLI zip
+cp "$WORK/bin/turaword" "$APP/Contents/MacOS/TuraWord"
+# The CLI rides in the bundle too, so `TuraWord.app/Contents/MacOS/turaword-cli` is there for
+# agents and scripts, and `turaword-cli mcp` opens the app from there (`open -a`). The CLI zip
 # below still ships it on its own.
-cp "$WORK/bin/wordcraft-cli" "$APP/Contents/MacOS/wordcraft-cli"
-cp "$ROOT/assets/app-icon/wordcraft.icns" "$APP/Contents/Resources/TuraWord.icns"
+cp "$WORK/bin/turaword-cli" "$APP/Contents/MacOS/turaword-cli"
+cp "$ROOT/assets/app-icon/turaword.icns" "$APP/Contents/Resources/TuraWord.icns"
 # Licences of the embedded craft-fonts fonts (only when built with CRAFT_FONTS_DIR).
 copy_docs "$APP/Contents/Resources"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
-  -e "s/@BUILD_SHA@/${WORDCRAFT_BUILD_SHA:-unknown}/g" \
+  -e "s/@BUILD_SHA@/${TURAWORD_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
@@ -148,7 +148,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 xattr -cr "$APP"
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 # The nested code is the CLI and the main executable; frameworks/helpers would be signed here too.
-sign --options runtime "$APP/Contents/MacOS/wordcraft-cli"
+sign --options runtime "$APP/Contents/MacOS/turaword-cli"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/TuraWord"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
@@ -237,17 +237,17 @@ fi
 
 # ---- CLI ---------------------------------------------------------------------------------------
 echo "==> building $CLI_ZIP"
-CLI_DIR="$WORK/wordcraft-cli-$VERSION-macos-$ARCH"
+CLI_DIR="$WORK/turaword-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/wordcraft-cli" "$CLI_DIR/"
+cp "$WORK/bin/turaword-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
-sign --options runtime "$CLI_DIR/wordcraft-cli"
-codesign --verify --strict --verbose=2 "$CLI_DIR/wordcraft-cli"
+sign --options runtime "$CLI_DIR/turaword-cli"
+codesign --verify --strict --verbose=2 "$CLI_DIR/turaword-cli"
 rm -f "$CLI_ZIP"
 ditto -c -k --norsrc --noextattr --keepParent "$CLI_DIR" "$CLI_ZIP"
 # A bare Mach-O can't carry a stapled ticket; Gatekeeper looks the notarization up online.
 if [[ "$NOTARIZE" = 1 ]]; then notarize "$CLI_ZIP"; fi
 
-"$WORK/bin/wordcraft-cli" --version
+"$WORK/bin/turaword-cli" --version
 echo "==> done"
 ls -lh "$DMG" "$CLI_ZIP"

@@ -3,7 +3,7 @@ use super::*;
 /// #817: equation pictures were black on white; they are now an ink mask (white, transparent paper).
 #[test]
 fn math_pictures_are_ink_masks() {
-    use wordcraft_doc::math::parse_linear;
+    use turaword_doc::math::parse_linear;
     let img = math_image(&parse_linear("x/y"), false, 12.0, 40.0, 34.0, 1.0).expect("renders");
     assert!(img.pixels.iter().any(|p| p.a() == 0), "paper is transparent");
     assert!(img.pixels.iter().any(|p| p.a() > 0), "ink is kept");
@@ -23,7 +23,7 @@ fn ink_mask_keeps_the_ink_and_drops_the_paper() {
 /// added: the style revision follows the font generation.
 #[test]
 fn the_style_revision_follows_the_font_generation() {
-    let mut app = WordApp::new(wordcraft_engine::Session::new(Document::new()), Default::default());
+    let mut app = WordApp::new(turaword_engine::Session::new(Document::new()), Default::default());
     let before = style_revision(&mut app, Mode::Light);
     assert_eq!(before, style_revision(&mut app, Mode::Light), "the same inputs keep the pictures");
     // Source Sans 3 renamed (same length), so the font is new to the database.
@@ -38,18 +38,18 @@ fn the_style_revision_follows_the_font_generation() {
     }
     // `add_font` adds faces quietly; `add_document_fonts` is the path that bumps the generation, as a document's
     // embedded fonts do.
-    assert!(wordcraft_fonts::FontDb::global().add_document_fonts(vec![(data, "Revprobe Sans".to_string())]) > 0, "the font is added");
+    assert!(turaword_fonts::FontDb::global().add_document_fonts(vec![(data, "Revprobe Sans".to_string())]) > 0, "the font is added");
     assert_ne!(before, style_revision(&mut app, Mode::Light), "a new font draws the previews again");
 }
 
 #[test]
 fn font_sample_shows_small_caps_and_the_script_mark() {
-    let white = wordcraft_doc::Rgb(255, 255, 255);
+    let white = turaword_doc::Rgb(255, 255, 255);
     let plain = CharProps { size: Some(20.0), ..Default::default() };
     let draw = |p: &CharProps, mark, dark| font_sample("AaBbYyZz", p, mark, (200.0, 40.0, 1.0), white, dark).map(|i| i.pixels);
     let small = CharProps { small_caps: Some(true), ..plain.clone() };
     assert_ne!(draw(&plain, None, false), draw(&small, None, false), "small caps change the sample");
-    let sup = Some(wordcraft_doc::props::VertAlign::Superscript);
+    let sup = Some(turaword_doc::props::VertAlign::Superscript);
     assert_ne!(draw(&plain, None, false), draw(&plain, sup, false), "the mark is drawn");
     assert_ne!(draw(&plain, None, false), draw(&plain, None, true), "Switch Modes transforms the preview");
 }

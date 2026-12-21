@@ -7,11 +7,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use turaword_fonts::FontFace;
+use turaword_fonts::color::{BitmapBytes, ColorGlyph, ColorOp, ColorPaint, CompositeMode, Extend, GlyphColor, Stop};
 use vello_cpu::kurbo::{self, Affine, Point, Rect, Shape};
 use vello_cpu::peniko;
 use vello_cpu::{Pixmap, RenderContext};
-use wordcraft_fonts::FontFace;
-use wordcraft_fonts::color::{BitmapBytes, ColorGlyph, ColorOp, ColorPaint, CompositeMode, Extend, GlyphColor, Stop};
 
 /// A colour glyph ready to draw: COLR ops, or a decoded bitmap and where it goes (font units, y
 /// down from the pen position).
@@ -23,7 +23,7 @@ pub(crate) enum Drawable {
 impl Drawable {
     fn bytes(&self) -> usize {
         match self {
-            Drawable::Layers(ops) => wordcraft_fonts::color::ops_bytes(ops),
+            Drawable::Layers(ops) => turaword_fonts::color::ops_bytes(ops),
             Drawable::Bitmap { pixmap, .. } => pixmap.width() as usize * pixmap.height() as usize * 4,
         }
     }
@@ -112,22 +112,22 @@ fn build(face: &FontFace, gid: u32, ppem: u32) -> Option<Drawable> {
 }
 
 /// Decode a bitmap glyph's PNG, which may be at most the `w`×`h` its strike claims (and at most
-/// [`MAX_BITMAP_SIDE`](wordcraft_fonts::color::MAX_BITMAP_SIDE) a side): a hostile font could claim
+/// [`MAX_BITMAP_SIDE`](turaword_fonts::color::MAX_BITMAP_SIDE) a side): a hostile font could claim
 /// a small glyph and hand over a huge image, so the size is read from the header before decoding.
 /// A smaller, non-empty image is drawn stretched to the glyph's box: CBDT-only fonts have no
 /// outline to fall back to.
 fn decode_png(png: &[u8], w: u32, h: u32) -> Option<Pixmap> {
-    let side = wordcraft_fonts::color::MAX_BITMAP_SIDE;
+    let side = turaword_fonts::color::MAX_BITMAP_SIDE;
     if w == 0 || h == 0 || w > side || h > side {
         return None;
     }
     let fits = |(iw, ih): (u32, u32)| iw > 0 && ih > 0 && iw <= w && ih <= h;
-    let p = wordcraft_geom::picture::probe(png).ok()?;
+    let p = turaword_geom::picture::probe(png).ok()?;
     if p.format != image::ImageFormat::Png || !fits((p.width, p.height)) {
         return None;
     }
     let budget = u64::from(w).saturating_mul(u64::from(h)).saturating_mul(8).saturating_add(64 * 1024);
-    let img = wordcraft_geom::picture::decode_for_drawing(png, budget, w.max(h)).ok()?.to_rgba8();
+    let img = turaword_geom::picture::decode_for_drawing(png, budget, w.max(h)).ok()?.to_rgba8();
     let (iw, ih) = img.dimensions();
     if !fits((iw, ih)) {
         return None;
@@ -350,7 +350,7 @@ fn blend_mode(m: CompositeMode) -> peniko::BlendMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_fonts::color::{GlyphColor, Stop};
+    use turaword_fonts::color::{GlyphColor, Stop};
 
     fn render(ops: &[ColorOp]) -> crate::Rendered {
         let mut ctx = RenderContext::new(40, 40);
@@ -431,7 +431,7 @@ mod tests {
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 0, 0, 255]));
-        wordcraft_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(img)).unwrap()
+        turaword_geom::picture::encode_png(&image::DynamicImage::ImageRgba8(img)).unwrap()
     }
 
     /// A bitmap glyph's PNG may not be bigger than its strike claims: a bigger one is refused before
@@ -444,7 +444,7 @@ mod tests {
         assert!(decode_png(&png(8, 8), 4, 4).is_none(), "wider and taller than claimed");
         assert!(decode_png(&png(8, 4), 4, 4).is_none(), "wider than claimed");
         assert!(decode_png(&png(4, 8), 4, 4).is_none(), "taller than claimed");
-        let side = wordcraft_fonts::color::MAX_BITMAP_SIDE;
+        let side = turaword_fonts::color::MAX_BITMAP_SIDE;
         assert!(decode_png(&png(4, 4), side + 1, 4).is_none(), "past the cap");
     }
 
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn bitmap_png_header_probe_keeps_the_glyph_budget() {
         let bytes = png(4, 4);
-        let p = wordcraft_geom::picture::probe(&bytes).unwrap();
+        let p = turaword_geom::picture::probe(&bytes).unwrap();
         assert_eq!((p.width, p.height), (4, 4), "a plain glyph reads");
         assert_eq!(decode_png(&png(1, 1), 1, 1).map(|p| (p.width(), p.height())), Some((1, 1)));
     }

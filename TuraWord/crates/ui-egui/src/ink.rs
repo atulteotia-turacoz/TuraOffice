@@ -26,9 +26,9 @@ use craft::ui::runtime::motion::Animate;
 use craft::ui::style::{ComponentStyle, DataColor, StyleCx, SurfaceKind};
 use egui::{Align2, Color32, Pos2, Response, Ui, Vec2};
 use serde_json::json;
-use wordcraft_doc::freeform::{InkTool, MAX_POINTS};
-use wordcraft_engine::cmd::draw::DrawMode;
-use wordcraft_layout::DocLayout;
+use turaword_doc::freeform::{InkTool, MAX_POINTS};
+use turaword_engine::cmd::draw::DrawMode;
+use turaword_layout::DocLayout;
 
 use crate::WordApp;
 
@@ -147,7 +147,7 @@ impl InkCanvasTool<'_> {
     /// the rest join it.
     fn erase_at(&mut self, page: usize, at: [f32; 2]) {
         let Some(erased) = self.app.canvas.erasing else { return };
-        if wordcraft_engine::cmd::draw::ink_at(&mut self.app.session, page, at[0], at[1]).is_none() {
+        if turaword_engine::cmd::draw::ink_at(&mut self.app.session, page, at[0], at[1]).is_none() {
             return;
         }
         if erased {
@@ -178,7 +178,7 @@ impl CanvasTool for InkCanvasTool<'_> {
             DrawMode::Lasso => {
                 // A press on the selection drags it; anywhere else starts a new loop.
                 let layout = self.app.session.layout();
-                let grab = wordcraft_engine::cmd::draw::lasso_bounds(&self.app.session, &layout).is_some_and(|(bp, r)| {
+                let grab = turaword_engine::cmd::draw::lasso_bounds(&self.app.session, &layout).is_some_and(|(bp, r)| {
                     bp == page
                         && at[0] >= r.x - GRAB_SLOP
                         && at[0] <= r.right() + GRAB_SLOP
@@ -261,15 +261,11 @@ impl CanvasTool for InkCanvasTool<'_> {
 
     fn claims(&self) -> ToolClaims {
         // Delete is the tool's only while a lasso selection exists to delete.
-        if wordcraft_engine::cmd::draw::lasso_selection(&self.app.session).is_some() {
-            ToolClaims::default().deletes()
-        } else {
-            ToolClaims::default()
-        }
+        if turaword_engine::cmd::draw::lasso_selection(&self.app.session).is_some() { ToolClaims::default().deletes() } else { ToolClaims::default() }
     }
 
     fn key(&mut self, key: &ToolKey, _cx: &mut ToolContext<'_>) -> bool {
-        let selected = wordcraft_engine::cmd::draw::lasso_selection(&self.app.session).is_some();
+        let selected = turaword_engine::cmd::draw::lasso_selection(&self.app.session).is_some();
         match key {
             ToolKey::Cancel if selected => {
                 let _ = self.app.run("draw.lasso", json!({"clear": true}));
@@ -313,9 +309,9 @@ impl CanvasTool for InkCanvasTool<'_> {
 
 /// The on-screen colour of ink: on a dark page (View > Switch Modes) it is mapped like every other
 /// document colour, so a stroke looks the same while it is drawn as after it is saved.
-fn screen_ink(dark: bool, c: wordcraft_doc::Rgb, alpha: u8) -> Color32 {
-    let opts = wordcraft_render::RenderOptions { dark, ..Default::default() };
-    let wordcraft_doc::Rgb(r, g, b) = opts.ink(c);
+fn screen_ink(dark: bool, c: turaword_doc::Rgb, alpha: u8) -> Color32 {
+    let opts = turaword_render::RenderOptions { dark, ..Default::default() };
+    let turaword_doc::Rgb(r, g, b) = opts.ink(c);
     Color32::from_rgba_unmultiplied(r, g, b, alpha)
 }
 
@@ -347,7 +343,7 @@ fn show_lasso(app: &WordApp, ui: &mut Ui, layout: &DocLayout, body: &PageBody) {
         let doc: Vec<Point> = pts.iter().map(|p| to_doc(pg, *p)).collect();
         let _ = Marquee::polygon(tl!("Lasso").to_string(), doc).look(MarqueeLook::Drawing).show(ui);
     }
-    let Some((page, r)) = wordcraft_engine::cmd::draw::lasso_bounds(&app.session, layout) else { return };
+    let Some((page, r)) = turaword_engine::cmd::draw::lasso_bounds(&app.session, layout) else { return };
     let Some(pg) = placed(body.pages, page) else { return };
     let (dx, dy) = match &app.canvas.ink_ui.lasso {
         Some(LassoDrag::Move { from, to, .. }) => (to[0] - from[0], to[1] - from[1]),
@@ -373,7 +369,7 @@ fn ensure_replay(app: &mut WordApp) -> bool {
         return true;
     }
     let mut start = 0.0;
-    let strokes: Vec<ReplayStroke> = wordcraft_engine::cmd::draw::strokes_in_drawing_order(&mut app.session)
+    let strokes: Vec<ReplayStroke> = turaword_engine::cmd::draw::strokes_in_drawing_order(&mut app.session)
         .into_iter()
         .map(|(page, k)| {
             let paths = k.paths();
@@ -511,7 +507,7 @@ fn show_replay(app: &mut WordApp, ui: &mut Ui, body: &PageBody) {
                 }
             }
             let _ = craft::ui::display::Text::new(label.clone()).show(ui);
-            if IconButton::new(IconId::new("wordcraft.close")).label(tl!("Close").to_string()).show(ui).clicks > 0 {
+            if IconButton::new(IconId::new("turaword.close")).label(tl!("Close").to_string()).show(ui).clicks > 0 {
                 close = true;
             }
         });
@@ -586,7 +582,7 @@ fn paint_strokes(draw: &Draw<'_>, r: &Replay, pages: &[PlacedPage], t: f32, dark
         let frac = if k.dur > 0.0 { ((t - k.start) / k.dur).clamp(0.0, 1.0) } else { 1.0 };
         let total: f32 = k.paths.iter().map(|p| path_len(p)).sum();
         let [cr, cg, cb, ca] = k.color.to_srgba_unmultiplied();
-        let color = screen_ink(dark, wordcraft_doc::Rgb(cr, cg, cb), ca);
+        let color = screen_ink(dark, turaword_doc::Rgb(cr, cg, cb), ca);
         let mut left = total * frac;
         let width = (k.width * pg.scale as f32).max(1.0);
         for path in &k.paths {
@@ -691,7 +687,7 @@ mod tests {
 
     #[test]
     fn live_ink_follows_the_dark_page() {
-        let black = wordcraft_doc::Rgb(0, 0, 0);
+        let black = turaword_doc::Rgb(0, 0, 0);
         assert_eq!(screen_ink(false, black, 255), Color32::from_rgba_unmultiplied(0, 0, 0, 255));
         // Black pen on a dark page turns light, like the saved stroke.
         let dark = screen_ink(true, black, 128);

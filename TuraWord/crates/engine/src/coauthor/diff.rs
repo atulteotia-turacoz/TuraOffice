@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use wordcraft_doc::Block;
+use turaword_doc::Block;
 
 /// A [`super::ParaOp`] with its block already read.
 #[derive(Clone, Debug)]

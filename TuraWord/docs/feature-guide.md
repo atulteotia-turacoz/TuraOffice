@@ -8,7 +8,7 @@ This guide covers the features added in December 2026. For each one it says wher
 |---|---|---|
 | Screen recording permission (macOS) | System Settings › Privacy & Security › Screen & System Audio Recording: turn on TuraWord, then restart TuraWord | Before the first Screenshot |
 | Add-in store address | Insert › Add-ins › Get Add-ins: type the address of your store, then pick Use This Store | Before installing add-ins from your server |
-| Installed add-ins folder | macOS: ~/Library/Application Support/TuraWord/add-ins/. Windows: %APPDATA%\TuraWord\add-ins\. Linux: ~/.config/wordcraft/add-ins/ | To see or copy add-ins by hand |
+| Installed add-ins folder | macOS: ~/Library/Application Support/TuraWord/add-ins/. Windows: %APPDATA%\TuraWord\add-ins\. Linux: ~/.config/turaword/add-ins/ | To see or copy add-ins by hand |
 | Your user name (used by Block Authors) | File › Options › General › User name | Before blocking paragraphs |
 | Sign in | Title bar › Sign in (signed in: your initials › Account settings…, Sign out), or File › Account. Create account asks for an invite code when the server needs one. Administrators make invite codes and disable accounts in File › Account › Invites and users. The server address is File › Options › General › Account server | To have your account's name on comments and tracked changes. Needs a running account server (docs/account-server.md); new accounts need an invite code from its administrator; everything else works signed out |
 | Interface unit (inches or centimetres) | File › Options › Advanced › Measurement units | Envelope and label sizes use it |
@@ -93,7 +93,7 @@ Co-authoring on a server is in section 11. How to run the server is in docs/coau
 
 ## 9. For scripts and agents
 
-Every feature above is also a command: wordcraft-cli run, the MCP server, and the control channel can use it. Some examples: insert.screenshot, insert.model3d, insert.video, insert.inkEquation, review.translate, review.blockAuthors, share.coauthorConnect, share.coauthorStatus, addins.install, design.pageFill, mailings.labels. To list all commands with their parameters, run wordcraft-cli commands.
+Every feature above is also a command: turaword-cli run, the MCP server, and the control channel can use it. Some examples: insert.screenshot, insert.model3d, insert.video, insert.inkEquation, review.translate, review.blockAuthors, share.coauthorConnect, share.coauthorStatus, addins.install, design.pageFill, mailings.labels. To list all commands with their parameters, run turaword-cli commands.
 
 ## 10. Stacking order of objects
 
@@ -109,7 +109,7 @@ The order is saved in .docx.
 
 ## 11. Co-authoring on a server
 
-Several people can edit one document at the same time through a co-authoring server that you run. TuraWord comes with a small reference server, `wordcraft-coauthor-server`; docs/coauthoring-server.md says how to build it, run it and put it behind nginx with TLS.
+Several people can edit one document at the same time through a co-authoring server that you run. TuraWord comes with a small reference server, `turaword-coauthor-server`; docs/coauthoring-server.md says how to build it, run it and put it behind nginx with TLS.
 
 | Feature | Where | How it works | Not yet |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use crate::common::{CT_GLOSSARY, Doc, NS};
-use wordcraft_validate::{Report, validate_bytes};
+use turaword_validate::{Report, validate_bytes};
 const A: &str =
     r#"<Relationship Id="glossA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/glossaryDocument" Target="glossA.xml"/>"#;
 const B: &str =

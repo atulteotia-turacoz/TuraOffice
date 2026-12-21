@@ -13,7 +13,7 @@ const MIN_LINE_WIDTH: f32 = 1.0;
 /// are broken in, from one to the next.
 struct Breaker<'e> {
     level: Option<&'e Level>,
-    rp: wordcraft_doc::resolve::ResolvedPara,
+    rp: turaword_doc::resolve::ResolvedPara,
     /// The space before the paragraph that the flow laid out above it, which a Top-and-Bottom
     /// object in it is laid out again below (see [`ParaEnv::space_before`]).
     space_before: f32,
@@ -204,9 +204,9 @@ impl<'e> Breaker<'e> {
             default_tab: settings.default_tab,
             hanging_at: if rp.indent_first < 0.0 { Some(rp.indent_left) } else { None },
             tab_origin: if settings.odf.is_some_and(|o| o.tabs_from_indent) { rp.indent_left } else { 0.0 },
-            shrink_spaces: rp.align == Align::Justify && settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT,
+            shrink_spaces: rp.align == Align::Justify && settings.compat_mode >= turaword_doc::COMPAT_MODE_CURRENT,
             tight_indent: settings.do_not_suppress_indentation
-                && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
+                && settings.compat_mode < turaword_doc::COMPAT_MODE_CURRENT
                 && level.is_none()
                 && pl.label.is_none()
                 // A drop cap sits at the indent: starting its lines at a float's edge would put

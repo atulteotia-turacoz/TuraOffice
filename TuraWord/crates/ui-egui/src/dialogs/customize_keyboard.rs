@@ -9,7 +9,7 @@ use craft::menu::shortcuts::{Area, DialogState, Layout, Options, Outcome, Shortc
 use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, StackDialog, dialog_id};
 use egui::{Context, Ui};
 use serde_json::{Value, json};
-use wordcraft_engine::ribbon::{CONTEXTUAL_TABS, TABS};
+use turaword_engine::ribbon::{CONTEXTUAL_TABS, TABS};
 
 use super::host::{DialogHooks, Settle, open_with};
 use crate::WordApp;
@@ -203,13 +203,13 @@ mod tests {
     use egui::accesskit::Role;
     use egui_kittest::kittest::{By, NodeT, Queryable};
     use serde_json::json;
-    use wordcraft_engine::Session;
+    use turaword_engine::Session;
 
     use super::KEY;
     use crate::{Services, WordApp};
 
     fn app() -> WordApp {
-        WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default())
+        WordApp::new(Session::new(turaword_doc::Document::new()), Services::default())
     }
 
     /// The bindings the session's overrides give `id`; `None` when the command has no override.

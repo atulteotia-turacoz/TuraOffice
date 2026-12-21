@@ -38,13 +38,13 @@ struct Editing {
 }
 
 fn editing_id() -> egui::Id {
-    egui::Id::unique("wordcraft.selectionPane.editing")
+    egui::Id::unique("turaword.selectionPane.editing")
 }
 
 pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let objects = app.session.run("arrange.selectionPane", &json!({})).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
-    let picked: Vec<Value> = wordcraft_engine::cmd::objects::picked_objects(&app.session).iter().map(wordcraft_engine::cmd::pos_json).collect();
+    let picked: Vec<Value> = turaword_engine::cmd::objects::picked_objects(&app.session).iter().map(turaword_engine::cmd::pos_json).collect();
     let floating = objects.iter().any(|o| o["inline"] != json!(true));
     let Editing { mut rename, refocus } = ctx.data(|d| d.get_temp::<Editing>(editing_id())).unwrap_or_default();
     if rename.as_ref().is_some_and(|r| r.index >= objects.len().min(SHOWN)) {
@@ -92,7 +92,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
                 }
                 if let Some(r) = rename.as_mut().filter(|r| r.index == i) {
                     let mut field =
-                        TextField::new(tl!("Name"), Bind::bound(&mut r.text)).limit(wordcraft_doc::para::MAX_OBJECT_NAME).select_on_focus().submits();
+                        TextField::new(tl!("Name"), Bind::bound(&mut r.text)).limit(turaword_doc::para::MAX_OBJECT_NAME).select_on_focus().submits();
                     if !r.focused {
                         field = field.request_focus(FocusRequest::Take);
                     }

@@ -68,7 +68,7 @@ pub fn credits() -> Credits {
 /// The About tab's contents: name, blurb, version and build, and the project links (source), one to a line. A Nightly window names its channel, its exact feed version
 /// and commit, and offers a link to report a problem.
 pub fn about_info() -> AboutInfo {
-    about_info_for(crate::os_window::identity(), option_env!("WORDCRAFT_BUILD_SHA"))
+    about_info_for(crate::os_window::identity(), option_env!("TURAWORD_BUILD_SHA"))
 }
 
 /// The About tab's three lines for `identity`: (name, blurb, version line). A Nightly window's
@@ -76,7 +76,7 @@ pub fn about_info() -> AboutInfo {
 fn about_text(identity: crate::os_window::LaunchIdentity, commit: Option<&str>) -> (String, String, String) {
     match identity {
         crate::os_window::LaunchIdentity::NightlyV1 => {
-            let version = option_env!("WORDCRAFT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+            let version = option_env!("TURAWORD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
             let commit = commit.filter(|value| !value.is_empty()).unwrap_or("unavailable");
             (
                 crate::os_window::name_for(identity).to_string(),
@@ -102,9 +102,12 @@ fn about_info_for(identity: crate::os_window::LaunchIdentity, commit: Option<&st
     if identity == crate::os_window::LaunchIdentity::NightlyV1 {
         return AboutInfo::new(name, blurb, version)
             .links([
-                AboutLink::new("Source code: github.com/atulteotia-turacoz/turaword".to_string(), "https://github.com/atulteotia-turacoz/turaword"),
+                AboutLink::new(
+                    "Source code: github.com/atulteotia-turacoz/TuraOffice".to_string(),
+                    "https://github.com/atulteotia-turacoz/TuraOffice",
+                ),
                 // Opens only after a click; nothing is collected or sent automatically.
-                AboutLink::new("Report a problem".to_string(), "https://github.com/atulteotia-turacoz/turaword/issues"),
+                AboutLink::new("Report a problem".to_string(), "https://github.com/atulteotia-turacoz/TuraOffice/issues"),
             ])
             .built_with(
                 "MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors, and the TuraWord contributors.".to_string(),
@@ -112,8 +115,8 @@ fn about_info_for(identity: crate::os_window::LaunchIdentity, commit: Option<&st
     }
     AboutInfo::new(name, blurb, version)
         .links([AboutLink::new(
-            tl!("Source code: github.com/atulteotia-turacoz/turaword").to_string(),
-            "https://github.com/atulteotia-turacoz/turaword",
+            tl!("Source code: github.com/atulteotia-turacoz/TuraOffice").to_string(),
+            "https://github.com/atulteotia-turacoz/TuraOffice",
         )])
         .built_with(
             tl!("MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors, and the TuraWord contributors.").to_string(),
@@ -140,7 +143,7 @@ mod nightly_about_tests {
         let (name, blurb, version) = super::about_text(LaunchIdentity::NightlyV1, Some(COMMIT));
         assert_eq!(name, "TuraWord Nightly");
         assert!(blurb.contains("word processor"));
-        let package = option_env!("WORDCRAFT_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+        let package = option_env!("TURAWORD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
         assert_eq!(version, format!("{package}\nCommit: {COMMIT}"));
     }
 
@@ -155,9 +158,9 @@ mod nightly_about_tests {
     #[test]
     fn only_the_nightly_about_offers_the_report_link_and_the_stable_name_is_unchanged() {
         let nightly = super::about_info_for(LaunchIdentity::NightlyV1, Some(COMMIT));
-        assert!(nightly.links.iter().any(|link| link.url == "https://github.com/atulteotia-turacoz/turaword/issues"));
+        assert!(nightly.links.iter().any(|link| link.url == "https://github.com/atulteotia-turacoz/TuraOffice/issues"));
         let stable = super::about_info_for(LaunchIdentity::Stable, Some(COMMIT));
-        assert!(!stable.links.iter().any(|link| link.url == "https://github.com/atulteotia-turacoz/turaword/issues"));
+        assert!(!stable.links.iter().any(|link| link.url == "https://github.com/atulteotia-turacoz/TuraOffice/issues"));
         let (name, _, _) = super::about_text(LaunchIdentity::Stable, Some(COMMIT));
         assert_eq!(name, "TuraWord");
     }

@@ -36,13 +36,13 @@ fn known() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
 
 /// The language tag a document stores for text in a Language pack's language: the tag TuraWord
 /// already names for it (`nl` → `nl-NL`, `sr-latn` → `sr-Latn-RS`, `bg` → `bg-BG`), else the
-/// locale in BCP 47 case (`de-at` → `de-AT`). [`wordcraft_engine::packs::pack_for_tag`] finds the
+/// locale in BCP 47 case (`de-at` → `de-AT`). [`turaword_engine::packs::pack_for_tag`] finds the
 /// same pack again from it, so text marked in a pack's language is proofed by that pack.
 pub(crate) fn tag_for_pack(locale: &str) -> String {
     let wanted = locale.replace('_', "-");
     let exact = known().find(|(t, _)| t.eq_ignore_ascii_case(&wanted));
     // A variant TuraWord names with its region (`ca-valencia` is `ca-ES-valencia`).
-    let regioned = || known().find(|(t, _)| t.contains('-') && wordcraft_engine::packs::without_region(t).eq_ignore_ascii_case(&wanted));
+    let regioned = || known().find(|(t, _)| t.contains('-') && turaword_engine::packs::without_region(t).eq_ignore_ascii_case(&wanted));
     if let Some((t, _)) = exact.or_else(|| named_starting(&wanted)).or_else(regioned) {
         return (*t).to_string();
     }
@@ -51,7 +51,7 @@ pub(crate) fn tag_for_pack(locale: &str) -> String {
         .enumerate()
         .map(|(i, p)| {
             let alpha = p.chars().all(|c| c.is_ascii_alphabetic());
-            if i > 0 && wordcraft_engine::packs::is_region(p) {
+            if i > 0 && turaword_engine::packs::is_region(p) {
                 p.to_ascii_uppercase()
             } else if i > 0 && alpha && p.len() == 4 {
                 let lower = p.to_ascii_lowercase();
@@ -87,9 +87,9 @@ fn pack_language_name(tag: &str, endonym: &str) -> String {
 
 /// The installed and available Language packs, as (document tag, pack's own name), installed first.
 fn pack_languages(available: bool) -> Vec<(String, String)> {
-    let installed = wordcraft_engine::packs::installed().into_iter().map(|i| (i.locale, i.name));
+    let installed = turaword_engine::packs::installed().into_iter().map(|i| (i.locale, i.name));
     let index: Vec<(String, String)> =
-        if available { wordcraft_engine::packs::available().into_iter().map(|p| (p.locale, p.name)).collect() } else { Vec::new() };
+        if available { turaword_engine::packs::available().into_iter().map(|p| (p.locale, p.name)).collect() } else { Vec::new() };
     installed.chain(index).map(|(locale, name)| (tag_for_pack(&locale), name)).collect()
 }
 
@@ -229,7 +229,7 @@ fn name_parts(tag: Option<&str>) -> NameParts {
     let mut parts = tag.split(['-', '_']);
     let primary = parts.next().unwrap_or("");
     // The region: the first region subtag after the language (and script).
-    let region = parts.find(|p| wordcraft_engine::packs::is_region(p));
+    let region = parts.find(|p| turaword_engine::packs::is_region(p));
     match region {
         // A region the list doesn't have: the language's name without its own region or variant.
         Some(r) => {
@@ -242,22 +242,22 @@ fn name_parts(tag: Option<&str>) -> NameParts {
             }
         }
         // A bare language subtag ("pt", "pl"): the variant TuraWord proofs.
-        None => NameParts::Whole(match wordcraft_engine::proof::ProofLang::from_tag(Some(tag)) {
-            wordcraft_engine::proof::ProofLang::Pl => "Polish".into(),
-            wordcraft_engine::proof::ProofLang::Hr => "Croatian".into(),
-            wordcraft_engine::proof::ProofLang::Pt => "Portuguese (Brazil)".into(),
-            wordcraft_engine::proof::ProofLang::It => "Italian".into(),
-            wordcraft_engine::proof::ProofLang::Tr => "Turkish".into(),
-            wordcraft_engine::proof::ProofLang::Ru => "Russian".into(),
-            wordcraft_engine::proof::ProofLang::Cs => "Czech".into(),
-            wordcraft_engine::proof::ProofLang::Id => "Indonesian".into(),
-            wordcraft_engine::proof::ProofLang::Es => "Spanish (Spain)".into(),
-            wordcraft_engine::proof::ProofLang::De => "German (Germany)".into(),
-            wordcraft_engine::proof::ProofLang::En if tag.eq_ignore_ascii_case("en") => "English (United States)".into(),
+        None => NameParts::Whole(match turaword_engine::proof::ProofLang::from_tag(Some(tag)) {
+            turaword_engine::proof::ProofLang::Pl => "Polish".into(),
+            turaword_engine::proof::ProofLang::Hr => "Croatian".into(),
+            turaword_engine::proof::ProofLang::Pt => "Portuguese (Brazil)".into(),
+            turaword_engine::proof::ProofLang::It => "Italian".into(),
+            turaword_engine::proof::ProofLang::Tr => "Turkish".into(),
+            turaword_engine::proof::ProofLang::Ru => "Russian".into(),
+            turaword_engine::proof::ProofLang::Cs => "Czech".into(),
+            turaword_engine::proof::ProofLang::Id => "Indonesian".into(),
+            turaword_engine::proof::ProofLang::Es => "Spanish (Spain)".into(),
+            turaword_engine::proof::ProofLang::De => "German (Germany)".into(),
+            turaword_engine::proof::ProofLang::En if tag.eq_ignore_ascii_case("en") => "English (United States)".into(),
             // A language (and script) without its region: the named tag it starts (`bg` is
             // Bulgarian, `sr-Latn` Serbian (Latin)).
             _ => named_starting(tag)
-                .or_else(|| known().find(|(t, _)| t.contains('-') && wordcraft_engine::packs::without_region(t).eq_ignore_ascii_case(tag)))
+                .or_else(|| known().find(|(t, _)| t.contains('-') && turaword_engine::packs::without_region(t).eq_ignore_ascii_case(tag)))
                 .map_or_else(|| tag.to_string(), |(_, n)| (*n).to_string()),
         }),
     }
@@ -345,7 +345,7 @@ pub(crate) fn caret_language(app: &WordApp) -> String {
 }
 
 /// The formatting at the caret, resolved through the styles and the document default.
-fn caret_char(app: &WordApp) -> wordcraft_doc::resolve::ResolvedChar {
+fn caret_char(app: &WordApp) -> turaword_doc::resolve::ResolvedChar {
     let s = &app.session;
     let style = s.doc.para_at(&s.sel.focus).and_then(|p| p.props.style.clone());
     s.doc.styles.resolve_char(style.as_deref(), &s.typing_props())
@@ -364,18 +364,18 @@ pub(crate) fn caret_no_proof(app: &WordApp) -> bool {
 
 /// Does TuraWord check spelling and grammar in the caret's language at all (Bulgarian: no)?
 pub(crate) fn caret_language_proofed(app: &WordApp) -> bool {
-    wordcraft_engine::proof::has_dictionary(caret_lang_tag(app).as_deref())
+    turaword_engine::proof::has_dictionary(caret_lang_tag(app).as_deref())
 }
 
 /// The Hunspell dictionary the caret's language needs but doesn't have (`pl_PL`), if any (#1167).
 pub(crate) fn caret_missing_dictionary(app: &WordApp) -> Option<&'static str> {
-    wordcraft_engine::packs::missing_dictionary(caret_lang_tag(app).as_deref())
+    turaword_engine::packs::missing_dictionary(caret_lang_tag(app).as_deref())
 }
 
 /// The dictionary file and reason when the caret's language has a dictionary installed that
 /// couldn't be read, so "no dictionary" would send the user to reinstall it for nothing (#2830).
 pub(crate) fn caret_unreadable_dictionary(app: &WordApp) -> Option<(std::path::PathBuf, String)> {
-    wordcraft_engine::proof::unreadable_dictionary(caret_lang_tag(app).as_deref()).map(|(_, file, reason)| (file, reason))
+    turaword_engine::proof::unreadable_dictionary(caret_lang_tag(app).as_deref()).map(|(_, file, reason)| (file, reason))
 }
 
 /// Review › Language (and the status bar's language): set the selection's proofing language, or
@@ -384,7 +384,7 @@ pub(crate) fn caret_unreadable_dictionary(app: &WordApp) -> Option<(std::path::P
 /// with every language and Set As Default, and Language Preferences… opens Options › Language
 /// (#860: the short list alone left no way to pick French).
 pub(crate) fn language_menu(ui: &mut Ui, app: &mut WordApp) {
-    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
+    let st = turaword_engine::cmd::format::cached_state(&app.session);
     // The selection's own language; else (nothing set on the text) the one it gets from its
     // style or the document default, as the status bar shows.
     let current = match st.get("lang") {
@@ -431,7 +431,7 @@ struct TagParts {
     language: String,
     /// Four letters (`latn`).
     script: Option<String>,
-    /// [`wordcraft_engine::packs::is_region`].
+    /// [`turaword_engine::packs::is_region`].
     region: Option<String>,
     /// Five to eight letters or digits, or four starting with a digit (`valencia`).
     variants: Vec<String>,
@@ -450,7 +450,7 @@ fn tag_parts(tag: &str) -> TagParts {
         }
         if out.script.is_none() && out.region.is_none() && p.len() == 4 && p.bytes().all(|b| b.is_ascii_alphabetic()) {
             out.script = Some(p.to_string());
-        } else if out.region.is_none() && wordcraft_engine::packs::is_region(p) {
+        } else if out.region.is_none() && turaword_engine::packs::is_region(p) {
             out.region = Some(p.to_string());
         } else if (5..=8).contains(&p.len()) || (p.len() == 4 && p.bytes().next().is_some_and(|b| b.is_ascii_digit())) {
             out.variants.push(p.to_string());
@@ -488,7 +488,7 @@ pub(crate) fn same_language(a: &str, b: &str) -> bool {
     let agree = |x: &Option<String>, y: &Option<String>| x.is_none() || y.is_none() || x == y;
     // A language the lists name no region for (`xx`, `kl`) is not its regioned tag (`xx-AA`): they
     // stay separate rows. Rules TuraWord has built in (`ces` for `cs-CZ`) match without one.
-    use wordcraft_engine::proof::ProofLang;
+    use turaword_engine::proof::ProofLang;
     if pa.region.is_none() != pb.region.is_none() && matches!(ProofLang::from_tag(Some(a)), ProofLang::Pack(_) | ProofLang::Other) {
         return false;
     }
@@ -508,8 +508,8 @@ fn variants_agree(a: &[String], b: &[String]) -> bool {
     let named = |v: &String| {
         let in_tag = |t: &str| t.split(['-', '_']).skip(1).any(|p| p.eq_ignore_ascii_case(v));
         known().any(|(t, _)| in_tag(t))
-            || wordcraft_engine::packs::available().iter().any(|p| in_tag(&p.locale))
-            || wordcraft_engine::packs::installed().iter().any(|p| in_tag(&p.locale))
+            || turaword_engine::packs::available().iter().any(|p| in_tag(&p.locale))
+            || turaword_engine::packs::installed().iter().any(|p| in_tag(&p.locale))
     };
     let extra = if a.is_empty() {
         &b
@@ -522,13 +522,13 @@ fn variants_agree(a: &[String], b: &[String]) -> bool {
 }
 
 /// Does TuraWord proof `a` and `b` the same way: the same built-in language, or two Language
-/// pack languages read from the same pack ([`wordcraft_engine::packs::pack_for_tag`]: `nl` and
+/// pack languages read from the same pack ([`turaword_engine::packs::pack_for_tag`]: `nl` and
 /// `nl-NL` are both the `nl` pack's, though their pack locales differ); with neither pack known,
 /// the same language and script whatever the region. Languages TuraWord has no rules or pack for
 /// are the same only when their language subtags are.
 fn same_proofing(a: &str, b: &str) -> bool {
-    use wordcraft_engine::packs;
-    use wordcraft_engine::proof::ProofLang;
+    use turaword_engine::packs;
+    use turaword_engine::proof::ProofLang;
     let (la, lb) = (ProofLang::from_tag(Some(a)), ProofLang::from_tag(Some(b)));
     if la == lb {
         // Languages without rules or a pack are the same only as the same language, script and

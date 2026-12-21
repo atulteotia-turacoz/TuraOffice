@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use wordcraft_doc::collate::{SortKey, heading_letter, sort_key};
-use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
-use wordcraft_doc::section::SectionStart;
-use wordcraft_doc::{Block, Paragraph, Path, Pos, StoryRef};
+use turaword_doc::collate::{SortKey, heading_letter, sort_key};
+use turaword_doc::para::InlineObject;
+use turaword_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
+use turaword_doc::section::SectionStart;
+use turaword_doc::{Block, Paragraph, Path, Pos, StoryRef};
 
 use super::references::{FieldCode, field_arg, leader, page_at, page_formats, page_text};
 use super::sel_result;
@@ -211,7 +211,7 @@ fn range_index_after_text(s: &Session) -> bool {
     s.doc.body.iter().filter_map(|b| b.as_para()).any(|p| {
         p.objects_with_offsets().any(|(off, o)| {
             matches!(o, InlineObject::FieldStart { instr, .. } if FieldCode::parse(instr).name == "INDEX")
-                && !p.text.get(..off).is_some_and(|t| t.chars().all(|c| c.is_whitespace() || c == wordcraft_doc::para::OBJ))
+                && !p.text.get(..off).is_some_and(|t| t.chars().all(|c| c.is_whitespace() || c == turaword_doc::para::OBJ))
         })
     })
 }
@@ -451,7 +451,7 @@ pub fn rebuild_from(s: &mut Session, i: usize, leader: Option<TabLeader>, instr:
 /// Put the `n` entries after the index field's paragraph `i` in a continuous section with `cols`
 /// columns (the field's paragraph ends the section before), or merge that section back when the
 /// index has one column again.
-fn columns(s: &mut Session, i: usize, n: usize, cols: u32, old: Option<wordcraft_doc::section::SectionProps>) -> Result<(), CmdError> {
+fn columns(s: &mut Session, i: usize, n: usize, cols: u32, old: Option<turaword_doc::section::SectionProps>) -> Result<(), CmdError> {
     let last = i + n;
     if cols > 1 && n > 0 {
         // A paragraph after the index keeps the following section from being empty.
@@ -512,7 +512,7 @@ mod tests {
                 .collect()
         };
         let marked = || {
-            let mut s = Session::new(wordcraft_doc::Document::from_text("\nA plain paragraph about kilns."));
+            let mut s = Session::new(turaword_doc::Document::from_text("\nA plain paragraph about kilns."));
             s.run("select.text", &json!({"text": "kilns"})).unwrap();
             let r = s.run("references.markTocEntry", &json!({"text": "Kiln safety", "level": 2})).unwrap();
             assert_eq!(r["level"], 2);
@@ -529,7 +529,7 @@ mod tests {
         s.run("references.toc", &json!({})).unwrap();
         assert!(!toc_lines(&s).iter().any(|(_, t)| t.contains("Kiln safety")), "without entry fields the TC is not listed");
 
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Text"));
+        let mut s = Session::new(turaword_doc::Document::from_text("Text"));
         assert!(s.run("references.markTocEntry", &json!({})).is_err(), "nothing selected and no text");
         assert!(s.run("references.markTocEntry", &json!({"text": "X", "level": 10})).is_err());
         assert!(s.run("references.markTocEntry", &json!({"text": "X", "identifier": "AB"})).is_err());
@@ -539,7 +539,7 @@ mod tests {
     /// can hold) is quoted in the XE field, so it reads back whole.
     #[test]
     fn mark_entry_trims_and_quotes_its_bookmark() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Intro text.\nMore text."));
+        let mut s = Session::new(turaword_doc::Document::from_text("Intro text.\nMore text."));
         s.run("select.text", &json!({"text": "Intro"})).unwrap();
         s.run("insert.bookmark", &json!({"name": "Intro"})).unwrap();
         let odd = "My \"Mark\" \\b";
@@ -570,7 +570,7 @@ mod tests {
     /// before right-aligned page numbers, and two columns in a continuous section.
     #[test]
     fn index_switches_shape_the_index() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot.\nGlaze the kilns.\nKilns again.\nPresses."));
+        let mut s = Session::new(turaword_doc::Document::from_text("Kilns are hot.\nGlaze the kilns.\nKilns again.\nPresses."));
         s.run("select.text", &json!({"text": "Kilns"})).unwrap();
         s.run("references.markEntry", &json!({"subentry": "firing", "bold": true})).unwrap();
         s.run("select.text", &json!({"text": "Presses"})).unwrap();
@@ -628,7 +628,7 @@ mod tests {
                 .count()
         };
         for in_box in [false, true] {
-            let mut s = Session::new(wordcraft_doc::Document::from_text(
+            let mut s = Session::new(turaword_doc::Document::from_text(
                 "Kilns are hot.
 End.",
             ));
@@ -637,7 +637,7 @@ End.",
             s.run("caret.docEnd", &json!({})).unwrap();
             let at = if in_box {
                 s.run("insert.textBox", &json!({"text": "Box"})).unwrap();
-                let id = s.doc.parts.iter().find(|(_, p)| p.kind == wordcraft_doc::PartKind::TextBox).map(|(id, _)| *id).unwrap();
+                let id = s.doc.parts.iter().find(|(_, p)| p.kind == turaword_doc::PartKind::TextBox).map(|(id, _)| *id).unwrap();
                 Pos { story: StoryRef::Part(id), path: Path::top(0), off: 0 }
             } else {
                 s.run("insert.table", &json!({"rows": 1, "cols": 1})).unwrap();
@@ -661,7 +661,7 @@ End.",
     /// can't report success and leave the table's index as it was.
     #[test]
     fn an_index_in_a_table_is_refused_beside_one_in_the_main_text() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot."));
+        let mut s = Session::new(turaword_doc::Document::from_text("Kilns are hot."));
         s.run("select.text", &json!({"text": "Kilns"})).unwrap();
         s.run("references.markEntry", &json!({})).unwrap();
         s.run("caret.docEnd", &json!({})).unwrap();
@@ -680,12 +680,12 @@ End.",
     #[test]
     fn an_index_in_a_header_blocks_insert_only_while_the_header_is_shown() {
         let with_header_index = |first: bool, title_page: bool| {
-            let mut d = wordcraft_doc::Document::from_text("Kilns are hot.");
-            let mut p = wordcraft_doc::Paragraph::new();
+            let mut d = turaword_doc::Document::from_text("Kilns are hot.");
+            let mut p = turaword_doc::Paragraph::new();
             p.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
             p.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
                 .unwrap();
-            let id = d.add_part(wordcraft_doc::PartKind::Header, vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))]);
+            let id = d.add_part(turaword_doc::PartKind::Header, vec![std::sync::Arc::new(turaword_doc::Block::Para(p))]);
             if first {
                 d.last_section.headers.first = Some(id);
             } else {
@@ -717,16 +717,16 @@ End.",
     /// rebuilt, rather than a second index being added at the caret (#8034).
     #[test]
     fn insert_index_gives_a_range_field_index_in_the_main_text_its_settings() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot."));
+        let mut s = Session::new(turaword_doc::Document::from_text("Kilns are hot."));
         s.run("select.text", &json!({"text": "Kilns"})).unwrap();
         s.run("references.markEntry", &json!({})).unwrap();
         s.run("caret.docEnd", &json!({})).unwrap();
         let at = s.doc.body.len();
-        let mut para = wordcraft_doc::para::Paragraph::new();
+        let mut para = turaword_doc::para::Paragraph::new();
         para.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
         para.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
             .unwrap();
-        s.doc.insert_block(StoryRef::Body, &Path::top(at), wordcraft_doc::Block::Para(para)).unwrap();
+        s.doc.insert_block(StoryRef::Body, &Path::top(at), turaword_doc::Block::Para(para)).unwrap();
         s.run("caret.docEnd", &json!({})).unwrap();
         s.run("references.index", &json!({"columns": 2})).unwrap();
         let instrs: Vec<String> = s
@@ -745,7 +745,7 @@ End.",
         assert_eq!(instrs.len(), 1, "one index, not a second beside it: {instrs:?}");
         assert!(FieldCode::parse(&instrs[0]).arg('c').is_some(), "the index took the new columns setting: {instrs:?}");
         let text: String =
-            s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.replace(wordcraft_doc::para::OBJ, "")).collect::<Vec<_>>().join(
+            s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.text.replace(turaword_doc::para::OBJ, "")).collect::<Vec<_>>().join(
                 "
 ",
             );
@@ -755,7 +755,7 @@ End.",
 
     #[test]
     fn a_range_field_index_after_text_is_refused_not_reported_updated() {
-        let mut s = Session::new(wordcraft_doc::Document::from_text("Kilns are hot."));
+        let mut s = Session::new(turaword_doc::Document::from_text("Kilns are hot."));
         s.run("select.text", &json!({"text": "Kilns"})).unwrap();
         s.run("references.markEntry", &json!({})).unwrap();
         let p = s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();

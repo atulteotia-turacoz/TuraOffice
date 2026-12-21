@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_doc::{Zoom, ZoomFit};
-use wordcraft_layout::{NumeralMode, ViewMode};
+use turaword_doc::{Zoom, ZoomFit};
+use turaword_layout::{NumeralMode, ViewMode};
 
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -387,8 +387,8 @@ impl PaperColor {
         }
     }
 
-    pub fn color(self) -> wordcraft_doc::props::Rgb {
-        use wordcraft_doc::props::Rgb;
+    pub fn color(self) -> turaword_doc::props::Rgb {
+        use turaword_doc::props::Rgb;
         match self {
             Self::Document => Rgb::WHITE,
             Self::Green => Rgb(0xCC, 0xE8, 0xCF),

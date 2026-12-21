@@ -663,9 +663,9 @@ impl WordApp {
         let unnamed = self.session.path.is_none() && self.session.file_name.is_none() && self.session.doc.core.title.trim().is_empty();
         let first = || self.session.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.plain_text()).find_map(|t| suggested_stem(&t));
         let stem = unnamed.then(first).flatten().unwrap_or_else(|| self.title_stem());
-        let markdown = !self.browser_saves() && self.session.path.as_deref().is_some_and(wordcraft_engine::cmd::md_source::is_markdown_file);
+        let markdown = !self.browser_saves() && self.session.path.as_deref().is_some_and(turaword_engine::cmd::md_source::is_markdown_file);
         match ext {
-            Some(e) if markdown || wordcraft_engine::io::is_word_package(&e) => format!("{stem}.{e}"),
+            Some(e) if markdown || turaword_engine::io::is_word_package(&e) => format!("{stem}.{e}"),
             _ => format!("{stem}.docx"),
         }
     }
@@ -798,7 +798,7 @@ impl WordApp {
                 }
                 // An OS open request that arrived as bytes, with no path.
                 Intake::Bytes { name, bytes } => {
-                    let data = wordcraft_engine::cmd::insert::base64_encode(bytes.as_ref());
+                    let data = turaword_engine::cmd::insert::base64_encode(bytes.as_ref());
                     if let Err(e) = self.run("file.open", json!({"path": name, "data": data})) {
                         self.report_open_failure(&name, &e);
                     }
@@ -828,12 +828,12 @@ impl WordApp {
     fn open_dropped_file(&mut self, file: &DroppedFile, placed_picture: &mut bool) -> Result<Value, String> {
         let name = file.path.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| file.name.clone());
         let lower = name.to_ascii_lowercase();
-        let data = file.bytes.as_ref().map(|b| wordcraft_engine::cmd::insert::base64_encode(b.as_ref()));
+        let data = file.bytes.as_ref().map(|b| turaword_engine::cmd::insert::base64_encode(b.as_ref()));
         let img = file_dialogs::is_picture_name(&name);
         // Any recipient file ends the pending picker request, so a later .txt drop opens normally.
         let asked = std::mem::take(&mut self.recipient_list_pending);
         let list = lower.ends_with(".csv") || lower.ends_with(".tsv") || (lower.ends_with(".txt") && asked);
-        let sheet = wordcraft_engine::cmd::mailings::is_spreadsheet_name(&lower);
+        let sheet = turaword_engine::cmd::mailings::is_spreadsheet_name(&lower);
         self.recipient_list_pending = asked && !list && !sheet;
         let with_data = |mut p: Value| {
             if let Some(d) = &data {
@@ -843,14 +843,14 @@ impl WordApp {
         };
         let r = if sheet {
             self.load_recipients(with_data(json!({"path": name})))
-        } else if wordcraft_fonts::is_font_file_name(&lower) {
+        } else if turaword_fonts::is_font_file_name(&lower) {
             match &data {
                 Some(d) => self.run("font.add", json!({"name": name, "data": d})),
                 None => self.run("font.add", json!({"path": name})),
             }
         } else if list {
             match &file.bytes {
-                Some(b) => self.load_recipients(json!({"csv": wordcraft_engine::io::decode_text(b)})),
+                Some(b) => self.load_recipients(json!({"csv": turaword_engine::io::decode_text(b)})),
                 None => self.load_recipients(json!({"path": name})),
             }
         } else if img {

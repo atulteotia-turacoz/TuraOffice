@@ -16,7 +16,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use wordcraft_engine::cmd::references::FieldCode;
+use turaword_engine::cmd::references::FieldCode;
 
 use super::sample::{LEADERS, leader_char, sample_card};
 use crate::WordApp;
@@ -45,7 +45,7 @@ pub struct IndexForm {
 /// The first field in the body whose name is `name`.
 pub(super) fn body_field(app: &WordApp, name: &str) -> Option<FieldCode> {
     app.session.doc.body.iter().filter_map(|b| b.as_para()).flat_map(|p| p.objects.iter()).find_map(|o| match o {
-        wordcraft_doc::InlineObject::Field { instr, .. } => {
+        turaword_doc::InlineObject::Field { instr, .. } => {
             Some(FieldCode::parse(instr)).filter(|f| f.name == name && (name != "TOC" || !f.is_table_of_figures()))
         }
         _ => None,

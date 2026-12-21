@@ -1,6 +1,6 @@
 //! Rich Text Format (`.rtf`) import and export via `craft-rtf`.
 
-use wordcraft_doc::Document;
+use turaword_doc::Document;
 
 use crate::{from_shared, to_shared};
 
