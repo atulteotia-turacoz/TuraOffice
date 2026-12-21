@@ -279,13 +279,15 @@ TuraExcel. New accounts get all three apps unless the invite says otherwise
 
 ## 6. Point the apps at the server
 
-An installed app looks for the account server on the same computer (`http://127.0.0.1:8787`)
-until it's told otherwise. Use `https://turaoffice.turacoz.com`.
+Both desktop apps require sign-in: they open on a sign-in screen, work only for an account that
+may use them, and keep working offline for 7 days after the last successful check. Their built-in
+server is `https://turaoffice.turacoz.com`, so with the server at that address nothing needs
+setting. Only point them elsewhere (for example at a test server) with one of these:
 
 | | TuraWord | TuraPPT |
 |---|---|---|
 | For everyone, locked (recommended) | — (no policy file yet) | Policy file `{ "settings": { "accountServer": "https://turaoffice.turacoz.com" } }` at `/Library/Application Support/TuraPPT/policy.json` (macOS), `C:\ProgramData\TuraPPT\policy.json` (Windows), `/etc/turappt/policy.json` (Linux); see `TuraPPT/docs/admin-policy.md` |
-| Per computer (environment variable) | `TURAWORD_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAPPT_ACCOUNT_SERVER` |
+| Per computer (environment variable) | `TURA_ACCOUNT_SERVER` (shared) or `TURAWORD_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAPPT_ACCOUNT_SERVER` |
 | Per person | File › Options › General › Account server | Preferences › Account › Account server |
 
 The apps accept `https://` for any address and `http://` only for this computer. The browser

@@ -170,7 +170,7 @@ pub fn user(server: &str) -> Option<User> {
 }
 
 /// The account server to use for `session`: `TURAWORD_ACCOUNT_SERVER` (or the former
-/// `WORDCRAFT_ACCOUNT_SERVER`), else the setting, else [`turaword_account::DEFAULT_SERVER`].
+/// `WORDCRAFT_ACCOUNT_SERVER`, or the shared `TURA_ACCOUNT_SERVER`), else the setting, else [`turaword_account::DEFAULT_SERVER`].
 pub fn server(session: &Session) -> Result<String, String> {
     turaword_account::resolve_server(&session.prefs.account_server, turaword_account::server_env())
 }

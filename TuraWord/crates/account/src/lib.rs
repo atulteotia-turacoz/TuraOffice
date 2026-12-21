@@ -44,6 +44,8 @@ pub const DEFAULT_SERVER: &str = "https://turaoffice.turacoz.com";
 pub const SERVER_ENV: &str = "TURAWORD_ACCOUNT_SERVER";
 /// [`SERVER_ENV`]'s name before the rename to TuraWord, still read when it is unset.
 pub const LEGACY_SERVER_ENV: &str = "WORDCRAFT_ACCOUNT_SERVER";
+/// The variable every TuraOffice app reads (TuraPPT too), used when neither of TuraWord's own is set.
+pub const SHARED_SERVER_ENV: &str = "TURA_ACCOUNT_SERVER";
 /// How long one request may take before it gives up.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The shortest password the server accepts, in characters.
@@ -397,16 +399,21 @@ pub fn check_server(url: &str) -> Result<String, String> {
     Ok(format!("{scheme}://{}{}", authority.to_ascii_lowercase(), path.trim_end_matches('/')))
 }
 
-/// The server address the environment sets: [`SERVER_ENV`], else [`LEGACY_SERVER_ENV`]. None in
-/// the browser.
+/// The server address the environment sets: [`SERVER_ENV`], else [`LEGACY_SERVER_ENV`], else
+/// [`SHARED_SERVER_ENV`]. None in the browser.
 pub fn server_env() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let read = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        read(SERVER_ENV).or_else(|| read(LEGACY_SERVER_ENV))
+        server_env_from(|k| std::env::var(k).ok())
     }
     #[cfg(target_arch = "wasm32")]
     None
+}
+
+/// [`server_env`] over `lookup` (the environment): the first of TuraWord's own variable, its former
+/// name and the variable shared by every TuraOffice app that is set and not blank.
+pub fn server_env_from(lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
+    [SERVER_ENV, LEGACY_SERVER_ENV, SHARED_SERVER_ENV].into_iter().find_map(|k| lookup(k).filter(|v| !v.trim().is_empty()))
 }
 
 /// The server to use: `TURAWORD_ACCOUNT_SERVER` when set (`env`), else the setting, else
@@ -459,6 +466,19 @@ pub fn check_display_name(name: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    /// `TURA_ACCOUNT_SERVER` is the variable every TuraOffice app reads; TuraWord's own names win.
+    #[test]
+    fn the_shared_variable_sets_the_server_when_turawords_own_are_unset() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        assert_eq!(super::server_env_from(env(&[("TURA_ACCOUNT_SERVER", "https://shared.example")])).as_deref(), Some("https://shared.example"));
+        let all = env(&[("TURA_ACCOUNT_SERVER", "https://shared.example"), ("WORDCRAFT_ACCOUNT_SERVER", "https://old.example")]);
+        assert_eq!(super::server_env_from(all).as_deref(), Some("https://old.example"));
+        let own = env(&[("TURA_ACCOUNT_SERVER", "https://shared.example"), ("TURAWORD_ACCOUNT_SERVER", "https://own.example")]);
+        assert_eq!(super::server_env_from(own).as_deref(), Some("https://own.example"));
+        assert_eq!(super::server_env_from(env(&[("TURAWORD_ACCOUNT_SERVER", "  "), ("TURA_ACCOUNT_SERVER", "https://shared.example")])).as_deref(), Some("https://shared.example"));
+        assert_eq!(super::server_env_from(env(&[])), None);
+    }
+
     use super::*;
 
     #[test]

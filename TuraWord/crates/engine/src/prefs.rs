@@ -79,7 +79,7 @@ pub struct Prefs {
     pub addin_store_url: String,
     /// The account server (File › Options › General › Account server): `https://`, or `http://` to
     /// this computer. Empty: [`turaword_account::DEFAULT_SERVER`]. `TURAWORD_ACCOUNT_SERVER` (or the
-    /// former `WORDCRAFT_ACCOUNT_SERVER`) overrides it.
+    /// former `WORDCRAFT_ACCOUNT_SERVER`, or the shared `TURA_ACCOUNT_SERVER`) overrides it.
     pub account_server: String,
     /// The person typed their own user name in File › Options: signing in leaves the name and
     /// initials alone instead of taking the account's display name.

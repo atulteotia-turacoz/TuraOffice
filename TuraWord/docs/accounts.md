@@ -43,7 +43,8 @@ Sign out asks about unsaved changes first, closes the documents and returns to t
 
 `https://turaoffice.turacoz.com` unless one of these says otherwise, first wins:
 
-1. `TURAWORD_ACCOUNT_SERVER` (or the former `WORDCRAFT_ACCOUNT_SERVER`) in the environment;
+1. `TURAWORD_ACCOUNT_SERVER` (or the former `WORDCRAFT_ACCOUNT_SERVER`, else `TURA_ACCOUNT_SERVER`,
+   the variable every TuraOffice app reads) in the environment;
 2. File › Options › General › Account server (also Change server… on the sign-in screen, and the
    `account.server` command).
 
