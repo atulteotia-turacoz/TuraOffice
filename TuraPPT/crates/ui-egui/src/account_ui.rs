@@ -111,7 +111,7 @@ pub(crate) fn apps_label(apps: &[String]) -> Option<String> {
 impl SlideApp {
     /// Whether the organization policy lets the account be used at all.
     pub(crate) fn accounts_allowed(&self) -> bool {
-        account::available() && self.policy.allows("account.status")
+        account::available() && (self.gate.required || self.policy.allows("account.status"))
     }
 }
 
@@ -220,6 +220,7 @@ pub(crate) fn act(app: &mut SlideApp, action: TitleAction) {
         TitleAction::Open => {
             let _ = app.run("app.backstage", serde_json::json!({"page": "account"}));
         }
+        TitleAction::SignOut if app.gate.required => crate::gate::sign_out(app),
         TitleAction::SignOut => {
             app.account.own = OwnFields::default();
             let _ = app.run("account.signOut", serde_json::json!({}));

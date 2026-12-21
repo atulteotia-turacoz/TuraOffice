@@ -280,10 +280,18 @@ fn signed_in(app: &mut SlideApp, ui: &mut Ui, server: &str, user: &User, busy: b
     }
 
     subheading(ui, "Sign out");
-    muted(ui, "Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.");
+    if app.gate.required {
+        muted(ui, "Signing out closes your presentations (you are asked to save changes first) and returns to the sign-in page.");
+    } else {
+        muted(ui, "Signing out ends this session on the server and forgets it on this computer. Your presentations stay as they are.");
+    }
     if Button::new(tl!("Sign out")).id_salt("account-sign-out").enabled(!busy).show(ui).clicked() {
-        app.account.own = OwnFields::default();
-        let _ = app.run("account.signOut", json!({}));
+        if app.gate.required {
+            crate::gate::sign_out(app);
+        } else {
+            app.account.own = OwnFields::default();
+            let _ = app.run("account.signOut", json!({}));
+        }
     }
 }
 

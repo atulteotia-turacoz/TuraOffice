@@ -33,6 +33,12 @@ impl SlideApp {
             self.set_status(refusal.clone());
             return Err(refusal);
         }
+        // The sign-in gate: the engine refuses its own commands; the window's are refused here.
+        if self.gate_closed() && is_ui_command(id) && !crate::gate::allows(id) {
+            let refusal = turappt_engine::account::gate_refusal(id).unwrap_or_else(|| "Sign in to use TuraPPT.".into());
+            self.set_status(crate::tl!(&refusal).to_string());
+            return Err(refusal);
+        }
         let r = if is_ui_command(id) {
             self.run_ui(id, &params)
         } else if id == "file.close"
@@ -420,6 +426,9 @@ impl SlideApp {
         }
         let id = edit_command_of(&fired.command.id);
         if self.session.active().is_none() && !START_SCREEN.contains(&id) {
+            return;
+        }
+        if self.gate_closed() && !crate::gate::allows(id) {
             return;
         }
         // Keys and menus reach some commands without `run` (paste, save, spelling): the policy holds for them too.

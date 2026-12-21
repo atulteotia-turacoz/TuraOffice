@@ -106,6 +106,9 @@ impl Session {
     }
 
     fn pointer_route(&mut self, ev: PointerEvent, transform_hit: Option<Option<Hit>>) -> Result<Value> {
+        if let Some(why) = crate::account::gate_refusal("pointer") {
+            return Err(crate::EngineError::Disabled("pointer".into(), why));
+        }
         let tol = if ev.tol > 0.0 { ev.tol } else { 4.0 };
         let p = Point::new(ev.x, ev.y);
         self.tool.pressure = ev.pressure.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));

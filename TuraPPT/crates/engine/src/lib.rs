@@ -684,6 +684,12 @@ impl Session {
     /// failed outer command, and committing the resulting undo entry or journal record.
     fn execute_unguarded(&mut self, id: &str, params: &Value) -> Result<Value> {
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.into()))?;
+        // A sign-in the embedder requires comes first (`account::gate_refusal`).
+        if self.depth == 0
+            && let Some(why) = account::gate_refusal(id)
+        {
+            return Err(EngineError::Disabled(id.into(), why));
+        }
         if self.depth == 0 {
             let text_input = matches!(
                 id,

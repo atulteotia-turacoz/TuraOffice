@@ -205,6 +205,7 @@ impl SlideApp {
             menu_bar: None,
             policy: crate::policy::Policy::none(),
             account: Default::default(),
+            gate: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -287,6 +288,10 @@ impl SlideApp {
 
     /// Why the policy refuses command `id`, or `None` when it allows it.
     pub(crate) fn policy_refusal(&self, id: &str) -> Option<String> {
+        // A required sign-in can't be turned off by the policy: signing in, out and the checks stay.
+        if self.gate.required && matches!(id, "account.status" | "account.signIn" | "account.signOut" | "account.check") {
+            return None;
+        }
         (!self.policy.allows(id)).then(|| self.policy_refusal_text())
     }
 
@@ -411,10 +416,15 @@ impl SlideApp {
                 self.fire(ctx, fired);
             }
             let states = Tracked::new(catalog::command_states(self));
+            // A closed sign-in gate lets only the account, Preferences and About through.
+            let open = (self.session.active().is_some(), self.gate_closed());
             let commands = CommandInput::new()
                 .catalog(self.catalog.clone())
                 .states(&states)
-                .gate(CommandGate::new(self.session.active().is_some(), |has_doc, command| {
+                .gate(CommandGate::new(open, |(has_doc, gated), command| {
+                    if *gated {
+                        return crate::gate::allows(command.id.as_str());
+                    }
                     *has_doc
                         || *command == craft::ui::runtime::commands::CommandRef::from(craft::menu::ribbon::BackstageCommands::Back)
                         || catalog::START_SCREEN.contains(&command.id.as_str())
@@ -489,6 +499,16 @@ impl SlideApp {
         let started = craft::platform::clock::monotonic_ms();
         self.media.sync_video_textures(&ctx);
         crate::account_ui::tick(self, &ctx);
+        crate::gate::tick(self);
+        if self.gate_closed() {
+            // Signed out, refused or offline too long: the sign-in page instead of the editor.
+            self.show = None;
+            crate::gate::show(self, ui);
+            self.menu_bar_sync(&ctx);
+            self.perf.frame_ms = craft::platform::clock::monotonic_ms() - started;
+            self.issue_captures(ui);
+            return;
+        }
         self.sync_backstage();
         self.keyboard(&ctx);
         self.sync_backstage();
@@ -543,7 +563,7 @@ impl SlideApp {
         self.issue_captures(ui);
     }
 
-    fn shell_body_end(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn shell_body_end(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.opening_ui(ui);
         // PLAN: assumed doc_window::show(&mut SlideApp, &mut Ui) (shell-w3)
@@ -601,7 +621,17 @@ impl SlideApp {
     /// empties it once; additional layout passes neither poll this queue nor replay its arrivals.
     fn drain_intake(&mut self, ctx: &egui::Context) {
         use craft::platform::open::Intake;
-        let arrivals = self.intake.as_ref().map(|intake| intake.take()).unwrap_or_default();
+        let mut arrivals = self.intake.as_ref().map(|intake| intake.take()).unwrap_or_default();
+        if self.gate_closed() {
+            // Files wait for the sign-in; Quit doesn't.
+            let (quit, held): (Vec<_>, Vec<_>) = arrivals.into_iter().partition(|a| matches!(a, Intake::Quit));
+            self.gate.held_intake.extend(held);
+            arrivals = quit;
+        } else if !self.gate.held_intake.is_empty() {
+            let mut held = std::mem::take(&mut self.gate.held_intake);
+            held.append(&mut arrivals);
+            arrivals = held;
+        }
         for arrival in arrivals {
             match arrival {
                 Intake::Open(paths) => {

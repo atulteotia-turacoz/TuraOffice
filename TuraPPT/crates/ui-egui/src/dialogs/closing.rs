@@ -177,6 +177,11 @@ impl SlideApp {
         });
     }
 
+    /// Whether a close or quit is still asking or saving.
+    pub(crate) fn closing_busy(&self) -> bool {
+        self.dialogs.closing.as_ref().is_some_and(|closing| !closing.guard.is_finished())
+    }
+
     /// Whether clean documents or a completed, uncancelled Quit guard allow the window to close.
     pub(crate) fn quit_allowed(&self) -> bool {
         !self.session.documents().iter().any(|doc| doc.is_dirty())

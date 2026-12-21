@@ -62,6 +62,7 @@ pub mod uifonts;
 
 mod account_ui;
 mod app;
+mod gate;
 mod icon_sheet;
 mod menubar;
 mod services;
@@ -268,6 +269,8 @@ pub struct SlideApp {
     pub(crate) policy: policy::Policy,
     /// The account's window side ([`account_ui`]): requests on a thread, File › Account's drafts.
     pub(crate) account: account_ui::AccountUi,
+    /// The sign-in gate ([`gate`]): off unless the desktop app requires a sign-in.
+    pub(crate) gate: gate::Gate,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.

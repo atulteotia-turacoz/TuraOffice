@@ -107,6 +107,7 @@ impl FakeApi {
             is_admin: role.is_admin(),
             role,
             apps: apps.iter().map(|a| (*a).to_string()).collect(),
+            disabled: false,
         };
         s.users.push(FakeUser { user, password: password.to_string(), disabled: false });
     }
@@ -117,6 +118,23 @@ impl FakeApi {
         if let Some(u) = s.users.iter_mut().find(|u| u.user.email == email) {
             u.user.role = Role::Admin;
             u.user.is_admin = true;
+        }
+    }
+
+    /// Changes the apps the account with `email` may use, as an administrator elsewhere would.
+    pub fn set_apps(&self, email: &str, apps: &[&str]) {
+        let mut s = self.lock();
+        if let Some(u) = s.users.iter_mut().find(|u| u.user.email == email) {
+            u.user.apps = apps.iter().map(|a| (*a).to_string()).collect();
+        }
+    }
+
+    /// Disables (or enables) the account with `email`, as an administrator elsewhere would; like
+    /// the real server, its sessions then answer 401.
+    pub fn set_disabled(&self, email: &str, disabled: bool) {
+        let mut s = self.lock();
+        if let Some(u) = s.users.iter_mut().find(|u| u.user.email == email) {
+            u.disabled = disabled;
         }
     }
 
@@ -184,7 +202,16 @@ impl Api for FakeApi {
         }
         s.next += 1;
         let name = display_name.trim().to_string();
-        let user = User { id: s.next, email, initials: initials(&name), display_name: name, is_admin: false, role: Role::User, apps: all_apps() };
+        let user = User {
+            id: s.next,
+            email,
+            initials: initials(&name),
+            display_name: name,
+            is_admin: false,
+            role: Role::User,
+            apps: all_apps(),
+            disabled: false,
+        };
         s.users.push(FakeUser { user: user.clone(), password: password.to_string(), disabled: false });
         Ok(user)
     }

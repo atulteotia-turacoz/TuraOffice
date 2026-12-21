@@ -75,6 +75,7 @@ pub fn inspect(app: &SlideApp, ctx: &egui::Context) -> Value {
         }),
         "animPreview": app.anim_preview_report().map(|(slide, time, duration)| json!({"slide": slide, "time": time, "duration": duration})),
         "documents": app.session.documents().iter().map(|d| json!({"title": d.title(), "dirty": d.is_dirty(), "path": d.path})).collect::<Vec<_>>(),
+        "access": gate_state(app),
         "status": app.status.as_ref().map(|s| s.0.clone()),
         "perf": {"frameMs": app.perf.frame_ms, "renderMs": app.perf.render_ms},
     })
@@ -84,10 +85,72 @@ fn f(p: &Value, k: &str) -> Option<f32> {
     p.get(k).and_then(Value::as_f64).map(|v| v as f32)
 }
 
+/// The sign-in gate as `ui.inspect` reports it: `required`, `closed`, the engine's `access` and the
+/// offline notice.
+fn gate_state(app: &SlideApp) -> Value {
+    let server = turappt_engine::account::server(&app.session).unwrap_or_default();
+    let status = turappt_engine::account::status(&server);
+    json!({
+        "required": turappt_engine::account::sign_in_required(),
+        "closed": app.gate_closed(),
+        "access": status["access"],
+        "revoked": status["revoked"],
+        "notice": app.offline_notice(),
+    })
+}
+
+/// Whether control method `method` may run while the sign-in gate is closed: looking, the window's
+/// own input (it reaches the sign-in page), account commands through `command`, the Preferences
+/// dialog, and Quit; after access ended in use, also saving.
+fn allowed_while_gated(method: &str, params: &Value) -> bool {
+    match method {
+        "ui.dialog.open" => params.get("id").and_then(Value::as_str) == Some("preferences"),
+        "app.save" => turappt_engine::account::revoked().is_some(),
+        _ => matches!(
+            method,
+            "engine.execute"
+                | "ui.menu.invoke"
+                | "command"
+                | "engine.commands"
+                | "ui.inspect"
+                | "ui.accessTree"
+                | "ui.render"
+                | "ui.resize"
+                | "app.focusWindow"
+                | "ui.notify"
+                | "ui.prefs"
+                | "ui.update.offer"
+                | "app.quit"
+                | "ui.dialog.close"
+                | "ui.dialog.set"
+                | "ui.dialog.confirm"
+                | "ui.dialog.cancel"
+                | "ui.click"
+                | "ui.move"
+                | "ui.drag"
+                | "ui.release"
+                | "ui.key"
+                | "ui.type"
+                | "ui.ime"
+                | "ui.wheel"
+                | "ui.focus"
+                | "ui.capsLock"
+                | "ui.find"
+                | "ui.screenshot"
+                | "ui.window"
+        ),
+    }
+}
+
 /// Dispatch one decoded control request and return an outcome for its caller to reply with.
 pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> Reply {
     let host = WindowHost::of(ctx);
     let method = req.method.as_str();
+    if app.gate_closed() && !allowed_while_gated(method, &req.params) {
+        let server = turappt_engine::account::server(&app.session).unwrap_or_default();
+        let reason = turappt_engine::account::status(&server)["access"]["reason"].as_str().unwrap_or("Sign in to use TuraPPT.").to_string();
+        return err(format!("TuraPPT is waiting for a sign-in: {reason} (use account.signIn)"));
+    }
     if let Some(result) = crate::dialogs::control(app, ctx, method, &req.params) {
         return wrap(result);
     }

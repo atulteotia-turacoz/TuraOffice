@@ -6,6 +6,8 @@
 //! * [`check_server`]: the server address rules;
 //! * [`Api`]: the server's API, over HTTP ([`HttpApi`]) or, for tests, in memory
 //!   (`fake::FakeApi`, feature `test-support`);
+//! * [`access`]: the rule for when the app may be used (signed in, or offline for up to seven
+//!   days after the server last confirmed the sign-in);
 //! * [`Vault`]: where the session token is kept between runs: the operating system's keychain
 //!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token is never written to a file or a log.
 //!
@@ -21,6 +23,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::Zeroizing;
 
+pub mod access;
 #[cfg(feature = "test-support")]
 pub mod fake;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,8 +36,10 @@ pub use http::HttpApi;
 #[cfg(not(target_arch = "wasm32"))]
 pub use keychain::{KeychainVault, SERVICE};
 
-/// The server used when none is set: one on this computer.
-pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8787";
+pub use access::{Access, Blocked, Check, Decision, OFFLINE_GRACE_SECS, Refusal, StoredSession, Verified, decide};
+
+/// The server used when none is set: TuraOffice's account server.
+pub const DEFAULT_SERVER: &str = "https://turaoffice.turacoz.com";
 /// The environment variable, shared by the Tura apps, that overrides the server address.
 pub const SERVER_ENV: &str = "TURA_ACCOUNT_SERVER";
 /// TuraPPT's own environment variable for the server address; it wins over [`SERVER_ENV`].
@@ -114,6 +119,9 @@ pub struct User {
     /// The apps the account may use (`turaword`, `turappt`); empty when the server doesn't say.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// The account is disabled (a server that says so; the account server answers 401 instead).
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 impl User {
@@ -384,27 +392,28 @@ pub fn http_api(server: &str) -> Box<dyn Api> {
     }
 }
 
-/// Where the session token is kept between runs, one per server address.
+/// Where the session is kept between runs, one per server address: the token and when the server
+/// last confirmed it ([`StoredSession`]).
 pub trait Vault: Send + Sync {
-    fn get(&self, server: &str) -> Result<Option<Token>, String>;
-    fn put(&self, server: &str, token: &Token) -> Result<(), String>;
+    fn get(&self, server: &str) -> Result<Option<StoredSession>, String>;
+    fn put(&self, server: &str, session: &StoredSession) -> Result<(), String>;
     /// Already gone is success.
     fn remove(&self, server: &str) -> Result<(), String>;
 }
 
-/// Tokens in memory only: for tests, and for a run that should not stay signed in.
+/// Sessions in memory only: for tests, and for a run that should not stay signed in.
 #[derive(Default)]
 pub struct MemoryVault {
-    tokens: Mutex<HashMap<String, Token>>,
+    sessions: Mutex<HashMap<String, StoredSession>>,
 }
 
 impl MemoryVault {
     pub fn new() -> MemoryVault {
         MemoryVault::default()
     }
-    /// How many tokens are held.
+    /// How many sessions are held.
     pub fn len(&self) -> usize {
-        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -412,15 +421,15 @@ impl MemoryVault {
 }
 
 impl Vault for MemoryVault {
-    fn get(&self, server: &str) -> Result<Option<Token>, String> {
-        Ok(self.tokens.lock().unwrap_or_else(PoisonError::into_inner).get(server).cloned())
+    fn get(&self, server: &str) -> Result<Option<StoredSession>, String> {
+        Ok(self.sessions.lock().unwrap_or_else(PoisonError::into_inner).get(server).cloned())
     }
-    fn put(&self, server: &str, token: &Token) -> Result<(), String> {
-        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).insert(server.to_string(), token.clone());
+    fn put(&self, server: &str, session: &StoredSession) -> Result<(), String> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner).insert(server.to_string(), session.clone());
         Ok(())
     }
     fn remove(&self, server: &str) -> Result<(), String> {
-        self.tokens.lock().unwrap_or_else(PoisonError::into_inner).remove(server);
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner).remove(server);
         Ok(())
     }
 }

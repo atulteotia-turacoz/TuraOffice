@@ -8,13 +8,22 @@
 //! In the window, requests run on a thread ([`set_background`]) so drawing never waits for the
 //! server; the commands return `{"started": true}` and the window follows [`status`]. Elsewhere
 //! (the CLI, MCP, tests) they finish before returning. Each request gives up after
-//! [`turappt_account::TIMEOUT`]. Signed out, or with the server unreachable, nothing else in the
-//! app changes.
+//! [`turappt_account::TIMEOUT`].
+//!
+//! Access ([`turappt_account::access`]): each check of the saved sign-in (at start, every few
+//! hours in the window, `account.check`) decides whether TuraPPT may be used: granted, offline for
+//! up to seven days after the last confirmation, or blocked. The confirmation time is kept with the
+//! token in the vault. Only when an embedder asks for it ([`require_sign_in`], the desktop app) does
+//! a closed gate refuse commands ([`gate_refusal`]); elsewhere (the CLI, MCP, tests, the browser)
+//! nothing else in the app changes.
 
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use turappt_account::{AdminUser, Api, Error, Invite, MemoryVault, NewInvite, Role, SignupMode, Token, User, Vault};
+use turappt_account::{
+    Access, AdminUser, Api, Blocked, Check, Error, Invite, MemoryVault, NewInvite, Refusal, Role, SignupMode, StoredSession, Token, User, Vault,
+    Verified,
+};
 use zeroize::Zeroizing;
 
 use crate::Session;
@@ -23,6 +32,8 @@ use crate::Session;
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 /// Makes the API for a server address.
 pub type ApiFactory = Arc<dyn Fn(&str) -> Box<dyn Api> + Send + Sync>;
+/// The time now, in seconds since 1970 UTC (tests set their own).
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 struct State {
     factory: Option<ApiFactory>,
@@ -40,6 +51,18 @@ struct State {
     error: Option<String>,
     /// Something to know about a request that worked (a sign-out the server didn't hear of).
     notice: Option<String>,
+    /// The embedder requires a sign-in before anything else works ([`require_sign_in`]).
+    require: bool,
+    /// Whether TuraPPT may be used, as last decided; `None` before the first decision.
+    access: Option<Access>,
+    /// The last confirmation of the signed-in session (kept in the vault too).
+    verified: Option<Verified>,
+    /// The gate was open since the last sign-in: a later refusal is a revocation.
+    admitted: bool,
+    /// Why access ended while the app was in use (the window offers Save all and quit).
+    revoked: Option<String>,
+    /// The clock (`None`: the system's).
+    clock: Option<Clock>,
     /// The vault was read for `server` (a saved sign-in is tried once).
     restored: Option<String>,
     /// Bumped whenever the signed-in user changes.
@@ -73,6 +96,12 @@ fn fresh() -> Mutex<State> {
         busy: None,
         error: None,
         notice: None,
+        require: false,
+        access: None,
+        verified: None,
+        admitted: false,
+        revoked: None,
+        clock: None,
         restored: None,
         generation: 1,
         error_kind: None,
@@ -157,7 +186,80 @@ pub fn reset() {
     s.invites = None;
     s.users = None;
     s.fresh_code = None;
+    s.access = None;
+    s.verified = None;
+    s.admitted = false;
+    s.revoked = None;
     s.generation += 1;
+}
+
+/// Requires a signed-in account (or the seven offline days) before any command but `account.*`
+/// works ([`gate_refusal`]). The desktop app turns this on; nothing turns it off there.
+pub fn require_sign_in(on: bool) {
+    state().require = on;
+}
+
+/// Whether a sign-in is required ([`require_sign_in`]).
+pub fn sign_in_required() -> bool {
+    state().require
+}
+
+/// Uses `clock` for the time (tests); `None` is the system clock.
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_clock(clock: Option<Clock>) {
+    state().clock = clock;
+}
+
+/// Seconds since 1970 UTC by the system clock (0 in the browser, where accounts aren't used).
+fn system_now() -> i64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+}
+
+fn now_of(s: &State) -> i64 {
+    s.clock.as_ref().map_or_else(system_now, |c| c())
+}
+
+/// Whether TuraPPT may be used, as last decided (`None`: not decided yet).
+pub fn access() -> Option<Access> {
+    state().access.clone()
+}
+
+/// Whether the gate is open: no sign-in required, or access granted or offline within the seven days.
+pub fn gate_open() -> bool {
+    let s = state();
+    !s.require || s.access.as_ref().is_some_and(Access::is_open)
+}
+
+/// Why access ended while TuraPPT was in use, until the next sign-in.
+pub fn revoked() -> Option<String> {
+    state().revoked.clone()
+}
+
+/// What may still run after access ended while presentations were open: saving them and closing.
+const WHILE_REVOKED: &[&str] =
+    &["file.save", "file.saveAs", "file.adopt", "file.close", "file.recovery.discard", "window.next", "document.inspect", "file.info"];
+
+/// Why command `id` may not run now, or `None` when it may. With a sign-in required and the gate
+/// closed, only `account.*` runs (and, after access ended in use, saving and closing).
+pub fn gate_refusal(id: &str) -> Option<String> {
+    let s = state();
+    if !s.require || s.access.as_ref().is_some_and(Access::is_open) || id.starts_with("account.") {
+        return None;
+    }
+    if s.revoked.is_some() && WHILE_REVOKED.contains(&id) {
+        return None;
+    }
+    Some(match &s.access {
+        Some(Access::Blocked(b)) => b.message(),
+        _ => "Sign in to use TuraPPT.".into(),
+    })
 }
 
 /// Bumped whenever the signed-in user changes, so the window knows to follow.
@@ -205,6 +307,8 @@ pub fn lock_server(address: Option<String>) {
 /// A request, with what it needs. Passwords are wiped from memory when it is dropped.
 pub enum Op {
     Restore,
+    /// Asks the server again whether the signed-in account may still use TuraPPT.
+    Check,
     SignIn {
         email: String,
         password: Zeroizing<String>,
@@ -249,6 +353,7 @@ impl Op {
     fn name(&self) -> &'static str {
         match self {
             Op::Restore => "restore",
+            Op::Check => "check",
             Op::SignIn { .. } => "signIn",
             Op::Register { .. } => "register",
             Op::SignOut => "signOut",
@@ -269,8 +374,15 @@ impl Op {
 
 /// What a request found.
 enum Outcome {
-    SignedIn(Token, User, Option<String>),
-    Restored(Option<(Token, User)>),
+    SignedIn(Token, User, Verified, Option<String>),
+    /// A check of the saved (or the current) session: what was decided, the session it was about
+    /// and who it is (the server's answer, or who was confirmed when offline).
+    Checked {
+        access: Access,
+        session: Option<StoredSession>,
+        user: Option<User>,
+        cleared: bool,
+    },
     SignedOut(Option<String>),
     Updated(User),
     PasswordChanged,
@@ -291,38 +403,70 @@ fn users_after(api: &dyn Api, t: &Token) -> Result<Outcome, Error> {
     Ok(Outcome::Users(api.list_users(t)?, me))
 }
 
-/// Runs `op` against `server` without holding the state's lock.
-fn perform(op: &Op, api: &dyn Api, vault: &dyn Vault, server: &str, token: Option<Token>) -> Result<Outcome, Error> {
-    let keep = |token: &Token| {
-        vault.put(server, token).err().map(|_| "You are signed in for this session only: the keychain couldn't keep the sign-in.".to_string())
+/// Asks the server about `stored` and decides ([`turappt_account::decide`]); keeps the
+/// confirmation in the vault, or forgets a refused session there.
+fn check(api: &dyn Api, vault: &dyn Vault, server: &str, stored: Option<StoredSession>, expected: Option<i64>, now: i64) -> Outcome {
+    let answer = match &stored {
+        Some(st) => Check::of(api.me(&st.token).map(User::settled)),
+        None => Check::Unreachable,
+    };
+    let decision = turappt_account::decide(stored.as_ref(), expected, now, &answer);
+    let mut session = stored;
+    if decision.clear_session {
+        let _ = vault.remove(server);
+        session = None;
+    }
+    if let (Some(record), Some(st)) = (decision.record.clone(), session.as_mut()) {
+        st.verified = Some(record);
+        let _ = vault.put(server, st);
+    }
+    let user = match (&decision.access, answer) {
+        (Access::Granted, Check::Answered(u)) => Some(u),
+        (Access::OfflineGrace { .. }, _) => session.as_ref().and_then(|s| s.verified.as_ref()).map(Verified::offline_user),
+        _ => None,
+    };
+    Outcome::Checked { access: decision.access, session, user, cleared: decision.clear_session }
+}
+
+/// Runs `op` against `server` without holding the state's lock. `current` is the session in
+/// memory and whose it is; `now` the time.
+fn perform(
+    op: &Op,
+    api: &dyn Api,
+    vault: &dyn Vault,
+    server: &str,
+    current: Option<(StoredSession, Option<i64>)>,
+    now: i64,
+) -> Result<Outcome, Error> {
+    let token = current.as_ref().map(|(st, _)| st.token.clone());
+    let keep = |token: &Token, user: &User| {
+        let verified = Verified::of(user, now);
+        let notice = vault
+            .put(server, &StoredSession::new(token.clone(), Some(verified.clone())))
+            .err()
+            .map(|_| "You are signed in for this session only: the keychain couldn't keep the sign-in.".to_string());
+        (verified, notice)
     };
     match op {
-        Op::Restore => {
-            let Some(token) = (match token {
-                Some(t) => Some(t),
-                None => vault.get(server).unwrap_or_default(),
-            }) else {
-                return Ok(Outcome::Restored(None));
+        Op::Restore | Op::Check => {
+            let (stored, expected) = match current {
+                Some((st, id)) => (Some(st), id),
+                None => (vault.get(server).unwrap_or_default(), None),
             };
-            match api.me(&token) {
-                Ok(user) => Ok(Outcome::Restored(Some((token, user.settled())))),
-                Err(Error::NotSignedIn | Error::NoAppAccess) => {
-                    let _ = vault.remove(server);
-                    Ok(Outcome::Restored(None))
-                }
-                Err(e) => Err(e),
-            }
+            Ok(check(api, vault, server, stored, expected, now))
         }
         Op::SignIn { email, password } => {
             let (token, user) = api.login(email, password)?;
-            let notice = keep(&token);
-            Ok(Outcome::SignedIn(token, user.settled(), notice))
+            let user = user.settled();
+            let (verified, notice) = keep(&token, &user);
+            Ok(Outcome::SignedIn(token, user, verified, notice))
         }
         Op::Register { email, password, display_name, invite_code } => {
             api.register(email, password, display_name, invite_code.as_ref().map(|c| c.as_str()))?;
             let (token, user) = api.login(email, password)?;
-            let notice = keep(&token);
-            Ok(Outcome::SignedIn(token, user.settled(), notice))
+            let user = user.settled();
+            let (verified, notice) = keep(&token, &user);
+            Ok(Outcome::SignedIn(token, user, verified, notice))
         }
         Op::SignOut => {
             // Signed out here whatever the server says; it is told when it can be.
@@ -405,24 +549,61 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
     let signed_in_before = s.user.is_some();
     let before = s.user.clone();
     match result {
-        Ok(Outcome::SignedIn(token, user, notice)) => {
+        Ok(Outcome::SignedIn(token, user, verified, notice)) => {
             s.server = Some(server.to_string());
             s.token = Some(token);
             s.user = Some(user);
             s.notice = notice;
             s.restored = Some(server.to_string());
+            s.verified = Some(verified);
+            s.access = Some(Access::Granted);
+            s.admitted = true;
+            s.revoked = None;
         }
-        Ok(Outcome::Restored(found)) => {
-            if let Some((token, user)) = found {
-                s.server = Some(server.to_string());
-                s.token = Some(token);
-                s.user = Some(user);
+        Ok(Outcome::Checked { access, session, user, cleared }) => {
+            let was_open = s.admitted && s.access.as_ref().is_some_and(Access::is_open);
+            if access.is_open() {
+                if let Some(st) = session {
+                    s.server = Some(server.to_string());
+                    s.token = Some(st.token);
+                    s.verified = st.verified;
+                    s.user = user;
+                    s.admitted = true;
+                }
+                s.error = None;
+                s.error_kind = None;
+            } else {
+                // Blocked: nobody is signed in; a session the server didn't refuse is kept to try again.
+                s.user = None;
+                s.token = None;
+                if let Some(st) = session {
+                    s.server = Some(server.to_string());
+                    s.verified = st.verified;
+                    s.token = Some(st.token);
+                } else if cleared {
+                    s.verified = None;
+                }
             }
+            if let Access::Blocked(b) = &access {
+                if *b != Blocked::NoSession {
+                    s.error = Some(b.message());
+                    s.error_kind = Some(b.kind());
+                    log::info!("account: {op}: {}", b.kind());
+                }
+                if was_open && s.revoked.is_none() {
+                    s.revoked = Some(b.message());
+                }
+            }
+            s.access = Some(access);
         }
         Ok(Outcome::SignedOut(notice)) => {
             s.token = None;
             s.user = None;
             s.notice = notice;
+            s.verified = None;
+            s.access = Some(Access::Blocked(Blocked::NoSession));
+            s.admitted = false;
+            s.revoked = None;
         }
         Ok(Outcome::Updated(user)) => s.user = Some(user),
         Ok(Outcome::PasswordChanged) => s.notice = Some("Your password is changed. Your other sessions are signed out.".into()),
@@ -440,11 +621,17 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
             }
         }
         Err(e) => {
-            if e == Error::NotSignedIn && op != "restore" {
+            if e == Error::NotSignedIn && !matches!(op, "restore" | "check") {
                 // The session ended on the server: signed out here too.
                 s.token = None;
                 s.user = None;
+                s.verified = None;
                 let _ = s.vault.remove(server);
+                let ended = Blocked::Refused(Refusal::SessionEnded);
+                if s.admitted && s.access.as_ref().is_some_and(Access::is_open) {
+                    s.revoked = Some(ended.message());
+                }
+                s.access = Some(Access::Blocked(ended));
             }
             s.error_kind = Some(kind_of(&e));
             s.error = Some(e.to_string());
@@ -469,7 +656,7 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
 /// Starts `op` against `server`: on a thread in the window (returns `Ok(true)`, running), else now
 /// (`Ok(false)`, done; its failure is the `Err`). Refused while another request runs.
 pub fn start(op: Op, server: &str) -> Result<bool, String> {
-    let (api, vault, token, background) = {
+    let (api, vault, current, now, background) = {
         let mut s = state();
         if let Some(b) = s.busy {
             return Err(format!("Another account request ({b}) is still running. Wait for it to finish."));
@@ -478,30 +665,34 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
             Some(f) => f(server),
             None => turappt_account::http_api(server),
         };
-        let token = s.token.clone().filter(|_| s.server.as_deref() == Some(server));
+        let expected = s.user.as_ref().map(|u| u.id).or(s.verified.as_ref().map(|v| v.user_id));
+        let current = s.token.clone().filter(|_| s.server.as_deref() == Some(server)).map(|t| (StoredSession::new(t, s.verified.clone()), expected));
         s.busy = Some(op.name());
         // A look for the saved sign-in or the sign-up mode keeps what the last request said.
-        if !matches!(op, Op::Restore | Op::Signup) {
+        if !matches!(op, Op::Restore | Op::Check | Op::Signup) {
             s.error = None;
             s.error_kind = None;
             s.notice = None;
         }
-        (api, s.vault.clone(), token, s.background.clone())
+        let now = now_of(&s);
+        (api, s.vault.clone(), current, now, s.background.clone())
     };
     let server = server.to_string();
     let name = op.name();
     let Some(notify) = background else {
-        let result = perform(&op, api.as_ref(), vault.as_ref(), &server, token);
+        let result = perform(&op, api.as_ref(), vault.as_ref(), &server, current, now);
         let mut s = state();
         apply(&mut s, &server, name, result);
         return match &s.error {
+            // A check that ends blocked has worked: the status says so.
+            Some(_) if matches!(name, "restore" | "check") => Ok(false),
             Some(e) => Err(e.clone()),
             None => Ok(false),
         };
     };
     let place = home();
     let spawned = std::thread::Builder::new().name("account".into()).spawn(move || {
-        let result = perform(&op, api.as_ref(), vault.as_ref(), &server, token);
+        let result = perform(&op, api.as_ref(), vault.as_ref(), &server, current, now);
         apply(&mut lock(place), &server, name, result);
         notify();
     });
@@ -553,6 +744,28 @@ pub fn status(server: &str) -> Value {
         "notice": s.notice,
         "signup": s.signup.as_ref().filter(|(at, _)| at == server).map(|(_, m)| m.name()),
         "available": available(),
+        "signInRequired": s.require,
+        "access": access_json(&s),
+        "revoked": s.revoked,
+    })
+}
+
+/// The gate's state for automation: `{state: granted|offline|blocked|checking, daysLeft, reason,
+/// reasonKind, lastVerified, open}`.
+fn access_json(s: &State) -> Value {
+    let (state, days, reason, kind) = match &s.access {
+        None => ("checking", None, None, None),
+        Some(Access::Granted) => ("granted", None, None, None),
+        Some(Access::OfflineGrace { days_left }) => ("offline", Some(*days_left), None, None),
+        Some(Access::Blocked(b)) => ("blocked", None, Some(b.message()), Some(b.kind())),
+    };
+    json!({
+        "state": state,
+        "daysLeft": days,
+        "reason": reason,
+        "reasonKind": kind,
+        "lastVerified": s.verified.as_ref().map(|v| v.at),
+        "open": !s.require || s.access.as_ref().is_some_and(Access::is_open),
     })
 }
 

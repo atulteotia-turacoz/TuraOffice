@@ -845,7 +845,7 @@
 	Your password is changed. Your other sessions are signed out.	Ihr Passwort wurde geändert. Ihre anderen Sitzungen wurden abgemeldet.
 	You are signed in for this session only: the keychain couldn't keep the sign-in.	Sie sind nur für diese Sitzung angemeldet: Der Schlüsselbund konnte die Anmeldung nicht speichern.
 	Account server	Kontoserver
-	https://, or http:// for this computer only. Empty: the server on this computer.	https://, oder http:// nur für diesen Computer. Leer: der Server auf diesem Computer.
+	https://, or http:// for this computer only. Empty: the TuraOffice account server.	https://, oder http:// nur für diesen Computer. Leer: der TuraOffice-Kontoserver.
 	Delete Row	Zeile löschen
 	Delete Series	Datenreihe löschen
 	Chart Layouts	Diagrammlayouts
@@ -1185,3 +1185,19 @@
 	Dark	Dunkel
 	Dark Gradient	Dunkler Farbverlauf
 	Tinted Background	Getönter Hintergrund
+# TuraPPT: sign-in required (the gate), offline for 7 days.
+@plural	Offline — signed in as {email}. Connect within {n} day to keep using TuraPPT.|Offline — signed in as {email}. Connect within {n} days to keep using TuraPPT.	Offline – angemeldet als {email}. Verbinden Sie sich innerhalb von {n} Tag, um TuraPPT weiter zu verwenden.|Offline – angemeldet als {email}. Verbinden Sie sich innerhalb von {n} Tagen, um TuraPPT weiter zu verwenden.
+	TuraPPT can't be used with this account any more.	TuraPPT kann mit diesem Konto nicht mehr verwendet werden.
+	Your presentations are still open. Save them before TuraPPT closes; editing is turned off.	Ihre Präsentationen sind noch geöffnet. Speichern Sie sie, bevor TuraPPT geschlossen wird; Bearbeiten ist ausgeschaltet.
+	Save all and quit	Alle speichern und beenden
+	Or sign in with an account that may use TuraPPT.	Oder melden Sie sich mit einem Konto an, das TuraPPT verwenden darf.
+	Checking your sign-in…	Ihre Anmeldung wird geprüft…
+	Sign in to use TuraPPT.	Melden Sie sich an, um TuraPPT zu verwenden.
+	Change server…	Server ändern…
+	Create an account	Konto erstellen
+	Quit	Beenden
+	Your session has ended. Sign in again to keep using TuraPPT.	Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um TuraPPT weiter zu verwenden.
+	This account is disabled. Ask an administrator.	Dieses Konto ist deaktiviert. Wenden Sie sich an einen Administrator.
+	Connect to the internet to sign in to TuraPPT.	Stellen Sie eine Internetverbindung her, um sich bei TuraPPT anzumelden.
+	Connect to the internet to sign in to TuraPPT. The last check was more than 7 days ago.	Stellen Sie eine Internetverbindung her, um sich bei TuraPPT anzumelden. Die letzte Prüfung liegt mehr als 7 Tage zurück.
+	Signing out closes your presentations (you are asked to save changes first) and returns to the sign-in page.	Beim Abmelden werden Ihre Präsentationen geschlossen (Sie werden zuerst gefragt, ob Änderungen gespeichert werden sollen), und die Anmeldeseite erscheint wieder.

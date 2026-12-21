@@ -1,7 +1,9 @@
 //! The session token in the operating system's keychain: the macOS Keychain, Windows Credential
-//! Manager or the Secret Service, through `keyring`.
+//! Manager or the Secret Service, through `keyring`. The entry holds the token and when the server
+//! last confirmed it ([`StoredSession::encode`]); an entry from before that holds the bare token and
+//! still reads, as never confirmed.
 
-use crate::{Token, Vault};
+use crate::{StoredSession, Vault};
 
 /// The keychain service every TuraPPT token is filed under; the account is the server address.
 pub const SERVICE: &str = "TuraPPT account";
@@ -26,16 +28,16 @@ impl KeychainVault {
 }
 
 impl Vault for KeychainVault {
-    fn get(&self, server: &str) -> Result<Option<Token>, String> {
+    fn get(&self, server: &str) -> Result<Option<StoredSession>, String> {
         match Self::entry(server)?.get_password() {
-            Ok(t) => Ok(Some(Token::new(t))),
+            Ok(t) => Ok(StoredSession::decode(&zeroize::Zeroizing::new(t))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
 
-    fn put(&self, server: &str, token: &Token) -> Result<(), String> {
-        Self::entry(server)?.set_password(token.expose()).map_err(|e| e.to_string())
+    fn put(&self, server: &str, session: &StoredSession) -> Result<(), String> {
+        Self::entry(server)?.set_password(&session.encode()).map_err(|e| e.to_string())
     }
 
     fn remove(&self, server: &str) -> Result<(), String> {

@@ -488,6 +488,9 @@ fn main() -> eframe::Result {
                 }
             }
             let mut app = SlideApp::new(ctx, platform)?;
+            // TuraPPT works only for a signed-in account that may use it (or offline for seven days
+            // after the server last said so): docs/accounts.md. Not switchable off in this binary.
+            app.require_sign_in();
             app.enable_direct_printing();
             // The organization policy (docs/admin-policy.md): locked settings, turned-off commands, templates.
             if let Some(policy) = turappt_ui_egui::policy::load() {
@@ -507,14 +510,16 @@ fn main() -> eframe::Result {
                 app.enable_update_checks();
             }
 
-            // AutoRecover: reopen what a previous run left unsaved, then keep it current.
+            // AutoRecover: reopen what a previous run left unsaved (once signed in), then keep it current.
             if std::env::var_os("TURAPPT_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();
-                if let Ok(v) = app.session.execute("file.recovery.open", &serde_json::json!({}))
-                    && let Some(n) = v.get("opened").and_then(|o| o.as_array()).map(Vec::len).filter(|n| *n > 0)
-                {
-                    app.set_status(format!("Recovered {n} unsaved presentation{} from the last session", if n == 1 { "" } else { "s" }));
-                }
+                app.after_access(|app| {
+                    if let Ok(v) = app.session.execute("file.recovery.open", &serde_json::json!({}))
+                        && let Some(n) = v.get("opened").and_then(|o| o.as_array()).map(Vec::len).filter(|n| *n > 0)
+                    {
+                        app.set_status(format!("Recovered {n} unsaved presentation{} from the last session", if n == 1 { "" } else { "s" }));
+                    }
+                });
             }
             if let Some(dictionary) = app_dirs::user_dictionary() {
                 turappt_engine::spell::set_user_dictionary_path(dictionary);
@@ -525,16 +530,19 @@ fn main() -> eframe::Result {
                 app.set_status("TuraPPT Nightly closed unexpectedly last time.");
                 creator_notice.store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            if sample && let Err(e) = turappt_engine::sample::open_sample(&mut app.session) {
-                log::error!("sample: {e}");
-            }
-            // A .ppsx opened last starts its slide show (#862).
-            for (f, e) in app.open_from_system(&files) {
-                log::error!("{f}: {e}");
-            }
-            if show {
-                app.start_show(0, false);
-            }
+            // The sample, the files named on the command line and --show wait for the sign-in.
+            app.after_access(move |app| {
+                if sample && let Err(e) = turappt_engine::sample::open_sample(&mut app.session) {
+                    log::error!("sample: {e}");
+                }
+                // A .ppsx opened last starts its slide show (#862).
+                for (f, e) in app.open_from_system(&files) {
+                    log::error!("{f}: {e}");
+                }
+                if show {
+                    app.start_show(0, false);
+                }
+            });
             Ok(Box::new(App { app, panels, _control: listening }))
         }),
     );

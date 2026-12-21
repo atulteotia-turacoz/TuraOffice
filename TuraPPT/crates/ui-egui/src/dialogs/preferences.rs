@@ -341,7 +341,7 @@ impl PreferencesModel for PreferencesDialog {
         let mut server = RowSpec::new("accountServer", tl!("Account server"), RowKind::Text(&d.account_server))
             .keywords("account sign in server TuraPPT TuraWord");
         server.placeholder = Some(turappt_account::DEFAULT_SERVER);
-        server.help = Some(tl!("https://, or http:// for this computer only. Empty: the server on this computer."));
+        server.help = Some(tl!("https://, or http:// for this computer only. Empty: the TuraOffice account server."));
         let account = GroupSpec::new(Some(tl!("Account")), vec![server]);
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing, account];

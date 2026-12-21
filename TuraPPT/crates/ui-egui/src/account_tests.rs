@@ -149,3 +149,156 @@ fn a_policy_that_turns_accounts_off_hides_sign_in() {
     assert!(!title_bar_has(&h, "Sign in"));
     assert!(h.state_mut().run("account.signIn", json!({"email": "a@b.c", "password": "long enough"})).is_err());
 }
+
+/// A window that requires a sign-in, as the desktop app does, with nothing open yet and the sample
+/// deck waiting for access.
+fn gated_window(api: &FakeApi, now: i64) -> (Harness<'static, SlideApp>, Arc<std::sync::atomic::AtomicI64>) {
+    account::isolate_this_thread();
+    let a = api.clone();
+    account::set_api(Some(Arc::new(move |_: &str| Box::new(a.clone()) as Box<dyn turappt_account::Api>)));
+    account::set_vault(Arc::new(turappt_account::MemoryVault::new()));
+    let clock = Arc::new(std::sync::atomic::AtomicI64::new(now));
+    let read = clock.clone();
+    account::set_clock(Some(Arc::new(move || read.load(std::sync::atomic::Ordering::SeqCst))));
+    account::reset();
+    let mut h = crate::test_harness::harness(Session::default(), Services::default());
+    h.state_mut().account.background = true;
+    account::set_background(None);
+    h.state_mut().session.prefs.account_server = turappt_account::DEFAULT_SERVER.into();
+    h.state_mut().require_sign_in();
+    h.state_mut().after_access(|app| turappt_engine::sample::open_sample(&mut app.session).unwrap());
+    h.run_steps(3);
+    (h, clock)
+}
+
+fn shows(h: &Harness<'_, SlideApp>, label: &str) -> bool {
+    h.query_all_by(|node| node.label().is_some_and(|l| l.contains(label))).next().is_some()
+}
+
+fn ribbon_shown(h: &Harness<'_, SlideApp>) -> bool {
+    h.query_all_by(|node| node.label().is_some_and(|l| l == "Ribbon")).next().is_some()
+}
+
+#[test]
+fn a_required_sign_in_shows_the_gate_and_nothing_else_works() {
+    let api = FakeApi::new();
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    assert!(h.state().gate_closed());
+    assert!(shows(&h, "Sign in to use TuraPPT."), "the sign-in page is up");
+    assert!(shows(&h, "Create an account"));
+    assert!(shows(&h, "Account server: https://turaoffice.turacoz.com"));
+    assert!(!ribbon_shown(&h), "no ribbon behind the gate");
+    assert!(h.state().session.documents().is_empty(), "the sample waits for access");
+    assert!(h.state_mut().run("file.new", json!({})).is_err());
+    assert!(h.state_mut().run("view.sorter", json!({})).is_err());
+    assert!(h.state_mut().run("app.palette", json!({})).is_err());
+    h.run_steps(2);
+    assert!(h.state().session.documents().is_empty());
+}
+
+#[test]
+fn signing_in_at_the_gate_opens_what_waited() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(4);
+    assert!(!h.state().gate_closed());
+    assert_eq!(h.state().session.documents().len(), 1, "the sample opened once access was granted");
+    assert!(ribbon_shown(&h), "the editor is usable");
+    assert!(h.state().offline_notice().is_none());
+    h.state_mut().run("slide.new", json!({})).unwrap();
+}
+
+#[test]
+fn a_refused_sign_in_keeps_the_gate_with_the_reason() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada", false);
+    api.add_user_as("w@example.com", "long enough", "Word Only", Role::User, &["turaword"]);
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    assert!(h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "wrong one!"})).is_err());
+    assert!(h.state_mut().run("account.signIn", json!({"email": "w@example.com", "password": "long enough"})).is_err());
+    h.run_steps(3);
+    assert!(h.state().gate_closed());
+    assert!(shows(&h, "can't use TuraPPT"), "the server's reason shows on the gate");
+    assert!(h.state().session.documents().is_empty());
+}
+
+#[test]
+fn offline_within_seven_days_opens_with_a_notice() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    let (mut h, clock) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(3);
+    // The next start, two days later and offline (the memory vault is kept, as the keychain is).
+    clock.fetch_add(2 * 24 * 60 * 60, std::sync::atomic::Ordering::SeqCst);
+    api.set_down(true);
+    account::reset();
+    h.run_steps(4);
+    assert!(!h.state().gate_closed(), "offline within the seven days");
+    let notice = h.state().offline_notice().unwrap().to_string();
+    assert_eq!(notice, "Offline — signed in as ada@example.com. Connect within 5 days to keep using TuraPPT.");
+    assert!(ribbon_shown(&h));
+    // Past the seven days a check shuts the gate.
+    clock.fetch_add(5 * 24 * 60 * 60, std::sync::atomic::Ordering::SeqCst);
+    h.state_mut().run("account.check", json!({})).unwrap();
+    h.run_steps(3);
+    assert!(h.state().gate_closed());
+    assert!(shows(&h, "more than 7 days"));
+}
+
+#[test]
+fn a_refusal_in_a_recheck_offers_save_all_and_quit_and_keeps_the_work() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada", false);
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(3);
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    let slides = h.state().session.active().unwrap().doc.slides.len();
+    assert!(h.state().session.active().unwrap().is_dirty());
+    // An administrator takes TuraPPT away; the next check hears it.
+    api.set_apps("ada@example.com", &["turaword"]);
+    h.state_mut().run("account.check", json!({})).unwrap();
+    h.run_steps(3);
+    assert!(h.state().gate_closed());
+    assert!(shows(&h, "Save all and quit"), "the window offers to save and quit");
+    assert!(shows(&h, "can't use TuraPPT"));
+    assert!(!ribbon_shown(&h), "editing is off");
+    assert!(h.state_mut().run("slide.new", json!({})).is_err());
+    let doc = h.state().session.active().unwrap();
+    assert!(doc.is_dirty(), "nothing was discarded");
+    assert_eq!(doc.doc.slides.len(), slides);
+}
+
+#[test]
+fn signing_out_asks_about_unsaved_changes_then_returns_to_the_gate() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada", false);
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(3);
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    crate::account_ui::act(h.state_mut(), crate::account_ui::TitleAction::SignOut);
+    h.run_steps(3);
+    // The changed presentation is asked about first: still signed in, nothing closed.
+    assert!(h.state().closing_busy());
+    assert!(!h.state().gate_closed());
+    assert_eq!(h.state().session.documents().len(), 1);
+}
+
+#[test]
+fn signing_out_with_nothing_unsaved_returns_to_the_gate() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada", false);
+    let (mut h, _) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(3);
+    assert!(!h.state().session.active().unwrap().is_dirty());
+    crate::account_ui::act(h.state_mut(), crate::account_ui::TitleAction::SignOut);
+    h.run_steps(3);
+    assert!(h.state().gate_closed());
+    assert!(h.state().session.documents().is_empty());
+    assert!(shows(&h, "Sign in to use TuraPPT."));
+}

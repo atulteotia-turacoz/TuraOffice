@@ -15,8 +15,11 @@ use crate::{EngineError, Result, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "account.status", "Account", ["File", "Account"], None,
-            "{} → {signedIn, user: {id, email, displayName, initials, isAdmin, role: user|admin|superadmin, apps: [turaword|turappt]}|null, server, busy: request|null, error: text|null, errorKind: badInvite|noAppAccess|unreachable|other|null, notice: text|null, signup: invite|open|closed|null, available} (who is signed in; the first call tries the sign-in saved in the keychain; never the token)",
+            "{} → {signedIn, user: {id, email, displayName, initials, isAdmin, role: user|admin|superadmin, apps: [turaword|turappt]}|null, server, busy: request|null, error: text|null, errorKind: badInvite|noAppAccess|unreachable|other|null, notice: text|null, signup: invite|open|closed|null, available, signInRequired, access: {state: granted|offline|blocked|checking, daysLeft: 1-7|null, reason: text|null, reasonKind: signedOut|sessionEnded|noAppAccess|disabled|refused|neverVerified|offlineTooLong|null, lastVerified: seconds since 1970|null, open}, revoked: text|null} (who is signed in and whether TuraPPT may be used; the first call tries the sign-in saved in the keychain; never the token)",
             super::always, status),
+        cmd!(query "account.check", "Check Access", ["File", "Account"], None,
+            "{} → the status (asks the server again whether the signed-in account may still use TuraPPT; access.state becomes granted, offline (the server can't be reached, up to 7 days after the last check, with daysLeft) or blocked (with reason); a refusal forgets the saved sign-in; in the app it runs in the background)",
+            available, check),
         cmd!(query "account.signIn", "Sign In", ["File", "Account"], None,
             "{email, password (never returned or journaled)} → the status (signs in to the account server for TuraPPT and keeps the session in the keychain; in the app it runs in the background and returns started: true, so follow it with account.status; an account that may not use TuraPPT fails with errorKind noAppAccess)",
             available, sign_in),
@@ -36,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{oldPassword, newPassword (8 characters or more)} → the status (signed in; signs out the account's other sessions; neither password is returned)",
             available, change_password),
         cmd!(query "account.server", "Account Server", ["File", "Account"], None,
-            "{url? (https://…; or http:// to this computer; an empty text for the default http://127.0.0.1:8787)} → {server, setting, override} (without url it reports; with it it saves the Preferences setting; TURAPPT_ACCOUNT_SERVER or TURA_ACCOUNT_SERVER override the setting)",
+            "{url? (https://…; or http:// to this computer; an empty text for the default https://turaoffice.turacoz.com)} → {server, setting, override} (without url it reports; with it it saves the Preferences setting; TURAPPT_ACCOUNT_SERVER or TURA_ACCOUNT_SERVER override the setting)",
             super::always, set_server),
         cmd!(query "account.invites.create", "Create Invite", ["File", "Account"], None,
             "{uses?: 1 to 1000 (default 1), expiresDays?: 1 to 365 (default: never expires), label? (up to 100 characters; who it is for)} → {code, invite: {id, label, createdBy, createdAt, expiresAt, maxUses, uses, status}} (administrators; the code is in this result only and never shown again; in the app it runs in the background and File › Account shows the code once)",
@@ -131,6 +134,10 @@ fn status(s: &mut Session, _: &Value) -> Result<Value> {
     let server = server(s)?;
     account::restore_once(&server);
     Ok(account::status(&server))
+}
+
+fn check(s: &mut Session, _: &Value) -> Result<Value> {
+    run(s, Op::Check)
 }
 
 fn sign_in(s: &mut Session, v: &Value) -> Result<Value> {
@@ -562,5 +569,136 @@ mod tests {
         rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         account::set_background(None);
         assert_eq!(s.execute("account.status", &json!({})).unwrap()["user"]["displayName"], "Ada");
+    }
+
+    const SERVER: &str = "http://127.0.0.1:8787";
+    const DAY: i64 = 24 * 60 * 60;
+
+    /// A clock the test moves.
+    fn clock(start: i64) -> Arc<std::sync::atomic::AtomicI64> {
+        let now = Arc::new(std::sync::atomic::AtomicI64::new(start));
+        let read = now.clone();
+        account::set_clock(Some(Arc::new(move || read.load(std::sync::atomic::Ordering::SeqCst))));
+        now
+    }
+
+    #[test]
+    fn a_required_sign_in_refuses_everything_but_account_commands_until_granted() {
+        let (api, vault) = setup();
+        api.add_user("ada@example.com", "correct horse", "Ada", false);
+        let now = clock(1_800_000_000);
+        account::require_sign_in(true);
+        let mut s = session();
+        let st = s.execute("account.status", &json!({})).unwrap();
+        assert_eq!(st["signInRequired"], true);
+        assert_eq!(st["access"]["state"], "blocked");
+        assert_eq!(st["access"]["reasonKind"], "signedOut");
+        let e = s.execute("file.new", &json!({})).unwrap_err();
+        assert!(e.to_string().contains("Sign in to use TuraPPT"), "{e}");
+        assert!(s.key("a", crate::Mods::default()).is_err());
+        // A wrong password keeps the gate shut, with the server's reason.
+        assert!(s.execute("account.signIn", &json!({"email": "ada@example.com", "password": "nope nope"})).is_err());
+        assert!(s.execute("file.new", &json!({})).is_err());
+        let st = s.execute("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+        assert_eq!(st["access"]["state"], "granted");
+        assert_eq!(st["access"]["lastVerified"], 1_800_000_000);
+        s.execute("file.new", &json!({})).unwrap();
+        // The confirmation is kept with the token.
+        let kept = turappt_account::Vault::get(vault.as_ref(), SERVER).unwrap().unwrap();
+        assert_eq!(kept.verified.as_ref().map(|v| (v.at, v.email.as_str())), Some((1_800_000_000, "ada@example.com")));
+        // A check later moves the confirmation on.
+        now.fetch_add(DAY, std::sync::atomic::Ordering::SeqCst);
+        let st = s.execute("account.check", &json!({})).unwrap();
+        assert_eq!(st["access"]["lastVerified"], 1_800_000_000 + DAY);
+    }
+
+    #[test]
+    fn offline_the_app_keeps_working_for_seven_days_after_the_last_check() {
+        let (api, _) = setup();
+        api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+        let now = clock(1_800_000_000);
+        account::require_sign_in(true);
+        let mut s = session();
+        s.execute("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+        // A new run, offline, six days later.
+        account::reset();
+        api.set_down(true);
+        now.fetch_add(6 * DAY, std::sync::atomic::Ordering::SeqCst);
+        let st = s.execute("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["state"], "offline", "{st}");
+        assert_eq!(st["access"]["daysLeft"], 1);
+        assert_eq!(st["user"]["email"], "ada@example.com");
+        s.execute("file.new", &json!({})).unwrap();
+        // A day later the seven days are up: a recheck shuts the gate, and the work may be saved.
+        now.fetch_add(DAY, std::sync::atomic::Ordering::SeqCst);
+        let st = s.execute("account.check", &json!({})).unwrap();
+        assert_eq!(st["access"]["reasonKind"], "offlineTooLong");
+        assert!(st["access"]["reason"].as_str().unwrap().contains("more than 7 days"));
+        assert!(st["revoked"].is_string());
+        assert!(account::gate_refusal("slide.new").is_some());
+        assert!(account::gate_refusal("file.save").is_none());
+        // Back online, the server says yes again.
+        api.set_down(false);
+        let st = s.execute("account.check", &json!({})).unwrap();
+        assert_eq!(st["access"]["state"], "granted", "{st}");
+    }
+
+    #[test]
+    fn a_refusal_in_a_recheck_shuts_the_gate_and_forgets_the_sign_in() {
+        for revoke in ["apps", "disabled"] {
+            let (api, vault) = setup();
+            api.add_user("ada@example.com", "correct horse", "Ada", false);
+            clock(1_800_000_000);
+            account::require_sign_in(true);
+            let mut s = session();
+            s.execute("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+            s.execute("file.new", &json!({})).unwrap();
+            if revoke == "apps" {
+                api.set_apps("ada@example.com", &["turaword"]);
+            } else {
+                api.set_disabled("ada@example.com", true);
+            }
+            let st = s.execute("account.check", &json!({})).unwrap();
+            assert_eq!(st["access"]["state"], "blocked", "{revoke}");
+            assert_eq!(st["access"]["reasonKind"], if revoke == "apps" { "noAppAccess" } else { "sessionEnded" });
+            assert_eq!(st["signedIn"], false);
+            assert!(st["revoked"].is_string(), "{revoke}");
+            assert!(vault.is_empty(), "{revoke}");
+            assert!(s.execute("slide.new", &json!({})).is_err());
+            // The presentation is still there, to be saved.
+            assert_eq!(s.documents().len(), 1);
+        }
+    }
+
+    #[test]
+    fn an_old_keychain_entry_without_a_check_needs_the_server() {
+        let (api, vault) = setup();
+        api.add_user("ada@example.com", "correct horse", "Ada", false);
+        clock(1_800_000_000);
+        account::require_sign_in(true);
+        let (token, _) = api.login("ada@example.com", "correct horse").unwrap();
+        // The bare token, as entries were kept before.
+        let old = turappt_account::StoredSession::decode(token.expose()).unwrap();
+        turappt_account::Vault::put(vault.as_ref(), SERVER, &old).unwrap();
+        api.set_down(true);
+        let mut s = session();
+        let st = s.execute("account.status", &json!({})).unwrap();
+        assert_eq!(st["access"]["reasonKind"], "neverVerified", "{st}");
+        assert!(s.execute("file.new", &json!({})).is_err());
+        // Online, the same entry is confirmed and kept with its time.
+        api.set_down(false);
+        let st = s.execute("account.check", &json!({})).unwrap();
+        assert_eq!(st["access"]["state"], "granted", "{st}");
+        assert!(turappt_account::Vault::get(vault.as_ref(), SERVER).unwrap().unwrap().verified.is_some());
+    }
+
+    #[test]
+    fn without_a_required_sign_in_nothing_is_gated() {
+        setup();
+        let mut s = session();
+        let st = s.execute("account.status", &json!({})).unwrap();
+        assert_eq!(st["signInRequired"], false);
+        assert_eq!(st["access"]["open"], true);
+        s.execute("file.new", &json!({})).unwrap();
     }
 }
