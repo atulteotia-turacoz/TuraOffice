@@ -279,6 +279,9 @@ fn stop(app: &mut WordApp) -> Value {
     if let Some(l) = &app.dictation.listener {
         l.stop();
     }
+    // Elsewhere there is no live dictation, so nothing listens.
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = app;
     json!({"listening": false})
 }
 
