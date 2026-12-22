@@ -150,9 +150,31 @@ struct InputTarget {
 }
 
 /// Presentation sessions and the transient state of their window.
+/// Who signed in on the TuraOffice website that serves the browser version: the title bar shows
+/// them and their Sign out (the page's own session; the desktop sign-in isn't used there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserAccount {
+    pub name: String,
+    pub email: String,
+}
+
+impl BrowserAccount {
+    /// Up to two letters: the first of the first two words of the name, else of the email.
+    pub fn initials(&self) -> String {
+        let words: Vec<&str> = self.name.split_whitespace().take(2).collect();
+        let from = if words.is_empty() { vec![self.email.as_str()] } else { words };
+        from.iter().filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
+    }
+}
+
 pub struct SlideApp {
     /// Shared services also installed on the window context.
     pub(crate) host: craft::host::Host,
+    /// Who signed in on the website, in the browser version ([`SlideApp::with_browser_account`]).
+    pub(crate) browser_account: Option<BrowserAccount>,
+    /// Set by `app.browserSignOut`; the browser version takes it ([`SlideApp::take_browser_sign_out`])
+    /// and signs out of the website.
+    pub(crate) browser_sign_out: bool,
     control: Option<craft::automation::control::ControlChannel>,
     /// The folders the control channel's requests may read and write: the agent folders while the
     /// channel is the agents link's ([`agents`]), `None` (anywhere) for `--control`.

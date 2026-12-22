@@ -48,6 +48,14 @@ fn web_folder(root: &Path) -> PathBuf {
     web
 }
 
+/// The app's start page says who is signed in, for the app's title bar and its Sign out.
+fn names_who_is_signed_in(ada: &mut Browser, body: &str) {
+    assert!(body.starts_with("<!doctype html><meta name=\"tura-user-name\" content=\""), "{body}");
+    assert!(body.contains("<meta name=\"tura-user-email\" content=\"ada@example.com\">"), "{body}");
+    assert!(body.contains("<meta name=\"tura-csrf\" content=\"") && body.ends_with("<title>TuraPPT web</title>"), "{body}");
+    assert_eq!(ada.get("/app/turappt/index.html").2, body);
+}
+
 fn downloads_folder(root: &Path) -> PathBuf {
     let d = root.join("downloads");
     write(&d.join("turappt-1.0-macos.dmg"), "ppt installer");
@@ -128,7 +136,8 @@ fn browser_versions_need_a_session_with_access() {
 
     // With access: the files, with their types and caching.
     let (s, _, kind, body) = ada.get_with_headers("/app/turappt/");
-    assert_eq!((s, kind.as_str(), body.as_str()), (200, "text/html; charset=utf-8|no-cache", "<!doctype html><title>TuraPPT web</title>"));
+    assert_eq!((s, kind.as_str()), (200, "text/html; charset=utf-8|no-cache"));
+    names_who_is_signed_in(&mut ada, &body);
     let (s, _, kind, _) = ada.get_with_headers("/app/turappt/turappt-web-0123abcd_bg.wasm");
     assert_eq!((s, kind.as_str()), (200, "application/wasm|public, max-age=31536000, immutable"));
     let (s, _, kind, _) = ada.get_with_headers("/app/turappt/turappt-web-0123abcd.js");

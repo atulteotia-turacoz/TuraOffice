@@ -117,7 +117,7 @@ fn invites_and_admins(api: &HttpApi) {
     let off = api.set_user_disabled(&root, ada.id, true).unwrap();
     assert!(off.disabled);
     assert_eq!(api.me(&ada_token).unwrap_err(), Error::NotSignedIn);
-    assert!(matches!(api.login("ada@example.com", "correct horse"), Err(Error::Rejected(_))));
+    assert!(matches!(api.login("ada@example.com", "correct horse"), Err(Error::Disabled(_))));
     // A wrong password still says only that, so disabled accounts can't be found out.
     assert_eq!(api.login("ada@example.com", "wrong horse").unwrap_err(), Error::WrongLogin);
     assert!(!api.set_user_disabled(&root, ada.id, false).unwrap().disabled);

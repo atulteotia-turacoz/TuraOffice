@@ -277,6 +277,13 @@ impl SlideApp {
                 };
                 return self.start_anim_preview(from);
             }
+            "app.browserSignOut" => {
+                if self.browser_account.is_none() {
+                    return Err(crate::tl!("Nobody is signed in on the website here.").to_string());
+                }
+                self.browser_sign_out = true;
+                return Ok(json!({"signingOut": true}));
+            }
             "app.home" => {
                 let on = self.flag(p, self.backstage_open());
                 if on {

@@ -98,6 +98,8 @@ impl WordApp {
             session,
             ui: super::prefs::Prefs { tab, backstage, backstage_page, nav_collapsed, ..super::prefs::Prefs::default() },
             services,
+            browser_account: None,
+            browser_sign_out: false,
             host: std::sync::Arc::new(craft::host::Host::builder(super::APP).i18n(i18n::catalogs()).lang(craft::i18n::Lang::EN).build()),
             settings: None,
             settings_notices: Default::default(),
@@ -187,6 +189,18 @@ impl WordApp {
             md_source_visit,
             more_colors,
         }
+    }
+
+    /// The browser version's account: who signed in on the website, shown in the title bar.
+    pub fn with_browser_account(mut self, account: Option<crate::BrowserAccount>) -> Self {
+        self.browser_account = account;
+        self
+    }
+
+    /// Whether Sign out was chosen for the website's account since the last call (then the browser
+    /// version leaves the website's session).
+    pub fn take_browser_sign_out(&mut self) -> bool {
+        std::mem::take(&mut self.browser_sign_out)
     }
 
     /// The app with `host` as its services: files, jobs, settings sections and the language.

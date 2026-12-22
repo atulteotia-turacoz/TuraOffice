@@ -265,6 +265,9 @@ fn trailing(app: &mut WordApp, ui: &mut Ui, step: usize) -> Option<egui::Rect> {
 /// while signed in, opening the account menu (name, email, Account settings…, Sign out). Returns its
 /// rect.
 fn account(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
+    if let Some(user) = app.browser_account.clone() {
+        return browser_account(&user, ui);
+    }
     let server = turaword_engine::account::server(&app.session).unwrap_or_default();
     let Some(user) = turaword_engine::account::user(&server) else {
         let out = Button::new(tl!("Sign in").to_string())
@@ -290,6 +293,23 @@ fn account(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
             .label(tl!("Account settings…").to_string())
             .show(ui);
         MenuItem::command(CommandRef::with_params("account.signOut", json!({}))).label(tl!("Sign out").to_string()).show(ui);
+    });
+    out.response.rect
+}
+
+/// The browser version's account button: who signed in on the website, with a menu of their name,
+/// their email and Sign out.
+fn browser_account(user: &crate::BrowserAccount, ui: &mut Ui) -> egui::Rect {
+    let out = Avatar::new(user.name.clone())
+        .initials(user.initials())
+        .pressable(true)
+        .tooltip(TooltipSpec::new(format!("{} — {}", user.name, tl!("Account"))))
+        .show(ui);
+    Menu::new(tl!("Account").to_string()).opened_by(&out.response, Trigger::Click).show(ui, |ui, _| {
+        MenuItem::heading(user.name.clone()).show(ui);
+        MenuItem::heading(user.email.clone()).show(ui);
+        Divider::horizontal().show(ui);
+        MenuItem::command(CommandRef::with_params("ui.browserSignOut", json!({}))).label(tl!("Sign out").to_string()).show(ui);
     });
     out.response.rect
 }

@@ -124,8 +124,11 @@ pub fn start() {
                         bridge.connect(&mut services, sender.clone());
                     }
                     let requests = crate::api::install(ctx.clone());
-                    let mut app =
-                        WordApp::new(session, services).with_host(host).with_settings(settings.clone()).with_control(ControlChannel::new(requests));
+                    let mut app = WordApp::new(session, services)
+                        .with_host(host)
+                        .with_settings(settings.clone())
+                        .with_control(ControlChannel::new(requests))
+                        .with_browser_account(website_account());
                     app.autosave = false;
                     app.tell_about_font_downloads();
                     // A region chosen in File › Options replaces the browser's for the first blank
@@ -200,6 +203,43 @@ struct WebShell {
     author: Option<crate::prefs::HostAuthor>,
 }
 
+/// The `content` of the page's `<meta name="…">`, when set.
+fn page_meta(doc: &web_sys::Document, name: &str) -> Option<String> {
+    let meta = doc.query_selector(&format!("meta[name=\"{name}\"]")).ok().flatten()?;
+    meta.get_attribute("content").filter(|v| !v.trim().is_empty())
+}
+
+/// Who signed in on the TuraOffice website that served this page (it names them in the page's
+/// `tura-user-name` and `tura-user-email` elements). None elsewhere.
+fn website_account() -> Option<turaword_ui_egui::BrowserAccount> {
+    let doc = web_sys::window()?.document()?;
+    Some(turaword_ui_egui::BrowserAccount { name: page_meta(&doc, "tura-user-name")?, email: page_meta(&doc, "tura-user-email")? })
+}
+
+/// Leaves the website's session as its own Sign out button does: a form posted to `/signout` with
+/// the page's `tura-csrf` token. The website then shows its start page.
+fn sign_out_of_website() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Some(csrf) = page_meta(&doc, "tura-csrf") else {
+        log::error!("sign out: the page has no website session");
+        return;
+    };
+    let form = doc.create_element("form").ok().and_then(|e| e.dyn_into::<web_sys::HtmlFormElement>().ok());
+    let input = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+    let (Some(form), Some(input), Some(body)) = (form, input, doc.body()) else {
+        log::error!("sign out: couldn't build the form");
+        return;
+    };
+    form.set_method("post");
+    form.set_action("/signout");
+    input.set_type("hidden");
+    input.set_name("csrf");
+    input.set_value(&csrf);
+    if form.append_child(&input).is_err() || body.append_child(&form).is_err() || form.submit().is_err() {
+        log::error!("sign out: the form wasn't sent");
+    }
+}
+
 impl eframe::App for WebShell {
     /// Runs one browser frame: forwards queued host messages to the status bar, advances the app,
     /// then ticks the settings store, which writes changed preferences to browser storage at once
@@ -210,6 +250,9 @@ impl eframe::App for WebShell {
             self.app.status(msg);
         }
         self.app.logic(ctx);
+        if self.app.take_browser_sign_out() {
+            sign_out_of_website();
+        }
         if let Some(author) = &self.author {
             author.keep_own_author(&self.settings);
         }

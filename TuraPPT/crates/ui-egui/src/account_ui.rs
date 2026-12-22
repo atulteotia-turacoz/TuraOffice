@@ -155,6 +155,8 @@ pub(crate) enum TitleAction {
     /// File › Account.
     Open,
     SignOut,
+    /// The browser version's Sign out of the website.
+    WebsiteSignOut,
 }
 
 /// What the title bar shows of the account, read before the bar is drawn.
@@ -162,6 +164,12 @@ pub(crate) enum TitleAccount {
     /// Accounts are off (the browser, or the organization policy).
     Hidden,
     SignIn,
+    /// The browser version: who signed in on the website.
+    Website {
+        name: String,
+        email: String,
+        initials: String,
+    },
     SignedIn {
         name: String,
         email: String,
@@ -172,6 +180,9 @@ pub(crate) enum TitleAccount {
 
 impl TitleAccount {
     pub(crate) fn of(app: &SlideApp) -> TitleAccount {
+        if let Some(u) = &app.browser_account {
+            return TitleAccount::Website { name: u.name.clone(), email: u.email.clone(), initials: u.initials() };
+        }
         if !app.accounts_allowed() {
             return TitleAccount::Hidden;
         }
@@ -188,6 +199,20 @@ impl TitleAccount {
     pub(crate) fn show(&self, ui: &mut egui::Ui) -> Option<TitleAction> {
         match self {
             TitleAccount::Hidden => None,
+            TitleAccount::Website { name, email, initials } => {
+                let out =
+                    Avatar::new(name.clone()).initials(initials.clone()).pressable(true).tooltip(format!("{name} — {}", tl!("Account"))).show(ui);
+                let mut action = None;
+                Menu::new(tl!("Account")).opened_by(&out.response, Trigger::Click).show(ui, |ui, _| {
+                    MenuItem::heading(name.clone()).show(ui);
+                    MenuItem::heading(email.clone()).show(ui);
+                    Divider::horizontal().show(ui);
+                    if MenuItem::new(tl!("Sign out")).show(ui).ran {
+                        action = Some(TitleAction::WebsiteSignOut);
+                    }
+                });
+                action
+            }
             TitleAccount::SignIn => {
                 let out = Button::new(tl!("Sign in")).id_salt("title-sign-in").tooltip(tl!("Sign in to your TuraPPT account")).show(ui);
                 out.clicked().then_some(TitleAction::Open)
@@ -219,6 +244,9 @@ pub(crate) fn act(app: &mut SlideApp, action: TitleAction) {
     match action {
         TitleAction::Open => {
             let _ = app.run("app.backstage", serde_json::json!({"page": "account"}));
+        }
+        TitleAction::WebsiteSignOut => {
+            let _ = app.run("app.browserSignOut", serde_json::json!({}));
         }
         TitleAction::SignOut if app.gate.required => crate::gate::sign_out(app),
         TitleAction::SignOut => {

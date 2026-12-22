@@ -391,10 +391,32 @@ pub(crate) fn migrate_units(v: &mut Value) {
 }
 
 /// The application.
+/// Who signed in on the TuraOffice website that serves the browser version: the title bar shows
+/// them and their Sign out (the page's own session; the desktop sign-in isn't used there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserAccount {
+    pub name: String,
+    pub email: String,
+}
+
+impl BrowserAccount {
+    /// Up to two letters: the first of the first two words of the name, else of the email.
+    pub fn initials(&self) -> String {
+        let words: Vec<&str> = self.name.split_whitespace().take(2).collect();
+        let from = if words.is_empty() { vec![self.email.as_str()] } else { words };
+        from.iter().filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
+    }
+}
+
 pub struct WordApp {
     pub session: Session,
     pub ui: prefs::Prefs,
     pub services: Services,
+    /// Who signed in on the website, in the browser version ([`WordApp::with_browser_account`]).
+    pub(crate) browser_account: Option<BrowserAccount>,
+    /// Set by `ui.browserSignOut`; the browser version takes it ([`WordApp::take_browser_sign_out`])
+    /// and signs out of the website.
+    pub(crate) browser_sign_out: bool,
     /// The app's host: files, jobs, settings sections and the language, shared with the framework.
     pub(crate) host: std::sync::Arc<craft::host::Host>,
     /// The saved preferences' store, shared with the host.

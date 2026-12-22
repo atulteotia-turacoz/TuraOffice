@@ -140,6 +140,8 @@ impl SlideApp {
         let opening_jobs = crate::opening::OpeningJobs::new(host.jobs_shared().clone(), wake);
         let mut app = Self {
             host,
+            browser_account: None,
+            browser_sign_out: false,
             control,
             control_roots: None,
             agent_input: None,
@@ -445,6 +447,18 @@ impl SlideApp {
     }
 
     /// Pumps background work even while the window is hidden, then runs its one close path.
+    /// The browser version's account: who signed in on the website, shown in the title bar.
+    pub fn with_browser_account(mut self, account: Option<crate::BrowserAccount>) -> Self {
+        self.browser_account = account;
+        self
+    }
+
+    /// Whether Sign out was chosen for the website's account since the last call (then the browser
+    /// version leaves the website's session).
+    pub fn take_browser_sign_out(&mut self) -> bool {
+        std::mem::take(&mut self.browser_sign_out)
+    }
+
     pub fn logic(&mut self, ctx: &egui::Context) {
         let roots = self.agent_scope();
         turappt_engine::file_access::confine(roots.as_ref(), || self.logic_pass(ctx));

@@ -223,7 +223,36 @@ async fn serve<S: Store>(app: &App<S>, headers: &HeaderMap, id: &str, rest: &str
         Ok(m) if m.is_file() => file,
         _ => return not_found_page(Some(&v)),
     };
+    if segments.is_empty() || segments == ["index.html"] {
+        return send_app_page(&file, &v).await.unwrap_or_else(|| not_found_page(Some(&v)));
+    }
     send_file(&file).await.unwrap_or_else(|| not_found_page(Some(&v)))
+}
+
+/// The app's start page with who is signed in, for the app's title bar: `tura-user-name`,
+/// `tura-user-email` and `tura-csrf` (the token the Sign out form needs) as `<meta>` elements.
+fn with_signed_in(page: &str, name: &str, email: &str, csrf: &str) -> String {
+    let metas = format!(
+        "<meta name=\"tura-user-name\" content=\"{}\"><meta name=\"tura-user-email\" content=\"{}\"><meta name=\"tura-csrf\" content=\"{}\">",
+        site::esc(name),
+        site::esc(email),
+        site::esc(csrf)
+    );
+    let at = page.find("</head>").or_else(|| page.find("<title")).unwrap_or(0);
+    format!("{}{metas}{}", &page[..at], &page[at..])
+}
+
+/// Sends the app's start page, never cached, with [`with_signed_in`]'s elements.
+async fn send_app_page(path: &FsPath, v: &site::Visitor) -> Option<Response> {
+    let page = tokio::fs::read_to_string(path).await.ok()?;
+    let mut r = with_signed_in(&page, &v.user.display_name, &v.user.email, &v.csrf).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    Some(r)
 }
 
 /// `path` with its links followed, if it exists and is still inside `root`.
@@ -297,6 +326,15 @@ mod tests {
             assert_eq!(known_app(bad), None, "{bad:?}");
         }
         assert!(coming_soon("turaexcel") && !coming_soon("turaword"));
+    }
+
+    #[test]
+    fn the_start_page_names_who_is_signed_in_escaped_in_its_head() {
+        let page = with_signed_in("<html><head><title>T</title></head><body></body></html>", "Ada \"<b>\" & Co", "ada@example.com", "c1");
+        let head_end = page.find("</head>").unwrap();
+        let meta = page.find("<meta name=\"tura-user-name\" content=\"Ada &quot;&lt;b&gt;&quot; &amp; Co\">").unwrap();
+        assert!(meta < head_end && page.find("<title>").unwrap() < meta, "{page}");
+        assert!(page.contains("<meta name=\"tura-csrf\" content=\"c1\">") && !page.contains("<b>"));
     }
 
     #[test]

@@ -713,6 +713,14 @@ impl WordApp {
                 }
                 json!({"focusRibbon": self.ribbon_dropped})
             }
+            "ui.browserSignOut" => {
+                // The browser version's Sign out: leaves the website's session (the page does it).
+                if self.browser_account.is_none() {
+                    return Some(Err(tl!("Nobody is signed in on the website here.").to_string()));
+                }
+                self.browser_sign_out = true;
+                json!({"signingOut": true})
+            }
             "ui.quickAccessToolbar" => {
                 // Hide Quick Access Toolbar (its menu) and Show Quick Access Toolbar (the ribbon's
                 // right-click menu, Customize Ribbon), #1945: `value` true shows the toolbar in
@@ -1362,6 +1370,7 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.closeDialog"
             | "ui.collapseRibbon"
             | "ui.quickAccessToolbar"
+            | "ui.browserSignOut"
             | "ui.keytips"
             | "ui.dark"
             | "ui.theme"

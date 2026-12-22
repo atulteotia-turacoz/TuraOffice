@@ -59,6 +59,7 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "show.end", label: "End Show", params: "{}" },
     UiCommand { id: "animation.preview", label: "Preview Animations", params: "{on?: bool, from?: effect index}" },
     UiCommand { id: "app.home", label: "Home", params: "{on?}" },
+    UiCommand { id: "app.browserSignOut", label: "Sign out", params: "{}: the browser version leaves the website's session" },
     UiCommand {
         id: "app.backstage",
         label: "File",

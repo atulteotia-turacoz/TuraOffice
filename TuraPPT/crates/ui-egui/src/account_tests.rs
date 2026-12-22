@@ -302,3 +302,24 @@ fn signing_out_with_nothing_unsaved_returns_to_the_gate() {
     assert!(h.state().session.documents().is_empty());
     assert!(shows(&h, "Sign in to use TuraPPT."));
 }
+
+/// The browser version names who signed in on the website: the title bar shows them in place of
+/// Sign in, and its Sign out asks the page to leave the website's session.
+#[test]
+fn the_browser_version_shows_the_websites_account_and_its_sign_out() {
+    let mut h = window(&FakeApi::new());
+    let user = crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() };
+    assert_eq!(user.initials(), "AL");
+    h.state_mut().browser_account = Some(user);
+    h.run_steps(3);
+    assert!(title_bar_has(&h, "Ada Lovelace"), "the website's account isn't in the title bar");
+    assert!(!title_bar_has(&h, "Sign in"));
+    assert!(matches!(TitleAccount::of(h.state()), TitleAccount::Website { .. }));
+    assert!(!h.state_mut().take_browser_sign_out());
+    crate::account_ui::act(h.state_mut(), crate::account_ui::TitleAction::WebsiteSignOut);
+    assert!(h.state_mut().take_browser_sign_out(), "Sign out didn't reach the page");
+    assert!(!h.state_mut().take_browser_sign_out(), "the page signs out once");
+    // Without a website account there is nothing to sign out of.
+    h.state_mut().browser_account = None;
+    assert!(h.state_mut().run("app.browserSignOut", json!({})).is_err());
+}

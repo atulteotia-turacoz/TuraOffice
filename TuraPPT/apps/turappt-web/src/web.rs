@@ -89,7 +89,9 @@ pub fn start() {
                     if let Some(bridge) = &app_bridge {
                         bridge.listen(cc.egui_ctx.clone());
                     }
-                    let mut app = SlideApp::new(&cc.egui_ctx, platform).map_err(|error| std::io::Error::other(error.to_string()))?;
+                    let mut app = SlideApp::new(&cc.egui_ctx, platform)
+                        .map_err(|error| std::io::Error::other(error.to_string()))?
+                        .with_browser_account(website_account());
                     app.services.presenter = crate::presenter::opener(&cc.egui_ctx);
                     // In host mode the parent sends the presentation to edit; no sample meanwhile.
                     if app_bridge.is_some() {
@@ -167,6 +169,44 @@ struct WebShell {
     drops: IntakeSender,
 }
 
+/// The `content` of the page's `<meta name="…">`, when set.
+fn page_meta(doc: &web_sys::Document, name: &str) -> Option<String> {
+    let meta = doc.query_selector(&format!("meta[name=\"{name}\"]")).ok().flatten()?;
+    meta.get_attribute("content").filter(|v| !v.trim().is_empty())
+}
+
+/// Who signed in on the TuraOffice website that served this page (it names them in the page's
+/// `tura-user-name` and `tura-user-email` elements). None elsewhere.
+fn website_account() -> Option<turappt_ui_egui::BrowserAccount> {
+    let doc = web_sys::window()?.document()?;
+    Some(turappt_ui_egui::BrowserAccount { name: page_meta(&doc, "tura-user-name")?, email: page_meta(&doc, "tura-user-email")? })
+}
+
+/// Leaves the website's session as its own Sign out button does: a form posted to `/signout` with
+/// the page's `tura-csrf` token. The website then shows its start page.
+fn sign_out_of_website() {
+    use wasm_bindgen::JsCast as _;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Some(csrf) = page_meta(&doc, "tura-csrf") else {
+        log::error!("sign out: the page has no website session");
+        return;
+    };
+    let form = doc.create_element("form").ok().and_then(|e| e.dyn_into::<web_sys::HtmlFormElement>().ok());
+    let input = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+    let (Some(form), Some(input), Some(body)) = (form, input, doc.body()) else {
+        log::error!("sign out: couldn't build the form");
+        return;
+    };
+    form.set_method("post");
+    form.set_action("/signout");
+    input.set_type("hidden");
+    input.set_name("csrf");
+    input.set_value(&csrf);
+    if form.append_child(&input).is_err() || body.append_child(&form).is_err() || form.submit().is_err() {
+        log::error!("sign out: the form wasn't sent");
+    }
+}
+
 impl eframe::App for WebShell {
     /// Delegate one eframe logic pass to the wrapped application, opening the files the parent
     /// page sent first and telling it about unsaved changes after.
@@ -175,6 +215,9 @@ impl eframe::App for WebShell {
             bridge.open_files(&mut self.app);
         }
         self.app.logic(ctx);
+        if self.app.take_browser_sign_out() {
+            sign_out_of_website();
+        }
         if let Some(bridge) = &self.bridge {
             bridge.report_dirty(&self.app);
         }

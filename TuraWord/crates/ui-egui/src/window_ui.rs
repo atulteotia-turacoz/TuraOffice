@@ -142,6 +142,9 @@ impl WordApp {
             closing: _,
             session: _,
             services: _,
+            // Who signed in on the website is the browser tab's, not a window's.
+            browser_account: _,
+            browser_sign_out: _,
             host: _,
             settings: _,
             settings_notices: _,

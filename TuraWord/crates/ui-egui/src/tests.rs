@@ -2157,6 +2157,26 @@ fn signing_in_and_out_changes_the_account_button() {
     account::reset();
 }
 
+/// The browser version names who signed in on the website: the title bar shows them in place of
+/// Sign in, and its Sign out asks the page to leave the website's session.
+#[test]
+fn the_browser_version_shows_the_websites_account_and_its_sign_out() {
+    turaword_engine::account::isolate_this_thread();
+    turaword_engine::account::reset();
+    let user = crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() };
+    assert_eq!(user.initials(), "AL");
+    let mut h = harness(app().with_browser_account(Some(user)));
+    h.run_steps(2);
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Ada Lovelace").is_some(), "the website's account isn't in the title bar");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Sign in").is_none());
+    assert!(!h.state_mut().take_browser_sign_out());
+    h.state_mut().run("ui.browserSignOut", json!({})).unwrap();
+    assert!(h.state_mut().take_browser_sign_out(), "Sign out didn't reach the page");
+    assert!(!h.state_mut().take_browser_sign_out(), "the page signs out once");
+    // Without a website account there is nothing to sign out of.
+    assert!(app().run("ui.browserSignOut", json!({})).is_err());
+}
+
 /// A fake account server for this test's own account (tests beside it stay signed out).
 fn fake_account_server() -> turaword_account::fake::FakeApi {
     use turaword_engine::account;
