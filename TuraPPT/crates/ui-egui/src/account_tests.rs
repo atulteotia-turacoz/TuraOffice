@@ -323,3 +323,18 @@ fn the_browser_version_shows_the_websites_account_and_its_sign_out() {
     h.state_mut().browser_account = None;
     assert!(h.state_mut().run("app.browserSignOut", json!({})).is_err());
 }
+
+/// The browser version's File › Account names who signed in on the website, with its Sign out,
+/// instead of the desktop sign-in or "Accounts aren't available in the browser".
+#[test]
+fn the_browser_versions_account_page_shows_the_websites_account() {
+    let mut h = window(&FakeApi::new());
+    h.state_mut().browser_account = Some(crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() });
+    account_page(&mut h);
+    assert!(page_has(&h, "Ada Lovelace (ada@example.com)"), "the account page doesn't name the website's account");
+    assert!(!page_has(&h, "Create account"));
+    // The title bar's menu is closed: the one Sign out button is the page's.
+    h.get_by_role_and_label(AccessRole::Button, "Sign out").click();
+    h.run_steps(3);
+    assert!(h.state_mut().take_browser_sign_out(), "the page's Sign out didn't reach the page");
+}

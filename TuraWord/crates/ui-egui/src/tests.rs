@@ -2177,6 +2177,27 @@ fn the_browser_version_shows_the_websites_account_and_its_sign_out() {
     assert!(app().run("ui.browserSignOut", json!({})).is_err());
 }
 
+/// The browser version's File › Account names who signed in on the website, with its Sign out,
+/// instead of saying nobody is signed in and offering the desktop sign-in.
+#[test]
+fn the_browser_versions_account_page_shows_the_websites_account() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    turaword_engine::account::isolate_this_thread();
+    turaword_engine::account::reset();
+    let user = crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() };
+    let mut a = app().with_browser_account(Some(user));
+    a.run("ui.backstage", json!({"value": true, "page": "account"})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| a);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Ada Lovelace (ada@example.com)").is_some(), "the account page doesn't name the website's account");
+    assert!(h.query_by_label_contains("You are not signed in").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Sign in…").is_none());
+    h.query_by_role_and_label(Role::Button, "Sign out").expect("the page's Sign out").click();
+    h.run_steps(2);
+    assert!(h.state_mut().take_browser_sign_out(), "the page's Sign out didn't reach the page");
+}
+
 /// A fake account server for this test's own account (tests beside it stay signed out).
 fn fake_account_server() -> turaword_account::fake::FakeApi {
     use turaword_engine::account;

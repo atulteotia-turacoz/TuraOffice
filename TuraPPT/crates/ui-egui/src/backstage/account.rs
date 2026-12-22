@@ -39,7 +39,22 @@ pub(super) fn account(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
     Stack::new().wrap_width(WrapWidth::Column).gap(Gap::Section).show(ui, |ui, _| page(app, ui));
 }
 
+/// The browser version: who signed in on the TuraOffice website, and Sign out of it
+/// (`app.browserSignOut`). The desktop sign-in isn't used there.
+fn website_account(app: &mut SlideApp, ui: &mut Ui, user: &crate::BrowserAccount) {
+    subheading(ui, "Signed in");
+    Text::new(format!("{} ({})", user.name, user.email)).show(ui);
+    muted(ui, "You are signed in on the TuraOffice website.");
+    if Button::new(tl!("Sign out")).id_salt("account-website-sign-out").show(ui).clicked() {
+        let _ = app.run("app.browserSignOut", json!({}));
+    }
+}
+
 fn page(app: &mut SlideApp, ui: &mut Ui) {
+    if let Some(user) = app.browser_account.clone() {
+        website_account(app, ui, &user);
+        return;
+    }
     if !account::available() {
         muted(ui, "Accounts aren't available in the browser.");
         return;

@@ -238,10 +238,25 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
     }
 }
 
+/// File › Account in the browser version: who signed in on the TuraOffice website, and Sign out of
+/// it (`ui.browserSignOut`). The desktop sign-in isn't used there.
+fn website_account(ui: &mut Ui, app: &mut WordApp, user: &crate::BrowserAccount) {
+    subheading(ui, "Signed in");
+    let _ = Text::new(format!("{} ({})", user.name, user.email)).show(ui);
+    let _ = Text::new(label("You are signed in on the TuraOffice website.")).show(ui);
+    if clicked(&Button::new(label("Sign out")).id_salt("account-website-sign-out").show(ui)) {
+        let _ = app.run("ui.browserSignOut", json!({}));
+    }
+}
+
 /// File › Account: who is signed in, the display name, Change password and Sign out; or Sign in
 /// and Create account while signed out. Every button runs an `account.*` command.
 pub(super) fn account(ui: &mut Ui, app: &mut WordApp) {
     heading(ui, "Account");
+    if let Some(user) = app.browser_account.clone() {
+        website_account(ui, app, &user);
+        return;
+    }
     let server = match turaword_engine::account::server(&app.session) {
         Ok(s) => s,
         Err(e) => {
