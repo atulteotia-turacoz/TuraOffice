@@ -280,6 +280,35 @@ pub fn installer_app(name: &str) -> Option<&'static str> {
     }
 }
 
+/// What a download button says for an installer's file name: the system and the kind of package,
+/// from the names the release builds use (`turappt-0.20.1-macos-universal.dmg`,
+/// `turaword-0.20.1-windows-x64.msi`, `…-windows-x64-portable.zip`, `turaword-cli-…`).
+pub fn installer_label(name: &str) -> String {
+    let n = name.to_ascii_lowercase();
+    let cli = n.contains("-cli-");
+    let system = if n.contains("macos") || n.ends_with(".dmg") || n.ends_with(".pkg") {
+        if n.contains("universal") { "macOS (Apple silicon and Intel)" } else { "macOS" }
+    } else if n.contains("windows") || n.ends_with(".msi") || n.ends_with(".exe") {
+        "Windows"
+    } else if n.contains("linux") || [".deb", ".rpm", ".appimage", ".flatpak"].iter().any(|k| n.ends_with(k)) {
+        "Linux"
+    } else {
+        return format!("Download {name}");
+    };
+    let kind = if cli {
+        "command-line tools"
+    } else if n.ends_with(".msi") || n.ends_with(".exe") || n.ends_with(".pkg") {
+        "installer"
+    } else if n.ends_with(".dmg") {
+        "disk image"
+    } else if n.ends_with("-portable.zip") {
+        "portable, no install"
+    } else {
+        return format!("Download for {system}");
+    };
+    format!("Download for {system}: {kind}")
+}
+
 /// A file name that names a file inside the folder: no separators, no parent, no hidden files.
 fn plain_file_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']) && !name.chars().any(char::is_control) && name.len() <= 200
@@ -329,7 +358,12 @@ fn app_card(id: &str, u: &User, downloads: &[(&'static str, String)]) -> String 
         } else {
             let mut s = format!("<h4>Install {name}</h4><ul class=\"files\">");
             for f in files {
-                let _ = write!(s, "<li><a class=\"button\" href=\"/downloads/{0}\" download>Download {0}</a></li>", esc(f));
+                let _ = write!(
+                    s,
+                    "<li><a class=\"button\" href=\"/downloads/{0}\" download>{1}</a> <span class=\"hint\">{0}</span></li>",
+                    esc(f),
+                    esc(&installer_label(f))
+                );
             }
             s.push_str("</ul>");
             s
@@ -1133,6 +1167,16 @@ mod tests {
         for bad in ["https://evil.example", "//evil.example", "/\\evil", "javascript:x", "", "/a\nb"] {
             assert_eq!(local_path(bad), "/", "{bad:?}");
         }
+    }
+
+    #[test]
+    fn download_buttons_name_the_system_and_the_package() {
+        assert_eq!(installer_label("turappt-0.20.1-macos-universal.dmg"), "Download for macOS (Apple silicon and Intel): disk image");
+        assert_eq!(installer_label("turaword-0.20.1-windows-x64.msi"), "Download for Windows: installer");
+        assert_eq!(installer_label("turaword-0.20.1-windows-x64-portable.zip"), "Download for Windows: portable, no install");
+        assert_eq!(installer_label("turaword-cli-0.20.1-macos-universal.zip"), "Download for macOS (Apple silicon and Intel): command-line tools");
+        assert_eq!(installer_label("turappt-0.20.1-linux-x86_64.deb"), "Download for Linux");
+        assert_eq!(installer_label("turappt-setup.zip"), "Download turappt-setup.zip");
     }
 
     #[test]

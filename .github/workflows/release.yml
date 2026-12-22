@@ -203,7 +203,11 @@ jobs:
   release:
     name: Publish the GitHub Release
     needs: [version, macos, windows, web]
-    if: github.event_name == 'push' || inputs.tag != ''
+    # Publishes without the macOS DMG when GitHub has no Mac runner for it (the job then fails
+    # unstarted): re-running the failed macOS job later runs this again and adds the DMG.
+    if: >-
+      always() && (github.event_name == 'push' || inputs.tag != '') &&
+      needs.version.result == 'success' && needs.windows.result == 'success' && needs.web.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
