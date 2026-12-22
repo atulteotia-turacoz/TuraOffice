@@ -1,0 +1,124 @@
+{
+ "01-project-budget.xlsx": {
+  "cells": [
+   [
+    "Budget",
+    "F2",
+    "200"
+   ],
+   [
+    "Rates",
+    "B3",
+    "1750"
+   ],
+   [
+    "Budget",
+    "B7",
+    "Statistician"
+   ]
+  ],
+  "why": "hours, a rate and a role change; totals and both charts must follow",
+  "read": [
+   [
+    "Summary",
+    "A1:F8"
+   ]
+  ]
+ },
+ "02-bd-tracker.xlsx": {
+  "cells": [
+   [
+    "Tracker",
+    "D2",
+    "Won"
+   ],
+   [
+    "Tracker",
+    "E2",
+    "500000"
+   ],
+   [
+    "Tracker",
+    "F2",
+    "100%"
+   ]
+  ],
+  "why": "table edit; calculated column, totals row and region summary must follow"
+ },
+ "03-pivot-report.xlsx": {
+  "cells": [
+   [
+    "Data",
+    "A2",
+    "Mar"
+   ],
+   [
+    "Data",
+    "B2",
+    "India"
+   ],
+   [
+    "Data",
+    "C2",
+    "Manuscript"
+   ],
+   [
+    "Data",
+    "D2",
+    "Pharma"
+   ],
+   [
+    "Data",
+    "E2",
+    "10"
+   ],
+   [
+    "Data",
+    "F2",
+    "500000"
+   ]
+  ],
+  "refresh": true,
+  "why": "source edit then Refresh All on filtered PivotTables",
+  "read": [
+   [
+    "Pivot",
+    "A1:I9"
+   ],
+   [
+    "Pivot2",
+    "A1:C24"
+   ]
+  ]
+ },
+ "04-timesheet.xlsx": {
+  "cells": [
+   [
+    "Timesheet",
+    "C5",
+    "0.25"
+   ]
+  ],
+  "why": "unlocked cell on a protected sheet"
+ },
+ "05-dose-statistics.xlsx": {
+  "cells": [
+   [
+    "Data",
+    "D5",
+    "30"
+   ]
+  ],
+  "why": "statistics, spills and charts must follow"
+ },
+ "06-large-log.xlsx": {
+  "cells": [
+   [
+    "Log",
+    "D2",
+    "1000"
+   ]
+  ],
+  "why": "whole-column SUMIFS over 20,000 rows"
+ }
+}

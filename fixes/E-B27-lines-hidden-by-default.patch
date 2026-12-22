@@ -1,0 +1,1009 @@
+diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
+index 8329ec7ebfc3282506669ae8842fa57bef9db9dc..1783ce55e90fe81623ee5d9df68b61d59e2c6820 100644
+--- a/crates/engine/src/cmd.rs
++++ b/crates/engine/src/cmd.rs
+@@ -900,7 +900,8 @@ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut
+         {
+             {
+                 e.size = None;
+-                if *e == gridcraft_model::LineInfo::default() {
++                // A visible entry is kept when rows are hidden by default: removing it would hide the row.
++                if *e == gridcraft_model::LineInfo::default() && !shm.rows_hidden_by_default {
+                     shm.rows.remove(&row);
+                 }
+             }
+@@ -945,9 +946,11 @@ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut
+         need = need.max(h.min(546.0));
+     }
+     let Some(shm) = wb.sheet_mut(si) else { return };
+-    let e = shm.rows.entry(row).or_default();
++    // An entry no different from having none is dropped (hidden, when rows are hidden by default).
++    let blank = shm.blank_line(true);
++    let e = shm.line_entry(true, row);
+     e.size = if (need - default).abs() < 0.5 { None } else { Some(need) };
+-    if *e == gridcraft_model::LineInfo::default() {
++    if *e == blank {
+         shm.rows.remove(&row);
+     }
+ }
+diff --git a/crates/engine/src/cmd/data/grouping.rs b/crates/engine/src/cmd/data/grouping.rs
+index c4b16cf28a778c5b98a1a381dea2f722aad849f7..f997d190ee1453b5f697a3e794f47a4fe755531d 100644
+--- a/crates/engine/src/cmd/data/grouping.rs
++++ b/crates/engine/src/cmd/data/grouping.rs
+@@ -41,10 +41,15 @@ pub(super) fn group(s: &mut Session, p: &Json, on: bool) -> Result<Json> {
+     edit(s, |cx| {
+         let sh = cx.sheet_mut(si)?;
+         let before = outline::summary_before(sh, rows);
++        // A line without an entry stays as it is shown: hidden when lines are hidden by default.
++        let blank = sh.blank_line(rows);
+         let map = if rows { &mut sh.rows } else { &mut sh.cols };
+         let b = b.min(a.saturating_add(1_048_575));
+         for i in a..=b {
+-            let e = map.entry(i).or_default();
++            if !on && blank.hidden && !map.contains_key(&i) {
++                continue;
++            }
++            let e = map.entry(i).or_insert(blank);
+             e.outline = if on { (e.outline + 1).min(outline::MAX_LEVEL) } else { e.outline.saturating_sub(1) };
+             if !on && e.outline == 0 {
+                 e.hidden = false;
+@@ -74,6 +79,7 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
+         let si = cx.sheet_index();
+         let sh = cx.sheet_mut(si)?;
+         let before = outline::summary_before(sh, rows);
++        let blank = sh.blank_line(rows);
+         let map = if rows { &mut sh.rows } else { &mut sh.cols };
+         let all = outline::groups_with(map, before);
+         let level_ok = |g: &outline::OutlineGroup| want.is_none_or(|l| g.level == l);
+@@ -103,7 +109,7 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
+                 continue;
+             }
+             if hide {
+-                map.entry(g.summary()).or_default().collapsed = true;
++                map.entry(g.summary()).or_insert(blank).collapsed = true;
+             } else if let Some(e) = map.get_mut(&g.summary()) {
+                 e.collapsed = false;
+             }
+@@ -144,7 +150,8 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
+         let si = cx.sheet_index();
+         let sh = cx.sheet_mut(si)?;
+         let before = (outline::summary_before(sh, true), outline::summary_before(sh, false));
+-        for (map, n, before) in [(&mut sh.rows, rows, before.0), (&mut sh.cols, cols, before.1)] {
++        let blank = (sh.blank_line(true), sh.blank_line(false));
++        for (map, n, before, blank) in [(&mut sh.rows, rows, before.0, blank.0), (&mut sh.cols, cols, before.1, blank.1)] {
+             let Some(n) = n else { continue };
+             let groups = outline::groups_with(map, before);
+             for e in map.values_mut().filter(|e| e.outline > 0) {
+@@ -153,7 +160,7 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
+             // Inner groups come first, so a summary line shared with the group around it ends up
+             // as that outer group says.
+             for g in groups.into_iter().filter(|g| g.has_summary()) {
+-                map.entry(g.summary()).or_default().collapsed = g.level >= n;
++                map.entry(g.summary()).or_insert(blank).collapsed = g.level >= n;
+             }
+         }
+         cx.structural = true;
+@@ -164,9 +171,9 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
+ /// Data ▸ Outline ▸ Settings: whether summary rows sit below their detail and summary columns
+ /// right of it. A changed direction moves each collapsed group's mark (+) to its new summary line.
+ /// Moves the collapsed marks of a line axis to the summary line on its new side (`on` is the new
+-/// setting, `was_before` the old one). A line that nested groups share keeps its mark on the outermost
+-/// group whose detail is all hidden, or the outermost when none is.
+-fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: bool, on: bool) {
++/// setting, `was_before` the old one, `blank` a line without an entry). A line that nested groups
++/// share keeps its mark on the outermost group whose detail is all hidden, or the outermost when none is.
++fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: bool, on: bool, blank: LineInfo) {
+     let mut marked: Vec<outline::OutlineGroup> =
+         outline::groups_with(map, was_before).into_iter().filter(|g| g.has_summary() && map.get(&g.summary()).is_some_and(|e| e.collapsed)).collect();
+     // A mark on a line that nested groups share moves with the outermost of them whose
+@@ -186,7 +193,7 @@ fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: b
+     for g in marked {
+         let g = outline::OutlineGroup { summary_before: !on, ..g };
+         if g.has_summary() {
+-            map.entry(g.summary()).or_default().collapsed = true;
++            map.entry(g.summary()).or_insert(blank).collapsed = true;
+         }
+     }
+ }
+@@ -206,7 +213,8 @@ pub(super) fn outline_settings(s: &mut Session, p: &Json) -> Result<Json> {
+             if was_before != on {
+                 continue;
+             }
+-            move_marks(if rows { &mut sh.rows } else { &mut sh.cols }, was_before, on);
++            let blank = sh.blank_line(rows);
++            move_marks(if rows { &mut sh.rows } else { &mut sh.cols }, was_before, on, blank);
+         }
+         Ok(json!({"summaryBelow": sh.summary_below, "summaryRight": sh.summary_right}))
+     })
+diff --git a/crates/engine/src/cmd/data/sort.rs b/crates/engine/src/cmd/data/sort.rs
+index 63baa33a8e0c3690d3787868995615a3760ac3f8..749c2b4d0ce457cd96262881c9c9dd6a7184a72c 100644
+--- a/crates/engine/src/cmd/data/sort.rs
++++ b/crates/engine/src/cmd/data/sort.rs
+@@ -264,7 +264,7 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
+             let row = body.start.row + i as u32;
+             match h {
+                 Some(info) => {
+-                    shm.rows.insert(row, LineInfo { hidden: shm.rows.get(&row).is_some_and(|x| x.hidden), ..info });
++                    shm.rows.insert(row, LineInfo { hidden: shm.is_row_hidden(row), ..info });
+                 }
+                 None => {
+                     if let Some(e) = shm.rows.get_mut(&row) {
+diff --git a/crates/engine/src/cmd/data/tests.rs b/crates/engine/src/cmd/data/tests.rs
+index 4c549d0db1551c60b062b4621eec67a6a34ca817..164b0bfe17e014d5814d61cd638e84126746cfae 100644
+--- a/crates/engine/src/cmd/data/tests.rs
++++ b/crates/engine/src/cmd/data/tests.rs
+@@ -963,3 +963,51 @@ fn list_search_source_matches_list_items_within_budget() {
+     // The spilled SEQUENCE is read cell by cell like stored values.
+     assert_eq!(list_search_source(&wb, 0, CellRef::new(0, 2), &rules[1], 100).items, ["1", "2", "3", "4"]);
+ }
++
++/// On a sheet with rows hidden by default, Unhide Rows shows rows that have no entry (it
++/// gives them one), Unhide Rows over the whole sheet ends the setting, and grouping, AutoFit or
++/// typing into a hidden row does not show it.
++#[test]
++fn rows_hidden_by_default_unhide_and_stay_hidden_otherwise() {
++    let mut s = Session::new();
++    s.new_workbook();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["a"], ["b"], ["c"]]})).unwrap();
++    {
++        let sh = Arc::make_mut(&mut s.doc_mut().unwrap().wb).sheet_mut(0).unwrap();
++        sh.rows_hidden_by_default = true;
++        sh.rows.insert(0, LineInfo::default());
++    }
++    let hidden = |s: &Session, r: u32| s.doc().unwrap().wb.active().unwrap().is_row_hidden(r);
++    assert!(!hidden(&s, 0) && hidden(&s, 1) && hidden(&s, 2) && hidden(&s, 50));
++    s.execute("data.group", json!({"rows": "20:22"})).unwrap();
++    s.execute("home.autofitRowHeight", json!({"rows": "2:3"})).unwrap();
++    s.execute("range.setValues", json!({"range": "A21", "values": [["x"]]})).unwrap();
++    assert!(hidden(&s, 1) && hidden(&s, 2) && hidden(&s, 20), "grouping, AutoFit and typing keep rows hidden");
++    s.execute("home.unhideRows", json!({"rows": "2:2"})).unwrap();
++    assert!(!hidden(&s, 1), "row 2 shows");
++    assert!(hidden(&s, 30), "rows outside the selection stay hidden");
++    assert!(s.doc().unwrap().wb.active().unwrap().rows_hidden_by_default);
++    s.execute("home.unhideRows", json!({"rows": "1:1048576"})).unwrap();
++    let sh = s.doc().unwrap().wb.active().unwrap();
++    assert!(!sh.rows_hidden_by_default);
++    assert!(!sh.is_row_hidden(50) && !sh.is_row_hidden(20) && !sh.is_row_hidden(1_048_575));
++}
++
++/// Sorting keeps each row's own hidden state on a sheet with rows hidden by default. A row
++/// height moving onto a row without an entry must not make that row show.
++#[test]
++fn sort_keeps_rows_hidden_by_default_hidden() {
++    let mut s = Session::new();
++    s.new_workbook();
++    s.execute("range.setValues", json!({"range": "A1", "values": [[3], [2], [1]]})).unwrap();
++    {
++        let sh = Arc::make_mut(&mut s.doc_mut().unwrap().wb).sheet_mut(0).unwrap();
++        sh.rows_hidden_by_default = true;
++        sh.rows.insert(0, LineInfo { size: Some(40.0), custom: true, ..LineInfo::default() });
++    }
++    s.execute("data.sort", json!({"range": "A1:A3", "header": false, "keys": [{"column": "A"}]})).unwrap();
++    let sh = s.doc().unwrap().wb.active().unwrap();
++    assert_eq!(sh.value(CellRef::new(2, 0)).display(), "3");
++    assert!(!sh.is_row_hidden(0), "row 1 keeps its entry and shows");
++    assert!(sh.is_row_hidden(1) && sh.is_row_hidden(2), "rows 2 and 3 stay hidden");
++}
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 9551267af648dc6d4dbfc30d1c2d1e09bd4675fa..6d3717d15e6e74562217ab0227e7d1e9617f94c9 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -461,7 +461,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                         );
+                     }
+                     let sh = cx.sheet_mut(dest_sheet)?;
+-                    (if rows { &mut sh.rows } else { &mut sh.cols }).entry(line).or_default().style = line_style;
++                    sh.line_entry(rows, line).style = line_style;
+                     for c in cells {
+                         let st = src_sheet.style_id(at(if rows { c.col } else { c.row }));
+                         let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
+diff --git a/crates/engine/src/cmd/edit/selection.rs b/crates/engine/src/cmd/edit/selection.rs
+index 4f8a0767ddd326d2a95aee4ad02fb3b46bb04c14..3c97ef26a192a5534444dbf1d77a2b74fa0195c7 100644
+--- a/crates/engine/src/cmd/edit/selection.rs
++++ b/crates/engine/src/cmd/edit/selection.rs
+@@ -123,6 +123,17 @@ pub(super) fn selection_move(s: &mut Session, p: &Json) -> Result<Json> {
+         }
+         t
+     };
++    if !extend {
++        // Nothing shows that far on (rows can be hidden to the end of the sheet): the last line
++        // that does on the way there.
++        let back = |line: u32, by: i64| line.saturating_add_signed(if by > 0 { -1 } else { 1 });
++        while to.row != from.row && sheet.is_row_hidden(to.row) {
++            to.row = back(to.row, dr);
++        }
++        while to.col != from.col && sheet.is_col_hidden(to.col) {
++            to.col = back(to.col, dc);
++        }
++    }
+     if let Some(m) = sheet.merge_at(to)
+         && !extend
+     {
+diff --git a/crates/engine/src/cmd/format.rs b/crates/engine/src/cmd/format.rs
+index 3cb51bc98a7be0a4f9f8f78f5d7fb16132a6fc2b..5bf46b5c2a3556f366a19b7fb10e299615510b1f 100644
+--- a/crates/engine/src/cmd/format.rs
++++ b/crates/engine/src/cmd/format.rs
+@@ -275,8 +275,7 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+                     let new = *cache.entry(cur).or_insert_with(|| cx.wb.styles.derive(cur, &f));
+                     guard_flags!(cur, new);
+                     let sh = cx.sheet_mut(sheet)?;
+-                    let map = if full_rows && !full_cols { &mut sh.rows } else { &mut sh.cols };
+-                    map.entry(line).or_default().style = Some(new);
++                    sh.line_entry(full_rows && !full_cols, line).style = Some(new);
+                 }
+                 // Existing cells in those lines.
+                 let cells: Vec<(CellRef, StyleId)> =
+@@ -861,7 +860,8 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
+                 }
+                 budget -= 1;
+                 if !matches!(sh.value_ref(c), Some(gridcraft_core::Value::Number(_)))
+-                    || sh.cols.get(&c.col).is_some_and(|i| i.custom || i.hidden)
++                    || sh.is_col_hidden(c.col)
++                    || sh.cols.get(&c.col).is_some_and(|i| i.custom)
+                     || in_merge(c)
+                 {
+                     continue;
+diff --git a/crates/engine/src/cmd/format/sizes.rs b/crates/engine/src/cmd/format/sizes.rs
+index f901cd13c198128168056d2ff1a65952f04488b3..843a481b6cfd178c181934000817a35f633fa0c6 100644
+--- a/crates/engine/src/cmd/format/sizes.rs
++++ b/crates/engine/src/cmd/format/sizes.rs
+@@ -261,9 +261,11 @@ pub(super) fn autofit_cols(s: &mut Session, p: &Json) -> Result<Json> {
+         let widths: Vec<(u32, f32)> = maxes.into_iter().filter(|&(_, m)| m > 0.0).map(|(c, m)| (c, m.clamp(8.0, 1785.0))).collect();
+         let sh = cx.sheet_mut(si)?;
+         for (c, w) in widths {
+-            let e = sh.cols.entry(c).or_default();
++            // As for rows: a column that is hidden by default stays so.
++            let listed = sh.cols.contains_key(&c);
++            let e = sh.line_entry(false, c);
+             e.set_size(Some(w.ceil()));
+-            e.hidden = false;
++            e.hidden &= !listed;
+             e.custom = false; // AutoFit makes a width set by hand automatic again (Excel).
+         }
+         Ok(Json::Null)
+@@ -297,6 +299,7 @@ pub(super) fn default_width(s: &mut Session, p: &Json) -> Result<Json> {
+         let sheet = cx.sheet_mut(si)?;
+         sheet.default_col_width = w.clamp(0.0, 1800.0) as f32;
+         sheet.xlsx_default_col_width = None;
++        sheet.cols_hidden_by_default = false;
+         Ok(Json::Null)
+     })
+ }
+@@ -309,6 +312,22 @@ pub(super) fn hide(s: &mut Session, p: &Json, rows: bool, on: bool) -> Result<Js
+             // Unhiding a single selected line also reveals hidden neighbours (Excel needs the
+             // lines on both sides selected; we're forgiving).
+             let (a, b) = if !on && a == b { (a.saturating_sub(1), b + 1) } else { (a, b) };
++            // Lines hidden by default: unhiding every row (column) ends that; unhiding some gives
++            // each an entry of its own, since a line without one stays hidden.
++            let (last, by_default) = if rows {
++                (gridcraft_core::MAX_ROWS - 1, &mut sh.rows_hidden_by_default)
++            } else {
++                (gridcraft_core::MAX_COLS - 1, &mut sh.cols_hidden_by_default)
++            };
++            if !on && *by_default {
++                if a == 0 && b >= last {
++                    *by_default = false;
++                } else {
++                    for i in a..=b.min(last) {
++                        sh.line_entry(rows, i);
++                    }
++                }
++            }
+             for i in a..=b.min(a.saturating_add(1_048_575)) {
+                 let map = if rows { &mut sh.rows } else { &mut sh.cols };
+                 if on {
+diff --git a/crates/engine/src/cmd/print/tests.rs b/crates/engine/src/cmd/print/tests.rs
+index 2febbff38174cf8da6d4feec3e0f239e33420032..ce65c5837841da5f6d194fbc23decf62080ea743 100644
+--- a/crates/engine/src/cmd/print/tests.rs
++++ b/crates/engine/src/cmd/print/tests.rs
+@@ -2542,3 +2542,26 @@ fn formatted_words_fit_and_wrap_in_their_own_fonts() {
+     let hindi = page("परिणाम ", "Working", true, 200.0);
+     assert!(hindi.contains("Working"), "{hindi}");
+ }
++
++/// On a sheet with rows hidden by default only the rows with an entry print. Values in
++/// rows 1-4, 9 (hidden itself) and 120 with a print area of A1:B120 make one page, not three.
++#[test]
++fn rows_hidden_by_default_do_not_print() {
++    let mut s = s();
++    for r in [1, 2, 3, 4, 9, 120] {
++        s.execute("range.setValues", json!({"range": format!("A{r}"), "values": [[r]]})).unwrap();
++    }
++    s.execute("pageLayout.pageSetup", json!({"printArea": "A1:B120"})).unwrap();
++    assert_eq!(pdf_of(&mut s, json!({})).1, 3);
++    {
++        let sh = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).sheet_mut(0).unwrap();
++        sh.rows_hidden_by_default = true;
++        for r in [0, 1, 2, 3, 119] {
++            sh.rows.insert(r, gridcraft_model::LineInfo::default());
++        }
++        sh.rows.insert(8, gridcraft_model::LineInfo { hidden: true, ..Default::default() });
++    }
++    assert_eq!(pdf_of(&mut s, json!({})).1, 1);
++    let pv = s.execute("file.printPreview", json!({})).unwrap();
++    assert_eq!(pv["pages"], 1);
++}
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index b775a60cdb28f3c3a70e1ebcc4bcc4350797cf0c..9de2b1f532a902f50f865aab67243b9867fc6932 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -250,7 +250,13 @@ fn cancel_copy_mode(s: &mut Session) {
+ }
+ 
+ fn inherit_line_format(sh: &mut Sheet, axis: Axis, at: u32, count: u32) {
++    let rows = axis == Axis::Rows;
+     if at == 0 {
++        // Before a first line that shows, the new ones show too, when lines are hidden by default.
++        let next_hidden = if rows { sh.is_row_hidden(count) } else { sh.is_col_hidden(count) };
++        if sh.blank_line(rows).hidden && !next_hidden {
++            (0..count).for_each(|i| sh.line_entry(rows, i).hidden = false);
++        }
+         return;
+     }
+     let prev = if axis == Axis::Rows { sh.rows.get(&(at - 1)).copied() } else { sh.cols.get(&(at - 1)).copied() };
+@@ -651,6 +657,12 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
+                 let dest = CellRef::new(cell.row, destination + (cell.col - moved_from));
+                 sh.cell_pictures.insert(dest, picture);
+             }
++            if sh.cols_hidden_by_default {
++                // A moved column without an entry is a hidden one, not one like its new neighbour.
++                (0..count).for_each(|offset| {
++                    sh.cols.remove(&(destination + offset));
++                });
++            }
+             for (offset, info) in moved_lines {
+                 sh.cols.insert(destination + offset, info);
+             }
+diff --git a/crates/engine/src/cmd/whatif/advanced_filter.rs b/crates/engine/src/cmd/whatif/advanced_filter.rs
+index 288670913a4accb51a31b845cdfd1df76fa83755..9c27176348c5aa01dfe482dda20fd4e22005082a 100644
+--- a/crates/engine/src/cmd/whatif/advanced_filter.rs
++++ b/crates/engine/src/cmd/whatif/advanced_filter.rs
+@@ -269,7 +269,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
+             if *k {
+                 if let Some(e) = shm.rows.get_mut(row) {
+                     e.hidden = false;
+-                    if *e == gridcraft_model::LineInfo::default() {
++                    if *e == gridcraft_model::LineInfo::default() && !shm.rows_hidden_by_default {
+                         shm.rows.remove(row);
+                     }
+                 }
+diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
+index e002bb219a5e06692ac9b196681bcdab3a13b5b3..a64476edb0dcf71cd265c86b2fc307fac46fa6f0 100644
+--- a/crates/engine/src/io.rs
++++ b/crates/engine/src/io.rs
+@@ -3,7 +3,7 @@
+ use std::fmt::Write as _;
+ 
+ use gridcraft_core::{CellRef, RangeRef};
+-use gridcraft_model::{CalcSettings, LineIndex, Sheet, Workbook};
++use gridcraft_model::{CalcSettings, Sheet, Workbook};
+ 
+ use crate::{EngineError, Result};
+ 
+@@ -124,7 +124,7 @@ fn fit_imported_rows(wb: &mut Workbook) {
+             if after.is_none_or(|a| before > a + 0.5)
+                 && let Some(sh) = wb.sheet_mut(si)
+             {
+-                sh.rows.entry(row).or_default().size = Some(before);
++                sh.line_entry(true, row).size = Some(before);
+             }
+         }
+         left = sweep.left();
+@@ -1010,8 +1010,8 @@ pub fn to_html(wb: &Workbook, sheet: usize) -> Result<String> {
+     if fixed {
+         // Sheet units are CSS pixels; the table starts at the used range, not at A1.
+         // Indexed positions: each anchor would otherwise sum every custom row and column before it.
+-        let ri = LineIndex::new(&sh.rows, sh.default_row_height, gridcraft_core::MAX_ROWS);
+-        let ci = LineIndex::new(&sh.cols, sh.default_col_width, gridcraft_core::MAX_COLS);
++        let ri = sh.row_index();
++        let ci = sh.col_index();
+         let (left, top) = used.map_or((0.0, 0.0), |r| (ci.start(r.start.col), ri.start(r.start.row)));
+         let place = |a: &gridcraft_model::Anchor| {
+             format!(
+diff --git a/crates/engine/src/paper.rs b/crates/engine/src/paper.rs
+index 99981fc8cb477f2752287a79996c4837f317b235..e496616adbffa72fd717856de8da23f86eada7c9 100644
+--- a/crates/engine/src/paper.rs
++++ b/crates/engine/src/paper.rs
+@@ -99,8 +99,8 @@ impl PageGrid {
+             data_rows,
+             data_cols,
+             page_order: printed.settings.page_order,
+-            ri: LineIndex::new(&sh.rows, sh.default_row_height, MAX_ROWS),
+-            ci: LineIndex::new(&sh.cols, sh.default_col_width, MAX_COLS),
++            ri: sh.row_index(),
++            ci: sh.col_index(),
+         })
+     }
+ 
+diff --git a/crates/engine/tests/it/hidden_by_default.rs b/crates/engine/tests/it/hidden_by_default.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a777107a35f8fca943e92cc0f2e95634811b8335
+--- /dev/null
++++ b/crates/engine/tests/it/hidden_by_default.rs
+@@ -0,0 +1,104 @@
++//! Sheets whose rows and columns are hidden unless the file lists them.
++
++use gridcraft_engine::Session;
++use gridcraft_engine::io::{base64_decode, base64_encode};
++use serde_json::json;
++
++use crate::saved_objects::{consistent, parts, run, zipped};
++
++/// A sheet that shows A1:C3 and row 120, where row 2 has nothing in it, and nothing else. Row 9
++/// has a value and is hidden itself.
++fn opened() -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++    let mut parts = parts(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
++    let name = "xl/worksheets/sheet1.xml";
++    let sheet = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetFormatPr defaultColWidth="0" defaultRowHeight="15" zeroHeight="1"/><cols><col min="1" max="1" width="20.7109375" customWidth="1"/><col min="2" max="3" width="9.140625"/><col min="4" max="4" width="9.140625" hidden="1"/></cols><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"/><row r="3"><c r="A3"><v>3</v></c></row><row r="9" hidden="1"><c r="A9"><v>9</v></c></row><row r="120"><c r="A120"><v>120</v></c></row></sheetData></worksheet>"#;
++    parts.insert(name.into(), sheet.into());
++    run(&mut s, "file.open", json!({"name": "hidden.xlsx", "base64": base64_encode(&zipped(parts))}));
++    s
++}
++
++fn shown(s: &Session) -> (Vec<u32>, Vec<u32>) {
++    let sh = s.doc().unwrap().wb.active().unwrap();
++    let rows = (0..gridcraft_core::MAX_ROWS).filter(|r| !sh.is_row_hidden(*r)).map(|r| r + 1).take(200).collect();
++    let cols = (0..gridcraft_core::MAX_COLS).filter(|c| !sh.is_col_hidden(*c) && sh.col_width(*c) > 0.0).map(|c| c + 1).take(200).collect();
++    (rows, cols)
++}
++
++/// Saves and opens the workbook again; the sheet as it was written.
++fn again(s: &mut Session) -> String {
++    let saved = run(s, "file.saveBytes", json!({"format": "xlsx"}));
++    let sheet = consistent(&base64_decode(saved["base64"].as_str().unwrap()).unwrap()).remove("xl/worksheets/sheet1.xml").unwrap();
++    run(s, "file.open", json!({"name": "again.xlsx", "base64": saved["base64"]}));
++    sheet
++}
++
++#[test]
++fn unlisted_rows_and_columns_stay_hidden() {
++    let mut s = opened();
++    let want = (vec![1, 2, 3, 120], vec![1, 2, 3]);
++    assert_eq!(shown(&s), want, "opened");
++    let sheet = again(&mut s);
++    assert!(sheet.contains(r#"zeroHeight="1""#) && sheet.contains(r#"defaultColWidth="0""#), "{sheet}");
++    assert_eq!(shown(&s), want, "saved and opened again");
++    // Typing, formatting and sizing lines that are hidden don't show them.
++    run(&mut s, "cell.set", json!({"cell": "F50", "input": "x"}));
++    run(&mut s, "home.bold", json!({"range": "60:60", "value": true}));
++    run(&mut s, "home.bold", json!({"range": "H:H", "value": true}));
++    run(&mut s, "home.autofitRowHeight", json!({"rows": "50:50"}));
++    run(&mut s, "home.autofitColumnWidth", json!({"cols": "F:F"}));
++    assert_eq!(shown(&s), want);
++    let sheet = again(&mut s);
++    assert!(sheet.contains(r#"<row r="50" hidden="1""#), "{sheet}");
++    assert_eq!(shown(&s), want, "saved again");
++}
++
++#[test]
++fn the_selection_stays_among_the_lines_that_show() {
++    let mut s = opened();
++    run(&mut s, "selection.set", json!({"range": "A120"}));
++    for (keys, want) in [
++        (json!({"dr": 1}), "A120"),
++        (json!({"dr": 1, "jump": true}), "A120"),
++        (json!({"dc": 5}), "C120"),
++        (json!({"dc": 1, "jump": true}), "C120"),
++        (json!({"dr": -1}), "C3"),
++        (json!({"dr": 500}), "C120"),
++    ] {
++        run(&mut s, "selection.move", keys.clone());
++        assert_eq!(s.doc().unwrap().selection.active.a1(), want, "{keys}");
++    }
++}
++
++#[test]
++fn lines_inserted_among_visible_ones_are_visible() {
++    let mut s = opened();
++    run(&mut s, "home.insertRows", json!({"rows": "2:2"}));
++    run(&mut s, "home.insertRows", json!({"rows": "1:1"}));
++    run(&mut s, "home.insertColumns", json!({"cols": "A:A"}));
++    run(&mut s, "home.insertRows", json!({"rows": "50:50"}));
++    let want = (vec![1, 2, 3, 4, 5, 123], vec![1, 2, 3, 4]);
++    assert_eq!(shown(&s), want);
++    again(&mut s);
++    assert_eq!(shown(&s), want);
++    run(&mut s, "home.deleteRows", json!({"rows": "1:2"}));
++    assert_eq!(shown(&s).0, [1, 2, 3, 121]);
++}
++
++#[test]
++fn unhiding_shows_the_selected_lines_or_ends_the_default() {
++    let mut s = opened();
++    run(&mut s, "home.unhideRows", json!({"rows": "10:12"}));
++    run(&mut s, "home.unhideColumns", json!({"cols": "F:G"}));
++    let want = (vec![1, 2, 3, 10, 11, 12, 120], vec![1, 2, 3, 6, 7]);
++    assert_eq!(shown(&s), want);
++    again(&mut s);
++    assert_eq!(shown(&s), want);
++    run(&mut s, "home.unhideRows", json!({"rows": "1:1048576"}));
++    run(&mut s, "home.unhideColumns", json!({"cols": "A:XFD"}));
++    let sheet = again(&mut s);
++    assert!(!sheet.contains("zeroHeight") && !sheet.contains(r#"defaultColWidth="0""#), "{sheet}");
++    assert_eq!(shown(&s), ((1..=200).collect(), (1..=200).collect()));
++}
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 118202f9622e08398f5159929a280b84fe4b37b0..462dbcf1ce79c0d25b90b39822d0c81116960eb9 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -21,6 +21,7 @@ mod filter_whitespace;
+ mod font_scheme_minor;
+ mod format_as_table_restyle;
+ mod grouped_objects;
++mod hidden_by_default;
+ mod hidden_sheet_navigation;
+ mod ink_roundtrip;
+ mod line_count_overflow;
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index 6d445cf06863bceea6baa4a02e2eeca4b536291a..647f425bb41cfe9a4a0e83d84efb6bed22e64d6c 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -163,6 +163,13 @@ pub struct Sheet {
+     #[serde(skip)]
+     pub xlsx_default_col_width: Option<f64>,
+     pub default_row_height: f32,
++    /// Rows without an entry in `rows` are hidden (XLSX `sheetFormatPr zeroHeight`, written when
++    /// most rows are hidden): only rows with an entry show, unless that entry is hidden itself.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub rows_hidden_by_default: bool,
++    /// The same for columns and `cols` (XLSX `defaultColWidth="0"`).
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub cols_hidden_by_default: bool,
+     pub merges: Vec<RangeRef>,
+     /// Frozen rows and columns (top/left).
+     pub freeze: Option<(u32, u32)>,
+@@ -266,6 +273,8 @@ impl Sheet {
+             default_col_width: DEFAULT_COL_WIDTH,
+             xlsx_default_col_width: None,
+             default_row_height: DEFAULT_ROW_HEIGHT,
++            rows_hidden_by_default: false,
++            cols_hidden_by_default: false,
+             merges: vec![],
+             freeze: None,
+             split_pane: None,
+@@ -561,18 +570,48 @@ impl Sheet {
+         match self.cols.get(&col) {
+             Some(i) if i.hidden => 0.0,
+             Some(LineInfo { size: Some(w), .. }) => *w,
+-            _ => self.default_col_width,
++            Some(_) => self.default_col_width,
++            None => self.unlisted_col_width(),
+         }
+     }
++    /// Width of a column without an entry in `cols`, as [`Sheet::unlisted_row_height`].
++    pub fn unlisted_col_width(&self) -> f32 {
++        if self.cols_hidden_by_default { 0.0 } else { self.default_col_width }
++    }
+     pub fn row_height(&self, row: u32) -> f32 {
+         match self.rows.get(&row) {
+             Some(i) if i.hidden => 0.0,
+             Some(LineInfo { size: Some(h), .. }) => *h,
+-            _ => self.default_row_height,
++            Some(_) => self.default_row_height,
++            None => self.unlisted_row_height(),
+         }
+     }
++    /// Height of a row without an entry in `rows`: the default height, or zero when rows are
++    /// hidden by default.
++    pub fn unlisted_row_height(&self) -> f32 {
++        if self.rows_hidden_by_default { 0.0 } else { self.default_row_height }
++    }
+     pub fn is_row_hidden(&self, row: u32) -> bool {
+-        self.rows.get(&row).is_some_and(|r| r.hidden)
++        self.rows.get(&row).map_or(self.rows_hidden_by_default, |r| r.hidden)
++    }
++    /// A new entry for a row (or else a column) that has none, as the line is now: hidden when
++    /// rows (columns) are hidden by default, so giving a line a style, size or outline level does
++    /// not show it.
++    pub fn blank_line(&self, rows: bool) -> LineInfo {
++        LineInfo { hidden: if rows { self.rows_hidden_by_default } else { self.cols_hidden_by_default }, ..LineInfo::default() }
++    }
++    /// The row's (or else the column's) entry, created as [`Sheet::blank_line`] when it has none.
++    pub fn line_entry(&mut self, rows: bool, line: u32) -> &mut LineInfo {
++        let blank = self.blank_line(rows);
++        if rows { &mut self.rows } else { &mut self.cols }.entry(line).or_insert(blank)
++    }
++    /// Position index over the rows (sizes of hidden and unlisted rows included).
++    pub fn row_index(&self) -> LineIndex {
++        LineIndex::with_unlisted(&self.rows, self.default_row_height, self.unlisted_row_height(), gridcraft_core::MAX_ROWS)
++    }
++    /// Position index over the columns.
++    pub fn col_index(&self) -> LineIndex {
++        LineIndex::with_unlisted(&self.cols, self.default_col_width, self.unlisted_col_width(), gridcraft_core::MAX_COLS)
+     }
+     /// Whether `row` is hidden by an applied filter: a hidden row below the header of the
+     /// sheet AutoFilter while it has criteria, or a hidden data row of a filtered table.
+@@ -588,32 +627,33 @@ impl Sheet {
+         sheet.into_iter().chain(tables).collect()
+     }
+     pub fn is_col_hidden(&self, col: u32) -> bool {
+-        self.cols.get(&col).is_some_and(|r| r.hidden)
++        self.cols.get(&col).map_or(self.cols_hidden_by_default, |r| r.hidden)
+     }
+     /// Y offset (points) of the top of `row`.
+     pub fn row_top(&self, row: u32) -> f64 {
+-        let mut y = row as f64 * self.default_row_height as f64;
+-        for (r, info) in self.rows.range(..row) {
+-            let _ = r;
++        let unlisted = self.unlisted_row_height() as f64;
++        let mut y = row as f64 * unlisted;
++        for info in self.rows.range(..row).map(|(_, info)| info) {
+             let h = if info.hidden { 0.0 } else { info.size.unwrap_or(self.default_row_height) };
+-            y += h as f64 - self.default_row_height as f64;
++            y += h as f64 - unlisted;
+         }
+         y
+     }
+     pub fn col_left(&self, col: u32) -> f64 {
+-        let mut x = col as f64 * self.default_col_width as f64;
++        let unlisted = self.unlisted_col_width() as f64;
++        let mut x = col as f64 * unlisted;
+         for (_, info) in self.cols.range(..col) {
+             let w = if info.hidden { 0.0 } else { info.size.unwrap_or(self.default_col_width) };
+-            x += w as f64 - self.default_col_width as f64;
++            x += w as f64 - unlisted;
+         }
+         x
+     }
+     /// Row containing y (points from the top), clamped.
+     pub fn row_at(&self, y: f64) -> u32 {
+-        line_at(y, self.default_row_height as f64, &self.rows, gridcraft_core::MAX_ROWS)
++        line_at(y, self.default_row_height as f64, self.unlisted_row_height() as f64, &self.rows, gridcraft_core::MAX_ROWS)
+     }
+     pub fn col_at(&self, x: f64) -> u32 {
+-        line_at(x, self.default_col_width as f64, &self.cols, gridcraft_core::MAX_COLS)
++        line_at(x, self.default_col_width as f64, self.unlisted_col_width() as f64, &self.cols, gridcraft_core::MAX_COLS)
+     }
+ 
+     /// The merged range containing `c`, if any.
+@@ -639,6 +679,7 @@ impl Sheet {
+ /// when every row has an explicit height (common in imported files).
+ #[derive(Clone, Debug, Default)]
+ pub struct LineIndex {
++    /// Size of a line without an entry (an entry without a size takes the axis default instead).
+     default: f64,
+     max: u32,
+     /// (line, start position of that line, its size), sorted by line.
+@@ -647,12 +688,17 @@ pub struct LineIndex {
+ 
+ impl LineIndex {
+     pub fn new(custom: &BTreeMap<u32, LineInfo>, default: f32, max: u32) -> LineIndex {
+-        let default = default as f64;
++        LineIndex::with_unlisted(custom, default, default, max)
++    }
++    /// [`LineIndex::new`] where a line without an entry is `unlisted` long (zero for rows hidden
++    /// by default) and an entry without a size is `default` long.
++    pub fn with_unlisted(custom: &BTreeMap<u32, LineInfo>, default: f32, unlisted: f32, max: u32) -> LineIndex {
++        let (default, unlisted) = (default as f64, unlisted as f64);
+         let mut lines = Vec::with_capacity(custom.len());
+         let mut pos = 0.0;
+         let mut prev = 0u32;
+         for (&line, info) in custom {
+-            pos += (line - prev) as f64 * default;
++            pos += (line - prev) as f64 * unlisted;
+             // A negative size (only a malformed file has one) counts as zero, so positions only
+             // grow and the searches below stay valid.
+             let size = if info.hidden { 0.0 } else { info.size.map_or(default, |s| s as f64).max(0.0) };
+@@ -660,7 +706,7 @@ impl LineIndex {
+             pos += size;
+             prev = line + 1;
+         }
+-        LineIndex { default, max, lines }
++        LineIndex { default: unlisted, max, lines }
+     }
+     /// Start position of `line`.
+     pub fn start(&self, line: u32) -> f64 {
+@@ -713,9 +759,9 @@ impl LineIndex {
+     }
+     /// The line containing `pos`.
+     pub fn at(&self, pos: f64) -> u32 {
+-        if pos <= 0.0 {
+-            return 0;
+-        }
++        // A position at or before the top is the first line that shows there, not line 0 when
++        // that one is hidden (NaN counts as zero).
++        let pos = pos.max(0.0);
+         // Last custom line starting at or before pos.
+         let i = self.lines.partition_point(|e| e.1 <= pos);
+         let (base_line, base_pos) = match i.checked_sub(1).and_then(|k| self.lines.get(k)) {
+@@ -736,18 +782,18 @@ impl LineIndex {
+     }
+ }
+ 
+-/// Inverse of the cumulative size along an axis with sparse custom sizes.
+-fn line_at(pos: f64, default: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -> u32 {
+-    if pos <= 0.0 {
+-        return 0;
+-    }
++/// Inverse of the cumulative size along an axis with sparse custom sizes: lines without an entry
++/// are `unlisted` long, entries without a size `default` long.
++fn line_at(pos: f64, default: f64, unlisted: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -> u32 {
++    // As in `LineIndex::at`: at or before the top is the first line that shows there.
++    let pos = pos.max(0.0);
+     let mut start_pos = 0.0; // position of line `idx`
+     let mut idx: u32 = 0;
+     for (&line, info) in custom.iter() {
+-        // Lines idx..line have default size.
+-        let span = (line - idx) as f64 * default;
++        // Lines idx..line have no entry.
++        let span = (line - idx) as f64 * unlisted;
+         if pos < start_pos + span {
+-            let k = ((pos - start_pos) / default).floor() as u32;
++            let k = ((pos - start_pos) / unlisted).floor() as u32;
+             return (idx + k).min(max - 1);
+         }
+         start_pos += span;
+@@ -758,10 +804,10 @@ fn line_at(pos: f64, default: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -
+         start_pos += size;
+         idx = line + 1;
+     }
+-    if default <= 0.0 {
++    if unlisted <= 0.0 {
+         return idx.min(max - 1);
+     }
+-    let k = ((pos - start_pos) / default).floor();
++    let k = ((pos - start_pos) / unlisted).floor();
+     let r = idx as f64 + k;
+     if r >= max as f64 { max - 1 } else { r as u32 }
+ }
+@@ -771,6 +817,72 @@ mod tests {
+     use super::*;
+     use crate::cell::Formula;
+ 
++    /// With rows hidden by default, a row without an entry is hidden and zero high, a row
++    /// with one shows at its own or the default height unless it is hidden itself, and positions
++    /// (row_top, row_at, LineIndex) count only the rows that show.
++    #[test]
++    fn rows_hidden_by_default_show_only_rows_with_an_entry() {
++        let mut s = Sheet::new("S");
++        s.rows_hidden_by_default = true;
++        for r in [0, 1, 2, 3, 119] {
++            s.rows.insert(r, LineInfo::default());
++        }
++        s.rows.insert(8, LineInfo { hidden: true, ..Default::default() });
++        s.rows.insert(2, LineInfo { size: Some(40.0), ..Default::default() });
++        let d = s.default_row_height;
++        for r in [4, 8, 118, gridcraft_core::MAX_ROWS - 1] {
++            assert!(s.is_row_hidden(r), "row {r}");
++            assert_eq!(s.row_height(r), 0.0, "row {r}");
++        }
++        for r in [0, 1, 3, 119] {
++            assert!(!s.is_row_hidden(r), "row {r}");
++            assert_eq!(s.row_height(r), d, "row {r}");
++        }
++        assert_eq!(s.row_height(2), 40.0);
++        // Rows 0, 1, 2 (40) and 3 come before row 119; nothing after it shows.
++        let top = 3.0 * d as f64 + 40.0;
++        assert_eq!(s.row_top(4), top);
++        assert_eq!(s.row_top(119), top);
++        assert_eq!(s.row_top(gridcraft_core::MAX_ROWS - 1), top + d as f64);
++        assert_eq!(s.row_at(top + 1.0), 119);
++        // Position zero is the first row that shows, as is a position above the sheet.
++        s.rows.remove(&0);
++        assert_eq!(s.row_at(0.0), 1);
++        assert_eq!(s.row_at(-5.0), 1);
++        assert_eq!(s.row_index().at(0.0), 1);
++        assert_eq!(s.row_index().at(f64::NAN), 1);
++        s.rows.insert(0, LineInfo::default());
++        assert_eq!(s.row_at(0.0), 0);
++        let idx = s.row_index();
++        assert_eq!(idx.start(119), top);
++        assert_eq!(idx.visible(0, gridcraft_core::MAX_ROWS - 1).collect::<Vec<_>>(), vec![0, 1, 2, 3, 119]);
++        assert_eq!(idx.next_visible(4), Some(119));
++        assert_eq!(idx.next_visible(120), None);
++        // A new entry starts hidden, so giving a row a style does not show it.
++        s.line_entry(true, 50).style = Some(crate::style::StyleId(1));
++        assert!(s.is_row_hidden(50));
++        // Off, the same entries behave as before: unlisted rows show at the default height.
++        s.rows_hidden_by_default = false;
++        assert!(!s.is_row_hidden(4));
++        assert_eq!(s.row_height(4), d);
++        assert_eq!(s.row_index().next_visible(4), Some(4));
++    }
++
++    /// The same for columns, whose standard width stays what an entry without a width has.
++    #[test]
++    fn columns_hidden_by_default_show_only_columns_with_an_entry() {
++        let mut s = Sheet::new("S");
++        s.cols_hidden_by_default = true;
++        s.cols.insert(1, LineInfo::default());
++        s.cols.insert(3, LineInfo { size: Some(40.0), ..Default::default() });
++        let d = s.default_col_width;
++        assert_eq!([0, 1, 2, 3, 4].map(|c| s.col_width(c)), [0.0, d, 0.0, 40.0, 0.0]);
++        assert!(s.is_col_hidden(0) && !s.is_col_hidden(1) && s.is_col_hidden(gridcraft_core::MAX_COLS - 1));
++        assert_eq!((s.col_left(3), s.col_left(100)), (d as f64, d as f64 + 40.0));
++        assert_eq!((s.col_at(0.0), s.col_at(d as f64 + 1.0)), (1, 3));
++        assert_eq!(s.col_index().visible(0, gridcraft_core::MAX_COLS - 1).collect::<Vec<_>>(), vec![1, 3]);
++    }
++
+     /// `LineIndex::visible` lists exactly the lines a line-by-line size check shows, for hidden
+     /// runs at the start, in the middle and up to the end of the axis, custom sizes (zero and
+     /// negative included), lines with only a style, and a zero default size.
+diff --git a/crates/ui-egui/src/grid/geo.rs b/crates/ui-egui/src/grid/geo.rs
+index 7786f40480e0a6a75dc4b80088eb9e3091f8e81d..be46c89dcd8b32a485be39b2177d2051e5402d63 100644
+--- a/crates/ui-egui/src/grid/geo.rs
++++ b/crates/ui-egui/src/grid/geo.rs
+@@ -50,8 +50,8 @@ pub struct SheetLines {
+ impl SheetLines {
+     pub fn of(sh: &Sheet) -> SheetLines {
+         SheetLines {
+-            ri: Arc::new(LineIndex::new(&sh.rows, sh.default_row_height, MAX_ROWS)),
+-            ci: Arc::new(LineIndex::new(&sh.cols, sh.default_col_width, MAX_COLS)),
++            ri: Arc::new(sh.row_index()),
++            ci: Arc::new(sh.col_index()),
+             row_outline: Arc::new(crate::outline::Axis::of(sh, true)),
+             col_outline: Arc::new(crate::outline::Axis::of(sh, false)),
+             used: sh.used_range(),
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 86a89d1c65bfa8d5069f006d597efcc037385c36..b2005bd76b01033ec3cbbcfcb42ccd4e1a75b5b1 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -272,6 +272,12 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
+     if too_many_merges {
+         cx.warn(format!("sheet \"{name}\" is damaged: more than {} merge cells", crate::xml::MAX_XML_NODES));
+     }
++    // Rows and columns hidden by default: set before them, so a listed one with nothing to say
++    // still gets an entry and shows.
++    if let Some(f) = &sheet_part.features.format {
++        sheet.rows_hidden_by_default = f.zero_height.unwrap_or(false);
++        sheet.cols_hidden_by_default = f.default_col_width.is_some_and(|w| col_width_to_px(w) <= 0.0);
++    }
+     for row in &rows {
+         read_craft_row(cx, &mut sheet, &mut st, row).map_err(craft_error)?;
+     }
+@@ -315,7 +321,7 @@ fn apply_craft_sheet_part(
+                 sheet.default_row_height = px;
+             }
+         }
+-        if let Some(w) = fmt.default_col_width {
++        if let Some(w) = fmt.default_col_width.filter(|_| !sheet.cols_hidden_by_default) {
+             let px = col_width_to_px(w);
+             if px > 0.0 {
+                 sheet.default_col_width = px;
+@@ -495,7 +501,7 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
+             info.style = Some(id);
+         }
+     }
+-    if info == LineInfo::default() {
++    if info == LineInfo::default() && !sheet.cols_hidden_by_default {
+         return Ok(());
+     }
+     *remaining = remaining
+@@ -854,8 +860,12 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
+     // A row whose properties are read again over ones already read is counted, the later ones
+     // kept. A repeated row without properties leaves the earlier ones, as on main, and isn't
+     // counted.
+-    if info != LineInfo::default() && sheet.rows.insert(r, info).is_some() {
+-        st.repeated = st.repeated.saturating_add(1);
++    if info != LineInfo::default() {
++        if sheet.rows.insert(r, info).is_some_and(|old| old != LineInfo::default()) {
++            st.repeated = st.repeated.saturating_add(1);
++        }
++    } else if sheet.rows_hidden_by_default {
++        sheet.rows.entry(r).or_default();
+     }
+     // The rightmost column of the cells this row element has held so far: a cell not to its right
+     // is out of column order.
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index 49e5dad989a9e97f1510e726e7091cc9cd88ef03..26a8bcef135ea384f388a5a193264dd3d4801d22 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -177,13 +177,18 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+     let max_row_outline = sheet.rows.values().map(|r| r.outline).max().unwrap_or(0);
+     let max_col_outline = sheet.cols.values().map(|r| r.outline).max().unwrap_or(0);
+     part.features.format = Some(CraftSheetFormat {
+-        default_col_width: sheet.xlsx_default_col_width.filter(|&width| col_width_to_px(width) == sheet.default_col_width).or_else(|| {
+-            ((sheet.default_col_width - gridcraft_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
+-        }),
++        default_col_width: if sheet.cols_hidden_by_default {
++            Some(0.0)
++        } else {
++            sheet.xlsx_default_col_width.filter(|&width| col_width_to_px(width) == sheet.default_col_width).or_else(|| {
++                ((sheet.default_col_width - gridcraft_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
++            })
++        },
+         default_row_height: Some(px_to_pt(sheet.default_row_height)),
+         custom_height: ((sheet.default_row_height - gridcraft_model::DEFAULT_ROW_HEIGHT).abs() > 0.01).then_some(true),
+         outline_level_row: (max_row_outline > 0).then_some(u32::from(max_row_outline)),
+         outline_level_col: (max_col_outline > 0).then_some(u32::from(max_col_outline)),
++        zero_height: sheet.rows_hidden_by_default.then_some(true),
+         ..Default::default()
+     });
+ 
+@@ -801,16 +806,18 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+             (None, Some(b)) => b,
+             (None, None) => break,
+         };
+-        let info = match row_infos.next_if(|(entry_row, _)| **entry_row == row) {
+-            Some((_, info)) => *info,
+-            None => LineInfo::default(),
++        // With rows hidden by default, a row without an entry is hidden and one with an entry is
++        // written even when it has nothing else on it, so it still shows on reopening.
++        let (info, listed) = match row_infos.next_if(|(entry_row, _)| **entry_row == row) {
++            Some((_, info)) => (*info, true),
++            None => (sheet.blank_line(true), false),
+         };
+         let first = next;
+         while keys.get(next).is_some_and(|(cell, _)| cell.row == row) {
+             next += 1;
+         }
+         let cells = keys.get(first..next).unwrap_or_default();
+-        if cells.is_empty() && info == LineInfo::default() {
++        if cells.is_empty() && info == LineInfo::default() && !(listed && sheet.rows_hidden_by_default) {
+             continue;
+         }
+         let mut craft_cells = Vec::with_capacity(cells.len());
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index e17d37656c9ad7659bbdf9efae56ab69afdebab4..7817c4b18a63487da0297d57dc9a00d63befa98d 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -2862,3 +2862,66 @@ fn issue_778_full_workbook_import_save_reopen_roundtrip() {
+     let out_chart = read_part("xl/charts/chart1.xml");
+     assert!(out_chart.contains("<c:numCache>") && out_chart.contains("<c:v>42.5</c:v>"), "{out_chart}");
+ }
++
++/// `sheetFormatPr zeroHeight="1"` (rows hidden by default) survives open and save. Rows
++/// with an element show (even one with nothing on it), a row element marked hidden stays hidden,
++/// and every row without an element stays hidden, through to the last row of the sheet.
++#[test]
++fn rows_hidden_by_default_survive_a_round_trip() {
++    use gridcraft_core::{CellRef, MAX_ROWS};
++    let row = |r: u32, extra: &str| format!(r#"<row r="{r}"{extra}><c r="A{r}"><v>{r}</v></c></row>"#);
++    let body = format!(
++        r#"<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData>{}{}{}{}<row r="5"/>{}{}</sheetData>"#,
++        row(1, ""),
++        row(2, ""),
++        row(3, ""),
++        row(4, r#" ht="30" customHeight="1""#),
++        row(9, r#" hidden="1""#),
++        row(120, "")
++    );
++    let check = |wb: &gridcraft_model::Workbook, what: &str| {
++        let s = wb.sheet(0).unwrap();
++        assert!(s.rows_hidden_by_default, "{what}");
++        for r in [0, 1, 2, 3, 4, 119] {
++            assert!(!s.is_row_hidden(r), "{what}: row {}", r + 1);
++        }
++        for r in [5, 8, 118, 120, MAX_ROWS - 1] {
++            assert!(s.is_row_hidden(r), "{what}: row {}", r + 1);
++        }
++        assert_eq!(s.value(CellRef::new(8, 0)), gridcraft_core::Value::Number(9.0), "{what}");
++        assert!((s.row_height(3) - crate::tables::pt_to_px(30.0)).abs() < 0.01, "{what}");
++    };
++    let (wb, _) = read_xlsx(&super::minimal(&body, &[], "", "")).unwrap();
++    check(&wb, "opened");
++    let saved = write_xlsx(&wb).unwrap();
++    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
++    assert!(xml.contains(r#"zeroHeight="1""#), "{xml}");
++    // The bare row 5 is written so it still shows.
++    assert!(xml.contains(r#"<row r="5"/>"#), "{xml}");
++    let (back, _) = read_xlsx(&saved).unwrap();
++    check(&back, "saved and reopened");
++}
++
++/// A row that has cells but no entry on a sheet with rows hidden by default is written hidden,
++/// so the saved file hides it as the sheet did; without the setting no attribute is added.
++#[test]
++fn rows_without_an_entry_are_written_hidden_when_rows_are_hidden_by_default() {
++    use gridcraft_core::{CellRef, Value};
++    let mut wb = gridcraft_model::Workbook::new();
++    let s = wb.sheet_mut(0).unwrap();
++    s.set_value(CellRef::new(6, 0), Value::Number(7.0));
++    let plain = part_text(&write_xlsx(&wb).unwrap(), "xl/worksheets/sheet1.xml");
++    assert!(!plain.contains("zeroHeight") && !plain.contains("hidden=\"1\""), "{plain}");
++    wb.sheet_mut(0).unwrap().rows_hidden_by_default = true;
++    let xml = part_text(&write_xlsx(&wb).unwrap(), "xl/worksheets/sheet1.xml");
++    assert!(xml.contains(r#"<row r="7" hidden="1">"#), "{xml}");
++    let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
++    assert!(back.sheet(0).unwrap().is_row_hidden(6));
++}
++
++fn part_text(bytes: &[u8], name: &str) -> String {
++    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
++    let mut t = String::new();
++    z.by_name(name).unwrap().read_to_string(&mut t).unwrap();
++    t
++}

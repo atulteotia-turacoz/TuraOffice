@@ -1,0 +1,6 @@
+{
+ "01-project-budget.xlsx": {"ops": [["insertRow","Budget",10],["rename","Summary","Overview"],["chartTitle","Overview",1,"Fees by project"]], "why": "insert a row inside the summed range, rename the sheet that holds the charts, retitle a chart"},
+ "02-bd-tracker.xlsx": {"ops": [["insertRow","ByRegion",3],["rename","Tracker","Pipeline"]], "why": "insert a row in a summary, rename the table's sheet"},
+ "03-pivot-report.xlsx": {"ops": [["rename","Data","Source"]], "refresh": true, "why": "rename the PivotTable source sheet, then Refresh All"},
+ "05-dose-statistics.xlsx": {"ops": [["insertRow","Data",20],["rename","Data","Subjects"]], "why": "insert a row inside the analysed range, rename the data sheet"}
+}

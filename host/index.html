@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Turacoz Sheets Pilot</title>
+<style>
+ body{margin:0;height:100vh;display:flex;flex-direction:column;font:14px system-ui,sans-serif;color:#17332c}
+ header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid #cfdcd8}
+ h1{font-size:15px;margin:0 12px 0 0} select,button{font:inherit;padding:4px 10px} #status{margin-left:auto}
+ iframe{flex:1;border:0;width:100%}
+</style></head><body>
+<header><h1>Turacoz Sheets Pilot</h1><label>Workbook <select id="book"></select></label>
+<button id="open">Open</button><button id="save">Save</button><span id="status" role="status">Starting…</span></header>
+<iframe id="app" title="GridCraft spreadsheet" allow="clipboard-read; clipboard-write"></iframe>
+<script>
+const $ = id => document.getElementById(id), app = $("app");
+const pilot = window.pilot = { run: "manual", log: [], ready: false, dirty: false, saves: [] };
+const say = t => { $("status").textContent = t; pilot.log.push(t); };
+// ?build=plain runs the build without the font pack
+app.src = ({ plain: "/gridcraft/", fixed: "/gridcraft-fixed/", before: "/gridcraft-before/" }[new URLSearchParams(location.search).get("build")] ?? "/gridcraft-fonts/") + "?host=parent&chrome=none" + (new URLSearchParams(location.search).has("hidden") ? "&frames=timer" : "");
+const waiters = [];
+pilot.nextSave = (ms = 60000) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("no save within " + ms)), ms); waiters.push(r => { clearTimeout(t); ok(r); }); });
+pilot.open = async name => {
+  const r = await fetch("/workbooks/" + encodeURIComponent(name)); if (!r.ok) throw new Error("cannot read " + name);
+  app.contentWindow.postMessage({ type: "gridcraft:open", name, bytes: await r.arrayBuffer() }, location.origin); say("Opened " + name);
+};
+pilot.api = () => app.contentWindow.gridcraft;
+addEventListener("message", async e => {
+  if (e.origin !== location.origin || e.source !== app.contentWindow) return;
+  const m = e.data || {};
+  if (m.type === "gridcraft:ready") { pilot.ready = true; say("Ready, GridCraft " + m.appVersion); }
+  if (m.type === "gridcraft:dirty") { pilot.dirty = m.dirty; say(m.dirty ? "Unsaved changes" : "No unsaved changes"); }
+  if (m.type === "gridcraft:failed") say("Editor failed: " + m.error);
+  if (m.type === "gridcraft:save") {
+    const r = await fetch(`/saved/${pilot.run}/${encodeURIComponent(m.name)}`, { method: "POST", body: m.bytes });
+    const res = { ok: r.ok, name: m.name, bytes: r.ok ? (await r.json()).bytes : 0 };
+    pilot.saves.push(res); say(r.ok ? `Saved ${m.name} (${res.bytes} bytes)` : "Host could not store " + m.name); waiters.splice(0).forEach(w => w(res));
+  }
+});
+$("open").onclick = () => pilot.open($("book").value).catch(e => say(e.message));
+$("save").onclick = () => pilot.api().execute("file.save", {}).catch(e => say("Save failed: " + e.message));
+addEventListener("beforeunload", e => { if (pilot.dirty) e.preventDefault(); });
+fetch("/list").then(r => r.json()).then(l => l.forEach(n => $("book").add(new Option(n))));
+</script><script src="/driver.js"></script><script src="/fuzz.js"></script><script src="/risky.js"></script>
+</body></html>

@@ -1,0 +1,13 @@
+# Large or third-party folders, kept on this PC only
+/work/
+/gridcraft/
+/craft-fonts/
+/results/
+# Workbooks downloaded from the internet belong to other people
+/workbooks/public/
+# GridCraft's saved outputs (test results, not originals)
+/workbooks/saved/
+/workbooks/extra/saved/
+__pycache__/
+*.pyc
+.claude/settings.local.json

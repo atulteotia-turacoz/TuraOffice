@@ -1,0 +1,10 @@
+# Workbook 54: conditional formats that name only some sides, take lines or fill away, set automatic colour, or switch bold off. Every row: own borders, fill and red bold text, one rule each. Sheets: Rules, Copy me
+param([string]$Out)
+$x=New-Object -ComObject Excel.Application; $x.DisplayAlerts=$false; $x.AutomationSecurity=3
+$F=[ordered]@{ 'Top and bottom'={$c.Borders.Item(3).LineStyle=1;$c.Borders.Item(4).LineStyle=1}; 'Bottom only'={$c.Borders.Item(4).LineStyle=1;$c.Borders.Item(4).Color=255}; 'All sides'={1..4|ForEach-Object{$c.Borders.Item($_).LineStyle=1}}; 'Left taken away'={$c.Borders.Item(1).LineStyle=-4142}
+ 'All taken away'={1..4|ForEach-Object{$c.Borders.Item($_).LineStyle=-4142}}; 'No fill'={$c.Interior.Pattern=-4142}; 'Automatic text'={$c.Font.ColorIndex=-4105}; 'Not bold'={$c.Font.Bold=$false}; 'Not bold, not italic'={$c.Font.FontStyle='Regular'}; 'Fill only'={$c.Interior.Color=0xCEC7FF}
+ 'Pattern'={$c.Interior.Pattern=14;$c.Interior.PatternColor=255}; 'No underline'={$c.Font.Underline=-4142}; 'Number format'={$c.NumberFormat='0.00'}; 'Automatic line'={$c.Borders.Item(4).LineStyle=1;$c.Borders.Item(4).ColorIndex=-4105}; 'White lines'={$c.Borders.Item(1).LineStyle=1;$c.Borders.Item(1).ThemeColor=1;$c.Borders.Item(2).LineStyle=1;$c.Borders.Item(2).ThemeColor=1;$c.Borders.Item(2).TintAndShade=-0.25}; 'Nothing'={} }
+try{ $w=$x.Workbooks.Add(); $s=$w.Worksheets.Item(1); $s.Name='Rules'; $r=2
+ foreach($k in $F.Keys){ $s.Cells.Item($r,1).Value2=$k; $g=$s.Range("C${r}:E$r"); $g.Value2=1; $g.Font.Bold=$true; $g.Font.Italic=$true; $g.Font.Underline=2; $g.Font.Color=255; $g.Interior.Color=0x99FFFF; foreach($b in 7,8,9,10,11){ $g.Borders.Item($b).LineStyle=1; $g.Borders.Item($b).Weight=4 }
+  $c=$g.FormatConditions.Add(2,0,"=`$C$r=1"); try{ & $F[$k] }catch{ "$k : $($_.Exception.Message)" }; $r+=2 }
+ [void]$s.Copy([Type]::Missing,$s); $w.Worksheets.Item(2).Name='Copy me'; $w.SaveAs($Out,51); $w.Close($false) }finally{ $x.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x) }

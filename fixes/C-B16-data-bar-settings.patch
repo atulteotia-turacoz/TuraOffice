@@ -1,0 +1,669 @@
+diff --git a/apps/gridcraft-cli/src/check/tests.rs b/apps/gridcraft-cli/src/check/tests.rs
+index a3ddd44e..f978e2b0 100644
+--- a/apps/gridcraft-cli/src/check/tests.rs
++++ b/apps/gridcraft-cli/src/check/tests.rs
+@@ -282,7 +282,7 @@ fn diff_detects_changed_cond_format_rule() {
+     use gridcraft_engine::model::{CfRule, CfValueKind, Color, CondFormat};
+     let bar = |gradient: bool, priority: u32| CondFormat {
+         ranges: vec![gridcraft_engine::core::RangeRef::parse("A1").unwrap()],
+-        rule: CfRule::DataBar { min: CfValueKind::Min, max: CfValueKind::Max, color: Color::Rgb(0x638EC6), gradient, show_value: true },
++        rule: CfRule::DataBar { min: CfValueKind::Min, max: CfValueKind::Max, color: Color::Rgb(0x638EC6), gradient, show_value: true, ext: None },
+         priority,
+         stop_if_true: false,
+     };
+diff --git a/crates/engine/src/cf.rs b/crates/engine/src/cf.rs
+index 8129c52f..ba3a6098 100644
+--- a/crates/engine/src/cf.rs
++++ b/crates/engine/src/cf.rs
+@@ -356,7 +356,7 @@ impl CfCache {
+                     }
+                     None
+                 }
+-                CfRule::DataBar { min, max, color, gradient, show_value } => {
++                CfRule::DataBar { min, max, color, gradient, show_value, .. } => {
+                     if let Some(n) = v.as_f64() {
+                         let lo = threshold(wb, sheet, c, st, min);
+                         let hi = threshold(wb, sheet, c, st, max);
+diff --git a/crates/engine/src/cmd/insert/cond_format.rs b/crates/engine/src/cmd/insert/cond_format.rs
+index 8bf1de84..2a573508 100644
+--- a/crates/engine/src/cmd/insert/cond_format.rs
++++ b/crates/engine/src/cmd/insert/cond_format.rs
+@@ -275,6 +275,7 @@ fn cf_rule(rule: &Json, cmd: &str) -> Result<CfRule> {
+             color: crate::cmd::format::color_param(rule.get("color")).unwrap_or(Color::rgb(0x63, 0x8E, 0xC6)),
+             gradient: rule.get("gradient").and_then(Json::as_bool).unwrap_or(true),
+             show_value: true,
++            ext: None,
+         }),
+         "iconSet" => Ok(CfRule::IconSet {
+             set: g("set").unwrap_or_else(|| "3TrafficLights1".into()),
+diff --git a/crates/engine/src/io/tests.rs b/crates/engine/src/io/tests.rs
+index 6c6e3a24..6b8c5b32 100644
+--- a/crates/engine/src/io/tests.rs
++++ b/crates/engine/src/io/tests.rs
+@@ -1875,3 +1875,49 @@ fn html_export_spans_a_merge_over_the_rows_the_table_keeps() {
+     assert_eq!(shown.split_off(4), after(3), "{shown:?}");
+     assert_eq!(shown.len(), 4, "A1:B4 as a browser lays it out: {shown:?}");
+ }
++
++/// A data bar's Excel 2010 settings stay with their rule when rows are inserted above and inside
++/// it, and a bound only they hold follows the cell it names.
++#[test]
++fn data_bar_settings_follow_their_rule_when_rows_are_inserted() {
++    use gridcraft_model::{BarAxis, BarBound, CfRule, CfValueKind, Color, CondFormat, DataBarExt};
++    use serde_json::json;
++
++    let rule = |range: &str, limit: &str, axis: BarAxis, priority: u32| CondFormat {
++        ranges: vec![gridcraft_core::RangeRef::parse(range).unwrap()],
++        rule: CfRule::DataBar {
++            min: CfValueKind::Min,
++            max: CfValueKind::Max,
++            color: Color::Rgb(0x638EC6),
++            gradient: true,
++            show_value: true,
++            ext: Some(Box::new(DataBarExt {
++                max: BarBound::Own(CfValueKind::Formula(limit.into())),
++                border: true,
++                border_color: Some(Color::Rgb(0x112233)),
++                axis,
++                ..DataBarExt::default()
++            })),
++        },
++        priority,
++        stop_if_true: false,
++    };
++    let mut wb = Workbook::new();
++    let sheet = wb.sheet_mut(0).unwrap();
++    for row in 0..12 {
++        sheet.set_value(CellRef::new(row, 0), gridcraft_core::Value::Number(f64::from(row)));
++    }
++    sheet.cond_formats = vec![rule("A2:A5", "$C$4", BarAxis::Middle, 2), rule("A7:A9", "$C$1", BarAxis::None, 1)];
++    let bytes = gridcraft_xlsx::write_xlsx(&wb).unwrap();
++
++    let mut s = crate::Session::new();
++    s.execute("file.open", json!({"name": "bars.xlsx", "base64": base64_encode(&bytes)})).unwrap();
++    s.execute("home.insertRows", json!({"rows": "3:4"})).unwrap();
++    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
++    let (back, _) = gridcraft_xlsx::read_xlsx(&base64_decode(saved["base64"].as_str().unwrap()).unwrap()).unwrap();
++    let rules = &back.sheets[0].cond_formats;
++    for expected in [rule("A2:A7", "$C$6", BarAxis::Middle, 2), rule("A9:A11", "$C$1", BarAxis::None, 1)] {
++        let found = rules.iter().find(|cf| cf.ranges == expected.ranges).unwrap();
++        assert_eq!(found.rule, expected.rule);
++    }
++}
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index cd608a9b..afba2afa 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -160,6 +160,95 @@ pub enum CfValueKind {
+     Formula(String),
+ }
+ 
++/// One end of a data bar as its Excel 2010 settings give it.
++#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
++pub enum BarBound {
++    /// The bound the rule itself has.
++    #[default]
++    Same,
++    /// Excel's automatic bound (the lowest or highest value, or zero when all lie on one side).
++    Auto,
++    /// A bound other than the one the rule has for older versions.
++    Own(CfValueKind),
++}
++
++/// Where a data bar's axis sits between its negative and positive values.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++pub enum BarAxis {
++    #[default]
++    Automatic,
++    Middle,
++    None,
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++pub enum BarDirection {
++    #[default]
++    Context,
++    LeftToRight,
++    RightToLeft,
++}
++
++/// The settings Excel 2010 added to data bars (MS-XLSX 2.6.21, `x14:dataBar`), apart from the
++/// solid or gradient fill. They are kept with the rule through edits and saves; the grid draws
++/// the bar without them. `Default` is what the format gives a setting the file leaves out.
++#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct DataBarExt {
++    pub min: BarBound,
++    pub max: BarBound,
++    /// Shortest and longest bar, as percentages of the cell's width.
++    pub min_length: u8,
++    pub max_length: u8,
++    pub border: bool,
++    pub direction: BarDirection,
++    pub negative_fill_same: bool,
++    pub negative_border_same: bool,
++    pub axis: BarAxis,
++    pub fill_color: Option<Color>,
++    pub border_color: Option<Color>,
++    pub negative_fill_color: Option<Color>,
++    pub negative_border_color: Option<Color>,
++    pub axis_color: Option<Color>,
++}
++
++impl Default for DataBarExt {
++    fn default() -> Self {
++        DataBarExt {
++            min: BarBound::Same,
++            max: BarBound::Same,
++            min_length: 10,
++            max_length: 90,
++            border: false,
++            direction: BarDirection::Context,
++            negative_fill_same: false,
++            negative_border_same: true,
++            axis: BarAxis::Automatic,
++            fill_color: None,
++            border_color: None,
++            negative_fill_color: None,
++            negative_border_color: None,
++            axis_color: None,
++        }
++    }
++}
++
++impl DataBarExt {
++    /// The settings of a bar as GridCraft draws it: negative values in the bar's own colour from
++    /// the low end, and no axis.
++    pub fn as_drawn() -> Self {
++        DataBarExt { negative_fill_same: true, axis: BarAxis::None, ..Default::default() }
++    }
++
++    fn own_bounds(&self) -> impl Iterator<Item = &CfValueKind> {
++        [&self.min, &self.max].into_iter().filter_map(|b| if let BarBound::Own(k) = b { Some(k) } else { None })
++    }
++
++    fn own_bounds_mut(&mut self) -> impl Iterator<Item = &mut CfValueKind> {
++        [&mut self.min, &mut self.max].into_iter().filter_map(|b| if let BarBound::Own(k) = b { Some(k) } else { None })
++    }
++}
++
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ pub enum CfRule {
+     /// Cell value compared with one or two formulas.
+@@ -235,6 +324,9 @@ pub enum CfRule {
+         color: Color,
+         gradient: bool,
+         show_value: bool,
++        /// The bar's Excel 2010 settings, when it has any GridCraft doesn't draw.
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        ext: Option<Box<DataBarExt>>,
+     },
+     /// Icon set name (`3Arrows`, `3TrafficLights1`, `4Rating`, `5Quarters`…).
+     IconSet {
+@@ -263,7 +355,7 @@ impl CfRule {
+             CfRule::CellIs { a, b, .. } => return std::iter::once(a).chain(b.as_ref()).collect(),
+             CfRule::Expression { formula, .. } => return vec![formula],
+             CfRule::ColorScale { stops } => stops.iter().map(|(k, _)| k).collect(),
+-            CfRule::DataBar { min, max, .. } => vec![min, max],
++            CfRule::DataBar { min, max, ext, .. } => [min, max].into_iter().chain(ext.iter().flat_map(|e| e.own_bounds())).collect(),
+             CfRule::IconSet { thresholds, .. } => thresholds.iter().collect(),
+             _ => Vec::new(),
+         };
+@@ -283,7 +375,7 @@ impl CfRule {
+             CfRule::CellIs { a, b, .. } => return std::iter::once(a).chain(b.as_mut()).collect(),
+             CfRule::Expression { formula, .. } => return vec![formula],
+             CfRule::ColorScale { stops } => stops.iter_mut().map(|(k, _)| k).collect(),
+-            CfRule::DataBar { min, max, .. } => vec![min, max],
++            CfRule::DataBar { min, max, ext, .. } => [min, max].into_iter().chain(ext.iter_mut().flat_map(|e| e.own_bounds_mut())).collect(),
+             CfRule::IconSet { thresholds, .. } => thresholds.iter_mut().collect(),
+             _ => Vec::new(),
+         };
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 50b1039d..fdfb34a8 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -11,9 +11,10 @@ use gridcraft_core::date::{serial_from_ymd, time_fraction};
+ use gridcraft_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
+ use gridcraft_formula::Expr;
+ use gridcraft_model::{
+-    AutoFilter, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink, LineInfo,
+-    NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineAxis, SparklineEmpty,
+-    SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind, XmlColumnPr,
++    AutoFilter, BarAxis, BarBound, BarDirection, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, DataBarExt, EditRange, ErrorStyle,
++    FilterCriterion, Formula, Hyperlink, LineInfo, NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection,
++    Sparkline, SparklineAxis, SparklineEmpty, SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind,
++    XmlColumnPr,
+ };
+ 
+ use crate::IoError;
+diff --git a/crates/xlsx/src/sheet_read/rules.rs b/crates/xlsx/src/sheet_read/rules.rs
+index b985953c..cdce704a 100644
+--- a/crates/xlsx/src/sheet_read/rules.rs
++++ b/crates/xlsx/src/sheet_read/rules.rs
+@@ -1,6 +1,6 @@
+ use super::{
+-    CfOperator, CfRule, CfValueKind, CondFormat, Ctx, El, ErrorStyle, MAX_COND_CELLS, RangeRef, Sheet, Style, Validation, ValidationKind, from_file,
+-    parse_sqref, read_color,
++    BarAxis, BarBound, BarDirection, CfOperator, CfRule, CfValueKind, CondFormat, Ctx, DataBarExt, El, ErrorStyle, MAX_COND_CELLS, RangeRef, Sheet,
++    Style, Validation, ValidationKind, from_file, parse_sqref, read_color,
+ };
+ 
+ fn cf_op(s: Option<&str>) -> CfOperator {
+@@ -29,6 +29,45 @@ fn cfvo(e: &El) -> CfValueKind {
+     }
+ }
+ 
++/// The Excel 2010 settings of a data bar whose main-section rule has the bounds `min` and `max`.
++fn data_bar_ext(db: &El, min: &CfValueKind, max: &CfValueKind, palette: &[u32]) -> DataBarExt {
++    let def = DataBarExt::default();
++    let kinds: Vec<&str> = db.kids("cfvo").map(|c| c.attr("type").unwrap_or("")).collect();
++    let own = cfvos(db);
++    let bound = |i: usize, auto: &str, main: &CfValueKind| match (kinds.get(i), own.get(i)) {
++        (Some(t), _) if *t == auto => BarBound::Auto,
++        (_, Some(k)) if k != main => BarBound::Own(k.clone()),
++        _ => BarBound::Same,
++    };
++    let length = |name: &str, default: u8| db.attr_u32(name).map_or(default, |v| v.min(100) as u8);
++    let color = |name: &str| db.child(name).map(|c| read_color(c, palette));
++    let max_length = length("maxLength", def.max_length);
++    DataBarExt {
++        min: bound(0, "autoMin", min),
++        max: bound(1, "autoMax", max),
++        min_length: length("minLength", def.min_length).min(max_length),
++        max_length,
++        border: db.flag("border", def.border),
++        direction: match db.attr("direction") {
++            Some("leftToRight") => BarDirection::LeftToRight,
++            Some("rightToLeft") => BarDirection::RightToLeft,
++            _ => BarDirection::Context,
++        },
++        negative_fill_same: db.flag("negativeBarColorSameAsPositive", def.negative_fill_same),
++        negative_border_same: db.flag("negativeBarBorderColorSameAsPositive", def.negative_border_same),
++        axis: match db.attr("axisPosition") {
++            Some("middle") => BarAxis::Middle,
++            Some("none") => BarAxis::None,
++            _ => BarAxis::Automatic,
++        },
++        fill_color: color("fillColor"),
++        border_color: color("borderColor"),
++        negative_fill_color: color("negativeFillColor"),
++        negative_border_color: color("negativeBorderColor"),
++        axis_color: color("axisColor"),
++    }
++}
++
+ /// `cfvo` elements: plain children, or x14 ones with the value in an `xm:f` child.
+ fn cfvos(e: &El) -> Vec<CfValueKind> {
+     e.kids("cfvo")
+@@ -135,6 +174,7 @@ fn cf_rule(cx: &Ctx<'_>, r: &El, ty: &str, formulas: Vec<String>, style: Box<Sty
+                 color: db.child("color").map(|c| read_color(c, &cx.palette)).unwrap_or_default(),
+                 gradient: true,
+                 show_value: db.flag("showValue", true),
++                ext: None,
+             }
+         }
+         "iconSet" => {
+@@ -155,8 +195,9 @@ fn cf_rule(cx: &Ctx<'_>, r: &El, ty: &str, formulas: Vec<String>, style: Box<Sty
+ /// `xm:f` formulas, an inline `x14:dxf` and priorities shared with the main-section rules.
+ /// Read: cellIs, expression, (not)containsBlanks, (not)containsErrors, duplicate/unique values,
+ /// top10, aboveAverage and timePeriod. The x14 extension a main-section data bar links to by
+-/// `x14:id` adds no rule, only that bar's solid fill (its other settings are skipped with a
+-/// warning). Skipped with a warning (and so lost on save): other data bars, icon sets, colour
++/// `x14:id` adds no rule, only that bar's settings (its fill is drawn; the others are kept for
++/// the save, with a warning that they don't show). Skipped with a warning (and so lost on save):
++/// data bars with no main-section rule, icon sets, colour
+ /// scales and the text rules containsText, notContainsText, beginsWith and endsWith.
+ pub(super) fn read_x14_cf(cx: &mut Ctx<'_>, e: &El, sheet: &mut Sheet, kept_cells: &mut u64) {
+     for cf in e.kids("conditionalFormatting") {
+@@ -167,17 +208,15 @@ pub(super) fn read_x14_cf(cx: &mut Ctx<'_>, e: &El, sheet: &mut Sheet, kept_cell
+             let linked = r.attr("id").and_then(|id| cx.cf_ext_ids.iter().find(|(i, _)| i == id.trim())).map(|(_, n)| *n);
+             if let Some(n) = linked {
+                 match (sheet.cond_formats.get_mut(n), r.child("dataBar")) {
+-                    (Some(CondFormat { rule: CfRule::DataBar { gradient, .. }, .. }), Some(db)) => {
++                    (Some(CondFormat { rule: CfRule::DataBar { min, max, gradient, show_value, ext, .. }, .. }), Some(db)) => {
+                         *gradient = db.flag("gradient", true);
+-                        // Only the fill style is modelled, with negatives in the bar's colour and no axis;
+-                        // borders, lengths, other axis positions or negative colours are lost.
+-                        let modelled = |k: &str, v: &str| {
+-                            k == "gradient"
+-                                || (k == "axisPosition" && v == "none")
+-                                || (k == "negativeBarColorSameAsPositive" && matches!(v, "1" | "true"))
+-                        };
+-                        if db.attrs.iter().any(|(k, v)| !modelled(k, v)) || db.children.iter().any(|k| k.name != "cfvo") {
+-                            cx.warn(format!("Excel 2010 conditional format extension \"{ty}\" was partly skipped (only its solid fill is kept)"));
++                        *show_value &= db.flag("showValue", true);
++                        let read = data_bar_ext(db, min, max, &cx.palette);
++                        if *gradient || read != DataBarExt::as_drawn() {
++                            *ext = Some(Box::new(read));
++                            cx.warn(format!(
++                                "Excel 2010 conditional format extension \"{ty}\": its borders, bar lengths, axis and negative colours are kept on save but not shown"
++                            ));
+                         }
+                     }
+                     _ => cx.warn(format!("Excel 2010 conditional format extension \"{ty}\" was skipped")),
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index dd8b999f..f3186acd 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -12,9 +12,9 @@ use craft_xlsx::{
+ };
+ use gridcraft_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
+ use gridcraft_model::{
+-    Cell, CfOperator, CfRule, CfValueKind, Color, CondFormat, ErrorStyle, FilterCriterion, Formula, LineInfo, NoteBox, NoteCorner, Orientation,
+-    PageOrder, Sheet, Sparkline, SparklineAxis, SparklineEmpty, SparklineKind, Style, Table, TotalsFn, Validation, ValidationKind, Workbook,
+-    default_icon_thresholds, icon_count,
++    BarAxis, BarBound, BarDirection, Cell, CfOperator, CfRule, CfValueKind, Color, CondFormat, DataBarExt, ErrorStyle, FilterCriterion, Formula,
++    LineInfo, NoteBox, NoteCorner, Orientation, PageOrder, Sheet, Sparkline, SparklineAxis, SparklineEmpty, SparklineKind, Style, Table, TotalsFn,
++    Validation, ValidationKind, Workbook, default_icon_thresholds, icon_count,
+ };
+ 
+ use crate::drawing::{Obj, image_content_type, image_ext};
+@@ -38,7 +38,7 @@ use parts::{
+     autofilter_xml, comments_xml, protected_ranges_xml, remap_query_fields, table_columns, table_filter, table_name, table_xml, thread_ids,
+     threaded_xml, vml_xml,
+ };
+-use rules::{cf_rule_xml, solid_bar_x14, validation_xml, x14_cf_rule_xml};
++use rules::{cf_rule_xml, data_bar_x14, validation_xml, x14_cf_rule_xml};
+ 
+ fn sqref(ranges: &[RangeRef]) -> String {
+     ranges.iter().map(|r| r.a1()).collect::<Vec<_>>().join(" ")
+@@ -688,7 +688,7 @@ fn build_sheet_rules(sheet: &Sheet, features: &mut CraftFeatures, rels: &mut Rel
+                 if let Some(el) = parse_craft_fragment(&xml) {
+                     features.conditional_formats.push(CraftCf::read(&el));
+                 }
+-                solid_bar_x14(cf, priority)
++                data_bar_x14(cf, priority)
+             }
+         };
+         if let Some(rule) = x14 {
+diff --git a/crates/xlsx/src/sheet_write/rules.rs b/crates/xlsx/src/sheet_write/rules.rs
+index 23b28f75..4851a32a 100644
+--- a/crates/xlsx/src/sheet_write/rules.rs
++++ b/crates/xlsx/src/sheet_write/rules.rs
+@@ -28,14 +28,14 @@ fn quote(t: &str) -> String {
+     format!("\"{}\"", t.replace('"', "\"\""))
+ }
+ 
+-/// The id linking a solid data bar's `cfRule` to its x14 extension; unique per sheet because priorities are.
+-pub(super) fn solid_bar_id(priority: u32) -> String {
++/// The id linking a data bar's `cfRule` to its x14 extension; unique per sheet because priorities are.
++pub(super) fn bar_id(priority: u32) -> String {
+     format!("{{00000000-0000-0000-0000-{priority:012}}}")
+ }
+ 
+-/// The `cfRule` extension that points a solid data bar at its x14 rule.
+-fn solid_bar_ext(priority: u32) -> String {
+-    let id = solid_bar_id(priority);
++/// The `cfRule` extension that points a data bar at its x14 rule.
++fn bar_ext(priority: u32) -> String {
++    let id = bar_id(priority);
+     format!("<extLst><ext uri=\"{{B025F937-C7B1-47D3-B67F-A62EFF666E3E}}\" xmlns:x14=\"{X14_NS}\"><x14:id>{id}</x14:id></ext></extLst>")
+ }
+ 
+@@ -149,13 +149,13 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
+             b.push_str("</colorScale>");
+             format!("<cfRule type=\"colorScale\" priority=\"{priority}\"{stop}>{b}</cfRule>")
+         }
+-        CfRule::DataBar { min, max, color, show_value, gradient } => format!(
++        CfRule::DataBar { min, max, color, show_value, gradient, ext } => format!(
+             "<cfRule type=\"dataBar\" priority=\"{priority}\"{stop}><dataBar{}>{}{}<color {}/></dataBar>{}</cfRule>",
+             if *show_value { "" } else { " showValue=\"0\"" },
+             cfvo_xml(min),
+             cfvo_xml(max),
+             if *color == Color::Auto { "rgb=\"FF638EC6\"".to_string() } else { color_attrs(color) },
+-            if *gradient { String::new() } else { solid_bar_ext(priority) }
++            if *gradient && ext.is_none() { String::new() } else { bar_ext(priority) }
+         ),
+         CfRule::IconSet { set, thresholds, reverse, show_value } => {
+             let mut b = format!("<iconSet iconSet=\"{}\"", esc_attr(set));
+@@ -183,15 +183,71 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
+     }
+ }
+ 
+-/// The x14 rule a solid data bar's `cfRule` links to (it holds the fill); `None` for other rules.
+-/// GridCraft draws negative values in the bar's colour from the low end, with no axis; the x14
+-/// defaults are an automatic axis and a separate negative colour, so both are written out.
+-pub(super) fn solid_bar_x14(cf: &CondFormat, priority: u32) -> Option<String> {
+-    let CfRule::DataBar { min, max, gradient: false, .. } = &cf.rule else { return None };
+-    let (id, lo, hi) = (solid_bar_id(priority), x14_cfvo(min), x14_cfvo(max));
+-    Some(format!(
+-        "<x14:cfRule type=\"dataBar\" id=\"{id}\"><x14:dataBar gradient=\"0\" negativeBarColorSameAsPositive=\"1\" axisPosition=\"none\">{lo}{hi}</x14:dataBar></x14:cfRule>"
+-    ))
++/// The x14 rule a data bar's `cfRule` links to: its solid fill and Excel 2010 settings. `None` for
++/// other rules, and for a gradient bar with none of those settings. A bar without settings of its
++/// own is written as GridCraft draws it ([`DataBarExt::as_drawn`]), which the x14 defaults
++/// (an automatic axis and a separate negative colour) are not.
++pub(super) fn data_bar_x14(cf: &CondFormat, priority: u32) -> Option<String> {
++    let CfRule::DataBar { min, max, gradient, show_value, ext, .. } = &cf.rule else { return None };
++    if *gradient && ext.is_none() {
++        return None;
++    }
++    let drawn = DataBarExt::as_drawn();
++    let (x, def) = (ext.as_deref().unwrap_or(&drawn), DataBarExt::default());
++    let mut s = format!("<x14:cfRule type=\"dataBar\" id=\"{}\"><x14:dataBar", bar_id(priority));
++    let max_length = x.max_length.min(100);
++    let min_length = x.min_length.min(max_length);
++    if (min_length, max_length) != (def.min_length, def.max_length) {
++        let _ = write!(s, " minLength=\"{min_length}\" maxLength=\"{max_length}\"");
++    }
++    if !*show_value {
++        s.push_str(" showValue=\"0\"");
++    }
++    if x.border {
++        s.push_str(" border=\"1\"");
++    }
++    if !*gradient {
++        s.push_str(" gradient=\"0\"");
++    }
++    match x.direction {
++        BarDirection::Context => {}
++        BarDirection::LeftToRight => s.push_str(" direction=\"leftToRight\""),
++        BarDirection::RightToLeft => s.push_str(" direction=\"rightToLeft\""),
++    }
++    if x.negative_fill_same {
++        s.push_str(" negativeBarColorSameAsPositive=\"1\"");
++    }
++    if !x.negative_border_same {
++        s.push_str(" negativeBarBorderColorSameAsPositive=\"0\"");
++    }
++    match x.axis {
++        BarAxis::Automatic => {}
++        BarAxis::Middle => s.push_str(" axisPosition=\"middle\""),
++        BarAxis::None => s.push_str(" axisPosition=\"none\""),
++    }
++    s.push('>');
++    for (bound, auto, main) in [(&x.min, "autoMin", min), (&x.max, "autoMax", max)] {
++        match bound {
++            BarBound::Same => s.push_str(&x14_cfvo(main)),
++            BarBound::Auto => {
++                let _ = write!(s, "<x14:cfvo type=\"{auto}\"/>");
++            }
++            BarBound::Own(k) => s.push_str(&x14_cfvo(k)),
++        }
++    }
++    for (name, color) in [
++        ("fillColor", &x.fill_color),
++        ("borderColor", &x.border_color),
++        ("negativeFillColor", &x.negative_fill_color),
++        ("negativeBorderColor", &x.negative_border_color),
++        ("axisColor", &x.axis_color),
++    ] {
++        if let Some(c) = color {
++            let _ = write!(s, "<x14:{name} {}/>", color_attrs(c));
++        }
++    }
++    s.push_str("</x14:dataBar></x14:cfRule>");
++    Some(s)
+ }
+ 
+ /// Whether formula `f` refers to a sheet other than `own`, and whether it refers to a 3-D span of
+diff --git a/crates/xlsx/src/tests.rs b/crates/xlsx/src/tests.rs
+index 2940e4b7..601164ea 100644
+--- a/crates/xlsx/src/tests.rs
++++ b/crates/xlsx/src/tests.rs
+@@ -12,6 +12,7 @@ mod chart_ref_offsets;
+ mod chart_style_roundtrip;
+ mod controls_tests;
+ mod csv_tests;
++mod data_bars;
+ mod encrypted_tests;
+ mod equation_tests;
+ mod extlist;
+diff --git a/crates/xlsx/src/tests/data_bars.rs b/crates/xlsx/src/tests/data_bars.rs
+new file mode 100644
+index 00000000..2db907e7
+--- /dev/null
++++ b/crates/xlsx/src/tests/data_bars.rs
+@@ -0,0 +1,86 @@
++//! The Excel 2010 settings of data bars (`x14:dataBar`): kept on save, each with its own rule.
++
++use gridcraft_core::RangeRef;
++use gridcraft_model::{BarAxis, BarBound, BarDirection, CfRule, CfValueKind, Color, DataBarExt, Workbook};
++
++use super::minimal;
++use crate::{read_xlsx, write_xlsx};
++
++/// Three bars in an order that is neither the extension's nor their priorities': one with Excel's
++/// own defaults, one with every setting, and one with no extension.
++const BARS: &str = r#"<sheetData/>
++<conditionalFormatting sqref="B2:B9"><cfRule type="dataBar" priority="3"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar><extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>{AAAAAAAA-0000-0000-0000-000000000001}</x14:id></ext></extLst></cfRule></conditionalFormatting>
++<conditionalFormatting sqref="C2:C9"><cfRule type="dataBar" priority="1"><dataBar showValue="0"><cfvo type="num" val="-5"/><cfvo type="formula" val="$E$1"/><color rgb="FFFF0000"/></dataBar><extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>{AAAAAAAA-0000-0000-0000-000000000002}</x14:id></ext></extLst></cfRule></conditionalFormatting>
++<conditionalFormatting sqref="D2:D9"><cfRule type="dataBar" priority="2"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF00B050"/></dataBar></cfRule></conditionalFormatting>
++<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>
++<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="{AAAAAAAA-0000-0000-0000-000000000002}"><x14:dataBar minLength="5" maxLength="80" showValue="0" border="1" gradient="0" direction="rightToLeft" negativeBarBorderColorSameAsPositive="0" axisPosition="middle"><x14:cfvo type="num"><xm:f>-5</xm:f></x14:cfvo><x14:cfvo type="formula"><xm:f>$E$2</xm:f></x14:cfvo><x14:borderColor rgb="FF112233"/><x14:negativeFillColor theme="5" tint="0.4"/><x14:negativeBorderColor rgb="FF445566"/><x14:axisColor rgb="FF778899"/></x14:dataBar></x14:cfRule><xm:sqref>C2:C9</xm:sqref></x14:conditionalFormatting>
++<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="{AAAAAAAA-0000-0000-0000-000000000001}"><x14:dataBar minLength="0" maxLength="100" border="1" negativeBarBorderColorSameAsPositive="0"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/><x14:borderColor rgb="FF638EC6"/><x14:negativeFillColor rgb="FFFF0000"/><x14:negativeBorderColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/></x14:dataBar></x14:cfRule><xm:sqref>B2:B9</xm:sqref></x14:conditionalFormatting>
++</x14:conditionalFormattings></ext></extLst>"#;
++
++/// The settings of the bar over `range`, and whether it is a gradient.
++fn bar(wb: &Workbook, range: &str) -> (bool, Option<DataBarExt>) {
++    let range = RangeRef::parse(range).unwrap();
++    let cf = wb.sheets[0].cond_formats.iter().find(|cf| cf.ranges == [range]).unwrap();
++    let CfRule::DataBar { gradient, ext, .. } = &cf.rule else { panic!("{cf:?}") };
++    (*gradient, ext.as_deref().cloned())
++}
++
++#[test]
++fn data_bar_settings_survive_a_save_with_their_own_rule() {
++    let defaults = DataBarExt {
++        min: BarBound::Auto,
++        max: BarBound::Auto,
++        min_length: 0,
++        max_length: 100,
++        border: true,
++        negative_border_same: false,
++        border_color: Some(Color::Rgb(0x638EC6)),
++        negative_fill_color: Some(Color::Rgb(0xFF0000)),
++        negative_border_color: Some(Color::Rgb(0xFF0000)),
++        axis_color: Some(Color::Rgb(0)),
++        ..DataBarExt::default()
++    };
++    let every = DataBarExt {
++        min: BarBound::Same,
++        max: BarBound::Own(CfValueKind::Formula("$E$2".into())),
++        min_length: 5,
++        max_length: 80,
++        border: true,
++        direction: BarDirection::RightToLeft,
++        negative_fill_same: false,
++        negative_border_same: false,
++        axis: BarAxis::Middle,
++        fill_color: None,
++        border_color: Some(Color::Rgb(0x112233)),
++        negative_fill_color: Some(Color::Theme(5, 400)),
++        negative_border_color: Some(Color::Rgb(0x445566)),
++        axis_color: Some(Color::Rgb(0x778899)),
++    };
++    let check = |wb: &Workbook| {
++        assert_eq!(bar(wb, "B2:B9"), (true, Some(defaults.clone())));
++        assert_eq!(bar(wb, "C2:C9"), (false, Some(every.clone())));
++        assert_eq!(bar(wb, "D2:D9"), (true, None));
++    };
++    let (wb, report) = read_xlsx(&minimal(BARS, &[], "", "")).unwrap();
++    check(&wb);
++    // What the grid doesn't draw is said once, when the file opens.
++    assert_eq!(report.warnings.iter().filter(|w| w.contains("\"dataBar\"")).count(), 1, "{:?}", report.warnings);
++    let (again, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
++    check(&again);
++    assert_eq!(again.sheets[0].cond_formats, wb.sheets[0].cond_formats);
++}
++
++/// Lengths a file gives outside 0 to 100, or crossed, are saved in range: Excel repairs the others.
++#[test]
++fn data_bar_lengths_are_kept_in_range() {
++    let odd = BARS
++        .replace(r#"minLength="5" maxLength="80""#, r#"minLength="95" maxLength="4000000""#)
++        .replace(r#"minLength="0" maxLength="100""#, r#"minLength="70" maxLength="30""#);
++    let (wb, _) = read_xlsx(&minimal(&odd, &[], "", "")).unwrap();
++    for wb in [&wb, &read_xlsx(&write_xlsx(&wb).unwrap()).unwrap().0] {
++        for range in ["B2:B9", "C2:C9"] {
++            let ext = bar(wb, range).1.unwrap();
++            assert!(ext.min_length <= ext.max_length && ext.max_length <= 100, "{ext:?}");
++        }
++    }
++}
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index 7bb2b340..9ae4543a 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -176,6 +176,7 @@ fn sample() -> Workbook {
+             color: Color::Rgb(0x638EC6),
+             gradient: true,
+             show_value: false,
++            ext: None,
+         },
+         CfRule::IconSet {
+             set: "3Arrows".into(),
+@@ -1170,8 +1171,8 @@ const X14_CF_SHEET: &str = r#"<sheetData/>
+ 
+ /// Rules in the `x14:conditionalFormattings` extension (such as those referring to other sheets)
+ /// carry `xm:f` formulas and an inline `x14:dxf`; their priorities interleave with the main
+-/// section's. A data bar's linked extension adds no rule, only the bar's solid fill (its other
+-/// settings are skipped with a warning); x14 icon sets are skipped with a warning.
++/// section's. A data bar's linked extension adds no rule, only the bar's settings (those that
++/// aren't drawn, with a warning); x14 icon sets are skipped with a warning.
+ #[test]
+ fn x14_conditional_formats_are_read() {
+     let (wb, rep) = read_xlsx(&super::minimal(X14_CF_SHEET, &[], "", "")).unwrap();
+@@ -2137,8 +2138,14 @@ fn solid_data_bar_survives_with_sparklines_and_gradient_neighbours() {
+     let mut wb = Workbook::new();
+     let s = wb.sheet_mut(0).unwrap();
+     s.set_value(at("A1"), Value::Number(1.0));
+-    let bar =
+-        |gradient: bool, max: CfValueKind| CfRule::DataBar { min: CfValueKind::Min, max, color: Color::Rgb(0x638EC6), gradient, show_value: true };
++    let bar = |gradient: bool, max: CfValueKind| CfRule::DataBar {
++        min: CfValueKind::Min,
++        max,
++        color: Color::Rgb(0x638EC6),
++        gradient,
++        show_value: true,
++        ext: None,
++    };
+     let rules = [(true, "A1", CfValueKind::Max), (false, "B1", CfValueKind::Formula("$C$1".into())), (false, "D1:D3", CfValueKind::Number(9.0))];
+     for (i, (gradient, range, max)) in rules.into_iter().enumerate() {
+         s.cond_formats.push(CondFormat { ranges: vec![rr(range)], rule: bar(gradient, max), priority: i as u32 + 1, stop_if_true: false });
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 15c47120..f60578ec 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -80,7 +80,7 @@ past the parser's limit, and a wrapper inside the text. **Saving writes the real
+ 
+ | Format | Excel | GridCraft read | GridCraft write | Fidelity / notes | Tests |
+ |---|---|---|---|---|---|
+-| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; x14 data bars (beyond the solid fill a main-section data bar links to), icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
++| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; the Excel 2010 settings of a main-section data bar (its extension linked by `x14:id`: solid fill, bar lengths, border, direction, axis, negative colours and its own bounds) are kept and written back with that rule, though only the fill is drawn; x14 data bars with no main-section rule, icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
+ | `.xlsx` Legacy formula behavior | R/W | yes | yes | Formulas without dynamic-array metadata (`cm`) open with Excel's implicit `@`; implied operators are removed on save without `cm`, while explicit single-value `@` is kept as `_xlfn.SINGLE`; formulas the analyzer cannot finish are saved as read. | `roundtrip.rs`, `fixtures.rs` |
+ | `.xlsx` Strict Open XML | R/W | yes | no (writes transitional) | Excel also saves transitional by default | fixtures |
+ | `.xlsm` Macro-Enabled Workbook | R/W | yes | yes, macros kept, not run | The VBA project is kept byte-for-byte and written back only into `.xlsm`/`.xltm` (#6); macros never run. Saved with the macro-enabled workbook content type | `roundtrip.rs` (`vba_project_roundtrip`, `package_kind_sets_workbook_content_type`), engine `io.rs` (`macros_are_saved_only_into_xlsm`) |
+diff --git a/docs/gaps.md b/docs/gaps.md
+index dd2820d8..3173af91 100644
+--- a/docs/gaps.md
++++ b/docs/gaps.md
+@@ -66,7 +66,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
+ - **Estimate:** 25–40 h. [target-app-parity.md](target-app-parity.md#performance), [hardware-parity.md](hardware-parity.md)
+ 
+ ### 3. Some unmodelled XLSX content is dropped on save (FF)
+-- **Missing:** slicers and their caches, timelines, unmodelled `extLst` entries (among them x14 data bar settings beyond a solid fill,
++- **Missing:** slicers and their caches, timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
+   icon sets, colour scales and the text rules containsText, notContainsText, beginsWith and
+   endsWith), chart details. Pass-through (#330) keeps custom XML, external links, connections,
+   sheet query tables and supported table-linked query parts, printer settings, form and ActiveX controls, OLE objects and sheet

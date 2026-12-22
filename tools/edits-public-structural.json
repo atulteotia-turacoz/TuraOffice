@@ -1,0 +1,188 @@
+{
+ "22-research-budget.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Clinical Research Budget Temp",
+    10
+   ],
+   [
+    "rename",
+    "Clinical Research Budget Temp",
+    "Budget 2027"
+   ]
+  ]
+ },
+ "24-risk-log.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Risks",
+    4
+   ],
+   [
+    "rename",
+    "Definitions & Values",
+    "Definitions"
+   ],
+   [
+    "rename",
+    "Risk Chart",
+    "Ratings"
+   ]
+  ]
+ },
+ "25-site-risk.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "Planning Toolkit (S)",
+    "Planning"
+   ],
+   [
+    "rename",
+    "Data",
+    "Lists"
+   ]
+  ]
+ },
+ "26-adverse-events.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Sheet 1 - AE CRF",
+    4
+   ]
+  ]
+ },
+ "28-visit-schedule.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Sheet1",
+    10
+   ]
+  ]
+ },
+ "29-review-workbook.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "One study per row (arm)",
+    4
+   ]
+  ]
+ },
+ "30-included-studies.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Additional File 7",
+    3
+   ]
+  ]
+ },
+ "31-dosing-evidence.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Study Characteristics",
+    5
+   ],
+   [
+    "rename",
+    "Study Characteristics",
+    "Studies"
+   ]
+  ]
+ },
+ "33-sales-data.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Sheet1",
+    10
+   ],
+   [
+    "rename",
+    "Sheet1",
+    "Sales"
+   ]
+  ]
+ },
+ "35-cash-flow.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "12-Month Cash Flow Forecast",
+    12
+   ],
+   [
+    "rename",
+    "12-Month Cash Flow Forecast",
+    "Forecast"
+   ]
+  ]
+ },
+ "36-staff-planning.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Staff Resource Plan",
+    8
+   ],
+   [
+    "rename",
+    "Staff Resource Plan",
+    "Staffing"
+   ]
+  ]
+ },
+ "37-project-resources.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Project Resource Planning",
+    20
+   ],
+   [
+    "rename",
+    "Project Resource Planning",
+    "Resources"
+   ]
+  ]
+ },
+ "38-trial-timeline.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Clinical Trial Timeline Graph",
+    7
+   ],
+   [
+    "rename",
+    "Clinical Trial Timeline Graph",
+    "Timeline"
+   ]
+  ]
+ },
+ "32-risk-of-bias.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "PROBAST",
+    "Bias"
+   ],
+   [
+    "rename",
+    "SUMMARY",
+    "Overview"
+   ],
+   [
+    "rename",
+    "PROBAST summary",
+    "Bias summary"
+   ]
+  ]
+ }
+}

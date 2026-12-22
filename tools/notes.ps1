@@ -1,0 +1,2 @@
+param([string]$File); $x=New-Object -ComObject Excel.Application; $x.DisplayAlerts=$false; $x.AutomationSecurity=3
+try{ $w=$x.Workbooks.Open((Resolve-Path $File).Path,0,$true); foreach($s in $w.Worksheets){ foreach($c in $s.Comments){ "$($s.Name) $($c.Parent.Address($false,$false)) '$($c.Text())'" }; foreach($q in $s.Shapes){ if($q.Type -eq 8){ "$($s.Name) control $($q.Name) alt='$($q.AlternativeText)' visible=$($q.Visible)" } } }; $w.Close($false) }finally{ $x.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x) }

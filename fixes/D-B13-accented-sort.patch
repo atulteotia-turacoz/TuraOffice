@@ -1,0 +1,274 @@
+diff --git a/crates/core/src/fold.rs b/crates/core/src/fold.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..108ea55a3f9a742a920fbdcaa6dec990c82045d8
+--- /dev/null
++++ b/crates/core/src/fold.rs
+@@ -0,0 +1,83 @@
++//! Accented letters and the base letter they are searched and sorted with.
++
++/// The unaccented spelling of a lower-case Latin letter (`é` → `e`, `ß` → `ss`, `ộ` → `o`);
++/// combining marks fold to nothing. `None` leaves the character as it is.
++pub fn fold_latin(c: char) -> Option<&'static str> {
++    Some(match c {
++        '\u{300}'..='\u{36f}' => "",
++        'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
++        'æ' => "ae",
++        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
++        'ð' | 'ď' | 'đ' => "d",
++        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
++        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
++        'ĥ' | 'ħ' => "h",
++        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
++        'ĵ' => "j",
++        'ķ' => "k",
++        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
++        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
++        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
++        'œ' => "oe",
++        'ŕ' | 'ŗ' | 'ř' => "r",
++        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
++        'ß' => "ss",
++        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
++        'þ' => "th",
++        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
++        'ŵ' => "w",
++        'ý' | 'ÿ' | 'ŷ' => "y",
++        'ź' | 'ż' | 'ž' => "z",
++        // Latin Extended-B and Latin Extended Additional (Vietnamese, pinyin tones, …): the base
++        // letter of each canonical decomposition (Unicode 15).
++        'ǎ' | 'ǟ' | 'ǡ' | 'ǻ' | 'ȁ' | 'ȃ' | 'ȧ' | 'ḁ' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
++            "a"
++        }
++        'ḃ' | 'ḅ' | 'ḇ' => "b",
++        'ḉ' => "c",
++        'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => "d",
++        'ȅ' | 'ȇ' | 'ȩ' | 'ḕ' | 'ḗ' | 'ḙ' | 'ḛ' | 'ḝ' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => "e",
++        'ḟ' => "f",
++        'ǧ' | 'ǵ' | 'ḡ' => "g",
++        'ȟ' | 'ḣ' | 'ḥ' | 'ḧ' | 'ḩ' | 'ḫ' | 'ẖ' => "h",
++        'ǐ' | 'ȉ' | 'ȋ' | 'ḭ' | 'ḯ' | 'ỉ' | 'ị' => "i",
++        'ǰ' => "j",
++        'ǩ' | 'ḱ' | 'ḳ' | 'ḵ' => "k",
++        'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => "l",
++        'ḿ' | 'ṁ' | 'ṃ' => "m",
++        'ǹ' | 'ṅ' | 'ṇ' | 'ṉ' | 'ṋ' => "n",
++        'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ' | 'ȭ' | 'ȯ' | 'ȱ' | 'ṍ' | 'ṏ' | 'ṑ' | 'ṓ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ'
++        | 'ở' | 'ỡ' | 'ợ' => "o",
++        'ṕ' | 'ṗ' => "p",
++        'ȑ' | 'ȓ' | 'ṙ' | 'ṛ' | 'ṝ' | 'ṟ' => "r",
++        'ṡ' | 'ṣ' | 'ṥ' | 'ṧ' | 'ṩ' => "s",
++        'ṫ' | 'ṭ' | 'ṯ' | 'ṱ' | 'ẗ' => "t",
++        'ư' | 'ǔ' | 'ǖ' | 'ǘ' | 'ǚ' | 'ǜ' | 'ȕ' | 'ȗ' | 'ṳ' | 'ṵ' | 'ṷ' | 'ṹ' | 'ṻ' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => {
++            "u"
++        }
++        'ṽ' | 'ṿ' => "v",
++        'ẁ' | 'ẃ' | 'ẅ' | 'ẇ' | 'ẉ' | 'ẘ' => "w",
++        'ẋ' | 'ẍ' => "x",
++        'ȳ' | 'ẏ' | 'ẙ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => "y",
++        'ẑ' | 'ẓ' | 'ẕ' => "z",
++        _ => return None,
++    })
++}
++
++/// The base spelling a lower-case accented letter is sorted with: [`fold_latin`], and the letters
++/// with a tonos or diaeresis of Greek and `ё` (`ά` → `α`, `ё` → `е`). Letters that other
++/// alphabets count as their own (`й`, Arabic `أ`) keep their place.
++pub(crate) fn sort_base(c: char) -> Option<&'static str> {
++    match c {
++        '\0'..='\u{7f}' => None,
++        'ά' => Some("α"),
++        'έ' => Some("ε"),
++        'ή' => Some("η"),
++        'ί' | 'ϊ' | 'ΐ' => Some("ι"),
++        'ό' => Some("ο"),
++        'ύ' | 'ϋ' | 'ΰ' => Some("υ"),
++        'ώ' => Some("ω"),
++        'ё' => Some("е"),
++        _ => fold_latin(c),
++    }
++}
+diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
+index 0246c34e89fbf7f93bab46fa42049b45b955ba92..3721693c0345476b4d1e1b2777d6c44f606d7dbf 100644
+--- a/crates/core/src/lib.rs
++++ b/crates/core/src/lib.rs
+@@ -7,6 +7,7 @@ pub mod addr;
+ pub mod arith;
+ pub mod color;
+ pub mod date;
++mod fold;
+ pub mod parse;
+ pub mod region;
+ pub mod value;
+@@ -16,5 +17,6 @@ pub use addr::{
+     sheet_needs_quotes, split_areas, split_sheet, unquote_sheet,
+ };
+ pub use date::DateSystem;
++pub use fold::fold_latin;
+ pub use region::Region;
+ pub use value::{Array, CellError, MAX_TEXT_CHARS, Value, cap_text, cap_value, compare, compare_numbers, compare_text, number_to_text, sort_compare};
+diff --git a/crates/core/src/value.rs b/crates/core/src/value.rs
+index ffd62b085187720156372cf0a256dc21eec81c51..74a4f700582ac84f82bb4f137865c9dc6420ad64 100644
+--- a/crates/core/src/value.rs
++++ b/crates/core/src/value.rs
+@@ -377,11 +377,12 @@ pub fn compare_numbers(a: f64, b: f64) -> Ordering {
+ }
+ 
+ /// Case-insensitive text order in three levels, as Excel's collation sorts: first by letters and
+-/// digits alone (Arabic marks, tatweel and invisible format characters skipped, Arabic-Indic digits
+-/// read as digits); then, letter by letter, by the marks on each letter (none first, then in
+-/// Excel's mark order) and the digit script (ASCII, Arabic-Indic, Extended Arabic-Indic); then, to
+-/// break a remaining tie, by every character (Unicode lowercase). Only text that is equal at the
+-/// last level compares equal.
++/// digits alone (an accented letter counts as its base letter; Arabic marks, tatweel and invisible
++/// format characters skipped, Arabic-Indic digits read as digits); then, letter by letter, by the
++/// Arabic marks on each letter (none first, then in Excel's mark order) and the digit script (ASCII,
++/// Arabic-Indic, Extended Arabic-Indic); then, to break a remaining tie, by every character (Unicode
++/// lowercase), which puts a plain letter before its accented forms. Only text that is equal at the
++/// last level compares equal: `Étude` sorts with `Etude` but is not the same text.
+ pub fn compare_text(a: &str, b: &str) -> Ordering {
+     if !(a.is_ascii() && b.is_ascii()) {
+         let primary = primary_chars(a).cmp(primary_chars(b));
+@@ -444,16 +445,24 @@ fn digit(c: char) -> Option<(u16, char)> {
+     char::from_u32(u32::from(c) - zero + u32::from('0')).map(|d| (script, d))
+ }
+ 
++/// The lowercase characters with accented letters spelled by their base letters.
++fn base_chars(s: &str) -> impl Iterator<Item = char> + '_ {
++    lowercase_chars(s).flat_map(|c| {
++        let base = crate::fold::sort_base(c);
++        base.is_none().then_some(c).into_iter().chain(base.unwrap_or_default().chars())
++    })
++}
++
+ /// The characters that decide text order before any tie-break.
+ fn primary_chars(s: &str) -> impl Iterator<Item = char> + '_ {
+-    lowercase_chars(s).filter_map(|c| if ignorable(c) || arabic_mark_rank(c).is_some() { None } else { Some(digit(c).map_or(c, |(_, d)| d)) })
++    base_chars(s).filter_map(|c| if ignorable(c) || arabic_mark_rank(c).is_some() { None } else { Some(digit(c).map_or(c, |(_, d)| d)) })
+ }
+ 
+ /// The second level, for text whose primary characters are equal: per letter, its digit script and
+ /// then its marks, the letters' lists closed by 0 so that an unmarked letter sorts first. Marks
+ /// before the first letter form a list of their own.
+ fn secondary_weights(s: &str) -> impl Iterator<Item = u16> + '_ {
+-    lowercase_chars(s)
++    base_chars(s)
+         .filter(|&c| !ignorable(c))
+         .flat_map(|c| match arabic_mark_rank(c) {
+             Some(rank) => [Some(rank.saturating_add(1)), None],
+@@ -690,6 +699,18 @@ mod tests {
+         assert_eq!(cap_text(face.repeat(16_384)), face.repeat(16_383));
+     }
+ 
++    #[test]
++    fn accented_letters_sort_with_their_base_letter_and_stay_different_text() {
++        assert_sorts_to(&["eclair", "éclair", "Efficacy", "etude", "Étude", "Ęzz", "Safety", "Straße", "stray", "Šuma", "Zoë", "Ωmega"]);
++        // The accents only break a tie, whichever way the accent is typed.
++        assert_sorts_to(&["cote", "côte", "coter", "e\u{301}a", "éb"]);
++        assert_sorts_to(&["άλφα", "αμα", "βήτα"]);
++        for (a, b) in [("etude", "étude"), ("strasse", "straße"), ("e\u{301}", "é"), ("o", "ø")] {
++            assert_ne!(compare_text(a, b), Ordering::Equal, "{a} {b}");
++        }
++        assert_eq!(compare_text("ÉTUDE", "étude"), Ordering::Equal);
++    }
++
+     #[test]
+     fn arabic_diacritics_sort_with_their_base_letter() {
+         assert_eq!(compare_text("بَاب", "بيت"), Ordering::Less);
+@@ -750,6 +771,13 @@ mod tests {
+             "σας",
+             "İ",
+             "i̇",
++            "é",
++            "e\u{301}",
++            "e",
++            "ez",
++            "ø",
++            "1é",
++            "١e",
+         ];
+         let lowered = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<String>();
+         for a in samples {
+diff --git a/crates/engine/src/cmd/data/validation.rs b/crates/engine/src/cmd/data/validation.rs
+index 8ff2c1b3ad44404634db4c621f5be58f97f89007..66184034ce2732d0b0b150ef34729f596e00ba19 100644
+--- a/crates/engine/src/cmd/data/validation.rs
++++ b/crates/engine/src/cmd/data/validation.rs
+@@ -408,7 +408,7 @@ fn walk_area(wb: &Workbook, sheet: usize, range: RangeRef, budget: usize) -> Lis
+ pub fn search_fold(s: &str) -> String {
+     let mut out = String::with_capacity(s.len());
+     for ch in s.chars().flat_map(char::to_lowercase) {
+-        match fold_latin(ch) {
++        match gridcraft_core::fold_latin(ch) {
+             Some(f) => out.push_str(f),
+             None => out.push(ch),
+         }
+@@ -416,70 +416,6 @@ pub fn search_fold(s: &str) -> String {
+     out
+ }
+ 
+-/// The unaccented spelling of a lower-case Latin letter (`é` → `e`, `ß` → `ss`, `ộ` → `o`);
+-/// combining marks fold to nothing. `None` leaves the character as it is.
+-fn fold_latin(c: char) -> Option<&'static str> {
+-    Some(match c {
+-        '\u{300}'..='\u{36f}' => "",
+-        'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
+-        'æ' => "ae",
+-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+-        'ð' | 'ď' | 'đ' => "d",
+-        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
+-        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
+-        'ĥ' | 'ħ' => "h",
+-        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
+-        'ĵ' => "j",
+-        'ķ' => "k",
+-        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
+-        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+-        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
+-        'œ' => "oe",
+-        'ŕ' | 'ŗ' | 'ř' => "r",
+-        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+-        'ß' => "ss",
+-        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
+-        'þ' => "th",
+-        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
+-        'ŵ' => "w",
+-        'ý' | 'ÿ' | 'ŷ' => "y",
+-        'ź' | 'ż' | 'ž' => "z",
+-        // Latin Extended-B and Latin Extended Additional (Vietnamese, pinyin tones, …): the base
+-        // letter of each canonical decomposition (Unicode 15).
+-        'ǎ' | 'ǟ' | 'ǡ' | 'ǻ' | 'ȁ' | 'ȃ' | 'ȧ' | 'ḁ' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
+-            "a"
+-        }
+-        'ḃ' | 'ḅ' | 'ḇ' => "b",
+-        'ḉ' => "c",
+-        'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => "d",
+-        'ȅ' | 'ȇ' | 'ȩ' | 'ḕ' | 'ḗ' | 'ḙ' | 'ḛ' | 'ḝ' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => "e",
+-        'ḟ' => "f",
+-        'ǧ' | 'ǵ' | 'ḡ' => "g",
+-        'ȟ' | 'ḣ' | 'ḥ' | 'ḧ' | 'ḩ' | 'ḫ' | 'ẖ' => "h",
+-        'ǐ' | 'ȉ' | 'ȋ' | 'ḭ' | 'ḯ' | 'ỉ' | 'ị' => "i",
+-        'ǰ' => "j",
+-        'ǩ' | 'ḱ' | 'ḳ' | 'ḵ' => "k",
+-        'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => "l",
+-        'ḿ' | 'ṁ' | 'ṃ' => "m",
+-        'ǹ' | 'ṅ' | 'ṇ' | 'ṉ' | 'ṋ' => "n",
+-        'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ' | 'ȭ' | 'ȯ' | 'ȱ' | 'ṍ' | 'ṏ' | 'ṑ' | 'ṓ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ'
+-        | 'ở' | 'ỡ' | 'ợ' => "o",
+-        'ṕ' | 'ṗ' => "p",
+-        'ȑ' | 'ȓ' | 'ṙ' | 'ṛ' | 'ṝ' | 'ṟ' => "r",
+-        'ṡ' | 'ṣ' | 'ṥ' | 'ṧ' | 'ṩ' => "s",
+-        'ṫ' | 'ṭ' | 'ṯ' | 'ṱ' | 'ẗ' => "t",
+-        'ư' | 'ǔ' | 'ǖ' | 'ǘ' | 'ǚ' | 'ǜ' | 'ȕ' | 'ȗ' | 'ṳ' | 'ṵ' | 'ṷ' | 'ṹ' | 'ṻ' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => {
+-            "u"
+-        }
+-        'ṽ' | 'ṿ' => "v",
+-        'ẁ' | 'ẃ' | 'ẅ' | 'ẇ' | 'ẉ' | 'ẘ' => "w",
+-        'ẋ' | 'ẍ' => "x",
+-        'ȳ' | 'ẏ' | 'ẙ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => "y",
+-        'ẑ' | 'ẓ' | 'ẕ' => "z",
+-        _ => return None,
+-    })
+-}
+-
+ /// The search term as typed, folded for [`search_matches`]. Leading spaces are ignored.
+ pub fn search_term(typed: &str) -> String {
+     search_fold(typed.trim_start())

@@ -1,0 +1,409 @@
+diff --git a/crates/engine/src/cmd/data/grouping.rs b/crates/engine/src/cmd/data/grouping.rs
+index d49d398c25ddb32425225ae22a9bb7beea1412a5..c4b16cf28a778c5b98a1a381dea2f722aad849f7 100644
+--- a/crates/engine/src/cmd/data/grouping.rs
++++ b/crates/engine/src/cmd/data/grouping.rs
+@@ -212,6 +212,17 @@ pub(super) fn outline_settings(s: &mut Session, p: &Json) -> Result<Json> {
+     })
+ }
+ 
++/// Writes a subtotal into `cell` of an inserted row. The row took the formats of the row above, and
++/// a formula typed into a cell with the Text format would stay text.
++fn write_total(s: &mut Session, sheet: usize, at: CellRef, formula: &str) -> Result<()> {
++    let wb = &s.doc()?.wb;
++    if wb.sheet(sheet).is_some_and(|sh| wb.styles.get(sh.style_id(at)).num_fmt.as_str() == "@") {
++        s.execute("home.numberFormat", json!({"sheet": sheet, "range": at.a1(), "code": "General"}))?;
++    }
++    s.execute("cell.set", json!({"sheet": sheet, "cell": at.a1(), "input": formula}))?;
++    Ok(())
++}
++
+ pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
+     let (sheet, r) = data_target(s, p, "data.subtotal")?;
+     let header = bool_param(p, "header").unwrap_or(true);
+@@ -280,7 +291,7 @@ pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
+             s.execute("cell.set", json!({"sheet": sheet, "cell": lbl, "input": format!("{name} {label}")}))?;
+             for c in &cols {
+                 let range = RangeRef::new(CellRef::new(*g0, *c), CellRef::new(*g1, *c)).a1();
+-                s.execute("cell.set", json!({"sheet": sheet, "cell": CellRef::new(row, *c).a1(), "input": format!("=SUBTOTAL({code},{range})")}))?;
++                write_total(s, sheet, CellRef::new(row, *c), &format!("=SUBTOTAL({code},{range})"))?;
+             }
+             s.execute(
+                 "home.bold",
+@@ -295,7 +306,7 @@ pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
+         s.execute("cell.set", json!({"sheet": sheet, "cell": lbl, "input": format!("Grand {label}")}))?;
+         for c in &cols {
+             let range = RangeRef::new(CellRef::new(first, *c), CellRef::new(last - 1, *c)).a1();
+-            s.execute("cell.set", json!({"sheet": sheet, "cell": CellRef::new(last, *c).a1(), "input": format!("=SUBTOTAL({code},{range})")}))?;
++            write_total(s, sheet, CellRef::new(last, *c), &format!("=SUBTOTAL({code},{range})"))?;
+         }
+         // One outer group over every data and subtotal row, summarised by the grand total, as in
+         // Excel: outline level 1 then shows only the grand total, and level 2 the subtotals.
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index 44353fd6c3de4658cf3a924b6c6d64157b4395ab..76385be7d964962ec20c2e1fe9a41d9e76ccbfbf 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -4,7 +4,7 @@ use std::sync::Arc;
+ 
+ use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+ use gridcraft_formula::adjust::{Axis, Edit};
+-use gridcraft_model::{Anchor, AnchorMode, PivotDataCell, PivotLookup, Sheet, Visibility};
++use gridcraft_model::{Anchor, AnchorMode, PivotDataCell, PivotLookup, Sheet, StyleId, StyleTable, Visibility, Workbook};
+ use serde_json::{Value as Json, json};
+ 
+ use super::{
+@@ -23,15 +23,19 @@ pub fn specs() -> Vec<CommandSpec> {
+             "Insert Sheet Rows",
+             ["Home", "Cells", "Insert"],
+             Some("Ctrl+Shift+="),
+-            "{rows?: \"3:5\", count?}",
++            "{rows?: \"3:5\", count?, inheritFormat?: default true} → the new rows take the cell formats of the row above; {warnings} when that is too many cells to store",
+             has_doc,
+             |s, p| insert_lines(s, p, Axis::Rows)
+         ),
+-        cmd!("home.insertColumns", "Insert Sheet Columns", ["Home", "Cells", "Insert"], None, "{cols?: \"B:C\"}", has_doc, |s, p| insert_lines(
+-            s,
+-            p,
+-            Axis::Cols
+-        )),
++        cmd!(
++            "home.insertColumns",
++            "Insert Sheet Columns",
++            ["Home", "Cells", "Insert"],
++            None,
++            "{cols?: \"B:C\", inheritFormat?: default true} → the new columns take the cell formats of the column to the left; {warnings} when that is too many cells to store",
++            has_doc,
++            |s, p| insert_lines(s, p, Axis::Cols)
++        ),
+         cmd!("home.deleteRows", "Delete Sheet Rows", ["Home", "Cells", "Delete"], Some("Cmd+-"), "{rows?}", has_doc, |s, p| delete_lines(
+             s,
+             p,
+@@ -43,7 +47,15 @@ pub fn specs() -> Vec<CommandSpec> {
+             Axis::Cols
+         )),
+         cmd!("sheet.moveColumns", "Move Columns", [], None, "{cols?: \"B:C\", before: zero-based column index}", has_doc, move_columns),
+-        cmd!("home.insertCells", "Insert Cells…", ["Home", "Cells", "Insert"], None, "{range?, shift: right|down|row|column}", has_doc, insert_cells),
++        cmd!(
++            "home.insertCells",
++            "Insert Cells…",
++            ["Home", "Cells", "Insert"],
++            None,
++            "{range?, shift: right|down|row|column, inheritFormat?: default true} → the new cells take the formats of the cells above (right: to the left); {warnings} when that is too many cells to store",
++            has_doc,
++            insert_cells
++        ),
+         cmd!(
+             "home.insertCopiedCells",
+             "Insert Copied Cells",
+@@ -278,6 +290,126 @@ fn inherit_line_format(sh: &mut Sheet, axis: Axis, at: u32, count: u32) {
+     }
+ }
+ 
++/// Most cells one insert formats like the line before. Past it (a thousand rows under a row
++/// formatted cell by cell across the sheet) the new cells stay unformatted and the command says so;
++/// whole rows and columns still take the line's own format.
++const MAX_INHERITED_FORMATS: u64 = 1_000_000;
++
++/// Gives the cells inserted at lines `at..at + count`, over `k0..=k1` across, the formats of the
++/// cells in the line before (Excel's "Format Same As Above"): formats only, no values, notes or
++/// merges. In a table, the cells inserted right under the header row take the formats of the first
++/// data row instead. The first line of the sheet has none before it, so cells inserted there stay
++/// unformatted. `whole_lines` says that the new lines already have the line before's own format.
++/// `false` when the formats are too many to store; nothing is formatted then.
++fn format_same_as_before(wb: &mut Workbook, sheet: usize, axis: Axis, at: u32, count: u32, (k0, k1): (u32, u32), whole_lines: bool) -> bool {
++    let Workbook { sheets, styles, .. } = wb;
++    let Some(sh) = sheets.get_mut(sheet).map(Arc::make_mut) else { return true };
++    let Some(prev) = at.checked_sub(1) else { return true };
++    let rows = axis == Axis::Rows;
++    let limit = if rows { MAX_ROWS } else { MAX_COLS };
++    let end = at.saturating_add(count).min(limit);
++    let cell = |line: u32, k: u32| if rows { CellRef::new(line, k) } else { CellRef::new(k, line) };
++    let line_style = |sh: &Sheet, line: u32| if rows { &sh.rows } else { &sh.cols }.get(&line).and_then(|l| l.style);
++    let under_header: Vec<(u32, u32)> = sh
++        .tables
++        .iter()
++        .filter(|t| rows && t.header_row && t.range.start.row == prev && t.data_range().is_some_and(|d| d.end.row >= end))
++        .map(|t| (t.range.start.col, t.range.end.col))
++        .collect();
++    let has_borders = |styles: &StyleTable, id: Option<StyleId>| id.is_some_and(|id| styles.get(id).borders != Default::default());
++    // Where a new cell's format can differ from the one its row and column give it: where the line
++    // before (or a table's first data row) stores a cell, and where a row or column format reaches
++    // only one of the two cells or has borders to adapt.
++    let prev_style = line_style(sh, prev);
++    let every = if whole_lines { has_borders(styles, prev_style) } else { prev_style.is_some() || (at..end).any(|l| line_style(sh, l).is_some()) };
++    let across: Vec<u32> = if every {
++        (k0..=k1).collect()
++    } else {
++        let stored = |line: u32, a: u32, b: u32| {
++            let key = move |c: CellRef| if rows { c.col } else { c.row };
++            sh.cells.iter_range(RangeRef::new(cell(line, a), cell(line, b))).map(move |(c, _)| key(c))
++        };
++        let mut v: Vec<u32> = stored(prev, k0, k1).collect();
++        for &(a, b) in &under_header {
++            v.extend(stored(end, a, b).filter(|k| (k0..=k1).contains(k)));
++        }
++        let cross = if rows { &sh.cols } else { &sh.rows };
++        v.extend(cross.range(k0..=k1).filter(|(_, l)| l.style.is_some() && (!whole_lines || has_borders(styles, l.style))).map(|(k, _)| *k));
++        v.sort_unstable();
++        v.dedup();
++        v
++    };
++    // Each distinct pair of neighbours is worked out once: a formatted column has a million cells.
++    let mut derived = std::collections::HashMap::new();
++    let wanted: Vec<(u32, StyleId)> = across
++        .into_iter()
++        .map(|k| {
++            let far = if end < limit { sh.style_id(cell(end, k)) } else { StyleId::DEFAULT };
++            if under_header.iter().any(|&(a, b)| (a..=b).contains(&k)) {
++                return (k, far);
++            }
++            let source = sh.style_id(cell(prev, k));
++            (k, *derived.entry((source, far)).or_insert_with(|| inserted_style(styles, source, far, axis)))
++        })
++        .collect();
++    // Lines with the same own format need the same cells; those that get the format anyway are skipped.
++    let mut groups: std::collections::BTreeMap<Option<StyleId>, Vec<u32>> = std::collections::BTreeMap::new();
++    for line in at..end {
++        groups.entry(line_style(sh, line)).or_default().push(line);
++    }
++    let mut work = Vec::new();
++    let mut cells = 0_u64;
++    for lines in groups.into_values() {
++        let Some(&first) = lines.first() else { continue };
++        let needed: Vec<(u32, StyleId)> = wanted.iter().copied().filter(|&(k, st)| sh.inherited_style_id(cell(first, k)) != st).collect();
++        cells = cells.saturating_add((needed.len() as u64).saturating_mul(lines.len() as u64));
++        if cells > MAX_INHERITED_FORMATS {
++            return false;
++        }
++        work.push((lines, needed));
++    }
++    for (lines, needed) in work {
++        for line in lines {
++            for &(k, st) in &needed {
++                sh.set_style(cell(line, k), st);
++            }
++        }
++    }
++    true
++}
++
++/// The format a cell inserted after `source` takes, with `far` the cell across the gap: the format
++/// of `source`, keeping the edge the two share and continuing the opposite and side edges only
++/// where `far` has them too, so a row inserted in a boxed list doesn't draw the box's end twice.
++fn inserted_style(styles: &mut StyleTable, source: StyleId, far: StyleId, axis: Axis) -> StyleId {
++    let far = styles.get(far).borders;
++    if styles.get(source).borders == Default::default() {
++        return source;
++    }
++    styles.derive(source, |style| {
++        let b = &mut style.borders;
++        let (shared, start, end, side_a, side_b) = if axis == Axis::Rows {
++            (b.bottom, (&mut b.top, far.top), &mut b.bottom, (&mut b.left, far.left), (&mut b.right, far.right))
++        } else {
++            (b.right, (&mut b.left, far.left), &mut b.right, (&mut b.top, far.top), (&mut b.bottom, far.bottom))
++        };
++        *start.0 = shared;
++        for (edge, other) in [(end, start.1), side_a, side_b] {
++            if other.is_none() {
++                *edge = Default::default();
++            }
++        }
++    })
++}
++
++/// The result of an insert: nothing to say, or that the formats were too many to copy.
++fn insert_result(formatted: bool) -> Json {
++    if formatted {
++        return Json::Null;
++    }
++    json!({"warnings": ["The inserted cells have no cell formats, because too many cells would need them. Insert fewer rows or columns at a time, or format the new cells yourself."]})
++}
++
+ fn check_push_off_sheet(s: &Session, sheet: usize, axis: Axis, at: u32, count: u32, limit: u32) -> Result<()> {
+     if let Some(u) = s.doc()?.wb.sheet(sheet).and_then(|sh| sh.used_range()) {
+         let last = if axis == Axis::Rows { u.end.row } else { u.end.col };
+@@ -298,6 +430,7 @@ fn insert_lines(s: &mut Session, p: &Json, axis: Axis) -> Result<Json> {
+     check_lines_protection(s, p, axis, at, count, true)?;
+     let sheet = target_sheet(s, p)?;
+     check_push_off_sheet(s, sheet, axis, at, count, limit)?;
++    let inherit = bool_param(p, "inheritFormat").unwrap_or(true);
+     let out = edit(s, |cx| {
+         let name = cx.wb.sheet(sheet).map(|s| s.name.clone()).unwrap_or_default();
+         cx.protection_checked = true;
+@@ -316,9 +449,11 @@ fn insert_lines(s: &mut Session, p: &Json, axis: Axis) -> Result<Json> {
+             // New lines take the format of the line before (Excel's "Format Same As Above").
+             inherit_line_format(sh, axis, at, count);
+         }
++        let across = if axis == Axis::Rows { MAX_COLS } else { MAX_ROWS };
++        let formatted = !inherit || format_same_as_before(&mut cx.wb, sheet, axis, at, count, (0, across - 1), true);
+         rewrite(cx, &name, &Edit::Insert { axis, at, count })?;
+         cx.structural = true;
+-        Ok(Json::Null)
++        Ok(insert_result(formatted))
+     })?;
+     cancel_copy_mode(s);
+     Ok(out)
+@@ -571,9 +706,14 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
+ fn insert_cells(s: &mut Session, p: &Json) -> Result<Json> {
+     let shift = str_param(p, "shift").unwrap_or("down");
+     let r = target_range(s, p)?;
++    let inherit = bool_param(p, "inheritFormat").unwrap_or(true);
+     match shift {
+-        "row" | "entireRow" => return insert_lines(s, &json!({"rows": format!("{}:{}", r.start.row + 1, r.end.row + 1)}), Axis::Rows),
+-        "column" | "entireColumn" => return insert_lines(s, &json!({"cols": RangeRef::cols(r.start.col, r.end.col).a1()}), Axis::Cols),
++        "row" | "entireRow" => {
++            return insert_lines(s, &json!({"rows": format!("{}:{}", r.start.row + 1, r.end.row + 1), "inheritFormat": inherit}), Axis::Rows);
++        }
++        "column" | "entireColumn" => {
++            return insert_lines(s, &json!({"cols": RangeRef::cols(r.start.col, r.end.col).a1(), "inheritFormat": inherit}), Axis::Cols);
++        }
+         _ => {}
+     }
+     let e = Edit::InsertCells { axis: if shift == "right" { Axis::Cols } else { Axis::Rows }, range: r };
+@@ -599,10 +739,16 @@ fn insert_cells(s: &mut Session, p: &Json) -> Result<Json> {
+             sh.cells.shift_rows_in_cols(r.start.col, r.end.col, r.start.row, r.height() as i64);
+         }
+         shift_cell_features(sh, &e);
++        let formatted = !inherit
++            || if right {
++                format_same_as_before(&mut cx.wb, sheet, Axis::Cols, r.start.col, r.width(), (r.start.row, r.end.row), false)
++            } else {
++                format_same_as_before(&mut cx.wb, sheet, Axis::Rows, r.start.row, r.height(), (r.start.col, r.end.col), false)
++            };
+         let name = cx.wb.sheet(sheet).map(|s| s.name.clone()).unwrap_or_default();
+         rewrite(cx, &name, &e)?;
+         cx.structural = true;
+-        Ok(Json::Null)
++        Ok(insert_result(formatted))
+     })?;
+     cancel_copy_mode(s);
+     Ok(out)
+@@ -701,6 +847,8 @@ fn insert_copied_cells(s: &mut Session, p: &Json) -> Result<Json> {
+     }
+ }
+ 
++/// The steps of [`insert_copied_cells`]. The cells take the copied formats, not those of their new
++/// neighbours, so room is made without the inherited ones.
+ fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, at: CellRef, shift: &str, cut: bool) -> Result<(RangeRef, Json)> {
+     let sel = clip.selected;
+     let rows = sel.is_full_rows();
+@@ -710,14 +858,14 @@ fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, a
+         let h = sel.height();
+         let start = at.row;
+         let r = format!("{}:{}", start as u64 + 1, start as u64 + h as u64);
+-        s.execute("home.insertRows", json!({"rows": r, "sheet": sheet}))?;
++        s.execute("home.insertRows", json!({"rows": r, "sheet": sheet, "inheritFormat": false}))?;
+         let dr = clip.range.start.row.saturating_sub(sel.start.row);
+         (RangeRef::rows(start, start.saturating_add(h - 1).min(MAX_ROWS - 1)), CellRef::new(start.saturating_add(dr), clip.range.start.col))
+     } else if cols {
+         let w = sel.width();
+         let start = at.col;
+         let end = start.saturating_add(w - 1).min(MAX_COLS - 1);
+-        s.execute("home.insertColumns", json!({"cols": RangeRef::cols(start, end).a1(), "sheet": sheet}))?;
++        s.execute("home.insertColumns", json!({"cols": RangeRef::cols(start, end).a1(), "sheet": sheet, "inheritFormat": false}))?;
+         let dc = clip.range.start.col.saturating_sub(sel.start.col);
+         (RangeRef::cols(start, end), CellRef::new(clip.range.start.row, start.saturating_add(dc)))
+     } else {
+@@ -725,7 +873,7 @@ fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, a
+             .offset(clip.range.height() as i64 - 1, clip.range.width() as i64 - 1)
+             .ok_or_else(|| EngineError::Other("The copied cells don't fit on the sheet at this position.".into()))?;
+         let block = RangeRef::new(at, end);
+-        s.execute("home.insertCells", json!({"range": block.a1(), "shift": shift, "sheet": sheet}))?;
++        s.execute("home.insertCells", json!({"range": block.a1(), "shift": shift, "sheet": sheet, "inheritFormat": false}))?;
+         (block, at)
+     };
+     // Inserting ended copy mode; bring the clipboard back for the paste. A cut reads the live
+diff --git a/crates/engine/src/macros/run.rs b/crates/engine/src/macros/run.rs
+index 1247b702c54a7946a45786d6c322ba91c277abd8..fbb6d2b3edaebb9f42961c2093c7feb1c066e414 100644
+--- a/crates/engine/src/macros/run.rs
++++ b/crates/engine/src/macros/run.rs
+@@ -1347,7 +1347,7 @@ fn make_room(s: &mut Session, fp: &Footprint, p: &Prepared, down: bool) -> Resul
+         .filter_map(|sh| sh.bounds_range.map(|block| resolve::a1(Place { sheet: sh.index, range: block }, &env)))
+         .collect();
+     for range in moves {
+-        s.execute("home.insertCells", json!({"range": range, "shift": if down { "down" } else { "right" }}))?;
++        s.execute("home.insertCells", json!({"range": range, "shift": if down { "down" } else { "right" }, "inheritFormat": false}))?;
+     }
+     Ok(())
+ }
+diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
+index bdd922576ae1e379d78465b77997080ee8816a8b..cf9aa69748e9f698102e3d015503a2a18891a530 100644
+--- a/crates/engine/src/tests.rs
++++ b/crates/engine/src/tests.rs
+@@ -2324,6 +2324,61 @@ fn only_a_number_in_a_date_format_offers_the_date_fills() {
+     assert!(!dates(&s, "A6"), "an empty cell is not a date");
+ }
+ 
++#[test]
++fn inserted_lines_and_cells_take_the_formats_before_them_and_nothing_else() {
++    let style = |s: &Session, a: &str| s.doc().unwrap().wb.active().unwrap().style_id(CellRef::parse(a).unwrap());
++    let same = |s: &Session, a: &str, b: &str| assert_eq!(style(s, a), style(s, b), "{a} like {b}");
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Step", "Due"], [1, 45000], [2, 45001], [3, 45002]]})).unwrap();
++    s.execute("home.bold", json!({"range": "A1:B1"})).unwrap();
++    s.execute("home.fillColor", json!({"range": "A2:A4", "color": "#FFF2CC"})).unwrap();
++    s.execute("home.numberFormat", json!({"range": "B2:B4", "code": "dd-mmm-yyyy"})).unwrap();
++    let before = s.doc().unwrap().wb.clone();
++
++    // Several rows at once, as one undo step that leaves nothing behind.
++    s.execute("home.insertRows", json!({"rows": "3:4"})).unwrap();
++    for a in ["A3", "A4"] {
++        same(&s, a, "A2");
++        assert_eq!(v(&s, a), Value::Empty);
++    }
++    same(&s, "B4", "B2");
++    s.execute("edit.undo", json!({})).unwrap();
++    assert_eq!(s.doc().unwrap().wb.active().unwrap().cells, before.active().unwrap().cells);
++
++    // A column takes the header's format too, and cells shifted down or right take their neighbour's.
++    s.execute("home.insertColumns", json!({"cols": "B:B"})).unwrap();
++    same(&s, "B1", "A1");
++    same(&s, "B3", "A3");
++    s.execute("edit.undo", json!({})).unwrap();
++    s.execute("home.insertCells", json!({"range": "B4", "shift": "down"})).unwrap();
++    same(&s, "B4", "B3");
++    s.execute("edit.undo", json!({})).unwrap();
++    s.execute("home.insertCells", json!({"range": "B3", "shift": "right"})).unwrap();
++    same(&s, "B3", "A3");
++    s.execute("edit.undo", json!({})).unwrap();
++
++    // Nothing stands before the first line, and copied cells bring their own formats.
++    s.execute("home.insertRows", json!({"rows": "1:1"})).unwrap();
++    assert_eq!(style(&s, "A1"), Default::default());
++    s.execute("edit.undo", json!({})).unwrap();
++    s.execute("edit.copy", json!({"range": "D8:D9"})).unwrap();
++    s.execute("home.insertCopiedCells", json!({"at": "A3", "shift": "down"})).unwrap();
++    assert_eq!(style(&s, "A3"), Default::default());
++}
++
++#[test]
++fn a_row_inserted_under_a_table_header_takes_the_data_rows_formats() {
++    let style = |s: &Session, a: &str| s.doc().unwrap().wb.active().unwrap().style_id(CellRef::parse(a).unwrap());
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Key", "Due"], ["a", 45000], ["b", 45001]]})).unwrap();
++    s.execute("home.bold", json!({"range": "A1:B1"})).unwrap();
++    s.execute("home.numberFormat", json!({"range": "B2:B3", "code": "dd-mmm-yyyy"})).unwrap();
++    s.execute("insert.table", json!({"range": "A1:B3", "header": true})).unwrap();
++    s.execute("home.insertRows", json!({"rows": "2:2"})).unwrap();
++    assert_eq!([style(&s, "A2"), style(&s, "B2")], [style(&s, "A3"), style(&s, "B3")]);
++    assert_ne!(style(&s, "B2"), style(&s, "B1"));
++}
++
+ #[test]
+ fn insert_delete_cells_adjust() {
+     let formula = |s: &mut Session, a: &str| s.execute("cell.get", json!({"cell": a})).unwrap()["formula"].clone();
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index f723a132d34615e0cddf7ac31953016f62d2784c..b3f06b9217131eef86eac1209f87eef4f76db245 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -126,8 +126,9 @@ impl SheetApp {
+                 None => self.notice = Some(Notice { text: scan.into(), kind: NoticeKind::Warning, action: None }),
+             }
+         }
+-        // Formatting that is kept but not drawn would otherwise look like it did nothing.
+-        if id == "home.formatCells"
++        // Formatting that is kept but not drawn would otherwise look like it did nothing, and an
++        // insert can leave its cells unformatted.
++        if matches!(id, "home.formatCells" | "home.insertRows" | "home.insertColumns" | "home.insertCells")
+             && let Ok(r) = &r
+             && let Some(warning) = r.get("warnings").and_then(|w| w.get(0)).and_then(Json::as_str)
+         {

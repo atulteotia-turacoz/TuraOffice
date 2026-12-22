@@ -1,0 +1,287 @@
+{
+ "41-form.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Form",
+    4
+   ],
+   [
+    "rename",
+    "Form",
+    "Answers"
+   ],
+   [
+    "rename",
+    "Score",
+    "Result"
+   ]
+  ],
+  "cells": [
+   [
+    "Answers",
+    "E2",
+    "2"
+   ],
+   [
+    "Answers",
+    "E5",
+    "5"
+   ]
+  ]
+ },
+ "42-layout.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Numbers",
+    3
+   ],
+   [
+    "rename",
+    "Numbers",
+    "Figures"
+   ],
+   [
+    "insertRow",
+    "Charts",
+    2
+   ],
+   [
+    "insertRow",
+    "Pages",
+    4
+   ],
+   [
+    "insertRow",
+    "Lines",
+    12
+   ],
+   [
+    "insertRow",
+    "Timeline",
+    4
+   ]
+  ]
+ },
+ "43-grouped-labels.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Dates",
+    3
+   ],
+   [
+    "rename",
+    "Dates",
+    "Plan"
+   ]
+  ],
+  "cells": [
+   [
+    "Plan",
+    "C5",
+    "First patient"
+   ]
+  ]
+ },
+ "44-chart-sheet.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Data",
+    3
+   ],
+   [
+    "rename",
+    "Data",
+    "Lists"
+   ]
+  ]
+ },
+ "45-links.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Home",
+    2
+   ],
+   [
+    "rename",
+    "Site data",
+    "Centres"
+   ],
+   [
+    "rename",
+    "Summary",
+    "Dr's view"
+   ],
+   [
+    "insertRow",
+    "Centres",
+    2
+   ]
+  ],
+  "cells": [
+   [
+    "Centres",
+    "B4",
+    "25"
+   ]
+  ]
+ },
+ "46-links-charts.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Costs",
+    1
+   ],
+   [
+    "rename",
+    "Costs",
+    "Budget"
+   ],
+   [
+    "rename",
+    "Notes",
+    "Remarks"
+   ]
+  ],
+  "cells": [
+   [
+    "Budget",
+    "B4",
+    "-25"
+   ]
+  ]
+ },
+ "48-shape-look.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "Pictures",
+    "Photos"
+   ],
+   [
+    "rename",
+    "Text",
+    "It's text"
+   ],
+   [
+    "insertRow",
+    "It's text",
+    1
+   ]
+  ],
+  "gc": [
+   [
+    "Photos",
+    "home.insertColumns",
+    {
+     "cols": "A:A"
+    }
+   ]
+  ]
+ },
+ "49-chart-flags.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "Stack",
+    "Dr's stack"
+   ],
+   [
+    "insertRow",
+    "Dr's stack",
+    1
+   ]
+  ],
+  "gc": [
+   [
+    "Dr's stack",
+    "home.insertColumns",
+    {
+     "cols": "A:A"
+    }
+   ]
+  ]
+ },
+ "50-button-fonts.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Buttons",
+    2
+   ]
+  ],
+  "gc": [
+   [
+    "Buttons",
+    "control.format",
+    {
+     "id": 2,
+     "text": "New words"
+    }
+   ],
+   [
+    "Buttons",
+    "control.format",
+    {
+     "id": 4,
+     "text": "Other text here"
+    }
+   ],
+   [
+    "Buttons",
+    "sheet.move",
+    {
+     "sheet": "Buttons",
+     "to": 1,
+     "copy": true
+    }
+   ]
+  ]
+ },
+ "51-sizes.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "Sizes",
+    "It's sizes"
+   ],
+   [
+    "insertRow",
+    "It's sizes",
+    2
+   ]
+  ],
+  "gc": [
+   [
+    "It's sizes",
+    "home.insertColumns",
+    {
+     "cols": "D:D"
+    }
+   ]
+  ]
+ },
+ "53-cell-styles.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Styles",
+    5
+   ]
+  ]
+ },
+ "54-rule-lines.xlsx": {
+  "ops": [
+   [
+    "insertRow",
+    "Rules",
+    3
+   ]
+  ]
+ }
+}

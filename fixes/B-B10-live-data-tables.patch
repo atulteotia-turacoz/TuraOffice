@@ -1,0 +1,2362 @@
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 99d3604..1baac12 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -136,6 +136,7 @@ Ranked; estimates in Opus 5.5 agent-hours. Detail and the full beta-gate list in
+ 
+ | Date | What landed |
+ |---|---|
++| 2026-12-18 | What-If data tables are live: `data.dataTable` makes `{=TABLE(…)}` results that recalculate with the workbook, follow inserted and deleted rows and columns, and refuse an edit of part of them; XLSX files keep their data tables. Results that can't be brought up to date are reported in the app, in command `warnings` and on save; `static: true` still writes values |
+ | 2026-12-10 | Recalc: defined names are static precedents (a range name contributes its range, a LAMBDA name the references in its body; parameters and LET variables are bound names), so a column of LAMBDA calls is no longer re-evaluated on every edit, and neither is a formula using LET variables or LAMBDA parameters, which also made a formula dynamic before, unless the formula falls under the cases that stay dynamic, listed on the precedent walk (`precedents` in `crates/calc/src/eval/special.rs`); with iterative calculation on, a formula holding a name, a LET variable, a LAMBDA parameter or a call to a function not built in stays dynamic, as before, so loops through or fed by one move at every calculation as before, and a formula calling a database function or reading a spill inside a range operand (`B2:(B1#)`) is dynamic now without any name, so a loop through or fed by one moves at each unrelated edit, where it previously stayed still and Excel moves it at every calculation; a name's definition is parsed when it is written, as a cell's formula is, and the evaluator and the precedent walk read that tree, so neither parses it again. The auditing commands (Trace Precedents, Trace Dependents, Select Precedents, Trace Error) follow defined names through these static areas, closer to Excel: `F1 =Spot*2` with `Spot` naming `Sheet1!$B$3` traces B3, where previously nothing was traced. About 8× faster on a LAMBDA-heavy workbook of 51,014 formulas (release build, 2011 four-core i5-2500S iMac, Linux): open, three edits and save ~1,292 s → ~165 s, open alone about 2×, ~312 s → ~164 s (one run each; the other figures are medians of three runs); on a lookup-heavy workbook of 41,232 formulas about 7×: open, three edits and save ~145 s → ~21 s, open alone about 2×, ~36 s → ~17 s (measured 2026-12-09 and 10 on this change against main as of `eef35f26`). The saved values are hash-equal to main's on both edit runs |
+ | 2026-12-02 | Agents in the open window: while the ArtCraft Launcher's AI agents switch names GridCraft, plain `gridcraft-cli mcp` reaches the open window by itself (no port or token in the client's configuration; the window proves it holds the token first), confined to the agent folders; File › Options › Agents shows the link and the folders, the `agent_folders` tool names them, and `--headless` / `--when-closed` choose a session without a window; `--connect` is deprecated (#5012) |
+ | 2026-11-16 | A selected chart outlines its data as Excel does (series names red, category labels purple, values one blue block), and dragging a corner of the values outline changes the cells the chart plots: series keep their formatting, a wider block adds series, aligned names and labels follow, one undo step, Esc cancels; `chart.setValuesRange` does the same for scripts, the CLI and MCP (#4389, #4390) |
+diff --git a/crates/calc/src/recalc.rs b/crates/calc/src/recalc.rs
+index e0ac423..81f9041 100644
+--- a/crates/calc/src/recalc.rs
++++ b/crates/calc/src/recalc.rs
+@@ -8,7 +8,8 @@
+ //! evaluation as a safety net for dynamic references. Cycles produce `#CIRC!` unless iterative
+ //! calculation is on: then a formula read while it is being evaluated gives its previous value,
+ //! and the formulas that read one are evaluated again until the loop settles
+-//! (`PassHost::iterate_loops`).
++//! (`PassHost::iterate_loops`). What-If data tables are calculated after the formulas
++//! (`data_tables`).
+ 
+ use std::collections::{BTreeMap, BTreeSet, VecDeque};
+ 
+@@ -29,10 +30,12 @@ fn index_spills<'a>(batch: usize, on_sheet: usize, areas: impl ExactSizeIterator
+     batch > INDEX_SPILLS_FROM && areas.len() > 0 && indexing_pays(areas, on_sheet)
+ }
+ 
++mod data_tables;
+ mod graph;
+ mod pass_host;
+ mod saved_formulas;
+ 
++use data_tables::TableScope;
+ #[cfg(test)]
+ use graph::Intervals;
+ pub use graph::{FxHasher, Graph, Key};
+@@ -68,6 +71,7 @@ pub struct Calc {
+     /// [`Calc::resolve_again`] build the graph again first when the workbook's setting differs.
+     iterative: bool,
+     saved_formulas: HashMap<Key, SavedFormula>,
++    tables: TableScope,
+ }
+ 
+ /// Who gets the cells when two arrays want the same ones. Excel (measured by a reviewer on
+@@ -180,6 +184,7 @@ impl Default for Calc {
+             name_charges: HashMap::default(),
+             iterative: false,
+             saved_formulas: HashMap::default(),
++            tables: TableScope::default(),
+         }
+     }
+ }
+@@ -406,7 +411,7 @@ impl Calc {
+         cells.into_iter().filter(|c| self.graph.nodes.contains_key(&(sheet, *c))).map(|c| (sheet, c)).collect()
+     }
+ 
+-    /// Recalculates every formula (F9 / Ctrl+Alt+F9, and after loading).
++    /// Recalculates every formula and data table (F9 / Ctrl+Alt+F9, and after loading).
+     pub fn recalc_all(&mut self, wb: &mut Workbook) {
+         self.recalc_all_recording(wb, None);
+     }
+@@ -440,17 +445,26 @@ impl Calc {
+         let all: Vec<Key> = self.graph.nodes.keys().copied().collect();
+         self.standing = Standing { held: true, keys: held, areas };
+         self.run_and_resolve(wb, all, true, retained);
++        self.refresh_tables(wb, None);
+         self.standing = Standing::default();
+     }
+ 
+     /// Runs a pass ([`Calc::run`]), full or incremental, then resolves the GETPIVOTDATA readers
+     /// again if the pass built the value index of some report ([`Calc::resolve_indexed_readers`]).
+-    fn run_and_resolve(&mut self, wb: &mut Workbook, dirty: Vec<Key>, full: bool, retained: Option<&mut HashMap<Key, SavedFormulaReason>>) {
++    /// Returns the formulas an incremental pass evaluated.
++    fn run_and_resolve(
++        &mut self,
++        wb: &mut Workbook,
++        dirty: Vec<Key>,
++        full: bool,
++        retained: Option<&mut HashMap<Key, SavedFormulaReason>>,
++    ) -> HashSet<Key> {
+         let unindexed = Self::unindexed_reports(wb);
+-        self.run(wb, dirty, full, retained);
++        let evaluated = self.run(wb, dirty, full, retained);
+         if unindexed > 0 && Self::unindexed_reports(wb) < unindexed {
+             self.resolve_indexed_readers(wb);
+         }
++        evaluated
+     }
+ 
+     /// After a pass that built the value index of some PivotTable report (one read from a
+@@ -587,6 +601,7 @@ impl Calc {
+             // Only the edited formulas themselves are evaluated.
+             let own: Vec<Key> = changed.iter().copied().filter(|k| self.graph.nodes.contains_key(k)).collect();
+             self.run_and_resolve(wb, own, false, None);
++            self.tables_wait_for(wb, changed, cleared);
+             return;
+         }
+         let mut seeds: Vec<Key> = changed.to_vec();
+@@ -659,7 +674,7 @@ impl Calc {
+         let dirty = self.dirty_closure(wb, &seeds, &areas);
+         let t1 = prof_now();
+         let n = dirty.len();
+-        self.run_and_resolve(wb, dirty, false, None);
++        self.run_with_tables(wb, changed, dirty, areas);
+         if std::env::var_os("GRIDCRAFT_PROFILE").is_some() {
+             eprintln!("recalc: {} seeds, closure {} cells {:.1} ms, run {:.1} ms", seeds.len(), n, t1 - t0, prof_now() - t1);
+         }
+@@ -668,6 +683,12 @@ impl Calc {
+     /// The formulas to recalculate after `seeds` and every cell of `areas` changed: the seeds
+     /// that are formulas, and everything that reads them, directly or through other formulas.
+     fn dirty_closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)]) -> Vec<Key> {
++        self.closure(wb, seeds, areas, true)
++    }
++
++    /// [`Calc::dirty_closure`], without `dynamic` leaving out the formulas whose references are
++    /// only known while evaluating (and what reads them) unless something in the walk reaches them.
++    fn closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)], dynamic: bool) -> Vec<Key> {
+         let mut seen: HashSet<Key> = HashSet::default();
+         let mut queue: VecDeque<Key> = VecDeque::new();
+         // Each range-index entry is listed once in the whole walk: many changed cells under one
+@@ -703,7 +724,7 @@ impl Calc {
+                 }
+             }
+         }
+-        for k in &self.graph.dynamic {
++        for k in self.graph.dynamic.iter().filter(|_| dynamic) {
+             if seen.insert(*k) {
+                 queue.push_back(*k);
+             }
+@@ -720,8 +741,15 @@ impl Calc {
+         seen.into_iter().collect()
+     }
+ 
+-    /// Evaluates the dirty set and writes results (and spills) back.
+-    fn run(&mut self, wb: &mut Workbook, mut dirty: Vec<Key>, full: bool, mut retained: Option<&mut HashMap<Key, SavedFormulaReason>>) {
++    /// Evaluates the dirty set and writes results (and spills) back. Returns the formulas an
++    /// incremental pass evaluated (none for a full one).
++    fn run(
++        &mut self,
++        wb: &mut Workbook,
++        mut dirty: Vec<Key>,
++        full: bool,
++        mut retained: Option<&mut HashMap<Key, SavedFormulaReason>>,
++    ) -> HashSet<Key> {
+         let mut dynamic_again = !self.graph.dynamic.is_empty();
+         self.last_recalc_cells = 0;
+         let mut seen: HashSet<Key> = HashSet::default();
+@@ -825,6 +853,7 @@ impl Calc {
+         } else {
+             self.circular.retain(|k| self.graph.nodes.contains_key(k));
+         }
++        seen
+     }
+ 
+     fn write_back(
+@@ -975,6 +1004,7 @@ fn spill_is_blocked(
+         || range.iter().any(|cell| cell != anchor.1 && (sheet.cells.has(cell) || (sheet.spill.contains_key(&cell) && !outranked(cell))))
+         || sheet.merges.iter().any(|merge| merge.intersects(&range))
+         || (array_len > 1 && sheet.tables.iter().any(|table| table.range.contains(anchor.1)))
++        || sheet.data_tables.iter().any(|table| table.body().is_some_and(|body| body.intersects(&range)))
+ }
+ 
+ fn fill_spill(sheet: &mut gridcraft_model::Sheet, anchor: CellRef, range: RangeRef, array: &Array) {
+diff --git a/crates/calc/src/recalc/data_tables.rs b/crates/calc/src/recalc/data_tables.rs
+new file mode 100644
+index 0000000..1fd6d47
+--- /dev/null
++++ b/crates/calc/src/recalc/data_tables.rs
+@@ -0,0 +1,404 @@
++//! What-If data tables (`{=TABLE()}`), calculated after the formulas. Each result is a what-if
++//! substitution: an edge value is put into the input cell on a working copy of the workbook, what
++//! depends on the cell is recalculated, and the formula on the edge is read. A table that can't be
++//! calculated keeps its results and is marked out of date ([`TableStale`]), so they are never
++//! presented as current.
++
++use std::sync::Arc;
++
++use gridcraft_core::{CellError, CellRef, RangeRef, Value};
++use gridcraft_model::{CalcMode, Cell, DataTable, MAX_DATA_TABLE_CELLS, TableInput, TableStale, TableTrial, Workbook};
++
++use super::graph::{HashMap, HashSet, Key};
++use super::{Calc, components};
++
++/// Cells (edges and results) of the tables one refresh looks at. A hostile file can't hang a
++/// recalculation: tables past the budget are marked out of date.
++const MAX_REFRESH_CELLS: u64 = 2_000_000;
++
++/// Formula evaluations one refresh may spend on data tables, over all tables and passes: each
++/// substitution recalculates the formulas that depend on the input cells. A refresh that spends
++/// all of it takes some seconds.
++const MAX_REFRESH_WORK: u64 = 25_000_000;
++
++/// Most passes of [`Calc::refresh_tables`]: a table whose formulas read another table's results is
++/// calculated after it, in the next pass when it comes first.
++const MAX_TABLE_PASSES: usize = 64;
++
++/// Most tables calculated one inside another's substitutions. Each level takes stack.
++const MAX_TABLE_DEPTH: usize = 8;
++
++/// A data table by its sheet and range.
++type TableId = (usize, RangeRef);
++
++/// What a calculation knows about the data tables it runs for.
++#[derive(Clone, Debug, Default)]
++pub(super) struct TableScope {
++    /// Inside a substitution of a table: the tables its formulas read, the only ones to
++    /// calculate. Two tables over the same input cell would otherwise calculate each other in
++    /// every substitution. `None`: every table.
++    only: Option<Arc<HashSet<TableId>>>,
++    depth: usize,
++    /// Formula evaluations left for this refresh.
++    work: u64,
++    /// Why a table the substitution reads could not be calculated in it.
++    missed: Option<TableStale>,
++}
++
++/// What a recalculation changed: cells whose content or value may have changed, and the areas
++/// dynamic arrays spilled over before and after it (changed without being formulas).
++pub(super) struct Changes {
++    cells: HashSet<Key>,
++    spills: Vec<(usize, RangeRef)>,
++}
++
++impl Changes {
++    fn contains(&self, si: usize, c: CellRef) -> bool {
++        self.cells.contains(&(si, c)) || self.spills.iter().any(|(s, r)| *s == si && r.contains(c))
++    }
++
++    /// Whether a change is on `t`'s top row or left column.
++    fn touches(&self, si: usize, t: &DataTable) -> bool {
++        let r = t.range;
++        let edges = [RangeRef::new(r.start, CellRef::new(r.start.row, r.end.col)), RangeRef::new(r.start, CellRef::new(r.end.row, r.start.col))];
++        let cells = if (self.cells.len() as u64) < edges.iter().map(RangeRef::count).sum() {
++            self.cells.iter().any(|(s, c)| *s == si && t.is_edge(*c))
++        } else {
++            edges.iter().any(|e| e.iter().any(|c| self.cells.contains(&(si, c))))
++        };
++        cells || self.spills.iter().any(|(s, a)| *s == si && edges.iter().any(|e| e.intersects(a)))
++    }
++}
++
++/// A table a refresh may calculate.
++struct Planned {
++    si: usize,
++    table: DataTable,
++    /// Its edge cells depend on its own results, directly or through other tables.
++    circular: bool,
++    /// The other tables whose results its edges depend on, directly or through other tables.
++    needs: Arc<HashSet<TableId>>,
++    /// Past the budget: not calculated.
++    skipped: bool,
++}
++
++fn set_stale(wb: &mut Workbook, (si, range): TableId, stale: Option<TableStale>) {
++    let differs = |t: &DataTable| t.range == range && t.stale != stale;
++    if wb.sheet(si).is_some_and(|sh| sh.data_tables.iter().any(differs))
++        && let Some(sh) = wb.sheet_mut(si)
++    {
++        sh.data_tables.iter_mut().filter(|t| t.range == range).for_each(|t| t.stale = stale);
++    }
++}
++
++/// The areas the formulas in `keys` spill over now.
++fn spill_areas<'a>(wb: &'a Workbook, keys: impl IntoIterator<Item = &'a Key> + 'a) -> impl Iterator<Item = (usize, RangeRef)> + 'a {
++    keys.into_iter().filter_map(|(si, c)| Some((*si, *wb.sheet(*si)?.spill_ranges.get(c)?)))
++}
++
++impl Calc {
++    /// Whether a calculation of `wb` has data tables to look after.
++    fn has_tables(&self, wb: &Workbook) -> bool {
++        self.tables.only.as_ref().is_none_or(|only| !only.is_empty()) && wb.sheets.iter().any(|s| !s.data_tables.is_empty())
++    }
++
++    /// The tables of `wb` this calculation looks after, in sheet order.
++    fn scoped_tables<'a>(&'a self, wb: &'a Workbook) -> impl Iterator<Item = (usize, &'a DataTable)> + 'a {
++        wb.sheets
++            .iter()
++            .enumerate()
++            .flat_map(|(si, sh)| sh.data_tables.iter().map(move |t| (si, t)))
++            .filter(|(si, t)| t.is_valid() && self.tables.only.as_ref().is_none_or(|only| only.contains(&(*si, t.range))))
++    }
++
++    /// Runs an incremental pass over `dirty` after an edit of `changed`, then brings the tables
++    /// it reaches up to date, or marks them when the mode leaves them for Calculate Now. `areas`
++    /// are those dynamic arrays spilled over before the edit.
++    pub(super) fn run_with_tables(&mut self, wb: &mut Workbook, changed: &[Key], dirty: Vec<Key>, mut areas: Vec<(usize, RangeRef)>) {
++        if !self.has_tables(wb) {
++            self.run_and_resolve(wb, dirty, false, None);
++            return;
++        }
++        areas.extend(spill_areas(wb, &dirty));
++        let evaluated = self.run_and_resolve(wb, dirty, false, None);
++        areas.extend(self.standing.areas.iter().map(|(k, r)| (k.0, *r)));
++        areas.extend(spill_areas(wb, &evaluated));
++        let changes = Changes { cells: changed.iter().copied().chain(evaluated).collect(), spills: areas };
++        if wb.calc.mode == CalcMode::AutomaticExceptTables {
++            self.tables_wait(wb, changes);
++        } else {
++            self.refresh_tables(wb, Some(changes));
++        }
++    }
++
++    /// In manual mode, marks the tables that an edit of `changed` would recalculate out of date.
++    pub(super) fn tables_wait_for(&self, wb: &mut Workbook, changed: &[Key], cleared: Vec<(usize, RangeRef)>) {
++        if self.has_tables(wb) {
++            let waits = self.dirty_closure(wb, changed, &cleared);
++            self.tables_wait(wb, Changes { cells: changed.iter().copied().chain(waits).collect(), spills: cleared });
++        }
++    }
++
++    /// Marks the tables that `changes` reaches out of date, for a calculation mode that leaves
++    /// them for Calculate Now.
++    fn tables_wait(&self, wb: &mut Workbook, mut changes: Changes) {
++        let mut waiting: Vec<TableId> =
++            self.scoped_tables(wb).filter(|(_, t)| t.stale != Some(TableStale::Waiting)).map(|(si, t)| (si, t.range)).collect();
++        loop {
++            let (reached, rest): (Vec<TableId>, Vec<TableId>) = waiting.into_iter().partition(|(si, r)| {
++                wb.sheet(*si).and_then(|sh| sh.data_tables.iter().find(|t| t.range == *r)).is_some_and(|t| changes.touches(*si, t))
++            });
++            if reached.is_empty() {
++                return;
++            }
++            for id in &reached {
++                set_stale(wb, *id, Some(TableStale::Waiting));
++            }
++            // What reads their results waits with them.
++            let next = self.closure(wb, &[], &reached, false);
++            changes = Changes { cells: next.into_iter().collect(), spills: reached };
++            waiting = rest;
++        }
++    }
++
++    /// The tables in this calculation's scope and how they depend on one another. Dependencies
++    /// through references only known while evaluating (INDIRECT, OFFSET) aren't followed here;
++    /// [`MAX_TABLE_PASSES`] bounds those loops.
++    fn table_plan(&mut self, wb: &Workbook) -> Vec<Planned> {
++        let mut cells = MAX_REFRESH_CELLS;
++        let mut plan: Vec<Planned> = self
++            .scoped_tables(wb)
++            .map(|(si, t)| {
++                let fits = t.body().filter(|b| b.count() <= MAX_DATA_TABLE_CELLS).and_then(|_| cells.checked_sub(t.range.count()));
++                cells = fits.unwrap_or(cells);
++                Planned { si, table: t.clone(), circular: false, needs: Arc::default(), skipped: fits.is_none() }
++            })
++            .collect();
++        if plan.len() < 2 && !plan.iter().any(|p| self.reads_itself(wb, p)) {
++            return plan;
++        }
++        let mut edges: HashMap<Key, Vec<usize>> = HashMap::default();
++        for (i, p) in plan.iter().enumerate().filter(|(_, p)| !p.skipped) {
++            let r = p.table.range;
++            let left = (r.start.row + 1..=r.end.row).map(|row| CellRef::new(row, r.start.col));
++            for c in (r.start.col..=r.end.col).map(|col| CellRef::new(r.start.row, col)).chain(left) {
++                edges.entry((p.si, c)).or_default().push(i);
++            }
++        }
++        // feeds[i]: the tables with an edge that depends on table i's results.
++        let mut feeds: Vec<Vec<usize>> = vec![Vec::new(); plan.len()];
++        for (p, out) in plan.iter_mut().zip(feeds.iter_mut()) {
++            let Some(body) = p.table.body().filter(|_| !p.skipped) else { continue };
++            let reach = self.closure(wb, &[], &[(p.si, body)], false);
++            match self.tables.work.checked_sub(reach.len() as u64) {
++                Some(rest) => self.tables.work = rest,
++                None => p.skipped = true,
++            }
++            out.extend(reach.iter().filter_map(|k| edges.get(k)).flatten());
++            out.extend(body.iter().filter_map(|c| edges.get(&(p.si, c))).flatten());
++            out.sort_unstable();
++            out.dedup();
++        }
++        let (comp, size) = components(&feeds);
++        let mut fed_by: Vec<Vec<usize>> = vec![Vec::new(); plan.len()];
++        for (i, out) in feeds.iter().enumerate() {
++            for j in out {
++                if let Some(v) = fed_by.get_mut(*j) {
++                    v.push(i);
++                }
++            }
++        }
++        let ids: Vec<TableId> = plan.iter().map(|p| (p.si, p.table.range)).collect();
++        for (i, p) in plan.iter_mut().enumerate() {
++            p.circular = feeds.get(i).is_some_and(|f| f.contains(&i)) || comp.get(i).and_then(|c| size.get(*c)).is_some_and(|n| *n > 1);
++            if p.circular || p.skipped {
++                continue;
++            }
++            let mut seen: HashSet<usize> = HashSet::default();
++            let mut stack = fed_by.get(i).cloned().unwrap_or_default();
++            while let Some(j) = stack.pop() {
++                if seen.insert(j) {
++                    stack.extend(fed_by.get(j).into_iter().flatten());
++                }
++            }
++            match self.tables.work.checked_sub(seen.len() as u64) {
++                Some(rest) => self.tables.work = rest,
++                None => p.skipped = true,
++            }
++            p.needs = Arc::new(seen.iter().filter_map(|j| ids.get(*j)).copied().collect());
++        }
++        plan
++    }
++
++    fn reads_itself(&self, wb: &Workbook, p: &Planned) -> bool {
++        let Some(body) = p.table.body().filter(|_| !p.skipped) else { return false };
++        self.closure(wb, &[], &[(p.si, body)], false).iter().any(|(s, c)| *s == p.si && p.table.is_edge(*c))
++    }
++
++    /// Calculates data tables: all of them (`changes` is `None`), or those with an edge cell in
++    /// `changes`. A changed formula, or a changed precedent of one, calculates the whole table
++    /// again; a changed input value only its own row, column or cells. Results are written as
++    /// values and what reads them is recalculated, tables over other tables' results in later
++    /// passes.
++    pub(super) fn refresh_tables(&mut self, wb: &mut Workbook, mut changes: Option<Changes>) {
++        if !self.has_tables(wb) || changes.as_ref().is_some_and(|ch| !self.scoped_tables(wb).any(|(si, t)| ch.touches(si, t))) {
++            return;
++        }
++        let nested = self.tables.only.is_some();
++        if !nested {
++            self.tables.work = MAX_REFRESH_WORK;
++            self.tables.depth = 0;
++        }
++        // It keeps counting the workbook's formulas, not those of the last table pass.
++        let counted = self.last_recalc_cells;
++        let plan = self.table_plan(wb);
++        // The formulas that read the last pass's results for certain, not by a reference only known
++        // while evaluating: a volatile formula is evaluated in every pass, so a table over one
++        // would never settle.
++        let mut readers: HashSet<Key> = HashSet::default();
++        let limit = plan.len().min(MAX_TABLE_PASSES);
++        for pass in 0..=limit {
++            let mut written: Vec<Key> = Vec::new();
++            let mut areas: Vec<(usize, RangeRef)> = Vec::new();
++            for p in &plan {
++                let (si, id) = (p.si, (p.si, p.table.range));
++                let Some(body) = p.table.body() else { continue };
++                let touched = changes.as_ref().is_none_or(|ch| ch.touches(si, &p.table));
++                // Whether a table is in a loop can change with an edit of another table's
++                // formulas: these are checked whenever a refresh runs.
++                let circ = Value::Error(CellError::Circ);
++                let was_circular = pass == 0 && !p.skipped && wb.sheet(si).is_some_and(|sh| sh.value(body.start) == circ);
++                if !touched && !p.circular && !was_circular {
++                    continue;
++                }
++                if pass == limit {
++                    if touched && !p.circular && readers.iter().any(|(s, c)| *s == si && p.table.is_edge(*c)) {
++                        self.give_up(wb, id, TableStale::TooLarge, nested);
++                    }
++                    continue;
++                }
++                let filled = |v: CellError| body.iter().map(|c| (c, Value::Error(v))).collect::<Vec<_>>();
++                let results = if p.skipped {
++                    Err(TableStale::TooLarge)
++                } else if p.circular {
++                    Ok(filled(CellError::Circ))
++                } else if p.table.input_deleted() {
++                    Ok(filled(CellError::Ref))
++                } else {
++                    let mut trials = p.table.trials();
++                    let current = wb.sheet(si).and_then(|sh| sh.data_tables.iter().find(|t| t.range == id.1)).is_some_and(|t| t.stale.is_none());
++                    if let Some(ch) = changes.as_ref().filter(|_| current && !was_circular)
++                        && !p.table.formulas().is_some_and(|f| f.iter().any(|c| ch.contains(si, c)))
++                    {
++                        trials.retain(|t| t.inputs.iter().any(|(_, from)| ch.contains(si, *from)));
++                    }
++                    self.compute_table(wb, p, &trials)
++                };
++                let results = match results {
++                    Ok(r) => r,
++                    Err(why) => {
++                        self.give_up(wb, id, why, nested);
++                        continue;
++                    }
++                };
++                set_stale(wb, id, None);
++                let mut precision = wb.calc.precision_as_displayed.then(crate::DisplayedPrecision::new);
++                let before = written.len();
++                for (c, v) in results {
++                    let v = match &mut precision {
++                        Some(p) => p.round_value(wb, si, c, v),
++                        None => v,
++                    };
++                    let Some(sh) = wb.sheet_mut(si) else { continue };
++                    if sh.value(c) != v || sh.cell(c).is_some_and(|x| x.formula.is_some() || x.py.is_some()) {
++                        let style = sh.style_id(c);
++                        sh.set_cell(c, Cell { value: v, formula: None, style, py: None });
++                        written.push((si, c));
++                    }
++                }
++                if written.len() > before {
++                    areas.push((si, body));
++                }
++            }
++            if written.is_empty() {
++                break;
++            }
++            readers = self.closure(wb, &written, &[], false).into_iter().chain(written.iter().copied()).collect();
++            let dirty = self.closure(wb, &written, &[], true);
++            areas.extend(spill_areas(wb, &dirty));
++            let seen = self.run(wb, dirty, false, None);
++            areas.extend(self.standing.areas.iter().map(|(k, r)| (k.0, *r)));
++            areas.extend(spill_areas(wb, &seen));
++            changes = Some(Changes { cells: written.into_iter().chain(seen).collect(), spills: areas });
++        }
++        self.last_recalc_cells = counted;
++    }
++
++    /// Leaves a table's results as they are, marked out of date.
++    fn give_up(&mut self, wb: &mut Workbook, id: TableId, why: TableStale, nested: bool) {
++        set_stale(wb, id, Some(why));
++        if nested {
++            self.tables.missed = Some(why);
++        }
++    }
++
++    /// Calculates some of a table's substitutions: `(cell, value)` for each of their result cells,
++    /// or why it can't. They all set the same input cells, so they run one after another on a
++    /// single working copy of the workbook. Input cells that hold constants, the usual case, leave
++    /// the dependency graph as it is, so this calculation's own graph serves them; an input cell
++    /// with a formula takes it out of the graph, and then a copy of the calculation is used.
++    fn compute_table(&mut self, wb: &Workbook, p: &Planned, trials: &[TableTrial]) -> Result<Vec<(CellRef, Value)>, TableStale> {
++        let (si, t) = (p.si, &p.table);
++        let Some(sh) = wb.sheet(si).filter(|_| !trials.is_empty()) else { return Ok(Vec::new()) };
++        let inputs: Vec<Key> = [t.row_input, t.col_input].into_iter().flatten().filter_map(TableInput::cell).map(|c| (si, c)).collect();
++        let reach = self.closure(wb, &inputs, &[], true);
++        if !p.needs.is_empty() && self.tables.depth >= MAX_TABLE_DEPTH {
++            return Err(TableStale::TooLarge);
++        }
++        let cost = (trials.len() as u64).saturating_mul(reach.len() as u64 + 1);
++        self.tables.work = self.tables.work.checked_sub(cost).ok_or(TableStale::TooLarge)?;
++        // A formula that keeps the result its file had (an unavailable workbook or function)
++        // gives that one result whatever is substituted.
++        let saved: Vec<Key> = reach.iter().filter(|k| self.saved_formulas.contains_key(k)).copied().collect();
++        if !saved.is_empty() && self.closure(wb, &saved, &[], false).iter().any(|(s, c)| *s == si && t.formulas().is_some_and(|f| f.contains(*c))) {
++            return Err(TableStale::Unavailable);
++        }
++        let mut work = wb.clone();
++        // What-if analysis always recalculates, even in manual mode.
++        work.calc.mode = CalcMode::Automatic;
++        let has_formula =
++            |c: CellRef| sh.cell(c).is_some_and(|x| x.formula.is_some() || x.py.is_some()) || sh.spill_ranges.values().any(|r| r.contains(c));
++        let mut copy;
++        // A substitution also leaves the graph changed when it first indexes a PivotTable report.
++        let calc = if inputs.iter().any(|(_, c)| has_formula(*c)) || Self::unindexed_reports(wb) > 0 {
++            copy = self.clone();
++            &mut copy
++        } else {
++            &mut *self
++        };
++        // The substitutions leave no trace in this calculation's state.
++        let saved =
++            (calc.rng, std::mem::take(&mut calc.circular), calc.last_recalc_cells, calc.spill_errors.clone(), std::mem::take(&mut calc.standing));
++        let scope = TableScope { only: Some(p.needs.clone()), depth: calc.tables.depth + 1, work: calc.tables.work, missed: None };
++        let outer = std::mem::replace(&mut calc.tables, scope);
++        let mut out = Vec::with_capacity(trials.iter().map(|t| t.outputs.len()).sum());
++        for trial in trials {
++            for (input, from) in &trial.inputs {
++                if let Some(target) = work.sheet_mut(si) {
++                    let style = target.style_id(*input);
++                    target.set_cell(*input, Cell { value: sh.value(*from), formula: None, style, py: None });
++                }
++            }
++            calc.cells_changed(&mut work, &inputs);
++            if calc.tables.missed.is_some() {
++                break;
++            }
++            let read = |c: CellRef| work.sheet(si).map(|s| s.value(c)).unwrap_or_default();
++            out.extend(trial.outputs.iter().map(|(formula, result)| (*result, read(*formula))));
++        }
++        let TableScope { work: left, missed, .. } = std::mem::replace(&mut calc.tables, outer);
++        (calc.rng, calc.circular, calc.last_recalc_cells, calc.spill_errors, calc.standing) = saved;
++        self.tables.work = left;
++        missed.map_or(Ok(out), Err)
++    }
++}
+diff --git a/crates/calc/src/recalc/pass_host.rs b/crates/calc/src/recalc/pass_host.rs
+index 84d9d11..56f3e47 100644
+--- a/crates/calc/src/recalc/pass_host.rs
++++ b/crates/calc/src/recalc/pass_host.rs
+@@ -210,6 +210,8 @@ fn spill_blocked(host: &PassHost<'_>, (sheet, anchor): Key, a: &Array) -> bool {
+         || end.col >= gridcraft_core::MAX_COLS
+         || sh.merges.iter().any(|m| m.intersects(&range))
+         || (a.data.len() > 1 && sh.tables.iter().any(|t| t.range.contains(anchor)))
++        // A data table's results are formulas, even while blank.
++        || sh.data_tables.iter().any(|t| t.body().is_some_and(|b| b.intersects(&range)))
+         || sh.cells.iter_range(range).any(|(c, cell)| c != anchor && (!cell.value.is_empty() || cell.formula.is_some()))
+         || sh.spill.range(range.start..=range.end).any(|(c, _)| range.contains(*c) && spilled_over(*c))
+ }
+diff --git a/crates/calc/src/tests.rs b/crates/calc/src/tests.rs
+index 8f558fe..f0fc59b 100644
+--- a/crates/calc/src/tests.rs
++++ b/crates/calc/src/tests.rs
+@@ -3,6 +3,7 @@ use gridcraft_model::{Cell, Formula, Workbook};
+ 
+ use crate::Calc;
+ 
++mod data_tables;
+ mod iterative_names;
+ mod name_forms;
+ mod names;
+diff --git a/crates/calc/src/tests/data_tables.rs b/crates/calc/src/tests/data_tables.rs
+new file mode 100644
+index 0000000..e2b9f72
+--- /dev/null
++++ b/crates/calc/src/tests/data_tables.rs
+@@ -0,0 +1,368 @@
++//! What-If data tables (adapted from PR #1195).
++use super::*;
++use gridcraft_core::RangeRef;
++use gridcraft_model::{CalcMode, DataTable, TableInput, TableStale};
++
++fn table(range: &str, row_input: Option<&str>, col_input: Option<&str>) -> DataTable {
++    let input = |i: Option<&str>| i.map(|i| TableInput::Cell(c(i)));
++    DataTable::new(RangeRef::parse(range).unwrap(), input(row_input), input(col_input))
++}
++
++impl T {
++    fn table(&mut self, range: &str, row_input: Option<&str>, col_input: Option<&str>) {
++        self.wb.sheet_mut(0).unwrap().data_tables.push(table(range, row_input, col_input));
++    }
++    /// Why each table's results are out of date.
++    fn stale(&self) -> Vec<Option<TableStale>> {
++        self.wb.sheet(0).unwrap().data_tables.iter().map(|t| t.stale).collect()
++    }
++}
++
++#[test]
++fn data_tables_recalculate_with_their_inputs_and_formulas() {
++    let mut t = T::new();
++    // Rate B1, amount B2; a one-variable table with amounts down D3:D5 and two formulas.
++    t.set("B1", "0.1");
++    t.set("B2", "1000");
++    for (cell, v) in [("D3", "100"), ("D4", "200"), ("D5", "300")] {
++        t.set(cell, v);
++    }
++    t.set("E2", "=B2*(1+B1)");
++    t.set("F2", "=B2*2");
++    t.table("D2:F5", None, Some("B2"));
++    t.set("H1", "=SUM(E3:E5)");
++    t.calc.recalc_all(&mut t.wb);
++    assert!((t.num("E3") - 110.0).abs() < 1e-9);
++    assert_eq!(t.num("F5"), 600.0);
++    assert!((t.num("H1") - 660.0).abs() < 1e-9, "formulas over the results recalculate");
++    assert_eq!(t.num("B2"), 1000.0, "the input cell keeps its value");
++    // A precedent of the formulas changes: the results and their dependents follow.
++    t.set("B1", "0.5");
++    assert_eq!(t.num("E4"), 300.0);
++    assert_eq!(t.num("H1"), 900.0);
++    // So does an input value on the edge.
++    t.set("D3", "1000");
++    assert_eq!(t.num("E3"), 1500.0);
++    // And a formula on the edge.
++    t.set("F2", "=B2*3");
++    assert_eq!(t.num("F4"), 600.0);
++    // Two-variable: rates across the top (row input B1), amounts down the side (column input B2).
++    t.set("J1", "=B2*B1");
++    for (cell, v) in [("K1", "1"), ("L1", "2"), ("J2", "10"), ("J3", "20")] {
++        t.set(cell, v);
++    }
++    t.table("J1:L3", Some("B1"), Some("B2"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!((t.num("K2"), t.num("L2"), t.num("K3"), t.num("L3")), (10.0, 20.0, 20.0, 40.0));
++    t.set("J1", "=B2*B1+1");
++    assert_eq!(t.num("L3"), 41.0);
++    t.set("L1", "3");
++    assert_eq!(t.num("L3"), 61.0);
++    // Row-oriented one-variable table: rates across the top, a formula down the left column.
++    t.set("N2", "=B2*B1");
++    for (cell, v) in [("O1", "1"), ("P1", "3")] {
++        t.set(cell, v);
++    }
++    t.table("N1:P2", Some("B1"), None);
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!((t.num("O2"), t.num("P2")), (1000.0, 3000.0));
++}
++
++#[test]
++fn data_tables_wait_for_f9_in_except_tables_and_manual_modes() {
++    for mode in [CalcMode::AutomaticExceptTables, CalcMode::Manual] {
++        let mut t = T::new();
++        t.set("B1", "2");
++        t.set("E1", "=B1*10");
++        t.set("D2", "1");
++        t.set("D3", "2");
++        t.table("D1:E3", None, Some("B1"));
++        t.calc.recalc_all(&mut t.wb);
++        assert_eq!(t.num("E3"), 20.0);
++        t.wb.calc.mode = mode;
++        t.set("E1", "=B1*100");
++        assert_eq!((t.num("E3"), t.stale()), (20.0, vec![Some(TableStale::Waiting)]), "{mode:?}");
++        t.calc.recalc_all(&mut t.wb);
++        assert_eq!((t.num("E3"), t.stale()), (200.0, vec![None]), "{mode:?}");
++    }
++}
++
++#[test]
++fn data_tables_that_read_their_own_results_are_circular() {
++    let mut t = T::new();
++    // A formula on the edge reads the table's own results: a circular reference.
++    t.set("B1", "1");
++    t.set("E1", "=B1+SUM(E2:E3)");
++    t.set("D2", "1");
++    t.set("D3", "2");
++    t.table("D1:E3", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.get("E2"), Value::Error(CellError::Circ));
++    t.set("B1", "5");
++    assert_eq!(t.get("E3"), Value::Error(CellError::Circ));
++    // So do two tables that read each other's results.
++    t.set("E1", "=B1+SUM(H2:H3)");
++    t.set("H1", "=B2+SUM(E2:E3)");
++    t.set("G2", "1");
++    t.set("G3", "2");
++    t.table("G1:H3", None, Some("B2"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!((t.get("E2"), t.get("H3")), (Value::Error(CellError::Circ), Value::Error(CellError::Circ)));
++    // Breaking the loop calculates both again.
++    t.set("H1", "=B2*2");
++    assert_eq!((t.num("H3"), t.num("E2")), (4.0, 7.0));
++}
++
++#[test]
++fn data_tables_that_read_tables_follow_them() {
++    let mut t = T::new();
++    t.set("B1", "5");
++    // A second table whose formula reads the first table's results follows it.
++    t.set("D2", "1");
++    t.set("D3", "2");
++    t.set("G1", "=E2*B1");
++    t.set("H1", "=SUM(E2:E3)");
++    t.set("F2", "1");
++    t.set("F3", "2");
++    t.set("E1", "=B1*10");
++    // Listed first, so it waits for the second pass.
++    t.table("F1:H3", None, Some("B2"));
++    t.table("D1:E3", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.num("H2"), 30.0);
++    t.set("E1", "=B1*100");
++    assert_eq!((t.num("E3"), t.num("H3")), (200.0, 300.0));
++}
++
++#[test]
++fn hostile_data_tables_are_not_calculated() {
++    let mut t = T::new();
++    t.set("A1", "1");
++    t.set("B1", "=A1");
++    let sh = t.wb.sheet_mut(0).unwrap();
++    // Too many result cells, no input cell, an input cell inside the table, a one-cell range.
++    sh.data_tables.push(table("A10:XFD1048576", None, Some("A1")));
++    sh.data_tables.push(table("A2:B3", None, None));
++    sh.data_tables.push(table("C2:D3", None, Some("D3")));
++    sh.data_tables.push(table("F2:F2", None, Some("A1")));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.get("B20"), Value::Empty);
++    assert_eq!(t.get("D3"), Value::Empty);
++    t.set("A1", "2");
++    assert_eq!(t.num("B1"), 2.0);
++}
++
++#[test]
++fn data_tables_over_indirect_references_are_calculated() {
++    let mut t = T::new();
++    t.set("B1", "2");
++    t.set("E1", "=INDIRECT(\"B1\")*10");
++    t.set("D2", "1");
++    t.set("D3", "3");
++    t.table("D1:E3", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!((t.num("E2"), t.num("E3")), (10.0, 30.0));
++    t.set("D3", "4");
++    assert_eq!(t.num("E3"), 40.0);
++}
++
++/// Random edits around data tables (input values along the edges, the formulas, their precedents
++/// and the input cells): after each, the incrementally recalculated sheet, where an edited input
++/// value recalculates only its own row, column or cells, equals a full recalculation.
++#[test]
++fn data_tables_recalculated_in_part_agree_with_a_full_recalculation() {
++    let mut t = T::new();
++    t.set("A1", "3");
++    t.set("B1", "0.1");
++    t.set("B2", "100");
++    t.set("A2", "=B1*A1");
++    // One-variable down a column (two formulas), across a row, and two-variable.
++    t.set("E2", "=B2*(1+B1)+A2");
++    t.set("F2", "=B2-A1");
++    t.set("H2", "=B1*B2");
++    t.set("K1", "=B1*B2+A1");
++    for (i, row) in (3..=6).enumerate() {
++        t.set(&format!("D{row}"), &(10 * (i + 1)).to_string());
++        t.set(&format!("K{}", row - 1), &(i + 1).to_string());
++    }
++    for (i, col) in ["I", "J", "K"].iter().enumerate() {
++        t.set(&format!("{col}1"), &format!("0.{}", i + 1));
++    }
++    for (i, col) in ["L", "M"].iter().enumerate() {
++        t.set(&format!("{col}1"), &(i + 2).to_string());
++    }
++    let sh = t.wb.sheet_mut(0).unwrap();
++    sh.data_tables.push(table("D2:F6", None, Some("B2")));
++    sh.data_tables.push(table("H1:J2", Some("B1"), None));
++    sh.data_tables.push(table("K1:M5", Some("B1"), Some("B2")));
++    t.set("O1", "=SUM(E3:F6)+SUM(L2:M5)+I2");
++    t.calc.recalc_all(&mut t.wb);
++    let cells = ["D3", "D4", "D5", "D6", "I1", "J1", "K2", "K3", "L1", "M1", "A1", "B1", "B2", "E2", "F2", "H2", "K1"];
++    let inputs = ["7", "0.25", "-3", "=A1*2", "=B2/10", "", "1e3", "=E3"];
++    let formulas = ["=B2*(1+B1)", "=B1+B2+A1", "=A2*B2", "=B1"];
++    let mut seed: u64 = 0x5EED;
++    let mut next = |n: usize| {
++        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
++        ((seed >> 33) as usize) % n
++    };
++    for step in 0..80 {
++        let at = cells[next(cells.len())];
++        let edge_formula = matches!(at, "E2" | "F2" | "H2" | "K1");
++        let input = if edge_formula { formulas[next(formulas.len())] } else { inputs[next(inputs.len())] };
++        t.set(at, input);
++        let mut full = t.wb.clone();
++        Calc::new().recalc_all(&mut full);
++        for (c, cell) in full.sheet(0).unwrap().cells.iter() {
++            let got = t.wb.sheet(0).unwrap().value(c);
++            let same = match (&got, &cell.value) {
++                (Value::Number(a), Value::Number(b)) => (a - b).abs() <= 1e-9 * a.abs().max(1.0),
++                (a, b) => a == b,
++            };
++            assert!(same, "step {step}: {at} := {input:?}; {} is {got:?}, a full recalculation gives {:?}", c.a1(), cell.value);
++        }
++    }
++}
++
++/// A table whose calculation would take more formula evaluations than a refresh may spend keeps
++/// its values (a hostile file can't hang the application); a table within it is calculated.
++#[test]
++fn data_tables_past_the_work_budget_keep_their_values() {
++    let mut t = T::new();
++    // 400 formulas depend on ZY1: a 300 × 300 table would evaluate them 90,000 times.
++    let sh = t.wb.sheet_mut(0).unwrap();
++    sh.cells.set(c("ZY1"), Cell::value(Value::Number(1.0)));
++    sh.cells.set(c("ZZ1"), Cell::formula(Formula::new("=ZY1+1")));
++    for row in 2..=400 {
++        sh.cells.set(CellRef::new(row - 1, 701), Cell::formula(Formula::new(&format!("=ZZ{}+ZY1", row - 1))));
++    }
++    sh.cells.set(c("A1"), Cell::formula(Formula::new("=ZZ400")));
++    sh.data_tables.push(table("A1:KO301", Some("ZY1"), Some("ZY2")));
++    // A small one-variable table on the same sheet.
++    sh.cells.set(c("QA1"), Cell::formula(Formula::new("=B3*2")));
++    sh.cells.set(c("PZ2"), Cell::value(Value::Number(4.0)));
++    sh.cells.set(c("QA2"), Cell::value(Value::text("stale")));
++    sh.data_tables.push(table("PZ1:QA2", None, Some("B3")));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.get("B2"), Value::Empty);
++    assert_eq!(t.get("KO301"), Value::Empty, "too much work: not calculated");
++    assert_eq!(t.num("QA2"), 8.0, "a table within the budget is calculated");
++    assert_eq!(t.stale(), [Some(TableStale::TooLarge), None], "and the other is marked out of date");
++}
++
++/// The substitutions of a table leave the calculation as they found it: circular references
++/// found before are still listed, an input cell holding a formula keeps it (and its place in the
++/// dependency graph), and formulas over it recalculate as before.
++#[test]
++fn data_tables_leave_the_calculation_as_they_found_it() {
++    let mut t = T::new();
++    t.set("Z1", "=Z1+1");
++    assert_eq!(t.calc.circular, vec![(0, c("Z1"))]);
++    t.set("A1", "5");
++    t.set("B2", "=A1*2");
++    t.set("E2", "=B2+1");
++    t.set("D3", "100");
++    t.set("D4", "200");
++    t.table("D2:E4", None, Some("B2"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.calc.circular, vec![(0, c("Z1"))]);
++    assert_eq!((t.num("E3"), t.num("E4"), t.num("B2"), t.num("E2")), (101.0, 201.0, 10.0, 11.0));
++    assert!(t.wb.sheet(0).unwrap().cell(c("B2")).unwrap().formula.is_some(), "the input cell keeps its formula");
++    t.set("A1", "6");
++    assert_eq!((t.num("B2"), t.num("E2"), t.num("E4")), (12.0, 13.0, 201.0));
++    // With constant input cells, the table runs on this calculation's own graph.
++    t.set("B3", "1");
++    t.set("H2", "=B3*10");
++    t.set("G3", "2");
++    t.table("G2:H3", None, Some("B3"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.calc.circular, vec![(0, c("Z1"))]);
++    assert_eq!(t.num("H3"), 20.0);
++    t.set("B3", "4");
++    assert_eq!((t.num("H2"), t.num("H3")), (40.0, 20.0));
++}
++
++/// A data table's results are formula cells in Excel, so a dynamic array can't spill over them,
++/// even while they're blank; it can spill along the table's edges, and the table follows the
++/// spilled input values (both found by the command-sequence fuzz).
++#[test]
++fn dynamic_arrays_and_data_tables() {
++    let full = |t: &T| {
++        let mut wb = t.wb.clone();
++        Calc::new().recalc_all(&mut wb);
++        wb
++    };
++    let mut t = T::new();
++    t.set("B1", "2");
++    t.table("K20:M22", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    t.set("K19", "=SEQUENCE(5,2)");
++    assert_eq!(t.get("K19"), Value::Error(CellError::Spill));
++    assert_eq!(full(&t).sheet(0).unwrap().value(c("K19")), Value::Error(CellError::Spill));
++    // Down the left edge: the spilled values are the table's input values.
++    t.set("L20", "=B1*10");
++    t.set("K19", "=SEQUENCE(4)");
++    assert_eq!((t.num("K22"), t.num("L21"), t.num("L22")), (4.0, 30.0, 40.0));
++    t.set("K19", "=SEQUENCE(4,1,5)");
++    assert_eq!((t.num("L21"), t.num("L22")), (70.0, 80.0));
++    let fresh = full(&t);
++    assert_eq!((fresh.sheet(0).unwrap().value(c("L21")), fresh.sheet(0).unwrap().value(c("L22"))), (Value::Number(70.0), Value::Number(80.0)));
++    // The spill shrinks off the edge: the input values are blank again.
++    t.set("K19", "=SEQUENCE(2)");
++    assert_eq!((t.num("L21"), t.num("L22")), (0.0, 0.0));
++}
++
++/// The formulas a table reads may depend on the input cell across sheets, through a name and in
++/// an arm of CHOOSE.
++#[test]
++fn data_tables_follow_inputs_through_names_choose_and_other_sheets() {
++    let mut t = T::new();
++    t.wb.sheets.push(gridcraft_model::Sheet::new("Model").into());
++    t.name("Case", "Sheet1!$B$1");
++    t.set("B1", "1");
++    t.set("B2", "10");
++    let model = t.wb.sheet_mut(1).unwrap();
++    model.cells.set(c("A1"), Cell::formula(Formula::new("=CHOOSE(Case,Sheet1!B2,Sheet1!B2*2,Sheet1!B3)")));
++    t.set("E1", "=Model!A1+1");
++    for (cell, v) in [("B3", "7"), ("D2", "1"), ("D3", "2"), ("D4", "3")] {
++        t.set(cell, v);
++    }
++    t.table("D1:E4", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!([t.num("E2"), t.num("E3"), t.num("E4")], [11.0, 21.0, 8.0]);
++    // Only the arm the sheet itself doesn't take changes.
++    t.set("B3", "9");
++    assert_eq!([t.num("E1"), t.num("E4")], [11.0, 10.0]);
++    t.set("B2", "20");
++    assert_eq!([t.num("E2"), t.num("E3"), t.num("E4")], [21.0, 41.0, 10.0]);
++}
++
++/// A formula that reads another table's results sees them as they are for the substituted value
++/// when that table depends on the same input cell.
++#[test]
++fn a_table_over_another_tables_results_recalculates_it_in_each_substitution() {
++    let mut t = T::new();
++    t.set("B1", "5");
++    t.set("E1", "=B1*B2");
++    t.set("D2", "10");
++    t.set("H1", "=E2+B1");
++    t.set("G2", "1");
++    t.set("G3", "2");
++    t.table("D1:E2", None, Some("B2"));
++    t.table("G1:H3", None, Some("B1"));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!([t.num("E2"), t.num("H2"), t.num("H3")], [50.0, 11.0, 22.0]);
++    t.set("D2", "20");
++    assert_eq!([t.num("E2"), t.num("H2"), t.num("H3")], [100.0, 21.0, 42.0]);
++    assert_eq!(t.stale(), [None, None]);
++}
++
++#[test]
++fn a_table_whose_input_cell_was_deleted_shows_ref_errors() {
++    let mut t = T::new();
++    t.set("E1", "=B1*10");
++    t.set("D2", "1");
++    t.set("E2", "99");
++    t.wb.sheet_mut(0).unwrap().data_tables.push(DataTable::new(RangeRef::parse("D1:E2").unwrap(), None, Some(TableInput::Deleted)));
++    t.calc.recalc_all(&mut t.wb);
++    assert_eq!(t.get("E2"), Value::Error(CellError::Ref));
++}
+diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
+index 2b8827c..2c47c10 100644
+--- a/crates/engine/src/cmd.rs
++++ b/crates/engine/src/cmd.rs
+@@ -35,7 +35,7 @@ use gridcraft_calc::Key;
+ use gridcraft_core::{CellRef, RangeRef};
+ use gridcraft_model::Workbook;
+ use serde::Serialize;
+-use serde_json::Value as Json;
++use serde_json::{Value as Json, json};
+ 
+ use crate::{DocState, EngineError, Result, Selection, Session};
+ 
+@@ -297,6 +297,16 @@ pub(crate) fn ok() -> Result<Json> {
+     Ok(Json::Null)
+ }
+ 
++/// Adds `messages` to the `warnings` of a command's result.
++pub(crate) fn add_warnings(result: &mut Json, messages: &[String]) {
++    if result.is_null() {
++        *result = json!({});
++    }
++    if let Some(list) = result.as_object_mut().and_then(|o| o.entry("warnings").or_insert_with(|| json!([])).as_array_mut()) {
++        list.extend(messages.iter().map(|m| json!(m)));
++    }
++}
++
+ /// A range parameter (`"A1:B2"`, `"Sheet2!A1"`, `"B:B"`), defaulting to the current selection's
+ /// areas.
+ pub(crate) fn target_ranges(s: &Session, p: &Json) -> Result<Vec<RangeRef>> {
+@@ -447,6 +457,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
+     if !structural {
+         check_arrays(&d.wb, &wb)?;
+     }
++    whatif::check_data_tables(&d.wb, &mut wb, &changed, &edits)?;
+     if wb.calc.precision_as_displayed {
+         round_edited_as_displayed(&d.wb, &mut wb, &mut changed, structural);
+     }
+@@ -582,7 +593,8 @@ pub(crate) fn round_all_constants_as_displayed(wb: &mut Workbook) {
+     let mut prec = gridcraft_calc::DisplayedPrecision::new();
+     for si in 0..wb.sheets.len() {
+         let Some(sh) = wb.sheets.get(si) else { continue };
+-        let updates = displayed_updates(&mut prec, wb, si, sh.cells.iter().map(|(c, _)| c));
++        // A data table's results are rounded when they are calculated, like a formula's.
++        let updates = displayed_updates(&mut prec, wb, si, sh.cells.iter().map(|(c, _)| c).filter(|c| sh.data_table_at(*c).is_none()));
+         if updates.is_empty() {
+             continue;
+         }
+diff --git a/crates/engine/src/cmd/edit/paste_special.rs b/crates/engine/src/cmd/edit/paste_special.rs
+index ed6782b..8b88075 100644
+--- a/crates/engine/src/cmd/edit/paste_special.rs
++++ b/crates/engine/src/cmd/edit/paste_special.rs
+@@ -476,7 +476,18 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+     if cut_move {
+         s.clipboard = None;
+     }
+-    Ok(json!({"pasted": s.doc()?.selection.a1()}))
++    let mut out = json!({"pasted": s.doc()?.selection.a1()});
++    if !cut_move
++        && !link
++        && !matches!(what, What::Formats | What::Comments | What::Validation | What::ColumnWidths)
++        && let Some((notice, whole)) = clip.wb.sheet(clip.sheet).and_then(|sh| crate::cmd::whatif::pasted_as_values(sh, src))
++    {
++        crate::cmd::add_warnings(&mut out, std::slice::from_ref(&notice));
++        if whole && what != What::Values && what != What::ValuesAndNumberFormats {
++            s.ui_requests.push(crate::UiRequest::Message(notice));
++        }
++    }
++    Ok(out)
+ }
+ 
+ /// Most cells one Paste Link writes (it writes a formula into every cell of the copied area,
+@@ -723,6 +734,9 @@ pub(crate) fn rewrite_all_formulas_many(wb: &mut gridcraft_model::Workbook, targ
+             }
+         }
+     }
++    for e in edits {
++        crate::cmd::whatif::adjust_data_tables(wb, target, e)?;
++    }
+     rewrite_python_refs(wb, &adjust_all)
+ }
+ 
+diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
+index db0fac4..be94a41 100644
+--- a/crates/engine/src/cmd/file.rs
++++ b/crates/engine/src/cmd/file.rs
+@@ -61,7 +61,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
+         return ok();
+     };
+     let encrypted = gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Encrypted;
+-    let (mut wb, warnings) = crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?;
++    let (mut wb, mut warnings) = crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?;
+     // A password to modify: the right one or a read-only open, or the workbook doesn't open.
+     let mut read_only = false;
+     if let Some(hash) = wb.write_reservation.as_ref().and_then(|r| r.password.as_ref()) {
+@@ -109,6 +109,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
+     if crate::io::FileKind::from_path(&name).is_none() && gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Xlsx {
+         doc.content_kind = Some(crate::io::FileKind::Xlsx);
+     }
++    warnings.extend(super::whatif::out_of_date(&doc.wb));
+     let i = s.add_document(doc);
+     // The decrypted-workbook notice is for the info bar, not a message box.
+     let shown: Vec<&str> = warnings.iter().map(String::as_str).filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();
+diff --git a/crates/engine/src/cmd/file/losses.rs b/crates/engine/src/cmd/file/losses.rs
+index c1b601d..55d79da 100644
+--- a/crates/engine/src/cmd/file/losses.rs
++++ b/crates/engine/src/cmd/file/losses.rs
+@@ -16,32 +16,36 @@ const MAX_NAMES: usize = 10;
+ pub struct SaveLosses {
+     /// The sheets left out of whole-workbook printing: their identity and name, in tab order.
+     excluded: Vec<(u64, String)>,
++    /// What says that data tables would be saved with results that are out of date.
++    stale_tables: Vec<String>,
+ }
+ 
+ impl PartialEq for SaveLosses {
+     fn eq(&self, other: &SaveLosses) -> bool {
+         let sheets = |l: &SaveLosses| l.excluded.iter().map(|(uid, _)| *uid).collect::<std::collections::BTreeSet<_>>();
+-        sheets(self) == sheets(other)
++        sheets(self) == sheets(other) && self.stale_tables == other.stale_tables
+     }
+ }
+ 
+ impl SaveLosses {
+     pub fn is_empty(&self) -> bool {
+-        self.excluded.is_empty()
++        self.excluded.is_empty() && self.stale_tables.is_empty()
+     }
+ 
+     /// What to tell the user, one message for each kind of loss.
+     pub fn messages(&self) -> Vec<String> {
+-        if self.is_empty() {
+-            return vec![];
++        let mut out = self.stale_tables.clone();
++        if self.excluded.is_empty() {
++            return out;
+         }
+         let mut list = self.excluded.iter().take(MAX_NAMES).map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
+         if let Some(more) = self.excluded.len().checked_sub(MAX_NAMES).filter(|n| *n > 0) {
+             list.push_str(&format!(" (and {more} more)"));
+         }
+-        vec![format!(
++        out.push(format!(
+             "An .xlsx file can't keep that a sheet is left out of whole-workbook printing. Once the file is opened again, these sheets print with the others: {list}. A GridCraft workbook (.json) keeps it."
+-        )]
++        ));
++        out
+     }
+ }
+ 
+@@ -62,7 +66,10 @@ pub fn xlsx_save_losses(s: &Session) -> SaveLosses {
+ }
+ 
+ fn xlsx_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
+-    SaveLosses { excluded: wb.sheets.iter().filter(|sh| sh.print.excluded).map(|sh| (sh.uid.get(), sh.name.clone())).collect() }
++    SaveLosses {
++        excluded: wb.sheets.iter().filter(|sh| sh.print.excluded).map(|sh| (sh.uid.get(), sh.name.clone())).collect(),
++        stale_tables: crate::cmd::whatif::out_of_date(wb),
++    }
+ }
+ 
+ /// Runs a save and adds what it lost to the result as `warnings`. A save with no loss, and one
+diff --git a/crates/engine/src/cmd/inspect.rs b/crates/engine/src/cmd/inspect.rs
+index 47c76d0..69306d4 100644
+--- a/crates/engine/src/cmd/inspect.rs
++++ b/crates/engine/src/cmd/inspect.rs
+@@ -9,7 +9,7 @@ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+         cmd!(query "document.inspect", "Inspect Workbook", [], None, "{} → sheets, selection, names, tables, charts, dirty, trust (local|fromFile), history", has_doc, inspect),
+         cmd!(query "sheet.read", "Read Range", [], None, "{range?: \"A1:D10\" (default: used range), sheet?, formulas?: bool, formatted?: bool} → rows of values", has_doc, read),
+-        cmd!(query "cell.get", "Get Cell", [], None, "{cell?, sheet?} → value, formula, display text, style, comment, link, python {code, output, typeName, preview, stale}", has_doc, cell_get),
++        cmd!(query "cell.get", "Get Cell", [], None, "{cell?, sheet?} → value, formula, display text, style, comment, link, dataTable {formula, range, upToDate}, python {code, output, typeName, preview, stale}", has_doc, cell_get),
+         cmd!(query "selection.stats", "Selection Statistics", [], None, "{} → count, sum, average, min, max", has_doc, sel_stats),
+         cmd!(query "history.list", "Undo History", [], None, "{} → undo/redo labels, grouping (an undo group is open)", has_doc, history),
+         cmd!(query "app.commands", "List Commands", [], None, "{search?} → ids, labels, params", always, list_commands),
+@@ -128,6 +128,11 @@ fn cell_get(s: &mut Session, p: &Json) -> Result<Json> {
+         "value": value_json(&sh.value(c)),
+         "type": if sh.cell_pictures.contains_key(&c) { "picture" } else { match sh.value(c) { Value::Empty => "empty", Value::Number(_) => "number", Value::Text(_) => "text", Value::Bool(_) => "boolean", Value::Error(_) => "error", Value::Array(_) => "array" } },
+         "formula": cell.and_then(|x| x.formula.as_ref()).map(|f| format!("={}", f.text)),
++        "dataTable": sh.data_table_at(c).map(|t| json!({
++            "formula": format!("{{={}}}", t.formula_text()),
++            "range": t.range.a1(),
++            "upToDate": t.stale.is_none(),
++        })),
+         "text": crate::display::cell_text(&d.wb, sh, c),
+         "input": sh.input_text(c),
+         "picture": sh.cell_pictures.get(&c).map(|picture| json!({"mime": picture.mime, "alt": picture.alt, "bytes": picture.data.len()})),
+diff --git a/crates/engine/src/cmd/whatif.rs b/crates/engine/src/cmd/whatif.rs
+index 45f5441..9a8b8b4 100644
+--- a/crates/engine/src/cmd/whatif.rs
++++ b/crates/engine/src/cmd/whatif.rs
+@@ -18,12 +18,15 @@ use super::{CommandSpec, DocState, EngineError, Result, Session, bad, bool_param
+ 
+ mod advanced_filter;
+ mod consolidate;
++mod data_tables;
+ mod scenarios;
+ 
+ use advanced_filter::advanced_filter;
+ #[cfg(test)]
+ pub(crate) use advanced_filter::criterion_matches;
+ use consolidate::consolidate;
++use data_tables::data_table;
++pub(crate) use data_tables::{adjust_data_tables, check_data_tables, newly_out_of_date, out_of_date, pasted_as_values};
+ #[cfg(test)]
+ pub(crate) use scenarios::{SCENARIO_NAME, load_scenarios};
+ use scenarios::{scenario_add, scenario_delete, scenario_list, scenario_show, scenario_summary};
+@@ -73,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             "Data Table…",
+             ["Data", "Forecast", "What-If Analysis"],
+             None,
+-            "{range: \"D2:E10\", rowInput?: \"B1\", columnInput?: \"B2\"} one-variable (values down the first column with columnInput, or across the top row with rowInput; formulas in the other edge) or two-variable (formula in the top-left corner). Computes every result by substitution and writes static values (a snapshot, not a live {=TABLE()}); ≤100,000 cells.",
++            "{range: \"D2:E10\", rowInput?: \"B1\", columnInput?: \"B2\", static?: bool} → {range, cells, mode, formula, static}. Makes a live data table {=TABLE(rowInput,columnInput)} over the results: one-variable (values down the first column with columnInput, or across the top row with rowInput; formulas in the other edge) or two-variable (formula in the top-left corner). The input cells are on the table's sheet, outside it. The results recalculate with the workbook (on F9 in Automatic Except for Data Tables mode); changing part of them is refused, clearing all of them removes the table. `static: true` writes the results once as values instead, with input cells on any sheet. ≤100,000 cells.",
+             has_doc,
+             data_table
+         ),
+@@ -355,7 +358,9 @@ fn goal_seek(s: &mut Session, p: &Json) -> Result<Json> {
+ 
+ const MAX_TABLE_CELLS: u64 = 100_000;
+ 
+-fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
++/// The static form: every result is computed once and written as a value (a snapshot). Input cells may
++/// be on any sheet.
++fn data_table_static(s: &mut Session, p: &Json) -> Result<Json> {
+     const CMD: &str = "data.dataTable";
+     let (si, r) = range_arg(s, p, "range", CMD)?;
+     let row_in = if p.get("rowInput").and_then(Json::as_str).is_some_and(|t| !t.is_empty()) { Some(cell_arg(s, p, "rowInput", CMD)?) } else { None };
+@@ -423,6 +428,8 @@ fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
+     };
+     let n = out.len();
+     edit(s, |cx| {
++        // A snapshot over a live table's range replaces the table.
++        cx.sheet_mut(si)?.data_tables.retain(|t| t.range != r);
+         for (c, v) in out {
+             let sh = cx.sheet_mut(si)?;
+             let style = sh.style_id(c);
+diff --git a/crates/engine/src/cmd/whatif/data_tables.rs b/crates/engine/src/cmd/whatif/data_tables.rs
+new file mode 100644
+index 0000000..ea28975
+--- /dev/null
++++ b/crates/engine/src/cmd/whatif/data_tables.rs
+@@ -0,0 +1,313 @@
++//! Live What-If data tables: making them, keeping them whole through edits, moving them with
++//! structural edits, and telling when their results are out of date. The calculation is in
++//! `gridcraft_calc`. (Adapted from PR #1195.)
++
++use std::collections::HashSet;
++
++use gridcraft_calc::Key;
++use gridcraft_core::{CellRef, RangeRef, Value};
++use gridcraft_formula::adjust::{Axis, Edit};
++use gridcraft_formula::{Anchor, Expr, RefKind, Reference, SheetSel, print};
++use gridcraft_model::{CalcMode, Cell, DataTable, MAX_DATA_TABLE_CELLS, Sheet, TableInput, TableStale, Workbook};
++use serde_json::{Value as Json, json};
++
++use super::super::{same_content, sheet::map_range};
++use super::{EngineError, Result, Session, bad, bool_param, cell_arg, data_table_static, edit, range_arg};
++
++/// Excel's message for an edit of some, not all, of a data table's results.
++pub(crate) const TABLE_PART: &str = "Cannot change part of a data table.";
++/// Excel's message for an input cell that can't be used.
++const BAD_INPUT: &str = "Input cell reference is not valid.";
++/// Data tables a message names one by one before it only counts the rest.
++const MAX_NAMED: usize = 5;
++
++fn refuse<T>(message: &str) -> Result<T> {
++    Err(EngineError::Other(message.into()))
++}
++
++pub(super) fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
++    const CMD: &str = "data.dataTable";
++    if bool_param(p, "static").unwrap_or(false) {
++        return data_table_static(s, p);
++    }
++    let (si, r) = range_arg(s, p, "range", CMD)?;
++    let input = |key: &str| -> Result<Option<TableInput>> {
++        if p.get(key).and_then(Json::as_str).is_none_or(|t| t.trim().is_empty()) {
++            return Ok(None);
++        }
++        let (isi, c) = cell_arg(s, p, key, CMD)?;
++        // A live table substitutes into a cell of its own sheet, outside the table.
++        if isi != si || r.contains(c) { refuse(BAD_INPUT) } else { Ok(Some(TableInput::Cell(c))) }
++    };
++    let table = DataTable::new(r, input("rowInput")?, input("columnInput")?);
++    let mode = match (table.row_input, table.col_input) {
++        (Some(_), Some(_)) => "twoVariable",
++        (Some(_), None) => "row",
++        (None, Some(_)) => "column",
++        (None, None) => return Err(bad(CMD, "give `rowInput`, `columnInput` or both")),
++    };
++    let Some(body) = table.body() else {
++        return Err(bad(CMD, "the table needs at least two rows and two columns"));
++    };
++    if body.count() > MAX_DATA_TABLE_CELLS {
++        return Err(bad(CMD, format!("the table body is too large ({MAX_DATA_TABLE_CELLS} cells max)")));
++    }
++    let d = s.doc()?;
++    let sh = d.wb.sheet(si).ok_or(EngineError::NoDocument)?;
++    if sh.merges.iter().any(|m| !m.is_single() && m.intersects(&body)) {
++        return refuse("Cannot change part of a merged cell.");
++    }
++    if sh.data_tables.iter().any(|t| t.range != r && t.range.intersects(&r)) {
++        return refuse(TABLE_PART);
++    }
++    let formula = format!("{{={}}}", table.formula_text());
++    // Outside automatic calculation the edit alone wouldn't calculate the new table.
++    let full = d.wb.calc.mode != CalcMode::Automatic;
++    edit(s, |cx| {
++        let sh = cx.sheet_mut(si)?;
++        // Data Table over a table's own range replaces that table.
++        sh.data_tables.retain(|t| t.range != r);
++        sh.data_tables.push(table);
++        // The results replace what the body held.
++        for c in body.iter() {
++            let style = sh.style_id(c);
++            sh.set_cell(c, Cell { value: Value::Empty, formula: None, style, py: None });
++        }
++        for c in r.iter() {
++            cx.touch(si, c);
++        }
++        cx.recalc_all = full;
++        Ok(())
++    })?;
++    Ok(json!({"range": body.a1(), "cells": body.count(), "mode": mode, "formula": formula, "static": false}))
++}
++
++/// Refuses an edit that changed what some, not all, of a data table's result cells hold, or that
++/// left two tables overlapping. An edit that empties all of a table's results, or enters something
++/// in every one of them, removes the table. Tables the edit added, moved or replaced are the
++/// command's own; so are all those of a sheet whose rows, columns or cells it shifted, which
++/// [`adjust_data_tables`] checked.
++pub(crate) fn check_data_tables(old: &Workbook, new: &mut Workbook, changed: &[Key], edits: &[(String, Edit)]) -> Result<()> {
++    for si in 0..new.sheets.len() {
++        let Some(after) = new.sheets.get(si).filter(|sh| !sh.data_tables.is_empty()) else { continue };
++        let Some(before) = old.sheet_index(&after.name).and_then(|i| old.sheets.get(i)) else { continue };
++        if std::sync::Arc::ptr_eq(before, after) {
++            continue;
++        }
++        let tables = &after.data_tables;
++        if *tables != before.data_tables && tables.iter().enumerate().any(|(i, t)| tables.iter().skip(i + 1).any(|u| u.range.intersects(&t.range))) {
++            return refuse(TABLE_PART);
++        }
++        if edits.iter().any(|(sheet, _)| sheet.eq_ignore_ascii_case(&after.name)) {
++            continue;
++        }
++        let differs: Vec<CellRef> = before.cells.diff(&after.cells).into_iter().filter(|c| !same_content(before.cell(*c), after.cell(*c))).collect();
++        if differs.is_empty() {
++            continue;
++        }
++        let mut gone: Vec<RangeRef> = Vec::new();
++        for t in tables.iter().filter(|t| before.data_tables.contains(t)) {
++            let Some(body) = t.body().filter(|b| differs.iter().any(|c| b.contains(*c))) else { continue };
++            if after.cells.iter_range(body).any(|(_, x)| x.has_content()) {
++                let written: HashSet<CellRef> = changed.iter().filter(|(s, c)| *s == si && body.contains(*c)).map(|(_, c)| *c).collect();
++                if (written.len() as u64) < body.count() {
++                    return refuse(TABLE_PART);
++                }
++            }
++            gone.push(t.range);
++        }
++        if !gone.is_empty()
++            && let Some(sh) = new.sheet_mut(si)
++        {
++            sh.data_tables.retain(|t| !gone.contains(&t.range));
++        }
++    }
++    Ok(())
++}
++
++/// Moves the data tables of sheet `target` with a structural edit or a cut on it: their ranges
++/// and input cells follow the cells. A table moves whole or is deleted whole; an edit that would
++/// cut through one is refused. An input cell that is deleted, or cut to another sheet, leaves
++/// `#REF!` results.
++pub(crate) fn adjust_data_tables(wb: &mut Workbook, target: &str, e: &Edit) -> Result<()> {
++    let Some(si) = wb.sheet_index(target).filter(|&i| wb.sheet(i).is_some_and(|s| !s.data_tables.is_empty())) else { return Ok(()) };
++    let mut tables = wb.sheet(si).map(|s| s.data_tables.clone()).unwrap_or_default();
++    let mut leaving: Vec<DataTable> = Vec::new();
++    let mut failed = None;
++    tables.retain_mut(|t| match adjusted(t, e) {
++        Ok(Moved::Here(moved)) => {
++            *t = moved;
++            true
++        }
++        Ok(Moved::Away(moved)) => {
++            leaving.push(moved);
++            false
++        }
++        Ok(Moved::Deleted) => false,
++        Err(e) => {
++            failed = Some(e);
++            true
++        }
++    });
++    if let Some(e) = failed {
++        return Err(e);
++    }
++    if wb.sheet(si).is_some_and(|s| s.data_tables != tables)
++        && let Some(sh) = wb.sheet_mut(si)
++    {
++        sh.data_tables = tables;
++    }
++    if let Edit::MoveToSheet { to_sheet, .. } = e
++        && !leaving.is_empty()
++        && let Some(sh) = wb.sheet_index(to_sheet).and_then(|i| wb.sheet_mut(i))
++    {
++        sh.data_tables.extend(leaving);
++    }
++    Ok(())
++}
++
++enum Moved {
++    Here(DataTable),
++    /// To the sheet of an [`Edit::MoveToSheet`].
++    Away(DataTable),
++    Deleted,
++}
++
++/// Where `t` is after `e`, or why the edit can't be made.
++fn adjusted(t: &DataTable, e: &Edit) -> Result<Moved> {
++    let tr = t.range;
++    let follow = |i: Option<TableInput>, e: &Edit| {
++        i.map(|i| match i.cell().and_then(|c| map_range(RangeRef::cell(c), e)) {
++            Some(r) => TableInput::Cell(r.start),
++            None => TableInput::Deleted,
++        })
++    };
++    // A cut takes a table only with both its edges and all its results: the results alone would
++    // arrive as values that no longer change.
++    if let Edit::Move { from, .. } | Edit::MoveToSheet { from, .. } = e
++        && t.body().is_some_and(|b| from.intersects(&b))
++        && !from.contains_range(&tr)
++    {
++        return refuse(TABLE_PART);
++    }
++    let moved = match e {
++        Edit::MoveToSheet { from, to_row, to_col, .. } => {
++            if from.contains_range(&tr) {
++                if !t.input_cells().all(|c| from.contains(c)) {
++                    return refuse("A data table can only be moved to another sheet together with its input cells.");
++                }
++                let there = Edit::Move { from: *from, to_row: *to_row, to_col: *to_col };
++                let Some(range) = map_range(tr, &there) else { return refuse(TABLE_PART) };
++                let (row_input, col_input) = (follow(t.row_input, &there), follow(t.col_input, &there));
++                return Ok(Moved::Away(DataTable { range, row_input, col_input, stale: t.stale }));
++            }
++            let cut = |i: Option<TableInput>| i.map(|i| if i.cell().is_some_and(|c| from.contains(c)) { TableInput::Deleted } else { i });
++            DataTable { range: tr, row_input: cut(t.row_input), col_input: cut(t.col_input), stale: t.stale }
++        }
++        _ => {
++            let Some(range) = map_range(tr, e) else { return Ok(Moved::Deleted) };
++            if range.width() != tr.width() || range.height() != tr.height() || shifts_part(tr, e) {
++                return refuse(TABLE_PART);
++            }
++            DataTable { range, row_input: follow(t.row_input, e), col_input: follow(t.col_input, e), stale: t.stale }
++        }
++    };
++    // An input cell moved into the table, or the table moved over it.
++    if moved.is_valid() { Ok(Moved::Here(moved)) } else { refuse(BAD_INPUT) }
++}
++
++/// Whether Insert or Delete Cells moves some, not all, of the cells of `tr`.
++fn shifts_part(tr: RangeRef, e: &Edit) -> bool {
++    match *e {
++        Edit::InsertCells { axis: Axis::Rows, range: r } | Edit::DeleteCells { axis: Axis::Rows, range: r } => {
++            tr.end.row >= r.start.row
++                && tr.start.col <= r.end.col
++                && tr.end.col >= r.start.col
++                && (r.start.col > tr.start.col || r.end.col < tr.end.col)
++        }
++        Edit::InsertCells { axis: Axis::Cols, range: r } | Edit::DeleteCells { axis: Axis::Cols, range: r } => {
++            tr.end.col >= r.start.col
++                && tr.start.row <= r.end.row
++                && tr.end.row >= r.start.row
++                && (r.start.row > tr.start.row || r.end.row < tr.end.row)
++        }
++        _ => false,
++    }
++}
++
++// ---------------------------------------------------------------- telling what isn't current
++
++/// What keeps a table's results from being what its inputs give now.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Trouble {
++    Stale(TableStale),
++    InputDeleted,
++}
++
++fn trouble(t: &DataTable) -> Option<Trouble> {
++    if t.input_deleted() { Some(Trouble::InputDeleted) } else { t.stale.map(Trouble::Stale) }
++}
++
++/// `Sheet!A1:B5`, with the sheet's name quoted where a formula would quote it.
++fn address(sh: &Sheet, r: RangeRef) -> String {
++    let anchor = |c: CellRef| Anchor { row: c.row, col: c.col, row_abs: false, col_abs: false };
++    print(&Expr::Ref(Reference { sheet: SheetSel::Named(sh.name.clone()), kind: RefKind::Range(anchor(r.start), anchor(r.end)) }))
++}
++
++/// One message for each kind of trouble among `tables`, `(sheet, table)`.
++fn messages<'a>(tables: impl Iterator<Item = (&'a Sheet, &'a DataTable)> + Clone) -> Vec<String> {
++    let kinds = [
++        (Trouble::Stale(TableStale::Waiting), "The results of these data tables are out of date until you press F9 (Calculate Now)"),
++        (
++            Trouble::Stale(TableStale::TooLarge),
++            "These data tables need too much calculation, so their results were not recalculated and may be out of date",
++        ),
++        (
++            Trouble::Stale(TableStale::Unavailable),
++            "These data tables depend on a formula that can't be calculated here, so their results were not recalculated and may be out of date",
++        ),
++        (Trouble::InputDeleted, "These data tables have lost an input cell, so their results are #REF!"),
++    ];
++    kinds
++        .into_iter()
++        .filter_map(|(kind, text)| {
++            let names: Vec<String> = tables.clone().filter(|(_, t)| trouble(t) == Some(kind)).map(|(sh, t)| address(sh, t.range)).collect();
++            let more = names.len().checked_sub(MAX_NAMED).filter(|n| *n > 0).map(|n| format!(" (and {n} more)")).unwrap_or_default();
++            (!names.is_empty()).then(|| format!("{text}: {}{more}.", names.iter().take(MAX_NAMED).cloned().collect::<Vec<_>>().join(", ")))
++        })
++        .collect()
++}
++
++fn troubled(wb: &Workbook) -> impl Iterator<Item = (&Sheet, &DataTable)> + Clone {
++    wb.sheets.iter().flat_map(|sh| sh.data_tables.iter().map(move |t| (&**sh, t))).filter(|(_, t)| trouble(t).is_some())
++}
++
++/// The data tables of `wb` whose results are out of date: one message per reason.
++pub(crate) fn out_of_date(wb: &Workbook) -> Vec<String> {
++    messages(troubled(wb).filter(|(_, t)| !t.input_deleted()))
++}
++
++/// What a command that took the workbook from `old` to `new` should tell: the tables whose
++/// results stopped being current. The flag says whether it is worth a message box, not only the
++/// command's `warnings`: a person who chose to leave tables for F9 isn't told at each edit.
++pub(crate) fn newly_out_of_date(old: &Workbook, new: &Workbook) -> (Vec<String>, bool) {
++    let known = |sh: &Sheet, t: &DataTable| {
++        let before = old.sheets.iter().find(|b| b.uid.get() == sh.uid.get());
++        before.is_some_and(|b| b.data_tables.iter().any(|u| u.range == t.range && trouble(u) == trouble(t)))
++    };
++    let fresh: Vec<(&Sheet, &DataTable)> = troubled(new).filter(|(sh, t)| !known(sh, t)).collect();
++    let shown = fresh.iter().any(|(_, t)| trouble(t) != Some(Trouble::Stale(TableStale::Waiting)));
++    (messages(fresh.iter().copied()), shown)
++}
++
++/// The notice for pasting a copy of `copied` from `sh`: the results of a data table arrive as
++/// values. The flag says whether a whole table was copied, so that a live copy may be expected.
++pub(crate) fn pasted_as_values(sh: &Sheet, copied: RangeRef) -> Option<(String, bool)> {
++    let hit = || sh.data_tables.iter().filter(|t| t.body().is_some_and(|b| b.intersects(&copied)));
++    hit().next()?;
++    let text = "The results of a data table were pasted as values, which no longer change. Use Data › What-If Analysis › Data Table to make the copy a data table.";
++    Some((text.into(), hit().any(|t| copied.contains_range(&t.range))))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/engine/src/cmd/whatif/data_tables/tests.rs b/crates/engine/src/cmd/whatif/data_tables/tests.rs
+new file mode 100644
+index 0000000..0a8678c
+--- /dev/null
++++ b/crates/engine/src/cmd/whatif/data_tables/tests.rs
+@@ -0,0 +1,161 @@
++use super::*;
++use crate::UiRequest;
++
++fn run(s: &mut Session, id: &str, p: Json) -> Json {
++    s.execute(id, p).unwrap()
++}
++
++fn refused(s: &mut Session, id: &str, p: Json) {
++    let before = s.doc().unwrap().wb.clone();
++    let e = s.execute(id, p).unwrap_err().to_string();
++    assert_eq!(e, TABLE_PART, "{id}");
++    assert!(std::sync::Arc::ptr_eq(&before, &s.doc().unwrap().wb), "{id}");
++}
++
++fn value(s: &Session, at: &str) -> Value {
++    s.doc().unwrap().wb.active().unwrap().value(CellRef::parse(at).unwrap())
++}
++
++fn n(s: &Session, at: &str) -> f64 {
++    value(s, at).as_f64().unwrap_or(f64::NAN)
++}
++
++/// The active sheet's tables: range and formula.
++fn tables(s: &Session) -> Vec<(String, String)> {
++    s.doc().unwrap().wb.active().unwrap().data_tables.iter().map(|t| (t.range.a1(), t.formula_text())).collect()
++}
++
++fn one(range: &str, formula: &str) -> Vec<(String, String)> {
++    vec![(range.into(), formula.into())]
++}
++
++/// Factor B1, amount B2; amounts 1, 2, 3 down D3:D5, `=B2*B1` in E2 and a live table over D2:E5.
++fn session() -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    run(&mut s, "range.setValues", json!({"range": "B1", "values": [[10], [1000]]}));
++    run(&mut s, "range.setValues", json!({"range": "D2", "values": [[null, "=B2*B1"], [1], [2], [3]]}));
++    run(&mut s, "cell.set", json!({"cell": "H1", "input": "=SUM(E3:E5)"}));
++    let r = run(&mut s, "data.dataTable", json!({"range": "$D$2:$E$5", "columnInput": "$B$2"}));
++    assert_eq!((&r["formula"], &r["static"]), (&json!("{=TABLE(,B2)}"), &json!(false)));
++    assert_eq!(n(&s, "H1"), 60.0);
++    s
++}
++
++#[test]
++fn a_data_table_follows_its_inputs_and_undo() {
++    let mut s = session();
++    run(&mut s, "cell.set", json!({"cell": "B1", "input": "20"}));
++    assert_eq!([n(&s, "E3"), n(&s, "H1")], [20.0, 120.0]);
++    run(&mut s, "edit.undo", json!({}));
++    assert_eq!([n(&s, "E3"), n(&s, "H1")], [10.0, 60.0]);
++    // The graph and the table still work after the undo.
++    run(&mut s, "cell.set", json!({"cell": "D3", "input": "7"}));
++    assert_eq!([n(&s, "E3"), n(&s, "H1")], [70.0, 120.0]);
++    // A copy of the sheet has a live table of its own.
++    run(&mut s, "sheet.move", json!({"sheet": 0, "to": 1, "copy": true}));
++    run(&mut s, "sheet.activate", json!({"sheet": 1}));
++    run(&mut s, "cell.set", json!({"cell": "B1", "input": "1"}));
++    assert_eq!(n(&s, "E5"), 3.0);
++    run(&mut s, "sheet.activate", json!({"sheet": 0}));
++    assert_eq!(n(&s, "E5"), 30.0);
++}
++
++#[test]
++fn part_of_a_data_table_cannot_be_changed() {
++    let mut s = session();
++    refused(&mut s, "cell.set", json!({"cell": "E4", "input": "5"}));
++    refused(&mut s, "edit.clearContents", json!({"range": "E3:E4"}));
++    for (id, p) in [
++        ("home.insertRows", json!({"rows": "4:4"})),
++        ("home.deleteRows", json!({"rows": "2:2"})),
++        ("home.insertColumns", json!({"cols": "E:E"})),
++        ("home.insertCells", json!({"range": "E1", "shift": "down"})),
++        ("home.deleteCells", json!({"range": "A3:C3", "shift": "left"})),
++        ("range.move", json!({"range": "E3:E5", "to": "J3"})),
++    ] {
++        refused(&mut s, id, p);
++    }
++    // The edges are ordinary cells; all the results together can be cleared, which removes it.
++    run(&mut s, "cell.set", json!({"cell": "D4", "input": "4"}));
++    assert_eq!(n(&s, "E4"), 40.0);
++    run(&mut s, "edit.clearContents", json!({"range": "E3:E5"}));
++    assert_eq!((tables(&s), value(&s, "E3")), (vec![], Value::Empty));
++    run(&mut s, "edit.undo", json!({}));
++    assert_eq!((tables(&s), n(&s, "E4")), (one("D2:E5", "TABLE(,B2)"), 40.0));
++}
++
++#[test]
++fn a_data_table_moves_with_its_cells_and_input() {
++    let mut s = session();
++    run(&mut s, "home.insertRows", json!({"rows": "1:2"}));
++    run(&mut s, "home.insertColumns", json!({"cols": "C:C"}));
++    assert_eq!(tables(&s), one("E4:F7", "TABLE(,B4)"));
++    run(&mut s, "range.move", json!({"range": "B4", "to": "A9"}));
++    run(&mut s, "range.move", json!({"range": "E4:F7", "to": "J1"}));
++    assert_eq!(tables(&s), one("J1:K4", "TABLE(,A9)"));
++    run(&mut s, "cell.set", json!({"cell": "B3", "input": "100"}));
++    assert_eq!([n(&s, "K2"), n(&s, "K4"), n(&s, "I3")], [100.0, 300.0, 600.0]);
++    // The results keep their place in a deleted row of another table above, and go with their own.
++    run(&mut s, "home.deleteRows", json!({"rows": "1:4"}));
++    assert_eq!(tables(&s), vec![]);
++}
++
++#[test]
++fn a_data_table_cut_to_another_sheet_takes_its_input_along_or_stays() {
++    let mut s = session();
++    run(&mut s, "home.insertSheet", json!({"name": "Other"}));
++    run(&mut s, "sheet.activate", json!({"sheet": 0}));
++    let cut_to_other = |s: &mut Session, range: &str| {
++        run(s, "sheet.activate", json!({"sheet": 0}));
++        run(s, "edit.cut", json!({"range": range}));
++        run(s, "sheet.activate", json!({"sheet": "Other"}));
++        s.execute("edit.paste", json!({"at": "A1"}))
++    };
++    assert!(cut_to_other(&mut s, "D2:E5").unwrap_err().to_string().contains("input cells"));
++    cut_to_other(&mut s, "B1:E5").unwrap();
++    assert_eq!(tables(&s), one("C2:D5", "TABLE(,A2)"));
++    run(&mut s, "cell.set", json!({"cell": "A1", "input": "3"}));
++    assert_eq!(n(&s, "D5"), 9.0);
++}
++
++#[test]
++fn a_deleted_input_cell_gives_ref_errors_and_says_so() {
++    let mut s = session();
++    s.take_ui_requests();
++    let r = run(&mut s, "home.deleteCells", json!({"range": "B2", "shift": "up"}));
++    assert_eq!(value(&s, "E4"), Value::Error(gridcraft_core::CellError::Ref));
++    assert!(r["warnings"][0].as_str().unwrap().contains("Sheet1!D2:E5"), "{r}");
++    assert!(matches!(s.take_ui_requests().as_slice(), [UiRequest::Message(m)] if m.contains("lost an input cell")));
++}
++
++/// In the modes that leave tables for F9 the results stay, marked: in the command's result, in
++/// that of a save, and not in a message at each edit.
++#[test]
++fn results_left_for_f9_are_reported() {
++    for mode in ["manual", "automaticExceptTables"] {
++        let mut s = session();
++        run(&mut s, "formulas.calculationOptions", json!({"mode": mode}));
++        s.take_ui_requests();
++        let r = run(&mut s, "cell.set", json!({"cell": "B1", "input": "20"}));
++        assert_eq!(n(&s, "E3"), 10.0);
++        assert!(r["warnings"][0].as_str().unwrap().contains("F9"), "{mode}: {r}");
++        assert!(s.take_ui_requests().is_empty());
++        let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++        assert!(saved["warnings"][0].as_str().unwrap().contains("Sheet1!D2:E5"), "{mode}");
++        run(&mut s, "formulas.calculateNow", json!({}));
++        assert_eq!(n(&s, "E3"), 20.0);
++        assert!(run(&mut s, "file.saveBytes", json!({"format": "xlsx"})).get("warnings").is_none());
++    }
++}
++
++#[test]
++fn a_copied_data_table_is_pasted_as_values_with_a_notice() {
++    let mut s = session();
++    run(&mut s, "edit.copy", json!({"range": "D2:E5"}));
++    s.take_ui_requests();
++    let r = run(&mut s, "edit.paste", json!({"at": "J2"}));
++    assert_eq!((n(&s, "K5"), tables(&s).len()), (30.0, 1));
++    assert!(r["warnings"][0].as_str().unwrap().contains("as values"), "{r}");
++    assert!(matches!(s.take_ui_requests().as_slice(), [UiRequest::Message(_)]));
++}
+diff --git a/crates/engine/src/display.rs b/crates/engine/src/display.rs
+index b058ec0..e23f2a9 100644
+--- a/crates/engine/src/display.rs
++++ b/crates/engine/src/display.rs
+@@ -97,6 +97,7 @@ pub fn formula_hidden(wb: &Workbook, sheet: &Sheet, c: CellRef) -> bool {
+     }
+     let at = match sheet.cell(c) {
+         Some(x) if x.formula.is_some() || x.py.is_some() => c,
++        _ if sheet.data_table_at(c).is_some() => c,
+         _ => match sheet.spill_ranges.iter().find(|(_, r)| r.contains(c)) {
+             Some((anchor, _)) => *anchor,
+             None => return false,
+@@ -121,6 +122,12 @@ pub fn cell_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
+     {
+         return format!("={}", f.text);
+     }
++    if sheet.show_formulas
++        && let Some(t) = sheet.data_table_at(c)
++        && !formula_hidden(wb, sheet, c)
++    {
++        return format!("={}", t.formula_text());
++    }
+     shown_text(wb, sheet, c)
+ }
+ 
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 9ff9517..45a6892 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -851,6 +851,7 @@ impl Session {
+             None => (0, 0, String::new(), Selection::default()),
+         });
+         let doc_uid = before.as_ref().map(|(uid, ..)| *uid);
++        let started_from = before.as_ref().filter(|_| self.depth == 0 && !query).map(|(uid, wb, _)| (*uid, wb.clone()));
+         let requests_before = self.ui_requests.len();
+         let marked = doc_uid.zip(start).map(|(uid, (_, len))| (uid, len));
+         self.marks.extend(marked);
+@@ -874,7 +875,7 @@ impl Session {
+         if marked.is_some() {
+             self.marks.pop();
+         }
+-        let result = match result {
++        let mut result = match result {
+             Ok(r) => r,
+             Err(p) => {
+                 let msg = p
+@@ -1004,6 +1005,9 @@ impl Session {
+         if self.depth == 0 {
+             self.trim_history();
+             self.group_step = None;
++            if let Some((uid, wb)) = started_from {
++                self.tell_stale_tables(uid, &wb, &mut result);
++            }
+         } else if let Some(uid) = doc_uid {
+             self.bound_tail(uid);
+         }
+@@ -1227,6 +1231,23 @@ impl Session {
+         self.execute(id, params).map_err(|e| e.to_string())
+     }
+ 
++    /// After a command: says which data tables it left with results that are out of date, in its
++    /// `warnings` and, when the person didn't choose that, in a message.
++    fn tell_stale_tables(&mut self, uid: u64, before: &Arc<Workbook>, result: &mut Result<Json>) {
++        let (Ok(out), Some(d)) = (result, self.docs.iter().find(|d| d.uid == uid)) else { return };
++        if Arc::ptr_eq(before, &d.wb) {
++            return;
++        }
++        let (messages, shown) = cmd::whatif::newly_out_of_date(before, &d.wb);
++        if messages.is_empty() {
++            return;
++        }
++        cmd::add_warnings(out, &messages);
++        if shown {
++            self.ui_requests.push(UiRequest::Message(messages.join("\n\n")));
++        }
++    }
++
+     pub fn take_ui_requests(&mut self) -> Vec<UiRequest> {
+         std::mem::take(&mut self.ui_requests)
+     }
+diff --git a/crates/model/src/data_table.rs b/crates/model/src/data_table.rs
+new file mode 100644
+index 0000000..90989c9
+--- /dev/null
++++ b/crates/model/src/data_table.rs
+@@ -0,0 +1,149 @@
++//! What-If data tables (`{=TABLE(row_input, column_input)}`).
++
++use gridcraft_core::{CellRef, RangeRef};
++use serde::{Deserialize, Serialize};
++
++/// Most result cells of a What-If data table that is calculated.
++pub const MAX_DATA_TABLE_CELLS: u64 = 100_000;
++
++/// An input cell of a data table: the cell its edge values are substituted into.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub enum TableInput {
++    /// On the table's sheet, outside the table.
++    Cell(CellRef),
++    /// The cell was deleted: every result is `#REF!`.
++    Deleted,
++}
++
++impl TableInput {
++    pub fn cell(self) -> Option<CellRef> {
++        match self {
++            TableInput::Cell(c) => Some(c),
++            TableInput::Deleted => None,
++        }
++    }
++
++    pub fn text(self) -> String {
++        self.cell().map_or_else(|| "#REF!".into(), |c| c.a1())
++    }
++}
++
++/// Why the results a data table holds may not be what its inputs give now.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub enum TableStale {
++    /// The calculation mode leaves data tables (or everything) for Calculate Now.
++    Waiting,
++    /// The table needs more calculation than one recalculation may spend.
++    TooLarge,
++    /// Its formulas use a saved result of a formula that can't be calculated here.
++    Unavailable,
++}
++
++/// A What-If data table, a multi-cell formula over its results. The range's top row and left
++/// column are its edges: input values along one or both of them, and the formulas along the other
++/// (for a two-variable table, one formula in the top-left corner). The rest of the range is the
++/// body: each body cell holds, as a plain value, a formula's result with the edge value
++/// substituted into the input cell.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
++pub struct DataTable {
++    pub range: RangeRef,
++    /// Receives the values across the top row.
++    pub row_input: Option<TableInput>,
++    /// Receives the values down the left column.
++    pub col_input: Option<TableInput>,
++    /// Set by the calculation while the results are out of date.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub stale: Option<TableStale>,
++}
++
++/// One substitution of a data table: each `(input, value_cell)` input takes the value of
++/// `value_cell`, then each `(formula, result)` formula's value is copied into `result`.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct TableTrial {
++    pub inputs: Vec<(CellRef, CellRef)>,
++    pub outputs: Vec<(CellRef, CellRef)>,
++}
++
++impl DataTable {
++    pub fn new(range: RangeRef, row_input: Option<TableInput>, col_input: Option<TableInput>) -> DataTable {
++        DataTable { range, row_input, col_input, stale: None }
++    }
++
++    /// The results area: the range without its top row and left column.
++    pub fn body(&self) -> Option<RangeRef> {
++        let r = self.range;
++        (r.height() >= 2 && r.width() >= 2).then(|| RangeRef::new(CellRef::new(r.start.row + 1, r.start.col + 1), r.end))
++    }
++
++    /// The input cells that still exist.
++    pub fn input_cells(&self) -> impl Iterator<Item = CellRef> {
++        [self.row_input, self.col_input].into_iter().flatten().filter_map(TableInput::cell)
++    }
++
++    pub fn input_deleted(&self) -> bool {
++        [self.row_input, self.col_input].contains(&Some(TableInput::Deleted))
++    }
++
++    /// Whether the table has a body and at least one input cell, none inside its range.
++    pub fn is_valid(&self) -> bool {
++        self.body().is_some() && (self.row_input.is_some() || self.col_input.is_some()) && self.input_cells().all(|c| !self.range.contains(c))
++    }
++
++    /// Whether `c` is on the top row or the left column (the cells the results depend on).
++    pub fn is_edge(&self, c: CellRef) -> bool {
++        self.range.contains(c) && (c.row == self.range.start.row || c.col == self.range.start.col)
++    }
++
++    /// The table's formula: `TABLE(B1,B2)`, with an absent input left blank (`TABLE(,B2)`).
++    pub fn formula_text(&self) -> String {
++        let text = |i: Option<TableInput>| i.map(TableInput::text).unwrap_or_default();
++        format!("TABLE({},{})", text(self.row_input), text(self.col_input))
++    }
++
++    /// The edge cells that hold the table's formulas. Every result in their row, column or (two
++    /// variables) the whole body depends on them.
++    pub fn formulas(&self) -> Option<RangeRef> {
++        let body = self.body()?;
++        let (r0, c0) = (self.range.start.row, self.range.start.col);
++        match (self.row_input, self.col_input) {
++            (None, Some(_)) => Some(RangeRef::new(CellRef::new(r0, body.start.col), CellRef::new(r0, body.end.col))),
++            (Some(_), None) => Some(RangeRef::new(CellRef::new(body.start.row, c0), CellRef::new(body.end.row, c0))),
++            (Some(_), Some(_)) => Some(RangeRef::cell(self.range.start)),
++            (None, None) => None,
++        }
++    }
++
++    /// The substitutions that fill the body, each computed once. Empty for a table that isn't
++    /// [valid](Self::is_valid), is past [`MAX_DATA_TABLE_CELLS`] or has lost an input cell.
++    pub fn trials(&self) -> Vec<TableTrial> {
++        let Some(body) = self.body().filter(|b| self.is_valid() && b.count() <= MAX_DATA_TABLE_CELLS) else { return vec![] };
++        let (r0, c0) = (self.range.start.row, self.range.start.col);
++        match (self.row_input, self.col_input) {
++            // Values down the left column, formulas across the top row.
++            (None, Some(TableInput::Cell(ci))) => (body.start.row..=body.end.row)
++                .map(|row| TableTrial {
++                    inputs: vec![(ci, CellRef::new(row, c0))],
++                    outputs: (body.start.col..=body.end.col).map(|col| (CellRef::new(r0, col), CellRef::new(row, col))).collect(),
++                })
++                .collect(),
++            // Values across the top row, formulas down the left column.
++            (Some(TableInput::Cell(ri)), None) => (body.start.col..=body.end.col)
++                .map(|col| TableTrial {
++                    inputs: vec![(ri, CellRef::new(r0, col))],
++                    outputs: (body.start.row..=body.end.row).map(|row| (CellRef::new(row, c0), CellRef::new(row, col))).collect(),
++                })
++                .collect(),
++            // One formula in the corner; every body cell is its own substitution.
++            (Some(TableInput::Cell(ri)), Some(TableInput::Cell(ci))) => body
++                .iter()
++                .map(|c| TableTrial {
++                    inputs: vec![(ri, CellRef::new(r0, c.col)), (ci, CellRef::new(c.row, c0))],
++                    outputs: vec![(self.range.start, c)],
++                })
++                .collect(),
++            _ => vec![],
++        }
++    }
++}
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 5a27b8a..7de60be 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -8,6 +8,7 @@ pub mod b64;
+ pub mod cell;
+ mod cellmap;
+ pub mod custom_properties;
++pub mod data_table;
+ pub mod features;
+ pub mod macros;
+ pub mod paper;
+@@ -21,6 +22,7 @@ pub mod workbook;
+ 
+ pub use cell::{Cell, CellPicture, Formula};
+ pub use custom_properties::CustomProperties;
++pub use data_table::{DataTable, MAX_DATA_TABLE_CELLS, TableInput, TableStale, TableTrial};
+ pub use features::*;
+ pub use macros::*;
+ pub use password::PasswordHash;
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index 57d7ad6..946a726 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -8,6 +8,7 @@ use gridcraft_core::{CellRef, RangeRef, Value};
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::cell::{Cell, CellPicture};
++use crate::data_table::DataTable;
+ use crate::features::{
+     Anchor, AutoFilter, Chart, Comment, CondFormat, FormControl, Hyperlink, Image, LineInfo, ObjKind, ObjRef, PivotTable, PrintSettings, Shape,
+     ShapeKind, SheetProtection, Slicer, Sparkline, Table, Validation,
+@@ -213,6 +214,9 @@ pub struct Sheet {
+     /// PivotTables whose output lives on this sheet.
+     #[serde(default)]
+     pub pivots: Vec<PivotTable>,
++    /// What-If data tables whose results are on this sheet.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub data_tables: Vec<DataTable>,
+     pub protection: Option<SheetProtection>,
+     /// Allow Edit Ranges (meaningful while the sheet is protected).
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+@@ -290,6 +294,7 @@ impl Sheet {
+             slicers: vec![],
+             controls: vec![],
+             pivots: vec![],
++            data_tables: vec![],
+             protection: None,
+             edit_ranges: vec![],
+             print: PrintSettings::default(),
+@@ -301,6 +306,11 @@ impl Sheet {
+         }
+     }
+ 
++    /// The data table whose results area contains `c`.
++    pub fn data_table_at(&self, c: CellRef) -> Option<&DataTable> {
++        self.data_tables.iter().find(|t| t.body().is_some_and(|b| b.contains(c)))
++    }
++
+     pub fn cell(&self, c: CellRef) -> Option<&Cell> {
+         self.cells.get(c)
+     }
+diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
+index 181067c..f8c9eca 100644
+--- a/crates/ui-egui/src/formula_bar.rs
++++ b/crates/ui-egui/src/formula_bar.rs
+@@ -313,6 +313,14 @@ fn active_input(app: &SheetApp) -> String {
+         }
+         return py.code.clone();
+     }
++    // A data table's results show its formula in braces, `{=TABLE(,B2)}`.
++    if let Some(t) = sh.data_table_at(a) {
++        if gridcraft_engine::display::formula_hidden(&d.wb, sh, a) {
++            return String::new();
++        }
++        let text = format!("={}", t.formula_text());
++        return format!("{{{}}}", crate::formula_locale::display(&text, app.ui.language.formula_locale(), &d.wb, d.wb.active_sheet()));
++    }
+     if let Some(anchor) = sh.spill_anchor(a) {
+         if gridcraft_engine::display::formula_hidden(&d.wb, sh, anchor) {
+             return String::new();
+diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
+index 7011014..20d583d 100644
+--- a/crates/ui-egui/src/grid/cell_paint.rs
++++ b/crates/ui-egui/src/grid/cell_paint.rs
+@@ -111,6 +111,12 @@ pub(super) fn display_text(
+     {
+         return (format!("={}", f.text), None, false, None);
+     }
++    if sh.show_formulas
++        && let Some(t) = sh.data_table_at(c)
++        && !gridcraft_engine::display::formula_hidden(wb, sh, c)
++    {
++        return (format!("={}", t.formula_text()), None, false, None);
++    }
+     if !sh.show_zeros && v.as_f64() == Some(0.0) {
+         return (String::new(), None, false, None);
+     }
+diff --git a/crates/ui-egui/src/tabs.rs b/crates/ui-egui/src/tabs.rs
+index 7eae47c..437e3db 100644
+--- a/crates/ui-egui/src/tabs.rs
++++ b/crates/ui-egui/src/tabs.rs
+@@ -499,7 +499,8 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
+                         ui.add_space(12.0);
+                         text(ui, egui::RichText::new("Macros preserved (not executed)").font(theme::ui_font(12.5)).color(t.danger));
+                     }
+-                    if d.wb.calc.mode == gridcraft_engine::model::CalcMode::Manual {
++                    let waits = |t: &gridcraft_engine::model::DataTable| t.stale == Some(gridcraft_engine::model::TableStale::Waiting);
++                    if d.wb.calc.mode == gridcraft_engine::model::CalcMode::Manual || d.wb.sheets.iter().any(|sh| sh.data_tables.iter().any(waits)) {
+                         ui.add_space(12.0);
+                         text(ui, egui::RichText::new(app.ui.language.tr("Calculate")).font(theme::ui_font(12.5)).color(t.text_dim));
+                     }
+diff --git a/crates/xlsx/src/data_table.rs b/crates/xlsx/src/data_table.rs
+new file mode 100644
+index 0000000..8831bcb
+--- /dev/null
++++ b/crates/xlsx/src/data_table.rs
+@@ -0,0 +1,74 @@
++//! What-If data tables: `<f t="dataTable" ref="E3:E5" dt2D="0" dtr="0" r1="B2"/>` (ECMA-376
++//! Part 1, 18.3.1.40) on the first result cell. `ref` is the results area; the edges are the row
++//! above it and the column to its left. With `dt2D`, `r1` is the row input cell and `r2` the
++//! column input cell, whatever `dtr` says (Excel sets it on two-variable tables). Otherwise `r1`
++//! is the only input, a row input when `dtr` is set. `del1` and `del2` mark a deleted input cell.
++//! Every result cell holds its last result as a value. (Adapted from PR #1195.)
++
++use craft_xlsx::{Cell as CraftCell, CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind};
++use gridcraft_core::{CellRef, RangeRef, Value};
++use gridcraft_model::{DataTable, Sheet, TableInput};
++
++/// Most What-If data tables read per sheet.
++const MAX_DATA_TABLES: usize = 1_000;
++
++/// The table `f`, on the cell `pos`, describes, added to `tables`; or what to warn about.
++pub(crate) fn read(f: &CraftFormula, body: Option<RangeRef>, pos: CellRef, tables: &mut Vec<DataTable>) -> Result<(), String> {
++    let attr = |k: &str| f.attrs.iter().find(|(name, _)| name == k).map(|(_, v)| v.as_str());
++    let flag = |k: &str| matches!(attr(k), Some("1" | "true" | "on"));
++    let input =
++        |k: &str, deleted: &str| if flag(deleted) { Some(TableInput::Deleted) } else { attr(k).and_then(CellRef::parse).map(TableInput::Cell) };
++    let (first, second) = (input("r1", "del1"), input("r2", "del2"));
++    let both = flag("dt2D");
++    let (row_input, col_input) = match (both, flag("dtr")) {
++        (true, _) => (first, second),
++        (false, true) => (first, None),
++        (false, false) => (None, first),
++    };
++    let table = body.filter(|b| b.start == pos).and_then(|b| {
++        let start = CellRef::new(b.start.row.checked_sub(1)?, b.start.col.checked_sub(1)?);
++        Some(DataTable::new(RangeRef::new(start, b.end), row_input, col_input))
++    });
++    let Some(table) = table.filter(|t| t.is_valid() && (!both || (row_input.is_some() && col_input.is_some()))) else {
++        return Err("a what-if data table is damaged; kept its results as values, which no longer change".into());
++    };
++    if tables.len() >= MAX_DATA_TABLES {
++        return Err(format!(
++            "a sheet has more than {MAX_DATA_TABLES} what-if data tables; kept the results of the rest as values, which no longer change"
++        ));
++    }
++    if tables.iter().any(|t| t.range.intersects(&table.range)) {
++        return Err("what-if data tables overlap; kept the results of the later ones as values, which no longer change".into());
++    }
++    tables.push(table);
++    Ok(())
++}
++
++/// The data table of `sheet` whose first result cell is `c`.
++pub(crate) fn starting_at(sheet: &Sheet, c: CellRef) -> Option<&DataTable> {
++    sheet.data_tables.iter().find(|t| t.is_valid() && t.body().is_some_and(|b| b.start == c))
++}
++
++/// Puts the formula of `table` on `cell`, its first result cell, written with its last `result`.
++pub(crate) fn write(table: &DataTable, result: &Value, cell: &mut CraftCell) {
++    let both = table.row_input.is_some() && table.col_input.is_some();
++    let flag = |on: bool| String::from(if on { "1" } else { "0" });
++    let mut attrs = vec![("dt2D".to_string(), flag(both)), ("dtr".to_string(), flag(table.row_input.is_some()))];
++    for (i, input) in [table.row_input, table.col_input].into_iter().flatten().enumerate() {
++        attrs.push(match input {
++            TableInput::Cell(c) => (format!("r{}", i + 1), c.a1()),
++            TableInput::Deleted => (format!("del{}", i + 1), flag(true)),
++        });
++    }
++    cell.formula = Some(CraftFormula {
++        kind: CraftFormulaKind::DataTable,
++        text: String::new(),
++        shared_index: None,
++        range: table.body().map(crate::sheet_write::to_craft_range),
++        attrs,
++    });
++    // A formula's text result is in its own cell, not a shared string.
++    if let Value::Text(t) = result {
++        cell.value = CraftValue::Text(t.as_ref().into());
++    }
++}
+diff --git a/crates/xlsx/src/lib.rs b/crates/xlsx/src/lib.rs
+index e6b498b..2def41c 100644
+--- a/crates/xlsx/src/lib.rs
++++ b/crates/xlsx/src/lib.rs
+@@ -17,6 +17,7 @@ mod chartex;
+ mod controls;
+ mod crypto;
+ mod csv;
++mod data_table;
+ mod document_properties;
+ mod drawing;
+ mod extlist;
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 50b1039..8237a84 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -78,6 +78,8 @@ struct RowState {
+     seen_words: usize,
+     /// Cell texts longer than Excel allows, counted as they are read (see `read_craft_cell`).
+     long: u64,
++    /// What-If data tables, from the formula on their first result cell.
++    data_tables: Vec<gridcraft_model::DataTable>,
+ }
+ 
+ /// The known dynamic range `pos` lies in, when it isn't the range's anchor: the cell's cached
+@@ -279,6 +281,7 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
+     }
+     settle_python_spills_past_budget(&st, &mut sheet);
+     warn_row_state(cx, name, &st);
++    sheet.data_tables = std::mem::take(&mut st.data_tables);
+ 
+     apply_craft_sheet_part(cx, &sheet_part, &rels, name, too_many_merges, &mut sheet)?;
+     let root = from_craft_el(&sheet_part.root);
+@@ -1109,7 +1112,9 @@ fn read_craft_formula_text(
+             Some(fm)
+         }
+         CraftFormulaKind::DataTable => {
+-            cx.warn("what-if data tables are not supported; kept their values");
++            if let Err(warning) = crate::data_table::read(f, f.range.map(to_range_ref), pos, &mut st.data_tables) {
++                cx.warn(warning);
++            }
+             None
+         }
+         CraftFormulaKind::Normal => {
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index dd8b999..2fc56a1 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -48,7 +48,7 @@ fn to_craft_cell_ref(c: CellRef) -> CraftCellRef {
+     CraftCellRef::new(c.row, c.col)
+ }
+ 
+-fn to_craft_range(r: RangeRef) -> CraftRange {
++pub(crate) fn to_craft_range(r: RangeRef) -> CraftRange {
+     CraftRange::new(to_craft_cell_ref(r.start), to_craft_cell_ref(r.end))
+ }
+ 
+@@ -751,11 +751,20 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+     let SheetCellData { workbook, index, sheet, overrides, extra, dynamic } = data;
+     let mut keys: Vec<(CellRef, Option<&Cell>)> = Vec::with_capacity(sheet.cells.len());
+     keys.extend(sheet.cells.iter().map(|(c, cell)| (c, Some(cell))));
+-    if !sheet.cell_pictures.is_empty() || !extra.is_empty() || !overrides.is_empty() || !keys.is_sorted_by_key(|(c, _)| *c) {
++    // Each data table's formula is on its first result cell, also one that holds nothing.
++    let table_starts: BTreeSet<CellRef> = sheet.data_tables.iter().filter_map(|t| t.body()).map(|b| b.start).collect();
++    out.needs_calc |= sheet.data_tables.iter().any(|t| t.stale.is_some());
++    if !sheet.cell_pictures.is_empty()
++        || !extra.is_empty()
++        || !overrides.is_empty()
++        || !table_starts.is_empty()
++        || !keys.is_sorted_by_key(|(c, _)| *c)
++    {
+         let mut all: BTreeSet<CellRef> = keys.iter().map(|(c, _)| *c).collect();
+         all.extend(sheet.cell_pictures.keys().copied());
+         all.extend(extra.keys().copied());
+         all.extend(overrides.keys().copied());
++        all.extend(&table_starts);
+         keys = all.into_iter().map(|c| (c, sheet.cells.get(c))).collect();
+     }
+     let mut rows = Vec::new();
+@@ -804,7 +813,7 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+             if legacy_cell.is_some() {
+                 cell = legacy_cell.as_ref();
+             }
+-            craft_cells.push(build_craft_cell(
++            let mut craft_cell = build_craft_cell(
+                 CellWriteInput {
+                     reference: cell_ref,
+                     cell,
+@@ -815,7 +824,13 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+                 },
+                 sid,
+                 out,
+-            ));
++            );
++            if table_starts.contains(&cell_ref)
++                && let Some(table) = crate::data_table::starting_at(sheet, cell_ref)
++            {
++                crate::data_table::write(table, &sheet.value(cell_ref), &mut craft_cell);
++            }
++            craft_cells.push(craft_cell);
+         }
+         rows.push(CraftRow {
+             index: row,
+diff --git a/crates/xlsx/src/tests.rs b/crates/xlsx/src/tests.rs
+index 2940e4b..d2d8cf8 100644
+--- a/crates/xlsx/src/tests.rs
++++ b/crates/xlsx/src/tests.rs
+@@ -12,6 +12,7 @@ mod chart_ref_offsets;
+ mod chart_style_roundtrip;
+ mod controls_tests;
+ mod csv_tests;
++mod data_table_tests;
+ mod encrypted_tests;
+ mod equation_tests;
+ mod extlist;
+diff --git a/crates/xlsx/src/tests/data_table_tests.rs b/crates/xlsx/src/tests/data_table_tests.rs
+new file mode 100644
+index 0000000..af65a81
+--- /dev/null
++++ b/crates/xlsx/src/tests/data_table_tests.rs
+@@ -0,0 +1,96 @@
++//! What-If data tables: `<f t="dataTable">` on the first result cell, cached results in all of them
++//! (adapted from PR #1195).
++
++use gridcraft_core::{CellRef, RangeRef, Value};
++use gridcraft_model::{Cell, DataTable, Formula, TableInput, Workbook};
++
++use super::minimal;
++use crate::package::Package;
++use crate::xml::El;
++use crate::{read_xlsx, write_xlsx};
++
++fn at(s: &str) -> CellRef {
++    CellRef::parse(s).unwrap()
++}
++
++fn table(range: &str, row_input: Option<&str>, col_input: Option<&str>) -> DataTable {
++    let input = |i: Option<&str>| i.map(|i| if i == "#REF!" { TableInput::Deleted } else { TableInput::Cell(at(i)) });
++    DataTable::new(RangeRef::parse(range).unwrap(), input(row_input), input(col_input))
++}
++
++fn cell<'a>(sheet: &'a El, address: &str) -> &'a El {
++    sheet.child("sheetData").unwrap().kids("row").flat_map(|r| r.kids("c")).find(|c| c.attr("r") == Some(address)).unwrap()
++}
++
++fn sorted(mut v: Vec<DataTable>) -> Vec<DataTable> {
++    v.sort_by_key(|t| (t.range.start.row, t.range.start.col));
++    v
++}
++
++#[test]
++fn data_tables_round_trip() {
++    let mut wb = Workbook::new();
++    let sh = wb.sheet_mut(0).unwrap();
++    for (a, v) in [("B1", 0.05), ("B2", 1000.0), ("D3", 100.0), ("D4", 200.0), ("E3", 105.0), ("E4", 210.0)] {
++        sh.cells.set(at(a), Cell::value(Value::Number(v)));
++    }
++    sh.cells.set(at("E2"), Cell::formula(Formula::new("B2*(1+B1)")));
++    sh.cells.set(at("L2"), Cell::value(Value::text("low")));
++    // One-variable down a column, two-variable, one-variable across a row with a text result, and
++    // one whose input cell is gone.
++    let tables = vec![
++        table("G1:I3", Some("B1"), Some("B2")),
++        table("K1:M2", Some("B1"), None),
++        table("D2:E4", None, Some("B2")),
++        table("P5:Q6", None, Some("#REF!")),
++    ];
++    sh.data_tables = tables.clone();
++    let bytes = write_xlsx(&wb).unwrap();
++
++    let mut pkg = Package::open(&bytes).unwrap();
++    let xml = pkg.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
++    let f = |a: &str| {
++        let f = cell(&xml, a).child("f").unwrap();
++        ["t", "ref", "dt2D", "dtr", "r1", "r2", "del1"].iter().filter_map(|k| f.attr(k).map(|v| format!("{k}={v}"))).collect::<Vec<_>>().join(" ")
++    };
++    assert_eq!(f("E3"), "t=dataTable ref=E3:E4 dt2D=0 dtr=0 r1=B2");
++    // Excel sets `dtr` on two-variable tables as well.
++    assert_eq!(f("H2"), "t=dataTable ref=H2:I3 dt2D=1 dtr=1 r1=B1 r2=B2");
++    assert_eq!(f("L2"), "t=dataTable ref=L2:M2 dt2D=0 dtr=1 r1=B1");
++    assert_eq!(f("Q6"), "t=dataTable ref=Q6 dt2D=0 dtr=0 del1=1");
++    // Cached results: on the formula cell and as values in the others.
++    assert_eq!(cell(&xml, "E3").child("v").unwrap().text, "105");
++    assert_eq!(cell(&xml, "E4").child("v").unwrap().text, "210");
++    assert!(cell(&xml, "E4").child("f").is_none());
++    assert_eq!(cell(&xml, "L2").attr("t"), Some("str"));
++
++    let (back, report) = read_xlsx(&bytes).unwrap();
++    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
++    let sh = back.sheet(0).unwrap();
++    assert_eq!(sorted(sh.data_tables.clone()), sorted(tables));
++    assert_eq!((sh.value(at("E3")), sh.value(at("E4")), sh.value(at("L2"))), (Value::Number(105.0), Value::Number(210.0), Value::text("low")));
++    assert!(sh.cell(at("E3")).unwrap().formula.is_none());
++}
++
++#[test]
++fn damaged_data_tables_keep_their_values() {
++    let rows = [
++        r#"<row r="1"><c r="A1"><f t="dataTable" ref="A1:A2" dt2D="0" dtr="0" r1="B2"/><v>7</v></c></row>"#,
++        // A valid table.
++        r#"<row r="3"><c r="E3"><f t="dataTable" ref="E3:E4" dt2D="0" dtr="0" r1="B2"/><v>1</v></c></row>"#,
++        r#"<row r="4"><c r="E4"><v>2</v></c></row>"#,
++        // Overlaps the first one.
++        r#"<row r="5"><c r="E5"><f t="dataTable" ref="E5:E6" dt2D="0" dtr="0" r1="B2"/><v>3</v></c></row>"#,
++        // Input inside the table, a two-variable table with one input.
++        r#"<row r="10"><c r="K10"><f t="dataTable" ref="K10:K11" dt2D="0" dtr="0" r1="J11"/><v>5</v></c><c r="N10"><f t="dataTable" ref="N10:O11" dt2D="1" r1="B1"/><v>6</v></c></row>"#,
++        // A `ref` that doesn't start at the cell, no `ref` at all.
++        r#"<row r="20"><c r="Q20"><f t="dataTable" ref="R20:R21" r1="B2"/><v>9</v></c><c r="T20"><f t="dataTable" r1="B2"/><v>10</v></c></row>"#,
++    ];
++    let (wb, report) = read_xlsx(&minimal(&format!("<sheetData>{}</sheetData>", rows.join("")), &[], "", "")).unwrap();
++    let sh = wb.sheet(0).unwrap();
++    assert_eq!(sh.data_tables, vec![table("D2:E4", None, Some("B2"))]);
++    assert!(report.warnings.iter().any(|w| w.contains("data table")));
++    for (a, v) in [("E5", 3.0), ("K10", 5.0), ("N10", 6.0), ("A1", 7.0), ("Q20", 9.0), ("T20", 10.0)] {
++        assert_eq!(sh.value(at(a)), Value::Number(v), "{a}");
++    }
++}
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 15c4712..de4dfad 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -80,7 +80,7 @@ past the parser's limit, and a wrapper inside the text. **Saving writes the real
+ 
+ | Format | Excel | GridCraft read | GridCraft write | Fidelity / notes | Tests |
+ |---|---|---|---|---|---|
+-| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; x14 data bars (beyond the solid fill a main-section data bar links to), icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
++| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; x14 data bars (beyond the solid fill a main-section data bar links to), icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), What-If data tables (`<f t="dataTable">`, live), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
+ | `.xlsx` Legacy formula behavior | R/W | yes | yes | Formulas without dynamic-array metadata (`cm`) open with Excel's implicit `@`; implied operators are removed on save without `cm`, while explicit single-value `@` is kept as `_xlfn.SINGLE`; formulas the analyzer cannot finish are saved as read. | `roundtrip.rs`, `fixtures.rs` |
+ | `.xlsx` Strict Open XML | R/W | yes | no (writes transitional) | Excel also saves transitional by default | fixtures |
+ | `.xlsm` Macro-Enabled Workbook | R/W | yes | yes, macros kept, not run | The VBA project is kept byte-for-byte and written back only into `.xlsm`/`.xltm` (#6); macros never run. Saved with the macro-enabled workbook content type | `roundtrip.rs` (`vba_project_roundtrip`, `package_kind_sets_workbook_content_type`), engine `io.rs` (`macros_are_saved_only_into_xlsm`) |
+@@ -160,6 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
++| 2026-12-18 | minor | XLSX: What-If data tables are read and written as live data tables; they opened as plain values |
+ | 2026-12-08 | minor | XLSX custom document properties survive native save and reopen when they form one valid leaf part. XLSX-only or incomplete property graphs prevent native save when their loss can be detected. |
+ | 2026-12-08 | minor | Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog (Statement, Envelope #10 and Envelope DL were missing from the Size menu); a Paper sizes paragraph states their XLSX paper IDs (6, 20 and 27), that A0, A1 and B6 (ISO) are written as explicit page dimensions and recognized on reopening, that older files saved without those dimensions can reopen as Letter, and that unknown paper IDs with no custom dimensions fall back to Letter |
+ | 2026-12-01 | minor | XLSX hostile input: a shared string keeps one phonetic properties element and leaves out unknown elements directly inside it with a warning (run formatting and elements nested deeper are not kept and not warned about, as on main), and one that crosses the million-element cap loses, whole, the parts that went past it and keeps the rest (one that lost text also drops its phonetic runs, whose offsets point into the text as it was, and its phonetic properties), and is said to be cut when a part it lost is one GridCraft reads, or counts as missing, as on main, when it lost text and kept none (main called the table damaged and kept only the strings before it); a Python script keeps one `code`, and a script whose code was dropped at the cap, with no code after it or an empty one, counts as missing code (its cells keep their values, as on main); in a worksheet, cells and row properties are placed as before, a later cell or row read again where the earlier one was (as on main, a cell repeating a picture cell's address replaces its value but the picture stays and is what is saved, and an empty cell repeating a value in a Python cell's spill leaves that value), and a warning now counts cells that repeated an address and rows whose properties were read again over ones already read (the later ones kept), and names cells out of column order or in another row's element (not counted as a repeat: a cell repeating an address the reader stored nothing for, such as a blank cell without a style or a value inside another formula's array, when it is not the furthest cell read so far and an element for another row sits between the two copies, or one of them sits in another row's element; it replaces nothing, and is named as out of place when it sits in another row's element or out of column order); text past 32,767 UTF-16 units (a character outside the Basic Multilingual Plane, such as most emoji, counts as two) is kept whole, and a warning counts the long texts read, so one that a later cell at the same address replaces is still counted (not counted, since the cell does not keep them: a picture's fallback text, a value inside another formula's array, and the cached result of a formula that parses) (#2531, `limits.rs`) |

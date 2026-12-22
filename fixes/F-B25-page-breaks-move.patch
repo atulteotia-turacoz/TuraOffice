@@ -1,0 +1,350 @@
+diff --git a/crates/engine/src/cmd/print.rs b/crates/engine/src/cmd/print.rs
+index d0fa486dd93a2ab229fa8737146fe2e487f1116f..c600344426f18b1aee01181167e9b06bb675ff10 100644
+--- a/crates/engine/src/cmd/print.rs
++++ b/crates/engine/src/cmd/print.rs
+@@ -494,11 +494,14 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
+         if let Some(t) = title_cols {
+             pr.title_cols = t;
+         }
++        // A break kept from the list keeps the part of the sheet it crosses; a removed one loses it.
+         if let Some(b) = &row_breaks {
+             pr.row_breaks = b.clone();
++            pr.row_break_extents.retain(|r, _| b.contains(r));
+         }
+         if let Some(b) = &col_breaks {
+             pr.col_breaks = b.clone();
++            pr.col_break_extents.retain(|c, _| b.contains(c));
+         }
+         if let Some(o) = page_order {
+             pr.page_order = o;
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index a3e2c740183e7b07baa1e5ac03c7e3251565ea65..864bb43d2c66cb4d914d310ec4e7627c72fc0751 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -223,6 +223,37 @@ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert:
+     if let Some(pa) = sh.print.print_area {
+         sh.print.print_area = map_range(pa);
+     }
++    shift_page_breaks(sh, axis, &map_line, &map_range);
++}
++
++/// Manual page breaks stay before the row or column they stand before, and go with it. One that
++/// crosses a part of the sheet keeps to the cells it crossed, as a print area does.
++fn shift_page_breaks(sh: &mut Sheet, axis: Axis, map_line: &dyn Fn(u32) -> Option<u32>, map_range: &dyn Fn(RangeRef) -> Option<RangeRef>) {
++    let p = &mut sh.print;
++    let rows = (&mut p.row_breaks, &mut p.row_break_extents);
++    let cols = (&mut p.col_breaks, &mut p.col_break_extents);
++    let (along, across, limit) = if axis == Axis::Rows { (rows, cols, MAX_ROWS) } else { (cols, rows, MAX_COLS) };
++    // No page ends before the first line of the sheet.
++    let moved = |line: u32| map_line(line).filter(|l| (1..limit).contains(l));
++    *along.0 = along.0.iter().filter_map(|b| moved(*b)).collect();
++    *along.1 = along.1.iter().filter_map(|(b, part)| Some((moved(*b)?, *part))).collect();
++    let crossed = |(first, last): (u32, u32)| {
++        if axis == Axis::Rows {
++            map_range(RangeRef::new(CellRef::new(first, 0), CellRef::new(last, 0))).map(|r| (r.start.row, r.end.row))
++        } else {
++            map_range(RangeRef::new(CellRef::new(0, first), CellRef::new(0, last))).map(|r| (r.start.col, r.end.col))
++        }
++    };
++    across.1.retain(|b, part| match crossed(*part) {
++        Some(now) => {
++            *part = now;
++            true
++        }
++        None => {
++            across.0.retain(|x| x != b);
++            false
++        }
++    });
+ }
+ 
+ /// Rewrites every reference the workbook holds for a structural edit on `target`.
+diff --git a/crates/engine/src/cmd/view.rs b/crates/engine/src/cmd/view.rs
+index 8d48f19780d3bdb173f4d47717bbe0e4bc9a7a62..0f899025894e7bac5323aba0a9961e3026ab2942 100644
+--- a/crates/engine/src/cmd/view.rs
++++ b/crates/engine/src/cmd/view.rs
+@@ -485,6 +485,8 @@ fn breaks(s: &mut Session, p: &Json) -> Result<Json> {
+         if reset {
+             pr.row_breaks.clear();
+             pr.col_breaks.clear();
++            pr.row_break_extents.clear();
++            pr.col_break_extents.clear();
+         } else if insert || !remove {
+             if at.row > 0 && !pr.row_breaks.contains(&at.row) {
+                 pr.row_breaks.push(at.row);
+@@ -497,6 +499,9 @@ fn breaks(s: &mut Session, p: &Json) -> Result<Json> {
+         } else {
+             pr.row_breaks.retain(|r| *r != at.row);
+             pr.col_breaks.retain(|c| *c != at.col);
++            // A break set here again crosses the whole sheet.
++            pr.row_break_extents.remove(&at.row);
++            pr.col_break_extents.remove(&at.col);
+         }
+         Ok(Json::Null)
+     })
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 806aba4102b929f7b93130dc81778b11c7dff9c8..4bba691e00e210cabc991c4eaeb7bb4b7630e279 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -27,6 +27,7 @@ mod line_count_overflow;
+ mod long_operator_chains;
+ mod merged_selection_keys;
+ mod offset_overflow;
++mod page_break_moves;
+ mod percent_entry;
+ mod pivot_edits;
+ mod pivot_header_spaces;
+diff --git a/crates/engine/tests/it/page_break_moves.rs b/crates/engine/tests/it/page_break_moves.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..efc37170093a3b3f5c72400cb5409952726fcb49
+--- /dev/null
++++ b/crates/engine/tests/it/page_break_moves.rs
+@@ -0,0 +1,85 @@
++//! Manual page breaks stay with the rows and columns they stand before.
++
++use gridcraft_engine::Session;
++use gridcraft_engine::io::{base64_decode, base64_encode};
++use serde_json::{Value as Json, json};
++
++use crate::saved_objects::{parts, run, zipped};
++
++fn breaks(s: &Session) -> (Vec<u32>, Vec<u32>) {
++    let p = &s.doc().unwrap().wb.active().unwrap().print;
++    (p.row_breaks.iter().map(|r| r + 1).collect(), p.col_breaks.iter().map(|c| c + 1).collect())
++}
++
++fn book(rows: Json, cols: Json) -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    run(&mut s, "pageLayout.pageSetup", json!({"rowBreaks": rows, "colBreaks": cols}));
++    s
++}
++
++#[test]
++fn page_breaks_move_with_inserted_and_deleted_rows_and_columns() {
++    let mut s = book(json!([30, 60]), json!(["E"]));
++    let mut step = |id: &str, p: Json, rows: &[u32], cols: &[u32]| {
++        run(&mut s, id, p.clone());
++        assert_eq!(breaks(&s), (rows.to_vec(), cols.to_vec()), "{id} {p}");
++    };
++    step("home.insertRows", json!({"rows": "4:4"}), &[31, 61], &[5]);
++    step("home.insertRows", json!({"rows": "31:31"}), &[32, 62], &[5]);
++    step("edit.undo", json!({}), &[31, 61], &[5]);
++    step("edit.redo", json!({}), &[32, 62], &[5]);
++    step("home.deleteRows", json!({"rows": "32:32"}), &[61], &[5]);
++    step("home.deleteRows", json!({"rows": "10:12"}), &[58], &[5]);
++    step("home.deleteRows", json!({"rows": "50:70"}), &[], &[5]);
++    step("home.insertColumns", json!({"cols": "B:B"}), &[], &[6]);
++    step("home.insertCells", json!({"range": "A5:C5", "shift": "down"}), &[], &[6]);
++    step("home.deleteColumns", json!({"cols": "F:F"}), &[], &[]);
++}
++
++#[test]
++fn no_page_break_is_left_before_the_first_row_or_past_the_last() {
++    let mut s = book(json!([5, 1_048_576]), json!(["C"]));
++    run(&mut s, "home.deleteRows", json!({"rows": "1:4"}));
++    run(&mut s, "home.deleteColumns", json!({"cols": "A:B"}));
++    assert_eq!(breaks(&s), (vec![1_048_572], vec![]));
++    run(&mut s, "home.insertRows", json!({"rows": "2:9"}));
++    assert_eq!(breaks(&s), (vec![], vec![]));
++}
++
++/// The saved `brk` elements of the first sheet.
++fn saved(s: &mut Session) -> (Vec<u8>, Vec<String>) {
++    let bytes = base64_decode(run(s, "file.saveBytes", json!({"format": "xlsx"}))["base64"].as_str().unwrap()).unwrap();
++    let xml = String::from_utf8(parts(&bytes)["xl/worksheets/sheet1.xml"].clone()).unwrap();
++    let list = xml.split("<brk ").skip(1).map(|b| b.split("/>").next().unwrap().to_string()).collect();
++    (bytes, list)
++}
++
++#[test]
++fn a_page_break_across_part_of_the_sheet_stays_one() {
++    let (bytes, whole) = saved(&mut book(json!([30, 60]), json!(["E"])));
++    assert!(whole.iter().all(|b| b.contains("max=\"16383\"") || b.contains("max=\"1048575\"")), "{whole:?}");
++    let mut package = parts(&bytes);
++    let sheet = package.get_mut("xl/worksheets/sheet1.xml").unwrap();
++    let xml = String::from_utf8(std::mem::take(sheet)).unwrap();
++    *sheet = xml.replacen("max=\"16383\"", "max=\"13\"", 1).replacen("max=\"1048575\"", "min=\"2\" max=\"79\"", 1).into_bytes();
++    let mut s = Session::new();
++    run(&mut s, "file.open", json!({"name": "breaks.xlsx", "base64": base64_encode(&zipped(package))}));
++
++    let list = |s: &mut Session| {
++        let of = |b: &String| {
++            let attr = |n: &str| b.split(&format!("{n}=\"")).nth(1).and_then(|v| v.split('"').next()).map(|v| v.parse::<u32>().unwrap());
++            (attr("id").unwrap(), attr("min").unwrap_or(0), attr("max").unwrap())
++        };
++        saved(s).1.iter().map(of).collect::<Vec<_>>()
++    };
++    assert_eq!(list(&mut s), [(29, 0, 13), (59, 0, 16383), (4, 2, 79)], "not edited");
++    // The part of the sheet a break crosses moves and grows with its rows and columns.
++    run(&mut s, "home.insertRows", json!({"rows": "4:4"}));
++    run(&mut s, "home.deleteColumns", json!({"cols": "B:B"}));
++    assert_eq!(list(&mut s), [(30, 0, 12), (60, 0, 16383), (3, 2, 80)]);
++    // Taken away and set again, a break crosses the whole sheet.
++    run(&mut s, "pageLayout.breaks", json!({"cell": "A31", "remove": true}));
++    run(&mut s, "pageLayout.breaks", json!({"cell": "A31", "insert": true}));
++    assert_eq!(list(&mut s)[0], (30, 0, 16383));
++}
+diff --git a/crates/model/src/features/print.rs b/crates/model/src/features/print.rs
+index 201ee6025edb51f4e7b886e39bdcfd565814ec41..bce5621ea5047977eaa1669f265135bf80c57c99 100644
+--- a/crates/model/src/features/print.rs
++++ b/crates/model/src/features/print.rs
+@@ -1,5 +1,6 @@
+ use super::{CellRef, RangeRef};
+ use serde::{Deserialize, Serialize};
++use std::collections::BTreeMap;
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ pub enum Orientation {
+@@ -39,6 +40,14 @@ pub struct PrintSettings {
+     pub footer: String,
+     pub row_breaks: Vec<u32>,
+     pub col_breaks: Vec<u32>,
++    /// Manual breaks that cross only part of the sheet, by break: the first and last column a row
++    /// break crosses (`brk min`/`max`), and the first and last row a column break crosses. Excel
++    /// limits a break set while there is a print area to that area. A break not listed here
++    /// crosses the whole sheet.
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub row_break_extents: BTreeMap<u32, (u32, u32)>,
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub col_break_extents: BTreeMap<u32, (u32, u32)>,
+     /// The sheet's XLSX `pageSetup blackAndWhite` flag. Preserve an explicit off value.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub black_and_white: Option<bool>,
+@@ -264,6 +273,8 @@ impl Default for PrintSettings {
+             footer: String::new(),
+             row_breaks: vec![],
+             col_breaks: vec![],
++            row_break_extents: BTreeMap::new(),
++            col_break_extents: BTreeMap::new(),
+             black_and_white: None,
+             different_first: false,
+             different_odd_even: false,
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 9b78440863321592031bdd1937f571f9d3f90d6c..9b736ab256009f9f9ed0d18c997ceb0635f4b372 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -1,11 +1,11 @@
+ //! Reading worksheet parts.
+ 
+-use std::collections::HashMap;
++use std::collections::{BTreeMap, HashMap};
+ use std::sync::Arc;
+ 
+ use craft_xlsx::{
+-    CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind, Row as CraftRow, SheetEntry as CraftSheetEntry,
+-    SheetKind as CraftSheetKind, SheetPart as CraftSheetPart, Visibility as CraftVisibility,
++    Break as CraftBreak, CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind, Row as CraftRow,
++    SheetEntry as CraftSheetEntry, SheetKind as CraftSheetKind, SheetPart as CraftSheetPart, Visibility as CraftVisibility,
+ };
+ use gridcraft_core::date::{serial_from_ymd, time_fraction};
+ use gridcraft_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
+@@ -677,8 +677,26 @@ fn apply_craft_print(print: &craft_xlsx::Print, fit_to_page: bool, sheet: &mut S
+         pr.hf_scale_with_doc = hf.scale_with_doc.unwrap_or(true);
+         pr.hf_align_with_margins = hf.align_with_margins.unwrap_or(true);
+     }
+-    sheet.print.row_breaks = print.row_breaks.iter().filter_map(|b| b.id).filter(|&r| r > 0 && r < MAX_ROWS).collect();
+-    sheet.print.col_breaks = print.col_breaks.iter().filter_map(|b| b.id).filter(|&c| c > 0 && c < MAX_COLS).collect();
++    (sheet.print.row_breaks, sheet.print.row_break_extents) = read_breaks(&print.row_breaks, MAX_ROWS, MAX_COLS);
++    (sheet.print.col_breaks, sheet.print.col_break_extents) = read_breaks(&print.col_breaks, MAX_COLS, MAX_ROWS);
++}
++
++/// The manual breaks of one axis (of `lines` lines), and the part of the other axis (of `across`
++/// lines) that each break crosses when it isn't the whole sheet. Without a `max`, or with one
++/// before its `min`, a break crosses the whole sheet.
++fn read_breaks(list: &[CraftBreak], lines: u32, across: u32) -> (Vec<u32>, BTreeMap<u32, (u32, u32)>) {
++    let mut ids = vec![];
++    let mut extents = BTreeMap::new();
++    for b in list {
++        let Some(id) = b.id.filter(|id| (1..lines).contains(id)) else { continue };
++        ids.push(id);
++        let Some(max) = b.max.map(|m| m.min(across - 1)) else { continue };
++        let min = b.min.unwrap_or(0);
++        if min <= max && (min, max) != (0, across - 1) {
++            extents.insert(id, (min, max));
++        }
++    }
++    (ids, extents)
+ }
+ 
+ struct RawHyperlink<'a> {
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index 9cc114f824c44be1d07139b6c041cd75940134d5..9706d783b24af7ee2a7697767128515990b64b07 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -626,11 +626,16 @@ fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut
+             ..Default::default()
+         });
+     }
+-    let to_breaks = |list: &[u32], max: u32| {
+-        list.iter().copied().filter(|&b| b > 0).map(|id| CraftBreak { id: Some(id), max: Some(max), man: Some(true), ..Default::default() }).collect()
++    // A break crosses the whole sheet unless it has an extent of its own.
++    let to_breaks = |list: &[u32], extents: &BTreeMap<u32, (u32, u32)>, last: u32| {
++        let of = |id: u32| {
++            let (min, max) = extents.get(&id).copied().filter(|&(min, max)| min <= max && max <= last).unwrap_or((0, last));
++            CraftBreak { id: Some(id), min: (min > 0).then_some(min), max: Some(max), man: Some(true), ..Default::default() }
++        };
++        list.iter().copied().filter(|&b| b > 0).map(of).collect()
+     };
+-    print.row_breaks = to_breaks(&p.row_breaks, 16383);
+-    print.col_breaks = to_breaks(&p.col_breaks, 1048575);
++    print.row_breaks = to_breaks(&p.row_breaks, &p.row_break_extents, 16383);
++    print.col_breaks = to_breaks(&p.col_breaks, &p.col_break_extents, 1048575);
+     kept
+ }
+ 
+diff --git a/crates/xlsx/src/tests.rs b/crates/xlsx/src/tests.rs
+index 66dd634d1f74c239a08c648ed2cc99a68895fa39..61fc28ed03a80a1201495b4dc3ab7dfa85c3608b 100644
+--- a/crates/xlsx/src/tests.rs
++++ b/crates/xlsx/src/tests.rs
+@@ -27,6 +27,7 @@ mod malformed;
+ mod multilevel_category_roundtrip;
+ mod note_box;
+ mod ods_tests;
++mod page_breaks;
+ mod page_order;
+ mod passthrough_tests;
+ mod phonetic_tests;
+diff --git a/crates/xlsx/src/tests/page_breaks.rs b/crates/xlsx/src/tests/page_breaks.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..87433a0866d322c0b8aaa398175815999e08627d
+--- /dev/null
++++ b/crates/xlsx/src/tests/page_breaks.rs
+@@ -0,0 +1,24 @@
++//! Manual page breaks that cross part of the sheet (`brk min`/`max`).
++
++use super::minimal;
++use crate::{read_xlsx, write_xlsx};
++
++/// The `brk` elements saved for a sheet read with the row break `brk` and the column break `brk`.
++fn round_trip(brk: &str) -> Vec<String> {
++    let list = |name: &str| format!(r#"<{name} count="1" manualBreakCount="1"><brk id="14" {brk} man="1"/></{name}>"#);
++    let (wb, _) = read_xlsx(&minimal(&format!("<sheetData/>{}{}", list("rowBreaks"), list("colBreaks")), &[], "", "")).unwrap();
++    let bytes = write_xlsx(&wb).unwrap();
++    let xml = String::from_utf8(crate::package::Package::open(&bytes).unwrap().read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
++    xml.split("<brk id=\"14\" ").skip(1).filter_map(|b| b.split(" man=").next()).map(str::to_string).collect()
++}
++
++#[test]
++fn a_break_keeps_the_part_of_the_sheet_it_crosses() {
++    for brk in [r#"max="13""#, r#"min="1" max="3""#, r#"max="0""#] {
++        assert_eq!(round_trip(brk), [brk, brk]);
++    }
++    // Without a usable part it crosses the whole sheet.
++    for brk in ["", r#"min="5""#, r#"max="4294967295""#, r#"min="5" max="2""#] {
++        assert_eq!(round_trip(brk), [r#"max="16383""#, r#"max="1048575""#], "{brk}");
++    }
++}
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index e17d37656c9ad7659bbdf9efae56ab69afdebab4..5fb72740823443a7f2434062a9e8f9aa04c04d6c 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -335,6 +335,8 @@ fn sample() -> Workbook {
+         footer: "&C&F".into(),
+         row_breaks: vec![15, 30],
+         col_breaks: vec![4],
++        row_break_extents: [(15, (0, 7))].into(),
++        col_break_extents: Default::default(),
+         black_and_white: Some(true),
+         different_first: true,
+         different_odd_even: true,

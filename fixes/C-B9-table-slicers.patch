@@ -1,0 +1,1344 @@
+diff --git a/crates/engine/src/cmd/data.rs b/crates/engine/src/cmd/data.rs
+index 5b585c77..85bba787 100644
+--- a/crates/engine/src/cmd/data.rs
++++ b/crates/engine/src/cmd/data.rs
+@@ -26,7 +26,7 @@ mod validation;
+ pub use filter::{
+     FilterChoice, filter_by_cell_params, filter_choices, filter_choices_params, filter_choices_selection, filter_selection, filter_values,
+ };
+-pub(crate) use filter::{apply_filter, grow_autofilter, migrate_loaded_autofilters, slicer_identity_token, slicer_tile_text};
++pub(crate) use filter::{apply_criteria_range, apply_filter, grow_autofilter, migrate_loaded_autofilters, slicer_identity_token, slicer_tile_text};
+ use filter::{clear_filter, filter_by, reapply, toggle_filter};
+ use grouping::{detail, group, outline_settings, show_levels, subtotal};
+ pub use sort::sort_context;
+diff --git a/crates/engine/src/cmd/data/filter.rs b/crates/engine/src/cmd/data/filter.rs
+index 786648b3..7dbab08c 100644
+--- a/crates/engine/src/cmd/data/filter.rs
++++ b/crates/engine/src/cmd/data/filter.rs
+@@ -739,7 +739,7 @@ pub(crate) fn apply_filter(wb: &mut Workbook, sheet: usize) {
+ }
+ 
+ /// Evaluates `criteria` over `af_range` on `sheet` and updates row visibility.
+-fn apply_criteria_range(wb: &mut Workbook, sheet: usize, af_range: RangeRef, criteria: &[(u32, FilterCriterion)]) {
++pub(crate) fn apply_criteria_range(wb: &mut Workbook, sheet: usize, af_range: RangeRef, criteria: &[(u32, FilterCriterion)]) {
+     let hide: Vec<(u32, bool)> = if let Some(sh) = wb.sheet(sheet) {
+         let prepared = PreparedFilter::new(sh, af_range, criteria);
+         (prepared.range.start.row.saturating_add(1)..=prepared.range.end.row).map(|row| (row, !prepared.row_passes(wb, sh, row, false))).collect()
+diff --git a/crates/engine/src/cmd/file/losses.rs b/crates/engine/src/cmd/file/losses.rs
+index c1b601dc..48d2e2bf 100644
+--- a/crates/engine/src/cmd/file/losses.rs
++++ b/crates/engine/src/cmd/file/losses.rs
+@@ -16,35 +16,52 @@ const MAX_NAMES: usize = 10;
+ pub struct SaveLosses {
+     /// The sheets left out of whole-workbook printing: their identity and name, in tab order.
+     excluded: Vec<(u64, String)>,
++    /// The slicers whose table or column is gone: their object id and caption.
++    slicers: Vec<(u32, String)>,
+ }
+ 
+ impl PartialEq for SaveLosses {
+     fn eq(&self, other: &SaveLosses) -> bool {
+         let sheets = |l: &SaveLosses| l.excluded.iter().map(|(uid, _)| *uid).collect::<std::collections::BTreeSet<_>>();
+-        sheets(self) == sheets(other)
++        let slicers = |l: &SaveLosses| l.slicers.iter().map(|(id, _)| *id).collect::<std::collections::BTreeSet<_>>();
++        sheets(self) == sheets(other) && slicers(self) == slicers(other)
+     }
+ }
+ 
+ impl SaveLosses {
+     pub fn is_empty(&self) -> bool {
+-        self.excluded.is_empty()
++        self.excluded.is_empty() && self.slicers.is_empty()
+     }
+ 
+     /// What to tell the user, one message for each kind of loss.
+     pub fn messages(&self) -> Vec<String> {
+-        if self.is_empty() {
+-            return vec![];
++        let mut out = vec![];
++        if !self.excluded.is_empty() {
++            let list = listed(self.excluded.iter().map(|(_, name)| name.as_str()));
++            out.push(format!(
++                "An .xlsx file can't keep that a sheet is left out of whole-workbook printing. Once the file is opened again, these sheets print with the others: {list}. A GridCraft workbook (.json) keeps it."
++            ));
+         }
+-        let mut list = self.excluded.iter().take(MAX_NAMES).map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
+-        if let Some(more) = self.excluded.len().checked_sub(MAX_NAMES).filter(|n| *n > 0) {
+-            list.push_str(&format!(" (and {more} more)"));
++        if !self.slicers.is_empty() {
++            let list = listed(self.slicers.iter().map(|(_, caption)| caption.as_str()));
++            out.push(format!(
++                "These slicers are left out of the .xlsx file, because the table or column they filter is gone or the table shows no header row: {list}."
++            ));
+         }
+-        vec![format!(
+-            "An .xlsx file can't keep that a sheet is left out of whole-workbook printing. Once the file is opened again, these sheets print with the others: {list}. A GridCraft workbook (.json) keeps it."
+-        )]
++        out
+     }
+ }
+ 
++/// The first [`MAX_NAMES`] names, and how many more there are.
++fn listed<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
++    let more = names.len().saturating_sub(MAX_NAMES);
++    let mut list = names.take(MAX_NAMES).collect::<Vec<_>>().join(", ");
++    if more > 0 {
++        list.push_str(&format!(" (and {more} more)"));
++    }
++    list
++}
++
+ /// What the save command `id` (`file.save`, `file.saveAs`) with these params would lose; nothing
+ /// when the format keeps everything, and when the command would ask for a file first (Save As
+ /// with no path always does, so nothing is known about what it writes). CSV and HTML are copies
+@@ -62,7 +79,11 @@ pub fn xlsx_save_losses(s: &Session) -> SaveLosses {
+ }
+ 
+ fn xlsx_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
+-    SaveLosses { excluded: wb.sheets.iter().filter(|sh| sh.print.excluded).map(|sh| (sh.uid.get(), sh.name.clone())).collect() }
++    let slicers = wb.sheets.iter().flat_map(|sh| &sh.slicers).filter(|sl| wb.slicer_source(sl).is_none());
++    SaveLosses {
++        excluded: wb.sheets.iter().filter(|sh| sh.print.excluded).map(|sh| (sh.uid.get(), sh.name.clone())).collect(),
++        slicers: slicers.map(|sl| (sl.id, sl.caption.clone())).collect(),
++    }
+ }
+ 
+ /// Runs a save and adds what it lost to the result as `warnings`. A save with no loss, and one
+diff --git a/crates/engine/src/cmd/insert/table.rs b/crates/engine/src/cmd/insert/table.rs
+index 92a99ae8..e61675f7 100644
+--- a/crates/engine/src/cmd/insert/table.rs
++++ b/crates/engine/src/cmd/insert/table.rs
+@@ -315,6 +315,13 @@ pub(super) fn table_rename(s: &mut Session, p: &Json) -> Result<Json> {
+         if let Some(t) = cx.sheet_mut(si)?.tables.get_mut(ti) {
+             t.name = name.clone();
+         }
++        for sheet in 0..cx.wb.sheets.len() {
++            if cx.wb.sheet(sheet).is_some_and(|sh| sh.slicers.iter().any(|sl| sl.table.eq_ignore_ascii_case(&old))) {
++                for sl in cx.sheet_mut(sheet)?.slicers.iter_mut().filter(|sl| sl.table.eq_ignore_ascii_case(&old)) {
++                    sl.table = name.clone();
++                }
++            }
++        }
+         // Every reference to the table follows the rename. A bare name that is also a defined
+         // name where it is held resolves to the defined name, so it is not the table; in a
+         // workbook name, that is a workbook-level defined name.
+diff --git a/crates/engine/src/cmd/slicer.rs b/crates/engine/src/cmd/slicer.rs
+index ac0c271f..d9c67863 100644
+--- a/crates/engine/src/cmd/slicer.rs
++++ b/crates/engine/src/cmd/slicer.rs
+@@ -40,10 +40,17 @@ pub fn specs() -> Vec<CommandSpec> {
+     ]
+ }
+ 
++/// The sheet a slicer's table is on: the slicer's own, or another one a workbook file put the
++/// slicer apart from.
++fn table_sheet(wb: &Workbook, sheet: usize, table: &str) -> Option<usize> {
++    let here = wb.sheet(sheet)?.tables.iter().any(|t| t.name.eq_ignore_ascii_case(table));
++    if here { Some(sheet) } else { wb.table(table).map(|(si, _)| si) }
++}
++
+ /// Distinct, non-blank display values of a table column, in first-seen order. Used to populate a
+ /// slicer's tiles and to detect "everything selected".
+ pub fn column_values(wb: &Workbook, sheet: usize, table: &str, column: &str) -> Vec<String> {
+-    let Some(sh) = wb.sheet(sheet) else { return vec![] };
++    let Some(sh) = table_sheet(wb, sheet, table).and_then(|si| wb.sheet(si)) else { return vec![] };
+     let Some(t) = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(table)) else { return vec![] };
+     let Some(ci) = t.column_index(column) else { return vec![] };
+     let Some(dr) = t.data_range() else { return vec![] };
+@@ -76,26 +83,53 @@ pub fn slicer_items(wb: &Workbook, sheet: usize, sl: &Slicer) -> Vec<(String, bo
+         .collect()
+ }
+ 
+-/// Writes the slicer's current selection into the sheet filter and re-applies it.
+-fn reapply_slicer(wb: &mut Workbook, sheet: usize, id: u32) {
+-    let info = wb.sheet(sheet).and_then(|sh| {
+-        let sl = sh.slicers.iter().find(|s| s.id == id)?;
+-        let t = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&sl.table))?;
+-        let ci = t.column_index(&sl.column)?;
+-        Some((t.range, t.range.start.col + ci as u32, sl.selected.clone()))
++/// Filters a slicer's column by `selected` (`None` shows everything) in its table's filter, and
++/// hides the rows. The filter is the sheet AutoFilter while that one is free or on the table's rows,
++/// as for the filter buttons; with the AutoFilter on other rows, it is the table's own.
++fn filter_column(wb: &mut Workbook, sheet: usize, table: &str, column: &str, selected: Option<Vec<String>>) {
++    let Some(sheet) = table_sheet(wb, sheet, table) else { return };
++    let Some(sh) = wb.sheet_mut(sheet) else { return };
++    let Some(t) = sh.tables.iter_mut().find(|t| t.name.eq_ignore_ascii_case(table)) else { return };
++    let Some(ci) = t.column_index(column).map(|c| c as u32) else { return };
++    let range = t.range;
++    let criterion = selected.map(|values| {
++        let identities = values.iter().map(|v| super::data::slicer_identity_token(v)).collect();
++        FilterCriterion::Values { values, blanks: false, identities }
+     });
+-    let Some((table_range, abs_col, selected)) = info else { return };
+-    {
+-        let Some(sh) = wb.sheet_mut(sheet) else { return };
+-        let af = sh.autofilter.get_or_insert_with(|| AutoFilter { range: table_range, criteria: vec![] });
+-        let off = abs_col.saturating_sub(af.range.start.col);
++    if criterion.is_some() {
++        // The criteria are saved with the table only while its filter buttons are on.
++        t.filter_button = true;
++    }
++    if criterion.is_none() && sh.autofilter.is_none() && t.filter.iter().all(|(o, _)| *o != ci) {
++        return;
++    }
++    t.filter.retain(|(o, _)| *o != ci);
++    let end = t.data_range().map_or(range.end.row, |d| d.end.row);
++    let hosted = sh
++        .autofilter
++        .as_ref()
++        .is_none_or(|af| af.range.start.row == range.start.row && af.range.start.col <= range.start.col && af.range.end.row >= end);
++    if hosted {
++        let own = if sh.autofilter.is_none() { std::mem::take(&mut t.filter) } else { vec![] };
++        let af = sh.autofilter.get_or_insert(AutoFilter { range, criteria: own });
++        let off = (range.start.col + ci).saturating_sub(af.range.start.col);
+         af.criteria.retain(|(o, _)| *o != off);
+-        if let Some(values) = selected {
+-            let identities = values.iter().map(|v| super::data::slicer_identity_token(v)).collect();
+-            af.criteria.push((off, FilterCriterion::Values { values, blanks: false, identities }));
+-        }
++        af.criteria.extend(criterion.map(|c| (off, c)));
++        super::data::apply_filter(wb, sheet);
++    } else {
++        t.filter.extend(criterion.map(|c| (ci, c)));
++        let criteria = t.filter.clone();
++        let range = t.data_range().map_or(range, |d| gridcraft_core::RangeRef::new(range.start, d.end));
++        super::data::apply_criteria_range(wb, sheet, range, &criteria);
++    }
++}
++
++/// Writes the slicer's current selection into its table's filter and re-applies it.
++fn reapply_slicer(wb: &mut Workbook, sheet: usize, id: u32) {
++    let slicer = wb.sheet(sheet).and_then(|sh| sh.slicers.iter().find(|s| s.id == id)).cloned();
++    if let Some(sl) = slicer {
++        filter_column(wb, sheet, &sl.table, &sl.column, sl.selected);
+     }
+-    super::data::apply_filter(wb, sheet);
+ }
+ 
+ fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
+@@ -145,6 +179,7 @@ fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
+         anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width, height, mode: AnchorMode::MoveOnly },
+         selected: None,
+         columns,
++        file: None,
+     };
+     edit(s, |cx| {
+         cx.sheet_mut(sheet)?.slicers.push(slicer);
+@@ -234,24 +269,15 @@ fn slicer_select_all(s: &mut Session, p: &Json) -> Result<Json> {
+ }
+ 
+ fn slicer_delete(s: &mut Session, p: &Json) -> Result<Json> {
+-    let (idx, id) = find_slicer(s, p)?;
++    let (idx, _) = find_slicer(s, p)?;
+     let sheet = s.doc()?.wb.active_sheet();
+-    // Absolute column of the slicer, so its filter criterion can be removed too.
+-    let abs_col = s.doc().ok().and_then(|d| {
+-        let sh = d.wb.active()?;
+-        let sl = sh.slicers.get(idx)?;
+-        let t = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&sl.table))?;
+-        let ci = t.column_index(&sl.column)?;
+-        Some(t.range.start.col + ci as u32)
+-    });
+     edit(s, |cx| {
+         let sh = cx.sheet_mut(sheet)?;
+-        sh.slicers.retain(|x| x.id != id);
+-        if let (Some(abs), Some(af)) = (abs_col, sh.autofilter.as_mut()) {
+-            let off = abs.saturating_sub(af.range.start.col);
+-            af.criteria.retain(|(o, _)| *o != off);
++        if idx < sh.slicers.len() {
++            let gone = sh.slicers.remove(idx);
++            // Its filter goes with it.
++            filter_column(&mut cx.wb, sheet, &gone.table, &gone.column, None);
+         }
+-        super::data::apply_filter(&mut cx.wb, sheet);
+         cx.structural = true;
+         Ok(Json::Null)
+     })
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 7cefd03b..c7e5b764 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -394,8 +394,21 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
+     if renames.is_empty() {
+         return;
+     }
+-    // Structured references follow the new names.
++    // Slicers and structured references follow the new names.
+     for i in 0..cx.wb.sheets.len() {
++        let renamed = |sl: &gridcraft_model::Slicer| {
++            renames
++                .iter()
++                .find(|(_, table, _, old, _)| sl.table.eq_ignore_ascii_case(table) && sl.column.eq_ignore_ascii_case(old))
++                .map(|r| r.4.clone())
++        };
++        if cx.wb.sheet(i).is_some_and(|sh| sh.slicers.iter().any(|sl| renamed(sl).is_some()))
++            && let Some(sh) = cx.wb.sheet_mut(i)
++        {
++            for sl in &mut sh.slicers {
++                sl.column = renamed(sl).unwrap_or(std::mem::take(&mut sl.column));
++            }
++        }
+         let formulas: Vec<(CellRef, std::sync::Arc<Formula>)> =
+             cx.wb.sheets.get(i).map(|s| s.cells.iter().filter_map(|(c, x)| x.formula.clone().map(|f| (c, f))).collect()).unwrap_or_default();
+         for (c, f) in formulas {
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 8f284270..1f69d674 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -37,6 +37,7 @@ mod row_autofit;
+ mod saved_formula_values;
+ mod sheet_copy_spill;
+ mod sheet_name_quoting;
++mod slicers;
+ mod sparse_clear_invalidation;
+ mod stored_list_shape;
+ mod structural_edit_rewrite;
+diff --git a/crates/engine/tests/it/slicers.rs b/crates/engine/tests/it/slicers.rs
+new file mode 100644
+index 00000000..521a5391
+--- /dev/null
++++ b/crates/engine/tests/it/slicers.rs
+@@ -0,0 +1,89 @@
++//! Table slicers through edits, save and reopen.
++
++use gridcraft_engine::Session;
++use serde_json::{Value as Json, json};
++
++/// Two tables one above the other, with a slicer each.
++fn session() -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Region", "Qty"], ["East", 2], ["West", 5]]})).unwrap();
++    s.execute("insert.table", json!({"range": "A1:B3", "name": "Sales"})).unwrap();
++    s.execute("range.setValues", json!({"range": "A6", "values": [["Site", "Beds"], ["North", 1], ["South", 4]]})).unwrap();
++    s.execute("insert.table", json!({"range": "A6:B8", "name": "Sites"})).unwrap();
++    s.execute("insert.slicer", json!({"table": "Sales", "column": "Region", "at": "D1"})).unwrap();
++    s.execute("insert.slicer", json!({"table": "Sites", "column": "Site", "at": "D9"})).unwrap();
++    s
++}
++
++fn reopen(s: &mut Session) -> Json {
++    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
++    let opened = s.execute("file.open", json!({"name": "slicers.xlsx", "base64": saved["base64"]})).unwrap();
++    assert!(opened["warnings"].as_array().is_none_or(|w| w.is_empty()), "{}", opened["warnings"]);
++    saved
++}
++
++/// Each slicer's table, column and selection.
++fn slicers(s: &Session) -> Vec<(String, String, Option<Vec<String>>)> {
++    let sheet = s.doc().unwrap().wb.active().unwrap();
++    sheet.slicers.iter().map(|sl| (sl.table.clone(), sl.column.clone(), sl.selected.clone())).collect()
++}
++
++fn toggle(s: &mut Session, slicer: usize, value: &str) {
++    let id = s.doc().unwrap().wb.active().unwrap().slicers[slicer].id;
++    s.execute("slicer.toggle", json!({"slicer": id, "value": value})).unwrap();
++}
++
++fn hidden(s: &Session) -> Vec<u32> {
++    let sheet = s.doc().unwrap().wb.active().unwrap();
++    (0..9).filter(|r| sheet.is_row_hidden(*r)).map(|r| r + 1).collect()
++}
++
++#[test]
++fn slicers_follow_renames_and_keep_their_selection_after_reopening() {
++    let mut s = session();
++    s.execute("table.rename", json!({"table": "Sales", "name": "Turnover"})).unwrap();
++    s.execute("cell.set", json!({"cell": "A1", "input": "Area"})).unwrap();
++    s.execute("sheet.rename", json!({"sheet": 0, "name": "Numbers"})).unwrap();
++    toggle(&mut s, 0, "East");
++    toggle(&mut s, 1, "South");
++    assert_eq!(hidden(&s), [3, 7], "each slicer filters its own table");
++    let saved = reopen(&mut s);
++    assert!(saved["warnings"].is_null(), "{}", saved["warnings"]);
++    let only = |v: &str| Some(vec![v.to_string()]);
++    assert_eq!(slicers(&s), [("Turnover".into(), "Area".into(), only("East")), ("Sites".into(), "Site".into(), only("South"))]);
++    assert_eq!(hidden(&s), [3, 7]);
++    // A selection read from the file is cleared and changed like any other.
++    toggle(&mut s, 0, "East");
++    toggle(&mut s, 1, "North");
++    assert_eq!(hidden(&s), [8]);
++    reopen(&mut s);
++    assert_eq!(slicers(&s).into_iter().map(|x| x.2).collect::<Vec<_>>(), [None, only("North")]);
++}
++
++#[test]
++fn a_save_tells_which_slicers_lost_their_table() {
++    let mut s = session();
++    s.execute("table.convertToRange", json!({"table": "Sales"})).unwrap();
++    let saved = reopen(&mut s);
++    let told = saved["warnings"].to_string();
++    assert!(told.contains("slicer") && told.contains("Region") && !told.contains("Site"), "{told}");
++    assert_eq!(slicers(&s), [("Sites".into(), "Site".into(), None)]);
++}
++
++#[test]
++fn a_slicer_beside_a_filtered_range_is_saved_with_its_table() {
++    let mut s = Session::new();
++    s.new_workbook();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Name"], ["one"], ["two"]]})).unwrap();
++    s.execute("range.setValues", json!({"range": "F1", "values": [["Region"], ["East"], ["West"]]})).unwrap();
++    s.execute("insert.table", json!({"range": "F1:F3", "name": "Other"})).unwrap();
++    s.execute("data.filter", json!({"range": "A1:A3"})).unwrap();
++    s.execute("insert.slicer", json!({"table": "Other", "column": "Region"})).unwrap();
++    toggle(&mut s, 0, "East");
++    reopen(&mut s);
++    assert_eq!(slicers(&s), [("Other".into(), "Region".into(), Some(vec!["East".to_string()]))]);
++    let filter = s.doc().unwrap().wb.active().unwrap().autofilter.clone().unwrap();
++    assert!(filter.range.a1() == "A1:A3" && filter.criteria.is_empty(), "{filter:?}");
++    assert_eq!(hidden(&s), [3]);
++}
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index afba2afa..58db0d5b 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -1566,6 +1566,21 @@ pub struct Slicer {
+     pub selected: Option<Vec<String>>,
+     /// Number of button columns in the layout (Excel default 1).
+     pub columns: u32,
++    /// What a workbook file said about the slicer beyond the fields above.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub file: Option<Box<SlicerFile>>,
++}
++
++/// The parts of a slicer read from a workbook file that GridCraft doesn't use, kept for saving.
++#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
++pub struct SlicerFile {
++    /// The slicer's name, and the name of its cache (what formulas and macros call it).
++    pub name: String,
++    pub cache: String,
++    /// Settings of the slicer (style, button height, locked position…) as attribute and value.
++    pub attrs: Vec<(String, String)>,
++    /// Settings of its cache (sort order, items without data) as attribute and value.
++    pub source_attrs: Vec<(String, String)>,
+ }
+ 
+ /// Work counters for growth tests here and in other crates (`test-support`; never in a shipped
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index c2f24a13..2caeeef0 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -1027,9 +1027,16 @@ mod tests {
+                 format: ShapeFormat::default(),
+                 math: EquationCache::default(),
+             }),
+-            ObjKind::Slicer => {
+-                s.slicers.push(Slicer { id, table: String::new(), column: String::new(), caption: String::new(), anchor, selected: None, columns: 1 })
+-            }
++            ObjKind::Slicer => s.slicers.push(Slicer {
++                id,
++                table: String::new(),
++                column: String::new(),
++                caption: String::new(),
++                anchor,
++                selected: None,
++                columns: 1,
++                file: None,
++            }),
+             ObjKind::Control => s.controls.push(FormControl { id, anchor, ..Default::default() }),
+         }
+     }
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index 705c718a..34e8f78b 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -1080,6 +1080,15 @@ impl Workbook {
+         }
+         None
+     }
++    /// The table and column a slicer filters, as indexes of the sheet, of its table and of the
++    /// table's column, on whichever sheet the table is. `None` when one of them is gone, or when the
++    /// table shows no header row and so can't be filtered: there is nothing to save the slicer for.
++    pub fn slicer_source(&self, slicer: &crate::Slicer) -> Option<(usize, usize, usize)> {
++        let (si, ti) = self.table(&slicer.table)?;
++        let t = self.sheets.get(si)?.tables.get(ti)?;
++        let column = t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(&slicer.column))?;
++        (t.header_row && t.range.height() > t.totals_row as u32 && (column as u32) < t.range.width()).then_some((si, ti, column))
++    }
+     /// Rebuilds the cached layout of every equation whose source changed (or was never laid
+     /// out, as after loading a file). One call lays out at most [`MAX_EQUATION_LAYOUT_BYTES`] of
+     /// source: one equation can take a tenth of a second to lay out, so a file with thousands of
+diff --git a/crates/xlsx/src/drawing.rs b/crates/xlsx/src/drawing.rs
+index d43157a3..e262e49e 100644
+--- a/crates/xlsx/src/drawing.rs
++++ b/crates/xlsx/src/drawing.rs
+@@ -244,6 +244,9 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+                         } else {
+                             cx.warn(format!("chart {target} is missing from the package and was skipped ({part}, object {n})"));
+                         }
++                    } else if let Some(name) = gd.child("slicer").and_then(|s| s.attr("name")) {
++                        // Its part says what it filters (see `slicer`).
++                        cx.slicers.frame(name, anchor);
+                     } else if uri.contains("chartex") || uri.contains("chartEx") {
+                         cx.warn(format!("a histogram, waterfall, treemap… chart without its chart part was skipped ({part}, object {n})"));
+                     } else {
+@@ -647,6 +650,8 @@ pub enum Obj<'a> {
+     Image(&'a Image, String),
+     Chart(&'a gridcraft_model::Chart, String),
+     Shape(&'a Shape),
++    /// A slicer by the name its part gives it.
++    Slicer(String, &'a Anchor),
+ }
+ 
+ /// The drawing part for a sheet's objects (relationship ids already assigned).
+@@ -688,6 +693,12 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
+                 }
+                 items.push(CraftItem::Anchor(anchor));
+             }
++            Obj::Slicer(name, anchor) => {
++                let xml = crate::slicer::frame(name, id, &xfrm(anchor, "a:xfrm"));
++                if let Some(object) = parse_craft_fragment(&xml) {
++                    items.push(CraftItem::Anchor(CraftAnchor { placement: to_placement(sheet, anchor), object, client_data: None }));
++                }
++            }
+             Obj::Shape(sh) if sh.kind == ShapeKind::Equation => {
+                 let placement = to_placement(sheet, &sh.anchor);
+                 let mut xml = String::new();
+diff --git a/crates/xlsx/src/extlist.rs b/crates/xlsx/src/extlist.rs
+index d27e571f..4d7d4e45 100644
+--- a/crates/xlsx/src/extlist.rs
++++ b/crates/xlsx/src/extlist.rs
+@@ -8,7 +8,8 @@
+ //! its `r:id`) are left out: GridCraft rewrites or drops what they point at. Extensions GridCraft
+ //! models itself (x14 conditional formats, data validations, sparklines) are read into the model
+ //! and written by the sheet writer, never kept here. Every other extension is dropped and counted
+-//! in a read warning.
++//! in a read warning. The two that point at table slicers are read by [`crate::slicer`], which
++//! reports the slicers it can't keep.
+ //!
+ //! Kept extensions go into the owner's [`Preserved`] as elements of slot `"ext"`: the workbook's
+ //! are written by `write.rs`, a sheet's after the extensions the sheet writer emits, skipping any
+@@ -205,7 +206,7 @@ pub(crate) fn keep_workbook(cx: &mut Ctx<'_>, data_model: Option<&str>, ext_lst:
+     let mut lost = vec![];
+     for ext in list.kids("ext") {
+         let u = uri(ext);
+-        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) {
++        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) || crate::slicer::reads(ext) {
+             continue;
+         }
+         // The data model's extension names the model's tables and relationships, which cannot be
+@@ -501,7 +502,7 @@ pub(crate) fn read_sheet_ext(cx: &mut Ctx<'_>, ext: &El) {
+         return;
+     }
+     let u = uri(ext);
+-    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) {
++    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) || crate::slicer::reads(ext) {
+         return;
+     }
+     match rebuild(ext, SHEET) {
+diff --git a/crates/xlsx/src/lib.rs b/crates/xlsx/src/lib.rs
+index fc9d03f0..7ed41aff 100644
+--- a/crates/xlsx/src/lib.rs
++++ b/crates/xlsx/src/lib.rs
+@@ -34,6 +34,7 @@ mod rich;
+ mod richdata;
+ mod sheet_read;
+ mod sheet_write;
++mod slicer;
+ mod styles;
+ mod table_styles;
+ mod tables;
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index e710ce1c..0013e51a 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -72,6 +72,8 @@ pub struct Ctx<'a> {
+     pub chart_parts: Vec<(u32, String)>,
+     /// Cell elements read so far, across every sheet (capped by `sheet_read::MAX_CELLS`).
+     pub cells: u64,
++    /// Slicers and the tables they may filter, until every sheet is read.
++    pub slicers: crate::slicer::SlicersIn,
+ }
+ 
+ /// The most worksheets read from one workbook (as the XLS reader allows).
+@@ -447,6 +449,12 @@ fn remember_imported_chart_tab(wb: &Workbook, active_rel: Option<&str>) {
+     }
+ }
+ 
++/// Is this defined name (in lower case) one a save writes from the model, so not the user's own? A
++/// sheet's filter range, or the `#N/A` name of one of the `slicer_caches`.
++fn written_anew(name: &str, scope: Option<usize>, text: &str, slicer_caches: &std::collections::HashSet<String>) -> bool {
++    name == "_xlnm._filterdatabase" || (scope.is_none() && text.eq_ignore_ascii_case("#N/A") && slicer_caches.contains(name))
++}
++
+ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(Workbook, ReadReport), IoError> {
+     let functions = opts.functions;
+     let known_function = opts.known_function;
+@@ -481,6 +489,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         python: Default::default(),
+         chart_parts: vec![],
+         cells: 0,
++        slicers: Default::default(),
+     };
+     let root_rels = cx.pkg.rels("")?;
+     let wb_part = find_rel(&root_rels, "officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "xl/workbook.xml".into());
+@@ -597,9 +606,11 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+             Some("veryHidden") => Visibility::VeryHidden,
+             _ => Visibility::Visible,
+         };
++        crate::slicer::read_sheet(&mut cx, &rel.target, wb.sheets.len())?;
+         file_to_model.push(Some(wb.sheets.len()));
+         wb.sheets.push(Arc::new(sheet));
+     }
++    let slicer_names = crate::slicer::attach(&mut cx, &mut wb, &wb_rels)?;
+     if wb.sheets.is_empty() {
+         cx.warn("the workbook has no worksheets; added an empty sheet");
+         wb.sheets.push(Arc::new(Sheet::new("Sheet1")));
+@@ -621,7 +632,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+             };
+             let text = d.text.trim();
+             let lname = name.to_ascii_lowercase();
+-            if lname == "_xlnm._filterdatabase" {
++            if written_anew(&lname, scope, text, &slicer_names) {
+                 continue;
+             }
+             if lname.starts_with("_xlchart.") {
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 3f50fa02..9ea8d6e7 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -429,7 +429,9 @@ fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &CraftSheetPart, rels: &[Re
+     for (part, t) in tables {
+         let mut model = parts::from_craft_table(cx, &t);
+         parts::read_query_table(cx, &part, &t, &mut model);
++        let file_id = model.id;
+         model.id = cx.next_object_id();
++        cx.slicers.table(file_id, model.id, t.columns.iter().map(|c| c.id).collect());
+         sheet.tables.push(model);
+     }
+     if let Some(comments) = cx.pkg.craft_mut().comments(sp).map_err(craft_error)? {
+@@ -1374,6 +1376,7 @@ mod tests {
+             python: Default::default(),
+             chart_parts: vec![],
+             cells: 0,
++            slicers: Default::default(),
+             shared_formula_bytes: 0,
+             legacy_formulas: vec![],
+             pivot_charts: vec![],
+diff --git a/crates/xlsx/src/sheet_read/parts.rs b/crates/xlsx/src/sheet_read/parts.rs
+index b9276988..8facec56 100644
+--- a/crates/xlsx/src/sheet_read/parts.rs
++++ b/crates/xlsx/src/sheet_read/parts.rs
+@@ -67,7 +67,7 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
+         banded_cols: si.is_some_and(|s| s.show_column_stripes.unwrap_or(false)),
+         first_col: si.is_some_and(|s| s.show_first_column.unwrap_or(false)),
+         last_col: si.is_some_and(|s| s.show_last_column.unwrap_or(false)),
+-        filter_button: t.auto_filter.is_some(),
++        filter_button: t.auto_filter.is_some() && !(filter.is_empty() && buttons_hidden(t)),
+         filter,
+         table_type: xml_table.then(|| "xml".to_string()),
+         connection_id: t.connection_id.filter(|_| xml_table),
+@@ -75,6 +75,15 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
+     }
+ }
+ 
++/// Does the table's filter hide the button of every column? That is how a file keeps a table with
++/// slicers and no filter buttons.
++fn buttons_hidden(t: &craft_xlsx::Table) -> bool {
++    let hidden = |e: &craft_xml::El| matches!(e.attr("hiddenButton"), Some("1" | "true"));
++    let columns =
++        t.auto_filter.iter().flat_map(|af| &af.children).filter(|n| matches!(n, craft_xml::Node::El(e) if e.name == "filterColumn" && hidden(e)));
++    !t.columns.is_empty() && columns.count() >= t.columns.len()
++}
++
+ pub(super) fn apply_craft_comments(comments: &craft_xlsx::Comments, sheet: &mut Sheet) {
+     for c in &comments.comments {
+         let cell = CellRef::new(c.at.row, c.at.col);
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index 65b38727..51992623 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -208,6 +208,7 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+             out.table_id += 1;
+             let n = out.tables;
+             let name = table_name(&t.name, &mut used_names, out.table_id);
++            out.slicers.table_written(&t.name, out.table_id);
+             let filter = table_filter(sheet, t);
+             let xml = table_xml(t, cols, &name, out.table_id, &filter, out);
+             out.part(&format!("xl/tables/table{n}.xml"), Some(CT_TABLE), xml.into_bytes());
+@@ -223,7 +224,8 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+     }
+ 
+     let mut ext_xml = String::new();
+-    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf);
++    let slicers = crate::slicer::write_sheet(wb, si, &mut rels, out);
++    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf, &slicers);
+     push_fragment_kids(&mut part.root, &ext_xml);
+ 
+     let mut xml = String::from_utf8(part.to_xml(&rows)).unwrap_or_default();
+@@ -434,10 +436,10 @@ fn write_sparkline_group(s: &mut String, sheet: &Sheet, first: &Sparkline, membe
+     s.push_str("</x14:sparklines></x14:sparklineGroup>");
+ }
+ 
+-fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
+-    // Excel 2010 extensions: conditional formats, then sparklines.
++fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str, slicers: &str) {
++    // Excel 2010 extensions: conditional formats, then sparklines, then slicers.
+     let has_kept_exts = !crate::extlist::sheet_exts(sheet, "").is_empty();
+-    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || has_kept_exts;
++    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || !slicers.is_empty() || has_kept_exts;
+     if has_exts {
+         s.push_str("<extLst>");
+     }
+@@ -450,6 +452,7 @@ fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
+         write_sparkline_groups(s, sheet);
+         s.push_str("</x14:sparklineGroups></ext>");
+     }
++    s.push_str(slicers);
+     if has_exts {
+         // Only a sheet with kept extensions scans what was just written for their URIs.
+         if has_kept_exts {
+@@ -508,7 +511,8 @@ fn write_sheet_notes_frag(
+ }
+ 
+ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut Rels, out: &mut Out) -> Option<String> {
+-    if sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() {
++    let slicers = out.slicers.of_sheet(wb, si);
++    if sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() && slicers.is_empty() {
+         return None;
+     }
+     out.drawings += 1;
+@@ -554,6 +558,7 @@ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut R
+     for sh in &sheet.shapes {
+         objs.push(Obj::Shape(sh));
+     }
++    objs.extend(slicers.into_iter().map(|(name, sl)| Obj::Slicer(name, &sl.anchor)));
+     out.part(&format!("xl/drawings/drawing{dn}.xml"), Some(CT_DRAWING), crate::drawing::write_drawing(sheet, &wb.theme, &objs).into_bytes());
+     if !drels.is_empty() {
+         out.part(&format!("xl/drawings/_rels/drawing{dn}.xml.rels"), None, drels.xml().into_bytes());
+@@ -663,7 +668,9 @@ fn build_sheet_rules(sheet: &Sheet, features: &mut CraftFeatures, rels: &mut Rel
+     if let Some(af) = &sheet.autofilter
+         && !sheet.tables.iter().any(|t| t.range.intersects(&af.range))
+     {
+-        frag.push_str(&autofilter_xml(af.range, &af.criteria, out));
++        // A slicer of a table beside the range filters through it too; that is saved with the table.
++        let own: Vec<_> = af.criteria.iter().filter(|(col, _)| *col < af.range.width()).cloned().collect();
++        frag.push_str(&autofilter_xml(af.range, &own, out));
+     }
+ 
+     let mut order: Vec<usize> = (0..sheet.cond_formats.len()).collect();
+diff --git a/crates/xlsx/src/sheet_write/parts.rs b/crates/xlsx/src/sheet_write/parts.rs
+index 3d455400..8ae14ca7 100644
+--- a/crates/xlsx/src/sheet_write/parts.rs
++++ b/crates/xlsx/src/sheet_write/parts.rs
+@@ -263,11 +263,7 @@ fn set_attr(e: &BytesStart, key: &str, value: &str) -> BytesStart<'static> {
+ pub(super) fn table_filter(sheet: &Sheet, t: &Table) -> Vec<(u32, FilterCriterion)> {
+     let mut criteria = t.filter.clone();
+     let Some(af) = sheet.autofilter.as_ref().filter(|af| {
+-        t.header_row
+-            && t.filter_button
+-            && af.range.start.row == t.range.start.row
+-            && af.range.intersects(&t.range)
+-            && t.data_range().is_some_and(|d| af.range.end.row >= d.end.row)
++        t.header_row && t.filter_button && af.range.start.row == t.range.start.row && t.data_range().is_some_and(|d| af.range.end.row >= d.end.row)
+     }) else {
+         return criteria;
+     };
+@@ -305,6 +301,14 @@ pub(super) fn table_xml(t: &Table, cols: &[String], name: &str, id: u32, filter:
+         let end_row = if t.totals_row { t.range.end.row.saturating_sub(1).max(t.range.start.row) } else { t.range.end.row };
+         let r = RangeRef::new(t.range.start, CellRef::new(end_row, t.range.end.col));
+         s.push_str(&autofilter_xml(r, filter, out));
++    } else if t.header_row && out.slicers.filters(&t.name) {
++        // A table with slicers has a filter even while its buttons are off.
++        let end_row = if t.totals_row { t.range.end.row.saturating_sub(1).max(t.range.start.row) } else { t.range.end.row };
++        let _ = write!(s, "<autoFilter ref=\"{}\">", RangeRef::new(t.range.start, CellRef::new(end_row, t.range.end.col)).a1());
++        for i in 0..cols.len() {
++            let _ = write!(s, "<filterColumn colId=\"{i}\" hiddenButton=\"1\"/>");
++        }
++        s.push_str("</autoFilter>");
+     }
+     let _ = write!(s, "<tableColumns count=\"{}\">", cols.len());
+     for (i, name) in cols.iter().enumerate() {
+diff --git a/crates/xlsx/src/slicer.rs b/crates/xlsx/src/slicer.rs
+new file mode 100644
+index 00000000..cd3ecc3d
+--- /dev/null
++++ b/crates/xlsx/src/slicer.rs
+@@ -0,0 +1,359 @@
++//! Table slicers ([MS-XLSX] 2.1.26 and 2.1.27). One is spread over several parts:
++//! - the slicer part of a sheet lists its slicers; the sheet's `extLst` points at the part;
++//! - a slicer cache part, which the workbook's `extLst` points at, names the table and column;
++//! - a frame in the sheet's drawing places it;
++//! - a workbook name for each cache, `#N/A`, which Excel needs to open the file without a repair.
++//!
++//! What is selected is not stored with the slicer: it is the filter of the table's column.
++//! Everything is written anew from the model, so slicers follow renamed tables and columns. One
++//! whose table or column is gone is left out with all its parts.
++
++use std::collections::{HashMap, HashSet};
++use std::fmt::Write as _;
++
++use gridcraft_model::{Anchor, FilterCriterion, Slicer, SlicerFile, Workbook};
++
++use crate::IoError;
++use crate::package::Rel;
++use crate::read::Ctx;
++use crate::write::{NS_MAIN, Out, Rels, XML_DECL};
++use crate::xml::{El, esc_attr};
++
++const REL_SLICER: &str = "http://schemas.microsoft.com/office/2007/relationships/slicer";
++const REL_SLICER_CACHE: &str = "http://schemas.microsoft.com/office/2007/relationships/slicerCache";
++const CT_SLICER: &str = "application/vnd.ms-excel.slicer+xml";
++const CT_SLICER_CACHE: &str = "application/vnd.ms-excel.slicerCache+xml";
++const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
++const NS_X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
++const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
++/// `x15:slicerCaches` of the workbook: the caches of table slicers.
++const EXT_WORKBOOK_CACHES: &str = "{46BE6895-7355-4a93-B00E-2C351335B9C9}";
++/// `x14:slicerList` of a sheet, for table slicers.
++const EXT_SHEET_SLICERS: &str = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}";
++/// `x15:tableSlicerCache` of a cache.
++const EXT_TABLE_CACHE: &str = "{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}";
++/// A slicer's button height when the file states none, in EMU.
++const ROW_HEIGHT: &str = "241300";
++/// Most slicers read from a workbook.
++const MAX_SLICERS: usize = 4096;
++/// Longest slicer or cache name kept (defined names end at 255 characters).
++const MAX_NAME: usize = 200;
++
++// ---------------------------------------------------------------- reading
++
++struct Listed {
++    sheet: usize,
++    name: String,
++    cache: String,
++    caption: Option<String>,
++    columns: u32,
++    attrs: Vec<(String, String)>,
++    anchor: Option<Anchor>,
++}
++
++/// What the sheets said about slicers, until the caches tell which column each one filters.
++#[derive(Default)]
++pub struct SlicersIn {
++    /// Slicer frames of the drawing of the sheet being read.
++    frames: Vec<(String, Anchor)>,
++    /// Table id in the file → its id in the model and the ids of its columns.
++    tables: HashMap<u32, (u32, Vec<Option<u32>>)>,
++    listed: Vec<Listed>,
++}
++
++impl SlicersIn {
++    pub fn frame(&mut self, name: &str, anchor: Anchor) {
++        if self.frames.len() < MAX_SLICERS {
++            self.frames.push((name.to_string(), anchor));
++        }
++    }
++    pub fn table(&mut self, file_id: u32, model_id: u32, columns: Vec<Option<u32>>) {
++        self.tables.entry(file_id).or_insert((model_id, columns));
++    }
++}
++
++/// Is this attribute value one of the simple kinds the schema gives it?
++fn valid(name: &str, value: &str) -> bool {
++    match name {
++        "showCaption" | "lockedPosition" | "customListSort" => matches!(value, "0" | "1" | "true" | "false"),
++        "rowHeight" | "level" => value.parse::<u32>().is_ok(),
++        // A style of the file's own isn't kept, so only the built-in names mean something.
++        "style" => value.starts_with("SlicerStyle") && value.chars().all(|c| c.is_ascii_alphanumeric()),
++        "sortOrder" => matches!(value, "ascending" | "descending"),
++        "crossFilter" => matches!(value, "none" | "showItemsWithDataAtTop" | "showItemsWithNoData"),
++        _ => false,
++    }
++}
++
++fn kept_attrs(e: &El, names: &[&str]) -> Vec<(String, String)> {
++    names.iter().filter_map(|n| e.attr(n).filter(|v| valid(n, v)).map(|v| (n.to_string(), v.to_string()))).collect()
++}
++
++/// Is this extension, of the workbook or a sheet, one that points at table slicers? They are read
++/// through the parts' relationships, and those that can't be kept are reported by name.
++pub fn reads(ext: &El) -> bool {
++    let holds = |uri: &str, child: &str| {
++        ext.attr("uri").is_some_and(|u| u.trim().eq_ignore_ascii_case(uri)) && ext.children.len() == 1 && ext.child(child).is_some()
++    };
++    holds(EXT_SHEET_SLICERS, "slicerList") || holds(EXT_WORKBOOK_CACHES, "slicerCaches")
++}
++
++/// Reads the slicers a sheet lists, with the places its drawing gave them.
++pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, sheet: usize) -> Result<(), IoError> {
++    let mut frames = std::mem::take(&mut cx.slicers.frames);
++    let rels = cx.pkg.rels(part).unwrap_or_default();
++    for rel in rels.iter().filter(|r| r.kind == "slicer" && !r.external) {
++        let Some(x) = cx.optional_xml(&rel.target)? else { continue };
++        for e in x.kids("slicer") {
++            let (Some(name), Some(cache)) = (e.attr("name"), e.attr("cache")) else { continue };
++            if cx.slicers.listed.len() >= MAX_SLICERS {
++                cx.warn(format!("the workbook has more than {MAX_SLICERS} slicers; the rest were dropped"));
++                return Ok(());
++            }
++            let anchor = frames.iter().position(|(n, _)| n == name).map(|i| frames.swap_remove(i).1);
++            cx.slicers.listed.push(Listed {
++                sheet,
++                name: name.to_string(),
++                cache: cache.to_string(),
++                caption: e.attr("caption").map(str::to_string),
++                columns: e.attr_u32("columnCount").unwrap_or(1).clamp(1, 20_000),
++                attrs: kept_attrs(e, &["showCaption", "level", "style", "lockedPosition", "rowHeight"]),
++                anchor,
++            });
++        }
++    }
++    if !frames.is_empty() {
++        cx.warn("a slicer without its slicer part was skipped");
++    }
++    Ok(())
++}
++
++/// Puts the table slicers read from the sheets into the model. Returns the lower-case names of the
++/// workbook's slicer caches, whose `#N/A` names belong to the caches and are not the user's.
++pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<HashSet<String>, IoError> {
++    struct Source {
++        table: u32,
++        column: u32,
++        attrs: Vec<(String, String)>,
++    }
++    let mut names = HashSet::new();
++    let mut sources: HashMap<String, Source> = HashMap::new();
++    for rel in wb_rels.iter().filter(|r| r.kind == "slicerCache" && !r.external) {
++        let Some(x) = cx.optional_xml(&rel.target)? else { continue };
++        let Some(name) = x.attr("name") else { continue };
++        names.insert(name.to_ascii_lowercase());
++        let table = x.child("extLst").and_then(|l| l.kids("ext").find_map(|e| e.child("tableSlicerCache")));
++        if let Some(t) = table
++            && let (Some(table), Some(column)) = (t.attr_u32("tableId"), t.attr_u32("column"))
++        {
++            let attrs = kept_attrs(t, &["sortOrder", "customListSort", "crossFilter"]);
++            sources.entry(name.to_ascii_lowercase()).or_insert(Source { table, column, attrs });
++        }
++    }
++    let read = std::mem::take(&mut cx.slicers);
++    let by_id: HashMap<u32, (usize, usize)> =
++        wb.sheets.iter().enumerate().flat_map(|(si, s)| s.tables.iter().enumerate().map(move |(ti, t)| (t.id, (si, ti)))).collect();
++    let mut dropped = Vec::new();
++    for l in read.listed {
++        let found = sources.get(&l.cache.to_ascii_lowercase()).zip(l.anchor).and_then(|(source, anchor)| {
++            let (id, columns) = read.tables.get(&source.table)?;
++            let (si, ti) = by_id.get(id)?;
++            let t = wb.sheets.get(*si)?.tables.get(*ti)?;
++            let ci = columns.iter().position(|c| *c == Some(source.column))?;
++            let selected = t.filter.iter().find(|(o, _)| *o as usize == ci).and_then(|(_, c)| match c {
++                FilterCriterion::Values { values, .. } => Some(values.clone()),
++                _ => None,
++            });
++            Some((t.name.clone(), t.columns.get(ci)?.name.clone(), selected, source.attrs.clone(), anchor))
++        });
++        let Some((table, column, selected, source_attrs, anchor)) = found else {
++            dropped.push(l.name);
++            continue;
++        };
++        let file = SlicerFile { name: l.name, cache: l.cache, attrs: l.attrs, source_attrs };
++        let slicer = Slicer {
++            id: cx.next_object_id(),
++            caption: l.caption.unwrap_or_else(|| column.clone()),
++            table,
++            column,
++            anchor,
++            selected,
++            columns: l.columns,
++            file: Some(Box::new(file)),
++        };
++        if let Some(sheet) = wb.sheet_mut(l.sheet) {
++            sheet.slicers.push(slicer);
++        }
++    }
++    if let Some(first) = dropped.first() {
++        let more = if dropped.len() > 1 { format!(" and {} more", dropped.len() - 1) } else { String::new() };
++        cx.warn(format!("slicer \"{first}\"{more}: only complete slicers of tables are supported; dropped"));
++    }
++    Ok(names)
++}
++
++// ---------------------------------------------------------------- writing
++
++/// The names a slicer is written with.
++struct Planned {
++    name: String,
++    cache: String,
++}
++
++/// The slicers a save writes and the ids of the tables they filter.
++#[derive(Default)]
++pub struct SlicersOut {
++    /// By sheet and place in its list; `None` where the slicer has nothing left to filter.
++    plan: Vec<Vec<Option<Planned>>>,
++    /// Lower-case names of the tables with slicers, with the table's id once it is written.
++    tables: HashMap<String, u32>,
++    parts: u32,
++}
++
++/// `base`, or `base 1`, `base 2`…, whichever is not `taken` yet.
++fn free(base: &str, separator: &str, taken: &mut HashSet<String>) -> String {
++    let base: String = base.chars().take(MAX_NAME).collect();
++    let mut name = base.clone();
++    let mut k = 1u32;
++    while !taken.insert(name.to_lowercase()) {
++        name = format!("{base}{separator}{k}");
++        k += 1;
++    }
++    name
++}
++
++impl SlicersOut {
++    pub fn new(wb: &Workbook) -> SlicersOut {
++        let mut out = SlicersOut::default();
++        let mut names = HashSet::new();
++        // A cache's name is a workbook name too.
++        let mut caches: HashSet<String> = wb.names.iter().map(|n| n.name.to_lowercase()).collect();
++        caches.extend(wb.sheets.iter().flat_map(|s| &s.tables).map(|t| t.name.to_lowercase()));
++        for sheet in &wb.sheets {
++            let plan = sheet.slicers.iter().map(|sl| {
++                wb.slicer_source(sl)?;
++                out.tables.insert(sl.table.to_lowercase(), 0);
++                let file = sl.file.as_deref();
++                let name = file.map(|f| f.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&sl.column);
++                let cache = match file.map(|f| f.cache.as_str()) {
++                    Some(c) if c.starts_with(|c: char| c.is_alphabetic() || c == '_') && identifier(c) == c => c.to_string(),
++                    _ => format!("Slicer_{}", identifier(&sl.column)),
++                };
++                Some(Planned { name: free(name, " ", &mut names), cache: free(&cache, "", &mut caches) })
++            });
++            let plan = plan.collect();
++            out.plan.push(plan);
++        }
++        out
++    }
++
++    pub fn filters(&self, table: &str) -> bool {
++        self.tables.contains_key(&table.to_lowercase())
++    }
++
++    pub fn table_written(&mut self, table: &str, id: u32) {
++        if let Some(t) = self.tables.get_mut(&table.to_lowercase()) {
++            *t = id;
++        }
++    }
++
++    /// Each slicer of sheet `si` that is written, with its name, for the sheet's drawing.
++    pub fn of_sheet<'a>(&self, wb: &'a Workbook, si: usize) -> Vec<(String, &'a Slicer)> {
++        self.planned(wb, si).map(|(p, sl)| (p.name.clone(), sl)).collect()
++    }
++
++    fn planned<'a, 'b>(&'b self, wb: &'a Workbook, si: usize) -> impl Iterator<Item = (&'b Planned, &'a Slicer)> {
++        let slicers = wb.sheet(si).map(|s| s.slicers.as_slice()).unwrap_or_default();
++        self.plan.get(si).into_iter().flatten().zip(slicers).filter_map(|(p, sl)| Some((p.as_ref()?, sl)))
++    }
++}
++
++/// `s` with everything a defined name can't hold replaced.
++fn identifier(s: &str) -> String {
++    s.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect()
++}
++
++fn attrs(list: &[(String, String)]) -> String {
++    list.iter().filter(|(n, v)| valid(n, v)).fold(String::new(), |mut s, (n, v)| {
++        let _ = write!(s, " {n}=\"{}\"", esc_attr(v));
++        s
++    })
++}
++
++/// Writes the slicer part of a sheet and returns the `extLst` entry that points at it.
++pub fn write_sheet(wb: &Workbook, si: usize, rels: &mut Rels, out: &mut Out) -> String {
++    let mut list = String::new();
++    for (p, sl) in out.slicers.planned(wb, si) {
++        let kept = sl.file.as_deref().map(|f| f.attrs.as_slice()).unwrap_or_default();
++        let _ = write!(list, "<slicer name=\"{}\" cache=\"{}\" caption=\"{}\"", esc_attr(&p.name), esc_attr(&p.cache), esc_attr(&sl.caption));
++        if sl.columns > 1 {
++            let _ = write!(list, " columnCount=\"{}\"", sl.columns.min(20_000));
++        }
++        list.push_str(&attrs(kept));
++        if !kept.iter().any(|(n, v)| n == "rowHeight" && valid(n, v)) {
++            let _ = write!(list, " rowHeight=\"{ROW_HEIGHT}\"");
++        }
++        list.push_str("/>");
++    }
++    if list.is_empty() {
++        return String::new();
++    }
++    out.slicers.parts += 1;
++    let n = out.slicers.parts;
++    let xml = format!("{XML_DECL}<slicers xmlns=\"{NS_X14}\" xmlns:mc=\"{NS_MC}\" mc:Ignorable=\"x\" xmlns:x=\"{NS_MAIN}\">{list}</slicers>");
++    out.part(&format!("xl/slicers/slicer{n}.xml"), Some(CT_SLICER), xml.into_bytes());
++    let rid = rels.add_uri(REL_SLICER, &format!("../slicers/slicer{n}.xml"));
++    format!(
++        "<ext uri=\"{EXT_SHEET_SLICERS}\" xmlns:x15=\"{NS_X15}\"><x14:slicerList xmlns:x14=\"{NS_X14}\"><x14:slicer r:id=\"{rid}\"/></x14:slicerList></ext>"
++    )
++}
++
++/// The workbook's share: the `extLst` entry naming the caches, and the caches' defined names.
++#[derive(Default)]
++pub struct WorkbookSlicers {
++    pub ext: String,
++    pub names: String,
++}
++
++/// Writes the slicer caches, once every table has its id.
++pub fn write_caches(wb: &Workbook, rels: &mut Rels, out: &mut Out) -> WorkbookSlicers {
++    let mut parts = Vec::new();
++    let mut names = String::new();
++    for si in 0..wb.sheets.len() {
++        for (p, sl) in out.slicers.planned(wb, si) {
++            let Some((ts, ti, ci)) = wb.slicer_source(sl) else { continue };
++            let Some(t) = wb.sheet(ts).and_then(|s| s.tables.get(ti)) else { continue };
++            let id = out.slicers.tables.get(&t.name.to_lowercase()).copied().unwrap_or(0);
++            let source = t.columns.get(ci).map(|c| c.name.as_str()).unwrap_or(&sl.column);
++            let kept = sl.file.as_deref().map(|f| f.source_attrs.as_slice()).unwrap_or_default();
++            let cache = esc_attr(&p.cache);
++            parts.push(format!(
++                "{XML_DECL}<slicerCacheDefinition xmlns=\"{NS_X14}\" xmlns:mc=\"{NS_MC}\" mc:Ignorable=\"x\" xmlns:x=\"{NS_MAIN}\" name=\"{cache}\" sourceName=\"{}\"><extLst><x:ext uri=\"{EXT_TABLE_CACHE}\" xmlns:x15=\"{NS_X15}\"><x15:tableSlicerCache tableId=\"{id}\" column=\"{}\"{}/></x:ext></extLst></slicerCacheDefinition>",
++                esc_attr(source),
++                ci + 1,
++                attrs(kept)
++            ));
++            let _ = write!(names, "<definedName name=\"{cache}\">#N/A</definedName>");
++        }
++    }
++    if parts.is_empty() {
++        return WorkbookSlicers::default();
++    }
++    let mut ext = format!("<ext uri=\"{EXT_WORKBOOK_CACHES}\" xmlns:x15=\"{NS_X15}\"><x15:slicerCaches xmlns:x14=\"{NS_X14}\">");
++    for (i, xml) in parts.into_iter().enumerate() {
++        let n = i + 1;
++        out.part(&format!("xl/slicerCaches/slicerCache{n}.xml"), Some(CT_SLICER_CACHE), xml.into_bytes());
++        let rid = rels.add_uri(REL_SLICER_CACHE, &format!("slicerCaches/slicerCache{n}.xml"));
++        let _ = write!(ext, "<x14:slicerCache r:id=\"{rid}\"/>");
++    }
++    ext.push_str("</x15:slicerCaches></ext>");
++    WorkbookSlicers { ext, names }
++}
++
++/// A slicer's frame in the drawing, with a plain box for programs without slicers.
++pub fn frame(name: &str, id: usize, xfrm: &str) -> String {
++    let name = esc_attr(name);
++    format!(
++        "<mc:AlternateContent xmlns:mc=\"{NS_MC}\"><mc:Choice xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\" Requires=\"sle15\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"{name}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2010/slicer\"><sle:slicer xmlns:sle=\"http://schemas.microsoft.com/office/drawing/2010/slicer\" name=\"{name}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>This slicer can't be shown by this application.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>"
++    )
++}
+diff --git a/crates/xlsx/src/tests/passthrough_tests.rs b/crates/xlsx/src/tests/passthrough_tests.rs
+index 7bb09c80..1226f39a 100644
+--- a/crates/xlsx/src/tests/passthrough_tests.rs
++++ b/crates/xlsx/src/tests/passthrough_tests.rs
+@@ -1250,6 +1250,101 @@ fn a_table_slicer_still_filters_its_column_after_a_save() {
+     assert_eq!(slicer_targets(&u), targets, "{:?}", rep.warnings);
+ }
+ 
++impl Unpacked {
++    /// The package with one part's text changed.
++    fn with(&self, name: &str, change: impl Fn(String) -> String) -> Vec<u8> {
++        let text = change(self.text(name));
++        let parts: Vec<(&str, &[u8])> =
++            self.parts.iter().map(|(n, data)| (n.as_str(), if n == name { text.as_bytes() } else { data.as_slice() })).collect();
++        make_zip(&parts)
++    }
++}
++
++#[test]
++fn a_slicer_follows_its_renamed_table_and_column_and_keeps_its_settings() {
++    let package = table_slicer_package();
++    let package = Unpacked::new(&package).with("xl/slicers/slicer1.xml", |x| {
++        x.replace(r#"rowHeight="241300""#, r#"columnCount="3" style="SlicerStyleDark2" lockedPosition="1" rowHeight="300000""#)
++    });
++    let package =
++        Unpacked::new(&package).with("xl/slicerCaches/slicerCache1.xml", |x| x.replace(r#"column="1""#, r#"column="1" sortOrder="descending""#));
++    let (mut wb, _) = read_xlsx(&package).unwrap();
++    let anchor = wb.sheet(0).unwrap().slicers[0].anchor;
++    let sheet = wb.sheet_mut(0).unwrap();
++    sheet.tables[0].name = "Turnover".into();
++    sheet.tables[0].columns[0].name = "Area".into();
++    sheet.tables[0].filter = vec![(0, gridcraft_model::FilterCriterion::Values { values: vec!["East".into()], blanks: false, identities: vec![] })];
++    sheet.slicers[0].table = "Turnover".into();
++    sheet.slicers[0].column = "Area".into();
++    sheet.slicers[0].selected = Some(vec!["East".into()]);
++    let mut second = sheet.slicers[0].clone();
++    second.id = 99;
++    sheet.slicers.push(second);
++
++    let saved = write_xlsx(&wb).unwrap();
++    let u = Unpacked::new(&saved);
++    u.assert_valid();
++    assert_eq!(slicer_targets(&u).first(), Some(&("Turnover".to_string(), "Area".to_string())));
++    let (back, rep) = read_xlsx(&saved).unwrap();
++    assert!(!rep.warnings.iter().any(|w| w.contains("slicer") || w.contains("extension")), "{:?}", rep.warnings);
++    assert!(back.names.is_empty(), "the caches' names are not the user's: {:?}", back.names);
++    let slicers = &back.sheet(0).unwrap().slicers;
++    assert_eq!(slicers.len(), 2);
++    for sl in slicers {
++        assert_eq!((sl.columns, sl.caption.as_str(), &sl.selected), (3, "Region", &Some(vec!["East".to_string()])));
++        assert_eq!(sl.anchor, anchor);
++        assert_eq!(back.slicer_source(sl), Some((0, 0, 0)));
++        let file = sl.file.as_ref().unwrap();
++        for setting in [("style", "SlicerStyleDark2"), ("lockedPosition", "1"), ("rowHeight", "300000")] {
++            assert!(file.attrs.iter().any(|(n, v)| (n.as_str(), v.as_str()) == setting), "{setting:?}");
++        }
++        assert_eq!(file.source_attrs, [("sortOrder".to_string(), "descending".to_string())]);
++    }
++    // Excel repairs a file in which two slicers or caches share a name, or a cache has no name of its own.
++    let (a, b) = (slicers[0].file.as_ref().unwrap(), slicers[1].file.as_ref().unwrap());
++    assert!(a.name != b.name && a.cache != b.cache);
++    let workbook = u.text("xl/workbook.xml");
++    for cache in [&a.cache, &b.cache] {
++        assert!(workbook.contains(&format!(r#"<definedName name="{cache}">#N/A</definedName>"#)), "{workbook}");
++    }
++}
++
++#[test]
++fn a_slicer_without_its_table_or_column_leaves_nothing_behind() {
++    type Break = fn(&mut gridcraft_model::Sheet);
++    let breaks: [Break; 3] = [|s| s.tables.clear(), |s| s.tables[0].columns[0].name = "Other".into(), |s| s.tables[0].header_row = false];
++    for break_it in breaks {
++        let (mut wb, _) = read_xlsx(&table_slicer_package()).unwrap();
++        break_it(wb.sheet_mut(0).unwrap());
++        let u = Unpacked::new(&write_xlsx(&wb).unwrap());
++        u.assert_valid();
++        for (name, data) in &u.parts {
++            let text = String::from_utf8_lossy(data).to_lowercase();
++            assert!(!name.to_lowercase().contains("slicer") && !text.contains("slicer"), "{name}: {text}");
++        }
++    }
++}
++
++#[test]
++fn a_slicer_on_another_sheet_than_its_table_is_kept_and_one_of_a_pivot_table_is_reported() {
++    let (mut wb, _) = read_xlsx(&table_slicer_package()).unwrap();
++    let slicers = std::mem::take(&mut wb.sheet_mut(0).unwrap().slicers);
++    let mut board = gridcraft_model::Sheet::new("Dashboard");
++    board.slicers = slicers;
++    wb.sheets.insert(0, std::sync::Arc::new(board));
++    let saved = write_xlsx(&wb).unwrap();
++    Unpacked::new(&saved).assert_valid();
++    let (back, _) = read_xlsx(&saved).unwrap();
++    let sl = &back.sheet(0).unwrap().slicers[0];
++    assert_eq!(back.slicer_source(sl), Some((1, 0, 0)));
++
++    // A cache with no table source: the slicer goes, and the user is told which.
++    let pivot = Unpacked::new(&saved).with("xl/slicerCaches/slicerCache1.xml", |x| x.replace("tableSlicerCache", "pivotThing"));
++    let (wb, rep) = read_xlsx(&pivot).unwrap();
++    assert!(wb.sheets.iter().all(|s| s.slicers.is_empty()) && wb.names.is_empty());
++    assert!(rep.warnings.iter().any(|w| w.contains("slicer \"Region\"")), "{:?}", rep.warnings);
++}
++
+ #[test]
+ fn header_and_footer_pictures_survive_a_save() {
+     let (wb, rep) = read_xlsx(&header_picture_package()).unwrap();
+diff --git a/crates/xlsx/src/write.rs b/crates/xlsx/src/write.rs
+index 401dae8e..e652c28b 100644
+--- a/crates/xlsx/src/write.rs
++++ b/crates/xlsx/src/write.rs
+@@ -163,6 +163,8 @@ pub struct Out {
+     pub(crate) names: crate::array_formula::NameCache,
+     /// The code of the Python cells written so far, in order: script `i` of the Python part.
+     pub python_scripts: Vec<String>,
++    /// The slicers to write, and the ids of their tables.
++    pub slicers: crate::slicer::SlicersOut,
+ }
+ 
+ impl Out {
+@@ -355,6 +357,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
+         functions,
+         names: Default::default(),
+         python_scripts: vec![],
++        slicers: crate::slicer::SlicersOut::new(wb),
+     };
+     crate::document_properties::prepare_write(wb, &mut out)?;
+     out.kept.reserve_vml_blocks(wb);
+@@ -371,9 +374,19 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
+     let mut wb_rels = Rels::default();
+     let (sheets_xml, kept, mut pivots) = write_sheets(wb, &mut out, active, &mut wb_rels);
+ 
+-    let names = write_defined_names(wb, &kept, &out.chart_names);
+-
+-    let w = write_workbook_xml(WorkbookHeader { wb, active }, &sheets_xml, &names, &kept, &mut pivots, &mut wb_rels, out.needs_calc);
++    let mut names = write_defined_names(wb, &kept, &out.chart_names);
++    let slicers = crate::slicer::write_caches(wb, &mut wb_rels, &mut out);
++    names.push_str(&slicers.names);
++
++    let w = write_workbook_xml(
++        WorkbookHeader { wb, active, slicers: &slicers.ext },
++        &sheets_xml,
++        &names,
++        &kept,
++        &mut pivots,
++        &mut wb_rels,
++        out.needs_calc,
++    );
+ 
+     // Workbook-level parts.
+     let mut extra_fmts = pivots.number_formats(wb);
+@@ -517,6 +530,8 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
+ struct WorkbookHeader<'a> {
+     wb: &'a Workbook,
+     active: usize,
++    /// The `extLst` entry of the slicer caches.
++    slicers: &'a str,
+ }
+ 
+ fn write_workbook_xml(
+@@ -528,7 +543,7 @@ fn write_workbook_xml(
+     wb_rels: &mut Rels,
+     needs_calc: bool,
+ ) -> String {
+-    let WorkbookHeader { wb, active } = header;
++    let WorkbookHeader { wb, active, slicers } = header;
+     let mut w = format!("{XML_DECL}<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_REL}\">");
+     // A workbook read from a file keeps its <fileVersion> as it was: Excel trusts the saved values
+     // only when appName is "xl" (#799). One without names GridCraft (#1699), and Excel recalculates it.
+@@ -560,6 +575,7 @@ fn write_workbook_xml(
+         let _ = write!(w, "<definedNames>{names}</definedNames>");
+     }
+     let mut exts = crate::passthrough::workbook_elements(wb, "ext");
++    exts.push_str(slicers);
+     if let Some(syntax) = wb.calc.indirect_reference_syntax {
+         exts.push_str(&crate::extlist::reference_syntax_extension(syntax));
+     }
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 0b54f43a..a6cdcc64 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -80,7 +80,7 @@ past the parser's limit, and a wrapper inside the text. **Saving writes the real
+ 
+ | Format | Excel | GridCraft read | GridCraft write | Fidelity / notes | Tests |
+ |---|---|---|---|---|---|
+-| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open; formatting of parts of a text — font, size, colour, underline, strikethrough, superscript and subscript — is read from shared and inline strings, shown in the grid, printed on unrotated left-to-right lines and written back; it goes where the cell goes, an edit inside the cell keeps it on the words left alone, and new text is plain, which the command result and the app say; a text with more than 4,096 runs reads as plain text with a warning), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; the Excel 2010 settings of a main-section data bar (its extension linked by `x14:id`: solid fill, bar lengths, border, direction, axis, negative colours and its own bounds) are kept and written back with that rule, though only the fill is drawn; x14 data bars with no main-section rule, icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
++| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open; formatting of parts of a text — font, size, colour, underline, strikethrough, superscript and subscript — is read from shared and inline strings, shown in the grid, printed on unrotated left-to-right lines and written back; it goes where the cell goes, an edit inside the cell keeps it on the words left alone, and new text is plain, which the command result and the app say; a text with more than 4,096 runs reads as plain text with a warning), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; the Excel 2010 settings of a main-section data bar (its extension linked by `x14:id`: solid fill, bar lengths, border, direction, axis, negative colours and its own bounds) are kept and written back with that rule, though only the fill is drawn; x14 data bars with no main-section rule, icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, table slicers (slicer and cache parts, the frame in the drawing and the cache's `#N/A` name are written anew from the model, so they follow renamed tables and columns; the selection is the table's filter; one whose table, column or header row is gone is left out with all its parts, and the save says so), PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** PivotTable slicers and their caches (a warning names one), a slicer style of the file's own, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
+ | `.xlsx` Legacy formula behavior | R/W | yes | yes | Formulas without dynamic-array metadata (`cm`) open with Excel's implicit `@`; implied operators are removed on save without `cm`, while explicit single-value `@` is kept as `_xlfn.SINGLE`; formulas the analyzer cannot finish are saved as read. | `roundtrip.rs`, `fixtures.rs` |
+ | `.xlsx` Strict Open XML | R/W | yes | no (writes transitional) | Excel also saves transitional by default | fixtures |
+ | `.xlsm` Macro-Enabled Workbook | R/W | yes | yes, macros kept, not run | The VBA project is kept byte-for-byte and written back only into `.xlsm`/`.xltm` (#6); macros never run. Saved with the macro-enabled workbook content type | `roundtrip.rs` (`vba_project_roundtrip`, `package_kind_sets_workbook_content_type`), engine `io.rs` (`macros_are_saved_only_into_xlsm`) |
+@@ -148,7 +148,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ | Work | Hours |
+ |---|---|
+ | Real-world XLSX corpus run (craftrules test-corpora standard), and confirm Excel opens our output with no repair prompt (owner runs Excel) | 15–25 |
+-| Preserve the rest of the unmodelled XLSX content (slicers, timelines, data model, `extLst` entries); pass-through landed for the rest (#330) | 6–10 |
++| Preserve the rest of the unmodelled XLSX content (PivotTable slicers, timelines, data model, `extLst` entries); pass-through landed for the rest (#330) | 6–10 |
+ | Streaming XLSX reader for very large files (#175), part-size limits that degrade instead of failing | 10–15 |
+ | Legacy `.xls` (BIFF8): exact theme colours (XFExt), comments, CF, validation, pictures and charts on import; corpus run; then write | 10–15 |
+ | Encrypted workbooks: save with password (#11) | 4–6 |
+@@ -237,6 +237,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ | 2026-10-14 | minor | CSV/text export writes General numbers with the 15 significant digits `&` gives (`0.3`, not `0.30000000000000004`) but never an exponent (integers below 1e16 keep every digit; 1E+15 and up as the shortest round-trip digits; small numbers written out), also through coloured or sectioned General and Text formats (`[Blue]General` still wrote `1.24412E+11`). Duplicate CSV/text rows merged. Intentional difference from Excel, which writes the cell display. The underlying `&` conversion changed too (see [function-parity.md](function-parity.md)) |
+ | 2026-10-16 | minor | XLSX PivotTables: source headers keep their leading and trailing spaces in the pivot source and the cache, as Excel names the field; a field no longer disappears on open, refresh or save, and a command naming `Region` still finds `Region ` when it is the only match (#1447, item 2) |
+ | 2026-10-14 | trivial | Formula parser: text longer than Excel's 8,192 characters, and postfix chains (`1%%%…`, `f(1)(1)…`) past the 256-level nesting limit, are parse errors (the cell keeps its formula text and cached value) instead of trees deep enough to overflow the stack when a hostile file is opened, saved or dropped |
++| 2026-12-18 | minor | XLSX: table slicers are read, and kept on save through renames and edits |
+ | 2026-12-18 | minor | XLSX: formatting of parts of a cell's text (rich text) is read, shown, printed and kept on save (#906) |
+ | 2026-10-24 | minor | XLSX: an unedited embedded chart keeps its original chart part, with its style, colour and user-shape parts, on save (#1668) |
+ | 2026-10-14 | minor | XLSX formulas read with dynamic-array metadata (`cm`) keep it on save, so Excel does not recalculate them with implicit intersection |
+diff --git a/docs/gaps.md b/docs/gaps.md
+index 814cebac..ae4cf5eb 100644
+--- a/docs/gaps.md
++++ b/docs/gaps.md
+@@ -66,7 +66,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
+ - **Estimate:** 25–40 h. [target-app-parity.md](target-app-parity.md#performance), [hardware-parity.md](hardware-parity.md)
+ 
+ ### 3. Some unmodelled XLSX content is dropped on save (FF)
+-- **Missing:** slicers and their caches, timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
++- **Missing:** slicers of PivotTables and their caches (those of tables are kept), timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
+   icon sets, colour scales and the text rules containsText, notContainsText, beginsWith and
+   endsWith), chart details. Pass-through (#330) keeps custom XML, external links, connections,
+   sheet query tables and supported table-linked query parts, printer settings, form and ActiveX controls, OLE objects and sheet
+@@ -79,7 +79,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
+   text yet; a double underline on part of a text shows as a single one in the grid, and rotated and
+   right-to-left text prints in the cell's own font.
+ - **Evidence:** `crates/xlsx/src/passthrough.rs` (what is kept, and why the rest isn't).
+-- **Impact:** open-edit-save still simplifies workbooks with slicers, timelines or Power Pivot.
++- **Impact:** open-edit-save still simplifies workbooks with PivotTable slicers, timelines or Power Pivot.
+ - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
+ 
+ ### 4. Charts lose options on round trip; shallow chart model (F, FF)

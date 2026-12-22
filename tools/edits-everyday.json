@@ -1,0 +1,333 @@
+{
+ "08-publication-plan.xlsx": {
+  "why": "record a submission, add a paper, sort by due date, filter one client",
+  "gc": [
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "K4",
+     "input": "Submitted"
+    }
+   ],
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "J4",
+     "input": "15-Dec-2026"
+    }
+   ],
+   [
+    "Plan",
+    "edit.copy",
+    {
+     "range": "A41:M41"
+    }
+   ],
+   [
+    "Plan",
+    "edit.paste",
+    {
+     "at": "A42"
+    }
+   ],
+   [
+    "Plan",
+    "range.setValues",
+    {
+     "range": "A42",
+     "values": [
+      [
+       "PUB-041",
+       "New congress abstract",
+       "Client B",
+       "Congress",
+       "Abstract",
+       "Writer C"
+      ]
+     ]
+    }
+   ],
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "G42",
+     "input": "7-Dec-2026"
+    }
+   ],
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "J42",
+     "input": ""
+    }
+   ],
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "K42",
+     "input": "Planned"
+    }
+   ],
+   [
+    "Plan",
+    "data.sort",
+    {
+     "range": "A1:M42",
+     "header": true,
+     "keys": [
+      {
+       "column": "I",
+       "order": "asc"
+      }
+     ]
+    }
+   ],
+   [
+    "Plan",
+    "data.filterBy",
+    {
+     "column": "C",
+     "values": [
+      "Client B"
+     ]
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Plan'); $s.Range('K4').Formula='Submitted'; $s.Range('J4').Formula='15-Dec-2026'",
+   "$s=$wb.Worksheets.Item('Plan'); $s.Range('A41:M41').Copy($s.Range('A42')); $c='PUB-041','New congress abstract','Client B','Congress','Abstract','Writer C'; for($i=0;$i -lt 6;$i++){$s.Cells.Item(42,$i+1).Formula=$c[$i]}; $s.Range('G42').Formula='7-Dec-2026'; $s.Range('J42').ClearContents(); $s.Range('K42').Formula='Planned'",
+   "$s=$wb.Worksheets.Item('Plan'); $s.Range('A1:M42').Sort($s.Range('I1'),1,[Type]::Missing,[Type]::Missing,1,[Type]::Missing,1,1)",
+   "$s=$wb.Worksheets.Item('Plan'); $s.AutoFilter.Range.AutoFilter(3,'Client B')"
+  ]
+ },
+ "09-invoice.xlsx": {
+  "why": "bill another client in another state, change lines, add a note, record a payment",
+  "gc": [
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "B3",
+     "input": "Client B"
+    }
+   ],
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "D11",
+     "input": "60"
+    }
+   ],
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "A13",
+     "input": "RW-01"
+    }
+   ],
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "D13",
+     "input": "1"
+    }
+   ],
+   [
+    "Invoice",
+    "review.newNote",
+    {
+     "cell": "F21",
+     "text": "Agreed by email",
+     "author": "Pilot"
+    }
+   ],
+   [
+    "Register",
+    "cell.set",
+    {
+     "cell": "E5",
+     "input": "125000.5"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Invoice'); $s.Range('B3').Formula='Client B'; $s.Range('D11').Formula='60'; $s.Range('A13').Formula='RW-01'; $s.Range('D13').Formula='1'; $s.Range('F21').AddComment('Agreed by email'); $wb.Worksheets.Item('Register').Range('E5').Formula='125000.5'"
+  ]
+ },
+ "10-resource-plan.xlsx": {
+  "why": "change hours and the weekly norm, copy March as the start of April",
+  "gc": [
+   [
+    "Jan",
+    "cell.set",
+    {
+     "cell": "C4",
+     "input": "48"
+    }
+   ],
+   [
+    "Summary",
+    "cell.set",
+    {
+     "cell": "B1",
+     "input": "37.5"
+    }
+   ],
+   [
+    "Mar",
+    "sheet.move",
+    {
+     "sheet": "Mar",
+     "to": 4,
+     "copy": true
+    }
+   ],
+   [
+    null,
+    "sheet.rename",
+    {
+     "name": "Apr"
+    }
+   ],
+   [
+    "Apr",
+    "cell.set",
+    {
+     "cell": "C4",
+     "input": "8"
+    }
+   ],
+   [
+    "Apr",
+    "cell.set",
+    {
+     "cell": "C2",
+     "input": "5-Apr-2027"
+    }
+   ]
+  ],
+  "xl": [
+   "$wb.Worksheets.Item('Jan').Range('C4').Formula='48'; $wb.Worksheets.Item('Summary').Range('B1').Formula='37.5'; $wb.Worksheets.Item('Mar').Copy([Type]::Missing,$wb.Worksheets.Item(4)); $n=$wb.Worksheets.Item(5); $n.Name='Apr'; $n.Range('C4').Formula='8'; $n.Range('C2').Formula='5-Apr-2027'"
+  ]
+ },
+ "11-literature-list.xlsx": {
+  "why": "replace a journal name, add a reference, remove duplicates, sort, filter included papers",
+  "gc": [
+   [
+    "References",
+    "edit.replace",
+    {
+     "what": "Example Cardiology",
+     "with": "Example Heart Journal",
+     "all": true,
+     "within": "sheet"
+    }
+   ],
+   [
+    "References",
+    "table.resize",
+    {
+     "table": "Refs",
+     "range": "A1:L122"
+    }
+   ],
+   [
+    "References",
+    "range.setValues",
+    {
+     "range": "A122",
+     "parse": false,
+     "values": [
+      [
+       121,
+       "00999999",
+       "author121",
+       "New paper \u2013 \u00b5g dosing",
+       "Example Methods",
+       2026,
+       "10.0000/example.0121",
+       "Include"
+      ]
+     ]
+    }
+   ],
+   [
+    "References",
+    "table.removeDuplicates",
+    {
+     "table": "Refs",
+     "columns": [
+      "G"
+     ]
+    }
+   ],
+   [
+    "References",
+    "data.sort",
+    {
+     "range": "A1:L112",
+     "header": true,
+     "keys": [
+      {
+       "column": "F",
+       "order": "desc"
+      },
+      {
+       "column": "A",
+       "order": "asc"
+      }
+     ]
+    }
+   ],
+   [
+    "References",
+    "data.filterBy",
+    {
+     "column": "H",
+     "values": [
+      "Include"
+     ]
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('References'); $s.Cells.Replace('Example Cardiology','Example Heart Journal',2)",
+   "$s=$wb.Worksheets.Item('References'); $lo=$s.ListObjects.Item(1); $lo.Resize($s.Range('A1:L122')); $s.Range('A122').Value2=121; $s.Range('B122').Value2='00999999'; $s.Range('C122').Value2='author121'; $s.Range('D122').Value2='New paper '+[char]0x2013+' '+[char]0xB5+'g dosing'; $s.Range('E122').Value2='Example Methods'; $s.Range('F122').Value2=2026; $s.Range('G122').Value2='10.0000/example.0121'; $s.Range('H122').Value2='Include'",
+   "$lo=$wb.Worksheets.Item('References').ListObjects.Item(1); $lo.Range.RemoveDuplicates(7,1)",
+   "$s=$wb.Worksheets.Item('References'); $s.ListObjects.Item(1).Range.Sort($s.Range('F1'),2,$s.Range('A1'),[Type]::Missing,1,[Type]::Missing,1,1)",
+   "$wb.Worksheets.Item('References').ListObjects.Item(1).Range.AutoFilter(8,'Include')"
+  ]
+ },
+ "12-annual-forecast.xlsx": {
+  "why": "switch to the high scenario and raise base overheads",
+  "gc": [
+   [
+    "Assumptions",
+    "cell.set",
+    {
+     "cell": "B1",
+     "input": "2"
+    }
+   ],
+   [
+    "Assumptions",
+    "cell.set",
+    {
+     "cell": "B6",
+     "input": "900000"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Assumptions'); $s.Range('B1').Formula='2'; $s.Range('B6').Formula='900000'"
+  ]
+ }
+}

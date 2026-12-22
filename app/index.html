@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turacoz Sheets test</title>
+<meta name="claude:search" content="A test version of GridCraft, an open-source spreadsheet editor that runs in the browser. Open an Excel workbook, edit it on a ribbon like Excel's, and save it back as an .xlsx file or export a PDF. An Excel-style spreadsheet app for trying out a replacement for desktop Excel.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#10162b,#e8ecf8);--zone:light-dark(#eef2ff,#141a33);--strip:#1240e0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+claude-header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 14px;background:var(--strip);color:#fff;--claude-color:#fff;--claude-background:transparent;--claude-font-family:Inter,system-ui,sans-serif}
+.name{font:600 17px 'Space Grotesk',system-ui,sans-serif;white-space:nowrap}
+.tag{font-size:13px;padding:2px 9px;border-radius:99px;background:#ffffff2e;white-space:nowrap}
+button{font:inherit;font-weight:600;min-height:40px;padding:0 14px;border-radius:6px;border:0;background:#fff;color:#1240e0;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#status{font-size:13px}
+#note{margin:0;padding:5px 14px;font-size:13px;background:var(--zone)}
+main{position:relative;flex:1}
+#gridcraft_canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#loading{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px;text-align:center;background:var(--bg)}
+#loading b{font:600 22px 'Space Grotesk',system-ui,sans-serif}
+#loading[hidden]{display:none}
+progress{width:min(300px,80vw);accent-color:#1240e0}
+</style></head>
+<body>
+<claude-header>
+  <span class="name">Turacoz Sheets</span><span class="tag">Test version</span>
+  <button id="open" type="button" disabled>Open workbook</button>
+  <input id="pick" type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden>
+  <button id="save" type="button" disabled>Save as Excel file</button>
+  <span id="status" role="status">Loading…</span>
+</claude-header>
+<p id="note">Workbooks you open stay in your browser and are not uploaded. Test with copies, keep the originals, and check a saved file in Excel before you rely on it.</p>
+<main>
+  <canvas id="gridcraft_canvas" data-host="page"></canvas>
+  <div id="loading"><b>Loading the spreadsheet editor</b><progress id="prog" max="1" value="0"></progress><span id="pct">Starting…</span></div>
+</main>
+<script type="module">
+import init, * as bindings from './gridcraft-web-98629847135c6ff.js';
+{
+  const $ = id => document.getElementById(id), canvas = $('gridcraft_canvas');
+  const say = t => { $('status').textContent = t; };
+  const send = (type, detail) => canvas.dispatchEvent(new CustomEvent(type, { detail }));
+  const downloads = window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+  let dirty = false;
+
+  canvas.addEventListener('gridcraft:ready', () => {
+    send('gridcraft:host', { version: '1', export: true });
+    $('loading').hidden = true; $('open').disabled = false; $('save').disabled = false;
+    say('Ready: open a workbook, or type in the empty one');
+  });
+  canvas.addEventListener('gridcraft:dirty', e => { dirty = !!e.detail?.dirty; say(dirty ? 'Unsaved changes' : 'No unsaved changes'); });
+  canvas.addEventListener('gridcraft:failed', e => say('Problem: ' + String(e.detail?.error ?? 'unknown')));
+  canvas.addEventListener('gridcraft:save', async e => {
+    const d = e.detail || {}, data = new Blob([d.bytes]);
+    let name = String(d.name || 'Workbook.xlsx').replace(/[\\/]/g, '_');
+    if (!/\.(xlsx|pdf|csv)$/i.test(name)) name += '.xlsx';
+    const dl = await downloads;
+    if (!dl) { say('Saving needs the app open on claude.ai in a browser'); return; }
+    try {
+      await dl.save({ filename: name, data });
+      if (d.id != null) send('gridcraft:saved', { id: d.id });
+      say('Saved ' + name);
+    } catch (err) {
+      say(err?.code === 'declined' ? 'Save cancelled' : 'Could not save: ' + String(err?.message || err?.code || err));
+    }
+  });
+
+  $('open').addEventListener('click', () => $('pick').click());
+  $('pick').addEventListener('change', async () => {
+    const f = $('pick').files[0]; if (!f) return; $('pick').value = '';
+    say('Opening ' + f.name + '…');
+    send('gridcraft:open', { name: f.name, bytes: await f.arrayBuffer() });
+  });
+  $('save').addEventListener('click', () => window.gridcraft?.execute('file.save', {}).catch(err => say('Could not save: ' + String(err?.message || err))));
+  addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+  const mb = n => (n / 1048576).toFixed(0);
+  async function program() {
+    // The program is stored as a zip asset (one deflated entry) and unpacked here.
+    const r = await fetch('/_blob/08c49944a48b37883beb6970c842aff9');
+    if (!r.ok || !r.body) throw new Error('the editor could not be loaded (' + r.status + ')');
+    const total = +r.headers.get('content-length') || 24885477, rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); got += value.length;
+      $('prog').value = Math.min(got / total, 1); $('pct').textContent = mb(Math.min(got, total)) + ' of ' + mb(total) + ' MB';
+    }
+    $('pct').textContent = 'Starting the editor…';
+    const blob = new Blob(parts), h = new DataView(await blob.slice(0, 30).arrayBuffer());
+    if (h.byteLength < 30 || h.getUint32(0, true) !== 0x04034b50) throw new Error('the editor file is damaged');
+    const size = h.getUint32(18, true), start = 30 + h.getUint16(26, true) + h.getUint16(28, true);
+    const body = blob.slice(start, start + size).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(body, { headers: { 'content-type': 'application/wasm' } });
+  }
+  try {
+    await init({ module_or_path: await program() });
+    window.wasmBindings = bindings;
+  } catch (err) {
+    $('pct').textContent = 'The editor could not start: ' + String(err?.message || err);
+    say('Not started');
+  }
+}
+</script>
+</body></html>

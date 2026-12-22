@@ -1,0 +1,341 @@
+diff --git a/crates/engine/src/cmd/data.rs b/crates/engine/src/cmd/data.rs
+index 5b585c77eb616a0bd668048fc6f2012699e8d33d..d73e39bc55282d85a6e6df78099fd1859dca8de9 100644
+--- a/crates/engine/src/cmd/data.rs
++++ b/crates/engine/src/cmd/data.rs
+@@ -27,7 +27,7 @@ pub use filter::{
+     FilterChoice, filter_by_cell_params, filter_choices, filter_choices_params, filter_choices_selection, filter_selection, filter_values,
+ };
+ pub(crate) use filter::{apply_filter, grow_autofilter, migrate_loaded_autofilters, slicer_identity_token, slicer_tile_text};
+-use filter::{clear_filter, filter_by, reapply, toggle_filter};
++use filter::{clear_filter, filter_by, reapply, refilter_rows, toggle_filter};
+ use grouping::{detail, group, outline_settings, show_levels, subtotal};
+ pub use sort::sort_context;
+ use sort::{quick_sort, sort};
+diff --git a/crates/engine/src/cmd/data/filter.rs b/crates/engine/src/cmd/data/filter.rs
+index 786648b36d1fc9a1a20e5e92e121277927746371..87719713eaeae9716fccdfcfe819d86cb60fc7f1 100644
+--- a/crates/engine/src/cmd/data/filter.rs
++++ b/crates/engine/src/cmd/data/filter.rs
+@@ -756,6 +756,24 @@ fn apply_criteria_range(wb: &mut Workbook, sheet: usize, af_range: RangeRef, cri
+     }
+ }
+ 
++/// Hides and shows the rows of `rows` again by every filter that has criteria on the sheet, after a
++/// command moved rows under a filter. Rows no filter covers any more are shown.
++pub(super) fn refilter_rows(wb: &mut Workbook, sheet: usize, rows: std::ops::RangeInclusive<u32>) {
++    let Some(sh) = wb.sheet(sheet) else { return };
++    let filters = collect_sheet_filters(sh);
++    let prepared: Vec<PreparedFilter> = filters.iter().map(|(range, criteria)| PreparedFilter::new(sh, *range, criteria)).collect();
++    let excluded = |row: u32| prepared.iter().any(|f| !f.row_passes(wb, sh, row, false));
++    let hidden: Vec<(u32, bool)> = rows.map(|row| (row, excluded(row))).collect();
++    let Some(sh) = wb.sheet_mut(sheet) else { return };
++    for (row, hide) in hidden {
++        if hide {
++            sh.rows.entry(row).or_default().hidden = true;
++        } else if let Some(info) = sh.rows.get_mut(&row) {
++            info.hidden = false;
++        }
++    }
++}
++
+ /// Clears all active AutoFilter criteria on the active worksheet.
+ pub(super) fn clear_filter(s: &mut Session, _: &Json) -> Result<Json> {
+     let sheet = s.doc()?.wb.active_sheet();
+diff --git a/crates/engine/src/cmd/data/tools.rs b/crates/engine/src/cmd/data/tools.rs
+index 2d0ffc3f9f84b142869ce5d128009017622145b0..c71f37f7e0ccbaa1785f24bb7addb0c136958e67 100644
+--- a/crates/engine/src/cmd/data/tools.rs
++++ b/crates/engine/src/cmd/data/tools.rs
+@@ -1,20 +1,70 @@
+ use super::{
+-    Cell, CellRef, EngineError, Json, RangeRef, Result, Session, bad, bool_param, cell_param_on, col_param, data_target, edit, guess_header, json,
+-    ok, str_param, target_range, target_sheet,
++    Arc, Cell, CellRef, EngineError, Formula, Json, RangeRef, Result, Session, bad, bool_param, cell_param_on, col_param, data_target, edit,
++    guess_header, json, ok, refilter_rows, str_param, target_range, target_sheet,
+ };
++use crate::cmd::Ctx;
++use crate::cmd::sheet::{rewrite, shift_cell_features};
++use gridcraft_core::MAX_ROWS;
++use gridcraft_formula::adjust::{Axis, Edit, shift_relative};
++use gridcraft_model::Anchor;
+ 
+ // ---------------------------------------------------------------- tools
+ 
+ /// Most cells (rows times compared columns) one Remove Duplicates call reads.
+ const MAX_COMPARED_CELLS: u64 = 50_000_000;
+ 
++/// Takes the empty rows `freed` at the end of the data of the table `id` out of the table, as
++/// deleting table rows does: its totals row moves up, and the rules, filters and references that
++/// covered those rows get shorter. What is below the table stays where it is, so the cells there
++/// move back down by the same number of rows.
++fn shorten_table(cx: &mut Ctx, sheet: usize, id: u32, freed: RangeRef) -> Result<()> {
++    let sh = cx.sheet_mut(sheet)?;
++    let Some(old) = sh.tables.iter().find(|t| t.id == id).map(|t| t.range) else { return Ok(()) };
++    let (c0, c1, n) = (old.start.col, old.end.col, freed.height());
++    // Rows below the table, and so the objects on them, end up where they were.
++    let anchors: Vec<Anchor> = sh.object_anchors().copied().collect();
++    sh.take_cells(freed);
++    sh.cells.shift_rows_in_cols(c0, c1, freed.end.row.saturating_add(1), -i64::from(n));
++    let delete = Edit::DeleteCells { axis: Axis::Rows, range: freed };
++    shift_cell_features(sh, &delete);
++    let below = old.end.row.saturating_add(1).saturating_sub(n);
++    sh.cells.shift_rows_in_cols(c0, c1, below, i64::from(n));
++    let insert = Edit::InsertCells {
++        axis: Axis::Rows,
++        range: RangeRef::new(CellRef::new(below, c0), CellRef::new(below.saturating_add(n.saturating_sub(1)).min(MAX_ROWS - 1), c1)),
++    };
++    shift_cell_features(sh, &insert);
++    for (anchor, was) in sh.object_anchors_mut().zip(anchors) {
++        *anchor = was;
++    }
++    let name = sh.name.clone();
++    rewrite(cx, &name, &delete)?;
++    rewrite(cx, &name, &insert)?;
++    for c in RangeRef::new(freed.start, old.end).iter() {
++        cx.changed.push((sheet, c));
++    }
++    cx.structural = true;
++    Ok(())
++}
++
+ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
+     let (sheet, r) = data_target(s, p, "data.removeDuplicates")?;
+     let d = s.doc()?;
+     let sh = d.wb.sheet(sheet).ok_or(EngineError::NoDocument)?;
+     // Rows and columns past the data are blank: only the part with data is compared (whole
+     // columns compared a million blank rows and reported them as removed duplicates).
+-    let r = sh.used_range().and_then(|u| r.intersection(&u)).unwrap_or(RangeRef::cell(r.start));
++    let used = sh.used_range().and_then(|u| r.intersection(&u)).unwrap_or(RangeRef::cell(r.start));
++    // In a table, whose blank rows are rows too, the totals row isn't data and the table gets
++    // shorter by the rows removed.
++    let table = [r, used].into_iter().find_map(|r| {
++        let t = sh
++            .tables
++            .iter()
++            .find(|t| (t.range.start.col, t.range.end.col) == (r.start.col, r.end.col) && t.range.contains(r.start) && t.range.contains(r.end))?;
++        let data = t.data_range()?;
++        Some((t.id, RangeRef::new(r.start, CellRef::new(r.end.row.min(data.end.row), r.end.col))))
++    });
++    let r = table.map_or(used, |(_, r)| r);
+     let header = bool_param(p, "header").unwrap_or_else(|| guess_header(&d.wb, sh, r));
+     let cols: Vec<u32> = p
+         .get("columns")
+@@ -35,6 +85,7 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
+     let mut removed = 0;
+     edit(s, |cx| {
+         let Some(sh) = cx.wb.sheet(sheet) else { return Ok(()) };
++        let filtered = sh.filter_row_spans().iter().any(|&(first, last)| first <= r.end.row && last >= start);
+         let mut seen = std::collections::HashSet::new();
+         let mut keep: Vec<u32> = Vec::new();
+         // Cells are compared by the text they show, as in Excel: the same date in two formats
+@@ -74,8 +125,24 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
+                     .filter_map(move |col| sh.hyperlinks.get(&CellRef::new(*row, col)).map(|h| (CellRef::new(start + i as u32, col), h.clone())))
+             })
+             .collect();
+-        let rows: Vec<Vec<Option<Cell>>> =
+-            keep.iter().map(|row| (r.start.col..=r.end.col).map(|c| sh.cell(CellRef::new(*row, c)).cloned()).collect()).collect();
++        // A formula that moves up goes on reading its own row, as it does when rows are sorted.
++        let moved = |at: CellRef, to: u32| {
++            let mut cell = sh.cell(at).cloned()?;
++            if to != at.row
++                && let Some(f) = &cell.formula
++                && let Some(e) = f.expr()
++            {
++                let array = f.array.filter(|a| a.is_single()).map(|_| RangeRef::cell(CellRef::new(to, at.col)));
++                let e = shift_relative(e, i64::from(to) - i64::from(at.row), 0);
++                cell.formula = Some(Arc::new(Formula { array, dynamic: f.dynamic, ..Formula::from_expr(e) }));
++            }
++            Some(cell)
++        };
++        let rows: Vec<Vec<Option<Cell>>> = keep
++            .iter()
++            .enumerate()
++            .map(|(i, row)| (r.start.col..=r.end.col).map(|c| moved(CellRef::new(*row, c), start + i as u32)).collect())
++            .collect();
+         let shm = cx.sheet_mut(sheet)?;
+         for row in start..=r.end.row {
+             for c in r.start.col..=r.end.col {
+@@ -106,9 +173,19 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
+         for c in RangeRef::new(CellRef::new(start, r.start.col), r.end).iter() {
+             cx.changed.push((sheet, c));
+         }
++        if let Some((id, _)) = table
++            && removed > 0
++        {
++            let freed = RangeRef::new(CellRef::new((r.end.row + 1).saturating_sub(removed as u32), r.start.col), r.end);
++            shorten_table(cx, sheet, id, freed)?;
++            // The rows left take the places of others, so the table's filter hides other rows now.
++            if filtered {
++                refilter_rows(&mut cx.wb, sheet, start..=r.end.row);
++            }
++        }
+         Ok(())
+     })?;
+-    let remaining = (r.end.row + 1 - start) as usize - removed;
++    let remaining = (r.end.row + 1).saturating_sub(start) as usize - removed;
+     Ok(json!({"removed": removed, "remaining": remaining}))
+ }
+ 
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index 76385be7d964962ec20c2e1fe9a41d9e76ccbfbf..a8e7d3d91fcf7694c812c96c168def7dad76d130 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -258,7 +258,7 @@ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert:
+ }
+ 
+ /// Rewrites every reference the workbook holds for a structural edit on `target`.
+-pub(super) fn rewrite(cx: &mut Ctx, target: &str, e: &Edit) -> Result<()> {
++pub(crate) fn rewrite(cx: &mut Ctx, target: &str, e: &Edit) -> Result<()> {
+     rewrite_many(cx, target, std::slice::from_ref(e))
+ }
+ 
+@@ -1096,7 +1096,7 @@ fn pre_image(e: &Edit, c: CellRef) -> CellRef {
+ 
+ /// Shifts what Insert/Delete Cells moves along with the cells: merged areas, conditional
+ /// format, validation, table, filter and print-area ranges, notes, links and sparklines.
+-pub(super) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
++pub(crate) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
+     let map_cell = |c: CellRef| map_range(RangeRef::cell(c), e).map(|r| r.start);
+     sh.merges = sh.merges.iter().filter_map(|m| map_range(*m, e)).filter(|m| !m.is_single()).collect();
+     for cf in sh.cond_formats.iter_mut() {
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index df657ee10f7ceef41a90c8679cc4a61d158bc056..421421bea71f3984db9fe16a2d1d95104a8ae906 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -32,6 +32,7 @@ mod pivot_unknown_func;
+ mod pivotchart_link;
+ mod range_fill_formats;
+ mod recently_used;
++mod remove_duplicates_table;
+ mod row_autofit;
+ mod saved_formula_values;
+ mod sheet_copy_spill;
+diff --git a/crates/engine/tests/it/remove_duplicates_table.rs b/crates/engine/tests/it/remove_duplicates_table.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e1d87b7d5a77dcafacca27667e44617f1e27bda2
+--- /dev/null
++++ b/crates/engine/tests/it/remove_duplicates_table.rs
+@@ -0,0 +1,74 @@
++use gridcraft_core::{CellRef, RangeRef, Value};
++use gridcraft_engine::Session;
++use gridcraft_engine::model::Sheet;
++use serde_json::json;
++
++fn sheet(s: &Session) -> &Sheet {
++    s.doc().unwrap().wb.active().unwrap()
++}
++
++fn at(a: &str) -> CellRef {
++    CellRef::parse(a).unwrap()
++}
++
++fn text(s: &Session, a: &str) -> String {
++    sheet(s).value(at(a)).display()
++}
++
++fn formula(s: &mut Session, a: &str) -> String {
++    s.execute("cell.get", json!({"cell": a})).unwrap()["input"].as_str().unwrap_or_default().to_string()
++}
++
++/// A1:C6 holds a table with a calculated column and a totals row at 7, with cells below it.
++fn table() -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    let rows = json!([["Key", "Qty", "Double"], ["a", 1, "=B2*2"], ["b", 2, "=B3*2"], ["a", 3, "=B4*2"], ["c", 4, "=B5*2"], ["b", 5, "=B6*2"]]);
++    s.execute("range.setValues", json!({"range": "A1", "values": rows})).unwrap();
++    s.execute("insert.table", json!({"range": "A1:C6", "header": true, "name": "T"})).unwrap();
++    s.execute("table.totalRow", json!({"table": "T", "on": true})).unwrap();
++    s.execute("cell.set", json!({"cell": "B7", "input": "=SUM(B2:B6)"})).unwrap();
++    s.execute("range.setValues", json!({"range": "A10", "values": [["below"], [42]]})).unwrap();
++    s.execute("range.setValues", json!({"range": "F1", "values": [["=B7"], ["=A11"], ["=SUM(T[Qty])"], ["=SUM(B2:B6)"]]})).unwrap();
++    s
++}
++
++#[test]
++fn the_totals_row_moves_up_and_what_follows_the_table_stays() {
++    let mut s = table();
++    s.execute("data.validation", json!({"range": "A2:A6", "type": "list", "formula1": "a,b,c"})).unwrap();
++    let before = s.doc().unwrap().wb.clone();
++    s.execute("selection.set", json!({"range": "A2"})).unwrap();
++    let out = s.execute("table.removeDuplicates", json!({"columns": ["A"]})).unwrap();
++    assert_eq!((out["removed"].as_u64(), out["remaining"].as_u64()), (Some(2), Some(3)));
++    assert_eq!(sheet(&s).tables[0].range, RangeRef::parse("A1:C5").unwrap());
++    assert_eq!(["A2", "A3", "A4"].map(|a| text(&s, a)), ["a", "b", "c"]);
++    // Each formula still reads its own row, and the totals are those of the rows left.
++    assert_eq!(["C2", "C3", "C4"].map(|a| text(&s, a)), ["2", "4", "8"]);
++    assert_eq!(text(&s, "B5"), "7");
++    for (a, want) in [("F1", "7"), ("F2", "42"), ("F3", "7"), ("F4", "7")] {
++        assert_eq!(text(&s, a), want, "{a} {}", formula(&mut s, a));
++    }
++    assert_eq!(sheet(&s).value(at("A10")), Value::text("below"));
++    for a in ["A6", "B6", "C6", "A7", "B7", "C7"] {
++        assert!(sheet(&s).cell(at(a)).is_none(), "{a}");
++    }
++    assert_eq!(sheet(&s).validations[0].ranges, [RangeRef::parse("A2:A4").unwrap()]);
++    s.execute("edit.undo", json!({})).unwrap();
++    assert_eq!(sheet(&s).cells, before.active().unwrap().cells);
++    assert_eq!(sheet(&s).tables, before.active().unwrap().tables);
++    assert_eq!(sheet(&s).validations, before.active().unwrap().validations);
++}
++
++#[test]
++fn a_filtered_table_hides_the_rows_its_filter_leaves_out_afterwards() {
++    let mut s = table();
++    s.execute("selection.set", json!({"range": "A2"})).unwrap();
++    s.execute("data.filter", json!({})).unwrap();
++    s.execute("data.filterBy", json!({"column": "A", "values": ["a", "c"]})).unwrap();
++    let hidden = |s: &Session| (2..=12).filter(|r| sheet(s).is_row_hidden(r - 1)).collect::<Vec<u32>>();
++    assert_eq!(hidden(&s), [3, 6]);
++    s.execute("table.removeDuplicates", json!({"columns": ["A"]})).unwrap();
++    assert_eq!(["A2", "A3", "A4"].map(|a| text(&s, a)), ["a", "b", "c"]);
++    assert_eq!(hidden(&s), [3]);
++}
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index dc5c4626137dd5cb1a71cf1c52588f4ed307d35e..7eff5ab8d7ba6033cbdff2670e0111165f609048 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -1326,6 +1326,18 @@ mod tests {
+         assert_eq!(dialog.values.get("range"), Some(&json!("B2:C4")));
+     }
+ 
++    #[test]
++    fn remove_duplicates_inside_a_table_prefills_the_whole_table() {
++        let mut session = gridcraft_engine::Session::default();
++        session.new_workbook();
++        session.execute("range.setValues", json!({"range": "B2:C4", "values": [["Key", "Qty"], ["a", 1], ["b", 2]]})).unwrap();
++        session.execute("insert.table", json!({"range": "B2:C4", "header": true})).unwrap();
++        session.execute("selection.set", json!({"range": "B3:B4"})).unwrap();
++        let mut app = SheetApp::new(session, Default::default());
++        let dialog = Dialog::open(&mut app, "removeDuplicates", json!({})).unwrap();
++        assert_eq!(dialog.values.get("range"), Some(&json!("B2:C4")));
++    }
++
+     #[test]
+     fn create_names_dialog_prefills_the_label_edge_and_commits_one_undoable_batch() {
+         let mut session = gridcraft_engine::Session::default();
+diff --git a/crates/ui-egui/src/dialogs/data.rs b/crates/ui-egui/src/dialogs/data.rs
+index 5caa6e15b0589dd49a4f3f68a3d83148caa7cc68..6a9c63c74a01e9bc014fe4f44bcf850b53935e7f 100644
+--- a/crates/ui-egui/src/dialogs/data.rs
++++ b/crates/ui-egui/src/dialogs/data.rs
+@@ -75,16 +75,18 @@ pub(super) fn validation_defaults(app: &SheetApp) -> Json {
+     v
+ }
+ 
+-/// The range Remove Duplicates starts with. A block selection is used as given; with only the
+-/// cursor placed, the table's data rows or the current region, as the command picks when it gets
+-/// no range (a single-cell range would remove nothing).
++/// The range Remove Duplicates starts with. A block selection is used as given; inside a table, the
++/// whole table, whose rows stay whole; with only the cursor placed, the current region, as the
++/// command picks when it gets no range (a single-cell range would remove nothing).
+ pub(super) fn remove_duplicates_range(app: &SheetApp, sel: &str) -> String {
+     let Some(d) = app.session.active() else { return sel.to_string() };
+     let Some(sh) = d.wb.active() else { return sel.to_string() };
+-    if !d.selection.current().is_single() {
++    let selected = d.selection.current();
++    let table = sh.table_at(d.selection.active).filter(|t| t.range.contains_range(&selected));
++    if !selected.is_single() && table.is_none() {
+         return sel.to_string();
+     }
+-    let range = match sh.table_at(d.selection.active) {
++    let range = match table {
+         Some(t) => t.data_range().map(|dr| gridcraft_engine::core::RangeRef::new(t.range.start, dr.end)).unwrap_or(t.range),
+         None => gridcraft_engine::selection::current_region(sh, d.selection.active),
+     };

@@ -1,0 +1,345 @@
+{
+ "22-research-budget.xlsx": {
+  "cells": [
+   [
+    "Clinical Research Budget Temp",
+    "J7",
+    "12500"
+   ],
+   [
+    "Clinical Research Budget Temp",
+    "K9",
+    "14.5"
+   ]
+  ]
+ },
+ "23-staff-timesheet.xlsx": {
+  "cells": [
+   [
+    "Staff Timesheet",
+    "C15",
+    "8"
+   ],
+   [
+    "Staff Timesheet",
+    "D15",
+    "2"
+   ],
+   [
+    "Staff Timesheet",
+    "F15",
+    "6"
+   ],
+   [
+    "Staff Timesheet",
+    "C16",
+    "7.5"
+   ],
+   [
+    "Staff Timesheet",
+    "F16",
+    "7"
+   ]
+  ]
+ },
+ "24-risk-log.xlsx": {
+  "cells": [
+   [
+    "Risks",
+    "C3",
+    "High"
+   ],
+   [
+    "Risks",
+    "D3",
+    "High"
+   ],
+   [
+    "Risks",
+    "B4",
+    "Late data from site 4"
+   ],
+   [
+    "Risks",
+    "C4",
+    "Medium"
+   ],
+   [
+    "Risks",
+    "D4",
+    "High"
+   ],
+   [
+    "Risks",
+    "M4",
+    "46300"
+   ],
+   [
+    "Issues",
+    "B4",
+    "Missing consent form"
+   ],
+   [
+    "Issues",
+    "F4",
+    "46310"
+   ]
+  ]
+ },
+ "25-site-risk.xlsx": {
+  "cells": [
+   [
+    "Planning Toolkit (S)",
+    "C2",
+    "Clinical Operations"
+   ],
+   [
+    "Planning Toolkit (S)",
+    "D15",
+    "3"
+   ],
+   [
+    "Planning Toolkit (S)",
+    "D20",
+    "4"
+   ],
+   [
+    "Planning Toolkit (S)",
+    "J15",
+    "Confirm ethics approval"
+   ]
+  ]
+ },
+ "26-adverse-events.xlsx": {
+  "cells": [
+   [
+    "Sheet 1 - AE CRF",
+    "C3",
+    "5"
+   ],
+   [
+    "Sheet 1 - AE CRF",
+    "D3",
+    "Headache"
+   ],
+   [
+    "Sheet 1 - AE CRF",
+    "E3",
+    "46200"
+   ],
+   [
+    "Sheet 1 - AE CRF",
+    "F3",
+    "2"
+   ]
+  ]
+ },
+ "27-consent-log.xlsx": {
+  "cells": [
+   [
+    "Sheet1",
+    "B7",
+    "Participant signed 12/05/2026"
+   ],
+   [
+    "Sheet1",
+    "O5",
+    "113"
+   ]
+  ]
+ },
+ "28-visit-schedule.xlsx": {
+  "cells": [
+   [
+    "Sheet1",
+    "B7",
+    "46030"
+   ],
+   [
+    "Sheet1",
+    "B8",
+    "46044"
+   ],
+   [
+    "Sheet1",
+    "C6",
+    "26"
+   ]
+  ]
+ },
+ "29-review-workbook.xlsx": {
+  "cells": [
+   [
+    "One study per row (arm)",
+    "L2",
+    "80"
+   ],
+   [
+    "One study per row (arm)",
+    "B3",
+    "Wan 2010"
+   ]
+  ]
+ },
+ "30-included-studies.xlsx": {
+  "cells": [
+   [
+    "Additional File 7",
+    "B2",
+    "2015"
+   ],
+   [
+    "Additional File 7",
+    "L2",
+    "Amber"
+   ]
+  ]
+ },
+ "31-dosing-evidence.xlsx": {
+  "cells": [
+   [
+    "Study Characteristics",
+    "I2",
+    "210"
+   ],
+   [
+    "PRISMA Counts",
+    "B3",
+    "560"
+   ]
+  ]
+ },
+ "32-risk-of-bias.xlsx": {
+  "cells": [
+   [
+    "SUMMARY",
+    "E7",
+    "2013"
+   ],
+   [
+    "SUMMARY",
+    "D8",
+    "De Feo M"
+   ],
+   [
+    "CHARMS",
+    "I20",
+    "2"
+   ],
+   [
+    "PROBAST",
+    "B15",
+    "Yes"
+   ]
+  ]
+ },
+ "33-sales-data.xlsx": {
+  "cells": [
+   [
+    "Sheet1",
+    "E2",
+    "2000"
+   ],
+   [
+    "Sheet1",
+    "B3",
+    "India"
+   ],
+   [
+    "Sheet1",
+    "L2",
+    "19000.5"
+   ]
+  ]
+ },
+ "34-opportunity-tracker.xlsx": {
+  "cells": [
+   [
+    "Info",
+    "B25",
+    "Reviewed for the pilot"
+   ]
+  ]
+ },
+ "35-cash-flow.xlsx": {
+  "cells": [
+   [
+    "12-Month Cash Flow Forecast",
+    "C6",
+    "100000"
+   ],
+   [
+    "12-Month Cash Flow Forecast",
+    "C9",
+    "50000"
+   ],
+   [
+    "12-Month Cash Flow Forecast",
+    "D9",
+    "45000"
+   ],
+   [
+    "12-Month Cash Flow Forecast",
+    "E9",
+    "52000"
+   ]
+  ]
+ },
+ "36-staff-planning.xlsx": {
+  "cells": [
+   [
+    "Staff Resource Plan",
+    "C4",
+    "12"
+   ],
+   [
+    "Staff Resource Plan",
+    "J4",
+    "5"
+   ],
+   [
+    "Staff Resource Plan",
+    "C6",
+    "4"
+   ]
+  ]
+ },
+ "37-project-resources.xlsx": {
+  "cells": [
+   [
+    "Project Resource Planning",
+    "F5",
+    "46388"
+   ],
+   [
+    "Project Resource Planning",
+    "D17",
+    "6"
+   ],
+   [
+    "Project Resource Planning",
+    "E18",
+    "35"
+   ]
+  ]
+ },
+ "38-trial-timeline.xlsx": {
+  "cells": [
+   [
+    "Clinical Trial Timeline Graph",
+    "B5",
+    "45000"
+   ],
+   [
+    "Clinical Trial Timeline Graph",
+    "C5",
+    "Choose the question"
+   ],
+   [
+    "Clinical Trial Timeline Graph",
+    "D6",
+    "3"
+   ]
+  ]
+ }
+}

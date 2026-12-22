@@ -1,0 +1,99 @@
+diff --git a/crates/engine/src/cmd/print/layout.rs b/crates/engine/src/cmd/print/layout.rs
+index 6928c5b..dccec49 100644
+--- a/crates/engine/src/cmd/print/layout.rs
++++ b/crates/engine/src/cmd/print/layout.rs
+@@ -119,7 +119,11 @@ pub fn print_range(sh: &Sheet) -> Option<RangeRef> {
+     if let Some(a) = sh.print.print_area {
+         return Some(trim_full(sh, a));
+     }
+-    let mut r = sh.used_range();
++    with_printed_objects(sh, sh.used_range())
++}
++
++/// `r` grown to cover the drawing objects that print.
++fn with_printed_objects(sh: &Sheet, mut r: Option<RangeRef>) -> Option<RangeRef> {
+     if sh.print.draft {
+         return r;
+     }
+@@ -144,6 +148,27 @@ pub fn print_range(sh: &Sheet) -> Option<RangeRef> {
+     r
+ }
+ 
++/// The used range without hidden rows and columns at its end, nor the empty ones before those.
++fn shown_used_range(sh: &Sheet) -> Option<RangeRef> {
++    let used = sh.used_range()?;
++    let shown_col = |col: u32| sh.col_width(col) > 0.0;
++    let shown_row = |row: u32| sh.row_height(row) > 0.0;
++    if shown_col(used.end.col) && shown_row(used.end.row) {
++        return Some(used);
++    }
++    let (mut row, mut col) = (None, None);
++    for (c, _) in sh.cells.iter_range(used) {
++        row = row.max(Some(c.row).filter(|r| row < Some(*r) && shown_row(*r)));
++        col = col.max(Some(c.col).filter(|n| col < Some(*n) && shown_col(*n)));
++    }
++    for spill in sh.spill_ranges.values() {
++        row = row.max((spill.start.row..=spill.end.row).rev().find(|r| shown_row(*r)));
++        col = col.max((spill.start.col..=spill.end.col).rev().find(|n| shown_col(*n)));
++    }
++    // With every used line hidden there is nothing better to go by.
++    Some(RangeRef::new(used.start, CellRef::new(row.unwrap_or(used.end.row), col.unwrap_or(used.end.col))))
++}
++
+ /// Widens the used range to the right so that plain text overflowing past its last column is not clipped (#2333).
+ /// A print area set by the user is kept as it is.
+ fn grow_for_overflow(wb: &Workbook, si: usize, sh: &Sheet, r: RangeRef) -> RangeRef {
+@@ -282,6 +307,13 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
+         CellRef::new(area.start.row.min(MAX_ROWS - 1), area.start.col.min(MAX_COLS - 1)),
+         CellRef::new(area.end.row.min(MAX_ROWS - 1), area.end.col.min(MAX_COLS - 1)),
+     );
++    // Where the sheet's own range stops showing anything: hidden rows and columns at its end, and
++    // the empty ones before them, share the last page but add no pages.
++    let shown_end = if range_override.is_none() && sh.print.print_area.is_none() {
++        with_printed_objects(sh, shown_used_range(sh)).map_or(area.end, |r| grow_for_overflow(wb, si, sh, r).end)
++    } else {
++        area.end
++    };
+     let title_rows = title_span(st.title_rows, MAX_ROWS);
+     let title_cols = title_span(st.title_cols, MAX_COLS);
+     let digits = format!("{}", area.end.row + 1).len() as f32;
+@@ -311,15 +343,24 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
+     let paginate = |lay: &mut SheetLayout, manual: bool| {
+         lay.manual_breaks = manual;
+         (lay.row_bands, lay.col_bands) = split_bands(sh, lay, MAX_PAGES);
++        for (bands, end, shown) in
++            [(&mut lay.row_bands, &mut lay.area.end.row, shown_end.row), (&mut lay.col_bands, &mut lay.area.end.col, shown_end.col)]
++        {
++            let last = bands.partition_point(|band| band.0 <= shown).max(1);
++            if last < bands.len() {
++                bands.truncate(last);
++                *end = bands.last().map_or(*end, |band| band.1);
++            }
++        }
+         lay.pages = page_sequence(lay.row_bands.len(), lay.col_bands.len(), lay.settings.page_order, MAX_PAGES);
+     };
+     match fit {
+         Some((fw, fh)) => {
+-            let total_w: f32 = (area.start.col..=area.end.col).map(|c| sh.col_width(c)).sum::<f32>() + heading_w;
++            let total_w: f32 = (area.start.col..=area.end.col.min(shown_end.col)).map(|c| sh.col_width(c)).sum::<f32>() + heading_w;
+             let total_h: f32 = if area.height() > 200_000 {
+                 f32::INFINITY
+             } else {
+-                (area.start.row..=area.end.row).map(|r| sh.row_height(r)).sum::<f32>() + heading_h
++                (area.start.row..=area.end.row.min(shown_end.row)).map(|r| sh.row_height(r)).sum::<f32>() + heading_h
+             };
+             let (aw, ah) = lay.avail();
+             let sw = if fw > 0 { aw * fw as f32 / (total_w * PX_TO_PT).max(1.0) } else { f32::INFINITY };
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 642e2f3..c5fe675 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -160,7 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
+-| 2026-12-18 | minor | PDF export: the rupee and lira signs and Devanagari text are drawn from glyphs in the file; other characters that may not show are named in a warning; numbers print in full in columns sized for their own font |
++| 2026-12-18 | minor | PDF export: the rupee and lira signs and Devanagari text are drawn from glyphs in the file; other characters that may not show are named in a warning; numbers print in full in columns sized for their own font; a hidden last column or row adds no pages |
+ | 2026-12-08 | minor | XLSX custom document properties survive native save and reopen when they form one valid leaf part. XLSX-only or incomplete property graphs prevent native save when their loss can be detected. |
+ | 2026-12-08 | minor | Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog (Statement, Envelope #10 and Envelope DL were missing from the Size menu); a Paper sizes paragraph states their XLSX paper IDs (6, 20 and 27), that A0, A1 and B6 (ISO) are written as explicit page dimensions and recognized on reopening, that older files saved without those dimensions can reopen as Letter, and that unknown paper IDs with no custom dimensions fall back to Letter |
+ | 2026-12-01 | minor | XLSX hostile input: a shared string keeps one phonetic properties element and leaves out unknown elements directly inside it with a warning (run formatting and elements nested deeper are not kept and not warned about, as on main), and one that crosses the million-element cap loses, whole, the parts that went past it and keeps the rest (one that lost text also drops its phonetic runs, whose offsets point into the text as it was, and its phonetic properties), and is said to be cut when a part it lost is one GridCraft reads, or counts as missing, as on main, when it lost text and kept none (main called the table damaged and kept only the strings before it); a Python script keeps one `code`, and a script whose code was dropped at the cap, with no code after it or an empty one, counts as missing code (its cells keep their values, as on main); in a worksheet, cells and row properties are placed as before, a later cell or row read again where the earlier one was (as on main, a cell repeating a picture cell's address replaces its value but the picture stays and is what is saved, and an empty cell repeating a value in a Python cell's spill leaves that value), and a warning now counts cells that repeated an address and rows whose properties were read again over ones already read (the later ones kept), and names cells out of column order or in another row's element (not counted as a repeat: a cell repeating an address the reader stored nothing for, such as a blank cell without a style or a value inside another formula's array, when it is not the furthest cell read so far and an element for another row sits between the two copies, or one of them sits in another row's element; it replaces nothing, and is named as out of place when it sits in another row's element or out of column order); text past 32,767 UTF-16 units (a character outside the Basic Multilingual Plane, such as most emoji, counts as two) is kept whole, and a warning counts the long texts read, so one that a later cell at the same address replaces is still counted (not counted, since the cell does not keep them: a picture's fallback text, a value inside another formula's array, and the cached result of a formula that parses) (#2531, `limits.rs`) |

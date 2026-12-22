@@ -1,0 +1,1074 @@
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 02f672fd..5dc19674 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -136,7 +136,7 @@ Ranked; estimates in Opus 5.5 agent-hours. Detail and the full beta-gate list in
+ 
+ | Date | What landed |
+ |---|---|
+-| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were, and so is the theme, with its pictures |
++| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were, and so is the theme, with its pictures. A conditional format changes only the parts it names, and takes away those it names as none or automatic |
+ | 2026-12-19 | XLSX: links on shapes, text boxes, pictures, connectors, equations, ink and charts stay on their object through open, edits, sheet copies and save, with their target text and screen tip unchanged; links on part of an object's text, links for pointing at an object and links that can't be read are named on open and on save |
+ | 2026-12-18 | What-If data tables are live: `data.dataTable` makes `{=TABLE(…)}` results that recalculate with the workbook, follow inserted and deleted rows and columns, and refuse an edit of part of them; XLSX files keep their data tables. Results that can't be brought up to date are reported in the app, in command `warnings` and on save; `static: true` still writes values |
+ | 2026-12-18 | XLSX charts keep their original chart part through edits: only what changed is written into it, so axis limits, label options, error bars and other settings GridCraft doesn't model survive (#1675, #1676), and stored series values follow their cells (#1677) |
+diff --git a/crates/engine/src/cf.rs b/crates/engine/src/cf.rs
+index ba3a6098..4834ecb7 100644
+--- a/crates/engine/src/cf.rs
++++ b/crates/engine/src/cf.rs
+@@ -4,14 +4,12 @@
+ use std::collections::{HashMap, HashSet};
+ 
+ use gridcraft_core::{CellRef, RangeRef, Value, compare};
+-use gridcraft_model::{
+-    CfOperator, CfRule, CfValueKind, Color, CondFormat, PatternType, Sheet, Style, Table, Underline, Workbook, default_icon_thresholds,
+-};
++use gridcraft_model::{CfOperator, CfRule, CfValueKind, CondFormat, Sheet, Style, Table, Workbook, default_icon_thresholds};
+ 
+ /// The conditional look of one cell.
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub struct CfLook {
+-    /// Differential style (only non-default parts apply).
++    /// Differential style (only the parts it names apply).
+     pub style: Option<Style>,
+     /// Fill from a colour scale (RGB).
+     pub scale_fill: Option<[u8; 3]>,
+@@ -409,7 +407,7 @@ impl CfCache {
+                 // higher priority (seen first) wins.
+                 match &mut out.style {
+                     None => out.style = Some(st.clone()),
+-                    Some(prev) => layer_under(prev, st),
++                    Some(prev) => prev.lay_under(st),
+                 }
+                 if cf.stop_if_true {
+                     break;
+@@ -420,40 +418,18 @@ impl CfCache {
+     }
+ }
+ 
+-/// Adds the parts `lower` sets that `style` leaves unset (differential styles: default parts
+-/// are unset).
+-fn layer_under(style: &mut Style, lower: &Style) {
+-    if style.align.reading_order.is_none() {
+-        style.align.reading_order = lower.align.reading_order;
+-    }
+-    if style.fill.pattern == PatternType::None {
+-        style.fill = lower.fill;
+-    }
+-    if style.font.color == Color::Auto {
+-        style.font.color = lower.font.color;
+-    }
+-    style.font.bold |= lower.font.bold;
+-    style.font.italic |= lower.font.italic;
+-    style.font.strike |= lower.font.strike;
+-    if style.font.underline == Underline::None {
+-        style.font.underline = lower.font.underline;
+-    }
+-    let b = &mut style.borders;
+-    for (dst, src) in [
+-        (&mut b.left, lower.borders.left),
+-        (&mut b.right, lower.borders.right),
+-        (&mut b.top, lower.borders.top),
+-        (&mut b.bottom, lower.borders.bottom),
+-        (&mut b.diag_down, lower.borders.diag_down),
+-        (&mut b.diag_up, lower.borders.diag_up),
+-    ] {
+-        if dst.is_none() {
+-            *dst = src;
+-        }
+-    }
+-    if style.num_fmt.as_str() == "General" {
+-        style.num_fmt = lower.num_fmt.clone();
++/// The format a cell is shown with: its own, what its table gives it and what conditional rules
++/// change, and what else the rules do.
++pub fn shown_style(wb: &Workbook, sheet: usize, sh: &Sheet, c: CellRef, cf: &mut CfCache) -> (Style, Option<CfLook>) {
++    let mut style = match sh.table_at(c) {
++        Some(t) => crate::tables::table_cell_shown_style(wb, sheet, t, cf.table_edges(sh, t), c),
++        None => wb.styles.get(sh.style_id(c)).clone(),
++    };
++    let look = cf.look(wb, sheet, c);
++    if let Some(dxf) = look.as_ref().and_then(|l| l.style.as_ref()) {
++        style.lay_over(dxf);
+     }
++    (style, look)
+ }
+ 
+ /// Shifts a rule formula written for the top-left cell of the range to `c`.
+@@ -471,6 +447,7 @@ fn relative(f: &str, first: CellRef, c: CellRef) -> String {
+ 
+ #[cfg(test)]
+ mod tests {
++    use gridcraft_model::{Color, PatternType};
+     use serde_json::json;
+ 
+     use super::*;
+diff --git a/crates/engine/src/cmd/insert.rs b/crates/engine/src/cmd/insert.rs
+index f58449e3..d8a4d575 100644
+--- a/crates/engine/src/cmd/insert.rs
++++ b/crates/engine/src/cmd/insert.rs
+@@ -218,7 +218,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             "Conditional Formatting",
+             ["Home", "Styles"],
+             None,
+-            "{range?, rule: {type: cellIs|expression|containsText|beginsWith|endsWith|blanks|noBlanks|errors|noErrors|duplicate|unique|top10|aboveAverage|timePeriod|colorScale|dataBar|iconSet, operator?, value?, value2?, formula?, text?, rank?, bottom?, percent?, below?, period?, colors?: [..], stops?: [{type: min|max|num|percent|percentile|formula, value?, color}], color?, set?, style?: {font?: {bold?, italic?, color?}, fill?: \"#FFC7CE\" | {pattern?, fg?, bg?}, borders?, num_fmt?} (colours \"#RRGGBB\") | preset?: lightRedFill|redText|yellowFill|greenFill|redBorder|lightRedFillDarkRedText…}; a text `value` is matched as text, or kept when already a quoted literal}",
++            "{range?, rule: {type: cellIs|expression|containsText|beginsWith|endsWith|blanks|noBlanks|errors|noErrors|duplicate|unique|top10|aboveAverage|timePeriod|colorScale|dataBar|iconSet, operator?, value?, value2?, formula?, text?, rank?, bottom?, percent?, below?, period?, colors?: [..], stops?: [{type: min|max|num|percent|percentile|formula, value?, color}], color?, set?, style?: {font?: {bold?, italic?, color?}, fill?: \"#FFC7CE\" | {pattern?, fg?, bg?}, borders?, num_fmt?} (colours \"#RRGGBB\"; a part left out leaves the cell's own, and \"none\", \"auto\" or false takes it away) | preset?: lightRedFill|redText|yellowFill|greenFill|redBorder|lightRedFillDarkRedText…}; a text `value` is matched as text, or kept when already a quoted literal}",
+             has_doc,
+             add_cf
+         ),
+diff --git a/crates/engine/src/cmd/insert/cond_format.rs b/crates/engine/src/cmd/insert/cond_format.rs
+index c472da82..81b2e092 100644
+--- a/crates/engine/src/cmd/insert/cond_format.rs
++++ b/crates/engine/src/cmd/insert/cond_format.rs
+@@ -1,3 +1,6 @@
++use gridcraft_model::style::DxfStated;
++use gridcraft_model::{PatternType, Underline};
++
+ use super::{
+     Anchor, BorderLine, BorderStyle, Borders, CfOperator, CfRule, CfValueKind, Color, CondFormat, EngineError, Fill, Json, Result, Session, Shape,
+     ShapeKind, Style, anchor_mode_param, bad, bool_param, cell_param, edit, f64_param, json, ok, str_param, target_ranges, target_sheet, u32_param,
+@@ -143,13 +146,39 @@ fn check_cf_rule(cmd: &str, rule: &CfRule) -> Result<()> {
+     Ok(())
+ }
+ 
++/// Notes which parts of `style` the JSON `st` names as none, off or automatic: a rule takes those
++/// away from the cell, and leaves alone what it doesn't name.
++fn with_named(mut style: Style, st: &Json) -> Style {
++    let given = |part: &str, key: &str| st.get(part).and_then(|p| p.get(key)).is_some();
++    let font = |key: &str| given("font", key);
++    let solid = matches!(style.fill.pattern, PatternType::None | PatternType::Solid);
++    style.dxf_stated = DxfStated {
++        bold: font("bold") && !style.font.bold,
++        italic: font("italic") && !style.font.italic,
++        strike: font("strike") && !style.font.strike,
++        underline: font("underline") && style.font.underline == Underline::None,
++        color: font("color") && style.font.color == Color::Auto,
++        num_fmt: st.get("num_fmt").is_some() && style.num_fmt.as_str() == "General",
++        fill: st.get("fill").is_some() && style.fill.pattern == PatternType::None,
++        pattern_fg: !solid && given("fill", "fg") && style.fill.fg == Color::Auto,
++        pattern_bg: !solid && given("fill", "bg") && style.fill.bg == Color::Auto,
++        ..DxfStated::default()
++    };
++    let sides = ["left", "right", "top", "bottom"].into_iter().zip(style.borders.sides());
++    for (none, (side, line)) in style.dxf_stated.no_line.iter_mut().zip(sides) {
++        *none = given("borders", side) && line.is_none();
++    }
++    style
++}
++
+ fn cf_style(rule: &Json, cmd: &str) -> Result<Style> {
+     let g = |k: &str| rule.get(k).and_then(Json::as_str).map(str::to_string);
+     match rule.get("style") {
+         Some(st) if !st.is_null() => {
+             let st = cf_style_json(st, cmd)?;
+             let base = serde_json::to_value(Style::default()).map_err(|e| EngineError::Other(e.to_string()))?;
+-            Ok(serde_json::from_value(crate::cmd::format::merge_json(base, &st)).map_err(|e| bad(cmd, e.to_string()))?)
++            let style = serde_json::from_value(crate::cmd::format::merge_json(base, &st)).map_err(|e| bad(cmd, e.to_string()))?;
++            Ok(with_named(style, &st))
+         }
+         _ => Ok(preset_style(g("preset").as_deref().unwrap_or("lightRedFillDarkRedText"))),
+     }
+diff --git a/crates/engine/src/cmd/print/draw.rs b/crates/engine/src/cmd/print/draw.rs
+index 7e82a761..4e781110 100644
+--- a/crates/engine/src/cmd/print/draw.rs
++++ b/crates/engine/src/cmd/print/draw.rs
+@@ -2,8 +2,8 @@ use super::layout::{DENSE_BLOCK, SheetLayout};
+ use super::objects::{PicCache, draw_cell_picture};
+ use super::text::{TextPlacement, draw_text};
+ use super::{
+-    BorderLine, BorderStyle, Borders, CellRef, Color, Font, Page, PatternType, Point, RangeRef, Rgb, Sheet, Style, StyleId, Underline, Value,
+-    Workbook, split_sheet,
++    BorderLine, BorderStyle, Borders, CellRef, Color, Font, Page, PatternType, Point, RangeRef, Rgb, Sheet, Style, StyleId, Value, Workbook,
++    split_sheet,
+ };
+ 
+ // ---------------------------------------------------------------- drawing
+@@ -27,42 +27,7 @@ pub(super) struct Look {
+ }
+ 
+ pub(super) fn cell_look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut crate::cf::CfCache) -> Look {
+-    let mut style = match sh.table_at(c) {
+-        Some(t) => crate::tables::table_cell_shown_style(wb, si, t, cf.table_edges(sh, t), c),
+-        None => wb.styles.get(sh.style_id(c)).clone(),
+-    };
+-    let cfl = cf.look(wb, si, c);
+-    if let Some(st) = cfl.as_ref().and_then(|l| l.style.as_ref()) {
+-        if st.align.reading_order.is_some() {
+-            style.align.reading_order = st.align.reading_order;
+-        }
+-        if st.fill.pattern != PatternType::None {
+-            style.fill = st.fill;
+-        }
+-        if st.font.color != Color::Auto {
+-            style.font.color = st.font.color;
+-        }
+-        style.font.bold |= st.font.bold;
+-        style.font.italic |= st.font.italic;
+-        style.font.strike |= st.font.strike;
+-        if st.font.underline != Underline::None {
+-            style.font.underline = st.font.underline;
+-        }
+-        // In a differential style General means "not set" (#1163).
+-        if st.num_fmt.as_str() != "General" {
+-            style.num_fmt = st.num_fmt.clone();
+-        }
+-        for (dst, src) in [
+-            (&mut style.borders.left, st.borders.left),
+-            (&mut style.borders.right, st.borders.right),
+-            (&mut style.borders.top, st.borders.top),
+-            (&mut style.borders.bottom, st.borders.bottom),
+-        ] {
+-            if !src.is_none() {
+-                *dst = src;
+-            }
+-        }
+-    }
++    let (style, cfl) = crate::cf::shown_style(wb, si, sh, c, cf);
+     let mut fill = match style.fill.pattern {
+         PatternType::None => None,
+         PatternType::Solid => rgb_of(style.fill.fg, wb),
+diff --git a/crates/engine/src/cmd/print/text.rs b/crates/engine/src/cmd/print/text.rs
+index 943f7b0c..09369b72 100644
+--- a/crates/engine/src/cmd/print/text.rs
++++ b/crates/engine/src/cmd/print/text.rs
+@@ -1,7 +1,7 @@
+ use super::draw::{Block, Look, rgb_of};
+ use super::{
+-    Baseline, CellRef, Color, Font, HAlign, MAX_COLS, Page, Point, RangeRef, ReadingOrder, Sheet, Style, StyleTable, TextDirection, Underline,
+-    VAlign, Value, Workbook, rich,
++    Baseline, CellRef, Font, HAlign, MAX_COLS, Page, Point, RangeRef, ReadingOrder, Sheet, Style, StyleTable, TextDirection, Underline, VAlign,
++    Value, Workbook, rich,
+ };
+ use crate::number_fit::{self, NumberWidth, fitted_width, general_chars};
+ use crate::text_fit::{self, NamedText, Wrapping};
+@@ -535,8 +535,8 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+     let formatted = format_for_print(&v, code, wb);
+     let mut one_color = false;
+     let mut color = formatted.color.and_then(gridcraft_numfmt::FormatColor::rgb).or_else(|| rgb_of(st.font.color, wb)).unwrap_or([0, 0, 0]);
+-    if l.cf.as_ref().and_then(|x| x.style.as_ref()).is_some_and(|s| s.font.color != Color::Auto) {
+-        color = rgb_of(st.font.color, wb).unwrap_or(color);
++    if l.cf.as_ref().and_then(|x| x.style.as_ref()).is_some_and(Style::names_color) {
++        color = rgb_of(st.font.color, wb).unwrap_or([0, 0, 0]);
+         one_color = true;
+     }
+     let is_num = matches!(v, Value::Number(_));
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index b64b41dc..1a45524b 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -53,6 +53,7 @@ mod remove_duplicates_table;
+ mod rename_beside_protection;
+ mod rich_text;
+ mod row_autofit;
++mod rule_formats;
+ mod rules_follow_copies;
+ mod saved_formula_values;
+ mod saved_objects;
+diff --git a/crates/engine/tests/it/rule_formats.rs b/crates/engine/tests/it/rule_formats.rs
+new file mode 100644
+index 00000000..6ca77578
+--- /dev/null
++++ b/crates/engine/tests/it/rule_formats.rs
+@@ -0,0 +1,218 @@
++//! The formats of conditional rules: a part a rule doesn't name leaves the cell's own, and one it
++//! names as "none" or "automatic" takes it away, in saved files and in what is printed.
++
++use gridcraft_engine::Session;
++use gridcraft_engine::io::base64_decode;
++use serde_json::{Value as Json, json};
++
++use crate::drawn_objects::{open, part, saved};
++use crate::saved_objects::{consistent, parts, run, zipped};
++
++const SHEET: &str = "xl/worksheets/sheet1.xml";
++const STYLES: &str = "xl/styles.xml";
++
++const THICK: &str = r#"style="thick"><color rgb="FF0000FF"/>"#;
++const YELLOW: &str = r#"<patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill>"#;
++const RED: &str = r#"<b/><i/><u/><color rgb="FFFF0000"/>"#;
++
++/// A border with `lines` for left, right, top and bottom.
++fn border(lines: [&str; 4]) -> String {
++    let side = |(name, line): (&str, &str)| if line.is_empty() { format!("<{name}/>") } else { format!("<{name} {line}</{name}>") };
++    format!("<border>{}<diagonal/></border>", ["left", "right", "top", "bottom"].into_iter().zip(lines).map(side).collect::<String>())
++}
++
++/// A workbook where A1 (a number), B2 (words) and row 4 have a format made of `font`, `fill` and
++/// `border`, with `dxfs` and `rules` (what follows the rows).
++fn book(font: &str, fill: &str, border: &str, dxfs: &str, rules: &str) -> Vec<u8> {
++    let mut s = Session::new();
++    s.new_workbook();
++    let mut parts = parts(&saved(&mut s).package);
++    let name = r#"<sz val="11"/><name val="Calibri"/>"#;
++    let styles = format!(
++        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font>{name}</font><font>{font}{name}</font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill>{fill}</fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>{border}</borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/></cellXfs><dxfs count="{}">{dxfs}</dxfs></styleSheet>"#,
++        dxfs.matches("<dxf>").count()
++    );
++    let sheet = format!(
++        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><sheetData><row r="1"><c r="A1" s="1"><v>12</v></c></row><row r="2"><c r="B2" s="1" t="inlineStr"><is><t>words</t></is></c></row></sheetData>{rules}</worksheet>"#
++    );
++    assert!(parts.insert(STYLES.into(), styles.into()).is_some() && parts.insert(SHEET.into(), sheet.into()).is_some());
++    zipped(parts)
++}
++
++/// Rules that always apply to A1 and B2, the one with the first format above the others.
++fn rules(dxfs: usize) -> String {
++    let rule = |i: usize| format!(r#"<cfRule type="expression" dxfId="{i}" priority="{}"><formula>TRUE</formula></cfRule>"#, i + 1);
++    format!(r#"<conditionalFormatting sqref="A1 B2">{}</conditionalFormatting>"#, (0..dxfs).map(rule).collect::<String>())
++}
++
++/// The book whose cells have thick lines, a yellow fill and red bold italic underlined text.
++fn ruled(dxfs: &str) -> Vec<u8> {
++    book(RED, YELLOW, &border([THICK; 4]), dxfs, &rules(dxfs.matches("<dxf>").count()))
++}
++
++fn printed(s: &mut Session) -> String {
++    let out = run(s, "file.exportPdf", json!({}));
++    String::from_utf8_lossy(&base64_decode(out["base64"].as_str().unwrap()).unwrap()).into_owned()
++}
++
++/// The formats of rules in a saved package.
++fn dxfs(package: &[u8]) -> Vec<String> {
++    let styles = part(package, STYLES);
++    let list = styles.split_once("<dxfs").unwrap().1.split_once('>').unwrap().1.split("</dxfs>").next().unwrap().to_string();
++    list.split("<dxf>").skip(1).map(|d| d.trim_end_matches("</dxf>").to_string()).collect()
++}
++
++const THIN: &str = r#"style="thin"><color auto="1"/>"#;
++
++#[test]
++fn a_rule_changes_only_the_parts_it_names() {
++    let all = [THICK; 4];
++    let line = |side: &str| format!("<{side} {THIN}</{side}>");
++    let pattern = |inside: &str| format!(r#"<patternFill patternType="lightUp"><fgColor rgb="FFFF0000"/>{inside}</patternFill>"#);
++    let none = r#"<patternFill patternType="none"/>"#;
++    // A rule's format, and the font, fill and lines the cell then shows.
++    let cases: Vec<(String, &str, String, [&str; 4])> = vec![
++        (format!("<border>{}{}</border>", line("top"), line("bottom")), RED, YELLOW.into(), [THICK, THICK, THIN, THIN]),
++        (format!("<border>{}{}<vertical/><horizontal/></border>", line("top"), line("bottom")), RED, YELLOW.into(), [THICK, THICK, THIN, THIN]),
++        ("<border><left/></border>".into(), RED, YELLOW.into(), ["", THICK, THICK, THICK]),
++        ("<border><left/><right/><top/><bottom/></border>".into(), RED, YELLOW.into(), [""; 4]),
++        (format!("<fill>{none}</fill>"), RED, none.into(), all),
++        (r#"<fill><patternFill patternType="none"><bgColor auto="1"/></patternFill></fill>"#.into(), RED, none.into(), all),
++        (
++            r#"<fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill>"#.into(),
++            RED,
++            r#"<patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/></patternFill>"#.into(),
++            all,
++        ),
++        (format!("<fill>{}</fill>", pattern("")), RED, pattern(r#"<bgColor rgb="FFFFFF00"/>"#), all),
++        (r#"<font><color auto="1"/></font>"#.into(), "<b/><i/><u/>", YELLOW.into(), all),
++        (r#"<font><b val="0"/><i val="0"/></font>"#.into(), r#"<u/><color rgb="FFFF0000"/>"#, YELLOW.into(), all),
++        (r#"<font><u val="none"/></font>"#.into(), r#"<b/><i/><color rgb="FFFF0000"/>"#, YELLOW.into(), all),
++        (r#"<font><strike/></font>"#.into(), r#"<b/><i/><strike/><u/><color rgb="FFFF0000"/>"#, YELLOW.into(), all),
++    ];
++    let mut shown = std::collections::HashSet::new();
++    for (dxf, font, fill, lines) in cases {
++        let want = printed(&mut open(&book(font, &fill, &border(lines), "", "")).0);
++        let mut s = open(&ruled(&format!("<dxf>{dxf}</dxf>"))).0;
++        assert!(printed(&mut s) == want, "{dxf} prints otherwise");
++        let again = saved(&mut s).package;
++        consistent(&again);
++        assert!(printed(&mut open(&again).0) == want, "{dxf} prints otherwise when saved");
++        shown.insert(want);
++    }
++    assert!(shown.len() > 8, "the cases look different");
++}
++
++#[test]
++fn the_first_rule_that_names_a_part_decides_it() {
++    let four: String = ["left", "right", "top", "bottom"].iter().map(|side| format!("<{side} {THIN}</{side}>")).collect();
++    let dxfs = format!(
++        r#"<dxf><font><b val="0"/><color auto="1"/></font><border><left/></border></dxf><dxf><font><b/><i val="0"/><color rgb="FF00FF00"/></font><fill><patternFill patternType="none"/></fill><border>{four}</border></dxf><dxf><font><i/></font><fill><patternFill><bgColor rgb="FF00FF00"/></patternFill></fill></dxf>"#
++    );
++    let want = book("<u/>", r#"<patternFill patternType="none"/>"#, &border(["", THIN, THIN, THIN]), "", "");
++    assert!(printed(&mut open(&ruled(&dxfs)).0) == printed(&mut open(&want).0));
++}
++
++/// Formats as Excel stores them, in the spelling GridCraft has too.
++fn formats() -> Vec<String> {
++    let line = |side: &str| format!("<{side} {THIN}</{side}>");
++    [
++        format!("<border>{}{}</border>", line("top"), line("bottom")),
++        format!("<border>{}{}<vertical/><horizontal/></border>", line("top"), line("bottom")),
++        format!("<border>{}{}</border>", line("left"), line("horizontal")),
++        "<border><left/></border>".into(),
++        "<border><left/><right/><top/><bottom/></border>".into(),
++        r#"<fill><patternFill patternType="none"/></fill>"#.into(),
++        r#"<fill><patternFill patternType="lightUp"><fgColor rgb="FFFF0000"/></patternFill></fill>"#.into(),
++        r#"<fill><patternFill patternType="lightUp"><bgColor rgb="FFFF0000"/></patternFill></fill>"#.into(),
++        r#"<fill><patternFill patternType="lightUp"><fgColor auto="1"/><bgColor auto="1"/></patternFill></fill>"#.into(),
++        r#"<font><color auto="1"/></font>"#.into(),
++        r#"<font><color theme="1"/></font>"#.into(),
++        r#"<font><b val="0"/><i val="0"/></font>"#.into(),
++        r#"<font><u val="none"/></font>"#.into(),
++        r#"<numFmt numFmtId="0" formatCode="General"/>"#.into(),
++        r#"<font><b/><vertAlign val="baseline"/><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>"#
++            .into(),
++        r#"<alignment horizontal="general" vertical="bottom" textRotation="0" wrapText="0" justifyLastLine="0"/>"#.into(),
++    ]
++    .into()
++}
++
++#[test]
++fn formats_nobody_changed_are_stored_as_they_were() {
++    let list: String = formats().iter().map(|f| format!("<dxf>{f}</dxf>")).collect();
++    let mut s = open(&ruled(&list)).0;
++    let first = saved(&mut s).package;
++    consistent(&first);
++    assert_eq!(dxfs(&first), formats());
++    assert_eq!(dxfs(&saved(&mut open(&first).0).package), formats(), "saved twice");
++    let json = run(&mut s, "file.saveBytes", json!({"format": "json"}));
++    let mut back = Session::new();
++    run(&mut back, "file.open", json!({"name": "back.json", "base64": json["base64"]}));
++    assert_eq!(dxfs(&saved(&mut back).package), formats(), "by way of GridCraft's own format");
++    for (id, params) in [
++        ("home.insertRows", json!({"rows": "2:3"})),
++        ("home.deleteRows", json!({"rows": "2:2"})),
++        ("edit.copy", json!({"range": "A1"})),
++        ("edit.paste", json!({"at": "D9"})),
++        ("sheet.move", json!({"sheet": "Sheet1", "to": 1, "copy": true})),
++    ] {
++        run(&mut s, id, params);
++        assert_eq!(dxfs(&saved(&mut s).package), formats(), "{id}");
++    }
++}
++
++#[test]
++fn a_rule_to_another_sheet_keeps_the_parts_it_names() {
++    let formats = formats();
++    let rules: String = formats
++        .iter()
++        .enumerate()
++        .map(|(i, f)| {
++            format!(
++                r#"<x14:conditionalFormatting><x14:cfRule type="expression" priority="{}" id="{{0000000{i:X}-0000-0000-0000-000000000001}}"><xm:f>Sheet2!$A$1=0</xm:f><x14:dxf>{f}</x14:dxf></x14:cfRule><xm:sqref>A1</xm:sqref></x14:conditionalFormatting>"#,
++                i + 1
++            )
++        })
++        .collect();
++    let rules = format!(
++        r#"<extLst><ext uri="{{78C0D931-6437-407d-A8EE-F0AAD7539E65}}"><x14:conditionalFormattings>{rules}</x14:conditionalFormattings></ext></extLst>"#
++    );
++    let mut s = open(&book(RED, YELLOW, &border([THICK; 4]), "", &rules)).0;
++    run(&mut s, "home.insertSheet", json!({"name": "Sheet2"}));
++    run(&mut s, "cell.set", json!({"sheet": "Sheet2", "cell": "A1", "input": "0"}));
++    let package = saved(&mut s).package;
++    consistent(&package);
++    let sheet = part(&package, SHEET);
++    let kept: Vec<_> = sheet.split("<x14:dxf>").skip(1).map(|d| d.split("</x14:dxf>").next().unwrap()).collect();
++    assert_eq!(kept, formats);
++}
++
++#[test]
++fn a_new_rule_has_only_what_it_is_given() {
++    let made = |style: Json| {
++        let mut s = open(&ruled("")).0;
++        run(&mut s, "home.conditionalFormat", json!({"range": "A1:B2", "rule": {"type": "expression", "formula": "TRUE", "style": style}}));
++        let package = saved(&mut s).package;
++        let before = printed(&mut s);
++        assert!(printed(&mut open(&package).0) == before, "{style} prints as it did before it was saved");
++        (dxfs(&package), part(&package, SHEET))
++    };
++    let top = format!("<border><top {THIN}</top></border>");
++    for (style, want) in [
++        (json!({"borders": {"top": {"style": "Thin"}}}), top.as_str()),
++        (json!({"borders": {"left": {"style": "None"}}}), "<border><left/></border>"),
++        (json!({"fill": "none"}), r#"<fill><patternFill patternType="none"/></fill>"#),
++        (json!({"font": {"color": "auto"}}), r#"<font><color auto="1"/></font>"#),
++        (json!({"font": {"bold": false, "italic": true}}), r#"<font><b val="0"/><i/></font>"#),
++        (
++            json!({"fill": {"pattern": "LightUp", "fg": "#FF0000"}}),
++            r#"<fill><patternFill patternType="lightUp"><fgColor rgb="FFFF0000"/></patternFill></fill>"#,
++        ),
++    ] {
++        assert_eq!(made(style.clone()).0, [want], "{style}");
++    }
++    let (formats, sheet) = made(json!({}));
++    assert_eq!(formats, Vec::<String>::new());
++    assert!(sheet.contains("<cfRule ") && !sheet.contains("dxfId"), "{sheet}");
++}
+diff --git a/crates/model/src/style.rs b/crates/model/src/style.rs
+index 9bc7b431..ad1898a0 100644
+--- a/crates/model/src/style.rs
++++ b/crates/model/src/style.rs
+@@ -351,6 +351,11 @@ impl Fill {
+     pub fn solid(c: Color) -> Fill {
+         Fill { pattern: PatternType::Solid, fg: c, bg: Color::Auto }
+     }
++
++    /// The colour of the whole cell, apart from the lines of a pattern.
++    fn behind(&self) -> Color {
++        if self.pattern == PatternType::Solid { self.fg } else { self.bg }
++    }
+ }
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+@@ -521,6 +526,161 @@ pub struct DxfStated {
+     /// `<scheme val>`: the theme font the face follows (`major`, `minor` or `none`).
+     pub scheme: Option<String>,
+     pub protection: bool,
++    /// The baseline as the place of the letters.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub baseline: bool,
++    /// The font's family and character set as the file has them.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub family: Option<u32>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub charset: Option<u32>,
++    /// The attributes of the alignment as the file has them, where that names more than the
++    /// alignment shows, such as `wrapText="0"`.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub alignment: Option<String>,
++    /// The automatic text colour, no fill, and the number format General.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub color: bool,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub fill: bool,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub num_fmt: bool,
++    /// The automatic colour for the lines of a pattern, and for what is behind them. Without it
++    /// the cell's own fill shows there.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub pattern_fg: bool,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub pattern_bg: bool,
++    /// No line on the left, right, top and bottom.
++    #[serde(default, skip_serializing_if = "DxfStated::no_sides")]
++    pub no_line: [bool; 4],
++    /// The lines between the cells of an area, vertical and horizontal, which only the formats of
++    /// tables use.
++    #[serde(default, skip_serializing_if = "DxfStated::no_inner")]
++    pub inner: [Option<BorderLine>; 2],
++}
++
++impl DxfStated {
++    fn no_sides(sides: &[bool; 4]) -> bool {
++        *sides == [false; 4]
++    }
++
++    fn no_inner(inner: &[Option<BorderLine>; 2]) -> bool {
++        inner.iter().all(Option::is_none)
++    }
++}
++
++impl Borders {
++    /// Left, right, top and bottom.
++    pub fn sides(&self) -> [BorderLine; 4] {
++        [self.left, self.right, self.top, self.bottom]
++    }
++
++    pub fn sides_mut(&mut self) -> [&mut BorderLine; 4] {
++        [&mut self.left, &mut self.right, &mut self.top, &mut self.bottom]
++    }
++}
++
++/// What a differential format names, whether with a value or as "none" or "automatic". It leaves
++/// the rest to what it is laid over.
++impl Style {
++    pub fn names_color(&self) -> bool {
++        self.font.color != Color::Auto || self.dxf_stated.color
++    }
++
++    pub fn names_fill(&self) -> bool {
++        self.fill.pattern != PatternType::None || self.dxf_stated.fill
++    }
++
++    pub fn names_num_fmt(&self) -> bool {
++        self.num_fmt.as_str() != "General" || self.dxf_stated.num_fmt
++    }
++
++    /// Whether it names the line of each side: left, right, top and bottom.
++    pub fn names_sides(&self) -> [bool; 4] {
++        let [l, r, t, b] = self.borders.sides().map(|line| !line.is_none());
++        let [nl, nr, nt, nb] = self.dxf_stated.no_line;
++        [l || nl, r || nr, t || nt, b || nb]
++    }
++
++    /// Whether it is a pattern that leaves the colour behind its lines to the fill below.
++    fn shows_below(&self) -> bool {
++        !matches!(self.fill.pattern, PatternType::None | PatternType::Solid) && self.fill.bg == Color::Auto && !self.dxf_stated.pattern_bg
++    }
++
++    /// The parts of a font that are on, off, or not named (`None`): bold, italic and struck out.
++    fn named_flags(&self) -> [Option<bool>; 3] {
++        let (f, s) = (&self.font, &self.dxf_stated);
++        [(f.bold, s.bold), (f.italic, s.italic), (f.strike, s.strike)].map(|(on, off)| if on { Some(true) } else { off.then_some(false) })
++    }
++
++    /// Lays the differential format `dxf` over this style.
++    pub fn lay_over(&mut self, dxf: &Style) {
++        for (own, named) in [&mut self.font.bold, &mut self.font.italic, &mut self.font.strike].into_iter().zip(dxf.named_flags()) {
++            *own = named.unwrap_or(*own);
++        }
++        if dxf.font.underline != Underline::None || dxf.dxf_stated.underline {
++            self.font.underline = dxf.font.underline;
++        }
++        if dxf.names_color() {
++            self.font.color = dxf.font.color;
++        }
++        if dxf.names_fill() {
++            let below = self.fill.behind();
++            self.fill = dxf.fill;
++            if dxf.shows_below() {
++                self.fill.bg = below;
++            }
++        }
++        for ((own, line), named) in self.borders.sides_mut().into_iter().zip(dxf.borders.sides()).zip(dxf.names_sides()) {
++            if named {
++                *own = line;
++            }
++        }
++        if dxf.names_num_fmt() {
++            self.num_fmt = dxf.num_fmt.clone();
++        }
++        if dxf.align.reading_order.is_some() {
++            self.align.reading_order = dxf.align.reading_order;
++        }
++    }
++
++    /// Puts the differential format `lower` under this one: the parts only that names are added.
++    pub fn lay_under(&mut self, lower: &Style) {
++        let mut both = lower.clone();
++        both.lay_over(self);
++        let (upper, under) = (self.dxf_stated.clone(), &lower.dxf_stated);
++        let flags = self.named_flags().into_iter().zip(lower.named_flags()).map(|(a, b)| a.or(b) == Some(false)).collect::<Vec<_>>();
++        both.dxf_stated = DxfStated {
++            bold: flags.first() == Some(&true),
++            italic: flags.get(1) == Some(&true),
++            strike: flags.get(2) == Some(&true),
++            underline: (upper.underline || under.underline) && both.font.underline == Underline::None,
++            color: (upper.color || under.color) && both.font.color == Color::Auto,
++            num_fmt: (upper.num_fmt || under.num_fmt) && both.num_fmt.as_str() == "General",
++            fill: (upper.fill || under.fill) && both.fill.pattern == PatternType::None,
++            pattern_fg: if self.names_fill() { upper.pattern_fg } else { under.pattern_fg },
++            pattern_bg: if self.names_fill() {
++                upper.pattern_bg || (self.shows_below() && lower.names_fill() && !lower.shows_below())
++            } else {
++                under.pattern_bg
++            },
++            no_line: std::array::from_fn(|i| {
++                let named = |s: &Style| s.names_sides().get(i) == Some(&true);
++                (named(self) || named(lower)) && both.borders.sides().get(i).is_some_and(BorderLine::is_none)
++            }),
++            ..upper
++        };
++        both.align = Alignment { reading_order: both.align.reading_order, ..self.align };
++        both.protection = self.protection;
++        both.font = Font { name: self.font.name.clone(), size: self.font.size, vert: self.font.vert, ..both.font };
++        for (own, line) in [(&mut both.borders.diag_down, self.borders.diag_down), (&mut both.borders.diag_up, self.borders.diag_up)] {
++            if !line.is_none() {
++                *own = line;
++            }
++        }
++        *self = both;
++    }
+ }
+ 
+ #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
+index 2889a6ba..5f72b3b9 100644
+--- a/crates/ui-egui/src/grid/cell_paint.rs
++++ b/crates/ui-egui/src/grid/cell_paint.rs
+@@ -30,50 +30,7 @@ pub(super) fn center_across_end(start: u32, limit: u32, continues: impl Fn(u32)
+ }
+ 
+ pub(super) fn look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut CfCache) -> (Look, Option<CfLook>) {
+-    let mut style = wb.styles.get(sh.style_id(c)).clone();
+-    if let Some(t) = sh.table_at(c) {
+-        style = gridcraft_engine::tables::table_cell_shown_style(wb, si, t, cf.table_edges(sh, t), c);
+-    }
+-    let cfl = cf.look(wb, si, c);
+-    if let Some(l) = &cfl
+-        && let Some(st) = &l.style
+-    {
+-        if st.fill.pattern != PatternType::None {
+-            style.fill = st.fill;
+-        }
+-        if st.font.color != Color::Auto {
+-            style.font.color = st.font.color;
+-        }
+-        if st.font.bold {
+-            style.font.bold = true;
+-        }
+-        if st.font.italic {
+-            style.font.italic = true;
+-        }
+-        if st.font.underline != Underline::None {
+-            style.font.underline = st.font.underline;
+-        }
+-        if st.font.strike {
+-            style.font.strike = true;
+-        }
+-        // In a differential style General means "not set" (#1163).
+-        if st.num_fmt.as_str() != "General" {
+-            style.num_fmt = st.num_fmt.clone();
+-        }
+-        if st.align.reading_order.is_some() {
+-            style.align.reading_order = st.align.reading_order;
+-        }
+-        for (dst, src) in [
+-            (&mut style.borders.left, st.borders.left),
+-            (&mut style.borders.right, st.borders.right),
+-            (&mut style.borders.top, st.borders.top),
+-            (&mut style.borders.bottom, st.borders.bottom),
+-        ] {
+-            if !src.is_none() {
+-                *dst = src;
+-            }
+-        }
+-    }
++    let (style, cfl) = gridcraft_engine::cf::shown_style(wb, si, sh, c, cf);
+     let mut fill = match style.fill.pattern {
+         PatternType::None => None,
+         PatternType::Solid => style.fill.fg.resolve(&wb.theme).map(theme::color32),
+diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
+index 25d5a271..db31f10d 100644
+--- a/crates/ui-egui/src/grid/quadrant.rs
++++ b/crates/ui-egui/src/grid/quadrant.rs
+@@ -564,7 +564,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         .cell(c)
+         .and_then(gridcraft_engine::model::Cell::rich_text)
+         .filter(|_| fill_char.is_none() && matches!(&v, Value::Text(t) if t.as_ref() == text.as_str()));
+-    let one_color = cfl.as_ref().and_then(|l| l.style.as_ref()).is_some_and(|s| s.font.color != gridcraft_engine::model::Color::Auto);
++    let one_color = cfl.as_ref().and_then(|l| l.style.as_ref()).is_some_and(gridcraft_engine::model::Style::names_color);
+     let run_look = RunLook { wb, cell: &st.font, color, slant, one_color };
+     let job_for = |text: String, font: &FontId, one_line: bool, wrap: f32| match rich {
+         Some(rich) => rich_job(rich, &run_look, font, one_line, wrap),
+diff --git a/crates/ui-egui/src/grid/tests.rs b/crates/ui-egui/src/grid/tests.rs
+index fb6de0a7..55df40a8 100644
+--- a/crates/ui-egui/src/grid/tests.rs
++++ b/crates/ui-egui/src/grid/tests.rs
+@@ -152,6 +152,28 @@ fn conditional_number_format_reaches_the_cell_text() {
+     assert_eq!(text(2, &mut cf), "4.00");
+ }
+ 
++#[test]
++fn a_rule_takes_away_what_it_names_as_none_and_leaves_the_rest() {
++    let mut session = gridcraft_engine::Session::new();
++    session.new_workbook();
++    session.execute("cell.set", json!({"cell": "B2", "input": "1"})).unwrap();
++    session.execute("home.borders", json!({"range": "B2", "preset": "all"})).unwrap();
++    session.execute("home.fillColor", json!({"range": "B2", "color": "#FFFF00"})).unwrap();
++    session.execute("home.fontColor", json!({"range": "B2", "color": "#FF0000"})).unwrap();
++    session.execute("home.bold", json!({"range": "B2"})).unwrap();
++    let shown = |session: &gridcraft_engine::Session| {
++        let wb = session.active().unwrap().wb.clone();
++        look(&wb, 0, wb.sheet(0).unwrap(), CellRef::new(1, 1), &mut CfCache::new()).0
++    };
++    let own = shown(&session);
++    assert!(own.fill.is_some() && own.text_color != Color32::BLACK && own.style.font.bold && !own.style.borders.left.is_none());
++    let style = json!({"font": {"color": "auto", "bold": false}, "fill": "none", "borders": {"left": {"style": "None"}}});
++    session.execute("home.conditionalFormat", json!({"range": "B2", "rule": {"type": "noBlanks", "style": style}})).unwrap();
++    let now = shown(&session);
++    assert!(now.fill.is_none() && now.text_color == Color32::BLACK && !now.style.font.bold && now.style.borders.left.is_none());
++    assert_eq!([now.style.borders.right, now.style.borders.top], [own.style.borders.right, own.style.borders.top]);
++}
++
+ #[test]
+ fn filter_menu_uses_the_table_whose_header_was_clicked() {
+     use gridcraft_engine::model::Table;
+diff --git a/crates/xlsx/src/sheet_write/parts.rs b/crates/xlsx/src/sheet_write/parts.rs
+index 799aaafa..21ce6f75 100644
+--- a/crates/xlsx/src/sheet_write/parts.rs
++++ b/crates/xlsx/src/sheet_write/parts.rs
+@@ -101,6 +101,7 @@ pub(super) fn autofilter_xml(range: RangeRef, criteria: &[(u32, FilterCriterion)
+             FilterCriterion::FontColor(c) => {
+                 let mut st = Style::default();
+                 st.font.color = *c;
++                st.dxf_stated.color = *c == Color::Auto;
+                 let _ = write!(s, "<colorFilter dxfId=\"{}\" cellColor=\"0\"/>", dxf_id(&mut out.dxfs, &st));
+             }
+             FilterCriterion::Icon { set, id } => {
+diff --git a/crates/xlsx/src/sheet_write/rules.rs b/crates/xlsx/src/sheet_write/rules.rs
+index 4851a32a..30d57d04 100644
+--- a/crates/xlsx/src/sheet_write/rules.rs
++++ b/crates/xlsx/src/sheet_write/rules.rs
+@@ -60,7 +60,9 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
+     let mut dxf = |st: &Style| dxf_id(&mut out.dxfs, st);
+     let f = |x: &str| format!("<formula>{}</formula>", esc(&text_to_file(x)));
+     let simple = |ty: &str, st: &Style, extra: &str, body: String, dxf: &mut dyn FnMut(&Style) -> u32| {
+-        format!("<cfRule type=\"{ty}\" dxfId=\"{}\" priority=\"{priority}\"{stop}{extra}>{body}</cfRule>", dxf(st))
++        // A rule can have no format, such as one that only stops those below it.
++        let format = if *st == Style::default() { String::new() } else { format!(" dxfId=\"{}\"", dxf(st)) };
++        format!("<cfRule type=\"{ty}\"{format} priority=\"{priority}\"{stop}{extra}>{body}</cfRule>")
+     };
+     match &cf.rule {
+         CfRule::CellIs { op, a, b, style } => {
+@@ -288,7 +290,9 @@ pub(super) fn x14_cf_rule_xml(cf: &CondFormat, own: &str, priority: u32, out: &m
+     for f in formulas {
+         let _ = write!(s, "<xm:f>{}</xm:f>", esc(&text_to_file(f)));
+     }
+-    s.push_str(&dxf_xml("x14:dxf", style, &mut out.num_fmts));
++    if *style != Style::default() {
++        s.push_str(&dxf_xml("x14:dxf", style, &mut out.num_fmts));
++    }
+     s.push_str("</x14:cfRule>");
+     Some(s)
+ }
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 7fc7f48e..03875082 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -58,6 +58,8 @@ fn opt_color(e: Option<&El>, palette: &[u32]) -> Color {
+ 
+ const DEFAULT_FONT_FAMILY: u8 = 2;
+ const MAX_FONT_FAMILY: u8 = 14;
++/// The longest value of an alignment's attribute, `centerContinuous`, with room to spare.
++const MAX_ALIGNMENT_VALUE: usize = 32;
+ 
+ pub fn read_font(e: &El, palette: &[u32]) -> Font {
+     model_font(&craft_xlsx::Font::read(&crate::chart::to_craft_el(e)), palette)
+@@ -418,13 +420,19 @@ fn read_dxf<'a>(x: &'a El, palette: &[u32], fmts: &HashMap<u32, NumFmt>, inline_
+         st.shadow = shared.shadow == Some(false);
+         st.condense = shared.condense == Some(false);
+         st.extend = shared.extend == Some(false);
++        st.baseline = shared.vert_align.is_some() && f.vert == VertAlign::Baseline;
++        (st.family, st.charset) = (shared.family, shared.charset);
+         st.underline = shared.underline == Some(craft_xlsx::Underline::None);
+         st.size = has_size && size == def.size;
+         st.name = has_name && name == def.name;
++        // Text 1 named as such, which for a cell is the automatic colour, stays apart from that.
++        let text_1 = shared.color.is_some_and(|c| c.source == craft_xlsx::ColorSource::Theme(1) && c.tint == 0.0);
++        let color = if text_1 { Color::Theme(1, 0) } else { f.color };
++        st.color = shared.color.is_some() && color == Color::Auto;
+         // Keep the model's raw scheme statement, including a spelling it does not interpret.
+         st.scheme = e.child_val("scheme").map(str::to_string);
+         // A differential font's scheme is in `dxf_stated`.
+-        s.font = Font { name, size, minor: s.font.minor, ..f };
++        s.font = Font { name, size, minor: s.font.minor, color, ..f };
+     }
+     if let Some(n) = x.child("numFmt") {
+         if let Some(code) = n.attr("formatCode") {
+@@ -432,15 +440,21 @@ fn read_dxf<'a>(x: &'a El, palette: &[u32], fmts: &HashMap<u32, NumFmt>, inline_
+         } else if let Some(id) = n.attr_u32("numFmtId") {
+             s.num_fmt = num_fmt_code(id, fmts);
+         }
++        s.dxf_stated.num_fmt = s.num_fmt.as_str() == "General";
+     }
+     if let Some(f) = x.child("fill") {
+         s.fill = read_fill(f, palette, true);
++        name_fill(&mut s, f);
+     }
+     if let Some(b) = x.child("border") {
+         s.borders = read_border(b, palette);
++        let empty = |names: [&str; 2]| names.iter().find_map(|n| b.child(n)).is_some_and(|e| read_line(Some(e), palette).is_none());
++        s.dxf_stated.no_line = [["left", "start"], ["right", "end"], ["top"; 2], ["bottom"; 2]].map(empty);
++        s.dxf_stated.inner = ["vertical", "horizontal"].map(|n| b.child(n).map(|e| read_line(Some(e), palette)));
+     }
+     if let Some(a) = x.child("alignment") {
+         s.align = read_alignment(a);
++        s.dxf_stated.alignment = stated_alignment(a).filter(|attrs| alignment_xml(&s.align) != Some(format!("<alignment{attrs}/>")));
+     }
+     if let Some(p) = x.child("protection") {
+         s.protection = read_protection(p);
+@@ -449,6 +463,32 @@ fn read_dxf<'a>(x: &'a El, palette: &[u32], fmts: &HashMap<u32, NumFmt>, inline_
+     s
+ }
+ 
++/// Notes what the fill `f` of the differential format `s` names as none or automatic.
++fn name_fill(s: &mut Style, f: &El) {
++    let Some(p) = f.child("patternFill") else { return };
++    let named = |color: &str| p.child(color).is_some();
++    match s.fill.pattern {
++        PatternType::None => s.dxf_stated.fill = p.attr("patternType").is_some() || named("bgColor"),
++        PatternType::Solid => {}
++        _ => {
++            s.dxf_stated.pattern_fg = s.fill.fg == Color::Auto && named("fgColor");
++            s.dxf_stated.pattern_bg = s.fill.bg == Color::Auto && named("bgColor");
++        }
++    }
++}
++
++/// The attributes of a differential format's alignment, `None` without any.
++fn stated_alignment(a: &El) -> Option<String> {
++    let names = ["horizontal", "vertical", "textRotation", "wrapText", "indent", "relativeIndent", "justifyLastLine", "shrinkToFit", "readingOrder"];
++    let mut attrs = String::new();
++    for name in names {
++        if let Some(value) = a.attr(name).filter(|v| v.len() <= MAX_ALIGNMENT_VALUE) {
++            let _ = write!(attrs, " {name}=\"{}\"", esc_attr(value));
++        }
++    }
++    (!attrs.is_empty()).then_some(attrs)
++}
++
+ /// An inline Excel 2010 `x14:dxf` differential format, resolving `numFmtId` against `cx.num_fmts`.
+ pub fn read_x14_dxf(x: &El, palette: &[u32], fmts: &HashMap<u32, String>) -> Style {
+     let shared: HashMap<u32, NumFmt> =
+@@ -496,7 +536,7 @@ pub fn craft_font(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> craft_xlsx:
+     let flag = |on: bool, off: bool| if on { Some(true) } else { off.then_some(false) };
+     let def = Font::default();
+     let color = match f.color {
+-        Color::Auto if dxf.is_some() => None,
++        Color::Auto if dxf.is_some() => stated.color.then_some(craft_xlsx::Color { source: craft_xlsx::ColorSource::Auto, tint: 0.0 }),
+         Color::Auto => Some(craft_xlsx::Color { source: craft_xlsx::ColorSource::Theme(1), tint: 0.0 }),
+         Color::Rgb(v) => Some(craft_xlsx::Color { source: craft_xlsx::ColorSource::Rgb(0xFF00_0000 | v), tint: 0.0 }),
+         Color::Theme(i, tint) => Some(craft_xlsx::Color { source: craft_xlsx::ColorSource::Theme(u32::from(i)), tint: f64::from(tint) / 1000.0 }),
+@@ -527,27 +567,76 @@ pub fn craft_font(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> craft_xlsx:
+             Underline::DoubleAccounting => craft_xlsx::Underline::DoubleAccounting,
+         }),
+         vert_align: match f.vert {
+-            VertAlign::Baseline => None,
++            VertAlign::Baseline => stated.baseline.then_some(craft_xlsx::Script::Baseline),
+             VertAlign::Superscript => Some(craft_xlsx::Script::Superscript),
+             VertAlign::Subscript => Some(craft_xlsx::Script::Subscript),
+         },
+         size: (dxf.is_none() || stated.size || f.size != def.size).then_some(f64::from(f.size)),
+         color,
+         name: (dxf.is_none() || stated.name || f.name != def.name).then(|| f.name.clone()),
+-        family: dxf.is_none().then(|| u32::from(f.family.filter(|v| *v <= MAX_FONT_FAMILY).unwrap_or(DEFAULT_FONT_FAMILY))),
+-        charset: if dxf.is_none() { f.charset.map(u32::from) } else { None },
++        family: if dxf.is_none() {
++            Some(u32::from(f.family.filter(|v| *v <= MAX_FONT_FAMILY).unwrap_or(DEFAULT_FONT_FAMILY)))
++        } else {
++            stated.family
++        },
++        charset: if dxf.is_none() { f.charset.map(u32::from) } else { stated.charset },
+         scheme,
+     }
+ }
+ 
+-fn fill_xml(f: &Fill, dxf: bool) -> String {
++/// The fill of a differential format, with the colours it names.
++fn dxf_fill_xml(d: &Style) -> String {
++    let (f, stated) = (&d.fill, &d.dxf_stated);
++    let solid = f.pattern == PatternType::Solid;
++    let colors = [("fgColor", f.fg, stated.pattern_fg), ("bgColor", if solid { f.fg } else { f.bg }, stated.pattern_bg)];
++    let mut pattern = craft_xml::El::new("patternFill").with_attr("patternType", pattern_name(f.pattern));
++    if f.pattern != PatternType::None {
++        for (name, color, _) in colors.into_iter().filter(|(_, color, named)| solid || *named || *color != Color::Auto) {
++            pattern.push(craft_color(name, &color));
++        }
++    }
++    craft_xml::El::new("fill").with_child(pattern).to_xml()
++}
++
++/// The lines a differential format names, `""` without any.
++fn dxf_border_xml(d: &Style) -> String {
++    let b = &d.borders;
++    let mut border = craft_xml::El::new("border");
++    for (name, line) in [("diagonalUp", b.diag_up), ("diagonalDown", b.diag_down)] {
++        if !line.is_none() {
++            border.set_attr(name, "1");
++        }
++    }
++    let diagonal = if b.diag_down.is_none() { b.diag_up } else { b.diag_down };
++    let sides =
++        ["left", "right", "top", "bottom"].into_iter().zip(b.sides()).zip(d.names_sides()).map(|((name, line), named)| (name, named.then_some(line)));
++    let [vertical, horizontal] = d.dxf_stated.inner;
++    let more = [("diagonal", Some(diagonal).filter(|l| !l.is_none())), ("vertical", vertical), ("horizontal", horizontal)];
++    for (name, line) in sides.chain(more).filter_map(|(name, line)| Some((name, line?))) {
++        let mut side = craft_xml::El::new(name);
++        if !line.is_none() {
++            side.set_attr("style", border_style_name(line.style));
++            side.push(craft_color("color", &line.color));
++        }
++        border.push(side);
++    }
++    if border.children.is_empty() { String::new() } else { border.to_xml() }
++}
++
++fn craft_color(name: &str, color: &Color) -> craft_xml::El {
++    let e = craft_xml::El::new(name);
++    match *color {
++        Color::Auto => e.with_attr("auto", "1"),
++        Color::Rgb(v) => e.with_attr("rgb", format!("FF{:06X}", v & 0xFF_FFFF)),
++        Color::Theme(i, 0) => e.with_attr("theme", i.to_string()),
++        Color::Theme(i, t) => e.with_attr("theme", i.to_string()).with_attr("tint", num(f64::from(t) / 1000.0)),
++    }
++}
++
++fn fill_xml(f: &Fill) -> String {
+     if f.pattern == PatternType::None {
+         return "<fill><patternFill patternType=\"none\"/></fill>".into();
+     }
+-    if dxf && f.pattern == PatternType::Solid {
+-        let c = color_attrs(&f.fg);
+-        return format!("<fill><patternFill patternType=\"solid\"><fgColor {c}/><bgColor {c}/></patternFill></fill>");
+-    }
+     let mut s = format!("<fill><patternFill patternType=\"{}\">", pattern_name(f.pattern));
+     if f.fg != Color::Auto {
+         let _ = write!(s, "<fgColor {}/>", color_attrs(&f.fg));
+@@ -806,7 +895,7 @@ pub fn write_styles(wb: &Workbook, dxfs: &[Style], extra_fmts: &[String], mut nf
+     }
+     let _ = write!(s, "</fonts><fills count=\"{}\">", fills.len());
+     for f in &fills {
+-        s.push_str(&fill_xml(f, false));
++        s.push_str(&fill_xml(f));
+     }
+     let _ = write!(s, "</fills><borders count=\"{}\">", borders.len());
+     for b in &borders {
+@@ -838,45 +927,22 @@ pub fn write_styles(wb: &Workbook, dxfs: &[Style], extra_fmts: &[String], mut nf
+ pub fn dxf_xml(tag: &str, d: &Style, nf: &mut NumFmts) -> String {
+     let mut dx = format!("<{tag}>");
+     let def = Style::default();
+-    if d.font.bold
+-        || d.font.italic
+-        || d.font.strike
+-        || d.font.outline
+-        || d.font.shadow
+-        || d.font.condense
+-        || d.font.extend
+-        || d.font.underline != Underline::None
+-        || d.font.color != Color::Auto
+-        || d.font.vert != VertAlign::Baseline
+-        || d.font.size != def.font.size
+-        || d.font.name != def.font.name
+-        || d.dxf_stated.bold
+-        || d.dxf_stated.italic
+-        || d.dxf_stated.strike
+-        || d.dxf_stated.outline
+-        || d.dxf_stated.shadow
+-        || d.dxf_stated.condense
+-        || d.dxf_stated.extend
+-        || d.dxf_stated.underline
+-        || d.dxf_stated.size
+-        || d.dxf_stated.name
+-        || d.dxf_stated.scheme.is_some()
+-    {
+-        dx.push_str(&font_xml(&d.font, Some(&d.dxf_stated), false));
++    let font = font_xml(&d.font, Some(&d.dxf_stated), false);
++    if font != "<font/>" {
++        dx.push_str(&font);
+     }
+-    if d.num_fmt.as_str() != def.num_fmt.as_str() {
++    if d.names_num_fmt() {
+         let id = nf.id(d.num_fmt.as_str());
+         let _ = write!(dx, "<numFmt numFmtId=\"{id}\" formatCode=\"{}\"/>", esc_attr(d.num_fmt.as_str()));
+     }
+-    if d.fill != def.fill {
+-        dx.push_str(&fill_xml(&d.fill, true));
+-    }
+-    if let Some(a) = alignment_xml(&d.align) {
+-        dx.push_str(&a);
++    if d.names_fill() {
++        dx.push_str(&dxf_fill_xml(d));
+     }
+-    if d.borders != def.borders {
+-        dx.push_str(&border_xml(&d.borders));
++    match &d.dxf_stated.alignment {
++        Some(attrs) => dx.push_str(&format!("<alignment{attrs}/>")),
++        None => dx.push_str(&alignment_xml(&d.align).unwrap_or_default()),
+     }
++    dx.push_str(&dxf_border_xml(d));
+     if d.dxf_stated.protection || d.protection != def.protection {
+         let _ = write!(dx, "<protection locked=\"{}\" hidden=\"{}\"/>", d.protection.locked as u8, d.protection.hidden as u8);
+     }
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 45b2c1ce..d1317ca5 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -1,6 +1,6 @@
+ # File-format parity
+ 
+-> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: a theme nobody changed is saved as it was, with its pictures; earlier: XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
++> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: conditional formats tell a part they don't name from one they take away; earlier: XLSX: a theme nobody changed is saved as it was, with its pictures; earlier: XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
+ 
+ Every format Excel opens or saves, with GridCraft's read and write support, fidelity and tests.
+ Part of [target-app-parity.md](target-app-parity.md). **File formats: ~50% ready, 80–120 h**
+@@ -160,6 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
++| 2026-12-20 | minor | XLSX: a differential format (`dxf` of rules, `x14:dxf`, and those kept PivotTables refer to) keeps apart the parts it doesn't name and those it names as none or automatic: each side of a border, `patternType="none"`, the automatic text colour, the colours of a pattern, General, and the `vertical` and `horizontal` lines. A part that isn't named is no longer written (`<left/>`, `<diagonal/>`, `bgColor`), and a rule without a format has no `dxfId`. The grid and PDFs show it the same way: what isn't named leaves the cell's own, and none, automatic and off take it away |
+ | 2026-12-20 | minor | XLSX: the theme part is written back unchanged, with the pictures it refers to: names of the colour and font schemes, system colours, `panose`, fonts per script, `objectDefaults`, `extraClrSchemeLst`, `custClrLst` and `extLst`. The theme commands change only what they are about: a colour its slot, a set of colours the colours that differ and the name of `clrScheme`, a main font its `typeface`, and a theme its name and colours (GridCraft's themes have no fonts or effects of their own). A picture that can't be kept gives way to a plain fill. A theme part that is damaged, incomplete, not UTF-8 or larger than 4 MB is written anew from the colours, fonts and effects that could be read, as are those of Strict files; what is lost is named on open and on save |
+ | 2026-12-20 | minor | XLSX: the sizes of rows and columns are written back as the file has them until somebody changes them: `width`, `customWidth` and `bestFit` of each column (entries equal to the default too), `ht` and `customHeight` of each row, and `baseColWidth`, `defaultColWidth`, `defaultRowHeight`, `customHeight`, `thickTop` and `thickBottom` of `sheetFormatPr`. The height GridCraft gives an automatic row on its own screen is not written; an edit that changes it writes GridCraft's. A new standard width moves the columns without `customWidth`. `thickTop` and `thickBot` of rows follow the borders, and stay as they are where a file has others. `x14ac:dyDescent` is never written: Excel trusts automatic heights beside it even when they are out of date, and works them out again without it |
+ | 2026-12-20 | minor | XLSX: shapes, text boxes, connectors and pictures are kept as the file has them (name, flags, form, fill, line, effects, text with all its formats, crop, the pictures that fill them) and a save writes only what was edited into them; a text box that shows a cell keeps its `textlink`, which follows edits like a formula, and the cell's text; the anchor of an object that was not moved or resized is written back exactly, for charts and groups too; the anchors are written in the stacking order of the objects, whatever their kinds (pictures, shapes, charts, slicers, kept groups, and the hidden shapes that stand for form controls and embedded objects), and the frame of a chart or slicer keeps what the file said of it (name, description, title, `hidden`, macro name, locks, extensions such as "decorative", and whether it is printed and locked with the sheet); buttons, sliders and spin buttons are kept as the file has them too, in the VML shape, the properties part, the sheet's entry and the hidden shape of the drawing (format and alignment of a caption, fill, line, 3-D look, spacing), an edit changes only what it is about, a new caption takes the format the old one began with, and what an old file says in VML alone is written in the other places as well; no two VML drawings of a workbook have the same block of shape numbers; hidden charts are not drawn, and no object with `fPrintsWithSheet="0"` is printed; the theme's format scheme is kept. Named on open and on save when they can't be kept: a fill whose picture is missing (in a theme too), a second form of an object for other programs, linked pictures and SmartArt. Not drawn: effects, gradients, patterns and picture fills (one colour or none stands for them), custom and bent forms, bullets and formats of single words |

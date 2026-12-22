@@ -1,0 +1,84 @@
+{
+ "45-links.xlsx": {
+  "gc": [
+   [
+    "Home",
+    "sheet.move",
+    {
+     "sheet": "Home",
+     "to": 1,
+     "copy": true
+    }
+   ],
+   [
+    "Summary",
+    "home.deleteSheet",
+    {
+     "sheet": "Summary"
+    }
+   ]
+  ],
+  "xl": [
+   "$wb.Worksheets.Item('Home').Copy([Type]::Missing,$wb.Worksheets.Item('Home')); $wb.Worksheets.Item('Summary').Delete()"
+  ]
+ },
+ "46-links-charts.xlsx": {
+  "gc": [
+   [
+    "Costs",
+    "sheet.move",
+    {
+     "sheet": "Costs",
+     "to": 1,
+     "copy": true
+    }
+   ],
+   [
+    "Notes",
+    "home.deleteSheet",
+    {
+     "sheet": "Notes"
+    }
+   ]
+  ],
+  "xl": [
+   "$wb.Worksheets.Item('Costs').Copy([Type]::Missing,$wb.Worksheets.Item('Costs')); $wb.Worksheets.Item('Notes').Delete()"
+  ]
+ },
+ "48-shape-look.xlsx": {
+  "gc": [
+   [
+    "Shapes",
+    "sheet.move",
+    {
+     "sheet": "Text",
+     "to": 2,
+     "copy": true
+    }
+   ],
+   [
+    "Shapes",
+    "sheet.move",
+    {
+     "sheet": "Shapes",
+     "to": 1,
+     "copy": true
+    }
+   ]
+  ]
+ },
+ "49-chart-flags.xlsx": {
+  "gc": [
+   [
+    "Stack",
+    "sheet.move",
+    {
+     "sheet": "Stack",
+     "to": 1,
+     "copy": true
+    }
+   ]
+  ]
+ },
+  "50-button-fonts.xlsx": {"gc": [["Buttons", "sheet.move", {"sheet": "Buttons", "to": 1, "copy": true}], ["Buttons (2)", "review.newNote", {"cell": "A5", "text": "Note on the copy"}], ["Buttons", "review.newNote", {"cell": "A6", "text": "Note on the first"}]]}
+}
