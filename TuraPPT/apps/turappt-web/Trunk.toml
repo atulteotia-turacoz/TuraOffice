@@ -1,4 +1,8 @@
 # Build with: trunk build --release   (from apps/turappt-web)
+# The trunk and tool versions a working build was made with. A build made elsewhere, with
+# versions we didn't pin, stuck on "Loading…" (WebAssembly.Table.grow failed in the browser).
+trunk-version = "^0.22.2"
+
 [build]
 target = "index.html"
 dist = "../../dist/web"
@@ -8,3 +12,8 @@ filehash = true
 [serve]
 addresses = ["127.0.0.1"]
 port = 8768
+
+[tools]
+# Must equal the wasm-bindgen version in Cargo.lock.
+wasm_bindgen = "0.2.129"
+wasm_opt = "version_131"
