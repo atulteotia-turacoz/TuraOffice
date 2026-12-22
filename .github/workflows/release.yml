@@ -1,6 +1,6 @@
 name: TuraWord Release
 
-# Builds TuraWord's macOS DMG and Windows MSI and portable zip from TuraWord/, and publishes them
+# Builds TuraWord's macOS DMG, Windows MSI and portable zip and browser version from TuraWord/, and publishes them
 # with SHA256SUMS.txt on the GitHub Release for the tag. See TuraWord/docs/releasing.md.
 #
 # - Pushing a tag `turaword-v<version>` (it must equal `[workspace.package] version` in
@@ -20,7 +20,8 @@ name: TuraWord Release
 #   turaword-<version>-windows-x64.msi
 #   turaword-<version>-windows-x64-portable.zip
 #   SHA256SUMS.txt
-# plus turaword-cli-<version>-macos-universal.zip, which the updater ignores.
+# plus turaword-cli-<version>-macos-universal.zip, which the updater ignores, and
+# turaword-web-<version>.zip, which the server's turaoffice-update publishes at /app/turaword/.
 on:
   push:
     tags: ['turaword-v*']
@@ -174,9 +175,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  web:
+    name: Browser version (zip)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+          persist-credentials: false
+      - name: Rust and trunk
+        # trunk 0.22.2: Trunk.toml pins it and the wasm-bindgen and wasm-opt it downloads.
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          cargo install trunk --version 0.22.2 --locked
+      - name: Build and package
+        run: packaging/web/package.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: web
+          path: TuraWord/dist/release/turaword-web-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish the GitHub Release
-    needs: [version, macos, windows]
+    needs: [version, macos, windows, web]
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
