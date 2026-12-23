@@ -2,8 +2,9 @@
 # (docs/grammar-check.md), as a systemd service (installed by install.sh --languagetool).
 # It is the official LanguageTool release, unchanged, in /opt/languagetool (LGPL; run as a separate
 # program). It listens only on 127.0.0.1:8010 (LanguageTool's server binds to localhost unless
-# given --public); turaoffice-server reaches it through TURAOFFICE_LANGUAGETOOL_URL. Texts it checks
-# are not stored.
+# given --public; checked with LanguageTool 6.6, whose socket is bound to 127.0.0.1);
+# turaoffice-server reaches it through TURAOFFICE_LANGUAGETOOL_URL. Texts it checks are neither
+# stored nor logged (its log has each check's length and language, not the text).
 [Unit]
 Description=LanguageTool server for TuraOffice grammar checks
 After=network.target
@@ -14,7 +15,8 @@ User=languagetool
 Group=languagetool
 WorkingDirectory=/opt/languagetool
 # 1 GB of heap is enough for a few languages and a handful of people; raise -Xmx for more.
-ExecStart=/usr/bin/java -Xms256m -Xmx1g -XX:-UsePerfData -cp /opt/languagetool/languagetool-server.jar org.languagetool.server.HTTPServer --port 8010
+# Its settings (a time limit per check) are in turaoffice.properties, from languagetool.properties.
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -XX:-UsePerfData -cp /opt/languagetool/languagetool-server.jar org.languagetool.server.HTTPServer --config /opt/languagetool/turaoffice.properties --port 8010
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=143

@@ -15,6 +15,7 @@ use crate::grammar::MAX_TEXT_CHARS;
 #[derive(Clone)]
 struct Flag {
     word: String,
+    category: &'static str,
     issue_type: &'static str,
     rule: String,
     message: String,
@@ -60,6 +61,7 @@ impl FakeGrammar {
     pub fn flag(self, word: &str, rule: &str, message: &str, replacements: &[&str]) -> FakeGrammar {
         self.state().flags.push(Flag {
             word: word.into(),
+            category: "GRAMMAR",
             issue_type: "grammar",
             rule: rule.into(),
             message: message.into(),
@@ -68,13 +70,21 @@ impl FakeGrammar {
         self
     }
 
-    /// Flags every `word` as a misspelling (the issue type the server gives its spelling rules).
+    /// Flags every `word` as a misspelling, as LanguageTool's spelling rules do: category `TYPOS`,
+    /// issue type `misspelling`.
     pub fn flag_misspelling(self, word: &str, replacements: &[&str]) -> FakeGrammar {
+        self.flag_as(word, "SPELLING", "TYPOS", "misspelling", replacements)
+    }
+
+    /// Flags every `word` with rule `rule` in `category` with `issue_type`, as LanguageTool gives
+    /// them: its `EN_A_VS_AN` ("a apple") is category `MISC` with issue type `misspelling`.
+    pub fn flag_as(self, word: &str, rule: &str, category: &'static str, issue_type: &'static str, replacements: &[&str]) -> FakeGrammar {
         self.state().flags.push(Flag {
             word: word.into(),
-            issue_type: "misspelling",
-            rule: "SPELLING".into(),
-            message: "Possible spelling mistake".into(),
+            category,
+            issue_type,
+            rule: rule.into(),
+            message: format!("{rule} on {word}"),
             replacements: replacements.iter().map(|r| (*r).to_string()).collect(),
         });
         self
@@ -137,7 +147,7 @@ impl FakeGrammar {
                             text[..at].chars().count(),
                             json!({
                                 "offset": text[..at].chars().count(), "length": f.word.chars().count(), "message": f.message,
-                                "replacements": f.replacements, "rule": {"id": f.rule, "category": "GRAMMAR", "issue_type": f.issue_type},
+                                "replacements": f.replacements, "rule": {"id": f.rule, "category": f.category, "issue_type": f.issue_type},
                             }),
                         ));
                     }

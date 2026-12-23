@@ -45,8 +45,16 @@ const RETRY_LIMITED: f64 = 60.0;
 /// … after the server said it has no grammar checking.
 const RETRY_UNAVAILABLE: f64 = 300.0;
 
-/// The issue type of the server's spelling matches, which the built-in check already underlines.
+/// The issue type and category of the server's spelling matches, which the built-in check already
+/// underlines. Both are needed: LanguageTool also gives some grammar rules (`EN_A_VS_AN`, "a apple")
+/// the issue type `misspelling`, in other categories.
 const MISSPELLING: &str = "misspelling";
+const SPELLING_CATEGORY: &str = "TYPOS";
+
+/// Whether `m` is one of the server's spelling matches.
+fn is_spelling(m: &Match) -> bool {
+    m.rule.issue_type == MISSPELLING && m.rule.category == SPELLING_CATEGORY
+}
 
 /// What is cached: the text sent and its language.
 type Key = (String, String);
@@ -553,7 +561,7 @@ pub fn issues(s: &mut Session) -> Arc<Vec<GrammarIssue>> {
         let Some(matches) = s.grammar_hub.cache.get(&(sent.text.clone(), sent.language.clone())) else { continue };
         let Some(para) = s.doc.para(story, &path) else { continue };
         // Misspellings are the built-in spelling check's: the server's grammar and style only.
-        for m in matches.iter().filter(|m| m.rule.issue_type != MISSPELLING) {
+        for m in matches.iter().filter(|m| !is_spelling(m)) {
             let Some((a, b)) = sent.bytes(m.offset, m.length) else { continue };
             if sent.skips(a, b) {
                 continue;

@@ -184,7 +184,7 @@ It installs Java (`default-jre-headless`), downloads the official LanguageTool s
 (`LANGUAGETOOL_ZIP_URL`, by default `https://languagetool.org/download/LanguageTool-stable.zip`)
 into `/opt/languagetool`, installs and starts `languagetool.service` (user `languagetool`,
 sandboxed, listening only on `127.0.0.1:8010`, Java heap up to 1 GB: about 1 GB of memory and
-300 MB of disk), and adds `TURAOFFICE_LANGUAGETOOL_URL=http://127.0.0.1:8010` to
+300 MB of disk, at most 9 seconds a check from `languagetool.properties`), and adds `TURAOFFICE_LANGUAGETOOL_URL=http://127.0.0.1:8010` to
 `/etc/turaoffice/server.env`. Running it again with `--languagetool` updates LanguageTool to the
 newest release. LanguageTool is LGPL-licensed and runs unchanged as a separate program. Nothing
 needs to change in nginx or Caddy: the apps reach it through `/v1/grammar` on the TuraOffice

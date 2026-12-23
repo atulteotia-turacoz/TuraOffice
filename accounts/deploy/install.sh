@@ -22,8 +22,8 @@
 set -euo pipefail
 
 # LanguageTool's official release of its server (the "stable" link on languagetool.org's download
-# page, https://languagetool.org/download/). Not checked against the network when this script was
-# written: if it moves, set LANGUAGETOOL_ZIP_URL to the new link before running.
+# page, https://languagetool.org/download/); in December 2026 it gave LanguageTool 6.6. If it
+# moves, set LANGUAGETOOL_ZIP_URL to the new link before running.
 languagetool_zip_url="${LANGUAGETOOL_ZIP_URL:-https://languagetool.org/download/LanguageTool-stable.zip}"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -259,6 +259,7 @@ if [ "$languagetool" -eq 1 ]; then
     mv /opt/languagetool.new /opt/languagetool
     rm -rf /opt/languagetool.old "$lt_tmp"
     echo "LanguageTool $(basename "$(dirname "$jar")" | sed 's/^LanguageTool-//') is in /opt/languagetool."
+    install -o root -g root -m 644 "$here/languagetool.properties" /opt/languagetool/turaoffice.properties
     install -o root -g root -m 644 "$here/languagetool.service" /etc/systemd/system/languagetool.service
     systemctl daemon-reload
     systemctl enable languagetool.service

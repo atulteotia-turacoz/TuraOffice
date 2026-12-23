@@ -15,7 +15,8 @@ API changes.
   (default port 8010), with no public access.
 - `accounts/deploy/install.sh` offers to install it: Java runtime from the distribution's
   packages, the official release from languagetool.org into `/opt/languagetool`, a systemd unit
-  `languagetool.service` run as an unprivileged user, and `TURAOFFICE_LANGUAGETOOL_URL` in
+  `languagetool.service` run as an unprivileged user with `languagetool.properties` (at most
+  9 seconds a check, under the server's 10-second wait), and `TURAOFFICE_LANGUAGETOOL_URL` in
   `server.env`. Without the setting the grammar API answers 503 and the apps say grammar checking
   isn't set up.
 
@@ -54,6 +55,13 @@ for `auto`, `language` is the language LanguageTool found. Errors are `{error, c
   menu on an underline shows the message, up to five replacements and "Ignore"; the Editor/Spelling
   & Grammar pane walks through them too. Choosing a replacement is a normal undoable edit through
   the existing commands.
+- **Spelling stays the spelling check's**: matches of LanguageTool's spelling rules (category
+  `TYPOS` with issue type `misspelling`) aren't shown, as the built-in spelling check underlines
+  those. Other matches with issue type `misspelling` are shown: LanguageTool gives it to some
+  grammar rules too, such as `EN_A_VS_AN` ("a apple", category `MISC`).
+- **Languages**: a proofing language LanguageTool has no exact code for is sent as its main
+  language when the server lists that (`en-IN` as `en`), else as `auto`; LanguageTool refuses
+  codes it doesn't know (`en-IN` gets 400 `bad_language`).
 - **Engine commands** so CLI and MCP can do the same: check a text or the document and list
   matches, apply a replacement, ignore a match.
 - **Failure**: offline, 503 or 429 hide grammar underlines quietly and show the reason in the

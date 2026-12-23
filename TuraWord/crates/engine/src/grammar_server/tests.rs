@@ -54,6 +54,19 @@ fn the_servers_misspellings_are_left_to_the_spelling_check() {
     assert_eq!(texts, vec!["teh"]);
 }
 
+/// Only the server's spelling rules are left out: LanguageTool gives "a apple" (rule `EN_A_VS_AN`)
+/// the issue type `misspelling` too, but in category `MISC`, and the built-in check doesn't find it.
+#[test]
+fn a_grammar_rule_typed_as_a_misspelling_is_shown() {
+    let server = fake().flag_misspelling("Kilns", &["Kills"]).flag_as("a apple", "EN_A_VS_AN", "MISC", "misspelling", &["an apple"]);
+    let mut s = session("Kilns ate a apple", &server);
+    let r = s.run("review.grammarCheck", &json!({})).unwrap();
+    let texts: Vec<&str> = r["issues"].as_array().unwrap().iter().filter_map(|i| i["text"].as_str()).collect();
+    assert_eq!(texts, vec!["a apple"]);
+    s.run("review.grammarApply", &json!({"pos": r["issues"][0]["start"]})).unwrap();
+    assert_eq!(body(&s), "Kilns ate an apple");
+}
+
 /// A tracked deletion isn't sent, yet a match after it maps back past it.
 #[test]
 fn deleted_text_is_left_out_and_offsets_map_around_it() {

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use turappt_account::docs;
-use turappt_account::grammar::{AUTO, Grammar as Api, GrammarError, GrammarMatch, GrammarResult, GrammarStatus, MAX_TEXT_CHARS};
+use turappt_account::grammar::{AUTO, Grammar as Api, GrammarError, GrammarLanguage, GrammarMatch, GrammarResult, GrammarStatus, MAX_TEXT_CHARS};
 use turappt_model::{Presentation, ShapeId, ShapeKind};
 
 use crate::cloud::{Notify, TransportFactory};
@@ -75,9 +75,37 @@ impl TextBox {
         self.paras.join("\n")
     }
 
-    fn key(&self) -> Key {
-        (self.lang.clone(), self.text())
+    /// What is sent and cached: the language as the server knows it ([`server_language`]) and
+    /// the text.
+    fn key(&self, languages: &[GrammarLanguage]) -> Key {
+        (server_language(&self.lang, languages), self.text())
     }
+}
+
+/// The language a box is checked in: its proofing language as the server knows it (exactly, or
+/// its main language: `en` for `en-IN`), else `auto`. LanguageTool refuses a code it doesn't know,
+/// and PowerPoint files name languages it has no variant for. Before the server listed its
+/// languages, the box's own.
+pub fn server_language(lang: &str, languages: &[GrammarLanguage]) -> String {
+    if lang == AUTO || languages.is_empty() {
+        return lang.to_string();
+    }
+    if let Some(l) = languages.iter().find(|l| l.code.eq_ignore_ascii_case(lang)) {
+        return l.code.clone();
+    }
+    let primary = lang.split(['-', '_']).next().unwrap_or("");
+    languages.iter().find(|l| l.code.eq_ignore_ascii_case(primary)).map_or_else(|| AUTO.to_string(), |l| l.code.clone())
+}
+
+/// The issue type and category of LanguageTool's spelling matches, which the spelling check
+/// already underlines. Both are needed: it also gives some grammar rules (`EN_A_VS_AN`, "a apple")
+/// the issue type `misspelling`, in other categories.
+const MISSPELLING: &str = "misspelling";
+const SPELLING_CATEGORY: &str = "TYPOS";
+
+/// Whether `m` is one of LanguageTool's spelling matches.
+fn is_spelling(m: &GrammarMatch) -> bool {
+    m.rule.issue_type == MISSPELLING && m.rule.category == SPELLING_CATEGORY
 }
 
 fn body_box(at: BoxRef, body: &turappt_model::text::TextBody) -> TextBox {
@@ -317,6 +345,11 @@ impl Grammar {
     }
 
     /// The matches cached for `text` in `lang`, if it was checked.
+    /// The languages the server said it checks (none until it answered).
+    fn languages(&self) -> &[GrammarLanguage] {
+        self.status.as_ref().map_or(&[], |st| st.languages.as_slice())
+    }
+
     pub fn cached(&self, lang: &str, text: &str) -> Option<&[GrammarMatch]> {
         self.cache.get(&(lang.to_string(), text.to_string())).map(|v| v.as_slice())
     }
@@ -347,10 +380,11 @@ fn system_ms() -> f64 {
 
 /// The matches of `bx` from the cache, placed, without ignored ones; `None` when it isn't checked.
 fn placed_in(g: &Grammar, bx: &TextBox) -> Option<Vec<Placed>> {
-    let matches = g.cache.get(&bx.key())?;
+    let matches = g.cache.get(&bx.key(g.languages()))?;
     let lens: Vec<usize> = bx.paras.iter().map(|p| p.chars().count()).collect();
     let mut out = Vec::new();
-    for m in matches.iter() {
+    // Misspellings are the spelling check's: grammar and style only.
+    for m in matches.iter().filter(|m| !is_spelling(m)) {
         let Some((para, start, end)) = locate(&lens, m.offset, m.length) else { continue };
         let text: String = bx.paras.get(para).map(|p| p.chars().skip(start).take(end - start).collect()).unwrap_or_default();
         if g.is_ignored(m, &text) {
@@ -486,7 +520,7 @@ fn scan(s: &mut Session) {
         if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS {
             continue;
         }
-        let k = (bx.lang.clone(), text);
+        let k = (server_language(&bx.lang, g.languages()), text);
         if g.cache.contains_key(&k) || g.in_flight.contains(&k) || queue.contains(&k) {
             continue;
         }
@@ -597,10 +631,21 @@ pub(crate) fn check_text(s: &mut Session, text: &str, lang: &str) -> Result<Opti
 /// Checks the unchecked boxes of slide `slide` (every slide for `None`). Without a UI thread they
 /// are checked before this returns (stopping at the first failure); else they are queued.
 pub(crate) fn check_document(s: &mut Session, slide: Option<usize>) -> Result<usize, GrammarError> {
+    if s.active().is_none() {
+        return Ok(0);
+    }
+    // The server's languages, to send each box's language as it knows it.
+    if s.grammar.status.is_none() && !s.grammar.background_mode() {
+        ask_status(s);
+        if let Some(e) = &s.grammar.failure {
+            return Err(e.clone());
+        }
+    }
     let Some(st) = s.active() else { return Ok(0) };
+    let languages = s.grammar.languages();
     let keys: Vec<Key> = boxes(&st.doc, slide)
         .iter()
-        .map(TextBox::key)
+        .map(|b| b.key(languages))
         .filter(|k| !k.1.trim().is_empty() && k.1.chars().count() <= MAX_TEXT_CHARS)
         .collect::<Vec<_>>();
     let mut n = 0;
@@ -612,7 +657,12 @@ pub(crate) fn check_document(s: &mut Session, slide: Option<usize>) -> Result<us
         if s.grammar.background_mode() {
             s.grammar.queue.push_back(key);
         } else {
-            check_text(s, &key.1, &key.0)?;
+            match check_text(s, &key.1, &key.0) {
+                // This box can't be checked: it isn't sent again, and the others go on.
+                Err(GrammarError::TooLong | GrammarError::Rejected(_)) => s.grammar.store(key, Vec::new()),
+                Err(e) => return Err(e),
+                Ok(_) => {}
+            }
         }
     }
     if s.grammar.background_mode() {
@@ -640,5 +690,46 @@ mod tests {
         assert_eq!(locate(&lens, 9, 1), None, "past the end");
         assert_eq!(locate(&lens, 0, 0), None, "empty");
         assert_eq!(locate(&lens, usize::MAX, 2), None);
+    }
+
+    #[test]
+    fn languages_go_as_the_server_knows_them() {
+        let langs: Vec<GrammarLanguage> =
+            ["en", "en-US", "de-DE"].iter().map(|c| GrammarLanguage { code: (*c).to_string(), name: String::new() }).collect();
+        assert_eq!(server_language("en-US", &langs), "en-US");
+        assert_eq!(server_language("EN-us", &langs), "en-US");
+        assert_eq!(server_language("en-IN", &langs), "en");
+        assert_eq!(server_language("de-AT", &langs), "auto", "no `de` listed");
+        assert_eq!(server_language("hi-IN", &langs), "auto");
+        assert_eq!(server_language("auto", &langs), "auto");
+        assert_eq!(server_language("en-IN", &[]), "en-IN", "before the server listed its languages");
+    }
+
+    /// A box the server refuses (a language its list named, then refused) is left unchecked and the
+    /// others are still checked.
+    #[test]
+    fn a_refused_box_doesnt_stop_the_others() {
+        use serde_json::json;
+        use turappt_account::fake_grammar::FakeGrammar;
+        let fake = FakeGrammar::new();
+        fake.add_rule("their is", "m", &["there is"]);
+        let mut s = Session::with_new();
+        let f = fake.clone();
+        s.grammar.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+        s.execute("slide.layout", &json!({"layout": "blank"})).unwrap();
+        for (i, (text, lang)) in [("so their is hope", "en-US"), ("their is", "pt-BR"), ("and their is more", "en-US")].iter().enumerate() {
+            let id = s.execute("shape.insert", &json!({"preset": "rect", "rect": [10 + 60 * i, 10, 50, 50]})).unwrap()["id"].clone();
+            s.execute("text.set", &json!({"id": id, "text": text})).unwrap();
+            s.execute("edit.select", &json!({"ids": [id]})).unwrap();
+            s.execute("format.language", &json!({"lang": lang})).unwrap();
+        }
+        s.execute("edit.select", &json!({"ids": []})).unwrap();
+        let langs = ["en-US", "pt-BR"].iter().map(|c| GrammarLanguage { code: (*c).to_string(), name: String::new() }).collect();
+        s.grammar.status = Some(GrammarStatus { available: true, languages: langs });
+        let v = s.execute("grammar.check", &json!({})).unwrap();
+        assert_eq!(v.as_array().map(Vec::len), Some(2), "{v}");
+        assert!(s.grammar.failure().is_none());
+        s.execute("grammar.check", &json!({})).unwrap();
+        assert_eq!(fake.checked_texts().len(), 3, "the refused box isn't sent again");
     }
 }

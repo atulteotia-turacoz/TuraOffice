@@ -212,6 +212,38 @@ mod tests {
     }
 
     #[test]
+    fn a_box_in_a_language_without_its_own_variant_is_checked_in_the_main_language() {
+        let fake = FakeGrammar::new();
+        fake.add_rule("He go", "m", &["He goes"]);
+        let mut s = session(&fake);
+        let id = text_box(&mut s, "He go to school.");
+        s.execute("edit.select", &json!({"ids": [id]})).unwrap();
+        s.execute("format.language", &json!({"lang": "en-IN"})).unwrap();
+        s.execute("edit.select", &json!({"ids": []})).unwrap();
+        let v = s.execute("grammar.check", &json!({})).unwrap();
+        assert_eq!(v.as_array().map(Vec::len), Some(1), "{v}");
+        assert_eq!(fake.checked_languages(), vec!["en".to_string()]);
+        // A language the server doesn't know at all goes as auto.
+        s.execute("edit.select", &json!({"ids": [id]})).unwrap();
+        s.execute("format.language", &json!({"lang": "hi-IN"})).unwrap();
+        s.execute("edit.select", &json!({"ids": []})).unwrap();
+        assert_eq!(s.execute("grammar.check", &json!({})).unwrap().as_array().map(Vec::len), Some(1));
+        assert_eq!(fake.checked_languages().last().map(String::as_str), Some("auto"));
+    }
+
+    #[test]
+    fn spelling_matches_are_left_to_the_spelling_check_but_grammar_typed_as_misspelling_is_shown() {
+        let fake = FakeGrammar::new();
+        fake.add_typed_rule("Kilns", "TYPOS", "misspelling", "Possible spelling mistake", &["Kills"]);
+        fake.add_typed_rule("a apple", "MISC", "misspelling", "Use an", &["an apple"]);
+        let mut s = session(&fake);
+        text_box(&mut s, "Kilns ate a apple");
+        let v = s.execute("grammar.check", &json!({})).unwrap();
+        let texts: Vec<&str> = v.as_array().unwrap().iter().filter_map(|m| m["text"].as_str()).collect();
+        assert_eq!(texts, vec!["a apple"]);
+    }
+
+    #[test]
     fn ignore_hides_the_match() {
         let fake = FakeGrammar::new();
         fake.add_rule("their is", "m", &["there is"]);
