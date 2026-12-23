@@ -96,7 +96,8 @@ impl SlideApp {
         let now = if now.is_finite() { now } else { p.started.unwrap_or(0.0) };
         let start = *p.started.get_or_insert(now);
         let elapsed = p.from + (now - start).max(0.0);
-        if !elapsed.is_finite() || elapsed > p.timeline.total_duration() + preview::HOLD_SECS {
+        let end = p.until.unwrap_or(f64::INFINITY).min(p.timeline.total_duration());
+        if !elapsed.is_finite() || elapsed > end + preview::HOLD_SECS {
             self.anim_preview = None;
             return false;
         }
@@ -137,7 +138,7 @@ impl SlideApp {
         self.close_backstage();
         let duration = timeline.total_duration();
         self.anim_preview =
-            Some(AnimPreview { held: None, uid, slide, slide_ptr: ptr, started: None, from: from_secs, elapsed: from_secs, timeline });
+            Some(AnimPreview { held: None, until: None, uid, slide, slide_ptr: ptr, started: None, from: from_secs, elapsed: from_secs, timeline });
         self.set_status("Previewing animations");
         Ok(json!({"playing": true, "slide": slide, "duration": duration, "from": from_secs}))
     }
@@ -180,6 +181,43 @@ impl SlideApp {
 }
 
 impl crate::SlideApp {
+    /// AutoPreview: plays effects `anims` (indices into the current slide's animations) on the
+    /// canvas, from the first of them to the end of the last, as PowerPoint does when an effect is
+    /// applied. Does nothing when AutoPreview is off or none of them is on the click sequence.
+    pub(crate) fn auto_preview_effects(&mut self, anims: &[usize]) {
+        if !self.ui.auto_preview || anims.is_empty() || self.show.is_some() {
+            return;
+        }
+        let Some(d) = self.session.active() else { return };
+        if d.selection.target != turappt_engine::Target::Slides {
+            return;
+        }
+        let timeline = turappt_anim::ShowState::timeline(&d.doc, d.selection.slide);
+        let Some((first, from)) = anims.iter().filter_map(|&i| timeline.start_of(i).map(|t| (i, t))).min_by(|a, b| a.1.total_cmp(&b.1)) else {
+            return;
+        };
+        let until = effects_end(&timeline, anims);
+        if self.start_anim_preview(Some(first)).is_ok()
+            && let Some(p) = self.anim_preview.as_mut()
+        {
+            p.until = until.filter(|end| *end >= from);
+        }
+    }
+
+    /// AutoPreview of the current slide's transition.
+    pub(crate) fn auto_preview_transition(&mut self, now: f64) {
+        if !self.ui.auto_preview || self.show.is_some() {
+            return;
+        }
+        let Some(to) = self.session.active().filter(|d| d.selection.target == turappt_engine::Target::Slides).map(|d| d.selection.slide) else {
+            return;
+        };
+        self.start_show(to, true);
+        if let (Some(show), Some(doc)) = (self.show.as_mut(), self.session.active()) {
+            show.start_transition_preview(&doc.doc, now);
+        }
+    }
+
     /// Holds animation preview at a requested time; `None` resumes from the playhead.
     pub fn hold_anim_preview(&mut self, time: Option<f64>) -> Result<Value, String> {
         if time.is_some() && self.anim_preview.is_none() {
@@ -236,4 +274,14 @@ impl crate::SlideApp {
             self.show = Some(show);
         }
     }
+}
+
+/// Where the last of effects `anims` ends on the play-everything clock.
+fn effects_end(timeline: &turappt_anim::Timeline, anims: &[usize]) -> Option<f64> {
+    timeline
+        .effects()
+        .iter()
+        .filter(|e| anims.contains(&e.anim) && e.sequence == turappt_anim::Sequence::Main)
+        .map(|e| (0..e.step).map(|k| timeline.step_duration(k)).sum::<f64>() + e.start + e.span)
+        .max_by(f64::total_cmp)
 }

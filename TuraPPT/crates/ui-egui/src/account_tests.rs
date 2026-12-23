@@ -420,3 +420,42 @@ fn a_name_typed_in_preferences_wins_over_the_account() {
     assert!(!h.state().session.prefs.own_user_name);
     assert_eq!(h.state().session.prefs.author, "Ada Lovelace");
 }
+
+/// Offline within the seven days (the cached account), comments and replies carry the account's
+/// name and the initials the server gives it, even when the preferences saved by an earlier
+/// version still hold its "Presenter" placeholder. Nobody signed in, they carry the computer's
+/// user name; never "Presenter".
+#[test]
+fn offline_comments_are_signed_by_the_cached_account_never_presenter() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    let (mut h, clock) = gated_window(&api, 1_800_000_000);
+    h.state_mut().run("account.signIn", json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+    h.run_steps(3);
+    // The next start, two days later and offline, with preferences from an earlier version.
+    clock.fetch_add(2 * 24 * 60 * 60, std::sync::atomic::Ordering::SeqCst);
+    api.set_down(true);
+    account::reset();
+    let old: turappt_engine::Prefs = serde_json::from_value(json!({"author": "Presenter"})).unwrap();
+    h.state_mut().session.prefs = turappt_engine::Prefs { account_server: turappt_account::DEFAULT_SERVER.into(), ..old.sanitized() };
+    assert_ne!(h.state().session.prefs.author, "Presenter");
+    h.run_steps(4);
+    assert!(!h.state().gate_closed(), "offline within the seven days");
+    h.state_mut().run("comment.add", json!({"text": "Written offline"})).unwrap();
+    let latest = |h: &Harness<'_, SlideApp>| {
+        let d = h.state().session.active().unwrap();
+        d.doc.slides[d.selection.slide].comments.clone()
+    };
+    let index = latest(&h).len() - 1;
+    h.state_mut().run("comment.reply", json!({"index": index, "text": "And a reply"})).unwrap();
+    let first = latest(&h)[index].clone();
+    assert_eq!((first.author.as_str(), first.initials.as_str()), ("Ada Lovelace", "AL"));
+    assert_eq!((first.replies[0].author.as_str(), first.replies[0].initials.as_str()), ("Ada Lovelace", "AL"));
+
+    // Nobody signed in, accounts not required: the computer's user name.
+    let mut h = window(&FakeApi::new());
+    h.state_mut().run("comment.add", json!({"text": "Nobody signed in"})).unwrap();
+    let c = comment(&h, 0);
+    assert_ne!(c.author, "Presenter");
+    assert_eq!(c.author, turappt_engine::default_author());
+}

@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Animation Styles",
             ["Animations", "Animation"],
             None,
-            "{effect: fade|fly|zoom|wipe|appear|spin|pulse|fadeOut|lines|… (animation.list), class?: entrance|emphasis|exit|path, option?, path?: [[x,y],…] or OOXML string, closed?: bool, ids?} — replaces the shapes' animations. path (motion paths): points in slide points, as offsets from where the shape sits, or the OOXML path string (slide fractions) animation.get answers",
+            "{effect: none|fade|fly|zoom|wipe|appear|spin|pulse|fadeOut|lines|… (animation.list), class?: entrance|emphasis|exit|path, option?, path?: [[x,y],…] or OOXML string, closed?: bool, ids?, index?} — replaces the shapes' animations (`none` removes them); with `index`, only that effect of the slide, keeping its timing. path (motion paths): points in slide points, as offsets from where the shape sits, or the OOXML path string (slide fractions) animation.get answers",
             has_selection,
             set
         ),
@@ -280,7 +280,47 @@ pub fn default_path(effect: &str, option: &str) -> String {
 }
 
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
+    let index = opt_usize_param(p, "index", "animation.set")?;
+    // None (the gallery's first tile) takes the animation away.
+    let none = str_param(p, "effect") == Some("none");
+    if let Some(i) = index {
+        // One effect of the Animation Pane: the new effect takes its place and keeps its
+        // timing (start, delay, trigger, repeat), as PowerPoint does.
+        let a = if none { None } else { Some(build(p, slide_extent(s)?)?) };
+        return s.edit(|doc, sel| {
+            let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.set", "no slide"))?);
+            let old = sl.animations.get(i).cloned().ok_or_else(|| bad("animation.set", format!("no animation {i} on this slide")))?;
+            match a {
+                None => {
+                    sl.animations.remove(i);
+                }
+                Some(a) => {
+                    if let Some(slot) = sl.animations.get_mut(i) {
+                        *slot = Animation {
+                            shape: old.shape,
+                            start: old.start,
+                            delay_ms: old.delay_ms,
+                            trigger: old.trigger,
+                            repeat: old.repeat,
+                            rewind: old.rewind,
+                            paragraph: old.paragraph,
+                            text_build: old.text_build,
+                            ..a
+                        };
+                    }
+                }
+            }
+            Ok(json!({"count": sl.animations.len()}))
+        });
+    }
     let ids = targets(s, p)?;
+    if none {
+        return s.edit(|doc, sel| {
+            let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.set", "no slide"))?);
+            sl.animations.retain(|x| !ids.contains(&x.shape));
+            Ok(json!({"count": sl.animations.len()}))
+        });
+    }
     let a = build(p, slide_extent(s)?)?;
     s.edit(|doc, sel| {
         let sl = doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.set", "no slide"))?;
@@ -302,9 +342,6 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             if !placed.contains(id) {
                 out.push(Animation { shape: *id, ..a.clone() });
             }
-        }
-        if a.effect == "none" {
-            out.retain(|x| !ids.contains(&x.shape));
         }
         sl.animations = out;
         Ok(json!({"count": sl.animations.len()}))
@@ -641,6 +678,39 @@ mod tests {
     }
 
     use super::*;
+
+    /// The gallery's None takes a shape's animations away (it was refused as an unknown effect).
+    #[test]
+    fn set_none_removes_the_shapes_animations() {
+        let mut s = Session::with_new();
+        let id = shape(&mut s);
+        s.execute("animation.add", &json!({"effect": "fade", "ids": [id]})).unwrap();
+        s.execute("animation.add", &json!({"effect": "spin", "class": "emphasis", "ids": [id]})).unwrap();
+        s.execute("animation.set", &json!({"effect": "none", "ids": [id]})).unwrap();
+        assert_eq!(s.execute("animation.get", &json!({})).unwrap().as_array().map(Vec::len), Some(0));
+    }
+
+    /// With an effect picked in the Animation Pane, the gallery changes that effect only and the
+    /// effect keeps its start and delay; the shape's other effects stay.
+    #[test]
+    fn set_with_index_replaces_one_effect_and_keeps_its_timing() {
+        let mut s = Session::with_new();
+        let id = shape(&mut s);
+        s.execute("animation.add", &json!({"effect": "fade", "ids": [id]})).unwrap();
+        s.execute("animation.add", &json!({"effect": "spin", "class": "emphasis", "ids": [id], "start": "afterPrevious", "delay": 250})).unwrap();
+        s.execute("animation.set", &json!({"effect": "pulse", "class": "emphasis", "index": 1})).unwrap();
+        let anims = s.execute("animation.get", &json!({})).unwrap();
+        assert_eq!(anims.as_array().map(Vec::len), Some(2));
+        assert_eq!(anims[0]["effect"], "fade");
+        assert_eq!(anims[1]["effect"], "pulse");
+        assert_eq!(anims[1]["start"], "afterPrevious");
+        assert_eq!(anims[1]["delayMs"], 250);
+        s.execute("animation.set", &json!({"effect": "none", "index": 0})).unwrap();
+        let anims = s.execute("animation.get", &json!({})).unwrap();
+        assert_eq!(anims.as_array().map(Vec::len), Some(1));
+        assert_eq!(anims[0]["effect"], "pulse");
+        assert!(s.execute("animation.set", &json!({"effect": "fade", "index": 5})).is_err());
+    }
 
     #[test]
     fn add_and_timing_set_animation_easing_without_resetting_omitted_values() {

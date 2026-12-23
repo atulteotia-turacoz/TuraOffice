@@ -413,7 +413,7 @@ impl Default for Prefs {
             ac_lists: true,
             ac_entries: Vec::new(),
             ac_removed: Vec::new(),
-            author: "Presenter".into(),
+            author: default_author(),
             initials: String::new(),
             own_user_name: false,
             undo_limit: 500,
@@ -438,6 +438,13 @@ impl Prefs {
         self.duplicate_offset = within(self.duplicate_offset, -1000.0, 1000.0, d.duplicate_offset);
         self.undo_limit = self.undo_limit.min(MAX_UNDO_LIMIT);
         self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
+        // The placeholder earlier versions signed comments with (or no name at all) is not a
+        // person: until an account or the person names someone, comments carry the computer's
+        // user name, as PowerPoint signs them with the system's.
+        if !self.own_user_name && (self.author.trim().is_empty() || self.author.trim() == LEGACY_AUTHOR) {
+            self.author = default_author();
+            self.initials.clear();
+        }
         if self.author.chars().count() > MAX_AUTHOR_CHARS {
             self.author = self.author.chars().take(MAX_AUTHOR_CHARS).collect();
         }
@@ -450,6 +457,26 @@ impl Prefs {
         }
         self
     }
+}
+
+/// The name earlier versions signed every comment with when nobody was named. It is
+/// replaced by [`default_author`] when preferences are loaded ([`Prefs::sanitized`]).
+pub const LEGACY_AUTHOR: &str = "Presenter";
+
+/// The name comments are signed with when no account and no typed name says who is writing:
+/// the computer's user name (`USER`, `USERNAME` or `LOGNAME`), else "Author". Never
+/// [`LEGACY_AUTHOR`].
+pub fn default_author() -> String {
+    os_user_name(|key| std::env::var(key).ok()).unwrap_or_else(|| "Author".into())
+}
+
+/// The first non-empty user name the environment `var` gives, cut to [`MAX_AUTHOR_CHARS`].
+fn os_user_name(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["USER", "USERNAME", "LOGNAME"]
+        .into_iter()
+        .filter_map(&var)
+        .map(|name| name.trim().chars().take(MAX_AUTHOR_CHARS).collect::<String>())
+        .find(|name| !name.is_empty() && name != LEGACY_AUTHOR)
 }
 
 /// The longest [`Prefs::author`], in characters.

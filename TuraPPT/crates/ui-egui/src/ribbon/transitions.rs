@@ -1,5 +1,5 @@
 use super::{
-    animations::marked_options,
+    animations::{auto_preview_box, marked_options},
     design::{grid_pick, tile_groups},
 };
 use crate::{SlideApp, icons::Icon};
@@ -32,21 +32,25 @@ pub(crate) fn transitions(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     let cur = app.session.active().and_then(|d| d.current_slide().and_then(|s| s.transition.clone()));
     let kind = cur.as_ref().map(|t| t.kind.clone()).unwrap_or_else(|| "none".into());
     row.group(RibbonGroup::new("preview", "Preview", Icon::Preview.id().into()), |ui| {
-        let playing = app.show.as_ref().is_some_and(|s| s.preview_only);
-        let output = ToggleButton::new(tl!("Preview"), Bind::given(playing))
-            .icon(Icon::Preview.id())
-            .arrangement(Arrangement::Stacked)
-            .tooltip(tl!("Play this slide's transition"))
-            .show(ui);
-        // PLAN: ToggleButtonOutput exposes activation through clicks; EditResponse has no clicked method.
-        if output.clicks > 0 {
-            let to = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
-            app.start_show(to, true);
-            let now = ui.input(|i| i.time);
-            if let (Some(show), Some(doc)) = (app.show.as_mut(), app.session.active()) {
-                show.start_transition_preview(&doc.doc, now);
+        ui.horizontal(|ui| {
+            let playing = app.show.as_ref().is_some_and(|s| s.preview_only);
+            let output = ToggleButton::new(tl!("Preview"), Bind::given(playing))
+                .icon(Icon::Preview.id())
+                .arrangement(Arrangement::Stacked)
+                .tooltip(tl!("Play this slide's transition"))
+                .show(ui);
+            // PLAN: ToggleButtonOutput exposes activation through clicks; EditResponse has no clicked method.
+            if output.clicks > 0 {
+                let to = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
+                app.start_show(to, true);
+                let now = ui.input(|i| i.time);
+                if let (Some(show), Some(doc)) = (app.show.as_mut(), app.session.active()) {
+                    show.start_transition_preview(&doc.doc, now);
+                }
             }
-        }
+            // Beside the button, so the group keeps the ribbon's height.
+            Stack::new().show(ui, |ui, _| auto_preview_box(app, ui));
+        });
     });
     row.group(RibbonGroup::new("transitions", "Transition to This Slide", Icon::EffectOptions.id().into()), |ui| {
         ui.horizontal(|ui| {
@@ -89,8 +93,10 @@ pub(crate) fn transitions(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .caption(CaptionPlace::Below)
                 .more(GalleryMore::Body(&mut more))
                 .show(ui);
-            if let Some(kind) = output.picked.and_then(|i| shown.get(i).map(|x| x.0.to_string())).or(more_pick) {
-                let _ = app.run("transition.set", json!({"kind": kind}));
+            if let Some(kind) = output.picked.and_then(|i| shown.get(i).map(|x| x.0.to_string())).or(more_pick)
+                && app.run("transition.set", json!({"kind": kind})).is_ok()
+            {
+                app.auto_preview_transition(ui.input(|i| i.time));
             }
             let options = transition_effect_rows(&kind, cur.as_ref().map(|t| t.option.as_str()));
             let button = Button::new(tl!("Effect\nOptions"))
@@ -101,8 +107,10 @@ pub(crate) fn transitions(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .show(ui);
             Menu::new(tl!("Effect Options")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
                 for &(option, on) in &options {
-                    if MenuItem::new(turappt_model::anim::transition_option_label(&kind, option)).radio_mark(on).show(ui).ran {
-                        let _ = app.run("transition.options", json!({"option": option}));
+                    if MenuItem::new(turappt_model::anim::transition_option_label(&kind, option)).radio_mark(on).show(ui).ran
+                        && app.run("transition.options", json!({"option": option})).is_ok()
+                    {
+                        app.auto_preview_transition(ui.input(|i| i.time));
                     }
                 }
             });

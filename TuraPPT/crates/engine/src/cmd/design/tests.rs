@@ -498,3 +498,73 @@ fn background_rejects_invalid_index() {
         assert_eq!(s.doc().unwrap().doc.slides[0].background, before);
     }
 }
+
+/// Design › Themes brings the theme's own master and layouts: its background and decoration,
+/// not only its colours and fonts.
+#[test]
+fn a_theme_brings_its_design_and_slides_keep_their_content() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Agenda"})).unwrap();
+    s.execute("slide.new", &json!({"layout": "sectionHeader", "title": "Part two"})).unwrap();
+    let kinds = |s: &Session| {
+        let doc = &s.doc().unwrap().doc;
+        doc.slides.iter().map(|sl| doc.layout(sl.layout).map(|(_, l)| l.kind)).collect::<Vec<_>>()
+    };
+    let before = kinds(&s);
+    s.execute("design.theme", &json!({"name": "Harbor"})).unwrap();
+    let doc = s.doc().unwrap().doc.clone();
+    assert_eq!(doc.masters.len(), 1);
+    let m = &doc.masters[0];
+    assert_eq!(m.theme.name, "Harbor");
+    assert!(m.shapes.iter().any(|sh| sh.ph.is_none() && sh.decorative), "the master carries the theme's decoration");
+    let title = m.layouts.iter().find(|l| l.kind == turappt_model::LayoutType::Title).unwrap();
+    assert!(title.shapes.iter().any(|sh| sh.ph.is_none()), "the Title Slide layout has its own band");
+    assert!(!title.show_master_shapes);
+    assert_eq!(kinds(&s), before, "each slide moved to the same kind of layout");
+    assert_eq!(doc.slides[1].title(), "Agenda");
+    assert_eq!(doc.slides[2].title(), "Part two");
+    assert!(doc.slides.iter().all(|sl| m.layout(sl.layout).is_some()), "every slide is on the new master");
+    // Ids stay unique across the deck.
+    let mut ids: Vec<u32> = doc.slides.iter().flat_map(|sl| sl.shapes.iter().map(|sh| sh.id.0)).collect();
+    ids.extend(m.shapes.iter().map(|sh| sh.id.0));
+    ids.extend(m.layouts.iter().flat_map(|l| l.shapes.iter().map(|sh| sh.id.0)));
+    let n = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "no id is used twice");
+    // One undo puts the old master back.
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_ne!(s.doc().unwrap().doc.masters[0].theme.name, "Harbor");
+}
+
+/// Apply to Selected Slides gives only those slides the theme, on a master of its own; Apply to
+/// All Slides then leaves one master.
+#[test]
+fn a_theme_applies_to_selected_slides_on_a_second_master() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Two"})).unwrap();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Three"})).unwrap();
+    s.execute("slide.go", &json!({"index": 1})).unwrap();
+    s.execute("design.theme", &json!({"name": "Ember", "apply": "selected"})).unwrap();
+    let doc = s.doc().unwrap().doc.clone();
+    assert_eq!(doc.masters.len(), 2, "the other slides keep their master");
+    let master_of = |i: usize| doc.masters.iter().position(|m| m.layout(doc.slides[i].layout).is_some()).unwrap();
+    assert_eq!(doc.masters[master_of(1)].theme.name, "Ember");
+    assert_ne!(doc.masters[master_of(0)].theme.name, "Ember");
+    assert_ne!(doc.masters[master_of(2)].theme.name, "Ember");
+    assert_eq!(doc.slides[1].title(), "Two");
+    s.execute("design.theme", &json!({"name": "Slate"})).unwrap();
+    let doc = s.doc().unwrap().doc.clone();
+    assert_eq!(doc.masters.len(), 1, "masters no slide uses go");
+    assert_eq!(doc.masters[0].theme.name, "Slate");
+    assert!(s.execute("design.theme", &json!({"name": "Slate", "apply": "some"})).is_err());
+}
+
+/// The built-in templates open on their theme's design.
+#[test]
+fn a_starter_template_has_its_themes_design() {
+    let mut s = Session::new();
+    s.execute("file.new", &json!({"template": "Briefing"})).unwrap();
+    let doc = &s.doc().unwrap().doc;
+    assert!(doc.masters[0].shapes.iter().any(|sh| sh.ph.is_none()), "the Harbor master's bar");
+}

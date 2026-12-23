@@ -72,6 +72,8 @@ pub struct UiState {
     pub sorter_zoom: f32,
     pub recent: Vec<String>,
     pub presenter_view: bool,
+    /// Animations and Transitions › AutoPreview: an effect plays when it is applied.
+    pub auto_preview: bool,
     /// Set Up Slide Show ▸ Keep mouse cursor visible: full-screen shows never hide a still pointer,
     /// for decks with clickable choices (#1445).
     pub show_keep_cursor: bool,
@@ -115,6 +117,7 @@ impl Default for UiState {
             sorter_zoom: 1.0,
             recent: vec![],
             presenter_view: true,
+            auto_preview: true,
             show_keep_cursor: false,
             show_monitor: String::new(),
             ui_scale: 1.0,

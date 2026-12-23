@@ -1280,7 +1280,31 @@ fn read_comments(pkg: &Package, pres: &Part, root: &El, modern: bool) -> Vec<Com
             shape: None,
         }
     }
-    root.children(Local("cm")).take(10_000).map(|c| one(c, &authors, 0, scale)).collect()
+    if modern {
+        return root.children(Local("cm")).take(10_000).map(|c| one(c, &authors, 0, scale)).collect();
+    }
+    // Legacy parts are flat; PowerPoint 2013-2019 name a reply's thread in
+    // `p15:threadingInfo/p15:parentCm` (the parent's authorId and idx). Those become replies, so
+    // each comment shows once and in its thread.
+    let key = |e: &El| (e.attr_local("authorId").unwrap_or("").to_string(), e.attr_local("idx").unwrap_or("").to_string());
+    let mut out: Vec<Comment> = vec![];
+    let mut at: HashMap<(String, String), usize> = HashMap::new();
+    for c in root.children(Local("cm")).take(10_000) {
+        let comment = one(c, &authors, 0, scale);
+        let thread =
+            c.find(Local("parentCm")).map(key).and_then(|k| at.get(&k).copied()).filter(|&i| out.get(i).is_some_and(|t| t.replies.len() < 1000));
+        match thread.and_then(|i| out.get_mut(i).map(|t| (i, t))) {
+            Some((i, t)) => {
+                t.replies.push(comment);
+                at.insert(key(c), i);
+            }
+            None => {
+                at.insert(key(c), out.len());
+                out.push(comment);
+            }
+        }
+    }
+    out
 }
 
 fn read_show(sp: &El, shows: &HashMap<String, String>) -> ShowSettings {

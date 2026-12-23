@@ -253,6 +253,8 @@ pub struct Backstage {
     pub handouts_per_page: u8,
     /// Includes hidden slides in exported PDFs.
     pub pdf_hidden: bool,
+    /// Export › Create PDF: a page of each slide's comments after it (on by default).
+    pub pdf_comments: bool,
     /// Export › Change File Type › PNG: leave the slide background out (#784).
     pub png_transparent: bool,
 }
@@ -290,6 +292,7 @@ impl Backstage {
             file_type: "pptx",
             handouts_per_page: 3,
             pdf_hidden: false,
+            pdf_comments: true,
             png_transparent: false,
         }
     }

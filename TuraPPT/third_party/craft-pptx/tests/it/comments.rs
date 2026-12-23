@@ -1,5 +1,7 @@
-//! Comment threads through PPTX: the modern part keeps replies and resolved state, the legacy
-//! part stays readable, and a package with both imports every thread once.
+//! Comment threads through PPTX: only the modern part is written (it keeps replies and resolved
+//! state; PowerPoint showed a package with a legacy copy too as two sets of comments), the legacy
+//! part stays readable with its replies threaded, and a package with both imports every thread
+//! once.
 
 use super::common;
 
@@ -47,6 +49,89 @@ fn deck() -> Presentation {
     p
 }
 
+const LEGACY_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
+
+/// Whether the package has a part of that name.
+fn has_part(pptx: &[u8], name: &str) -> bool {
+    craft_opc::Package::open(pptx, &craft_pptx::LIMITS).unwrap().get(name).is_some()
+}
+
+/// One legacy `p:cm`: (author id, idx, text, the parent thread's (author id, idx) as PowerPoint
+/// 2013-2019 write it in `p15:threadingInfo`).
+type Legacy<'a> = (u32, u32, &'a str, Option<(u32, u32)>);
+
+/// Adds a legacy comments part to slide `n` (and `commentAuthors.xml`: Ada = 0, Bob = 1), as
+/// PowerPoint 2013-2019 and earlier versions of this writer did. `without_modern` also drops the
+/// slide's modern part, its relationship and anchor, and the modern authors.
+fn with_legacy(bytes: &[u8], n: usize, comments: &[Legacy<'_>], without_modern: bool) -> Vec<u8> {
+    let mut cms = String::new();
+    for (author, idx, text, parent) in comments {
+        cms.push_str(&format!(
+            r#"<p:cm authorId="{author}" dt="2025-03-04T05:06:07.000" idx="{idx}"><p:pos x="720" y="360"/><p:text>{text}</p:text>"#
+        ));
+        if let Some((pa, pi)) = parent {
+            cms.push_str(&format!(
+                r#"<p:extLst><p:ext uri="{{C676402C-5697-4E1C-873F-D02D1690AC5C}}"><p15:threadingInfo xmlns:p15="http://schemas.microsoft.com/office/powerpoint/2012/main" timeZoneBias="0"><p15:parentCm authorId="{pa}" idx="{pi}"/></p15:threadingInfo></p:ext></p:extLst>"#
+            ));
+        }
+        cms.push_str("</p:cm>");
+    }
+    let legacy = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">{cms}</p:cmLst>"#
+    );
+    let authors = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cmAuthor id="0" name="Ada" initials="AL" lastIdx="9" clrIdx="0"/><p:cmAuthor id="1" name="Bob" initials="BC" lastIdx="9" clrIdx="1"/></p:cmAuthorLst>"#;
+    let rels_name = format!("ppt/slides/_rels/slide{n}.xml.rels");
+    let slide_name = format!("ppt/slides/slide{n}.xml");
+    let name = format!("ppt/comments/comment{n}.xml");
+    let mut rels = part(bytes, &rels_name);
+    if without_modern && let Some(at) = rels.find("2018/10/relationships/comments") {
+        let (start, end) = (rels[..at].rfind("<Relationship ").unwrap(), at + rels[at..].find("/>").unwrap() + 2);
+        rels.replace_range(start..end, "");
+    }
+    let rels = rels.replace(
+        "</Relationships>",
+        &format!(r#"<Relationship Id="rIdLegacy" Type="{LEGACY_REL}" Target="../comments/comment{n}.xml"/></Relationships>"#),
+    );
+    let mut pres_rels = part(bytes, "ppt/_rels/presentation.xml.rels");
+    if !pres_rels.contains("commentAuthors") {
+        pres_rels = pres_rels.replace(
+            "</Relationships>",
+            r#"<Relationship Id="rIdAuthors" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/commentAuthors" Target="commentAuthors.xml"/></Relationships>"#,
+        );
+    }
+    let modern = format!("ppt/comments/modernComment{n}.xml");
+    rewrite(
+        bytes,
+        |part_name, data| {
+            if without_modern && (part_name == modern || part_name == "ppt/authors.xml") {
+                return None;
+            }
+            if part_name == rels_name.as_str() || part_name == "ppt/_rels/presentation.xml.rels" {
+                return None;
+            }
+            let mut xml = String::from_utf8_lossy(data).into_owned();
+            if without_modern
+                && part_name == slide_name
+                && let Some(start) = xml.find("<p:extLst>")
+            {
+                let end = xml.find("</p:extLst>").map(|e| e + "</p:extLst>".len()).unwrap_or(xml.len());
+                xml.replace_range(start..end, "");
+                return Some(xml.into_bytes());
+            }
+            Some(data.to_vec())
+        },
+        &[
+            (rels_name.as_str(), rels.as_str()),
+            (name.as_str(), legacy.as_str()),
+            ("ppt/commentAuthors.xml", authors),
+            ("ppt/_rels/presentation.xml.rels", pres_rels.as_str()),
+        ],
+    )
+}
+
+/// The legacy copy of [`deck`]'s first slide with its replies flattened, as earlier versions wrote it.
+const FLAT: [Legacy<'static>; 4] = [(0, 1, "Top thread", None), (1, 1, "A reply", None), (0, 2, "Another reply", None), (1, 2, "Open thread", None)];
+
 #[test]
 fn threads_and_resolved_round_trip() {
     let p = deck();
@@ -72,8 +157,10 @@ fn threads_and_resolved_round_trip() {
     assert_eq!(b[1].text, "Open thread");
 }
 
+/// Only the modern threaded part is written: a legacy copy next to it made PowerPoint show every
+/// comment twice.
 #[test]
-fn package_carries_both_parts_and_the_slide_anchor() {
+fn package_carries_only_the_modern_part_and_the_slide_anchor() {
     let bytes = export(&deck());
     let modern = part(&bytes, "ppt/comments/modernComment1.xml");
     assert!(modern.contains("p188:cmLst"), "{modern}");
@@ -81,13 +168,13 @@ fn package_carries_both_parts_and_the_slide_anchor() {
     assert_eq!(modern.matches(r#"status="resolved""#).count(), 2, "{modern}");
     assert!(modern.contains("p188:replyLst") && modern.contains("A &lt;reply&gt; &amp; more"), "{modern}");
     assert!(modern.contains(r#"<a:t>second line</a:t>"#), "{modern}");
-    let legacy = part(&bytes, "ppt/comments/comment1.xml");
-    assert!(legacy.contains("<p:cm ") && legacy.contains("Top thread"), "{legacy}");
+    assert_eq!((modern.matches("<p188:cm ").count(), modern.matches("<p188:reply ").count()), (2, 2), "{modern}");
+    assert!(!has_part(&bytes, "ppt/comments/comment1.xml") && !has_part(&bytes, "ppt/commentAuthors.xml"), "a legacy copy was written");
     let authors = part(&bytes, "ppt/authors.xml");
     assert!(authors.contains("p188:authorLst") && authors.contains("Ada"), "{authors}");
-    assert!(part(&bytes, "ppt/commentAuthors.xml").contains("p:cmAuthorLst"));
     let rels = part(&bytes, "ppt/slides/_rels/slide1.xml.rels");
     assert!(rels.contains("2018/10/relationships/comments"), "{rels}");
+    assert!(!rels.contains(LEGACY_REL), "{rels}");
     // The slide's commentRel anchor names the relationship that points at THIS modern part —
     // the wiring PowerPoint needs and the reader does not check.
     let slide = part(&bytes, "ppt/slides/slide1.xml");
@@ -100,8 +187,8 @@ fn package_carries_both_parts_and_the_slide_anchor() {
     assert!(ct.contains("application/vnd.ms-powerpoint.comments+xml") && ct.contains("application/vnd.ms-powerpoint.authors+xml"), "{ct}");
 }
 
-/// Comments on several slides: every comment slide gets its own numbered pair of parts and its
-/// own anchor; comment-free slides get none.
+/// Comments on several slides: every comment slide gets its own numbered part and its own
+/// anchor; comment-free slides get none.
 #[test]
 fn comments_on_several_slides_round_trip() {
     let mut p = deck();
@@ -113,8 +200,8 @@ fn comments_on_several_slides_round_trip() {
     let bytes = export(&p);
     assert!(part(&bytes, "ppt/comments/modernComment1.xml").contains("Top thread"));
     // The parts are numbered by comment slide: the comment-free middle slide is skipped.
-    assert!(part(&bytes, "ppt/comments/comment2.xml").contains("Slide three"));
     assert!(part(&bytes, "ppt/comments/modernComment2.xml").contains("Slide three"));
+    assert!(!has_part(&bytes, "ppt/comments/comment2.xml"));
     let rels2 = part(&bytes, "ppt/slides/_rels/slide2.xml.rels");
     assert!(!rels2.contains("relationships/comments"), "{rels2}");
     let q = import(&bytes);
@@ -131,8 +218,10 @@ fn owned_modern_part_still_suppresses_later_legacy() {
     let mut p = deck();
     add_slide(&mut p);
     Arc::make_mut(&mut p.slides[1]).comments = vec![Comment { author: "Cara".into(), text: "Slide two".into(), ..Default::default() }];
-    let bytes = export(&p);
+    // Slide two also names a legacy part of its own, as packages with both parts do.
+    let bytes = with_legacy(&export(&p), 2, &[(0, 7, "Slide two", None)], false);
     let rels2 = part(&bytes, "ppt/slides/_rels/slide2.xml.rels").replace("modernComment2.xml", "modernComment1.xml");
+    assert!(rels2.contains("../comments/comment2.xml"), "{rels2}");
     let q = import(&rewrite(
         &bytes,
         |name, data| Some(if name == "ppt/slides/_rels/slide2.xml.rels" { rels2.clone().into_bytes() } else { data.to_vec() }),
@@ -143,51 +232,55 @@ fn owned_modern_part_still_suppresses_later_legacy() {
 }
 
 /// A legacy-only package (what older tools read and write) still imports: 1/8 pt positions,
-/// flattened replies.
+/// authors by number, replies flattened when the file names no thread.
 #[test]
 fn legacy_only_package_imports() {
-    let bytes = export(&deck());
-    let drop = ["ppt/comments/modernComment1.xml", "ppt/authors.xml", "ppt/slides/_rels/slide1.xml.rels"];
-    // The slide's rels again without the modern-comments relationship, and the slide without the
-    // anchor extension.
-    let legacy_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments/comment1.xml"/></Relationships>"#;
-    let legacy_pkg = rewrite(
-        &bytes,
-        |name, data| {
-            if drop.contains(&name) {
-                return None;
-            }
-            let mut xml = String::from_utf8_lossy(data).into_owned();
-            if name == "ppt/slides/slide1.xml"
-                && let Some(start) = xml.find("<p:extLst>")
-            {
-                let end = xml.find("</p:extLst>").map(|e| e + "</p:extLst>".len()).unwrap_or(xml.len());
-                xml.replace_range(start..end, "");
-                return Some(xml.into_bytes());
-            }
-            Some(data.to_vec())
-        },
-        &[("ppt/slides/_rels/slide1.xml.rels", legacy_rels)],
-    );
-
+    let legacy_pkg = with_legacy(&export(&deck()), 1, &FLAT, true);
+    assert!(!part(&legacy_pkg, "ppt/slides/_rels/slide1.xml.rels").contains("2018/10"));
     let q = import(&legacy_pkg);
     let b = &q.slides[0].comments;
-    // The legacy part flattened the two replies into siblings: four top-level comments.
     assert_eq!(b.len(), 4, "{b:?}");
-    assert_eq!(b[0].text, "Top thread\nsecond line");
+    assert_eq!(b[0].text, "Top thread");
+    assert_eq!((b[0].author.as_str(), b[0].initials.as_str()), ("Ada", "AL"));
     // The legacy format has no resolved state — exactly what the modern part adds.
     assert!(!b[0].resolved);
     assert_eq!((b[0].x, b[0].y), (90.0, 45.0), "legacy positions are 1/8 pt");
     assert!(b.iter().all(|c| c.replies.is_empty()));
 }
 
-/// A modern-only package (no legacy part) imports threads and EMU positions.
+/// PowerPoint 2013-2019 name a reply's thread in `p15:threadingInfo`: it opens as a reply under
+/// that thread, not as a comment of its own; a parent the part doesn't have leaves it a thread.
+#[test]
+fn legacy_replies_open_in_their_thread() {
+    let threaded: [Legacy<'static>; 5] = [
+        (0, 1, "Top thread", None),
+        (1, 1, "A reply", Some((0, 1))),
+        (0, 2, "Another reply", Some((0, 1))),
+        (1, 2, "Open thread", None),
+        (1, 3, "Lost parent", Some((0, 9))),
+    ];
+    let q = import(&with_legacy(&export(&deck()), 1, &threaded, true));
+    let b = &q.slides[0].comments;
+    assert_eq!(b.len(), 3, "{b:?}");
+    let replies: Vec<(&str, &str)> = b[0].replies.iter().map(|r| (r.author.as_str(), r.text.as_str())).collect();
+    assert_eq!(replies, [("Bob", "A reply"), ("Ada", "Another reply")]);
+    assert_eq!((b[1].text.as_str(), b[2].text.as_str()), ("Open thread", "Lost parent"));
+}
+
+/// A package with both parts opens with each comment once: the modern part wins.
+#[test]
+fn a_package_with_both_parts_imports_each_comment_once() {
+    let q = import(&with_legacy(&export(&deck()), 1, &FLAT, false));
+    assert_eq!(q.slides[0].comments.len(), 2, "{:?}", q.slides[0].comments);
+    assert_eq!(q.slides[0].comments[0].replies.len(), 2);
+    assert!(!has_part(&export(&q), "ppt/comments/comment1.xml"), "saved again, the legacy copy is gone");
+}
+
+/// A modern-only package (no legacy part, as PowerPoint for Microsoft 365 writes) imports threads
+/// and EMU positions.
 #[test]
 fn modern_only_package_imports() {
-    let bytes = export(&deck());
-    let trimmed = rewrite(&bytes, |name, data| (name != "ppt/comments/comment1.xml").then(|| data.to_vec()), &[]);
-    let q = import(&trimmed);
+    let q = import(&export(&deck()));
     let b = &q.slides[0].comments;
     assert_eq!(b.len(), 2, "{b:?}");
     assert_eq!(b[0].replies.len(), 2);

@@ -433,7 +433,11 @@ pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
         "outline" => Ok(turappt_format::slides_to_outline(doc).into_bytes()),
         "txt" => Ok(outline_txt_bytes(&turappt_format::slides_to_outline(doc))),
         "rtf" => Ok(turappt_format::rtf::slides_to_rtf(doc).into_bytes()),
-        "pdf" => turappt_pdf::export(doc, &Default::default()).map_err(|e| EngineError::Other(e.to_string())),
+        // A PDF saved from Save As shows the comments, as Word's PDF of a document with comments
+        // does: a page of each commented slide's comments after it.
+        "pdf" => {
+            turappt_pdf::export(doc, &turappt_pdf::PdfOptions { comments: true, ..Default::default() }).map_err(|e| EngineError::Other(e.to_string()))
+        }
         "gif" => gif_bytes(doc, &Value::Null),
         "png" | "jpeg" | "jpg" => Err(EngineError::Other("saving a presentation as a single image isn't supported; use file.export".into())),
         "turappt" => turappt_format::save(doc).map_err(|e| EngineError::Other(e.to_string())),

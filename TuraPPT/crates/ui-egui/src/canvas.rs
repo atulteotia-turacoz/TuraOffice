@@ -97,6 +97,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
             app.session.tool.guides_visible = app.ui.guides;
             guides::show_guides(app, ui, &space, canvas_id);
             handles::show(app, ui, &space);
+            anim_tags::show(app, ui, &space);
             ask = text_host::show_editor(app, ui, &space).and_then(|output| output.context);
             text_host::show_selection_ime(app, ui, &space);
             rulers::show_text_ruler(app, ui, &space, room, strips_clip);
@@ -144,6 +145,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
 }
 
+mod anim_tags;
 pub mod grammar_marks;
 pub(super) mod preview;
 pub mod squiggles;

@@ -123,6 +123,8 @@ struct AnimPreview {
     from: f64,
     elapsed: f64,
     held: Option<f64>,
+    /// AutoPreview of the effects just applied stops after them, not at the end of the slide.
+    until: Option<f64>,
     timeline: turappt_anim::Timeline,
 }
 

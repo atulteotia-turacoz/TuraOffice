@@ -351,6 +351,12 @@ impl Show {
     /// hidden logic tick so both read the same clock. Returns false when a preview should close.
     fn queue_clock_actions(&mut self, doc: &Presentation, now: f64, actions: &mut Vec<ShowAction>) -> bool {
         let now = self.clock(now);
+        // A transition whose drawn clock has run its whole duration is over. Only the first
+        // input after it used to clear it, so until then After timings waited, a preview never
+        // closed and the next slide was never prepared.
+        if self.trans.as_ref().is_some_and(|t| t.clock.is_some_and(|clock| now - clock >= t.dur.max(0.01))) {
+            self.trans = None;
+        }
         let (step, playing) = (self.state.step, self.state.playing);
         let t_step = if playing { now - self.step_start } else { 0.0 };
         if playing {

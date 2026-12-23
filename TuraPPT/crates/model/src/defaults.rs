@@ -463,7 +463,7 @@ pub fn build_master(size: Size, theme: Theme, first_id: u32) -> (Master, u32) {
 
     let (title_style, body_style, other_style) = master_styles();
     b.next += 1;
-    let master = Master {
+    let mut master = Master {
         id: MasterId(b.next),
         name: theme.name.clone(),
         theme,
@@ -477,7 +477,9 @@ pub fn build_master(size: Size, theme: Theme, first_id: u32) -> (Master, u32) {
         preserve: false,
         raw_ext: None,
     };
-    (master, b.next + 1)
+    let mut next = b.next;
+    crate::theme_design::decorate(&mut master, size, &mut next);
+    (master, next + 1)
 }
 
 fn body_with_ph(mut s: Shape, kind: PhType) -> Shape {

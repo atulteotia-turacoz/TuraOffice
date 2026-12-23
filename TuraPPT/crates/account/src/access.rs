@@ -40,7 +40,7 @@ impl Verified {
         User {
             id: self.user_id,
             email: self.email.clone(),
-            initials: name.chars().find(|c| c.is_alphanumeric()).into_iter().flat_map(char::to_uppercase).collect(),
+            initials: initials(&name),
             display_name: name,
             is_admin: false,
             role: crate::Role::User,
@@ -48,6 +48,18 @@ impl Verified {
             disabled: false,
         }
     }
+}
+
+/// Initials from a name as the account server makes them: the first letter of the first and the
+/// last word, uppercased. Offline, comments are signed with the same initials as online.
+fn initials(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = |w: Option<&&str>| w.and_then(|w| w.chars().find(|c| c.is_alphanumeric()));
+    let mut out: String = first(words.first()).into_iter().flat_map(char::to_uppercase).collect();
+    if words.len() > 1 {
+        out.extend(first(words.last()).into_iter().flat_map(char::to_uppercase));
+    }
+    out
 }
 
 /// What the keychain keeps for one server: the session token and, once the server confirmed it,
@@ -396,5 +408,10 @@ mod tests {
         let u = Verified::of(&user(&["turappt"]), NOW).offline_user();
         assert_eq!((u.id, u.email.as_str(), u.display_name.as_str()), (7, "ada@example.com", "Ada Lovelace"));
         assert_eq!(u.role, Role::User);
+        // The initials the server gives the same name, so comments signed offline match.
+        assert_eq!(u.initials, "AL");
+        assert_eq!(super::initials("ada king lovelace"), "AL");
+        assert_eq!(super::initials("Ada"), "A");
+        assert_eq!(super::initials("  "), "");
     }
 }

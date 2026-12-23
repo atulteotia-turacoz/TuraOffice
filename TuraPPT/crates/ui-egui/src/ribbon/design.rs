@@ -15,30 +15,51 @@ use craft::ui::tile_grid::{CaptionPlace, PictureEdge, Tile, TileGrid, TileGroup}
 use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
+/// The theme of the master the current slide (or the master shown in Slide Master view) uses.
+fn current_theme(app: &SlideApp) -> Option<turappt_model::Theme> {
+    let d = app.session.active()?;
+    let mi = match d.selection.target {
+        turappt_engine::Target::Master { master } | turappt_engine::Target::Layout { master, .. } => master,
+        _ => d.current_slide().and_then(|s| d.doc.masters.iter().position(|m| m.layout(s.layout).is_some())).unwrap_or(0),
+    };
+    d.doc.masters.get(mi).or_else(|| d.doc.masters.first()).map(|m| m.theme.clone())
+}
+
 /// Opens the document design controls in the ribbon.
 pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
-    let themes = turappt_model::theme::builtin_themes();
-    let current = app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.theme.name.clone())).unwrap_or_default();
+    let builtin = turappt_model::theme::builtin_themes();
+    let this = current_theme(app);
+    // This Presentation: the deck's own theme leads the gallery when it is not one of ours (a
+    // theme from an opened file or from Browse for Themes), as in PowerPoint.
+    let own = this.as_ref().filter(|t| !builtin.iter().any(|b| b.name == t.name)).cloned();
+    let themes: Vec<turappt_model::Theme> = own.iter().cloned().chain(builtin.iter().cloned()).collect();
+    let current = this.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let names: Vec<_> = themes.iter().map(|t| t.name.clone()).collect();
+    let labels: Vec<String> = themes
+        .iter()
+        .enumerate()
+        .map(|(i, t)| if i == 0 && own.is_some() { crate::i18n::fmt(tl!("This Presentation: {name}"), &[("name", &t.name)]) } else { t.name.clone() })
+        .collect();
     let paints: Vec<Box<dyn Fn(&ContentPainterCx, Rect) + '_>> = themes
         .iter()
         .map(|th| Box::new(move |cx: &ContentPainterCx, r| paint_theme_tile(cx, r, th)) as Box<dyn Fn(&ContentPainterCx, Rect)>)
         .collect();
-    let items: Vec<_> = names
+    let items: Vec<_> = labels
         .iter()
         .zip(&paints)
         .enumerate()
         .map(|(i, (name, paint))| GalleryItem { key: i, label: name.clone().into(), face: GalleryFace::Paint(&**paint) })
         .collect();
     let selected = names.iter().position(|n| *n == current);
+    let is_builtin = |i: usize| !(i == 0 && own.is_some());
     row.group(RibbonGroup::new("themes", tl!("Themes"), Icon::Themes.id().into()), |ui| {
         let mut more_pick = None;
         let mut more = |ui: &mut Ui, cx: &mut BodyCx<'_>| {
             if let Some(i) = grid_pick(ui, TileGrid::new(tl!("Themes")).card_columns(4), themes.len(), selected, |i| {
                 let th = &themes[i];
-                Tile::new(names[i].clone()).thumb(ThumbAspect::new(3, 2), move |cx, r| paint_theme_tile(cx, r, th))
+                Tile::new(labels[i].clone()).thumb(ThumbAspect::new(3, 2), move |cx, r| paint_theme_tile(cx, r, th))
             }) {
-                more_pick = Some(names[i].clone());
+                more_pick = Some(i);
                 cx.request_close();
             }
         };
@@ -48,13 +69,33 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .caption(CaptionPlace::Below)
             .more(GalleryMore::Body(&mut more))
             .show(ui);
-        if let Some(name) = output.picked.and_then(|i| names.get(i).cloned()).or(more_pick) {
-            let _ = app.run("design.theme", json!({"name": name}));
+        if let Some(i) = output.picked.or(more_pick).filter(|&i| is_builtin(i)) {
+            let _ = app.run("design.theme", json!({"name": names[i]}));
+        }
+        // Right-click on a theme: Apply to All Slides or Apply to Selected Slides. The gallery
+        // reports the request once; the theme it was made on is kept while the menu is open.
+        let menu_id = ui.scope_id().with("theme-menu");
+        if let Some(request) = &output.menu {
+            ui.data_mut(|d| d.insert_temp(menu_id, request.key));
+        }
+        let asked: Option<usize> = ui.data(|d| d.get_temp(menu_id));
+        if let Some(name) = asked.filter(|&i| is_builtin(i)).and_then(|i| names.get(i).cloned()) {
+            let shown = Menu::context(tl!("Themes"), &output.response).show(ui, |ui, _| {
+                if MenuItem::new(tl!("Apply to All Slides")).show(ui).ran {
+                    let _ = app.run("design.theme", json!({"name": name, "apply": "all"}));
+                }
+                if MenuItem::new(tl!("Apply to Selected Slides")).show(ui).ran {
+                    let _ = app.run("design.theme", json!({"name": name, "apply": "selected"}));
+                }
+            });
+            if shown.closed.is_some() {
+                ui.data_mut(|d| d.remove::<usize>(menu_id));
+            }
         }
         // PLAN: plan error: design.browseTheme requires import data; the picker command is app.browseThemeDialog.
         Button::command("app.browseThemeDialog").label(tl!("Browse for Themes…")).icon(Icon::Themes.id()).show(ui);
     });
-    if let Some(th) = app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.theme.clone())) {
+    if let Some(th) = this {
         let variants = turappt_model::theme::theme_variants(&th);
         let tiles: Vec<_> = variants.iter().map(|c| turappt_model::Theme { colors: c.clone(), ..th.clone() }).collect();
         let current = variants.iter().position(|c| c.colors == th.colors.colors);
@@ -188,13 +229,56 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     });
 }
 
-/// Paints the document colours of a theme, with the interface's border role.
+/// Paints a theme as its title slide looks: the background, the decoration of its design, "Aa"
+/// in its heading colour and a strip of its accents, with the interface's border role.
 pub fn paint_theme_tile(cx: &ContentPainterCx<'_>, r: Rect, th: &turappt_model::Theme) {
-    let bg = DataColor::new(theme::to_color32(th.colors.get(turappt_color::SchemeSlot::Lt1)));
-    let fg = DataColor::new(theme::to_color32(th.colors.get(turappt_color::SchemeSlot::Dk1)));
+    use turappt_color::SchemeSlot;
+    let slot = |s: SchemeSlot| match s {
+        SchemeSlot::Bg1 => SchemeSlot::Lt1,
+        SchemeSlot::Bg2 => SchemeSlot::Lt2,
+        SchemeSlot::Tx1 => SchemeSlot::Dk1,
+        SchemeSlot::Tx2 => SchemeSlot::Dk2,
+        s => s,
+    };
+    let color = |s: SchemeSlot| theme::to_color32(th.colors.get(slot(s)));
+    let design = turappt_model::theme_design::theme_design(&th.name);
+    let bg = design.and_then(|d| d.title_bg.or(d.master_bg)).map_or(color(SchemeSlot::Lt1), |b| match b.to {
+        Some(to) => color(b.from).lerp_to_gamma(color(to), 0.5),
+        None => color(b.from),
+    });
+    let fg = DataColor::new(color(SchemeSlot::Dk1));
     cx.with_draw(|draw| {
         let outline = PaintShape::Rect(r, CornerRadius::same(2));
-        draw.data_fill(&outline, bg);
+        draw.data_fill(&outline, DataColor::new(bg));
+        if let Some(d) = design {
+            let decos = d.title.iter().chain(d.master.iter().filter(|_| !d.title_hides_master));
+            let (sx, sy) = (r.width() / 960.0, r.height() / 540.0);
+            for deco in decos {
+                let [x, y, w, h] = deco.rect.map(|v| v as f32);
+                let fill = color(deco.slot).gamma_multiply((deco.alpha as f32 / 100_000.0).clamp(0.0, 1.0));
+                let rect = Rect::from_min_size(r.min + vec2(x * sx, y * sy), vec2((w * sx).max(1.0), (h * sy).max(1.0))).intersect(r);
+                if !rect.is_positive() {
+                    continue;
+                }
+                let shape = if deco.preset == "ellipse" {
+                    // Clipped to the tile, the circle of the design stands as its visible part.
+                    let full = Rect::from_min_size(r.min + vec2(x * sx, y * sy), vec2(w * sx, h * sy));
+                    let radius = full.width().min(full.height()) / 2.0;
+                    let c = full.center();
+                    let points: Vec<_> = (0..48)
+                        .map(|k| {
+                            let a = k as f32 / 48.0 * std::f32::consts::TAU;
+                            let p = c + vec2(a.cos(), a.sin()) * radius;
+                            pos2(p.x.clamp(r.min.x, r.max.x), p.y.clamp(r.min.y, r.max.y))
+                        })
+                        .collect();
+                    PaintShape::Polygon(points)
+                } else {
+                    PaintShape::Rect(rect, CornerRadius::ZERO)
+                };
+                draw.data_fill(&shape, DataColor::new(fill));
+            }
+        }
         let runs = [DocRun::new("Aa", FontRef::proportional(), r.height() * 0.38, fg)];
         draw.doc(Rect::from_min_max(r.min + vec2(8.0, r.height() * 0.23), r.max), &DocText::new(&runs));
         let width = (r.width() - 16.0) / 6.0;

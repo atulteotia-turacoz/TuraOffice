@@ -79,6 +79,9 @@ fn rows(n: i64) -> Vec<Param> {
         )
         .visible_when("fmt", "pdf"),
         Param::new("hidden", tl!("Include hidden slides"), ParamKind::bool(false)).visible_when("fmt", "pdf"),
+        Param::new("comments", tl!("Include comments"), ParamKind::bool(true))
+            .visible_when("fmt", "pdf")
+            .tooltip(tl!("A page of each slide's comments and replies after the slide")),
         Param::new("pngTransparent", tl!("Transparent background"), ParamKind::bool(false))
             .visible_when_in("fmt", ["png", "pngAll"])
             .tooltip(tl!("Leave the slide background out: only what is on the slide is drawn")),
@@ -116,7 +119,10 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
                 "h9" => ("handouts", 9),
                 _ => ("slides", 0),
             };
-            json!({"layout": layout, "perPage": per_page, "includeHidden": fields.bool("hidden").unwrap_or(false)})
+            json!({
+                "layout": layout, "perPage": per_page, "includeHidden": fields.bool("hidden").unwrap_or(false),
+                "comments": fields.bool("comments").unwrap_or(true),
+            })
         }
         "png" | "pngAll" => {
             json!({"transparentBackground": fields.bool("pngTransparent").unwrap_or(false)})

@@ -1936,3 +1936,50 @@ fn finishing_a_transition_holds_an_elapsed_after_timing_for_that_pass() {
     assert!(show.queue_clock_actions(&doc, now + 0.25, &mut actions));
     assert!(!actions.is_empty(), "a later pass takes the elapsed After timing");
 }
+
+/// A transition that has played to its end is over: the After timing of the slide moves the
+/// show on and the show stops drawing every frame. The visible show never cleared it, so a
+/// slide with a transition never advanced by its After timing and a transition preview never
+/// closed.
+#[test]
+fn a_transition_that_has_played_out_ends() {
+    let mut session = turappt_engine::Session::with_new();
+    session.execute("slide.new", &json!({})).unwrap();
+    session.execute("slide.new", &json!({})).unwrap();
+    session.execute("transition.set", &json!({"kind": "fade", "index": 1, "duration": 500})).unwrap();
+    session.execute("transition.timing", &json!({"index": 1, "after": 1000})).unwrap();
+    let mut harness =
+        harness_with(session, Services::default(), egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25), |_| {});
+    harness.state_mut().ui.presenter_view = false;
+    harness.run_steps(3);
+    harness.state_mut().start_show(0, false);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(1);
+    assert_eq!(fade_state(&harness), (1, 0, false, true), "slide 2 comes in with its fade");
+    // 0.5 s fade and a 1 s After timing: by 3 s the show is on slide 3.
+    harness.run_steps(12);
+    let (slide, _, _, trans) = fade_state(&harness);
+    assert!(!trans, "the fade is over");
+    assert_eq!(slide, 2, "the After timing moved the show on");
+}
+
+/// Transitions › Preview closes the preview once the transition has played.
+#[test]
+fn a_transition_preview_closes_when_it_has_played() {
+    let mut session = turappt_engine::Session::with_new();
+    session.execute("slide.new", &json!({})).unwrap();
+    session.execute("transition.set", &json!({"kind": "push", "index": 1, "duration": 500})).unwrap();
+    session.execute("slide.go", &json!({"index": 1})).unwrap();
+    let mut harness =
+        harness_with(session, Services::default(), egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25), |_| {});
+    harness.run_steps(3);
+    let app = harness.state_mut();
+    app.start_show(1, true);
+    let doc = app.session.active().unwrap().doc.clone();
+    app.show.as_mut().unwrap().start_transition_preview(&doc, 0.0);
+    harness.run_steps(1);
+    assert!(harness.state().show.as_ref().is_some_and(|s| s.preview_only && s.trans.is_some()), "the push plays");
+    harness.run_steps(12);
+    assert!(harness.state().show.is_none(), "the preview closed after the push and a short hold");
+}

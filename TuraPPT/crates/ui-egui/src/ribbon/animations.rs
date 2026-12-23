@@ -16,21 +16,66 @@ use egui::{Rect, Ui, pos2, vec2};
 use serde_json::json;
 use turappt_model::AnimClass;
 
+/// The effect the Animations tab works on: with one object selected, the effect picked for it in
+/// the Animation Pane, else its first effect, as `(index into the slide's animations, effect)`.
+/// With several objects selected there is no single effect; the first effect of the first object
+/// is shown and commands go to every selected object.
+pub(crate) fn current_effect(app: &SlideApp) -> (Option<usize>, Option<turappt_model::Animation>) {
+    let Some(d) = app.session.active() else { return (None, None) };
+    let Some(slide) = d.current_slide() else { return (None, None) };
+    let Some(id) = d.selection.shapes.first() else { return (None, None) };
+    let picked = app.anim_pane.picked(d.uid, d.selection.slide).filter(|&i| slide.animations.get(i).is_some_and(|a| a.shape == *id));
+    let index = picked.or_else(|| slide.animations.iter().position(|a| a.shape == *id));
+    let cur = index.and_then(|i| slide.animations.get(i).cloned());
+    let single = d.selection.shapes.len() == 1;
+    (index.filter(|_| single), cur)
+}
+
+/// `params` aimed at effect `index` when the tab works on one effect.
+fn at_effect(mut params: serde_json::Value, index: Option<usize>) -> serde_json::Value {
+    if let (Some(i), Some(map)) = (index, params.as_object_mut()) {
+        map.insert("index".into(), json!(i));
+    }
+    params
+}
+
+/// The effects of the selected objects on the current slide.
+fn selected_effects(app: &SlideApp) -> Vec<usize> {
+    let Some(d) = app.session.active() else { return vec![] };
+    let Some(slide) = d.current_slide() else { return vec![] };
+    slide.animations.iter().enumerate().filter(|(_, a)| d.selection.shapes.contains(&a.shape)).map(|(i, _)| i).collect()
+}
+
+/// Runs an Animations-tab command that changes effects, then plays what changed (AutoPreview).
+fn apply_and_preview(app: &mut SlideApp, id: &str, params: serde_json::Value, index: Option<usize>) {
+    if app.run(id, params).is_err() {
+        return;
+    }
+    let anims = match (id, index) {
+        ("animation.add", _) => {
+            app.session.active().and_then(|d| d.current_slide()).map(|s| s.animations.len()).and_then(|n| n.checked_sub(1)).into_iter().collect()
+        }
+        (_, Some(i)) => vec![i],
+        _ => selected_effects(app),
+    };
+    app.auto_preview_effects(&anims);
+}
+
 /// Opens the animation controls for the selected shape.
 pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     let has_sel = app.session.active().is_some_and(|d| !d.selection.shapes.is_empty());
-    let cur = app.session.active().and_then(|d| {
-        let slide = d.current_slide()?;
-        let id = d.selection.shapes.first()?;
-        slide.animations.iter().find(|a| a.shape == *id).cloned()
-    });
+    let (index, cur) = current_effect(app);
     row.group(RibbonGroup::new("preview", tl!("Preview"), Icon::Preview.id().into()), |ui| {
-        ToggleButton::command("animation.preview")
-            .label(tl!("Preview"))
-            .icon(Icon::Preview.id())
-            .arrangement(Arrangement::Stacked)
-            .tooltip(tl!("Play this slide's animations on the canvas"))
-            .show(ui);
+        ui.horizontal(|ui| {
+            ToggleButton::command("animation.preview")
+                .label(tl!("Preview"))
+                .icon(Icon::Preview.id())
+                .arrangement(Arrangement::Stacked)
+                .tooltip(tl!("Play this slide's animations on the canvas"))
+                .show(ui);
+            // Beside the button, so the group keeps the ribbon's height.
+            Stack::new().show(ui, |ui, _| auto_preview_box(app, ui));
+        });
     });
     row.group(RibbonGroup::new("animations", tl!("Animation"), Icon::AnimEntrance.id().into()), |ui| {
         ui.horizontal(|ui| {
@@ -61,17 +106,23 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             let titles: Vec<(String, usize)> = gallery_sections(&all);
             let sections: Vec<(&str, usize)> = titles.iter().map(|(t, n)| (t.as_str(), *n)).collect();
             let groups = tile_groups(&sections);
-            let selected = cur.as_ref().and_then(|c| quick.iter().position(|a| a.0 == c.effect && a.2 == c.class));
+            // Tile 0 is None: chosen when the selected object has no animation.
+            let selected = match &cur {
+                Some(c) => quick.iter().position(|a| a.0 == c.effect && a.2 == c.class).map(|i| i + 1),
+                None => has_sel.then_some(0),
+            };
             let more_selected = cur.as_ref().and_then(|c| all.iter().position(|a| a.0 == c.effect && a.2 == c.class));
-            let paints: Vec<Box<dyn Fn(&ContentPainterCx, Rect) + '_>> = quick
-                .iter()
-                .map(|a| Box::new(move |cx: &ContentPainterCx, r| paint_anim_tile(cx, r, a.2)) as Box<dyn Fn(&ContentPainterCx, Rect)>)
-                .collect();
-            let items: Vec<_> = quick
+            let none_paint = |cx: &ContentPainterCx, r: Rect| paint_none_tile(cx, r);
+            let mut paints: Vec<Box<dyn Fn(&ContentPainterCx, Rect) + '_>> = vec![Box::new(none_paint)];
+            paints.extend(
+                quick.iter().map(|a| Box::new(move |cx: &ContentPainterCx, r| paint_anim_tile(cx, r, a.2)) as Box<dyn Fn(&ContentPainterCx, Rect)>),
+            );
+            let labels: Vec<String> = std::iter::once(tl!("None").to_string()).chain(quick.iter().map(|a| tl!(a.1).to_string())).collect();
+            let items: Vec<_> = labels
                 .iter()
                 .zip(&paints)
                 .enumerate()
-                .map(|(i, (a, paint))| GalleryItem { key: i, label: tl!(a.1).into(), face: GalleryFace::Paint(&**paint) })
+                .map(|(i, (label, paint))| GalleryItem { key: i, label: label.clone().into(), face: GalleryFace::Paint(&**paint) })
                 .collect();
             let mut more_pick = None;
             let mut more = |ui: &mut Ui, cx: &mut BodyCx<'_>| {
@@ -94,15 +145,22 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 }
             };
             let output = Gallery::new(tl!("Animations"), &items, selected.as_ref())
-                .tiles(13, 4)
+                .tiles(14, 4)
                 // Tiles as wide as the old ribbon's (50 by 56 points), so the effect names under them read whole.
                 .aspect(ThumbAspect::new(7, 5))
                 .caption(CaptionPlace::Below)
                 .enabled(has_sel)
                 .more(GalleryMore::Body(&mut more))
                 .show(ui);
-            if let Some(a) = output.picked.and_then(|i| quick.get(i).copied()).or_else(|| more_pick.and_then(|i| all.get(i).copied())) {
-                let _ = app.run("animation.set", json!({"effect": a.0, "class": a.2.xml()}));
+            let picked = output.picked;
+            if picked == Some(0) {
+                if cur.is_some() {
+                    let _ = app.run("animation.set", at_effect(json!({"effect": "none"}), index));
+                }
+            } else if let Some(a) =
+                picked.and_then(|i| i.checked_sub(1)).and_then(|i| quick.get(i).copied()).or_else(|| more_pick.and_then(|i| all.get(i).copied()))
+            {
+                apply_and_preview(app, "animation.set", at_effect(json!({"effect": a.0, "class": a.2.xml()}), index), index);
             }
             let effect_rows = cur.as_ref().map(|c| animation_effect_rows(&c.effect, c.class, Some(c.option.as_str()))).unwrap_or_default();
             let effect = cur.as_ref().map(|c| c.effect.as_str()).unwrap_or_default();
@@ -128,7 +186,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 for &(option, on) in &effect_rows {
                     let label = animation_option_label(effect, option);
                     if MenuItem::new(tl!(&label).to_owned()).radio_mark(on).show(ui).ran {
-                        let _ = app.run("animation.options", json!({"option": option}));
+                        apply_and_preview(app, "animation.options", at_effect(json!({"option": option}), index), index);
                     }
                 }
                 // Spin's turn, Grow/Shrink's size, Transparency's amount.
@@ -137,7 +195,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     for &(value, label) in amounts {
                         let on = amount.is_some_and(|a| (a.abs() - value).abs() < 1e-6);
                         if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
-                            let _ = app.run("animation.options", json!({"amount": value}));
+                            apply_and_preview(app, "animation.options", at_effect(json!({"amount": value}), index), index);
                         }
                     }
                 }
@@ -145,7 +203,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     MenuItem::heading(tl!("Color")).show(ui);
                     for (id, label) in EFFECT_COLORS {
                         if MenuItem::new(tl!(label)).show(ui).ran {
-                            let _ = app.run("animation.options", json!({"color": id}));
+                            apply_and_preview(app, "animation.options", at_effect(json!({"color": id}), index), index);
                         }
                     }
                 }
@@ -158,7 +216,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                             _ => "As One Object",
                         };
                         if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
-                            let _ = app.run("animation.options", json!({"textBuild": id}));
+                            apply_and_preview(app, "animation.options", at_effect(json!({"textBuild": id}), index), index);
                         }
                     }
                     // PowerPoint keeps Animate Text in its Effect dialog; there is no such dialog
@@ -172,7 +230,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                             _ => "All at Once",
                         };
                         if MenuItem::new(tl!(label)).radio_mark(on).show(ui).ran {
-                            let _ = app.run("animation.options", json!({"animateText": id}));
+                            apply_and_preview(app, "animation.options", at_effect(json!({"animateText": id}), index), index);
                         }
                     }
                 }
@@ -198,7 +256,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     for a in all.iter().skip(at).take(count) {
                         // An effect's name shows as written: `&&` keeps its ampersand from marking a mnemonic.
                         if MenuItem::new(tl!(a.1).replace('&', "&&")).show(ui).ran {
-                            let _ = app.run("animation.add", json!({"effect": a.0, "class": a.2.xml()}));
+                            apply_and_preview(app, "animation.add", json!({"effect": a.0, "class": a.2.xml()}), None);
                         }
                     }
                     at += count;
@@ -217,13 +275,13 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .show(ui);
             Menu::new(tl!("Trigger")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
                 if MenuItem::new(tl!("On Click of… (none)")).show(ui).ran {
-                    let _ = app.run("animation.timing", json!({"trigger": null}));
+                    let _ = app.run("animation.timing", at_effect(json!({"trigger": null}), index));
                 }
                 let shapes: Vec<_> = app.session.active().map(|d| d.shapes().iter().map(|s| (s.id.0, s.name.clone())).collect()).unwrap_or_default();
                 Menu::submenu_row(ui, tl!("On Click Of"), |ui, _| {
                     for (id, name) in &shapes {
                         if MenuItem::new(name.clone()).show(ui).ran {
-                            let _ = app.run("animation.timing", json!({"trigger": id}));
+                            let _ = app.run("animation.timing", at_effect(json!({"trigger": id}), index));
                         }
                     }
                 });
@@ -256,17 +314,17 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .unwrap_or("")
             .to_string();
         // Start, Duration and Delay stand in three rows, as the old ribbon stacked them.
-        Stack::new().show(ui, |ui, _| timing(app, ui, cur.as_ref(), &starts, &start));
+        Stack::new().show(ui, |ui, _| timing(app, ui, (index, cur.as_ref()), &starts, &start));
     });
 }
 
 /// The Timing group's labelled Start, Duration and Delay fields over the current animation `cur`.
-fn timing(app: &mut SlideApp, ui: &mut Ui, cur: Option<&turappt_model::Animation>, starts: &[Entry<String>], start: &str) {
+fn timing(app: &mut SlideApp, ui: &mut Ui, (index, cur): (Option<usize>, Option<&turappt_model::Animation>), starts: &[Entry<String>], start: &str) {
     let mut field = Field::new(tl!("Start")).id_salt("start").show(ui, |ui, _| {
         Select::new(tl!("Start"), Bind::given(start.to_owned()), starts).enabled(cur.is_some()).show(ui).events.committed().cloned()
     });
     if let Some(start) = field.settle(|_, value| value.take()).flatten() {
-        let _ = app.run("animation.timing", json!({"start": start}));
+        let _ = app.run("animation.timing", at_effect(json!({"start": start}), index));
     }
     for (label, key, seconds) in [
         ("Duration", "duration", cur.map(|c| c.duration_ms as f64 / 1000.0).unwrap_or(0.5)),
@@ -288,7 +346,7 @@ fn timing(app: &mut SlideApp, ui: &mut Ui, cur: Option<&turappt_model::Animation
                 .flatten()
         });
         if let Some(seconds) = field.settle(|_, value| value.take()).flatten() {
-            let _ = app.run("animation.timing", json!({(key): (seconds * 1000.0).round() as u64}));
+            let _ = app.run("animation.timing", at_effect(json!({(key): (seconds * 1000.0).round() as u64}), index));
         }
     }
 }
@@ -360,6 +418,25 @@ fn option_heading(effect: &str) -> &'static str {
         "shapes" | "shape" | "shapeOut" => "Shape",
         "zoom" | "zoomOut" => "Vanishing Point",
         _ => "Direction",
+    }
+}
+
+/// The None tile: an empty frame with a slash.
+fn paint_none_tile(cx: &ContentPainterCx<'_>, r: Rect) {
+    let c = pos2(r.center().x, r.min.y + 18.0);
+    cx.with_draw(|draw| {
+        let ink = draw.role(|c| c.text.muted);
+        let width = craft::ui::primitives::StrokeWidth::Thin;
+        draw.stroke(&craft::ui::primitives::PaintShape::Circle(c, 11.0), width, ink);
+        draw.stroke(&craft::ui::primitives::PaintShape::Path(vec![c + vec2(-8.0, 8.0), c + vec2(8.0, -8.0)]), width, ink);
+    });
+}
+
+/// Preview on Apply (PowerPoint's AutoPreview): whether applying an effect plays it.
+pub(super) fn auto_preview_box(app: &mut SlideApp, ui: &mut Ui) {
+    let output = craft::ui::choice::Checkbox::new(Bind::given(app.ui.auto_preview)).label(tl!("Preview on Apply")).show(ui);
+    if let Some(on) = output.events.committed() {
+        app.ui.auto_preview = *on;
     }
 }
 

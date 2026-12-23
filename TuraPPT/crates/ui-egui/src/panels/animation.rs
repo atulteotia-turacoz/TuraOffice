@@ -27,6 +27,19 @@ pub struct AnimPaneState {
     picked: Option<(u64, usize, usize)>,
 }
 
+impl AnimPaneState {
+    /// The effect picked in the pane (an index into the slide's animations) while presentation
+    /// `doc` shows slide `slide`.
+    pub(crate) fn picked(&self, doc: u64, slide: usize) -> Option<usize> {
+        self.picked.filter(|&(d, s, _)| d == doc && s == slide).map(|(_, _, i)| i)
+    }
+
+    /// Picks effect `i` of slide `slide` of presentation `doc`, as a click on its row does.
+    pub(crate) fn pick(&mut self, doc: u64, slide: usize, i: usize) {
+        self.picked = Some((doc, slide, i));
+    }
+}
+
 struct Rows {
     names: Vec<String>,
     clicks: Vec<String>,
@@ -193,7 +206,7 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
         };
         if let Some(pick) = pick {
             if let Some(i) = pick.filter(|&i| i < anims.len()) {
-                app.anim_pane.picked = Some((uid, slide_index, i));
+                app.anim_pane.pick(uid, slide_index, i);
                 run(app, "edit.select", json!({"ids": [anims[i].shape.0]}));
             } else {
                 app.anim_pane.picked = None;

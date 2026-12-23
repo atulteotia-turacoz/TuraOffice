@@ -39,6 +39,7 @@ mod transitions;
 mod view;
 
 use animations::animations;
+pub(crate) use animations::current_effect;
 use chart::chart_design;
 use design::design;
 pub use design::paint_theme_tile;
@@ -276,6 +277,12 @@ mod chart_styles_tests;
 
 #[cfg(test)]
 mod popup_tests;
+
+#[cfg(test)]
+mod effects_gallery_tests;
+
+#[cfg(test)]
+mod theme_gallery_tests;
 
 #[cfg(test)]
 mod height_tests {

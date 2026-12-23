@@ -900,3 +900,75 @@ fn save_of_a_ppt_asks_for_a_pptx() {
     assert_eq!((name.as_str(), format, refused), ("Presentation1.pptx", "pptx", None));
     assert!(!turappt_engine::cmd::file::WRITABLE_EXTENSIONS.contains(&"ppt"));
 }
+
+/// The PDF of `doc` with and without its comment pages.
+fn pdf_with_and_without_comments(doc: &turappt_model::Presentation) -> (Vec<u8>, Vec<u8>) {
+    let with = turappt_engine::cmd::file::pdf_bytes(doc, &json!({"includeHidden": false, "comments": true})).unwrap();
+    let without = turappt_engine::cmd::file::pdf_bytes(doc, &json!({"includeHidden": false, "comments": false})).unwrap();
+    assert_ne!(with, without, "a commented deck's PDF has a comments page");
+    (with, without)
+}
+
+/// Export › Create PDF shows the comments (a page after each commented slide), as Word's PDF of a
+/// document with comments does; Include comments off leaves them out.
+#[test]
+fn create_pdf_includes_the_comments_unless_asked_not_to() {
+    let files = Arc::new(ScriptedFiles::new().saving_suggested());
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("comment.add", json!({"text": "Check the figures"})).unwrap();
+    let doc = h.state().session.active().unwrap().doc.clone();
+    let (with, without) = pdf_with_and_without_comments(&doc);
+    h.state_mut().run("app.backstage", json!({"page": "export"})).unwrap();
+    h.run_steps(3);
+    page_button(&h, "Create PDF").click();
+    h.run_steps(3);
+    let first = saved_path(&files, "pdf");
+    assert_eq!(files.file(&first).unwrap(), with, "comments are in the PDF by default");
+
+    let saved = files.requests().len();
+    h.state_mut().run("app.backstage", json!({"page": "export"})).unwrap();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Group, "File view").get_by_role_and_label(Role::CheckBox, "Include comments").click();
+    h.run_steps(2);
+    page_button(&h, "Create PDF").click();
+    h.run_steps(3);
+    let request = files.requests().into_iter().nth(saved).expect("a second PDF");
+    let second = request.directory.unwrap_or_default().join(request.file_name.unwrap());
+    assert_eq!(files.file(&second).unwrap(), without);
+}
+
+/// A PDF from File › Save As (the backstage type list and the picker's PDF type) shows the
+/// comments too.
+#[test]
+fn save_as_pdf_shows_the_comments() {
+    let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: PathBuf::from("commented.pdf"), file_type: None }]));
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("comment.add", json!({"text": "Check the figures"})).unwrap();
+    h.state_mut().run("comment.reply", json!({"index": 0, "text": "Done"})).unwrap();
+    let doc = h.state().session.active().unwrap().doc.clone();
+    let (with, _) = pdf_with_and_without_comments(&doc);
+    h.state_mut().save_as_dialog("pptx");
+    assert_eq!(files.file(Path::new("commented.pdf")).unwrap(), with);
+
+    let files = Arc::new(ScriptedFiles::new().saving_suggested());
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("comment.add", json!({"text": "Check the figures"})).unwrap();
+    let doc = h.state().session.active().unwrap().doc.clone();
+    let (with, _) = pdf_with_and_without_comments(&doc);
+    h.state_mut().run("app.backstage", json!({"page": "saveAs"})).unwrap();
+    h.run_steps(3);
+    h.state_mut().backstage.as_mut().unwrap().file_type = "pdf";
+    h.run_steps(2);
+    page_button(&h, "Save").click();
+    h.run_steps(3);
+    assert_eq!(files.file(&saved_path(&files, "pdf")).unwrap(), with);
+}
+
+/// A PDF copy shows the comments unless its options say otherwise (Print with Print Comments
+/// off, Create Handouts, Include comments cleared).
+#[test]
+fn pdf_comment_options_reach_the_export() {
+    assert_eq!(crate::app::files::with_pdf_comments(json!({}))["comments"], true);
+    assert_eq!(crate::app::files::with_pdf_comments(json!(null))["comments"], true);
+    assert_eq!(crate::app::files::with_pdf_comments(json!({"comments": false}))["comments"], false, "Print Comments off stays off");
+}

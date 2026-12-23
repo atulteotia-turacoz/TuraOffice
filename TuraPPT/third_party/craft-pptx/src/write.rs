@@ -49,12 +49,9 @@ const CT_CHARTEX: &str = "application/vnd.ms-office.chartex+xml";
 const RT_CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 const CT_NOTES: &str = "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
 
-const CT_COMMENTS: &str = "application/vnd.openxmlformats-officedocument.presentationml.comments+xml";
-
-const CT_AUTHORS: &str = "application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml";
-
-/// Modern threaded comments (read by PowerPoint 2021+ and DeckCraft; the flattened legacy
-/// part next to it serves older readers).
+/// Modern threaded comments (PowerPoint for Microsoft 365 and 2021+). The legacy
+/// `presentationml.comments` part is read but no longer written: PowerPoint showed a package
+/// with both as two copies of every comment.
 pub(crate) const CT_COMMENTS_MODERN: &str = "application/vnd.ms-powerpoint.comments+xml";
 
 const CT_AUTHORS_MODERN: &str = "application/vnd.ms-powerpoint.authors+xml";
@@ -709,7 +706,7 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
     }
 
     // Comment authors.
-    let mut authors: Vec<(String, String, u32)> = vec![];
+    let mut authors: Vec<(String, String)> = vec![];
     let mut author_map: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut n_comments = 0u32;
 
@@ -734,15 +731,15 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
         let mut comment_rel = None;
         if !s.comments.is_empty() {
             n_comments += 1;
-            let cname = format!("ppt/comments/comment{n_comments}.xml");
-            so.rels.add("comments", &craft_opc::relative(&sname, &cname), false);
-            x.pkg.xml_part(&cname, CT_COMMENTS, comments_xml(&s.comments, &mut authors, &mut author_map));
-            // The modern threaded part next to the flattened legacy one:
-            // PowerPoint 2021+ and DeckCraft read replies and resolved state from it,
-            // older readers keep the legacy part.
+            // Only the modern threaded part, as PowerPoint for Microsoft 365 writes: a legacy
+            // `p:cmLst` copy next to it is shown as a second set of the same comments (legacy
+            // comments beside the modern ones), and its flattened replies as comments of their
+            // own. The legacy part name stays the seed of the comment ids, which files written
+            // earlier carry.
+            let seed = format!("ppt/comments/comment{n_comments}.xml");
             let mname = format!("ppt/comments/modernComment{n_comments}.xml");
             let rid = so.rels.add(RT_COMMENTS_MODERN, &craft_opc::relative(&sname, &mname), false);
-            x.pkg.xml_part(&mname, CT_COMMENTS_MODERN, modern_comments_xml(&s.comments, &cname, &mut authors, &mut author_map));
+            x.pkg.xml_part(&mname, CT_COMMENTS_MODERN, modern_comments_xml(&s.comments, &seed, &mut authors, &mut author_map));
             comment_rel = Some(rid);
         }
         let xml = slide_xml(&mut x, &mut so, s, comment_rel.as_deref());
@@ -751,19 +748,10 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
         slide_rids.push(pres.rels.add("slide", &craft_opc::relative("ppt/presentation.xml", &sname), false));
     }
     if !authors.is_empty() {
-        let name = "ppt/commentAuthors.xml";
-        let mut w = Writer::document();
-        root_open(&mut w, "p:cmAuthorLst", A::new());
-        for (i, (n, ini, last)) in authors.iter().enumerate() {
-            w.tag("p:cmAuthor").attr("id", i).attr("name", n).attr("initials", ini).attr("lastIdx", last).attr("clrIdx", i % 8).empty();
-        }
-        w.close();
-        x.pkg.xml_part(name, CT_AUTHORS, w.into_bytes());
-        pres.rels.add("commentAuthors", "commentAuthors.xml", false);
         // The modern authors part the threaded comments' authorId GUIDs point at.
         let mut w = Writer::document();
         w.tag("p188:authorLst").attr("xmlns:p188", NS_P188).open();
-        for (n, ini, _) in authors.iter() {
+        for (n, ini) in authors.iter() {
             w.tag("p188:author")
                 .attr("id", author_guid(n))
                 .attr("name", n)
@@ -908,56 +896,25 @@ fn notes_xml(x: &mut Exp, o: &mut Out, notes: &TextBody) -> Vec<u8> {
     w.into_bytes()
 }
 
-fn comments_xml(list: &[Comment], authors: &mut Vec<(String, String, u32)>, author_map: &mut std::collections::HashMap<String, usize>) -> Vec<u8> {
-    let mut w = Writer::document();
-    root_open(&mut w, "p:cmLst", A::new());
-    let mut flat: Vec<&Comment> = vec![];
-    for c in list.iter().take(10_000) {
-        flat.push(c);
-        for r in c.replies.iter().take(1000) {
-            flat.push(r);
-        }
-    }
-    for c in flat {
-        let ai = author_slot(c, authors, author_map);
-        let idx = match authors.get_mut(ai) {
-            Some(a) => {
-                a.2 += 1;
-                a.2
-            }
-            None => 1,
-        };
-        let dt = if valid_date(&c.date) { c.date.clone() } else { "2024-01-01T00:00:00.000".into() };
-        w.tag("p:cm").attr("authorId", ai).attr("dt", dt).attr("idx", idx).open();
-        let pos = |v: f64| if v.is_finite() { (v * 8.0).round().clamp(0.0, 1.0e9) as i64 } else { 0 };
-        w.tag("p:pos").attr("x", pos(c.x)).attr("y", pos(c.y)).empty();
-        w.leaf("p:text", &[], &c.text);
-        w.close();
-    }
-    w.close();
-    w.into_bytes()
-}
-
-/// The author's slot in the shared bucket list, adding them on first use. Legacy parts index the
-/// list by number, the modern authors part gives every slot a GUID.
-fn author_slot(c: &Comment, authors: &mut Vec<(String, String, u32)>, map: &mut std::collections::HashMap<String, usize>) -> usize {
+/// The author's slot in the shared author list, adding them on first use. The modern authors
+/// part gives every slot a GUID ([`author_guid`]).
+fn author_slot(c: &Comment, authors: &mut Vec<(String, String)>, map: &mut std::collections::HashMap<String, usize>) -> usize {
     let author = if c.author.is_empty() { "Author" } else { &c.author };
     if let Some(&i) = map.get(author) {
         return i;
     }
     let ini = if c.initials.is_empty() { author.chars().filter(|ch| ch.is_alphabetic()).take(2).collect() } else { c.initials.clone() };
     let idx = authors.len();
-    authors.push((author.to_string(), ini, 0));
+    authors.push((author.to_string(), ini));
     map.insert(author.to_string(), idx);
     idx
 }
 
-/// The modern (p188) threaded-comment part: replies nest and the resolved state is kept, which
-/// the flattened legacy part cannot express.
+/// The modern (p188) threaded-comment part: replies nest and the resolved state is kept.
 fn modern_comments_xml(
     list: &[Comment],
     part: &str,
-    authors: &mut Vec<(String, String, u32)>,
+    authors: &mut Vec<(String, String)>,
     author_map: &mut std::collections::HashMap<String, usize>,
 ) -> Vec<u8> {
     let mut w = Writer::document();
@@ -974,12 +931,12 @@ fn modern_comment(
     c: &Comment,
     part: &str,
     ti: usize,
-    authors: &mut Vec<(String, String, u32)>,
+    authors: &mut Vec<(String, String)>,
     author_map: &mut std::collections::HashMap<String, usize>,
     depth: usize,
 ) {
     let ai = author_slot(c, authors, author_map);
-    let author = authors.get(ai).map(|(n, _, _)| n.clone()).unwrap_or_default();
+    let author = authors.get(ai).map(|(n, _)| n.clone()).unwrap_or_default();
     let dt = if valid_date(&c.date) { c.date.clone() } else { "2024-01-01T00:00:00.000".into() };
     let mut a = A::new()
         .a("id", craft_drawingml::table::styles::guid(&format!("deckcraft-comment:{part}:{ti}")))
@@ -996,7 +953,7 @@ fn modern_comment(
         w.open("p188:replyLst", &[]);
         for (ri, r) in c.replies.iter().take(1000).enumerate() {
             let ri_ai = author_slot(r, authors, author_map);
-            let r_author = authors.get(ri_ai).map(|(n, _, _)| n.clone()).unwrap_or_default();
+            let r_author = authors.get(ri_ai).map(|(n, _)| n.clone()).unwrap_or_default();
             let rdt = if valid_date(&r.date) { r.date.clone() } else { "2024-01-01T00:00:00.000".into() };
             let mut ra = A::new()
                 .a("id", craft_drawingml::table::styles::guid(&format!("deckcraft-comment:{part}:{ti}:{ri}")))

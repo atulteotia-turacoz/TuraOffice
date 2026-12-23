@@ -547,8 +547,12 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: 
                 Text::new(format!("• {}", tl!("Opens on any device with a PDF viewer"))).show(ui);
                 Text::new(format!("• {}", tl!("The presentation keeps its own file"))).show(ui);
                 Checkbox::new(Bind::bound(&mut bs.pdf_hidden)).label(tl!("Include hidden slides")).show(ui);
+                Checkbox::new(Bind::bound(&mut bs.pdf_comments))
+                    .label(tl!("Include comments"))
+                    .tooltip(tl!("A page of each slide's comments and replies after the slide"))
+                    .show(ui);
                 if Button::new("Create PDF").icon(Icon::File.id()).arrangement(Arrangement::Stacked).show(ui).clicked() {
-                    app.export_as("pdf", json!({"includeHidden": bs.pdf_hidden}));
+                    app.export_as("pdf", json!({"includeHidden": bs.pdf_hidden, "comments": bs.pdf_comments}));
                 }
             }
             ExportTask::Handouts => {
@@ -569,7 +573,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: 
                     Select::new(tl!("Slides per page"), Bind::bound(&mut bs.handouts_per_page), &entries).show(ui);
                 });
                 if Button::new("Create Handouts").icon(Icon::Notes.id()).arrangement(Arrangement::Stacked).show(ui).clicked() {
-                    app.export_as("pdf", json!({"layout": "handouts", "perPage": bs.handouts_per_page}));
+                    app.export_as("pdf", json!({"layout": "handouts", "perPage": bs.handouts_per_page, "comments": false}));
                 }
             }
             ExportTask::FileType => {

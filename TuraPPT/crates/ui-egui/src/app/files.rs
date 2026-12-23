@@ -266,7 +266,7 @@ impl SlideApp {
             }
             _ => {
                 let bytes = match format {
-                    "pdf" => turappt_engine::cmd::file::pdf_bytes(&doc, &extra),
+                    "pdf" => turappt_engine::cmd::file::pdf_bytes(&doc, &with_pdf_comments(extra.clone())),
                     "gif" => turappt_engine::cmd::file::gif_bytes(&doc, &extra),
                     other => save_bytes(&doc, other),
                 };
@@ -1156,6 +1156,19 @@ fn document_filters(mut request: PickRequest, first: &str) -> PickRequest {
         request = request.filter(crate::i18n::t(label), &[ext]);
     }
     request
+}
+
+/// PDF options with the comments shown unless they say otherwise (`comments: false`, Print
+/// with Print Comments off): a PDF copy of a presentation shows its comments, a page of each
+/// commented slide's comments after it, as Word's PDF of a document with comments does.
+pub(crate) fn with_pdf_comments(mut extra: Value) -> Value {
+    if !extra.is_object() {
+        extra = json!({});
+    }
+    if let Some(o) = extra.as_object_mut() {
+        o.entry("comments").or_insert(json!(true));
+    }
+    extra
 }
 
 fn image_file_name(stem: &str, ext: &str, index: usize, single: bool) -> String {

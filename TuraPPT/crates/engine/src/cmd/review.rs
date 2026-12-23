@@ -1806,4 +1806,41 @@ mod comment_author_tests {
         assert!(s.execute("comment.author", &json!({"name": 3})).is_err());
         assert!(s.execute("comment.author", &json!({"typed": true})).is_err());
     }
+
+    /// Nobody signed in and no name typed: comments carry the computer's user name, never the
+    /// "Presenter" placeholder earlier versions used.
+    #[test]
+    fn without_an_account_comments_are_signed_with_the_computer_user_not_presenter() {
+        let mut s = Session::with_new();
+        s.execute("comment.add", &json!({"text": "Unsigned?"})).unwrap();
+        let c = last_comment(&s);
+        assert_ne!(c.author, crate::LEGACY_AUTHOR);
+        assert_eq!(c.author, crate::default_author());
+        assert!(!c.author.trim().is_empty());
+        s.execute("comment.reply", &json!({"index": 0, "text": "Reply"})).unwrap();
+        assert_ne!(last_comment(&s).replies[0].author, crate::LEGACY_AUTHOR);
+    }
+
+    /// Preferences saved by an earlier version carry "Presenter" as the author: loading them
+    /// replaces it, unless the person typed that name themselves.
+    #[test]
+    fn saved_presenter_placeholder_is_replaced_when_preferences_load() {
+        let old: crate::Prefs = serde_json::from_value(json!({"author": "Presenter"})).unwrap();
+        let loaded = old.sanitized();
+        assert_eq!(loaded.author, crate::default_author());
+        let empty = crate::Prefs { author: "  ".into(), ..Default::default() }.sanitized();
+        assert_eq!(empty.author, crate::default_author());
+        let typed = crate::Prefs { author: "Presenter".into(), own_user_name: true, ..Default::default() }.sanitized();
+        assert_eq!(typed.author, "Presenter", "a name the person typed stays");
+        assert_ne!(crate::Prefs::default().author, crate::LEGACY_AUTHOR);
+    }
+
+    #[test]
+    fn the_computer_user_name_comes_from_the_environment() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |key: &str| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string());
+        assert_eq!(crate::os_user_name(env(&[("USER", " ada ")])).as_deref(), Some("ada"));
+        assert_eq!(crate::os_user_name(env(&[("USER", ""), ("USERNAME", "Grace")])).as_deref(), Some("Grace"));
+        assert_eq!(crate::os_user_name(env(&[("LOGNAME", "Presenter")])), None);
+        assert_eq!(crate::os_user_name(env(&[])), None);
+    }
 }

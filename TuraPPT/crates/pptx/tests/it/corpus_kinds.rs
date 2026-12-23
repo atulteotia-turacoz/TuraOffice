@@ -387,7 +387,7 @@ fn content_counts(parts: &BTreeMap<String, Vec<u8>>) -> [usize; 5] {
         part_count(parts, |n| is("ppt/slides/slide", n)),
         part_count(parts, |n| is("ppt/charts/chart", n)),
         part_count(parts, |n| n.to_ascii_lowercase().starts_with("ppt/media/") && !n.to_ascii_lowercase().contains("_rels")),
-        part_count(parts, |n| is("ppt/comments/comment", n)),
+        part_count(parts, |n| is("ppt/comments/", n)),
         part_count(parts, |n| is("ppt/handoutmasters/handoutmaster", n)),
     ]
 }

@@ -34,7 +34,15 @@ use slide_setup::{ShapeScale, cell_default_sizes, header_footer, scale_shapes, s
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("design.theme", "Themes", ["Design", "Themes"], None, "{name} (see design.themes)", has_doc, theme),
+        cmd!(
+            "design.theme",
+            "Themes",
+            ["Design", "Themes"],
+            None,
+            "{name, apply?: all|selected} (see design.themes) — the theme's master and layouts replace the slides' master; `selected` adds it for the selected slides only",
+            has_doc,
+            theme
+        ),
         cmd!(
             "design.browseTheme",
             "Browse for Themes…",
@@ -149,20 +157,86 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// Design › Themes: the theme's own slide master and layouts (its colours, fonts, background and
+/// decoration) replace the slides' master, as in PowerPoint, and each slide moves to the new
+/// layout with the same name or kind, keeping its content. `apply: "all"` (the default) takes
+/// every slide; `"selected"` adds the theme as another master for the selected slides only. In
+/// Slide Master view the theme replaces the master shown. A master no slide uses any more goes,
+/// unless it is preserved.
 fn theme(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").ok_or_else(|| bad("design.theme", "missing `name`"))?;
     let t =
         builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name)).ok_or_else(|| bad("design.theme", format!("no theme `{name}`")))?;
+    let selected_only = match str_param(p, "apply").unwrap_or("all") {
+        "all" => false,
+        "selected" => true,
+        other => return Err(bad("design.theme", format!("`apply` is `all` or `selected`, not `{other}`"))),
+    };
+    let st = s.doc()?;
+    let in_master_view = matches!(st.selection.target, Target::Master { .. } | Target::Layout { .. });
+    let chosen: Vec<usize> = if selected_only {
+        let v: Vec<usize> = st.selection.slides.iter().filter_map(|id| st.doc.slide_index(*id)).collect();
+        if v.is_empty() { vec![st.selection.slide] } else { v }
+    } else {
+        vec![]
+    };
+    let theme_name = t.name.clone();
     s.edit(|doc, sel| {
+        let first = doc.next_id.max(1);
+        let (mut m, next) = defaults::build_master(doc.slide_size, t.clone(), first);
+        doc.next_id = next;
         let mi = master_index(doc, sel);
-        let m = doc.masters.get_mut(mi).ok_or_else(|| bad("design.theme", "no master"))?;
-        let m = Arc::make_mut(m);
-        m.theme = t.clone();
-        m.name = t.name.clone();
-        m.color_map = vec![];
-        Ok(())
-    })?;
-    Ok(json!({"theme": name}))
+        let old_master = doc.masters.get(mi).cloned().ok_or_else(|| bad("design.theme", "no master"))?;
+        // The slides that take the theme: those on the master shown in Slide Master view, the
+        // selected ones, or all of them.
+        let master_of =
+            |doc: &Presentation, i: usize| doc.slides.get(i).and_then(|sl| doc.masters.iter().position(|m| m.layout(sl.layout).is_some()));
+        let slides: Vec<usize> = if in_master_view {
+            (0..doc.slides.len()).filter(|&i| master_of(doc, i) == Some(mi)).collect()
+        } else if selected_only {
+            chosen.iter().copied().filter(|&i| i < doc.slides.len()).collect()
+        } else {
+            (0..doc.slides.len()).collect()
+        };
+        let moves: Vec<(usize, turappt_model::LayoutId)> = slides
+            .iter()
+            .filter_map(|&i| {
+                let from = doc.slides.get(i).and_then(|sl| doc.layout(sl.layout)).map(|(_, l)| l.clone());
+                let to = match &from {
+                    Some(l) => matching_layout(&m, l),
+                    None => m.layouts.first().map(|l| l.id),
+                };
+                to.map(|l| (i, l))
+            })
+            .collect();
+        m.preserve = false;
+        let new_id = m.id;
+        // In Slide Master view, or for every slide, the new master takes the old one's place;
+        // a preserved master stays beside it. For selected slides it comes after it.
+        if selected_only && !in_master_view {
+            doc.masters.insert(mi + 1, Arc::new(m));
+        } else if old_master.preserve {
+            doc.masters.insert(mi, Arc::new(m));
+        } else if let Some(slot) = doc.masters.get_mut(mi) {
+            *slot = Arc::new(m);
+        }
+        for (i, l) in &moves {
+            super::slide::apply_layout(doc, *i, *l)?;
+        }
+        // Masters left without slides go, unless preserved (and the deck keeps at least one).
+        let used =
+            |doc: &Presentation, m: &turappt_model::Master| m.id == new_id || m.preserve || doc.slides.iter().any(|sl| m.layout(sl.layout).is_some());
+        let keep: Vec<bool> = doc.masters.iter().map(|m| used(doc, m)).collect();
+        let mut k = keep.iter();
+        doc.masters.retain(|_| k.next().copied().unwrap_or(true));
+        let now = doc.masters.iter().position(|m| m.id == new_id).unwrap_or(0);
+        if in_master_view {
+            sel.target = Target::Master { master: now };
+            sel.shapes.clear();
+            sel.text = None;
+        }
+        Ok(json!({"theme": theme_name, "slides": moves.len(), "masters": doc.masters.len()}))
+    })
 }
 
 fn browse_theme(s: &mut Session, p: &Value) -> Result<Value> {
