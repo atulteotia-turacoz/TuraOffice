@@ -12,8 +12,14 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
 /// Where the browser versions live when nothing says otherwise: `<this>/<app id>/index.html`.
 pub const DEFAULT_WEB_DIR: &str = "/var/lib/turaoffice/web";
 
+/// Where shared documents' versions are kept when nothing says otherwise.
+pub const DEFAULT_DOCUMENTS_DIR: &str = "/var/lib/turaoffice/documents";
+
+/// The largest `TURAOFFICE_MAX_DOCUMENT_MB` accepted.
+pub const MAX_DOCUMENT_MB_LIMIT: u64 = 4096;
+
 pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR] [--allow-public-http] [--signup MODE]
-                         [--downloads DIR] [--web DIR]
+                         [--downloads DIR] [--web DIR] [--documents DIR]
        turaoffice-server [--config FILE] COMMAND ...
 
   --config FILE        read the TURAOFFICE_* settings below from a KEY=VALUE file (its values win
@@ -28,7 +34,10 @@ pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR
   --web DIR            the folder of browser versions, DIR/<app id>/index.html, served at
                        /app/<app id>/ to signed-in users (default /var/lib/turaoffice/web); or
                        TURAOFFICE_WEB_DIR
+  --documents DIR      the folder where shared documents' versions are kept (default
+                       /var/lib/turaoffice/documents); or TURAOFFICE_DOCUMENTS_DIR
 
+TURAOFFICE_MAX_DOCUMENT_MB (200 by default) is the largest shared document accepted, in MB.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
 without an invite may use. Each setting is also read under its old TuraWord name
 (TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
@@ -111,6 +120,10 @@ pub struct Config {
     pub downloads: Option<std::path::PathBuf>,
     /// The folder of browser versions, one folder per app id.
     pub web: std::path::PathBuf,
+    /// The folder of shared documents' versions.
+    pub documents: std::path::PathBuf,
+    /// The largest shared document accepted, in bytes.
+    pub max_document: u64,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -125,6 +138,8 @@ impl std::fmt::Debug for Config {
             .field("default_apps", &self.default_apps)
             .field("downloads", &self.downloads)
             .field("web", &self.web)
+            .field("documents", &self.documents)
+            .field("max_document", &self.max_document)
             .field("command", &self.command)
             .finish()
     }
@@ -174,6 +189,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let mut signup: Option<String> = None;
     let mut downloads: Option<String> = None;
     let mut web: Option<String> = None;
+    let mut documents: Option<String> = None;
     let mut command = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -183,6 +199,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
             "--signup" => signup = Some(it.next().ok_or("--signup needs invite, open or closed")?.clone()),
             "--downloads" => downloads = Some(it.next().ok_or("--downloads needs a folder")?.clone()),
             "--web" => web = Some(it.next().ok_or("--web needs a folder")?.clone()),
+            "--documents" => documents = Some(it.next().ok_or("--documents needs a folder")?.clone()),
             "--allow-public-http" => allow_public_http = true,
             "-h" | "--help" => return Err(USAGE.to_string()),
             cmd if !cmd.starts_with('-') => {
@@ -215,12 +232,24 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     };
     let downloads = downloads.or_else(|| get("TURAOFFICE_DOWNLOADS_DIR")).map(std::path::PathBuf::from);
     let web = std::path::PathBuf::from(web.or_else(|| get("TURAOFFICE_WEB_DIR")).unwrap_or_else(|| DEFAULT_WEB_DIR.to_string()));
+    let documents =
+        std::path::PathBuf::from(documents.or_else(|| get("TURAOFFICE_DOCUMENTS_DIR")).unwrap_or_else(|| DEFAULT_DOCUMENTS_DIR.to_string()));
+    let max_document_mb = match get("TURAOFFICE_MAX_DOCUMENT_MB") {
+        Some(v) => v
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (1..=MAX_DOCUMENT_MB_LIMIT).contains(n))
+            .ok_or_else(|| format!("TURAOFFICE_MAX_DOCUMENT_MB must be a number of MB from 1 to {MAX_DOCUMENT_MB_LIMIT}"))?,
+        None => crate::documents::DEFAULT_MAX_DOCUMENT_MB,
+    };
+    let max_document = max_document_mb * 1024 * 1024;
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, command })
+    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, documents, max_document, command })
 }
 
 #[cfg(unix)]
@@ -365,6 +394,31 @@ mod tests {
     fn the_web_folder_has_a_default() {
         let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
         assert_eq!(from_args(&[], &env).unwrap().web, std::path::PathBuf::from(DEFAULT_WEB_DIR));
+    }
+
+    #[test]
+    fn documents_have_a_folder_and_a_size_limit() {
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        let c = from_args(&[], &env).unwrap();
+        assert_eq!(c.documents, std::path::PathBuf::from(DEFAULT_DOCUMENTS_DIR));
+        assert_eq!(c.max_document, 200 * 1024 * 1024);
+        let set = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_DOCUMENTS_DIR" => Some("/srv/documents".to_string()),
+            "TURAOFFICE_MAX_DOCUMENT_MB" => Some(" 50 ".to_string()),
+            _ => None,
+        };
+        let c = from_args(&[], &set).unwrap();
+        assert_eq!((c.documents.as_path(), c.max_document), (std::path::Path::new("/srv/documents"), 50 * 1024 * 1024));
+        assert_eq!(from_args(&args(&["--documents", "/elsewhere"]), &set).unwrap().documents, std::path::PathBuf::from("/elsewhere"));
+        for bad in ["0", "lots", "-5", "999999"] {
+            let env = |k: &str| match k {
+                "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+                "TURAOFFICE_MAX_DOCUMENT_MB" => Some(bad.to_string()),
+                _ => None,
+            };
+            assert!(from_args(&[], &env).unwrap_err().contains("TURAOFFICE_MAX_DOCUMENT_MB"), "{bad}");
+        }
     }
 
     #[test]

@@ -293,6 +293,11 @@ pub struct Session {
     pub(crate) coauthor: Option<Box<crate::coauthor::sync::Live>>,
     /// The account change ([`crate::account::generation`]) this session's author last followed.
     pub(crate) account_seen: u64,
+    /// The active document's copy on the TuraOffice server, when it is a server document
+    /// ([`crate::server_docs`]).
+    pub(crate) server: Option<Box<crate::server_docs::ServerLink>>,
+    /// Server documents: how requests travel, answers waiting, and what was fetched last.
+    pub(crate) server_hub: crate::server_docs::Hub,
 }
 
 impl Session {

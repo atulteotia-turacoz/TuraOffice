@@ -62,6 +62,7 @@ pub mod uifonts;
 
 mod account_ui;
 mod app;
+mod cloud_ui;
 mod gate;
 mod icon_sheet;
 mod menubar;
@@ -293,6 +294,9 @@ pub struct SlideApp {
     pub(crate) account: account_ui::AccountUi,
     /// The sign-in gate ([`gate`]): off unless the desktop app requires a sign-in.
     pub(crate) gate: gate::Gate,
+    /// Presentations on the TuraOffice server ([`cloud_ui`]): requests off the UI thread, File ›
+    /// Share's drafts.
+    pub(crate) cloud: cloud_ui::CloudUi,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.
@@ -317,6 +321,8 @@ mod account_tests;
 mod animpane_tests;
 #[cfg(test)]
 mod browsetheme_tests;
+#[cfg(test)]
+mod cloud_tests;
 #[cfg(test)]
 mod collection_scroll_tests;
 #[cfg(test)]

@@ -74,6 +74,14 @@ fn main() -> ExitCode {
                 }
             };
         }
+        // Shared documents' versions: the folder must be there and writable before serving.
+        let blobs = match turaoffice_server::Blobs::disk(&cfg.documents).await {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "{e}");
+                return ExitCode::FAILURE;
+            }
+        };
         let listener = match tokio::net::TcpListener::bind(cfg.listen).await {
             Ok(l) => l,
             Err(e) => {
@@ -89,7 +97,9 @@ fn main() -> ExitCode {
             .with_signup(cfg.signup)
             .with_default_apps(cfg.default_apps.clone())
             .with_downloads(cfg.downloads.clone())
-            .with_web(Some(cfg.web.clone()));
+            .with_web(Some(cfg.web.clone()))
+            .with_blobs(blobs)
+            .with_max_document(cfg.max_document);
         match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

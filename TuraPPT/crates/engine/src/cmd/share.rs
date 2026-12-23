@@ -1,0 +1,178 @@
+//! File › Share, File › Open › TuraOffice and File › Info › Version history: presentations kept on
+//! the TuraOffice server (`crate::cloud`), as commands, so the CLI and MCP can do what the panels
+//! do. None of them is journaled or undoable: they talk to the server, and replaying one would
+//! upload or save again. In the window and the browser the requests run in the background
+//! (`{started: true}`) and `share.tick` reports how they ended; elsewhere they finish first.
+
+use serde_json::Value;
+use turappt_account::docs::DocRole;
+
+use super::{CommandSpec, always, bad, bool_or, cmd, has_doc, str_param};
+use crate::cloud;
+use crate::{Result, Session};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(query "share.status", "Share Status", ["File", "Share"], None,
+            "{document?: uid (else the active presentation)} → {available, unavailableReason, busy: [request], error, errorOp, errorKind, server: {id, name, version, base, role: owner|editor|viewer, link, owner, updatedAt, updatedBy, lock, holdsLock, readOnly: {kind: viewer|editedBy|lockLost|oldVersion, message, name?, email?, version?}|null, problem: {kind: conflict|lockLost|offline|failed, message, needsCopy}|null, saving}|null, people, versions, list} (what the TuraOffice server last said; never a token)",
+            always, status),
+        cmd!(query "share.upload", "Share", ["File", "Share"], None,
+            "{name? (the name on the server; .pptx is added; default: the title with .pptx)} → {document: server} (uploads the active presentation as .pptx to the TuraOffice server, takes its edit lock and makes it the presentation's file: Save goes to the server from now on; in the app it runs in the background)",
+            can_upload, upload),
+        cmd!(query "share.people", "People", ["File", "Share"], None,
+            "{} → {people: [{user_id, name, email, role: owner|editor|viewer}]} (who the active server presentation is shared with, the owner first)",
+            on_server, people),
+        cmd!(query "share.add", "Share with", ["File", "Share"], None,
+            "{email, role: viewer|editor} → {people} (owner only: shares the active server presentation with that TuraOffice account, or changes their role; fails with errorKind noAccount or noAppAccess)",
+            on_server, add),
+        cmd!(query "share.remove", "Stop Sharing", ["File", "Share"], None,
+            "{userId (from share.people)} → {people} (owner only)",
+            on_server, remove),
+        cmd!(query "share.list", "TuraOffice Documents", ["File", "Open"], None,
+            "{} → {owned: [document], shared: [document]} (My documents and Shared with me, newest first; a document is {id, name, version, size, owner: {name, email}, role, updated_at, updated_by, lock, link})",
+            can_reach, list),
+        cmd!(query "share.open", "Open from TuraOffice", ["File", "Open"], None,
+            "{id, version? (an earlier version, opened read-only beside the others)} → {document: index, server} (downloads the presentation; an editor takes the edit lock; when someone else holds it, or for a viewer, it opens read-only)",
+            can_reach, open),
+        cmd!(query "share.reopen", "Open Again", ["File", "Share"], None,
+            "{discard?: bool (throw away unsaved changes)} → as share.open (downloads the active server presentation's current version again and tries the edit lock: the read-only bar's Open again)",
+            on_server, reopen),
+        cmd!(query "share.save", "Save to TuraOffice", ["File", "Share"], None,
+            "{document?: uid} → {saved, version} (uploads a new version with If-Match and the lock token; never overwrites a newer version: a conflict or a lost lock fails and asks for share.saveCopy or Save As to this computer; offline it keeps the changes and the next Save tries again; File › Save does this for a server presentation)",
+            on_server, save),
+        cmd!(query "share.saveCopy", "Save a Copy on the Server", ["File", "Share"], None,
+            "{name? (default: the name with (copy))} → {document: server} (uploads the presentation as a new server document, which it becomes; the original's lock is released)",
+            on_server, save_copy),
+        cmd!(query "share.detach", "Stop Saving to TuraOffice", [], None,
+            "{document?: uid} → {detached} (the presentation stops being a server presentation and its lock is released; Save As to this computer does this)",
+            has_doc, detach),
+        cmd!(query "share.versions", "Version History", ["File", "Info"], None,
+            "{} → {versions: [{version, size, sha256, author: {name, email}, created_at}]} (the active server presentation's versions, newest first)",
+            on_server, versions),
+        cmd!(query "share.versions.open", "Open Version", ["File", "Info"], None,
+            "{version} → as share.open (opens that version read-only beside the others)",
+            on_server, open_version),
+        cmd!(query "share.restore", "Restore Version", ["File", "Info"], None,
+            "{version, discard?: bool (throw away unsaved changes)} → {restored, version} (editors: the server stores that version's contents as a new version, which the presentation then shows)",
+            on_server, restore),
+        cmd!(query "share.release", "Release Edit Locks", [], None,
+            "{wait?: bool (the desktop waits for the server)} → {released} (gives back every edit lock this session holds; the app does this when it quits)",
+            always, release),
+        cmd!(query "share.tick", "Documents Tick", [], None,
+            "{} → {events: [{kind: saved|saveFailed|opened|uploaded|restored|shared|lockLost|failed, document?: uid, message?, ...}]} (applies requests that finished in the background, renews edit locks every 30 seconds and gives up those that ran out; the app runs it while anything is pending)",
+            always, tick),
+    ]
+}
+
+fn can_reach(s: &Session) -> std::result::Result<(), String> {
+    cloud::available(s)
+}
+
+fn can_upload(s: &Session) -> std::result::Result<(), String> {
+    has_doc(s)?;
+    cloud::available(s)
+}
+
+fn on_server(s: &Session) -> std::result::Result<(), String> {
+    has_doc(s)?;
+    match s.active() {
+        Some(d) if s.cloud.doc(d.uid).is_some() => Ok(()),
+        _ => Err("the presentation isn't on the TuraOffice server".into()),
+    }
+}
+
+fn status(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p).ok();
+    Ok(cloud::status(s, uid))
+}
+
+fn upload(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::upload(s, uid, str_param(p, "name"), false)
+}
+
+fn save_copy(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::upload(s, uid, str_param(p, "name"), true)
+}
+
+fn people(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::people(s, uid, None)
+}
+
+fn add(s: &mut Session, p: &Value) -> Result<Value> {
+    const ID: &str = "share.add";
+    let uid = cloud::target(s, p)?;
+    let email = str_param(p, "email").map(str::trim).filter(|e| !e.is_empty()).ok_or_else(|| bad(ID, "`email` (text) is required"))?;
+    turappt_account::check_email(email).map_err(|e| bad(ID, e.to_string()))?;
+    let role = match str_param(p, "role").unwrap_or("viewer") {
+        "viewer" => DocRole::Viewer,
+        "editor" => DocRole::Editor,
+        other => return Err(bad(ID, format!("`role` must be viewer or editor, not `{other}`"))),
+    };
+    cloud::people(s, uid, Some(Ok((email.to_string(), role))))
+}
+
+fn remove(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    let user = p.get("userId").and_then(Value::as_i64).ok_or_else(|| bad("share.remove", "`userId` (a number from share.people) is required"))?;
+    cloud::people(s, uid, Some(Err(user)))
+}
+
+fn list(s: &mut Session, _: &Value) -> Result<Value> {
+    cloud::list(s)
+}
+
+fn version_param(cmd: &str, p: &Value) -> Result<i64> {
+    p.get("version").and_then(Value::as_i64).filter(|v| *v >= 1).ok_or_else(|| bad(cmd, "`version` (a number from 1) is required"))
+}
+
+fn open(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = str_param(p, "id").map(str::trim).filter(|i| !i.is_empty()).ok_or_else(|| bad("share.open", "`id` (text) is required"))?;
+    let version = match p.get("version") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(version_param("share.open", p)?),
+    };
+    cloud::open(s, id, version)
+}
+
+fn reopen(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::reopen(s, uid, bool_or(p, "discard", false))
+}
+
+fn save(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::save(s, uid)
+}
+
+fn detach(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::detach(s, uid)
+}
+
+fn versions(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    cloud::versions(s, uid)
+}
+
+fn open_version(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    let n = version_param("share.versions.open", p)?;
+    cloud::open_version(s, uid, n)
+}
+
+fn restore(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    let n = version_param("share.restore", p)?;
+    cloud::restore(s, uid, n, bool_or(p, "discard", false))
+}
+
+fn release(s: &mut Session, p: &Value) -> Result<Value> {
+    cloud::release_all(s, bool_or(p, "wait", false))
+}
+
+fn tick(s: &mut Session, _: &Value) -> Result<Value> {
+    cloud::tick(s)
+}

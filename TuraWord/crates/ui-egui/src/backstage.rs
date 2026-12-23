@@ -3,6 +3,7 @@
 mod home;
 mod new_page;
 mod pages;
+mod server;
 mod thumbs;
 
 use std::cell::{Cell, RefCell};
@@ -272,6 +273,10 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
     if page != "new" {
         app.backstage_state.personal = None;
     }
+    // The TuraOffice lists are fetched again on each visit to Open.
+    if page != "open" {
+        app.server_rt.asked_list = false;
+    }
     match page {
         "home" => home::home(ui, app),
         "new" => new_page::show(ui, app),
@@ -378,12 +383,17 @@ pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
         // A document without a file goes to the Save As page (as in Word) instead
         // of `file.save`, which would also open the native Save As dialog.
         // In the browser a save is a download, so it saves right away.
-        "save" if app.session.path.is_none() && !app.browser_saves() => {
+        "save" if app.session.path.is_none() && !app.browser_saves() && turaword_engine::server_docs::link(&app.session).is_none() => {
             app.ui.backstage_page = "saveAs".into();
         }
         "save" => {
             let r = app.run("file.save", json!({}));
-            if r.is_ok_and(|v| v.get("saved").and_then(serde_json::Value::as_bool) == Some(true) || v.get("downloaded").is_some()) {
+            // A server document's save may still be on its way: it says how it went in the bar.
+            if r.is_ok_and(|v| {
+                v.get("saved").and_then(serde_json::Value::as_bool) == Some(true)
+                    || v.get("downloaded").is_some()
+                    || v.get("pending").and_then(serde_json::Value::as_str) == Some("server")
+            }) {
                 app.ui.backstage = false;
                 app.canvas.focus_page_after_pass();
             } else {

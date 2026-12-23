@@ -38,6 +38,7 @@ pub mod backstage;
 pub mod canvas;
 pub mod caret_glide;
 pub mod chrome;
+mod server_ui;
 // PLAN: the `colors` module line stays because `more_colors` (ribbon-w11, rb.A4) names `colors::Target`; the sheet's removal list assumed the dialog went with it.
 pub mod addin_proofing;
 pub mod colors;
@@ -488,6 +489,8 @@ pub struct WordApp {
     pub(crate) packs_rt: language_packs::Runtime,
     /// The account as the window last saw it (`account_ui`).
     pub(crate) account_rt: account_ui::Runtime,
+    /// Documents on the TuraOffice server: the window's side.
+    pub(crate) server_rt: server_ui::Runtime,
     /// The desktop app's sign-in gate ([`sign_in_gate`]); off unless the host requires it.
     pub(crate) sign_in: sign_in_gate::Gate,
     /// The control channel's requests and replies, once a host started it.

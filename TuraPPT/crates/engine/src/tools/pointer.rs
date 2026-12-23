@@ -102,7 +102,7 @@ impl Session {
 
     /// Feed a pointer event to the active tool. Returns what happened (for agents).
     pub fn pointer(&mut self, ev: PointerEvent) -> Result<Value> {
-        self.pointer_route(ev, None)
+        self.guard_read_only("pointer", |s| s.pointer_route(ev, None))
     }
 
     fn pointer_route(&mut self, ev: PointerEvent, transform_hit: Option<Option<Hit>>) -> Result<Value> {
@@ -626,6 +626,6 @@ impl Session {
     /// Uses the canvas's canonical resize/rotate hit for hover and press, preserving its chosen drag on drag/up.
     /// `None` suppresses transform re-hits while retaining ordinary shape, text and edit-point hits.
     pub fn pointer_with_hit(&mut self, ev: PointerEvent, transform_hit: Option<Hit>) -> Result<Value> {
-        self.pointer_route(ev, Some(transform_hit))
+        self.guard_read_only("pointer", |s| s.pointer_route(ev, Some(transform_hit)))
     }
 }

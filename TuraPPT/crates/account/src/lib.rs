@@ -11,7 +11,11 @@
 //! * [`Vault`]: where the session token is kept between runs: the operating system's keychain
 //!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token is never written to a file or a log.
 //!
-//! In the browser there is no HTTP client here: every call answers [`Error::Unavailable`].
+//! * [`docs`]: presentations kept on the TuraOffice server (upload, open, save with the edit lock,
+//!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
+//!
+//! In the browser there is no HTTP client for the account calls: every one answers
+//! [`Error::Unavailable`]. The documents API works there, with the website's session.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -24,13 +28,24 @@ use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::Zeroizing;
 
 pub mod access;
+pub mod docs;
+#[cfg(not(target_arch = "wasm32"))]
+mod docs_http;
+#[cfg(target_arch = "wasm32")]
+mod docs_web;
 #[cfg(feature = "test-support")]
 pub mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(not(target_arch = "wasm32"))]
 mod keychain;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use docs_http::HttpDocs;
+#[cfg(target_arch = "wasm32")]
+pub use docs_web::WebDocs;
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::HttpApi;
 #[cfg(not(target_arch = "wasm32"))]

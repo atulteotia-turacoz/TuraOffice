@@ -8821,11 +8821,15 @@ name = "turaword-account"
 version = "0.20.1"
 dependencies = [
  "chrono",
+ "js-sys",
  "keyring",
  "keyring-core",
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "zeroize",
 ]
 

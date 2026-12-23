@@ -169,3 +169,6 @@ tr:last-child td { border-bottom: 0; }
   .tile:nth-child(2), .tile:nth-child(3) { margin-left: 0; }
   .auth { margin-left: 0; }
 }
+
+.documents-link { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-top: 1.6rem; color: var(--muted); }
+.facts code { overflow-wrap: anywhere; }

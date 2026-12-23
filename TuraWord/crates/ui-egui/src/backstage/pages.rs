@@ -93,7 +93,10 @@ pub(super) fn info(ui: &mut Ui, app: &mut WordApp) {
             let _ = Stack::new().fill_width().gap(Gap::Tight).show(ui, |ui, _| properties(ui, app, &info));
             let _ = Stack::new().fill_width().gap(Gap::Tight).show(ui, |ui, _| protect(ui, app, &info));
         });
-        let _ = Stack::new().fill_width().gap(Gap::Tight).show(ui, |ui, _| statistics(ui, &info));
+        let _ = Stack::new().fill_width().gap(Gap::Tight).show(ui, |ui, _| {
+            statistics(ui, &info);
+            super::server::versions(ui, app);
+        });
     });
 }
 
@@ -215,9 +218,11 @@ pub(super) fn export(ui: &mut Ui, app: &mut WordApp) {
     });
 }
 
-/// File › Share: send a copy, or edit the document together with others on a co-authoring server.
+/// File › Share: the document on the TuraOffice server with the people who may open it, a copy to
+/// send, or editing together with others on a co-authoring server.
 pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
     heading(ui, "Share");
+    super::server::share(ui, app);
     subheading(ui, "Send a copy");
     let _ = Text::new(label("Save or export a copy (a Word document, a PDF) and send it.")).show(ui);
     if clicked(&Button::new(label("Export a copy…")).id_salt("share-export").show(ui)) {

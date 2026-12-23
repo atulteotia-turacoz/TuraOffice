@@ -10,9 +10,11 @@
 //! * [`Vault`]: where the session is kept between runs: the operating system's keychain
 //!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token, whose account it is and when the
 //!   server last confirmed it ([`SessionRecord`]) are never written to a file or a log;
-//! * [`access`]: the desktop app's sign-in rule (sign-in required, 7 days offline).
+//! * [`access`]: the desktop app's sign-in rule (sign-in required, 7 days offline);
+//! * [`documents`]: shared documents on the server (desktop over HTTP, browser over `fetch`).
 //!
-//! In the browser there is no HTTP client here: every call answers [`Error::Unavailable`].
+//! In the browser the account calls answer [`Error::Unavailable`] (the website signs people in);
+//! the documents API goes through the page's `fetch` there.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use std::collections::HashMap;
@@ -24,8 +26,11 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 pub mod access;
-#[cfg(feature = "test-support")]
+pub mod documents;
+#[cfg(any(test, feature = "test-support"))]
 pub mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_documents;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(not(target_arch = "wasm32"))]

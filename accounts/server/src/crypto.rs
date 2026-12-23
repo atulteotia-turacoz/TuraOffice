@@ -119,6 +119,46 @@ pub fn normalize_invite(typed: &str) -> Option<String> {
     (s.len() == CODE_SYMBOLS && s.bytes().all(|b| CODE_ALPHABET.contains(&b))).then_some(s)
 }
 
+/// Random bytes from the operating system.
+fn random<const N: usize>() -> Result<[u8; N], String> {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).map_err(|e| format!("no random numbers: {e}"))?;
+    Ok(bytes)
+}
+
+/// The length of a shared document's id: 16 random bytes in base64url.
+pub const DOCUMENT_ID_CHARS: usize = 22;
+
+/// A new shared document's id: 128 random bits from the operating system, 22 URL-safe characters.
+pub fn new_document_id() -> Result<String, String> {
+    Ok(URL_SAFE_NO_PAD.encode(random::<16>()?))
+}
+
+/// Whether `s` has the shape of a document id (checked before it reaches the database or a path).
+pub fn valid_document_id(s: &str) -> bool {
+    s.len() == DOCUMENT_ID_CHARS && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A new edit-lock token: 32 random bytes, base64url.
+pub fn new_lock_token() -> Result<String, String> {
+    Ok(URL_SAFE_NO_PAD.encode(random::<32>()?))
+}
+
+/// `n` random bytes as lowercase hex (file names of stored versions).
+pub fn random_hex<const N: usize>() -> Result<String, String> {
+    Ok(hex(&random::<N>()?))
+}
+
+/// Bytes as lowercase hex.
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
 /// The stored hash of canonical symbols ([`normalize_invite`]).
 pub fn invite_hash(symbols: &str) -> CodeHash {
     hash_bytes(symbols.as_bytes())
@@ -163,6 +203,19 @@ mod tests {
         assert_eq!(token_hash("short"), None);
         assert_eq!(token_hash(&"!".repeat(43)), None);
         assert_eq!(token_hash(&format!("{t1}A")), None);
+    }
+
+    #[test]
+    fn document_ids_are_random_and_checked() {
+        let (a, b) = (new_document_id().unwrap(), new_document_id().unwrap());
+        assert_ne!(a, b);
+        assert!(valid_document_id(&a) && valid_document_id(&b), "{a} {b}");
+        for bad in ["", "short", "../../../../etc/passwd", &"a".repeat(23), "aaaaaaaaaaaaaaaaaaaa/.", "aaaaaaaaaaaaaaaaaaaaa."] {
+            assert!(!valid_document_id(bad), "{bad:?}");
+        }
+        assert_eq!(hex(&[0, 15, 255]), "000fff");
+        assert_eq!(random_hex::<8>().unwrap().len(), 16);
+        assert_ne!(new_lock_token().unwrap(), new_lock_token().unwrap());
     }
 
     #[test]

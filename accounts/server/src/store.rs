@@ -191,6 +191,156 @@ pub struct NewInvite {
     pub apps: Vec<String>,
 }
 
+/// The apps whose documents the server keeps, with the file extension each stores.
+pub const DOC_APPS: &[(&str, &str)] = &[("turaword", ".docx"), ("turappt", ".pptx")];
+
+/// The extension documents of `app` keep (`.docx`), when the server keeps its documents.
+pub fn doc_extension(app: &str) -> Option<&'static str> {
+    DOC_APPS.iter().find(|(a, _)| *a == app).map(|(_, e)| *e)
+}
+
+/// What an account may do with a shared document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocRole {
+    /// Reads it and its versions.
+    Viewer,
+    /// Also takes the edit lock, saves, restores versions and renames.
+    Editor,
+    /// Also shares it, changes roles, removes people and deletes it.
+    Owner,
+}
+
+impl DocRole {
+    /// `viewer`, `editor` or `owner`, as the database and the API say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            DocRole::Viewer => "viewer",
+            DocRole::Editor => "editor",
+            DocRole::Owner => "owner",
+        }
+    }
+
+    /// How people read it.
+    pub fn label(self) -> &'static str {
+        match self {
+            DocRole::Viewer => "Viewer",
+            DocRole::Editor => "Editor",
+            DocRole::Owner => "Owner",
+        }
+    }
+
+    /// A role a person can be given: `viewer` or `editor` (never `owner`).
+    pub fn parse_share(s: &str) -> Option<DocRole> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "viewer" => Some(DocRole::Viewer),
+            "editor" => Some(DocRole::Editor),
+            _ => None,
+        }
+    }
+
+    pub fn may_edit(self) -> bool {
+        self >= DocRole::Editor
+    }
+}
+
+/// An account as a document shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Person {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+}
+
+/// A document's edit lock while it lasts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocLock {
+    pub holder: Person,
+    /// The token the holder sends with saves and renewals.
+    pub token: String,
+    /// Seconds since 1970 (UTC).
+    pub expires_at: i64,
+}
+
+/// A shared document as one account sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    pub id: String,
+    pub app: String,
+    pub name: String,
+    /// The current version, from 1.
+    pub version: i32,
+    /// The current version's size in bytes.
+    pub size: i64,
+    pub owner: Person,
+    /// What the account asking may do.
+    pub role: DocRole,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// Who saved the current version (`None` when that account was deleted).
+    pub updated_by: Option<Person>,
+    /// The edit lock, when someone holds one that has not expired.
+    pub lock: Option<DocLock>,
+}
+
+/// One saved version of a document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocVersion {
+    pub version: i32,
+    pub size: i64,
+    pub sha256: [u8; 32],
+    /// The name of its bytes' file in the document's folder.
+    pub blob: String,
+    /// Who saved it (`None` when that account was deleted).
+    pub author: Option<Person>,
+    pub created_at: i64,
+}
+
+/// The bytes of a new version, already stored.
+#[derive(Clone, Debug)]
+pub struct NewVersion {
+    pub size: i64,
+    pub sha256: [u8; 32],
+    pub blob: String,
+}
+
+/// A document to make, with its first version.
+#[derive(Clone, Debug)]
+pub struct NewDocument {
+    pub id: String,
+    pub app: String,
+    pub name: String,
+    pub owner_id: i64,
+    pub first: NewVersion,
+}
+
+/// What a save or a restore came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Saved {
+    /// The new current version.
+    Done(i32),
+    /// The current version isn't the one the save started from.
+    Conflict,
+    /// Someone else holds the edit lock.
+    Locked,
+    /// The caller holds no edit lock with that token.
+    NoLock,
+    /// The version to restore doesn't exist.
+    NoVersion,
+    /// The document is gone.
+    Gone,
+}
+
+/// What asking for the edit lock came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Locking {
+    /// The caller holds it now, with this token (the same one when they already held it).
+    Held(String),
+    /// Someone else holds it.
+    Locked,
+    /// The document is gone.
+    Gone,
+}
+
 #[derive(Debug)]
 pub enum StoreError {
     /// The email belongs to another account.
@@ -250,11 +400,119 @@ pub trait Store: Send + Sync + 'static {
     /// Deletes an account with its sessions; `false` when there is none. Deleting the last
     /// superadmin who can sign in is [`StoreError::LastSuperadmin`].
     fn delete_user(&self, user_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Makes a shared document with its first version, owned by `new.owner_id`.
+    fn create_document(&self, new: NewDocument) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The documents `user_id` owns or that are shared with them, most recently changed first.
+    fn documents_of(&self, user_id: i64) -> impl Future<Output = Result<Vec<Document>, StoreError>> + Send;
+    /// The document as `user_id` sees it; `None` when it doesn't exist or isn't theirs or shared
+    /// with them.
+    fn document(&self, id: &str, user_id: i64) -> impl Future<Output = Result<Option<Document>, StoreError>> + Send;
+    /// One version of a document (the current one for `None`).
+    fn document_version(&self, id: &str, version: Option<i32>) -> impl Future<Output = Result<Option<DocVersion>, StoreError>> + Send;
+    /// Every version of a document, newest first.
+    fn document_versions(&self, id: &str) -> impl Future<Output = Result<Vec<DocVersion>, StoreError>> + Send;
+    /// Adds a version saved by `user_id`, in one step that checks that the current version is
+    /// `base` and that they hold the edit lock with `lock_token` (an expired lock nobody else took
+    /// still counts, and is renewed for `ttl`): two saves from the same version never both succeed.
+    fn save_document(
+        &self,
+        id: &str,
+        user_id: i64,
+        base: i32,
+        lock_token: &str,
+        new: NewVersion,
+        ttl: Duration,
+    ) -> impl Future<Output = Result<Saved, StoreError>> + Send;
+    /// Adds a version with version `from`'s bytes, unless someone else holds the edit lock.
+    fn restore_document(&self, id: &str, user_id: i64, from: i32) -> impl Future<Output = Result<Saved, StoreError>> + Send;
+    /// Gives `user_id` the edit lock for `ttl` when it is free, expired or already theirs (then
+    /// keeping their token); `token` is the new token otherwise.
+    fn lock_document(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> impl Future<Output = Result<Locking, StoreError>> + Send;
+    /// Renews `user_id`'s lock with `token` for `ttl`; `false` when they don't hold it (someone
+    /// else took it after it expired, or it was released).
+    fn renew_lock(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Releases `user_id`'s lock with `token`, if they hold it.
+    fn release_lock(&self, id: &str, user_id: i64, token: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Renames a document; `false` when it is gone.
+    fn rename_document(&self, id: &str, name: &str) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Deletes a document with its versions and shares; `false` when it was already gone.
+    fn delete_document(&self, id: &str) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// The owner (first, as [`DocRole::Owner`]) and the people a document is shared with.
+    fn document_people(&self, id: &str) -> impl Future<Output = Result<Vec<(Person, DocRole)>, StoreError>> + Send;
+    /// Shares a document with `user_id` as `role`, or changes their role. Taking editing away
+    /// releases their edit lock.
+    fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Stops sharing a document with `user_id`, releasing their edit lock.
+    fn unshare_document(&self, id: &str, user_id: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The id of every document (to find stored files nothing refers to any more).
+    fn document_ids(&self) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
 fn unix_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Milliseconds since 1970 now (edit locks in memory).
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn ms(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+struct MemVersion {
+    version: i32,
+    size: i64,
+    sha256: [u8; 32],
+    blob: String,
+    author: Option<i64>,
+    created_at: i64,
+}
+
+struct MemLock {
+    user: i64,
+    token: String,
+    expires_ms: i64,
+}
+
+struct MemDoc {
+    id: String,
+    app: String,
+    name: String,
+    owner: i64,
+    version: i32,
+    size: i64,
+    created_at: i64,
+    updated_at: i64,
+    updated_by: Option<i64>,
+    /// Orders documents changed in the same second.
+    touched: u64,
+    lock: Option<MemLock>,
+    versions: Vec<MemVersion>,
+    shares: Vec<(i64, DocRole)>,
+}
+
+impl MemDoc {
+    fn role_of(&self, user_id: i64) -> Option<DocRole> {
+        if self.owner == user_id {
+            return Some(DocRole::Owner);
+        }
+        self.shares.iter().find(|(u, _)| *u == user_id).map(|(_, r)| *r)
+    }
+
+    /// Adds the next version; returns its number.
+    fn add_version(&mut self, size: i64, sha256: [u8; 32], blob: String, author: i64, touched: u64) -> i32 {
+        let now = unix_now();
+        self.version += 1;
+        self.size = size;
+        self.updated_at = now;
+        self.updated_by = Some(author);
+        self.touched = touched;
+        self.versions.push(MemVersion { version: self.version, size, sha256, blob, author: Some(author), created_at: now });
+        self.version
+    }
 }
 
 struct MemUser {
@@ -273,6 +531,8 @@ struct Mem {
     users: Vec<MemUser>,
     sessions: HashMap<TokenHash, (i64, Instant)>,
     invites: Vec<MemInvite>,
+    docs: Vec<MemDoc>,
+    touch: u64,
 }
 
 impl Mem {
@@ -290,6 +550,68 @@ impl Mem {
     /// Whether `id` is the only superadmin who can sign in.
     fn last_superadmin(&self, id: i64) -> bool {
         self.users.iter().any(|u| u.account.user.id == id && u.account.user.is_superadmin() && !u.account.disabled) && self.active_superadmins() <= 1
+    }
+
+    fn person(&self, id: i64) -> Option<Person> {
+        self.users.iter().find(|u| u.account.user.id == id).map(|u| Person {
+            id,
+            name: u.account.user.display_name.clone(),
+            email: u.account.user.email.clone(),
+        })
+    }
+
+    /// `d` as `user_id` sees it, when it is theirs or shared with them.
+    fn view(&self, d: &MemDoc, user_id: i64) -> Option<Document> {
+        let role = d.role_of(user_id)?;
+        let now = now_ms();
+        let lock = d
+            .lock
+            .as_ref()
+            .filter(|l| l.expires_ms > now)
+            .and_then(|l| self.person(l.user).map(|holder| DocLock { holder, token: l.token.clone(), expires_at: l.expires_ms / 1000 }));
+        Some(Document {
+            id: d.id.clone(),
+            app: d.app.clone(),
+            name: d.name.clone(),
+            version: d.version,
+            size: d.size,
+            owner: self.person(d.owner)?,
+            role,
+            created_at: d.created_at,
+            updated_at: d.updated_at,
+            updated_by: d.updated_by.and_then(|u| self.person(u)),
+            lock,
+        })
+    }
+
+    fn version_view(&self, v: &MemVersion) -> DocVersion {
+        DocVersion {
+            version: v.version,
+            size: v.size,
+            sha256: v.sha256,
+            blob: v.blob.clone(),
+            author: v.author.and_then(|a| self.person(a)),
+            created_at: v.created_at,
+        }
+    }
+
+    /// What deleting account `id` does to documents: theirs go, they leave the others.
+    fn forget_documents_of(&mut self, id: i64) {
+        self.docs.retain(|d| d.owner != id);
+        for d in &mut self.docs {
+            d.shares.retain(|(u, _)| *u != id);
+            if d.lock.as_ref().is_some_and(|l| l.user == id) {
+                d.lock = None;
+            }
+            if d.updated_by == Some(id) {
+                d.updated_by = None;
+            }
+            for v in &mut d.versions {
+                if v.author == Some(id) {
+                    v.author = None;
+                }
+            }
+        }
     }
 }
 
@@ -515,6 +837,200 @@ impl Store for MemoryStore {
         let before = m.users.len();
         m.users.retain(|u| u.account.user.id != user_id);
         m.sessions.retain(|_, (id, _)| *id != user_id);
+        m.forget_documents_of(user_id);
         Ok(m.users.len() < before)
+    }
+
+    async fn create_document(&self, new: NewDocument) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        let now = unix_now();
+        m.touch += 1;
+        let touched = m.touch;
+        let first = MemVersion {
+            version: 1,
+            size: new.first.size,
+            sha256: new.first.sha256,
+            blob: new.first.blob,
+            author: Some(new.owner_id),
+            created_at: now,
+        };
+        m.docs.push(MemDoc {
+            id: new.id,
+            app: new.app,
+            name: new.name,
+            owner: new.owner_id,
+            version: 1,
+            size: new.first.size,
+            created_at: now,
+            updated_at: now,
+            updated_by: Some(new.owner_id),
+            touched,
+            lock: None,
+            versions: vec![first],
+            shares: Vec::new(),
+        });
+        Ok(())
+    }
+
+    async fn documents_of(&self, user_id: i64) -> Result<Vec<Document>, StoreError> {
+        let m = self.lock();
+        let mut docs: Vec<&MemDoc> = m.docs.iter().filter(|d| d.role_of(user_id).is_some()).collect();
+        docs.sort_by_key(|d| std::cmp::Reverse((d.updated_at, d.touched)));
+        Ok(docs.into_iter().filter_map(|d| m.view(d, user_id)).collect())
+    }
+
+    async fn document(&self, id: &str, user_id: i64) -> Result<Option<Document>, StoreError> {
+        let m = self.lock();
+        Ok(m.docs.iter().find(|d| d.id == id).and_then(|d| m.view(d, user_id)))
+    }
+
+    async fn document_version(&self, id: &str, version: Option<i32>) -> Result<Option<DocVersion>, StoreError> {
+        let m = self.lock();
+        let Some(d) = m.docs.iter().find(|d| d.id == id) else {
+            return Ok(None);
+        };
+        let want = version.unwrap_or(d.version);
+        Ok(d.versions.iter().find(|v| v.version == want).map(|v| m.version_view(v)))
+    }
+
+    async fn document_versions(&self, id: &str) -> Result<Vec<DocVersion>, StoreError> {
+        let m = self.lock();
+        let Some(d) = m.docs.iter().find(|d| d.id == id) else {
+            return Ok(Vec::new());
+        };
+        Ok(d.versions.iter().rev().map(|v| m.version_view(v)).collect())
+    }
+
+    async fn save_document(&self, id: &str, user_id: i64, base: i32, lock_token: &str, new: NewVersion, ttl: Duration) -> Result<Saved, StoreError> {
+        let mut m = self.lock();
+        let now = now_ms();
+        m.touch += 1;
+        let touched = m.touch;
+        let Some(d) = m.docs.iter_mut().find(|d| d.id == id) else {
+            return Ok(Saved::Gone);
+        };
+        match &mut d.lock {
+            Some(l) if l.user != user_id && l.expires_ms > now => return Ok(Saved::Locked),
+            Some(l) if l.user == user_id && l.token == lock_token => l.expires_ms = now.saturating_add(ms(ttl)),
+            _ => return Ok(Saved::NoLock),
+        }
+        if d.version != base {
+            return Ok(Saved::Conflict);
+        }
+        Ok(Saved::Done(d.add_version(new.size, new.sha256, new.blob, user_id, touched)))
+    }
+
+    async fn restore_document(&self, id: &str, user_id: i64, from: i32) -> Result<Saved, StoreError> {
+        let mut m = self.lock();
+        let now = now_ms();
+        m.touch += 1;
+        let touched = m.touch;
+        let Some(d) = m.docs.iter_mut().find(|d| d.id == id) else {
+            return Ok(Saved::Gone);
+        };
+        if d.lock.as_ref().is_some_and(|l| l.user != user_id && l.expires_ms > now) {
+            return Ok(Saved::Locked);
+        }
+        let Some(src) = d.versions.iter().find(|v| v.version == from) else {
+            return Ok(Saved::NoVersion);
+        };
+        let (size, sha256, blob) = (src.size, src.sha256, src.blob.clone());
+        Ok(Saved::Done(d.add_version(size, sha256, blob, user_id, touched)))
+    }
+
+    async fn lock_document(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> Result<Locking, StoreError> {
+        let mut m = self.lock();
+        let now = now_ms();
+        let Some(d) = m.docs.iter_mut().find(|d| d.id == id) else {
+            return Ok(Locking::Gone);
+        };
+        let expires_ms = now.saturating_add(ms(ttl));
+        match &mut d.lock {
+            Some(l) if l.expires_ms > now && l.user != user_id => Ok(Locking::Locked),
+            Some(l) if l.expires_ms > now => {
+                l.expires_ms = expires_ms;
+                Ok(Locking::Held(l.token.clone()))
+            }
+            _ => {
+                d.lock = Some(MemLock { user: user_id, token: token.to_string(), expires_ms });
+                Ok(Locking::Held(token.to_string()))
+            }
+        }
+    }
+
+    async fn renew_lock(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let now = now_ms();
+        let Some(l) = m.docs.iter_mut().find(|d| d.id == id).and_then(|d| d.lock.as_mut()) else {
+            return Ok(false);
+        };
+        if l.user == user_id && l.token == token {
+            l.expires_ms = now.saturating_add(ms(ttl));
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn release_lock(&self, id: &str, user_id: i64, token: &str) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        if let Some(d) = m.docs.iter_mut().find(|d| d.id == id)
+            && d.lock.as_ref().is_some_and(|l| l.user == user_id && l.token == token)
+        {
+            d.lock = None;
+        }
+        Ok(())
+    }
+
+    async fn rename_document(&self, id: &str, name: &str) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        Ok(m.docs.iter_mut().find(|d| d.id == id).map(|d| d.name = name.to_string()).is_some())
+    }
+
+    async fn delete_document(&self, id: &str) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let before = m.docs.len();
+        m.docs.retain(|d| d.id != id);
+        Ok(m.docs.len() < before)
+    }
+
+    async fn document_people(&self, id: &str) -> Result<Vec<(Person, DocRole)>, StoreError> {
+        let m = self.lock();
+        let Some(d) = m.docs.iter().find(|d| d.id == id) else {
+            return Ok(Vec::new());
+        };
+        let mut out: Vec<(Person, DocRole)> = m.person(d.owner).map(|p| (p, DocRole::Owner)).into_iter().collect();
+        let mut shared: Vec<(Person, DocRole)> = d.shares.iter().filter_map(|(u, r)| m.person(*u).map(|p| (p, *r))).collect();
+        shared.sort_by(|a, b| a.0.email.cmp(&b.0.email));
+        out.extend(shared);
+        Ok(out)
+    }
+
+    async fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        if let Some(d) = m.docs.iter_mut().find(|d| d.id == id) {
+            match d.shares.iter_mut().find(|(u, _)| *u == user_id) {
+                Some(s) => s.1 = role,
+                None => d.shares.push((user_id, role)),
+            }
+            if !role.may_edit() && d.lock.as_ref().is_some_and(|l| l.user == user_id) {
+                d.lock = None;
+            }
+        }
+        Ok(())
+    }
+
+    async fn unshare_document(&self, id: &str, user_id: i64) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        if let Some(d) = m.docs.iter_mut().find(|d| d.id == id) {
+            d.shares.retain(|(u, _)| *u != user_id);
+            if d.lock.as_ref().is_some_and(|l| l.user == user_id) {
+                d.lock = None;
+            }
+        }
+        Ok(())
+    }
+
+    async fn document_ids(&self) -> Result<Vec<String>, StoreError> {
+        Ok(self.lock().docs.iter().map(|d| d.id.clone()).collect())
     }
 }

@@ -4,17 +4,22 @@
 //! Sign up, the administration pages, the installers and the browser versions ([`site`], [`web`];
 //! `docs/account-server.md`). Users and sessions
 //! live in PostgreSQL ([`pg::PgStore`]); passwords are hashed with argon2id; a session is a random
-//! token of which only the SHA-256 is stored.
+//! token of which only the SHA-256 is stored. Shared documents ([`documents`], [`site_docs`];
+//! `docs/shared-documents.md`) keep their metadata in PostgreSQL and their versions' bytes in
+//! files ([`blobs`]).
 //!
 //! It speaks plain HTTP and is meant to listen on loopback behind a reverse proxy that does TLS.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod blobs;
 pub mod cli;
 pub mod config;
 pub mod crypto;
+pub mod documents;
 pub mod limiter;
 pub mod pg;
 pub mod site;
+pub mod site_docs;
 pub mod store;
 pub mod validate;
 pub mod web;
@@ -33,10 +38,13 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
+pub use blobs::Blobs;
 pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
-pub use store::{APPS, Account, Invite, MemoryStore, NewInvite, NewUser, Role, Store, StoreError, User, all_apps, normalize_apps};
+pub use store::{
+    APPS, Account, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite, NewUser, Role, Store, StoreError, User, all_apps, normalize_apps,
+};
 
 /// The largest request body accepted, in bytes.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -88,6 +96,14 @@ pub struct App<S: Store> {
     pub downloads: Option<std::path::PathBuf>,
     /// The folder of browser versions (`<app id>/index.html`) served at `/app/<app id>/`.
     pub web: Option<std::path::PathBuf>,
+    /// Where shared documents' versions are kept (memory unless [`App::with_blobs`] says otherwise).
+    pub blobs: Blobs,
+    /// The largest document accepted, in bytes.
+    pub max_document: u64,
+    /// How long an edit lock lasts without being renewed.
+    pub lock_ttl: Duration,
+    /// Emails without an account tried when sharing, per account.
+    pub(crate) share_misses: Limiter,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -102,6 +118,10 @@ impl<S: Store> App<S> {
             default_apps: all_apps(),
             downloads: None,
             web: None,
+            blobs: Blobs::memory(),
+            max_document: documents::DEFAULT_MAX_DOCUMENT_MB * 1024 * 1024,
+            lock_ttl: documents::LOCK_TTL,
+            share_misses: Limiter::new(20, Duration::from_secs(15 * 60)),
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -131,9 +151,27 @@ impl<S: Store> App<S> {
         self.web = dir;
         self
     }
+
+    /// Where shared documents' versions are kept.
+    pub fn with_blobs(mut self, blobs: Blobs) -> App<S> {
+        self.blobs = blobs;
+        self
+    }
+
+    /// The largest document accepted, in bytes.
+    pub fn with_max_document(mut self, bytes: u64) -> App<S> {
+        self.max_document = bytes;
+        self
+    }
+
+    /// How long an edit lock lasts (tests shorten it).
+    pub fn with_lock_ttl(mut self, ttl: Duration) -> App<S> {
+        self.lock_ttl = ttl;
+        self
+    }
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
@@ -158,7 +196,7 @@ pub(crate) fn internal(why: impl std::fmt::Display) -> Response {
     error(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the account server.")
 }
 
-fn bad_json(r: JsonRejection) -> Response {
+pub(crate) fn bad_json(r: JsonRejection) -> Response {
     if r.status() == StatusCode::PAYLOAD_TOO_LARGE {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
     }
@@ -229,7 +267,7 @@ async fn verify(password: String, hash: String) -> Result<bool, Early> {
 }
 
 /// The session's user and token hash from `Authorization: Bearer …`.
-async fn authed<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<(User, TokenHash), Early> {
+pub(crate) async fn authed<S: Store>(app: &App<S>, headers: &HeaderMap) -> Result<(User, TokenHash), Early> {
     let unauthorized = || Box::new(error(StatusCode::UNAUTHORIZED, "You are not signed in, or the session has ended."));
     let token = headers
         .get(header::AUTHORIZATION)
@@ -862,14 +900,17 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users/{id}/role", post(set_user_role::<S>))
         .route("/v1/admin/users/{id}/password", post(reset_user_password::<S>))
         .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
+        .merge(documents::routes::<S>())
         .merge(site::routes::<S>())
+        .merge(site_docs::routes::<S>())
         .merge(web::routes::<S>())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app)
 }
 
-/// Serves the API on `listener` until `shutdown` finishes, dropping expired sessions every hour.
+/// Serves the API on `listener` until `shutdown` finishes, dropping expired sessions every hour and
+/// the stored files of documents that are gone.
 pub async fn serve<S: Store>(
     listener: tokio::net::TcpListener,
     app: Arc<App<S>>,
@@ -884,6 +925,13 @@ pub async fn serve<S: Store>(
                 Ok(0) => {}
                 Ok(n) => log::info!("dropped {n} expired sessions"),
                 Err(e) => log::warn!("couldn't drop expired sessions: {e:?}"),
+            }
+            match purger.store.document_ids().await {
+                Ok(ids) => match purger.blobs.sweep(&ids.into_iter().collect()).await {
+                    0 => {}
+                    n => log::info!("removed the files of {n} documents that are gone"),
+                },
+                Err(e) => log::warn!("couldn't list the documents: {e:?}"),
             }
         }
     });
@@ -952,6 +1000,18 @@ where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = Result<S, String>>,
 {
+    start_configured(make, limits, signup, move |app| app.with_downloads(downloads).with_web(web))
+}
+
+/// Starts a server like [`start_in_background`], with `configure` setting up the [`App`] (folders,
+/// document storage and limits).
+pub fn start_configured<S, F, Fut, C>(make: F, limits: Limits, signup: Signup, configure: C) -> Result<Running, String>
+where
+    S: Store,
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = Result<S, String>>,
+    C: FnOnce(App<S>) -> App<S> + Send + 'static,
+{
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SocketAddr, String>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread = std::thread::spawn(move || {
@@ -979,7 +1039,7 @@ where
             };
             let addr = listener.local_addr().map_err(|e| e.to_string());
             let _ = ready_tx.send(addr);
-            let _ = serve(listener, Arc::new(App::new(store, limits).with_signup(signup).with_downloads(downloads).with_web(web)), async {
+            let _ = serve(listener, Arc::new(configure(App::new(store, limits).with_signup(signup))), async {
                 let _ = stop_rx.await;
             })
             .await;

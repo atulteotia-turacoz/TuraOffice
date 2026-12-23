@@ -59,6 +59,8 @@ not set, so an existing settings file keeps working:
 | `TURAOFFICE_DEFAULT_APPS` (`TURAWORD_DEFAULT_APPS`) | The apps an account made without an invite may use, `turaword,turappt,turaexcel` by default. |
 | `TURAOFFICE_DOWNLOADS_DIR` (`TURAWORD_DOWNLOADS_DIR`) | A folder of installers the website offers (files named `turaword…`, `wordcraft…` or `turappt…`, ending in `.dmg`, `.pkg`, `.msi`, `.exe`, `.zip`, `.AppImage`, `.deb`, `.rpm`, `.tar.gz` or `.flatpak`; a browser version's `…-web-…` zip is never offered). `--downloads DIR` overrides it. |
 | `TURAOFFICE_WEB_DIR` | The folder of browser versions, `<folder>/<app id>/index.html`, served at `/app/<app id>/`. Default `/var/lib/turaoffice/web`. `--web DIR` overrides it. |
+| `TURAOFFICE_DOCUMENTS_DIR` | Where shared documents' versions are kept, one folder per document, one file per version. Default `/var/lib/turaoffice/documents`; made (mode 700) at start when missing, and the server refuses to start when it can't write there. `--documents DIR` overrides it. |
+| `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted by an upload or a save, in MB (1 to 4096). Default `200`. |
 | `--allow-public-http` | Allows an address other than loopback. Without it the server refuses to bind one. |
 | `RUST_LOG` | `warn`, `info` (default), `debug`. |
 
@@ -194,6 +196,51 @@ may change only accounts whose role is user (403 otherwise); a superadmin any ac
 Rules: emails are trimmed and lowercased and unique; passwords are 8 characters or more (and at
 most 1024 bytes); display names are 1 to 100 characters without control characters.
 
+### Shared documents
+
+The contract with the apps is [shared-documents.md](shared-documents.md); the routes, all under
+`/v1/documents` (`src/documents.rs`):
+
+| Method and path | Answer |
+|---|---|
+| `POST /v1/documents?app=&name=` | raw bytes up to `TURAOFFICE_MAX_DOCUMENT_MB`; 201 `{document}` |
+| `GET /v1/documents?app=` | 200 `{owned, shared}`, most recently changed first |
+| `GET`, `PATCH {name}`, `DELETE /v1/documents/{id}` | the document; rename (editors, the extension stays); delete (owner) |
+| `GET`, `PUT /v1/documents/{id}/content` | download (`?version=`); save with `If-Match` and `X-Lock-Token` (409 `conflict`, 423 `locked`/`no_lock`) |
+| `POST`, `DELETE /v1/documents/{id}/lock`, `POST …/lock/renew` | the edit lock (120 seconds, renewed by the apps every 30) |
+| `GET /v1/documents/{id}/versions`, `POST …/versions/{n}/restore` | versions, newest first; restore as a new version |
+| `GET`, `POST /v1/documents/{id}/shares`, `DELETE …/shares/{user_id}` | the people; share by email as viewer or editor (404 `no_account`, 409 `no_app_access`); remove |
+
+How the server keeps the contract:
+
+- Authentication is the bearer token, or for the browser versions the website's cookie; with the
+  cookie, every POST, PUT, PATCH and DELETE needs `X-CSRF-Token` (the page's `tura-csrf`) and a
+  same-site request, or it gets 403.
+- A document the caller may not see (not theirs, not shared with them, an app they may not use,
+  or no such id) is 404, the same answer for all; a viewer trying to change something, or an editor
+  trying what only the owner may, gets 403. Superadmins have no special access. A disabled
+  account's sessions end, and a disabled account can't be added to a document.
+- Ids are 16 random bytes from the operating system (22 base64url characters) and are checked
+  before they reach the database or a path. Version files are named by the server
+  (`<version>-<random hex>`); an upload goes to a hidden temporary file in the document's folder
+  while it arrives, is flushed to disk and renamed, and only then recorded.
+- A save is one SQL statement that adds the version only when the current version is `If-Match`
+  and the caller holds the lock with that token (a lock of theirs that expired without anyone
+  taking it still counts, and is renewed): two saves from the same version never both succeed,
+  and the loser's file is removed. Taking the lock and restoring are single statements too.
+  Restoring records a new version that shares the restored version's file.
+- Missing or unreadable `If-Match` on a save is 400; an empty upload is 400. A viewer's lock
+  renewal is 403. Answers with `code` `locked`, `no_lock` or `conflict` carry the document as it is
+  now. Taking someone's editing role away (or removing them) releases their lock.
+- Emails without an account tried when sharing count per account (20 in 15 minutes, then 429), so
+  accounts can't be looked up in bulk.
+- Only the two content routes take large bodies; every other route keeps the 16 KiB limit. Names
+  in `Content-Disposition` are reduced to plain ASCII in `filename` and percent-encoded in
+  `filename*`. Document names and contents are never logged (ids and account numbers are).
+- Deleting a document deletes its versions, shares and files. Deleting an account deletes the
+  documents it owns; every hour the server removes folders of documents that no longer exist (a
+  day after they were last touched) and temporary files a day old.
+
 ## The website
 
 The server's own pages, plain HTML and CSS without scripts (`src/site.rs`, `site/style.css`), and
@@ -201,11 +248,14 @@ the apps' browser versions (`src/web.rs`):
 
 | Page | What it is |
 |---|---|
-| `/` | TuraOffice's landing page. The header has the apps and, signed out, **Sign in** and **Sign up**; signed in, the account's initials and name, Sign out, and Admin for administrators. Signed out it introduces the three apps (no links into them, no installers). Signed in it shows a card with an icon for each app: **Open in the browser** (`/app/<app id>/`) and the installers for an app the account may use; "Your account can't use …" for one it may not; "Coming soon" for TuraExcel. |
+| `/` | TuraOffice's landing page. The header has the apps and, signed out, **Sign in** and **Sign up**; signed in, Documents, the account's initials and name, Sign out, and Admin for administrators. Signed out it introduces the three apps (no links into them, no installers). Signed in it shows a card with an icon for each app: **Open in the browser** (`/app/<app id>/`) and the installers for an app the account may use; "Your account can't use …" for one it may not; "Coming soon" for TuraExcel; and a link to the shared documents (`/documents`). |
 | `/signin`, `/signup` | Sign in, and create an account (with the Invite code field when sign-up is by invite; closed sign-up says to ask an administrator). Creating an account signs it in. `/signin?next=PATH` returns to PATH, a path on this site only (anything else goes to `/`). |
 | `/account` | Name, email, role and the apps the account may use; change the name and the password (other sessions end). |
 | `/admin` | Administrators and superadmins: the accounts (role, apps, status, last sign-in) with the actions the role allows, and the invites (make one with uses, expiry, label and apps, its code shown once; revoke). |
 | `/downloads/FILE` | An installer from the downloads folder, for signed-in accounts that may use its app. Signed out: to Sign in. |
+| `/documents` | The signed-in account's shared documents: "My documents" and "Shared with me", with the app, owner, last change and by whom, who is editing now, and Open in the browser, Download, Versions and Share (owner). Signed out: to Sign in and back. |
+| `/documents/<id>` | A document: details and its link, versions (download each; Restore for editors), people (the owner adds by email as viewer or editor, changes roles, removes), Rename (editors) and Delete (the owner, after a confirm page). |
+| `/d/<id>` | The link people send: signed in with access, to `/app/<app id>/?doc=<id>`; signed out, to Sign in and back; without access, the same "not found" as an unknown id. |
 | `/app/<app id>/…` | The app's browser version from `TURAOFFICE_WEB_DIR/<app id>/`, for signed-in accounts that may use the app. Signed out: to `/signin?next=/app/<app id>/`, which comes back to the app. Without access: 403 "No access". No build on the server: 404 "not published yet". `/app/<app id>` adds the slash. |
 
 The browser versions are static sites with relative URLs, so they work under `/app/<app id>/`. The
@@ -273,11 +323,12 @@ TuraPPT's side is described in `TuraPPT/docs/accounts.md`. In TuraWord:
 ## Tests
 
 `cd accounts && cargo test` runs the API, the roles and app access, the website, the browser
-versions under `/app/` and the command line against memory. The integration tests drive the server
+versions under `/app/`, shared documents (with files on disk and in memory) and the command line
+against memory. The integration tests drive the server
 with TuraWord's own account client (`TuraWord/crates/account`, a path dev-dependency). With
 `TURAOFFICE_TEST_DATABASE_URL` (or the old `TURAWORD_TEST_DATABASE_URL`) exported in your shell it
 also runs against PostgreSQL, in schemas of its own (`turaoffice_test_<pid>` and siblings for the
-invite, roles and command-line scenarios) that it drops afterwards, so your real tables are
-untouched. The roles and app-access scenario runs
-there too. The invite scenario includes eight
+invite, roles, shared-documents and command-line scenarios) that it drops afterwards, so your real
+tables are untouched. The roles and app-access scenario and the shared-documents scenario (locks,
+racing saves, versions, sharing) run there too. The invite scenario includes eight
 registrations racing for one single-use code.

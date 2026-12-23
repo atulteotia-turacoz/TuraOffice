@@ -3,6 +3,7 @@
 //! against PostgreSQL when `TURAOFFICE_TEST_DATABASE_URL` (or the old `TURAWORD_TEST_DATABASE_URL`)
 //! is set, in a schema of its own that is dropped afterwards.
 
+mod documents;
 mod roles_site;
 mod web_apps;
 
@@ -375,6 +376,13 @@ fn postgres_store_when_a_test_database_is_given() {
         outcome = std::panic::catch_unwind(|| roles_site::roles_and_apps(&base));
         drop(server);
     }
+    if outcome.is_ok() {
+        let (u6, s6) = (url.clone(), format!("{schema}_docs"));
+        let server = documents::scenario_server(move || async move { seed(PgStore::open(&u6, Some(&s6)).await?).await });
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| documents::shared_documents(&base));
+        drop(server);
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -389,7 +397,7 @@ fn postgres_store_when_a_test_database_is_given() {
     // Clean up in a runtime of its own: the schema and everything in it.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        for s in [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), cli_schema] {
+        for s in [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), format!("{schema}_docs"), cli_schema] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();
             store.drop_schema().await.unwrap();
         }

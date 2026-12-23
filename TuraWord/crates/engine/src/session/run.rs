@@ -140,6 +140,12 @@ impl Session {
         if let Some(why) = (spec.enabled)(self) {
             return Err(CmdError::Disabled(format!("{id}: {why}")));
         }
+        // A server document open read-only (a viewer's, someone else editing, a lost lock).
+        if spec.mutates
+            && let Some(why) = crate::server_docs::refusal(self)
+        {
+            return Err(CmdError::Disabled(format!("{id}: {why}")));
+        }
         // Restrict Editing: refused outright, or allowed as long as it only edits the exceptions.
         let guard = if spec.mutates { crate::cmd::protect::check_before(self, id, params)? } else { false };
         // Block Authors: another author's blocked paragraphs may not change.

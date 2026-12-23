@@ -188,6 +188,14 @@ pub fn session_email(server: &str) -> Option<String> {
     s.record.as_ref().filter(|_| s.server.as_deref() == Some(server)).and_then(|r| r.email.clone())
 }
 
+/// The session token of the account signed in to `server` (also while it works offline), for the
+/// documents API ([`crate::server_docs`]). Never logged or put in a result.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn token(server: &str) -> Option<turaword_account::Token> {
+    let s = state();
+    s.record.as_ref().filter(|_| s.server.as_deref() == Some(server)).map(|r| r.token.clone())
+}
+
 /// Now, for the sign-in rule.
 fn now() -> chrono::DateTime<chrono::Utc> {
     let secs = i64::try_from(crate::cmd::now_unix()).unwrap_or(i64::MAX);

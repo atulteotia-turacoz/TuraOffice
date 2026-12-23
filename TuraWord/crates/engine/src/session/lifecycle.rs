@@ -88,6 +88,7 @@ impl Session {
             go_back_step,
             extend_steps,
             text_move,
+            server,
         } = DocState::new(doc, 1, ViewState::default());
         Session {
             doc,
@@ -189,6 +190,8 @@ impl Session {
             untitled_count: 1,
             coauthor: None,
             account_seen: 0,
+            server,
+            server_hub: Default::default(),
         }
     }
 }

@@ -98,6 +98,12 @@ pub fn start() {
                         if let Err(e) = app.start_for_host() {
                             log::error!("new presentation: {e}");
                         }
+                    } else if let Some(id) = query_param("doc").map(|d| d.trim().to_string()).filter(|d| !d.is_empty()) {
+                        // `/d/<id>`, the link people send, comes here as `?doc=<id>`: that
+                        // presentation from the TuraOffice server, with the website's session.
+                        if let Err(e) = app.open_server_document_on_start(&id) {
+                            log::error!("shared presentation: {e}");
+                        }
                     } else if !query_has("blank") {
                         if let Err(e) = turappt_engine::sample::open_sample(&mut app.session) {
                             log::error!("sample deck: {e}");

@@ -21,6 +21,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs"] }
 # Streams installers to the browser (MIT).
 tokio-util = { version = "0.7", default-features = false, features = ["io"] }
+# Reads an upload's body chunk by chunk (already in the lock through axum; MIT OR Apache-2.0).
+futures-util = { version = "0.3", default-features = false }
 # PostgreSQL, with no compile-time checks against a live database (MIT OR Apache-2.0).
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 # Password hashing: argon2id (MIT OR Apache-2.0).

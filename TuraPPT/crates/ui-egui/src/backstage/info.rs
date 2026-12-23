@@ -69,8 +69,14 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
     let path = v.get("path").and_then(Value::as_str).map(str::to_string);
     let title = v.get("title").and_then(Value::as_str).unwrap_or("");
     let dirty = v.get("dirty").and_then(Value::as_bool).unwrap_or(false);
+    let on_server = app.session.active().is_some_and(|d| app.on_server(d.uid));
     Text::new(title.to_string()).role(TypeRole::Display).tone(Tone::Accent).show(ui);
-    Text::new(path.as_deref().unwrap_or(tl!("Not saved yet")).to_string()).shade(Shade::Muted).show(ui);
+    let location = match (&path, on_server) {
+        (Some(path), _) => path.clone(),
+        (None, true) => tl!("On TuraOffice").to_string(),
+        (None, false) => tl!("Not saved yet").to_string(),
+    };
+    Text::new(location).shade(Shade::Muted).show(ui);
     if let Some(path) = &path {
         Row::new().wrap(true).show(ui, |ui, _| {
             if Button::new(tl!("Copy path")).show(ui).clicked() {
@@ -105,6 +111,7 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
             if task_row(ui, Icon::ResetSlide, "Revert", "Manage Presentation", detail, enabled) {
                 let _ = app.run("file.revert", json!({}));
             }
+            super::share::version_history(app, ui);
         });
         Stack::new().show(ui, |ui, _| {
             Text::new(tl!("Properties")).role(TypeRole::Heading).show(ui);

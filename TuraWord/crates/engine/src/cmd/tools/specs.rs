@@ -154,9 +154,10 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("file.share", "Share", "File", |s, _| {
-            s.push_ui_request(json!({"open": "saveAs"}));
-            Ok(json!({"hint": "Save or export a copy (PDF, Word document) to share it."}))
+            s.push_ui_request(json!({"open": "share"}));
+            Ok(crate::server_docs::status(s))
         })
+        .params(r#"{} → the window opens File › Share; the result is file.serverStatus's. file.shareToServer uploads the document, file.shareAdd shares it."#)
         .pure(),
         CommandSpec::new("insert.quickParts", "Quick Parts", "Insert › Text", |s, v| quick_parts(s, v, turaword_doc::QUICK_PARTS_GALLERY)).params(
             r#"{"save"?: name (from the selection), "in"?: "document" (save into the document's own building blocks, kept in its file; else this session's), "insert"?: name, "delete"?: name} → {"parts": names (this session's, then the document's Quick Parts), "document": the document's Quick Parts}"#,

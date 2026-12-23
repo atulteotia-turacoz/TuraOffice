@@ -278,6 +278,13 @@ pub fn user(server: &str) -> Option<User> {
     s.user.clone().filter(|_| s.server.as_deref() == Some(server))
 }
 
+/// The session token of the account signed in to `server`, for the documents API
+/// ([`crate::cloud`]). Never in a command's result or a log line.
+pub(crate) fn token(server: &str) -> Option<Token> {
+    let s = state();
+    s.token.clone().filter(|_| s.server.as_deref() == Some(server) && s.user.is_some())
+}
+
 /// Whether a request is running.
 pub fn busy() -> bool {
     state().busy.is_some()

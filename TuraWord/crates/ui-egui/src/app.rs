@@ -121,6 +121,7 @@ impl WordApp {
             font_notices: false,
             packs_rt: Default::default(),
             account_rt: Default::default(),
+            server_rt: Default::default(),
             sign_in: Default::default(),
             control: None,
             capture_token: 0,
@@ -362,6 +363,7 @@ impl WordApp {
         updates_ui::tick(self, ctx);
         crate::language_packs::tick(self);
         crate::account_ui::tick(self, ctx);
+        crate::server_ui::tick(self, ctx);
         crate::sign_in_gate::tick(self, ctx);
         crate::addin_proofing::tick(self, ctx);
         coauthor_tick(self, ctx);

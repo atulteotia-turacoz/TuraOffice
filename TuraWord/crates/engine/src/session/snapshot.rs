@@ -19,6 +19,8 @@ impl Session {
         self.doc.ensure_nonempty();
         self.password = None;
         self.file_name = None;
+        // Another document: no longer the one on the server.
+        self.server = None;
         // The old document's equation is gone: its editing session cannot carry over.
         self.math = None;
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
@@ -143,6 +145,9 @@ impl Session {
             coauthor: _,
             // The account change the author last followed: not part of the document.
             account_seen: _,
+            // The copy on the server and the session's requests: not part of the document.
+            server: _,
+            server_hub: _,
             ime_body_epoch,
             // The IME revision and its caret token are process-global evidence, not document
             // state: a rollback must not reuse a revision.
@@ -283,6 +288,7 @@ impl Session {
         (spec.enabled)(self)
             .or_else(|| crate::cmd::md_source::refusal(self, id, spec.mutates))
             .or_else(|| if spec.mutates { crate::cmd::protect::greyed_out(self, id, || self.protect_facts()) } else { None })
+            .or_else(|| if spec.mutates { crate::server_docs::refusal(self) } else { None })
     }
 
     /// Put the revision back to `rev` after a command that changed nothing or failed. What the

@@ -322,6 +322,8 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Place {
     Recent,
+    /// Presentations kept on the TuraOffice server.
+    TuraOffice,
     Browse,
 }
 
@@ -341,23 +343,34 @@ pub(super) fn in_places<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 pub(super) fn open_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &mut Backstage, out: &mut Outcome) {
     Row::new().fill_width().show(ui, |ui, _| {
         Stack::new().least_width(LeastWidth::SideMenu).show(ui, |ui, _| {
-            let places = [Place::Recent, Place::Browse];
+            let places = [Place::Recent, Place::TuraOffice, Place::Browse];
             let source = keyed(&places, |place: &Place| *place);
+            let shown_place = if app.cloud.open_turaoffice { Place::TuraOffice } else { Place::Recent };
             let shown = in_places(ui, |ui| {
                 List::new(tl!("Open from"))
                     .select(SelectMode::Single)
-                    .selection(Bind::given(Selection::single(Place::Recent)))
+                    .selection(Bind::given(Selection::single(shown_place)))
                     .activate(ActivateOn::Click)
                     .sizing(Sizing::FillWidth)
                     .natural_height(true)
                     .show_items(ui, &source, &mut |place, _| match place {
                         Place::Recent => ListRow::new(tl!("Recent")).icon(Icon::Recent.id().into()),
+                        Place::TuraOffice => ListRow::new(tl!("TuraOffice")).icon(Icon::Share.id().into()),
                         Place::Browse => ListRow::new(tl!("Browse")).icon(Icon::OpenFolder.id().into()),
                     })
             });
             for event in shown.events {
-                if matches!(event, CollectionEvent::Activate(Place::Browse)) {
-                    let _ = app.run("app.openDialog", json!({}));
+                match event {
+                    CollectionEvent::Activate(Place::Browse) => {
+                        let _ = app.run("app.openDialog", json!({}));
+                    }
+                    CollectionEvent::Activate(Place::TuraOffice) => {
+                        app.cloud.open_turaoffice = true;
+                        // Fetched again each time the place is chosen.
+                        app.cloud.asked_list = false;
+                    }
+                    CollectionEvent::Activate(Place::Recent) => app.cloud.open_turaoffice = false,
+                    _ => {}
                 }
             }
             if app.session.recovery_dir.is_some() && clicked(&Button::new(tl!("Recover Unsaved Presentations")).show(ui)) {
@@ -371,6 +384,10 @@ pub(super) fn open_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, b
         });
         let _ = Divider::vertical().show(ui);
         Stack::new().fill_width().show(ui, |ui, _| {
+            if app.cloud.open_turaoffice {
+                super::share::open_list(app, ui);
+                return;
+            }
             // A search box keeps one width while its query changes, as production's does, not its text's.
             Row::new().show(ui, |ui, _| {
                 Stack::new().least_width(LeastWidth::Palette).show(ui, |ui, _| {

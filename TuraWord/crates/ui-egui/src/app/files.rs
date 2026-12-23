@@ -85,7 +85,8 @@ impl WordApp {
                     }
                     // A new document or an import-only Word file: ask where through Save As. The
                     // guard goes on once that has saved, on a later frame (#94).
-                    if (self.session.path.is_none() || self.legacy_word_path()) && !self.browser_saves() {
+                    let on_server = turaword_engine::server_docs::link(&self.session).is_some();
+                    if (self.session.path.is_none() || self.legacy_word_path()) && !self.browser_saves() && !on_server {
                         return match self.save_as(file_dialogs::AfterSave::Closing) {
                             // PLAN: assumed `AfterSave::Closing` (no fields: the state is `WordApp::closing`)
                             file_dialogs::Asked::Done(r) => r,
@@ -349,6 +350,12 @@ impl WordApp {
     /// In the browser the save picker may write the file later ([`PromptSave::Later`], #1315).
     fn save_for_prompt(&mut self) -> Result<PromptSave, String> {
         let v = self.execute("file.save", json!({}))?;
+        // A server document's save finishes in the background: closing waits for the person to
+        // close again once it has (the bar says when it didn't work).
+        if v.get("pending").and_then(Value::as_str) == Some("server") {
+            self.status_long(tl!("Saving to the TuraOffice server… Close again once it's saved."));
+            return Ok(PromptSave::NotSaved);
+        }
         let saved = v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some();
         if !self.safely_saved(saved) {
             return Ok(PromptSave::NotSaved);

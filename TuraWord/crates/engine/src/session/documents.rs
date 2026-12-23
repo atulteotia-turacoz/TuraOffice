@@ -90,6 +90,7 @@ pub struct DocState {
     pub(super) go_back_step: usize,
     pub(super) extend_steps: super::ExtendState,
     pub(super) text_move: Option<crate::cmd::move_text::PendingMove>,
+    pub(super) server: Option<Box<crate::server_docs::ServerLink>>,
 }
 
 impl DocState {
@@ -149,6 +150,7 @@ impl DocState {
             go_back_step: 0,
             extend_steps: Default::default(),
             text_move: None,
+            server: None,
         }
     }
 
@@ -255,6 +257,7 @@ impl Session {
             go_back_step: _,
             extend_steps: _,
             text_move: _,
+            server: _,
             // Shared by every open document.
             // Names the document it belongs to, so it never applies to another one.
             review_style: _,
@@ -310,6 +313,8 @@ impl Session {
             coauthor: _,
             // The account the author follows is the app's, not a document's.
             account_seen: _,
+            // The server documents' requests and lists are the session's.
+            server_hub: _,
             #[cfg(not(target_arch = "wasm32"))]
                 recovery: _,
         } = self;
@@ -365,6 +370,7 @@ impl Session {
             go_back_step,
             extend_steps,
             text_move,
+            server,
         } = d;
         swap(&mut self.doc, doc);
         swap(&mut self.sel, sel);
@@ -417,6 +423,7 @@ impl Session {
         swap(&mut self.go_back_step, go_back_step);
         swap(&mut self.extend_steps, extend_steps);
         swap(&mut self.text_move, text_move);
+        swap(&mut self.server, server);
         // A picked Drawing Canvas member (#2637) belongs to the document left behind.
         self.member = None;
     }
@@ -571,6 +578,10 @@ impl Session {
     /// active document; what a window does then is the front end's choice. An id that isn't
     /// open is an error.
     pub fn close_document(&mut self, id: u64) -> Result<(), CmdError> {
+        if self.is_open(id) {
+            // A server document's edit lock goes with it.
+            crate::server_docs::on_close(self, id);
+        }
         if id != self.document_id {
             if !self.remove_parked(id) {
                 return Err(unknown(id));
@@ -705,6 +716,15 @@ impl Session {
             s.undo_evicted = evicted;
             s.column = column;
         });
+    }
+}
+
+impl Session {
+    /// Every open document's server link, the active one's first, with the document's id.
+    pub(crate) fn server_links_mut(&mut self) -> Vec<(u64, &mut Option<Box<crate::server_docs::ServerLink>>)> {
+        let mut out = vec![(self.document_id, &mut self.server)];
+        out.extend(self.others.iter_mut().map(|d| (d.document_id, &mut d.server)));
+        out
     }
 }
 

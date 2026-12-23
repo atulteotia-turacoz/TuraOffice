@@ -27,6 +27,7 @@ pub mod print;
 pub mod recovery;
 pub mod ribbon;
 pub mod sample;
+pub mod server_docs;
 mod session;
 pub(crate) mod snapshot;
 pub mod speech;

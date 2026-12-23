@@ -36,10 +36,10 @@ use crate::{
 pub const COOKIE: &str = "tura_session";
 const STYLE: &str = include_str!("../site/style.css");
 
-type Fields = Vec<(String, String)>;
+pub(crate) type Fields = Vec<(String, String)>;
 
 /// The value of the form field `name`.
-fn field<'a>(f: &'a Fields, name: &str) -> &'a str {
+pub(crate) fn field<'a>(f: &'a Fields, name: &str) -> &'a str {
     f.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.as_str())
 }
 
@@ -73,7 +73,7 @@ pub fn csrf_token(session_token: &str) -> String {
 }
 
 /// The session token in the request's cookie.
-fn cookie_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn cookie_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -170,7 +170,7 @@ pub(crate) fn html(status: StatusCode, body: String) -> Response {
     r
 }
 
-fn unavailable(e: StoreError) -> Response {
+pub(crate) fn unavailable(e: StoreError) -> Response {
     if let StoreError::Unavailable(why) = &e {
         log::error!("database: {why}");
     }
@@ -209,6 +209,7 @@ pub(crate) fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> Strin
     );
     let auth = match who {
         Some((u, csrf)) => {
+            nav.push_str("<li><a href=\"/documents\">Documents</a></li>");
             if u.is_admin() {
                 nav.push_str("<li><a href=\"/admin\">Admin</a></li>");
             }
@@ -237,7 +238,7 @@ pub(crate) fn page(title: &str, who: Option<(&User, &str)>, main: &str) -> Strin
     )
 }
 
-fn notice(kind: &str, text: &str) -> String {
+pub(crate) fn notice(kind: &str, text: &str) -> String {
     let role = if kind == "error" { "alert" } else { "status" };
     format!("<p class=\"notice {kind}\" role=\"{role}\">{}</p>", esc(text))
 }
@@ -407,7 +408,7 @@ async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> R
                  <section class=\"why\"><div class=\"wrap\"><h2>How accounts work</h2><div class=\"cards three\">\
                  <article class=\"card\"><h3>One sign-in</h3><p>The same email and password open every TuraOffice app, on the desktop and in the browser.</p></article>\
                  <article class=\"card\"><h3>Access by app</h3><p>Administrators choose which apps each person may use.</p></article>\
-                 <article class=\"card\"><h3>Your files stay yours</h3><p>Documents are opened and saved on your own computer.</p></article>\
+                 <article class=\"card\"><h3>Your files stay yours</h3><p>Documents are saved on your own computer, or on the TuraOffice server when you share them with people you choose.</p></article>\
                  </div></div></section>"
             )
         }
@@ -421,6 +422,7 @@ async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> R
                 "<section class=\"apps signed-in\" id=\"apps\"><div class=\"wrap\">\
                  <h1>Welcome, {}</h1><p class=\"lead\">Choose an app to open it in the browser, or download it for your computer.</p>\
                  <div class=\"cards three\">{cards}</div>\
+                 <p class=\"documents-link\"><a class=\"button\" href=\"/documents\">Your shared documents</a> Documents and presentations on the server: yours and those shared with you.</p>\
                  <p class=\"note\">Signed in as {}. <a href=\"/account\">Your account</a></p></div></section>",
                 esc(&v.user.display_name),
                 esc(&v.user.email)
@@ -606,7 +608,7 @@ fn done_text(key: &str) -> Option<&'static str> {
 
 /// Checks that a post comes from this site with the visitor's form token; the visitor, or the
 /// answer to give instead.
-async fn posted<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fields, back: &str) -> Result<Visitor, Early> {
+pub(crate) async fn posted<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fields, back: &str) -> Result<Visitor, Early> {
     let Some(v) = visitor(app, headers).await? else {
         return Err(Box::new(redirect(&format!("/signin?next={back}"))));
     };

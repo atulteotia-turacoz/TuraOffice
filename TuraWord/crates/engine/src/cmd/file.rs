@@ -405,6 +405,10 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     if as_copy && p::str(v, "path").is_none() {
         return Err(CmdError::Params("`copy` needs a `path`: the copy has to go somewhere".into()));
     }
+    // A document on the TuraOffice server saves there, as a new version.
+    if p::str(v, "path").is_none() && s.server.is_some() {
+        return crate::server_docs::save(s);
+    }
     let path = match p::str(v, "path").map(std::path::PathBuf::from).or_else(|| s.path.clone()) {
         Some(p) => p,
         None => {
@@ -472,6 +476,8 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     let own_file = s.path.as_deref() == Some(path.as_path());
     let markdown_to_markdown = super::md_source::is_markdown_file(&path) && s.path.as_deref().is_some_and(super::md_source::is_markdown_file);
     if own_file || markdown_to_markdown || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str()) {
+        // Saved to this computer: the document's file is this one now, not the server's.
+        crate::server_docs::detach(s);
         s.path = Some(path.clone());
         s.dirty = false;
         s.relayout();

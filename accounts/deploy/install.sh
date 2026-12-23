@@ -114,6 +114,8 @@ if ! id -u turaoffice >/dev/null 2>&1; then
 fi
 # Root writes these (turaoffice-update); the server only reads them.
 install -d -o root -g root -m 755 "$data" "$data/downloads" "$data/web"
+# Shared documents' versions: only the server reads and writes them.
+install -d -o turaoffice -g turaoffice -m 700 "$data/documents"
 
 if [ "$build" -eq 1 ]; then
     step "Building turaoffice-server in $accounts"
@@ -202,6 +204,8 @@ fi
 # Settings this version adds, when the file doesn't have them yet.
 grep -q '^TURAOFFICE_DOWNLOADS_DIR=' "$env_file" || echo "TURAOFFICE_DOWNLOADS_DIR=$data/downloads" >> "$env_file"
 grep -q '^TURAOFFICE_WEB_DIR=' "$env_file" || echo "TURAOFFICE_WEB_DIR=$data/web" >> "$env_file"
+grep -q '^TURAOFFICE_DOCUMENTS_DIR=' "$env_file" || echo "TURAOFFICE_DOCUMENTS_DIR=$data/documents" >> "$env_file"
+grep -q '^TURAOFFICE_MAX_DOCUMENT_MB=' "$env_file" || echo "TURAOFFICE_MAX_DOCUMENT_MB=200" >> "$env_file"
 chown root:turaoffice "$env_file"
 chmod 640 "$env_file"
 if [ ! -f "$env_dir/update.env" ]; then
@@ -331,5 +335,6 @@ $site_steps
   4. New releases (tags turaword-v..., turappt-v...) are published every hour:
        sudo turaoffice-update            # now
        systemctl list-timers turaoffice-update.timer
-  5. Backups run nightly to /var/backups/turaoffice; copy them off this machine too.
+  5. Backups (the database and the shared documents' files) run nightly to
+     /var/backups/turaoffice; copy them off this machine too.
 NEXT

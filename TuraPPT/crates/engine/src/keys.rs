@@ -49,6 +49,10 @@ impl Session {
     /// `ArrowLeft`…, `Home`, `End`, `PageUp`, `PageDown`, `F5`) or a character (`b`, `]`).
     /// Returns `{handled: bool, …}`.
     pub fn key(&mut self, key: &str, mods: Mods) -> Result<Value> {
+        self.guard_read_only("key", |s| s.key_unguarded(key, mods))
+    }
+
+    fn key_unguarded(&mut self, key: &str, mods: Mods) -> Result<Value> {
         if let Some(why) = crate::account::gate_refusal("key") {
             return Err(crate::EngineError::Disabled("key".into(), why));
         }

@@ -20,6 +20,12 @@ fn offset_minutes(secs: i64) -> i32 {
     minutes.clamp(-24 * 60, 24 * 60)
 }
 
+/// Unix time `secs` as `YYYY-MM-DD HH:MM` in local time (server documents' times).
+pub(crate) fn unix_time(secs: i64) -> String {
+    let local = secs.saturating_add(i64::from(offset_minutes(secs)) * 60);
+    chrono::DateTime::from_timestamp(local, 0).map_or_else(String::new, |d| d.format("%Y-%m-%d %H:%M").to_string())
+}
+
 /// A comment's time for the pane and the balloons: `YYYY-MM-DD HH:MM` in local time. The UTC
 /// time (`date_utc`, Word's `w16cex:dateUtc`) wins, else `date`, converted when it names an
 /// offset (`±HH:MM`) and shown as written when it doesn't. A `Z` on `date` alone doesn't count:

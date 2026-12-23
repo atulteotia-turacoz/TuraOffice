@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod cloud;
 pub mod cmd;
 pub mod compare;
 pub mod connect;
@@ -570,6 +571,8 @@ pub struct Session {
     composition_settles: u64,
     active_generation: u64,
     text_edit_session: Option<TextEditSession>,
+    /// Presentations kept on the TuraOffice server ([`cloud`]).
+    pub cloud: cloud::Cloud,
 }
 
 impl Default for Session {
@@ -606,6 +609,7 @@ impl Session {
             composition_settles: 0,
             active_generation: 0,
             text_edit_session: None,
+            cloud: cloud::Cloud::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);
@@ -670,6 +674,8 @@ impl Session {
             if let Some(dir) = &self.recovery_dir {
                 recovery::discard(dir, d.uid);
             }
+            // A presentation from the TuraOffice server gives its edit lock back.
+            cloud::closed(self, d.uid);
             self.active = if self.docs.is_empty() { None } else { Some(i.min(self.docs.len() - 1)) };
         }
         self.forget_vertex_kind_unless(was);
@@ -753,6 +759,9 @@ impl Session {
         let r = (spec.run)(self, params);
         self.depth -= 1;
         let r = match r {
+            Ok(_) if outer && !id.starts_with("share.") && self.put_back_read_only(before.as_ref()) => {
+                return Err(EngineError::Disabled(id.into(), self.read_only_reason().unwrap_or_default()));
+            }
             Ok(r) => r,
             Err(e) => {
                 // A command made of several edits can fail after some of them went through; the
@@ -842,6 +851,40 @@ impl Session {
 
     pub fn commands(&self) -> Vec<CommandInfo> {
         command_specs().iter().map(|c| c.info(self)).collect()
+    }
+
+    /// Why the active presentation can't be changed now: a TuraOffice server presentation that
+    /// someone else is editing, that the account may only view, whose edit lock was lost, or an
+    /// earlier version ([`cloud::ReadOnly`]).
+    pub fn read_only_reason(&self) -> Option<String> {
+        self.active().and_then(|d| self.cloud.read_only(d.uid)).map(cloud::ReadOnly::text)
+    }
+
+    /// When the active presentation is read-only and changed since `before` (its uid, contents
+    /// and selection then), puts it back and says so. Selecting and moving around stay possible.
+    fn put_back_read_only(&mut self, before: Option<&(u64, Arc<Presentation>, Selection)>) -> bool {
+        let Some((uid, old, sel)) = before else { return false };
+        if self.cloud.read_only(*uid).is_none() {
+            return false;
+        }
+        let Some(st) = self.active_mut().filter(|st| st.uid == *uid && !Arc::ptr_eq(old, &st.doc)) else { return false };
+        st.doc = old.clone();
+        st.selection = sel.clone();
+        st.interaction = None;
+        st.revision += 1;
+        true
+    }
+
+    /// Runs `f` (a pointer gesture or a key) on a read-only presentation without letting it change
+    /// the presentation ([`Self::put_back_read_only`]).
+    pub(crate) fn guard_read_only(&mut self, what: &str, f: impl FnOnce(&mut Self) -> Result<Value>) -> Result<Value> {
+        let before = self.active().filter(|d| self.cloud.read_only(d.uid).is_some()).map(|d| (d.uid, d.doc.clone(), d.selection.clone()));
+        let r = f(self);
+        if self.put_back_read_only(before.as_ref()) {
+            self.cancel_drag();
+            return Err(EngineError::Disabled(what.into(), self.read_only_reason().unwrap_or_default()));
+        }
+        r
     }
 
     /// Mutate the active presentation (copy-on-write) and bump the revision.
@@ -1036,6 +1079,8 @@ pub(crate) fn push_undo(st: &mut DocState, e: HistoryEntry) {
     }
 }
 
+#[cfg(test)]
+mod cloud_tests;
 #[cfg(test)]
 mod soak_tests;
 #[cfg(test)]

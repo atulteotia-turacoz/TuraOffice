@@ -17,10 +17,13 @@ ExecStart=/usr/local/bin/turaoffice-server
 Restart=on-failure
 RestartSec=5
 
-# Sandboxing: the server needs the network and to read its folders (/var/lib/turaoffice/downloads
-# and /var/lib/turaoffice/web, which turaoffice-update fills); the whole system is read-only to it.
+# Sandboxing: the server needs the network, to read its folders (/var/lib/turaoffice/downloads
+# and /var/lib/turaoffice/web, which turaoffice-update fills) and to write the shared documents'
+# versions (/var/lib/turaoffice/documents, owned by turaoffice, mode 700); the rest of the system is
+# read-only to it.
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/var/lib/turaoffice/documents
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

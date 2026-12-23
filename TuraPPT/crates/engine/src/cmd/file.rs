@@ -642,6 +642,12 @@ fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
 }
 
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
+    // A presentation on the TuraOffice server saves there (a path saves a copy or Save As).
+    if str_param(p, "path").is_none()
+        && let Some(uid) = s.active().map(|d| d.uid).filter(|u| s.cloud.doc(*u).is_some())
+    {
+        return crate::cloud::save(s, uid);
+    }
     let path = str_param(p, "path").map(String::from).or_else(|| s.active().and_then(|d| d.path.clone()));
     let Some(path) = path else {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });

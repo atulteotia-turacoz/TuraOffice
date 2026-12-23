@@ -2,7 +2,8 @@
 
 TuraOffice is three apps with one sign-in: TuraWord (documents), TuraPPT (presentations) and
 TuraExcel (spreadsheets, not built yet). The apps are installed on people's computers or opened in
-the browser, and documents stay on people's computers. The server does four things:
+the browser, and documents stay on people's computers unless someone shares one (then it is kept
+on the server, see [shared-documents.md](shared-documents.md)). The server does four things:
 
 - it signs people in and keeps the accounts (roles, and which apps each account may use);
 - it shows the website: the landing page with Sign in and Sign up and, once signed in, a card for
@@ -34,6 +35,7 @@ were there:
              │   /v1/…             the account API the desktop apps sign in with        │
              │   /downloads/FILE   installers   ◀── /var/lib/turaoffice/downloads/      │
              │   /app/<app id>/    browser apps ◀── /var/lib/turaoffice/web/<app id>/   │
+             │   /documents /d/ID  shared documents ◀▶ /var/lib/turaoffice/documents/   │
              │                                                                          │
              │   turaoffice-update (hourly) ◀── GitHub releases turaword-v…, turappt-v… │
              └──────────────────────────────────────────────────────────────────────────┘
@@ -159,6 +161,8 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_DEFAULT_APPS` | The apps an account made without an invite may use (default all three) |
 | `TURAOFFICE_DOWNLOADS_DIR` | The installers folder, `/var/lib/turaoffice/downloads` |
 | `TURAOFFICE_WEB_DIR` | The browser versions, `/var/lib/turaoffice/web/<app id>/` |
+| `TURAOFFICE_DOCUMENTS_DIR` | The shared documents' versions, `/var/lib/turaoffice/documents` (owner `turaoffice`, mode 700; the service may write only there) |
+| `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted, default `200` (CloudPanel's nginx block allows 210 MB on `/v1/documents`) |
 
 The old `TURAWORD_*` names are still read when the new one is missing. After a change:
 `sudo systemctl restart turaoffice-server`. All settings: [account-server.md](account-server.md).
@@ -319,8 +323,8 @@ Then in a browser:
 | System security updates | `sudo apt-get update && sudo apt-get upgrade` (consider `unattended-upgrades`) |
 | A new app version | Publish its release (section 4); the server picks it up within the hour |
 | A new server version | `cd ~/TuraOffice && git pull`, then `sudo accounts/deploy/install.sh … --build` with the same options (settings and database are kept; new migrations run at start) |
-| Backups | Nightly `pg_dump` of the database to `/var/backups/turaoffice/turaoffice-YYYYMMDD-HHMMSS.dump`, kept 14 days; `sudo turaoffice-backup` runs one now. Copy them off the machine. Installers and browser versions can always be published again |
-| Restore | `sudo systemctl stop turaoffice-server`, then `sudo runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=ROLE -d TuraWord /var/backups/turaoffice/turaoffice-….dump` (ROLE and the database: those in the database URL, `turaoffice` and `TuraWord` on a new install), then start it again |
+| Backups | Nightly `pg_dump` of the database to `/var/backups/turaoffice/turaoffice-YYYYMMDD-HHMMSS.dump` and, right after it, a tar of the shared documents' files to `turaoffice-documents-YYYYMMDD-HHMMSS.tar`, both kept 14 days; `sudo turaoffice-backup` runs one now. Copy them off the machine. Installers and browser versions can always be published again |
+| Restore | `sudo systemctl stop turaoffice-server`, then `sudo runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=ROLE -d TuraWord /var/backups/turaoffice/turaoffice-….dump` (ROLE and the database: those in the database URL, `turaoffice` and `TuraWord` on a new install); for the shared documents, the archive of the same night: `sudo rm -rf /var/lib/turaoffice/documents && sudo tar -xf /var/backups/turaoffice/turaoffice-documents-….tar -C /var/lib/turaoffice && sudo chown -R turaoffice:turaoffice /var/lib/turaoffice/documents`; then start it again |
 | Logs | `journalctl -u turaoffice-server`, `journalctl -u turaoffice-update`, nginx's logs in CloudPanel or `/var/log/caddy/turaoffice-access.log` |
 | Sign-up mode | `TURAOFFICE_SIGNUP` in `/etc/turaoffice/server.env`, then restart the service |
 

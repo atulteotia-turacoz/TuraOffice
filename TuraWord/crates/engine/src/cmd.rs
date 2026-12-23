@@ -48,6 +48,7 @@ pub mod protect;
 pub mod references;
 pub mod review;
 pub mod screenshot;
+pub mod server_docs;
 pub mod shape_fill;
 pub mod share;
 pub mod smart_art;
@@ -111,6 +112,7 @@ pub fn registry() -> Registry {
     v.extend(dictate::specs());
     v.extend(block_authors::specs());
     v.extend(share::specs());
+    v.extend(server_docs::specs());
     v.extend(references::specs());
     v.extend(fields::specs());
     v.extend(mailings::specs());

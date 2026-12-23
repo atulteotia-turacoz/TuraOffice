@@ -124,6 +124,22 @@ impl FakeApi {
         }
     }
 
+    /// The account with `email` (any case), if there is one and it isn't disabled.
+    pub(crate) fn user_by_email(&self, email: &str) -> Option<User> {
+        let email = email.trim().to_lowercase();
+        self.lock().users.iter().find(|u| u.user.email == email && !u.disabled).map(|u| u.user.clone())
+    }
+
+    /// The account `id`, if there is one and it isn't disabled.
+    pub(crate) fn user_by_id(&self, id: i64) -> Option<User> {
+        self.lock().users.iter().find(|u| u.user.id == id && !u.disabled).map(|u| u.user.clone())
+    }
+
+    /// Whether every call fails as though the server were off.
+    pub(crate) fn is_down(&self) -> bool {
+        self.down.load(Ordering::SeqCst)
+    }
+
     /// Sessions open now.
     pub fn sessions(&self) -> usize {
         self.lock().sessions.len()

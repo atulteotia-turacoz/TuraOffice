@@ -113,6 +113,8 @@ impl WordApp {
             )
             // As tall as the bar: a failure's line under the message puts Install below the first line, and a slot of
             // the default size (one options bar high) clips it, so a press on it reached nothing.
+            // Why a server document is read-only or wasn't saved, and what to do.
+            .top(Slot::new("serverDocument").size(SlotSize::Content).visible(crate::server_ui::bar_visible(self)), |_| None, crate::server_ui::bar)
             .top(Slot::new("languagePack").size(SlotSize::Content).visible(language_packs::bar_offer(self)), |_| None, language_packs::pack_bar)
             .status(true, |_| None, chrome::status_bar::show)
             .body(|ui, _cx, app: &mut WordApp| {

@@ -26,3 +26,10 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # store per platform; no OpenSSL).
 keyring = "4.2"
 keyring-core = "1"
+
+# The documents API in the browser: `fetch` with the website's session cookie and CSRF token.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "Headers", "Request", "RequestInit", "RequestCredentials", "Response"] }

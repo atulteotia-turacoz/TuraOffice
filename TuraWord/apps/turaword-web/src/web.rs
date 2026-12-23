@@ -141,6 +141,12 @@ pub fn start() {
                     if !sample {
                         app.start_screen();
                     }
+                    // `/d/<id>` sends people here as `?doc=<id>`: that document opens on start.
+                    if app_bridge.is_none()
+                        && let Some(id) = query_param("doc").filter(|d| !d.trim().is_empty())
+                    {
+                        app.open_server_document(id.trim());
+                    }
                     // The host's name for the user signs this visit's work, but isn't stored as the
                     // browser's own preference, which a visit outside the host would restore.
                     let mut author = None;

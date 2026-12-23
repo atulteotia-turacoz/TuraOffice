@@ -9,7 +9,10 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
-use crate::store::{Account, Invite, Login, NewInvite, NewUser, Role, Store, StoreError, User};
+use crate::store::{
+    Account, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite, NewUser, NewVersion, Person, Role, Saved, Store,
+    StoreError, User,
+};
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
 pub const MIGRATIONS: &[(i32, &str)] = &[
@@ -17,6 +20,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (2, include_str!("../migrations/0002_invites_admins.sql")),
     (3, include_str!("../migrations/0003_roles_apps.sql")),
     (4, include_str!("../migrations/0004_turaexcel.sql")),
+    (5, include_str!("../migrations/0005_documents.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -166,6 +170,78 @@ fn secs(d: Duration) -> i64 {
 fn unique_violation(e: &tokio_postgres::Error) -> bool {
     e.code() == Some(&SqlState::UNIQUE_VIOLATION)
 }
+
+/// A document as the account in parameter `user` (`$1` or `$2`) sees it, when it is theirs or
+/// shared with them; [`document`] reads the row.
+fn doc_select(user: &str) -> String {
+    format!(
+        "SELECT d.id, d.app, d.name, d.version, d.size, o.id, o.display_name, o.email, \
+         CASE WHEN d.owner_id = {user} THEN 'owner' ELSE s.role END, \
+         extract(epoch FROM d.created_at)::bigint, extract(epoch FROM d.updated_at)::bigint, \
+         ub.id, ub.display_name, ub.email, lu.id, lu.display_name, lu.email, d.lock_token, extract(epoch FROM d.lock_expires_at)::bigint \
+         FROM documents d JOIN users o ON o.id = d.owner_id \
+         LEFT JOIN document_shares s ON s.document_id = d.id AND s.user_id = {user} \
+         LEFT JOIN users ub ON ub.id = d.updated_by \
+         LEFT JOIN users lu ON lu.id = d.lock_user AND d.lock_expires_at > now() \
+         WHERE (d.owner_id = {user} OR s.user_id IS NOT NULL)"
+    )
+}
+
+/// A person from three columns (id, name, email) starting at `at`, when the id isn't NULL.
+fn person(row: &tokio_postgres::Row, at: usize) -> Option<Person> {
+    let id: Option<i64> = row.get(at);
+    id.map(|id| Person { id, name: row.get(at + 1), email: row.get(at + 2) })
+}
+
+fn document(row: &tokio_postgres::Row) -> Option<Document> {
+    let role: Option<String> = row.get(8);
+    let role = match role.as_deref() {
+        Some("owner") => DocRole::Owner,
+        Some("editor") => DocRole::Editor,
+        Some("viewer") => DocRole::Viewer,
+        _ => return None,
+    };
+    let lock = match (person(row, 14), row.get::<_, Option<String>>(17), row.get::<_, Option<i64>>(18)) {
+        (Some(holder), Some(token), Some(expires_at)) => Some(DocLock { holder, token, expires_at }),
+        _ => None,
+    };
+    Some(Document {
+        id: row.get(0),
+        app: row.get(1),
+        name: row.get(2),
+        version: row.get(3),
+        size: row.get(4),
+        owner: person(row, 5)?,
+        role,
+        created_at: row.get(9),
+        updated_at: row.get(10),
+        updated_by: person(row, 11),
+        lock,
+    })
+}
+
+/// The columns [`doc_version`] reads, from `document_versions v LEFT JOIN users u`.
+const VERSION_SELECT: &str = "SELECT v.version, v.size, v.sha256, v.blob, u.id, u.display_name, u.email, extract(epoch FROM v.created_at)::bigint \
+     FROM document_versions v LEFT JOIN users u ON u.id = v.author_id WHERE v.document_id = $1";
+
+fn doc_version(row: &tokio_postgres::Row) -> DocVersion {
+    let sha: Vec<u8> = row.get(2);
+    DocVersion {
+        version: row.get(0),
+        size: row.get(1),
+        sha256: sha.try_into().unwrap_or([0; 32]),
+        blob: row.get(3),
+        author: person(row, 4),
+        created_at: row.get(7),
+    }
+}
+
+fn millis(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Clears the edit lock (an assignment list for `UPDATE documents`).
+const NO_LOCK: &str = "lock_user = NULL, lock_token = NULL, lock_expires_at = NULL";
 
 impl PgStore {
     /// Changes the account `id` with `change` (an assignment list) unless that would leave no
@@ -407,6 +483,226 @@ impl Store for PgStore {
         let exists = c.query_opt("SELECT 1 FROM users WHERE id = $1", &[&user_id]).await.map_err(unavailable)?.is_some();
         if exists { Err(StoreError::LastSuperadmin) } else { Ok(false) }
     }
+
+    async fn create_document(&self, new: NewDocument) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        // One statement: the document and its first version exist together or not at all.
+        c.execute(
+            "WITH d AS (INSERT INTO documents (id, app, name, owner_id, size, updated_by) VALUES ($1, $2, $3, $4, $5, $4) RETURNING id) \
+             INSERT INTO document_versions (document_id, version, size, sha256, blob, author_id) SELECT id, 1, $5, $6, $7, $4 FROM d",
+            &[&new.id, &new.app, &new.name, &new.owner_id, &new.first.size, &new.first.sha256.as_slice(), &new.first.blob],
+        )
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    async fn documents_of(&self, user_id: i64) -> Result<Vec<Document>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query(&format!("{} ORDER BY d.updated_at DESC, d.id", doc_select("$1")), &[&user_id]).await.map_err(unavailable)?;
+        Ok(rows.iter().filter_map(document).collect())
+    }
+
+    async fn document(&self, id: &str, user_id: i64) -> Result<Option<Document>, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt(&format!("{} AND d.id = $1", doc_select("$2")), &[&id, &user_id]).await.map_err(unavailable)?;
+        Ok(row.as_ref().and_then(document))
+    }
+
+    async fn document_version(&self, id: &str, version: Option<i32>) -> Result<Option<DocVersion>, StoreError> {
+        let c = self.client().await?;
+        let row = match version {
+            Some(n) => c.query_opt(&format!("{VERSION_SELECT} AND v.version = $2"), &[&id, &n]).await,
+            None => c.query_opt(&format!("{VERSION_SELECT} AND v.version = (SELECT version FROM documents WHERE id = $1)"), &[&id]).await,
+        }
+        .map_err(unavailable)?;
+        Ok(row.as_ref().map(doc_version))
+    }
+
+    async fn document_versions(&self, id: &str) -> Result<Vec<DocVersion>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query(&format!("{VERSION_SELECT} ORDER BY v.version DESC"), &[&id]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(doc_version).collect())
+    }
+
+    async fn save_document(&self, id: &str, user_id: i64, base: i32, lock_token: &str, new: NewVersion, ttl: Duration) -> Result<Saved, StoreError> {
+        let c = self.client().await?;
+        // One statement: the row is locked by the UPDATE, and a save waiting on another sees the
+        // version that one wrote, so two saves from the same version can't both succeed.
+        let row = c
+            .query_opt(
+                "WITH d AS (UPDATE documents SET version = version + 1, size = $5, updated_at = now(), updated_by = $2, \
+                 lock_expires_at = now() + ($8::bigint * interval '1 millisecond') \
+                 WHERE id = $1 AND version = $3 AND lock_user = $2 AND lock_token = $4 RETURNING id, version), \
+                 v AS (INSERT INTO document_versions (document_id, version, size, sha256, blob, author_id) SELECT id, version, $5, $6, $7, $2 FROM d) \
+                 SELECT version FROM d",
+                &[&id, &user_id, &base, &lock_token, &new.size, &new.sha256.as_slice(), &new.blob, &millis(ttl)],
+            )
+            .await
+            .map_err(unavailable)?;
+        if let Some(r) = row {
+            return Ok(Saved::Done(r.get(0)));
+        }
+        // Why not (for the answer only; nothing changed).
+        let Some(r) = c
+            .query_opt("SELECT version, lock_user, lock_token, coalesce(lock_expires_at > now(), false) FROM documents WHERE id = $1", &[&id])
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Saved::Gone);
+        };
+        let (holder, token, live): (Option<i64>, Option<String>, bool) = (r.get(1), r.get(2), r.get(3));
+        Ok(if holder.is_some_and(|h| h != user_id) && live {
+            Saved::Locked
+        } else if holder != Some(user_id) || token.as_deref() != Some(lock_token) {
+            Saved::NoLock
+        } else {
+            // The caller holds the lock, so the version moved on (a newer one was saved).
+            Saved::Conflict
+        })
+    }
+
+    async fn restore_document(&self, id: &str, user_id: i64, from: i32) -> Result<Saved, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "WITH src AS (SELECT size, sha256, blob FROM document_versions WHERE document_id = $1 AND version = $3), \
+                 d AS (UPDATE documents SET version = version + 1, size = (SELECT size FROM src), updated_at = now(), updated_by = $2 \
+                 WHERE id = $1 AND EXISTS (SELECT 1 FROM src) \
+                 AND (lock_user IS NULL OR lock_user = $2 OR lock_expires_at IS NULL OR lock_expires_at <= now()) RETURNING id, version), \
+                 v AS (INSERT INTO document_versions (document_id, version, size, sha256, blob, author_id) \
+                 SELECT d.id, d.version, src.size, src.sha256, src.blob, $2 FROM d, src) \
+                 SELECT version FROM d",
+                &[&id, &user_id, &from],
+            )
+            .await
+            .map_err(unavailable)?;
+        if let Some(r) = row {
+            return Ok(Saved::Done(r.get(0)));
+        }
+        if c.query_opt("SELECT 1 FROM documents WHERE id = $1", &[&id]).await.map_err(unavailable)?.is_none() {
+            return Ok(Saved::Gone);
+        }
+        let exists =
+            c.query_opt("SELECT 1 FROM document_versions WHERE document_id = $1 AND version = $2", &[&id, &from]).await.map_err(unavailable)?;
+        Ok(if exists.is_none() { Saved::NoVersion } else { Saved::Locked })
+    }
+
+    async fn lock_document(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> Result<Locking, StoreError> {
+        let c = self.client().await?;
+        // One statement, so two people asking at once can't both get the lock.
+        let row = c
+            .query_opt(
+                "UPDATE documents SET lock_token = CASE WHEN lock_user = $2 AND lock_expires_at > now() THEN lock_token ELSE $3 END, \
+                 lock_user = $2, lock_expires_at = now() + ($4::bigint * interval '1 millisecond') \
+                 WHERE id = $1 AND (lock_user IS NULL OR lock_user = $2 OR lock_expires_at IS NULL OR lock_expires_at <= now()) \
+                 RETURNING lock_token",
+                &[&id, &user_id, &token, &millis(ttl)],
+            )
+            .await
+            .map_err(unavailable)?;
+        if let Some(r) = row {
+            return Ok(Locking::Held(r.get(0)));
+        }
+        let exists = c.query_opt("SELECT 1 FROM documents WHERE id = $1", &[&id]).await.map_err(unavailable)?.is_some();
+        Ok(if exists { Locking::Locked } else { Locking::Gone })
+    }
+
+    async fn renew_lock(&self, id: &str, user_id: i64, token: &str, ttl: Duration) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let n = c
+            .execute(
+                "UPDATE documents SET lock_expires_at = now() + ($4::bigint * interval '1 millisecond') WHERE id = $1 AND lock_user = $2 AND lock_token = $3",
+                &[&id, &user_id, &token, &millis(ttl)],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(n > 0)
+    }
+
+    async fn release_lock(&self, id: &str, user_id: i64, token: &str) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(&format!("UPDATE documents SET {NO_LOCK} WHERE id = $1 AND lock_user = $2 AND lock_token = $3"), &[&id, &user_id, &token])
+            .await
+            .map(|_| ())
+            .map_err(unavailable)
+    }
+
+    async fn rename_document(&self, id: &str, name: &str) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        Ok(c.execute("UPDATE documents SET name = $2 WHERE id = $1", &[&id, &name]).await.map_err(unavailable)? > 0)
+    }
+
+    async fn delete_document(&self, id: &str) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        Ok(c.execute("DELETE FROM documents WHERE id = $1", &[&id]).await.map_err(unavailable)? > 0)
+    }
+
+    async fn document_people(&self, id: &str) -> Result<Vec<(Person, DocRole)>, StoreError> {
+        let c = self.client().await?;
+        let rows = c
+            .query(
+                "SELECT u.id, u.display_name, u.email, 'owner', 0 FROM documents d JOIN users u ON u.id = d.owner_id WHERE d.id = $1 \
+                 UNION ALL \
+                 SELECT u.id, u.display_name, u.email, s.role, 1 FROM document_shares s JOIN users u ON u.id = s.user_id WHERE s.document_id = $1 \
+                 ORDER BY 5, 3",
+                &[&id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| {
+                let role: String = r.get(3);
+                let role = match role.as_str() {
+                    "owner" => DocRole::Owner,
+                    "editor" => DocRole::Editor,
+                    _ => DocRole::Viewer,
+                };
+                person(r, 0).map(|p| (p, role))
+            })
+            .collect())
+    }
+
+    async fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        let r = c
+            .execute(
+                &format!(
+                    "WITH s AS (INSERT INTO document_shares (document_id, user_id, role) VALUES ($1, $2, $3) \
+                     ON CONFLICT (document_id, user_id) DO UPDATE SET role = excluded.role RETURNING role) \
+                     UPDATE documents SET {NO_LOCK} WHERE id = $1 AND lock_user = $2 AND $3 <> 'editor'"
+                ),
+                &[&id, &user_id, &role.name()],
+            )
+            .await;
+        match r {
+            Ok(_) => Ok(()),
+            // The document (or the account) went meanwhile: nothing to share.
+            Err(e) if e.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) => Ok(()),
+            Err(e) => Err(unavailable(e)),
+        }
+    }
+
+    async fn unshare_document(&self, id: &str, user_id: i64) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            &format!(
+                "WITH s AS (DELETE FROM document_shares WHERE document_id = $1 AND user_id = $2) \
+                 UPDATE documents SET {NO_LOCK} WHERE id = $1 AND lock_user = $2"
+            ),
+            &[&id, &user_id],
+        )
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    async fn document_ids(&self) -> Result<Vec<String>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query("SELECT id FROM documents", &[]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
 }
 
 #[cfg(test)]
@@ -423,8 +719,9 @@ mod tests {
 
     #[test]
     fn the_last_apps_check_allows_every_app() {
-        // Migration 4 replaces the checks on `apps`: every app id the server knows must be in them.
-        let (version, sql) = MIGRATIONS[MIGRATIONS.len() - 1];
+        // Migration 4 replaces the checks on `apps`, and no later one touches them: every app id the
+        // server knows must be in them.
+        let (version, sql) = *MIGRATIONS.iter().rev().find(|(_, sql)| sql.contains("apps <@")).unwrap();
         assert_eq!(version, 4);
         for (id, _) in crate::store::APPS {
             assert_eq!(sql.matches(&format!("'{id}'")).count(), 4, "{id}");

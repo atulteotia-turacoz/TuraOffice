@@ -11,7 +11,9 @@
 //! - preferences are not persisted.
 //!
 //! URL query flags: `?webgl` forces the WebGL2 backend instead of WebGPU; `?blank` starts with an
-//! empty presentation instead of the sample deck; `?show` starts the slide show.
+//! empty presentation instead of the sample deck; `?show` starts the slide show; `?doc=<id>` opens
+//! that presentation from the TuraOffice server (the `/d/<id>` link), with the website's session
+//! cookie and the page's `tura-csrf` token.
 //! `?host=parent` (inside an `<iframe>`) talks to a same-origin parent page instead: it sends the
 //! presentation to open and stores what TuraPPT saves (`host`), and `&author=` names the user
 //! for comments.

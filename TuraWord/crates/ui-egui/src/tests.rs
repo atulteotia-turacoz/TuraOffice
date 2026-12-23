@@ -22,6 +22,8 @@ mod control_tests;
 mod dialogs_tests;
 #[path = "tests/ribbon.rs"]
 mod ribbon_tests;
+#[path = "tests/server_docs.rs"]
+mod server_docs_tests;
 #[path = "tests/sign_in.rs"]
 mod sign_in_tests;
 

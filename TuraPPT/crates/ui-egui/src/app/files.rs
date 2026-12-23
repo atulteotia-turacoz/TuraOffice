@@ -865,6 +865,10 @@ impl SlideApp {
         if self.document_save_pending(uid) {
             return SaveOutcome::Pending;
         }
+        // A presentation on the TuraOffice server saves there, never to a file on this computer.
+        if self.on_server(uid) {
+            return self.save_to_server(uid);
+        }
         let Some(d) = self.session.documents().iter().find(|d| d.uid == uid) else {
             let outcome = SaveOutcome::Failed("the presentation is closed".into());
             self.save_settled(uid, outcome.clone());
@@ -1015,6 +1019,10 @@ impl SlideApp {
                     if records && let Some(snapshot) = transfer.source.document_snapshot() {
                         mark_saved_snapshot(&mut self.session, uid, snapshot.clone(), Some(path.to_string_lossy().to_string()))
                             .map_err(|e| e.to_string())?;
+                        // Saved to this computer as its file: no longer a TuraOffice server presentation.
+                        if self.on_server(uid) {
+                            let _ = self.run("share.detach", json!({"document": uid}));
+                        }
                         let path = path.to_string_lossy().to_string();
                         self.ui.recent.retain(|p| p != &path);
                         self.ui.recent.insert(0, path);

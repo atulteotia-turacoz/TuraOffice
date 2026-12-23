@@ -193,8 +193,10 @@ impl WordApp {
             }
             return r;
         }
+        // A server document's Save goes to the server, in the browser too.
+        let to_server = id == "file.save" && params.get("path").is_none() && turaword_engine::server_docs::link(&self.session).is_some();
         // Web: saving and exporting become downloads.
-        if self.browser_saves() && matches!(id, "file.save" | "file.saveAs" | "file.exportPdf" | "file.exportPng") {
+        if !to_server && self.browser_saves() && matches!(id, "file.save" | "file.saveAs" | "file.exportPdf" | "file.exportPng") {
             let name = params.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.web_save_name(id));
             // Inspect only the suffix bytes: no full-name allocation or UTF-8 slicing.
             let has_pdf_suffix = name.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"));
@@ -272,6 +274,10 @@ impl WordApp {
             let request = PickRequest::save("document").file_name(name.clone()).save_as(marked_saved && new_file);
             let ticket = self.host.files().save(request, bytes);
             if marked_saved {
+                // Saved to this computer: no longer the server's document.
+                if !as_copy {
+                    turaword_engine::server_docs::detach(&mut self.session);
+                }
                 self.session.dirty = false;
                 // PLAN(shell-w8): `settle_saves` sets `session.path` when the answer's `records_file()` is true (S-L159).
             }
@@ -594,6 +600,12 @@ impl WordApp {
                 // (and listens when the speech model is there).
                 "dictate" if self.user_origin => crate::dictation::ribbon(self),
                 "newWindow" => self.new_window(),
+                // File › Share: the page with the server document's people.
+                "share" if self.user_origin => {
+                    self.ui.backstage = true;
+                    self.ui.backstage_page = "share".into();
+                }
+                "share" => {}
                 "pasteSpecial" => {}
                 other if self.user_origin => {
                     let _ = dialogs::open(self, other, &json!({}));

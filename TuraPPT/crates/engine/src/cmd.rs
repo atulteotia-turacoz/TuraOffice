@@ -25,6 +25,7 @@ pub mod review;
 mod richclip;
 pub mod selection;
 pub mod shape;
+pub mod share;
 pub mod slide;
 pub mod smartart;
 pub mod table;
@@ -166,6 +167,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         let mut v = Vec::new();
         v.extend(file::specs());
         v.extend(account::specs());
+        v.extend(share::specs());
         v.extend(print::specs());
         v.extend(edit::specs());
         v.extend(slide::specs());

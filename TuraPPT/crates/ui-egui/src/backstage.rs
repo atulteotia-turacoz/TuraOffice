@@ -21,6 +21,7 @@ mod account;
 mod files;
 mod info;
 pub(crate) mod print;
+mod share;
 
 pub use files::split_path;
 use files::{home, new_page, open_page};
@@ -46,6 +47,8 @@ pub enum Page {
     Print,
     /// Copies in other formats.
     Export,
+    /// Sharing the presentation with other TuraOffice accounts on the server.
+    Share,
     /// Signing in to the Tura account server; Invites and users for administrators.
     Account,
     /// Product information and appearance settings.
@@ -54,7 +57,8 @@ pub enum Page {
 
 impl Page {
     /// Every File page accepted by the automation command.
-    pub const ALL: [Page; 9] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::Account, Page::About];
+    pub const ALL: [Page; 10] =
+        [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Share, Page::Export, Page::Account, Page::About];
 
     /// The id `app.backstage {page}` takes.
     pub fn id(self) -> &'static str {
@@ -66,6 +70,7 @@ impl Page {
             Page::SaveAs => "saveAs",
             Page::Print => "print",
             Page::Export => "export",
+            Page::Share => "share",
             Page::Account => "account",
             Page::About => "about",
         }
@@ -87,6 +92,7 @@ impl Page {
             Page::SaveAs => "Save As",
             Page::Print => "Print",
             Page::Export => "Export",
+            Page::Share => "Share",
             Page::Account => "Account",
             Page::About => "About",
         }
@@ -101,6 +107,7 @@ impl Page {
             Page::SaveAs => Icon::SaveAs,
             Page::Print => Icon::Print,
             Page::Export => Icon::Export,
+            Page::Share => Icon::Share,
             Page::Account => Icon::Account,
             Page::About => Icon::Help,
         }
@@ -108,7 +115,7 @@ impl Page {
 
     /// Pages about the open presentation (hidden on the start screen).
     pub fn needs_doc(self) -> bool {
-        matches!(self, Page::Info | Page::SaveAs | Page::Print | Page::Export)
+        matches!(self, Page::Info | Page::SaveAs | Page::Print | Page::Share | Page::Export)
     }
 }
 
@@ -149,7 +156,15 @@ impl Nav {
 pub fn entries(has_doc: bool) -> (Vec<Nav>, Vec<Nav>, Vec<Nav>) {
     let first = vec![Nav::Page(Page::Home), Nav::Page(Page::New), Nav::Page(Page::Open)];
     let document = if has_doc {
-        vec![Nav::Page(Page::Info), Nav::Save, Nav::Page(Page::SaveAs), Nav::Page(Page::Print), Nav::Page(Page::Export), Nav::Close]
+        vec![
+            Nav::Page(Page::Info),
+            Nav::Save,
+            Nav::Page(Page::SaveAs),
+            Nav::Page(Page::Print),
+            Nav::Page(Page::Share),
+            Nav::Page(Page::Export),
+            Nav::Close,
+        ]
     } else {
         Vec::new()
     };
@@ -304,7 +319,8 @@ fn act(app: &mut SlideApp, nav: Nav, current: Page) -> Option<Page> {
         Nav::Save => {
             let files = app.host.files();
             let web = files.browser_saves() && !files.saves_to_page();
-            let has_path = app.session.active().is_some_and(|d| d.path.is_some());
+            // A presentation on the TuraOffice server saves there.
+            let has_path = app.session.active().is_some_and(|d| d.path.is_some() || app.on_server(d.uid));
             if !has_path && !web {
                 // An untitled presentation needs a destination before an in-place save is possible.
                 return Some(Page::SaveAs);
@@ -378,6 +394,7 @@ pub(crate) fn page(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
             Page::Print => print(app, ui, cx, &mut bs),
             // PLAN: assumed export(app, ui, cx, bs) (shell-w8)
             Page::Export => export(app, ui, cx, &mut bs),
+            Page::Share => share::share(app, ui, cx),
             Page::Account => account::account(app, ui, cx),
             // PLAN: assumed about(app, ui, cx) (shell-w8)
             Page::About => about(app, ui, cx),

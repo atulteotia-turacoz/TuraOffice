@@ -8201,11 +8201,15 @@ dependencies = [
 name = "turappt-account"
 version = "0.20.1"
 dependencies = [
+ "js-sys",
  "keyring",
  "keyring-core",
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "zeroize",
 ]
 

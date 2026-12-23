@@ -115,6 +115,8 @@ impl App {
         // Jobs being sent finish first, so the spooler has them before the process exits.
         self.spool.shutdown();
         self.app.session.finish_recovery();
+        // Documents on the TuraOffice server let their edit locks go, so others can edit at once.
+        turaword_engine::server_docs::release_all(&mut self.app.session);
         if let Err(e) = self.settings.lock().flush() {
             log::warn!("preferences: {e}");
         }

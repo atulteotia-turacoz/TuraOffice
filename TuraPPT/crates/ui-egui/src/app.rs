@@ -208,6 +208,7 @@ impl SlideApp {
             policy: crate::policy::Policy::none(),
             account: Default::default(),
             gate: Default::default(),
+            cloud: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -256,6 +257,8 @@ impl SlideApp {
         if let Some(at_exit) = self.at_exit.take() {
             at_exit();
         }
+        // Edit locks on the TuraOffice server go back now rather than running out.
+        let _ = self.session.execute("share.release", &json!({"wait": true}));
         self.sync_settings();
         if let Err(error) = self.store.flush() {
             log::error!("Could not save settings: {error}");
@@ -513,6 +516,7 @@ impl SlideApp {
         let started = craft::platform::clock::monotonic_ms();
         self.media.sync_video_textures(&ctx);
         crate::account_ui::tick(self, &ctx);
+        crate::cloud_ui::tick(self, &ctx);
         crate::account_ui::sync_author(self);
         crate::gate::tick(self);
         if self.gate_closed() {
@@ -547,6 +551,11 @@ impl SlideApp {
         AppShell::new(WindowKey::main())
             .title_bar(|_| None, |ui, cx, app| ribbon::title_bar(app, ui, cx))
             .top(Slot::new("ribbon").label("Ribbon").visible(editor).size(SlotSize::Content), |_| None, |ui, _, app| ribbon::show(app, ui))
+            .top(
+                Slot::new("document-bar").label("Document bar").visible(editor && crate::cloud_ui::bar_shown(self)).size(SlotSize::Content),
+                |_| None,
+                |ui, _, app| crate::cloud_ui::bar(app, ui),
+            )
             .status(editor, |_| None, |ui, _, app| status::status_bar(app, ui))
             .page(
                 show_page || self.backstage.is_some(),
