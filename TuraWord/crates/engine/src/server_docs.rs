@@ -843,6 +843,13 @@ pub fn tick(s: &mut Session, now: u64) {
     }
 }
 
+/// The edit locks the open documents hold now: (document id on the server, lock token). The
+/// browser version keeps this list so it can let them go as the tab closes (`pagehide`), when
+/// there is no frame left to run [`release_all`] in. The locks stay held here.
+pub fn held_locks(s: &mut Session) -> Vec<(String, Token)> {
+    s.server_links_mut().into_iter().filter_map(|(_, l)| l.as_ref().and_then(|l| l.lock.clone().map(|t| (l.id.clone(), t)))).collect()
+}
+
 /// Whether any open document holds an edit lock (the window wakes up to renew it).
 pub fn holds_locks(s: &mut Session) -> bool {
     s.server_links_mut().into_iter().any(|(_, l)| l.as_ref().is_some_and(|l| l.lock.is_some()))

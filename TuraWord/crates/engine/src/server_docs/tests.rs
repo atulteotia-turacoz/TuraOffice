@@ -227,3 +227,29 @@ fn a_document_saved_to_this_computer_stops_saving_to_the_server() {
     assert_eq!(docs.lock_holder(&id), None, "its lock went");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The browser lets go of its locks as the tab closes: `held_locks` lists each lock the open
+/// documents hold (and only those), and the release request built from it frees the document for
+/// someone else, without an answer being read.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_locks_a_closing_tab_lets_go_are_the_ones_held() {
+    let (api, docs) = accounts();
+    let (mut ada, id) = shared_doc(&api, &docs, "Shared text");
+    ada.run("file.shareAdd", &json!({"email": BOB, "role": "viewer"})).unwrap();
+    let held = super::held_locks(&mut ada);
+    assert_eq!(held.iter().map(|(d, _)| d.as_str()).collect::<Vec<_>>(), vec![id.as_str()]);
+    assert!(super::holds_locks(&mut ada), "listing them keeps them");
+    // A viewer holds none.
+    let mut bob = session_as(&api, &docs, BOB);
+    bob.run("file.openFromServer", &json!({"id": id})).unwrap();
+    assert!(super::held_locks(&mut bob).is_empty());
+    // What the tab sends: the release, carried by the session's own transport here.
+    let token = api.login(ADA, "correct horse").unwrap().0;
+    let transport = docs.transport(Some(token));
+    let (doc, lock) = &held[0];
+    let request = turaword_account::documents::Client::release_request(doc, lock);
+    let answer = turaword_account::documents::block_on(turaword_account::documents::Transport::send(&transport, request)).unwrap();
+    assert!((200..300).contains(&answer.status), "{answer:?}");
+    assert_eq!(docs.lock_holder(&id), None, "the lock went");
+}

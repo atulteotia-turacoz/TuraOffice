@@ -9185,6 +9185,7 @@ dependencies = [
  "js-sys",
  "log",
  "serde_json",
+ "turaword-account",
  "turaword-doc",
  "turaword-engine",
  "turaword-fonts",

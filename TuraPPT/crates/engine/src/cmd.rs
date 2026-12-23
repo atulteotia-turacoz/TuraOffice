@@ -11,6 +11,7 @@ pub mod edit;
 pub mod file;
 pub mod find;
 pub mod format;
+pub mod grammar;
 pub mod ideas;
 pub mod insert;
 pub mod inspect;
@@ -168,6 +169,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(file::specs());
         v.extend(account::specs());
         v.extend(share::specs());
+        v.extend(grammar::specs());
         v.extend(print::specs());
         v.extend(edit::specs());
         v.extend(slide::specs());

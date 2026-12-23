@@ -16,6 +16,7 @@ pub mod cli;
 pub mod config;
 pub mod crypto;
 pub mod documents;
+pub mod grammar;
 pub mod limiter;
 pub mod pg;
 pub mod site;
@@ -104,6 +105,10 @@ pub struct App<S: Store> {
     pub lock_ttl: Duration,
     /// Emails without an account tried when sharing, per account.
     pub(crate) share_misses: Limiter,
+    /// The organisation's LanguageTool server for grammar checks, when one is set up.
+    pub languagetool: Option<Arc<grammar::LanguageTool>>,
+    /// Grammar checks per account.
+    pub(crate) grammar_checks: Limiter,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -122,6 +127,8 @@ impl<S: Store> App<S> {
             max_document: documents::DEFAULT_MAX_DOCUMENT_MB * 1024 * 1024,
             lock_ttl: documents::LOCK_TTL,
             share_misses: Limiter::new(20, Duration::from_secs(15 * 60)),
+            languagetool: None,
+            grammar_checks: Limiter::new(grammar::CHECKS_PER_WINDOW, grammar::CHECK_WINDOW),
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -161,6 +168,12 @@ impl<S: Store> App<S> {
     /// The largest document accepted, in bytes.
     pub fn with_max_document(mut self, bytes: u64) -> App<S> {
         self.max_document = bytes;
+        self
+    }
+
+    /// The LanguageTool server grammar checks go to (`http://127.0.0.1:8010`); none answers 503.
+    pub fn with_languagetool(mut self, url: Option<&str>) -> App<S> {
+        self.languagetool = url.map(|u| Arc::new(grammar::LanguageTool::new(u)));
         self
     }
 
@@ -901,6 +914,7 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users/{id}/password", post(reset_user_password::<S>))
         .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
         .merge(documents::routes::<S>())
+        .merge(grammar::routes::<S>())
         .merge(site::routes::<S>())
         .merge(site_docs::routes::<S>())
         .merge(web::routes::<S>())

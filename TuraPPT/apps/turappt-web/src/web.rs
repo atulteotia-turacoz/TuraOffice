@@ -1,5 +1,6 @@
 //! The browser shell: platform services, the embedding page, and the eframe web runner.
 
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use craft::automation::control::ControlChannel;
@@ -19,10 +20,43 @@ use wasm_bindgen::JsCast as _;
 const CANVAS_ID: &str = "turappt_canvas";
 const LOADING_ID: &str = "turappt_loading";
 
+thread_local! {
+    /// The requests that give back the edit locks this tab holds on TuraOffice presentations,
+    /// as of the last frame (`Cloud::leave_requests`). The leave listener runs outside any frame.
+    static LEAVING: RefCell<Vec<turappt_account::docs::Request>> = const { RefCell::new(Vec::new()) };
+    /// The leave listener, kept for the page's life.
+    static LEAVE_LISTENER: OnceCell<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>> = const { OnceCell::new() };
+}
+
+/// Gives the edit locks back when the tab closes or the page is left, so the next person needn't
+/// wait for them to run out (120 s): on `pagehide`, or `beforeunload` in a browser without
+/// `pagehide`, each lock's `DELETE /v1/documents/{id}/lock` goes with `keepalive`. A page
+/// brought back from the back-forward cache has lost its locks; the next renewal says so.
+fn release_locks_on_leave() {
+    LEAVE_LISTENER.with(|listener| {
+        if listener.get().is_some() {
+            return;
+        }
+        let Some(window) = web_sys::window() else { return };
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(|_: web_sys::Event| {
+            let requests = LEAVING.with(|leaving| std::mem::take(&mut *leaving.borrow_mut()));
+            if !requests.is_empty() {
+                turappt_account::send_on_leave(&requests);
+            }
+        });
+        let has_pagehide = js_sys::Reflect::has(&window, &wasm_bindgen::JsValue::from_str("onpagehide")).unwrap_or(false);
+        let event = if has_pagehide { "pagehide" } else { "beforeunload" };
+        if window.add_event_listener_with_callback(event, handler.as_ref().unchecked_ref()).is_ok() {
+            let _ = listener.set(handler);
+        }
+    });
+}
+
 /// Start the browser shell: install logging, locate the canvas, launch the eframe runner,
 /// build the sample or blank deck, and replace the loading element when launch finishes.
 pub fn start() {
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
+    release_locks_on_leave();
     craft::font_catalog::app::start(craft::font_catalog::app::AppFonts { store_poll: None, ..Default::default() });
     wasm_bindgen_futures::spawn_local(async {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
@@ -221,6 +255,13 @@ impl eframe::App for WebShell {
             bridge.open_files(&mut self.app);
         }
         self.app.logic(ctx);
+        let leaving = self.app.session.cloud.leave_requests();
+        LEAVING.with(|l| {
+            let mut l = l.borrow_mut();
+            if *l != leaving {
+                *l = leaving;
+            }
+        });
         if self.app.take_browser_sign_out() {
             sign_out_of_website();
         }

@@ -345,6 +345,7 @@ pub(crate) fn handle_secondary_selection(app: &mut WordApp, body: &PageBody<'_>,
     }
     if crate::objects::select_at(app, layout, body, at) {
         app.canvas.context_issue = None;
+        app.canvas.context_grammar = None;
         app.canvas.context_synonyms = None;
         return;
     }

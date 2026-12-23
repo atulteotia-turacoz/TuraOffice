@@ -301,3 +301,50 @@ fn notes_menu_language_dialog_and_repeated_words() {
     let st = h.state().session.active().unwrap().clone();
     assert!(h.state_mut().squiggles.settle(&st).is_empty(), "nothing in text marked Do Not Check is flagged, repeats included");
 }
+
+/// Grammar matches from the organisation's server (a fake here) are walked with the spelling: the
+/// note shows the match's message and Change applies the replacement as an undo step.
+#[test]
+fn the_spelling_dialog_walks_grammar_matches_too() {
+    let _gpu = crate::gpu_lock::gpu_lock();
+    let fake = turappt_account::fake_grammar::FakeGrammar::new();
+    fake.add_rule("their is", "Did you mean “there is”?", &["there is"]);
+    let mut session = Session::with_new();
+    let f = fake.clone();
+    session.grammar.set_transport(Some(std::sync::Arc::new(move || std::sync::Arc::new(f.clone()))));
+    session.execute("slide.layout", &json!({"layout": "blank"})).unwrap();
+    let id = session.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 500, 120], "text": "so their is hope"})).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let sid = turappt_model::ShapeId(id as u32);
+    // A language without a dictionary anywhere: no word is misspelt, only the grammar match counts.
+    session
+        .edit(|doc, _| {
+            let sl = std::sync::Arc::make_mut(&mut doc.slides[0]);
+            let sh = turappt_model::find_shape_mut(&mut sl.shapes, sid).unwrap();
+            for r in sh.text.as_mut().unwrap().paragraphs.iter_mut().flat_map(|p| p.runs.iter_mut()) {
+                r.props.lang = Some("xx-GR".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+    session.execute("edit.select", &json!({"ids": []})).unwrap();
+    // Checked before the window opens (no UI thread yet: the check finishes at once).
+    assert_eq!(session.execute("grammar.check", &json!({})).unwrap().as_array().unwrap().len(), 1);
+    let mut h = harness_with(session, Services::default(), Harness::builder().with_size(egui::vec2(1100.0, 700.0)), |_| {});
+    h.state_mut().open_dialog("spelling", json!({}));
+    h.run_steps(3);
+    let fields = super::inspect(&h.ctx)[0]["fields"].clone();
+    assert_eq!(fields["count"], 1, "{fields}");
+    assert_eq!(fields["word"], "their is");
+    assert!(h.query_by_label_contains("Did you mean “there is”?").is_some(), "the note shows the message");
+    let words = h.state().host.words().set::<craft::text::ui::spelling::CheckSpellingWords>();
+    let ctx = h.ctx.clone();
+    super::control(h.state_mut(), &ctx, "ui.dialog.set", &json!({"dialog": "top", "field": "changeTo", "value": "there is"})).unwrap().unwrap();
+    h.get_by_label(words.change.as_str()).click();
+    h.run_steps(3);
+    let text = |h: &Harness<'_, SlideApp>| h.state().session.active().unwrap().shape(sid).unwrap().text.as_ref().unwrap().text();
+    assert_eq!(text(&h), "so there is hope");
+    h.state_mut().session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(text(&h), "so their is hope");
+}

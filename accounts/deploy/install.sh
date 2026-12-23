@@ -11,13 +11,20 @@
 # systemd service, a nightly backup, turaoffice-update (which publishes the apps' GitHub releases
 # every hour) and the HTTPS site: with Caddy, or with --cloudpanel an nginx block to paste into
 # CloudPanel (no Caddy is installed then). Finally it creates the first superadmin, asking for the
-# password on the terminal.
+# password on the terminal. With --languagetool it also installs LanguageTool for grammar checks:
+# Java from the distribution, the official LanguageTool server release in /opt/languagetool and the
+# languagetool service on 127.0.0.1:8010 (see docs/grammar-check.md).
 #
 # Running it again is safe: the settings file (and so the database and its password) is kept, a new
 # binary replaces the old one and the service restarts. A machine set up with the old TuraWord kit
 # (/etc/turaword/account-server.env) is taken over: its settings are copied and its services
 # stopped. See docs/deployment.md.
 set -euo pipefail
+
+# LanguageTool's official release of its server (the "stable" link on languagetool.org's download
+# page, https://languagetool.org/download/). Not checked against the network when this script was
+# written: if it moves, set LANGUAGETOOL_ZIP_URL to the new link before running.
+languagetool_zip_url="${LANGUAGETOOL_ZIP_URL:-https://languagetool.org/download/LanguageTool-stable.zip}"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 accounts="$(cd "$here/.." && pwd)"
@@ -29,6 +36,7 @@ build=0
 cloudpanel=0
 database="TuraWord"
 run_update=1
+languagetool=0
 
 usage() {
     cat <<'USAGE'
@@ -45,6 +53,10 @@ usage: sudo ./install.sh --domain DOMAIN --admin-email EMAIL (--binary PATH | --
   --database NAME      the PostgreSQL database for a new install (default TuraWord); an existing
                        settings file keeps its own
   --no-update          don't publish the GitHub releases now (the hourly timer still will)
+  --languagetool       also install LanguageTool for grammar checks (Java, about 1 GB of memory
+                       and 300 MB of disk): /opt/languagetool, the languagetool service on
+                       127.0.0.1:8010 and TURAOFFICE_LANGUAGETOOL_URL in the settings. Again
+                       later, it updates LanguageTool to the newest release
 USAGE
 }
 
@@ -57,6 +69,7 @@ while [ "$#" -gt 0 ]; do
         --cloudpanel) cloudpanel=1; shift ;;
         --database) database="${2:?--database needs a name}"; shift 2 ;;
         --no-update) run_update=0; shift ;;
+        --languagetool) languagetool=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "install.sh: unknown argument $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -223,6 +236,51 @@ KEEP_WEB=2
 # read-only access to contents.
 GITHUB_TOKEN=
 UPDATE
+fi
+
+if [ "$languagetool" -eq 1 ]; then
+    step "Installing LanguageTool for grammar checks"
+    apt-get install -y -q default-jre-headless
+    if ! id -u languagetool >/dev/null 2>&1; then
+        useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin languagetool
+    fi
+    lt_tmp="$(mktemp -d)"
+    echo "Downloading $languagetool_zip_url"
+    curl --proto '=https' --tlsv1.2 -fsSL -o "$lt_tmp/languagetool.zip" "$languagetool_zip_url"
+    unzip -q "$lt_tmp/languagetool.zip" -d "$lt_tmp/unpacked"
+    # The zip holds one folder, LanguageTool-<version>, with languagetool-server.jar in it.
+    jar="$(find "$lt_tmp/unpacked" -maxdepth 2 -name languagetool-server.jar -print -quit)"
+    [ -n "$jar" ] || die "the LanguageTool download has no languagetool-server.jar ($languagetool_zip_url)"
+    rm -rf /opt/languagetool.new /opt/languagetool.old
+    mv "$(dirname "$jar")" /opt/languagetool.new
+    chown -R root:root /opt/languagetool.new
+    chmod -R u=rwX,go=rX /opt/languagetool.new
+    if [ -d /opt/languagetool ]; then mv /opt/languagetool /opt/languagetool.old; fi
+    mv /opt/languagetool.new /opt/languagetool
+    rm -rf /opt/languagetool.old "$lt_tmp"
+    echo "LanguageTool $(basename "$(dirname "$jar")" | sed 's/^LanguageTool-//') is in /opt/languagetool."
+    install -o root -g root -m 644 "$here/languagetool.service" /etc/systemd/system/languagetool.service
+    systemctl daemon-reload
+    systemctl enable languagetool.service
+    systemctl restart languagetool.service
+    if ! grep -q '^TURAOFFICE_LANGUAGETOOL_URL=' "$env_file"; then
+        echo "TURAOFFICE_LANGUAGETOOL_URL=http://127.0.0.1:8010" >> "$env_file"
+        restart=1
+    fi
+    # Java takes a while to start; the server copes with it not answering yet.
+    lt_ok=0
+    for _ in $(seq 1 60); do
+        if curl -fsS http://127.0.0.1:8010/v2/languages >/dev/null 2>&1; then
+            lt_ok=1
+            break
+        fi
+        sleep 1
+    done
+    if [ "$lt_ok" -eq 1 ]; then
+        echo "LanguageTool answers on 127.0.0.1:8010."
+    else
+        echo "LanguageTool doesn't answer on 127.0.0.1:8010 yet; see journalctl -u languagetool -n 50. Grammar checks stay off until it does."
+    fi
 fi
 
 step "Stopping the old TuraWord services, if any"

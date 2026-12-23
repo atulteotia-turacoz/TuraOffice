@@ -92,6 +92,10 @@ fn main() -> ExitCode {
         if cfg.allow_public_http {
             log::warn!("serving plain HTTP on {}: make sure only an HTTPS reverse proxy reaches it", cfg.listen);
         }
+        match &cfg.languagetool {
+            Some(url) => log::info!("grammar checks go to LanguageTool at {url}"),
+            None => log::info!("grammar checks are off (TURAOFFICE_LANGUAGETOOL_URL is not set)"),
+        }
         log::info!("listening on http://{} (database connected; sign-up: {})", cfg.listen, cfg.signup.name());
         let app = App::new(store, Limits::default())
             .with_signup(cfg.signup)
@@ -99,7 +103,8 @@ fn main() -> ExitCode {
             .with_downloads(cfg.downloads.clone())
             .with_web(Some(cfg.web.clone()))
             .with_blobs(blobs)
-            .with_max_document(cfg.max_document);
+            .with_max_document(cfg.max_document)
+            .with_languagetool(cfg.languagetool.as_deref());
         match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

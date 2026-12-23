@@ -163,9 +163,37 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_WEB_DIR` | The browser versions, `/var/lib/turaoffice/web/<app id>/` |
 | `TURAOFFICE_DOCUMENTS_DIR` | The shared documents' versions, `/var/lib/turaoffice/documents` (owner `turaoffice`, mode 700; the service may write only there) |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted, default `200` (CloudPanel's nginx block allows 210 MB on `/v1/documents`) |
+| `TURAOFFICE_LANGUAGETOOL_URL` | Grammar checks: the LanguageTool server, `http://127.0.0.1:8010` (`install.sh --languagetool` adds it). Not set: grammar checking is off |
 
 The old `TURAWORD_*` names are still read when the new one is missing. After a change:
 `sudo systemctl restart turaoffice-server`. All settings: [account-server.md](account-server.md).
+
+### Grammar checks with LanguageTool (optional)
+
+TuraWord and TuraPPT check grammar and style through a LanguageTool server on this machine
+([grammar-check.md](grammar-check.md)); texts go from the apps to `turaoffice-server` and from
+there to LanguageTool on `127.0.0.1`, never elsewhere, and are neither logged nor stored. Add
+`--languagetool` to the `install.sh` command (on a first install or any time later):
+
+```sh
+sudo accounts/deploy/install.sh --cloudpanel --domain turaoffice.turacoz.com \
+  --admin-email you@turacoz.com --languagetool
+```
+
+It installs Java (`default-jre-headless`), downloads the official LanguageTool server release
+(`LANGUAGETOOL_ZIP_URL`, by default `https://languagetool.org/download/LanguageTool-stable.zip`)
+into `/opt/languagetool`, installs and starts `languagetool.service` (user `languagetool`,
+sandboxed, listening only on `127.0.0.1:8010`, Java heap up to 1 GB: about 1 GB of memory and
+300 MB of disk), and adds `TURAOFFICE_LANGUAGETOOL_URL=http://127.0.0.1:8010` to
+`/etc/turaoffice/server.env`. Running it again with `--languagetool` updates LanguageTool to the
+newest release. LanguageTool is LGPL-licensed and runs unchanged as a separate program. Nothing
+needs to change in nginx or Caddy: the apps reach it through `/v1/grammar` on the TuraOffice
+server.
+
+Check it: `systemctl status languagetool`, and
+`curl -s http://127.0.0.1:8010/v2/languages | head -c 200`. To turn grammar checks off, remove the
+setting and `sudo systemctl restart turaoffice-server` (and `sudo systemctl disable --now
+languagetool`).
 
 ## 3. Build the installers and browser versions
 
@@ -358,6 +386,7 @@ Co-author on a Server… using `wss://coauthor.turacoz.com/v1/docs`.
 | "TuraPPT is not published yet" | No browser zip has been published for it: section 4 |
 | `turaoffice-update: … has no release on … yet` | No `turappt-v…`/`turaword-v…` release, or a private repository without `GITHUB_TOKEN` |
 | `a file does not match SHA256SUMS.txt` | The download or copy is damaged, or the sums are old. Nothing was published |
+| The apps say grammar checking isn't set up or isn't answering | `TURAOFFICE_LANGUAGETOOL_URL` is missing from `server.env` (restart after adding it), or LanguageTool isn't running: `systemctl status languagetool`, `journalctl -u languagetool -n 50` (Java needs about 1 GB of memory). `journalctl -u turaoffice-server` says why a check failed |
 
 ## Known limits
 

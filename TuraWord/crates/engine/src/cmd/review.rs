@@ -148,6 +148,19 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("review.thesaurus", "Thesaurus", "Review › Proofing", thesaurus).key("Shift+F7").pure(),
+        // Grammar and style from the organisation's server (`crate::grammar_server`).
+        CommandSpec::new("review.grammarServer", "Check Grammar with the Organisation's Server", "File › Options › Proofing", crate::grammar_server::setting)
+            .params(r#"{"value"?: bool (omit to read)} → {value, policy, available, languages, state: "ready|starting|off|policy|unavailable|rateLimited|offline|notSignedIn|forbidden|…", reason, checking}"#)
+            .pure(),
+        CommandSpec::new("review.grammarCheck", "Check Grammar with the Server", "Review › Proofing", crate::grammar_server::check)
+            .params(r#"{"text"?: string (check this text and list its matches by character offset; omit to check the document), "language"?: string (with text: a code such as en-US, or auto, the default)}"#)
+            .pure(),
+        CommandSpec::new("review.grammarIssues", "Grammar Issues from the Server", "Review › Proofing", crate::grammar_server::list)
+            .params(r#"{"atCaret"?: bool, "pos"?: Pos (only the match there)} → {state, reason, issues: [{start, end, text, message, replacements, rule, …}]}"#)
+            .pure(),
+        CommandSpec::new("review.grammarApply", "Change", "Review › Proofing", crate::grammar_server::apply)
+            .params(r#"{"pos"?: Pos (default: the caret), "replacement"?: string, "index"?: integer (one of the match's replacements; default the first)}"#),
+        CommandSpec::new("review.grammarIgnore", "Ignore", "Review › Proofing", crate::grammar_server::ignore).params(r#"{"pos"?: Pos (default: the caret)}"#).pure(),
     ]
 }
 

@@ -252,6 +252,8 @@ pub struct SlideApp {
     pub ui: UiState,
     /// Spelling marks checked through the installed host's job service.
     pub squiggles: squiggles::Squiggles,
+    /// Grammar marks from the organisation's LanguageTool (`turappt_engine::grammar`).
+    pub grammar: canvas::grammar_marks::GrammarMarks,
     /// The word looked up in the Thesaurus pane.
     pub thesaurus_query: String,
     /// The running slide show.

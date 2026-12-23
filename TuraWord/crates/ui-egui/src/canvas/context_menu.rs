@@ -24,6 +24,8 @@ pub(crate) enum ContextAsk {
 /// at the caret.
 pub(super) fn context_suggestions(app: &mut WordApp) {
     app.canvas.context_issue = app.session.run("review.suggestions", &json!({})).ok().filter(|v| !v.is_null());
+    let at = app.session.sel.focus.clone();
+    app.canvas.context_grammar = crate::grammar_ui::shown_at(app, &at);
     app.canvas.context_synonyms = app.session.run("review.thesaurus", &json!({})).ok().and_then(|v| v.get("synonyms").cloned());
 }
 
@@ -58,6 +60,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui, opener: &Response, ask: Optio
             if app.session.math.is_none() {
                 if turaword_engine::cmd::objects::selected(&app.session).is_some() {
                     app.canvas.context_issue = None;
+                    app.canvas.context_grammar = None;
                     app.canvas.context_synonyms = None;
                 } else {
                     context_suggestions(app);
@@ -115,6 +118,24 @@ fn rule(ui: &mut Ui) {
     let _ = Divider::horizontal().show(ui);
 }
 
+/// The rows for a grammar or style match from the organisation's server: its message (in the
+/// text's language, as the server words it), up to five replacements, and Ignore.
+fn grammar_rows(app: &mut WordApp, ui: &mut Ui, issue: &turaword_engine::grammar_server::GrammarIssue) {
+    let pos = turaword_engine::cmd::pos_json(&issue.start_pos());
+    let _ = MenuItem::heading(crate::grammar_ui::heading(issue)).show(ui);
+    if issue.replacements.is_empty() {
+        let _ = MenuItem::heading(tl!("(no suggestions)").to_string()).show(ui);
+    }
+    for r in issue.replacements.iter().take(turaword_account::grammar::MAX_REPLACEMENTS) {
+        // An empty replacement removes the flagged text.
+        let label = if r.is_empty() { tl!("Remove “{text}”").replace("{text}", &issue.text) } else { r.clone() };
+        if MenuItem::new(label).show(ui).ran {
+            let _ = app.run("review.grammarApply", json!({"pos": pos, "replacement": r}));
+        }
+    }
+    item(ui, "Ignore", "review.grammarIgnore", json!({"pos": pos}));
+}
+
 /// The text menu's rows.
 fn rows(app: &mut WordApp, ui: &mut Ui) {
     if let Some(issue) = app.canvas.context_issue.clone() {
@@ -136,6 +157,10 @@ fn rows(app: &mut WordApp, ui: &mut Ui) {
             item(ui, "Ignore All", "review.ignoreAll", json!({}));
             item(ui, "Add to Dictionary", "review.addToDictionary", json!({}));
         }
+        rule(ui);
+    }
+    if let Some(issue) = app.canvas.context_grammar.clone() {
+        grammar_rows(app, ui, &issue);
         rule(ui);
     }
     item(ui, "Cut", "edit.cut", json!({}));

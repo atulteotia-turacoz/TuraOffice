@@ -61,6 +61,7 @@ not set, so an existing settings file keeps working:
 | `TURAOFFICE_WEB_DIR` | The folder of browser versions, `<folder>/<app id>/index.html`, served at `/app/<app id>/`. Default `/var/lib/turaoffice/web`. `--web DIR` overrides it. |
 | `TURAOFFICE_DOCUMENTS_DIR` | Where shared documents' versions are kept, one folder per document, one file per version. Default `/var/lib/turaoffice/documents`; made (mode 700) at start when missing, and the server refuses to start when it can't write there. `--documents DIR` overrides it. |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted by an upload or a save, in MB (1 to 4096). Default `200`. |
+| `TURAOFFICE_LANGUAGETOOL_URL` | The organisation's LanguageTool server for grammar checks, plain HTTP without a path, e.g. `http://127.0.0.1:8010` (what `install.sh --languagetool` sets up). Not set: grammar checking is off (`GET /v1/grammar` says `available: false`, checks get 503). |
 | `--allow-public-http` | Allows an address other than loopback. Without it the server refuses to bind one. |
 | `RUST_LOG` | `warn`, `info` (default), `debug`. |
 
@@ -241,6 +242,36 @@ How the server keeps the contract:
   documents it owns; every hour the server removes folders of documents that no longer exist (a
   day after they were last touched) and temporary files a day old.
 
+### Grammar checks
+
+The contract with the apps is [grammar-check.md](grammar-check.md); the routes (`src/grammar.rs`):
+
+| Method and path | Answer |
+|---|---|
+| `GET /v1/grammar` | 200 `{available, languages: [{code, name}]}`; `available` is false when `TURAOFFICE_LANGUAGETOOL_URL` isn't set or LanguageTool doesn't answer |
+| `POST /v1/grammar/check` `{text, language}` | 200 `{language, matches: [{offset, length, message, short_message?, replacements, rule: {id, category, issue_type}}]}`; 400 `too_long` (over 20,000 characters) or `bad_language`; 403 `no_app_access`; 429 `rate_limited`; 503 `unavailable` |
+
+How the server keeps it:
+
+- Authentication as for shared documents: the bearer token, or the website's cookie, and then a
+  check needs `X-CSRF-Token` and a same-site request. The account must be allowed at least one
+  app (403 `no_app_access` otherwise).
+- The text goes to LanguageTool's `/v2/check` as a form (`text`, `language`) with a 10-second
+  timeout and no proxy from the environment; the list of languages (`/v2/languages`, each long
+  code such as `en-US` once) is kept for a minute after it answered. LanguageTool's UTF-16 offsets
+  and lengths are turned into offsets in Unicode scalar values (Rust `char`s) of the text sent.
+  Only the fields above are kept, with at most five replacements; `category` is LanguageTool's
+  category id (`TYPOS`, `GRAMMAR`, …), `issue_type` its issue type (`misspelling`, `grammar`,
+  `style`, …), and `short_message` is left out when empty. For `auto`, `language` is the one
+  LanguageTool found.
+- A check's body may be up to 256 KiB (room for 20,000 characters however JSON escapes them);
+  past that, as past 20,000 characters, it is 400 `too_long`. The language must look like a code
+  (`auto`, `en-US`, `ca-ES-valencia`); one LanguageTool refuses is 400 `bad_language` too.
+- 120 checks a minute per account, counted in memory (a blank text is answered without
+  LanguageTool but still counts); `GET /v1/grammar` isn't counted.
+- LanguageTool not set up, unreachable, slow, or answering with an error: 503 `unavailable`; the
+  log says why in a line that holds neither the text nor the matches. Nothing is stored.
+
 ## The website
 
 The server's own pages, plain HTML and CSS without scripts (`src/site.rs`, `site/style.css`), and
@@ -323,8 +354,8 @@ TuraPPT's side is described in `TuraPPT/docs/accounts.md`. In TuraWord:
 ## Tests
 
 `cd accounts && cargo test` runs the API, the roles and app access, the website, the browser
-versions under `/app/`, shared documents (with files on disk and in memory) and the command line
-against memory. The integration tests drive the server
+versions under `/app/`, shared documents (with files on disk and in memory), grammar checks
+(against a small fake LanguageTool the tests start) and the command line against memory. The integration tests drive the server
 with TuraWord's own account client (`TuraWord/crates/account`, a path dev-dependency). With
 `TURAOFFICE_TEST_DATABASE_URL` (or the old `TURAWORD_TEST_DATABASE_URL`) exported in your shell it
 also runs against PostgreSQL, in schemas of its own (`turaoffice_test_<pid>` and siblings for the

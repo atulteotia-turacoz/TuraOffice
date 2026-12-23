@@ -24,6 +24,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui, canvas: &Response, ask: Opti
         }
         let view = app.canvas_view;
         app.squiggles.menu_word = app.session.active().and_then(|st| app.squiggles.word_at(st, view.to_doc(at), 4.0 / view.zoom));
+        app.grammar.menu = app.grammar.match_at(view.to_doc(at), 4.0 / view.zoom);
     }
     let Some(menu) = &app.canvas_menu else { return };
     let at = menu.at;
@@ -33,6 +34,9 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui, canvas: &Response, ask: Opti
         if let Some(shape) = editing {
             edit_points_menu(app, ui, &shape);
             return;
+        }
+        if let Some(found) = app.grammar.menu.clone() {
+            grammar_menu(ui, &found);
         }
         if let Some(word) = app.squiggles.menu_word.clone() {
             spelling_menu(app, ui, &word);
@@ -53,7 +57,31 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui, canvas: &Response, ask: Opti
     if !open {
         app.canvas_menu = None;
         app.squiggles.menu_word = None;
+        app.grammar.menu = None;
     }
+}
+
+/// A grammar or style match: its message, up to five replacements (`grammar.apply`, an undo
+/// step that refuses text that changed under the menu) and Ignore (`grammar.ignore`).
+fn grammar_menu(ui: &mut Ui, found: &turappt_engine::grammar::Placed) {
+    let m = &found.found;
+    let message = if m.message.trim().is_empty() { m.short_message.clone().unwrap_or_default() } else { m.message.clone() };
+    MenuItem::heading(message).show(ui);
+    if found.found.replacements.is_empty() {
+        MenuItem::heading(tl!("(no grammar suggestions)")).show(ui);
+    }
+    for to in found.found.replacements.iter().take(turappt_account::grammar::MAX_REPLACEMENTS) {
+        let mut params = json!({"shape": found.at.shape, "para": found.para, "start": found.start, "text": found.text, "to": to});
+        if let Some((row, col)) = found.at.cell {
+            params["row"] = json!(row);
+            params["col"] = json!(col);
+        }
+        MenuItem::command(CommandRef::with_params("grammar.apply", params)).label(to.clone()).show(ui);
+    }
+    MenuItem::command(CommandRef::with_params("grammar.ignore", json!({"rule": found.found.rule.id, "text": found.text})))
+        .label(tl!("Ignore"))
+        .show(ui);
+    Divider::horizontal().show(ui);
 }
 
 fn edit_points_menu(app: &SlideApp, ui: &mut Ui, shape: &turappt_model::Shape) {

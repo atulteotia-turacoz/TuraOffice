@@ -193,6 +193,8 @@ pub struct CanvasState {
     /// them (unchecked).
     pub(crate) ime_preedit_range: Option<std::ops::Range<usize>>,
     pub context_issue: Option<serde_json::Value>,
+    /// The organisation's server's grammar or style match under the context menu's point.
+    pub context_grammar: Option<turaword_engine::grammar_server::GrammarIssue>,
     pub context_synonyms: Option<serde_json::Value>,
     /// The right-click context menu is open (the mini toolbar stands down while it is).
     pub context_menu_open: bool,
@@ -460,6 +462,7 @@ impl Default for CanvasState {
             ime_preedit: String::new(),
             ime_preedit_range: None,
             context_issue: None,
+            context_grammar: None,
             context_synonyms: None,
             context_menu_open: false,
             context_menu_at: None,
@@ -903,6 +906,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
             gridlines::show(app, ui, layout, body);
             author_blocks::show(app, ui, layout, body);
             crate::addin_proofing::show(app, ui, layout, body);
+            crate::grammar_ui::show(app, ui, layout, body);
             crate::content_controls::show(app, ui, layout, body);
             strip_click = equation_frame::show(app, ui, layout, body);
             crate::crop::show(app, ui, layout, body);

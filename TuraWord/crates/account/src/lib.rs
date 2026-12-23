@@ -31,6 +31,9 @@ pub mod documents;
 pub mod fake;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_documents;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_grammar;
+pub mod grammar;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(not(target_arch = "wasm32"))]

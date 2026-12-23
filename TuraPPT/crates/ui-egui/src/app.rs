@@ -185,6 +185,7 @@ impl SlideApp {
             services: Services::default(),
             ui: saved.ui,
             squiggles,
+            grammar: Default::default(),
             thesaurus_query: String::new(),
             show: None,
             anim_preview: None,
@@ -517,6 +518,7 @@ impl SlideApp {
         self.media.sync_video_textures(&ctx);
         crate::account_ui::tick(self, &ctx);
         crate::cloud_ui::tick(self, &ctx);
+        crate::canvas::grammar_marks::tick(self, &ctx);
         crate::account_ui::sync_author(self);
         crate::gate::tick(self);
         if self.gate_closed() {

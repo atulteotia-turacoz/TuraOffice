@@ -44,6 +44,8 @@ pub fn start() {
         let bridge = crate::host::Bridge::detect(&canvas);
         let app_bridge = bridge.clone();
         let dirty = Rc::new(Cell::new(false));
+        let locks: HeldLocks = Rc::new(RefCell::new(Vec::new()));
+        let shell_locks = locks.clone();
         let mut options = eframe::WebOptions::default();
         if query().contains("webgl")
             && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup
@@ -98,6 +100,9 @@ pub fn start() {
                         && let Err(e) = guard_unload(dirty.clone(), browser.clone())
                     {
                         log::error!("no unsaved-changes guard: {e}");
+                    }
+                    if let Err(e) = release_locks_on_leave(locks.clone(), dirty.clone(), browser.clone()) {
+                        log::error!("edit locks won't be let go when the tab closes: {e}");
                     }
                     let files: Arc<dyn Files> =
                         if app_bridge.is_some() { Arc::new(crate::host::HostedFiles::new(browser.clone())) } else { browser.clone() };
@@ -157,7 +162,7 @@ pub fn start() {
                         crate::host::Bridge::set_author(&mut app, &name);
                         author = crate::prefs::HostAuthor::new(&app.session.author, &own);
                     }
-                    Ok(Box::new(WebShell { app, sender, messages, settings, author }))
+                    Ok(Box::new(WebShell { app, sender, messages, settings, author, locks: shell_locks }))
                 }),
             )
             .await;
@@ -207,7 +212,12 @@ struct WebShell {
     settings: SharedSettings<Prefs>,
     /// Set when a host page named the user: its name is not kept in the stored preferences.
     author: Option<crate::prefs::HostAuthor>,
+    /// The server documents' edit locks held now, for the tab to let go as it closes.
+    locks: HeldLocks,
 }
+
+/// The edit locks the open server documents hold: (document id on the server, lock token).
+type HeldLocks = Rc<RefCell<Vec<(String, turaword_account::Token)>>>;
 
 /// The `content` of the page's `<meta name="…">`, when set.
 fn page_meta(doc: &web_sys::Document, name: &str) -> Option<String> {
@@ -263,6 +273,10 @@ impl eframe::App for WebShell {
             author.keep_own_author(&self.settings);
         }
         self.settings.lock().tick(web_time::Instant::now());
+        let held = turaword_engine::server_docs::held_locks(&mut self.app.session);
+        if *self.locks.borrow() != held {
+            *self.locks.borrow_mut() = held;
+        }
     }
 
     /// Takes the browser's dropped files once per frame, before any pass, and spawns asynchronous
@@ -469,6 +483,48 @@ fn guard_unload(dirty: Rc<Cell<bool>>, files: Arc<BrowserFiles>) -> Result<(), S
     });
     window.add_event_listener_with_callback("beforeunload", on_unload.as_ref().unchecked_ref()).map_err(|e| format!("{e:?}"))?;
     // The listener lives as long as the page.
+    on_unload.forget();
+    Ok(())
+}
+
+/// Closing or leaving the tab lets go of the edit locks the page holds, so others can edit at once
+/// instead of after the lock runs out (two minutes). `pagehide` sends one `DELETE …/lock` per lock
+/// with `keepalive`, which the browser finishes after the page is gone; `beforeunload` does the
+/// same where the leave won't be questioned (no unsaved changes), for browsers that skip
+/// `pagehide`. A page kept in the back/forward cache and shown again finds its locks gone: the
+/// next renewal fails and the document turns read-only, keeping its changes, as for any lost lock.
+fn release_locks_on_leave(locks: HeldLocks, dirty: Rc<Cell<bool>>, files: Arc<BrowserFiles>) -> Result<(), String> {
+    let window = web_sys::window().ok_or("no window")?;
+    let release = {
+        let locks = locks.clone();
+        move || {
+            let held = std::mem::take(&mut *locks.borrow_mut());
+            if held.is_empty() {
+                return;
+            }
+            let transport = turaword_account::documents::FetchTransport::from_page();
+            for (id, lock) in &held {
+                let request = turaword_account::documents::Client::release_request(id, lock);
+                if let Err(e) = transport.send_keepalive(&request) {
+                    log::warn!("couldn't let an edit lock go: {e}");
+                }
+            }
+        }
+    };
+    let on_hide = {
+        let release = release.clone();
+        wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| release())
+    };
+    let on_unload = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+        // A leave the browser will ask about may be cancelled: the locks stay until `pagehide`.
+        if !dirty.get() && files.pending_pick().is_none() {
+            release();
+        }
+    });
+    window.add_event_listener_with_callback("pagehide", on_hide.as_ref().unchecked_ref()).map_err(|e| format!("{e:?}"))?;
+    window.add_event_listener_with_callback("beforeunload", on_unload.as_ref().unchecked_ref()).map_err(|e| format!("{e:?}"))?;
+    // The listeners live as long as the page.
+    on_hide.forget();
     on_unload.forget();
     Ok(())
 }

@@ -192,6 +192,7 @@ impl Session {
             account_seen: 0,
             server,
             server_hub: Default::default(),
+            grammar_hub: Default::default(),
         }
     }
 }

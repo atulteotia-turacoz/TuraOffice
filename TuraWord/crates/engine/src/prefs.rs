@@ -84,6 +84,9 @@ pub struct Prefs {
     /// The person typed their own user name in File › Options: signing in leaves the name and
     /// initials alone instead of taking the account's display name.
     pub own_user_name: bool,
+    /// Check grammar and style with the organisation's server (File › Options › Proofing). `None`:
+    /// on, the default, wherever the server offers it and the organisation's policy allows it.
+    pub grammar_server: Option<bool>,
 }
 
 /// What Paste keeps of what it pastes (Home › Paste › Set Default Paste).
@@ -136,6 +139,7 @@ impl Default for Prefs {
             addin_store_url: String::new(),
             account_server: String::new(),
             own_user_name: false,
+            grammar_server: None,
         }
     }
 }

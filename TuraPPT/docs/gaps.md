@@ -288,7 +288,11 @@ pane is a **beta blocker**.
   with a right-click menu; repeated words (`the the`) are flagged with Delete Repeated Word;
   Review › Language marks the selection's proofing language or Do Not Check Spelling, or the
   whole presentation's (`format.languageAll`: every run, notes, masters, layouts and the default
-  text style) (`lang`/`noProof` round-trip in PPTX). No grammar checking. The web build checks on the UI
+  text style) (`lang`/`noProof` round-trip in PPTX). Grammar and style come from the organisation's
+  LanguageTool behind the TuraOffice server (`grammar.*`, `../docs/grammar-check.md`): each text
+  box checked in the background, a double straight underline in the theme's information colour, message, replacements and Ignore on
+  right-click, walked by the Spelling dialog, Preferences › Proofing and policy `grammarServer`;
+  speaker notes aren't grammar-checked yet. The web build checks spelling on the UI
   thread a few milliseconds per frame. No dictionaries ship with TuraPPT, so without one
   installed (always on Windows and the web) only a short list of common misspellings is found.
   `review.thesaurus` looks up the selected word (checklist row partial). AutoCorrect has

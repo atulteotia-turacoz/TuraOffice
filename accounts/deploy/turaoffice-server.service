@@ -4,7 +4,7 @@
 # reads; it never appears on a command line.
 [Unit]
 Description=TuraOffice server
-After=network-online.target postgresql.service
+After=network-online.target postgresql.service languagetool.service
 Wants=network-online.target postgresql.service
 
 [Service]

@@ -13,6 +13,8 @@
 //!
 //! * [`docs`]: presentations kept on the TuraOffice server (upload, open, save with the edit lock,
 //!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
+//! * [`grammar`]: grammar and style checks through the organisation's LanguageTool behind the
+//!   TuraOffice server, over the same transports.
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.
@@ -37,6 +39,9 @@ mod docs_web;
 pub mod fake;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_docs;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_grammar;
+pub mod grammar;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(not(target_arch = "wasm32"))]
@@ -45,7 +50,7 @@ mod keychain;
 #[cfg(not(target_arch = "wasm32"))]
 pub use docs_http::HttpDocs;
 #[cfg(target_arch = "wasm32")]
-pub use docs_web::WebDocs;
+pub use docs_web::{WebDocs, send_on_leave};
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::HttpApi;
 #[cfg(not(target_arch = "wasm32"))]

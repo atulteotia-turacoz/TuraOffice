@@ -57,6 +57,33 @@ async fn fetch(request: Request) -> Result<Response, Error> {
     Ok(Response { status, headers: out, body })
 }
 
+/// Sends `requests` while the page goes away (`pagehide`): `fetch` with `keepalive`, so the browser
+/// finishes them after the tab has closed. Nothing waits for the answers. Each carries the page's
+/// CSRF token; without one (no website session) nothing is sent.
+pub fn send_on_leave(requests: &[Request]) {
+    let (Some(window), Some(token)) = (web_sys::window(), csrf()) else { return };
+    for request in requests {
+        let init = web_sys::RequestInit::new();
+        init.set_method(request.method.name());
+        init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        // `keepalive` isn't in web-sys's RequestInit: set as the plain property fetch reads.
+        if js_sys::Reflect::set(&init, &JsValue::from_str("keepalive"), &JsValue::TRUE).is_err() {
+            continue;
+        }
+        let Ok(headers) = web_sys::Headers::new() else { continue };
+        let mut ok = headers.set("X-CSRF-Token", &token).is_ok();
+        for (k, v) in &request.headers {
+            ok &= headers.set(k, v).is_ok();
+        }
+        if !ok {
+            continue;
+        }
+        init.set_headers(&headers);
+        // The promise is dropped: the page is leaving and nothing is left to tell.
+        let _ = window.fetch_with_str_and_init(&request.path, &init);
+    }
+}
+
 impl Transport for WebDocs {
     fn send(&self, request: Request) -> Pending<'_, Result<Response, Error>> {
         Box::pin(fetch(request))

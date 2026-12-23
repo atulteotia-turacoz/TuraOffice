@@ -298,6 +298,9 @@ pub struct Session {
     pub(crate) server: Option<Box<crate::server_docs::ServerLink>>,
     /// Server documents: how requests travel, answers waiting, and what was fetched last.
     pub(crate) server_hub: crate::server_docs::Hub,
+    /// Grammar checking with the organisation's server: answers by paragraph text, requests
+    /// running, why it stopped ([`crate::grammar_server`]).
+    pub(crate) grammar_hub: crate::grammar_server::Hub,
 }
 
 impl Session {

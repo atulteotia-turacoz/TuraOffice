@@ -65,6 +65,7 @@ Paths are relative to the policy file's folder. Every key is optional.
 | `units` | `"inches"`, `"centimeters"`, `"points"`, `"pixels"` |
 | `smartGuides`, `snapToGrid`, `smartQuotes`, `autocorrect` | `true`, `false` |
 | `acTwoInitials`, `acSentenceCaps`, `acDays`, `acCapsLock`, `acFractions`, `acOrdinals`, `acLists` | `true`, `false` (AutoCorrect options) |
+| `grammarServer` | `true`, `false` (grammar and style checks through the organisation's TuraOffice server; `false` sends no text) |
 | `author` | the name comments are written under |
 | `accountServer` | the account server's address: `https://…`, or `http://` to this computer ([accounts.md](accounts.md)) |
 

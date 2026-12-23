@@ -38,6 +38,8 @@ pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR
                        /var/lib/turaoffice/documents); or TURAOFFICE_DOCUMENTS_DIR
 
 TURAOFFICE_MAX_DOCUMENT_MB (200 by default) is the largest shared document accepted, in MB.
+TURAOFFICE_LANGUAGETOOL_URL is the organisation's LanguageTool server for grammar checks, plain
+HTTP on this machine (http://127.0.0.1:8010); without it grammar checking is off.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
 without an invite may use. Each setting is also read under its old TuraWord name
 (TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
@@ -124,6 +126,8 @@ pub struct Config {
     pub documents: std::path::PathBuf,
     /// The largest shared document accepted, in bytes.
     pub max_document: u64,
+    /// The LanguageTool server grammar checks go to, when there is one.
+    pub languagetool: Option<String>,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -140,6 +144,7 @@ impl std::fmt::Debug for Config {
             .field("web", &self.web)
             .field("documents", &self.documents)
             .field("max_document", &self.max_document)
+            .field("languagetool", &self.languagetool)
             .field("command", &self.command)
             .finish()
     }
@@ -173,6 +178,16 @@ pub fn parse_listen(s: &str) -> Result<SocketAddr, String> {
     let s = s.trim();
     let s2 = s.strip_prefix("localhost:").map(|p| format!("127.0.0.1:{p}"));
     s2.as_deref().unwrap_or(s).parse().map_err(|_| format!("`{s}` is not an address like 127.0.0.1:8787"))
+}
+
+/// Reads LanguageTool's address: `http://HOST[:PORT]`, without a path, query or credentials
+/// (plain HTTP: it is meant to run on this machine). A trailing `/` is dropped.
+pub fn parse_languagetool(s: &str) -> Result<String, String> {
+    let s = s.trim().trim_end_matches('/');
+    let bad = || format!("TURAOFFICE_LANGUAGETOOL_URL must be like http://127.0.0.1:8010 (plain HTTP, no path), not `{s}`");
+    let host = s.strip_prefix("http://").ok_or_else(bad)?;
+    let plain = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'));
+    if plain { Ok(s.to_string()) } else { Err(bad()) }
 }
 
 fn loopback(ip: IpAddr) -> bool {
@@ -244,12 +259,13 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         None => crate::documents::DEFAULT_MAX_DOCUMENT_MB,
     };
     let max_document = max_document_mb * 1024 * 1024;
+    let languagetool = get("TURAOFFICE_LANGUAGETOOL_URL").map(|u| parse_languagetool(&u)).transpose()?;
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, documents, max_document, command })
+    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, documents, max_document, languagetool, command })
 }
 
 #[cfg(unix)]
@@ -419,6 +435,29 @@ mod tests {
             };
             assert!(from_args(&[], &env).unwrap_err().contains("TURAOFFICE_MAX_DOCUMENT_MB"), "{bad}");
         }
+    }
+
+    #[test]
+    fn languagetool_is_optional_and_plain_http() {
+        let env = |k: &str| (k == "TURAOFFICE_DATABASE_URL").then(|| "postgres://localhost/db".to_string());
+        assert_eq!(from_args(&[], &env).unwrap().languagetool, None);
+        let set = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_LANGUAGETOOL_URL" => Some(" http://127.0.0.1:8010/ ".to_string()),
+            _ => None,
+        };
+        assert_eq!(from_args(&[], &set).unwrap().languagetool.as_deref(), Some("http://127.0.0.1:8010"));
+        assert_eq!(parse_languagetool("http://[::1]:8010").unwrap(), "http://[::1]:8010");
+        assert_eq!(parse_languagetool("http://languagetool.internal").unwrap(), "http://languagetool.internal");
+        for bad in ["127.0.0.1:8010", "https://lt.example.com", "http://", "http://a/v2", "http://u:p@host", "ftp://host"] {
+            assert!(parse_languagetool(bad).unwrap_err().contains("TURAOFFICE_LANGUAGETOOL_URL"), "{bad}");
+        }
+        let bad = |k: &str| match k {
+            "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
+            "TURAOFFICE_LANGUAGETOOL_URL" => Some("https://lt.example.com".to_string()),
+            _ => None,
+        };
+        assert!(from_args(&[], &bad).unwrap_err().contains("TURAOFFICE_LANGUAGETOOL_URL"));
     }
 
     #[test]

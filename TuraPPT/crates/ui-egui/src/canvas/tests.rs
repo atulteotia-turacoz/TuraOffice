@@ -656,3 +656,47 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
         .collect();
     assert!(clashes.is_empty(), "egui reported id clashes: {clashes:?}");
 }
+
+/// A grammar match from the organisation's server (a fake here) is underlined after the window's
+/// background check, and right-clicking it offers the message, the replacements and Ignore; a
+/// replacement is one undo step.
+#[test]
+fn a_grammar_underline_offers_its_message_replacements_and_ignore() {
+    let fake = turappt_account::fake_grammar::FakeGrammar::new();
+    fake.add_rule("their is", "Did you mean “there is”?", &["there is", "there's"]);
+    let mut session = Session::with_new();
+    let f = fake.clone();
+    session.grammar.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+    let mut h = crate::test_harness::harness_with(session, Services::default(), Harness::builder().with_size(vec2(1200.0, 800.0)), |_| {});
+    h.run_steps(3);
+    h.state_mut().run("slide.layout", json!({"layout": "blank"})).unwrap();
+    let id = h.state_mut().run("shape.insert", json!({"preset": "rect", "rect": [200, 150, 500, 200]})).unwrap()["id"].clone();
+    let id = turappt_model::ShapeId(id.as_u64().unwrap() as u32);
+    h.state_mut().run("text.set", json!({"id": id, "text": "so their is hope"})).unwrap();
+    h.state_mut().run("edit.select", json!({"ids": []})).unwrap();
+    // The window checks off the UI thread; wait for the underline.
+    for _ in 0..500 {
+        h.run_steps(1);
+        if !turappt_engine::grammar::placed(&h.state().session, None).is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    h.run_steps(2);
+    let st = h.state().session.active().unwrap().clone();
+    let (a, b) = turappt_engine::cmd::text::range_underlines(&st, id, &[(0, 3, 11)])[0];
+    let at = screen(h.state(), (a.x + b.x) / 2.0, a.y - 2.0);
+    right_click(&mut h, at);
+    assert!(h.state().grammar.menu.is_some(), "the menu opened on the match");
+    assert!(h.query_by_label("Did you mean “there is”?").is_some(), "the message is shown");
+    assert!(h.query_by_role_and_label(Role::MenuItem, "there's").is_some());
+    assert!(h.query_by_role_and_label(Role::MenuItem, "Ignore").is_some());
+    h.get_by_role_and_label(Role::MenuItem, "there is").click();
+    h.run_steps(3);
+    let text = |h: &Harness<'_, SlideApp>| h.state().session.active().unwrap().shape(id).unwrap().text.as_ref().unwrap().text();
+    assert_eq!(text(&h), "so there is hope");
+    assert!(h.state().grammar.menu.is_none());
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(text(&h), "so their is hope", "the replacement is one undo step");
+    assert_eq!(fake.checked_texts().iter().filter(|t| *t == "so their is hope").count(), 1, "unchanged text is checked once");
+}

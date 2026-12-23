@@ -52,6 +52,9 @@ pub(crate) struct PrefDraft {
     language: String,
     /// The Tura account server (`account.server`); empty for the one on this computer.
     account_server: String,
+    /// Check grammar and style with the organisation's server (`Prefs::grammar_server`; policy
+    /// key `grammarServer`).
+    grammar_server: bool,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -115,6 +118,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
         account_server: prefs.account_server.clone(),
+        grammar_server: prefs.grammar_server,
     }
 }
 
@@ -155,6 +159,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         ac_fractions,
         ac_ordinals,
         ac_lists,
+        grammar_server,
     );
     if prefs.author != draft.author {
         // Initials go with the name they were made for: a name set without initials of its own
@@ -367,8 +372,13 @@ impl PreferencesModel for PreferencesDialog {
         server.placeholder = Some(turappt_account::DEFAULT_SERVER);
         server.help = Some(tl!("https://, or http:// for this computer only. Empty: the TuraOffice account server."));
         let account = GroupSpec::new(Some(tl!("Account")), vec![server]);
+        let mut grammar =
+            RowSpec::new("grammarServer", tl!("Check grammar and style with the organisation's server"), RowKind::Bool(d.grammar_server))
+                .keywords("grammar style LanguageTool proofing spelling");
+        grammar.help = Some(tl!("Text is checked on your organisation's TuraOffice server only. Spelling works without it."));
+        let proofing = GroupSpec::new(Some(tl!("Proofing")), vec![grammar]);
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
-        page.groups = vec![general, editing, account];
+        page.groups = vec![general, editing, proofing, account];
         for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
             if self.is_locked(row.key) {
                 row.enabled = false;

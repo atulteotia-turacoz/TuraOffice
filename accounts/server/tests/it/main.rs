@@ -4,6 +4,7 @@
 //! is set, in a schema of its own that is dropped afterwards.
 
 mod documents;
+mod grammar;
 mod roles_site;
 mod web_apps;
 

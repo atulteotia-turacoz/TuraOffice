@@ -134,6 +134,12 @@ pub fn set_api(factory: Option<ApiFactory>) {
     state().factory = factory;
 }
 
+/// Whether the API is a stand-in ([`set_api`], tests): no real server stands behind the session,
+/// so background work (grammar checking) sends it nothing.
+pub(crate) fn stand_in() -> bool {
+    state().factory.is_some()
+}
+
 /// Run requests on a thread (`Some`: the window) or in the caller (`None`).
 pub fn set_background(notify: Option<Notify>) {
     state().background = if cfg!(target_arch = "wasm32") { None } else { notify };

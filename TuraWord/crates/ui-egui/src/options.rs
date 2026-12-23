@@ -129,6 +129,8 @@ struct Strings {
     numeral_id: String,
     proofing_language: String,
     autosave_reason: String,
+    /// What the grammar server row says: why it is off or failing, or where text goes.
+    grammar_help: String,
     /// The Initials box's placeholder: the initials an empty box falls back to (#8018).
     initials_hint: String,
 }
@@ -201,6 +203,11 @@ impl Strings {
             numeral_id,
             proofing_language,
             autosave_reason: crate::AutoSaveBlock::Browser.reason().to_string(),
+            grammar_help: match turaword_engine::grammar_server::reason(&app.session) {
+                Some(r) => tl!(&r).to_string(),
+                None => tl!("Text goes only to your organisation's own server and isn't kept there. Spelling is still checked on this computer.")
+                    .to_string(),
+            },
             initials_hint: app.session.user_initials(),
         }
     }
@@ -270,6 +277,7 @@ impl<'a> OptionsModel<'a> {
                 ("proofing.ignoreInternet", Bool(prefs.ignore_internet)),
                 ("proofing.checkSpelling", Bool(view.proofing)),
                 ("proofing.markGrammar", Bool(prefs.mark_grammar)),
+                ("proofing.grammarServer", Bool(turaword_engine::grammar_server::policy_allows(&self.app.session))),
                 ("proofing.customDictionaryFile", Text(String::new())),
             ],
             "save" => vec![("save.removePersonalInfo", Bool(false)), ("save.removeDateTime", Bool(false))],
@@ -435,6 +443,13 @@ impl PreferencesModel for OptionsModel<'_> {
                     vec![
                         b("proofing.checkSpelling", tl!("Check spelling as you type"), app.session.view.proofing),
                         b("proofing.markGrammar", tl!("Mark grammar errors as you type"), prefs.mark_grammar).enabled(app.session.view.proofing),
+                        b(
+                            "proofing.grammarServer",
+                            tl!("Check grammar and style with the organisation's server"),
+                            turaword_engine::grammar_server::enabled(&app.session),
+                        )
+                        .enabled(turaword_engine::grammar_server::policy_allows(&app.session))
+                        .help(&s.grammar_help),
                     ],
                 ),
                 GroupSpec::new(
@@ -671,6 +686,7 @@ impl PreferencesModel for OptionsModel<'_> {
             ("proofing.ignoreInternet", Bool(v)) => self.options(json!({"ignoreInternet": v})),
             ("proofing.checkSpelling", Bool(v)) => self.options(json!({"checkSpelling": v})),
             ("proofing.markGrammar", Bool(v)) => self.options(json!({"markGrammar": v})),
+            ("proofing.grammarServer", Bool(v)) => self.run("review.grammarServer", json!({"value": v})),
             ("save.autosave", Bool(v)) => {
                 if self.app.autosave_block() != Some(crate::AutoSaveBlock::Browser) {
                     self.app.autosave = v;

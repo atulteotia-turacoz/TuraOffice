@@ -277,16 +277,16 @@ pub struct Request {
 }
 
 impl Request {
-    fn new(method: Method, path: String) -> Request {
+    pub(crate) fn new(method: Method, path: String) -> Request {
         Request { method, path, headers: Vec::new(), body: Body::None, download: false }
     }
 
-    fn header(mut self, name: &str, value: impl Into<String>) -> Request {
+    pub(crate) fn header(mut self, name: &str, value: impl Into<String>) -> Request {
         self.headers.push((name.to_string(), value.into()));
         self
     }
 
-    fn body(mut self, body: Body) -> Request {
+    pub(crate) fn body(mut self, body: Body) -> Request {
         self.body = body;
         self
     }
@@ -327,7 +327,7 @@ impl Response {
         self.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 
-    fn value(&self) -> Value {
+    pub(crate) fn value(&self) -> Value {
         if self.body.is_empty() { Value::Null } else { serde_json::from_slice(&self.body).unwrap_or(Value::Null) }
     }
 }
@@ -545,8 +545,13 @@ impl<'a> Client<'a> {
 
     /// Lets the lock go (already gone is success).
     pub async fn release(&self, id: &str, lock: &Token) -> Result<(), DocError> {
-        let request = Request::new(Method::Delete, format!("{}/lock", Self::doc_path(id))).header("X-Lock-Token", lock.expose());
-        self.json(request).await.map(|_| ())
+        self.json(Self::release_request(id, lock)).await.map(|_| ())
+    }
+
+    /// The request that lets document `id`'s lock go: also sent on its own as the browser tab
+    /// closes ([`FetchTransport::send_keepalive`]), when no answer can be read.
+    pub fn release_request(id: &str, lock: &Token) -> Request {
+        Request::new(Method::Delete, format!("{}/lock", Self::doc_path(id))).header("X-Lock-Token", lock.expose())
     }
 
     /// Every version, newest first.
@@ -593,6 +598,24 @@ impl<'a> Client<'a> {
     pub async fn unshare(&self, id: &str, user_id: i64) -> Result<Vec<SharePerson>, DocError> {
         parse(&self.json(Request::new(Method::Delete, format!("{}/shares/{user_id}", Self::doc_path(id)))).await?["people"])
     }
+}
+
+/// The headers the browser sends with `request` (its own, as JSON is asked for, and the page's
+/// CSRF token on a request that changes something): what [`FetchTransport`] puts on the wire.
+pub fn browser_headers(request: &Request, csrf: Option<&str>) -> Vec<(String, String)> {
+    let mut out = vec![("Accept".to_string(), "application/json".to_string())];
+    out.extend(request.headers.iter().cloned());
+    if request.method.changes()
+        && let Some(t) = csrf.filter(|t| !t.trim().is_empty())
+    {
+        out.push(("X-CSRF-Token".to_string(), t.to_string()));
+    }
+    match &request.body {
+        Body::None => {}
+        Body::Json(_) => out.push(("Content-Type".to_string(), "application/json".to_string())),
+        Body::Bytes(_) => out.push(("Content-Type".to_string(), "application/octet-stream".to_string())),
+    }
+    out
 }
 
 /// Runs `future` to its end on this thread. The desktop transport's answers are ready when they
@@ -736,7 +759,7 @@ pub use fetch::FetchTransport;
 mod fetch {
     use wasm_bindgen::JsCast as _;
 
-    use super::{Body, DocError, Reply, Request, Response, Transport};
+    use super::{Body, DocError, Reply, Request, Response, Transport, browser_headers};
 
     /// The documents API from the page the website served: same-origin `fetch` with the session
     /// cookie, and the page's CSRF token on every request that changes something.
@@ -758,41 +781,49 @@ mod fetch {
                 .filter(|v| !v.trim().is_empty());
             FetchTransport { csrf }
         }
+
+        /// Sends `request` with `keepalive`, so it still goes when the page is closing (`pagehide`),
+        /// and doesn't wait for the answer: nothing is left to read it.
+        pub fn send_keepalive(&self, request: &Request) -> Result<(), DocError> {
+            let window = web_sys::window().ok_or(DocError::Unavailable)?;
+            let req = build(self.csrf.as_deref(), request, true)?;
+            // The promise is dropped: the browser finishes the request on its own.
+            let _ = window.fetch_with_request(&req);
+            Ok(())
+        }
     }
 
     fn offline(e: wasm_bindgen::JsValue) -> DocError {
         DocError::Offline(format!("{e:?}"))
     }
 
-    async fn call(csrf: Option<String>, request: Request) -> Result<Response, DocError> {
-        let window = web_sys::window().ok_or(DocError::Unavailable)?;
+    /// The browser's request for `request`: same-origin, with the session cookie and
+    /// [`browser_headers`]; `keepalive` lets it outlive the page.
+    fn build(csrf: Option<&str>, request: &Request, keepalive: bool) -> Result<web_sys::Request, DocError> {
         let init = web_sys::RequestInit::new();
         init.set_method(request.method.name());
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
         let headers = web_sys::Headers::new().map_err(offline)?;
-        headers.set("Accept", "application/json").map_err(offline)?;
-        for (n, v) in &request.headers {
-            headers.set(n, v).map_err(offline)?;
-        }
-        if request.method.changes()
-            && let Some(t) = &csrf
-        {
-            headers.set("X-CSRF-Token", t).map_err(offline)?;
+        for (n, v) in browser_headers(request, csrf) {
+            headers.set(&n, &v).map_err(offline)?;
         }
         match &request.body {
             Body::None => {}
-            Body::Json(v) => {
-                headers.set("Content-Type", "application/json").map_err(offline)?;
-                init.set_body(&wasm_bindgen::JsValue::from_str(&v.to_string()));
-            }
-            Body::Bytes(b) => {
-                headers.set("Content-Type", "application/octet-stream").map_err(offline)?;
-                let array = js_sys::Uint8Array::from(b.as_slice());
-                init.set_body(&array);
-            }
+            Body::Json(v) => init.set_body(&wasm_bindgen::JsValue::from_str(&v.to_string())),
+            Body::Bytes(b) => init.set_body(&js_sys::Uint8Array::from(b.as_slice())),
         }
         init.set_headers(&headers);
-        let req = web_sys::Request::new_with_str_and_init(&request.path, &init).map_err(offline)?;
+        if keepalive {
+            // `RequestInit::set_keepalive` isn't in this web-sys; the dictionary member is set as the
+            // Fetch standard names it.
+            js_sys::Reflect::set(&init, &wasm_bindgen::JsValue::from_str("keepalive"), &wasm_bindgen::JsValue::TRUE).map_err(offline)?;
+        }
+        web_sys::Request::new_with_str_and_init(&request.path, &init).map_err(offline)
+    }
+
+    async fn call(csrf: Option<String>, request: Request) -> Result<Response, DocError> {
+        let window = web_sys::window().ok_or(DocError::Unavailable)?;
+        let req = build(csrf.as_deref(), &request, false)?;
         let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&req)).await.map_err(offline)?;
         let resp: web_sys::Response = resp.dyn_into().map_err(offline)?;
         let mut out = Response { status: resp.status(), headers: Vec::new(), body: Vec::new() };

@@ -333,16 +333,16 @@ impl std::fmt::Debug for Request {
 }
 
 impl Request {
-    fn new(method: Method, path: impl Into<String>) -> Request {
+    pub(crate) fn new(method: Method, path: impl Into<String>) -> Request {
         Request { method, path: path.into(), headers: Vec::new(), body: None, large: false }
     }
 
-    fn header(mut self, name: &'static str, value: impl Into<String>) -> Request {
+    pub(crate) fn header(mut self, name: &'static str, value: impl Into<String>) -> Request {
         self.headers.push((name, value.into()));
         self
     }
 
-    fn json(self, body: &Value) -> Request {
+    pub(crate) fn json(self, body: &Value) -> Request {
         let mut r = self.header("Content-Type", "application/json");
         r.body = Some(body.to_string().into_bytes());
         r
@@ -511,6 +511,13 @@ pub fn error_of(status: u16, v: &Value) -> Option<DocError> {
     })
 }
 
+/// The request that gives document `id`'s edit lock back: `DELETE /v1/documents/{id}/lock` with
+/// the lock token. The browser version also sends it, with `keepalive`, when its tab closes.
+pub fn release_request(id: &str, lock: &Token) -> Result<Request, DocError> {
+    check_id(id)?;
+    Ok(Request::new(Method::Delete, format!("/v1/documents/{id}/lock")).header("X-Lock-Token", lock.expose()))
+}
+
 /// The documents API over a [`Transport`].
 #[derive(Clone)]
 pub struct Docs {
@@ -604,8 +611,7 @@ impl Docs {
 
     /// `DELETE /v1/documents/{id}/lock` (already released is success).
     pub async fn release(&self, id: &str, lock: &Token) -> Result<(), DocError> {
-        check_id(id)?;
-        self.call(Request::new(Method::Delete, format!("/v1/documents/{id}/lock")).header("X-Lock-Token", lock.expose())).await.map(|_| ())
+        self.call(release_request(id, lock)?).await.map(|_| ())
     }
 
     /// `GET /v1/documents/{id}/versions`, newest first.

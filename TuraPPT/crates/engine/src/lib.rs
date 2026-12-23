@@ -16,6 +16,7 @@ pub mod drawtable;
 pub mod file_access;
 pub mod fonts;
 pub mod gif_export;
+pub mod grammar;
 pub mod guard;
 pub mod icons;
 pub mod inkshape;
@@ -388,6 +389,10 @@ pub struct Prefs {
     /// `TURAPPT_ACCOUNT_SERVER` or `TURA_ACCOUNT_SERVER` override it; an organization policy's locked
     /// address overrides both.
     pub account_server: String,
+    /// Check grammar and style with the organisation's LanguageTool behind the TuraOffice server
+    /// (Preferences › Proofing; policy key `grammarServer`). Checks run only while the server says
+    /// it is set up ([`grammar`]).
+    pub grammar_server: bool,
 }
 
 impl Default for Prefs {
@@ -415,6 +420,7 @@ impl Default for Prefs {
             recovery_minutes: 1.0,
             units: turappt_geom::Unit::Inches,
             account_server: String::new(),
+            grammar_server: true,
         }
     }
 }
@@ -573,6 +579,8 @@ pub struct Session {
     text_edit_session: Option<TextEditSession>,
     /// Presentations kept on the TuraOffice server ([`cloud`]).
     pub cloud: cloud::Cloud,
+    /// Grammar checks through the TuraOffice server ([`grammar`]).
+    pub grammar: grammar::Grammar,
 }
 
 impl Default for Session {
@@ -610,6 +618,7 @@ impl Session {
             active_generation: 0,
             text_edit_session: None,
             cloud: cloud::Cloud::default(),
+            grammar: grammar::Grammar::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);

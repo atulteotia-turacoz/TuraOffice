@@ -447,6 +447,15 @@ impl Cloud {
         self.docs.values().any(|d| d.lock.is_some() && ((!d.renewing && now >= d.renew_at) || now - d.confirmed >= LOCK_SECS))
     }
 
+    /// The requests that give back every edit lock the session holds (`DELETE …/lock` with the
+    /// lock token). The browser version sends them with `keepalive` when its tab closes, so the
+    /// next person needn't wait for the lock to run out.
+    pub fn leave_requests(&self) -> Vec<docs::Request> {
+        let mut held: Vec<&ServerDoc> = self.docs.values().filter(|d| d.lock.is_some()).collect();
+        held.sort_by(|a, b| a.document.id.cmp(&b.document.id));
+        held.into_iter().filter_map(|d| docs::release_request(&d.document.id, d.lock.as_ref()?).ok()).collect()
+    }
+
     /// Seconds until the next lock renewal is due, while the session holds a lock.
     pub fn next_renewal_in(&self) -> Option<i64> {
         let now = self.now();
@@ -480,7 +489,7 @@ pub fn available(s: &Session) -> std::result::Result<(), String> {
     if crate::account::token(&server).is_some() { Ok(()) } else { Err("sign in to TuraOffice first (File › Account)".into()) }
 }
 
-fn transport(s: &Session) -> std::result::Result<Arc<dyn Transport>, DocError> {
+pub(crate) fn transport(s: &Session) -> std::result::Result<Arc<dyn Transport>, DocError> {
     if let Some(f) = &s.cloud.factory {
         return Ok(f());
     }

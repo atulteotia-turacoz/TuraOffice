@@ -715,7 +715,7 @@ fn replace_word(text: &mut String, from: &str, to: &str, all: bool) -> usize {
     n
 }
 
-fn spelling_change(s: &mut Session, p: &Value) -> Result<Value> {
+pub(crate) fn spelling_change(s: &mut Session, p: &Value) -> Result<Value> {
     let word = str_param(p, "word").filter(|w| !w.is_empty()).ok_or_else(|| bad("review.spellingChange", "missing `word`"))?.to_string();
     let to = str_param(p, "to").ok_or_else(|| bad("review.spellingChange", "missing `to`"))?.to_string();
     let all = bool_or(p, "all", false);

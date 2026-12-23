@@ -24,6 +24,8 @@ log = { workspace = true }
 serde_json = { workspace = true }
 turaword-doc = { workspace = true }
 turaword-fonts = { workspace = true }
+# The edit locks a closing tab lets go of (the documents API's release request and browser transport).
+turaword-account = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `wgpu` pulls egui-wgpu's defaults: WebGPU plus the WebGL2 fallback.

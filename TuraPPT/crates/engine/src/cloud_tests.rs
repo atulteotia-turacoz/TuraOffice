@@ -379,3 +379,30 @@ fn without_a_sign_in_the_desktop_has_no_server_documents() {
     assert!(e.to_string().contains("sign in to TuraOffice"), "{e}");
     assert_eq!(s.execute("share.status", &json!({})).unwrap()["available"], false);
 }
+
+/// The browser version gives the lock back when its tab closes: the requests it sends then are
+/// `DELETE /v1/documents/{id}/lock` with the token, and they release the lock on the server.
+#[test]
+fn leaving_sends_a_release_for_every_lock_held() {
+    let server = server();
+    let mut s = session_of(&server, ADA);
+    assert!(s.cloud.leave_requests().is_empty(), "no lock, nothing to send");
+    let id = upload(&mut s);
+    assert_eq!(server.lock_holder(&id).as_deref(), Some(ADA));
+    let requests = s.cloud.leave_requests();
+    assert_eq!(requests.len(), 1);
+    let r = &requests[0];
+    assert_eq!(r.method, turappt_account::docs::Method::Delete);
+    assert_eq!(r.path, format!("/v1/documents/{id}/lock"));
+    assert!(r.header_value("X-Lock-Token").is_some_and(|t| !t.is_empty()));
+    assert!(!format!("{r:?}").contains(r.header_value("X-Lock-Token").unwrap()), "the token stays out of logs");
+    let client = server.client(ADA);
+    let answer = turappt_account::docs::block_on(client.send(r.clone())).unwrap();
+    assert!((200..300).contains(&answer.status), "{answer:?}");
+    assert_eq!(server.lock_holder(&id), None, "Grace can edit at once");
+    // A viewer's presentation holds no lock: nothing to send for it.
+    let mut g = session_of(&server, GRACE);
+    s.execute("share.add", &json!({"email": GRACE, "role": "viewer"})).unwrap();
+    g.execute("share.open", &json!({"id": id})).unwrap();
+    assert!(g.cloud.leave_requests().is_empty());
+}

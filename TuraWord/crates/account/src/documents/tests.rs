@@ -182,3 +182,23 @@ fn no_network_and_no_session_are_their_own_errors() {
     let t = docs.transport(Some(ada));
     assert!(block_on(Client::new(&t, "turaword").list()).is_err_and(|e| e.is_offline()));
 }
+
+/// The request a closing browser tab sends to let a lock go: DELETE on the lock with its token,
+/// and the page's CSRF token and the session cookie added by the browser transport.
+#[test]
+fn the_release_sent_as_a_tab_closes_carries_the_lock_and_csrf_tokens() {
+    let r = Client::release_request("a b/c", &Token::new("lock-tok"));
+    assert_eq!((r.method, r.path.as_str()), (Method::Delete, "/v1/documents/a%20b%2Fc/lock"));
+    let headers = super::browser_headers(&r, Some("csrf-tok"));
+    let get = |n: &str| headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.as_str());
+    assert_eq!(get("X-Lock-Token"), Some("lock-tok"));
+    assert_eq!(get("X-CSRF-Token"), Some("csrf-tok"));
+    // A request that changes nothing goes without the CSRF token; a page without one sends none.
+    let list = Request::new(Method::Get, "/v1/documents".into());
+    assert!(!super::browser_headers(&list, Some("csrf-tok")).iter().any(|(k, _)| k == "X-CSRF-Token"));
+    assert!(!super::browser_headers(&r, Some(" ")).iter().any(|(k, _)| k == "X-CSRF-Token"));
+    // The ordinary release sends the same request.
+    let t = Recorder::new(vec![Response::json(200, &json!({}))]);
+    block_on(Client::new(&t, "turaword").release("a b/c", &Token::new("lock-tok"))).unwrap();
+    assert_eq!(t.seen()[0], r);
+}

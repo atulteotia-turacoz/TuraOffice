@@ -152,6 +152,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     Stack::new().show(ui, |ui, _| {
         body(app, ui, &mut form);
         addin_issues(app, ui);
+        grammar_server_issues(app, ui);
     });
     app.spelling_review = Some(form);
 }
@@ -205,6 +206,60 @@ fn addin_issues(app: &mut WordApp, ui: &mut Ui) {
             }
         }
         Some(AddinAsk::Ignore(issue)) => app.addin_proofing.ignore(&issue),
+        None => {}
+    }
+}
+
+/// Most of the server's grammar matches listed at once.
+const GRAMMAR_ROWS: usize = 30;
+
+/// The organisation's server's grammar and style matches (checked as you type), each with its
+/// replacements and Ignore, and why none come when checking has stopped. Nothing shows while the
+/// setting is off.
+fn grammar_server_issues(app: &mut WordApp, ui: &mut Ui) {
+    use turaword_engine::grammar_server;
+    if !grammar_server::enabled(&app.session) {
+        return;
+    }
+    let reason = grammar_server::reason(&app.session);
+    let list = grammar_server::shown(&mut app.session);
+    if list.is_empty() && reason.is_none() {
+        return;
+    }
+    Text::new(tl!("Grammar and style from your organisation's server"))
+        .role(TypeRole::Heading)
+        .tooltip(tl!("Found by the organisation's server and underlined with dots in the document."))
+        .show(ui);
+    if let Some(r) = reason {
+        Notice::new(Tone::Info, tl!(&r).to_string()).show(ui);
+    }
+    let mut ask: Option<(Value, Option<String>)> = None;
+    for (k, issue) in list.iter().take(GRAMMAR_ROWS).enumerate() {
+        Text::new(format!("{} — {}", issue.text, crate::grammar_ui::heading(issue))).show(ui);
+        let pos = turaword_engine::cmd::pos_json(&issue.start_pos());
+        Row::new().show(ui, |ui, _| {
+            for (j, r) in issue.replacements.iter().enumerate() {
+                let shown = if r.is_empty() { tl!("Remove").to_string() } else { format!("{} {r}", tl!("Change to")) };
+                if Button::new(shown).id_salt(("grammarChange", k, j)).show(ui).clicked() {
+                    ask = Some((pos.clone(), Some(r.clone())));
+                }
+            }
+            if Button::new(tl!("Ignore")).id_salt(("grammarIgnore", k)).show(ui).clicked() {
+                ask = Some((pos.clone(), None));
+            }
+        });
+    }
+    match ask {
+        Some((pos, Some(r))) => {
+            if let Err(e) = app.run("review.grammarApply", json!({"pos": pos, "replacement": r})) {
+                log::warn!("grammar change: {e}");
+            }
+        }
+        Some((pos, None)) => {
+            if let Err(e) = app.run("review.grammarIgnore", json!({"pos": pos})) {
+                log::warn!("grammar ignore: {e}");
+            }
+        }
         None => {}
     }
 }

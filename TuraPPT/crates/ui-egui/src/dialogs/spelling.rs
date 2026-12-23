@@ -1,4 +1,7 @@
-//! Document spelling review and exact-location edits through engine commands.
+//! Document spelling and grammar review and exact-location edits through engine commands. Grammar
+//! and style matches from the organisation's server (`grammar.list`) are walked with the misspelt
+//! words, in document order; the note shows the current match's message, or why grammar checking
+//! is paused.
 
 use craft::text::ui::spelling::{CheckSpellingDialog, SpellingAction, SpellingItem, SpellingScope};
 use craft::ui::dialog::{DialogHost, DialogId};
@@ -12,8 +15,10 @@ use crate::SlideApp;
 pub(crate) fn open(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost, _params: &Value) -> Result<Option<DialogId>, String> {
     let (items, locations) = items(app, &[]);
     let info = app.run("review.dictionary", json!({}))?;
-    let dialog = CheckSpellingDialog::new(items).scope(SpellingScope::Document).note(dictionary_line(&info, &app.host.words())).modeless();
-    app.dialogs.spelling = Some(SpellingRun { locations });
+    let first = items.first().cloned();
+    app.dialogs.spelling = Some(SpellingRun { locations, dictionary: dictionary_line(&info, &app.host.words()) });
+    let note = note(app, first.as_ref());
+    let dialog = CheckSpellingDialog::new(items).scope(SpellingScope::Document).note(note).modeless();
     reveal(app, dialog.current());
     Ok(Some(host.open(dialog)))
 }
@@ -34,10 +39,14 @@ pub(crate) fn refresh(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost,
     let Some(dialog) = host.get_mut::<CheckSpellingDialog>() else { return };
     let ignored = dialog.ignored().to_vec();
     let (items, locations) = items(app, &ignored);
-    app.dialogs.spelling = Some(SpellingRun { locations });
+    let dictionary = app.dialogs.spelling.take().map(|run| run.dictionary).unwrap_or_default();
+    app.dialogs.spelling = Some(SpellingRun { locations, dictionary });
     if dialog.items() != items.as_slice() {
         dialog.set_items(items);
     }
+    let current = dialog.current().cloned();
+    let note = note(app, current.as_ref());
+    dialog.set_note(Some(note));
     if acted {
         reveal(app, dialog.current());
     }
@@ -46,12 +55,51 @@ pub(crate) fn refresh(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost,
 /// Engine locations parallel to the dialog's items, indexed by `SpellingItem::object`.
 #[derive(Default)]
 pub(crate) struct SpellingRun {
-    /// The engine's paragraph, character offset, slide and optional shape/cell for each item.
+    /// The engine's paragraph, character offset, slide and optional shape/cell for each item;
+    /// grammar matches carry `grammar: true` with their message and rule.
     pub(crate) locations: Vec<Value>,
+    /// Which dictionary spelling uses, for the note.
+    pub(crate) dictionary: String,
+}
+
+/// The note under the walk: the current grammar match's message; else the dictionary, with why
+/// grammar checking is paused when it is.
+fn note(app: &SlideApp, item: Option<&SpellingItem>) -> Label {
+    let run = app.dialogs.spelling.as_ref();
+    if let Some(location) = item.and_then(|item| location(app, item)).filter(|l| l["grammar"].as_bool().unwrap_or(false)) {
+        return location["message"].as_str().unwrap_or_default().to_string().into();
+    }
+    let dictionary = run.map(|r| r.dictionary.clone()).unwrap_or_default();
+    match app.session.grammar.failure().filter(|_| app.session.prefs.grammar_server) {
+        Some(why) => format!("{dictionary} {}", tl!(&why.to_string())).into(),
+        None => dictionary.into(),
+    }
+}
+
+/// The sort place of a location: slide, then notes after the slide's shapes, shape, cell, paragraph, start.
+fn place(location: &Value) -> (usize, bool, u64, usize, usize, usize, usize) {
+    (
+        index(location, "slide"),
+        location["notes"].as_bool().unwrap_or(false),
+        location["shape"].as_u64().unwrap_or(0),
+        index(location, "row"),
+        index(location, "col"),
+        index(location, "para"),
+        index(location, "start"),
+    )
 }
 
 fn items(app: &mut SlideApp, ignored: &[String]) -> (Vec<SpellingItem>, Vec<Value>) {
-    let locations = app.run("review.spelling", json!({"ignore": ignored})).unwrap_or_default().as_array().cloned().unwrap_or_default();
+    let mut locations = app.run("review.spelling", json!({"ignore": ignored})).unwrap_or_default().as_array().cloned().unwrap_or_default();
+    // Grammar matches already checked (the window checks in the background), in document order.
+    let grammar = app.session.execute("grammar.list", &json!({})).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    locations.extend(grammar.into_iter().map(|mut g| {
+        g["grammar"] = json!(true);
+        g["word"] = g["text"].clone();
+        g["suggestions"] = g["replacements"].clone();
+        g
+    }));
+    locations.sort_by_key(place);
     let items = locations
         .iter()
         .enumerate()
@@ -79,16 +127,22 @@ fn apply_action(app: &mut SlideApp, action: SpellingAction) {
     match action {
         SpellingAction::Change { item, to, .. } => {
             if let Some(location) = location(app, &item) {
-                if location["notes"].as_bool().unwrap_or(false) {
+                if location["grammar"].as_bool().unwrap_or(false) {
+                    grammar_apply(app, &location, &to);
+                } else if location["notes"].as_bool().unwrap_or(false) {
                     change_in_notes(app, &location, &to);
                 } else {
                     change_at(app, &location, &item.word, &to, item.range.start);
                 }
             }
         }
-        SpellingAction::ChangeAll { item, to, .. } => {
-            let _ = app.run("review.spellingChange", json!({"word": item.word, "to": to, "all": true}));
-        }
+        SpellingAction::ChangeAll { item, to, .. } => match location(app, &item).filter(|l| l["grammar"].as_bool().unwrap_or(false)) {
+            // A grammar match belongs to its sentence: only this one changes.
+            Some(location) => grammar_apply(app, &location, &to),
+            None => {
+                let _ = app.run("review.spellingChange", json!({"word": item.word, "to": to, "all": true}));
+            }
+        },
         SpellingAction::Delete { item, .. } => {
             if let Some(location) = location(app, &item)
                 && let Some(range) = item.delete
@@ -101,9 +155,23 @@ fn apply_action(app: &mut SlideApp, action: SpellingAction) {
         SpellingAction::Add(word) => {
             let _ = app.run("review.addToDictionary", json!({"word": word}));
         }
-        SpellingAction::Ignore(_) | SpellingAction::Relist => {}
+        SpellingAction::Ignore(item) => {
+            if let Some(location) = location(app, &item).filter(|l| l["grammar"].as_bool().unwrap_or(false)) {
+                let _ = app.run("grammar.ignore", json!({"rule": location["rule"], "text": location["text"]}));
+            }
+        }
+        SpellingAction::Relist => {}
         _ => {}
     }
+}
+
+fn grammar_apply(app: &mut SlideApp, location: &Value, to: &str) {
+    let mut params = json!({"shape": location["shape"], "para": location["para"], "start": location["start"], "text": location["text"], "to": to});
+    if let (Some(row), Some(col)) = (location.get("row"), location.get("col")) {
+        params["row"] = row.clone();
+        params["col"] = col.clone();
+    }
+    let _ = app.run("grammar.apply", params);
 }
 
 fn location(app: &SlideApp, item: &SpellingItem) -> Option<Value> {
@@ -165,11 +233,11 @@ fn reveal(app: &mut SlideApp, item: Option<&SpellingItem>) {
     }
 }
 
-fn dictionary_line(info: &Value, words: &Words) -> Label {
+fn dictionary_line(info: &Value, words: &Words) -> String {
     if info["available"].as_bool().unwrap_or(false) {
         let dictionary =
             info["found"].as_str().map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f)).unwrap_or_else(|| info["lang"].as_str().unwrap_or_default());
-        WordTemplate::new(words.get(Word::plain("Dictionary: {dictionary}"))).fill(&[("dictionary", dictionary)]).into()
+        WordTemplate::new(words.get(Word::plain("Dictionary: {dictionary}"))).fill(&[("dictionary", dictionary)])
     } else {
         let fallback = words.get(Word::plain("a dictionaries folder"));
         let folder = info["folders"].as_array().and_then(|a| a.get(1).or(a.first())).and_then(Value::as_str).unwrap_or(&fallback);
@@ -179,6 +247,5 @@ fn dictionary_line(info: &Value, words: &Words) -> Label {
             )),
         )
         .fill(&[("lang", info["lang"].as_str().unwrap_or("en-US")), ("folder", folder)])
-        .into()
     }
 }
