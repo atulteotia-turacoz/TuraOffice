@@ -94,3 +94,29 @@ fn the_open_page_lists_server_documents_and_a_viewer_gets_the_bar() {
     assert!(h.state_mut().run("text.insert", json!({"text": "x"})).is_err(), "a viewer can't edit");
     let _ = id;
 }
+
+/// The browser version starts on the Start screen (no document) and then opens `?doc=<id>`, the
+/// `/d/<id>` link: the open must not be refused for want of a document, and the lists of File ›
+/// Open › TuraOffice load from the Start screen too.
+#[test]
+fn a_shared_link_opens_from_the_start_screen() {
+    let (api, docs) = server();
+    let id = {
+        let token = api.login(ADA, "correct horse").unwrap().0;
+        let t = docs.transport(Some(token));
+        let c = turaword_account::documents::Client::new(&t, "turaword");
+        let mut s = Session::new(turaword_doc::Document::new());
+        s.run("text.insert", &json!({"text": "Linked words"})).unwrap();
+        let bytes = turaword_engine::io::save_bytes("Linked.docx", &s.doc).unwrap();
+        let d = turaword_account::documents::block_on(c.create("Linked.docx", bytes)).unwrap();
+        turaword_account::documents::block_on(c.share(&d.id, BOB, turaword_account::documents::Role::Editor)).unwrap();
+        d.id
+    };
+    let mut a = app_as(&api, &docs, BOB, "Bob Builder");
+    assert!(a.start_screen() && !a.has_document(), "the browser starts with no document");
+    assert!(a.run("file.serverDocuments", json!({})).is_ok(), "File › Open › TuraOffice lists from the Start screen");
+    a.open_server_document(&id);
+    assert!(a.has_document(), "the linked document is open");
+    assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Linked words"));
+    assert_eq!(turaword_engine::server_docs::status(&a.session)["editing"], true, "an editor takes the lock");
+}

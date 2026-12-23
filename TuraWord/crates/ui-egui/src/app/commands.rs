@@ -1360,6 +1360,9 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "file.newFromTemplate"
             | "file.listTemplates"
             | "file.open"
+            // File › Open › TuraOffice, and the browser version's `?doc=<id>` on start.
+            | "file.serverDocuments"
+            | "file.openFromServer"
             | "file.close"
             | "file.options"
             | "file.setAuthor"
