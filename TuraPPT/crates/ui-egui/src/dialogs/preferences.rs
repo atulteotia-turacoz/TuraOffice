@@ -36,6 +36,10 @@ pub(crate) struct PrefDraft {
     smart_quotes: bool,
     autocorrect: bool,
     author: String,
+    /// The initials signed on comments (`Prefs::initials`): a typed name clears them.
+    initials: String,
+    /// The person typed the name (`Prefs::own_user_name`): the signed-in account no longer replaces it.
+    own_user_name: bool,
     ac_two_initials: bool,
     ac_sentence_caps: bool,
     ac_days: bool,
@@ -79,6 +83,15 @@ autocorrect_flags! {
     autocorrect => ("autocorrect", "Replace text as you type"),
 }
 
+impl PrefDraft {
+    /// The person typed their name: it signs comments in place of the signed-in account's, with
+    /// its own first letters; an empty name follows the account again (`comment.author`).
+    fn typed_author(&mut self) {
+        self.own_user_name = !self.author.trim().is_empty();
+        self.initials.clear();
+    }
+}
+
 /// Copies the settings that Preferences owns, excluding immediate replacement-list edits.
 pub(crate) fn of(app: &SlideApp) -> PrefDraft {
     let prefs = &app.session.prefs;
@@ -91,6 +104,8 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         smart_quotes: prefs.smart_quotes,
         autocorrect: prefs.autocorrect,
         author: prefs.author.clone(),
+        initials: prefs.initials.clone(),
+        own_user_name: prefs.own_user_name,
         ac_two_initials: prefs.ac_two_initials,
         ac_sentence_caps: prefs.ac_sentence_caps,
         ac_days: prefs.ac_days,
@@ -142,7 +157,16 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         ac_lists,
     );
     if prefs.author != draft.author {
+        // Initials go with the name they were made for: a name set without initials of its own
+        // (the organization policy's) is signed with its first letters.
+        let initials = if draft.initials == prefs.initials { String::new() } else { draft.initials.clone() };
         prefs.author.clone_from(&draft.author);
+        prefs.initials = initials;
+    } else if prefs.initials != draft.initials {
+        prefs.initials.clone_from(&draft.initials);
+    }
+    if prefs.own_user_name != draft.own_user_name {
+        prefs.own_user_name = draft.own_user_name;
     }
     // An address the account rules refuse (plain http:// to another computer, half typed) waits
     // until it is one they take; empty is the default server.
@@ -371,8 +395,12 @@ impl PreferencesModel for PreferencesDialog {
             PrefValue::Float(value) => json!(value),
             _ => return,
         };
-        if set_serde_field(&mut self.draft, key, json).is_ok() && key == "uiScale" {
-            self.scale_shown = self.draft.ui_scale;
+        if set_serde_field(&mut self.draft, key, json).is_ok() {
+            match key {
+                "uiScale" => self.scale_shown = self.draft.ui_scale,
+                "author" => self.draft.typed_author(),
+                _ => {}
+            }
         }
     }
 
@@ -556,8 +584,10 @@ impl StackDialog for PreferencesDialog {
             value
         };
         set_serde_field(&mut self.draft, field, value)?;
-        if field == "uiScale" {
-            self.scale_shown = self.draft.ui_scale;
+        match field {
+            "uiScale" => self.scale_shown = self.draft.ui_scale,
+            "author" => self.draft.typed_author(),
+            _ => {}
         }
         // A setting set through automation applies live, as one changed in the window does.
         self.apply()

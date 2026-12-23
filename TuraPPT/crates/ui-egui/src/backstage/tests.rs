@@ -827,3 +827,76 @@ fn direct_printing_offers_the_printers_and_keeps_the_pdf_viewer_as_a_choice() {
     let opened = h.output().platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(open) if open.url.ends_with(".pdf")));
     assert!(opened, "Print opens the PDF in the viewer");
 }
+
+/// The extensions a save picker offers, in order.
+fn offered(request: &craft::host::PickRequest) -> Vec<String> {
+    request.filters.iter().flat_map(|filter| filter.extensions.iter().cloned()).collect()
+}
+
+/// The bug this prevents: Save of an untitled presentation and Save As suggested `.turappt`, a
+/// type only TuraPPT opens. Both suggest PowerPoint (`.pptx`) and write PowerPoint bytes; the
+/// picker also offers the template, the show, TuraPPT's own type and a PDF copy, never `.ppt`.
+#[test]
+fn save_and_save_as_suggest_powerpoint() {
+    let files = Arc::new(ScriptedFiles::new().saving_suggested());
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    h.state_mut().save();
+    let first = files.requests().remove(0);
+    assert!(first.file_name.as_deref().is_some_and(|name| name.ends_with(".pptx")), "{:?}", first.file_name);
+    assert_eq!(first.suggested_extension.as_deref(), Some("pptx"));
+    assert_eq!(offered(&first), ["pptx", "potx", "ppsx", "turappt", "pdf"]);
+    let saved = saved_path(&files, "pptx");
+    assert!(files.file(&saved).unwrap().windows(20).any(|w| w == b"ppt/presentation.xml"), "Save writes PowerPoint");
+    assert_eq!(h.state().session.active().unwrap().path.as_deref(), saved.to_str());
+
+    // Save As from the menu, the palette or Ctrl+Shift+S suggests .pptx too; .turappt is still a choice.
+    h.state_mut().run("app.saveAsDialog", json!({})).unwrap();
+    let again = files.requests().pop().unwrap();
+    assert!(again.save_as);
+    assert_eq!(again.suggested_extension.as_deref(), Some("pptx"));
+    h.state_mut().run("app.saveAsDialog", json!({"format": "turappt"})).unwrap();
+    let native = files.requests().pop().unwrap();
+    assert_eq!(native.suggested_extension.as_deref(), Some("turappt"));
+    assert_eq!(offered(&native), ["turappt", "pptx", "potx", "ppsx", "pdf"]);
+    // TuraPPT reads .ppt but can't write it: no picker, and the status says so.
+    let picks = files.requests().len();
+    let _ = h.state_mut().run("app.saveAsDialog", json!({"format": "ppt"}));
+    assert_eq!(files.requests().len(), picks);
+    assert!(h.state().status.as_ref().is_some_and(|(m, _)| m.contains("can't save a presentation as “ppt”")), "{:?}", h.state().status);
+}
+
+/// `file.save` of an untitled presentation (the palette, a script) asks with PowerPoint suggested.
+#[test]
+fn file_save_of_an_untitled_presentation_suggests_powerpoint() {
+    let files = Arc::new(ScriptedFiles::new().saving_suggested());
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("file.save", json!({})).unwrap();
+    h.run_steps(2);
+    let request = files.requests().pop().expect("Save asked for a file");
+    assert_eq!(request.suggested_extension.as_deref(), Some("pptx"));
+}
+
+/// A PDF chosen in the Save As picker is a copy: the PDF is written, and the presentation keeps
+/// its own file (none yet) and its unsaved changes.
+#[test]
+fn save_as_a_pdf_writes_a_copy() {
+    let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: PathBuf::from("deck.pdf"), file_type: None }]));
+    let mut h = harness(Session::with_new(), files.clone());
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    h.state_mut().save_as_dialog("pptx");
+    assert!(files.file(Path::new("deck.pdf")).unwrap().starts_with(b"%PDF"));
+    let doc = h.state().session.active().unwrap();
+    assert_eq!(doc.path, None, "a PDF isn't the presentation's file");
+    assert!(doc.is_dirty());
+}
+
+/// A PowerPoint 97-2003 file is read, never written: Save asks for a new `.pptx`.
+#[test]
+fn save_of_a_ppt_asks_for_a_pptx() {
+    let (name, format, refused) = crate::app::files::save_target(Some("/decks/Old talk.ppt"), "Old talk");
+    assert_eq!((name.as_str(), format, refused.as_deref()), ("Old talk.pptx", "pptx", Some("Old talk.ppt")));
+    let (name, format, refused) = crate::app::files::save_target(None, "Presentation1");
+    assert_eq!((name.as_str(), format, refused), ("Presentation1.pptx", "pptx", None));
+    assert!(!turappt_engine::cmd::file::WRITABLE_EXTENSIONS.contains(&"ppt"));
+}

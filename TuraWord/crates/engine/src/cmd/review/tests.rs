@@ -1950,3 +1950,30 @@ fn accept_and_reject_all_reach_fixed_point_with_buried_rev_in_invalid_outer_chan
         assert_eq!(s.doc, after_first, "{cmd} mixed: second pass must be a no-op");
     }
 }
+
+/// A reply keeps its place in its comment's thread through saving and reopening as .docx, twice: one comment and
+/// one reply each time, the reply's parent the comment (commentsExtended's parent link), and only the comment
+/// anchored in the text.
+#[test]
+fn a_reply_stays_in_its_thread_through_docx_saves() {
+    let mut s = Session::new(Document::new());
+    s.view.proofing = false;
+    s.run("document.setText", &json!({"text": "hello world"})).unwrap();
+    s.run("select.text", &json!({"text": "world"})).unwrap();
+    s.run("review.newComment", &json!({"text": "root"})).unwrap();
+    let root = s.run("review.comments", &json!({})).unwrap()[0]["id"].as_u64().unwrap();
+    s.run("review.reply", &json!({"id": root, "text": "reply"})).unwrap();
+    for round in 0..2 {
+        let saved = turaword_docx::write(&s.doc).unwrap();
+        s = Session::new(turaword_docx::read(&saved).unwrap());
+        let list = s.run("review.comments", &json!({})).unwrap();
+        let list = list.as_array().unwrap();
+        assert_eq!(list.len(), 2, "round {round}: one comment and one reply: {list:?}");
+        let root = list.iter().find(|c| c["text"] == "root").expect("the comment");
+        let reply = list.iter().find(|c| c["text"] == "reply").expect("the reply");
+        assert!(root["parent"].is_null(), "round {round}: {root}");
+        assert_eq!(reply["parent"], root["id"], "round {round}: the reply answers the comment");
+        let root_id = root["id"].as_u64().unwrap() as u32;
+        assert!(anchors(&s).iter().all(|(_, id)| *id == root_id), "round {round}: only the comment is anchored: {:?}", anchors(&s));
+    }
+}

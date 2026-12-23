@@ -1496,6 +1496,39 @@ fn save_as_txt_uses_crlf() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The bug this prevents: `file.save` to a .pdf made the PDF the presentation's file, so the next
+/// Save wrote a PDF again and the slides could no longer be opened. A PDF is a copy; PowerPoint
+/// types become the file; a .ppt (read, never written) is refused.
+#[test]
+fn file_save_to_a_pdf_is_a_copy_and_powerpoint_types_become_the_file() {
+    let dir = std::env::temp_dir().join(format!("turappt-save-types-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new();
+    sample::open_sample(&mut s).unwrap();
+    s.execute("slide.new", &json!({})).unwrap();
+    assert!(s.active().unwrap().is_dirty());
+    let pdf = dir.join("deck.pdf").to_string_lossy().to_string();
+    let r = s.execute("file.saveAs", &json!({"path": pdf})).unwrap();
+    assert_eq!(r["copy"], true);
+    assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+    assert_eq!(s.active().unwrap().path, None, "the PDF isn't the presentation's file");
+    assert!(s.active().unwrap().is_dirty(), "the changes are still unsaved");
+    for ext in ["pptx", "potx", "ppsx", "turappt"] {
+        let path = dir.join(format!("deck.{ext}")).to_string_lossy().to_string();
+        let r = s.execute("file.saveAs", &json!({"path": path})).unwrap();
+        assert_eq!(r["copy"], false, "{ext}");
+        assert_eq!(s.active().unwrap().path.as_deref(), Some(path.as_str()), "{ext}");
+        assert!(!s.active().unwrap().is_dirty(), "{ext}");
+        let reopened = crate::cmd::file::loaded_file(&path, &std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(reopened.doc.slides.len(), s.active().unwrap().doc.slides.len(), "{ext}");
+    }
+    let ppt = dir.join("deck.ppt").to_string_lossy().to_string();
+    assert!(s.execute("file.saveAs", &json!({"path": ppt})).is_err(), "TuraPPT doesn't write .ppt");
+    assert!(!std::path::Path::new(&ppt).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn save_and_reopen_native() {
     let mut s = Session::new();

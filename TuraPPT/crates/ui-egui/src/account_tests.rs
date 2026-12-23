@@ -338,3 +338,85 @@ fn the_browser_versions_account_page_shows_the_websites_account() {
     h.run_steps(3);
     assert!(h.state_mut().take_browser_sign_out(), "the page's Sign out didn't reach the page");
 }
+
+fn comment(h: &Harness<'_, SlideApp>, index: usize) -> turappt_model::Comment {
+    h.state().session.active().unwrap().doc.slides[0].comments[index].clone()
+}
+
+/// Several people comment on the same file on the desktop: each comment and reply is signed by the
+/// account signed in at the time, and the Comments pane shows each writer's name.
+#[test]
+fn comments_and_replies_are_signed_by_the_desktop_account() {
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    api.add_user("grace@example.com", "battery staple", "Grace Hopper", false);
+    let mut h = window(&api);
+    sign_in(&mut h, "ada@example.com", "correct horse");
+    h.state_mut().run("comment.add", json!({"text": "Check the numbers"})).unwrap();
+    let first = comment(&h, 0);
+    assert_eq!((first.author.as_str(), first.initials.as_str()), ("Ada Lovelace", "AL"));
+
+    h.state_mut().run("account.signOut", json!({})).unwrap();
+    h.run_steps(3);
+    sign_in(&mut h, "grace@example.com", "battery staple");
+    h.state_mut().run("comment.reply", json!({"index": 0, "text": "Fixed"})).unwrap();
+    let reply = comment(&h, 0).replies[0].clone();
+    assert_eq!((reply.author.as_str(), reply.initials.as_str()), ("Grace Hopper", "GH"));
+
+    h.state_mut().run("view.pane", json!({"pane": "comments"})).unwrap();
+    h.run_steps(3);
+    for name in ["Ada Lovelace", "Grace Hopper"] {
+        assert!(shows(&h, name), "the Comments pane doesn't show {name}");
+    }
+}
+
+/// The browser version signs comments with the website's account.
+#[test]
+fn comments_are_signed_by_the_websites_account_in_the_browser() {
+    let mut h = window(&FakeApi::new());
+    h.state_mut().browser_account = Some(crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() });
+    h.run_steps(2);
+    h.state_mut().run("comment.add", json!({"text": "From the website"})).unwrap();
+    let first = comment(&h, 0);
+    assert_eq!((first.author.as_str(), first.initials.as_str()), ("Ada Lovelace", "AL"));
+}
+
+/// A name typed in Preferences signs comments whoever is signed in; clearing it follows the account again.
+#[test]
+fn a_name_typed_in_preferences_wins_over_the_account() {
+    use craft::automation::control::{ControlRequest, Reply};
+    let api = FakeApi::new();
+    api.add_user("ada@example.com", "correct horse", "Ada Lovelace", false);
+    let mut h = window(&api);
+    sign_in(&mut h, "ada@example.com", "correct horse");
+    assert_eq!(h.state().session.prefs.author, "Ada Lovelace");
+    let request = |h: &mut Harness<'_, SlideApp>, method: &str, params: serde_json::Value| {
+        let (request, _reply) = ControlRequest::new(method, params);
+        let ctx = h.ctx.clone();
+        let Reply::Done(answer) = crate::control::handle(h.state_mut(), &ctx, &request) else { panic!("{method} must reply") };
+        assert_eq!(answer["ok"], true, "{method}: {answer}");
+        h.run_steps(2);
+    };
+    h.state_mut().open_dialog("preferences", json!({}));
+    h.run_steps(3);
+    request(&mut h, "ui.dialog.set", json!({"dialog": "top", "field": "author", "value": "Dr. A. Lovelace"}));
+    request(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
+    h.run_steps(3);
+    assert!(h.state().session.prefs.own_user_name);
+    h.state_mut().run("comment.add", json!({"text": "Mine"})).unwrap();
+    let first = comment(&h, 0);
+    assert_eq!((first.author.as_str(), first.initials.as_str()), ("Dr. A. Lovelace", "DAL"));
+    // The website's account doesn't replace it either.
+    h.state_mut().browser_account = Some(crate::BrowserAccount { name: "Someone Else".into(), email: "x@example.com".into() });
+    h.run_steps(2);
+    assert_eq!(h.state().session.prefs.author, "Dr. A. Lovelace");
+    h.state_mut().browser_account = None;
+    // An empty name follows the account again.
+    h.state_mut().open_dialog("preferences", json!({}));
+    h.run_steps(3);
+    request(&mut h, "ui.dialog.set", json!({"dialog": "top", "field": "author", "value": ""}));
+    request(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
+    h.run_steps(3);
+    assert!(!h.state().session.prefs.own_user_name);
+    assert_eq!(h.state().session.prefs.author, "Ada Lovelace");
+}

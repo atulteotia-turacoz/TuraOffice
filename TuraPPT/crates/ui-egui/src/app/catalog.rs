@@ -90,7 +90,7 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "app.insertAudioDialog", label: "Audio from File…", params: "{}" },
     UiCommand { id: "app.reuseSlidesDialog", label: "Reuse Slides…", params: "{keepFormatting?: bool, path?: string}" },
     UiCommand { id: "app.insertVideoDialog", label: "Video from File…", params: "{}" },
-    UiCommand { id: "app.saveAsDialog", label: "Save As…", params: "{}" },
+    UiCommand { id: "app.saveAsDialog", label: "Save As…", params: "{format?: pptx|potx|ppsx|turappt (default pptx)}" },
     UiCommand { id: "app.exportDialog", label: "Export…", params: "{}" },
     UiCommand { id: "app.browseThemeDialog", label: "Browse for Themes…", params: "{}" },
     UiCommand { id: "app.compareDialog", label: "Compare…", params: "{}" },

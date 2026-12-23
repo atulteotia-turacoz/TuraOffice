@@ -1002,3 +1002,45 @@ fn a_size_typed_into_the_bar_size_box_applies_on_enter() {
         assert_eq!(h.state().session.sel, selection, "the selection stays");
     }
 }
+
+/// A click as a person makes it: the press and the release in frames of their own.
+fn slow_click(h: &mut H, at: egui::Pos2, button: egui::PointerButton) {
+    h.event(egui::Event::PointerMoved(at));
+    crate::test_harness::frame(h);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() });
+        crate::test_harness::frames(h, 2);
+    }
+    steps(h);
+}
+
+/// Whether the text menu's Copy row is on screen (below the ribbon).
+fn menu_shown(h: &H) -> bool {
+    let top = canvas(h).top();
+    h.query_all_by_label_contains("Copy").any(|n| n.rect().min.y > top)
+}
+
+/// The text menu, opened by a right click with the press and release a few frames apart, goes away when a row runs
+/// (a plain command, a dialog) and when the page or the ribbon is clicked, with the formatting bar beside it or not.
+#[test]
+fn the_text_menu_closes_on_a_row_or_a_click_elsewhere_at_a_persons_pace() {
+    for toolbar in [true, false] {
+        for case in ["Copy", "Paragraph", "New Comment", "page", "ribbon"] {
+            let mut h = bar_over("brown fox");
+            h.state_mut().ui.mini_toolbar = toolbar;
+            steps(&mut h);
+            let caret = h.state_mut().session.layout().caret(&turaword_doc::Pos::body(0, 12)).unwrap();
+            let at = crate::canvas::page_to_screen(h.state_mut(), caret.page, caret.x, caret.top + caret.height / 2.0).unwrap();
+            slow_click(&mut h, at, egui::PointerButton::Secondary);
+            assert!(h.state().canvas.context_menu_open && menu_shown(&h), "{case}: the right click opened the menu");
+            let top = canvas(&h).top();
+            let target = match case {
+                "page" => canvas(&h).right_bottom() - Vec2::splat(40.0),
+                "ribbon" => ribbon_member(&h, "Bold"),
+                row => h.query_all_by_label_contains(row).map(|n| n.rect()).find(|r| r.min.y > top).expect("the menu has the row").center(),
+            };
+            slow_click(&mut h, target, egui::PointerButton::Primary);
+            assert!(!h.state().canvas.context_menu_open && !menu_shown(&h), "toolbar {toolbar}, {case}: the menu closed");
+        }
+    }
+}

@@ -191,8 +191,14 @@ impl WordApp {
         }
     }
 
-    /// The browser version's account: who signed in on the website, shown in the title bar.
+    /// The browser version's account: who signed in on the website, shown in the title bar. New
+    /// comments and tracked changes carry its name and initials, by the desktop sign-in's rule (a
+    /// name typed in File › Options wins; a protected document keeps its user name). A host page
+    /// that names the user later still wins (`turaword-web`'s `Bridge::set_author`).
     pub fn with_browser_account(mut self, account: Option<crate::BrowserAccount>) -> Self {
+        if let Some(user) = &account {
+            turaword_engine::account::follow_name(&mut self.session, &user.name, &user.initials());
+        }
         self.browser_account = account;
         self
     }

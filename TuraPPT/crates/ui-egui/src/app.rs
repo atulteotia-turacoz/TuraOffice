@@ -513,6 +513,7 @@ impl SlideApp {
         let started = craft::platform::clock::monotonic_ms();
         self.media.sync_video_textures(&ctx);
         crate::account_ui::tick(self, &ctx);
+        crate::account_ui::sync_author(self);
         crate::gate::tick(self);
         if self.gate_closed() {
             // Signed out, refused or offline too long: the sign-in page instead of the editor.

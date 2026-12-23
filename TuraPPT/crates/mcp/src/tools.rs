@@ -114,7 +114,7 @@ pub fn tool_definitions() -> Vec<Value> {
         tool(
             "save_presentation",
             "Save presentation",
-            "Save the active presentation (.turappt or .pptx by extension).",
+            "Save the active presentation; the path's extension picks the type (.pptx, .potx, .ppsx or .turappt; .pdf writes a copy).",
             obj(json!({"path": string("File path (optional when it was opened from a file)")}), &[]),
             false,
         ),

@@ -28,8 +28,42 @@ pub(super) fn comments(app: &mut WordApp, ui: &mut Ui) {
     Stack::new().fill_width().show(ui, |ui, _| {
         for c in list.as_array().cloned().unwrap_or_default() {
             let id = c.get("id").and_then(Value::as_u64).and_then(|id| u32::try_from(id).ok()).unwrap_or(0);
+            // A reply is shown in its comment's card, under the comment, as the balloons show it.
+            if in_thread_card(app, id) {
+                continue;
+            }
             let author = c.get("author").and_then(Value::as_str).unwrap_or("").to_owned();
-            GroupBox::new(author, None).show(ui, |ui, _| card(app, ui, &ctx, document, id, &c));
+            GroupBox::new(author, None).show(ui, |ui, _| {
+                card(app, ui, &ctx, document, id, &c);
+                for reply in replies(app, id) {
+                    reply_entry(app, ui, document, reply);
+                }
+            });
+        }
+    });
+}
+
+/// Whether comment `id` is a reply shown in its comment's card: a reply to a comment that is no
+/// reply itself. A reply to a reply (only a file brings one) keeps a card of its own.
+fn in_thread_card(app: &WordApp, id: u32) -> bool {
+    let comments = &app.session.doc.comments;
+    let root = thread_root(app, id);
+    root != id && comments.get(&root).is_some_and(|c| c.parent.is_none_or(|p| !comments.contains_key(&p)))
+}
+
+/// One reply in its comment's card: who wrote it and when, its text (editable in place) and its
+/// Delete.
+fn reply_entry(app: &mut WordApp, ui: &mut Ui, document: u64, id: u32) {
+    let Some(c) = app.session.doc.comments.get(&id) else { return };
+    let (author, when) = (c.author.clone(), crate::local_time::comment_time(c));
+    Row::new().wrap(true).show(ui, |ui, _| {
+        Text::new(author.clone()).show(ui);
+        Text::new(when.clone()).show(ui);
+    });
+    comment_field(app, ui, document, id);
+    Row::new().wrap(true).show(ui, |ui, _| {
+        if Button::new(tl!("Delete").to_owned()).show(ui).clicked() {
+            let _ = app.run("review.deleteComment", json!({"id": id}));
         }
     });
 }
@@ -219,6 +253,11 @@ fn reply_field(app: &mut WordApp, ui: &mut Ui, document: u64, id: u32) -> bool {
                 d.selected = Selection::single(thread);
                 d.reply = value.clone();
             }
+            // Typing kept the draft (`Update`). When the field is left by a click on the page, leaving the balloon posts
+            // that draft first (`deselect_balloon`), and a save or close posts it too (`flush_comment_drafts`); the field
+            // still reports its own value as it loses focus. Posting that value again would add the same reply twice, so
+            // with no draft left the field just closes.
+            EditEvent::Commit { .. } if drafts(app).reply.trim().is_empty() => done = true,
             EditEvent::Commit { after, .. } | EditEvent::Set { after, .. } => {
                 let d = drafts(app);
                 d.selected = Selection::single(thread);

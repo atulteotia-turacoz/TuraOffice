@@ -33,8 +33,8 @@ pub fn specs() -> Vec<CommandSpec> {
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: turappt|pptx}", has_doc, save),
-        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?} → {path, bytes, copy} (the path's extension picks the type: .pptx, .potx, .ppsx or .turappt become the presentation's file; .pdf, .txt, .md, .rtf or .gif write a copy and leave the presentation's file and unsaved changes alone; .ppt can't be written. Without a path or a file of its own it returns needsPath and the window asks, suggesting PowerPoint .pptx)", has_doc, save),
+        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?} → as file.save (without path the window asks, suggesting PowerPoint .pptx)", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: turappt|pptx} → {data: base64}", has_doc, save_bytes_cmd),
         cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|turappt|outline|txt|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts|outline (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, grayscale? (pdf), blackAndWhite?: bool (pdf; Pure Black and White: black text and lines, white fills and backgrounds, grey pictures), comments?: bool (pdf; a page of each slide's comments after it), scaleToFit?: bool (pdf; full-page slides on the paper, as large as fits), highQuality?: bool (pdf; effects at 300 dpi unless dpi is given), vector?: bool (pdf; true: shapes and text as vector graphics; false: each slide a picture at dpi), transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
@@ -539,6 +539,13 @@ pub fn pdf_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
     turappt_pdf::export(doc, &pdf_options(p, doc.slides.len())?).map_err(|e| EngineError::Other(e.to_string()))
 }
 
+/// A format that is a presentation's own file (`file.save` records it), not an exported copy:
+/// PowerPoint (`pptx`, `potx`, `ppsx`) and `turappt`. PowerPoint 97-2003 (`.ppt`) opens but isn't
+/// written.
+pub fn is_presentation_format(format: &str) -> bool {
+    matches!(format, "pptx" | "potx" | "ppsx" | "turappt")
+}
+
 /// The output extensions [`format_for_path`] maps to a writer of that format.
 pub const WRITABLE_EXTENSIONS: &[&str] = &["turappt", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
 
@@ -650,8 +657,13 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     let format = outline_format(&path, format);
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     write_file(&path, &bytes)?;
-    mark_saved(s, Some(path.clone()))?;
-    Ok(json!({"path": path, "bytes": bytes.len()}))
+    // A type that isn't a presentation (a PDF, an outline) is a copy: the presentation keeps its
+    // own file and its unsaved changes, as File › Save As does in the window.
+    let copy = !is_presentation_format(format);
+    if !copy {
+        mark_saved(s, Some(path.clone()))?;
+    }
+    Ok(json!({"path": path, "bytes": bytes.len(), "copy": copy}))
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {

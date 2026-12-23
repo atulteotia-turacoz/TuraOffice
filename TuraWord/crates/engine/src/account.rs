@@ -592,11 +592,22 @@ pub fn sync_author(session: &mut Session) {
     }
     session.account_seen = generation;
     let Some(user) = user else { return };
+    follow_name(session, &user.display_name, &user.initials);
+}
+
+/// Makes the session's user name and initials `name` and `initials`, which the account gives,
+/// unless the person typed their own name in File › Options or the document is protected (its
+/// exceptions are checked against the name). A blank name changes nothing. The desktop's sign-in
+/// comes through [`sync_author`]; the browser version passes the website's account here.
+pub fn follow_name(session: &mut Session, name: &str, initials: &str) {
     if session.prefs.own_user_name || crate::cmd::protect::enforced(&session.doc) {
         return;
     }
-    if let Ok(name) = crate::cmd::file::normalize_author(&user.display_name) {
-        session.author = name;
-        session.initials = user.initials.chars().take(crate::cmd::options::MAX_INITIALS_CHARS).collect();
+    if let Ok(name) = crate::cmd::file::normalize_author(name) {
+        let initials: String = initials.chars().filter(|c| !c.is_control()).take(crate::cmd::options::MAX_INITIALS_CHARS).collect();
+        if session.author != name || session.initials != initials {
+            session.author = name;
+            session.initials = initials;
+        }
     }
 }

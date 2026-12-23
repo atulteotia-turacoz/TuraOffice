@@ -4,7 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::host::{PickId, PickRequest, Picked, WriteIntent};
-use turappt_engine::cmd::file::{WRITABLE_EXTENSIONS, format_for_path, mark_saved_snapshot, save_bytes, writable_format_for_path};
+use turappt_engine::cmd::file::{
+    WRITABLE_EXTENSIONS, format_for_path, is_presentation_format, mark_saved_snapshot, save_bytes, writable_format_for_path,
+};
 use turappt_model::Presentation;
 
 use super::{FilePlace, FilePurpose, FileTarget, LocatedPlace, RECENT_MAX, SlideApp, Target, UiRequest, Value, ViewMode, json, media};
@@ -248,6 +250,8 @@ impl SlideApp {
             "jpeg" | "jpg" => ("jpg", "jpeg", false),
             "jpegAll" => ("jpg", "jpeg", true),
             "pptx" => ("pptx", "pptx", false),
+            "potx" => ("potx", "potx", false),
+            "ppsx" => ("ppsx", "ppsx", false),
             "outline" | "txt" => ("txt", "txt", false),
             "rtf" => ("rtf", "rtf", false),
             "turappt" => ("turappt", "turappt", false),
@@ -458,7 +462,9 @@ impl SlideApp {
         self.pending_files.push(PendingFile { ticket, operation, target });
     }
 
-    /// Ask for a new file of the active document in the requested format.
+    /// Ask for a new file of the active document in the requested format: `pptx` (PowerPoint, the
+    /// default), `potx`, `ppsx` or `turappt`. The picker also offers the other presentation types
+    /// and PDF ([`DOCUMENT_SAVE_TYPES`]).
     pub fn save_as_dialog(&mut self, format: &str) {
         let _ = self.save_as_outcome(format, None);
     }
@@ -470,7 +476,9 @@ impl SlideApp {
         if self.document_save_pending(uid) {
             return self.file_failure("A save of this presentation is still waiting".into());
         }
-        let ext = if format == "pptx" { "pptx" } else { "turappt" };
+        let Some(&(ext, _)) = DOCUMENT_SAVE_TYPES.iter().find(|(ext, _)| *ext == format && is_presentation_format(ext)) else {
+            return self.file_failure(format!("TuraPPT can't save a presentation as “{format}”; save as .pptx, .potx, .ppsx or .turappt"));
+        };
         let name = self.suggested_name(ext);
         let bytes = match save_bytes(&snapshot, ext) {
             Ok(bytes) => bytes,
@@ -557,7 +565,7 @@ impl SlideApp {
                 UiRequest::Message { text } => self.set_status(text),
                 UiRequest::PickFile { purpose } => {
                     if purpose == "saveAs" {
-                        self.save_as_dialog("turappt");
+                        self.save_as_dialog("pptx");
                     }
                 }
                 UiRequest::Media { action, shape, ms } => {
@@ -949,9 +957,11 @@ impl SlideApp {
             deferred: false,
         }));
         let target = FileTarget::Document { doc: uid, place: FilePlace::Unspecified };
+        let document = source.document_snapshot().is_some();
         let request = |name: &str| {
-            let ext = Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or("turappt");
-            PickRequest::save("document").file_name(name).suggested_extension(ext).filter(ext, &[ext]).save_as(save_as)
+            let ext = Path::new(name).extension().and_then(|s| s.to_str()).unwrap_or("pptx");
+            let request = PickRequest::save("document").file_name(name).suggested_extension(ext).save_as(save_as);
+            if document { document_filters(request, ext) } else { request.filter(ext, &[ext]) }
         };
         let mut tickets = Vec::new();
         if browser {
@@ -998,6 +1008,9 @@ impl SlideApp {
         let records = picked.records_file();
         let outcome = match picked {
             Picked::Saved { path, .. } => {
+                // A presentation saved under a type that isn't one (a PDF chosen in Save As) is a
+                // copy: the presentation keeps its own file and its unsaved changes.
+                let records = records && is_presentation_format(format_for_path(&path.to_string_lossy()));
                 let result = self.write_saved_files(&transfer, &path).and_then(|()| {
                     if records && let Some(snapshot) = transfer.source.document_snapshot() {
                         mark_saved_snapshot(&mut self.session, uid, snapshot.clone(), Some(path.to_string_lossy().to_string()))
@@ -1092,10 +1105,11 @@ impl SlideApp {
 /// The file name Save writes or suggests for a document at `path` titled `title`, the format it
 /// is written in, and, when the file at `path` is of a type TuraPPT can't write, that file's
 /// name: Save never writes it in place but asks for `<title>.pptx` (`<title>.turappt` for a
-/// legacy `.slidecraft`) instead. An untitled document is suggested `<title>.turappt`.
+/// legacy `.slidecraft`) instead; a PowerPoint 97-2003 `.ppt`, which TuraPPT reads but can't
+/// write, is saved as `.pptx`. An untitled document is suggested `<title>.pptx`, as PowerPoint does.
 pub(crate) fn save_target(path: Option<&str>, title: &str) -> (String, &'static str, Option<String>) {
     let Some(current) = path.and_then(|p| Path::new(p).file_name()).map(|n| n.to_string_lossy().into_owned()) else {
-        let name = format!("{title}.turappt");
+        let name = format!("{title}.pptx");
         let format = format_for_path(&name);
         return (name, format, None);
     };
@@ -1108,6 +1122,32 @@ pub(crate) fn save_target(path: Option<&str>, title: &str) -> (String, &'static 
             (name, format, Some(current))
         }
     }
+}
+
+/// The types a presentation is saved as from Save As and an untitled Save, PowerPoint first:
+/// (extension, picker label). PDF is written as a copy; the presentation keeps its own file.
+/// PowerPoint 97-2003 (`.ppt`) is not here: TuraPPT opens it but can't write it.
+pub(crate) const DOCUMENT_SAVE_TYPES: [(&str, &str); 5] = [
+    ("pptx", "PowerPoint Presentation"),
+    ("potx", "PowerPoint Template"),
+    ("ppsx", "PowerPoint Show"),
+    ("turappt", "TuraPPT Presentation"),
+    ("pdf", "PDF (a copy)"),
+];
+
+/// The save picker's file types for a presentation: `first` (the suggested name's) leads, then
+/// the rest of [`DOCUMENT_SAVE_TYPES`]. A name of another type keeps its own type first.
+fn document_filters(mut request: PickRequest, first: &str) -> PickRequest {
+    let first = first.to_ascii_lowercase();
+    let known = DOCUMENT_SAVE_TYPES.iter().find(|(ext, _)| *ext == first);
+    match known {
+        Some((ext, label)) => request = request.filter(crate::i18n::t(label), &[ext]),
+        None => request = request.filter(first.as_str(), &[first.as_str()]),
+    }
+    for (ext, label) in DOCUMENT_SAVE_TYPES.iter().filter(|(ext, _)| *ext != first) {
+        request = request.filter(crate::i18n::t(label), &[ext]);
+    }
+    request
 }
 
 fn image_file_name(stem: &str, ext: &str, index: usize, single: bool) -> String {

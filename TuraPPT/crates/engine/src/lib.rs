@@ -367,7 +367,15 @@ pub struct Prefs {
     pub ac_entries: Vec<(String, String)>,
     /// Built-in entries you deleted.
     pub ac_removed: Vec<String>,
+    /// The name new comments and replies are signed with (`comment.author`). It follows the
+    /// signed-in account (the desktop sign-in, or the website's in the browser version) unless the
+    /// person typed their own ([`Prefs::own_user_name`]).
     pub author: String,
+    /// The initials signed on comments; empty: the first letters of [`Prefs::author`]'s words.
+    pub initials: String,
+    /// The person typed [`Prefs::author`] themselves (Preferences, or `comment.author` with
+    /// `typed`): the signed-in account's name no longer replaces it. Cleared by typing an empty name.
+    pub own_user_name: bool,
     pub undo_limit: usize,
     /// Minutes between AutoRecover saves of unsaved presentations.
     pub recovery_minutes: f64,
@@ -400,6 +408,8 @@ impl Default for Prefs {
             ac_entries: Vec::new(),
             ac_removed: Vec::new(),
             author: "Presenter".into(),
+            initials: String::new(),
+            own_user_name: false,
             undo_limit: 500,
             recovery_minutes: 1.0,
             units: turappt_geom::Unit::Inches,
@@ -421,8 +431,11 @@ impl Prefs {
         self.duplicate_offset = within(self.duplicate_offset, -1000.0, 1000.0, d.duplicate_offset);
         self.undo_limit = self.undo_limit.min(MAX_UNDO_LIMIT);
         self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
-        if self.author.chars().count() > 256 {
-            self.author = self.author.chars().take(256).collect();
+        if self.author.chars().count() > MAX_AUTHOR_CHARS {
+            self.author = self.author.chars().take(MAX_AUTHOR_CHARS).collect();
+        }
+        if self.initials.chars().count() > MAX_INITIALS_CHARS {
+            self.initials = self.initials.chars().take(MAX_INITIALS_CHARS).collect();
         }
         // A hand-edited address the account rules refuse falls back to the default server.
         if !self.account_server.trim().is_empty() {
@@ -431,6 +444,11 @@ impl Prefs {
         self
     }
 }
+
+/// The longest [`Prefs::author`], in characters.
+pub const MAX_AUTHOR_CHARS: usize = 256;
+/// The longest [`Prefs::initials`], in characters.
+pub const MAX_INITIALS_CHARS: usize = 16;
 
 /// The most undo steps [`Prefs::undo_limit`] can keep.
 pub const MAX_UNDO_LIMIT: usize = 10_000;

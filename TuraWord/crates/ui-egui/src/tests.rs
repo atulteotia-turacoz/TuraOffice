@@ -2177,6 +2177,32 @@ fn the_browser_version_shows_the_websites_account_and_its_sign_out() {
     assert!(app().run("ui.browserSignOut", json!({})).is_err());
 }
 
+/// In the browser version a comment and its reply carry the name and initials of who signed in on
+/// the website, not the default user name; a name typed in File › Options still wins.
+#[test]
+fn the_browser_versions_comments_carry_the_websites_account_name() {
+    turaword_engine::account::isolate_this_thread();
+    turaword_engine::account::reset();
+    let user = crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() };
+    let mut a = app();
+    a.session.author = "Default Name".into();
+    let mut a = a.with_browser_account(Some(user));
+    a.run("text.insert", json!({"text": "Some text"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(2);
+    let a = h.state_mut();
+    a.run("select.text", json!({"text": "text"})).unwrap();
+    let id = a.run("review.newComment", json!({"text": "A comment"})).unwrap()["id"].as_u64().unwrap();
+    a.run("review.reply", json!({"id": id, "text": "A reply"})).unwrap();
+    let names: Vec<(String, String)> = a.session.doc.comments.values().map(|c| (c.author.clone(), c.initials.clone())).collect();
+    assert_eq!(names, vec![("Ada Lovelace".to_owned(), "AL".to_owned()); 2], "the comment and the reply carry the website's account");
+    // A name typed in Options before is kept.
+    let mut own = app();
+    own.run("file.setAuthor", json!({"name": "Ada L."})).unwrap();
+    let own = own.with_browser_account(Some(crate::BrowserAccount { name: "Ada Lovelace".into(), email: "ada@example.com".into() }));
+    assert_eq!(own.session.author, "Ada L.", "the name typed in Options wins over the website's account");
+}
+
 /// The browser version's File › Account names who signed in on the website, with its Sign out,
 /// instead of saying nobody is signed in and offering the desktop sign-in.
 #[test]

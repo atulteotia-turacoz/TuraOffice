@@ -333,6 +333,71 @@ mod tests {
         assert_eq!(s.author, "Robert");
     }
 
+    /// The text and parent of each comment, with its author and initials, by id.
+    fn comments_of(doc: &crate::doc::Document) -> Vec<(String, Option<u32>, String, String)> {
+        doc.comments.values().map(|c| (doc.plain_text(crate::doc::StoryRef::Part(c.part)), c.parent, c.author.clone(), c.initials.clone())).collect()
+    }
+
+    /// A comment and a reply made after signing in carry the account's name and initials, and
+    /// two people's comments in one file keep their own names through a save and reopen.
+    #[test]
+    fn comments_after_sign_in_carry_the_accounts_name_through_a_save() {
+        let (_g, api, _) = setup();
+        api.register("ada@example.com", "correct horse", "Ada Lovelace", None).unwrap();
+        api.register("bob@example.com", "long enough", "Bob Builder", None).unwrap();
+        let mut s = session();
+        s.author = "Default Name".into();
+        s.run("document.setText", &json!({"text": "one two"})).unwrap();
+        s.run("account.signIn", &json!({"email": "ada@example.com", "password": "correct horse"})).unwrap();
+        s.run("select.text", &json!({"text": "one"})).unwrap();
+        let first = s.run("review.newComment", &json!({"text": "Ada's comment"})).unwrap()["id"].as_u64().unwrap();
+        s.run("review.reply", &json!({"id": first, "text": "Ada's reply"})).unwrap();
+        // Someone else signs in on the same copy and comments on the same file.
+        s.run("account.signOut", &json!({})).unwrap();
+        s.run("account.signIn", &json!({"email": "bob@example.com", "password": "long enough"})).unwrap();
+        s.run("select.text", &json!({"text": "two"})).unwrap();
+        s.run("review.newComment", &json!({"text": "Bob's comment"})).unwrap();
+        s.run("review.reply", &json!({"id": first, "text": "Bob's reply"})).unwrap();
+
+        let saved = turaword_docx::write(&s.doc).unwrap();
+        let reopened = turaword_docx::read(&saved).unwrap();
+        let mut got = comments_of(&reopened);
+        got.sort();
+        let first = reopened
+            .comments
+            .iter()
+            .find(|(_, c)| c.parent.is_none() && reopened.plain_text(crate::doc::StoryRef::Part(c.part)) == "Ada's comment")
+            .map(|(k, _)| *k);
+        let ada = |text: &str, parent| (text.to_owned(), parent, "Ada Lovelace".to_owned(), "AL".to_owned());
+        let bob = |text: &str, parent| (text.to_owned(), parent, "Bob Builder".to_owned(), "BB".to_owned());
+        let mut want = vec![ada("Ada's comment", None), ada("Ada's reply", first), bob("Bob's comment", None), bob("Bob's reply", first)];
+        want.sort();
+        assert_eq!(got, want, "each comment and reply keeps its own author and its thread");
+    }
+
+    /// The browser version's account names comments by the same rule as the desktop sign-in: a
+    /// name typed in Options wins, and a protected document keeps the name it was opened with.
+    #[test]
+    fn the_browser_account_name_follows_the_same_rule() {
+        let mut s = session();
+        s.author = "Default Name".into();
+        account::follow_name(&mut s, " Ada Lovelace ", "AL");
+        assert_eq!((s.author.as_str(), s.user_initials()), ("Ada Lovelace", "AL".to_owned()));
+        account::follow_name(&mut s, "  ", "X");
+        assert_eq!(s.author, "Ada Lovelace", "a blank name changes nothing");
+
+        let mut protected = session();
+        protected.author = "Default Name".into();
+        protected.doc.settings.protection = Some("comments".into());
+        account::follow_name(&mut protected, "Ada Lovelace", "AL");
+        assert_eq!(protected.author, "Default Name", "a protected document keeps its user name");
+
+        let mut own = session();
+        own.run("file.setAuthor", &json!({"name": "Robert"})).unwrap();
+        account::follow_name(&mut own, "Bob Builder", "BB");
+        assert_eq!(own.author, "Robert", "the name typed in Options wins");
+    }
+
     #[test]
     fn failures_are_reported_and_leave_the_app_signed_out() {
         let (_g, api, _) = setup();

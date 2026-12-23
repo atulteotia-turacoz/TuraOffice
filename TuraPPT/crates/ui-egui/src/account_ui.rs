@@ -33,6 +33,8 @@ pub(crate) struct AccountUi {
     pub(crate) own: OwnFields,
     /// File › Account › Invites and users.
     pub(crate) admin: AdminFields,
+    /// The account name `comment.author` refused, not sent again until the account changes.
+    author_refused: Option<(String, String)>,
 }
 
 /// The sign-in and create-account form.
@@ -147,6 +149,45 @@ pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
     app.account.signed_in = now;
     if let Some(m) = message {
         app.set_status(m);
+    }
+}
+
+/// The name and initials of who is signed in: the website's account in the browser version, else
+/// the desktop sign-in while accounts are allowed.
+fn signed_in_author(app: &SlideApp) -> Option<(String, String)> {
+    let (name, initials) = if let Some(u) = &app.browser_account {
+        let name = if u.name.trim().is_empty() { u.email.trim() } else { u.name.trim() };
+        (name.to_string(), u.initials())
+    } else {
+        if !app.accounts_allowed() {
+            return None;
+        }
+        let server = account::server(&app.session).ok()?;
+        let user = account::user(&server)?;
+        (user.display_name.trim().to_string(), user.initials.trim().to_string())
+    };
+    // As `comment.author` keeps them, so an unchanged account compares equal.
+    let name: String = name.chars().take(turappt_engine::MAX_AUTHOR_CHARS).collect();
+    let initials: String = initials.chars().take(turappt_engine::MAX_INITIALS_CHARS).collect();
+    (!name.is_empty()).then_some((name, initials))
+}
+
+/// Once per frame: new comments and replies are signed with the signed-in account's name and
+/// initials (`comment.author`), so each person commenting on a file shows under their own name.
+/// A name typed in Preferences ([`turappt_engine::Prefs::own_user_name`]) and a name the
+/// organization policy locks stay.
+pub(crate) fn sync_author(app: &mut SlideApp) {
+    if app.session.prefs.own_user_name || app.policy.locks("author") || !app.policy.allows("comment.author") || app.gate_closed() {
+        return;
+    }
+    let Some(who) = signed_in_author(app) else { return };
+    let prefs = &app.session.prefs;
+    if (prefs.author.as_str(), prefs.initials.as_str()) == (who.0.as_str(), who.1.as_str()) || app.account.author_refused.as_ref() == Some(&who) {
+        return;
+    }
+    if let Err(error) = app.run("comment.author", serde_json::json!({"name": who.0, "initials": who.1})) {
+        log::warn!("comment author: {error}");
+        app.account.author_refused = Some(who);
     }
 }
 

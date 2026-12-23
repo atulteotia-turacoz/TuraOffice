@@ -381,7 +381,7 @@ impl SlideApp {
                 }
             }
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
-            "app.saveAsDialog" => self.save_as_dialog("turappt"),
+            "app.saveAsDialog" => self.save_as_dialog(p.get("format").and_then(Value::as_str).unwrap_or("pptx")),
             "app.exportDialog" => self.open_dialog("export", p.clone()),
             "app.pasteSpecial" => self.open_dialog("pasteSpecial", p.clone()),
             "app.browseThemeDialog" => {

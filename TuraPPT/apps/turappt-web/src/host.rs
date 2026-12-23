@@ -20,9 +20,9 @@
 //!   - Save: `false`. It writes the opened file under its own name and format (a .pptx stays a
 //!     .pptx), as the desktop app does. A name the parent never sent (an untitled presentation, an
 //!     outline, a file sent without a name, a repaired copy of a damaged file, a file the user
-//!     picked or dropped) is a new file: `true`, as for Save As, named `<title>.turappt` as
+//!     picked or dropped) is a new file: `true`, as for Save As, named `<title>.pptx` as
 //!     Save suggests on the desktop.
-//!   - Save As (File › Save As as .pptx or .turappt, Ctrl+Shift+S): `true`. The presentation is
+//!   - Save As (File › Save As as .pptx, .potx, .ppsx or .turappt, Ctrl+Shift+S): `true`. The presentation is
 //!     now that file; the next Save sends its name with `false`.
 //!   - Export (PDF, pictures, outline, GIF, handouts, a Save As type that isn't a presentation)
 //!     and Print: `false`. They are copies; the presentation's file stays the same.
@@ -47,9 +47,6 @@ const APP: &str = "turappt";
 /// 2 GiB is refused too, before its bytes are copied.
 const MAX_OPEN_BYTES: f64 = 2_147_483_648.0;
 
-/// The longest user name taken from `?author=` (the preferences' own limit).
-const MAX_AUTHOR_CHARS: usize = 256;
-
 /// The embedding page's connection and files waiting for the app to open them.
 #[derive(Clone)]
 pub struct Bridge {
@@ -66,11 +63,14 @@ impl Bridge {
         Host::connect(APP, canvas).map(|host| Self { host: Rc::new(host), opened: Rc::default() })
     }
 
-    /// `?author=`: the host's name for the user signs new comments.
+    /// `?author=`: the host's name for the user signs new comments (`comment.author`, as the
+    /// signed-in account's name: a name the person typed in Preferences stays).
     pub fn set_author(app: &mut SlideApp, author: &str) {
-        let author: String = author.trim().chars().take(MAX_AUTHOR_CHARS).collect();
-        if !author.is_empty() {
-            app.session.prefs.author = author;
+        let author = author.trim();
+        if !author.is_empty()
+            && let Err(error) = app.run("comment.author", serde_json::json!({ "name": author }))
+        {
+            log::warn!("comment author: {error}");
         }
     }
 

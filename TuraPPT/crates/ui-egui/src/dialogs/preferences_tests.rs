@@ -63,6 +63,8 @@ fn options_cancel_undoes_every_editing_setting() {
         edited[key] = json!(!before[key].as_bool().expect("a boolean preference"));
     }
     edited["author"] = json!(format!("{} Z", h.state().session.prefs.author));
+    // A typed name is the person's own: the signed-in account's name no longer replaces it.
+    edited["ownUserName"] = json!(true);
     edited["units"] = json!(match h.state().session.prefs.units {
         turappt_geom::Unit::Centimeters => turappt_geom::Unit::Inches,
         _ => turappt_geom::Unit::Centimeters,

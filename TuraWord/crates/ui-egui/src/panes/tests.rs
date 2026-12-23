@@ -390,6 +390,29 @@ mod comment_wrapping {
         assert!(lines.iter().all(|line| in_sight(field, *line)), "every line of it is in sight: {field:?} {lines:?}");
     }
 
+    /// Reply in the pane posts one reply in the comment's thread: no new comment, no copy of it.
+    #[test]
+    fn replying_in_the_pane_posts_one_reply_to_the_comment() {
+        let mut h = pane(&["Parent comment.".to_owned()]);
+        let root = *h.state().session.doc.comments.keys().next().expect("the comment");
+        let reply = h.get_by_role_and_label(Role::Button, "Reply").rect().center();
+        click_at(&mut h, reply);
+        type_text(&mut h, "A reply");
+        let page = h.state().canvas.page_rects().next().map(|(_, r)| r.center()).expect("a page is shown");
+        click_at(&mut h, page);
+        crate::test_harness::frames(&mut h, 4);
+        let doc = &h.state().session.doc;
+        let all: Vec<(u32, Option<u32>, String)> =
+            doc.comments.iter().map(|(id, c)| (*id, c.parent, doc.plain_text(turaword_doc::StoryRef::Part(c.part)))).collect();
+        assert_eq!(all.len(), 2, "the comment and one reply: {all:?}");
+        assert!(all.iter().any(|(_, parent, text)| *parent == Some(root) && text == "A reply"), "the reply is in the thread: {all:?}");
+        // The pane shows the reply in the comment's card, not as a card (a comment) of its own.
+        assert_eq!(h.query_all_by_role_and_label(Role::Button, "Go to").count(), 1, "one card: the comment's");
+        assert_eq!(h.query_all_by_role_and_label(Role::Button, "Reply").count(), 1, "one Reply, for the thread");
+        let texts: Vec<egui::Rect> = ["Parent comment.", "A reply"].iter().map(|text| field_lines(&h, "Comment", text).0).collect();
+        assert!(texts[1].min.y > texts[0].max.y, "the reply sits under its comment: {texts:?}");
+    }
+
     /// Enter starts a new line in a comment's field and writes nothing; leaving the field writes the edit, both lines,
     /// as one undo step.
     #[test]

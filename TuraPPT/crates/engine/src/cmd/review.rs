@@ -22,6 +22,15 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!("comment.resolve", "Resolve Thread", ["Comments"], None, "{index, resolved?: bool}", has_slide, resolve),
         cmd!(query "comment.list", "Comments", [], None, "{slide?} → comments", has_slide, list),
         cmd!(
+            query "comment.author",
+            "Comment Author",
+            [],
+            None,
+            "{name?, initials?, typed?: bool} → {author, initials, ownName, applied} (who signs new comments and replies; without name it reports. With typed: true the name is one the person chose (Preferences): it wins over the signed-in account's name, and an empty name goes back to following the account. Without typed it is the signed-in account's name (the window sends it on sign-in): applied only while the person has not typed their own. initials? defaults to the name's first letters; not an undo step)",
+            always,
+            set_author
+        ),
+        cmd!(
             noundo "comment.next",
             "Next Comment",
             ["Review", "Comments"],
@@ -132,14 +141,50 @@ fn now() -> String {
     iso_utc(now_secs())
 }
 
+/// The initials comments are signed with: the preference, else the first letters of the name's words.
+fn signed_initials(prefs: &crate::Prefs) -> String {
+    if prefs.initials.trim().is_empty() { prefs.author.split_whitespace().filter_map(|w| w.chars().next()).collect() } else { prefs.initials.clone() }
+}
+
+/// `comment.author`: the signed-in account's name, or a name the person typed, signs comments.
+fn set_author(s: &mut Session, p: &Value) -> Result<Value> {
+    let typed = bool_or(p, "typed", false);
+    let mut applied = false;
+    if let Some(name) = p.get("name").filter(|v| !v.is_null()) {
+        let name: String =
+            name.as_str().ok_or_else(|| bad("comment.author", "`name` must be text"))?.trim().chars().take(crate::MAX_AUTHOR_CHARS).collect();
+        let initials: String = match p.get("initials").filter(|v| !v.is_null()) {
+            None => String::new(),
+            Some(v) => {
+                v.as_str().ok_or_else(|| bad("comment.author", "`initials` must be text"))?.trim().chars().take(crate::MAX_INITIALS_CHARS).collect()
+            }
+        };
+        if typed {
+            s.prefs.own_user_name = !name.is_empty();
+            if !name.is_empty() {
+                s.prefs.author = name;
+                s.prefs.initials = initials;
+            }
+            applied = true;
+        } else if !s.prefs.own_user_name && !name.is_empty() {
+            s.prefs.author = name;
+            s.prefs.initials = initials;
+            applied = true;
+        }
+    } else if p.get("initials").is_some_and(|v| !v.is_null()) || typed {
+        return Err(bad("comment.author", "`initials` and `typed` need `name`"));
+    }
+    Ok(json!({"author": s.prefs.author, "initials": signed_initials(&s.prefs), "ownName": s.prefs.own_user_name, "applied": applied}))
+}
+
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let text = str_param(p, "text").ok_or_else(|| bad("comment.add", "missing `text`"))?.to_string();
     let author = s.prefs.author.clone();
+    let initials = signed_initials(&s.prefs);
     let shape = id_param(p, "id", "comment.add")?.or_else(|| s.active().and_then(|d| d.selection.shapes.first().copied()));
     let (x, y) = (f64_or(p, "x", 10.0), f64_or(p, "y", 10.0));
     s.edit(|doc, sel| {
         let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.add", "no slide"))?);
-        let initials: String = author.split_whitespace().filter_map(|w| w.chars().next()).collect();
         sl.comments.push(Comment { author: author.clone(), initials, text, date: now(), x, y, resolved: false, replies: vec![], shape });
         Ok(json!({"index": sl.comments.len() - 1}))
     })
@@ -149,10 +194,11 @@ fn reply(s: &mut Session, p: &Value) -> Result<Value> {
     let i = usize_param(p, "index").ok_or_else(|| bad("comment.reply", "missing `index`"))?;
     let text = str_param(p, "text").unwrap_or("").to_string();
     let author = s.prefs.author.clone();
+    let initials = signed_initials(&s.prefs);
     s.edit(|doc, sel| {
         let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.reply", "no slide"))?);
         let c = sl.comments.get_mut(i).ok_or_else(|| bad("comment.reply", "no such comment"))?;
-        c.replies.push(Comment { author, text, date: now(), ..Default::default() });
+        c.replies.push(Comment { author, initials, text, date: now(), ..Default::default() });
         Ok(())
     })?;
     ok()
@@ -1707,5 +1753,57 @@ mod accessibility_contrast_tests {
             .map(|issue| issue["shape"].as_u64().unwrap())
             .collect();
         assert_eq!(ids, [60, 61, 62, 63, 63, 64, 64, 70]);
+    }
+}
+
+#[cfg(test)]
+mod comment_author_tests {
+    use serde_json::json;
+
+    use crate::Session;
+
+    fn last_comment(s: &Session) -> turappt_model::Comment {
+        s.active().unwrap().doc.slides[0].comments.last().cloned().unwrap()
+    }
+
+    /// Two people comment on the same file: each comment and reply carries its own writer's name and initials.
+    #[test]
+    fn comments_and_replies_are_signed_by_the_signed_in_account() {
+        let mut s = Session::with_new();
+        s.execute("comment.author", &json!({"name": "Ada Lovelace", "initials": "AL"})).unwrap();
+        s.execute("comment.add", &json!({"text": "Check this"})).unwrap();
+        let first = last_comment(&s);
+        assert_eq!((first.author.as_str(), first.initials.as_str()), ("Ada Lovelace", "AL"));
+
+        s.execute("comment.author", &json!({"name": "Grace Hopper", "initials": "GH"})).unwrap();
+        s.execute("comment.reply", &json!({"index": 0, "text": "Done"})).unwrap();
+        let reply = last_comment(&s).replies.last().cloned().unwrap();
+        assert_eq!((reply.author.as_str(), reply.initials.as_str()), ("Grace Hopper", "GH"));
+        // Without initials, a name's first letters.
+        s.execute("comment.author", &json!({"name": "Alan Mathison Turing"})).unwrap();
+        s.execute("comment.add", &json!({"text": "Another"})).unwrap();
+        assert_eq!(last_comment(&s).initials, "AMT");
+        assert_ne!(last_comment(&s).author, crate::Prefs::default().author);
+    }
+
+    #[test]
+    fn a_typed_name_wins_over_the_account_until_it_is_cleared() {
+        let mut s = Session::with_new();
+        let r = s.execute("comment.author", &json!({"name": "My Own Name", "typed": true})).unwrap();
+        assert_eq!(r["ownName"], true);
+        let r = s.execute("comment.author", &json!({"name": "Ada Lovelace", "initials": "AL"})).unwrap();
+        assert_eq!(r["applied"], false);
+        assert_eq!(r["author"], "My Own Name");
+        s.execute("comment.add", &json!({"text": "Mine"})).unwrap();
+        assert_eq!(last_comment(&s).author, "My Own Name");
+        assert_eq!(last_comment(&s).initials, "MON");
+        // An empty typed name follows the account again.
+        s.execute("comment.author", &json!({"name": "", "typed": true})).unwrap();
+        let r = s.execute("comment.author", &json!({"name": "Ada Lovelace", "initials": "AL"})).unwrap();
+        assert_eq!((r["applied"].as_bool(), r["author"].as_str(), r["ownName"].as_bool()), (Some(true), Some("Ada Lovelace"), Some(false)));
+        // Reporting changes nothing; bad parameters are refused.
+        assert_eq!(s.execute("comment.author", &json!({})).unwrap()["initials"], "AL");
+        assert!(s.execute("comment.author", &json!({"name": 3})).is_err());
+        assert!(s.execute("comment.author", &json!({"typed": true})).is_err());
     }
 }
