@@ -86,6 +86,7 @@ mod selection_pane;
 mod sign_in_gate;
 pub use scroll::ScrollSpeed;
 pub mod desktop_theme; // owed by ribbon batch 2 (S-L348)
+mod endnote;
 pub mod system_clipboard;
 pub mod table_mouse;
 pub mod table_pen;

@@ -16,6 +16,7 @@ pub mod design;
 pub mod dictate;
 pub mod draw;
 pub mod edit;
+pub mod endnote;
 pub mod equation;
 pub mod fields;
 pub mod file;
@@ -117,6 +118,7 @@ pub fn registry() -> Registry {
     v.extend(fields::specs());
     v.extend(mailings::specs());
     v.extend(citations::specs());
+    v.extend(endnote::specs());
     v.extend(index::specs());
     v.extend(objects::specs());
     v.extend(shape_fill::specs());

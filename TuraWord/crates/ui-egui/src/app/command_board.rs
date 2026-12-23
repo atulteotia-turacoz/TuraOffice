@@ -28,6 +28,7 @@ fn gate(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
             (reason.is_none(), reason)
         }
         None if id.starts_with("ui.zotero.") => (app.zotero.busy.is_none() && !cfg!(target_arch = "wasm32"), None),
+        None if id == "ui.endnote.exportTraveling" => (!turaword_engine::cmd::endnote::citation_fields(&app.session.doc).is_empty(), None),
         None if id == "ui.linkTextBox" => (command_enabled(app, "shape.link"), None),
         None if id == "ui.crop" => (crate::crop::can_toggle(app), None),
         None => (id.starts_with("ui."), None),
@@ -44,7 +45,10 @@ pub(crate) fn command_enabled(app: &WordApp, id: &str) -> bool {
 const GATED_UI_COMMANDS: &[(&str, &str)] = &[
     ("ui.crop", "Crop"),
     ("ui.linkTextBox", "Link Text Box"),
-    ("ui.citations.provider", "Zotero"),
+    ("ui.citations.provider", "Citation Provider"),
+    ("ui.endnote.library", "Reference Library"),
+    ("ui.endnote.importLibrary", "Import References"),
+    ("ui.endnote.exportTraveling", "Export to EndNote"),
     ("ui.zotero.addEditCitation", "Add/Edit Citation"),
     ("ui.zotero.addNote", "Add Note"),
     ("ui.zotero.addEditBibliography", "Add/Edit Bibliography"),

@@ -27,6 +27,7 @@ turaword-engine = { workspace = true }
 # The account client's rules and messages for the Sign-in dialog.
 turaword-account = { workspace = true }
 turaword-zotero = { workspace = true }
+turaword-reflib = { workspace = true }
 # Dictate: the built-in speech recogniser and its model store (a stub in the browser).
 turaword-speech = { workspace = true }
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }

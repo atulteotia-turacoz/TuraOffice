@@ -8949,6 +8949,7 @@ dependencies = [
 name = "turaword-engine"
 version = "0.20.1"
 dependencies = [
+ "base64 0.23.1",
  "cfb",
  "chrono",
  "craft-codepage",
@@ -8980,6 +8981,7 @@ dependencies = [
  "turaword-geom",
  "turaword-layout",
  "turaword-pdf",
+ "turaword-reflib",
  "turaword-render",
  "turaword-speech",
  "zeroize",
@@ -9096,6 +9098,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "turaword-reflib"
+version = "0.20.1"
+dependencies = [
+ "base64 0.23.1",
+ "craft-xml",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "turaword-render"
 version = "0.20.1"
 dependencies = [
@@ -9152,6 +9164,7 @@ dependencies = [
  "turaword-fonts",
  "turaword-geom",
  "turaword-layout",
+ "turaword-reflib",
  "turaword-render",
  "turaword-speech",
  "turaword-zotero",

@@ -22,6 +22,7 @@ use craft_wordmodel::wordart::TextWarp;
 mod blocks;
 mod drawing;
 mod fields;
+pub(crate) use fields::split_field_data;
 mod locked_canvas;
 mod runs;
 mod vml;
@@ -43,6 +44,9 @@ const MAX_VML_GROUP_DEPTH: usize = 8;
 const MAX_INSTR: usize = 2 * 1024 * 1024;
 /// Longest legacy form field definition (`w:ffData`) we keep.
 const MAX_FORM: usize = 64 * 1024;
+/// Most bytes of a field code's custom data (`w:fldData`, nested data fields) kept: a citation
+/// manager's base64 record with every reference of a long citation.
+const MAX_FIELD_DATA: usize = 4 * 1024 * 1024;
 
 /// Inherited run context (from `w:hyperlink`, `w:ins`, `w:del` wrappers).
 #[derive(Clone, Default)]
@@ -84,6 +88,9 @@ struct FieldState {
     sizes: Vec<(usize, Option<f32>)>,
     /// A legacy form field's `w:ffData`, as raw XML.
     form: String,
+    /// What a range field keeps of its code besides the text (see `InlineObject::FieldStart`'s
+    /// `data`): the begin's `w:fldData`, then the runs of fields nested in the code that carry it.
+    data: String,
 }
 
 /// The last paragraph of a block list: its last block, or inside a final table the last

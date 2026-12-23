@@ -115,6 +115,13 @@ pub enum InlineObject {
         /// `w:dirty` on the begin marker, as [`InlineObject::Field::dirty`].
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dirty: bool,
+        /// What the field code holds besides its text, raw OOXML kept so a save writes it back:
+        /// the begin marker's `w:fldData` (custom data another program keeps there, such as a
+        /// citation manager's base64 record) and, after it, the runs of fields nested in the
+        /// code that carry such data (`ADDIN EN.CITE.DATA`). Empty for most fields; a field
+        /// whose code TuraWord rewrites drops it.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        data: String,
     },
     /// The end of the innermost open [`InlineObject::FieldStart`].
     FieldEnd,

@@ -245,6 +245,8 @@ impl WordApp {
             // App-wide: preferences, recent lists, and the settings the session owns while
             // running.
             ribbon_collapsed: _,
+            citation_provider: _,
+            citation_library: _,
             quick_access_toolbar: _,
             recent: _,
             recent_symbols: _,

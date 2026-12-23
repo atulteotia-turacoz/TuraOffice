@@ -453,3 +453,139 @@ fn the_source_manager_imports_a_word_sources_file() {
     assert!(status.contains("Imported 2 sources"), "{status:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Made-up references for the EndNote dialogs.
+const ENDNOTE_RIS: &str = "TY  - JOUR\nAU  - Rivera, Alex\nAU  - Mei, Chris\nTI  - Sleep and memory\nT2  - J Sleep Res\nPY  - 2019\nID  - 7\nER  - \nTY  - BOOK\nAU  - Okafor, Ngozi\nTI  - Statins\nPY  - 2020\nID  - 8\nER  - \n";
+
+/// Citations › EndNote › Insert Citation: the search narrows the list, a row picked and Insert puts in a
+/// formatted citation and the bibliography, as `endnote.insertCitation` does.
+#[test]
+fn endnote_insert_citation_dialog_searches_and_inserts() {
+    use egui_kittest::kittest::Queryable;
+    let mut a = app("Sleep matters");
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.session.run("endnote.import", &json!({"text": ENDNOTE_RIS})).unwrap();
+    assert_eq!(a.run("endnote.insertCitation", json!({})).unwrap(), json!({"pending": "endnoteInsertCitation"}));
+    let mut f = form::<InsertCitationForm>(&a);
+    f.query = "statins".into();
+    f.prepare(&a);
+    assert_eq!(f.rows.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [8], "the search narrows the list");
+    f.query.clear();
+    f.prepare(&a);
+    assert_eq!(f.rows.len(), 2);
+    assert!(f.commands().is_empty(), "nothing picked, nothing inserted");
+    let mut h = crate::test_harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    crate::test_harness::frames(&mut h, 4);
+    h.get_by_label_contains("Sleep and memory").click();
+    crate::test_harness::frames(&mut h, 3);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
+    crate::test_harness::frames(&mut h, 4);
+    let a = h.state();
+    assert!(!is_open::<InsertCitationForm>(a), "Insert closes the dialog");
+    let text = a.session.doc.plain_text(StoryRef::Body);
+    assert!(text.starts_with("Sleep matters(1)"), "{text:?}");
+    assert!(text.contains("Rivera A, Mei C. Sleep and memory."), "{text:?}");
+}
+
+/// Edit & Manage Citations: OK sends only the changed citation, with its pages and author left out,
+/// and a citation whose references are all removed goes.
+#[test]
+fn endnote_edit_citations_dialog_changes_what_was_edited() {
+    let mut a = app("A");
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.session.run("endnote.import", &json!({"text": ENDNOTE_RIS})).unwrap();
+    a.session.run("endnote.style", &json!({"style": "APA 7th"})).unwrap();
+    a.session.run("endnote.insertCitation", &json!({"ids": [7, 8]})).unwrap();
+    a.session.run("text.insert", &json!({"text": " B"})).unwrap();
+    a.session.run("endnote.insertCitation", &json!({"ids": [8]})).unwrap();
+    assert_eq!(a.run("endnote.editCitation", json!({})).unwrap(), json!({"pending": "endnoteEditCitations"}));
+    let mut f = form::<EditCitationsForm>(&a);
+    assert_eq!(f.citations.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+    assert!(f.commands().is_empty(), "nothing changed, nothing runs");
+    f.citations[0][0].pages = "12".into();
+    f.citations[0].swap(0, 1);
+    f.citations[1].clear();
+    let commands = f.commands();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].1["index"], 1, "the last citation first, so the first keeps its index");
+    for (id, params) in commands {
+        a.session.run(&id, &params).unwrap();
+    }
+    let text = a.session.doc.plain_text(StoryRef::Body);
+    assert!(text.starts_with("A(Okafor, 2020; Rivera & Mei, 2019, p. 12) B"), "{text:?}");
+    assert_eq!(turaword_engine::cmd::endnote::citation_fields(&a.session.doc).len(), 1);
+}
+
+/// Configure Bibliography: the form opens on the document's layout and OK applies the new one.
+#[test]
+fn endnote_configure_bibliography_dialog() {
+    let mut a = app("A");
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.session.run("endnote.import", &json!({"text": ENDNOTE_RIS})).unwrap();
+    a.session.run("endnote.insertCitation", &json!({"ids": [7]})).unwrap();
+    assert_eq!(a.run("endnote.bibliographyLayout", json!({})).unwrap(), json!({"pending": "endnoteBibliography"}));
+    let mut f = form::<BibliographyForm>(&a);
+    assert_eq!(f.layout.style, "Vancouver");
+    f.layout.title = "References".into();
+    f.layout.style = "Numbered [brackets]".into();
+    for (id, params) in f.commands() {
+        a.session.run(&id, &params).unwrap();
+    }
+    let text = a.session.doc.plain_text(StoryRef::Body);
+    assert!(text.contains("A[1]") && text.contains("References") && text.contains("[1]\tRivera"), "{text:?}");
+}
+
+/// Import References asks the host for a reference file and fills the library; Export to EndNote
+/// saves the document's references as EndNote XML that reads back.
+#[test]
+fn endnote_import_and_export_go_through_the_file_service() {
+    use craft::host::{Picked, ScriptedFiles};
+    let dir = std::env::temp_dir().join(format!("wc-endnote-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("refs.ris");
+    std::fs::write(&path, ENDNOTE_RIS).unwrap();
+    let out = dir.join("out.xml");
+    let files =
+        std::sync::Arc::new(ScriptedFiles::answering([Picked::Paths(vec![path.clone()]), Picked::Saved { path: out.clone(), file_type: None }]));
+    let mut a = app("A").with_host(std::sync::Arc::new(craft::host::Host::builder(crate::APP).files(files.clone()).build()));
+    a.run("caret.docEnd", json!({})).unwrap();
+    assert!(a.run("ui.endnote.exportTraveling", json!({})).is_err(), "no citations, nothing to export");
+    a.run("ui.endnote.importLibrary", json!({})).unwrap();
+    assert_eq!(a.session.reflib.records.len(), 2);
+    assert!(a.status_message().is_some_and(|m| m.text.as_str().contains("Imported 2")));
+    a.session.run("endnote.insertCitation", &json!({"ids": [7, 8]})).unwrap();
+    a.run("ui.endnote.exportTraveling", json!({})).unwrap();
+    let written = files.file(&out).expect("the XML was saved");
+    assert_eq!(turaword_reflib::enxml::parse(&written).unwrap().len(), 2);
+    assert_eq!(files.requests().into_iter().map(|r| r.purpose).collect::<Vec<_>>(), ["references", "references"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Instant formatting: with EndNote as the provider, a typed citation is formatted once the
+/// document rests; with it off, or with Zotero as the provider, the text stays as typed.
+#[test]
+fn endnote_instant_formatting_formats_typed_citations_after_a_pause() {
+    for (provider, instant, formatted) in [("endnote", true, true), ("endnote", false, false), ("zotero", true, false)] {
+        let mut a = app("Sleep ");
+        a.run("caret.docEnd", json!({})).unwrap();
+        a.session.run("endnote.import", &json!({"text": ENDNOTE_RIS})).unwrap();
+        a.run("ui.citations.provider", json!({"value": provider})).unwrap();
+        a.session.run("endnote.instantFormatting", &json!({"on": instant})).unwrap();
+        a.session.run("text.insert", &json!({"text": "{Rivera, 2019 #7}"})).unwrap();
+        let ctx = egui::Context::default();
+        for step in 0..4 {
+            crate::endnote::instant_step(&mut a, &ctx, f64::from(step));
+        }
+        let text = a.session.doc.plain_text(StoryRef::Body);
+        assert_eq!(text.starts_with("Sleep (1)"), formatted, "{provider} instant {instant}: {text:?}");
+        assert_eq!(text.contains("{Rivera"), !formatted);
+    }
+}

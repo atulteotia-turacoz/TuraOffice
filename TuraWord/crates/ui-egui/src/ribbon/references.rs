@@ -3,7 +3,7 @@ use super::{WordApp, json};
 use craft::behavior::IconId;
 use craft::keymap::CommandRef;
 use craft::menu::{RibbonGroup, RibbonRow};
-use craft::ui::buttons::{Arrangement, Button};
+use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::contract::{Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::Divider;
 use craft::ui::layout_components::Stack;
@@ -179,8 +179,11 @@ pub(super) fn references(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     });
 }
 
-/// Zotero (`docs/zotero.md`): the Zotero desktop app does the work in its own window.
-pub(super) fn zotero(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
+/// The Citations tab: its Provider menu picks the citation provider, and the groups follow it.
+/// Zotero (`docs/zotero.md`): the Zotero desktop app does the work in its own window. EndNote
+/// (`docs/endnote.md`): TuraWord works with EndNote's citation fields itself, from the user's
+/// imported library and the references the document carries.
+pub(super) fn zotero(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     let big = |ui: &mut egui::Ui, key: &'static str, label: &'static str, id: &'static str| {
         Button::command(CommandRef::with_params(id, json!({})))
             .label(crate::tl!(label))
@@ -188,6 +191,7 @@ pub(super) fn zotero(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
     };
+    let endnote = app.ui.citation_provider == "endnote";
     row.group(RibbonGroup::new("Provider", crate::tl!("Provider"), crate::icons::spec("citation")), |ui| {
         menu_button(
             ui,
@@ -197,11 +201,19 @@ pub(super) fn zotero(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
             |ui, _| {
                 MenuItem::command(CommandRef::with_params("ui.citations.provider", json!({"value": "zotero"})))
                     .label(crate::tl!("Zotero"))
-                    .radio_mark(true)
+                    .radio_mark(!endnote)
+                    .show(ui);
+                MenuItem::command(CommandRef::with_params("ui.citations.provider", json!({"value": "endnote"})))
+                    .label(crate::tl!("EndNote"))
+                    .radio_mark(endnote)
                     .show(ui);
             },
         );
     });
+    if endnote {
+        endnote_groups(row, app);
+        return;
+    }
     row.group(RibbonGroup::new("Citations", crate::tl!("Citations"), crate::icons::spec("citation")), |ui| {
         big(ui, "citation", "Add/Edit\nCitation", "ui.zotero.addEditCitation");
         big(ui, "addNote", "Add\nNote", "ui.zotero.addNote");
@@ -214,5 +226,87 @@ pub(super) fn zotero(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
         big(ui, "update", "Refresh", "ui.zotero.refresh");
         big(ui, "docPrefs", "Document\nPreferences", "ui.zotero.setDocPrefs");
         big(ui, "unlinkCitations", "Unlink\nCitations", "ui.zotero.removeCodes");
+    });
+}
+
+/// The Citations tab with EndNote as the provider: the buttons of EndNote's own word-processor
+/// tab, each running an `endnote.*` command (a command given no settings opens its dialog).
+fn endnote_groups(row: &mut RibbonRow<'_>, app: &mut WordApp) {
+    let lay = turaword_engine::cmd::endnote::layout(&app.session.doc);
+    row.group(RibbonGroup::new("EndNote Citations", crate::tl!("Citations"), crate::icons::spec("citation")), |ui| {
+        Button::command(CommandRef::with_params("endnote.insertCitation", json!({})))
+            .label(crate::tl!("Insert\nCitation"))
+            .icon(crate::icons::spec("citation"))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            for (key, label, id) in [
+                ("editor", "Edit & Manage Citation(s)", "endnote.editCitation"),
+                ("sources", "Reference Library", "ui.endnote.library"),
+                ("pastCitation", "Move Past Citation", "caret.pastCitation"),
+            ] {
+                Button::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).icon(crate::icons::spec(key)).show(ui);
+            }
+        });
+    });
+    row.group(RibbonGroup::new("EndNote Bibliography", crate::tl!("Bibliography"), IconId::new("bibliography").into()), |ui| {
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            menu_button(
+                ui,
+                Button::new(crate::tl!(turaword_reflib::style::find(&lay.style).unwrap_or_else(turaword_reflib::style::default_style).name))
+                    .icon(crate::icons::spec("styles"))
+                    .tooltip(crate::tl!("Citation Style")),
+                crate::tl!("Citation Style"),
+                Some("endnote.style"),
+                |ui, _| {
+                    for st in turaword_reflib::style::STYLES.iter() {
+                        MenuItem::command(CommandRef::with_params("endnote.style", json!({"style": st.name})))
+                            .label(crate::tl!(st.name))
+                            .radio_mark(lay.style == st.name)
+                            .show(ui);
+                    }
+                },
+            );
+            Button::command(CommandRef::with_params("endnote.update", json!({})))
+                .label(crate::tl!("Update Citations and Bibliography"))
+                .icon(crate::icons::spec("update"))
+                .show(ui);
+            menu_button(
+                ui,
+                Button::new(crate::tl!("Convert Citations and Bibliography")).icon(crate::icons::spec("unlinkCitations")),
+                crate::tl!("Convert Citations and Bibliography"),
+                Some("endnote.unformat"),
+                |ui, _| {
+                    MenuItem::command(CommandRef::with_params("endnote.unformat", json!({})))
+                        .label(crate::tl!("Convert to Unformatted Citations"))
+                        .show(ui);
+                    MenuItem::command(CommandRef::with_params("endnote.plainText", json!({}))).label(crate::tl!("Convert to Plain Text")).show(ui);
+                },
+            );
+        });
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Button::command(CommandRef::with_params("endnote.bibliographyLayout", json!({})))
+                .label(crate::tl!("Configure Bibliography"))
+                .icon(crate::icons::spec("bibliography"))
+                .show(ui);
+            let label = if lay.instant { crate::tl!("Instant Formatting is On") } else { crate::tl!("Instant Formatting is Off") };
+            ToggleButton::command(CommandRef::with_params("endnote.instantFormatting", json!({"on": !lay.instant})))
+                .label(label)
+                .icon(crate::icons::spec("update"))
+                .selected(lay.instant)
+                .show(ui);
+        });
+    });
+    row.group(RibbonGroup::new("EndNote Tools", crate::tl!("Tools"), IconId::new("export").into()), |ui| {
+        Button::command(CommandRef::with_params("ui.endnote.importLibrary", json!({})))
+            .label(crate::tl!("Import\nReferences"))
+            .icon(crate::icons::spec("sources"))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Button::command(CommandRef::with_params("ui.endnote.exportTraveling", json!({})))
+            .label(crate::tl!("Export to\nEndNote"))
+            .icon(crate::icons::spec("export"))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
     });
 }

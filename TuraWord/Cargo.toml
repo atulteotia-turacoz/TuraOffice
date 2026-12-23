@@ -9,7 +9,7 @@ default-members = ["crates/*", "apps/turaword", "apps/turaword-cli", "apps/turaw
 [workspace.metadata.cl]
 # Port build loop (craft-ui-port-kit): every member but xtask, so the baseline covers the
 # non-UI crates whose framework dependencies the next pin moves too.
-selection = ["turaword", "turaword-ui-egui", "turaword-web", "turaword-cli", "turaword-control-key", "turaword-doc", "turaword-docbin", "turaword-docx", "turaword-engine", "turaword-fonts", "turaword-formats", "turaword-geom", "turaword-layout", "turaword-mcp", "turaword-addins", "turaword-coauthor", "turaword-coauthor-server", "turaword-account", "turaword-pdf", "turaword-render", "turaword-zotero"]
+selection = ["turaword", "turaword-ui-egui", "turaword-web", "turaword-cli", "turaword-control-key", "turaword-doc", "turaword-docbin", "turaword-docx", "turaword-engine", "turaword-fonts", "turaword-formats", "turaword-geom", "turaword-layout", "turaword-mcp", "turaword-addins", "turaword-coauthor", "turaword-coauthor-server", "turaword-account", "turaword-pdf", "turaword-render", "turaword-zotero", "turaword-reflib"]
 tracked = ["egui", "eframe", "turaword-ui-egui"]
 unset_env = ["CARGO_INCREMENTAL", "TURAWORD_REQUIRE_WINRES", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_REQUIRED", "CRAFT_PROOF_EMBED"]
 run_slots = 3
@@ -49,6 +49,7 @@ turaword-mcp = { path = "crates/mcp" }
 turaword-addins = { path = "crates/addins" }
 turaword-coauthor = { path = "crates/coauthor", default-features = false }
 turaword-zotero = { path = "crates/zotero" }
+turaword-reflib = { path = "crates/reflib" }
 turaword-speech = { path = "crates/speech" }
 # The account client (sign-in through the account server).
 turaword-account = { path = "crates/account" }

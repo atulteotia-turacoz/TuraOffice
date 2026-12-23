@@ -187,6 +187,12 @@ impl WordApp {
             return r;
         }
         let ctx = self.ctx.clone();
+        if let Some(r) = crate::endnote::command(self, id, &params) {
+            if let Err(e) = &r {
+                self.status(e.clone());
+            }
+            return r;
+        }
         if let Some(r) = zotero::command(self, id, &params, ctx.as_ref()) {
             if let Err(e) = &r {
                 self.status(e.clone());
@@ -992,13 +998,13 @@ impl WordApp {
                 json!({"alignmentGuides": self.ui.alignment_guides})
             }
             "ui.citations.provider" => {
-                // Citations › Provider: the citation provider. Zotero is the only one for now, so
-                // choosing it changes nothing (no setting is stored, no undo step); when a second
-                // provider arrives its choice goes in the preferences.
-                match p.get("value").and_then(Value::as_str) {
-                    Some("zotero") => json!({"provider": "zotero"}),
-                    _ => return Some(Err("`value` must be \"zotero\", the only citation provider".into())),
+                // Citations › Provider: the citation provider the Citations tab works with, Zotero
+                // or EndNote; kept in the preferences (no undo step: the document doesn't change).
+                match p.get("value") {
+                    Some(Value::String(v)) if v == "zotero" || v == "endnote" => self.ui.citation_provider = v.clone(),
+                    _ => return Some(Err("`value` must be \"zotero\" or \"endnote\"".into())),
                 }
+                json!({"provider": self.ui.citation_provider})
             }
             "ui.startScreen" => {
                 // File › Options › General › Start-up (#766): `value` true or false turns showing
@@ -1307,6 +1313,10 @@ fn input_dialog_references(id: &str, params: &Value) -> Option<&'static str> {
         "references.markEntry" if !has_value(params, "entry") => Some("markEntry"),
         "references.sources" if no_settings(params) => Some("sourceManager"),
         "references.citation" if !has_value(params, "tag") && !has_value(params, "source") => Some("createSource"),
+        // The EndNote provider's buttons: a command given nothing to work with opens its dialog.
+        "endnote.insertCitation" if no_settings(params) => Some("endnoteInsertCitation"),
+        "endnote.editCitation" if !has_value(params, "items") => Some("endnoteEditCitations"),
+        "endnote.bibliographyLayout" if no_settings(params) => Some("endnoteBibliography"),
         _ => None,
     }
 }

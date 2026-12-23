@@ -113,6 +113,21 @@ impl Writer<'_> {
     /// A field's begin, code and separator; `form` is a legacy form field's `w:ffData`, which
     /// belongs inside the begin.
     pub(super) fn field_start(&self, w: &mut W, instr: &str, locked: bool, dirty: bool, form: &str, props: &CharProps) {
+        self.field_start_parts(w, instr, (locked, dirty), form, "", props);
+    }
+
+    /// A range field's begin, code and separator with the custom data its code kept
+    /// (`InlineObject::FieldStart`'s `data`): the begin's `w:fldData` inside the begin, the
+    /// fields nested in the code after the code's text.
+    pub(super) fn field_start_with_data(&self, w: &mut W, instr: &str, locked: bool, dirty: bool, data: &str, props: &CharProps) {
+        let (begin, nested) = crate::read::split_field_data(data);
+        self.field_start_parts(w, instr, (locked, dirty), begin, nested, props);
+    }
+
+    /// `begin_xml` goes inside the begin marker, `nested` (whole runs) after the code.
+    fn field_start_parts(&self, w: &mut W, instr: &str, flags: (bool, bool), begin_xml: &str, nested: &str, props: &CharProps) {
+        let (locked, dirty) = flags;
+        let form = begin_xml;
         let del = self.is_del(props);
         let run = |w: &mut W, f: &dyn Fn(&mut W)| {
             w.open("w:r", &[]);
@@ -138,6 +153,9 @@ impl Writer<'_> {
         });
         let instr_text = format!(" {} ", instr.trim());
         run(w, &|w| w.leaf(if del { "w:delInstrText" } else { "w:instrText" }, &[("xml:space", "preserve")], &instr_text));
+        if !nested.is_empty() {
+            w.raw(nested);
+        }
         run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));
     }
 }

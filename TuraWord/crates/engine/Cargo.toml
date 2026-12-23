@@ -25,6 +25,8 @@ turaword-layout = { workspace = true }
 turaword-render = { workspace = true }
 turaword-proof = { workspace = true }
 turaword-docx = { workspace = true }
+# Reference libraries and EndNote's citation fields (`cmd/endnote.rs`).
+turaword-reflib = { workspace = true }
 turaword-docbin = { workspace = true }
 turaword-pdf = { workspace = true }
 turaword-formats = { workspace = true }
@@ -68,6 +70,7 @@ libc = { workspace = true }
 rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
 
 [dev-dependencies]
+base64 = { workspace = true }
 turaword-account = { workspace = true, features = ["test-support"] }
 turaword-doc = { workspace = true, features = ["test-support"] }
 turaword-formats = { workspace = true, features = ["test-support"] }

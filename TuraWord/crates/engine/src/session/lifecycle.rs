@@ -155,6 +155,7 @@ impl Session {
             macros: Default::default(),
             versions,
             building_blocks: Default::default(),
+            reflib: Default::default(),
             autosave,
             bib_style,
             merge,

@@ -367,6 +367,7 @@ impl WordApp {
         crate::sign_in_gate::tick(self, ctx);
         crate::addin_proofing::tick(self, ctx);
         crate::grammar_ui::tick(self, ctx);
+        crate::endnote::tick(self, ctx);
         coauthor_tick(self, ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the
         // interface's language, as Word prints them in its own.

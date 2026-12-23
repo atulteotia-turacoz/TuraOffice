@@ -280,6 +280,7 @@ impl Session {
             recording: _,
             macros: _,
             building_blocks: _,
+            reflib: _,
             ui_requests: _,
             read_aloud: _,
             prefs: _,

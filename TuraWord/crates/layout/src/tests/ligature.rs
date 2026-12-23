@@ -366,7 +366,7 @@ fn marked_grapheme_document(marks: bool, bidi: bool) -> Document {
             (13, turaword_doc::para::InlineObject::BookmarkStart { name: "g".into() }),
             (12, turaword_doc::para::InlineObject::CommentStart { id: 7 }),
             (1, turaword_doc::para::InlineObject::ControlStart { control: Box::default() }),
-            (0, turaword_doc::para::InlineObject::FieldStart { instr: "PAGE".into(), locked: false, dirty: false }),
+            (0, turaword_doc::para::InlineObject::FieldStart { instr: "PAGE".into(), locked: false, dirty: false, data: String::new() }),
         ];
         for (at, mark) in marks {
             d.insert_object(&Pos::body(0, at), mark, &Default::default()).unwrap();

@@ -93,8 +93,22 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
         "tableProperties" | "customProperties" => forms::open(app, name, params, parent),
         "lineNumbers" | "hyphenation" | "manualHyphenation" | "language" | "envelopes" | "labels" | "tableFormula" | "tableSort" | "splitCells"
         | "textToTable" | "tableToText" | "pictureSize" | "pageNumbers" => dialogs_layout::open(app, name, params, parent),
-        "caption" | "captionNumbering" | "newLabel" | "crossReference" | "index" | "markEntry" | "toc" | "tocOptions" | "tocStyles"
-        | "tableOfFigures" | "sourceManager" | "editSource" | "createSource" => dialogs_refs::open(app, name, params, parent),
+        "caption"
+        | "captionNumbering"
+        | "newLabel"
+        | "crossReference"
+        | "index"
+        | "markEntry"
+        | "toc"
+        | "tocOptions"
+        | "tocStyles"
+        | "tableOfFigures"
+        | "sourceManager"
+        | "editSource"
+        | "createSource"
+        | "endnoteInsertCitation"
+        | "endnoteEditCitations"
+        | "endnoteBibliography" => dialogs_refs::open(app, name, params, parent),
         "compare" | "combine" | "autoCorrect" => dialogs_review::open(app, name, params, parent),
         "noteOptions" => dialogs_notes::open(app, name, params, parent),
         "addins" | "translate" | "onlinePictures" | "addinIssues" => addins::open(app, name, params, parent),

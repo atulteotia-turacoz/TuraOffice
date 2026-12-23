@@ -647,8 +647,12 @@ End.",
             // A range field, as a Word file holds its index.
             let p = s.doc.para_mut(at.story, &at.path).unwrap();
             p.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
-            p.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
-                .unwrap();
+            p.insert_object(
+                0,
+                InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false, data: String::new() },
+                &CharProps::default(),
+            )
+            .unwrap();
             s.run("caret.docEnd", &json!({})).unwrap();
             let r = s.run("references.index", &json!({"columns": 2}));
             assert!(r.is_err(), "Insert Index with the index in a {}: {r:?}", if in_box { "text box" } else { "table" });
@@ -670,7 +674,12 @@ End.",
         let cell = s.doc.para_paths(StoryRef::Body).into_iter().find(|path| path.depth() > 0).unwrap();
         let p = s.doc.para_mut(StoryRef::Body, &cell).unwrap();
         p.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
-        p.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default()).unwrap();
+        p.insert_object(
+            0,
+            InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false, data: String::new() },
+            &CharProps::default(),
+        )
+        .unwrap();
         assert!(s.run("references.index", &json!({"columns": 2})).is_err());
         assert!(s.run("references.updateIndex", &json!({})).is_err());
     }
@@ -683,8 +692,12 @@ End.",
             let mut d = turaword_doc::Document::from_text("Kilns are hot.");
             let mut p = turaword_doc::Paragraph::new();
             p.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
-            p.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
-                .unwrap();
+            p.insert_object(
+                0,
+                InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false, data: String::new() },
+                &CharProps::default(),
+            )
+            .unwrap();
             let id = d.add_part(turaword_doc::PartKind::Header, vec![std::sync::Arc::new(turaword_doc::Block::Para(p))]);
             if first {
                 d.last_section.headers.first = Some(id);
@@ -724,8 +737,12 @@ End.",
         let at = s.doc.body.len();
         let mut para = turaword_doc::para::Paragraph::new();
         para.insert_object(0, InlineObject::FieldEnd, &CharProps::default()).unwrap();
-        para.insert_object(0, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
-            .unwrap();
+        para.insert_object(
+            0,
+            InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false, data: String::new() },
+            &CharProps::default(),
+        )
+        .unwrap();
         s.doc.insert_block(StoryRef::Body, &Path::top(at), turaword_doc::Block::Para(para)).unwrap();
         s.run("caret.docEnd", &json!({})).unwrap();
         s.run("references.index", &json!({"columns": 2})).unwrap();
@@ -761,8 +778,12 @@ End.",
         let p = s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
         let end = p.len();
         p.insert_object(end, InlineObject::FieldEnd, &CharProps::default()).unwrap();
-        p.insert_object(end, InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false }, &CharProps::default())
-            .unwrap();
+        p.insert_object(
+            end,
+            InlineObject::FieldStart { instr: r#"INDEX \h "A""#.into(), locked: false, dirty: false, data: String::new() },
+            &CharProps::default(),
+        )
+        .unwrap();
         assert!(s.run("references.updateIndex", &json!({})).is_err());
         assert!(s.run("references.index", &json!({})).is_err());
     }

@@ -104,6 +104,11 @@ pub struct Prefs {
     /// Read Aloud speed (1 = normal) and whether it skips citations and bibliographies.
     pub read_aloud_rate: f32,
     pub read_aloud_skip_citations: bool,
+    /// Citations › Provider: `zotero` or `endnote`, which the Citations tab's buttons work with.
+    pub citation_provider: String,
+    /// The user's reference library for EndNote citations (References imported from EndNote,
+    /// PubMed, RIS or BibTeX); the session owns it while running (see [`crate::WordApp::prefs`]).
+    pub citation_library: std::sync::Arc<turaword_reflib::Library>,
     /// Show ribbon and Quick Access Toolbar KeyTips on Alt/F10 (#620).
     pub keytips_enabled: bool,
     /// View › Switch Modes: show pages dark (white text on black), kept between runs. Only the
@@ -209,6 +214,8 @@ impl Default for Prefs {
             editing: turaword_engine::Prefs::default(),
             read_aloud_rate: 1.0,
             read_aloud_skip_citations: true,
+            citation_provider: "zotero".into(),
+            citation_library: Default::default(),
             keytips_enabled: true,
             dark_page: false,
             check_spelling: true,

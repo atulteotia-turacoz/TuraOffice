@@ -31,6 +31,7 @@ pub fn open_filters(purpose: &str) -> &'static [(&'static str, &'static [&'stati
         "model3d" => &[("3D models", &turaword_engine::cmd::model3d::EXTENSIONS)],
         "font" => &[("Fonts", turaword_fonts::FONT_FILE_EXTS)],
         "sources" => &[("Word sources", &["xml"]), ("All files", &["*"])],
+        "references" => &[("Reference files", turaword_reflib::import::EXTENSIONS), ("All files", &["*"])],
         "recipients" => &[("Recipient lists", turaword_engine::cmd::mailings::RECIPIENT_EXTENSIONS), ("All files", &["*"])],
         _ => &[("Documents", DOCUMENTS), ("Word document", &["docx"]), ("All files", &["*"])],
     }
@@ -83,6 +84,11 @@ pub(crate) enum AfterPick {
     /// document through Manage Sources (#2640).
     #[cfg(not(target_arch = "wasm32"))]
     Sources,
+    /// Import the picked reference file (EndNote XML, RIS, PubMed/MEDLINE, BibTeX) into the
+    /// user's library (Citations › EndNote › Import References).
+    References,
+    /// The document's references were written as EndNote XML (Export to EndNote); says where.
+    ReferencesExported { records: usize },
 }
 
 /// What to do once Save As has written the document.
@@ -223,6 +229,14 @@ impl WordApp {
                     AfterPick::Picture => self.insert_or_change_picture(json!({"data": data})),
                     AfterPick::Recipients => self.load_recipients(json!({"path": name, "data": data})),
                     AfterPick::TextFromFile => self.run("insert.textFromFile", json!({"path": name, "data": data})),
+                    AfterPick::References => {
+                        let text = String::from_utf8_lossy(&bytes).into_owned();
+                        let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
+                        let format = turaword_reflib::import::Format::from_name(ext).map_or("auto", |f| f.name());
+                        let r = self.run("endnote.import", json!({"text": text, "format": format}));
+                        self.say_imported(&r);
+                        r
+                    }
                     AfterPick::Dictation => crate::dictation::start(self, &bytes),
                     AfterPick::PageFill { tile } => self.run("design.pageFill", json!({"picture": data, "tile": tile})),
                     AfterPick::Model3d => {
@@ -321,6 +335,21 @@ impl WordApp {
             AfterPick::Recipients => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
                 self.load_recipients(json!({"path": path}))
+            }
+            AfterPick::References => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                let r = self.run("endnote.import", json!({"path": path}));
+                self.say_imported(&r);
+                r
+            }
+            AfterPick::ReferencesExported { records } => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                let n = records.to_string();
+                self.status(crate::i18n::fmt(
+                    tl!("Wrote {n} references to {path}; import the file in EndNote"),
+                    &[("n", &n), ("path", &interface_path(&path))],
+                ));
+                Ok(json!({"path": path, "records": records}))
             }
             AfterPick::TextFromFile => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
@@ -538,6 +567,29 @@ impl WordApp {
         let settings = self.ui.print.params();
         let req = PickRequest::save("export").file_name(name).suggested_extension("pdf").filter(tl!("PDF"), &["pdf"]);
         let _ = self.ask_file(req, AfterPick::PrintPdf { settings });
+    }
+
+    /// Hands `bytes` to the file service to save under a name the user picks (a download in the
+    /// browser), then does `after` with where it went.
+    pub(crate) fn save_bytes(&mut self, req: PickRequest, bytes: Vec<u8>, after: AfterPick) -> Asked {
+        if self.file_dialog_open() {
+            self.status(tl!("A file dialog is already open."));
+            return Asked::Busy;
+        }
+        let id = self.host.files().save(req, bytes);
+        self.file_dialog = Some(PendingDialog { id, after });
+        self.poll_file_dialog().map_or(Asked::Pending, Asked::Done)
+    }
+
+    /// The status line after a reference import: how many came in and how many were there already.
+    fn say_imported(&mut self, r: &Result<Value, String>) {
+        if let Ok(v) = r {
+            let num = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0).to_string();
+            self.status(crate::i18n::fmt(
+                tl!("Imported {added} references ({skipped} already in the library)"),
+                &[("added", &num("added")), ("skipped", &num("skipped"))],
+            ));
+        }
     }
 
     pub(crate) fn open_dialog(&mut self) {

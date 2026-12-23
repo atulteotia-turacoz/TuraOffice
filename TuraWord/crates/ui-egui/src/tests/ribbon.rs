@@ -135,11 +135,11 @@ fn ribbon_tab_click_does_not_follow_the_caret() {
     assert!(a.canvas.scroll_to_caret, "typing still brings the caret into view");
 }
 
-/// Citations › Provider: the command takes only "zotero"; anything else is an error, never a
-/// panic; it changes nothing and adds no undo step. The tab's Provider menu has one item, Zotero,
-/// marked as chosen.
+/// Citations › Provider: the command takes "zotero" or "endnote"; anything else is an error, never
+/// a panic. The choice is a preference (no undo step) and the Provider menu marks the chosen one.
+/// With EndNote picked the tab shows EndNote's buttons instead of Zotero's.
 #[test]
-fn citations_provider_menu_has_zotero_checked() {
+fn citations_provider_menu_marks_the_chosen_provider() {
     use egui_kittest::kittest::{By, NodeT, Queryable};
     let mut a = app();
     let depth = a.session.undo_depth();
@@ -149,16 +149,27 @@ fn citations_provider_menu_has_zotero_checked() {
     {
         assert!(a.run("ui.citations.provider", junk).is_err());
     }
+    assert_eq!(a.ui.citation_provider, "zotero", "a refused value changes nothing");
+    assert_eq!(a.run("ui.citations.provider", json!({"value": "endnote"})).unwrap(), json!({"provider": "endnote"}));
     assert_eq!(a.session.undo_depth(), depth, "not an undo step");
     a.run("ui.tab", json!({"tab": "Citations"})).unwrap();
-    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| a);
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_eframe(|_| a);
     h.run_steps(4);
+    assert!(h.query_all(By::new().label_contains("Edit & Manage")).next().is_some(), "EndNote's buttons show");
+    assert!(h.query_all(By::new().label_contains("Add/Edit")).next().is_none(), "and Zotero's buttons don't");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Provider").click();
     h.run_steps(3);
-    let items: Vec<_> = h.query_all(By::new().label_contains("Zotero")).collect();
-    assert_eq!(items.len(), 1, "the menu has exactly one item, Zotero");
-    let checked = items.first().map(|n| n.accesskit_node().toggled().is_some() || n.accesskit_node().is_selected().is_some());
-    assert_eq!(checked, Some(true), "and it is marked as the chosen one");
+    let marked = |h: &egui_kittest::Harness<'_, crate::WordApp>, name: &str| {
+        // "Export to EndNote" on the tab also has the name; the menu item is the one without "Export".
+        let items: Vec<_> =
+            h.query_all(By::new().label_contains(name)).filter(|n| !n.accesskit_node().label().unwrap_or_default().contains("Export")).collect();
+        assert_eq!(items.len(), 1, "one {name} item");
+        items.first().map(|n| {
+            n.accesskit_node().toggled().is_some_and(|t| t == egui::accesskit::Toggled::True) || n.accesskit_node().is_selected() == Some(true)
+        })
+    };
+    assert_eq!(marked(&h, "Zotero"), Some(false));
+    assert_eq!(marked(&h, "EndNote"), Some(true), "the chosen one is marked");
 }
 
 /// A size picked on Insert › Table's grid, with the pointer or the keys, hands the keyboard to the new table, so

@@ -1,6 +1,7 @@
 //! References dialogs (#402): Caption (with New Label and Numbering), Cross-reference (#916),
 //! Index and Mark Index Entry, Custom Table of Contents (with Options and the TOC styles), Table of
-//! Figures (#3013), and the Source Manager with Create / Edit Source. Each fills a form from the
+//! Figures (#3013), the Source Manager with Create / Edit Source, and
+//! the EndNote provider's Insert Citation, Edit & Manage Citations and Configure Bibliography. Each fills a form from the
 //! session and ends in a command (`references.caption`, `insert.crossReference`, `references.index`,
 //! `references.markEntry`, `references.toc`, `references.tableOfFigures`, `references.sources`,
 //! `references.citation`), so agents get the same result without the dialog. Each form is a
@@ -14,6 +15,7 @@ use crate::dialogs::host::open_form;
 
 mod caption;
 mod cross_ref;
+mod endnote;
 mod index;
 mod labels;
 mod sample;
@@ -24,6 +26,7 @@ pub use caption::CaptionForm;
 pub use cross_ref::CrossRefForm;
 #[cfg(test)]
 use cross_ref::ref_types;
+pub use endnote::{BibliographyForm, EditCitationsForm, InsertCitationForm};
 pub use index::{IndexForm, MarkForm};
 pub use sources::SourceForm;
 #[cfg(test)]
@@ -44,6 +47,7 @@ pub(crate) fn open(app: &mut WordApp, name: &str, params: &Value, parent: Option
         "index" | "markEntry" => index::open(app, name, params, parent),
         "toc" | "tocOptions" | "tocStyles" | "tableOfFigures" => toc::open(app, name, params, parent),
         "sourceManager" | "createSource" | "editSource" => sources::open(app, name, params, parent),
+        "endnoteInsertCitation" | "endnoteEditCitations" | "endnoteBibliography" => endnote::open(app, name, parent),
         _ => None,
     }
 }

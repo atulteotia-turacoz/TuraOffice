@@ -25,10 +25,42 @@ fn is_range_instr(instr: &str) -> bool {
     crate::read::is_toc(instr) || instr.trim_start().get(..5).is_some_and(|k| k.eq_ignore_ascii_case("ADDIN"))
 }
 
+/// A field's custom data split in two: the begin marker's own children (`w:fldData`), and the
+/// runs of the fields nested in its code (see `InlineObject::FieldStart`'s `data`).
+pub(crate) fn split_field_data(data: &str) -> (&str, &str) {
+    let at = [data.find("<w:r>"), data.find("<w:r ")].into_iter().flatten().min().unwrap_or(data.len());
+    (data.get(..at).unwrap_or(data), data.get(at..).unwrap_or(""))
+}
+
+/// The runs that write a field nested in another's code back: its begin (holding its own
+/// `w:fldData`), code, the fields nested in that, its result if any, and its end.
+fn nested_field_runs(instr: &str, data: &str, result: &str, locked: bool, dirty: bool) -> String {
+    use craft_xml::esc;
+    let (begin, inner) = split_field_data(data);
+    let mut attrs = String::from(r#" w:fldCharType="begin""#);
+    if locked {
+        attrs.push_str(r#" w:fldLock="1""#);
+    }
+    if dirty {
+        attrs.push_str(r#" w:dirty="true""#);
+    }
+    let mut out =
+        if begin.is_empty() { format!("<w:r><w:fldChar{attrs}/></w:r>") } else { format!("<w:r><w:fldChar{attrs}>{begin}</w:fldChar></w:r>") };
+    out.push_str(&format!(r#"<w:r><w:instrText xml:space="preserve"> {} </w:instrText></w:r>"#, esc(instr.trim())));
+    out.push_str(inner);
+    if !result.is_empty() {
+        out.push_str(&format!(r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t xml:space="preserve">{}</w:t></w:r>"#, esc(result)));
+    }
+    out.push_str(r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#);
+    out
+}
+
 impl Reader<'_> {
     // ---- fields ----
 
-    pub(super) fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, locked: bool, dirty: bool, form: String) {
+    /// `extras`: a legacy form field's `w:ffData` and the begin's `w:fldData`, both raw XML.
+    pub(super) fn begin_field(&mut self, sc: &mut StoryCtx, props: CharProps, instr: String, locked: bool, dirty: bool, extras: (String, String)) {
+        let (form, data) = extras;
         if sc.fields.len() >= MAX_FIELD_DEPTH || sc.ignored_begins > 0 {
             sc.ignored_begins += 1;
             return;
@@ -45,6 +77,7 @@ impl Reader<'_> {
             range: false,
             sizes: Vec::new(),
             form,
+            data,
         });
     }
 
@@ -68,7 +101,9 @@ impl Reader<'_> {
         f.phase = Phase::Result;
         if !f.spilled && !nested_in_instr && is_range_instr(&f.instr) {
             f.range = true;
-            let (obj, props) = (InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty }, f.props.clone());
+            let data = std::mem::take(&mut f.data);
+            let (obj, props) =
+                (InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty, data }, f.props.clone());
             self.emit_obj(sc, pb, obj, &props);
         }
     }
@@ -89,7 +124,12 @@ impl Reader<'_> {
         }
         if f.phase == Phase::Instr && !nested_in_instr && is_range_instr(&f.instr) {
             // A range field with no result yet.
-            self.emit_obj(sc, pb, InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty }, &f.props);
+            self.emit_obj(
+                sc,
+                pb,
+                InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty, data: f.data },
+                &f.props,
+            );
             self.emit_obj(sc, pb, InlineObject::FieldEnd, &f.props);
             return;
         }
@@ -114,7 +154,12 @@ impl Reader<'_> {
         // each piece stays an ordinary run with its own `w:ins` / `w:del` (#1037).
         let tracked_inside = f.buf.iter().any(|(_, p)| (p.ins, p.del) != (f.props.ins, f.props.del));
         if !nested_in_instr && (tracked_inside || f.buf.iter().any(|(it, _)| matches!(it, Item::Obj(o) if o.frame().is_some()))) {
-            self.emit_obj(sc, pb, InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty }, &f.props);
+            self.emit_obj(
+                sc,
+                pb,
+                InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty, data: f.data },
+                &f.props,
+            );
             for (it, p) in f.buf {
                 match it {
                     Item::Text(t) => self.emit_text(sc, pb, &t, &p),
@@ -122,6 +167,25 @@ impl Reader<'_> {
                 }
             }
             self.emit_obj(sc, pb, InlineObject::FieldEnd, &f.props);
+            return;
+        }
+        // A field in another's code that carries custom data (`ADDIN EN.CITE.DATA`, whose
+        // `w:fldData` holds a citation manager's record): kept whole in the enclosing field's
+        // data, so a save writes it back where it was, rather than reduced to its text.
+        if nested_in_instr && !f.data.is_empty() {
+            let mut result = String::new();
+            for (it, _) in &f.buf {
+                if let Item::Text(t) = it {
+                    result.push_str(t);
+                }
+            }
+            if let Some(parent) = sc.fields.last_mut()
+                && !parent.spilled
+                && parent.phase == Phase::Instr
+                && parent.data.len() + f.data.len() + f.instr.len() + result.len() < super::MAX_FIELD_DATA
+            {
+                parent.data.push_str(&nested_field_runs(&f.instr, &f.data, &result, f.locked, f.dirty));
+            }
             return;
         }
         let mut result = String::new();

@@ -36,6 +36,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("geom", Class::Layer(0)),
     ("control-key", Class::Standalone),
     ("validate", Class::Standalone),
+    // Reference libraries for citing: records, the import formats, EndNote's citation fields, styles.
+    ("reflib", Class::Standalone),
     ("doc", Class::Layer(1)),
     ("fonts", Class::Layer(1)),
     // The built-in speech recogniser for Dictate (Whisper through candle, the model store, the microphone).

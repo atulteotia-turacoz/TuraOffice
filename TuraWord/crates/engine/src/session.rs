@@ -212,6 +212,9 @@ pub struct Session {
     pub autosave: bool,
     /// Citation style: APA, MLA, Chicago, IEEE.
     pub bib_style: String,
+    /// The user's reference library for citing with EndNote's citation fields (`endnote.*`):
+    /// what they imported, kept between runs by the front end (not part of any document).
+    pub reflib: std::sync::Arc<turaword_reflib::Library>,
     /// Mail merge data source and preview.
     pub merge: crate::cmd::mailings::MergeState,
     /// Requests from commands to the UI (open a dialog, scroll…), drained by the front end.
