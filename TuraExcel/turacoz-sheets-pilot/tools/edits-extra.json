@@ -1,0 +1,203 @@
+{
+ "41-form.xlsx": {
+  "cells": [
+   [
+    "Form",
+    "E2",
+    "3"
+   ],
+   [
+    "Form",
+    "E3",
+    "0"
+   ],
+   [
+    "Form",
+    "E4",
+    "4"
+   ],
+   [
+    "Form",
+    "E5",
+    "1"
+   ],
+   [
+    "Form",
+    "E6",
+    "FALSE"
+   ],
+   [
+    "Form",
+    "E7",
+    "4"
+   ],
+   [
+    "Form",
+    "E8",
+    "5"
+   ],
+   [
+    "Form",
+    "E9",
+    "9"
+   ]
+  ]
+ },
+ "42-layout.xlsx": {
+  "cells": [
+   [
+    "Numbers",
+    "B3",
+    "55"
+   ],
+   [
+    "Timeline",
+    "C4",
+    "First patient in"
+   ],
+   [
+    "Timeline",
+    "A4",
+    "45150"
+   ]
+  ]
+ },
+ "43-grouped-labels.xlsx": {
+  "cells": [
+   [
+    "Dates",
+    "C4",
+    "First patient"
+   ],
+   [
+    "Dates",
+    "C5",
+    "Last patient out"
+   ]
+  ]
+ },
+ "44-chart-sheet.xlsx": {
+  "cells": [
+   [
+    "Data",
+    "B3",
+    "99"
+   ]
+  ]
+ },
+ "45-links.xlsx": {
+  "cells": [
+   [
+    "Site data",
+    "B3",
+    "99"
+   ],
+   [
+    "Summary",
+    "A1",
+    "Totals"
+   ]
+  ]
+ },
+ "46-links-charts.xlsx": {
+  "cells": [
+   [
+    "Costs",
+    "B3",
+    "-30"
+   ]
+  ]
+ },
+ "47-text-links.xlsx": {
+  "cells": [
+   [
+    "Summary",
+    "A1",
+    "Totals"
+   ]
+  ]
+ },
+ "48-shape-look.xlsx": {
+  "cells": [
+   [
+    "Text",
+    "A1",
+    "New cell text"
+   ],
+   [
+    "Pictures",
+    "A1",
+    "Other words"
+   ]
+  ]
+ },
+ "49-chart-flags.xlsx": {
+  "cells": [
+   [
+    "Stack",
+    "A1",
+    "Nord"
+   ],
+   [
+    "Stack",
+    "B2",
+    25
+   ]
+  ]
+ },
+ "50-button-fonts.xlsx": {
+  "cells": [
+   [
+    "Buttons",
+    "A3",
+    "Edited"
+   ]
+  ]
+ },
+ "51-sizes.xlsx": {
+  "cells": [
+   [
+    "Sizes",
+    "A1",
+    "Edited"
+   ],
+   [
+    "Groups",
+    "A1",
+    "Edited"
+   ]
+  ]
+ },
+ "52-theme.xlsx": {
+  "cells": [
+   [
+    "Theme",
+    "A3",
+    "Edited"
+   ]
+  ]
+ },
+ "53-cell-styles.xlsx": {
+  "cells": [
+   [
+    "Styles",
+    "B1",
+    "77"
+   ],
+   [
+    "Table",
+    "A2",
+    "Edited"
+   ]
+  ]
+ },
+ "54-rule-lines.xlsx": {
+  "cells": [
+   [
+    "Rules",
+    "A1",
+    "Edited"
+   ]
+  ]
+ }
+}

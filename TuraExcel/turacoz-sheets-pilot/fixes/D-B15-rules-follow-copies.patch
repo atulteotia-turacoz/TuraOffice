@@ -1,0 +1,906 @@
+diff --git a/crates/engine/src/cmd/data.rs b/crates/engine/src/cmd/data.rs
+index d73e39bc55282d85a6e6df78099fd1859dca8de9..66dd1aab1ab7b7604dfc6fe960bf84f1c6a0553e 100644
+--- a/crates/engine/src/cmd/data.rs
++++ b/crates/engine/src/cmd/data.rs
+@@ -19,6 +19,7 @@ use crate::selection::current_region;
+ 
+ mod filter;
+ mod grouping;
++mod rules;
+ mod sort;
+ mod tools;
+ mod validation;
+@@ -29,6 +30,7 @@ pub use filter::{
+ pub(crate) use filter::{apply_filter, grow_autofilter, migrate_loaded_autofilters, slicer_identity_token, slicer_tile_text};
+ use filter::{clear_filter, filter_by, reapply, refilter_rows, toggle_filter};
+ use grouping::{detail, group, outline_settings, show_levels, subtotal};
++pub(crate) use rules::{Spread, coalesce, rules_calculate, spread_rules};
+ pub use sort::sort_context;
+ use sort::{quick_sort, sort};
+ #[cfg(test)]
+diff --git a/crates/engine/src/cmd/data/rules.rs b/crates/engine/src/cmd/data/rules.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7380e09deb46ab45a2d9ce3eef5a8568b77abeda
+--- /dev/null
++++ b/crates/engine/src/cmd/data/rules.rs
+@@ -0,0 +1,324 @@
++//! Conditional formats and validation that go along with copied cells: a paste, a fill or the
++//! Format Painter gives the cells it writes the rules of the cells they come from.
++
++use std::collections::BTreeSet;
++
++use gridcraft_core::{CellRef, RangeRef};
++use gridcraft_model::{CfRule, CondFormat, Validation};
++
++use super::validation::{Rule, move_rule_formula, subtract_ranges};
++use crate::{EngineError, Result};
++
++/// Most rule areas one command writes (a rule on part of a small block repeated over a huge range
++/// makes one area per repeat).
++const MAX_RULE_AREAS: usize = 100_000;
++
++/// A rule that can be told from others and joined to a like one.
++pub(crate) trait Carried: Rule {
++    /// Whether both have the same settings, leaving out where they apply and their formulas for a
++    /// cell (which the caller compares moved to the same cell).
++    fn same_settings(&self, other: &Self) -> bool;
++    /// Whether the rule looks at each cell alone. One that compares the cells of its range with
++    /// each other (a colour scale, a top ten) gives other results over a larger range.
++    fn per_cell(&self) -> bool;
++    /// The rule's place in the order the rules apply in, where there is one.
++    fn priority(&mut self) -> Option<&mut u32>;
++}
++
++impl Carried for Validation {
++    fn same_settings(&self, other: &Self) -> bool {
++        let settings = |v: &Self| Validation { ranges: Vec::new(), f1: String::new(), f2: v.f2.as_ref().map(|_| String::new()), ..v.clone() };
++        settings(self) == settings(other)
++    }
++    fn per_cell(&self) -> bool {
++        true
++    }
++    fn priority(&mut self) -> Option<&mut u32> {
++        None
++    }
++}
++
++impl Carried for CondFormat {
++    fn same_settings(&self, other: &Self) -> bool {
++        let settings = |cf: &Self| {
++            let mut rule = cf.rule.clone();
++            rule.relative_formulas_mut().into_iter().for_each(String::clear);
++            rule
++        };
++        self.stop_if_true == other.stop_if_true && settings(self) == settings(other)
++    }
++    fn per_cell(&self) -> bool {
++        !matches!(
++            self.rule,
++            CfRule::Duplicate { .. }
++                | CfRule::Unique { .. }
++                | CfRule::Top10 { .. }
++                | CfRule::AboveAverage { .. }
++                | CfRule::ColorScale { .. }
++                | CfRule::DataBar { .. }
++                | CfRule::IconSet { .. }
++        )
++    }
++    fn priority(&mut self) -> Option<&mut u32> {
++        Some(&mut self.priority)
++    }
++}
++
++/// How copied cells are laid out where they are written.
++pub(crate) struct Spread<'a> {
++    /// The copied block.
++    pub src: RangeRef,
++    /// The parts of `src` whose rules go along: all of it, or the cells that Skip Blanks pastes.
++    pub held: Vec<RangeRef>,
++    /// The cells written: copies of `src` side by side, cut off at the edges.
++    pub dest: RangeRef,
++    /// Where one of the copies starts (row, column); the others follow from it both ways.
++    pub origin: (i64, i64),
++    pub transpose: bool,
++    /// Rows left as they are, because a filter hides them.
++    pub skip_rows: &'a BTreeSet<u32>,
++    /// Whether the cells come from the sheet they are written to.
++    pub same_sheet: bool,
++    /// Whether the cells are filled from the ones beside them, which makes one block of both.
++    pub fill: bool,
++}
++
++impl Spread<'_> {
++    /// A block copied once, or repeated, over `dest` from its top-left cell.
++    pub(crate) fn over<'a>(src: RangeRef, dest: RangeRef, skip_rows: &'a BTreeSet<u32>, same_sheet: bool) -> Spread<'a> {
++        let origin = (i64::from(dest.start.row), i64::from(dest.start.col));
++        Spread { src, held: vec![src], dest, origin, transpose: false, skip_rows, same_sheet, fill: false }
++    }
++
++    /// Where the cells of `parts`, which lie inside the copied block, are written.
++    fn place(&self, parts: &[RangeRef]) -> Result<Vec<RangeRef>> {
++        let (h, w) = if self.transpose { (self.src.width(), self.src.height()) } else { (self.src.height(), self.src.width()) };
++        let mut out = Vec::new();
++        for p in parts {
++            let rows = (p.start.row - self.src.start.row, p.end.row - self.src.start.row);
++            let cols = (p.start.col - self.src.start.col, p.end.col - self.src.start.col);
++            let (rows, cols) = if self.transpose { (cols, rows) } else { (rows, cols) };
++            let rows = repeats(rows, h, (self.dest.start.row, self.dest.end.row), self.origin.0)?;
++            let cols = repeats(cols, w, (self.dest.start.col, self.dest.end.col), self.origin.1)?;
++            check_areas(out.len().saturating_add(rows.len().saturating_mul(cols.len())))?;
++            for &(r0, r1) in &rows {
++                for &(c0, c1) in &cols {
++                    out.extend(super::super::edit::without_rows(RangeRef::new(CellRef::new(r0, c0), CellRef::new(r1, c1)), self.skip_rows));
++                }
++            }
++            check_areas(out.len())?;
++        }
++        Ok(out)
++    }
++
++    /// A rule formula written for cell `from` of the source, as it reads at `to` in the
++    /// destination.
++    fn formula_at(&self, f: &str, from: CellRef, to: CellRef) -> String {
++        if !self.transpose {
++            return move_rule_formula(f, from, to);
++        }
++        // The source cell that is written to `to`: the formula there, turned as a cell's is.
++        let (h, w) = (i64::from(self.src.width()), i64::from(self.src.height()));
++        let (row, col) = ((i64::from(to.row) - self.origin.0).rem_euclid(h.max(1)), (i64::from(to.col) - self.origin.1).rem_euclid(w.max(1)));
++        let cell = self.src.start.offset_clamped(col, row);
++        let f = move_rule_formula(f, from, cell);
++        let Ok(e) = gridcraft_formula::parse(f.trim_start_matches('=')) else { return f };
++        if !gridcraft_formula::adjust::has_relative_refs(&e) {
++            return f;
++        }
++        let eq = if f.starts_with('=') { "=" } else { "" };
++        format!("{eq}{}", gridcraft_formula::print(&gridcraft_formula::adjust::transpose_relative(e, cell, to)))
++    }
++}
++
++fn check_areas(n: usize) -> Result<()> {
++    if n > MAX_RULE_AREAS {
++        return Err(EngineError::Other("Too many separate conditional formatting or validation areas to copy at once.".into()));
++    }
++    Ok(())
++}
++
++/// Where the lines `part` (offsets in a block `len` lines long) land when the block repeats over
++/// `dest` with a copy starting at `origin`.
++fn repeats(part: (u32, u32), len: u32, dest: (u32, u32), origin: i64) -> Result<Vec<(u32, u32)>> {
++    if part.1 - part.0 + 1 >= len {
++        return Ok(vec![dest]);
++    }
++    let (len, lo, hi) = (i64::from(len), i64::from(dest.0), i64::from(dest.1));
++    let first = (lo - origin).div_euclid(len);
++    let last = (hi - origin).div_euclid(len);
++    check_areas(usize::try_from(last - first).unwrap_or(usize::MAX))?;
++    Ok((first..=last)
++        .filter_map(|k| {
++            let at = origin + k * len;
++            let (a, b) = ((at + i64::from(part.0)).max(lo), (at + i64::from(part.1)).min(hi));
++            (a <= b).then_some((a as u32, b as u32))
++        })
++        .collect())
++}
++
++/// Joins areas that lie side by side or on top of each other, so that a rule spread cell by cell
++/// keeps the short list a person would give it. The areas must not overlap.
++pub(crate) fn coalesce(ranges: &mut Vec<RangeRef>) {
++    loop {
++        let before = ranges.len();
++        ranges.sort_unstable_by_key(|r| (r.start.col, r.end.col, r.start.row));
++        ranges.dedup_by(|b, a| {
++            let joined = (a.start.col, a.end.col) == (b.start.col, b.end.col) && a.end.row.saturating_add(1) == b.start.row;
++            if joined {
++                a.end.row = b.end.row;
++            }
++            joined
++        });
++        ranges.sort_unstable_by_key(|r| (r.start.row, r.end.row, r.start.col));
++        ranges.dedup_by(|b, a| {
++            let joined = (a.start.row, a.end.row) == (b.start.row, b.end.row) && a.end.col.saturating_add(1) == b.start.col;
++            if joined {
++                a.end.col = b.end.col;
++            }
++            joined
++        });
++        if ranges.len() == before {
++            return;
++        }
++    }
++}
++
++/// The text two formulas are compared by.
++fn canonical(f: &str) -> String {
++    let f = f.trim_start_matches('=');
++    gridcraft_formula::parse(f).map_or_else(|_| f.to_string(), |e| gridcraft_formula::print(&e))
++}
++
++/// The rules of a sheet while others join them.
++struct Existing<T> {
++    rule: T,
++    /// The cell its formulas are written for.
++    host: CellRef,
++    /// Where it applied before the cells were written.
++    before: Vec<RangeRef>,
++}
++
++/// Gives the cells written the rules their source cells have in `source`, instead of the ones
++/// they have in `rules`. A rule that is already on the sheet with the same settings takes the new
++/// cells, rather than a copy of it being added.
++pub(crate) fn spread_rules<T: Carried>(source: &[T], rules: &mut Vec<T>, spread: &Spread<'_>) -> Result<()> {
++    let mut carried: Vec<(T, CellRef, Vec<RangeRef>)> = Vec::new();
++    for rule in source {
++        let mut rule = rule.clone();
++        let ranges = std::mem::take(rule.parts().0);
++        let Some(host) = RangeRef::top_left(&ranges) else { continue };
++        let parts: Vec<RangeRef> = ranges.iter().flat_map(|r| spread.held.iter().filter_map(move |h| r.intersection(h))).collect();
++        if !parts.is_empty() {
++            carried.push((rule, host, parts));
++        }
++    }
++    let written = spread.place(&spread.held)?;
++    let covered = |rule: &mut T| rule.parts().0.iter().any(|r| r.intersects(&spread.dest));
++    if carried.is_empty() && !rules.iter_mut().any(covered) {
++        return Ok(());
++    }
++    carried.sort_by_key(|(rule, ..)| rule.clone().priority().map(|p| *p));
++    rules.sort_by_key(|rule| rule.clone().priority().map(|p| *p));
++
++    let mut existing: Vec<Existing<T>> = Vec::new();
++    for mut rule in std::mem::take(rules) {
++        let before = rule.parts().0.clone();
++        let Some(host) = RangeRef::top_left(&before) else { continue };
++        *rule.parts().0 = before.iter().flat_map(|r| subtract_ranges(*r, &written)).collect();
++        let mut e = Existing { rule, host, before };
++        e.rehost();
++        existing.push(e);
++    }
++    // Rules apply in order, so the ones written must stay in theirs: each goes after the last.
++    let mut next = 0;
++    let mut added = false;
++    for (mut rule, host, parts) in carried {
++        let mut placed = spread.place(&parts)?;
++        coalesce(&mut placed);
++        let Some(to) = RangeRef::top_left(&placed) else { continue };
++        for f in rule.parts().1 {
++            *f = spread.formula_at(f, host, to);
++        }
++        let joined = existing.iter_mut().enumerate().skip(next).find_map(|(i, e)| {
++            let fits = rule.per_cell() || (spread.same_sheet && e.continues(&parts, spread));
++            (fits && e.join(&mut rule, to, &placed)).then_some(i)
++        });
++        next = match joined {
++            Some(i) => i + 1,
++            None => {
++                *rule.parts().0 = placed.clone();
++                existing.insert(next, Existing { rule, host: to, before: placed });
++                added = true;
++                next + 1
++            }
++        };
++    }
++    *rules = existing.into_iter().map(|e| e.rule).filter_map(|mut r| (!r.parts().0.is_empty()).then_some(r)).collect();
++    if added {
++        for (i, rule) in rules.iter_mut().enumerate() {
++            if let Some(p) = rule.priority() {
++                *p = i as u32 + 1;
++            }
++        }
++    }
++    Ok(())
++}
++
++impl<T: Carried> Existing<T> {
++    /// Writes the formulas for the rule's top-left cell now; a rule with no cells left keeps them.
++    fn rehost(&mut self) {
++        let (ranges, formulas) = self.rule.parts();
++        if let Some(to) = RangeRef::top_left(ranges) {
++            for f in formulas {
++                *f = move_rule_formula(f, self.host, to);
++            }
++            self.host = to;
++        }
++    }
++
++    /// Whether this is the rule the copied cells have and they go on being part of its range: the
++    /// cells beside a filled range, or cells copied from within a longer range. A whole range
++    /// copied elsewhere is compared on its own there.
++    fn continues(&self, parts: &[RangeRef], spread: &Spread<'_>) -> bool {
++        let whole = || self.before.iter().all(|r| spread.src.contains_range(r));
++        parts.first().is_some_and(|p| self.before.iter().any(|r| r.contains(p.start))) && (spread.fill || !whole())
++    }
++
++    /// Adds `placed` to the rule when `rule`, written for `at`, is the same rule.
++    fn join(&mut self, rule: &mut T, at: CellRef, placed: &[RangeRef]) -> bool {
++        if !self.rule.same_settings(rule) {
++            return false;
++        }
++        let here = self.host;
++        let theirs: Vec<String> = rule.parts().1.into_iter().map(|f| canonical(&move_rule_formula(f, at, here))).collect();
++        let ours: Vec<String> = self.rule.parts().1.into_iter().map(|f| canonical(f)).collect();
++        if theirs != ours {
++            return false;
++        }
++        let mut joined = self.rule.clone();
++        let (ranges, formulas) = joined.parts();
++        ranges.extend_from_slice(placed);
++        coalesce(ranges);
++        let Some(to) = RangeRef::top_left(ranges) else { return false };
++        for (f, was) in formulas.into_iter().zip(ours) {
++            *f = move_rule_formula(f, here, to);
++            // Written for a cell further up or left, a reference could fall off the sheet.
++            if f.contains("#REF!") && !was.contains("#REF!") {
++                return false;
++            }
++        }
++        self.rule = joined;
++        self.host = to;
++        true
++    }
++}
++
++/// Whether a block of `rules` holds formulas that calculate or read cells, rather than constants.
++pub(crate) fn rules_calculate(rules: &[CondFormat], block: RangeRef) -> bool {
++    let constant = |f: &str| {
++        let f = f.trim_start_matches('=').trim();
++        f.parse::<f64>().is_ok() || f.strip_prefix('"').and_then(|t| t.strip_suffix('"')).is_some_and(|t| !t.contains('"'))
++    };
++    rules.iter().any(|cf| cf.ranges.iter().any(|r| r.intersects(&block)) && cf.rule.formulas().into_iter().any(|f| !constant(f)))
++}
+diff --git a/crates/engine/src/cmd/data/validation.rs b/crates/engine/src/cmd/data/validation.rs
+index 66184034ce2732d0b0b150ef34729f596e00ba19..f5f23e28e4366282e8cfe7f8a1cbb48d512da572 100644
+--- a/crates/engine/src/cmd/data/validation.rs
++++ b/crates/engine/src/cmd/data/validation.rs
+@@ -22,7 +22,7 @@ fn op_param(s: Option<&str>) -> CfOperator {
+ 
+ /// Removes a set of cuts from one validation range in a row sweep, updating the result once
+ /// instead of fragmenting it again for every cut.
+-fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
++pub(super) fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
+     let mut events = std::collections::BTreeMap::<u64, Vec<((u32, u32), bool)>>::new();
+     for cut in cuts {
+         let Some(i) = r.intersection(cut) else { continue };
+@@ -90,7 +90,7 @@ fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
+ }
+ 
+ /// A conditional format or validation: ranges, and formulas written for their top-left cell.
+-pub(in super::super) trait Rule: Clone {
++pub(crate) trait Rule: Clone {
+     fn parts(&mut self) -> (&mut Vec<RangeRef>, Vec<&mut String>);
+ }
+ 
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 2ccfa6f2595dfd4cf2162017bdf95fa398a79c34..ee440d4130ecb47b9f3e68815b5f2fb673e15a4e 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -4,6 +4,7 @@ use gridcraft_core::{CellRef, MAX_ROWS, RangeRef, Value};
+ use gridcraft_model::{Cell, Formula, StyleId};
+ use serde_json::{Value as Json, json};
+ 
++use super::data::{Spread, spread_rules};
+ use super::{
+     CommandSpec, EngineError, Result, bad, bool_param, can_redo, can_undo, cell_param_on, cmd, edit, f64_param, has_clipboard, has_doc,
+     locked_cell_error, ok, split_sheet, str_param, target_range, target_ranges, target_sheet, u32_param,
+@@ -35,7 +36,7 @@ use go_to::go_to_special;
+ #[cfg(test)]
+ use go_to::{GO_TO_MAX_AREAS, GO_TO_RECENT, reference_parts};
+ use paste_special::paste_special;
+-pub(crate) use paste_special::{place_moved_rules, rewrite_all_formulas_many, rewrite_python_refs};
++pub(crate) use paste_special::{place_moved_rules, rewrite_all_formulas_many, rewrite_python_refs, without_rows};
+ use selection::{select_all, select_col, select_region, select_row, selection_move, selection_next, selection_next_corner, selection_set};
+ 
+ pub fn specs() -> Vec<CommandSpec> {
+@@ -393,9 +394,12 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
+ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+     if let Some(dest) = str_param(p, "apply").and_then(RangeRef::parse) {
+         let exact = bool_param(p, "exact").unwrap_or(false);
+-        let Some((wb, sheet, src, sticky)) = s.format_painter.clone() else { return Err(EngineError::Other("Pick up a format first.".into())) };
++        let Some(painter) = s.format_painter.clone() else { return Err(EngineError::Other("Pick up a format first.".into())) };
++        let crate::FormatPainter { wb, sheet, src, sticky, doc_uid, trust } = painter;
+         let dest_sheet = s.doc()?.wb.active_sheet();
+         let same = std::sync::Arc::ptr_eq(&wb, &s.doc()?.wb) || s.doc()?.wb.styles == wb.styles;
++        let same_doc = s.doc()?.uid == doc_uid;
++        let no_rows = std::collections::BTreeSet::new();
+         edit(s, |cx| {
+             let Some(src_sheet) = wb.sheet(sheet) else { return Ok(()) };
+             let (h, w) = (src.height(), src.width());
+@@ -455,6 +459,15 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                         cx.touch(dest_sheet, c);
+                     }
+                 }
++                // Conditional formats follow the line format: the first cells of the pattern give
++                // the whole line theirs, unless the pattern is whole lines itself.
++                let src = match (src_full, rows) {
++                    (true, _) => src,
++                    (false, true) => RangeRef::new(src.start, CellRef::new(src.end.row, src.start.col)),
++                    (false, false) => RangeRef::new(src.start, CellRef::new(src.start.row, src.end.col)),
++                };
++                let spread = Spread::over(src, dest, &no_rows, same_doc && sheet == dest_sheet);
++                spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
+                 *cx.sel = crate::Selection::range(dest);
+                 return Ok(());
+             }
+@@ -465,9 +478,16 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                 cx.sheet_mut(dest_sheet)?.set_style(c, st);
+                 cx.touch(dest_sheet, c);
+             }
++            let spread = Spread::over(src, dest, &no_rows, same_doc && sheet == dest_sheet);
++            spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
+             *cx.sel = crate::Selection::range(dest);
+             Ok(())
+         })?;
++        // A rule's formula from an untrusted file leaves the destination untrusted, as pasting it does.
++        if !same_doc && wb.sheet(sheet).is_some_and(|sh| super::data::rules_calculate(&sh.cond_formats, src)) {
++            let d = s.doc_mut()?;
++            d.trust = d.trust.receive(trust);
++        }
+         if !sticky {
+             s.format_painter = None;
+         }
+@@ -475,10 +495,27 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+     }
+     let sticky = bool_param(p, "sticky").unwrap_or(false);
+     let d = s.doc()?;
+-    s.format_painter = Some((d.wb.clone(), d.wb.active_sheet(), d.selection.current(), sticky));
++    s.format_painter = Some(crate::FormatPainter {
++        wb: d.wb.clone(),
++        sheet: d.wb.active_sheet(),
++        src: d.selection.current(),
++        sticky,
++        doc_uid: d.uid,
++        trust: d.trust,
++    });
+     ok()
+ }
+ 
++/// Gives the cells a paste, fill or the Format Painter writes the conditional formats of the cells
++/// they come from, on `source`, in place of their own.
++pub(crate) fn spread_cond_formats(cx: &mut super::Ctx, source: &gridcraft_model::Sheet, dest_sheet: usize, spread: &Spread<'_>) -> Result<()> {
++    let has_rules = !source.cond_formats.is_empty() || cx.wb.sheet(dest_sheet).is_some_and(|sh| !sh.cond_formats.is_empty());
++    if has_rules {
++        spread_rules(&source.cond_formats, &mut cx.sheet_mut(dest_sheet)?.cond_formats, spread)?;
++    }
++    Ok(())
++}
++
+ fn begin_edit(s: &mut Session, _: &Json) -> Result<Json> {
+     s.ui_requests.push(crate::UiRequest::EditCell(None));
+     ok()
+diff --git a/crates/engine/src/cmd/edit/clipboard.rs b/crates/engine/src/cmd/edit/clipboard.rs
+index 40237a19c4e3dbf19446571f09fd09d13818647a..6e7b215c598b85da03bfd4638d00cc6f123a4db6 100644
+--- a/crates/engine/src/cmd/edit/clipboard.rs
++++ b/crates/engine/src/cmd/edit/clipboard.rs
+@@ -95,7 +95,7 @@ fn pack_validations(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &
+     let key = |c: CellRef| if across { c.col } else { c.row };
+     let mut packed_rules = Vec::new();
+     for dv in &src.validations {
+-        let Some(from) = dv.ranges.first().map(|r| r.start) else { continue };
++        let Some(from) = RangeRef::top_left(&dv.ranges) else { continue };
+         // The areas each of the rule's ranges touches lie side by side in the sorted list.
+         let end_key = |a: &RangeRef| if across { a.end.col } else { a.end.row };
+         let mut by_area: std::collections::BTreeMap<usize, Vec<RangeRef>> = Default::default();
+@@ -108,7 +108,7 @@ fn pack_validations(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &
+             }
+         }
+         for ranges in by_area.into_values() {
+-            let Some(to) = ranges.first().map(|r| r.start) else { continue };
++            let Some(to) = RangeRef::top_left(&ranges) else { continue };
+             let mut rule = dv.clone();
+             rule.f1 = super::super::data::move_rule_formula(&dv.f1, from, to);
+             rule.f2 = dv.f2.as_ref().map(|f| super::super::data::move_rule_formula(f, from, to));
+@@ -119,6 +119,34 @@ fn pack_validations(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &
+     packed_rules
+ }
+ 
++/// The conditional formats of `src` cut into the areas of a packed block, each rule once over all
++/// its parts: every cell keeps its place relative to the cells its formulas read, as when cells
++/// are copied one by one.
++fn pack_cond_formats(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &[(i64, i64)], across: bool) -> Vec<gridcraft_model::CondFormat> {
++    let (start_key, end_key) =
++        (|a: &RangeRef| if across { a.start.col } else { a.start.row }, |a: &RangeRef| if across { a.end.col } else { a.end.row });
++    let mut packed = Vec::new();
++    for cf in &src.cond_formats {
++        let Some(from) = RangeRef::top_left(&cf.ranges) else { continue };
++        let mut ranges = Vec::new();
++        for r in &cf.ranges {
++            let first = sorted.partition_point(|a| end_key(a) < start_key(r));
++            for (a, &(dr, dc)) in sorted.iter().zip(shifts).skip(first).take_while(|(a, _)| start_key(a) <= end_key(r)) {
++                ranges.extend(r.intersection(a).and_then(|x| Some(RangeRef::new(x.start.offset(dr, dc)?, x.end.offset(dr, dc)?))));
++            }
++        }
++        super::super::data::coalesce(&mut ranges);
++        let Some(to) = RangeRef::top_left(&ranges) else { continue };
++        let mut rule = cf.clone();
++        rule.ranges = ranges;
++        for f in rule.rule.relative_formulas_mut() {
++            *f = super::super::data::move_rule_formula(f, from, to);
++        }
++        packed.push(rule);
++    }
++    packed
++}
++
+ /// Excel copies a multi-area selection only when the areas line up: all cover the same rows (they
+ /// slide together side by side, left to right) or all cover the same columns (stacked, top to
+ /// bottom), without overlapping. Returns a copy of the workbook whose sheet holds the areas packed
+@@ -233,6 +261,7 @@ fn slide_together(wb: &gridcraft_model::Workbook, sheet: usize, areas: &[RangeRe
+         next = next.saturating_add(if across { a.width() } else { a.height() });
+     }
+     dst.validations.extend(packed_rules);
++    dst.cond_formats = pack_cond_formats(src, &sorted, &shifts, across);
+     Some((out, block))
+ }
+ 
+diff --git a/crates/engine/src/cmd/edit/paste_special.rs b/crates/engine/src/cmd/edit/paste_special.rs
+index ed6782b6250ea05f2204ab462487efe9790bf78b..35470415528ef80f583a75ffd072b7f9d3e709e9 100644
+--- a/crates/engine/src/cmd/edit/paste_special.rs
++++ b/crates/engine/src/cmd/edit/paste_special.rs
+@@ -3,6 +3,7 @@ use super::{
+     Cell, CellRef, EngineError, Formula, Json, RangeRef, Result, Session, StyleId, Value, bad, bool_param, cell_param_on, edit, json, str_param,
+     target_sheet,
+ };
++use crate::cmd::data::{Spread, coalesce};
+ 
+ #[allow(clippy::cognitive_complexity)] // The command applies the selected paste mode in one atomic edit.
+ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+@@ -120,6 +121,8 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+     }
+     // Notes on a protected sheet are locked: refuse the paste that would add or replace one.
+     let notes_locked = crate::cmd::insert::links::check_notes_unlocked(s, dest_sheet).is_err();
++    // Conditional formats go with the other formats.
++    let pastes_rules = !link && matches!(what, What::All | What::AllExceptBorders | What::Formats);
+     edit(s, |cx| {
+         // Notes and column widths write no cell, formats and validation none unless linked (a linked
+         // paste writes a formula into every cell): only the rest is an entry that grows a table.
+@@ -414,6 +417,11 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+         if !link && !cut_move && matches!(what, What::All | What::AllExceptBorders | What::Validation) {
+             paste_validations(cx, src_sheet, src, dest_sheet, pasted, PasteMode { transpose, skip_blanks, skip_rows: &skip_rows })?;
+         }
++        if pastes_rules && !cut_move {
++            let held = if skip_blanks { filled_areas(src_sheet, src) } else { vec![src] };
++            let spread = Spread { held, transpose, ..Spread::over(src, pasted, &skip_rows, same_doc && clip.sheet == dest_sheet) };
++            super::spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
++        }
+         if what == What::ColumnWidths {
+             // Each pasted column takes the width of the column copied to it (transposed, the
+             // copied rows land in columns and all take the last copied column's width).
+@@ -464,12 +472,13 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+         Ok(())
+     })?;
+     // Formulas and validation from an untrusted file leave the destination untrusted; plain values,
+-    // formats (cell styles and merged areas, no conditional formats), column widths and notes
+-    // carry nothing active. A linked paste writes a formula into every cell whatever `what` says,
++    // formats (cell styles, merged areas and conditional formats without formulas), column widths
++    // and notes carry nothing active. A linked paste writes a formula into every cell whatever `what` says,
+     // except for column widths and notes, which write no cells at all.
+     let passive =
+         matches!(what, What::ColumnWidths | What::Comments) || (!link && matches!(what, What::Formats | What::Values | What::ValuesAndNumberFormats));
+-    if !same_doc && !passive {
++    let active_rules = pastes_rules && crate::cmd::data::rules_calculate(&src_sheet.cond_formats, src);
++    if !same_doc && (!passive || active_rules) {
+         let d = s.doc_mut()?;
+         d.trust = d.trust.receive(clip.trust);
+     }
+@@ -495,8 +504,19 @@ struct PasteMode<'a> {
+     skip_rows: &'a std::collections::BTreeSet<u32>,
+ }
+ 
++/// The cells of `src` that hold something, as areas: what Skip Blanks pastes.
++fn filled_areas(sheet: &gridcraft_model::Sheet, src: RangeRef) -> Vec<RangeRef> {
++    let holds = |c: CellRef, x: &Cell| x.formula.is_some() || x.py.is_some() || !sheet.value(c).is_empty();
++    let stored = sheet.cells.iter_range(src).filter(|(c, x)| holds(*c, x)).map(|(c, _)| c);
++    let side = sheet.spill.keys().filter(|c| !sheet.value(**c).is_empty()).chain(sheet.cell_pictures.keys()).copied();
++    let cells: std::collections::BTreeSet<CellRef> = stored.chain(side.filter(|c| src.contains(*c))).collect();
++    let mut areas: Vec<RangeRef> = cells.into_iter().map(RangeRef::cell).collect();
++    coalesce(&mut areas);
++    areas
++}
++
+ /// `range` less the rows in `skip`: the runs of rows between them, as ranges of its columns.
+-fn without_rows(range: RangeRef, skip: &std::collections::BTreeSet<u32>) -> Vec<RangeRef> {
++pub(crate) fn without_rows(range: RangeRef, skip: &std::collections::BTreeSet<u32>) -> Vec<RangeRef> {
+     let mut out = Vec::new();
+     let mut next = range.start.row;
+     for &row in skip.range(range.start.row..=range.end.row) {
+@@ -583,7 +603,7 @@ fn paste_validations(
+     let mut total = 0usize;
+     for dv in &src_sheet.validations {
+         let parts: Vec<RangeRef> = dv.ranges.iter().filter_map(|r| r.intersection(&src)).collect();
+-        let Some(first) = dv.ranges.first().map(|r| r.start) else { continue };
++        let Some(first) = RangeRef::top_left(&dv.ranges) else { continue };
+         if parts.is_empty() {
+             continue;
+         }
+@@ -611,10 +631,10 @@ fn paste_validations(
+         }
+         // The rows a filter hides keep what they have.
+         let ranges: Vec<RangeRef> = ranges.into_iter().flat_map(|r| without_rows(r, skip_rows)).collect();
+-        let Some(anchor) = ranges.first().map(|r| r.start) else { continue };
++        let Some(anchor) = RangeRef::top_left(&ranges) else { continue };
+         let mut rule = dv.clone();
+         // Relative references move with the rule, as pasted formulas do: they are written for the
+-        // rule's first cell.
++        // rule's top-left cell.
+         rule.f1 = super::super::data::move_rule_formula(&dv.f1, first, anchor);
+         rule.f2 = dv.f2.as_ref().map(|f| super::super::data::move_rule_formula(f, first, anchor));
+         rule.ranges = ranges;
+diff --git a/crates/engine/src/fill.rs b/crates/engine/src/fill.rs
+index ec9d73cbb4251441714008f56e747f8f0efb91ef..e4c46edc56cd2cbdf6493ae3426048b1451c5974 100644
+--- a/crates/engine/src/fill.rs
++++ b/crates/engine/src/fill.rs
+@@ -10,6 +10,7 @@ use gridcraft_numfmt::{FormatKind, NumberFormat};
+ 
+ use crate::Result;
+ use crate::cmd::Ctx;
++use crate::cmd::data::{Spread, spread_rules};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum FillMode {
+@@ -320,6 +321,7 @@ pub fn fill_except(
+             writes.push((*t, if cell.is_blank() { None } else { Some(cell) }));
+         }
+     }
++    fill_rules(cx, sheet, (src, target), (vertical, forward), mode, skip_rows)?;
+     let sh = cx.sheet_mut(sheet)?;
+     for (c, cell) in &writes {
+         match cell {
+@@ -337,6 +339,38 @@ pub fn fill_except(
+     Ok(())
+ }
+ 
++/// Fills the conditional formats of `src` into the cells of `target` the fill writes, as its other
++/// formats are, and its validation where the contents are filled too.
++fn fill_rules(
++    cx: &mut Ctx,
++    sheet: usize,
++    (src, target): (RangeRef, RangeRef),
++    (vertical, forward): (bool, bool),
++    mode: FillMode,
++    skip_rows: &std::collections::BTreeSet<u32>,
++) -> Result<()> {
++    let grows = if vertical { target.height() > src.height() } else { target.width() > src.width() };
++    if !grows || mode == FillMode::ValuesOnly {
++        return Ok(());
++    }
++    // The written cells: the source's lanes, beyond the source.
++    let mut filled = src;
++    match (vertical, forward) {
++        (true, true) => (filled.start.row, filled.end.row) = (src.end.row.saturating_add(1), target.end.row),
++        (true, false) => (filled.start.row, filled.end.row) = (target.start.row, src.start.row.saturating_sub(1)),
++        (false, true) => (filled.start.col, filled.end.col) = (src.end.col.saturating_add(1), target.end.col),
++        (false, false) => (filled.start.col, filled.end.col) = (target.start.col, src.start.col.saturating_sub(1)),
++    }
++    let Some(source) = cx.wb.sheet(sheet).filter(|sh| !sh.cond_formats.is_empty() || !sh.validations.is_empty()).cloned() else { return Ok(()) };
++    let origin = (i64::from(src.start.row), i64::from(src.start.col));
++    let spread = Spread { origin, fill: true, ..Spread::over(src, filled, skip_rows, true) };
++    crate::cmd::edit::spread_cond_formats(cx, &source, sheet, &spread)?;
++    if mode != FillMode::Formats && !source.validations.is_empty() {
++        spread_rules(&source.validations, &mut cx.sheet_mut(sheet)?.validations, &spread)?;
++    }
++    Ok(())
++}
++
+ #[derive(Clone, Debug)]
+ enum Pattern {
+     Copy,
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 9ff9517725e4451573c442039d91005619da8278..cd99c618ee2a7df9448a13696ca176f7ee7eec82 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -130,6 +130,18 @@ struct GroupStep {
+     stepped: bool,
+ }
+ 
++/// The formats the Format Painter has picked up, from the workbook as it was then.
++#[derive(Clone, Debug)]
++pub struct FormatPainter {
++    pub wb: Arc<Workbook>,
++    pub sheet: usize,
++    pub src: RangeRef,
++    /// Painting goes on until it is turned off (a double-clicked button).
++    pub sticky: bool,
++    pub doc_uid: u64,
++    pub trust: Trust,
++}
++
+ /// The clipboard: a block of cells (with formulas and styles) or marching-ants reference.
+ #[derive(Clone, Debug)]
+ pub struct Clipboard {
+@@ -557,8 +569,7 @@ pub struct Session {
+     /// dry run is put back, and journaling it would evict the person's own oldest entries.
+     pub(crate) journal_paused: u32,
+     pub ui_requests: Vec<UiRequest>,
+-    /// Format painter source style (sticky when double-clicked).
+-    pub format_painter: Option<(Arc<Workbook>, usize, RangeRef, bool)>,
++    pub format_painter: Option<FormatPainter>,
+     /// Find state (last search).
+     pub last_find: Option<Json>,
+     /// View › Show › Ruler is off (rulers in Page Layout view; an application option).
+diff --git a/crates/engine/src/macros/run.rs b/crates/engine/src/macros/run.rs
+index fbb6d2b3edaebb9f42961c2093c7feb1c066e414..197757229cbdb4f403d2b8c57bb6399b02158f9e 100644
+--- a/crates/engine/src/macros/run.rs
++++ b/crates/engine/src/macros/run.rs
+@@ -1059,7 +1059,7 @@ struct Saved {
+     journal: usize,
+     recording: Option<usize>,
+     ui_requests: usize,
+-    format_painter: Option<(Arc<Workbook>, usize, RangeRef, bool)>,
++    format_painter: Option<crate::FormatPainter>,
+     last_find: Option<Json>,
+     hide_ruler: bool,
+     windows: (Vec<crate::WindowState>, Option<u64>, u64, u64),
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 421421bea71f3984db9fe16a2d1d95104a8ae906..a6a3c7b039a8991275eb3ab2775fe838903527e8 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -34,6 +34,7 @@ mod range_fill_formats;
+ mod recently_used;
+ mod remove_duplicates_table;
+ mod row_autofit;
++mod rules_follow_copies;
+ mod saved_formula_values;
+ mod sheet_copy_spill;
+ mod sheet_name_quoting;
+diff --git a/crates/engine/tests/it/rules_follow_copies.rs b/crates/engine/tests/it/rules_follow_copies.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e3af7c835f8074f9003de61006c1785a6b9713c
+--- /dev/null
++++ b/crates/engine/tests/it/rules_follow_copies.rs
+@@ -0,0 +1,156 @@
++//! Conditional formats and validation go along with the cells a paste, a fill or the Format
++//! Painter copies.
++
++use gridcraft_core::RangeRef;
++use gridcraft_engine::Session;
++use gridcraft_engine::model::{CfRule, Sheet};
++use serde_json::{Value as Json, json};
++
++fn sheet(s: &Session) -> &Sheet {
++    s.doc().unwrap().wb.active().unwrap()
++}
++
++/// Every rule as its ranges and formula, in the order the rules apply.
++fn rules(s: &Session) -> Vec<(String, String)> {
++    let mut all: Vec<_> = sheet(s).cond_formats.iter().collect();
++    all.sort_by_key(|cf| cf.priority);
++    let formula = |r: &CfRule| r.formulas().first().map(|f| f.trim_start_matches('=').to_string()).unwrap_or_default();
++    all.iter().map(|cf| (cf.ranges.iter().map(RangeRef::a1).collect::<Vec<_>>().join(" "), formula(&cf.rule))).collect()
++}
++
++fn rule(range: &str, formula: &str) -> (String, String) {
++    (range.to_string(), formula.to_string())
++}
++
++fn lists(s: &Session) -> Vec<String> {
++    sheet(s).validations.iter().flat_map(|v| v.ranges.iter().map(RangeRef::a1)).collect()
++}
++
++fn run(s: &mut Session, steps: &[(&str, Json)]) {
++    for (command, params) in steps {
++        s.execute(command, params.clone()).unwrap();
++    }
++}
++
++/// A2:B5 holds numbers under `=$A2>10`, with a list on B2:B5.
++fn book() -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    let fill = json!({"type": "expression", "formula": "=$A2>10", "style": {"fill": "#FF0000"}});
++    run(
++        &mut s,
++        &[
++            ("range.setValues", json!({"range": "A2", "values": [[20, "w"], [5, "x"], [5, "y"], [5, "z"]]})),
++            ("home.conditionalFormat", json!({"range": "A2:B5", "rule": fill})),
++            ("data.validation", json!({"range": "B2:B5", "type": "list", "formula1": "w,x,y,z"})),
++        ],
++    );
++    s
++}
++
++#[test]
++fn each_way_to_copy_a_row_below_makes_one_longer_rule() {
++    let row = |a: &str| json!({"range": a});
++    let ways: [&[(&str, Json)]; 6] = [
++        &[("edit.copy", row("A5:B5")), ("edit.paste", json!({"at": "A6"}))],
++        &[("edit.copy", row("A5:B5")), ("edit.pasteSpecial", json!({"at": "A6", "what": "formats"}))],
++        &[("edit.copy", row("A5:B5")), ("edit.pasteSpecial", json!({"at": "A6", "what": "allExceptBorders"}))],
++        &[("edit.autoFill", json!({"source": "A5:B5", "target": "A5:B6"}))],
++        &[("edit.fillDown", row("A5:B6"))],
++        &[("selection.set", row("A5:B5")), ("edit.formatPainter", json!({})), ("edit.formatPainter", json!({"apply": "A6"}))],
++    ];
++    for steps in ways {
++        let mut s = book();
++        let before = sheet(&s).cond_formats.clone();
++        run(&mut s, steps);
++        assert_eq!(rules(&s), [rule("A2:B6", "$A2>10")], "{steps:?}");
++        s.execute("edit.undo", json!({})).unwrap();
++        assert_eq!(sheet(&s).cond_formats, before, "{steps:?}");
++    }
++    // The fills that copy contents take the dropdown along too; values alone take neither.
++    let mut s = book();
++    run(&mut s, &[("edit.autoFill", json!({"source": "A5:B5", "target": "A5:B8"}))]);
++    assert_eq!(lists(&s), ["B2:B8"]);
++    let mut s = book();
++    run(&mut s, &[("edit.autoFill", json!({"source": "A5:B5", "target": "A5:B8", "mode": "values"}))]);
++    assert_eq!((rules(&s), lists(&s)), (vec![rule("A2:B5", "$A2>10")], vec!["B2:B5".to_string()]));
++    let mut s = book();
++    run(&mut s, &[("edit.copy", row("A5:B5")), ("edit.pasteSpecial", json!({"at": "A6", "what": "values"}))]);
++    assert_eq!(rules(&s), [rule("A2:B5", "$A2>10")]);
++}
++
++#[test]
++fn pasted_cells_lose_their_own_rules_and_keep_the_order_of_the_copied_ones() {
++    let mut s = book();
++    let cell_is = |op: &str, v: i32| json!({"type": "cellIs", "operator": op, "value": v, "style": {"fill": "#FFFF00"}});
++    run(
++        &mut s,
++        &[
++            ("home.conditionalFormat", json!({"range": "A2:A5", "rule": cell_is("greater", 15)})),
++            ("home.conditionalFormat", json!({"range": "D1:E9", "rule": cell_is("less", 3)})),
++            ("edit.copy", json!({"range": "A5:B5"})),
++            ("edit.paste", json!({"at": "D5"})),
++        ],
++    );
++    // The formula's `$A` stays, its row follows, and D1:E9 makes room for the pasted cells.
++    assert_eq!(rules(&s), [rule("D1:E4 D6:E9", "3"), rule("A2:A5 D5", "15"), rule("A2:B5 D5:E5", "$A2>10")]);
++    // Plain cells pasted over formatted ones leave no rule there.
++    run(&mut s, &[("edit.copy", json!({"range": "G1:H1"})), ("edit.paste", json!({"at": "A2"}))]);
++    assert_eq!(rules(&s).last(), Some(&rule("A3:B5 D5:E5", "$A3>10")));
++}
++
++#[test]
++fn a_rule_is_turned_tiled_and_left_out_of_blanks_like_its_cells() {
++    let mut s = book();
++    run(&mut s, &[("edit.copy", json!({"range": "A2:B5"})), ("edit.pasteSpecial", json!({"at": "D10", "transpose": true}))]);
++    assert_eq!(rules(&s), [rule("A2:B5", "$A2>10"), rule("D10:G11", "$A2>10")].into_iter().rev().collect::<Vec<_>>());
++
++    // Two rows over six: the rule covers the first of each pair.
++    let mut s = Session::new();
++    s.new_workbook();
++    let odd = json!({"type": "expression", "formula": "=A1>1", "style": {"fill": "#FFFF00"}});
++    run(
++        &mut s,
++        &[
++            ("range.setValues", json!({"range": "A1", "values": [[1, 2]]})),
++            ("home.conditionalFormat", json!({"range": "A1", "rule": odd})),
++            ("edit.copy", json!({"range": "A1:A2"})),
++            ("selection.set", json!({"range": "C1:C6"})),
++            ("edit.pasteSpecial", json!({})),
++        ],
++    );
++    assert_eq!(rules(&s), [rule("A1 C1 C3 C5", "A1>1")]);
++    // Skip Blanks leaves the rule under a blank cell alone.
++    run(&mut s, &[("edit.copy", json!({"range": "A1:A2"})), ("edit.pasteSpecial", json!({"at": "C4", "skipBlanks": true}))]);
++    assert_eq!(rules(&s), [rule("A1 C1 C3:C5", "A1>1")]);
++}
++
++#[test]
++fn a_colour_scale_is_joined_where_it_continues_and_copied_whole_elsewhere() {
++    let scale = json!({"type": "colorScale", "colors": ["#FFFFFF", "#FF0000"]});
++    let make = || {
++        let mut s = Session::new();
++        s.new_workbook();
++        run(
++            &mut s,
++            &[
++                ("range.setValues", json!({"range": "A1", "values": [[1], [2], [3]]})),
++                ("home.conditionalFormat", json!({"range": "A1:A3", "rule": scale})),
++            ],
++        );
++        s
++    };
++    let mut s = make();
++    run(&mut s, &[("edit.autoFill", json!({"source": "A1:A3", "target": "A1:A6"}))]);
++    assert_eq!(rules(&s), [rule("A1:A6", "")]);
++    let mut s = make();
++    run(&mut s, &[("edit.copy", json!({"range": "A1:A3"})), ("edit.paste", json!({"at": "C1"}))]);
++    assert_eq!(rules(&s).len(), 2);
++}
++
++#[test]
++fn a_filtered_copy_packs_the_rules_of_the_rows_it_shows() {
++    let mut s = book();
++    run(&mut s, &[("edit.copy", json!({"range": "A2:B2,A4:B5"})), ("sheet.activate", json!({"sheet": 0})), ("edit.paste", json!({"at": "E10"}))]);
++    assert_eq!(rules(&s), [rule("A2:B5 E10:F12", "$A2>10")]);
++}

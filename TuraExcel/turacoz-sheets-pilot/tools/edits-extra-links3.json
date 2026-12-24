@@ -1,0 +1,136 @@
+{
+ "45-links.xlsx": {
+  "gc": [
+   [
+    "Home",
+    "object.delete",
+    {
+     "kind": "shape",
+     "id": 2
+    }
+   ],
+   [
+    "Home",
+    "object.delete",
+    {
+     "kind": "image",
+     "id": 10
+    }
+   ],
+   [
+    "Home",
+    "object.delete",
+    {
+     "kind": "chart",
+     "id": 16
+    }
+   ],
+   [
+    "Home",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Home",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Home",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Home",
+    "home.insertRows",
+    {
+     "rows": "1:3"
+    }
+   ],
+   [
+    "Home",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Home",
+    "object.delete",
+    {
+     "kind": "shape",
+     "id": 3
+    }
+   ],
+   [
+    "Home",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Home",
+    "edit.redo",
+    {}
+   ],
+   [
+    "Locked",
+    "review.unprotectSheet",
+    {
+     "password": "pilot"
+    }
+   ]
+  ],
+  "xl": [
+   "$h=$wb.Worksheets.Item('Home'); $h.Shapes.Item('To name').Delete(); $wb.Worksheets.Item('Locked').Unprotect('pilot')"
+  ]
+ },
+ "48-shape-look.xlsx": {
+  "gc": [
+   [
+    "Shapes",
+    "object.delete",
+    {
+     "kind": "shape",
+     "id": 21
+    }
+   ],
+   [
+    "Pictures",
+    "object.delete",
+    {
+     "kind": "image",
+     "id": 37
+    }
+   ],
+   [
+    "Pictures",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Shapes",
+    "home.insertRows",
+    {
+     "rows": "1:2"
+    }
+   ],
+   [
+    "Shapes",
+    "edit.undo",
+    {}
+   ],
+   [
+    "Shapes",
+    "object.delete",
+    {
+     "kind": "shape",
+     "id": 3
+    }
+   ],
+   [
+    "Shapes",
+    "edit.undo",
+    {}
+   ]
+  ]
+ },
+  "50-button-fonts.xlsx": {"gc": [["Buttons", "object.delete", {"kind": "control", "id": 2}], ["Buttons", "object.delete", {"kind": "control", "id": 9}], ["Buttons", "edit.undo", {}], ["Buttons", "edit.undo", {}], ["Buttons", "control.format", {"id": 2, "text": "Changed"}], ["Buttons", "edit.undo", {}], ["Buttons", "home.insertRows", {"rows": "1:2"}], ["Buttons", "edit.undo", {}]]}
+}

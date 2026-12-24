@@ -1,0 +1,76 @@
+{
+ "13-edge-cases.xlsx": {
+  "why": "cases the fix writers were unsure about; Excel's answers are in spec/observed-behaviour.md",
+  "gc": [
+   [
+    "Dup",
+    "data.removeDuplicates",
+    {
+     "range": "A1:C7",
+     "columns": [
+      "A",
+      "B"
+     ],
+     "header": true
+    }
+   ],
+   [
+    "Insert",
+    "home.insertRows",
+    {
+     "rows": "2:2"
+    }
+   ],
+   [
+    "Sort",
+    "data.sort",
+    {
+     "range": "A1:A22",
+     "header": true,
+     "keys": [
+      {
+       "column": "A",
+       "order": "asc"
+      }
+     ]
+    }
+   ],
+   [
+    "Resize",
+    "table.resize",
+    {
+     "table": "ResT",
+     "range": "A1:C5"
+    }
+   ],
+   [
+    "Rules",
+    "edit.copy",
+    {
+     "range": "A1:B5"
+    }
+   ],
+   [
+    "Rules",
+    "edit.paste",
+    {
+     "at": "H1"
+    }
+   ],
+   [
+    "Rules",
+    "edit.fillDown",
+    {
+     "range": "C1:C3"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Dup'); $s.Range('A1:C7').RemoveDuplicates([object[]](1,2),1)",
+   "$wb.Worksheets.Item('Insert').Rows.Item(2).Insert()",
+   "$s=$wb.Worksheets.Item('Sort'); $s.Range('A1:A22').Sort($s.Range('A1'),1,[Type]::Missing,[Type]::Missing,1,[Type]::Missing,1,1)",
+   "$s=$wb.Worksheets.Item('Resize'); $s.ListObjects.Item(1).Resize($s.Range('A1:C5'))",
+   "$s=$wb.Worksheets.Item('Rules'); $s.Range('A1:B5').Copy($s.Range('H1')); $s.Range('C1:C3').FillDown()"
+  ]
+ }
+}

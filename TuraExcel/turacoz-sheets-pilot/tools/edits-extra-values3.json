@@ -1,0 +1,31 @@
+{
+ "41-form.xlsx": {
+  "cells": [
+   [
+    "Form",
+    "E2",
+    "=\"\""
+   ],
+   [
+    "Form",
+    "E5",
+    "0.5"
+   ]
+  ]
+ },
+ "44-chart-sheet.xlsx": {
+  "gc": [
+   [
+    "Data",
+    "home.insertColumns",
+    {
+     "sheet": "Data",
+     "columns": "A:A"
+    }
+   ]
+  ],
+  "xl": [
+   "[void]$wb.Worksheets.Item('Data').Columns.Item(1).Insert()"
+  ]
+ }
+}

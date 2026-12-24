@@ -1,0 +1,39 @@
+{
+ "41-form.xlsx": {
+  "gc": [
+   [
+    "Help",
+    "home.unhideRows",
+    {
+     "sheet": "Help",
+     "rows": "11:20"
+    }
+   ],
+   [
+    "Help",
+    "cell.set",
+    {
+     "cell": "A18",
+     "input": "New line"
+    }
+   ]
+  ],
+  "xl": [
+   "$wb.Worksheets.Item('Help').Rows.Item('11:20').Hidden=$false; $wb.Worksheets.Item('Help').Range('A18').Value2='New line'"
+  ]
+ },
+ "44-chart-sheet.xlsx": {
+  "gc": [
+   [
+    "Notes",
+    "home.deleteSheet",
+    {
+     "sheet": "Data"
+    }
+   ]
+  ],
+  "xl": [
+   "$wb.Worksheets.Item('Data').Delete()"
+  ]
+ }
+}

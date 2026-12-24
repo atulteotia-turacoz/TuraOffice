@@ -1,0 +1,642 @@
+diff --git a/crates/engine/src/cmd/print/tests.rs b/crates/engine/src/cmd/print/tests.rs
+index ff9f08a4..a225da55 100644
+--- a/crates/engine/src/cmd/print/tests.rs
++++ b/crates/engine/src/cmd/print/tests.rs
+@@ -239,6 +239,21 @@ fn print_range_ignores_overflowing_text_in_hidden_rows_and_columns() {
+     assert_eq!(pv["pageList"][0]["range"], "A1:C1");
+ }
+ 
++#[test]
++fn a_hidden_last_column_adds_no_pages() {
++    let pages = |s: &mut Session| s.execute("file.printPreview", json!({})).unwrap()["pages"].as_u64().unwrap();
++    let mut s = s();
++    // Ten default columns fill the width of a Letter page; sixty rows take two pages.
++    let rows: Vec<Vec<Json>> = (0..60).map(|r| (0..10).map(|c| json!(r * 100 + c)).collect()).collect();
++    s.execute("range.setValues", json!({"range": "A1", "values": rows})).unwrap();
++    let data_only = pages(&mut s);
++    // Column K stays empty.
++    s.execute("cell.set", json!({"cell": "L1", "input": "checked"})).unwrap();
++    assert!(pages(&mut s) > data_only, "a visible note past the page's edge prints");
++    s.execute("home.hideColumns", json!({"cols": "L:L"})).unwrap();
++    assert_eq!(pages(&mut s), data_only, "the empty column before the hidden one prints as blank pages");
++}
++
+ #[test]
+ fn pdf_export_keeps_safe_links_on_their_printed_pages() {
+     let mut s = s();
+@@ -347,6 +362,31 @@ fn wrap_text_keeps_dates_on_one_line_in_pdf() {
+     assert_eq!(page.matches("(12/07/2026) Tj").count(), 1, "only the wide date is printed in full");
+ }
+ 
++/// The column widths are the ones AutoFit stores for these Calibri texts (11.3671875 and 12.734375
++/// characters in the file, cell padding included), so nothing is too long for its cell. (A date in
++/// a column that is too narrow is covered by the wrapped dates above.)
++#[test]
++fn numbers_and_dates_print_in_full_in_columns_autofitted_to_them() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1:B1", "values": [[46096, 62345.5]]})).unwrap();
++    s.execute("home.numberFormat", json!({"range": "A1", "code": "dd-mmm-yyyy"})).unwrap();
++    s.execute("home.numberFormat", json!({"range": "B1", "code": "_-[$₹-4009]* #,##0.00_-"})).unwrap();
++    s.execute("home.columnWidth", json!({"cols": "A:A", "width": 80})).unwrap();
++    s.execute("home.columnWidth", json!({"cols": "B:B", "width": 89})).unwrap();
++    let wb = &s.doc().unwrap().wb;
++    let sheet = wb.active().unwrap();
++    let font = &wb.styles.get(sheet.style_id(CellRef::new(0, 0))).font;
++    assert_eq!((font.name.as_str(), font.size), ("Calibri", 11.0));
++    let shown = [(0, "15-Mar-2026"), (1, "62,345.50")];
++    for (col, text) in shown {
++        let cell = crate::display::cell_text(wb, sheet, CellRef::new(0, col));
++        assert!(cell.contains(text), "{cell}");
++    }
++    let page = pdf_pages(&mut s).remove(0);
++    let missing: Vec<&str> = shown.into_iter().map(|(_, text)| text).filter(|text| !page.contains(text)).collect();
++    assert!(missing.is_empty() && !page.contains("(##"), "not printed in full: {missing:?} in {page}");
++}
++
+ #[test]
+ fn rotated_wrapped_dates_fit_the_row_height_in_pdf() {
+     for (angle, matrix) in [("up", "\n0 1 -1 0 "), ("down", "\n0 -1 1 0 ")] {
+@@ -915,6 +955,73 @@ fn headers_scale_with_the_sheet_and_align_with_its_margins_unless_turned_off() {
+     assert!(pr.hf_scale_with_doc && pr.hf_align_with_margins);
+ }
+ 
++/// The standard PDF fonts have no rupee sign, and a reader need not have a font that does.
++#[test]
++fn a_currency_sign_the_standard_fonts_lack_is_drawn_by_the_pdf_itself_or_reported() {
++    // The PDF, what the export reported, and the cell's text.
++    let export = |code: &str| {
++        let mut s = s();
++        s.execute("range.setValues", json!({"range": "A1", "values": [[62345.5]]})).unwrap();
++        s.execute("home.numberFormat", json!({"range": "A1", "code": code})).unwrap();
++        s.execute("home.columnWidth", json!({"cols": "A:A", "width": 200})).unwrap();
++        s.take_ui_requests();
++        let out = s.execute("file.exportPdf", json!({})).unwrap();
++        let reported = s.take_ui_requests().len() + out["warnings"].as_array().map_or(0, Vec::len);
++        let pdf = crate::io::base64_decode(out["base64"].as_str().unwrap()).unwrap();
++        let wb = &s.doc().unwrap().wb;
++        (String::from_utf8_lossy(&pdf).into_owned(), reported, crate::display::cell_text(wb, wb.active().unwrap(), CellRef::new(0, 0)))
++    };
++    let (without, reported_without, _) = export("#,##0.00");
++    let (with, reported_with, shown) = export("\"₹\"#,##0.00");
++    assert_eq!(shown, "₹62,345.50");
++    assert!(with.contains("62,345.50") && without.contains("62,345.50"), "the amount itself prints either way");
++    // What the PDF carries to draw the sign with: an embedded font, Type3 glyphs or path segments.
++    // A font with a descriptor but no font program is only named, and left to the reader.
++    let embedded = with.matches("/FontFile").count();
++    let paths = with.lines().filter(|line| line.split(' ').any(|op| matches!(op, "l" | "c"))).count();
++    let carried = embedded + with.matches("/Subtype /Type3").count() + paths > 0;
++    let only_named = with.matches("/Type /FontDescriptor").count() > embedded;
++    // The exports differ only by the sign, so an extra report is about it.
++    assert!(
++        (carried && !only_named) || reported_with > reported_without,
++        "the sign is left to a font the PDF only names, and nothing is reported: {with}"
++    );
++}
++
++/// The PDF's font for other scripts has no Devanagari, and naming it doesn't give the reader one.
++#[test]
++fn devanagari_text_is_drawn_by_the_pdf_itself_or_reported() {
++    const WORD: &str = "परिणाम";
++    // The PDF and what the export reported.
++    let export = |text: &str| {
++        let mut s = s();
++        s.execute("range.setValues", json!({"range": "A1", "values": [[text]]})).unwrap();
++        let wb = &s.doc().unwrap().wb;
++        assert_eq!(crate::display::cell_text(wb, wb.active().unwrap(), CellRef::new(0, 0)), text);
++        s.take_ui_requests();
++        let out = s.execute("file.exportPdf", json!({})).unwrap();
++        let reported = s.take_ui_requests().len() + out["warnings"].as_array().map_or(0, Vec::len);
++        let pdf = crate::io::base64_decode(out["base64"].as_str().unwrap()).unwrap();
++        (String::from_utf8_lossy(&pdf).into_owned(), reported)
++    };
++    let (latin, reported_latin) = export("Result");
++    let (hindi, reported_hindi) = export(WORD);
++    assert!(latin.contains("(Result) Tj"));
++    // What the PDF carries to draw text with: an embedded font, Type3 glyphs or path segments. A
++    // font with a descriptor but no font program is only named, and left to the reader.
++    let embedded = |pdf: &str| pdf.matches("/FontFile").count();
++    let carried = |pdf: &str| {
++        let paths = pdf.lines().filter(|line| line.split(' ').any(|op| matches!(op, "l" | "c"))).count();
++        embedded(pdf) + pdf.matches("/Subtype /Type3").count() + paths
++    };
++    let only_named = hindi.matches("/Type /FontDescriptor").count() > embedded(&hindi);
++    // The exports differ only by the word, so what one has more of is about the word.
++    assert!(
++        (carried(&hindi) > carried(&latin) && !only_named) || reported_hindi > reported_latin,
++        "the word is left to a font the PDF only names, and nothing is reported: {hindi}"
++    );
++}
++
+ #[test]
+ fn pdf_prints_cjk_text_instead_of_question_marks() {
+     let mut s = s();
+diff --git a/crates/engine/src/io/tests.rs b/crates/engine/src/io/tests.rs
+index 5ea0d8fc..6c6e3a24 100644
+--- a/crates/engine/src/io/tests.rs
++++ b/crates/engine/src/io/tests.rs
+@@ -1084,6 +1084,167 @@ fn opening_google_sheets_export_unwraps_only_formulas_gridcraft_calculates() {
+     assert_eq!(opened.sheets[0].value(CellRef::parse("A2").unwrap()), Value::text("salut"));
+ }
+ 
++/// Bold and colour on one word of a cell belong to the user's data: a save keeps them, or the user
++/// is told that formatting of text inside a cell is lost.
++#[test]
++fn formatting_of_one_word_in_a_cell_is_kept_on_save_or_its_loss_is_reported() {
++    use std::io::{Cursor, Read, Write};
++
++    const TEXT: &str = "Pay urgent invoices";
++    const STRINGS: &str = "xl/sharedStrings.xml";
++    let part = |package: &[u8], name: &str| {
++        let mut text = String::new();
++        zip::ZipArchive::new(Cursor::new(package)).unwrap().by_name(name).unwrap().read_to_string(&mut text).unwrap();
++        text
++    };
++    // Whether a run of the package holds just the word, bold and red.
++    let word_is_formatted = |package: &[u8]| {
++        [STRINGS, "xl/worksheets/sheet1.xml"].iter().any(|name| {
++            part(package, name)
++                .split("<r>")
++                .skip(1)
++                .filter_map(|run| run.split_once("</r>"))
++                .any(|(run, _)| run.contains(">urgent<") && (run.contains("<b/>") || run.contains("<b ")) && run.contains(r#"rgb="FFFF0000""#))
++        })
++    };
++    // Opens and saves with no edits; returns the saved file and everything both steps reported.
++    let open_and_save = |package: &[u8]| {
++        let mut session = crate::Session::new();
++        let opened = session.execute("file.open", serde_json::json!({"name": "notes.xlsx", "base64": base64_encode(package)})).unwrap();
++        assert_eq!(session.doc().unwrap().wb.sheets[0].value(CellRef::new(0, 0)), gridcraft_core::Value::text(TEXT));
++        let saved = session.execute("file.saveBytes", serde_json::json!({"format": "xlsx"})).unwrap();
++        let reports: Vec<String> = [&opened["warnings"], &saved["warnings"]]
++            .into_iter()
++            .filter_map(serde_json::Value::as_array)
++            .flatten()
++            .filter_map(|w| w.as_str().map(str::to_lowercase))
++            .collect();
++        (base64_decode(saved["base64"].as_str().unwrap()).unwrap(), reports)
++    };
++
++    let mut wb = Workbook::new();
++    wb.sheet_mut(0).unwrap().set_value(CellRef::new(0, 0), gridcraft_core::Value::text(TEXT));
++    let plain = gridcraft_xlsx::write_xlsx(&wb).unwrap();
++    // The same package, its one string split into runs.
++    let plain_item = format!("<si><t>{TEXT}</t></si>");
++    let strings = part(&plain, STRINGS);
++    assert!(strings.contains(&plain_item), "{strings}");
++    let runs = r#"<si><r><t xml:space="preserve">Pay </t></r><r><rPr><b/><sz val="11"/><color rgb="FFFF0000"/><rFont val="Calibri"/></rPr><t>urgent</t></r><r><t xml:space="preserve"> invoices</t></r></si>"#;
++    let mut source = zip::ZipArchive::new(Cursor::new(&plain)).unwrap();
++    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
++    for index in 0..source.len() {
++        let mut entry = source.by_index(index).unwrap();
++        let name = entry.name().unwrap().into_owned();
++        package.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
++        if name == STRINGS {
++            package.write_all(strings.replace(&plain_item, runs).as_bytes()).unwrap();
++        } else {
++            std::io::copy(&mut entry, &mut package).unwrap();
++        }
++    }
++    let formatted = package.finish().unwrap().into_inner();
++    assert!(word_is_formatted(&formatted) && !word_is_formatted(&plain));
++
++    let (saved, reports) = open_and_save(&formatted);
++    // Only a report the plain text doesn't get, and that speaks of formatting, is about the runs.
++    let (_, unrelated) = open_and_save(&plain);
++    let names_formatting = |w: &str| w.contains("rich text") || w.split(|c: char| !c.is_alphanumeric()).any(|word| word.starts_with("format"));
++    let loss_reported = reports.iter().any(|w| !unrelated.contains(w) && names_formatting(w));
++    assert!(word_is_formatted(&saved) || loss_reported, "saved as {} with reports {reports:?}", part(&saved, STRINGS));
++}
++
++/// The warning on opening comes before the edit, so it doesn't say that the numbers are old by now.
++#[test]
++fn a_what_if_data_table_stays_in_the_file_and_its_results_never_go_stale_silently() {
++    use gridcraft_core::Value;
++    use serde_json::json;
++    use std::io::{Cursor, Read, Write};
++
++    /// Result cells with the units and price each stands for.
++    type Results<'a> = &'a [(&'a str, f64, f64)];
++    const SHEET: &str = "xl/worksheets/sheet1.xml";
++    let at = |a: &str| CellRef::parse(a).unwrap();
++    let part = |package: &[u8]| {
++        let mut text = String::new();
++        zip::ZipArchive::new(Cursor::new(package)).unwrap().by_name(SHEET).unwrap().read_to_string(&mut text).unwrap();
++        text
++    };
++    // Units in B1, price in B2, and a fee in B3 that every result depends on.
++    let total = |units: f64, price: f64, fee: f64| units * price + fee;
++    // Each table's results and the attributes that define it:
++    // units down D3:D4, then units across H2:I2 by prices down G3:G4.
++    let one_variable = [("E3", 10.0, 3.0), ("E4", 20.0, 3.0)];
++    let two_variable = [("H3", 10.0, 5.0), ("I3", 20.0, 5.0), ("H4", 10.0, 7.0), ("I4", 20.0, 7.0)];
++    let one_definition = [r#"t="dataTable""#, r#"ref="E3:E4""#, r#"r1="B1""#];
++    let two_definition = [r#"t="dataTable""#, r#"ref="H3:I4""#, r#"r1="B1""#, r#"r2="B2""#];
++    let tables: [(&str, Results, &[&str]); 2] = [("one variable", &one_variable, &one_definition), ("two variables", &two_variable, &two_definition)];
++    let defined = |xml: &str, definition: &[&str]| {
++        xml.split("<f ").skip(1).filter_map(|f| f.split_once('>')).any(|(attributes, _)| definition.iter().all(|a| attributes.contains(a)))
++    };
++
++    let mut wb = Workbook::new();
++    let sheet = wb.sheet_mut(0).unwrap();
++    for (cell, n) in [("B1", 2.0), ("B2", 3.0), ("B3", 1.0), ("D3", 10.0), ("D4", 20.0), ("H2", 10.0), ("I2", 20.0), ("G3", 5.0), ("G4", 7.0)] {
++        sheet.set_value(at(cell), Value::Number(n));
++    }
++    for corner in ["E2", "G2"] {
++        let formula = Some(std::sync::Arc::new(gridcraft_model::Formula::new("B1*B2+B3")));
++        sheet.set_cell(at(corner), gridcraft_model::Cell { value: Value::Number(total(2.0, 3.0, 1.0)), formula, ..Default::default() });
++    }
++    for (cell, units, price) in one_variable.into_iter().chain(two_variable) {
++        sheet.set_value(at(cell), Value::Number(total(units, price, 1.0)));
++    }
++    // The same package with the tables' formulas, which sit in the first result cell of each.
++    let plain = gridcraft_xlsx::write_xlsx(&wb).unwrap();
++    let mut xml = part(&plain);
++    for (cell, formula) in [
++        ("E3", r#"<f t="dataTable" ref="E3:E4" dt2D="0" dtr="0" r1="B1"/>"#),
++        ("H3", r#"<f t="dataTable" ref="H3:I4" dt2D="1" dtr="1" r1="B1" r2="B2"/>"#),
++    ] {
++        let start = format!(r#"<c r="{cell}"><v>"#);
++        assert!(xml.contains(&start), "{xml}");
++        xml = xml.replace(&start, &format!(r#"<c r="{cell}">{formula}<v>"#));
++    }
++    assert!(tables.iter().all(|(_, _, definition)| defined(&xml, definition)), "{xml}");
++    let mut source = zip::ZipArchive::new(Cursor::new(&plain)).unwrap();
++    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
++    for index in 0..source.len() {
++        let mut entry = source.by_index(index).unwrap();
++        let name = entry.name().unwrap().into_owned();
++        package.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
++        if name == SHEET {
++            package.write_all(xml.as_bytes()).unwrap();
++        } else {
++            std::io::copy(&mut entry, &mut package).unwrap();
++        }
++    }
++    let package = package.finish().unwrap().into_inner();
++
++    let mut s = crate::Session::new();
++    s.execute("file.open", json!({"name": "what-if.xlsx", "base64": base64_encode(&package)})).unwrap();
++    s.take_ui_requests();
++    let follows = |s: &crate::Session, results: Results, fee: f64| {
++        let sheet = &s.doc().unwrap().wb.sheets[0];
++        results.iter().all(|&(cell, units, price)| sheet.value(at(cell)) == Value::Number(total(units, price, fee)))
++    };
++    assert!(tables.iter().all(|(_, results, _)| follows(&s, results, 1.0)));
++
++    let edited = s.execute("cell.set", json!({"cell": "B3", "input": "100"})).unwrap();
++    assert_eq!(s.doc().unwrap().wb.sheets[0].value(at("E2")), Value::Number(total(2.0, 3.0, 100.0)), "ordinary formulas follow");
++    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
++    // What the user is told from the edit on, when it is about the tables.
++    let reports = format!("{} {} {:?}", edited["warnings"], saved["warnings"], s.take_ui_requests()).to_lowercase();
++    let told = ["data table", "what-if"].iter().any(|name| reports.contains(name));
++    let saved_xml = part(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
++    for (what, results, definition) in tables {
++        let (kept, fresh) = (defined(&saved_xml, definition), follows(&s, results, 100.0));
++        assert!(
++            kept && (fresh || told),
++            "{what}: table kept in the saved file: {kept}; results follow the edit: {fresh}; user told they are out of date: {told}"
++        );
++    }
++}
++
+ #[test]
+ fn xlsx_keeps_locale_builtin_style_ids_until_a_number_format_edit() {
+     use std::io::{Cursor, Read, Write};
+diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
+index 24cf2074..bdd92257 100644
+--- a/crates/engine/src/tests.rs
++++ b/crates/engine/src/tests.rs
+@@ -1752,6 +1752,24 @@ fn insert_delete_rows_adjust() {
+     assert_eq!(v(&s, "A1"), Value::Number(10.0));
+ }
+ 
++#[test]
++fn a_row_inserted_below_a_cell_takes_the_number_format_set_on_that_cell() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [[46096], [46097]]})).unwrap();
++    s.execute("home.numberFormat", json!({"range": "A1", "code": "dd-mmm-yyyy"})).unwrap();
++    let format = |s: &Session, a: &str| {
++        let wb = &s.doc().unwrap().wb;
++        wb.styles.get(wb.active().unwrap().style_id(CellRef::parse(a).unwrap())).num_fmt.clone()
++    };
++    let above = format(&s, "A1");
++    let plain = format(&s, "A2");
++    assert_ne!(above, plain);
++    assert_eq!(format(&s, "B1"), plain, "the format is the cell's own, not its row's");
++    s.execute("home.insertRows", json!({"rows": "2:2"})).unwrap();
++    assert_eq!((v(&s, "A2"), v(&s, "A3")), (Value::Empty, Value::Number(46097.0)));
++    assert_eq!(format(&s, "A2"), above, "the new cell takes the format of the cell above it");
++}
++
+ #[test]
+ fn deleting_a_multi_area_row_selection_removes_every_area_and_undoes_once() {
+     let mut s = s();
+@@ -2837,6 +2855,15 @@ fn data_sort_orders_marks_and_digit_scripts_like_excel() {
+     assert_eq!(col, want.map(Value::from));
+ }
+ 
++#[test]
++fn data_sort_puts_accented_letters_with_their_base_letter() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Safety"], ["Étude"], ["Efficacy"]]})).unwrap();
++    s.execute("data.sort", json!({"range": "A1:A3", "header": false, "keys": [{"column": "A"}]})).unwrap();
++    let col: Vec<Value> = (1..=3).map(|r| v(&s, &format!("A{r}"))).collect();
++    assert_eq!(col, ["Efficacy", "Étude", "Safety"].map(Value::from));
++}
++
+ #[test]
+ fn sort_with_a_sheet_prefix_sorts_the_named_sheet() {
+     let col = |s: &Session, sheet: &str| -> Vec<Value> {
+@@ -2874,6 +2901,25 @@ fn remove_duplicates_compares_shown_text() {
+     assert_eq!(r["removed"], 1);
+ }
+ 
++#[test]
++fn remove_duplicates_in_a_table_shortens_the_table_by_the_rows_removed() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A1", "values": [["Key", "Qty"], ["a", 1], ["b", 2], ["a", 3], ["c", 4], ["b", 5]]})).unwrap();
++    s.execute("insert.table", json!({"range": "A1:B6", "header": true, "name": "T"})).unwrap();
++    s.execute("cell.set", json!({"cell": "E1", "input": "=ROWS(UNIQUE(T[Key]))"})).unwrap();
++    let rows = |s: &Session| u64::from(s.doc().unwrap().wb.active().unwrap().tables[0].range.height());
++    let (rows_before, distinct) = (rows(&s), v(&s, "E1"));
++    assert_eq!(distinct, Value::Number(3.0));
++    s.execute("selection.set", json!({"range": "A2"})).unwrap();
++    let removed = s.execute("table.removeDuplicates", json!({"columns": ["A"]})).unwrap()["removed"].as_u64().unwrap();
++    assert!(removed > 0);
++    assert_eq!(
++        (rows(&s), v(&s, "E1")),
++        (rows_before - removed, distinct),
++        "the table's rows and its distinct keys after {removed} of {rows_before} rows are removed"
++    );
++}
++
+ #[test]
+ fn remove_duplicates_with_a_sheet_prefix_works_on_the_named_sheet() {
+     let col = |s: &Session, sheet: &str| -> Vec<Value> {
+@@ -8290,6 +8336,32 @@ fn paste_validation_covers_the_pasted_area_as_ranges() {
+     assert!(validation_areas(&s).contains(&"G1:G4".to_string()));
+ }
+ 
++/// Only a rule that reads the pasted row's own key colours the new row: the copied row's is too low.
++#[test]
++fn a_pasted_row_takes_the_conditional_format_of_the_copied_one() {
++    let mut s = s();
++    s.execute("range.setValues", json!({"range": "A2", "values": [[20, "w"], [5, "x"], [5, "y"], [5, "z"]]})).unwrap();
++    s.execute(
++        "home.conditionalFormat",
++        json!({"range": "A2:B5", "rule": {"type": "expression", "formula": "=$A2>10", "style": {"fill": "#FF0000"}}}),
++    )
++    .unwrap();
++    let row_looks = |s: &Session, row: u32| {
++        let wb = &s.doc().unwrap().wb;
++        let mut cache = crate::cf::CfCache::new();
++        [0, 1].map(|col| cache.look(wb, 0, CellRef::new(row - 1, col)).and_then(|look| look.style))
++    };
++    let met = row_looks(&s, 2);
++    assert!(met.iter().all(Option::is_some));
++    assert_eq!(row_looks(&s, 5), [None, None]);
++    s.execute("edit.copy", json!({"range": "A5:B5"})).unwrap();
++    s.execute("edit.paste", json!({"at": "A6"})).unwrap();
++    assert_eq!(v(&s, "B6"), Value::from("z"));
++    s.execute("cell.set", json!({"cell": "A6", "input": "20"})).unwrap();
++    assert_eq!(row_looks(&s, 5), [None, None]);
++    assert_eq!(row_looks(&s, 6), met, "the pasted row meets the rule of the row it was copied from");
++}
++
+ /// Paste Special > Validation, checked against Excel 16.0: A1 has a list rule, A2 is blank with a
+ /// whole-number rule, A3 is blank with no rule, over C1:C3 that hold a decimal rule. With Skip
+ /// Blanks a blank source cell that has a rule still pastes it, and one without keeps the
+diff --git a/crates/engine/tests/it/table_resize_overlap.rs b/crates/engine/tests/it/table_resize_overlap.rs
+index 8266c62e..d4147925 100644
+--- a/crates/engine/tests/it/table_resize_overlap.rs
++++ b/crates/engine/tests/it/table_resize_overlap.rs
+@@ -67,6 +67,22 @@ fn resize_keeps_a_renamed_column_query_field() {
+     assert_eq!((col.name.as_str(), col.query_field_id), ("Amount", Some(7)));
+ }
+ 
++#[test]
++fn resize_over_a_new_row_fills_the_calculated_column_as_typing_below_does() {
++    let grown = |command: &str, params: serde_json::Value| {
++        let mut s = Session::new();
++        s.new_workbook();
++        s.execute("range.setValues", json!({"range":"A1", "values":[["Item", "Qty", "Double"], ["x", 7, "=B2*2"], ["y", 8, "=B3*2"]]})).unwrap();
++        s.execute("insert.table", json!({"range":"A1:C3", "header":true, "name":"T"})).unwrap();
++        s.execute(command, params).unwrap();
++        let formula = s.execute("cell.get", json!({"cell":"C4"})).unwrap()["formula"].clone();
++        (table_range(&s), formula)
++    };
++    let typed = grown("cell.set", json!({"cell":"A4", "input":"z"}));
++    assert_eq!(typed, ("A1:C4".to_string(), json!("=B4*2")));
++    assert_eq!(grown("table.resize", json!({"table":"T", "range":"A1:C4"})), typed);
++}
++
+ #[test]
+ fn resize_preserves_query_fields_only_for_surviving_addresses() {
+     let mut s = table();
+diff --git a/crates/xlsx/src/tests/passthrough_tests.rs b/crates/xlsx/src/tests/passthrough_tests.rs
+index 40d15750..7bb09c80 100644
+--- a/crates/xlsx/src/tests/passthrough_tests.rs
++++ b/crates/xlsx/src/tests/passthrough_tests.rs
+@@ -1149,6 +1149,107 @@ fn header_picture_package() -> Vec<u8> {
+     ])
+ }
+ 
++/// A table with a slicer on its "Region" column ([MS-XLSX] 2.1: the slicers part hangs off the
++/// sheet, the slicer cache off the workbook, and the cache names the table and column by id).
++fn table_slicer_package() -> Vec<u8> {
++    const NS_X: &str = "http://schemas.microsoft.com/office/spreadsheetml";
++    const REL_MS: &str = "http://schemas.microsoft.com/office/2007/relationships";
++    const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
++    const NS_SLE: &str = "http://schemas.microsoft.com/office/drawing/2012/slicer";
++    let types = format!(
++        r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{CT_PREFIX}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{CT_PREFIX}.spreadsheetml.worksheet+xml"/><Override PartName="/xl/tables/table1.xml" ContentType="{CT_PREFIX}.spreadsheetml.table+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="{CT_PREFIX}.drawing+xml"/><Override PartName="/xl/slicers/slicer1.xml" ContentType="application/vnd.ms-excel.slicer+xml"/><Override PartName="/xl/slicerCaches/slicerCache1.xml" ContentType="application/vnd.ms-excel.slicerCache+xml"/></Types>"#
++    );
++    let workbook = format!(
++        r#"<?xml version="1.0"?><workbook xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="Slicer_Region">#N/A</definedName></definedNames><extLst><ext uri="{{46BE6895-7355-4a93-B00E-2C351335B9C9}}" xmlns:x15="{NS_X}/2010/11/main"><x15:slicerCaches xmlns:x14="{NS_X}/2009/9/main"><x14:slicerCache r:id="rId2"/></x15:slicerCaches></ext></extLst></workbook>"#
++    );
++    let sheet = format!(
++        r#"<?xml version="1.0"?><worksheet xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Region</t></is></c><c r="B1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>North</t></is></c><c r="B2"><v>1</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>South</t></is></c><c r="B3"><v>2</v></c></row></sheetData><drawing r:id="rId2"/><tableParts count="1"><tablePart r:id="rId1"/></tableParts><extLst><ext uri="{{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}}" xmlns:x15="{NS_X}/2010/11/main"><x14:slicerList xmlns:x14="{NS_X}/2009/9/main"><x14:slicer r:id="rId3"/></x14:slicerList></ext></extLst></worksheet>"#
++    );
++    let table = format!(
++        r#"<?xml version="1.0"?><table xmlns="{NS_MAIN}" id="1" name="Sales" displayName="Sales" ref="A1:B3" totalsRowShown="0"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="Region"/><tableColumn id="2" name="Amount"/></tableColumns></table>"#
++    );
++    let slicer = format!(
++        r#"<?xml version="1.0"?><slicers xmlns="{NS_X}/2009/9/main"><slicer name="Region" cache="Slicer_Region" caption="Region" rowHeight="241300"/></slicers>"#
++    );
++    let cache = format!(
++        r#"<?xml version="1.0"?><slicerCacheDefinition xmlns="{NS_X}/2009/9/main" xmlns:x="{NS_MAIN}" name="Slicer_Region" sourceName="Region"><extLst><x:ext uri="{{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}}" xmlns:x15="{NS_X}/2010/11/main"><x15:tableSlicerCache tableId="1" column="1"/></x:ext></extLst></slicerCacheDefinition>"#
++    );
++    let drawing = format!(
++        r#"<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="{NS_A}"><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>14</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><mc:AlternateContent xmlns:mc="{NS_MC}" xmlns:sle15="{NS_SLE}"><mc:Choice Requires="sle15"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Region"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{NS_SLE}"><sle15:slicer name="Region"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback/></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#
++    );
++    let slicer_rel = format!("{REL_MS}/slicer");
++    let cache_rel = format!("{REL_MS}/slicerCache");
++    make_zip(&[
++        ("[Content_Types].xml", types.as_bytes()),
++        ("_rels/.rels", rels(&[("rId1", "officeDocument", "xl/workbook.xml")]).as_bytes()),
++        ("xl/workbook.xml", workbook.as_bytes()),
++        (
++            "xl/_rels/workbook.xml.rels",
++            rels(&[("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", &cache_rel, "slicerCaches/slicerCache1.xml")]).as_bytes(),
++        ),
++        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
++        (
++            "xl/worksheets/_rels/sheet1.xml.rels",
++            rels(&[
++                ("rId1", "table", "../tables/table1.xml"),
++                ("rId2", "drawing", "../drawings/drawing1.xml"),
++                ("rId3", &slicer_rel, "../slicers/slicer1.xml"),
++            ])
++            .as_bytes(),
++        ),
++        ("xl/tables/table1.xml", table.as_bytes()),
++        ("xl/drawings/drawing1.xml", drawing.as_bytes()),
++        ("xl/slicers/slicer1.xml", slicer.as_bytes()),
++        ("xl/slicerCaches/slicerCache1.xml", cache.as_bytes()),
++    ])
++}
++
++/// The (table, column) each slicer of sheet "Data" filters, followed through the slicer's cache to
++/// the ids in the table part; a slicer whose cache, column or frame in the drawing is missing is
++/// left out.
++fn slicer_targets(u: &Unpacked) -> Vec<(String, String)> {
++    fn find<'a>(e: &'a xml::El, name: &str) -> Option<&'a xml::El> {
++        if e.name == name { Some(e) } else { e.children.iter().find_map(|c| find(c, name)) }
++    }
++    let parts = |owner: &str, kind: &str| -> Vec<xml::El> {
++        u.rels(owner).iter().filter(|r| r.1.ends_with(kind)).map(|r| xml::parse(u.text(&r.2).as_bytes()).unwrap()).collect()
++    };
++    let sheet = sheet_part(u, "Data");
++    let tables = parts(&sheet, "/table");
++    let caches = parts("xl/workbook.xml", "/slicerCache");
++    let drawings = parts(&sheet, "/drawing");
++    let mut out = vec![];
++    for list in parts(&sheet, "/slicer") {
++        for slicer in list.kids("slicer") {
++            let source = caches.iter().find(|c| c.attr("name") == slicer.attr("cache")).and_then(|c| find(c, "tableSlicerCache"));
++            let table = source.and_then(|s| tables.iter().find(|t| t.attr("id") == s.attr("tableId")));
++            let column = table
++                .and_then(|t| t.child("tableColumns"))
++                .and_then(|c| c.kids("tableColumn").find(|c| c.attr("id") == source.and_then(|s| s.attr("column"))));
++            let shown = drawings.iter().filter_map(|d| find(d, "slicer")).any(|s| s.attr("name") == slicer.attr("name"));
++            if let (Some(t), Some(c), true) = (table, column, shown) {
++                out.push((t.attr("name").unwrap().to_string(), c.attr("name").unwrap().to_string()));
++            }
++        }
++    }
++    out
++}
++
++#[test]
++fn a_table_slicer_still_filters_its_column_after_a_save() {
++    let package = table_slicer_package();
++    let original = Unpacked::new(&package);
++    original.assert_valid();
++    let targets = slicer_targets(&original);
++    assert_eq!(targets, [("Sales".to_string(), "Region".to_string())]);
++    let (wb, rep) = read_xlsx(&package).unwrap();
++    assert_eq!(wb.sheet(0).unwrap().tables.len(), 1, "{:?}", rep.warnings);
++
++    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
++    u.assert_valid();
++    assert_eq!(slicer_targets(&u), targets, "{:?}", rep.warnings);
++}
++
+ #[test]
+ fn header_and_footer_pictures_survive_a_save() {
+     let (wb, rep) = read_xlsx(&header_picture_package()).unwrap();
+@@ -2049,6 +2150,94 @@ fn a_kept_chart_naming_a_renamed_or_deleted_sheet_is_written_from_the_model() {
+     assert_eq!(u.text(&written_chart(&u)), chart, "sheet names compare as Excel does, ignoring case");
+ }
+ 
++/// Programs that read a chart's stored values, not the cells, would otherwise show old numbers.
++#[test]
++fn the_values_stored_in_an_unedited_chart_follow_an_edit_of_its_cells() {
++    use gridcraft_core::{CellRef, Value};
++    let stored = |xml: &str| -> Vec<Value> {
++        let root = xml::parse(xml.as_bytes()).unwrap();
++        let cache = root.path(&["chart", "plotArea", "barChart", "ser", "val", "numRef", "numCache"]).unwrap();
++        cache.kids("pt").map(|p| Value::Number(p.child("v").unwrap().text.parse().unwrap())).collect()
++    };
++    let cells = |wb: &gridcraft_model::Workbook| crate::chart::ref_values(wb, 0, &wb.sheet(0).unwrap().charts[0].series[0].values).unwrap();
++    let chart = formatted_chart_xml();
++    let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
++    let before = cells(&wb);
++    assert_eq!(stored(&chart), before);
++    wb.sheet_mut(0).unwrap().set_value(CellRef::parse("B2").unwrap(), Value::Number(15.0));
++    assert_ne!(cells(&wb), before);
++
++    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
++    u.assert_valid();
++    let written = u.text(&written_chart(&u));
++    assert!(written.contains("prstDash"), "the chart keeps its formatting: {written}");
++    assert_eq!(stored(&written), cells(&wb));
++}
++
++#[test]
++fn fixed_axis_limits_survive_edits_to_other_parts_of_the_chart() {
++    let limits = |xml: &str| {
++        let root = xml::parse(xml.as_bytes()).unwrap();
++        let scaling = root.path(&["chart", "plotArea", "valAx", "scaling"]).unwrap();
++        ["min", "max"].map(|tag| scaling.child_val(tag).and_then(|v| v.parse::<f64>().ok()))
++    };
++    type Edit = fn(&mut gridcraft_model::Sheet);
++    let edits: [(&str, Edit); 2] = [
++        ("new title", |sheet| sheet.charts[0].title = Some("Renamed".into())),
++        // Renaming a sheet rewrites the references to it.
++        ("renamed sheet", |sheet| {
++            sheet.name = "Renamed".into();
++            let series = &mut sheet.charts[0].series[0];
++            for reference in [&mut series.name, &mut series.categories].into_iter().flatten().chain([&mut series.values]) {
++                *reference = reference.replace("Data!", "Renamed!");
++            }
++        }),
++    ];
++    let chart = formatted_chart_xml().replace(r#"<c:min val="0"/>"#, r#"<c:min val="5"/>"#);
++    let fixed = limits(&chart);
++    assert!(fixed.iter().all(Option::is_some), "{fixed:?}");
++    let written = edits.map(|(what, edit)| {
++        let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
++        edit(wb.sheet_mut(0).unwrap());
++        let u = Unpacked::new(&write_xlsx(&wb).unwrap());
++        u.assert_valid();
++        let written = u.text(&written_chart(&u));
++        assert!(written.contains("Renamed"), "the edit is saved: {written}");
++        (what, limits(&written))
++    });
++    assert_eq!(written, edits.map(|(what, _)| (what, fixed)));
++}
++
++#[test]
++fn data_labels_stay_on_the_series_that_show_them_after_a_title_edit() {
++    // Whether each series shows its values: a series' own labels win over its group's.
++    let labelled = |xml: &str| -> Vec<bool> {
++        let root = xml::parse(xml.as_bytes()).unwrap();
++        let group = root.path(&["chart", "plotArea", "barChart"]).unwrap();
++        let shows = |e: &xml::El| e.child("dLbls").map(|d| d.child("showVal").is_some_and(|v| v.flag("val", true)));
++        group.kids("ser").map(|s| shows(s).or_else(|| shows(group)).unwrap_or(false)).collect()
++    };
++    let one = formatted_chart_xml();
++    let (head, rest) = one.split_once("<c:ser>").unwrap();
++    let (series, tail) = rest.split_once("</c:ser>").unwrap();
++    let labels = r#"<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls><c:cat>"#;
++    let first = series.replace("<c:cat>", labels);
++    let second = series.replace(r#"<c:idx val="0"/><c:order val="0"/>"#, r#"<c:idx val="1"/><c:order val="1"/>"#);
++    let chart = format!("{head}<c:ser>{first}</c:ser><c:ser>{second}</c:ser>{tail}");
++    let before = labelled(&chart);
++    assert_eq!(before, [true, false]);
++
++    let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
++    let ch = &mut wb.sheet_mut(0).unwrap().charts[0];
++    assert_eq!(ch.series.len(), before.len());
++    ch.title = Some("Renamed".into());
++    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
++    u.assert_valid();
++    let written = u.text(&written_chart(&u));
++    assert!(written.contains("Renamed"), "the edit is saved: {written}");
++    assert_eq!(labelled(&written), before);
++}
++
+ #[test]
+ fn damaged_or_oversized_kept_charts_fall_back_to_the_model() {
+     let chart = formatted_chart_xml();

@@ -1,0 +1,200 @@
+diff --git a/crates/engine/src/cmd/extra.rs b/crates/engine/src/cmd/extra.rs
+index 22c9d559385fd9c1144f9da68d45bd055471f056..3c871e616c2e644b54465756bf8ea3afa5d5833c 100644
+--- a/crates/engine/src/cmd/extra.rs
++++ b/crates/engine/src/cmd/extra.rs
+@@ -207,7 +207,15 @@ pub fn specs() -> Vec<CommandSpec> {
+         cmd!(noundo "view.ruler", "Ruler", ["View", "Show"], None, "{on?} → {on}: rulers in Page Layout view (an application option)", has_doc, ruler),
+         cmd!(query "view.macros", "Macros", ["View", "Macros"], None, "{} → scripts", has_doc, all_scripts),
+         // Table tools
+-        cmd!("table.resize", "Resize Table", ["Table Design", "Properties"], None, "{table?, range: \"A1:F20\"}", has_doc, table_resize),
++        cmd!(
++            "table.resize",
++            "Resize Table",
++            ["Table Design", "Properties"],
++            None,
++            "{table?, range: \"A1:F20\"} → new rows take the formats, validation and calculated columns of the last data row; {warnings} when they are too many to fill",
++            has_doc,
++            table_resize
++        ),
+         cmd!("table.removeDuplicates", "Remove Duplicates", ["Table Design", "Tools"], None, "{table?, columns?}", has_doc, |s, p| s
+             .execute("data.removeDuplicates", p.clone())),
+         // Get & Transform
+diff --git a/crates/engine/src/cmd/extra/data.rs b/crates/engine/src/cmd/extra/data.rs
+index 7a0b9b9724c3dfc2bc20399d9a7d8a1ce188f5b1..9092cf539254a4f85cc9424ed8d3ad81a7258378 100644
+--- a/crates/engine/src/cmd/extra/data.rs
++++ b/crates/engine/src/cmd/extra/data.rs
+@@ -1,6 +1,9 @@
+ use super::{CellRef, EngineError, Json, RangeRef, Result, Session, TableColumn, TotalsFn, Value, bad, edit, json, ok, str_param, target_range};
+ use gridcraft_model::{Cell, Workbook};
+ 
++/// Most cells of new rows one Resize Table fills with formulas, formats and validation.
++const MAX_RESIZE_FILL: u64 = 1_000_000;
++
+ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
+     let r = str_param(p, "range").and_then(RangeRef::parse).ok_or_else(|| bad("table.resize", "missing `range`"))?;
+     let d = s.doc()?;
+@@ -103,7 +106,20 @@ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
+         let t = sheet.tables.get_mut(ti).ok_or_else(|| bad("table", "gone"))?;
+         t.columns = cols;
+         t.range = r;
++        let totals_row = t.totals_row;
+         cx.structural = true;
++        // New rows are filled as when the table grows by an entry below it, in the columns it
++        // keeps. With a totals row the rows below aren't a continuation of the data.
++        let kept = (r.start.col.max(old.start.col), r.end.col.min(old.end.col));
++        let rows = (old.end.row, r.end.row);
++        if !totals_row && rows.1 > rows.0 {
++            if u64::from(rows.1 - rows.0) * u64::from(kept.1 - kept.0 + 1) > MAX_RESIZE_FILL {
++                return Ok(
++                    json!({"warnings": ["The table has its new size, but its new rows are too many to fill with the calculated columns, formats and validation. Fill them down from the last row."]}),
++                );
++            }
++            crate::tables::fill_new_rows(cx, si, kept, old.start.row + u32::from(header_row), rows);
++        }
+         Ok(Json::Null)
+     })
+ }
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 7c31acc8bda3b749aec8ced12233dbd59b0685ee..904dadc3f159fd23ef008887ebaad8620d1b66f7 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -520,17 +520,26 @@ fn grow_down(
+     }
+     let old_end_row = t_range.end.row;
+     let new_end_row = c.row;
+-    // Below a table with no data rows the row above is the header: the new row takes
+-    // neither its format nor anything else from it.
+     let first_data_row = t_range.start.row.saturating_add(u32::from(t_header));
++    if let Some(tab) = cx.wb.sheet_mut(si).and_then(|sh| sh.tables.get_mut(ti)) {
++        tab.range = new_range;
++    }
++    let last_col = t_range.start.col.saturating_add((num_columns as u32).saturating_sub(1));
++    fill_new_rows(cx, si, (t_range.start.col, last_col), first_data_row, (old_end_row, new_end_row));
++}
++
++/// Fills the rows a table grew by, `old_end_row + 1..=new_end_row`, in columns `c0..=c1`: the
++/// validation of the last data row, its formats and the calculated columns' formulas follow into
++/// them. Cells that already hold something keep it.
++pub(crate) fn fill_new_rows(cx: &mut crate::cmd::Ctx, si: usize, (c0, c1): (u32, u32), first_data_row: u32, (old_end_row, new_end_row): (u32, u32)) {
+     // The cells this growth gives a calculated column's formula.
+     let mut filled: std::collections::HashSet<CellRef> = std::collections::HashSet::new();
++    // Below a table with no data rows the row above is the header: the new row takes
++    // neither its format nor anything else from it.
+     let new_cells: Vec<CellRef> = if old_end_row < first_data_row {
+         Vec::new()
+     } else {
+-        (old_end_row.saturating_add(1)..=new_end_row)
+-            .flat_map(|r| (0..num_columns).map(move |i| CellRef::new(r, t_range.start.col.saturating_add(i as u32))))
+-            .collect()
++        (old_end_row.saturating_add(1)..=new_end_row).flat_map(|r| (c0..=c1).map(move |c| CellRef::new(r, c))).collect()
+     };
+     // Cells whose own style is at most a number format (one typing a date or a percentage
+     // gives): an entry there takes the column's format; anything more was pasted on purpose.
+@@ -543,10 +552,6 @@ fn grow_down(
+         None => return,
+     };
+     if let Some(sh_mut) = cx.wb.sheet_mut(si) {
+-        if let Some(tab_mut) = sh_mut.tables.get_mut(ti) {
+-            tab_mut.range = new_range;
+-        }
+-
+         // A column's validation covers the new row too, except cells that already have a
+         // rule of their own (pasted with the entry, or set before): rules never overlap,
+         // and the first one that covers a cell is the one that applies.
+@@ -555,7 +560,7 @@ fn grow_down(
+         for val in &mut sh_mut.validations {
+             let mut pieces = Vec::new();
+             for vr in &mut val.ranges {
+-                if old_end_row < first_data_row || vr.end.row != old_end_row || vr.start.col < t_range.start.col || vr.end.col > t_range.end.col {
++                if old_end_row < first_data_row || vr.end.row != old_end_row || vr.start.col < c0 || vr.end.col > c1 {
+                     continue;
+                 }
+                 let free = |col: u32| (old_end_row.saturating_add(1)..=new_end_row).all(|r| !ruled.contains(&CellRef::new(r, col)));
+@@ -583,7 +588,7 @@ fn grow_down(
+         }
+ 
+         for &target_cell in &new_cells {
+-            let prev_cell = CellRef::new(target_cell.row.saturating_sub(1), target_cell.col);
++            let prev_cell = CellRef::new(old_end_row, target_cell.col);
+             let prev_style = sh_mut.style_id(prev_cell);
+             let own_style = sh_mut.style_id(target_cell);
+             // An entry made in the new row (by this command or before) keeps its value and
+@@ -598,10 +603,10 @@ fn grow_down(
+                 continue;
+             }
+             // An empty cell takes the calculated column's formula, and the format of the
+-            // cell above unless it was formatted already.
++            // last data row unless it was formatted already.
+             let style = if own_style != StyleId::DEFAULT { own_style } else { prev_style };
+             // A column is calculated when its first data row holds the same formula as the
+-            // row above, moved: a formula typed into one cell only isn't filled down, as
++            // last one, moved: a formula typed into one cell only isn't filled down, as
+             // in Excel. The copy keeps the dynamic-array mark (so a file saves it as Excel
+             // wrote it) and a one-cell array stays an array.
+             let first_cell = CellRef::new(first_data_row, target_cell.col);
+@@ -612,7 +617,7 @@ fn grow_down(
+                 (moved == expr).then(|| Formula {
+                     dynamic: f.dynamic,
+                     array: f.array.filter(|a| a.is_single()).map(|_| RangeRef::new(target_cell, target_cell)),
+-                    ..Formula::from_expr(gridcraft_formula::adjust::shift_relative(expr, 1, 0))
++                    ..Formula::from_expr(gridcraft_formula::adjust::shift_relative(expr, i64::from(target_cell.row) - i64::from(old_end_row), 0))
+                 })
+             });
+             if let Some(shifted) = shifted {
+@@ -630,7 +635,7 @@ fn grow_down(
+     // formula the row already held is not.
+     cx.rebuild_deps = true;
+     for r in old_end_row.saturating_add(1)..=new_end_row {
+-        for col in t_range.start.col..=t_range.end.col {
++        for col in c0..=c1 {
+             let cell = CellRef::new(r, col);
+             if filled.contains(&cell) {
+                 cx.touch(si, cell);
+diff --git a/crates/engine/tests/it/table_resize_overlap.rs b/crates/engine/tests/it/table_resize_overlap.rs
+index d414792544ca195ac0ffc54efe33357c24f4bc90..d9a5b0f48eb4ca150fc3c8d5258b4d5279679c96 100644
+--- a/crates/engine/tests/it/table_resize_overlap.rs
++++ b/crates/engine/tests/it/table_resize_overlap.rs
+@@ -83,6 +83,28 @@ fn resize_over_a_new_row_fills_the_calculated_column_as_typing_below_does() {
+     assert_eq!(grown("table.resize", json!({"table":"T", "range":"A1:C4"})), typed);
+ }
+ 
++#[test]
++fn resize_over_several_rows_continues_formulas_formats_and_lists_but_keeps_entries() {
++    let mut s = Session::new();
++    s.new_workbook();
++    s.execute("range.setValues", json!({"range":"A1", "values":[["Item", "Qty", "Double"], ["x", 7, "=B2*2"], ["y", 8, "=B3*2"]]})).unwrap();
++    s.execute("insert.table", json!({"range":"A1:C3", "header":true, "name":"T"})).unwrap();
++    s.execute("home.numberFormat", json!({"range":"B2:B3", "code":"0.00"})).unwrap();
++    s.execute("data.validation", json!({"range":"A2:A3", "type":"list", "formula1":"x,y"})).unwrap();
++    // Something already stands two rows below the table, out of reach of its growth by typing.
++    s.execute("cell.set", json!({"cell":"C5", "input":"kept"})).unwrap();
++    s.execute("table.resize", json!({"table":"T", "range":"A1:C6"})).unwrap();
++    let mut input = |cell: &str| s.execute("cell.get", json!({"cell":cell})).unwrap()["input"].as_str().unwrap_or_default().to_string();
++    assert_eq!([input("C4"), input("C5"), input("C6")], ["=B4*2", "kept", "=B6*2"]);
++    let sh = sheet(&s);
++    let at = |a: &str| gridcraft_core::CellRef::parse(a).unwrap();
++    assert_eq!(sh.style_id(at("B6")), sh.style_id(at("B3")));
++    assert_eq!(sh.validations[0].ranges, [gridcraft_core::RangeRef::parse("A2:A6").unwrap()]);
++    s.execute("edit.undo", json!({})).unwrap();
++    assert_eq!(table_range(&s), "A1:C3");
++    assert_eq!(sheet(&s).validations[0].ranges, [gridcraft_core::RangeRef::parse("A2:A3").unwrap()]);
++}
++
+ #[test]
+ fn resize_preserves_query_fields_only_for_surviving_addresses() {
+     let mut s = table();
+diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
+index b3f06b9217131eef86eac1209f87eef4f76db245..d2a26ec54e7f8e525965f0d910675d49cb89a418 100644
+--- a/crates/ui-egui/src/app/commands.rs
++++ b/crates/ui-egui/src/app/commands.rs
+@@ -127,8 +127,8 @@ impl SheetApp {
+             }
+         }
+         // Formatting that is kept but not drawn would otherwise look like it did nothing, and an
+-        // insert can leave its cells unformatted.
+-        if matches!(id, "home.formatCells" | "home.insertRows" | "home.insertColumns" | "home.insertCells")
++        // insert or a table's new rows can stay unformatted.
++        if matches!(id, "home.formatCells" | "home.insertRows" | "home.insertColumns" | "home.insertCells" | "table.resize")
+             && let Ok(r) = &r
+             && let Some(warning) = r.get("warnings").and_then(|w| w.get(0)).and_then(Json::as_str)
+         {

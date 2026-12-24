@@ -1,0 +1,133 @@
+{
+ "41-form.xlsx": {
+  "ops": [
+   [
+    "deleteRow",
+    "Form",
+    1
+   ]
+  ],
+  "cells": [
+   [
+    "Form",
+    "E1",
+    "7"
+   ],
+   [
+    "Form",
+    "E2",
+    "abc"
+   ],
+   [
+    "Form",
+    "E3",
+    ""
+   ],
+   [
+    "Form",
+    "E4",
+    "2"
+   ]
+  ]
+ },
+ "42-layout.xlsx": {
+  "ops": [
+   [
+    "deleteRow",
+    "Numbers",
+    3
+   ],
+   [
+    "deleteRow",
+    "Pages",
+    30
+   ],
+   [
+    "deleteRow",
+    "Pages",
+    5
+   ],
+   [
+    "insertRow",
+    "Lines",
+    12
+   ],
+   [
+    "insertRow",
+    "Lines",
+    12
+   ],
+   [
+    "chartTitle",
+    "Timeline",
+    1,
+    "Study milestones"
+   ],
+   [
+    "deleteRow",
+    "Timeline",
+    3
+   ]
+  ],
+  "cells": [
+   [
+    "Timeline",
+    "C3",
+    "First patient in"
+   ]
+  ]
+ },
+ "43-grouped-labels.xlsx": {
+  "ops": [
+   [
+    "rename",
+    "Panel",
+    "Overview"
+   ],
+   [
+    "deleteRow",
+    "Dates",
+    3
+   ]
+  ]
+ },
+ "44-chart-sheet.xlsx": {
+  "ops": [
+   [
+    "deleteRow",
+    "Data",
+    3
+   ],
+   [
+    "rename",
+    "Notes",
+    "Notes 2"
+   ]
+  ]
+ },
+ "45-links.xlsx": {
+  "ops": [
+   [
+    "deleteRow",
+    "Home",
+    2
+   ],
+   [
+    "chartTitle",
+    "Home",
+    1,
+    "Patients per site"
+   ],
+   [
+    "rename",
+    "Home",
+    "Start"
+   ],
+   [
+    "deleteRow",
+    "Site data",
+    4
+   ]
+  ]
+ }
+}

@@ -1,0 +1,661 @@
+diff --git a/ATTRIBUTION.md b/ATTRIBUTION.md
+index e31b1ea..8ece15f 100644
+--- a/ATTRIBUTION.md
++++ b/ATTRIBUTION.md
+@@ -56,6 +56,7 @@ Generated-in-code art is original and has no file to list: the UI icon set (`cra
+ | `docs/images/format-chart.png` | GridCraft contributors | screenshot of GridCraft rendered offscreen (`crates/ui-egui/examples/snapshot.rs`) showing an original sample workbook | MIT OR Apache-2.0 | README screenshot; no third-party content |
+ | `docs/images/page-break.png` | GridCraft contributors | screenshot of GridCraft rendered offscreen (`crates/ui-egui/examples/snapshot.rs`) showing an original sample workbook | MIT OR Apache-2.0 | README screenshot; no third-party content |
+ | Core 14 AFM metric numbers in `crates/pdf/src/symbol.rs` (Symbol: character codes and advance widths) and `crates/pdf/src/metrics.rs` (Helvetica, Times and Courier advance widths); no font file | Adobe Systems Incorporated | Adobe's Core 14 AFM font metrics files (`Symbol.afm` 001.008 and the Helvetica, Times and Courier AFMs) | Adobe's Core 14 metrics notice: the files may be used, copied and distributed for any purpose and without charge, provided the notice is kept (quoted in `crates/pdf/src/metrics.rs`) | Numbers only, typed in from the public metrics. PDF export embeds none of these fonts: Symbol and the Times faces are base-14 fonts every PDF reader supplies, and non-Arabic text outside WinAnsiEncoding is set in a predefined, non-embedded Adobe-GB1 CID font |
++| Advance widths of Carlito Regular and Bold in `crates/pdf/src/named.rs` (numbers only; no font file), the same as Calibri's, to decide whether a number fits its column | tyPoland Lukasz Dziedzic | Carlito, https://github.com/googlefonts/carlito | SIL Open Font License 1.1 | Used for cells set in Calibri, Carlito and Aptos Narrow. Nothing is drawn with them and neither font is bundled |
+ | Unicode values of the Symbol encoding in `crates/pdf/src/symbol.rs` (the code-to-character map; numbers only, no file copied) | Unicode, Inc. | `symbol.txt`, "Adobe Symbol Encoding to Unicode", table version 1.0 (2011-07-12), at unicode.org/Public/MAPPINGS/VENDORS/ADOBE/ | Unicode, Inc.'s notice in the file: "Unicode, Inc. hereby grants the right to freely use the information supplied in this file in the creation of products supporting the Unicode Standard, and to make copies of this file in any form for internal or external distribution as long as this notice remains attached." The file is provided as-is, without warranties | Separate from Adobe's Core 14 notice (previous row), which covers the character codes and widths; the Unicode values come from this table |
+ 
+ Arabic PDF text uses Noto Sans Arabic from the optional [craft-fonts build input](https://github.com/storytold/craft-fonts), pinned by the release workflow. Author: The Noto Project Authors. Licence: SIL Open Font License 1.1. Native unbundled export uses an installed Noto Sans Arabic face. No new asset file is committed.
+diff --git a/crates/engine/src/cmd/print/text.rs b/crates/engine/src/cmd/print/text.rs
+index c2dc468..2036e69 100644
+--- a/crates/engine/src/cmd/print/text.rs
++++ b/crates/engine/src/cmd/print/text.rs
+@@ -3,6 +3,7 @@ use super::{
+     Baseline, CellRef, Color, Font, HAlign, MAX_COLS, Page, Point, RangeRef, ReadingOrder, Sheet, Style, StyleTable, TextDirection, Underline,
+     VAlign, Value, Workbook,
+ };
++use crate::number_fit::{fitted_width, named_text_width};
+ use gridcraft_model::ErrorPrintMode;
+ use unicode_segmentation::UnicodeSegmentation;
+ 
+@@ -254,6 +255,17 @@ fn with_fill_space(mut text: String, fill: Option<(char, usize)>) -> String {
+     text
+ }
+ 
++/// `text` without the space [`with_fill_space`] put in it.
++fn without_fill_space(text: &str, fill: Option<(char, usize)>) -> String {
++    let mut text = text.to_string();
++    if let Some((_, pos)) = fill
++        && text.get(pos..).is_some_and(|rest| rest.starts_with(' '))
++    {
++        text.remove(pos);
++    }
++    text
++}
++
+ /// Use the row span when a wrapped number is laid out on one upright line.
+ fn upright_number_extent(alignment: &crate::model::Alignment, numeric: bool, show_formulas: bool, row_extent: f32) -> Option<f32> {
+     (alignment.wrap && alignment.rotation.abs() == 90 && numeric && !show_formulas).then_some(row_extent)
+@@ -291,7 +303,7 @@ fn text_for_print(
+     formatted: gridcraft_numfmt::Formatted,
+     font: Font,
+     size: f32,
+-    avail: f32,
++    room: f32,
+ ) -> String {
+     if let Some(text) = cell_print_text_override(b.wb, b.sh, placement.cell, value) {
+         return text;
+@@ -299,14 +311,66 @@ fn text_for_print(
+     if placement.look.style.num_fmt.as_str() == "General"
+         && let Value::Number(n) = value
+     {
+-        let digit = gridcraft_pdf::text_width(font, size, "0").max(0.1);
+-        let max_chars = (avail / digit).floor().max(1.0) as usize;
++        let named = named_text_width(&placement.look.style.font, "0").map(|px| px * b.k);
++        let digit = named.unwrap_or_else(|| gridcraft_pdf::text_width(font, size, "0")).max(0.1);
++        let max_chars = (room / digit).floor().max(1.0) as usize;
+         return gridcraft_numfmt::format_general_fit(*n, max_chars.min(11)).unwrap_or_else(|| "#".repeat(max_chars.min(255)));
+     }
+     // The look's code, which a conditional format can override (#1163), formatted once by the caller.
+     with_fill_space(formatted.text, formatted.fill)
+ }
+ 
++/// A number in its cell: its text and natural width as laid out so far, and the room it has.
++struct NumberCell<'a> {
++    text: &'a str,
++    width: f32,
++    fill: Option<(char, usize)>,
++    font: Font,
++    size: f32,
++    direction: TextDirection,
++    /// Points per sheet pixel.
++    k: f32,
++    /// Shrink to Fit already made the text fit between the paddings.
++    shrunk: bool,
++    turned: bool,
++    /// Between the paddings, and across the whole cell.
++    inner: f32,
++    room: f32,
++}
++
++/// A number changed to go in its cell.
++struct FittedNumber {
++    text: String,
++    width: f32,
++    /// How far it is squeezed across the page, or made smaller when it is turned.
++    squeeze: f32,
++    scale: f32,
++    /// Space left beside it.
++    inset: f32,
++}
++
++/// What to print for a number by the rule of [`fitted_width`]: its text without the fill space,
++/// squeezed as far as needed, or `####`. `None` when it fits between the paddings as it is.
++fn fit_number(cell: &NumberCell<'_>, style: &gridcraft_model::Font) -> Option<FittedNumber> {
++    let measure = |text: &str| gridcraft_pdf::text_width_with_direction(cell.font, cell.size, text, cell.direction);
++    let bare = without_fill_space(cell.text, cell.fill);
++    let width = measure(&bare);
++    let named = named_text_width(style, &bare).map(|px| px * cell.k);
++    let fitted = if cell.shrunk { fitted_width(None, width, cell.inner, cell.inner) } else { fitted_width(named, width, cell.inner, cell.room) };
++    let pad = (cell.room - cell.inner) / 2.0;
++    let Some(fitted) = fitted else {
++        let hash = gridcraft_pdf::text_width(cell.font, cell.size, "#").max(0.1);
++        let text = "#".repeat(((cell.inner / hash).floor().max(1.0) as usize).min(255));
++        return Some(FittedNumber { width: measure(&text), text, squeeze: 1.0, scale: 1.0, inset: pad });
++    };
++    if cell.width <= cell.inner + 0.01 {
++        return None;
++    }
++    let factor = fitted / width.max(0.1);
++    let (squeeze, scale) = if cell.turned { (1.0, factor) } else { (factor, 1.0) };
++    Some(FittedNumber { text: bare, width, squeeze, scale, inset: pad.min(((cell.room - fitted) / 2.0).max(0.0)) })
++}
++
+ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) {
+     let TextPlacement { cell: c, look: l, rect, merged, merges, limits } = placement;
+     let (x, y, w, h) = rect;
+@@ -337,7 +401,10 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+     let rot = st.align.rotation;
+     let upright_number = upright_number_extent(&st.align, is_num, sh.show_formulas, upright_avail);
+     let fit_width = upright_number.unwrap_or(avail);
+-    let mut text = text_for_print(b, &placement, &v, formatted, font, size, fit_width);
++    // A number may take the padding too, see `number_fit`.
++    let room = upright_number.map_or((w - indent).max(0.0), |_| h);
++    let fill = formatted.fill;
++    let mut text = text_for_print(b, &placement, &v, formatted, font, size, room);
+     if !wrap {
+         text = text.replace(['\n', '\r'], " ");
+     }
+@@ -346,17 +413,23 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+     }
+     let direction = text_direction(st.align.reading_order.unwrap_or_default()).resolve(&text);
+     let mut tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
+-    if st.align.shrink && !st.align.wrap && tw > fit_width && tw > 0.0 {
++    let shrunk = st.align.shrink && !st.align.wrap && tw > fit_width && tw > 0.0;
++    if shrunk {
+         size = (size * fit_width / tw).max(1.0);
+         tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
+     }
+-    if is_num && !wrap && tw > fit_width + 0.01 && !sh.show_formulas {
+-        let hash = gridcraft_pdf::text_width(font, size, "#").max(0.1);
+-        text = "#".repeat(((fit_width / hash).floor().max(1.0) as usize).min(255));
+-        tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
++    let rotated = rot != 0 && rot != 255;
++    let (mut squeeze, mut inset) = (1.0, pad);
++    let cell = NumberCell { text: &text, width: tw, fill, font, size, direction, k: b.k, shrunk, turned: rotated, inner: fit_width, room };
++    if is_num
++        && !wrap
++        && !sh.show_formulas
++        && let Some(fit) = fit_number(&cell, &st.font)
++    {
++        (text, tw, squeeze, inset) = (fit.text, fit.width, fit.squeeze, fit.inset);
++        size *= fit.scale;
+     }
+     let h_align = text_align(st.align.h, &v, direction, sh.right_to_left);
+-    let rotated = rot != 0 && rot != 255;
+     // Rotated text wraps along its own direction: upright (±90°) text to the row height.
+     let lines: Vec<TextLine> = match (wrap, rotated) {
+         (true, false) => wrap_lines(&text, font, size, avail.max(size), direction),
+@@ -412,9 +485,9 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+         for (i, t) in lines.iter().enumerate() {
+             let i = i as f32;
+             let (ox, oy) = if deg > 0.0 {
+-                (x + pad + glyph_ascent * deg.to_radians().sin() + i * line_h, y + h - pad)
++                (x + pad + glyph_ascent * deg.to_radians().sin() + i * line_h, y + h - inset)
+             } else {
+-                (x + pad + (last - i) * line_h, y + pad + downward_inset)
++                (x + pad + (last - i) * line_h, y + inset + downward_inset)
+             };
+             let tw = gridcraft_pdf::text_width_with_direction(font, size, &t.text, t.direction);
+             let (sn, cs) = angle.sin_cos();
+@@ -443,16 +516,19 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+     }
+     for (i, line) in lines.iter().enumerate() {
+         let lw = gridcraft_pdf::text_width_with_direction(font, size, &line.text, line.direction);
++        let shown_w = lw * squeeze;
+         let lx = match h_align {
+-            HAlign::Right => x + w - pad - lw - indent,
+-            HAlign::Center => x + (w + across - lw) / 2.0,
+-            _ => x + pad + indent,
++            HAlign::Right => x + w - inset - shown_w - indent,
++            HAlign::Center => x + (w + across - shown_w) / 2.0,
++            _ => x + inset + indent,
+         };
+         let ly = first_baseline + i as f32 * line_h;
+         if ly - size > y + h || ly < y - line_h {
+             continue;
+         }
+-        let lx = b.text_x(lx, lw);
++        let lx = b.text_x(lx, shown_w);
++        // Only a number is squeezed, a single line, so this lasts until the restore below.
++        pg.scale_x(lx, squeeze);
+         pg.text_with_direction(Point::new(lx, ly), size, font, color, &line.text, line.direction);
+         if st.font.underline != Underline::None {
+             let uw = (size * 0.06).max(0.2);
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 9ff9517..30e3677 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -18,6 +18,7 @@ pub mod fill;
+ pub mod io;
+ pub mod links;
+ pub mod macros;
++pub mod number_fit;
+ pub mod outline;
+ pub mod paper;
+ pub mod pivot;
+diff --git a/crates/engine/src/number_fit.rs b/crates/engine/src/number_fit.rs
+new file mode 100644
+index 0000000..d8db456
+--- /dev/null
++++ b/crates/engine/src/number_fit.rs
+@@ -0,0 +1,26 @@
++//! Whether a number is shown in full in its column or as `####`: one rule for the grid and for
++//! printing, which draw with different fonts.
++//!
++//! A column is as wide as the font the workbook names made it, often to the pixel (AutoFit). So
++//! when that font's widths are known, they decide, whatever substitute draws the text; and the
++//! text may use the column's whole width, because the padding beside it is the first thing to
++//! give way: 28-May-2026 in Calibri 11 measures 79.8 px in the 80 px column AutoFit gives it. A
++//! substitute that is wider than the text it stands for is squeezed into the room that text needs.
++
++use gridcraft_model::Font;
++
++/// Width in sheet pixels (at 100 % zoom) of one line of `text` by the advance widths of the font
++/// the cell names, or `None` when they aren't known.
++pub fn named_text_width(font: &Font, text: &str) -> Option<f32> {
++    gridcraft_pdf::named_width(&font.name, font.bold, text).map(|ems| ems * font.size * 96.0 / 72.0)
++}
++
++/// The width to draw a number at, or `None` when the column is too narrow and shows `####`.
++///
++/// `named` is the text's [`named_text_width`] and `drawn` its width in the font that draws it;
++/// `inner` is the room between the cell's paddings and `room` the cell's whole width. The result
++/// is never wider than `drawn`.
++pub fn fitted_width(named: Option<f32>, drawn: f32, inner: f32, room: f32) -> Option<f32> {
++    let needed = named.unwrap_or(drawn);
++    (needed <= room + 0.01).then(|| drawn.min(inner.max(needed)))
++}
+diff --git a/crates/pdf/src/lib.rs b/crates/pdf/src/lib.rs
+index 280dfee..fe319e0 100644
+--- a/crates/pdf/src/lib.rs
++++ b/crates/pdf/src/lib.rs
+@@ -24,8 +24,10 @@ mod arabic;
+ mod drawn;
+ mod gb1;
+ mod metrics;
++mod named;
+ mod symbol;
+ 
++pub use named::named_width;
+ pub use symbol::{symbol_code, symbol_width};
+ 
+ /// Paragraph base direction. Context follows spreadsheet reading order: the first
+@@ -800,6 +802,15 @@ impl Page {
+         self.op(&s);
+     }
+ 
++    /// Squeezes (or stretches) what is drawn next by `factor` across the page, keeping the points
++    /// at `x` where they are, until the next [`Page::restore`]. A factor of 1 does nothing.
++    pub fn scale_x(&mut self, x: f32, factor: f32) {
++        if factor != 1.0 && extent(factor) && finite(&[x]) {
++            let s = format!("{} 0 0 1 {} 0 cm", n(factor), n(x - x * factor));
++            self.op(&s);
++        }
++    }
++
+     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
+         if !(extent(w) && extent(h) && finite(&[x, y])) || self.full() {
+             return;
+diff --git a/crates/pdf/src/named.rs b/crates/pdf/src/named.rs
+new file mode 100644
+index 0000000..f07ddd8
+--- /dev/null
++++ b/crates/pdf/src/named.rs
+@@ -0,0 +1,106 @@
++//! Advance widths of the fonts workbooks name most, so whether a number fits its column can be
++//! decided for the font the column was sized in, not for whichever substitute draws it.
++//!
++//! Source of the Calibri widths: the advance widths of Carlito Regular and Carlito Bold (SIL Open
++//! Font License 1.1, from storytold/craft-fonts), whose advances match Calibri's by design, in
++//! 1/1000 em. Only these numbers are here; no font file is included. Aptos Narrow has no such
++//! twin: its digits measure 0.511 em against Calibri's 0.507 (inferred from printed output, see
++//! gridcraft PR #2437), so it uses Calibri's widths.
++use crate::{Font, drawn, metrics, needs_cid};
++
++/// Carlito Regular, chars 32..=126.
++const CALIBRI: [u16; 95] = [
++    226, 326, 401, 498, 507, 715, 682, 221, 303, 303, 498, 498, 250, 306, 252, 386, // ' '..'/'
++    507, 507, 507, 507, 507, 507, 507, 507, 507, 507, // '0'..'9'
++    268, 268, 498, 498, 498, 463, 894, // ':'..'@'
++    579, 544, 533, 615, 488, 459, 631, 623, 252, 319, 520, 420, 855, // 'A'..'M'
++    646, 662, 517, 673, 543, 459, 487, 642, 567, 890, 519, 487, 468, // 'N'..'Z'
++    307, 386, 307, 498, 498, 291, // '['..'`'
++    479, 525, 423, 525, 498, 305, 471, 525, 229, 239, 455, 229, 799, // 'a'..'m'
++    525, 527, 525, 525, 349, 391, 335, 525, 452, 715, 433, 453, 395, // 'n'..'z'
++    314, 460, 314, 498, // '{'..'~'
++];
++
++/// Carlito Bold, chars 32..=126.
++const CALIBRI_BOLD: [u16; 95] = [
++    226, 326, 438, 498, 507, 729, 705, 233, 312, 312, 498, 498, 258, 306, 267, 430, // ' '..'/'
++    507, 507, 507, 507, 507, 507, 507, 507, 507, 507, // '0'..'9'
++    276, 276, 498, 498, 498, 463, 898, // ':'..'@'
++    606, 561, 529, 630, 488, 459, 637, 631, 267, 331, 547, 423, 874, // 'A'..'M'
++    659, 676, 532, 686, 563, 473, 495, 653, 591, 906, 551, 520, 478, // 'N'..'Z'
++    325, 430, 325, 498, 498, 300, // '['..'`'
++    494, 537, 418, 537, 503, 316, 474, 537, 246, 255, 480, 246, 813, // 'a'..'m'
++    537, 538, 537, 537, 355, 399, 347, 537, 473, 745, 459, 474, 397, // 'n'..'z'
++    344, 475, 344, 498, // '{'..'~'
++];
++
++/// The widths a font name stands for.
++enum Widths {
++    Table(&'static [u16; 95]),
++    Standard(Font),
++}
++
++fn widths_of(name: &str, bold: bool) -> Option<Widths> {
++    let standard = |regular, heavy| Some(Widths::Standard(if bold { heavy } else { regular }));
++    match name.trim().to_ascii_lowercase().as_str() {
++        "calibri" | "calibri light" | "carlito" | "aptos narrow" => Some(Widths::Table(if bold { &CALIBRI_BOLD } else { &CALIBRI })),
++        "arial" | "helvetica" | "liberation sans" | "arimo" => standard(Font::Helvetica, Font::HelveticaBold),
++        "times new roman" | "times" | "liberation serif" | "tinos" => standard(Font::TimesRoman, Font::TimesBold),
++        "courier new" | "courier" | "liberation mono" | "cousine" => standard(Font::Courier, Font::CourierBold),
++        _ => None,
++    }
++}
++
++/// Width of `text` in ems set in the font called `name`, by that font's own advance widths, or
++/// `None` for a font or a character whose widths aren't known here.
++pub fn named_width(name: &str, bold: bool, text: &str) -> Option<f32> {
++    let widths = widths_of(name, bold)?;
++    let mut units = 0u64;
++    for c in text.chars() {
++        units += u64::from(match &widths {
++            Widths::Table(table) => table_width(table, c)?,
++            Widths::Standard(_) if needs_cid(c) => return None,
++            Widths::Standard(font) => font.char_width(c),
++        });
++    }
++    Some(units as f32 / 1000.0)
++}
++
++fn table_width(table: &[u16; 95], c: char) -> Option<u16> {
++    let ascii = |c: char| table.get((c as u32).checked_sub(32)? as usize).copied();
++    match c {
++        '—' => Some(905),
++        // As wide as `=` and `+`.
++        '–' | '\u{2212}' => ascii('='),
++        // A no-break space in all its widths: French and others group digits with it.
++        '\u{202f}' => ascii(' '),
++        _ if drawn::code(c).is_some() => ascii('0'),
++        _ => ascii(c).or_else(|| metrics::fold(c).and_then(ascii)),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::named_width;
++
++    #[test]
++    fn every_month_of_a_date_fits_the_column_autofit_gives_it() {
++        // 80 px at 96 dpi holds these dates in Calibri 11 (14.67 px), and barely: the substitute
++        // Helvetica is wider than the column.
++        let px = |name, text: &str| named_width(name, false, text).unwrap() * 11.0 * 96.0 / 72.0;
++        for month in ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"] {
++            let date = format!("28-{month}-2026");
++            assert!(px("Calibri", &date) <= 80.0 && px("Aptos Narrow", &date) <= 80.0, "{date}");
++        }
++        assert!(px("Arial", "28-May-2026") > 80.0);
++        assert!(named_width("Calibri", true, "28-May-2026") > named_width("Calibri", false, "28-May-2026"));
++    }
++
++    #[test]
++    fn unknown_fonts_and_characters_have_no_named_width() {
++        assert_eq!(named_width("Some Other Font", false, "1"), None);
++        assert_eq!(named_width("Calibri", false, "परि"), None);
++        assert_eq!(named_width("Arial", false, "परि"), None);
++        assert_eq!(named_width("calibri", false, "₹1"), named_width("Calibri", false, "11"));
++    }
++}
+diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
+index 7011014..9faa87c 100644
+--- a/crates/ui-egui/src/grid/cell_paint.rs
++++ b/crates/ui-egui/src/grid/cell_paint.rs
+@@ -122,7 +122,7 @@ pub(super) fn display_text(
+     if code == "General"
+         && let Value::Number(n) = v
+     {
+-        let max_chars = ((width_px - 4.0) / char_w).floor().max(1.0) as usize;
++        let max_chars = (width_px / char_w).floor().max(1.0) as usize;
+         return match gridcraft_engine::numfmt::format_general_fit(*n, max_chars.min(11)) {
+             Some(t) => (t, None, true, None),
+             None => ("#".repeat(max_chars.max(1)), None, true, None),
+@@ -249,6 +249,66 @@ pub(super) fn paint_cell_galley(p: &Painter, pos: Pos2, galley: std::sync::Arc<e
+     p.galley(pos, galley, color);
+ }
+ 
++/// The most letters are drawn closer together to squeeze a number, in ems; past it the font shrinks.
++const MAX_TIGHTENING: f32 = 0.08;
++
++/// Lays out `text` squeezed from its natural width `w` to `width`: the letters close up and, where
++/// that would set them on top of each other, get smaller too. `layout` lays the text out in a font
++/// with extra letter spacing.
++fn squeezed_galley(
++    text: &str,
++    font: &FontId,
++    w: f32,
++    width: f32,
++    layout: impl Fn(FontId, f32) -> std::sync::Arc<egui::Galley>,
++) -> std::sync::Arc<egui::Galley> {
++    let gaps = text.chars().count().saturating_sub(1).max(1) as f32;
++    let tightest = MAX_TIGHTENING * font.size;
++    let needed = (w - width).max(0.0) / gaps;
++    if needed <= tightest {
++        return layout(font.clone(), -needed);
++    }
++    // Spacing and advances both scale with the size.
++    let scale = (width / (w - tightest * gaps).max(1.0)).clamp(0.05, 1.0);
++    layout(FontId::new(font.size * scale, font.family.clone()), -tightest * scale)
++}
++
++/// The room a number has across its cell, or along it when it is upright.
++pub(super) struct NumberRoom {
++    /// The number's width in the font the cell names, where that is known.
++    pub(super) named: Option<f32>,
++    /// Between the paddings, and with them.
++    pub(super) inner: f32,
++    pub(super) full: f32,
++}
++
++/// What to paint for the number `text` by the rule of `number_fit`, and the space left beside it:
++/// squeezed where the font that draws it is wider than the one its column was sized for, or
++/// `####`. `None` when `galley`, its plain layout, fits between the paddings.
++pub(super) fn fitted_number(
++    text: &str,
++    font: &FontId,
++    galley: &std::sync::Arc<egui::Galley>,
++    room: &NumberRoom,
++    layout: impl Fn(String, FontId, f32) -> std::sync::Arc<egui::Galley>,
++) -> Option<(std::sync::Arc<egui::Galley>, f32)> {
++    let w = galley.size().x;
++    let pad = (room.full - room.inner) / 2.0;
++    let Some(width) = gridcraft_engine::number_fit::fitted_width(room.named, w, room.inner, room.full) else {
++        // Measured on `#` itself: it is wider than `0` in some fonts, and #### must fit its cell.
++        let hash_w = layout("#".to_string(), font.clone(), 0.0).size().x.max(1.0);
++        let n = (room.inner / hash_w).floor().max(1.0) as usize;
++        return Some((layout("#".repeat(n), font.clone(), 0.0), pad));
++    };
++    if w <= room.inner {
++        return None;
++    }
++    let galley =
++        if w > width { squeezed_galley(text, font, w, width, |font, spacing| layout(text.to_string(), font, spacing)) } else { galley.clone() };
++    let inset = pad.min((room.full - galley.size().x).max(0.0) / 2.0);
++    Some((galley, inset))
++}
++
+ /// The smaller font that makes `text` fit in `room` points of width (Shrink to fit), or `None`
+ /// when it already fits at its own size.
+ pub(super) fn shrink_font(p: &Painter, text: &str, font: &FontId, room: f32) -> Option<FontId> {
+diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
+index 1d4b404..27ea489 100644
+--- a/crates/ui-egui/src/grid/quadrant.rs
++++ b/crates/ui-egui/src/grid/quadrant.rs
+@@ -1,7 +1,8 @@
+ use super::active_row::paint_active_row;
+ use super::cell_paint::{
+-    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border,
+-    paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
++    Look, MergedArea, NumberRoom, cell_job, cell_text_y, center_across_end, col32, display_text, fitted_number, galley_baseline_bounds, look,
++    merged_edges, paint_border, paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rotated_text_pos, shrink_font,
++    wrapped_cell_text_y,
+ };
+ use super::geo::Geo;
+ use super::tables::{filter_button_rect, paint_filter_button};
+@@ -436,10 +437,15 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+     let ppp = p.ctx().pixels_per_point();
+     let bold_dx = |size: f32| if embolden { (size / 36.0).max(1.0 / ppp) } else { 0.0 };
+     // Digits fit by the cell's own font and size, not the default 11pt (9pt marks in narrow columns).
+-    let char_w = p.layout_no_wrap("0".to_string(), font.clone(), Color32::PLACEHOLDER).size().x.max(1.0);
++    // A font whose widths are known is measured by them, whatever substitute draws it, so the
++    // grid and the printed page agree on what fits (see `number_fit`).
++    let named_width = |text: &str| gridcraft_engine::number_fit::named_text_width(&st.font, text).map(|px| px * z);
++    let char_w = named_width("0").unwrap_or_else(|| p.layout_no_wrap("0".to_string(), font.clone(), Color32::PLACEHOLDER).size().x).max(1.0);
+     let avail_w = rect.right() - text_left;
+-    let fit_span = number_fit_span(&v, &st.align, sh.show_formulas, avail_w, rect.height());
+-    let (mut text, ncolor, numeric, fill_char) = display_text(wb, sh, c, &v, st, fit_span / z.max(0.1) * z, char_w);
++    let indent = st.align.indent as f32 * 9.0 * z;
++    let number_w = (avail_w - indent).max(0.0);
++    let fit_span = number_fit_span(&v, &st.align, sh.show_formulas, number_w, rect.height());
++    let (mut text, ncolor, numeric, fill_char) = display_text(wb, sh, c, &v, st, fit_span, char_w);
+     if sh.show_formulas && sh.cell(c).is_some_and(|cell| cell.formula.is_some()) {
+         text = crate::formula_locale::display(&text, crate::i18n::current(p.ctx()).formula_locale(), wb, si);
+     }
+@@ -458,7 +464,6 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         },
+         h => painted_halign(h, geo.rtl),
+     };
+-    let indent = st.align.indent as f32 * 9.0 * z;
+     let pad = 2.5 * z;
+     let rotated = st.align.rotation != 0 && st.align.rotation != 255;
+     let can_wrap = gridcraft_engine::display::cell_can_wrap(wb, sh, c, &v);
+@@ -489,7 +494,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+     // Wrap Text off: Excel ignores the line breaks and draws the whole string on one line.
+     let first_line: String = text.chars().filter(|&ch| ch != '\n' && ch != '\r').collect();
+     // The fill position indexes `text`; move it back by the breaks removed before it.
+-    let fill_char = fill_char.map(|(ch, pos)| (ch, pos.saturating_sub(text.get(..pos).map_or(0, |s| s.matches(['\n', '\r']).count()))));
++    let mut fill_char = fill_char.map(|(ch, pos)| (ch, pos.saturating_sub(text.get(..pos).map_or(0, |s| s.matches(['\n', '\r']).count()))));
+     // Shrink to fit: too-wide content is drawn in a smaller font so it fits the cell (or the
+     // merged area): it neither spills, nor is clipped, nor turns into ####.
+     // Wrap Text takes precedence even for values that stay on one line.
+@@ -498,28 +503,32 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         .flatten();
+     let shrunk = small.is_some();
+     let font = small.unwrap_or(font);
+-    let layout = |text: String| {
+-        let mut job = cell_job(text, font.clone(), color, f32::INFINITY, slant);
++    let layout_spaced = |text: String, font: FontId, spacing: f32| {
++        let mut job = cell_job(text, font, color, f32::INFINITY, slant);
++        for section in &mut job.sections {
++            section.format.extra_letter_spacing = spacing;
++        }
+         job.direction = direction;
+         job.halign_min_is_start = false;
+         p.layout_job(job)
+     };
++    let layout = |text: String| layout_spaced(text, font.clone(), 0.0);
+     let mut galley = layout(first_line.clone());
+-    let mut w = galley.size().x;
++    let mut inset = pad;
+     // Wrapped upright numbers fit along the cell's height. Repeat fills keep their column span.
+-    let number_avail = fill_char.map_or(fit_span, |_| avail_w) - 2.0 * pad;
+-    let hashed = !shrunk && (numeric || matches!(v, Value::Number(_))) && w > number_avail && st.align.h != HAlign::Fill;
+-    if hashed {
+-        // Measured on `#` itself: it is wider than `0` in some fonts, and #### must fit its cell.
+-        let hash_w = p.layout_no_wrap("#".to_string(), font.clone(), color).size().x.max(1.0);
+-        let n = (number_avail / hash_w).floor().max(1.0) as usize;
+-        galley = layout("#".repeat(n));
+-        w = galley.size().x;
++    let full = fill_char.map_or(fit_span, |_| number_w);
++    let room = NumberRoom { named: named_width(&first_line), inner: full - 2.0 * pad, full };
++    if !shrunk
++        && (numeric || matches!(v, Value::Number(_)))
++        && st.align.h != HAlign::Fill
++        && let Some((fitted, left)) = fitted_number(&first_line, &font, &galley, &room, layout_spaced)
++    {
++        (galley, inset, fill_char) = (fitted, left, None);
+     }
+-    // Repeat fill (`*` in number formats) / Fill alignment. A number already shown as #### keeps
+-    // it: rebuilding it from the text would overflow and clip its leading digits.
++    let mut w = galley.size().x;
++    // Repeat fill (`*` in number formats) / Fill alignment. A number already squeezed or shown
++    // as #### keeps that: rebuilding it from the text would overflow and clip its leading digits.
+     if let Some((ch, pos)) = fill_char
+-        && !hashed
+         && pos <= first_line.len()
+     {
+         let base_w = w;
+@@ -584,8 +593,8 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+     let x = match halign {
+         HAlign::CenterAcross => clip.center().x - w / 2.0,
+         HAlign::Center | HAlign::Distributed => rect.center().x - w / 2.0,
+-        HAlign::Right => rect.right() - pad - w - indent,
+-        _ => text_left + pad + indent,
++        HAlign::Right => rect.right() - inset - w - indent,
++        _ => text_left + inset + indent,
+     };
+     let (text_top, text_bottom) = galley_baseline_bounds(&galley);
+     let text_height = text_bottom - text_top;
+@@ -601,7 +610,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         } else {
+             galley.clone()
+         };
+-        let pos = rotated_text_pos(*rect, galley.size(), angle, halign, st.align.v, pad, indent);
++        let pos = rotated_text_pos(*rect, galley.size(), angle, halign, st.align.v, inset, indent);
+         q.label_hit.paint(c, &cp, || paint_rotated_galley(&cp, pos, galley, color, angle, bold_dx(font.size)));
+     } else {
+         let text_x = unwrapped_cell_text_x(x, &galley, geo.rtl);
+diff --git a/crates/ui-egui/tests/it/column_fit.rs b/crates/ui-egui/tests/it/column_fit.rs
+new file mode 100644
+index 0000000..3868bd1
+--- /dev/null
++++ b/crates/ui-egui/tests/it/column_fit.rs
+@@ -0,0 +1,47 @@
++//! Numbers in columns AutoFit sized for them: shown in full although the font that draws them is
++//! wider than the Calibri the column was measured with, and as #### when that font doesn't fit either.
++
++use egui::Shape;
++use gridcraft_engine::Session;
++use gridcraft_engine::core::CellRef;
++use gridcraft_ui_egui::{SheetApp, grid::Geo};
++use serde_json::json;
++
++#[test]
++fn numbers_show_in_full_in_columns_autofitted_to_their_own_font() {
++    let mut s = Session::new();
++    s.new_workbook();
++    // The widest date of the year in Calibri 11, an amount and a percentage, each in the column
++    // width AutoFit gives it, and the date in a column 10 pixels narrower.
++    s.execute("range.setValues", json!({"range": "A1:D1", "values": [[46157, 62345.5, 0.96, 46157]]})).unwrap();
++    for (cell, width, code) in [("A", 80, "dd-mmm-yyyy"), ("B", 89, "_-[$₹-4009]* #,##0.00_-"), ("C", 31, "0%"), ("D", 70, "dd-mmm-yyyy")] {
++        s.execute("home.numberFormat", json!({"range": format!("{cell}1"), "code": code})).unwrap();
++        s.execute("home.columnWidth", json!({"cols": format!("{cell}:{cell}"), "width": width})).unwrap();
++    }
++    s.execute("selection.set", json!({"range": "H20"})).unwrap();
++    let mut h = crate::common::builder().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
++        |ui, app: &mut SheetApp| {
++            app.logic(ui.ctx());
++            app.ui(ui);
++        },
++        crate::common::app(s),
++    );
++    for percent in [100, 60, 170] {
++        h.state_mut().run("view.zoom", json!({"percent": percent})).unwrap();
++        h.run_steps(4);
++        let app = h.state();
++        let sheet = app.session.active().unwrap().wb.active().unwrap();
++        let geo = Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
++        for (col, shown) in [(0, "15-May-2026"), (1, "62,345.50"), (2, "96%"), (3, "###")] {
++            let cell = geo.cell_rect(sheet, CellRef::new(0, col));
++            let inside = h.output().shapes.iter().any(|s| match &s.shape {
++                Shape::Text(t) if t.galley.job.text.contains(shown) => {
++                    let (left, right) = (t.pos.x, t.pos.x + t.galley.size().x);
++                    left >= cell.left() - 0.5 && right <= cell.right() + 0.5 && cell.y_range().contains(t.pos.y + t.galley.size().y / 2.0)
++                }
++                _ => false,
++            });
++            assert!(inside, "{shown} in column {col} at {percent} %");
++        }
++    }
++}
+diff --git a/crates/ui-egui/tests/it/main.rs b/crates/ui-egui/tests/it/main.rs
+index 29769f9..41c2e4b 100644
+--- a/crates/ui-egui/tests/it/main.rs
++++ b/crates/ui-egui/tests/it/main.rs
+@@ -23,6 +23,7 @@ mod chart_data_table;
+ mod chart_resize;
+ mod chart_source_layering;
+ mod clipboard;
++mod column_fit;
+ mod comments_pane;
+ mod commit_after_pointing;
+ mod committed_text_fields;
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index f92b6c5..642e2f3 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -160,7 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
+-| 2026-12-18 | minor | PDF export: the rupee and lira signs and Devanagari text are drawn from glyphs in the file; other characters that may not show are named in a warning |
++| 2026-12-18 | minor | PDF export: the rupee and lira signs and Devanagari text are drawn from glyphs in the file; other characters that may not show are named in a warning; numbers print in full in columns sized for their own font |
+ | 2026-12-08 | minor | XLSX custom document properties survive native save and reopen when they form one valid leaf part. XLSX-only or incomplete property graphs prevent native save when their loss can be detected. |
+ | 2026-12-08 | minor | Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog (Statement, Envelope #10 and Envelope DL were missing from the Size menu); a Paper sizes paragraph states their XLSX paper IDs (6, 20 and 27), that A0, A1 and B6 (ISO) are written as explicit page dimensions and recognized on reopening, that older files saved without those dimensions can reopen as Letter, and that unknown paper IDs with no custom dimensions fall back to Letter |
+ | 2026-12-01 | minor | XLSX hostile input: a shared string keeps one phonetic properties element and leaves out unknown elements directly inside it with a warning (run formatting and elements nested deeper are not kept and not warned about, as on main), and one that crosses the million-element cap loses, whole, the parts that went past it and keeps the rest (one that lost text also drops its phonetic runs, whose offsets point into the text as it was, and its phonetic properties), and is said to be cut when a part it lost is one GridCraft reads, or counts as missing, as on main, when it lost text and kept none (main called the table damaged and kept only the strings before it); a Python script keeps one `code`, and a script whose code was dropped at the cap, with no code after it or an empty one, counts as missing code (its cells keep their values, as on main); in a worksheet, cells and row properties are placed as before, a later cell or row read again where the earlier one was (as on main, a cell repeating a picture cell's address replaces its value but the picture stays and is what is saved, and an empty cell repeating a value in a Python cell's spill leaves that value), and a warning now counts cells that repeated an address and rows whose properties were read again over ones already read (the later ones kept), and names cells out of column order or in another row's element (not counted as a repeat: a cell repeating an address the reader stored nothing for, such as a blank cell without a style or a value inside another formula's array, when it is not the furthest cell read so far and an element for another row sits between the two copies, or one of them sits in another row's element; it replaces nothing, and is named as out of place when it sits in another row's element or out of column order); text past 32,767 UTF-16 units (a character outside the Basic Multilingual Plane, such as most emoji, counts as two) is kept whole, and a warning counts the long texts read, so one that a later cell at the same address replaces is still counted (not counted, since the cell does not keep them: a picture's fallback text, a value inside another formula's array, and the cached result of a formula that parses) (#2531, `limits.rs`) |

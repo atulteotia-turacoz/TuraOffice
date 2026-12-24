@@ -1,0 +1,2679 @@
+diff --git a/crates/calc/src/tests.rs b/crates/calc/src/tests.rs
+index 8f558fe9..010f2423 100644
+--- a/crates/calc/src/tests.rs
++++ b/crates/calc/src/tests.rs
+@@ -3840,7 +3840,7 @@ fn plant_python(t: &mut T, at: &str, cached: Value, result: Value) -> (usize, Ce
+     use gridcraft_model::python::{PyCode, PyOutput};
+     let output = PyOutput { value: result, type_name: "list".into(), preview: String::new(), convertible: true };
+     let py = PyCode { output: Some(output), ..PyCode::new("[5, 6]") };
+-    let cell = Cell { value: cached, formula: None, style: gridcraft_model::StyleId::default(), py: Some(std::sync::Arc::new(py)) };
++    let cell = Cell { value: cached, formula: None, style: gridcraft_model::StyleId::default(), py: Some(std::sync::Arc::new(py)), rich: None };
+     t.wb.sheet_mut(0).unwrap().cells.set(c(at), cell);
+     (0, c(at))
+ }
+diff --git a/crates/engine/src/cmd/analysis.rs b/crates/engine/src/cmd/analysis.rs
+index 92699b75..f9fd7cc7 100644
+--- a/crates/engine/src/cmd/analysis.rs
++++ b/crates/engine/src/cmd/analysis.rs
+@@ -1841,13 +1841,13 @@ fn write_report(s: &mut Session, p: &Json, tool: &str, g: Grid) -> Result<Json>
+         let sh = cx.sheet_mut(si)?;
+         for c in &occupied {
+             let style = sh.style_id(*c);
+-            sh.set_cell(*c, Cell { value: Value::Empty, formula: None, style, py: None });
++            sh.set_cell(*c, Cell::styled(Value::Empty, style));
+         }
+         let mut touched = occupied.clone();
+         for ((r, c), v) in &g.cells {
+             let cell = CellRef::new(at.row + r, at.col + c);
+             let style = pct_styles.get(&cell).copied().unwrap_or_else(|| sh.style_id(cell));
+-            sh.set_cell(cell, Cell { value: v.clone(), formula: None, style, py: None });
++            sh.set_cell(cell, Cell::styled(v.clone(), style));
+             touched.push(cell);
+         }
+         for c in touched {
+diff --git a/crates/engine/src/cmd/data/tools.rs b/crates/engine/src/cmd/data/tools.rs
+index 2d0ffc3f..79b81230 100644
+--- a/crates/engine/src/cmd/data/tools.rs
++++ b/crates/engine/src/cmd/data/tools.rs
+@@ -159,7 +159,7 @@ pub(super) fn text_to_columns(s: &mut Session, p: &Json) -> Result<Json> {
+                 // as text rather than lost.
+                 Err(_) if gridcraft_model::python::is_py_formula(&t) => {
+                     let style = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
+-                    Some(Cell { value: gridcraft_core::Value::text(t.as_str()), formula: None, style, py: None })
++                    Some(Cell::styled(gridcraft_core::Value::text(t.as_str()), style))
+                 }
+                 Err(_) => None,
+             };
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 2ccfa6f2..fc7245e5 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -18,6 +18,7 @@ mod find;
+ mod go_to;
+ mod paste_special;
+ mod selection;
++mod text_format;
+ 
+ use cell::{cell_set, range_fill, range_set_values};
+ pub(crate) use cell::{check_arg_counts, input_to_cell, is_formula_input, json_to_input, parse_typed_formula};
+@@ -40,13 +41,21 @@ use selection::{select_all, select_col, select_region, select_row, selection_mov
+ 
+ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+-        cmd!("cell.set", "Enter Cell", [], None, "{cell?: \"B2\", input: \"text, number or =formula\", sheet?, array?: bool}", has_doc, cell_set),
++        cmd!(
++            "cell.set",
++            "Enter Cell",
++            [],
++            None,
++            "{cell?: \"B2\", input: \"text, number or =formula\", sheet?, array?: bool, inPlace?: bool (the input is the cell's text edited: formatted words it leaves alone keep their formatting)} → {cell, value, warnings?: formatting of parts of the old text that was lost}",
++            has_doc,
++            cell_set
++        ),
+         cmd!(
+             "range.setValues",
+             "Set Values",
+             [],
+             None,
+-            "{range?: \"A1\", values: [[...]] (rows of numbers/strings/bools/null; strings starting with = are formulas), parse?: bool (default true: a string goes through typed input, so \"05.04.2026\" becomes a date and \"2.500\" a number, by en-US rules; false stores every other string as the text it is, so a dd.mm.yyyy date or a thousands separator survives, a leading ' is kept and an empty string clears the cell)} → {cells, convertedCount, converted: [{cell, input, stored}] (up to 20 of the strings typed input read as a number, date, time, boolean or error, so a script can notice)}",
++            "{range?: \"A1\", values: [[...]] (rows of numbers/strings/bools/null; strings starting with = are formulas), parse?: bool (default true: a string goes through typed input, so \"05.04.2026\" becomes a date and \"2.500\" a number, by en-US rules; false stores every other string as the text it is, so a dd.mm.yyyy date or a thousands separator survives, a leading ' is kept and an empty string clears the cell)} → {cells, convertedCount, converted: [{cell, input, stored}] (up to 20 of the strings typed input read as a number, date, time, boolean or error, so a script can notice), warnings?: formatting of parts of the old text that was lost}",
+             has_doc,
+             range_set_values
+         ),
+@@ -350,6 +359,7 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
+                     }
+                     "formats" => {
+                         cell.style = StyleId::DEFAULT;
++                        cell.rich = None;
+                         sh.cells.set(c, cell);
+                     }
+                     _ => {}
+@@ -451,7 +461,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                     for c in cells {
+                         let st = src_sheet.style_id(at(if rows { c.col } else { c.row }));
+                         let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
+-                        cx.sheet_mut(dest_sheet)?.set_style(c, st);
++                        super::format::restyle(cx, dest_sheet, c, st)?;
+                         cx.touch(dest_sheet, c);
+                     }
+                 }
+@@ -462,7 +472,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                 let sc = CellRef::new(src.start.row + (c.row - dest.start.row) % h, src.start.col + (c.col - dest.start.col) % w);
+                 let st = src_sheet.style_id(sc);
+                 let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
+-                cx.sheet_mut(dest_sheet)?.set_style(c, st);
++                super::format::restyle(cx, dest_sheet, c, st)?;
+                 cx.touch(dest_sheet, c);
+             }
+             *cx.sel = crate::Selection::range(dest);
+diff --git a/crates/engine/src/cmd/edit/cell.rs b/crates/engine/src/cmd/edit/cell.rs
+index 629bd8cf..e4630eff 100644
+--- a/crates/engine/src/cmd/edit/cell.rs
++++ b/crates/engine/src/cmd/edit/cell.rs
+@@ -1,3 +1,4 @@
++use super::text_format::{Entry, LostFormatting};
+ use super::{
+     Cell, CellRef, EngineError, Formula, Json, MAX_ROWS, RangeRef, Result, Session, StyleId, Value, bad, bool_param, cell_param_on, edit, json,
+     locked_cell_error, str_param, target_range, target_ranges, target_sheet,
+@@ -22,12 +23,12 @@ pub(crate) fn is_formula_input(input: &str) -> bool {
+ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gridcraft_model::Workbook) -> Result<Option<Cell>> {
+     let style = wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
+     if input.is_empty() {
+-        let c = Cell { value: Value::Empty, formula: None, style, py: None };
++        let c = Cell::styled(Value::Empty, style);
+         return Ok(if c.is_blank() { None } else { Some(c) });
+     }
+     let fmt_is_text = wb.styles.get(style).num_fmt.as_str() == "@";
+     if fmt_is_text {
+-        return Ok(Some(Cell { value: gridcraft_core::cap_value(Value::text(input)), formula: None, style, py: None }));
++        return Ok(Some(Cell::styled(gridcraft_core::cap_value(Value::text(input)), style)));
+     }
+     let is_formula = is_formula_input(input);
+     if is_formula && gridcraft_model::python::is_py_formula(input) {
+@@ -93,7 +94,7 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
+     if input.contains('\n') && !wb.styles.get(style).align.wrap {
+         style = wb.styles.derive(style, |s| s.align.wrap = true);
+     }
+-    Ok(Some(Cell { value: parsed.value, formula: None, style, py: None }))
++    Ok(Some(Cell::styled(parsed.value, style)))
+ }
+ 
+ /// Parses a formula as it is typed (without the `=`). Excel closes missing parentheses for you,
+@@ -144,6 +145,8 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
+         return Err(EngineError::Other(m));
+     }
+     let active_sheet = s.doc()?.wb.active_sheet();
++    let entry = if bool_param(p, "inPlace").unwrap_or(false) { Entry::Edits } else { Entry::Replaces };
++    let mut lost = LostFormatting::default();
+     edit(s, |cx| {
+         cx.entry = true;
+         if array {
+@@ -213,7 +216,8 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
+             }
+             return Ok(Json::Null);
+         }
+-        let cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
++        let mut cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
++        lost.carry(&cx.wb, sheet, at, &mut cell, entry);
+         let sh = cx.sheet_mut(sheet)?;
+         match cell {
+             Some(c) => sh.set_cell(at, c),
+@@ -226,7 +230,7 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
+         Ok(Json::Null)
+     })?;
+     let v = s.doc()?.wb.sheet(sheet).map(|sh| sh.value(at)).unwrap_or_default();
+-    Ok(json!({"cell": at.a1(), "value": v.display()}))
++    Ok(lost.report(json!({"cell": at.a1(), "value": v.display()})))
+ }
+ 
+ pub(crate) fn json_to_input(v: &Json) -> String {
+@@ -282,6 +286,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
+     // caller can notice a "05.04.2026" that became a date without reading the file back (#2255).
+     let mut converted: Vec<(CellRef, String)> = Vec::new();
+     let mut converted_count = 0;
++    let mut lost = LostFormatting::default();
+     edit(s, |cx| {
+         cx.entry = true;
+         for (ri, row) in rows.iter().enumerate() {
+@@ -292,19 +297,11 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
+             for (ci, v) in cols.iter().enumerate() {
+                 let Some(at) = start.offset(ri as i64, ci as i64) else { continue };
+                 let input = json_to_input(v);
+-                let cell = match v {
+-                    Json::Number(n) => Some(Cell {
+-                        value: Value::number(n.as_f64().unwrap_or(0.0)),
+-                        formula: None,
+-                        style: cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default(),
+-                        py: None,
+-                    }),
+-                    Json::Bool(b) => Some(Cell {
+-                        value: Value::Bool(*b),
+-                        formula: None,
+-                        style: cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default(),
+-                        py: None,
+-                    }),
++                let mut cell = match v {
++                    Json::Number(n) => {
++                        Some(Cell::styled(Value::number(n.as_f64().unwrap_or(0.0)), cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default()))
++                    }
++                    Json::Bool(b) => Some(Cell::styled(Value::Bool(*b), cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default())),
+                     // Text as given: no date or number reading, and a leading `'` is part of the
+                     // text rather than the marker that makes it text. A formula is still a
+                     // formula, which is what the ticket asks for and what `=` means in a cell.
+@@ -320,7 +317,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
+                             if text.contains('\n') && !cx.wb.styles.get(style).align.wrap {
+                                 style = cx.wb.styles.derive(style, |s| s.align.wrap = true);
+                             }
+-                            Some(Cell { value: gridcraft_core::cap_value(Value::Text(text.as_str().into())), formula: None, style, py: None })
++                            Some(Cell::styled(gridcraft_core::cap_value(Value::Text(text.as_str().into())), style))
+                         }
+                     }
+                     _ => input_to_cell(&input, sheet, at, &mut cx.wb)?,
+@@ -338,6 +335,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
+                         converted.push((at, input.clone()));
+                     }
+                 }
++                lost.carry(&cx.wb, sheet, at, &mut cell, Entry::Replaces);
+                 let sh = cx.sheet_mut(sheet)?;
+                 match cell {
+                     Some(c) => sh.set_cell(at, c),
+@@ -362,7 +360,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
+                 .collect()
+             })
+             .unwrap_or_default();
+-    Ok(json!({"cells": count, "convertedCount": converted_count, "converted": reported}))
++    Ok(lost.report(json!({"cells": count, "convertedCount": converted_count, "converted": reported})))
+ }
+ 
+ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
+@@ -370,6 +368,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
+     let ranges = target_ranges(s, p)?;
+     let input = str_param(p, "input").unwrap_or("").to_string();
+     let origin = s.doc()?.selection.active;
++    let mut lost = LostFormatting::default();
+     edit(s, |cx| {
+         cx.entry = true;
+         // Each cell gets what typing the input there gives: the automatic number format where
+@@ -386,7 +385,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
+                     continue;
+                 }
+                 let style = cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
+-                let base = match by_style.get(&style) {
++                let mut base = match by_style.get(&style) {
+                     Some(c) => c.clone(),
+                     None => {
+                         let c = input_to_cell(&input, sheet, at, &mut cx.wb)?;
+@@ -394,6 +393,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
+                         c
+                     }
+                 };
++                lost.carry(&cx.wb, sheet, at, &mut base, Entry::Replaces);
+                 let mut cell = base.unwrap_or_default();
+                 if let Some(f) = &cell.formula
+                     && let Some(e) = f.expr()
+@@ -407,6 +407,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
+                 cx.touch(sheet, at);
+             }
+         }
+-        Ok(Json::Null)
++        Ok(json!({}))
+     })
++    .map(|result| lost.report(result))
+ }
+diff --git a/crates/engine/src/cmd/edit/clipboard.rs b/crates/engine/src/cmd/edit/clipboard.rs
+index 40237a19..027f0f56 100644
+--- a/crates/engine/src/cmd/edit/clipboard.rs
++++ b/crates/engine/src/cmd/edit/clipboard.rs
+@@ -183,8 +183,8 @@ fn slide_together(wb: &gridcraft_model::Workbook, sheet: usize, areas: &[RangeRe
+     for (a, &(dr, dc)) in sorted.iter().zip(&shifts) {
+         for (c, _) in src.cells.iter_range(*a) {
+             let Some(to) = c.offset(dr, dc) else { continue };
+-            let style = src.cell(c).map(|x| x.style).unwrap_or_default();
+-            dst.set_cell(to, Cell { value: src.value(c), formula: None, style, py: None });
++            let (style, rich) = src.cell(c).map(|x| (x.style, x.rich.clone())).unwrap_or_default();
++            dst.set_cell(to, Cell { rich, ..Cell::styled(src.value(c), style) });
+             if let Some(picture) = src.cell_pictures.get(&c) {
+                 dst.cell_pictures.insert(to, picture.clone());
+             }
+@@ -193,7 +193,7 @@ fn slide_together(wb: &gridcraft_model::Workbook, sheet: usize, areas: &[RangeRe
+     for c in src.spill.keys().copied() {
+         let Some(to) = moved(c) else { continue };
+         let style = src.cell(c).map(|x| x.style).unwrap_or_default();
+-        dst.set_cell(to, Cell { value: src.value(c), formula: None, style, py: None });
++        dst.set_cell(to, Cell::styled(src.value(c), style));
+         if let Some(picture) = src.cell_pictures.get(&c) {
+             dst.cell_pictures.insert(to, picture.clone());
+         }
+diff --git a/crates/engine/src/cmd/edit/find.rs b/crates/engine/src/cmd/edit/find.rs
+index 94ab1504..61d6184d 100644
+--- a/crates/engine/src/cmd/edit/find.rs
++++ b/crates/engine/src/cmd/edit/find.rs
+@@ -193,6 +193,7 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
+     let selection = (str_param(p, "within") == Some("selection")).then(|| s.doc().map(|d| d.selection.clone())).transpose()?;
+     let active = s.doc()?.selection.active;
+     let mut skipped = 0usize;
++    let mut lost = super::text_format::LostFormatting::default();
+     let n = edit(s, |cx| {
+         let sheets: Vec<usize> = if workbook { (0..cx.wb.sheets.len()).collect() } else { vec![cx.wb.active_sheet()] };
+         let mut n = 0;
+@@ -244,13 +245,20 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
+                     let style = sh.style_id(c);
+                     sh.set_cell(
+                         c,
+-                        Cell { value: Value::Error(gridcraft_core::CellError::Blocked), formula: None, style, py: Some(std::sync::Arc::new(py)) },
++                        Cell {
++                            value: Value::Error(gridcraft_core::CellError::Blocked),
++                            formula: None,
++                            style,
++                            py: Some(std::sync::Arc::new(py)),
++                            rich: None,
++                        },
+                     );
+                     cx.touch(si, c);
+                     n += 1;
+                     continue;
+                 }
+-                let cell = input_to_cell(&new, si, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(new.as_str()))));
++                let mut cell = input_to_cell(&new, si, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(new.as_str()))));
++                lost.carry(&cx.wb, si, c, &mut cell, super::text_format::Entry::Edits);
+                 let sh = cx.sheet_mut(si)?;
+                 match cell {
+                     Some(cell) => sh.set_cell(c, cell),
+@@ -265,9 +273,9 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
+         Ok(n)
+     })?;
+     if skipped > 0 {
+-        return Ok(json!({"replaced": n, "skipped": skipped}));
++        return Ok(lost.report(json!({"replaced": n, "skipped": skipped})));
+     }
+-    Ok(json!({"replaced": n}))
++    Ok(lost.report(json!({"replaced": n})))
+ }
+ 
+ /// Whether case-folding `s` maps every char to exactly one char of the same UTF-8 length, so
+diff --git a/crates/engine/src/cmd/edit/paste_special.rs b/crates/engine/src/cmd/edit/paste_special.rs
+index ed6782b6..494de17b 100644
+--- a/crates/engine/src/cmd/edit/paste_special.rs
++++ b/crates/engine/src/cmd/edit/paste_special.rs
+@@ -302,6 +302,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+                                 new.formula = shift(&sc_cell);
+                                 new.value = if new.formula.is_some() { Value::Empty } else { sc_cell.value.clone() };
+                                 new.py = moved_py(&sc_cell)?;
++                                new.rich = sc_cell.rich.clone();
+                                 let st = map_style(sc_cell.style, &mut cx.wb);
+                                 new.style = if what == What::AllExceptBorders {
+                                     let borders = cx.wb.styles.get(old.style).borders;
+@@ -330,7 +331,13 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+                                     new.style = cx.wb.styles.derive(old.style, |s| s.num_fmt = nf);
+                                 }
+                             }
+-                            What::Formats => new.style = map_style(sc_cell.style, &mut cx.wb),
++                            What::Formats => {
++                                new.style = map_style(sc_cell.style, &mut cx.wb);
++                                if let Some(rich) = &old.rich {
++                                    let (from, to) = (&cx.wb.styles.get(old.style).font, &cx.wb.styles.get(new.style).font);
++                                    new.rich = rich.restyled(from, to).map(std::sync::Arc::new);
++                                }
++                            }
+                             What::Comments | What::Validation | What::ColumnWidths => {}
+                         }
+                         // Operations combine numbers with what is already there.
+diff --git a/crates/engine/src/cmd/edit/text_format.rs b/crates/engine/src/cmd/edit/text_format.rs
+new file mode 100644
+index 00000000..b9cfa24b
+--- /dev/null
++++ b/crates/engine/src/cmd/edit/text_format.rs
+@@ -0,0 +1,53 @@
++//! What new content does to the formatting of parts of a cell's old text (rich text).
++
++use gridcraft_core::{CellRef, Value};
++use gridcraft_model::{Cell, Workbook};
++use serde_json::{Value as Json, json};
++
++/// Whether an entry takes the place of what the cell held, or is that text edited in place.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) enum Entry {
++    Replaces,
++    Edits,
++}
++
++/// The cells whose formatted words an edit made plain, for the command's result.
++#[derive(Default)]
++pub(crate) struct LostFormatting {
++    cells: usize,
++    first: Option<CellRef>,
++}
++
++impl LostFormatting {
++    /// Gives `new`, about to be stored at `at`, the formatted words of the cell it replaces: all
++    /// of them when the text is the same, those an edit in place left alone, otherwise none.
++    pub(crate) fn carry(&mut self, wb: &Workbook, sheet: usize, at: CellRef, new: &mut Option<Cell>, entry: Entry) {
++        let Some(old) = wb.sheet(sheet).and_then(|sh| sh.cell(at)).filter(|old| old.rich_text().is_some()) else { return };
++        // Clearing a cell takes its formatted words along; nothing plain is left in their place.
++        let Some(new) = new.as_mut().filter(|new| new.has_content()) else { return };
++        let mut lost = true;
++        if let (None, Value::Text(text), Some(rich)) = (&new.formula, &new.value, &old.rich) {
++            if rich.describes(text) {
++                new.rich = old.rich.clone();
++                return;
++            }
++            if entry == Entry::Edits {
++                let edited = rich.edited(text);
++                new.rich = edited.rich.map(std::sync::Arc::new);
++                lost = edited.lost;
++            }
++        }
++        if lost {
++            self.cells += 1;
++            self.first.get_or_insert(at);
++        }
++    }
++
++    /// Adds what was lost to a command's result, as `warnings`.
++    pub(crate) fn report(&self, mut result: Json) -> Json {
++        let (Some(first), Some(fields)) = (self.first, result.as_object_mut()) else { return result };
++        let cells = if self.cells == 1 { first.a1() } else { format!("{} and {} more cells", first.a1(), self.cells - 1) };
++        fields.insert("warnings".into(), json!([format!("Parts of the text in {cells} had formatting of their own. The new text doesn't have it.")]));
++        result
++    }
++}
+diff --git a/crates/engine/src/cmd/extra/data.rs b/crates/engine/src/cmd/extra/data.rs
+index 7a0b9b97..90538cfc 100644
+--- a/crates/engine/src/cmd/extra/data.rs
++++ b/crates/engine/src/cmd/extra/data.rs
+@@ -332,7 +332,7 @@ fn write_parsed(s: &mut Session, sheet: usize, at: CellRef, read: &Workbook, src
+                     if format.as_str() != "General" {
+                         style = cx.wb.styles.derive(style, |st| st.num_fmt = format.clone());
+                     }
+-                    cx.sheet_mut(sheet)?.set_cell(dest, Cell { value: cell.value.clone(), formula: None, style, py: None });
++                    cx.sheet_mut(sheet)?.set_cell(dest, Cell::styled(cell.value.clone(), style));
+                 }
+                 None => {
+                     cx.sheet_mut(sheet)?.remove_cell(dest);
+diff --git a/crates/engine/src/cmd/forecast.rs b/crates/engine/src/cmd/forecast.rs
+index 97ca58d7..f32c3726 100644
+--- a/crates/engine/src/cmd/forecast.rs
++++ b/crates/engine/src/cmd/forecast.rs
+@@ -344,7 +344,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+         let vstyle = cx.wb.styles.derive(StyleId::DEFAULT, |st| st.num_fmt = vfmt.clone());
+         let mut sheet = Sheet::new(sheet_name.clone());
+         let put = |sheet: &mut Sheet, row: u32, col: u32, v: Value, style: StyleId| {
+-            sheet.set_cell(CellRef::new(row, col), Cell { value: v, formula: None, style, py: None });
++            sheet.set_cell(CellRef::new(row, col), Cell::styled(v, style));
+         };
+         let formula = |sheet: &mut Sheet, row: u32, col: u32, text: String, style: StyleId| {
+             let mut cell = Cell::formula(Formula::new(&text));
+diff --git a/crates/engine/src/cmd/format.rs b/crates/engine/src/cmd/format.rs
+index a6539445..3cb51bc9 100644
+--- a/crates/engine/src/cmd/format.rs
++++ b/crates/engine/src/cmd/format.rs
+@@ -284,7 +284,7 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+                 for (c, st) in &cells {
+                     let new = *cache.entry(*st).or_insert_with(|| cx.wb.styles.derive(*st, &f));
+                     guard_flags!(*st, new);
+-                    cx.sheet_mut(sheet)?.set_style(*c, new);
++                    restyle(cx, sheet, *c, new)?;
+                 }
+                 // Formatting touched these cells: re-fit their rows (Excel auto-fits).
+                 cx.fit_rows.extend(cells.iter().map(|(c, _)| (sheet, c.row)));
+@@ -301,7 +301,7 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+                 let new = *cache.entry(st).or_insert_with(|| cx.wb.styles.derive(st, &f));
+                 if new != st {
+                     guard_flags!(st, new);
+-                    cx.sheet_mut(sheet)?.set_style(c, new);
++                    restyle(cx, sheet, c, new)?;
+                 }
+             }
+         }
+@@ -309,6 +309,19 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+     })
+ }
+ 
++/// Gives a cell a style. What that changes about the font is changed in the formatted words of the
++/// cell's text too.
++pub(crate) fn restyle(cx: &mut super::Ctx, sheet: usize, c: CellRef, new: StyleId) -> Result<()> {
++    let mut cell = cx.wb.sheet(sheet).and_then(|sh| sh.cell(c)).cloned().unwrap_or_default();
++    if let Some(rich) = &cell.rich {
++        let (old, new) = (&cx.wb.styles.get(cell.style).font, &cx.wb.styles.get(new).font);
++        cell.rich = rich.restyled(old, new).map(std::sync::Arc::new);
++    }
++    cell.style = new;
++    cx.sheet_mut(sheet)?.cells.set(c, cell);
++    Ok(())
++}
++
+ /// The style of the active cell (what toggles read).
+ pub(crate) fn active_style(s: &Session) -> Result<Style> {
+     let d = s.doc()?;
+diff --git a/crates/engine/src/cmd/formulas.rs b/crates/engine/src/cmd/formulas.rs
+index df2a764d..9b957eb7 100644
+--- a/crates/engine/src/cmd/formulas.rs
++++ b/crates/engine/src/cmd/formulas.rs
+@@ -825,7 +825,7 @@ fn paste_name(s: &mut Session, p: &Json) -> Result<Json> {
+                 let sh = cx.sheet_mut(sheet)?;
+                 let style = sh.style_id(c);
+                 // The second column holds the refers-to text as a text value, with no formula.
+-                sh.set_cell(c, Cell { value: Value::text(text.as_str()), formula: None, style, py: None });
++                sh.set_cell(c, Cell::styled(Value::text(text.as_str()), style));
+                 cx.touch(sheet, c);
+             }
+         }
+diff --git a/crates/engine/src/cmd/insert/links.rs b/crates/engine/src/cmd/insert/links.rs
+index 66f67316..24d2499d 100644
+--- a/crates/engine/src/cmd/insert/links.rs
++++ b/crates/engine/src/cmd/insert/links.rs
+@@ -33,7 +33,7 @@ pub(super) fn insert_link(s: &mut Session, p: &Json) -> Result<Json> {
+         if let Some(t) = text.clone().or_else(|| {
+             (sh.spill_anchor(at).is_none() && sh.value(at).is_empty() && sh.cell(at).is_none_or(|cell| !cell.has_content())).then(|| target.clone())
+         }) {
+-            sh.set_cell(at, Cell { value: gridcraft_core::Value::text(t.as_str()), formula: None, style: link_style, py: None });
++            sh.set_cell(at, Cell::styled(gridcraft_core::Value::text(t.as_str()), link_style));
+         } else {
+             sh.set_style(at, link_style);
+         }
+diff --git a/crates/engine/src/cmd/insert/table.rs b/crates/engine/src/cmd/insert/table.rs
+index 9310e729..92a99ae8 100644
+--- a/crates/engine/src/cmd/insert/table.rs
++++ b/crates/engine/src/cmd/insert/table.rs
+@@ -234,7 +234,13 @@ fn write_totals(sh: &mut Sheet, ti: usize) {
+             let f = format!("=SUBTOTAL({code},{}[{}])", t.name, col.name);
+             sh.set_cell(
+                 c,
+-                Cell { formula: Some(std::sync::Arc::new(Formula::new(&f))), value: gridcraft_core::Value::Empty, style: sh.style_id(c), py: None },
++                Cell {
++                    formula: Some(std::sync::Arc::new(Formula::new(&f))),
++                    value: gridcraft_core::Value::Empty,
++                    style: sh.style_id(c),
++                    py: None,
++                    rich: None,
++                },
+             );
+         } else if let Some(l) = &col.totals_label {
+             sh.set_value(c, gridcraft_core::Value::text(l.as_str()));
+diff --git a/crates/engine/src/cmd/pivot/create.rs b/crates/engine/src/cmd/pivot/create.rs
+index b6549dd2..f995045b 100644
+--- a/crates/engine/src/cmd/pivot/create.rs
++++ b/crates/engine/src/cmd/pivot/create.rs
+@@ -287,10 +287,7 @@ pub(super) fn show_details(s: &mut Session, p: &Json) -> Result<Json> {
+             }
+         }
+         for (c, h) in src.headers.iter().enumerate() {
+-            sh.set_cell(
+-                CellRef::new(0, c as u32),
+-                Cell { value: gridcraft_core::Value::text(h.as_str()), formula: None, style: StyleId::default(), py: None },
+-            );
++            sh.set_cell(CellRef::new(0, c as u32), Cell::styled(gridcraft_core::Value::text(h.as_str()), StyleId::default()));
+         }
+         for (r, i) in records.iter().enumerate() {
+             let Some(rec) = src.rows.get(*i) else { continue };
+@@ -299,7 +296,7 @@ pub(super) fn show_details(s: &mut Session, p: &Json) -> Result<Json> {
+                 if v.is_empty() && style == StyleId::default() {
+                     continue;
+                 }
+-                sh.set_cell(CellRef::new(r as u32 + 1, c as u32), Cell { value: v.clone(), formula: None, style, py: None });
++                sh.set_cell(CellRef::new(r as u32 + 1, c as u32), Cell::styled(v.clone(), style));
+             }
+         }
+         let name = sh.name.clone();
+diff --git a/crates/engine/src/cmd/print.rs b/crates/engine/src/cmd/print.rs
+index e107c909..c84b9260 100644
+--- a/crates/engine/src/cmd/print.rs
++++ b/crates/engine/src/cmd/print.rs
+@@ -27,6 +27,7 @@ mod draw;
+ mod header_footer;
+ mod layout;
+ mod objects;
++mod rich;
+ mod text;
+ 
+ use draw::{Block, PrintedBlock, draw_block, draw_block_links, draw_headings, make_block, printed_target};
+diff --git a/crates/engine/src/cmd/print/rich.rs b/crates/engine/src/cmd/print/rich.rs
+new file mode 100644
+index 00000000..86c03e06
+--- /dev/null
++++ b/crates/engine/src/cmd/print/rich.rs
+@@ -0,0 +1,123 @@
++//! Printed lines of a cell whose text has formatted words, each drawn in its own font.
++
++use gridcraft_model::VertAlign;
++
++use super::draw::{Block, rgb_of};
++use super::text::TextLine;
++use super::{CellRef, Color, Font, Page, Point, TextDirection, Underline, Value};
++
++/// Size of raised and lowered text next to the text around it.
++const SCRIPT_SCALE: f32 = 0.66;
++
++/// A part of a line drawn in one font, with its baseline's distance from the line's.
++pub(super) struct Piece {
++    text: String,
++    font: Font,
++    size: f32,
++    color: [u8; 3],
++    drop: f32,
++    underline: Underline,
++    strike: bool,
++}
++
++/// How the cell itself is drawn: what a run without a font of its own takes.
++pub(super) struct CellInk {
++    pub(super) font: Font,
++    pub(super) size: f32,
++    pub(super) color: [u8; 3],
++    /// A conditional format colours the whole cell, over the runs' own colours.
++    pub(super) one_color: bool,
++    /// The text isn't rotated.
++    pub(super) upright: bool,
++}
++
++/// `lines` cut where the formatting of the cell's text changes, or `None` where one font draws
++/// all of it: no formatted words, a text printed differently, or text that is rotated or runs
++/// right to left.
++pub(super) fn pieces(b: &Block, cell: CellRef, printed: &Value, lines: &[TextLine], ink: &CellInk) -> Option<Vec<Vec<Piece>>> {
++    let Value::Text(printed) = printed else { return None };
++    let stored = b.sh.cell(cell).filter(|_| ink.upright)?;
++    let rich = stored.rich_text()?;
++    let as_stored = |c: &char| !matches!(c, '\n' | '\r' | ' ');
++    let same = |text: &str| rich.runs.iter().flat_map(|r| r.text.chars()).filter(as_stored).eq(text.chars().filter(as_stored));
++    if !same(printed) || lines.iter().any(|l| l.direction != TextDirection::LeftToRight) {
++        return None;
++    }
++    let own = &b.wb.styles.get(stored.style).font;
++    // The size drawn, over the size the cell's font states.
++    let scale = ink.size / own.size.clamp(1.0, 409.0);
++    // Wrapping drops spaces and breaks but keeps the order of everything else.
++    let mut source = rich.runs.iter().enumerate().flat_map(|(i, r)| r.text.chars().map(move |c| (i, c)));
++    let mut current = 0;
++    let mut out = Vec::with_capacity(lines.len());
++    for line in lines {
++        let mut cut: Vec<(usize, String)> = Vec::new();
++        for ch in line.text.chars() {
++            if as_stored(&ch) {
++                current = source.by_ref().find(|(_, c)| *c == ch)?.0;
++            }
++            match cut.last_mut() {
++                Some((run, text)) if *run == current => text.push(ch),
++                _ => cut.push((current, ch.to_string())),
++            }
++        }
++        let piece = |(run, text): (usize, String)| {
++            let font = rich.runs.get(run).and_then(|r| r.font.as_ref());
++            let f = font.unwrap_or(own);
++            let mut piece = Piece { text, font: ink.font, size: ink.size, color: ink.color, drop: 0.0, underline: f.underline, strike: f.strike };
++            if let Some(f) = font {
++                piece.font = Font::styled(Font::family_for(&f.name), f.bold, f.italic);
++                piece.size = f.size.clamp(1.0, 409.0) * scale;
++                if !ink.one_color {
++                    piece.color = if f.color == Color::Auto { [0, 0, 0] } else { rgb_of(f.color, b.wb).unwrap_or(ink.color) };
++                }
++                piece.drop = match f.vert {
++                    VertAlign::Baseline => 0.0,
++                    VertAlign::Superscript => -piece.size * 0.33,
++                    VertAlign::Subscript => piece.size * 0.14,
++                };
++                if f.vert != VertAlign::Baseline {
++                    piece.size *= SCRIPT_SCALE;
++                }
++            }
++            piece
++        };
++        out.push(cut.into_iter().map(piece).collect());
++    }
++    Some(out)
++}
++
++impl Piece {
++    fn width(&self) -> f32 {
++        gridcraft_pdf::text_width_with_direction(self.font, self.size, &self.text, TextDirection::LeftToRight)
++    }
++}
++
++pub(super) fn width(line: &[Piece]) -> f32 {
++    line.iter().map(Piece::width).sum()
++}
++
++/// The width of a text of one line.
++pub(super) fn only_width(lines: &[Vec<Piece>]) -> Option<f32> {
++    let [line] = lines else { return None };
++    Some(width(line))
++}
++
++pub(super) fn draw(pg: &mut Page, line: &[Piece], mut x: f32, y: f32) {
++    for p in line {
++        let (w, y) = (p.width(), y + p.drop);
++        pg.text_with_direction(Point::new(x, y), p.size, p.font, p.color, &p.text, TextDirection::LeftToRight);
++        let pen = (p.size * 0.06).max(0.2);
++        let mut rule = |dy: f32| pg.stroke_line(x, y + p.size * dy, x + w, y + p.size * dy, pen, p.color);
++        if p.underline != Underline::None {
++            rule(0.12);
++        }
++        if matches!(p.underline, Underline::Double | Underline::DoubleAccounting) {
++            rule(0.24);
++        }
++        if p.strike {
++            rule(-0.3);
++        }
++        x += w;
++    }
++}
+diff --git a/crates/engine/src/cmd/print/tests.rs b/crates/engine/src/cmd/print/tests.rs
+index a225da55..d72da25a 100644
+--- a/crates/engine/src/cmd/print/tests.rs
++++ b/crates/engine/src/cmd/print/tests.rs
+@@ -2292,3 +2292,24 @@ fn printed_cells_are_formatted_once_with_the_same_text() {
+         assert!(contains(&pdf, &format!("({shown}) Tj")), "{code} prints as {shown}");
+     }
+ }
++
++/// Words formatted inside a cell print in their own font, colour and size, plain ones in the cell's.
++#[test]
++fn formatted_words_print_in_their_own_font() {
++    use gridcraft_model::{Font as CellFont, RichText, TextRun};
++    let pdf = |color: Color, size: f32| {
++        let red = CellFont { color, size, ..CellFont::default() };
++        let rich = RichText::new([("Pay ", None), ("now", Some(red))].map(|(text, font)| TextRun { text: text.into(), font })).unwrap();
++        let mut s = s();
++        let mut wb = (*s.doc().unwrap().wb).clone();
++        let cell = gridcraft_model::Cell { rich: Some(std::sync::Arc::new(rich)), ..gridcraft_model::Cell::value(Value::text("Pay now")) };
++        wb.sheet_mut(0).unwrap().set_cell(CellRef::parse("A1").unwrap(), cell);
++        s.active_mut().unwrap().wb = std::sync::Arc::new(wb);
++        pdf_of(&mut s, json!({})).0
++    };
++    let black = pdf(Color::Rgb(0), 11.0);
++    let red = pdf(Color::Rgb(0xFF0000), 11.0);
++    assert!(contains(&red, "1 0 0 rg") && !contains(&black, "1 0 0 rg"), "the word's colour is set");
++    assert!(contains(&red, "0 0 0 rg"), "the rest keeps the cell's");
++    assert_ne!(red, pdf(Color::Rgb(0xFF0000), 22.0), "the word's size is used");
++}
+diff --git a/crates/engine/src/cmd/print/text.rs b/crates/engine/src/cmd/print/text.rs
+index 82a6df89..31b2202e 100644
+--- a/crates/engine/src/cmd/print/text.rs
++++ b/crates/engine/src/cmd/print/text.rs
+@@ -1,7 +1,7 @@
+ use super::draw::{Block, Look, rgb_of};
+ use super::{
+     Baseline, CellRef, Color, Font, HAlign, MAX_COLS, Page, Point, RangeRef, ReadingOrder, Sheet, Style, StyleTable, TextDirection, Underline,
+-    VAlign, Value, Workbook,
++    VAlign, Value, Workbook, rich,
+ };
+ use gridcraft_model::ErrorPrintMode;
+ use unicode_segmentation::UnicodeSegmentation;
+@@ -328,9 +328,11 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+     let upright_avail = (h - 2.0 * pad).max(0.0);
+     let code = st.num_fmt.as_str();
+     let formatted = format_for_print(&v, code, wb);
++    let mut one_color = false;
+     let mut color = formatted.color.and_then(gridcraft_numfmt::FormatColor::rgb).or_else(|| rgb_of(st.font.color, wb)).unwrap_or([0, 0, 0]);
+     if l.cf.as_ref().and_then(|x| x.style.as_ref()).is_some_and(|s| s.font.color != Color::Auto) {
+         color = rgb_of(st.font.color, wb).unwrap_or(color);
++        one_color = true;
+     }
+     let is_num = matches!(v, Value::Number(_));
+     let wrap = st.align.wrap && crate::display::cell_can_wrap(wb, sh, c, &v);
+@@ -364,6 +366,8 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+         (true, true) => vec![TextLine { text: text.lines().next().unwrap_or_default().to_string(), direction }],
+         (false, _) => vec![TextLine { text, direction }],
+     };
++    let rich = rich::pieces(b, c, &v, &lines, &rich::CellInk { font, size, color, one_color, upright: rot == 0 });
++    tw = rich.as_deref().and_then(rich::only_width).unwrap_or(tw);
+     let extents = lines
+         .iter()
+         .filter_map(|line| pg.text_vertical_extents_with_direction(font, size, &line.text, line.direction))
+@@ -440,7 +444,8 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+         return;
+     }
+     for (i, line) in lines.iter().enumerate() {
+-        let lw = gridcraft_pdf::text_width_with_direction(font, size, &line.text, line.direction);
++        let pieces = rich.as_ref().and_then(|r| r.get(i));
++        let lw = pieces.map_or_else(|| gridcraft_pdf::text_width_with_direction(font, size, &line.text, line.direction), |p| rich::width(p));
+         let lx = match h_align {
+             HAlign::Right => x + w - pad - lw - indent,
+             HAlign::Center => x + (w + across - lw) / 2.0,
+@@ -451,6 +456,10 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>)
+             continue;
+         }
+         let lx = b.text_x(lx, lw);
++        if let Some(pieces) = pieces {
++            rich::draw(pg, pieces, lx, ly);
++            continue;
++        }
+         pg.text_with_direction(Point::new(lx, ly), size, font, color, &line.text, line.direction);
+         if st.font.underline != Underline::None {
+             let uw = (size * 0.06).max(0.2);
+diff --git a/crates/engine/src/cmd/python.rs b/crates/engine/src/cmd/python.rs
+index 02d0ccb4..7f2e3aae 100644
+--- a/crates/engine/src/cmd/python.rs
++++ b/crates/engine/src/cmd/python.rs
+@@ -111,7 +111,7 @@ fn store(s: &mut Session, cmd: &str, sheet: usize, at: CellRef, mut py: PyCode,
+         let value = value.unwrap_or_else(|| sh.cell(at).map(|c| c.value.clone()).unwrap_or(Value::Empty));
+         // A spill the cell had (a formula's, or the old result's) is left to the recalculation,
+         // which removes it and recalculates what read it.
+-        sh.set_cell(at, Cell { value, formula: None, style, py: Some(Arc::new(py)) });
++        sh.set_cell(at, Cell { value, formula: None, style, py: Some(Arc::new(py)), rich: None });
+         cx.touch(sheet, at);
+         Ok(())
+     })
+diff --git a/crates/engine/src/cmd/solver.rs b/crates/engine/src/cmd/solver.rs
+index eaf48bb0..a310cbae 100644
+--- a/crates/engine/src/cmd/solver.rs
++++ b/crates/engine/src/cmd/solver.rs
+@@ -308,7 +308,7 @@ fn run(s: &mut Session, p: &Json) -> Result<Json> {
+                 let sh = cx.sheet_mut(sheet)?;
+                 for (c, v) in model.vars.iter().zip(x) {
+                     let style = sh.style_id(*c);
+-                    sh.set_cell(*c, Cell { value: Value::number(*v), formula: None, style, py: None });
++                    sh.set_cell(*c, Cell::styled(Value::number(*v), style));
+                 }
+                 for c in &model.vars {
+                     cx.touch(sheet + count, *c);
+diff --git a/crates/engine/src/cmd/solver/model_range.rs b/crates/engine/src/cmd/solver/model_range.rs
+index b229f6da..91fc0f26 100644
+--- a/crates/engine/src/cmd/solver/model_range.rs
++++ b/crates/engine/src/cmd/solver/model_range.rs
+@@ -176,7 +176,7 @@ pub(super) fn save_model_cells(s: &mut Session, p: &Json) -> Result<Json> {
+         }
+         for c in &stale {
+             let style = sh.style_id(*c);
+-            sh.set_cell(*c, Cell { value: Value::Empty, formula: None, style, py: None });
++            sh.set_cell(*c, Cell::styled(Value::Empty, style));
+         }
+         for c in cells.into_iter().chain(stale) {
+             cx.touch(sheet, c);
+diff --git a/crates/engine/src/cmd/solver/reports.rs b/crates/engine/src/cmd/solver/reports.rs
+index 95962162..642b2e96 100644
+--- a/crates/engine/src/cmd/solver/reports.rs
++++ b/crates/engine/src/cmd/solver/reports.rs
+@@ -357,7 +357,7 @@ pub(super) fn write_reports(cx: &mut Ctx, at: usize, built: Vec<(String, Lines)>
+         let mut sheet = Sheet::new(name);
+         for (r, c, v, b) in lines {
+             let style = if b { bold } else { gridcraft_model::StyleId::DEFAULT };
+-            sheet.set_cell(CellRef::new(r, c), Cell { value: v, formula: None, style, py: None });
++            sheet.set_cell(CellRef::new(r, c), Cell::styled(v, style));
+         }
+         for (c, w) in [(0u32, 14.0f32), (1, 110.0), (2, 140.0), (3, 120.0), (4, 120.0), (5, 155.0), (6, 140.0), (7, 140.0)] {
+             sheet.cols.insert(c, gridcraft_model::LineInfo { size: Some(w), ..Default::default() });
+diff --git a/crates/engine/src/cmd/whatif.rs b/crates/engine/src/cmd/whatif.rs
+index 45f5441b..cb3c6962 100644
+--- a/crates/engine/src/cmd/whatif.rs
++++ b/crates/engine/src/cmd/whatif.rs
+@@ -213,7 +213,7 @@ impl Trial {
+         for (si, c, v) in sets {
+             if let Some(sh) = wb.sheet_mut(*si) {
+                 let style = sh.style_id(*c);
+-                sh.set_cell(*c, Cell { value: v.clone(), formula: None, style, py: None });
++                sh.set_cell(*c, Cell::styled(v.clone(), style));
+                 keys.push((*si, *c));
+             }
+         }
+@@ -343,7 +343,7 @@ fn goal_seek(s: &mut Session, p: &Json) -> Result<Json> {
+     edit(s, |cx| {
+         let sh = cx.sheet_mut(csi)?;
+         let style = sh.style_id(chg);
+-        sh.set_cell(chg, Cell { value: Value::number(r.x), formula: None, style, py: None });
++        sh.set_cell(chg, Cell::styled(Value::number(r.x), style));
+         cx.touch(csi, chg);
+         Ok(())
+     })?;
+@@ -426,7 +426,7 @@ fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
+         for (c, v) in out {
+             let sh = cx.sheet_mut(si)?;
+             let style = sh.style_id(c);
+-            sh.set_cell(c, Cell { value: v, formula: None, style, py: None });
++            sh.set_cell(c, Cell::styled(v, style));
+             cx.touch(si, c);
+         }
+         Ok(())
+diff --git a/crates/engine/src/cmd/whatif/advanced_filter.rs b/crates/engine/src/cmd/whatif/advanced_filter.rs
+index 7936caec..28867091 100644
+--- a/crates/engine/src/cmd/whatif/advanced_filter.rs
++++ b/crates/engine/src/cmd/whatif/advanced_filter.rs
+@@ -239,7 +239,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
+                     // The full output footprint was checked above.
+                     let to = CellRef::new(dest.row + i as u32, dest.col + c - list.start.col);
+                     let style = sh.style_id(src);
+-                    (to, Cell { value: sh.value(src), formula: None, style, py: None })
++                    (to, Cell { rich: sh.cell(src).and_then(|x| x.rich.clone()), ..Cell::styled(sh.value(src), style) })
+                 })
+             })
+             .collect();
+diff --git a/crates/engine/src/cmd/whatif/consolidate.rs b/crates/engine/src/cmd/whatif/consolidate.rs
+index 2f39ef23..b05fb157 100644
+--- a/crates/engine/src/cmd/whatif/consolidate.rs
++++ b/crates/engine/src/cmd/whatif/consolidate.rs
+@@ -224,7 +224,7 @@ pub(super) fn consolidate(s: &mut Session, p: &Json) -> Result<Json> {
+             if v.is_empty() && style == StyleId::DEFAULT {
+                 sh.remove_cell(c);
+             } else {
+-                sh.set_cell(c, Cell { value: v, formula: None, style, py: None });
++                sh.set_cell(c, Cell::styled(v, style));
+             }
+             cx.touch(dsi, c);
+         }
+diff --git a/crates/engine/src/cmd/whatif/scenarios.rs b/crates/engine/src/cmd/whatif/scenarios.rs
+index d64e76ac..d9634703 100644
+--- a/crates/engine/src/cmd/whatif/scenarios.rs
++++ b/crates/engine/src/cmd/whatif/scenarios.rs
+@@ -180,7 +180,7 @@ pub(super) fn scenario_show(s: &mut Session, p: &Json) -> Result<Json> {
+             let cell = match v.as_f64() {
+                 Some(n) => {
+                     let style = cx.wb.sheet(si).map(|sh| sh.style_id(*c)).unwrap_or_default();
+-                    Some(Cell { value: Value::Number(n), formula: None, style, py: None })
++                    Some(Cell::styled(Value::Number(n), style))
+                 }
+                 None => crate::cmd::edit::input_to_cell(&crate::cmd::edit::json_to_input(v), si, *c, &mut cx.wb)?,
+             };
+@@ -278,7 +278,7 @@ pub(super) fn scenario_summary(s: &mut Session, p: &Json) -> Result<Json> {
+         let bold = cx.wb.styles.derive(StyleId::DEFAULT, |st| st.font.bold = true);
+         let mut sheet = Sheet::new(name.clone());
+         let put = |sheet: &mut Sheet, row: u32, col: u32, v: Value, style: StyleId| {
+-            sheet.set_cell(CellRef::new(row, col), Cell { value: v, formula: None, style, py: None });
++            sheet.set_cell(CellRef::new(row, col), Cell::styled(v, style));
+         };
+         put(&mut sheet, 1, 1, Value::text("Scenario Summary"), bold);
+         put(&mut sheet, 2, 2, Value::text("Current Values:"), bold);
+diff --git a/crates/engine/src/fill.rs b/crates/engine/src/fill.rs
+index ec9d73cb..57dfc9b5 100644
+--- a/crates/engine/src/fill.rs
++++ b/crates/engine/src/fill.rs
+@@ -284,6 +284,8 @@ pub fn fill_except(
+             match mode {
+                 FillMode::Formats => {
+                     let mut existing = sh.cell(*t).cloned().unwrap_or_default();
++                    let (old, new) = (&cx.wb.styles.get(existing.style).font, &cx.wb.styles.get(cell.style).font);
++                    existing.rich = existing.rich.and_then(|rich| rich.restyled(old, new)).map(Arc::new);
+                     existing.style = cell.style;
+                     writes.push((*t, Some(existing)));
+                     continue;
+@@ -312,6 +314,7 @@ pub fn fill_except(
+                         cell.value = v;
+                     }
+                     cell.style = style;
++                    cell.rich = cell.rich.filter(|_| mode != FillMode::ValuesOnly);
+                 }
+             }
+             if let Some(picture) = sh.cell_pictures.get(&sc) {
+@@ -808,7 +811,7 @@ pub fn series(cx: &mut Ctx, sheet: usize, options: SeriesOptions<'_>) -> Result<
+                 break;
+             }
+             let c = if rows { CellRef::new(lane, r.start.col + i) } else { CellRef::new(r.start.row + i, lane) };
+-            writes.push((c, Cell { value: Value::number(round15(v)), formula: None, style, py: None }));
++            writes.push((c, Cell::styled(Value::number(round15(v)), style)));
+         }
+     }
+     let sh = cx.sheet_mut(sheet)?;
+@@ -867,7 +870,7 @@ pub fn flash_fill(cx: &mut Ctx, sheet: usize, at: CellRef) -> Result<usize> {
+     }
+     let sh = cx.sheet_mut(sheet)?;
+     for (c, out) in &writes {
+-        sh.set_cell(*c, Cell { value: Value::text(out.as_str()), formula: None, style, py: None });
++        sh.set_cell(*c, Cell::styled(Value::text(out.as_str()), style));
+     }
+     for (c, _) in writes {
+         cx.touch(sheet, c);
+diff --git a/crates/engine/src/io/tests.rs b/crates/engine/src/io/tests.rs
+index 6b8c5b32..a016455f 100644
+--- a/crates/engine/src/io/tests.rs
++++ b/crates/engine/src/io/tests.rs
+@@ -852,17 +852,17 @@ fn csv_writes_displayed_text() {
+         (styled("yyyy-mm-dd"), styled("$#,##0.00"), styled("0.0%"), styled("# ?/?"), styled("@"), styled("0.00"), styled("#,##0"));
+     let sh = wb.sheet_mut(0).unwrap();
+     let cells = [
+-        ("A1", Cell { value: Value::Number(46023.0), formula: None, style: date, py: None }),
+-        ("B1", Cell { value: Value::Number(1234.5), formula: None, style: money, py: None }),
+-        ("C1", Cell { value: Value::Number(0.125), formula: None, style: pct, py: None }),
+-        ("D1", Cell { value: Value::Number(1.5), formula: None, style: frac, py: None }),
+-        ("E1", Cell { value: Value::text("007"), formula: None, style: text, py: None }),
+-        ("F1", Cell { value: Value::Error(CellError::NA), formula: None, style: money, py: None }),
+-        ("G1", Cell { value: Value::Bool(true), formula: None, style: StyleId::DEFAULT, py: None }),
++        ("A1", Cell::styled(Value::Number(46023.0), date)),
++        ("B1", Cell::styled(Value::Number(1234.5), money)),
++        ("C1", Cell::styled(Value::Number(0.125), pct)),
++        ("D1", Cell::styled(Value::Number(1.5), frac)),
++        ("E1", Cell::styled(Value::text("007"), text)),
++        ("F1", Cell::styled(Value::Error(CellError::NA), money)),
++        ("G1", Cell::styled(Value::Bool(true), StyleId::DEFAULT)),
+         ("A2", Cell { value: Value::Number(46024.0), style: date, ..Cell::formula(Formula::new("A1+1")) }),
+-        ("B2", Cell { value: Value::Number(12345678.9), formula: None, style: fixed, py: None }),
+-        ("C2", Cell { value: Value::Number(-0.25), formula: None, style: StyleId::DEFAULT, py: None }),
+-        ("D2", Cell { value: Value::Number(1234567.0), formula: None, style: thousands, py: None }),
++        ("B2", Cell::styled(Value::Number(12345678.9), fixed)),
++        ("C2", Cell::styled(Value::Number(-0.25), StyleId::DEFAULT)),
++        ("D2", Cell::styled(Value::Number(1234567.0), thousands)),
+     ];
+     for (a, c) in cells {
+         sh.set_cell(CellRef::parse(a).unwrap(), c);
+@@ -943,7 +943,7 @@ fn delimited_exports_write_general_numbers_as_text_converts_them() {
+         (Value::Number(code), unit),
+     ];
+     for (col, (value, style)) in cells.into_iter().enumerate() {
+-        sh.set_cell(CellRef::new(0, col as u32), Cell { value, formula: None, py: None, style });
++        sh.set_cell(CellRef::new(0, col as u32), Cell::styled(value, style));
+     }
+     for (path, sep) in [("out.csv", ","), ("out.txt", "\t")] {
+         let output = String::from_utf8(save_bytes(&wb, path).unwrap()).unwrap();
+diff --git a/crates/engine/src/macros/resolve.rs b/crates/engine/src/macros/resolve.rs
+index b2db937e..66508099 100644
+--- a/crates/engine/src/macros/resolve.rs
++++ b/crates/engine/src/macros/resolve.rs
+@@ -616,7 +616,7 @@ mod tests {
+         let formula = Some(std::sync::Arc::new(gridcraft_model::Formula::new("\"Amo\"&\"unt\"")));
+         sh.set_cell(
+             CellRef::new(1, 2),
+-            gridcraft_model::Cell { value: gridcraft_core::Value::text("Amount"), formula, style: Default::default(), py: None },
++            gridcraft_model::Cell { value: gridcraft_core::Value::text("Amount"), formula, style: Default::default(), py: None, rich: None },
+         );
+         sh.show_formulas = true;
+         let inputs = vec![("Input".to_string(), place("B2:D11"), true)];
+diff --git a/crates/engine/src/pivot.rs b/crates/engine/src/pivot.rs
+index a5f373d4..ceabe01f 100644
+--- a/crates/engine/src/pivot.rs
++++ b/crates/engine/src/pivot.rs
+@@ -348,10 +348,7 @@ pub fn refresh(wb: &mut Workbook, sheet: usize, idx: usize, replace: bool) -> Re
+             if oc.value.is_empty() && id == StyleId::default() {
+                 continue;
+             }
+-            cells.push((
+-                CellRef::new(origin.row + ri as u32, origin.col + ci as u32),
+-                Cell { value: oc.value.clone(), formula: None, style: id, py: None },
+-            ));
++            cells.push((CellRef::new(origin.row + ri as u32, origin.col + ci as u32), Cell::styled(oc.value.clone(), id)));
+         }
+     }
+     // Column widths that fit the labels.
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 7c31acc8..7cefd03b 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -617,10 +617,10 @@ fn grow_down(
+             });
+             if let Some(shifted) = shifted {
+                 let formula = Some(std::sync::Arc::new(shifted));
+-                sh_mut.set_cell(target_cell, Cell { value: gridcraft_core::Value::Empty, formula, style, py: None });
++                sh_mut.set_cell(target_cell, Cell { value: gridcraft_core::Value::Empty, formula, style, py: None, rich: None });
+                 filled.insert(target_cell);
+             } else if style != own_style {
+-                sh_mut.set_cell(target_cell, Cell { value: gridcraft_core::Value::Empty, formula: None, style, py: None });
++                sh_mut.set_cell(target_cell, Cell::styled(gridcraft_core::Value::Empty, style));
+             }
+         }
+     }
+diff --git a/crates/engine/src/tests/python_cells.rs b/crates/engine/src/tests/python_cells.rs
+index 297fc107..f805fd72 100644
+--- a/crates/engine/src/tests/python_cells.rs
++++ b/crates/engine/src/tests/python_cells.rs
+@@ -16,7 +16,7 @@ fn plant(s: &mut Session, sheet: usize, cell: &str, code: &str) {
+     let sh = wb.sheet_mut(sheet).unwrap();
+     let at = CellRef::parse(cell).unwrap();
+     let style = sh.style_id(at);
+-    sh.set_cell(at, Cell { value: Value::Number(1.0), formula: None, style, py: Some(Arc::new(PyCode::new(code))) });
++    sh.set_cell(at, Cell { value: Value::Number(1.0), formula: None, style, py: Some(Arc::new(PyCode::new(code))), rich: None });
+     d.wb = Arc::new(wb);
+ }
+ 
+@@ -363,7 +363,7 @@ fn save_model_asks_before_it_writes_over_a_python_cell_that_shows_nothing() {
+         let sh = wb.sheet_mut(0).unwrap();
+         sh.set_cell(
+             CellRef::parse("H2").unwrap(),
+-            Cell { value: Value::Empty, formula: None, style: Default::default(), py: Some(Arc::new(PyCode::new("None"))) },
++            Cell { value: Value::Empty, formula: None, style: Default::default(), py: Some(Arc::new(PyCode::new("None"))), rich: None },
+         );
+     }
+     let model = json!({"objective": "B1", "variables": "A1:A2", "constraints": ["B2 <= 24"]});
+diff --git a/crates/engine/src/tests/python_files.rs b/crates/engine/src/tests/python_files.rs
+index d7a98031..76430688 100644
+--- a/crates/engine/src/tests/python_files.rs
++++ b/crates/engine/src/tests/python_files.rs
+@@ -1014,7 +1014,7 @@ fn a_dropped_python_result_keeps_its_spill_as_values() {
+     for (at, code, value) in [("A1", "y".repeat(9_000), col.clone()), ("B1", "b".into(), bad), ("C1", "c".into(), col)] {
+         let at = CellRef::parse(at).unwrap();
+         let py = PyCode { output: out(value), ..PyCode::new(&code) };
+-        sh.set_cell(at, Cell { value: Value::Number(7.0), formula: None, style: Default::default(), py: Some(Arc::new(py)) });
++        sh.set_cell(at, Cell { value: Value::Number(7.0), formula: None, style: Default::default(), py: Some(Arc::new(py)), rich: None });
+         let r = RangeRef::new(at, CellRef::new(2, at.col));
+         sh.spill_ranges.insert(at, r);
+         for c in r.iter().skip(1) {
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index df657ee1..8f284270 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -32,6 +32,7 @@ mod pivot_unknown_func;
+ mod pivotchart_link;
+ mod range_fill_formats;
+ mod recently_used;
++mod rich_text;
+ mod row_autofit;
+ mod saved_formula_values;
+ mod sheet_copy_spill;
+diff --git a/crates/engine/tests/it/rich_text.rs b/crates/engine/tests/it/rich_text.rs
+new file mode 100644
+index 00000000..15eb0cb1
+--- /dev/null
++++ b/crates/engine/tests/it/rich_text.rs
+@@ -0,0 +1,125 @@
++//! Formatting of parts of a cell's text: where it goes with the cell, and what edits do to it.
++
++use std::sync::Arc;
++
++use gridcraft_engine::Session;
++use gridcraft_engine::core::{CellRef, Value};
++use gridcraft_engine::model::{Cell, Color, Font, RichText, TextRun, VertAlign, Workbook};
++use serde_json::{Value as Json, json};
++
++/// `text` with `word` in bold red.
++fn note(text: &str, word: &str) -> Cell {
++    let (before, after) = text.split_once(word).unwrap();
++    let red = Font { bold: true, color: Color::Rgb(0xFF0000), ..Font::default() };
++    styled(text, [(before, None), (word, Some(red)), (after, None)])
++}
++
++fn styled<const N: usize>(text: &str, runs: [(&str, Option<Font>); N]) -> Cell {
++    let rich = RichText::new(runs.into_iter().map(|(text, font)| TextRun { text: text.into(), font })).unwrap();
++    Cell { rich: Some(Arc::new(rich)), ..Cell::value(Value::text(text)) }
++}
++
++/// A saved and reopened workbook: a formatted note in A2 among plain ones, and 10⁹ as text in A4.
++fn open() -> Session {
++    let mut wb = Workbook::new();
++    let sheet = wb.sheet_mut(0).unwrap();
++    sheet.set_value(at("A1"), Value::text("Zebra"));
++    sheet.set_cell(at("A2"), note("Pay urgent invoices", "urgent"));
++    sheet.set_value(at("A3"), Value::text("Mango"));
++    let raised = Font { vert: VertAlign::Superscript, ..Font::default() };
++    sheet.set_cell(at("A4"), styled("109", [("10", None), ("9", Some(raised))]));
++    let mut s = Session::new();
++    s.new_workbook();
++    s.active_mut().unwrap().wb = Arc::new(wb);
++    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
++    s.execute("file.open", json!({"name": "notes.xlsx", "base64": saved["base64"]})).unwrap();
++    s
++}
++
++fn at(a: &str) -> CellRef {
++    CellRef::parse(a).unwrap()
++}
++
++/// The text a cell shows in a font of its own, with that font.
++fn words(s: &Session, a: &str) -> Vec<(String, Font)> {
++    let sheet = s.doc().unwrap().wb.active().unwrap();
++    let rich = sheet.cell(at(a)).and_then(Cell::rich_text);
++    rich.iter().flat_map(|r| &r.runs).filter_map(|r| Some((r.text.clone(), r.font.clone()?))).collect()
++}
++
++fn word(s: &Session, a: &str) -> String {
++    words(s, a).into_iter().map(|(text, _)| text).collect()
++}
++
++fn warned(result: &Json) -> bool {
++    result["warnings"].as_array().is_some_and(|w| w.iter().any(|w| w.as_str().is_some_and(|w| w.contains("formatting"))))
++}
++
++#[test]
++fn formatted_words_go_where_their_cell_goes() {
++    let mut s = open();
++    assert_eq!(word(&s, "A2"), "urgent");
++    s.execute("data.sortAscending", json!({"range": "A1:A3"})).unwrap();
++    assert_eq!((word(&s, "A1"), word(&s, "A2")), (String::new(), "urgent".into()), "Mango, Pay, Zebra");
++    s.execute("home.insertRows", json!({"rows": "1:2"})).unwrap();
++    assert_eq!(word(&s, "A4"), "urgent");
++    s.execute("edit.copy", json!({"range": "A4"})).unwrap();
++    s.execute("edit.paste", json!({"at": "C4"})).unwrap();
++    s.execute("edit.pasteSpecial", json!({"what": "values", "at": "D4"})).unwrap();
++    assert_eq!((word(&s, "C4"), word(&s, "D4")), ("urgent".into(), String::new()), "values are plain");
++    s.execute("edit.cut", json!({"range": "C4"})).unwrap();
++    s.execute("edit.paste", json!({"at": "E9"})).unwrap();
++    assert_eq!((word(&s, "C4"), word(&s, "E9")), (String::new(), "urgent".into()));
++    s.execute("edit.fillDown", json!({"range": "A4:A5"})).unwrap();
++    assert_eq!(word(&s, "A5"), "urgent");
++    for _ in 0..4 {
++        s.execute("edit.undo", json!({})).unwrap();
++    }
++    assert_eq!((word(&s, "A4"), word(&s, "E9"), word(&s, "C4")), ("urgent".into(), String::new(), String::new()));
++}
++
++#[test]
++fn new_text_never_takes_old_formatting_and_a_loss_is_reported() {
++    let mut s = open();
++    // Entered over the old text, words the two share are new words.
++    let result = s.execute("cell.set", json!({"cell": "A2", "input": "Pay urgent bills"})).unwrap();
++    assert!(words(&s, "A2").is_empty() && warned(&result), "{result}");
++    s.execute("edit.undo", json!({})).unwrap();
++    assert_eq!(word(&s, "A2"), "urgent");
++    // The text it already has is no change.
++    let result = s.execute("range.setValues", json!({"range": "A2", "values": [["Pay urgent invoices"]]})).unwrap();
++    assert!(word(&s, "A2") == "urgent" && !warned(&result), "{result}");
++    let result = s.execute("range.setValues", json!({"range": "A2", "values": [["Paid"], ["Kiwi"], ["109"]]})).unwrap();
++    assert!(words(&s, "A2").is_empty() && words(&s, "A4").is_empty() && warned(&result), "{result}");
++    s.execute("edit.undo", json!({})).unwrap();
++    // Cleared, and the same text typed later: still plain, with nothing to report.
++    let cleared = s.execute("cell.set", json!({"cell": "A2", "input": ""})).unwrap();
++    s.execute("cell.set", json!({"cell": "A2", "input": "Pay urgent invoices"})).unwrap();
++    assert!(words(&s, "A2").is_empty() && !warned(&cleared), "{cleared}");
++}
++
++#[test]
++fn an_edit_in_place_keeps_the_formatting_around_it() {
++    let mut s = open();
++    let result = s.execute("cell.set", json!({"cell": "A2", "input": "Pay urgent invoices today", "inPlace": true})).unwrap();
++    assert!(word(&s, "A2") == "urgent" && !warned(&result), "{result}");
++    let result = s.execute("edit.replace", json!({"what": "urgent", "with": "overdue"})).unwrap();
++    assert!(word(&s, "A2") == "overdue" && !warned(&result), "{result}");
++    let result = s.execute("edit.replace", json!({"what": "overdue invoices", "with": "bills"})).unwrap();
++    assert!(words(&s, "A2").is_empty() && warned(&result), "{result}");
++}
++
++#[test]
++fn formatting_the_cell_formats_its_words_too() {
++    let mut s = open();
++    let blue = Color::Rgb(0x0000FF);
++    s.execute("home.fontColor", json!({"range": "A1:A4", "color": "#0000FF"})).unwrap();
++    s.execute("home.fillColor", json!({"range": "A1:A4", "color": "#FFFF00"})).unwrap();
++    let after = words(&s, "A2");
++    assert_eq!(after.iter().map(|(t, f)| (t.as_str(), f.color, f.bold)).collect::<Vec<_>>(), [("urgent", blue, true)]);
++    assert_eq!(words(&s, "A4").iter().map(|(t, f)| (t.as_str(), f.color, f.vert)).collect::<Vec<_>>(), [("9", blue, VertAlign::Superscript)]);
++    s.execute("edit.clearFormats", json!({"range": "A1:A4"})).unwrap();
++    assert!(words(&s, "A2").is_empty() && words(&s, "A4").is_empty());
++    s.execute("edit.undo", json!({})).unwrap();
++    assert_eq!(word(&s, "A2"), "urgent");
++}
+diff --git a/crates/model/src/cell.rs b/crates/model/src/cell.rs
+index 33186bd2..0ef77705 100644
+--- a/crates/model/src/cell.rs
++++ b/crates/model/src/cell.rs
+@@ -7,6 +7,7 @@ use gridcraft_formula::Expr;
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::python::PyCode;
++use crate::rich::RichText;
+ use crate::style::StyleId;
+ 
+ /// A parsed formula. `text` is the canonical formula text without the leading `=`.
+@@ -98,18 +99,22 @@ pub struct Cell {
+     /// Python code, for a Python cell (which has no formula).
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub py: Option<Arc<PyCode>>,
++    /// Formatting of parts of a text constant, read through [`Cell::rich_text`]. It goes with the
++    /// cell wherever the cell goes; a store drops it once the text is another.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub rich: Option<Arc<RichText>>,
+ }
+ 
+ impl Cell {
+     pub fn value(v: Value) -> Cell {
+-        Cell { value: v, formula: None, style: StyleId::DEFAULT, py: None }
++        Cell { value: v, formula: None, style: StyleId::DEFAULT, py: None, rich: None }
+     }
+     pub fn formula(f: Formula) -> Cell {
+-        Cell { value: Value::Empty, formula: Some(Arc::new(f)), style: StyleId::DEFAULT, py: None }
++        Cell { value: Value::Empty, formula: Some(Arc::new(f)), style: StyleId::DEFAULT, py: None, rich: None }
+     }
+     /// A value cell with this style.
+     pub fn styled(v: Value, style: StyleId) -> Cell {
+-        Cell { value: v, formula: None, style, py: None }
++        Cell { value: v, formula: None, style, py: None, rich: None }
+     }
+     /// No value, no formula, no Python code and the default style: storing it is pointless.
+     pub fn is_blank(&self) -> bool {
+@@ -124,6 +129,7 @@ impl Cell {
+         self.value = Value::Empty;
+         self.formula = None;
+         self.py = None;
++        self.rich = None;
+     }
+     /// What the formula bar shows: a formula, a Python cell's code, or the value.
+     pub fn input_text(&self) -> String {
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 5a27b8a9..2d0279ee 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -14,6 +14,7 @@ pub mod paper;
+ pub mod password;
+ pub mod preserved;
+ pub mod python;
++pub mod rich;
+ pub mod sheet;
+ pub mod store;
+ pub mod style;
+@@ -26,6 +27,7 @@ pub use macros::*;
+ pub use password::PasswordHash;
+ pub use preserved::{DroppedPart, Preserved, PreservedChart, PreservedPart, PreservedRel, PreservedSheet, PreservedXml};
+ pub use python::{PyCode, PyOutput};
++pub use rich::{EditedRuns, RichText, TextRun};
+ pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUid, SheetViewMode, SheetViewZooms, Visibility, points_to_chars};
+ pub use store::CellStore;
+ pub use style::{
+diff --git a/crates/model/src/rich.rs b/crates/model/src/rich.rs
+new file mode 100644
+index 00000000..f233b0f8
+--- /dev/null
++++ b/crates/model/src/rich.rs
+@@ -0,0 +1,216 @@
++//! Formatting of parts of a cell's text (rich text): a bold word, the superscript of 10⁹ kept as
++//! `109` with a raised 9, the lowered 2 of CO2.
++
++use gridcraft_core::Value;
++use serde::{Deserialize, Serialize};
++
++use crate::cell::Cell;
++use crate::style::Font;
++
++/// The formatted runs of a text cell, in order. They carry their own text, so runs left on a cell
++/// whose text has since changed format nothing (see [`Cell::rich_text`]).
++#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
++pub struct RichText {
++    pub runs: Vec<TextRun>,
++}
++
++#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
++pub struct TextRun {
++    pub text: String,
++    /// `None`: the cell's own font.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub font: Option<Font>,
++}
++
++/// What an edit of a cell's text leaves of its formatted runs.
++#[derive(Clone, Debug, PartialEq)]
++pub struct EditedRuns {
++    pub rich: Option<RichText>,
++    /// New text took the place of formatted text without taking its formatting.
++    pub lost: bool,
++}
++
++impl RichText {
++    /// Most runs kept for one cell.
++    pub const MAX_RUNS: usize = 4096;
++
++    /// Runs with empty ones left out and neighbours in the same font joined; `None` when no run has
++    /// a font of its own, or there are more than [`RichText::MAX_RUNS`].
++    pub fn new(runs: impl IntoIterator<Item = TextRun>) -> Option<RichText> {
++        let mut out: Vec<TextRun> = Vec::new();
++        for run in runs.into_iter().filter(|r| !r.text.is_empty()) {
++            if let Some(last) = out.last_mut()
++                && last.font == run.font
++            {
++                last.text.push_str(&run.text);
++            } else if out.len() < Self::MAX_RUNS {
++                out.push(run);
++            } else {
++                return None;
++            }
++        }
++        out.iter().any(|r| r.font.is_some()).then_some(RichText { runs: out })
++    }
++
++    /// Whether the runs, put together, are exactly `text`.
++    pub fn describes(&self, text: &str) -> bool {
++        let mut rest = text;
++        self.runs.len() <= Self::MAX_RUNS
++            && self.runs.iter().all(|r| match rest.strip_prefix(r.text.as_str()) {
++                Some(tail) => {
++                    rest = tail;
++                    true
++                }
++                None => false,
++            })
++            && rest.is_empty()
++    }
++
++    /// The runs after their text was edited in place to `text`: what the edit left alone keeps its
++    /// formatting. Text typed inside a run, or over part of one, takes that run's font; text typed
++    /// between two runs, or over several, takes the cell's.
++    pub fn edited(&self, text: &str) -> EditedRuns {
++        let old: Vec<(char, usize)> = self.runs.iter().enumerate().flat_map(|(i, r)| r.text.chars().map(move |c| (c, i))).collect();
++        let new: Vec<char> = text.chars().collect();
++        let prefix = old.iter().zip(&new).take_while(|((a, _), b)| a == *b).count();
++        let (old_rest, new_rest) = (old.get(prefix..).unwrap_or_default(), new.get(prefix..).unwrap_or_default());
++        let suffix = old_rest.iter().rev().zip(new_rest.iter().rev()).take_while(|((a, _), b)| a == *b).count();
++        let replaced = old_rest.get(..old_rest.len() - suffix).unwrap_or_default();
++        let typed = new_rest.get(..new_rest.len() - suffix).unwrap_or_default();
++        let run = match (replaced.first(), prefix.checked_sub(1).and_then(|i| old.get(i)), old.get(prefix)) {
++            (Some((_, first)), _, _) => replaced.iter().all(|(_, i)| i == first).then_some(*first),
++            (None, Some((_, before)), Some((_, after))) if before == after => Some(*before),
++            _ => None,
++        };
++        let font = |i: usize| self.runs.get(i).and_then(|r| r.font.clone());
++        let typed_font = run.and_then(font);
++        let lost = !typed.is_empty() && typed_font.is_none() && replaced.iter().any(|(_, i)| font(*i).is_some());
++        let mut runs: Vec<TextRun> = Vec::new();
++        let mut last = None;
++        let kept_head = old.iter().take(prefix).map(|(c, i)| (*c, Some(*i)));
++        let kept_tail = old.iter().skip(old.len() - suffix).map(|(c, i)| (*c, Some(*i)));
++        for (c, i) in kept_head.chain(typed.iter().map(|c| (*c, run))).chain(kept_tail) {
++            match runs.last_mut() {
++                Some(r) if last == Some(i) => r.text.push(c),
++                _ => runs.push(TextRun { text: c.into(), font: i.and_then(font) }),
++            }
++            last = Some(i);
++        }
++        EditedRuns { rich: RichText::new(runs), lost }
++    }
++
++    /// The runs after the cell's own font changed from `old` to `new`: a change made to the whole
++    /// cell (bold, a colour, a size) is made to its formatted words too, and what it left alone
++    /// stays as it was in each run.
++    pub fn restyled(&self, old: &Font, new: &Font) -> Option<RichText> {
++        RichText::new(self.runs.iter().map(|r| TextRun { text: r.text.clone(), font: r.font.as_ref().map(|f| changed(f, old, new)) }))
++    }
++}
++
++/// `font` with every property that differs between `old` and `new` set as in `new`.
++fn changed(font: &Font, old: &Font, new: &Font) -> Font {
++    fn pick<T: Clone + PartialEq>(own: &T, old: &T, new: &T) -> T {
++        if old == new { own.clone() } else { new.clone() }
++    }
++    // The face and what describes it go together.
++    let face = if old.name == new.name { font } else { new };
++    Font {
++        name: face.name.clone(),
++        charset: face.charset,
++        family: face.family,
++        minor: face.minor,
++        size: pick(&font.size, &old.size, &new.size),
++        bold: pick(&font.bold, &old.bold, &new.bold),
++        italic: pick(&font.italic, &old.italic, &new.italic),
++        underline: pick(&font.underline, &old.underline, &new.underline),
++        strike: pick(&font.strike, &old.strike, &new.strike),
++        color: pick(&font.color, &old.color, &new.color),
++        vert: pick(&font.vert, &old.vert, &new.vert),
++        outline: pick(&font.outline, &old.outline, &new.outline),
++        shadow: pick(&font.shadow, &old.shadow, &new.shadow),
++        condense: pick(&font.condense, &old.condense, &new.condense),
++        extend: pick(&font.extend, &old.extend, &new.extend),
++    }
++}
++
++impl Cell {
++    /// The formatted runs of the cell's text, when it is a text constant they describe.
++    pub fn rich_text(&self) -> Option<&RichText> {
++        let rich = self.rich.as_deref()?;
++        let Value::Text(text) = &self.value else { return None };
++        (self.formula.is_none() && self.py.is_none() && rich.describes(text)).then_some(rich)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::style::{Color, VertAlign};
++
++    fn run(text: &str, font: Option<Font>) -> TextRun {
++        TextRun { text: text.into(), font }
++    }
++
++    fn red() -> Font {
++        Font { bold: true, color: Color::Rgb(0xFF0000), ..Font::default() }
++    }
++
++    fn raised() -> Font {
++        Font { vert: VertAlign::Superscript, ..Font::default() }
++    }
++
++    fn pay() -> RichText {
++        RichText { runs: vec![run("Pay ", None), run("urgent", Some(red())), run(" invoices", None)] }
++    }
++
++    /// The formatted parts of what an edit leaves.
++    fn formatted(e: &EditedRuns) -> Vec<&str> {
++        e.rich.iter().flat_map(|r| &r.runs).filter(|r| r.font.is_some()).map(|r| r.text.as_str()).collect()
++    }
++
++    #[test]
++    fn runs_describe_only_their_own_text() {
++        let cell = |text: &str| Cell { rich: Some(std::sync::Arc::new(pay())), ..Cell::value(Value::text(text)) };
++        assert!(cell("Pay urgent invoices").rich_text().is_some());
++        for other in ["Pay overdue invoices", "Pay urgent invoice", "Pay urgent invoices!", ""] {
++            assert!(cell(other).rich_text().is_none(), "{other}");
++        }
++        assert!(RichText::new([run("plain", None), run("", Some(red()))]).is_none());
++        assert_eq!(RichText::new([run("a", Some(red())), run("b", Some(red()))]).map(|r| r.runs.len()), Some(1));
++        assert!(RichText::new((0..=RichText::MAX_RUNS).map(|i| run("x", (i % 2 == 0).then(red)))).is_none());
++    }
++
++    #[test]
++    fn an_edit_keeps_the_formatting_of_the_text_it_leaves_alone() {
++        for (text, kept, lost) in [
++            ("Pay urgent invoices today", vec!["urgent"], false),
++            ("Please pay urgent invoices", vec!["urgent"], false),
++            // Inside the word, and over it, its formatting applies; next to it, it doesn't.
++            ("Pay urgently urgent invoices", vec!["urgent"], false),
++            ("Pay urXgent invoices", vec!["urXgent"], false),
++            ("Pay overdue invoices", vec!["overdue"], false),
++            ("Pay  invoices", vec![], false),
++            // Over the word and its neighbours: plain, and said so.
++            ("Pay all bills", vec![], true),
++            ("Nothing here", vec![], true),
++        ] {
++            let e = pay().edited(text);
++            assert_eq!((formatted(&e), e.lost), (kept, lost), "{text}");
++            assert!(e.rich.is_none_or(|r| r.describes(text)), "{text}");
++        }
++        let power = RichText { runs: vec![run("10", None), run("9", Some(raised())), run(" cells", None)] };
++        assert_eq!(formatted(&power.edited("10 cells")), Vec::<&str>::new());
++        assert_eq!(formatted(&power.edited("1012 cells")), ["12"], "a new exponent stays raised");
++    }
++
++    #[test]
++    fn a_change_to_the_whole_cells_font_reaches_its_words() {
++        let old = Font::default();
++        let blue = Font { color: Color::Rgb(0x0000FF), ..old.clone() };
++        let power = RichText { runs: vec![run("10", None), run("9", Some(raised()))] };
++        let after = power.restyled(&old, &blue).unwrap();
++        assert_eq!(after.runs[1].font, Some(Font { vert: VertAlign::Superscript, ..blue.clone() }));
++        // Nothing about the font changed (a fill, a border): nothing changes in the runs.
++        assert_eq!(pay().restyled(&blue, &blue), Some(pay()));
++    }
++}
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index 57d7ad67..c2f24a13 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -500,7 +500,7 @@ impl Sheet {
+     }
+     pub fn set_value(&mut self, c: CellRef, v: Value) {
+         let style = self.style_id(c);
+-        self.set_cell(c, Cell { value: v, formula: None, style, py: None });
++        self.set_cell(c, Cell::styled(v, style));
+     }
+     /// Replaces content, removing any picture at this address. Style-only edits use set_style.
+     pub fn set_cell(&mut self, c: CellRef, cell: Cell) {
+@@ -519,7 +519,7 @@ impl Sheet {
+     /// Pictures retain a scalar fallback for calculation and unsupported consumers.
+     pub fn set_picture(&mut self, c: CellRef, picture: Arc<CellPicture>) {
+         let style = self.style_id(c);
+-        self.cells.set(c, Cell { value: Value::Error(gridcraft_core::CellError::Value), formula: None, style, py: None });
++        self.cells.set(c, Cell::styled(Value::Error(gridcraft_core::CellError::Value), style));
+         self.cell_pictures.insert(c, picture);
+     }
+     pub fn input_text(&self, c: CellRef) -> String {
+diff --git a/crates/model/src/store.rs b/crates/model/src/store.rs
+index 1de9003f..d7d6620b 100644
+--- a/crates/model/src/store.rs
++++ b/crates/model/src/store.rs
+@@ -53,7 +53,11 @@ impl CellStore {
+         Arc::make_mut(band).rows.get_mut(&c.row)?.get_mut(&c.col)
+     }
+     /// Stores a cell; a default (empty, unstyled) cell is removed instead.
+-    pub fn set(&mut self, c: CellRef, cell: Cell) {
++    pub fn set(&mut self, c: CellRef, mut cell: Cell) {
++        // Runs of a text the cell no longer holds would otherwise come back with that text.
++        if cell.rich.is_some() && cell.rich_text().is_none() {
++            cell.rich = None;
++        }
+         if cell.is_blank() {
+             self.remove(c);
+             return;
+diff --git a/crates/ui-egui/src/app/editing.rs b/crates/ui-egui/src/app/editing.rs
+index 3a6446d1..43687b52 100644
+--- a/crates/ui-egui/src/app/editing.rs
++++ b/crates/ui-egui/src/app/editing.rs
+@@ -226,10 +226,20 @@ impl SheetApp {
+         } else if fill_selection {
+             self.session.run("range.fill", json!({"input": text}))
+         } else {
+-            self.session.run("cell.set", json!({"cell": ed.cell.a1(), "input": text, "array": array}))
++            let mut params = json!({"cell": ed.cell.a1(), "input": text, "array": array});
++            // Formatted words the edit left alone keep their formatting; typing over the cell replaces them.
++            let formatted =
++                self.session.active().and_then(|d| d.wb.sheet(ed.sheet)).and_then(|sh| sh.cell(ed.cell)).is_some_and(|c| c.rich.is_some());
++            if formatted && ed.original.is_some() {
++                params["inPlace"] = json!(true);
++            }
++            self.session.run("cell.set", params)
+         };
+         match r {
+-            Ok(_) => {
++            Ok(result) => {
++                if let Some(lost) = result["warnings"][0].as_str() {
++                    self.toast = Some((lost.to_string(), now_ms()));
++                }
+                 if dr != 0 || dc != 0 {
+                     self.move_after_enter(dr, dc);
+                 }
+diff --git a/crates/ui-egui/src/dialogs/find.rs b/crates/ui-egui/src/dialogs/find.rs
+index cda44f91..f33518cf 100644
+--- a/crates/ui-egui/src/dialogs/find.rs
++++ b/crates/ui-egui/src/dialogs/find.rs
+@@ -78,7 +78,11 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
+                 p["with"] = json!(with);
+                 p["all"] = json!(true);
+                 match app.run("edit.replace", p) {
+-                    Ok(r) => app.toast = Some((format!("All done. We made {} replacements.", r["replaced"]), crate::now_ms())),
++                    Ok(r) => {
++                        let done = format!("All done. We made {} replacements.", r["replaced"]);
++                        let lost = r["warnings"][0].as_str().map(|w| format!(" {w}")).unwrap_or_default();
++                        app.toast = Some((done + &lost, crate::now_ms()));
++                    }
+                     Err(e) => app.message = Some(("Find and Replace".into(), crate::clean_error(&e))),
+                 }
+             }
+diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
+index 70110143..7749c2e1 100644
+--- a/crates/ui-egui/src/grid/cell_paint.rs
++++ b/crates/ui-egui/src/grid/cell_paint.rs
+@@ -240,6 +240,62 @@ pub(super) fn cell_job(text: String, font: FontId, color: Color32, wrap: f32, sl
+     job
+ }
+ 
++/// How the formatted words of a cell's text are drawn next to the rest of it.
++pub(super) struct RunLook<'a> {
++    pub(super) wb: &'a Workbook,
++    /// The cell's font, its text colour and whether its italic is imitated: what a run without a
++    /// font of its own takes.
++    pub(super) cell: &'a gridcraft_engine::model::Font,
++    pub(super) color: Color32,
++    pub(super) slant: bool,
++    /// A conditional format colours the whole cell, over the runs' own colours.
++    pub(super) one_color: bool,
++}
++
++/// Size of raised and lowered text next to the text around it.
++const SCRIPT_SCALE: f32 = 0.66;
++
++/// [`cell_job`] for a text with formatted runs: each in its own font, size, colour, underline and
++/// strikethrough, superscripts raised and subscripts lowered. `font` is the cell's font as drawn,
++/// which carries the zoom (and Shrink to fit) the runs' sizes take too. `one_line` leaves out the
++/// line breaks, as a cell without Wrap Text does.
++pub(super) fn rich_job(
++    rich: &gridcraft_engine::model::RichText,
++    look: &RunLook<'_>,
++    font: &FontId,
++    one_line: bool,
++    wrap: f32,
++) -> egui::text::LayoutJob {
++    use gridcraft_engine::model::VertAlign;
++    let mut job = egui::text::LayoutJob::default();
++    job.wrap.max_width = wrap;
++    let scale = font.size / look.cell.size.clamp(1.0, 409.0);
++    for run in &rich.runs {
++        let text = if one_line { run.text.replace(['\n', '\r'], "") } else { run.text.clone() };
++        let own = run.font.as_ref();
++        let f = own.unwrap_or(look.cell);
++        let color = own.filter(|_| !look.one_color).map_or(look.color, |f| col32(f.color, look.wb, Color32::BLACK));
++        let mut format = egui::TextFormat { font_id: font.clone(), color, italics: look.slant, ..Default::default() };
++        if let Some(f) = own {
++            let size = if f.size.is_finite() { f.size.clamp(1.0, 409.0) * scale } else { font.size };
++            format.font_id = FontId::new(size, theme::cell_family(&f.name, f.bold, f.italic));
++            format.italics = f.italic && crate::fonts::is_slanted(&f.name, f.bold);
++            if f.vert != VertAlign::Baseline {
++                format.font_id.size *= SCRIPT_SCALE;
++                format.valign = if f.vert == VertAlign::Superscript { egui::Align::TOP } else { egui::Align::BOTTOM };
++            }
++        }
++        if f.underline != Underline::None {
++            format.underline = Stroke::new(1.0, color);
++        }
++        if f.strike {
++            format.strikethrough = Stroke::new(1.0, color);
++        }
++        job.append(&text, 0.0, format);
++    }
++    job
++}
++
+ /// Paints one cell's text; `bold_dx` > 0 paints it again that far right, to thicken a bold cell
+ /// whose font has no bold face (see [`crate::fonts::is_emboldened`]).
+ pub(super) fn paint_cell_galley(p: &Painter, pos: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32, bold_dx: f32) {
+diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
+index 1d4b404b..d12a52bd 100644
+--- a/crates/ui-egui/src/grid/quadrant.rs
++++ b/crates/ui-egui/src/grid/quadrant.rs
+@@ -1,7 +1,8 @@
+ use super::active_row::paint_active_row;
+ use super::cell_paint::{
+-    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border,
+-    paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
++    Look, MergedArea, RunLook, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges,
++    paint_border, paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rich_job, rotated_text_pos, shrink_font,
++    wrapped_cell_text_y,
+ };
+ use super::geo::Geo;
+ use super::tables::{filter_button_rect, paint_filter_button};
+@@ -460,12 +461,25 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+     };
+     let indent = st.align.indent as f32 * 9.0 * z;
+     let pad = 2.5 * z;
++    // Words with formatting of their own, while the cell shows its text as it holds it.
++    let rich = sh
++        .cell(c)
++        .and_then(gridcraft_engine::model::Cell::rich_text)
++        .filter(|_| fill_char.is_none() && matches!(&v, Value::Text(t) if t.as_ref() == text.as_str()));
++    let one_color = cfl.as_ref().and_then(|l| l.style.as_ref()).is_some_and(|s| s.font.color != gridcraft_engine::model::Color::Auto);
++    let run_look = RunLook { wb, cell: &st.font, color, slant, one_color };
++    let job_for = |text: String, font: &FontId, one_line: bool, wrap: f32| match rich {
++        Some(rich) => rich_job(rich, &run_look, font, one_line, wrap),
++        None => cell_job(text, font.clone(), color, wrap, slant),
++    };
++    // Runs differ in height: the whole line counts, not the first run's font.
++    let text_bounds = |galley: &egui::Galley| if rich.is_some() { (0.0, galley.size().y) } else { galley_baseline_bounds(galley) };
+     let rotated = st.align.rotation != 0 && st.align.rotation != 255;
+     let can_wrap = gridcraft_engine::display::cell_can_wrap(wb, sh, c, &v);
+     // Rotated text wraps along its own direction (below), not across the column width.
+     if !rotated && can_wrap && (st.align.wrap || st.align.h == HAlign::Justify) {
+         let wrap_w = (rect.width() - 2.0 * pad - indent).max(4.0);
+-        let mut job = cell_job(text.clone(), font.clone(), color, wrap_w, slant);
++        let mut job = job_for(text.clone(), &font, false, wrap_w);
+         job.direction = direction;
+         job.halign_min_is_start = false;
+         job.halign = match painted_halign(halign, geo.rtl) {
+@@ -479,7 +493,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+             HAlign::Right => rect.right() - pad - galley.rect.right(),
+             _ => text_left + pad + indent - galley.rect.left(),
+         };
+-        let (text_top, text_bottom) = galley_baseline_bounds(&galley);
++        let (text_top, text_bottom) = text_bounds(&galley);
+         let y = wrapped_cell_text_y(st.align.v, *rect, text_bottom - text_top, z) - text_top;
+         let text_clip = wrapped_text_clip(p, *rect, &galley, y, st.align.v);
+         let cp = p.with_clip_rect(text_clip);
+@@ -499,7 +513,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+     let shrunk = small.is_some();
+     let font = small.unwrap_or(font);
+     let layout = |text: String| {
+-        let mut job = cell_job(text, font.clone(), color, f32::INFINITY, slant);
++        let mut job = job_for(text, &font, true, f32::INFINITY);
+         job.direction = direction;
+         job.halign_min_is_start = false;
+         p.layout_job(job)
+@@ -587,7 +601,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         HAlign::Right => rect.right() - pad - w - indent,
+         _ => text_left + pad + indent,
+     };
+-    let (text_top, text_bottom) = galley_baseline_bounds(&galley);
++    let (text_top, text_bottom) = text_bounds(&galley);
+     let text_height = text_bottom - text_top;
+     let y = cell_text_y(st.align.v, *rect, text_height, z) - text_top;
+     let cp = p.with_clip_rect(clip.intersect(p.clip_rect()));
+@@ -595,7 +609,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         let angle = -(st.align.rotation as f32).to_radians();
+         // Upright (±90°) wrapped text wraps to the row height: lines then stack across the column.
+         let galley = if can_wrap && st.align.wrap && st.align.rotation.abs() == 90 {
+-            let mut job = cell_job(text.clone(), font.clone(), color, (rect.height() - 2.0 * pad).max(4.0), slant);
++            let mut job = job_for(text.clone(), &font, false, (rect.height() - 2.0 * pad).max(4.0));
+             job.direction = direction;
+             p.layout_job(job)
+         } else {
+@@ -607,10 +621,9 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
+         let text_x = unwrapped_cell_text_x(x, &galley, geo.rtl);
+         q.label_hit.paint(c, &cp, || paint_cell_galley(&cp, pos2(text_x, y), galley, color, bold_dx(font.size)));
+     }
+-    paint_text_decorations(
+-        &cp,
+-        TextDecoration { x, y: y + text_top, width: w, height: text_height, color, underline: st.font.underline, strike: st.font.strike },
+-    );
++    // Formatted words carry their own underline and strikethrough.
++    let (underline, strike) = rich.map_or((st.font.underline, st.font.strike), |_| (Underline::None, false));
++    paint_text_decorations(&cp, TextDecoration { x, y: y + text_top, width: w, height: text_height, color, underline, strike });
+ }
+ 
+ /// Cancel the RTL paint pass's ink offset so it reflects the logical alignment box.
+diff --git a/crates/ui-egui/tests/it/main.rs b/crates/ui-egui/tests/it/main.rs
+index 29769f97..1a80c5f2 100644
+--- a/crates/ui-egui/tests/it/main.rs
++++ b/crates/ui-egui/tests/it/main.rs
+@@ -105,6 +105,7 @@ mod python_mode;
+ mod quick_analysis_button;
+ mod ref_edit;
+ mod ribbon_layout;
++mod rich_text;
+ mod right_to_left;
+ mod scroll_position;
+ mod scrollbar_column_fill;
+diff --git a/crates/ui-egui/tests/it/rich_text.rs b/crates/ui-egui/tests/it/rich_text.rs
+new file mode 100644
+index 00000000..d6e14f47
+--- /dev/null
++++ b/crates/ui-egui/tests/it/rich_text.rs
+@@ -0,0 +1,106 @@
++//! Words with formatting of their own inside one cell are painted in it.
++
++use std::sync::Arc;
++
++use egui::{Align, Color32, Key, Shape};
++use gridcraft_engine::Session;
++use gridcraft_engine::core::{CellRef, Value};
++use gridcraft_engine::model::{Cell, Color, Font, RichText, TextRun, VertAlign, Workbook};
++use serde_json::json;
++
++type Harness = egui_kittest::Harness<'static, gridcraft_ui_egui::SheetApp>;
++
++fn cell(plain: &str, formatted: &str, font: Font) -> Cell {
++    let runs = [(plain, None), (formatted, Some(font))].map(|(text, font)| TextRun { text: text.into(), font });
++    Cell { rich: RichText::new(runs).map(Arc::new), ..Cell::value(Value::text(format!("{plain}{formatted}"))) }
++}
++
++fn harness() -> Harness {
++    let mut wb = Workbook::new();
++    let sheet = wb.sheet_mut(0).unwrap();
++    let at = |a| CellRef::parse(a).unwrap();
++    let red = Font { color: Color::Rgb(0xFF0000), size: 16.0, ..Font::default() };
++    sheet.set_cell(at("A1"), cell("Grade ", "5.5", red.clone()));
++    sheet.set_cell(at("A3"), cell("First\n", "Note", red));
++    sheet.set_cell(at("A5"), cell("CO", "2", Font { vert: VertAlign::Subscript, ..Font::default() }));
++    sheet.set_cell(at("A6"), cell("10", "9", Font { vert: VertAlign::Superscript, ..Font::default() }));
++    let mut s = Session::new();
++    s.new_workbook();
++    s.active_mut().unwrap().wb = Arc::new(wb);
++    s.execute("home.wrapText", json!({"range": "A3"})).unwrap();
++    s.execute("home.rowHeight", json!({"rows": "3:3", "height": 60})).unwrap();
++    s.execute("selection.set", json!({"range": "H20"})).unwrap();
++    let mut h = crate::common::builder().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
++        |ui, app: &mut gridcraft_ui_egui::SheetApp| {
++            app.logic(ui.ctx());
++            app.ui(ui);
++        },
++        crate::common::app(s),
++    );
++    h.run_steps(4);
++    h
++}
++
++/// The sections (text and format) of the painted text whose whole text is `text`.
++fn sections(h: &Harness, text: &str) -> Vec<(String, egui::TextFormat)> {
++    let painted = h.output().shapes.iter().find_map(|s| match &s.shape {
++        Shape::Text(t) if t.galley.job.text == text => Some(t.galley.job.clone()),
++        _ => None,
++    });
++    let job = painted.unwrap_or_else(|| panic!("`{text}` is painted as one text"));
++    job.sections.iter().map(|s| (job.text[s.byte_range.start.0..s.byte_range.end.0].to_string(), s.format.clone())).collect()
++}
++
++#[test]
++fn each_word_is_painted_in_its_own_font() {
++    let h = harness();
++    for (text, plain, word) in [("Grade 5.5", "Grade ", "5.5"), ("First\nNote", "First\n", "Note")] {
++        let s = sections(&h, text);
++        assert_eq!((s[0].0.as_str(), s[1].0.as_str()), (plain, word));
++        assert_eq!(s[1].1.color, Color32::from_rgb(0xFF, 0, 0));
++        assert!(s[0].1.color != s[1].1.color && s[1].1.font_id.size > s[0].1.font_id.size, "{text}");
++    }
++    for (text, align) in [("CO2", Align::BOTTOM), ("109", Align::TOP)] {
++        let s = sections(&h, text);
++        assert!(s[1].1.font_id.size < s[0].1.font_id.size, "{text}");
++        assert_eq!(s[1].1.valign, align, "{text}");
++    }
++}
++
++#[test]
++fn underline_follows_the_words_that_have_it() {
++    let mut h = harness();
++    let red = Font { color: Color::Rgb(0xFF0000), underline: gridcraft_engine::model::Underline::Single, ..Font::default() };
++    let mut wb = Workbook::new();
++    wb.sheet_mut(0).unwrap().set_cell(CellRef::parse("A1").unwrap(), cell("Pay ", "now", red));
++    h.state_mut().session.active_mut().unwrap().wb = Arc::new(wb);
++    h.run_steps(4);
++    let s = sections(&h, "Pay now");
++    assert_eq!(s[0].1.underline.width, 0.0);
++    assert!(s[1].1.underline.width > 0.0);
++}
++
++#[test]
++fn editing_in_the_cell_keeps_the_words_left_alone_and_typing_over_it_does_not() {
++    let formatted = |h: &Harness| {
++        let sheet = h.state().session.active().unwrap().wb.active().unwrap();
++        let cell = sheet.cell(CellRef::parse("A1").unwrap()).unwrap();
++        (cell.value.display(), cell.rich_text().is_some())
++    };
++    let mut h = harness();
++    let mut enter = |open_editor: bool, typed: &str| {
++        h.state_mut().session.execute("selection.set", json!({"range": "A1"})).unwrap();
++        h.run_steps(2);
++        if open_editor {
++            h.key_press(Key::F2);
++            h.run_steps(2);
++        }
++        h.event(egui::Event::Text(typed.into()));
++        h.run_steps(2);
++        h.key_press(Key::Enter);
++        h.run_steps(3);
++        (formatted(&h), h.state().toast.is_some())
++    };
++    assert_eq!(enter(true, "!"), (("Grade 5.5!".into(), true), false));
++    assert_eq!(enter(false, "New"), (("New".into(), false), true), "the loss is told");
++}
+diff --git a/crates/xlsx/examples/write_perf.rs b/crates/xlsx/examples/write_perf.rs
+index c45f2bdb..c29cb60c 100644
+--- a/crates/xlsx/examples/write_perf.rs
++++ b/crates/xlsx/examples/write_perf.rs
+@@ -21,7 +21,7 @@ fn build(rows: u32) -> Workbook {
+     let products = ["Widget", "Gadget", "Gizmo", "Doohickey", "Sprocket", "Thingamajig", "Whatsit"];
+     let mut s = Sheet::new("Sales");
+     let set = |s: &mut Sheet, row: u32, col: u32, value: Value, style: StyleId| {
+-        s.cells.set(CellRef::new(row, col), Cell { value, formula: None, style, py: None });
++        s.cells.set(CellRef::new(row, col), Cell::styled(value, style));
+     };
+     for (col, title) in ["Order", "Date", "Region", "Product", "Units", "Price", "Revenue", "Share", "Paid", "Note"].iter().enumerate() {
+         set(&mut s, 0, col as u32, Value::text(*title), bold);
+@@ -53,10 +53,10 @@ fn build(rows: u32) -> Workbook {
+     let mut total = Cell::formula(Formula::new(&format!("=SUM(Sales!G2:G{})", rows + 1)));
+     total.value = Value::Number(1.0e7);
+     summary.cells.set(CellRef::new(0, 1), total);
+-    summary.cells.set(CellRef::new(0, 0), Cell { value: Value::text("Total"), formula: None, style: bold, py: None });
++    summary.cells.set(CellRef::new(0, 0), Cell::styled(Value::text("Total"), bold));
+     for (k, region) in regions.iter().enumerate() {
+         let row = k as u32 + 2;
+-        summary.cells.set(CellRef::new(row, 0), Cell { value: Value::text(*region), formula: None, style: StyleId::DEFAULT, py: None });
++        summary.cells.set(CellRef::new(row, 0), Cell::styled(Value::text(*region), StyleId::DEFAULT));
+         let mut f = Cell::formula(Formula::new(&format!("=SUMIFS(Sales!G:G,Sales!C:C,A{})", row + 1)));
+         f.value = Value::Number(2.0e6);
+         f.style = money;
+diff --git a/crates/xlsx/src/csv.rs b/crates/xlsx/src/csv.rs
+index 1665fb33..5cf769f6 100644
+--- a/crates/xlsx/src/csv.rs
++++ b/crates/xlsx/src/csv.rs
+@@ -387,7 +387,7 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
+                     },
+                     None => StyleId::DEFAULT,
+                 };
+-                Cell { value: gridcraft_core::cap_value(p.value), formula: None, style, py: None }
++                Cell::styled(gridcraft_core::cap_value(p.value), style)
+             } else {
+                 Cell::value(Value::Text(Arc::from(gridcraft_core::cap_text(f))))
+             };
+diff --git a/crates/xlsx/src/lib.rs b/crates/xlsx/src/lib.rs
+index e6b498be..fc9d03f0 100644
+--- a/crates/xlsx/src/lib.rs
++++ b/crates/xlsx/src/lib.rs
+@@ -30,6 +30,7 @@ mod pivot;
+ mod pivot_model;
+ mod python_part;
+ mod read;
++mod rich;
+ mod richdata;
+ mod sheet_read;
+ mod sheet_write;
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 85324137..e710ce1c 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -5,8 +5,8 @@ use std::sync::Arc;
+ 
+ use gridcraft_core::{DateSystem, RangeRef};
+ use gridcraft_model::{
+-    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, Sheet, ShowObjects, Style, StyleId, StyleTable, Visibility,
+-    Workbook, WorkbookView,
++    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable,
++    Visibility, Workbook, WorkbookView,
+ };
+ 
+ use crate::package::{Package, Rel};
+@@ -24,6 +24,10 @@ pub struct Ctx<'a> {
+     /// The shared strings longer than Excel allows in a cell, by index: a sheet counts each cell
+     /// it reads that uses one, without scanning the text again.
+     pub long_strings: std::collections::HashSet<usize>,
++    /// Formatted runs of the shared strings that have any, by index.
++    pub sst_rich: std::collections::HashMap<usize, Arc<RichText>>,
++    /// Formatted runs kept so far, across the workbook (capped in [`crate::rich`]).
++    pub rich_runs: usize,
+     /// Phonetic (furigana) data of the shared strings, one entry per base text.
+     pub phonetics: Vec<PhoneticString>,
+     /// Cell format index → model style.
+@@ -210,6 +214,9 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                 let mut lost = 0usize;
+                 let mut unplaced = 0usize;
+                 let mut props_lost = 0usize;
++                let mut rich = std::collections::HashMap::new();
++                let mut plain = 0usize;
++                let palette = cx.palette.clone();
+                 let res = xml::parse_streaming(&b, xml::Streaming { split: &["si"], children: STRING_CHILDREN }, &mut |si| {
+                     if sst.len() >= MAX_STRINGS {
+                         return Err(IoError::TooLarge(format!("the workbook has more than {MAX_STRINGS} shared strings")));
+@@ -251,6 +258,13 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                             phonetics.push(PhoneticString { text: text.clone(), runs, props });
+                         }
+                     }
++                    if si.child("r").is_some() {
++                        match crate::rich::read_runs(&si, &text, &palette, &mut cx.rich_runs) {
++                            Ok(Some(runs)) => drop(rich.insert(sst.len(), Arc::new(runs))),
++                            Ok(None) => {}
++                            Err(crate::rich::NotKept) => plain += 1,
++                        }
++                    }
+                     sst.push(Some(Arc::from(text)));
+                     Ok(())
+                 });
+@@ -297,6 +311,10 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+                 }
+                 cx.sst = sst;
+                 cx.long_strings = long_strings;
++                cx.sst_rich = rich;
++                if plain > 0 {
++                    cx.warn(crate::rich::NOT_KEPT);
++                }
+                 cx.keep_phonetics(phonetics);
+             }
+             None => cx.warn(format!("missing part {}", r.target)),
+@@ -438,6 +456,8 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         report: ReadReport::default(),
+         sst: vec![],
+         long_strings: Default::default(),
++        sst_rich: Default::default(),
++        rich_runs: 0,
+         phonetics: vec![],
+         xf_map: vec![],
+         dxfs: vec![],
+diff --git a/crates/xlsx/src/rich.rs b/crates/xlsx/src/rich.rs
+new file mode 100644
+index 00000000..2535b59f
+--- /dev/null
++++ b/crates/xlsx/src/rich.rs
+@@ -0,0 +1,119 @@
++//! Formatting of parts of a cell's text: the runs of a string item (ECMA-376 part 1, 18.4.4 `r`
++//! and 18.4.7 `rPr`), in the shared strings or inline in a cell.
++
++use std::sync::Arc;
++
++use craft_xlsx::StringItem;
++use gridcraft_model::{Font, PhoneticString, RichText, TextRun};
++
++use crate::styles::{craft_font, model_font};
++use crate::xml::{El, decode_xstring};
++
++/// The most formatted runs kept from one workbook. Each holds a font, many times the size of the
++/// few bytes that ask for it.
++const MAX_WORKBOOK_RUNS: usize = 1_000_000;
++
++/// A string's text is kept but its formatting is not: too many runs, or runs whose text doesn't
++/// add up to the string's (an escape split between two of them).
++#[derive(Debug)]
++pub struct NotKept;
++
++/// What to tell the user when [`NotKept`].
++pub const NOT_KEPT: &str = "the formatting of parts of the text in some cells could not be kept; their text was";
++
++/// The formatted runs of a shared string item whose text is `text`; `None` when no run has
++/// formatting of its own. `used` counts the workbook's runs so far.
++pub fn read_runs(item: &El, text: &str, palette: &[u32], used: &mut usize) -> Result<Option<RichText>, NotKept> {
++    let parts = item.children.iter().filter_map(|c| match c.name.as_str() {
++        "t" => Some((decode_xstring(&c.text), None)),
++        "r" => Some((
++            decode_xstring(&c.kids("t").map(|t| t.text.as_str()).collect::<String>()),
++            c.child("rPr").map(|p| craft_xlsx::Font::read(&crate::chart::to_craft_el(p))),
++        )),
++        _ => None,
++    });
++    keep(item.children.len(), parts, text, palette, used)
++}
++
++/// [`read_runs`] for a string written in its cell.
++pub fn inline_runs(item: &StringItem, palette: &[u32], used: &mut usize) -> Result<Option<RichText>, NotKept> {
++    keep(item.runs.len(), item.runs.iter().map(|r| (r.text.clone(), r.font.clone())), &item.text, palette, used)
++}
++
++fn keep(
++    count: usize,
++    parts: impl Iterator<Item = (String, Option<craft_xlsx::Font>)>,
++    text: &str,
++    palette: &[u32],
++    used: &mut usize,
++) -> Result<Option<RichText>, NotKept> {
++    let total = used.saturating_add(count);
++    if count > RichText::MAX_RUNS || total > MAX_WORKBOOK_RUNS {
++        return Err(NotKept);
++    }
++    let Some(rich) = RichText::new(parts.map(|(text, font)| TextRun { text, font: font.map(|f| run_font(&f, palette)) })) else {
++        return Ok(None);
++    };
++    if !rich.describes(text) {
++        return Err(NotKept);
++    }
++    *used = total;
++    Ok(Some(rich))
++}
++
++/// A run's font. A typeface or size the run doesn't state stays empty until the cell that uses
++/// the string is known ([`for_cell`]).
++fn run_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
++    let mut font = model_font(f, palette);
++    if f.name.is_none() {
++        font.name.clear();
++    }
++    if f.size.is_none() {
++        font.size = 0.0;
++    }
++    font
++}
++
++/// The runs as a cell in the font `cell` shows them: what a run's font leaves out is the cell's.
++pub fn for_cell(rich: &Arc<RichText>, cell: &Font) -> Arc<RichText> {
++    let partial = |f: &Font| f.name.is_empty() || f.size == 0.0;
++    if !rich.runs.iter().filter_map(|r| r.font.as_ref()).any(partial) {
++        return rich.clone();
++    }
++    let mut rich = RichText::clone(rich);
++    for font in rich.runs.iter_mut().filter_map(|r| r.font.as_mut()) {
++        if font.name.is_empty() {
++            (font.name, font.charset, font.family, font.minor) = (cell.name.clone(), cell.charset, cell.family, cell.minor);
++        }
++        if font.size == 0.0 {
++            font.size = cell.size;
++        }
++    }
++    Arc::new(rich)
++}
++
++/// The `<si>` of a formatted string, with its phonetic data. `minor_font` is the theme's body
++/// font, which a run's font follows as a cell's does.
++pub fn si_xml(text: &str, rich: &RichText, phonetic: Option<&PhoneticString>, minor_font: &str) -> String {
++    let runs = rich
++        .runs
++        .iter()
++        .map(|r| craft_xlsx::TextRun { text: r.text.clone(), font: r.font.as_ref().map(|f| craft_font(f, None, f.minor && f.name == minor_font)) })
++        .collect();
++    let item = StringItem {
++        text: text.into(),
++        runs,
++        phonetic_runs: phonetic
++            .map(|p| p.runs.iter().map(|r| craft_xlsx::PhoneticRun { start: r.start, end: r.end, text: r.text.clone() }).collect())
++            .unwrap_or_default(),
++        phonetic: phonetic.and_then(|p| p.props.as_ref()).map(|p| craft_xlsx::PhoneticProps {
++            font_id: p.font_id,
++            kind: p.kind.clone(),
++            alignment: p.alignment.clone(),
++        }),
++        dropped_phonetic_runs: 0,
++    };
++    let mut xml = String::new();
++    item.to_el("si").write_xml(&mut xml);
++    xml
++}
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index fdfb34a8..3f50fa02 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -918,12 +918,14 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
+     // Text longer than Excel allows is kept whole, since cutting it would lose the user's data at
+     // the next save; it is counted for the warning as the cell is read (see below).
+     let mut long = false;
++    let mut rich = None;
+     let value = match &c.value {
+         CraftValue::Empty => Value::Empty,
+         CraftValue::Shared(i) => match cx.sst.get(*i as usize).and_then(Option::as_ref) {
+             Some(s) => {
+                 // A text within the limit in bytes is within it in units; only longer ones are looked up.
+                 long = s.len() > gridcraft_core::MAX_CELL_CHARS as usize && cx.long_strings.contains(&(*i as usize));
++                rich = cx.sst_rich.get(&(*i as usize)).cloned();
+                 Value::Text(s.clone())
+             }
+             // Past the table, or a string that lost text at the element cap and kept none.
+@@ -938,6 +940,10 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
+         }
+         CraftValue::Inline(s) => {
+             long = xml::exceeds_cell_text(&s.text);
++            match crate::rich::inline_runs(s, &cx.palette, &mut cx.rich_runs) {
++                Ok(runs) => rich = runs.map(Arc::new),
++                Err(crate::rich::NotKept) => cx.warn(crate::rich::NOT_KEPT),
++            }
+             Value::Text(s.text.as_ref().into())
+         }
+         CraftValue::Bool(b) => Value::Bool(*b),
+@@ -1026,7 +1032,8 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
+     if long && formula.as_ref().is_none_or(|f| f.expr.is_none()) && matches!(value, Value::Text(_)) {
+         st.long = st.long.saturating_add(1);
+     }
+-    sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py });
++    let rich = rich.map(|r| crate::rich::for_cell(&r, &cx.styles.get(style).font));
++    sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py, rich });
+ }
+ 
+ fn read_craft_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &CraftFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
+@@ -1346,6 +1353,8 @@ mod tests {
+             report: Default::default(),
+             sst: vec![],
+             long_strings: Default::default(),
++            sst_rich: Default::default(),
++            rich_runs: 0,
+             phonetics: vec![],
+             xf_map: vec![],
+             dxfs: vec![],
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index f3186acd..65b38727 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -904,7 +904,10 @@ fn build_craft_cell(input: CellWriteInput<'_>, sid: &dyn Fn(gridcraft_model::Sty
+         Value::Empty | Value::Array(_) => CraftValue::Empty,
+         Value::Number(n) => CraftValue::Number(*n),
+         Value::Text(t) if extra.is_some() => CraftValue::Text(t.as_ref().into()),
+-        Value::Text(t) => CraftValue::Shared(out.sst.index(t)),
++        Value::Text(t) => CraftValue::Shared(match cell.and_then(|x| x.rich.as_ref()).filter(|r| r.describes(t)) {
++            Some(rich) => out.sst.index_rich(t, rich),
++            None => out.sst.index(t),
++        }),
+         Value::Bool(b) => CraftValue::Bool(*b),
+         Value::Error(e) => CraftValue::Error(to_craft_error(*e)),
+     };
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 6e587981..7fc7f48e 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -65,7 +65,7 @@ pub fn read_font(e: &El, palette: &[u32]) -> Font {
+ 
+ /// The format reader owns SpreadsheetML spelling and presence; the app owns its font limits,
+ /// palette and theme defaults, and conversion to the model's enums.
+-fn model_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
++pub fn model_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
+     let def = Font::default();
+     let color = match f.color.map(|c| (c.source, c.tint)) {
+         Some((craft_xlsx::ColorSource::Theme(t), tint)) if t <= 11 => Color::Theme(t as u8, (tint * 1000.0).round().clamp(-1000.0, 1000.0) as i16),
+@@ -476,6 +476,22 @@ pub fn color_attrs(c: &Color) -> String {
+ /// `minor`: the font follows the theme's body font (`<scheme val="minor"/>`). `dxf`: a
+ /// differential format's font, which writes only what it states.
+ fn font_xml(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> String {
++    let shared = craft_font(f, dxf, minor);
++    let mut font = shared.to_el("font", false);
++    // The model preserves an unrecognized differential scheme as opaque text.
++    if shared.scheme.is_none()
++        && let Some(raw) = dxf.and_then(|stated| stated.scheme.as_ref())
++    {
++        font.push(craft_xml::El::new("scheme").with_attr("val", raw));
++    }
++    let mut s = String::new();
++    font.write_xml(&mut s);
++    s
++}
++
++/// The format library's form of a font, as [`font_xml`] and a formatted run in a cell's text
++/// write it.
++pub fn craft_font(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> craft_xlsx::Font {
+     let stated = dxf.cloned().unwrap_or_default();
+     let flag = |on: bool, off: bool| if on { Some(true) } else { off.then_some(false) };
+     let def = Font::default();
+@@ -495,7 +511,7 @@ fn font_xml(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> String {
+             _ => None,
+         }
+     };
+-    let shared = craft_xlsx::Font {
++    craft_xlsx::Font {
+         bold: flag(f.bold, stated.bold),
+         italic: flag(f.italic, stated.italic),
+         strike: flag(f.strike, stated.strike),
+@@ -521,18 +537,7 @@ fn font_xml(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> String {
+         family: dxf.is_none().then(|| u32::from(f.family.filter(|v| *v <= MAX_FONT_FAMILY).unwrap_or(DEFAULT_FONT_FAMILY))),
+         charset: if dxf.is_none() { f.charset.map(u32::from) } else { None },
+         scheme,
+-    };
+-    let mut font = shared.to_el("font", false);
+-    // The model preserves an unrecognized differential scheme as opaque text.
+-    if dxf.is_some()
+-        && scheme.is_none()
+-        && let Some(raw) = &stated.scheme
+-    {
+-        font.push(craft_xml::El::new("scheme").with_attr("val", raw));
+     }
+-    let mut s = String::new();
+-    font.write_xml(&mut s);
+-    s
+ }
+ 
+ fn fill_xml(f: &Fill, dxf: bool) -> String {
+diff --git a/crates/xlsx/src/tests.rs b/crates/xlsx/src/tests.rs
+index 601164ea..27cbc025 100644
+--- a/crates/xlsx/src/tests.rs
++++ b/crates/xlsx/src/tests.rs
+@@ -31,6 +31,7 @@ mod passthrough_tests;
+ mod phonetic_tests;
+ mod pivot_model_tests;
+ mod pivot_tests;
++mod rich_text;
+ mod richdata_tests;
+ mod roundtrip;
+ mod shape_outline;
+diff --git a/crates/xlsx/src/tests/limits.rs b/crates/xlsx/src/tests/limits.rs
+index c22c68b0..6b7016ab 100644
+--- a/crates/xlsx/src/tests/limits.rs
++++ b/crates/xlsx/src/tests/limits.rs
+@@ -803,10 +803,9 @@ fn a_string_that_loses_an_empty_t_at_the_element_cap_is_taken_to_have_lost_text_
+ }
+ 
+ #[test]
+-fn run_formatting_and_unknown_elements_inside_a_run_are_left_out_without_a_warning_as_on_main() {
+-    // Only the direct children of a string are counted by name: the run's formatting and an
+-    // unknown element inside a run are read with it and not kept, with no warning, as on main,
+-    // and a save writes the text alone.
++fn unknown_elements_inside_a_run_are_left_out_without_a_warning_as_on_main() {
++    // Only the direct children of a string are counted by name: an unknown element inside a run is
++    // read with it and not kept, with no warning, as on main, and a save writes the run without it.
+     let sst = r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><rPr><b/></rPr><t>bold</t></r><r><t>x</t><unknown/></r></si></sst>"#;
+     let (wb, rep) = read_sst(sst.to_string());
+     assert_eq!(a1(&wb), Value::Text("boldx".into()));
+@@ -818,8 +817,8 @@ fn run_formatting_and_unknown_elements_inside_a_run_are_left_out_without_a_warni
+         &mut part,
+     )
+     .unwrap();
+-    assert!(part.contains("<si><t>boldx</t></si>"), "{part}");
+-    assert!(!part.contains("rPr") && !part.contains("unknown"), "{part}");
++    assert!(part.contains("<t>bold</t>") && part.contains("<b/>") && part.contains("<t>x</t>"), "{part}");
++    assert!(!part.contains("unknown"), "{part}");
+ }
+ 
+ /// The count a warning made with `warning` reports, whatever it is, or 0 when there is none; the
+diff --git a/crates/xlsx/src/tests/locale_numfmt.rs b/crates/xlsx/src/tests/locale_numfmt.rs
+index 749d832a..5227a0d0 100644
+--- a/crates/xlsx/src/tests/locale_numfmt.rs
++++ b/crates/xlsx/src/tests/locale_numfmt.rs
+@@ -25,7 +25,7 @@ fn round_trip(code: &str) -> (u32, String, String) {
+     let mut wb = Workbook::new();
+     let style = wb.styles.derive(StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new(code));
+     let mut sheet = Sheet::new("Sheet1");
+-    sheet.cells.set(CellRef::new(0, 0), Cell { value: Value::Number(-0.14), formula: None, style, py: None });
++    sheet.cells.set(CellRef::new(0, 0), Cell::styled(Value::Number(-0.14), style));
+     wb.sheets = vec![Arc::new(sheet)];
+     let bytes = write_xlsx(&wb).unwrap();
+     let xml = styles_xml(&bytes);
+diff --git a/crates/xlsx/src/tests/phonetic_tests.rs b/crates/xlsx/src/tests/phonetic_tests.rs
+index 43b30b6b..a2f56cd1 100644
+--- a/crates/xlsx/src/tests/phonetic_tests.rs
++++ b/crates/xlsx/src/tests/phonetic_tests.rs
+@@ -33,7 +33,7 @@ fn part(bytes: &[u8], name: &str) -> String {
+ }
+ 
+ fn text_cell(sheet: &mut gridcraft_model::Sheet, a: &str, text: &str) {
+-    sheet.cells.set(at(a), Cell { value: Value::text(text), formula: None, style: StyleId::DEFAULT, py: None });
++    sheet.cells.set(at(a), Cell::styled(Value::text(text), StyleId::DEFAULT));
+ }
+ 
+ #[test]
+diff --git a/crates/xlsx/src/tests/pivot_tests.rs b/crates/xlsx/src/tests/pivot_tests.rs
+index e0b69c94..0159a948 100644
+--- a/crates/xlsx/src/tests/pivot_tests.rs
++++ b/crates/xlsx/src/tests/pivot_tests.rs
+@@ -52,7 +52,7 @@ fn workbook() -> Workbook {
+         let r = r as u32 + 1;
+         data.cells.set(CellRef::new(r, 0), Cell::value(Value::text(*a)));
+         data.cells.set(CellRef::new(r, 1), Cell::value(Value::text(*b)));
+-        data.cells.set(CellRef::new(r, 2), Cell { value: Value::number(*d), formula: None, style: date_style, py: None });
++        data.cells.set(CellRef::new(r, 2), Cell::styled(Value::number(*d), date_style));
+         data.cells.set(CellRef::new(r, 3), Cell::value(Value::number(*u)));
+         data.cells.set(CellRef::new(r, 4), Cell::value(Value::number(*s)));
+         data.cells.set(CellRef::new(r, 5), Cell::value(Value::text(*ch)));
+@@ -833,7 +833,7 @@ fn early_dates_in_caches_count_real_days() {
+     // 1900 calendar's 1900-01-01, which it reads as serial 2.
+     let mut wb = workbook();
+     let date_style = wb.sheet(0).unwrap().cells.get(at("C2")).unwrap().style;
+-    wb.sheet_mut(0).unwrap().cells.set(at("C2"), Cell { value: Value::number(1.5), formula: None, style: date_style, py: None });
++    wb.sheet_mut(0).unwrap().cells.set(at("C2"), Cell::styled(Value::number(1.5), date_style));
+     let parts = unzip(&write_xlsx(&wb).unwrap());
+     let caches: String =
+         parts.iter().filter(|(k, _)| k.contains("pivotCacheDefinition")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect();
+diff --git a/crates/xlsx/src/tests/rich_text.rs b/crates/xlsx/src/tests/rich_text.rs
+new file mode 100644
+index 00000000..2265d9b7
+--- /dev/null
++++ b/crates/xlsx/src/tests/rich_text.rs
+@@ -0,0 +1,126 @@
++//! Formatting of parts of a cell's text through open and save.
++
++use std::io::Read;
++
++use gridcraft_core::{CellRef, RangeRef, Value};
++use gridcraft_model::{Cell, Color, Font, RichText, Table, TableColumn, TextRun, TotalsFn, VertAlign, Workbook};
++
++use super::minimal;
++use crate::{read_xlsx, write_xlsx};
++
++const SST_REL: &str = r#"<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>"#;
++
++fn package(cells: &str, strings: &str) -> Vec<u8> {
++    let sst = format!(r#"<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{strings}</sst>"#);
++    minimal(&format!("<sheetData>{cells}</sheetData>"), &[("xl/sharedStrings.xml", &sst)], SST_REL, "")
++}
++
++fn part(bytes: &[u8], name: &str) -> String {
++    let mut text = String::new();
++    zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap().by_name(name).unwrap().read_to_string(&mut text).unwrap();
++    text
++}
++
++fn cell<'a>(wb: &'a Workbook, a: &str) -> &'a Cell {
++    wb.sheets[0].cell(CellRef::parse(a).unwrap()).unwrap()
++}
++
++/// The cell's runs as text and font.
++fn runs(wb: &Workbook, a: &str) -> Vec<(String, Option<Font>)> {
++    cell(wb, a).rich_text().map(|r| r.runs.iter().map(|r| (r.text.clone(), r.font.clone())).collect()).unwrap_or_default()
++}
++
++#[test]
++fn formatted_runs_survive_a_save_in_shared_and_inline_strings() {
++    let bytes = package(
++        concat!(
++            r#"<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>"#,
++            r#"<row r="2"><c r="A2" t="inlineStr"><is><r><t>CO</t></r><r><rPr><vertAlign val="subscript"/><sz val="11"/><rFont val="Arial"/></rPr><t>2</t></r><r><t xml:space="preserve"> rise </t></r></is></c></row>"#,
++        ),
++        concat!(
++            r#"<si><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>9</t></r></si>"#,
++            // The same text with no formatting is another string.
++            r#"<si><t>109</t></si>"#,
++            "<si><r><rPr><i/><sz val=\"14\"/><color theme=\"4\" tint=\"0.5\"/><rFont val=\"Georgia\"/></rPr><t xml:space=\"preserve\">two\nlines </t></r>",
++            r#"<r><t>東</t></r><rPh sb="10" eb="11"><t>ヒガシ</t></rPh><phoneticPr fontId="1"/></si>"#,
++        ),
++    );
++    let check = |wb: &Workbook| {
++        let cell_font = wb.styles.get(cell(wb, "A1").style).font.clone();
++        // A run that only says it is raised is in the cell's own font otherwise.
++        let raised = Font { vert: VertAlign::Superscript, ..cell_font };
++        assert_eq!(cell(wb, "A1").value, Value::text("109"));
++        let read = runs(wb, "A1");
++        assert_eq!(read.iter().map(|(t, f)| (t.as_str(), f.is_some())).collect::<Vec<_>>(), [("10", false), ("9", true)]);
++        let font = read[1].1.clone().unwrap();
++        assert_eq!((font.vert, font.size, &font.name), (raised.vert, raised.size, &raised.name));
++        assert_eq!((cell(wb, "B1").value.clone(), runs(wb, "B1").len()), (Value::text("109"), 0));
++        let read = runs(wb, "C1");
++        assert_eq!(read.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["two\nlines ", "東"]);
++        let font = read[0].1.clone().unwrap();
++        assert_eq!((font.italic, font.size, font.color, font.name.as_str()), (true, 14.0, Color::Theme(4, 500), "Georgia"));
++        let read = runs(wb, "A2");
++        assert_eq!(read.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["CO", "2", " rise "]);
++        assert_eq!(read[1].1.as_ref().map(|f| (f.vert, f.name.clone())), Some((VertAlign::Subscript, "Arial".into())));
++    };
++    let (wb, report) = read_xlsx(&bytes).unwrap();
++    assert!(!report.warnings.iter().any(|w| w.contains("formatting")), "{:?}", report.warnings);
++    check(&wb);
++    let saved = write_xlsx(&wb).unwrap();
++    let (again, report) = read_xlsx(&saved).unwrap();
++    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
++    check(&again);
++    // Phonetic readings stay next to a formatted text, as they do next to a plain one.
++    assert!(part(&saved, "xl/sharedStrings.xml").contains(r#"<rPh sb="10" eb="11">"#));
++}
++
++/// Runs that don't add up to the string's text can't be placed: the text stays, and the user is told.
++#[test]
++fn runs_that_cannot_be_placed_leave_the_text_plain_and_are_reported() {
++    let strings = r#"<si><r><t>_x00</t></r><r><rPr><b/></rPr><t>41_</t></r></si>"#;
++    let (wb, report) = read_xlsx(&package(r#"<row r="1"><c r="A1" t="s"><v>0</v></c></row>"#, strings)).unwrap();
++    assert_eq!(cell(&wb, "A1").value, Value::text("A"));
++    assert!(cell(&wb, "A1").rich.is_none());
++    assert!(report.warnings.iter().any(|w| w.contains("formatting")), "{:?}", report.warnings);
++}
++
++/// A table writes its header cells from the column names; units in them keep their superscripts.
++#[test]
++fn a_table_header_keeps_its_formatted_runs() {
++    let at = |a: &str| CellRef::parse(a).unwrap();
++    let raised = Font { vert: VertAlign::Superscript, ..Font::default() };
++    let rich = RichText { runs: vec![TextRun { text: "Area m".into(), font: None }, TextRun { text: "2".into(), font: Some(raised) }] };
++    let mut wb = Workbook::new();
++    let sheet = wb.sheet_mut(0).unwrap();
++    sheet.set_cell(at("A1"), Cell { rich: Some(std::sync::Arc::new(rich)), ..Cell::value(Value::text("Area m2")) });
++    sheet.set_cell(at("A2"), Cell::value(Value::Number(4.0)));
++    sheet.tables.push(Table {
++        id: 1,
++        name: "Plots".into(),
++        range: RangeRef::parse("A1:A2").unwrap(),
++        header_row: true,
++        totals_row: false,
++        columns: vec![TableColumn {
++            name: "Area m2".into(),
++            totals: TotalsFn::None,
++            totals_label: None,
++            formula: None,
++            unique_name: None,
++            query_field_id: None,
++            xml: None,
++        }],
++        style: "TableStyleLight9".into(),
++        banded_rows: true,
++        banded_cols: false,
++        first_col: false,
++        last_col: false,
++        filter_button: true,
++        filter: Vec::new(),
++        table_type: None,
++        connection_id: None,
++        query_table: None,
++    });
++    let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
++    assert_eq!(back.sheets[0].tables.len(), 1);
++    assert_eq!(runs(&back, "A1").iter().map(|(t, f)| (t.as_str(), f.is_some())).collect::<Vec<_>>(), [("Area m", false), ("2", true)]);
++}
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index 9ae4543a..e17d3765 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -87,7 +87,7 @@ fn sample() -> Workbook {
+     };
+ 
+     let mut s = Sheet::new("Data & Stuff");
+-    let set = |s: &mut Sheet, a: &str, v: Value, style: StyleId| s.cells.set(at(a), Cell { value: v, formula: None, style, py: None });
++    let set = |s: &mut Sheet, a: &str, v: Value, style: StyleId| s.cells.set(at(a), Cell::styled(v, style));
+     set(&mut s, "A1", Value::text("Region"), bold);
+     set(&mut s, "B1", Value::text("Amount"), bold);
+     set(&mut s, "C1", Value::text("  spaced\nline _x0041_ \u{1} "), StyleId::DEFAULT);
+@@ -913,7 +913,7 @@ fn outlined_font_survives_xlsx_roundtrip() {
+         s.font.strike = true;
+     });
+     let sheet = wb.sheet_mut(0).unwrap();
+-    sheet.cells.set(at("A1"), Cell { value: Value::text("hollow"), formula: None, style: outlined, py: None });
++    sheet.cells.set(at("A1"), Cell::styled(Value::text("hollow"), outlined));
+     sheet.set_value(at("A2"), Value::text("solid"));
+ 
+     let bytes = write_xlsx(&wb).unwrap();
+@@ -1019,7 +1019,7 @@ fn writing_repairs_invalid_models() {
+         connection_id: None,
+         query_table: None,
+     });
+-    s.cells.set(at("B2"), Cell { value: Value::Number(1.0), formula: None, style: StyleId(9999), py: None });
++    s.cells.set(at("B2"), Cell::styled(Value::Number(1.0), StyleId(9999)));
+     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+     let s = back.sheet(0).unwrap();
+     assert_eq!(s.visibility, Visibility::Visible, "at least one sheet stays visible");
+@@ -2647,8 +2647,8 @@ fn cell_padding_is_dropped_by_xlsx_and_nothing_else_is() {
+     });
+     let only_padding = wb.styles.derive(StyleId::DEFAULT, |s| s.align.padding = [Some(50); 4]);
+     let mut s = Sheet::new("Padded");
+-    s.cells.set(at("A1"), Cell { value: Value::text("full"), formula: None, style: full, py: None });
+-    s.cells.set(at("B2"), Cell { value: Value::Number(7.0), formula: None, style: only_padding, py: None });
++    s.cells.set(at("A1"), Cell::styled(Value::text("full"), full));
++    s.cells.set(at("B2"), Cell::styled(Value::Number(7.0), only_padding));
+     wb.sheets = vec![Arc::new(s)];
+ 
+     let bytes = write_xlsx(&wb).unwrap();
+@@ -2674,10 +2674,10 @@ fn cell_padding_is_dropped_by_xlsx_and_nothing_else_is() {
+ fn issue_778_xlsx_xml_import_save_reopen_roundtrip() {
+     let mut wb = Workbook::new();
+     let mut s = Sheet::new("Delegated");
+-    s.cells.set(at("A1"), Cell { value: Value::text("Item"), formula: None, style: StyleId::DEFAULT, py: None });
+-    s.cells.set(at("B1"), Cell { value: Value::text("Amount"), formula: None, style: StyleId::DEFAULT, py: None });
+-    s.cells.set(at("A2"), Cell { value: Value::text("Alpha"), formula: None, style: StyleId::DEFAULT, py: None });
+-    s.cells.set(at("B2"), Cell { value: Value::Number(42.5), formula: None, style: StyleId::DEFAULT, py: None });
++    s.cells.set(at("A1"), Cell::styled(Value::text("Item"), StyleId::DEFAULT));
++    s.cells.set(at("B1"), Cell::styled(Value::text("Amount"), StyleId::DEFAULT));
++    s.cells.set(at("A2"), Cell::styled(Value::text("Alpha"), StyleId::DEFAULT));
++    s.cells.set(at("B2"), Cell::styled(Value::Number(42.5), StyleId::DEFAULT));
+     let mut f = Cell::formula(Formula::new("=B2*2"));
+     f.value = Value::Number(85.0);
+     s.cells.set(at("B3"), f);
+diff --git a/crates/xlsx/src/tests/sheet_data_pin.rs b/crates/xlsx/src/tests/sheet_data_pin.rs
+index ef295fa2..040e2b31 100644
+--- a/crates/xlsx/src/tests/sheet_data_pin.rs
++++ b/crates/xlsx/src/tests/sheet_data_pin.rs
+@@ -17,7 +17,7 @@ fn at(a: &str) -> CellRef {
+ }
+ 
+ fn formula(text: &str, value: Value, style: StyleId) -> Cell {
+-    Cell { value, formula: Some(Arc::new(Formula::new(text))), style, py: None }
++    Cell { value, formula: Some(Arc::new(Formula::new(text))), style, py: None, rich: None }
+ }
+ 
+ fn sheet_data(wb: &Workbook) -> String {
+@@ -37,8 +37,7 @@ fn sheet_data_is_written_byte_for_byte_as_pinned() {
+     sh.rows.insert(1, LineInfo { hidden: true, ..LineInfo::default() });
+     sh.rows.insert(4, LineInfo { size: Some(30.0), custom: true, ..LineInfo::default() });
+     sh.rows.insert(7, LineInfo { outline: 2, style: Some(money), ..LineInfo::default() });
+-    let set =
+-        |sh: &mut gridcraft_model::Sheet, a: &str, value: Value, style: StyleId| sh.cells.set(at(a), Cell { value, formula: None, style, py: None });
++    let set = |sh: &mut gridcraft_model::Sheet, a: &str, value: Value, style: StyleId| sh.cells.set(at(a), Cell::styled(value, style));
+     set(sh, "A3", Value::text("a & <b> \"q\""), StyleId::DEFAULT);
+     set(sh, "B3", Value::Number(-5.0), StyleId::DEFAULT);
+     set(sh, "C3", Value::Number(0.1), money);
+diff --git a/crates/xlsx/src/write.rs b/crates/xlsx/src/write.rs
+index a9702e3e..401dae8e 100644
+--- a/crates/xlsx/src/write.rs
++++ b/crates/xlsx/src/write.rs
+@@ -2,10 +2,11 @@
+ 
+ use std::collections::{BTreeMap, HashMap};
+ use std::fmt::Write as _;
++use std::sync::Arc;
+ 
+ use gridcraft_core::RangeRef;
+ use gridcraft_formula::quote_sheet;
+-use gridcraft_model::{CalcMode, CalcSettings, PhoneticString, ShowObjects, Style, Visibility, Workbook, WorkbookView};
++use gridcraft_model::{CalcMode, CalcSettings, PhoneticString, RichText, ShowObjects, Style, Visibility, Workbook, WorkbookView};
+ use sha2::Digest as _;
+ 
+ use crate::package::ZipOut;
+@@ -88,8 +89,11 @@ impl Rels {
+ /// Shared string table being built.
+ #[derive(Default)]
+ pub struct Sst {
+-    list: Vec<String>,
++    /// Each text, with the formatted runs it has: a text that is also used plain, or with other
++    /// formatting, is an item of its own.
++    list: Vec<(String, Option<Arc<RichText>>)>,
+     map: HashMap<String, u32>,
++    rich: HashMap<Arc<RichText>, u32>,
+     pub count: u64,
+ }
+ 
+@@ -100,10 +104,22 @@ impl Sst {
+             return i;
+         }
+         let i = self.list.len() as u32;
+-        self.list.push(s.to_string());
++        self.list.push((s.to_string(), None));
+         self.map.insert(s.to_string(), i);
+         i
+     }
++
++    /// [`index`](Self::index) for a text with formatted runs, which describe it.
++    pub fn index_rich(&mut self, s: &str, rich: &Arc<RichText>) -> u32 {
++        self.count += 1;
++        if let Some(&i) = self.rich.get(rich) {
++            return i;
++        }
++        let i = self.list.len() as u32;
++        self.list.push((s.to_string(), Some(rich.clone())));
++        self.rich.insert(rich.clone(), i);
++        i
++    }
+ }
+ 
+ /// Package being assembled.
+@@ -393,8 +409,14 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
+     // the runs of the entry with that text are written next to it (`Workbook::phonetics`).
+     let phonetics: HashMap<&str, &PhoneticString> = wb.phonetics.iter().map(|p| (p.text.as_str(), p)).collect();
+     let mut sst = format!("{XML_DECL}<sst xmlns=\"{NS_MAIN}\" count=\"{}\" uniqueCount=\"{}\">", out.sst.count, out.sst.list.len());
+-    for t in &out.sst.list {
+-        let _ = write!(sst, "<si>{}</si>", crate::xml::si_body(t, phonetics.get(t.as_str()).copied()));
++    for (t, rich) in &out.sst.list {
++        let phonetic = phonetics.get(t.as_str()).copied();
++        match rich {
++            Some(rich) => sst.push_str(&crate::rich::si_xml(t, rich, phonetic, &wb.theme.minor_font)),
++            None => {
++                let _ = write!(sst, "<si>{}</si>", crate::xml::si_body(t, phonetic));
++            }
++        }
+     }
+     sst.push_str("</sst>");
+     out.part("xl/sharedStrings.xml", Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"), sst.into_bytes());
+diff --git a/crates/xlsx/src/xls.rs b/crates/xlsx/src/xls.rs
+index f8065795..0275702b 100644
+--- a/crates/xlsx/src/xls.rs
++++ b/crates/xlsx/src/xls.rs
+@@ -216,7 +216,7 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
+             parsed.array = f.array.map(range);
+             Some(Arc::new(parsed))
+         });
+-        sheet.cells.set(cell_ref(*at), Cell { value: value(&c.value), formula, style: style(c.format), py: None });
++        sheet.cells.set(cell_ref(*at), Cell { value: value(&c.value), formula, style: style(c.format), py: None, rich: None });
+     }
+     sheet.merges = s.merges.iter().map(|r| range(*r)).collect();
+     if let Some(h) = s.default_row_height {
+diff --git a/crates/xlsx/src/xlsb.rs b/crates/xlsx/src/xlsb.rs
+index fb0d44eb..be8bd460 100644
+--- a/crates/xlsx/src/xlsb.rs
++++ b/crates/xlsx/src/xlsb.rs
+@@ -182,7 +182,7 @@ pub fn read_xlsb(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
+                     if !value.is_empty() || formula.is_some() {
+                         sheet.cells.set(
+                             CellRef::new(cell.at.row, cell.at.col),
+-                            Cell { value, formula: formula.map(Arc::new), style: StyleId::DEFAULT, py: None },
++                            Cell { value, formula: formula.map(Arc::new), style: StyleId::DEFAULT, py: None, rich: None },
+                         );
+                     }
+                 }
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index f60578ec..0b54f43a 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -80,7 +80,7 @@ past the parser's limit, and a wrapper inside the text. **Saving writes the real
+ 
+ | Format | Excel | GridCraft read | GridCraft write | Fidelity / notes | Tests |
+ |---|---|---|---|---|---|
+-| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; the Excel 2010 settings of a main-section data bar (its extension linked by `x14:id`: solid fill, bar lengths, border, direction, axis, negative colours and its own bounds) are kept and written back with that rule, though only the fill is drawn; x14 data bars with no main-section rule, icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
++| `.xlsx` Excel Workbook (transitional) | R/W, native | yes | yes | Cells, shared/array/dynamic formulas (the dynamic-array `cm` mark is kept), shared strings (with their Japanese phonetic runs — ふりがな — kept through open + save: `<rPh>` offsets and readings and `<phoneticPr>` are written back next to the same string; the table holds each text once, so duplicate `<si>` items whose text is the same but whose readings differ keep only the first reading, with a warning on open; formatting of parts of a text — font, size, colour, underline, strikethrough, superscript and subscript — is read from shared and inline strings, shown in the grid, printed on unrotated left-to-right lines and written back; it goes where the cell goes, an edit inside the cell keeps it on the words left alone, and new text is plain, which the command result and the app say; a text with more than 4,096 runs reads as plain text with a warning), styles, themes (major/minor Latin, East Asian, complex-script and per-script typefaces survive save), merges, CF (including the Excel 2010 `x14:conditionalFormattings` extension, MS-XLSX 2.4.6: `cellIs`, `expression`, `containsBlanks`/`notContainsBlanks`, `containsErrors`/`notContainsErrors`, `duplicateValues`/`uniqueValues`, `top10`, `aboveAverage` and `timePeriod` rules are read, with `xm:f` formulas and an inline `x14:dxf`; the Excel 2010 settings of a main-section data bar (its extension linked by `x14:id`: solid fill, bar lengths, border, direction, axis, negative colours and its own bounds) are kept and written back with that rule, though only the fill is drawn; x14 data bars with no main-section rule, icon sets, colour scales and the text rules `containsText`, `notContainsText`, `beginsWith` and `endsWith` are skipped with a warning and lost on save. Cell-value and formula rules referring to another sheet are written in the extension using `{78C0D931-6437-407d-A8EE-F0AAD7539E65}`; in the tested synthetic files, Excel for Mac 16.114 also wrote cross-sheet `expression` rules there and opened them without a repair prompt. Excel for Mac 16.114 stores cross-sheet `cfvo` rules for colour scales, data bars and icon sets only in x14; GridCraft writes those rules in the main section, and drops x14-only rules of those kinds on read with a warning. A rule with a 3-D span stays in the main section, since MS-XLSX 2.6.27 forbids `sheet-range-reference` in `xm:f`. Colour scale, data bar and icon set rules (whose cfvo formulas can also refer to other sheets) are always written in the main section), validation, tables, notes (including visibility and box geometry) and threaded comments (replies, resolved state and timestamps), hyperlinks, names, workbook view settings, freeze panes, outline, print settings (including page order and decimal margins), pictures, shapes, equations (Office Math with a plain-text fallback and the LaTeX source; Office Math from other writers read for a common subset), charts (simplified, see [chart-parity.md](chart-parity.md)), sparklines, PivotTables (caches and tables), form controls (buttons, scroll bars and spin buttons: control properties parts, `<controls>` and VML `x:ClientData`; a VML-only control is read too; a button's command, fixed input range or output cell travels in a hidden defined name and comes back only onto the same button while the file still assigns its macro, or none for a command), protection (a sheet or workbook password set here keeps both its salted XLSX hash and the OpenDocument SHA-256 digest; a digest alone has no XLSX form, so saving retains protection without its password and does not yet warn), Allow Edit Ranges (`protectedRanges`, #307), calc settings (including R1C1 reference mode), show objects (`workbookPr showObjects`). A well-formed custom document properties part with one internal package relationship and no outgoing relationships is held as XML in the workbook model, including in native GridCraft workbooks, and can be written back to XLSX. Other custom property graphs use XLSX pass-through where available, and the native format refuses to save if their loss can be detected. **Kept unchanged on save (pass-through, `passthrough.rs`):** ribbon customisation and add-in task panes, custom XML and XML maps, links to external workbooks (never followed or refreshed), data connections, sheet query tables, printer settings (#324), other form controls (check boxes, list boxes, drop-downs; written in the same `<controls>` element and VML drawing as the modelled ones, also those only the VML drawing lists, with no `<controls>` entry), ActiveX controls, OLE objects and sheet backgrounds (with their VML shapes), header and footer pictures (`&G`, #1257; retained but not shown or insertable), and chart sheets (#727: the sheet, drawing, chart, style and colour parts are written back unchanged in their place, and left out when a sheet they plot was deleted or renamed or a worksheet took their name; they can't be edited or created), and the original XML of embedded charts (#1668: the chart part with its style, colour and user-shape parts is written back unchanged while the chart is not edited, moving or resizing aside, and every sheet its formulas name still exists; otherwise the chart is written from the model; chartex charts are not kept); dropped when their sheet is deleted or their parts point at content GridCraft rewrites. Self-contained `extLst` entries (`extlist.rs`, an allowlist of attribute-only elements and calcFeatures with nested feature elements, rebuilt in source order): the workbook's calcFeatures, x15 and x14 `workbookPr`, `xlwcv:version` and Excel for Mac `mx:ArchID`, and the sheet's Excel for Mac `mx:PLV`. **Kept unchanged on save:** the Data Model when its workbook connections are kept, with the PivotTables on it or on a data connection. **Not preserved:** slicers and slicer caches, timelines, other sheet and workbook `extLst` entries we don't model (the first five dropped URIs are named in an open warning, with a count for the rest), chart details of edited charts and of chartex charts; Strict Open XML files keep nothing. Table-linked query parts up to 1 MiB are retained when valid, in the SpreadsheetML namespace, and without relationships; field links follow table columns. Invalid or unsupported parts are dropped with a warning and the table is kept plain. They are never refreshed. Never checked in Excel across a corpus: repair prompts unknown. 100 MB files fail (#175). Package parts above 512 MiB are rejected; pass-through keeps at most 64 MiB per part and 256 MiB total. A picture used on several sheets is written once (#985). | `roundtrip.rs`, `fixtures.rs`, `malformed.rs`, `pivot_tests.rs`, `phonetic_tests.rs`, `note_box.rs`, `passthrough_tests.rs`, `cellmetadata.rs` |
+ | `.xlsx` Legacy formula behavior | R/W | yes | yes | Formulas without dynamic-array metadata (`cm`) open with Excel's implicit `@`; implied operators are removed on save without `cm`, while explicit single-value `@` is kept as `_xlfn.SINGLE`; formulas the analyzer cannot finish are saved as read. | `roundtrip.rs`, `fixtures.rs` |
+ | `.xlsx` Strict Open XML | R/W | yes | no (writes transitional) | Excel also saves transitional by default | fixtures |
+ | `.xlsm` Macro-Enabled Workbook | R/W | yes | yes, macros kept, not run | The VBA project is kept byte-for-byte and written back only into `.xlsm`/`.xltm` (#6); macros never run. Saved with the macro-enabled workbook content type | `roundtrip.rs` (`vba_project_roundtrip`, `package_kind_sets_workbook_content_type`), engine `io.rs` (`macros_are_saved_only_into_xlsm`) |
+@@ -237,6 +237,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ | 2026-10-14 | minor | CSV/text export writes General numbers with the 15 significant digits `&` gives (`0.3`, not `0.30000000000000004`) but never an exponent (integers below 1e16 keep every digit; 1E+15 and up as the shortest round-trip digits; small numbers written out), also through coloured or sectioned General and Text formats (`[Blue]General` still wrote `1.24412E+11`). Duplicate CSV/text rows merged. Intentional difference from Excel, which writes the cell display. The underlying `&` conversion changed too (see [function-parity.md](function-parity.md)) |
+ | 2026-10-16 | minor | XLSX PivotTables: source headers keep their leading and trailing spaces in the pivot source and the cache, as Excel names the field; a field no longer disappears on open, refresh or save, and a command naming `Region` still finds `Region ` when it is the only match (#1447, item 2) |
+ | 2026-10-14 | trivial | Formula parser: text longer than Excel's 8,192 characters, and postfix chains (`1%%%…`, `f(1)(1)…`) past the 256-level nesting limit, are parse errors (the cell keeps its formula text and cached value) instead of trees deep enough to overflow the stack when a hostile file is opened, saved or dropped |
++| 2026-12-18 | minor | XLSX: formatting of parts of a cell's text (rich text) is read, shown, printed and kept on save (#906) |
+ | 2026-10-24 | minor | XLSX: an unedited embedded chart keeps its original chart part, with its style, colour and user-shape parts, on save (#1668) |
+ | 2026-10-14 | minor | XLSX formulas read with dynamic-array metadata (`cm`) keep it on save, so Excel does not recalculate them with implicit intersection |
+ | 2026-10-14 | minor | PDF export writes clickable annotations for safe cell URLs and destinations on printed pages; CLI `convert` accepts `.pdf` output (#954) |
+diff --git a/docs/gaps.md b/docs/gaps.md
+index 3173af91..814cebac 100644
+--- a/docs/gaps.md
++++ b/docs/gaps.md
+@@ -75,6 +75,9 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
+   (including cross-sheet cell-value and expression rules) are read and written. In tested
+   synthetic files, Excel for Mac 16.114 stored cross-sheet expression and `cfvo` rules in x14;
+   GridCraft-written main-section cfvo files opened without a repair prompt.
++  Formatting of parts of a cell's text (#906) is kept, but there is no command to format part of a
++  text yet; a double underline on part of a text shows as a single one in the grid, and rotated and
++  right-to-left text prints in the cell's own font.
+ - **Evidence:** `crates/xlsx/src/passthrough.rs` (what is kept, and why the rest isn't).
+ - **Impact:** open-edit-save still simplifies workbooks with slicers, timelines or Power Pivot.
+ - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)

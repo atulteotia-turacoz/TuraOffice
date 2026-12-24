@@ -1,0 +1,186 @@
+{
+ "45-links.xlsx": {
+  "gc": [
+   [
+    "Home",
+    "object.delete",
+    {
+     "kind": "shape",
+     "id": 5
+    }
+   ],
+   [
+    "Home",
+    "object.move",
+    {
+     "kind": "shape",
+     "id": 1,
+     "at": "C3"
+    }
+   ],
+   [
+    "Home",
+    "object.move",
+    {
+     "kind": "image",
+     "id": 10,
+     "at": "G3"
+    }
+   ],
+   [
+    "Home",
+    "shape.setText",
+    {
+     "id": 12,
+     "text": "New text"
+    }
+   ],
+   [
+    "Home",
+    "chart.changeType",
+    {
+     "chart": 16,
+     "type": "line"
+    }
+   ],
+   [
+    "Home",
+    "chart.set",
+    {
+     "chart": 16,
+     "title": "Patients"
+    }
+   ],
+   [
+    "Home",
+    "chart.shapeFill",
+    {
+     "kind": "shape",
+     "id": 2,
+     "color": "#FFCC00"
+    }
+   ],
+   [
+    "Home",
+    "home.insertColumns",
+    {
+     "cols": "A:A"
+    }
+   ]
+  ],
+  "xl": [
+   "$h=$wb.Worksheets.Item('Home'); $h.Shapes.Item('Web page').Delete(); $h.Shapes.Item('Box').TextFrame2.TextRange.Text='New text'; $h.ChartObjects(1).Chart.ChartType=4; $h.ChartObjects(1).Chart.HasTitle=$true; $h.ChartObjects(1).Chart.ChartTitle.Text='Patients'; $h.Shapes.Item('To summary').Fill.ForeColor.RGB=52479; $h.Shapes.Item('To sites').Left=$h.Range('C3').Left; $h.Shapes.Item('To sites').Top=$h.Range('C3').Top; $h.Shapes.Item('Logo').Left=$h.Range('G3').Left; $h.Shapes.Item('Logo').Top=$h.Range('G3').Top; [void]$h.Columns.Item(1).Insert()"
+  ]
+ },
+ "48-shape-look.xlsx": {
+  "gc": [
+   [
+    "Shapes",
+    "chart.shapeFill",
+    {
+     "kind": "shape",
+     "id": 3,
+     "color": "#FFCC00"
+    }
+   ],
+   [
+    "Shapes",
+    "chart.shapeOutline",
+    {
+     "kind": "shape",
+     "id": 2,
+     "color": "#FF0000"
+    }
+   ],
+   [
+    "Shapes",
+    "chart.shapeFill",
+    {
+     "kind": "shape",
+     "id": 7,
+     "color": "#FFCC00"
+    }
+   ],
+   [
+    "Shapes",
+    "object.move",
+    {
+     "kind": "shape",
+     "id": 13,
+     "width": 150,
+     "height": 44
+    }
+   ],
+   [
+    "Shapes",
+    "object.move",
+    {
+     "kind": "shape",
+     "id": 16,
+     "dx": 30,
+     "dy": 0
+    }
+   ],
+   [
+    "Text",
+    "shape.setText",
+    {
+     "id": 28,
+     "text": "New words"
+    }
+   ],
+   [
+    "Text",
+    "shape.setText",
+    {
+     "id": 35,
+     "text": "Still brown"
+    }
+   ],
+   [
+    "Pictures",
+    "object.move",
+    {
+     "kind": "image",
+     "id": 38,
+     "dx": 10,
+     "dy": 5
+    }
+   ]
+  ]
+ },
+ "41-form.xlsx": {
+  "gc": [
+   [
+    "Form",
+    "review.newNote",
+    {
+     "cell": "H2",
+     "text": "A new note"
+    }
+   ]
+  ]
+ },
+ "49-chart-flags.xlsx": {
+  "gc": [
+   [
+    "Stack",
+    "review.newNote",
+    {
+     "cell": "A3",
+     "text": "A new note"
+    }
+   ],
+   [
+    "Stack",
+    "insert.button",
+    {
+     "at": "J3",
+     "width": 90,
+     "height": 26,
+     "text": "Go"
+    }
+   ]
+  ]
+ }
+}

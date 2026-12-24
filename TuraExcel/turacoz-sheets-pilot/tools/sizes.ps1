@@ -1,0 +1,7 @@
+# Row heights and column widths as Excel shows them, original against saved. usage: sizes.ps1 -List <file with lines "original|saved">
+param([string]$List)
+$x=New-Object -ComObject Excel.Application; $x.DisplayAlerts=$false; $x.AutomationSecurity=3; $x.AskToUpdateLinks=$false
+function Sizes($f){ $w=$x.Workbooks.Open((Resolve-Path $f).Path,0,$true); $o=@{}; foreach($s in $w.Worksheets){ $u=$s.UsedRange; $r1=[Math]::Min($u.Row+$u.Rows.Count,400); $c1=[Math]::Min($u.Column+$u.Columns.Count+3,60); for($r=1;$r -le $r1;$r++){ $o["$($s.Name)|row $r"]=[double]$s.Rows.Item($r).Height }; for($c=1;$c -le $c1;$c++){ $o["$($s.Name)|col $c"]=[double]$s.Columns.Item($c).Width } }; $w.Close($false); $o }
+try{ foreach($l in Get-Content $List -Encoding UTF8){ $a,$b=$l.Split('|'); $p=Sizes $a; $q=Sizes $b; $d=@(); foreach($k in $p.Keys){ $v=$p[$k]; $z=$q[$k]; if($null -ne $z -and [Math]::Abs($v-$z) -gt 0.05){ $d+=[pscustomobject]@{k=$k;a=$v;b=$z;p=$(if($v){100*[Math]::Abs($v-$z)/$v}else{999})} } }
+  $rows=@($d|Where-Object{$_.k -match '\|row '}); $cols=@($d|Where-Object{$_.k -match '\|col '}); $top=($d|Sort-Object p -Descending|Select-Object -First 4|ForEach-Object{"$($_.k): $($_.a) -> $($_.b)"}) -join '; '
+  "$([IO.Path]::GetFileNameWithoutExtension($a)): $($p.Count) sizes, rows differ $($rows.Count), columns differ $($cols.Count)  $top" } }finally{ $x.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x) }

@@ -1,0 +1,193 @@
+{
+ "08-publication-plan.xlsx": {
+  "why": "insert a column, then delete one paper",
+  "gc": [
+   [
+    "Plan",
+    "home.insertColumns",
+    {
+     "cols": "E:E"
+    }
+   ],
+   [
+    "Plan",
+    "cell.set",
+    {
+     "cell": "E1",
+     "input": "Target journal"
+    }
+   ],
+   [
+    "Plan",
+    "home.deleteRows",
+    {
+     "rows": "10:10"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Plan'); $s.Columns.Item(5).Insert(); $s.Range('E1').Formula='Target journal'; $s.Rows.Item(10).Delete()"
+  ]
+ },
+ "09-invoice.xlsx": {
+  "why": "add a line inside the invoice table",
+  "gc": [
+   [
+    "Invoice",
+    "home.insertRows",
+    {
+     "rows": "12:12"
+    }
+   ],
+   [
+    "Invoice",
+    "edit.copy",
+    {
+     "range": "A11:F11"
+    }
+   ],
+   [
+    "Invoice",
+    "edit.paste",
+    {
+     "at": "A12"
+    }
+   ],
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "A12",
+     "input": "RW-01"
+    }
+   ],
+   [
+    "Invoice",
+    "cell.set",
+    {
+     "cell": "D12",
+     "input": "1"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Invoice'); $s.Rows.Item(12).Insert(); $s.Range('A11:F11').Copy($s.Range('A12')); $s.Range('A12').Formula='RW-01'; $s.Range('D12').Formula='1'"
+  ]
+ },
+ "10-resource-plan.xlsx": {
+  "why": "one person leaves: delete their row on every sheet",
+  "gc": [
+   [
+    "Jan",
+    "home.deleteRows",
+    {
+     "rows": "8:8"
+    }
+   ],
+   [
+    "Feb",
+    "home.deleteRows",
+    {
+     "rows": "8:8"
+    }
+   ],
+   [
+    "Mar",
+    "home.deleteRows",
+    {
+     "rows": "8:8"
+    }
+   ],
+   [
+    "Summary",
+    "home.deleteRows",
+    {
+     "rows": "8:8"
+    }
+   ]
+  ],
+  "xl": [
+   "foreach($n in 'Jan','Feb','Mar','Summary'){$wb.Worksheets.Item($n).Rows.Item(8).Delete()}"
+  ]
+ },
+ "11-literature-list.xlsx": {
+  "why": "rename a column used by formulas, sort by title in several scripts",
+  "gc": [
+   [
+    "References",
+    "cell.set",
+    {
+     "cell": "H1",
+     "input": "Screening"
+    }
+   ],
+   [
+    "References",
+    "data.sort",
+    {
+     "range": "A1:L121",
+     "header": true,
+     "keys": [
+      {
+       "column": "D",
+       "order": "asc"
+      },
+      {
+       "column": "A",
+       "order": "asc"
+      }
+     ]
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('References'); $s.Range('H1').Formula='Screening'; $s.ListObjects.Item(1).Range.Sort($s.Range('D1'),1,$s.Range('A1'),[Type]::Missing,1,[Type]::Missing,1,1)"
+  ]
+ },
+ "12-annual-forecast.xlsx": {
+  "why": "add a cost line, delete a row that nothing uses",
+  "gc": [
+   [
+    "Forecast",
+    "home.insertRows",
+    {
+     "rows": "5:5"
+    }
+   ],
+   [
+    "Forecast",
+    "range.setValues",
+    {
+     "range": "A5",
+     "values": [
+      [
+       "Travel",
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000,
+       -50000
+      ]
+     ]
+    }
+   ],
+   [
+    "Forecast",
+    "home.deleteRows",
+    {
+     "rows": "11:11"
+    }
+   ]
+  ],
+  "xl": [
+   "$s=$wb.Worksheets.Item('Forecast'); $s.Rows.Item(5).Insert(); $s.Range('A5').Formula='Travel'; $s.Range('B5:M5').Value2=-50000; $s.Rows.Item(11).Delete()"
+  ]
+ }
+}

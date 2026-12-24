@@ -1,0 +1,1290 @@
+diff --git a/ROADMAP.md b/ROADMAP.md
+index f16ee037..865d678b 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -136,7 +136,7 @@ Ranked; estimates in Opus 5.5 agent-hours. Detail and the full beta-gate list in
+ 
+ | Date | What landed |
+ |---|---|
+-| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects |
++| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were |
+ | 2026-12-19 | XLSX: links on shapes, text boxes, pictures, connectors, equations, ink and charts stay on their object through open, edits, sheet copies and save, with their target text and screen tip unchanged; links on part of an object's text, links for pointing at an object and links that can't be read are named on open and on save |
+ | 2026-12-18 | What-If data tables are live: `data.dataTable` makes `{=TABLE(…)}` results that recalculate with the workbook, follow inserted and deleted rows and columns, and refuse an edit of part of them; XLSX files keep their data tables. Results that can't be brought up to date are reported in the app, in command `warnings` and on save; `static: true` still writes values |
+ | 2026-12-18 | XLSX charts keep their original chart part through edits: only what changed is written into it, so axis limits, label options, error bars and other settings GridCraft doesn't model survive (#1675, #1676), and stored series values follow their cells (#1677) |
+diff --git a/crates/engine/src/cmd.rs b/crates/engine/src/cmd.rs
+index f3b50af7..a9545b3b 100644
+--- a/crates/engine/src/cmd.rs
++++ b/crates/engine/src/cmd.rs
+@@ -520,7 +520,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
+             sweep = Some((si, MergeSweep::new(left)));
+         }
+         if let Some((_, sw)) = sweep.as_mut() {
+-            fit_row_height(&mut wb, si, row, sw);
++            refit_row(&mut wb, si, row, sw);
+         }
+     }
+     if let Some(t0) = t0 {
+@@ -879,6 +879,25 @@ impl MergeSweep {
+     }
+ }
+ 
++/// [`fit_row_height`] after an edit: a row that comes out with another height no longer has the
++/// one from its file.
++fn refit_row(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep) {
++    let line = |wb: &Workbook| wb.sheet(si).and_then(|sh| sh.rows.get(&row)).copied();
++    let before = line(wb);
++    fit_row_height(wb, si, row, sweep);
++    if line(wb).is_some_and(|now| now.file_size.is_some() && Some(now.size) != before.map(|b| b.size))
++        && let Some(sh) = wb.sheet_mut(si)
++    {
++        let blank = sh.blank_line(true);
++        if let Some(e) = sh.rows.get_mut(&row) {
++            e.file_size = None;
++            if *e == blank && !sh.rows_hidden_by_default {
++                sh.rows.remove(&row);
++            }
++        }
++    }
++}
++
+ /// [`auto_row_height`] with the sheet's merges taken from `sweep`.
+ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep) {
+     // Out of budget: the row keeps the height it has.
+diff --git a/crates/engine/src/cmd/data/grouping.rs b/crates/engine/src/cmd/data/grouping.rs
+index f997d190..5e128c79 100644
+--- a/crates/engine/src/cmd/data/grouping.rs
++++ b/crates/engine/src/cmd/data/grouping.rs
+@@ -123,9 +123,10 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
+ /// `width="0" hidden="1"`) gets the default size back, as Unhide does; otherwise + would mark the
+ /// group expanded and leave it invisible (#1714).
+ fn set_hidden(e: &mut LineInfo, hidden: bool) {
+-    e.hidden = hidden;
+-    if !hidden && e.size == Some(0.0) {
+-        e.set_size(None);
++    if hidden {
++        e.hidden = true;
++    } else {
++        e.show();
+     }
+ }
+ 
+diff --git a/crates/engine/src/cmd/data/sort.rs b/crates/engine/src/cmd/data/sort.rs
+index e854bf97..e5d8552c 100644
+--- a/crates/engine/src/cmd/data/sort.rs
++++ b/crates/engine/src/cmd/data/sort.rs
+@@ -268,7 +268,7 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
+                 }
+                 None => {
+                     if let Some(e) = shm.rows.get_mut(&row) {
+-                        e.size = None;
++                        e.set_size(None);
+                     }
+                 }
+             }
+diff --git a/crates/engine/src/cmd/format/sizes.rs b/crates/engine/src/cmd/format/sizes.rs
+index 843a481b..1691c7af 100644
+--- a/crates/engine/src/cmd/format/sizes.rs
++++ b/crates/engine/src/cmd/format/sizes.rs
+@@ -73,7 +73,7 @@ pub(super) fn row_height(s: &mut Session, p: &Json) -> Result<Json> {
+         for (a, b) in lines {
+             for r in a..=b.min(a.saturating_add(1_048_575)) {
+                 let e = sh.rows.entry(r).or_default();
+-                e.size = Some(h as f32);
++                e.set_size(Some(h as f32));
+                 e.hidden = h == 0.0;
+                 e.custom = true;
+             }
+@@ -282,6 +282,7 @@ pub(super) fn autofit_rows(s: &mut Session, p: &Json) -> Result<Json> {
+                     if let Some(e) = sh.rows.get_mut(&r) {
+                         e.custom = false;
+                         e.hidden = false;
++                        e.file_size = None;
+                     }
+                 }
+             }
+@@ -298,8 +299,12 @@ pub(super) fn default_width(s: &mut Session, p: &Json) -> Result<Json> {
+     edit(s, |cx| {
+         let sheet = cx.sheet_mut(si)?;
+         sheet.default_col_width = w.clamp(0.0, 1800.0) as f32;
+-        sheet.xlsx_default_col_width = None;
++        sheet.xlsx_default_col_width = Some(gridcraft_xlsx::px_to_col_width(sheet.default_col_width));
+         sheet.cols_hidden_by_default = false;
++        // Columns the file has a width for that is not their own follow (Excel).
++        for e in sheet.cols.values_mut().filter(|e| e.file_size.is_some_and(|f| !f.custom)) {
++            e.set_size(None);
++        }
+         Ok(Json::Null)
+     })
+ }
+@@ -333,10 +338,7 @@ pub(super) fn hide(s: &mut Session, p: &Json, rows: bool, on: bool) -> Result<Js
+                 if on {
+                     map.entry(i).or_default().hidden = true;
+                 } else if let Some(e) = map.get_mut(&i) {
+-                    e.hidden = false;
+-                    if e.size == Some(0.0) {
+-                        e.set_size(None);
+-                    }
++                    e.show();
+                 }
+             }
+         }
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index 3ac1b335..b3ea65a7 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -303,7 +303,14 @@ fn inherit_line_format(sh: &mut Sheet, axis: Axis, at: u32, count: u32) {
+         return;
+     }
+     let prev = if axis == Axis::Rows { sh.rows.get(&(at - 1)).copied() } else { sh.cols.get(&(at - 1)).copied() };
+-    if let Some(info) = prev {
++    if let Some(mut info) = prev {
++        if rows {
++            // The marks of a row are its own, and so is the height its text gave it.
++            info.file_marks = None;
++            if !info.custom {
++                info.set_size(None);
++            }
++        }
+         for i in at..at + count {
+             let map = if axis == Axis::Rows { &mut sh.rows } else { &mut sh.cols };
+             map.insert(i, gridcraft_model::LineInfo { hidden: false, outline: 0, collapsed: false, ..info });
+diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs
+index 5278ca55..31c85160 100644
+--- a/crates/engine/src/io.rs
++++ b/crates/engine/src/io.rs
+@@ -119,12 +119,20 @@ fn fit_imported_rows(wb: &mut Workbook) {
+         for row in rows {
+             let before = wb.sheet(si).and_then(|sh| sh.rows.get(&row)).and_then(|i| i.size);
+             crate::cmd::fit_row_height(wb, si, row, &mut sweep);
+-            let Some(before) = before else { continue };
+             let after = wb.sheet(si).and_then(|sh| sh.rows.get(&row)).and_then(|i| i.size);
+-            if after.is_none_or(|a| before > a + 0.5)
++            if let Some(before) = before
++                && after.is_none_or(|a| before > a + 0.5)
+                 && let Some(sh) = wb.sheet_mut(si)
+             {
+                 sh.line_entry(true, row).size = Some(before);
++            } else if after != before
++                && let Some(sh) = wb.sheet_mut(si)
++                && sh.file_sizes.is_some()
++                && let Some(e) = sh.rows.get_mut(&row)
++                && e.file_size.is_none()
++            {
++                // The height is GridCraft's own, for its own screen: the XLSX file keeps the one it has.
++                e.file_size = Some(gridcraft_model::FileSize { size: before.map(gridcraft_xlsx::px_to_pt), ..Default::default() });
+             }
+         }
+         left = sweep.left();
+diff --git a/crates/engine/tests/it/line_sizes.rs b/crates/engine/tests/it/line_sizes.rs
+new file mode 100644
+index 00000000..82d21144
+--- /dev/null
++++ b/crates/engine/tests/it/line_sizes.rs
+@@ -0,0 +1,388 @@
++//! What a save writes about the sizes of rows and columns: what the file said where nobody changed
++//! it, and where somebody did, the change alone.
++
++use std::collections::BTreeMap;
++
++use gridcraft_engine::Session;
++use serde_json::json;
++
++use crate::drawn_objects::{open, part, saved};
++use crate::saved_objects::{consistent, parts, run, zipped};
++
++const SHEET: &str = "xl/worksheets/sheet1.xml";
++
++/// Cell formats: 1 wraps its text, 2 has a thick line below, 3 a thick one above, 4 a medium one
++/// below, 5 a fill, 6 a thin line below, 7 a double one below.
++const STYLES: &str = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Aptos Narrow"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFC000"/></patternFill></fill></fills><borders count="6"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thick"/><diagonal/></border><border><left/><right/><top style="thick"/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="medium"/><diagonal/></border><border><left/><right/><top/><bottom style="thin"/><diagonal/></border><border><left/><right/><top/><bottom style="double"/><diagonal/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8"><xf/><xf applyAlignment="1"><alignment wrapText="1"/></xf><xf borderId="1" applyBorder="1"/><xf borderId="2" applyBorder="1"/><xf borderId="3" applyBorder="1"/><xf fillId="2" applyFill="1"/><xf borderId="4" applyBorder="1"/><xf borderId="5" applyBorder="1"/></cellXfs></styleSheet>"#;
++
++/// A workbook whose sheet is `body`: everything from `sheetFormatPr` to the end of the rows.
++fn file(body: &str) -> Vec<u8> {
++    let mut s = Session::new();
++    s.new_workbook();
++    let mut parts = parts(&saved(&mut s).package);
++    let sheet = format!(
++        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">{body}</worksheet>"#
++    );
++    assert!(parts.insert(SHEET.into(), sheet.into()).is_some());
++    assert!(parts.insert("xl/styles.xml".into(), STYLES.into()).is_some());
++    zipped(parts)
++}
++
++fn opened(body: &str) -> Session {
++    open(&file(body)).0
++}
++
++type Said = BTreeMap<String, String>;
++
++/// The attributes of every `<name …>` in `xml`, without the ones that say nothing about sizes
++/// (a format's number may change) or are the marker that may stay away.
++fn said(xml: &str, name: &str) -> Vec<Said> {
++    let open = format!("<{name}");
++    let pieces = xml.split(open.as_str()).skip(1).filter(|rest| rest.starts_with([' ', '/', '>']));
++    pieces
++        .map(|rest| {
++            let mut tag = rest.split('>').next().unwrap().trim_end_matches('/');
++            let mut out = Said::new();
++            while let Some((key, value)) = tag.split_once("=\"") {
++                let (value, more) = value.split_once('"').unwrap();
++                tag = more;
++                if !matches!(key.trim(), "s" | "style" | "customFormat" | "spans" | "x14ac:dyDescent") {
++                    let value = value.parse::<f64>().map_or(value.to_string(), |n| n.to_string());
++                    out.insert(key.trim().to_string(), value);
++                }
++            }
++            out
++        })
++        .collect()
++}
++
++/// What a worksheet says about its lines in general, about each column and about each row.
++#[derive(Clone, Debug, PartialEq)]
++struct Lines {
++    format: Vec<Said>,
++    cols: BTreeMap<u32, Said>,
++    rows: BTreeMap<u32, Said>,
++}
++
++impl Lines {
++    fn of(xml: &str) -> Lines {
++        let mut cols = BTreeMap::new();
++        for mut col in said(xml, "col") {
++            let [min, max] = ["min", "max"].map(|k| col.remove(k).unwrap().parse::<u32>().unwrap());
++            (min..=max).for_each(|c| assert!(cols.insert(c, col.clone()).is_none(), "column {c} is there twice"));
++        }
++        let mut rows = BTreeMap::new();
++        for mut row in said(xml, "row") {
++            let r = row.remove("r").unwrap().parse().unwrap();
++            assert!(rows.insert(r, row).is_none(), "row {r} is there twice");
++        }
++        Lines { format: said(xml, "sheetFormatPr"), cols, rows }
++    }
++
++    fn saved(s: &mut Session) -> Lines {
++        Lines::of(&sheet(s))
++    }
++
++    fn row(&self, r: u32) -> Said {
++        self.rows.get(&r).cloned().unwrap_or_default()
++    }
++}
++
++fn sheet(s: &mut Session) -> String {
++    let package = saved(s).package;
++    let xml = consistent(&package).remove(SHEET).unwrap();
++    // Excel trusts automatic heights only beside this marker, also ones that are out of date.
++    assert!(!xml.contains("dyDescent"), "{xml}");
++    xml
++}
++
++fn say(attrs: &[(&str, &str)]) -> Said {
++    attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
++}
++
++/// As Excel and other programs write it. Rows 6 and 7 and rows 9 and 10 have a thick line between
++/// them, the second time above an empty row; row 12 is empty but for its height.
++const BODY: &str = r#"<sheetFormatPr baseColWidth="10" defaultRowHeight="14.4" x14ac:dyDescent="0.55"/><cols><col min="1" max="1" width="9.1796875" customWidth="1"/><col min="2" max="2" width="9.08984375" bestFit="1" customWidth="1"/><col min="3" max="3" width="11.42578125" bestFit="1"/><col min="4" max="4" width="173.26953125" customWidth="1"/><col min="5" max="5" width="11.42578125"/><col min="6" max="7" width="20.5"/><col min="8" max="9" width="9.140625" customWidth="1" hidden="1"/><col min="10" max="10" width="0" hidden="1" customWidth="1"/><col min="11" max="15" width="9.140625" customWidth="1"/><col min="16" max="16384" width="8.83984375" style="5"/></cols><sheetData><row r="1" spans="1:3" x14ac:dyDescent="0.55"><c r="A1"><v>1</v></c></row><row r="2" ht="28.8" x14ac:dyDescent="0.55"><c r="A2" s="1" t="inlineStr"><is><t>A text that is wrapped in here</t></is></c></row><row r="3" ht="14.4" x14ac:dyDescent="0.55"><c r="A3"><v>3</v></c></row><row r="4" ht="33.3" customHeight="1" x14ac:dyDescent="0.55"><c r="A4"><v>4</v></c></row><row r="5" x14ac:dyDescent="0.55"><c r="A5" s="1" t="inlineStr"><is><t>Another text that is wrapped and has no height</t></is></c></row><row r="6" ht="14.7" thickBot="1" x14ac:dyDescent="0.55"><c r="A6" s="2"><v>6</v></c></row><row r="7" ht="14.7" thickTop="1" x14ac:dyDescent="0.55"><c r="A7"><v>7</v></c></row><row r="8" ht="14.4" customHeight="1" x14ac:dyDescent="0.55"><c r="A8"><v>8</v></c></row><row r="9" ht="15" thickBot="1" x14ac:dyDescent="0.55"><c r="A9" s="4"><v>9</v></c></row><row r="10" ht="14.7" thickBot="1" x14ac:dyDescent="0.55"><c r="B10" s="7"/></row><row r="11" ht="14.7" thickTop="1" x14ac:dyDescent="0.55"/><row r="12" ht="40.05" x14ac:dyDescent="0.55"/><row r="13" ht="21" hidden="1" x14ac:dyDescent="0.55"><c r="A13"><v>13</v></c></row><row r="14" x14ac:dyDescent="0.55"><c r="A14" s="6"/></row></sheetData>"#;
++
++#[test]
++fn sizes_nobody_changed_are_written_as_they_were() {
++    let formats = [
++        r#"<sheetFormatPr defaultRowHeight="15"/>"#,
++        r#"<sheetFormatPr baseColWidth="12" defaultRowHeight="14.4" x14ac:dyDescent="0.55"/>"#,
++        r#"<sheetFormatPr baseColWidth="15" defaultColWidth="20.5" defaultRowHeight="18" customHeight="1" x14ac:dyDescent="0.55"/>"#,
++        r#"<sheetFormatPr defaultColWidth="9.140625" defaultRowHeight="12.75"/>"#,
++        r#"<sheetFormatPr baseColWidth="10" defaultColWidth="11.42578125" defaultRowHeight="12.75" customHeight="1"/>"#,
++        r#"<sheetFormatPr defaultRowHeight="15" thickTop="1" thickBottom="1"/>"#,
++        r#"<sheetFormatPr baseColWidth="10" defaultRowHeight="14.4" zeroHeight="1"/>"#,
++        "",
++    ];
++    let own = BODY.split_once("<cols>").unwrap();
++    for format in formats.into_iter().chain([own.0]) {
++        let body = format!("{format}<cols>{}", own.1);
++        let want = Lines::of(&body);
++        let mut s = opened(&body);
++        let first = saved(&mut s).package;
++        assert_eq!(Lines::saved(&mut s), want, "{format}");
++        assert_eq!(Lines::saved(&mut open(&first).0), want, "{format}, saved twice");
++        // A value typed elsewhere is no change to any size.
++        run(&mut s, "cell.set", json!({"cell": "C1", "input": "5"}));
++        assert_eq!(Lines::saved(&mut s), want, "{format}, after an edit");
++        // Nor is a trip through GridCraft's own format, which recovery uses.
++        let json = run(&mut s, "file.saveBytes", json!({"format": "json"}));
++        let mut back = Session::new();
++        run(&mut back, "file.open", json!({"name": "back.json", "base64": json["base64"]}));
++        assert_eq!(Lines::saved(&mut back), want, "{format}, by way of JSON");
++    }
++}
++
++#[test]
++fn a_column_that_changed_changes_alone() {
++    let was = Lines::of(BODY);
++    let edited = |id: &str, p: serde_json::Value| {
++        let mut s = opened(BODY);
++        run(&mut s, id, p);
++        let now = Lines::saved(&mut s);
++        run(&mut s, "edit.undo", json!({}));
++        assert_eq!(Lines::saved(&mut s), was, "{id} undone");
++        assert_eq!((&now.format, &now.rows), (&was.format, &was.rows), "{id}");
++        now.cols
++    };
++    let but = |changes: &[(u32, &[(&str, &str)])]| {
++        let mut want = was.cols.clone();
++        want.extend(changes.iter().map(|(c, attrs)| (*c, say(attrs))));
++        want
++    };
++    let width = |cols: &BTreeMap<u32, Said>, c: u32| cols[&c]["width"].clone();
++
++    // Set by hand, also one that was fitted: a custom width, no best fit.
++    for c in [2, 5, 13] {
++        let letter = char::from(b'A' + c as u8 - 1);
++        let now = edited("home.columnWidth", json!({"cols": format!("{letter}:{letter}"), "chars": 30}));
++        let new = width(&now, c);
++        assert_ne!(new, was.cols[&c]["width"]);
++        assert_eq!(now, but(&[(c, &[("width", &new), ("customWidth", "1")])]));
++    }
++    // Fitted to its text.
++    let now = edited("home.autofitColumnWidth", json!({"cols": "A:A"}));
++    let new = width(&now, 1);
++    assert_eq!(now, but(&[(1, &[("width", &new), ("bestFit", "1"), ("customWidth", "1")])]));
++    // Hidden: the width stays. Shown again.
++    let now = edited("home.hideColumns", json!({"cols": "F:F"}));
++    assert_eq!(now, but(&[(6, &[("width", "20.5"), ("hidden", "1")])]));
++    let now = edited("home.unhideColumns", json!({"cols": "H:I"}));
++    let shown: &[(&str, &str)] = &[("width", "9.140625"), ("customWidth", "1")];
++    assert_eq!(now, but(&[(8, shown), (9, shown)]));
++    // One of no width has the default one when it shows.
++    let now = edited("home.unhideColumns", json!({"cols": "J:K"}));
++    assert!(width(&now, 10).parse::<f64>().unwrap() > 5.0 && !now[&10].contains_key("hidden"), "{:?}", now[&10]);
++}
++
++#[test]
++fn inserted_and_deleted_columns_move_the_widths() {
++    let was = Lines::of(BODY).cols;
++    for (at, letter) in [(3, "C"), (13, "M"), (5, "E")] {
++        let mut s = opened(BODY);
++        run(&mut s, "home.insertColumns", json!({"cols": format!("{letter}:{letter}")}));
++        let now = Lines::saved(&mut s).cols;
++        let left = |c: u32| if c < at { c } else { c - 1 };
++        assert_eq!(now, (1..=16384).map(|c| (c, was[&left(c)].clone())).collect(), "inserted at {letter}");
++        run(&mut s, "home.deleteColumns", json!({"cols": format!("{letter}:{letter}")}));
++        let now = Lines::saved(&mut s).cols;
++        // The last one went over the edge when the new one came.
++        assert_eq!(now, was.iter().filter(|(c, _)| **c < 16384).map(|(c, w)| (*c, w.clone())).collect(), "deleted again");
++    }
++}
++
++#[test]
++fn a_new_standard_width_moves_the_columns_that_have_none_of_their_own() {
++    let mut s = opened(BODY);
++    let was = Lines::saved(&mut s);
++    run(&mut s, "home.defaultWidth", json!({"width": 93}));
++    let now = Lines::saved(&mut s);
++    let standard = now.format[0]["defaultColWidth"].clone();
++    assert_eq!(now.format[0], {
++        let mut f = was.format[0].clone();
++        f.insert("defaultColWidth".into(), standard.clone());
++        f
++    });
++    assert_eq!(now.rows, was.rows);
++    for (c, before) in &was.cols {
++        let mut want = before.clone();
++        if !before.contains_key("customWidth") {
++            want.insert("width".into(), standard.clone());
++            want.remove("bestFit");
++        }
++        assert_eq!(now.cols.get(c), Some(&want), "column {c}");
++    }
++    // As wide as GridCraft's own default, it is still the one that was chosen.
++    run(&mut s, "home.defaultWidth", json!({"width": 64}));
++    assert!(Lines::saved(&mut s).format[0].contains_key("defaultColWidth"));
++}
++
++#[test]
++fn a_row_that_changed_changes_alone() {
++    let was = Lines::of(BODY);
++    let edited = |edits: &[(&str, serde_json::Value)], rows: &[u32]| {
++        let mut s = opened(BODY);
++        edits.iter().for_each(|(id, p)| drop(run(&mut s, id, p.clone())));
++        let now = Lines::saved(&mut s);
++        assert_eq!((&now.format, &now.cols), (&was.format, &was.cols), "{edits:?}");
++        for r in (1..=20).filter(|r| !rows.contains(r)) {
++            assert_eq!(now.row(r), was.row(r), "{edits:?}: row {r}");
++        }
++        edits.iter().for_each(|_| drop(run(&mut s, "edit.undo", json!({}))));
++        assert_eq!(Lines::saved(&mut s), was, "{edits:?} undone");
++        now
++    };
++    let long = "A much longer text that needs quite a few lines more than the one that was in this narrow cell before it";
++    // More text in an automatic row: its height is no longer the file's, nor one set by hand.
++    let now = edited(&[("cell.set", json!({"cell": "A2", "input": long}))], &[2]).row(2);
++    assert_ne!(now.get("ht"), was.row(2).get("ht"));
++    assert!(!now.contains_key("customHeight"), "{now:?}");
++    // A row with a height of its own keeps it.
++    edited(&[("cell.set", json!({"cell": "A4", "input": long})), ("home.wrapText", json!({"range": "A4", "on": true}))], &[]);
++    // Set by hand; fitted to the text.
++    let set = [("home.rowHeight", json!({"rows": "3:3", "points": 20.25}))];
++    assert_eq!(edited(&set, &[3]).row(3), say(&[("ht", "20.25"), ("customHeight", "1")]));
++    // The same height, but by hand.
++    let same = [("home.rowHeight", json!({"rows": "3:3", "points": 14.4}))];
++    assert_eq!(edited(&same, &[3]).row(3), say(&[("ht", "14.4"), ("customHeight", "1")]));
++    let fitted = [("home.autofitRowHeight", json!({"rows": "4:4"}))];
++    assert_eq!(edited(&fitted, &[4]).row(4), say(&[]));
++    let hidden = [("home.hideRows", json!({"rows": "2:2"}))];
++    assert_eq!(edited(&hidden, &[2]).row(2), say(&[("ht", "28.8"), ("hidden", "1")]));
++    let shown = [("home.unhideRows", json!({"rows": "12:14"}))];
++    assert_eq!(edited(&shown, &[13]).row(13), say(&[("ht", "21")]));
++}
++
++#[test]
++fn rows_take_their_heights_and_marks_along() {
++    let was = Lines::of(BODY);
++    for at in [1, 3, 5, 10, 12] {
++        let mut s = opened(BODY);
++        run(&mut s, "home.insertRows", json!({"rows": format!("{at}:{at}")}));
++        let now = Lines::saved(&mut s);
++        for r in 1..=20 {
++            let want = match r {
++                _ if r < at => was.row(r),
++                // The new row is automatic; below row 4 it is as high as that one, which was set.
++                _ if r == at && at != 5 => say(&[]),
++                _ if r == at => was.row(4),
++                _ => was.row(r - 1),
++            };
++            let mut got = now.row(r);
++            let mut want = want;
++            // The format of the row above comes with its lines, so those two are at the new row.
++            if at == 10 && (9..=11).contains(&r) {
++                got.retain(|k, _| !k.starts_with("thick"));
++                want.retain(|k, _| !k.starts_with("thick"));
++            }
++            assert_eq!(got, want, "inserted at {at}: row {r}");
++        }
++        run(&mut s, "home.deleteRows", json!({"rows": format!("{at}:{at}")}));
++        assert_eq!(Lines::saved(&mut s), was, "deleted again at {at}");
++    }
++    // A copy of the sheet says the same.
++    let mut s = opened(BODY);
++    run(&mut s, "sheet.move", json!({"sheet": 0, "copy": true, "to": 1}));
++    let package = saved(&mut s).package;
++    for n in [1, 2] {
++        assert_eq!(Lines::of(&part(&package, &format!("xl/worksheets/sheet{n}.xml"))), was, "sheet {n}");
++    }
++}
++
++#[test]
++fn sorted_rows_keep_the_heights_they_had() {
++    let mut s = opened(
++        r#"<sheetFormatPr defaultRowHeight="15"/><sheetData><row r="1" ht="15.6" customHeight="1"><c r="A1"><v>3</v></c></row><row r="2" ht="44.4" customHeight="1"><c r="A2"><v>1</v></c></row><row r="3"><c r="A3"><v>2</v></c></row></sheetData>"#,
++    );
++    run(&mut s, "data.sort", json!({"range": "A1:A3", "keys": [{"column": "A"}], "header": false}));
++    let now = Lines::saved(&mut s);
++    assert_eq!(
++        [1, 2, 3].map(|r| now.row(r)),
++        [say(&[("ht", "44.4"), ("customHeight", "1")]), say(&[]), say(&[("ht", "15.6"), ("customHeight", "1")])]
++    );
++}
++
++/// The rows with each of the two marks.
++fn marks(lines: &Lines) -> (Vec<u32>, Vec<u32>) {
++    let with = |key: &str| lines.rows.iter().filter(|(_, row)| row.get(key).is_some_and(|v| v == "1")).map(|(r, _)| *r).collect();
++    (with("thickTop"), with("thickBot"))
++}
++
++#[test]
++fn the_marks_beside_thick_lines_follow_the_lines() {
++    let mut s = opened(BODY);
++    let was = (vec![7, 11], vec![6, 9, 10]);
++    assert_eq!(marks(&Lines::saved(&mut s)), was);
++    let border = |s: &mut Session, range: &str, preset: &str, style: &str| {
++        run(s, "home.borders", json!({"range": range, "preset": preset, "style": style}));
++        marks(&Lines::saved(s))
++    };
++    // Below C16, where there is nothing yet: the empty row after it has a mark too.
++    let mut want = was.clone();
++    want.0.push(17);
++    want.1.push(16);
++    assert_eq!(border(&mut s, "C16", "bottom", "thick"), want);
++    // Above C20 the line is between rows 19 and 20 as well.
++    want.1.push(19);
++    assert_eq!(border(&mut s, "C20", "top", "medium"), want);
++    // Thin lines and lines at the sides mark nothing.
++    assert_eq!(border(&mut s, "C23", "bottom", "thin"), want);
++    assert_eq!(border(&mut s, "C24", "left", "thick"), want);
++    // Without the line no marks, and the rows have nothing left to say.
++    run(&mut s, "home.borders", json!({"range": "C16", "preset": "none"}));
++    run(&mut s, "home.borders", json!({"range": "C20", "preset": "none"}));
++    run(&mut s, "home.borders", json!({"range": "A6", "preset": "none"}));
++    assert_eq!(marks(&Lines::saved(&mut s)), (vec![11], vec![9, 10]));
++    run(&mut s, "home.insertRows", json!({"rows": "2:3"}));
++    assert_eq!(marks(&Lines::saved(&mut s)), (vec![13], vec![11, 12]));
++}
++
++#[test]
++fn marks_another_program_wrote_or_left_out_stay_so() {
++    // A thick line without marks, and marks without a line.
++    let body = r#"<sheetFormatPr defaultRowHeight="15"/><sheetData><row r="2"><c r="A2" s="2"><v>1</v></c></row><row r="5" thickTop="1" thickBot="1"><c r="A5"><v>1</v></c></row><row r="8" thickBot="1"/></sheetData>"#;
++    let mut s = opened(body);
++    assert_eq!(Lines::saved(&mut s), Lines::of(body));
++    run(&mut s, "cell.set", json!({"cell": "A2", "input": "7"}));
++    run(&mut s, "home.insertRows", json!({"rows": "1:1"}));
++    assert_eq!(marks(&Lines::saved(&mut s)), (vec![6], vec![6, 9]));
++    // Until the line itself changes: then they are what Excel would write.
++    run(&mut s, "home.borders", json!({"range": "B6", "preset": "bottom", "style": "double"}));
++    assert_eq!(marks(&Lines::saved(&mut s)), (vec![7], vec![6, 9]));
++}
++
++#[test]
++fn sizes_that_make_no_sense_do_no_harm() {
++    for width in ["-3", "NaN", "inf", "1e300", "9999999999", "", "x"] {
++        let body = format!(
++            r#"<sheetFormatPr baseColWidth="{width}" defaultColWidth="{width}" defaultRowHeight="{width}"/><cols><col min="1" max="2" width="{width}" customWidth="1"/><col min="4" max="4" width="{width}" bestFit="1"/><col min="5" max="5" width="4"/><col min="6" max="6" style="5"/></cols><sheetData><row r="1" ht="{width}" customHeight="1"><c r="A1"><v>1</v></c></row><row r="2" ht="{width}"><c r="A2" s="1"><v>1</v></c></row><row r="3" customHeight="1"/></sheetData>"#
++        );
++        for base in [body.clone(), body.replacen(&format!(r#" defaultColWidth="{width}""#), "", 1)] {
++            let lines = Lines::saved(&mut opened(&base));
++            let number = |v: &String, most: f64| v.parse::<f64>().is_ok_and(|n| (0.0..=most).contains(&n));
++            assert!(lines.cols.values().filter_map(|c| c.get("width")).all(|w| number(w, 255.0)), "{width}: {lines:?}");
++            assert!(lines.rows.values().filter_map(|r| r.get("ht")).all(|h| number(h, 409.5)), "{width}: {lines:?}");
++            for (key, value) in lines.format.iter().flatten() {
++                assert!(number(value, if key == "defaultRowHeight" { 409.5 } else { 255.0 }), "{width}: {key}={value}");
++            }
++            assert_eq!(lines.cols[&5], say(&[("width", "4")]), "{width}");
++        }
++    }
++}
++
++#[test]
++fn a_long_sheet_keeps_every_height_in_one_go() {
++    let rows: String = (1..=20_000)
++        .map(|r| format!(r#"<row r="{r}" ht="{}" x14ac:dyDescent="0.2"><c r="A{r}"><v>{r}</v></c></row>"#, if r % 3 == 0 { "15.75" } else { "15" }))
++        .collect();
++    let body =
++        format!(r#"<sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="16384" width="9.140625"/></cols><sheetData>{rows}</sheetData>"#);
++    let mut s = opened(&body);
++    let xml = sheet(&mut s);
++    assert_eq!(said(&xml, "col"), [say(&[("min", "1"), ("max", "16384"), ("width", "9.140625")])]);
++    assert_eq!(Lines::of(&xml), Lines::of(&body));
++    run(&mut s, "home.insertRows", json!({"rows": "10:10"}));
++    assert_eq!(Lines::saved(&mut s).row(20_001), say(&[("ht", "15")]));
++}
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index b3b6b110..8443ee95 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -32,6 +32,7 @@ mod hidden_sheet_navigation;
+ mod ink_roundtrip;
+ mod inserted_row_borders;
+ mod line_count_overflow;
++mod line_sizes;
+ mod long_operator_chains;
+ mod merged_selection_keys;
+ mod object_links;
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index 9b1a6ece..5f811092 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -17,7 +17,9 @@ pub use pivot::{
+     PIVOT_INDEXER, PivotCalcField, PivotDataCell, PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotIndexer, PivotItemRef, PivotLayout,
+     PivotLookup, PivotScopeItem, PivotShowAs, PivotSort, PivotTable, PivotValue, pivot_key,
+ };
+-pub use print::{EditRange, HfPage, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection, password_hash};
++pub use print::{
++    EditRange, FileMarks, FileSize, FileSizes, HfPage, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection, password_hash,
++};
+ 
+ // ---------------------------------------------------------------- tables
+ 
+diff --git a/crates/model/src/features/print.rs b/crates/model/src/features/print.rs
+index bce5621e..d561db3b 100644
+--- a/crates/model/src/features/print.rs
++++ b/crates/model/src/features/print.rs
+@@ -349,9 +349,12 @@ pub fn password_hash(pw: &str) -> u64 {
+ pub struct LineInfo {
+     /// Size in pixels at 96 dpi; `None` = default (rows auto-fit to content).
+     pub size: Option<f32>,
+-    /// An imported XLSX column width when converting it to pixels loses precision.
+-    #[serde(skip)]
+-    pub xlsx_width: Option<f64>,
++    /// What the XLSX file says of the size, until somebody changes it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub file_size: Option<FileSize>,
++    /// A row's marks for thick lines in the file, when they are not the ones its borders ask for.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub file_marks: Option<FileMarks>,
+     pub hidden: bool,
+     pub outline: u8,
+     pub collapsed: bool,
+@@ -363,13 +366,57 @@ pub struct LineInfo {
+ }
+ 
+ impl LineInfo {
+-    /// A size edit replaces the original file width, including edits that land on the same pixel.
++    /// A size edit replaces the file's size, including edits that land on the same pixel.
+     pub fn set_size(&mut self, size: Option<f32>) {
+         self.size = size;
+-        self.xlsx_width = None;
++        self.file_size = None;
++    }
++
++    /// Shows a hidden line. One without any size (files hide columns as `width="0" hidden="1"`)
++    /// gets the default size back, or it would stay invisible.
++    pub fn show(&mut self) {
++        self.hidden = false;
++        if self.size == Some(0.0) || self.file_size.is_some_and(|f| f.size == Some(0.0)) {
++            self.set_size(self.size.filter(|s| *s > 0.0));
++        }
+     }
+ }
+ 
++/// A line's size as an XLSX file stores it. It is written back while nobody changes the size:
++/// pixels are coarser than a file's units, and the height GridCraft gives an automatic row for
++/// itself is not the file's.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
++pub struct FileSize {
++    /// `width` in characters or `ht` in points; `None` when the file leaves it out.
++    pub size: Option<f64>,
++    /// `customWidth` or `customHeight`.
++    pub custom: bool,
++    /// `bestFit` of a column.
++    pub best_fit: bool,
++}
++
++/// Marks of a row beside thick lines, as [`thickTop`, `thickBot`]: the ones in the file, and the
++/// ones its borders asked for then. The file's hold while the borders ask for the same.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++pub struct FileMarks {
++    pub file: [bool; 2],
++    pub borders: [bool; 2],
++}
++
++/// What an XLSX file says of the sizes of all lines (`<sheetFormatPr>`) beyond what the sheet
++/// itself has, written back with it.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
++pub struct FileSizes {
++    /// `baseColWidth`: the default column width follows from it where the file has no other.
++    pub base_col_width: Option<u32>,
++    /// `defaultRowHeight` in points.
++    pub default_row_height: Option<f64>,
++    /// `customHeight`: the default row height was set by hand.
++    pub custom_height: bool,
++    /// `thickTop` and `thickBottom`.
++    pub thick: [bool; 2],
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/model/src/sheet.rs b/crates/model/src/sheet.rs
+index 050b6bd9..7ee2f8ce 100644
+--- a/crates/model/src/sheet.rs
++++ b/crates/model/src/sheet.rs
+@@ -159,9 +159,12 @@ pub struct Sheet {
+     pub rows: BTreeMap<u32, LineInfo>,
+     /// Default column width and row height in pixels at 96 dpi (a file stores row heights in points).
+     pub default_col_width: f32,
+-    /// The XLSX default column width when saving the pixel value would change or omit it.
+-    #[serde(skip)]
++    /// The default column width an XLSX file states, or that was chosen here, in characters.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub xlsx_default_col_width: Option<f64>,
++    /// What the XLSX file the sheet was read from says of the sizes of all its lines.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub file_sizes: Option<crate::FileSizes>,
+     pub default_row_height: f32,
+     /// Rows without an entry in `rows` are hidden (XLSX `sheetFormatPr zeroHeight`, written when
+     /// most rows are hidden): only rows with an entry show, unless that entry is hidden itself.
+@@ -275,6 +278,7 @@ impl Sheet {
+             rows: BTreeMap::new(),
+             default_col_width: DEFAULT_COL_WIDTH,
+             xlsx_default_col_width: None,
++            file_sizes: None,
+             default_row_height: DEFAULT_ROW_HEIGHT,
+             rows_hidden_by_default: false,
+             cols_hidden_by_default: false,
+diff --git a/crates/xlsx/src/lib.rs b/crates/xlsx/src/lib.rs
+index e7aaf3dc..f4805fce 100644
+--- a/crates/xlsx/src/lib.rs
++++ b/crates/xlsx/src/lib.rs
+@@ -35,6 +35,7 @@ mod rich;
+ mod richdata;
+ mod sheet_read;
+ mod sheet_write;
++mod sizes;
+ mod slicer;
+ mod styles;
+ mod table_styles;
+@@ -65,6 +66,7 @@ pub use pivot_model::{
+     ModelPivotRelationship, ModelPivotScalar, ModelPivotSpec, ModelPivotTable, ModelPivotValue, attach_model_pivot, read_kept_model_pivots,
+     read_model_pivots, write_model_pivot,
+ };
++pub use tables::{px_to_col_width, px_to_pt};
+ pub use xls::{read_xls, read_xls_with};
+ pub use xlsb::read_xlsb;
+ 
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index b229aac6..1c2cd6dc 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -12,17 +12,18 @@ use gridcraft_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRe
+ use gridcraft_formula::Expr;
+ use gridcraft_model::{
+     AutoFilter, BarAxis, BarBound, BarDirection, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, DataBarExt, EditRange, ErrorStyle,
+-    FilterCriterion, Formula, Hyperlink, LineInfo, NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection,
+-    Sparkline, SparklineAxis, SparklineEmpty, SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind,
+-    XmlColumnPr,
++    FileSize, FilterCriterion, Formula, Hyperlink, LineInfo, NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet,
++    SheetProtection, Sparkline, SparklineAxis, SparklineEmpty, SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation,
++    ValidationKind, XmlColumnPr,
+ };
+ 
+ use crate::IoError;
+ use crate::fmla::{from_file, mentions_dummy_function, unwrap_google_sheets};
+ use crate::package::{Rel, craft_error};
+ use crate::read::Ctx;
++use crate::sizes;
+ use crate::styles::read_color;
+-use crate::tables::{col_width_to_px, paper_name, pt_to_px, px_to_col_width};
++use crate::tables::{col_width_to_px, paper_name, pt_to_px};
+ use crate::xml::{self, El};
+ 
+ mod parts;
+@@ -79,6 +80,8 @@ struct RowState {
+     seen_words: usize,
+     /// Cell texts longer than Excel allows, counted as they are read (see `read_craft_cell`).
+     long: u64,
++    /// The marks beside thick lines, by row.
++    marks: BTreeMap<u32, [bool; 2]>,
+     /// What-If data tables, from the formula on their first result cell.
+     data_tables: Vec<gridcraft_model::DataTable>,
+ }
+@@ -289,6 +292,7 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
+     settle_python_spills_past_budget(&st, &mut sheet);
+     warn_row_state(cx, name, &st);
+     sheet.data_tables = std::mem::take(&mut st.data_tables);
++    sizes::keep_marks(&cx.styles, &mut sheet, &st.marks);
+ 
+     apply_craft_sheet_part(cx, &sheet_part, &rels, name, too_many_merges, &mut sheet)?;
+     let root = from_craft_el(&sheet_part.root);
+@@ -325,15 +329,13 @@ fn apply_craft_sheet_part(
+             let px = col_width_to_px(w);
+             if px > 0.0 {
+                 sheet.default_col_width = px;
+-                if (0.0..65_536.0).contains(&w) && (px == gridcraft_model::DEFAULT_COL_WIDTH || px_to_col_width(px) != w) {
+-                    sheet.xlsx_default_col_width = Some(w);
+-                }
++                sheet.xlsx_default_col_width = Some(sizes::file_width(w));
+             }
+         } else if let Some(b) = fmt.base_col_width {
+-            let px = ((f64::from(b.min(255)) * 7.0 + 5.0) / 8.0).ceil() * 8.0;
+-            sheet.default_col_width = px as f32;
++            sheet.default_col_width = sizes::base_width_px(b);
+         }
+     }
++    sheet.file_sizes = Some(sizes::file_sizes(sp.features.format.as_ref()));
+     let cols_blocks = sp.root.children.iter().filter(|n| matches!(n, craft_xml::Node::El(e) if e.name == "cols")).count();
+     if cols_blocks > 1 {
+         apply_xml_cols(cx, sp, sheet)?;
+@@ -486,10 +488,6 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
+         info.custom = c.custom_width && !c.best_fit;
+         if c.custom_width || px != sheet.default_col_width {
+             info.size = Some(px);
+-            // Canonical widths need no extra metadata: the existing conversion already retains them.
+-            if (0.0..=255.0).contains(&w) && px_to_col_width(px) != w {
+-                info.xlsx_width = Some(w);
+-            }
+         }
+     }
+     info.hidden = c.hidden;
+@@ -501,12 +499,19 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
+             info.style = Some(id);
+         }
+     }
+-    if info == LineInfo::default() && !sheet.cols_hidden_by_default {
++    let plain = info == LineInfo::default() && !sheet.cols_hidden_by_default;
++    if plain && c.width.is_none() {
+         return Ok(());
+     }
+-    *remaining = remaining
+-        .checked_sub(u64::from(max - min + 1))
+-        .ok_or_else(|| IoError::TooLarge(format!("sheet \"{}\": more than {MAX_COLUMN_ASSIGNMENTS} expanded column assignments", sheet.name)))?;
++    sizes::keep_column_size(&mut info, FileSize { size: c.width.map(sizes::file_width), custom: c.custom_width, best_fit: c.best_fit }, sheet);
++    match remaining.checked_sub(u64::from(max - min + 1)) {
++        Some(left) => *remaining = left,
++        // Without these the columns look the same.
++        None if plain => return Ok(()),
++        None => {
++            return Err(IoError::TooLarge(format!("sheet \"{}\": more than {MAX_COLUMN_ASSIGNMENTS} expanded column assignments", sheet.name)));
++        }
++    }
+     for col in (min - 1)..max {
+         sheet.cols.insert(col, info);
+     }
+@@ -870,6 +875,11 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
+             info.size = Some(pt_to_px(ht));
+         }
+     }
++    sizes::keep_row_size(&mut info, row);
++    let marks = sizes::marks_of(row);
++    if marks != [false; 2] {
++        st.marks.insert(r, marks);
++    }
+     info.hidden = row.hidden;
+     info.outline = row.outline_level.min(7);
+     info.collapsed = row.collapsed;
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index 6459b1fc..6fff09e5 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -5,10 +5,10 @@ use std::fmt::Write as _;
+ 
+ use craft_xlsx::{
+     Break as CraftBreak, Cell as CraftCell, CellError as CraftCellError, CellFormula as CraftFormula, CellRef as CraftCellRef,
+-    CellValue as CraftValue, Column as CraftColumn, ConditionalFormatting as CraftCf, DataValidations as CraftDvs, Features as CraftFeatures,
++    CellValue as CraftValue, ConditionalFormatting as CraftCf, DataValidations as CraftDvs, Features as CraftFeatures,
+     FormulaKind as CraftFormulaKind, HeaderFooter as CraftHf, Hyperlink as CraftHyperlink, PageMargins as CraftMargins, PageSetup as CraftPageSetup,
+     Pane as CraftPane, Print as CraftPrint, PrintOptions as CraftPrintOptions, Range as CraftRange, Row as CraftRow, Selection as CraftSelection,
+-    SheetFormat as CraftSheetFormat, SheetPart as CraftSheetPart, SheetView as CraftSheetView,
++    SheetPart as CraftSheetPart, SheetView as CraftSheetView,
+ };
+ use gridcraft_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
+ use gridcraft_model::{
+@@ -19,8 +19,9 @@ use gridcraft_model::{
+ 
+ use crate::drawing::{Obj, image_content_type, image_ext};
+ use crate::fmla::text_to_file;
++use crate::sizes;
+ use crate::styles::{color_attrs, dxf_id, dxf_xml};
+-use crate::tables::{col_width_to_px, paper_id, px_to_col_width, px_to_pt};
++use crate::tables::paper_id;
+ use crate::write::{
+     CT_CHART, CT_COMMENTS, CT_DRAWING, CT_QUERY_TABLE, CT_TABLE, CT_THREADED_COMMENTS, NS_MAIN, NS_REL, NS_THREADED, Out, REL_THREADED_COMMENT, Rels,
+     XML_DECL, x14_cf_rule_guid,
+@@ -174,26 +175,10 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+         part.root.push(pr);
+     }
+ 
+-    let max_row_outline = sheet.rows.values().map(|r| r.outline).max().unwrap_or(0);
+-    let max_col_outline = sheet.cols.values().map(|r| r.outline).max().unwrap_or(0);
+-    part.features.format = Some(CraftSheetFormat {
+-        default_col_width: if sheet.cols_hidden_by_default {
+-            Some(0.0)
+-        } else {
+-            sheet.xlsx_default_col_width.filter(|&width| col_width_to_px(width) == sheet.default_col_width).or_else(|| {
+-                ((sheet.default_col_width - gridcraft_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
+-            })
+-        },
+-        default_row_height: Some(px_to_pt(sheet.default_row_height)),
+-        custom_height: ((sheet.default_row_height - gridcraft_model::DEFAULT_ROW_HEIGHT).abs() > 0.01).then_some(true),
+-        outline_level_row: (max_row_outline > 0).then_some(u32::from(max_row_outline)),
+-        outline_level_col: (max_col_outline > 0).then_some(u32::from(max_col_outline)),
+-        zero_height: sheet.rows_hidden_by_default.then_some(true),
+-        ..Default::default()
+-    });
++    part.features.format = sizes::sheet_format(sheet);
+ 
+     part.features.views = vec![build_craft_view(sheet, selected)];
+-    part.columns = build_craft_cols(sheet, &sid);
++    part.columns = sizes::columns(sheet, &sid);
+     part.merges = sheet.merges.iter().filter(|m| !m.is_single()).copied().map(to_craft_range).collect();
+ 
+     let rows = build_craft_rows(SheetCellData { workbook: wb, index: si, sheet, overrides: &overrides, extra: &extra, dynamic: &dynamic }, &sid, out);
+@@ -250,47 +235,6 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+     (xml, rels)
+ }
+ 
+-fn build_craft_cols(sheet: &Sheet, sid: &dyn Fn(gridcraft_model::StyleId) -> u32) -> Vec<CraftColumn> {
+-    let mut cols = Vec::new();
+-    let mut run: Option<(u32, u32, LineInfo)> = None;
+-    let push_run = |cols: &mut Vec<CraftColumn>, (a, b, i): (u32, u32, LineInfo)| {
+-        let width = i
+-            .xlsx_width
+-            .filter(|&width| i.size == Some(col_width_to_px(width)))
+-            .unwrap_or_else(|| px_to_col_width(i.size.unwrap_or(sheet.default_col_width)));
+-        cols.push(CraftColumn {
+-            first: a,
+-            last: b,
+-            width: Some(width),
+-            // As Excel writes them: a width that AutoFit or a number format sized is bestFit too, so
+-            // it keeps widening when the file is opened again; one set by hand is customWidth only.
+-            custom_width: i.size.is_some(),
+-            best_fit: i.size.is_some() && !i.custom,
+-            hidden: i.hidden,
+-            outline_level: i.outline.min(7),
+-            collapsed: i.collapsed,
+-            style: i.style.map(sid),
+-        });
+-    };
+-    for (&c, info) in &sheet.cols {
+-        if c >= gridcraft_core::MAX_COLS {
+-            continue;
+-        }
+-        run = match run {
+-            Some((a, b, i)) if b + 1 == c && i == *info => Some((a, c, i)),
+-            Some(r) => {
+-                push_run(&mut cols, r);
+-                Some((c, c, *info))
+-            }
+-            None => Some((c, c, *info)),
+-        };
+-    }
+-    if let Some(r) = run {
+-        push_run(&mut cols, r);
+-    }
+-    cols
+-}
+-
+ fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
+     let pane = match sheet.freeze {
+         Some((rows, cols)) if rows > 0 || cols > 0 => {
+@@ -811,28 +755,29 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+     }
+     let mut rows = Vec::new();
+     let mut row_infos = sheet.rows.iter().peekable();
++    // A row beside a thick line has a mark, also when it has nothing else.
++    let borders = sizes::border_marks(&workbook.styles, sheet);
++    let mut marked = borders.iter().peekable();
+     let mut next = 0;
+     loop {
+         let cell_row = keys.get(next).map(|(cell, _)| cell.row);
+         let info_row = row_infos.peek().map(|(row, _)| **row);
+-        let row = match (cell_row, info_row) {
+-            (Some(a), Some(b)) => a.min(b),
+-            (Some(a), None) => a,
+-            (None, Some(b)) => b,
+-            (None, None) => break,
+-        };
++        let marked_row = marked.peek().map(|(row, _)| **row);
++        let Some(row) = [cell_row, info_row, marked_row].into_iter().flatten().min() else { break };
+         // With rows hidden by default, a row without an entry is hidden and one with an entry is
+         // written even when it has nothing else on it, so it still shows on reopening.
+         let (info, listed) = match row_infos.next_if(|(entry_row, _)| **entry_row == row) {
+             Some((_, info)) => (*info, true),
+             None => (sheet.blank_line(true), false),
+         };
++        let marks = sizes::marks_now(&info, marked.next_if(|(marked_row, _)| **marked_row == row).map(|(_, marks)| *marks).unwrap_or_default());
+         let first = next;
+         while keys.get(next).is_some_and(|(cell, _)| cell.row == row) {
+             next += 1;
+         }
+         let cells = keys.get(first..next).unwrap_or_default();
+-        if cells.is_empty() && info == LineInfo::default() && !(listed && sheet.rows_hidden_by_default) {
++        let blank = LineInfo { file_marks: info.file_marks, ..LineInfo::default() };
++        if cells.is_empty() && marks == [false; 2] && info == blank && !(listed && sheet.rows_hidden_by_default) {
+             continue;
+         }
+         let mut craft_cells = Vec::with_capacity(cells.len());
+@@ -876,16 +821,17 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
+             }
+             craft_cells.push(craft_cell);
+         }
++        let size = sizes::row_size(&info);
+         rows.push(CraftRow {
+             index: row,
+-            height: info.size.map(px_to_pt),
+-            custom_height: info.size.is_some() && info.custom,
++            height: size.size,
++            custom_height: size.custom,
+             hidden: info.hidden,
+             outline_level: info.outline.min(7),
+             collapsed: info.collapsed,
+             style: info.style.map(sid),
+             cells: craft_cells,
+-            attrs: Vec::new(),
++            attrs: sizes::mark_attrs(marks),
+         });
+     }
+     rows
+diff --git a/crates/xlsx/src/sizes.rs b/crates/xlsx/src/sizes.rs
+new file mode 100644
+index 00000000..376d08bf
+--- /dev/null
++++ b/crates/xlsx/src/sizes.rs
+@@ -0,0 +1,205 @@
++//! Sizes of rows and columns as a worksheet part stores them. What nobody changed is written as it
++//! was read; `x14ac:dyDescent` is not written at all. Excel trusts the automatic heights of a sheet
++//! whose rows all have it, also ones that are out of date, and works them out again otherwise, from
++//! the text and from the rows' marks for thick lines, which therefore have to be right.
++
++use std::collections::BTreeMap;
++
++use craft_xlsx::{Column, Row, SheetFormat};
++use gridcraft_core::MAX_ROWS;
++use gridcraft_model::{BorderStyle, FileMarks, FileSize, FileSizes, LineInfo, Sheet, StyleId, StyleTable};
++
++use crate::tables::{col_width_to_px, pt_to_px, px_to_col_width, px_to_pt};
++
++/// Widest column, in characters.
++const MAX_WIDTH: f64 = 255.0;
++/// Highest row, in points.
++const MAX_HEIGHT: f64 = 409.5;
++
++/// A column width from a file; one that can't be is the width it is shown with.
++pub(crate) fn file_width(w: f64) -> f64 {
++    if (0.0..=MAX_WIDTH).contains(&w) { w } else { px_to_col_width(col_width_to_px(w)).min(MAX_WIDTH) }
++}
++
++/// A row height from a file, likewise.
++pub(crate) fn file_height(h: f64) -> f64 {
++    if (0.0..=MAX_HEIGHT).contains(&h) { h } else { px_to_pt(pt_to_px(h)) }
++}
++
++/// The default column width that follows from `baseColWidth`.
++pub(crate) fn base_width_px(base: u32) -> f32 {
++    (((f64::from(base.min(255)) * 7.0 + 5.0) / 8.0).ceil() * 8.0) as f32
++}
++
++pub(crate) fn file_sizes(format: Option<&SheetFormat>) -> FileSizes {
++    format.map_or_else(FileSizes::default, |f| FileSizes {
++        base_col_width: f.base_col_width.map(|b| b.min(255)),
++        default_row_height: f.default_row_height.map(file_height),
++        custom_height: f.custom_height.unwrap_or(false),
++        thick: [f.thick_top, f.thick_bottom].map(|t| t.unwrap_or(false)),
++    })
++}
++
++/// The `<sheetFormatPr>` of a sheet. `None` when the sheet came without one and still has nothing
++/// to say there.
++pub(crate) fn sheet_format(sheet: &Sheet) -> Option<SheetFormat> {
++    let file = sheet.file_sizes.unwrap_or_default();
++    let outline = |lines: &BTreeMap<u32, LineInfo>| lines.values().map(|l| l.outline).max().filter(|l| *l > 0).map(u32::from);
++    // The default width is left out where it follows from the rest.
++    let follows = sheet.default_col_width == file.base_col_width.map_or(gridcraft_model::DEFAULT_COL_WIDTH, base_width_px);
++    let default_col_width = match stated_default_width(sheet) {
++        _ if sheet.cols_hidden_by_default => Some(0.0),
++        None if follows => None,
++        stated => Some(stated.unwrap_or_else(|| px_to_col_width(sheet.default_col_width))),
++    };
++    // A default height that shows as nothing is not used, but still the file's.
++    let height = file.default_row_height.filter(|h| [0.0, sheet.default_row_height].contains(&pt_to_px(*h)));
++    let custom_height = match height {
++        Some(_) => file.custom_height,
++        None => (sheet.default_row_height - gridcraft_model::DEFAULT_ROW_HEIGHT).abs() > 0.01,
++    };
++    let said = SheetFormat {
++        base_col_width: file.base_col_width,
++        default_col_width,
++        custom_height: custom_height.then_some(true),
++        zero_height: sheet.rows_hidden_by_default.then_some(true),
++        thick_top: file.thick[0].then_some(true),
++        thick_bottom: file.thick[1].then_some(true),
++        outline_level_row: outline(&sheet.rows),
++        outline_level_col: outline(&sheet.cols),
++        ..Default::default()
++    };
++    if sheet.file_sizes == Some(FileSizes::default()) && said == SheetFormat::default() {
++        return None;
++    }
++    Some(SheetFormat { default_row_height: Some(height.unwrap_or_else(|| px_to_pt(sheet.default_row_height))), ..said })
++}
++
++/// The default column width in characters where the file or a command states one.
++fn stated_default_width(sheet: &Sheet) -> Option<f64> {
++    sheet.xlsx_default_col_width.filter(|w| col_width_to_px(*w) == sheet.default_col_width)
++}
++
++/// The width in characters of a column that has none of its own.
++fn default_width(sheet: &Sheet) -> f64 {
++    stated_default_width(sheet).unwrap_or_else(|| px_to_col_width(sheet.default_col_width))
++}
++
++/// `width`, `customWidth` and `bestFit` of a column, with `default` as the width of one without.
++fn column_size(info: &LineInfo, default: f64) -> FileSize {
++    // A width GridCraft has for the column, as Excel writes it: one that AutoFit or a number format
++    // sized is bestFit too, so it keeps widening when the file is opened again; one set by hand is
++    // customWidth only.
++    info.file_size.unwrap_or_else(|| {
++        let sized = info.size.is_some();
++        FileSize { size: Some(info.size.map_or(default, px_to_col_width)), custom: sized, best_fit: sized && !info.custom }
++    })
++}
++
++/// `ht` and `customHeight` of a row.
++pub(crate) fn row_size(info: &LineInfo) -> FileSize {
++    info.file_size.unwrap_or_else(|| FileSize { size: info.size.map(px_to_pt), custom: info.size.is_some() && info.custom, best_fit: false })
++}
++
++/// Keeps what the file says of a column where the column itself doesn't already tell it.
++pub(crate) fn keep_column_size(info: &mut LineInfo, file: FileSize, sheet: &Sheet) {
++    if *info == LineInfo::default() || column_size(info, default_width(sheet)) != file {
++        info.file_size = Some(file);
++    }
++}
++
++/// The same of a row.
++pub(crate) fn keep_row_size(info: &mut LineInfo, row: &Row) {
++    let file = FileSize { size: row.height.map(file_height), custom: row.custom_height, best_fit: false };
++    if row_size(info) != file {
++        info.file_size = Some(file);
++    }
++}
++
++/// The `<col>` elements, one for each run of equal columns.
++pub(crate) fn columns(sheet: &Sheet, sid: &dyn Fn(StyleId) -> u32) -> Vec<Column> {
++    let default = default_width(sheet);
++    let mut runs: Vec<(u32, u32, LineInfo)> = Vec::new();
++    for (&c, info) in sheet.cols.range(..gridcraft_core::MAX_COLS) {
++        match runs.last_mut() {
++            Some((_, last, i)) if *last + 1 == c && i == info => *last = c,
++            _ => runs.push((c, c, *info)),
++        }
++    }
++    let column = |(first, last, i): (u32, u32, LineInfo)| {
++        let FileSize { size: width, custom: custom_width, best_fit } = column_size(&i, default);
++        Column {
++            first,
++            last,
++            width,
++            custom_width,
++            best_fit,
++            hidden: i.hidden,
++            outline_level: i.outline.min(7),
++            collapsed: i.collapsed,
++            style: i.style.map(sid),
++        }
++    };
++    runs.into_iter().map(column).collect()
++}
++
++const MARKS: [&str; 2] = ["thickTop", "thickBot"];
++
++/// The marks a row has in a file.
++pub(crate) fn marks_of(row: &Row) -> [bool; 2] {
++    MARKS.map(|mark| row.attrs.iter().any(|(name, value)| name == mark && matches!(value.trim(), "1" | "true" | "on")))
++}
++
++pub(crate) fn mark_attrs(marks: [bool; 2]) -> Vec<(String, String)> {
++    MARKS.iter().zip(marks).filter(|(_, on)| *on).map(|(mark, _)| (mark.to_string(), "1".to_string())).collect()
++}
++
++/// The marks the borders of a sheet ask for, by row. A medium, thick or double line between two
++/// rows, from either of them, marks the bottom of the upper one; a thick or double one also the
++/// top of the lower one. Lines that only a column's format has are not counted.
++pub(crate) fn border_marks(styles: &StyleTable, sheet: &Sheet) -> BTreeMap<u32, [bool; 2]> {
++    let weight = |line: BorderStyle| match line {
++        BorderStyle::Thick | BorderStyle::Double => 2u8,
++        BorderStyle::Medium | BorderStyle::MediumDashed | BorderStyle::MediumDashDot | BorderStyle::MediumDashDotDot | BorderStyle::SlantDashDot => 1,
++        _ => 0,
++    };
++    let lines: std::collections::HashMap<StyleId, [u8; 2]> =
++        styles.iter().map(|(id, s)| (id, [&s.borders.top, &s.borders.bottom].map(|b| weight(b.style)))).filter(|(_, w)| *w != [0, 0]).collect();
++    let mut marks: BTreeMap<u32, [bool; 2]> = BTreeMap::new();
++    if lines.is_empty() {
++        return marks;
++    }
++    let cells = sheet.cells.iter().map(|(c, cell)| (c.row, cell.style));
++    let rows = sheet.rows.iter().filter_map(|(r, info)| Some((*r, info.style?)));
++    for (row, style) in cells.chain(rows) {
++        let Some(&[above, below]) = lines.get(&style) else { continue };
++        for (line, weight) in [(Some(row), above), (row.checked_add(1), below)] {
++            // `line` is the row under the line.
++            let Some(lower) = line.filter(|_| weight > 0) else { continue };
++            if let Some(upper) = lower.checked_sub(1) {
++                marks.entry(upper).or_default()[1] = true;
++            }
++            if weight == 2 && lower < MAX_ROWS {
++                marks.entry(lower).or_default()[0] = true;
++            }
++        }
++    }
++    marks
++}
++
++/// Keeps the marks of the file that are not the ones its borders ask for.
++pub(crate) fn keep_marks(styles: &StyleTable, sheet: &mut Sheet, file: &BTreeMap<u32, [bool; 2]>) {
++    let borders = border_marks(styles, sheet);
++    let of = |marks: &BTreeMap<u32, [bool; 2]>, row: u32| marks.get(&row).copied().unwrap_or_default();
++    for &row in file.keys().chain(borders.keys().filter(|r| !file.contains_key(r))) {
++        let marks = FileMarks { file: of(file, row), borders: of(&borders, row) };
++        if marks.file != marks.borders {
++            sheet.line_entry(true, row).file_marks = Some(marks);
++        }
++    }
++}
++
++/// The marks to write for a row whose borders ask for `borders`.
++pub(crate) fn marks_now(info: &LineInfo, borders: [bool; 2]) -> [bool; 2] {
++    info.file_marks.filter(|m| m.borders == borders).map_or(borders, |m| m.file)
++}
+diff --git a/crates/xlsx/src/tests/fixtures.rs b/crates/xlsx/src/tests/fixtures.rs
+index 8f4dbf92..bad63c5d 100644
+--- a/crates/xlsx/src/tests/fixtures.rs
++++ b/crates/xlsx/src/tests/fixtures.rs
+@@ -402,13 +402,13 @@ fn column_widths_set_by_hand() {
+     let custom: Vec<bool> = (0..5).map(|c| s.cols.get(&c).is_some_and(|i| i.custom)).collect();
+     assert_eq!(custom, [false, true, false, false, true]);
+     assert_eq!(s.col_width(4), s.default_col_width, "E: the default width, but set by hand");
+-    // Written back the way Excel writes them.
++    // Written back as they were: nobody changed them.
+     let bytes = crate::write_xlsx(&wb).unwrap();
+     let mut pkg = crate::package::Package::open(&bytes).unwrap();
+     let sheet = pkg.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
+     let flags: Vec<(bool, bool)> =
+         sheet.child("cols").unwrap().kids("col").map(|c| (c.flag("customWidth", false), c.flag("bestFit", false))).collect();
+-    assert_eq!(flags, [(true, true), (true, false), (true, true), (true, false)], "C and D are one run");
++    assert_eq!(flags, [(false, false), (true, false), (false, true), (true, true), (true, false)]);
+ }
+ 
+ #[test]
+@@ -969,7 +969,7 @@ fn custom_widths_equal_to_the_default_round_trip() {
+     for c in 3..=6 {
+         assert_eq!(s.cols.get(&c).and_then(|i| i.size), Some(64.0), "read col {c}");
+     }
+-    assert_eq!(s.cols.get(&7), None, "a width without customWidth equal to the default stays the default");
++    assert_eq!(s.cols.get(&7).and_then(|i| i.size), None, "a width without customWidth equal to the default stays the default");
+     let bytes = crate::write_xlsx(&wb).unwrap();
+     let mut pkg = crate::package::Package::open(&bytes).unwrap();
+     let sheet = pkg.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
+@@ -984,6 +984,7 @@ fn custom_widths_equal_to_the_default_round_trip() {
+         (Some(4), Some(5), Some("9.08"), true, false),
+         (Some(6), Some(6), Some("9.140625"), true, false),
+         (Some(7), Some(7), Some("9.2"), true, false),
++        (Some(8), Some(8), Some("9.140625"), false, false),
+     ];
+     assert_eq!(cols, expected);
+ }
+diff --git a/crates/xlsx/src/xls.rs b/crates/xlsx/src/xls.rs
+index 0275702b..e73cc045 100644
+--- a/crates/xlsx/src/xls.rs
++++ b/crates/xlsx/src/xls.rs
+@@ -233,7 +233,8 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
+             outline: c.outline,
+             collapsed: c.collapsed,
+             style: c.format.map(|f| style(Some(f))).filter(|&id| id != StyleId::DEFAULT),
+-            xlsx_width: None,
++            file_size: None,
++            file_marks: None,
+         };
+         if info != LineInfo::default() {
+             sheet.cols.insert(u32::from(col), info);
+@@ -248,7 +249,8 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
+             outline: row.outline,
+             collapsed: row.collapsed,
+             style: row.format.map(|f| style(Some(f))).filter(|&id| id != StyleId::DEFAULT),
+-            xlsx_width: None,
++            file_size: None,
++            file_marks: None,
+         };
+         if info != LineInfo::default() {
+             sheet.rows.insert(r, info);
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 2eabcf50..1b48bedb 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -1,6 +1,6 @@
+ # File-format parity
+ 
+-> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
++> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
+ 
+ Every format Excel opens or saves, with GridCraft's read and write support, fidelity and tests.
+ Part of [target-app-parity.md](target-app-parity.md). **File formats: ~50% ready, 80–120 h**
+@@ -160,6 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
++| 2026-12-20 | minor | XLSX: the sizes of rows and columns are written back as the file has them until somebody changes them: `width`, `customWidth` and `bestFit` of each column (entries equal to the default too), `ht` and `customHeight` of each row, and `baseColWidth`, `defaultColWidth`, `defaultRowHeight`, `customHeight`, `thickTop` and `thickBottom` of `sheetFormatPr`. The height GridCraft gives an automatic row on its own screen is not written; an edit that changes it writes GridCraft's. A new standard width moves the columns without `customWidth`. `thickTop` and `thickBot` of rows follow the borders, and stay as they are where a file has others. `x14ac:dyDescent` is never written: Excel trusts automatic heights beside it even when they are out of date, and works them out again without it |
+ | 2026-12-20 | minor | XLSX: shapes, text boxes, connectors and pictures are kept as the file has them (name, flags, form, fill, line, effects, text with all its formats, crop, the pictures that fill them) and a save writes only what was edited into them; a text box that shows a cell keeps its `textlink`, which follows edits like a formula, and the cell's text; the anchor of an object that was not moved or resized is written back exactly, for charts and groups too; the anchors are written in the stacking order of the objects, whatever their kinds (pictures, shapes, charts, slicers, kept groups, and the hidden shapes that stand for form controls and embedded objects), and the frame of a chart or slicer keeps what the file said of it (name, description, title, `hidden`, macro name, locks, extensions such as "decorative", and whether it is printed and locked with the sheet); buttons, sliders and spin buttons are kept as the file has them too, in the VML shape, the properties part, the sheet's entry and the hidden shape of the drawing (format and alignment of a caption, fill, line, 3-D look, spacing), an edit changes only what it is about, a new caption takes the format the old one began with, and what an old file says in VML alone is written in the other places as well; no two VML drawings of a workbook have the same block of shape numbers; hidden charts are not drawn, and no object with `fPrintsWithSheet="0"` is printed; the theme's format scheme is kept. Named on open and on save when they can't be kept: a fill whose picture is missing, a second form of an object for other programs, linked pictures, SmartArt and the pictures that a theme fills objects with. Not drawn: effects, gradients, patterns and picture fills (one colour or none stands for them), custom and bent forms, bullets and formats of single words |
+ | 2026-12-19 | minor | XLSX: the link on a shape, picture, connector or chart (its target and screen tip) is read and written back unchanged, as a link on or in a kept group already was; links on part of an object's text, links for pointing at an object, links that can't be read and links of objects that are skipped are named on open and on save |
+ | 2026-12-19 | minor | XLSX: a PivotTable moves or goes as a whole with edits of rows, columns and cells, and an edit of a part of it is refused; its place in the file always leaves room for its filters |

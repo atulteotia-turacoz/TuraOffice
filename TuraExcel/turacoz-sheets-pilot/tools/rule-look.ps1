@@ -1,0 +1,5 @@
+# How Excel shows cell C of every second row with its rules applied (sides left/right/top/bottom as style:weight:colour, fill, text colour, bold, italic, underline, number). usage: rule-look.ps1 -Files a.xlsx,b.xlsx [-Sheet Rules]
+param([string]$Files,[string]$Sheet='Rules')
+$x=New-Object -ComObject Excel.Application; $x.DisplayAlerts=$false; $x.AutomationSecurity=3
+try{ foreach($f in $Files.Split(',')){ $w=$x.Workbooks.Open((Resolve-Path $f).Path,0,$true); $s=$w.Worksheets.Item($Sheet); "== $f"; foreach($r in 1..22){ $r=2*$r; $n=$s.Range("A$r").Value2; foreach($c in 'C','D'){ if($s.Range("$c$r").Value2 -eq $null){continue}; $d=$s.Range("$c$r").DisplayFormat; $q=foreach($b in 7,10,8,9){ $z=$d.Borders.Item($b); if($z.LineStyle -eq -4142){'-'}else{"$($z.LineStyle):$($z.Weight):$($z.Color)"} }
+  "$c$r $n | $($q -join ' ') | fill $($d.Interior.Pattern):$($d.Interior.Color) | text $($d.Font.Color) b $($d.Font.Bold) i $($d.Font.Italic) u $($d.Font.Underline) | $($d.NumberFormat)" } }; $w.Close($false) } }finally{ $x.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($x) }

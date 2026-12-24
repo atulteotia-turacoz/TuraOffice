@@ -1,0 +1,1224 @@
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 865d678b..02f672fd 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -136,7 +136,7 @@ Ranked; estimates in Opus 5.5 agent-hours. Detail and the full beta-gate list in
+ 
+ | Date | What landed |
+ |---|---|
+-| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were |
++| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were, and so is the theme, with its pictures |
+ | 2026-12-19 | XLSX: links on shapes, text boxes, pictures, connectors, equations, ink and charts stay on their object through open, edits, sheet copies and save, with their target text and screen tip unchanged; links on part of an object's text, links for pointing at an object and links that can't be read are named on open and on save |
+ | 2026-12-18 | What-If data tables are live: `data.dataTable` makes `{=TABLE(…)}` results that recalculate with the workbook, follow inserted and deleted rows and columns, and refuse an edit of part of them; XLSX files keep their data tables. Results that can't be brought up to date are reported in the app, in command `warnings` and on save; `static: true` still writes values |
+ | 2026-12-18 | XLSX charts keep their original chart part through edits: only what changed is written into it, so axis limits, label options, error bars and other settings GridCraft doesn't model survive (#1675, #1676), and stored series values follow their cells (#1677) |
+diff --git a/crates/engine/src/cmd/extra.rs b/crates/engine/src/cmd/extra.rs
+index 3c871e61..4b3a8dc7 100644
+--- a/crates/engine/src/cmd/extra.rs
++++ b/crates/engine/src/cmd/extra.rs
+@@ -21,7 +21,7 @@ mod scripts;
+ mod window;
+ 
+ pub(crate) use cells::is_checkbox_cell;
+-use cells::{background, checkbox, draw_border, new_cell_style, recently_used, theme_colors, theme_fonts, toggle_checkbox, use_in_formula};
++use cells::{background, checkbox, draw_border, new_cell_style, recently_used, theme_fonts, toggle_checkbox, use_in_formula};
+ use chart::{add_element, change_colors, format_series, move_chart, quick_layout, select_data, set_scatter_series_x, set_values_range};
+ use data::{from_csv, from_table_range, queries, table_resize};
+ use objects::{align, arrange, rotate, selection_pane, shape_fill, shape_outline};
+@@ -303,8 +303,16 @@ pub fn specs() -> Vec<CommandSpec> {
+             checkbox
+         ),
+         cmd!("cell.toggleCheckbox", "Toggle Checkbox", [], Some("Space"), "{cell?}", has_doc, toggle_checkbox),
+-        cmd!("pageLayout.themeColors", "Colors", ["Page Layout", "Themes"], None, "{name: theme name | colors: [12 hex]}", has_doc, theme_colors),
+-        cmd!("pageLayout.themeFonts", "Fonts", ["Page Layout", "Themes"], None, "{major, minor}", has_doc, theme_fonts),
++        cmd!(
++            "pageLayout.themeColors",
++            "Colors",
++            ["Page Layout", "Themes"],
++            None,
++            "{name: theme name | colors: [12 hex]}",
++            has_doc,
++            super::view::theme_colors
++        ),
++        cmd!("pageLayout.themeFonts", "Fonts", ["Page Layout", "Themes"], None, "{major?, minor?}", has_doc, theme_fonts),
+         cmd!(
+             "pageLayout.themeEffects",
+             "Effects",
+diff --git a/crates/engine/src/cmd/extra/cells.rs b/crates/engine/src/cmd/extra/cells.rs
+index 838ce834..0ee429d8 100644
+--- a/crates/engine/src/cmd/extra/cells.rs
++++ b/crates/engine/src/cmd/extra/cells.rs
+@@ -67,18 +67,18 @@ pub(super) fn toggle_checkbox(s: &mut Session, p: &Json) -> Result<Json> {
+     })
+ }
+ 
+-pub(super) fn theme_colors(s: &mut Session, p: &Json) -> Result<Json> {
+-    let mut params = object_params(p);
+-    if params.get("name").is_none() {
+-        params["name"] = json!(s.doc()?.wb.theme.name.clone());
+-    }
+-    s.execute("pageLayout.theme", params)
+-}
+-
+ pub(super) fn theme_fonts(s: &mut Session, p: &Json) -> Result<Json> {
+-    let name = s.doc()?.wb.theme.name.clone();
+-    let colors: Vec<String> = s.doc()?.wb.theme.colors.iter().map(|c| format!("#{c:06X}")).collect();
+-    s.execute("pageLayout.theme", json!({"name": name, "colors": colors, "majorFont": p.get("major"), "minorFont": p.get("minor")}))
++    let (major, minor) = (str_param(p, "major"), str_param(p, "minor"));
++    edit(s, |cx| {
++        let theme = &mut cx.wb.theme;
++        if let Some(m) = major {
++            theme.major_font = m.to_string();
++        }
++        if let Some(m) = minor {
++            theme.minor_font = m.to_string();
++        }
++        Ok(Json::Null)
++    })
+ }
+ 
+ pub(super) fn background(s: &mut Session, p: &Json) -> Result<Json> {
+diff --git a/crates/engine/src/cmd/view.rs b/crates/engine/src/cmd/view.rs
+index f59d89c0..50b7efcb 100644
+--- a/crates/engine/src/cmd/view.rs
++++ b/crates/engine/src/cmd/view.rs
+@@ -161,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             "Themes",
+             ["Page Layout", "Themes"],
+             None,
+-            "{name: Craft|Slate|Meadow|Ember|Ocean|Orchid|Graphite, colors?: [12 hex], majorFont?, minorFont?}",
++            "{name?: Craft|Slate|Meadow|Ember|Ocean|Orchid|Graphite, colors?: [12 hex], majorFont?, minorFont?} (without `name`, only the colors and fonts given change)",
+             has_doc,
+             theme
+         ),
+@@ -603,27 +603,60 @@ pub fn themes() -> Vec<(&'static str, [u32; 12])> {
+ }
+ 
+ fn theme(s: &mut Session, p: &Json) -> Result<Json> {
+-    let name = str_param(p, "name").unwrap_or("Craft").to_string();
+-    let colors = p
+-        .get("colors")
+-        .and_then(Json::as_array)
+-        .and_then(|a| {
+-            let v: Vec<u32> = a.iter().filter_map(|c| c.as_str().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok())).collect();
+-            <[u32; 12]>::try_from(v).ok()
+-        })
+-        .or_else(|| themes().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)).map(|(_, c)| c))
+-        .ok_or_else(|| bad("pageLayout.theme", format!("unknown theme `{name}`")))?;
+-    let major = str_param(p, "majorFont").map(str::to_string);
+-    let minor = str_param(p, "minorFont").map(str::to_string);
++    let (major, minor) = (str_param(p, "majorFont"), str_param(p, "minorFont"));
++    let some = p.get("colors").is_some() || major.is_some() || minor.is_some();
++    let name = str_param(p, "name").or((!some).then_some("Craft"));
++    let colors = colors_param("pageLayout.theme", p, name)?;
+     edit(s, |cx| {
+-        cx.wb.theme.name = name.clone();
+-        cx.wb.theme.colors = colors;
+-        if let Some(m) = &major {
+-            cx.wb.theme.major_font = m.clone();
++        let theme = &mut cx.wb.theme;
++        if let Some(name) = name {
++            // GridCraft's themes have no fonts of their own: those stay, under their name.
++            theme.font_scheme = theme.font_scheme_name().to_string();
++            (theme.name, theme.color_scheme) = (name.to_string(), String::new());
++            if theme.font_scheme == theme.name {
++                theme.font_scheme.clear();
++            }
++        }
++        theme.colors = colors.unwrap_or(theme.colors);
++        if let Some(m) = major {
++            theme.major_font = m.to_string();
+         }
+-        if let Some(m) = &minor {
+-            cx.wb.theme.minor_font = m.clone();
++        if let Some(m) = minor {
++            theme.minor_font = m.to_string();
++        }
++        gridcraft_xlsx::refresh_look_colors(&mut cx.wb);
++        Ok(Json::Null)
++    })
++}
++
++/// The `colors` of `p`, or else those of GridCraft's theme `name`; `None` when neither is given.
++fn colors_param(cmd: &str, p: &Json, name: Option<&str>) -> Result<Option<[u32; 12]>> {
++    let given = p.get("colors").and_then(Json::as_array).and_then(|a| {
++        let v: Vec<u32> = a.iter().filter_map(|c| c.as_str().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok())).collect();
++        <[u32; 12]>::try_from(v).ok()
++    });
++    match (given, name) {
++        (Some(colors), _) => Ok(Some(colors)),
++        (None, Some(name)) => {
++            let known = themes().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, c)| c);
++            known.map(Some).ok_or_else(|| bad(cmd, format!("unknown theme `{name}`")))
++        }
++        (None, None) if p.get("colors").is_some() => Err(bad(cmd, "`colors` must be 12 colors like #1F78B4")),
++        (None, None) => Ok(None),
++    }
++}
++
++/// Changes the colours of the theme: to `colors`, or to the set of GridCraft's theme `name`.
++pub(super) fn theme_colors(s: &mut Session, p: &Json) -> Result<Json> {
++    let again = s.doc()?.wb.theme.color_scheme_name().to_string();
++    let name = str_param(p, "name").or(p.get("colors").is_none().then_some(again.as_str()));
++    let colors = colors_param("pageLayout.themeColors", p, name)?;
++    edit(s, |cx| {
++        let theme = &mut cx.wb.theme;
++        if let Some(name) = name {
++            theme.color_scheme = if name == theme.name { String::new() } else { name.to_string() };
+         }
++        theme.colors = colors.unwrap_or(theme.colors);
+         gridcraft_xlsx::refresh_look_colors(&mut cx.wb);
+         Ok(Json::Null)
+     })
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 8443ee95..b64b41dc 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -69,6 +69,7 @@ mod table_resize_overlap;
+ mod table_style_looks;
+ mod table_total_row_last_row;
+ mod text_order;
++mod theme_kept;
+ mod trace_error;
+ mod trace_error_order;
+ mod workbook_author;
+diff --git a/crates/engine/tests/it/theme_kept.rs b/crates/engine/tests/it/theme_kept.rs
+new file mode 100644
+index 00000000..a3329b9b
+--- /dev/null
++++ b/crates/engine/tests/it/theme_kept.rs
+@@ -0,0 +1,316 @@
++//! The theme of a workbook from another program: a save stores it as it was, and the theme commands
++//! change in it only what they are about.
++
++use gridcraft_engine::Session;
++use gridcraft_engine::io::{base64_decode, base64_encode};
++use serde_json::{Value as Json, json};
++
++use crate::drawn_objects::{FILLING, PICTURE, open, part, saved};
++use crate::saved_objects::{consistent, parts, run, zipped};
++
++const THEME: &str = "xl/theme/theme1.xml";
++const RELS: &str = "xl/theme/_rels/theme1.xml.rels";
++
++const FILLS: &str = r#"<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:blipFill rotWithShape="1"><a:blip r:embed="rId1"><a:duotone><a:schemeClr val="phClr"><a:shade val="48000"/></a:schemeClr><a:schemeClr val="phClr"><a:tint val="96000"/></a:schemeClr></a:duotone></a:blip><a:stretch/></a:blipFill><a:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId7"/><a:tile tx="0" ty="0" sx="50000" sy="50000" flip="none" algn="tl"/></a:blipFill></a:bgFillStyleLst>"#;
++
++/// A theme with everything GridCraft has no use for: names of its own for the schemes, colours of
++/// the system, panose, fonts per script, pictures, the look of new objects, more colours,
++/// extensions, a comment and the line breaks of another program.
++fn theme() -> String {
++    let fonts = |latin: &str, panose: &str, jpan: &str| {
++        format!(
++            r#"<a:latin typeface="{latin}" panose="{panose}"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Jpan" typeface="{jpan}"/><a:font script="Arab" typeface="Arial"/>"#
++        )
++    };
++    let colors: String = [
++        ("dk1", r#"<a:sysClr val="windowText" lastClr="000000"/>"#),
++        ("lt1", r#"<a:sysClr val="window" lastClr="FFFFFF"/>"#),
++        ("dk2", r#"<a:srgbClr val="203040"/>"#),
++        ("lt2", r#"<a:srgbClr val="e0e1e2"/>"#),
++        ("accent1", r#"<a:srgbClr val="AA1100"/>"#),
++        ("accent2", r#"<a:srgbClr val="AA2200"/>"#),
++        ("accent3", r#"<a:srgbClr val="AA3300"/>"#),
++        ("accent4", r#"<a:srgbClr val="AA4400"/>"#),
++        ("accent5", r#"<a:srgbClr val="AA5500"/>"#),
++        ("accent6", r#"<a:srgbClr val="AA6600"/>"#),
++        ("hlink", r#"<a:srgbClr val="0000EE"/>"#),
++        ("folHlink", r#"<a:srgbClr val="551A8B"/>"#),
++    ]
++    .iter()
++    .map(|(slot, color)| format!("<a:{slot}>{color}</a:{slot}>"))
++    .collect();
++    let fill = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#.repeat(3);
++    let lines = r#"<a:ln w="12700" cap="flat"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>"#.repeat(3);
++    let effects = r#"<a:effectStyle><a:effectLst/></a:effectStyle>"#.repeat(3);
++    format!(
++        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" name=\"Clinic &amp; Theme\"><!-- by hand --><a:themeElements><a:clrScheme name=\"Clinic\">{colors}</a:clrScheme><a:fontScheme name=\"Clinic fonts\"><a:majorFont>{}</a:majorFont><a:minorFont>{}</a:minorFont></a:fontScheme><a:fmtScheme name=\"Clinic effects\"><a:fillStyleLst>{fill}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst><a:effectStyleLst>{effects}</a:effectStyleLst>{FILLS}</a:fmtScheme></a:themeElements><a:objectDefaults><a:spDef><a:spPr/><a:bodyPr wrap=\"none\"/><a:lstStyle/></a:spDef></a:objectDefaults><a:extraClrSchemeLst/><a:custClrLst><a:custClr name=\"Teal\"><a:srgbClr val=\"008080\"/></a:custClr></a:custClrLst><a:extLst><a:ext uri=\"{{05A4C25C-085E-4340-85A3-A5531E510DB2}}\"><thm15:themeFamily xmlns:thm15=\"http://schemas.microsoft.com/office/thememl/2012/main\" name=\"Clinic\" id=\"{{1}}\"/></a:ext></a:extLst></a:theme>",
++        fonts("Aptos Display", "02110004020202020204", "游ゴシック Light"),
++        fonts("Aptos Narrow", "02110004020202020205", "游ゴシック"),
++    )
++}
++
++/// What is replaced in a theme, and by what.
++type Changes<'a> = Vec<(&'a str, &'a str)>;
++
++/// A workbook with `theme` and its two pictures, the first without data when `missing`.
++fn package(theme: &str, missing: bool) -> Vec<u8> {
++    let mut s = Session::new();
++    s.new_workbook();
++    run(&mut s, "cell.set", json!({"cell": "A1", "input": "1"}));
++    let mut parts = parts(&saved(&mut s).package);
++    parts.insert(THEME.into(), theme.into());
++    let rel = |id: &str, n: u8| {
++        format!(
++            r#"<Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{n}.png"/>"#
++        )
++    };
++    let rels = format!(
++        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{}{}</Relationships>"#,
++        rel("rId1", 1),
++        rel("rId7", 2)
++    );
++    parts.insert(RELS.into(), rels.into());
++    if !missing {
++        parts.insert("xl/media/image1.png".into(), PICTURE.into());
++    }
++    parts.insert("xl/media/image2.png".into(), FILLING.into());
++    let types = String::from_utf8(parts.remove("[Content_Types].xml").unwrap()).unwrap();
++    let types = types.replace("</Types>", r#"<Default Extension="png" ContentType="image/png"/></Types>"#);
++    parts.insert("[Content_Types].xml".into(), types.into());
++    zipped(parts)
++}
++
++/// The theme a save stores, after checking that its pictures are there.
++fn kept(s: &mut Session) -> String {
++    let file = saved(s);
++    assert_eq!(file.told, Vec::<String>::new());
++    consistent(&file.package);
++    let parts = parts(&file.package);
++    let rels = part(&file.package, RELS);
++    for (id, data) in [("rId1", PICTURE), ("rId7", FILLING)] {
++        let rel = rels.split("<Relationship ").find(|r| r.contains(&format!("Id=\"{id}\""))).unwrap_or_else(|| panic!("{id}: {rels}"));
++        let target = rel.split("Target=\"").nth(1).unwrap().split('"').next().unwrap();
++        let name = target.trim_start_matches('/').replace("../", "xl/");
++        assert_eq!(parts[&name], data, "{id}");
++    }
++    part(&file.package, THEME)
++}
++
++/// `theme` with each of `changes` made once.
++fn with(theme: &str, changes: &[(&str, &str)]) -> String {
++    changes.iter().fold(theme.to_string(), |t, (from, to)| {
++        assert_eq!(t.matches(from).count(), 1, "{from}");
++        t.replace(from, to)
++    })
++}
++
++fn colors(s: &Session) -> Vec<String> {
++    s.doc().unwrap().wb.theme.colors.iter().map(|c| format!("#{c:06X}")).collect()
++}
++
++#[test]
++fn a_theme_nobody_changed_is_stored_as_it_was() {
++    let (mut s, told) = open(&package(&theme(), false));
++    assert_eq!(told, Vec::<String>::new());
++    assert_eq!(kept(&mut s), theme());
++    let again = saved(&mut s).package;
++    assert_eq!(kept(&mut open(&again).0), theme(), "saved twice");
++    // Other edits, also with a picture of the theme drawn on a sheet, are no change to it.
++    run(&mut s, "cell.set", json!({"cell": "B2", "input": "7"}));
++    run(&mut s, "insert.shape", json!({"kind": "ellipse", "at": "D4"}));
++    run(&mut s, "insert.chart", json!({"range": "A1:B2", "type": "column"}));
++    run(&mut s, "home.fillColor", json!({"range": "A1", "color": "#123456"}));
++    assert_eq!(kept(&mut s), theme());
++    // By way of GridCraft's own format, which recovery uses.
++    let json = run(&mut s, "file.saveBytes", json!({"format": "json"}));
++    let mut back = Session::new();
++    run(&mut back, "file.open", json!({"name": "back.json", "base64": json["base64"]}));
++    assert_eq!(kept(&mut back), theme());
++}
++
++#[test]
++fn a_theme_command_changes_what_it_is_about() {
++    let slate = gridcraft_engine::cmd::view::themes().into_iter().find(|(name, _)| *name == "Slate").unwrap().1.map(|c| format!("{c:06X}"));
++    // The colours of a theme in the order of the file, and the changes to them.
++    let order = [1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11];
++    let original = theme();
++    let scheme = |t: &str| t.split_once("<a:clrScheme").unwrap().1.split_once("</a:clrScheme>").unwrap().0.to_string();
++    let slots = |values: [String; 12]| -> String {
++        let names = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
++        names.iter().zip(order).map(|(slot, i)| format!(r#"<a:{slot}><a:srgbClr val="{}"/></a:{slot}>"#, values[i])).collect()
++    };
++    let all_slate = format!(r#" name="Slate">{}"#, slots(slate));
++    // A colour that stays the same is not touched, so a white background still is the system's.
++    let white = r#"<a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>"#;
++    let all_slate = with(&all_slate, &[(white, r#"<a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>"#)]);
++
++    let clinic = scheme(&original);
++    let mut one = colors(&open(&package(&original, false)).0);
++    one[5] = "#123ABC".into();
++    let mut text = one.clone();
++    text[1] = "#111111".into();
++    let cases: [(&str, Json, Changes<'_>); 8] = [
++        ("pageLayout.themeColors", json!({"colors": one}), vec![(r#"<a:srgbClr val="AA2200"/>"#, r#"<a:srgbClr val="123ABC"/>"#)]),
++        (
++            "pageLayout.themeColors",
++            json!({"colors": text}),
++            vec![
++                (r#"<a:srgbClr val="AA2200"/>"#, r#"<a:srgbClr val="123ABC"/>"#),
++                (r#"<a:sysClr val="windowText" lastClr="000000"/>"#, r#"<a:srgbClr val="111111"/>"#),
++            ],
++        ),
++        ("pageLayout.themeColors", json!({"name": "Slate"}), vec![(&clinic, &all_slate)]),
++        ("pageLayout.themeFonts", json!({"major": "Georgia"}), vec![(r#""Aptos Display""#, r#""Georgia""#)]),
++        (
++            "pageLayout.themeFonts",
++            json!({"major": "Georgia", "minor": "A & B"}),
++            vec![(r#""Aptos Display""#, r#""Georgia""#), (r#""Aptos Narrow""#, r#""A &amp; B""#)],
++        ),
++        ("pageLayout.theme", json!({"minorFont": "Verdana"}), vec![(r#""Aptos Narrow""#, r#""Verdana""#)]),
++        ("pageLayout.theme", json!({"name": "Slate"}), vec![(r#""Clinic &amp; Theme""#, r#""Slate""#), (&clinic, &all_slate)]),
++        ("pageLayout.themeColors", json!({"colors": colors(&open(&package(&original, false)).0)}), vec![]),
++    ];
++    for (id, params, changes) in cases {
++        let mut s = open(&package(&original, false)).0;
++        run(&mut s, id, params.clone());
++        assert_eq!(kept(&mut s), with(&original, &changes), "{id} {params}");
++        let again = saved(&mut s).package;
++        assert_eq!(kept(&mut open(&again).0), with(&original, &changes), "{id} {params}, opened again");
++        run(&mut s, "edit.undo", json!({}));
++        assert_eq!(kept(&mut s), original, "{id} {params} undone");
++    }
++}
++
++#[test]
++fn a_theme_written_another_way_is_changed_in_place() {
++    // Other prefixes, quotes and spaces, and an effect that has a theme's words in it.
++    let office = theme();
++    let (head, body) = office.split_once("<a:themeElements>").unwrap();
++    let rest = format!("<a:themeElements>{body}").replace("<a:", "<").replace("</a:", "</");
++    let head = head
++        .replace("<a:theme ", "<theme ")
++        .replace("xmlns:a=", "xmlns=")
++        .replace("name=\"Clinic &amp; Theme\"", "name = 'Clinic &amp; \"Theme\"'  ");
++    let other = with(
++        &format!("{head}{rest}"),
++        &[(
++            r#"<latin typeface="Aptos Display" panose="02110004020202020204"/>"#,
++            "<latin panose='typeface=\"x\"'\n typeface='Aptos Display' ></latin>",
++        )],
++    );
++    let mut s = open(&package(&other, false)).0;
++    assert_eq!(kept(&mut s), other);
++    run(&mut s, "pageLayout.themeFonts", json!({"major": "Georgia"}));
++    let mut colors = colors(&s);
++    colors[11] = "#0A0B0C".into();
++    run(&mut s, "pageLayout.themeColors", json!({"colors": colors}));
++    let want = with(&other, &[("typeface='Aptos Display'", r#"typeface="Georgia""#), (r#"<srgbClr val="551A8B"/>"#, r#"<srgbClr val="0A0B0C"/>"#)]);
++    assert_eq!(kept(&mut s), want);
++}
++
++#[test]
++fn odd_values_do_not_cost_the_rest_of_the_theme() {
++    for (id, params, gone, now) in [
++        ("pageLayout.themeFonts", json!({"major": "Geo\u{1}rgia"}), r#""Aptos Display""#, "Georgia"),
++        ("pageLayout.themeFonts", json!({"major": " \t<b> \"x\""}), r#""Aptos Display""#, "&lt;b&gt;"),
++    ] {
++        let mut s = open(&package(&theme(), false)).0;
++        run(&mut s, id, params.clone());
++        let xml = kept(&mut s);
++        assert!(!xml.contains(gone) && xml.contains(now) && xml.contains("thm15:themeFamily"), "{params} {xml}");
++    }
++    // Colors with an opacity before them.
++    let mut s = open(&package(&theme(), false)).0;
++    let opaque: Vec<String> = colors(&s).iter().map(|c| c.replace('#', "#FF")).collect();
++    run(&mut s, "pageLayout.themeColors", json!({"colors": opaque}));
++    assert_eq!(kept(&mut s), theme());
++    // A byte order mark.
++    let marked = format!("\u{feff}{}", theme());
++    let mut s = open(&package(&marked, false)).0;
++    assert_eq!(kept(&mut s), marked);
++    run(&mut s, "pageLayout.theme", json!({"minorFont": "Verdana"}));
++    assert_eq!(kept(&mut s), with(&marked, &[(r#""Aptos Narrow""#, r#""Verdana""#)]));
++}
++
++#[test]
++fn a_new_workbook_has_the_names_of_what_was_chosen() {
++    let names = |s: &mut Session| {
++        let xml = part(&saved(s).package, THEME);
++        ["<a:theme ", "<a:clrScheme ", "<a:fontScheme "].map(|tag| {
++            let tag = xml.split_once(tag).unwrap().1.split('>').next().unwrap();
++            tag.split("name=\"").nth(1).unwrap().split('"').next().unwrap().to_string()
++        })
++    };
++    let mut s = Session::new();
++    s.new_workbook();
++    let [theme, _, fonts] = names(&mut s);
++    run(&mut s, "pageLayout.themeColors", json!({"name": "Ocean"}));
++    assert_eq!(names(&mut s), [theme.as_str(), "Ocean", &fonts]);
++    run(&mut s, "pageLayout.theme", json!({"name": "Ember"}));
++    assert_eq!(names(&mut s), ["Ember", "Ember", &fonts]);
++    // The same theme again takes its own colours back.
++    run(&mut s, "pageLayout.themeColors", json!({"name": "Ocean"}));
++    let ocean = colors(&s);
++    run(&mut s, "pageLayout.theme", json!({"name": "Ember"}));
++    assert_eq!(names(&mut s), ["Ember", "Ember", &fonts]);
++    assert_ne!(colors(&s), ocean);
++}
++
++#[test]
++fn a_theme_whose_picture_is_missing_keeps_the_rest() {
++    let (mut s, told) = open(&package(&theme(), true));
++    assert!(told.iter().any(|t| t.contains("theme") && t.contains("picture")), "{told:?}");
++    let file = saved(&mut s);
++    assert!(file.told.iter().any(|t| t.contains("theme") && t.contains("picture")), "{:?}", file.told);
++    consistent(&file.package);
++    let plain = r#"<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>"#;
++    let (from, to) = (FILLS.find("<a:blipFill rot").unwrap(), FILLS.find("<a:blipFill><").unwrap());
++    let want = with(&theme(), &[(&FILLS[from..to], plain)]);
++    assert_eq!(part(&file.package, THEME), want);
++    run(&mut s, "pageLayout.themeFonts", json!({"minor": "Verdana"}));
++    assert_eq!(part(&saved(&mut s).package, THEME), with(&want, &[(r#""Aptos Narrow""#, r#""Verdana""#)]));
++    // The other picture is still there.
++    let rels = part(&file.package, RELS);
++    assert!(rels.contains("rId7") && !rels.contains("rId1"), "{rels}");
++    assert!(parts(&file.package).values().any(|data| data == FILLING));
++}
++
++#[test]
++fn a_damaged_theme_is_not_stored_again() {
++    let good = theme();
++    let cases = [
++        ("a tag closed by another", with(&good, &[("<a:lstStyle/></a:spDef>", "<a:lstStyle></a:spDef></a:lstStyle>")])),
++        ("cut off", good[..good.len() - 40].to_string()),
++        ("a document type", with(&good, &[("<a:theme ", "<!DOCTYPE a:theme [<!ENTITY x \"y\">]><a:theme ")])),
++        ("a prefix nobody declares", with(&good, &[("<a:lstStyle/>", "<b:lstStyle/>")])),
++        ("a picture no relation leads to", with(&good, &[(r#"r:embed="rId7""#, r#"r:embed="rId8""#)])),
++        ("no such colour", with(&good, &[(r#"<a:hlink><a:srgbClr val="0000EE"/></a:hlink>"#, "")])),
++        ("no effects", format!("{}{}", good.split_once("<a:fmtScheme").unwrap().0, good.split_once("</a:fmtScheme>").unwrap().1)),
++        ("something else", "<a:theme xmlns:a=\"urn:x\"/>".to_string()),
++        ("no XML", "\u{0}\u{1}".to_string()),
++    ];
++    for (what, xml) in cases {
++        let (mut s, told) = open(&package(&xml, false));
++        let file = saved(&mut s);
++        consistent(&file.package);
++        if what != "something else" {
++            assert!(told.iter().any(|t| t.contains("theme")), "{what}: {told:?}");
++        }
++        let now = part(&file.package, THEME);
++        assert!(!now.contains("DOCTYPE") && !now.contains("<b:") && !now.contains("rId8"), "{what}: {now}");
++        for needed in ["<a:hlink>", "<a:fmtScheme ", "<a:bgFillStyleLst>", "</a:theme>"] {
++            assert_eq!(now.matches(needed).count(), 1, "{what}: {needed} {now}");
++        }
++        run(&mut s, "pageLayout.theme", json!({"name": "Slate"}));
++        consistent(&saved(&mut s).package);
++    }
++    // GridCraft's own format can say anything too.
++    let mut s = open(&package(&good, false)).0;
++    let json = run(&mut s, "file.saveBytes", json!({"format": "json"}));
++    let text = String::from_utf8(base64_decode(json["base64"].as_str().unwrap()).unwrap()).unwrap();
++    let changed = text.replace("<a:lstStyle/>", "<a:lstStyle>");
++    assert_ne!(changed, text, "the theme is in it");
++    let mut back = Session::new();
++    run(&mut back, "file.open", json!({"name": "back.json", "base64": base64_encode(changed.as_bytes())}));
++    consistent(&saved(&mut back).package);
++}
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 9065da52..342bbe7f 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -43,8 +43,8 @@ pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUi
+ pub use stacking::ObjAt;
+ pub use store::CellStore;
+ pub use style::{
+-    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId, StyleTable, Theme,
+-    Underline, VAlign, VertAlign,
++    Alignment, BorderLine, BorderStyle, Borders, Color, FileTheme, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId, StyleTable,
++    Theme, ThemeSource, Underline, VAlign, VertAlign,
+ };
+ pub use workbook::{
+     CalcMode, CalcSettings, DefinedName, DefinedNames, DocProps, EQUATION_BUDGET_MESSAGE, IndirectReferenceSyntax, MAX_EQUATION_LAYOUT_BYTES,
+diff --git a/crates/model/src/style.rs b/crates/model/src/style.rs
+index c690085a..9bc7b431 100644
+--- a/crates/model/src/style.rs
++++ b/crates/model/src/style.rs
+@@ -142,6 +142,63 @@ pub struct Theme {
+     /// fills, lines and effects that the styles of drawn objects refer to by number.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub formats: Option<std::sync::Arc<str>>,
++    /// The name of the set of colours; empty when it is the theme's.
++    #[serde(default, skip_serializing_if = "String::is_empty")]
++    pub color_scheme: String,
++    /// The name of the set of fonts; empty when it is the theme's.
++    #[serde(default, skip_serializing_if = "String::is_empty")]
++    pub font_scheme: String,
++    /// The theme as the file it was read from has it.
++    #[serde(default, skip_serializing_if = "FileTheme::is_none")]
++    pub file: FileTheme,
++}
++
++impl Theme {
++    pub fn color_scheme_name(&self) -> &str {
++        if self.color_scheme.is_empty() { &self.name } else { &self.color_scheme }
++    }
++
++    pub fn font_scheme_name(&self) -> &str {
++        if self.font_scheme.is_empty() { &self.name } else { &self.font_scheme }
++    }
++}
++
++/// The original theme part, if the theme was read from one. Themes are equal whatever this says,
++/// like drawn objects are ([`crate::FileLook`]).
++#[derive(Clone, Debug, Default, Serialize, Deserialize)]
++#[serde(transparent)]
++pub struct FileTheme(Option<std::sync::Arc<ThemeSource>>);
++
++/// A theme part with what it refers to. A save writes into it what differs from it.
++#[derive(Clone, Debug, Default, Serialize, Deserialize)]
++pub struct ThemeSource {
++    pub xml: String,
++    /// The relationships the XML refers to, ids unchanged.
++    pub rels: Vec<crate::PreservedRel>,
++    /// The pictures they lead to.
++    pub parts: Vec<crate::LookPart>,
++}
++
++impl PartialEq for FileTheme {
++    fn eq(&self, _: &Self) -> bool {
++        true
++    }
++}
++
++impl From<ThemeSource> for FileTheme {
++    fn from(source: ThemeSource) -> FileTheme {
++        FileTheme(Some(std::sync::Arc::new(source)))
++    }
++}
++
++impl FileTheme {
++    pub fn is_none(&self) -> bool {
++        self.0.is_none()
++    }
++
++    pub fn get(&self) -> Option<&ThemeSource> {
++        self.0.as_deref()
++    }
+ }
+ 
+ impl Default for Theme {
+@@ -160,6 +217,9 @@ impl Default for Theme {
+             major_font_scripts: Vec::new(),
+             minor_font_scripts: Vec::new(),
+             formats: None,
++            color_scheme: String::new(),
++            font_scheme: String::new(),
++            file: FileTheme::default(),
+         }
+     }
+ }
+diff --git a/crates/xlsx/src/passthrough.rs b/crates/xlsx/src/passthrough.rs
+index 03a3d495..61545383 100644
+--- a/crates/xlsx/src/passthrough.rs
++++ b/crates/xlsx/src/passthrough.rs
+@@ -72,6 +72,7 @@ mod groups;
+ mod looks;
+ mod read;
+ mod rebase;
++mod theme;
+ mod write;
+ 
+ pub(crate) use follow::has_other_controls;
+@@ -81,6 +82,8 @@ pub(crate) use groups::{mark, place_kept, undeclared};
+ pub use read::KeptReader;
+ pub(crate) use read::raw_rels;
+ pub use rebase::{SheetKept, rebase_links};
++pub use theme::{ThemeIn, write_theme_part};
++pub(crate) use theme::{leads_outside, part_key};
+ pub use write::{
+     KeptOut, SheetIds, WorkbookKept, chart_sheets_lost, finish_style_ids, kept_chart, workbook_elements, write_kept_chart, write_package_rels,
+     write_workbook,
+diff --git a/crates/xlsx/src/passthrough/looks.rs b/crates/xlsx/src/passthrough/looks.rs
+index d528ae07..fc3e95bf 100644
+--- a/crates/xlsx/src/passthrough/looks.rs
++++ b/crates/xlsx/src/passthrough/looks.rs
+@@ -125,7 +125,7 @@ impl KeptReader {
+     }
+ 
+     /// The part `rel` leads to, if it needs no others.
+-    fn leaf(&mut self, cx: &mut Ctx<'_>, rel: &PreservedRel) -> Option<LookPart> {
++    pub(super) fn leaf(&mut self, cx: &mut Ctx<'_>, rel: &PreservedRel) -> Option<LookPart> {
+         let key = normalize(&rel.target);
+         if let Some(part) = self.leaves.get(&key) {
+             return part.clone();
+diff --git a/crates/xlsx/src/passthrough/theme.rs b/crates/xlsx/src/passthrough/theme.rs
+new file mode 100644
+index 00000000..30d171a4
+--- /dev/null
++++ b/crates/xlsx/src/passthrough/theme.rs
+@@ -0,0 +1,119 @@
++//! The theme part, kept as its file has it together with its pictures.
++
++use std::collections::{BTreeSet, HashMap};
++use std::sync::Arc;
++
++use gridcraft_model::{PreservedRel, Theme, ThemeSource, Workbook};
++
++use super::read::{KeptReader, raw_rels};
++use super::write::{NameMap, part_rels_xml};
++use super::{Ctx, in_place, normalize, rels_part_name};
++use crate::theme::kept;
++use crate::write::Out;
++
++const PART: &str = "xl/theme/theme1.xml";
++const CONTENT_TYPE: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
++
++/// Most relationships a theme can have.
++const MAX_RELATIONS: usize = 256;
++
++/// The theme part of the workbook being read.
++pub struct ThemeIn {
++    pub part: String,
++    pub bytes: Vec<u8>,
++    /// It fills objects with pictures.
++    pub pictures: bool,
++    /// It has something that GridCraft doesn't write itself.
++    pub more: bool,
++}
++
++/// Whether `r` leads to no part of the file.
++pub(crate) fn leads_outside(r: &PreservedRel) -> bool {
++    r.external || in_place(r)
++}
++
++/// What a part's name is compared by.
++pub(crate) fn part_key(name: &str) -> String {
++    normalize(name)
++}
++
++impl KeptReader {
++    /// Keeps the theme part of `wb`. Tells about, and notes, what can't be kept of it.
++    pub fn theme(&mut self, cx: &mut Ctx<'_>, wb: &mut Workbook) {
++        let Some(read) = cx.theme.take() else { return };
++        let kept = self.theme_source(cx, &read);
++        let lost = match &kept {
++            Some((_, whole)) => (!whole).then_some("the pictures that the theme fills objects with"),
++            None if read.more => Some("parts of the theme"),
++            None => read.pictures.then_some("the pictures that the theme fills objects with"),
++        };
++        if let Some((source, _)) = kept {
++            // A plain fill can stand for a picture now.
++            wb.theme.formats = kept::used(&source.xml).and_then(|t| t.formats);
++            wb.theme.file = source.into();
++        }
++        if let Some(what) = lost {
++            cx.warn(format!("{what} can't be kept on save"));
++            let mut p = wb.preserved.as_deref().cloned().unwrap_or_default();
++            p.lost.push(what.to_string());
++            wb.preserved = Some(Arc::new(p));
++        }
++    }
++
++    /// The theme part with what it refers to, and whether that is all of it: a picture that can't
++    /// be kept gives way to a plain fill.
++    fn theme_source(&mut self, cx: &mut Ctx<'_>, read: &ThemeIn) -> Option<(ThemeSource, bool)> {
++        if !self.keeps() {
++            return None;
++        }
++        let xml = kept::sound(&read.bytes)?;
++        let ids = kept::relations(xml);
++        if ids.len() > MAX_RELATIONS {
++            return None;
++        }
++        self.budget = self.budget.checked_sub(xml.len())?;
++        let mut all: HashMap<String, PreservedRel> = HashMap::new();
++        if !ids.is_empty() {
++            for r in raw_rels(cx, &read.part).unwrap_or_default() {
++                all.entry(r.id.clone()).or_insert(r);
++            }
++        }
++        let (mut rels, mut parts, mut gone) = (vec![], vec![], BTreeSet::new());
++        for id in ids {
++            let part = match all.remove(&id) {
++                Some(r) if leads_outside(&r) => Some((r, None)),
++                Some(r) => self.leaf(cx, &r).map(|p| (r, Some(p))),
++                None => None,
++            };
++            match part {
++                Some((rel, part)) => {
++                    rels.push(rel);
++                    parts.extend(part);
++                }
++                None => {
++                    gone.insert(id);
++                }
++            }
++        }
++        if gone.is_empty() {
++            return Some((ThemeSource { xml: xml.to_string(), rels, parts }, true));
++        }
++        let xml = kept::without_pictures(xml, &gone)?;
++        let needed = kept::relations(&xml);
++        if !needed.is_disjoint(&gone) {
++            return None;
++        }
++        rels.retain(|r| needed.contains(&r.id));
++        parts.retain(|p| rels.iter().any(|r| normalize(&r.target) == normalize(&p.name)));
++        Some((ThemeSource { xml, rels, parts }, false))
++    }
++}
++
++/// Writes the theme part with its pictures.
++pub fn write_theme_part(out: &mut Out, theme: &Theme) {
++    let (xml, source) = crate::theme::stored(theme);
++    out.part(PART, Some(CONTENT_TYPE), xml.into_bytes());
++    let Some(source) = source.filter(|s| !s.rels.is_empty()) else { return };
++    let names: NameMap = source.parts.iter().map(|p| (normalize(&p.name), out.leaf_part(p))).collect();
++    out.part(&rels_part_name(PART), None, part_rels_xml(&source.rels, &names).into_bytes());
++}
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 0514fd9c..0bc13977 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -36,8 +36,8 @@ pub struct Ctx<'a> {
+     pub palette: Vec<u32>,
+     /// The theme, for the colours of drawn objects.
+     pub(crate) drawing_theme: Option<crate::drawing::OutlineTheme>,
+-    /// The theme fills objects with pictures, which aren't kept.
+-    pub(crate) theme_pictures: bool,
++    /// The theme part, until it is kept.
++    pub(crate) theme: Option<crate::passthrough::ThemeIn>,
+     pub date_system: DateSystem,
+     pub styles: StyleTable,
+     /// Threaded-comment person id → display name.
+@@ -348,13 +348,16 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
+ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<(), IoError> {
+     // Theme, then styles: a font's link to the theme's body font is read against it.
+     if let Some(r) = find_rel(wb_rels, "theme").cloned()
+-        && let Some(x) = cx.optional_xml(&r.target)?
++        && let part = cx.pkg.read_xml_with_source(&r.target)
++        && let Some((x, bytes)) = cx.optional_part(&r.target, part)?
+     {
+         wb.theme = crate::theme::read_theme(&x);
+-        if let Some((formats, pictures)) = cx.pkg.read(&r.target)?.and_then(|bytes| crate::drawing::format_scheme(&bytes)) {
+-            wb.theme.formats = Some(formats.into());
+-            cx.theme_pictures = pictures;
+-        }
++        let formats = crate::drawing::format_scheme(&bytes);
++        let pictures = formats.as_ref().is_some_and(|(_, pictures)| *pictures);
++        wb.theme.formats = formats.map(|(formats, _)| formats.into());
++        let others = ["objectDefaults", "extraClrSchemeLst", "custClrLst", "extLst"];
++        let more = others.iter().any(|name| x.child(name).is_some_and(|e| !e.children.is_empty()));
++        cx.theme = Some(crate::passthrough::ThemeIn { part: r.target, bytes, pictures, more });
+     }
+     cx.drawing_theme = Some(crate::drawing::OutlineTheme::new(&wb.theme));
+     // Cell checkboxes live in the feature property bags, which styles refer to.
+@@ -478,18 +481,6 @@ fn written_anew(name: &str, scope: Option<usize>, text: &str, slicer_caches: &st
+     name == "_xlnm._filterdatabase" || (scope.is_none() && text.eq_ignore_ascii_case("#N/A") && slicer_caches.contains(name))
+ }
+ 
+-/// Tells about, and notes, the pictures the theme fills objects with.
+-fn note_theme_pictures(cx: &mut Ctx<'_>, wb: &mut Workbook) {
+-    if !cx.theme_pictures {
+-        return;
+-    }
+-    let what = "the pictures that the theme fills objects with";
+-    cx.warn(format!("{what} can't be kept on save"));
+-    let mut p = wb.preserved.as_deref().cloned().unwrap_or_default();
+-    p.lost.push(what.to_string());
+-    wb.preserved = Some(Arc::new(p));
+-}
+-
+ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(Workbook, ReadReport), IoError> {
+     let functions = opts.functions;
+     let known_function = opts.known_function;
+@@ -506,7 +497,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         dxfs: vec![],
+         palette: crate::tables::INDEXED.to_vec(),
+         drawing_theme: None,
+-        theme_pictures: false,
++        theme: None,
+         date_system: DateSystem::D1900,
+         styles: StyleTable::default(),
+         persons: Default::default(),
+@@ -769,7 +760,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+     let (preserved, custom_properties) =
+         kept.workbook(&mut cx, &wb_part, data_model.as_deref(), &wb_xml, &file_to_model, libreoffice_ref_syntax.is_some());
+     wb.preserved = preserved;
+-    note_theme_pictures(&mut cx, &mut wb);
++    kept.theme(&mut cx, &mut wb);
+     crate::passthrough::resolve_kept_charts(&mut wb, &chart_names);
+     crate::chart::kept::remember(&mut wb);
+     crate::passthrough::settle_options(&mut wb);
+diff --git a/crates/xlsx/src/sheet_read.rs b/crates/xlsx/src/sheet_read.rs
+index 1c2cd6dc..caa85ab8 100644
+--- a/crates/xlsx/src/sheet_read.rs
++++ b/crates/xlsx/src/sheet_read.rs
+@@ -1406,7 +1406,7 @@ mod tests {
+             dxfs: vec![],
+             palette: vec![],
+             drawing_theme: None,
+-            theme_pictures: false,
++            theme: None,
+             date_system: DateSystem::D1900,
+             styles: Default::default(),
+             persons: Default::default(),
+diff --git a/crates/xlsx/src/theme.rs b/crates/xlsx/src/theme.rs
+index d99744e7..cd423393 100644
+--- a/crates/xlsx/src/theme.rs
++++ b/crates/xlsx/src/theme.rs
+@@ -5,10 +5,12 @@
+ 
+ use std::fmt::Write as _;
+ 
+-use gridcraft_model::Theme;
++use gridcraft_model::{Theme, ThemeSource};
+ 
+ use crate::xml::{El, esc_attr};
+ 
++pub(crate) mod kept;
++
+ const MAX_SCRIPT_FONTS: usize = 64;
+ const MAX_SCRIPT_FONT_CHARS: usize = 256;
+ 
+@@ -50,6 +52,11 @@ fn typeface<'a>(fs: &'a El, font: &str, kind: &str) -> Option<&'a str> {
+     fs.path(&[font, kind]).and_then(|e| e.attr("typeface")).filter(|f| !f.is_empty())
+ }
+ 
++/// The name of the scheme `e`, unless it is the name of the theme.
++fn scheme_name(e: &El, theme: &str) -> String {
++    e.attr("name").filter(|n| *n != theme).unwrap_or_default().to_string()
++}
++
+ pub fn read_theme(root: &El) -> Theme {
+     let mut t = Theme::default();
+     if let Some(n) = root.attr("name") {
+@@ -57,6 +64,7 @@ pub fn read_theme(root: &El) -> Theme {
+     }
+     let Some(el) = root.child("themeElements") else { return t };
+     if let Some(cs) = el.child("clrScheme") {
++        t.color_scheme = scheme_name(cs, &t.name);
+         for (name, idx) in SLOTS {
+             if let Some(v) = cs.child(name).and_then(scheme_rgb)
+                 && let Some(slot) = t.colors.get_mut(idx)
+@@ -66,6 +74,7 @@ pub fn read_theme(root: &El) -> Theme {
+         }
+     }
+     if let Some(fs) = el.child("fontScheme") {
++        t.font_scheme = scheme_name(fs, &t.name);
+         if let Some(f) = typeface(fs, "majorFont", "latin") {
+             t.major_font = f.to_string();
+         }
+@@ -111,12 +120,21 @@ fn script_fonts_xml(fonts: &[(String, String)]) -> String {
+     fonts.iter().map(|(script, face)| format!("<a:font script=\"{}\" typeface=\"{}\"/>", esc_attr(script), esc_attr(face))).collect()
+ }
+ 
++/// The theme part to save for `t`: the file's own with what changed, and then also what it refers
++/// to, or else a new one.
++pub(crate) fn stored(t: &Theme) -> (String, Option<&ThemeSource>) {
++    match t.file.get().and_then(|source| Some((kept::now(source, t)?, source))) {
++        Some((xml, source)) => (xml, Some(source)),
++        None => (write_theme(t), None),
++    }
++}
++
+ /// A minimal, schema-complete theme part for `t`.
+ pub fn write_theme(t: &Theme) -> String {
+     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
+-    let name = if t.name.is_empty() { "Craft" } else { &t.name };
+-    let _ = write!(s, "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"{}\"><a:themeElements>", esc_attr(name));
+-    let _ = write!(s, "<a:clrScheme name=\"{}\">", esc_attr(name));
++    let named = |name: &str| esc_attr(if name.is_empty() { "Craft" } else { name });
++    let _ = write!(s, "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"{}\"><a:themeElements>", named(&t.name));
++    let _ = write!(s, "<a:clrScheme name=\"{}\">", named(t.color_scheme_name()));
+     for (slot, idx) in SLOTS {
+         let rgb = t.colors.get(idx).copied().unwrap_or(0) & 0xFFFFFF;
+         let _ = write!(s, "<a:{slot}><a:srgbClr val=\"{rgb:06X}\"/></a:{slot}>");
+@@ -125,7 +143,7 @@ pub fn write_theme(t: &Theme) -> String {
+     let _ = write!(
+         s,
+         "<a:fontScheme name=\"{}\"><a:majorFont><a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/>{}</a:majorFont><a:minorFont><a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/>{}</a:minorFont></a:fontScheme>",
+-        esc_attr(name),
++        named(t.font_scheme_name()),
+         esc_attr(&t.major_font),
+         esc_attr(&t.major_font_ea),
+         esc_attr(&t.major_font_cs),
+diff --git a/crates/xlsx/src/theme/kept.rs b/crates/xlsx/src/theme/kept.rs
+new file mode 100644
+index 00000000..0db764b4
+--- /dev/null
++++ b/crates/xlsx/src/theme/kept.rs
+@@ -0,0 +1,254 @@
++//! The theme part as its file has it. A save stores it unchanged, or with only those names,
++//! colours and fonts replaced that are others now.
++
++use std::collections::BTreeSet;
++use std::ops::Range;
++
++use gridcraft_model::{Theme, ThemeSource};
++use quick_xml::Reader;
++use quick_xml::events::{BytesStart, Event};
++
++use super::{SLOTS, read_theme};
++use crate::drawing::{each_relation, format_scheme};
++use crate::xml::esc_attr;
++
++/// Largest theme part kept as it is.
++const MAX: usize = 4 * 1024 * 1024;
++const DRAWINGML: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
++
++type Edits = Vec<(Range<usize>, String)>;
++
++/// The theme part `bytes` as text, if another program reads it as a theme when it is stored again.
++pub(crate) fn sound(bytes: &[u8]) -> Option<&str> {
++    let text = std::str::from_utf8(bytes).ok().filter(|t| t.len() <= MAX && utf8_declared(t) && t.chars().all(legal))?;
++    let opts = craft_xml::Options { doctype: craft_xml::Doctype::Reject, ..craft_xml::Options::default().strict() };
++    let limits = craft_xml::Limits { max_depth: crate::xml::MAX_DEPTH, max_nodes: crate::xml::MAX_XML_NODES, ..craft_xml::Limits::DEFAULT };
++    let root = opts.with_limits(limits).parse(bytes).ok()?;
++    let ours = root.local() == "theme" && root.ns_decls().any(|(prefix, ns)| prefix == root.prefix() && ns == DRAWINGML);
++    let kid = |e: &craft_xml::El, name: &str| e.child(craft_xml::Local(name)).cloned();
++    let elements = kid(&root, "themeElements")?;
++    let (colors, fonts) = (kid(&elements, "clrScheme")?, kid(&elements, "fontScheme")?);
++    let complete = SLOTS.iter().all(|(slot, _)| kid(&colors, slot).is_some_and(|c| c.elements().next().is_some()))
++        && ["majorFont", "minorFont"].iter().all(|f| kid(&fonts, f).is_some_and(|f| kid(&f, "latin").is_some()))
++        && kid(&elements, "fmtScheme").is_some();
++    (ours && complete && crate::passthrough::undeclared(text, &[]).is_empty()).then_some(text)
++}
++
++/// Whether XML can have `c`.
++fn legal(c: char) -> bool {
++    matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
++}
++
++/// Whether the XML declaration, if there is one, says UTF-8.
++fn utf8_declared(text: &str) -> bool {
++    let text = text.trim_start_matches('\u{feff}');
++    let declaration = text.strip_prefix("<?xml").and_then(|t| t.split_once("?>")).map(|(d, _)| d).unwrap_or_default();
++    let said = declaration.split_once("encoding").map(|(_, v)| v.trim_start_matches([' ', '\t', '\r', '\n', '=', '"', '\'']));
++    said.is_none_or(|v| v.get(..5).is_some_and(|v| v.eq_ignore_ascii_case("utf-8")))
++}
++
++/// The relationships the theme `xml` refers to.
++pub(crate) fn relations(xml: &str) -> BTreeSet<String> {
++    let mut ids = BTreeSet::new();
++    if let Ok(mut root) = craft_xml::parse(xml.as_bytes()) {
++        each_relation(&mut root, &mut |id| {
++            ids.insert(id.clone());
++        });
++    }
++    ids
++}
++
++/// What GridCraft uses of the theme `xml`.
++pub(crate) fn used(xml: &str) -> Option<Theme> {
++    let mut theme = read_theme(&crate::xml::parse(xml.as_bytes()).ok()?);
++    theme.formats = format_scheme(xml.as_bytes()).map(|(formats, _)| formats.into());
++    Some(theme)
++}
++
++/// The theme part as `source` has it, with what `theme` says now. `None` when it can't say that,
++/// or `source` (which can come from a JSON file) is no theme.
++pub(super) fn now(source: &ThemeSource, theme: &Theme) -> Option<String> {
++    let xml = sound(source.xml.as_bytes())?;
++    let there = |id: &String| {
++        source.rels.iter().find(|r| r.id == *id).is_some_and(|r| {
++            let part = crate::passthrough::part_key(&r.target);
++            crate::passthrough::leads_outside(r) || source.parts.iter().any(|p| crate::passthrough::part_key(&p.name) == part)
++        })
++    };
++    if !relations(xml).iter().all(there) {
++        return None;
++    }
++    let was = used(xml)?;
++    // No command changes these.
++    let rest = |t: &Theme| {
++        let fonts = [&t.major_font_ea, &t.major_font_cs, &t.minor_font_ea, &t.minor_font_cs].map(String::clone);
++        (fonts, t.major_font_scripts.clone(), t.minor_font_scripts.clone(), t.formats.clone())
++    };
++    if rest(&was) != rest(theme) {
++        return None;
++    }
++    let changed = apply(xml, changes(xml, &was, theme)?)?;
++    sound(changed.as_bytes()).is_some().then_some(changed)
++}
++
++/// Replaces what differs between `was` and `theme` in `xml`, which says `was`.
++fn changes(xml: &str, was: &Theme, theme: &Theme) -> Option<Edits> {
++    let mut edits = vec![];
++    let mut attr = |place: &Place<'_>, key: &str, was: &str, now: &str| {
++        if was != now {
++            edits.push((place.tag.clone(), with_attr(xml.get(place.tag.clone())?, key, now)?));
++        }
++        Some(())
++    };
++    let mut slots = vec![];
++    for place in places(xml)? {
++        match place.path.as_slice() {
++            ["theme"] => attr(&place, "name", &was.name, &theme.name)?,
++            ["theme", "themeElements", "clrScheme"] => attr(&place, "name", was.color_scheme_name(), theme.color_scheme_name())?,
++            ["theme", "themeElements", "fontScheme"] => attr(&place, "name", was.font_scheme_name(), theme.font_scheme_name())?,
++            ["theme", "themeElements", "fontScheme", "majorFont", "latin"] => attr(&place, "typeface", &was.major_font, &theme.major_font)?,
++            ["theme", "themeElements", "fontScheme", "minorFont", "latin"] => attr(&place, "typeface", &was.minor_font, &theme.minor_font)?,
++            ["theme", "themeElements", "clrScheme", slot] => {
++                let Some((_, i)) = SLOTS.iter().find(|(name, _)| name == slot) else { continue };
++                let color = theme.colors.get(*i)? & 0xFF_FFFF;
++                if was.colors.get(*i) != Some(&color) {
++                    slots.push((place.inside, format!("<{}srgbClr val=\"{color:06X}\"/>", place.prefix)));
++                }
++            }
++            _ => {}
++        }
++    }
++    edits.append(&mut slots);
++    Some(edits)
++}
++
++/// `xml` with a plain fill in place of each of the format scheme's pictures that needs one of the
++/// relationships `gone`.
++pub(crate) fn without_pictures(xml: &str, gone: &BTreeSet<String>) -> Option<String> {
++    let mut edits = vec![];
++    for place in places(xml)? {
++        if !matches!(place.path.as_slice(), ["theme", "themeElements", "fmtScheme", .., "blipFill"]) {
++            continue;
++        }
++        let whole = place.tag.start..place.end;
++        if edits.last().is_some_and(|(last, _): &(Range<usize>, String)| whole.start < last.end) || !refers(xml.get(whole.clone())?, gone) {
++            continue;
++        }
++        let p = place.prefix;
++        edits.push((whole, format!("<{p}solidFill><{p}schemeClr val=\"phClr\"/></{p}solidFill>")));
++    }
++    apply(xml, edits)
++}
++
++/// Whether an attribute in `fragment` that has a prefix is one of `ids`.
++fn refers(fragment: &str, ids: &BTreeSet<String>) -> bool {
++    let mut reader = Reader::from_str(fragment);
++    loop {
++        match reader.read_event() {
++            Ok(Event::Start(e) | Event::Empty(e)) => {
++                let mut attrs = e.attributes();
++                if attrs.with_checks(false).flatten().any(|a| a.key.as_ref().contains(':') && ids.contains(a.value.as_ref())) {
++                    return true;
++                }
++            }
++            Ok(Event::Eof) | Err(_) => return false,
++            Ok(_) => {}
++        }
++    }
++}
++
++/// An element of the theme part.
++struct Place<'a> {
++    /// The local names down to it.
++    path: Vec<&'a str>,
++    /// The prefix of its name, with the colon.
++    prefix: &'a str,
++    /// Its start tag, what is between its tags, and where it ends.
++    tag: Range<usize>,
++    inside: Range<usize>,
++    end: usize,
++}
++
++/// Deepest elements [`places`] tells of: `theme/themeElements/fmtScheme/bgFillStyleLst/blipFill`,
++/// and the fill of a line or of an effect's shape below that.
++const DEEPEST: usize = 8;
++
++/// The elements of `xml`, in the order they start.
++fn places(xml: &str) -> Option<Vec<Place<'_>>> {
++    // The reader doesn't count a byte order mark.
++    let mark = xml.len() - xml.trim_start_matches('\u{feff}').len();
++    let mut reader = Reader::from_str(xml.get(mark..)?);
++    let mut all: Vec<Place<'_>> = vec![];
++    // The open elements: their names, and their place in `all`.
++    let mut open: Vec<(&str, Option<usize>)> = vec![];
++    loop {
++        let from = usize::try_from(reader.buffer_position()).ok()?.checked_add(mark)?;
++        let event = reader.read_event().ok()?;
++        let to = usize::try_from(reader.buffer_position()).ok()?.checked_add(mark)?;
++        let (opens, name) = match &event {
++            Event::Start(e) => (true, name_at(xml, from, e)?),
++            Event::Empty(e) => (false, name_at(xml, from, e)?),
++            Event::End(_) => {
++                if let Some(place) = open.pop()?.1.and_then(|i| all.get_mut(i)) {
++                    (place.inside.end, place.end) = (from, to);
++                }
++                continue;
++            }
++            Event::Eof => return open.is_empty().then_some(all),
++            _ => continue,
++        };
++        let (prefix, local) = name.split_at(name.find(':').map_or(0, |i| i + 1));
++        let place = (open.len() < DEEPEST).then(|| {
++            let path = open.iter().map(|(name, _)| *name).chain([local]).collect();
++            all.push(Place { path, prefix, tag: from..to, inside: to..to, end: to });
++            all.len() - 1
++        });
++        if opens {
++            open.push((local, place));
++        }
++    }
++}
++
++/// The name of the tag `e` at `from`, as `xml` has it.
++fn name_at<'a>(xml: &'a str, from: usize, e: &BytesStart<'_>) -> Option<&'a str> {
++    let name = xml.get(from..)?.strip_prefix('<')?.get(..e.name().as_ref().len())?;
++    (name == e.name().as_ref()).then_some(name)
++}
++
++/// The start tag `tag` with the attribute `key` set to `value`.
++fn with_attr(tag: &str, key: &str, value: &str) -> Option<String> {
++    let blank = |c: char| c.is_ascii_whitespace();
++    let new = format!("{key}=\"{}\"", esc_attr(value));
++    let mut at = tag.find(|c: char| blank(c) || c == '/' || c == '>')?;
++    let last = at;
++    loop {
++        let rest = tag.get(at..)?;
++        at += rest.len() - rest.trim_start().len();
++        let rest = tag.get(at..)?;
++        if rest.starts_with(['/', '>']) {
++            return Some(format!("{} {new}{}", tag.get(..last)?, tag.get(last..)?));
++        }
++        let (name, after) = rest.split_once('=')?;
++        let after = after.trim_start();
++        let quote = after.chars().next().filter(|c| matches!(c, '"' | '\''))?;
++        let close = after.get(1..)?.find(quote)?;
++        let end = tag.len() - after.len() + close + 2;
++        if name.trim_end() == key {
++            return Some(format!("{}{new}{}", tag.get(..at)?, tag.get(end..)?));
++        }
++        at = end;
++    }
++}
++
++/// Makes `edits`, which don't overlap, in `xml`.
++fn apply(xml: &str, mut edits: Edits) -> Option<String> {
++    edits.sort_by_key(|(range, _)| range.start);
++    let (mut out, mut at) = (String::with_capacity(xml.len()), 0);
++    for (range, new) in edits {
++        out.push_str(xml.get(at..range.start)?);
++        out.push_str(&new);
++        at = range.end;
++    }
++    out.push_str(xml.get(at..)?);
++    Some(out)
++}
+diff --git a/crates/xlsx/src/write.rs b/crates/xlsx/src/write.rs
+index 0d22dc7f..f50b9aa5 100644
+--- a/crates/xlsx/src/write.rs
++++ b/crates/xlsx/src/write.rs
+@@ -450,11 +450,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
+         out.part(fpb::PART, Some(fpb::CONTENT_TYPE), fpb::checkbox_part().into_bytes());
+         wb_rels.add_uri(fpb::REL, "featurePropertyBag/featurePropertyBag.xml");
+     }
+-    out.part(
+-        "xl/theme/theme1.xml",
+-        Some("application/vnd.openxmlformats-officedocument.theme+xml"),
+-        crate::theme::write_theme(&wb.theme).into_bytes(),
+-    );
++    crate::passthrough::write_theme_part(&mut out, &wb.theme);
+     wb_rels.add("theme", "theme/theme1.xml");
+     // Phonetic (furigana) data is kept per string text: the table below holds each text once, so
+     // the runs of the entry with that text are written next to it (`Workbook::phonetics`).
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index 1b48bedb..45b2c1ce 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -1,6 +1,6 @@
+ # File-format parity
+ 
+-> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
++> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: a theme nobody changed is saved as it was, with its pictures; earlier: XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
+ 
+ Every format Excel opens or saves, with GridCraft's read and write support, fidelity and tests.
+ Part of [target-app-parity.md](target-app-parity.md). **File formats: ~50% ready, 80–120 h**
+@@ -160,8 +160,9 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
++| 2026-12-20 | minor | XLSX: the theme part is written back unchanged, with the pictures it refers to: names of the colour and font schemes, system colours, `panose`, fonts per script, `objectDefaults`, `extraClrSchemeLst`, `custClrLst` and `extLst`. The theme commands change only what they are about: a colour its slot, a set of colours the colours that differ and the name of `clrScheme`, a main font its `typeface`, and a theme its name and colours (GridCraft's themes have no fonts or effects of their own). A picture that can't be kept gives way to a plain fill. A theme part that is damaged, incomplete, not UTF-8 or larger than 4 MB is written anew from the colours, fonts and effects that could be read, as are those of Strict files; what is lost is named on open and on save |
+ | 2026-12-20 | minor | XLSX: the sizes of rows and columns are written back as the file has them until somebody changes them: `width`, `customWidth` and `bestFit` of each column (entries equal to the default too), `ht` and `customHeight` of each row, and `baseColWidth`, `defaultColWidth`, `defaultRowHeight`, `customHeight`, `thickTop` and `thickBottom` of `sheetFormatPr`. The height GridCraft gives an automatic row on its own screen is not written; an edit that changes it writes GridCraft's. A new standard width moves the columns without `customWidth`. `thickTop` and `thickBot` of rows follow the borders, and stay as they are where a file has others. `x14ac:dyDescent` is never written: Excel trusts automatic heights beside it even when they are out of date, and works them out again without it |
+-| 2026-12-20 | minor | XLSX: shapes, text boxes, connectors and pictures are kept as the file has them (name, flags, form, fill, line, effects, text with all its formats, crop, the pictures that fill them) and a save writes only what was edited into them; a text box that shows a cell keeps its `textlink`, which follows edits like a formula, and the cell's text; the anchor of an object that was not moved or resized is written back exactly, for charts and groups too; the anchors are written in the stacking order of the objects, whatever their kinds (pictures, shapes, charts, slicers, kept groups, and the hidden shapes that stand for form controls and embedded objects), and the frame of a chart or slicer keeps what the file said of it (name, description, title, `hidden`, macro name, locks, extensions such as "decorative", and whether it is printed and locked with the sheet); buttons, sliders and spin buttons are kept as the file has them too, in the VML shape, the properties part, the sheet's entry and the hidden shape of the drawing (format and alignment of a caption, fill, line, 3-D look, spacing), an edit changes only what it is about, a new caption takes the format the old one began with, and what an old file says in VML alone is written in the other places as well; no two VML drawings of a workbook have the same block of shape numbers; hidden charts are not drawn, and no object with `fPrintsWithSheet="0"` is printed; the theme's format scheme is kept. Named on open and on save when they can't be kept: a fill whose picture is missing, a second form of an object for other programs, linked pictures, SmartArt and the pictures that a theme fills objects with. Not drawn: effects, gradients, patterns and picture fills (one colour or none stands for them), custom and bent forms, bullets and formats of single words |
++| 2026-12-20 | minor | XLSX: shapes, text boxes, connectors and pictures are kept as the file has them (name, flags, form, fill, line, effects, text with all its formats, crop, the pictures that fill them) and a save writes only what was edited into them; a text box that shows a cell keeps its `textlink`, which follows edits like a formula, and the cell's text; the anchor of an object that was not moved or resized is written back exactly, for charts and groups too; the anchors are written in the stacking order of the objects, whatever their kinds (pictures, shapes, charts, slicers, kept groups, and the hidden shapes that stand for form controls and embedded objects), and the frame of a chart or slicer keeps what the file said of it (name, description, title, `hidden`, macro name, locks, extensions such as "decorative", and whether it is printed and locked with the sheet); buttons, sliders and spin buttons are kept as the file has them too, in the VML shape, the properties part, the sheet's entry and the hidden shape of the drawing (format and alignment of a caption, fill, line, 3-D look, spacing), an edit changes only what it is about, a new caption takes the format the old one began with, and what an old file says in VML alone is written in the other places as well; no two VML drawings of a workbook have the same block of shape numbers; hidden charts are not drawn, and no object with `fPrintsWithSheet="0"` is printed; the theme's format scheme is kept. Named on open and on save when they can't be kept: a fill whose picture is missing (in a theme too), a second form of an object for other programs, linked pictures and SmartArt. Not drawn: effects, gradients, patterns and picture fills (one colour or none stands for them), custom and bent forms, bullets and formats of single words |
+ | 2026-12-19 | minor | XLSX: the link on a shape, picture, connector or chart (its target and screen tip) is read and written back unchanged, as a link on or in a kept group already was; links on part of an object's text, links for pointing at an object, links that can't be read and links of objects that are skipped are named on open and on save |
+ | 2026-12-19 | minor | XLSX: a PivotTable moves or goes as a whole with edits of rows, columns and cells, and an edit of a part of it is refused; its place in the file always leaves room for its filters |
+ | 2026-12-19 | minor | XLSX: the formulas a table keeps for its columns and its total follow renames, moved and deleted cells; references to a deleted table or column become `#REF!`; a chart's stored numbers are always numbers (another error than `#N/A` is 0), and categories are stored as text while a cell holds any |

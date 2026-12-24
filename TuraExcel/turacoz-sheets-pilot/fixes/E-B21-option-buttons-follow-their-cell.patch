@@ -1,0 +1,1554 @@
+diff --git a/crates/engine/src/cmd/file/losses.rs b/crates/engine/src/cmd/file/losses.rs
+index 3a54e4a40c80fcd1842fdf3c1e6f9a706ee90369..a9b5f9e07e1d4b38a4744a35b28badc094a82d5e 100644
+--- a/crates/engine/src/cmd/file/losses.rs
++++ b/crates/engine/src/cmd/file/losses.rs
+@@ -22,6 +22,8 @@ pub struct SaveLosses {
+     charts: Vec<(u32, String)>,
+     /// The slicers whose table or column is gone: their object id and caption.
+     slicers: Vec<(u32, String)>,
++    /// The cells that option buttons from the file change back when it is opened in Excel.
++    option_cells: Vec<String>,
+ }
+ 
+ impl PartialEq for SaveLosses {
+@@ -29,13 +31,17 @@ impl PartialEq for SaveLosses {
+         let sheets = |l: &SaveLosses| l.excluded.iter().map(|(uid, _)| *uid).collect::<std::collections::BTreeSet<_>>();
+         let charts = |l: &SaveLosses| l.charts.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+         let slicers = |l: &SaveLosses| l.slicers.iter().map(|(id, _)| *id).collect::<std::collections::BTreeSet<_>>();
+-        sheets(self) == sheets(other) && self.stale_tables == other.stale_tables && charts(self) == charts(other) && slicers(self) == slicers(other)
++        sheets(self) == sheets(other)
++            && self.stale_tables == other.stale_tables
++            && charts(self) == charts(other)
++            && slicers(self) == slicers(other)
++            && self.option_cells == other.option_cells
+     }
+ }
+ 
+ impl SaveLosses {
+     pub fn is_empty(&self) -> bool {
+-        self.excluded.is_empty() && self.stale_tables.is_empty() && self.charts.is_empty() && self.slicers.is_empty()
++        self.excluded.is_empty() && self.stale_tables.is_empty() && self.charts.is_empty() && self.slicers.is_empty() && self.option_cells.is_empty()
+     }
+ 
+     /// What to tell the user, one message for each kind of loss.
+@@ -57,6 +63,12 @@ impl SaveLosses {
+                 "These slicers are left out of the .xlsx file, because the table or column they filter is gone or the table shows no header row: {list}."
+             ));
+         }
++        if !self.option_cells.is_empty() {
++            let list = listed(self.option_cells.iter().map(String::as_str));
++            out.push(format!(
++                "These cells are linked to option buttons whose choice can't be updated, because the file doesn't make clear which button is which. Excel changes the cells back to the old choice when it opens the file: {list}."
++            ));
++        }
+         out
+     }
+ }
+@@ -101,6 +113,10 @@ fn xlsx_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
+             })
+             .collect(),
+         slicers: slicers.map(|sl| (sl.id, sl.caption.clone())).collect(),
++        option_cells: gridcraft_xlsx::cells_option_buttons_change_back(wb)
++            .into_iter()
++            .filter_map(|(si, cell)| Some(format!("{}!{cell}", gridcraft_core::quote_sheet(&wb.sheet(si)?.name))))
++            .collect(),
+     }
+ }
+ 
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 312d0c767988599c9156a5ea264004b8b9cb34d4..baf8abba230c64ba983b46012fba633fc6d457c9 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -26,6 +26,7 @@ mod line_count_overflow;
+ mod long_operator_chains;
+ mod merged_selection_keys;
+ mod offset_overflow;
++mod option_buttons;
+ mod percent_entry;
+ mod pivot_edits;
+ mod pivot_header_spaces;
+diff --git a/crates/engine/tests/it/option_buttons.rs b/crates/engine/tests/it/option_buttons.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..89beef45d8b695313aac8112f287532c8f352a41
+--- /dev/null
++++ b/crates/engine/tests/it/option_buttons.rs
+@@ -0,0 +1,432 @@
++//! Option buttons another program linked to a cell: a spreadsheet application that opens the file
++//! puts the number of the button stored as chosen into the cell, so the stored choice has to
++//! follow the cell, wherever the cell's value came from and wherever the cell went.
++
++use std::collections::BTreeSet;
++use std::fmt::Write as _;
++
++use gridcraft_core::{CellRef, Value};
++use gridcraft_engine::Session;
++use gridcraft_engine::io::{base64_decode, base64_encode};
++use serde_json::{Value as Json, json};
++
++use crate::saved_objects::{attrs, consistent, parts, run, zipped};
++
++const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
++const NS_XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
++const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
++const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
++const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
++
++/// A control of the test file. `anchor` is its cells: left, top, right and bottom.
++#[derive(Clone)]
++struct Control {
++    shape: u32,
++    kind: &'static str,
++    link: Option<&'static str>,
++    first: bool,
++    checked: bool,
++    anchor: [u32; 4],
++    /// The group of the drawing it is in.
++    group: Option<u32>,
++}
++
++fn radio(shape: u32, link: Option<&'static str>, first: bool, checked: bool, row: u32) -> Control {
++    Control { shape, kind: "Radio", link, first, checked, anchor: [5, row, 7, row + 1], group: None }
++}
++
++fn group_box(shape: u32, anchor: [u32; 4]) -> Control {
++    Control { shape, kind: "GBox", link: None, first: false, checked: false, anchor, group: None }
++}
++
++/// `package` with `controls` on its first sheet, as a spreadsheet application writes them: a
++/// properties part and a `<control>` each, a shape in the drawing and one in the VML drawing.
++fn with_controls(package: &[u8], controls: &[Control]) -> Vec<u8> {
++    let mut parts = parts(package);
++    let mut entries = String::new();
++    let mut rels = String::new();
++    let mut types = String::new();
++    let mut vml = String::new();
++    let mut loose = String::new();
++    let mut groups: Vec<(u32, String)> = vec![];
++    for c in controls {
++        let (n, [left, top, right, bottom]) = (c.shape, c.anchor);
++        let mut attrs = format!("objectType=\"{}\"", c.kind);
++        let mut data = String::new();
++        if c.checked {
++            attrs.push_str(" checked=\"Checked\"");
++            data.push_str("<x:Checked>1</x:Checked>");
++        }
++        if c.first {
++            attrs.push_str(" firstButton=\"1\"");
++            data.push_str("<x:FirstButton/>");
++        }
++        if let Some(link) = c.link {
++            let link = link.replace('&', "&amp;");
++            write!(attrs, " fmlaLink=\"{link}\"").unwrap();
++            write!(data, "<x:FmlaLink>{link}</x:FmlaLink>").unwrap();
++        }
++        if matches!(c.kind, "Drop" | "List") {
++            attrs.push_str(" fmlaRange=\"$H$2:$H$6\"");
++            data.push_str("<x:FmlaRange>$H$2:$H$6</x:FmlaRange>");
++        }
++        parts.insert(
++            format!("xl/ctrlProps/ctrlProp{n}.xml"),
++            format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><formControlPr xmlns="{NS_X14}" {attrs} lockText="1" noThreeD="1"/>"#)
++                .into(),
++        );
++        write!(types, r#"<Override PartName="/xl/ctrlProps/ctrlProp{n}.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/>"#)
++            .unwrap();
++        write!(rels, r#"<Relationship Id="rIdC{n}" Type="{NS_R}/ctrlProp" Target="../ctrlProps/ctrlProp{n}.xml"/>"#).unwrap();
++        let corner = |tag: &str, col: u32, row: u32| {
++            format!("<{tag}><xdr:col>{col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></{tag}>")
++        };
++        let (from, to) = (corner("from", left, top), corner("to", right, bottom));
++        let pr =
++            format!(r#"<controlPr defaultSize="0" autoFill="0" autoLine="0" autoPict="0"><anchor moveWithCells="1">{from}{to}</anchor></controlPr>"#);
++        write!(
++            entries,
++            r#"<mc:AlternateContent><mc:Choice Requires="x14"><control shapeId="{n}" r:id="rIdC{n}" name="Control {n}">{pr}</control></mc:Choice></mc:AlternateContent>"#
++        )
++        .unwrap();
++        let shape = format!(
++            r##"<v:shape id="_x0000_s{n}" type="#_x0000_t201" style="position:absolute" o:insetmode="auto"><v:textbox><div>Choice {n}<br></div></v:textbox><x:ClientData ObjectType="{}"><x:Anchor>{left}, 0, {top}, 0, {right}, 0, {bottom}, 0</x:Anchor>{data}<x:NoThreeD/></x:ClientData></v:shape>"##,
++            c.kind
++        );
++        let sp = format!(
++            r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{n}" name="Control {n}" hidden="1"><a:extLst><a:ext uri="{{63B3BB69-23CF-44E3-9099-C40C66FF867C}}"><a14:compatExt spid="_x0000_s{n}"/></a:ext></a:extLst></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp>"#
++        );
++        match c.group {
++            None => {
++                vml.push_str(&shape);
++                write!(
++                    loose,
++                    r#"<mc:AlternateContent xmlns:mc="{NS_MC}"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:twoCellAnchor editAs="oneCell">{}{}{sp}<xdr:clientData/></xdr:twoCellAnchor></mc:Choice><mc:Fallback/></mc:AlternateContent>"#,
++                    corner("xdr:from", left, top),
++                    corner("xdr:to", right, bottom)
++                )
++                .unwrap();
++            }
++            Some(g) => {
++                vml.push_str(&shape);
++                match groups.iter_mut().find(|(x, _)| *x == g) {
++                    Some((_, list)) => list.push_str(&sp),
++                    None => groups.push((g, sp)),
++                }
++            }
++        }
++    }
++    let corners = "<xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>";
++    for (g, members) in &groups {
++        write!(
++            loose,
++            r#"<mc:AlternateContent xmlns:mc="{NS_MC}"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:twoCellAnchor>{corners}<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{}" name="Group {g}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/>{members}</xdr:grpSp><xdr:clientData/></xdr:twoCellAnchor></mc:Choice><mc:Fallback/></mc:AlternateContent>"#,
++            500 + g
++        )
++        .unwrap();
++    }
++    parts.insert("xl/drawings/drawing9.xml".into(), format!(r#"<xdr:wsDr xmlns:xdr="{NS_XDR}" xmlns:a="{NS_A}">{loose}</xdr:wsDr>"#).into());
++    parts.insert(
++        "xl/drawings/vmlDrawing9.vml".into(),
++        format!(
++            r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>{vml}</xml>"#
++        )
++        .into(),
++    );
++    write!(types, r#"<Override PartName="/xl/drawings/drawing9.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>"#)
++        .unwrap();
++    types.push_str(r#"<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>"#);
++    write!(rels, r#"<Relationship Id="rIdD" Type="{NS_R}/drawing" Target="../drawings/drawing9.xml"/>"#).unwrap();
++    write!(rels, r#"<Relationship Id="rIdV" Type="{NS_R}/vmlDrawing" Target="../drawings/vmlDrawing9.vml"/>"#).unwrap();
++    let mut edit = |name: &str, before: &str, add: &str| {
++        let text = String::from_utf8(parts.remove(name).unwrap()).unwrap();
++        assert_eq!(text.matches(before).count(), 1, "{before}: {text}");
++        parts.insert(name.into(), text.replace(before, &format!("{add}{before}")).into_bytes());
++    };
++    edit("[Content_Types].xml", "</Types>", &types);
++    let sheet = format!(
++        r#"<drawing xmlns:r="{NS_R}" r:id="rIdD"/><legacyDrawing xmlns:r="{NS_R}" r:id="rIdV"/><mc:AlternateContent xmlns:mc="{NS_MC}" xmlns:x14="{NS_X14}" xmlns:r="{NS_R}" xmlns:xdr="{NS_XDR}"><mc:Choice Requires="x14"><controls>{entries}</controls></mc:Choice></mc:AlternateContent>"#
++    );
++    edit("xl/worksheets/sheet1.xml", "</worksheet>", &sheet);
++    let name = "xl/worksheets/_rels/sheet1.xml.rels";
++    parts
++        .entry(name.into())
++        .or_insert_with(|| br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>"#.to_vec());
++    let text = String::from_utf8(parts.remove(name).unwrap()).unwrap();
++    parts.insert(name.into(), text.replace("</Relationships>", &format!("{rels}</Relationships>")).into_bytes());
++    zipped(parts)
++}
++
++/// Sheet "Data" with `cells`, sheet "SUMMARY", and the controls, opened from a file.
++fn opened(cells: &[(&str, &str)], controls: &[Control]) -> Session {
++    let mut s = Session::new();
++    s.new_workbook();
++    run(&mut s, "sheet.rename", json!({"sheet": 0, "name": "Data"}));
++    run(&mut s, "home.insertSheet", json!({"name": "SUMMARY"}));
++    for (cell, input) in cells {
++        let (sheet, cell) = cell.split_once('!').map_or((0, *cell), |(_, cell)| (1, cell));
++        run(&mut s, "sheet.activate", json!({"sheet": sheet}));
++        run(&mut s, "cell.set", json!({"cell": cell, "input": input}));
++    }
++    run(&mut s, "sheet.activate", json!({"sheet": 0}));
++    let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++    let package = with_controls(&base64_decode(saved["base64"].as_str().unwrap()).unwrap(), controls);
++    run(&mut s, "file.open", json!({"name": "buttons.xlsx", "base64": base64_encode(&package)}));
++    s
++}
++
++/// Saves the workbook: the shapes stored as chosen, which both places must agree on, the links of
++/// the controls, and what the save told.
++fn saved(s: &mut Session) -> (Vec<u32>, Vec<String>, Json) {
++    let saved = run(s, "file.saveBytes", json!({"format": "xlsx"}));
++    let package = base64_decode(saved["base64"].as_str().unwrap()).unwrap();
++    let parts = consistent(&package);
++    let sheet = &parts["xl/worksheets/sheet1.xml"];
++    let rels = &parts["xl/worksheets/_rels/sheet1.xml.rels"];
++    let (mut chosen, mut links, mut listed) = (vec![], vec![], BTreeSet::new());
++    for control in sheet.split("<control ").skip(1) {
++        let control = format!(" {control}");
++        let (shape, id) = (attrs(&control, "shapeId")[0], attrs(&control, "r:id")[0]);
++        if !listed.insert(shape.to_string()) {
++            continue; // the same control for programs that can't read the first
++        }
++        let rel = rels.split("<Relationship ").find(|r| r.contains(&format!("Id=\"{id}\""))).unwrap();
++        let props = &parts[attrs(&format!(" {rel}"), "Target")[0].replace("../", "/xl/").trim_start_matches('/')];
++        if props.contains("checked=\"Checked\"") {
++            chosen.push(shape.parse().unwrap());
++        }
++        links.extend(attrs(props, "fmlaLink").into_iter().map(str::to_string));
++    }
++    let vml = parts.iter().find(|(name, _)| name.ends_with(".vml")).unwrap().1;
++    let (mut chosen_vml, mut links_vml) = (vec![], vec![]);
++    for shape in vml.split("<v:shape ").skip(1) {
++        let shape = &shape[..shape.find("</v:shape>").unwrap()];
++        if shape.contains("<x:Checked>1</x:Checked>") {
++            chosen_vml.push(attrs(&format!(" {shape}"), "id")[0].trim_start_matches("_x0000_s").parse().unwrap());
++        }
++        links_vml.extend(shape.split("<x:FmlaLink>").skip(1).map(|t| t[..t.find('<').unwrap()].to_string()));
++    }
++    assert_eq!((&chosen, &links), (&chosen_vml, &links_vml), "the two places agree");
++    // The drawing has each grouped control, and no loose one a second time as a shape.
++    let drawings: String = parts.iter().filter(|(name, _)| name.starts_with("xl/drawings/drawing")).map(|(_, xml)| xml.as_str()).collect();
++    assert_eq!(drawings.matches("<xdr:sp ").count(), attrs(&drawings, "spid").len(), "{drawings}");
++    assert!(s.doc().unwrap().wb.sheets.iter().all(|sh| sh.shapes.is_empty()));
++    (chosen, links, saved["warnings"].clone())
++}
++
++fn set(s: &mut Session, cell: &str, input: &str) {
++    run(s, "cell.set", json!({"cell": cell, "input": input}));
++}
++
++/// Two sets of five buttons, each in a group of the drawing, linked to D15 and D16.
++fn grouped() -> Vec<Control> {
++    let mut v = vec![];
++    for (g, link) in [(0, "$D$15"), (1, "$D$16")] {
++        for i in 0..5 {
++            let c = radio(1025 + g * 10 + i, (i == 0).then_some(link), i == 0, i == g, 1 + i);
++            v.push(Control { group: Some(g), ..c });
++        }
++    }
++    v
++}
++
++#[test]
++fn the_button_chosen_in_a_group_follows_a_value_typed_into_its_cell() {
++    let mut s = opened(&[("D15", "1"), ("D16", "2"), ("B1", "=D15*10")], &grouped());
++    assert_eq!(saved(&mut s).0, [1025, 1036], "nothing changed, nothing moves");
++    set(&mut s, "D15", "3");
++    let (chosen, links, told) = saved(&mut s);
++    assert_eq!(chosen, [1027, 1036], "the third button, and the other set as it was");
++    assert_eq!(links, ["$D$15", "$D$16"]);
++    assert_eq!(told, Json::Null);
++    // Numbers of no button, text and an empty cell: none is chosen and the cell keeps its value.
++    for input in ["0", "7", "2.5", "other", "", "TRUE"] {
++        set(&mut s, "D15", input);
++        assert_eq!(saved(&mut s).0, [1036], "{input:?}");
++    }
++    run(&mut s, "edit.undo", json!({"steps": 6}));
++    assert_eq!(saved(&mut s).0, [1027, 1036], "undone to 3");
++}
++
++/// Only the first button of a set has the link, the sets being told apart by the group boxes.
++#[test]
++fn the_button_chosen_in_a_group_box_follows_its_cell() {
++    let loose = [
++        group_box(1030, [5, 1, 8, 5]),
++        radio(1031, Some("$D$15"), true, true, 1),
++        radio(1032, None, false, false, 2),
++        radio(1033, None, false, false, 3),
++        group_box(1040, [5, 10, 8, 14]),
++        radio(1041, Some("$D$16"), true, false, 10),
++        radio(1042, None, false, true, 11),
++        radio(1043, None, false, false, 12),
++    ];
++    // The first three buttons of both sets, then the rest: their order in the file doesn't mix them.
++    let mixed: Vec<Control> = [0, 4, 1, 5, 2, 6, 3, 7].iter().map(|i| loose[*i].clone()).collect();
++    for controls in [loose.to_vec(), mixed] {
++        let mut s = opened(&[("D15", "1"), ("D16", "2")], &controls);
++        let sorted = |s: &mut Session| {
++            let mut chosen = saved(s).0;
++            chosen.sort_unstable();
++            chosen
++        };
++        assert_eq!(sorted(&mut s), [1031, 1042]);
++        set(&mut s, "D15", "3");
++        assert_eq!(sorted(&mut s), [1033, 1042]);
++        set(&mut s, "D16", "nothing");
++        assert_eq!(sorted(&mut s), [1033]);
++    }
++}
++
++#[test]
++fn the_choice_follows_a_formula_a_paste_a_sort_and_the_cell_itself() {
++    let mut s = opened(&[("D15", "=B15+1"), ("B15", "0"), ("D16", "2"), ("D14", "4")], &grouped());
++    set(&mut s, "B15", "4");
++    assert_eq!(saved(&mut s).0, [1029, 1036], "a formula's result");
++    run(&mut s, "data.sort", json!({"range": "D14:D16", "keys": [{"col": "D", "descending": true}]}));
++    let value = |s: &Session, cell: &str| match s.doc().unwrap().wb.sheet(0).unwrap().value(CellRef::parse(cell).unwrap()) {
++        Value::Number(n) => n as u32,
++        other => panic!("{cell}: {other:?}"),
++    };
++    let (d15, d16) = (value(&s, "D15"), value(&s, "D16"));
++    assert_eq!(saved(&mut s).0, [1024 + d15, 1034 + d16]);
++    // The link goes down and up with its cell.
++    run(&mut s, "home.insertRows", json!({"rows": "3:4"}));
++    let (chosen, links, _) = saved(&mut s);
++    assert_eq!((chosen, links.join(" ")), (vec![1024 + d15, 1034 + d16], "$D$17 $D$18".into()));
++    set(&mut s, "D17", "2");
++    assert_eq!(saved(&mut s).0, [1026, 1034 + d16]);
++    run(&mut s, "home.deleteRows", json!({"rows": "1:2"}));
++    assert_eq!(saved(&mut s).1, ["$D$15", "$D$16"]);
++    // Without its cell a set keeps the choice it has; nothing changes back.
++    run(&mut s, "home.deleteRows", json!({"rows": "15:15"}));
++    let (chosen, links, told) = saved(&mut s);
++    assert_eq!(chosen[0], 1025, "as the file had it");
++    assert_eq!(links, ["#REF!", "$D$15"]);
++    assert_eq!(told, Json::Null);
++}
++
++/// A link that names its sheet, with a relative row, for buttons in a group and loose ones.
++#[test]
++fn a_link_to_another_sheet_follows_its_name_and_rows() {
++    for group in [None, Some(0)] {
++        let controls: Vec<Control> =
++            (0..3).map(|i| Control { group, ..radio(1025 + i, (i == 0).then_some("SUMMARY!$B8"), i == 0, i == 1, 1 + i) }).collect();
++        let mut s = opened(&[("SUMMARY!B8", "2")], &controls);
++        run(&mut s, "sheet.rename", json!({"sheet": 1, "name": "Overview"}));
++        let (chosen, links, _) = saved(&mut s);
++        assert_eq!((chosen, links.join(" ")), (vec![1026], "Overview!$B8".into()));
++        run(&mut s, "sheet.activate", json!({"sheet": 1}));
++        run(&mut s, "home.insertRows", json!({"rows": "2:2"}));
++        set(&mut s, "B9", "3");
++        let (chosen, links, _) = saved(&mut s);
++        assert_eq!((chosen, links.join(" ")), (vec![1027], "Overview!$B9".into()));
++    }
++}
++
++/// Buttons whose order the file leaves open keep their stored choice, and the save names the cell
++/// that will change back.
++#[test]
++fn a_set_that_cannot_follow_is_told_on_saving() {
++    // The button marked as the first one is the last in the file, and two others come before it.
++    let controls = [radio(1026, None, false, false, 2), radio(1027, None, false, false, 3), radio(1025, Some("$D$15"), true, true, 1)];
++    let mut s = opened(&[("D15", "1")], &controls);
++    assert_eq!(saved(&mut s).2, Json::Null, "the cell and the stored choice agree");
++    set(&mut s, "D15", "3");
++    let (chosen, _, told) = saved(&mut s);
++    assert_eq!(chosen, [1025], "left as it was");
++    let told = told[0].as_str().unwrap();
++    assert!(told.contains("option buttons") && told.contains("Data!D15"), "{told}");
++    set(&mut s, "D15", "1");
++    assert_eq!(saved(&mut s).2, Json::Null);
++    // The choice in the file settles the order: the cell holds 2 and the second one is chosen.
++    let controls = [radio(1026, None, false, true, 2), radio(1027, None, false, false, 3), radio(1025, Some("$D$15"), true, false, 1)];
++    let mut s = opened(&[("D15", "2")], &controls);
++    set(&mut s, "D15", "3");
++    let (chosen, _, told) = saved(&mut s);
++    assert_eq!((chosen, told), (vec![1027], Json::Null));
++}
++
++/// Older files have their controls in the VML drawing alone, where a group holds each set.
++#[test]
++fn buttons_only_the_vml_drawing_has_follow_their_cells() {
++    let mut s = opened(&[("D15", "1"), ("D16", "2")], &grouped());
++    let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++    let mut parts = parts(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
++    let sheet = String::from_utf8(parts.remove("xl/worksheets/sheet1.xml").unwrap()).unwrap();
++    let from = sheet.find("<mc:AlternateContent").unwrap();
++    let to =
++        from + sheet[from..].find("</controls></mc:Choice></mc:AlternateContent>").unwrap() + "</controls></mc:Choice></mc:AlternateContent>".len();
++    parts.insert("xl/worksheets/sheet1.xml".into(), format!("{}{}", &sheet[..from], &sheet[to..]).into());
++    let name = parts.keys().find(|n| n.ends_with(".vml")).unwrap().clone();
++    let vml = String::from_utf8(parts.remove(&name).unwrap()).unwrap();
++    let vml = vml.replacen("<v:shape ", "<v:group><v:shape ", 1).replacen(
++        "<v:shape id=\"_x0000_s1035\"",
++        "</v:group><v:group><v:shape id=\"_x0000_s1035\"",
++        1,
++    );
++    parts.insert(name, vml.replace("</xml>", "</v:group></xml>").into());
++    run(&mut s, "file.open", json!({"name": "old.xlsx", "base64": base64_encode(&zipped(parts))}));
++    set(&mut s, "D15", "3");
++    let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++    let parts = consistent(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
++    let vml = parts.iter().find(|(name, _)| name.ends_with(".vml")).unwrap().1;
++    let chosen: Vec<&str> = vml.split("<v:shape ").skip(1).filter(|s| s.contains("<x:Checked>")).map(|s| s.split('"').nth(1).unwrap()).collect();
++    assert_eq!(chosen, ["_x0000_s1027", "_x0000_s1036"]);
++}
++
++/// Four sets of option buttons, a check box, two lists and a spinner, each with its own cell in
++/// E2:E9 and some in groups, when a row is inserted among those cells. A second save of the saved
++/// file has the same controls.
++#[test]
++fn every_kind_of_control_keeps_its_cell_when_a_row_is_inserted() {
++    const LINKS: [&str; 8] = ["$E$2", "$E$3", "$E$4", "$E$5", "$E$6", "$E$7", "$E$8", "$E$9"];
++    for in_groups in &[false] {
++        let mut controls = vec![];
++        for (set, link) in (0u32..4).zip(LINKS) {
++            let (id, row) = (1030 + set * 10, 1 + set * 5);
++            let group = (set >= 2 && *in_groups).then_some(set);
++            controls.push(Control { group, ..group_box(id, [5, row, 8, row + 4]) });
++            for i in 0..3 {
++                controls.push(Control { group, ..radio(id + 1 + i, (i == 0).then_some(link), i == 0, i == 0, row + i) });
++            }
++        }
++        for (i, kind) in ["Checkbox", "Drop", "List", "Spin"].into_iter().enumerate() {
++            let group = in_groups.then_some(7);
++            controls.push(Control { kind, group, ..radio(1080 + i as u32, Some(LINKS[4 + i]), false, false, 25 + i as u32) });
++        }
++        let cells = [("E2", "1"), ("E3", "1"), ("E4", "1"), ("E5", "1"), ("E6", "TRUE"), ("E7", "1"), ("E8", "1"), ("E9", "5")];
++        let mut s = opened(&cells, &controls);
++        let links = |s: &mut Session| {
++            let mut links = saved(s).1;
++            links.sort_by_key(|l| l.trim_start_matches("$E$").parse::<u32>().unwrap());
++            links
++        };
++        assert_eq!(links(&mut s), LINKS);
++        run(&mut s, "home.insertRows", json!({"rows": "4:4"}));
++        set(&mut s, "E5", "3");
++        set(&mut s, "E6", "2");
++        for _ in 0..2 {
++            assert_eq!(links(&mut s), ["$E$2", "$E$3", "$E$5", "$E$6", "$E$7", "$E$8", "$E$9", "$E$10"]);
++            let (mut chosen, _, told) = saved(&mut s);
++            chosen.sort_unstable();
++            assert_eq!((chosen, told), (vec![1031, 1041, 1053, 1062], Json::Null));
++            let saved = run(&mut s, "file.saveBytes", json!({"format": "xlsx"}));
++            let parts = consistent(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
++            let lists = |text: &str| parts.values().map(|p| p.matches(text).count()).sum::<usize>();
++            assert_eq!((lists("$H$2:$H$7"), lists("$H$2:$H$6")), (4, 0), "both lists, in both places");
++            assert_eq!(attrs(&parts["xl/worksheets/sheet1.xml"], "shapeId").into_iter().collect::<BTreeSet<_>>().len(), controls.len());
++            run(&mut s, "file.open", json!({"name": "again.xlsx", "base64": saved["base64"]}));
++        }
++    }
++}
++
++/// Other controls leave the cell alone; their links follow it too.
++#[test]
++fn the_links_of_other_kept_controls_follow_their_cells() {
++    let controls = [Control { kind: "Checkbox", ..radio(1025, Some("$D$15"), false, true, 1) }];
++    let mut s = opened(&[("D15", "TRUE")], &controls);
++    set(&mut s, "D15", "FALSE");
++    run(&mut s, "home.insertRows", json!({"rows": "1:1"}));
++    assert_eq!(saved(&mut s), (vec![1025], vec!["$D$16".to_string()], Json::Null));
++}
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 6624a88c5d3e314021644d2aaa704ffaf7e52a27..5b796c2d383420ec9dfd166b3b930dfbca862433 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -27,7 +27,10 @@ pub use data_table::{DataTable, MAX_DATA_TABLE_CELLS, TableInput, TableStale, Ta
+ pub use features::*;
+ pub use macros::*;
+ pub use password::PasswordHash;
+-pub use preserved::{DroppedPart, Preserved, PreservedChart, PreservedChartSource, PreservedPart, PreservedRel, PreservedSheet, PreservedXml};
++pub use preserved::{
++    DroppedPart, OptionOrder, Preserved, PreservedChart, PreservedChartSource, PreservedOption, PreservedOptions, PreservedPart, PreservedRef,
++    PreservedRel, PreservedSheet, PreservedXml,
++};
+ pub use python::{PyCode, PyOutput};
+ pub use rich::{EditedRuns, RichText, TextRun};
+ pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUid, SheetViewMode, SheetViewZooms, Visibility, points_to_chars};
+diff --git a/crates/model/src/preserved.rs b/crates/model/src/preserved.rs
+index 59d2a9afae016f9b04552158fd3c7ca67efd824d..6fb1ea4cbf7c0c596ae5df0414a6888aa0bd8291 100644
+--- a/crates/model/src/preserved.rs
++++ b/crates/model/src/preserved.rs
+@@ -107,6 +107,50 @@ pub struct PreservedChartSource {
+     pub seen: Option<u64>,
+ }
+ 
++/// A reference in the kept form controls of a sheet (a linked cell, a list's range), in the
++/// properties parts, the sheet's `<controls>` and the VML drawing alike.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct PreservedRef {
++    /// As the kept content has it.
++    pub was: String,
++    /// What it is now: it follows edits of the workbook as a formula on the sheet does.
++    pub now: String,
++}
++
++/// Option buttons of which one at a time is chosen, linked to a cell. The file stores the chosen
++/// one, and applications that open it put its number into the cell, so a save has to store the
++/// button the cell names.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct PreservedOptions {
++    /// The linked cell as the kept content has it ([`PreservedRef::was`]).
++    pub link: String,
++    /// The buttons in the order of their numbers: 1 is the first.
++    pub buttons: Vec<PreservedOption>,
++    pub order: OptionOrder,
++    /// The button the linked cell named when the file was read; 0 for none.
++    pub seen: usize,
++}
++
++/// A button of [`PreservedOptions`].
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct PreservedOption {
++    /// Its VML shape number.
++    pub shape: u64,
++    /// Its properties part, one of [`Preserved::parts`]; `None` when only the VML drawing has it.
++    pub part: Option<String>,
++}
++
++/// How sure it is that [`PreservedOptions::buttons`] are the set's and in order.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum OptionOrder {
++    Known,
++    /// Taken as known unless the choice and the cell in the file say otherwise.
++    Likely,
++    /// Known only if the choice and the cell in the file say so.
++    Unclear,
++    Unknown,
++}
++
+ /// The XLSX custom table styles and the original formatting they refer to.
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub struct PreservedTableStyles {
+@@ -156,6 +200,10 @@ pub struct Preserved {
+     pub sheets: Vec<PreservedSheet>,
+     /// The original parts of the sheet's embedded charts (sheet owner only).
+     pub charts: Vec<PreservedChart>,
++    /// The references in the sheet's kept form controls (sheet owner only).
++    pub refs: Vec<PreservedRef>,
++    /// The sets of option buttons among them (sheet owner only).
++    pub options: Vec<PreservedOptions>,
+ }
+ 
+ impl Preserved {
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index 821c27b010eb705de2a970f4e311cfdf3c06b430..fabe61cd145d445d159e0cdf5cd2363a81f42e2d 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -682,7 +682,7 @@ impl Workbook {
+     /// rows, chart series (a chart's source block
+     /// the edit breaks is dropped; one already broken is kept), sparklines, PivotTable sources
+     /// (not one that is a table's name alone, which reads the table first) and form controls'
+-    /// linked cells. The engine's reference-moving edits (renaming sheets and names, deleting sheets,
++    /// linked cells, also those of the controls kept as the file has them. The engine's reference-moving edits (renaming sheets and names, deleting sheets,
+     /// renaming tables, inserting and deleting lines and cells, cut-moves) go through it. Not
+     /// visited: a PivotChart's link to its
+     /// PivotTable, a slicer's table, and Python cells' `xl()` references (the engine rewrites
+@@ -819,8 +819,11 @@ impl Workbook {
+             });
+             // The original of a chart read from a file follows too: a save tells what the user
+             // changed in the chart from what the workbook's edits did.
+-            let kept =
+-                sh.preserved.as_ref().filter(|p| p.charts.iter().any(|k| series_change(&k.chart) || k.sources.iter().any(|s| changes(&s.formula))));
++            // So do the cells kept form controls are linked to.
++            let kept = sh.preserved.as_ref().filter(|p| {
++                p.charts.iter().any(|k| series_change(&k.chart) || k.sources.iter().any(|s| changes(&s.formula)))
++                    || p.refs.iter().any(|r| changes(&r.now))
++            });
+             let preserved = kept.map(|p| {
+                 let mut p = (**p).clone();
+                 for k in &mut p.charts {
+@@ -829,6 +832,9 @@ impl Workbook {
+                         rewrite_text(&mut s.formula, &f);
+                     });
+                 }
++                p.refs.iter_mut().for_each(|r| {
++                    rewrite_text(&mut r.now, &f);
++                });
+                 Arc::new(p)
+             });
+             let sparklines = sh.sparklines.iter().any(|sp| changes(&sp.source)).then(|| {
+diff --git a/crates/xlsx/src/controls.rs b/crates/xlsx/src/controls.rs
+index 7830c4fbd8c0611aaf4f2ab7182ce188d44c8498..94c1a15e55bcc1f9ca1e45ca2e14b9f9368d9192 100644
+--- a/crates/xlsx/src/controls.rs
++++ b/crates/xlsx/src/controls.rs
+@@ -374,7 +374,7 @@ fn controls_of_child(k: &El) -> Vec<&El> {
+ 
+ /// The `<control>` elements under a `<controls>` element, looking through `mc:AlternateContent`
+ /// (the Choice, else the Fallback).
+-fn controls_in(e: &El) -> Vec<&El> {
++pub(crate) fn controls_in(e: &El) -> Vec<&El> {
+     e.children.iter().flat_map(controls_of_child).collect()
+ }
+ 
+@@ -422,12 +422,13 @@ pub struct ReadControls {
+ /// has client data that is neither a note (GridCraft writes notes) nor an embedded object's
+ /// picture (`Pict`, which means nothing without its sheet entry).
+ fn unlisted_kept(shape: &El) -> bool {
+-    object_type_of(shape).is_some_and(|t| !t.eq_ignore_ascii_case("note") && !t.eq_ignore_ascii_case("pict"))
++    shape.child("ClientData").is_some_and(is_control_data)
+ }
+ 
+-/// A VML shape's client data `ObjectType`, trimmed (`Note`, `Button`, `Checkbox`).
+-fn object_type_of(shape: &El) -> Option<&str> {
+-    shape.child("ClientData").and_then(|d| d.attr("ObjectType")).map(str::trim)
++/// Whether a VML shape's client data is a form control's, not a note's or an embedded object's.
++pub(crate) fn is_control_data(data: &El) -> bool {
++    let kind = data.attr("ObjectType").map(str::trim);
++    kind.is_some_and(|t| !t.eq_ignore_ascii_case("note") && !t.eq_ignore_ascii_case("pict"))
+ }
+ 
+ /// Whether a VML shape's client data is a note's: its `ObjectType` is `Note` in any case and with
+@@ -442,10 +443,9 @@ pub(crate) fn is_note_data(data: &El) -> bool {
+ /// Returns the shape numbers of the controls it read, so pass-through keeps only the others.
+ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels: &[Rel], sheet: &mut Sheet) -> ReadControls {
+     let mut read = HashSet::new();
+-    let vml = match vml_rid.and_then(|id| rels.iter().find(|r| r.id == id && r.kind == "vmlDrawing")) {
+-        Some(r) => cx.pkg.read_xml(&r.target).ok().flatten(),
+-        None => None,
+-    };
++    let vml_rel = vml_rid.and_then(|id| rels.iter().find(|r| r.id == id && r.kind == "vmlDrawing"));
++    let vml_text = vml_rel.and_then(|r| cx.pkg.read(&r.target).ok().flatten());
++    let vml = vml_text.as_deref().and_then(|data| crate::xml::parse(data).ok());
+     let shapes: Vec<&El> = vml.as_ref().map(|v| v.kids("shape").collect()).unwrap_or_default();
+     // Looked up once per listed control: indexes keep a sheet of many controls linear.
+     let mut by_number: HashMap<u64, &El> = HashMap::with_capacity(shapes.len());
+@@ -535,6 +535,11 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
+             vml_only_unmodelled = true;
+         }
+     }
++    // The rest stay there too: those in a group, whatever their kind, and those after a caption
++    // that isn't well-formed XML.
++    if !vml_only_unmodelled && let Some(text) = &vml_text {
++        vml_only_unmodelled = crate::passthrough::has_other_controls(text, |n| listed.contains(&n) || read.contains(&n));
++    }
+     ReadControls { modelled: read, vml_only_unmodelled }
+ }
+ 
+diff --git a/crates/xlsx/src/drawing.rs b/crates/xlsx/src/drawing.rs
+index 72020a8a1c223762215382a03073b618dbc699db..7581b793e468054b57ebe89ca2ec5e8770c96484 100644
+--- a/crates/xlsx/src/drawing.rs
++++ b/crates/xlsx/src/drawing.rs
+@@ -253,6 +253,8 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+                         cx.warn(format!("an embedded object (SmartArt, OLE…) was skipped ({part}, object {n})"));
+                     }
+                 }
++                // The control itself is in the sheet and its VML drawing.
++                "sp" if is_control_twin(obj) => {}
+                 "sp" | "cxnSp" => {
+                     if let Some(s) = read_shape(obj, anchor, cx.shape_outline_theme.as_ref()) {
+                         let id = cx.next_object_id();
+@@ -267,6 +269,13 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
+     Ok(())
+ }
+ 
++/// Whether a shape is the hidden stand-in that Excel stores in the drawing for a form control or an
++/// embedded object: it names the VML shape it stands for. Excel makes a new one when the file has none.
++fn is_control_twin(obj: &El) -> bool {
++    let Some(pr) = obj.path(&["nvSpPr", "cNvPr"]).filter(|pr| pr.flag("hidden", false)) else { return false };
++    pr.child("extLst").is_some_and(|l| l.kids("ext").any(|e| e.child("compatExt").is_some_and(|c| c.attr("spid").is_some())))
++}
++
+ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<Shape> {
+     let sp = obj.child("spPr")?;
+     if let Some(shape) = ink::read(obj, anchor) {
+diff --git a/crates/xlsx/src/lib.rs b/crates/xlsx/src/lib.rs
+index 580481127f7fd812147ed68964d8b1ccb03e6bd1..339731e1c83b51643d05804c07f9d5d03119dd27 100644
+--- a/crates/xlsx/src/lib.rs
++++ b/crates/xlsx/src/lib.rs
+@@ -178,6 +178,12 @@ pub fn charts_losing_formatting(wb: &Workbook) -> Vec<(usize, u32)> {
+     charts.filter(|(si, ch)| !chart::kept::keeps_formatting(wb, *si, ch)).map(|(si, ch)| (si, ch.id)).collect()
+ }
+ 
++/// The cells linked to option buttons kept from a file whose chosen button a save as .xlsx can't
++/// update, so that Excel puts the old number back into them: (sheet, cell).
++pub fn cells_option_buttons_change_back(wb: &Workbook) -> Vec<(usize, gridcraft_core::CellRef)> {
++    passthrough::cells_changing_back(wb)
++}
++
+ /// Caller-supplied function facts for [`read_xlsx_with`]: both legacy-formula [`FunctionInfo`]
+ /// and Google Sheets export unwrap predicate (`#2871`).
+ #[derive(Clone, Copy, Default)]
+diff --git a/crates/xlsx/src/passthrough.rs b/crates/xlsx/src/passthrough.rs
+index 936e3c0bd68c5b7eead2a1e14bb63dbc0fc9ff84..685d90115f5aa87b762ef9a46f3706b51658e126 100644
+--- a/crates/xlsx/src/passthrough.rs
++++ b/crates/xlsx/src/passthrough.rs
+@@ -33,8 +33,10 @@
+ //!   workbook is saved into another folder ([`rebase_links`]), so it still names the same file.
+ //! - Sheet content lives on the sheet: deleting the sheet drops it, Copy Sheet doesn't copy it.
+ //!   A kept pivot cache no kept PivotTable uses any more is dropped with it.
+-//!   Cell references inside kept parts (a control's linked cell, a query table's range, a cell
+-//!   mapped to an XML element) are kept as they were, not adjusted to inserted or deleted rows.
++//!   The cells kept form controls refer to follow the workbook's edits, and the option button
++//!   stored as chosen follows its linked cell (`follow.rs`). Other cell references inside kept
++//!   parts (a query table's range, a cell mapped to an XML element) are kept as they were, not
++//!   adjusted to inserted or deleted rows.
+ //! - An embedded chart's original XML is written back with what was edited in the chart, in the
+ //!   cells it plots and in its sheets' names written into it (`chart::kept`); an edit that doesn't
+ //!   fit it makes GridCraft write the chart from the model, as it does for charts it created.
+@@ -62,10 +64,13 @@ use crate::read::Ctx;
+ use crate::write::{NS_REL, Out, Rels, XML_DECL};
+ use crate::xml::{self, esc_attr};
+ 
++mod follow;
+ mod read;
+ mod rebase;
+ mod write;
+ 
++pub(crate) use follow::has_other_controls;
++pub use follow::{cells_changing_back, settle_options};
+ pub use read::KeptReader;
+ pub use rebase::{SheetKept, rebase_links};
+ pub use write::{
+diff --git a/crates/xlsx/src/passthrough/follow.rs b/crates/xlsx/src/passthrough/follow.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..19ba8494207911b87802d7d26683303bc018c950
+--- /dev/null
++++ b/crates/xlsx/src/passthrough/follow.rs
+@@ -0,0 +1,619 @@
++//! Kept form controls follow the workbook: the cells they are linked to are written as they are
++//! called now, and the option button stored as chosen is the one its linked cell names.
++//!
++//! An application that opens the file puts the number of the chosen option button into the linked
++//! cell (other controls take the cell's value instead), so a stale choice would overwrite what
++//! the user entered. The choice is stored twice: in the control's properties part
++//! (`objectType="Radio"`, `checked`) and in the VML shape (`<x:Checked>`).
++//!
++//! Which buttons belong together isn't stated: a set is the buttons inside one group box, or of
++//! one sheet without a box, and its first button is marked (`firstButton`). Groups of the drawing
++//! help to tell sets apart.
++
++use super::read::shape_spans;
++use super::{Ctx, Preserved, PreservedPart, PreservedRel, Workbook, esc_attr, normalize, xml};
++
++use std::borrow::Cow;
++use std::collections::{HashMap, HashSet};
++use std::sync::Arc;
++
++use gridcraft_core::{CellRef, Value};
++use gridcraft_model::{OptionOrder, PreservedOption, PreservedOptions, PreservedRef};
++use quick_xml::escape::unescape;
++use quick_xml::events::attributes::Attribute;
++use quick_xml::events::{BytesStart, Event};
++use quick_xml::name::QName;
++use quick_xml::{Reader, Writer, XmlVersion};
++
++use crate::controls::{CT_CTRL_PROP, controls_in, controls_of, is_control_data, number_of, shape_number};
++
++/// Attributes holding references: of a properties part, and of an ActiveX control's `<controlPr>`.
++const REF_ATTRS: &[&str] = &["fmlaGroup", "fmlaLink", "fmlaRange", "fmlaTxbx", "linkedCell", "listFillRange"];
++/// Elements of a VML shape's client data holding references.
++const VML_REFS: &[&str] = &["FmlaGroup", "FmlaLink", "FmlaPict", "FmlaRange", "FmlaTxbx"];
++
++fn is_ctrl_prop(q: &PreservedPart) -> bool {
++    q.content_type.eq_ignore_ascii_case(CT_CTRL_PROP)
++}
++
++// ---------------------------------------------------------------- VML text
++
++/// An element of VML text: its span and its text's, up to the first child.
++struct Tag {
++    span: (usize, usize),
++    text: (usize, usize),
++}
++
++/// The elements named in `names` (any prefix) in VML text, which need not be well-formed XML.
++fn tags(vml: &str, names: &[&str]) -> Vec<Tag> {
++    let mut out = vec![];
++    for (i, _) in vml.match_indices('<') {
++        let rest = vml.get(i + 1..).unwrap_or("");
++        let Some(end) = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/') else { break };
++        let name = rest.get(..end).map_or("", |n| n.rsplit(':').next().unwrap_or(n));
++        if !names.contains(&name) {
++            continue;
++        }
++        let Some(open) = rest.find('>').map(|j| i + 1 + j + 1) else { break };
++        if vml.get(..open).is_some_and(|t| t.ends_with("/>")) {
++            out.push(Tag { span: (i, open), text: (open, open) });
++            continue;
++        }
++        let Some(stop) = vml.get(open..).and_then(|t| t.find('<')).map(|j| open + j) else { break };
++        let Some(close) = vml.get(stop..).and_then(|t| t.find('>')).map(|j| stop + j + 1) else { break };
++        out.push(Tag { span: (i, close), text: (open, stop) });
++    }
++    out
++}
++
++fn plain(text: &str) -> String {
++    unescape(text).map_or_else(|_| text.to_string(), Cow::into_owned).trim().to_string()
++}
++
++/// The text of the first element `name` of a shape.
++fn tag_text(shape: &str, name: &str) -> Option<String> {
++    tags(shape, &[name]).first().and_then(|t| shape.get(t.text.0..t.text.1)).map(plain)
++}
++
++/// `<x:Checked/>` and `<x:Checked>1</x:Checked>` are a chosen button, `0` and no element aren't.
++fn shape_checked(shape: &str) -> bool {
++    tag_text(shape, "Checked").is_some_and(|t| t != "0")
++}
++
++/// A control's shape in VML text.
++struct VmlShape<'a> {
++    number: u64,
++    start: usize,
++    text: &'a str,
++    /// The innermost and outermost `v:group` it is in, 0 for none.
++    groups: (u32, u32),
++}
++
++fn vml_shapes(vml: &str) -> Vec<VmlShape<'_>> {
++    let mut edges: Vec<(usize, bool)> = vml
++        .match_indices("<v:group")
++        .filter(|(i, m)| vml.get(i + m.len()..).is_some_and(|s| s.starts_with(|c: char| c.is_whitespace() || c == '>')))
++        .map(|(i, _)| (i, true))
++        .chain(vml.match_indices("</v:group>").map(|(i, _)| (i, false)))
++        .collect();
++    edges.sort_unstable();
++    let mut edges = edges.into_iter().peekable();
++    let (mut open, mut n) = (Vec::<u32>::new(), 0u32);
++    let mut out = vec![];
++    for (a, b) in shape_spans(vml) {
++        while let Some((_, opens)) = edges.next_if(|(i, _)| *i < a) {
++            if opens {
++                n = n.saturating_add(1);
++                open.push(n);
++            } else {
++                open.pop();
++            }
++        }
++        let text = vml.get(a..b).unwrap_or("");
++        let Some(number) = xml::first_start(text.as_bytes(), "shape").and_then(|s| number_of(&s)) else { continue };
++        let groups = (open.last().copied().unwrap_or(0), open.first().copied().unwrap_or(0));
++        out.push(VmlShape { number, start: a, text, groups });
++    }
++    out
++}
++
++/// Whether a VML drawing has a form control whose number isn't `known`.
++pub(crate) fn has_other_controls(vml: &[u8], known: impl Fn(u64) -> bool) -> bool {
++    let vml = String::from_utf8_lossy(vml);
++    vml_shapes(&vml).iter().any(|s| !known(s.number) && xml::first_start(s.text.as_bytes(), "ClientData").is_some_and(|d| is_control_data(&d)))
++}
++
++fn vml_text(p: &Preserved) -> Cow<'_, str> {
++    p.vml.as_ref().map_or(Cow::Borrowed(""), |v| String::from_utf8_lossy(&v.data))
++}
++
++// ---------------------------------------------------------------- reading
++
++/// Notes what the kept form controls of a sheet refer to, and their sets of option buttons.
++/// `drawing` is the sheet's drawing part.
++pub(super) fn note(cx: &mut Ctx<'_>, p: &mut Preserved, drawing: Option<&str>) {
++    let mut seen = HashSet::new();
++    let mut refs = vec![];
++    let mut add = |t: String| {
++        if !t.is_empty() && seen.insert(t.clone()) {
++            refs.push(PreservedRef { was: t.clone(), now: t });
++        }
++    };
++    let parts = p.parts.iter().filter(|q| is_ctrl_prop(q)).map(|q| &q.data[..]);
++    for data in parts.chain(p.elements.iter().filter(|e| e.slot == "controls").map(|e| e.xml.as_bytes())) {
++        ref_attrs(data, &mut add);
++    }
++    let vml = vml_text(p);
++    for (a, b) in shape_spans(&vml) {
++        let shape = vml.get(a..b).unwrap_or("");
++        tags(shape, VML_REFS).iter().filter_map(|t| shape.get(t.text.0..t.text.1)).for_each(|t| add(plain(t)));
++    }
++    let options = option_sets(cx, p, &vml, drawing);
++    drop(vml);
++    p.refs = refs;
++    p.options = options;
++}
++
++/// The references in the attributes of XML, up to where it is damaged.
++fn ref_attrs(data: &[u8], add: &mut dyn FnMut(String)) {
++    let text = xml::to_utf8(data);
++    let mut reader = Reader::from_reader(text.as_ref());
++    let mut buf = vec![];
++    while let Ok(ev) = reader.read_event_into(&mut buf) {
++        match ev {
++            Event::Eof => break,
++            Event::Start(e) | Event::Empty(e) => {
++                for a in e.attributes().with_checks(false).flatten() {
++                    if REF_ATTRS.contains(&a.key.local_name().as_ref())
++                        && let Ok(v) = a.normalized_value(XmlVersion::Explicit1_0)
++                    {
++                        add(v.trim().to_string());
++                    }
++                }
++            }
++            _ => {}
++        }
++        buf.clear();
++    }
++}
++
++/// An edge of a control: a column or row and the offset into it.
++type Edge = (i64, i64);
++
++/// Where a control is.
++#[derive(Clone, Copy)]
++struct Place {
++    left: Edge,
++    top: Edge,
++    right: Edge,
++    bottom: Edge,
++}
++
++impl Place {
++    /// Whether the top left corner of `o` is inside.
++    fn has_corner(&self, o: &Place) -> bool {
++        self.left <= o.left && self.top <= o.top && o.left < self.right && o.top < self.bottom
++    }
++    fn has(&self, o: &Place) -> bool {
++        self.has_corner(o) && o.right <= self.right && o.bottom <= self.bottom
++    }
++}
++
++struct Radio {
++    button: PreservedOption,
++    link: Option<String>,
++    first: bool,
++    /// The innermost and the outermost group it is in, 0 for none.
++    groups: (u32, u32),
++    /// The innermost group box it is in, whole and by its top left corner.
++    boxes: (Option<usize>, Option<usize>),
++}
++
++/// The sets of option buttons among a sheet's kept controls that are linked to a cell.
++fn option_sets(cx: &mut Ctx<'_>, p: &Preserved, vml: &str, drawing: Option<&str>) -> Vec<PreservedOptions> {
++    let shapes = vml_shapes(vml);
++    let by_number: HashMap<u64, &VmlShape<'_>> = shapes.iter().map(|s| (s.number, s)).collect();
++    let parts: HashMap<String, &PreservedPart> = p.parts.iter().filter(|q| is_ctrl_prop(q)).map(|q| (normalize(&q.name), q)).collect();
++    let rels: HashMap<&str, &PreservedRel> = p.rels.iter().filter(|r| !r.external).map(|r| (r.id.as_str(), r)).collect();
++    let trees: Vec<xml::El> = p.elements.iter().filter(|e| e.slot == "controls").filter_map(|e| xml::parse(e.xml.as_bytes()).ok()).collect();
++    let mut radios = vec![];
++    // Both the VML shape and the sheet have the position, in different units.
++    let (mut places, mut boxes) = (Vec::<[Option<Place>; 2]>::new(), Vec::<[Option<Place>; 2]>::new());
++    let mut add = |shape: u64, part: Option<String>, props: Option<&xml::El>, marks: Option<Place>| {
++        let v = by_number.get(&shape);
++        let data = v.and_then(|v| xml::first_start(v.text.as_bytes(), "ClientData"));
++        let kind = props.and_then(|e| e.attr("objectType")).or_else(|| data.as_ref()?.attr("ObjectType")).unwrap_or("").trim();
++        let place = [v.and_then(|v| vml_place(v.text)), marks];
++        if kind.eq_ignore_ascii_case("gbox") {
++            boxes.push(place);
++        } else if kind.eq_ignore_ascii_case("radio") {
++            let text = |name: &str| v.and_then(|v| tag_text(v.text, name));
++            let (first, link) = match props {
++                Some(e) => (e.flag("firstButton", false), e.attr("fmlaLink").map(|l| l.trim().to_string())),
++                None => (text("FirstButton").is_some_and(|t| t != "0"), text("FmlaLink")),
++            };
++            let link = link.filter(|l| !l.is_empty());
++            let groups = v.map_or((0, 0), |v| v.groups);
++            radios.push(Radio { button: PreservedOption { shape, part }, link, first, groups, boxes: (None, None) });
++            places.push(place);
++        }
++    };
++    let mut listed = HashSet::new();
++    for control in trees.iter().filter_map(controls_of).flat_map(controls_in) {
++        let Some(shape) = control.attr("shapeId").and_then(shape_number).filter(|n| listed.insert(*n)) else { continue };
++        let part = control.attr("id").and_then(|id| rels.get(id)).and_then(|r| parts.get(&normalize(&r.target)));
++        let props = part.and_then(|q| xml::parse(&q.data).ok()).filter(|e| e.name == "formControlPr");
++        let marks = control.child("controlPr").and_then(|pr| pr.child("anchor")).and_then(marker_place);
++        add(shape, props.as_ref().and(part).map(|q| q.name.clone()), props.as_ref(), marks);
++    }
++    for s in shapes.iter().filter(|s| !listed.contains(&s.number)) {
++        add(s.number, None, None, None);
++    }
++    if radios.is_empty() {
++        return vec![];
++    }
++    let source = usize::from(places.iter().chain(&boxes).any(|[vml, _]| vml.is_none()));
++    let of = |p: &[Option<Place>; 2]| p.get(source).copied().flatten();
++    let boxes: Vec<Place> = boxes.iter().filter_map(of).collect();
++    for (r, at) in radios.iter_mut().zip(&places) {
++        let Some(at) = of(at) else { continue };
++        r.boxes = (innermost(&boxes, |b| b.has(&at)), innermost(&boxes, |b| b.has_corner(&at)));
++    }
++    // The drawing has the groups; older files have them only in the VML drawing.
++    if let Some(root) = drawing.and_then(|d| cx.pkg.read_xml(d).ok().flatten()) {
++        let mut groups = HashMap::new();
++        drawing_groups(&root, (0, 0), &mut 0, &mut groups);
++        if radios.iter().any(|r| groups.contains_key(&r.button.shape)) {
++            radios.iter_mut().for_each(|r| r.groups = groups.get(&r.button.shape).copied().unwrap_or((0, 0)));
++        }
++    }
++    sets_of(&radios)
++}
++
++/// The box that `has` a control and lies inside the others that do.
++fn innermost(boxes: &[Place], has: impl Fn(&Place) -> bool) -> Option<usize> {
++    let around = boxes.iter().enumerate().filter(|(_, b)| has(b));
++    around.max_by_key(|(_, b)| (b.left, b.top, std::cmp::Reverse((b.right, b.bottom)))).map(|(i, _)| i)
++}
++
++/// `x:Anchor`: the left column and offset, the top row and offset, the right column, the bottom row.
++fn vml_place(shape: &str) -> Option<Place> {
++    let nums: Vec<i64> = tag_text(shape, "Anchor")?.split(',').filter_map(|t| t.trim().parse().ok()).collect();
++    let [c1, dx1, r1, dy1, c2, dx2, r2, dy2] = nums.as_slice() else { return None };
++    Some(Place { left: (*c1, *dx1), top: (*r1, *dy1), right: (*c2, *dx2), bottom: (*r2, *dy2) })
++}
++
++fn marker_place(anchor: &xml::El) -> Option<Place> {
++    let edge = |corner: &str, line: &str, off: &str| {
++        let m = anchor.child(corner)?;
++        let int = |n: &str| m.child(n)?.text.trim().parse::<i64>().ok();
++        Some((int(line)?, int(off).unwrap_or(0)))
++    };
++    Some(Place {
++        left: edge("from", "col", "colOff")?,
++        top: edge("from", "row", "rowOff")?,
++        right: edge("to", "col", "colOff")?,
++        bottom: edge("to", "row", "rowOff")?,
++    })
++}
++
++/// The innermost and outermost group of each control's shape in a drawing, by shape number.
++fn drawing_groups(e: &xml::El, at: (u32, u32), n: &mut u32, out: &mut HashMap<u64, (u32, u32)>) {
++    let at = if e.name == "grpSp" {
++        *n = n.saturating_add(1);
++        (*n, if at.1 == 0 { *n } else { at.1 })
++    } else {
++        at
++    };
++    if e.name == "compatExt"
++        && let Some(shape) = e.attr("spid").and_then(shape_number)
++    {
++        out.entry(shape).or_insert(at);
++    }
++    for c in &e.children {
++        drawing_groups(c, at, n, out);
++    }
++}
++
++type Set<'a> = Vec<&'a Radio>;
++
++/// The buttons by group and group box; with `at_first` a first button also starts a new set.
++fn split<'a>(radios: &'a [Radio], key: impl Fn(&Radio) -> (u32, Option<usize>), at_first: bool) -> Vec<Set<'a>> {
++    let mut sets: Vec<Set<'a>> = vec![];
++    let mut open = HashMap::new();
++    for r in radios {
++        let at = open.entry(key(r)).or_insert(usize::MAX);
++        match sets.get_mut(*at) {
++            Some(set) if !(at_first && r.first && set.iter().any(|x| x.first)) => set.push(r),
++            _ => {
++                *at = sets.len();
++                sets.push(vec![r]);
++            }
++        }
++    }
++    sets
++}
++
++fn one_link(set: &Set<'_>) -> bool {
++    set.iter().filter_map(|r| r.link.as_deref()).collect::<HashSet<_>>().len() <= 1
++}
++
++/// Splits the buttons into sets, in the way that gives every set one first button: by group and
++/// group box, then by the first buttons alone, as they follow each other.
++fn sets_of(radios: &[Radio]) -> Vec<PreservedOptions> {
++    let clear = |sets: &[Set<'_>]| sets.iter().all(|s| s.iter().filter(|r| r.first).count() == 1 && one_link(s));
++    let shapes = |sets: &[Set<'_>]| sets.iter().map(|s| s.iter().map(|r| r.button.shape).collect()).collect::<Vec<Vec<u64>>>();
++    let groupings: [fn(&Radio) -> u32; 3] = [|r| r.groups.0, |r| r.groups.1, |_| 0];
++    let found = [false, true].into_iter().flat_map(|at_first| groupings.map(|group| (at_first, group))).find_map(|(at_first, group)| {
++        let sets = split(radios, |r| (group(r), r.boxes.0), at_first);
++        if !clear(&sets) {
++            return None;
++        }
++        // A button that sticks out of its box: it may belong to the box or not.
++        let other = split(radios, |r| (group(r), r.boxes.1), at_first);
++        let order = if clear(&other) && shapes(&sets) != shapes(&other) {
++            OptionOrder::Unclear
++        } else if at_first {
++            OptionOrder::Likely
++        } else {
++            OptionOrder::Known
++        };
++        Some((sets, order))
++    });
++    let (sets, order) = found.unwrap_or_else(|| {
++        let sets = split(radios, |r| (r.groups.0, r.boxes.0), true);
++        if sets.iter().all(one_link) {
++            return (sets, OptionOrder::Likely);
++        }
++        // Nothing tells them apart but their links.
++        let mut by_link: Vec<Set<'_>> = vec![];
++        for r in radios.iter().filter(|r| r.link.is_some()) {
++            match by_link.iter_mut().find(|s| s.first().is_some_and(|x| x.link == r.link)) {
++                Some(s) => s.push(r),
++                None => by_link.push(vec![r]),
++            }
++        }
++        (by_link, OptionOrder::Unknown)
++    });
++    let mut uses: HashMap<&str, usize> = HashMap::new();
++    for part in radios.iter().filter_map(|r| r.button.part.as_deref()) {
++        *uses.entry(part).or_default() += 1;
++    }
++    let mut out = vec![];
++    for mut set in sets {
++        let Some(link) = set.iter().find_map(|r| r.link.clone()) else { continue };
++        let mut order = order;
++        // The marked button is the first; the others of a set it doesn't head may be in any order.
++        if let Some(i) = set.iter().position(|r| r.first).filter(|i| *i > 0) {
++            let first = set.remove(i);
++            set.insert(0, first);
++            if set.len() > 2 && order != OptionOrder::Unknown {
++                order = OptionOrder::Unclear;
++            }
++        }
++        if set.iter().any(|r| r.button.part.as_deref().and_then(|q| uses.get(q)).is_some_and(|n| *n > 1)) {
++            order = OptionOrder::Unknown;
++        }
++        out.push(PreservedOptions { link, buttons: set.into_iter().map(|r| r.button.clone()).collect(), order, seen: 0 });
++    }
++    out
++}
++
++/// Compares the sets with the cells they are linked to, once the whole workbook has been read.
++pub fn settle_options(wb: &mut Workbook) {
++    for si in 0..wb.sheets.len() {
++        let Some(p) = wb.sheet(si).and_then(|s| s.preserved.clone()).filter(|p| !p.options.is_empty()) else { continue };
++        let chosen = stored(&p);
++        let mut options = p.options.clone();
++        for set in &mut options {
++            set.seen = named(wb, si, &p, set).unwrap_or(0);
++            let stored = set.buttons.iter().position(|b| chosen.contains(&b.shape)).map_or(0, |i| i + 1);
++            let wanted = if set.seen <= set.buttons.len() { set.seen } else { 0 };
++            set.order = match set.order {
++                OptionOrder::Known => OptionOrder::Known,
++                OptionOrder::Likely if stored == wanted => OptionOrder::Known,
++                // The first button's number says nothing about the order of the others.
++                OptionOrder::Unclear if stored == wanted && stored > 1 => OptionOrder::Known,
++                _ => OptionOrder::Unknown,
++            };
++        }
++        if let Some(sheet) = wb.sheet_mut(si) {
++            sheet.preserved = Some(Arc::new(Preserved { options, ..(*p).clone() }));
++        }
++    }
++}
++
++/// The shape numbers of the option buttons stored as chosen.
++fn stored(p: &Preserved) -> HashSet<u64> {
++    let vml = vml_text(p);
++    let mut chosen: HashSet<u64> = vml_shapes(&vml).into_iter().filter(|s| shape_checked(s.text)).map(|s| s.number).collect();
++    let parts: HashMap<String, &PreservedPart> = p.parts.iter().map(|q| (normalize(&q.name), q)).collect();
++    for b in p.options.iter().flat_map(|s| &s.buttons) {
++        if let Some(q) = b.part.as_deref().and_then(|n| parts.get(&normalize(n))) {
++            if part_checked(&q.data) {
++                chosen.insert(b.shape);
++            } else {
++                chosen.remove(&b.shape);
++            }
++        }
++    }
++    chosen
++}
++
++fn part_checked(data: &[u8]) -> bool {
++    xml::first_start(data, "formControlPr").is_some_and(|e| e.attr("checked").is_some_and(|c| c.trim().eq_ignore_ascii_case("checked")))
++}
++
++// ---------------------------------------------------------------- writing
++
++/// The linked cell of `set`, where one can be told.
++fn linked_cell(wb: &Workbook, si: usize, p: &Preserved, set: &PreservedOptions) -> Option<(usize, CellRef)> {
++    let link = p.refs.iter().find(|r| r.was == set.link).map_or(set.link.as_str(), |r| r.now.as_str());
++    match wb.reference_areas(si, link.trim_start_matches('='))?.as_slice() {
++        [(sheet, area)] => Some((*sheet, area.start)),
++        _ => None,
++    }
++}
++
++/// The button number the linked cell of `set` holds, 0 for anything else it holds. `None` when
++/// the set has no cell any more.
++fn named(wb: &Workbook, si: usize, p: &Preserved, set: &PreservedOptions) -> Option<usize> {
++    let (sheet, cell) = linked_cell(wb, si, p, set)?;
++    Some(match wb.sheet(sheet)?.value(cell) {
++        Value::Number(n) if n.fract() == 0.0 && (1.0..=32_767.0).contains(&n) => n as usize,
++        _ => 0,
++    })
++}
++
++/// The cells that will change back: each is linked to option buttons whose stored choice differs
++/// from it and which a save can't update, not knowing their order. As (sheet, cell).
++pub fn cells_changing_back(wb: &Workbook) -> Vec<(usize, CellRef)> {
++    let mut out = vec![];
++    for (si, p) in wb.sheets.iter().enumerate().filter_map(|(si, s)| Some((si, s.preserved.as_deref()?))) {
++        for set in p.options.iter().filter(|s| s.order != OptionOrder::Known) {
++            if named(wb, si, p, set).is_some_and(|n| n != set.seen)
++                && let Some(cell) = linked_cell(wb, si, p, set)
++                && !out.contains(&cell)
++            {
++                out.push(cell);
++            }
++        }
++    }
++    out
++}
++
++/// What changes in a sheet's kept form controls when they are written.
++#[derive(Default)]
++pub(super) struct Follow<'a> {
++    /// References that are something else now.
++    refs: HashMap<&'a str, &'a str>,
++    /// Whether an option button is chosen, by shape number and by properties part.
++    shapes: HashMap<u64, bool>,
++    parts: HashMap<String, bool>,
++}
++
++impl<'a> Follow<'a> {
++    pub(super) fn new(wb: &Workbook, si: usize, p: &'a Preserved) -> Follow<'a> {
++        let refs = p.refs.iter().filter(|r| r.was != r.now).map(|r| (r.was.as_str(), r.now.as_str())).collect();
++        let mut f = Follow { refs, ..Default::default() };
++        for set in p.options.iter().filter(|s| s.order == OptionOrder::Known) {
++            let Some(n) = named(wb, si, p, set) else { continue };
++            for (i, b) in set.buttons.iter().enumerate() {
++                f.shapes.insert(b.shape, i + 1 == n);
++                if let Some(part) = &b.part {
++                    f.parts.insert(normalize(part), i + 1 == n);
++                }
++            }
++        }
++        f
++    }
++
++    /// A kept part as it is written; `None` when it stays as it is.
++    pub(super) fn part(&self, q: &PreservedPart) -> Option<PreservedPart> {
++        if !is_ctrl_prop(q) {
++            return None;
++        }
++        let checked = self.parts.get(&normalize(&q.name)).copied().filter(|c| *c != part_checked(&q.data));
++        let data = self.attrs(&q.data, checked)?;
++        Some(PreservedPart { data: Arc::from(data), ..q.clone() })
++    }
++
++    /// A kept element of the sheet as it is written.
++    pub(super) fn element<'x>(&self, x: &'x str) -> Cow<'x, str> {
++        match self.attrs(x.as_bytes(), None).and_then(|v| String::from_utf8(v).ok()) {
++            Some(x) => Cow::Owned(x),
++            None => Cow::Borrowed(x),
++        }
++    }
++
++    /// XML with its references, and the root's `checked`, as they are now; `None` when nothing
++    /// changes, or the XML is damaged.
++    fn attrs(&self, data: &[u8], checked: Option<bool>) -> Option<Vec<u8>> {
++        if self.refs.is_empty() && checked.is_none() {
++            return None;
++        }
++        let text = xml::to_utf8(data);
++        let mut reader = Reader::from_reader(text.as_ref());
++        let mut writer = Writer::new(Vec::with_capacity(data.len()));
++        let mut buf = vec![];
++        let (mut root, mut changed) = (true, checked.is_some());
++        let mut map = |e: &BytesStart<'_>| -> Option<BytesStart<'static>> {
++            let checked = checked.filter(|_| root);
++            root = false;
++            let mut out = BytesStart::new(e.name().as_ref().to_string());
++            for a in e.attributes().with_checks(false) {
++                let a = a.ok()?;
++                let local = a.key.local_name();
++                if checked.is_some() && local.as_ref() == "checked" {
++                    continue;
++                }
++                let now = if REF_ATTRS.contains(&local.as_ref()) {
++                    a.normalized_value(XmlVersion::Explicit1_0).ok().and_then(|v| self.refs.get(v.trim()).copied())
++                } else {
++                    None
++                };
++                changed |= now.is_some();
++                let value = now.map_or_else(|| a.value.replace('"', "&quot;"), esc_attr);
++                out.push_attribute(Attribute { key: a.key, value: Cow::Owned(value) });
++            }
++            if checked == Some(true) {
++                out.push_attribute(Attribute { key: QName("checked"), value: Cow::Borrowed("Checked") });
++            }
++            Some(out)
++        };
++        loop {
++            match reader.read_event_into(&mut buf).ok()? {
++                Event::Eof => break,
++                Event::Start(e) => writer.write_event(Event::Start(map(&e)?)).ok()?,
++                Event::Empty(e) => writer.write_event(Event::Empty(map(&e)?)).ok()?,
++                ev => writer.write_event(ev).ok()?,
++            }
++            buf.clear();
++        }
++        changed.then(|| writer.into_inner())
++    }
++
++    /// The kept VML drawing as it is written; `None` when it stays as it is.
++    pub(super) fn vml(&self, q: &PreservedPart) -> Option<PreservedPart> {
++        if self.refs.is_empty() && self.shapes.is_empty() {
++            return None;
++        }
++        let vml = String::from_utf8_lossy(&q.data);
++        // Replacements of text, in order.
++        let mut edits: Vec<(usize, usize, String)> = vec![];
++        for s in vml_shapes(&vml) {
++            for t in tags(s.text, VML_REFS) {
++                let text = s.text.get(t.text.0..t.text.1).unwrap_or("");
++                if let Some(now) = self.refs.get(plain(text).as_str()) {
++                    edits.push((s.start + t.text.0, s.start + t.text.1, xml::esc(now)));
++                }
++            }
++            if let Some(on) = self.shapes.get(&s.number).copied().filter(|on| *on != shape_checked(s.text)) {
++                edits.extend(tags(s.text, &["Checked"]).iter().map(|t| (s.start + t.span.0, s.start + t.span.1, String::new())));
++                if on && let Some((i, prefix)) = client_data_end(s.text) {
++                    edits.push((s.start + i, s.start + i, format!("<{prefix}Checked>1</{prefix}Checked>")));
++                }
++            }
++        }
++        if edits.is_empty() {
++            return None;
++        }
++        edits.sort_by_key(|e| (e.0, e.1));
++        let mut out = String::with_capacity(vml.len());
++        let mut last = 0;
++        for (a, b, new) in edits {
++            out.push_str(vml.get(last..a).unwrap_or(""));
++            out.push_str(&new);
++            last = b;
++        }
++        out.push_str(vml.get(last..).unwrap_or(""));
++        Some(PreservedPart { data: Arc::from(out.into_bytes()), ..q.clone() })
++    }
++}
++
++/// Where the client data of a shape ends, and its namespace prefix (`x:`).
++fn client_data_end(shape: &str) -> Option<(usize, &str)> {
++    let name = shape.rfind("ClientData>")?;
++    let start = shape.get(..name)?.rfind("</")?;
++    Some((start, shape.get(start + 2..name)?))
++}
+diff --git a/crates/xlsx/src/passthrough/read.rs b/crates/xlsx/src/passthrough/read.rs
+index 924934280508351980812455aee0b5f03db1077d..b2d2f757a39ec8aab31ea75a14bbe4066a702bbd 100644
+--- a/crates/xlsx/src/passthrough/read.rs
++++ b/crates/xlsx/src/passthrough/read.rs
+@@ -648,6 +648,8 @@ impl KeptReader {
+         } else {
+             p.vml = None;
+         }
++        let drawing = rels.iter().find(|r| !r.external && is_kind(r, &["drawing"])).map(|r| r.target.as_str());
++        super::follow::note(cx, p, drawing);
+     }
+ 
+     /// The sheet's VML drawing without its notes and the form controls read into the model
+@@ -850,7 +852,7 @@ fn with_decls(frag: &str, decls: &[(String, String)]) -> String {
+ }
+ 
+ /// Byte ranges of the `<v:shape …>…</v:shape>` (or self-closed) elements in VML text.
+-fn shape_spans(vml: &str) -> Vec<(usize, usize)> {
++pub(super) fn shape_spans(vml: &str) -> Vec<(usize, usize)> {
+     let mut spans = vec![];
+     let mut from = 0;
+     while let Some(i) = vml.get(from..).and_then(|s| s.find("<v:shape")).map(|i| i + from) {
+diff --git a/crates/xlsx/src/passthrough/rebase.rs b/crates/xlsx/src/passthrough/rebase.rs
+index 5535eb2b274997f2e28d5ba9da724730bff2756b..cf25696478606fa2149dc789637c5417b50e0f9a 100644
+--- a/crates/xlsx/src/passthrough/rebase.rs
++++ b/crates/xlsx/src/passthrough/rebase.rs
+@@ -1,3 +1,4 @@
++use super::follow::Follow;
+ use super::read::{first_free_block, merge_vml};
+ use super::write::{NameMap, attach, part_rels_xml, remap, write_parts};
+ use super::*;
+@@ -5,14 +6,20 @@ use super::*;
+ /// A sheet's kept content being written.
+ pub struct SheetKept<'a> {
+     p: Option<&'a Preserved>,
++    /// The kept VML drawing as it is written.
++    vml: Option<Cow<'a, PreservedPart>>,
++    follow: Follow<'a>,
+     names: NameMap,
+     ids: HashMap<String, String>,
+ }
+ 
+ impl<'a> SheetKept<'a> {
+     /// Writes the sheet's kept parts and adds their relationships to the sheet's.
+-    pub fn write(sheet: &'a Sheet, rels: &mut Rels, out: &mut Out) -> SheetKept<'a> {
+-        let Some(p) = sheet.preserved.as_deref() else { return SheetKept { p: None, names: NameMap::new(), ids: HashMap::new() } };
++    pub fn write(wb: &Workbook, si: usize, sheet: &'a Sheet, rels: &mut Rels, out: &mut Out) -> SheetKept<'a> {
++        let Some(p) = sheet.preserved.as_deref() else {
++            return SheetKept { p: None, vml: None, follow: Follow::default(), names: NameMap::new(), ids: HashMap::new() };
++        };
++        let follow = Follow::new(wb, si, p);
+         // A kept PivotTable whose cache wasn't kept with the workbook is left out.
+         let (wb_names, cache_ids) = (&out.kept.wb_names, &out.kept.cache_ids);
+         let orphan: HashSet<String> = p
+@@ -38,13 +45,15 @@ impl<'a> SheetKept<'a> {
+                 p.rels.iter().filter(|r| r.external || !orphan.contains(&normalize(&r.target))).cloned().collect(),
+             )
+         };
++        let parts: Vec<Cow<'_, PreservedPart>> = parts.iter().map(|q| follow.part(q).map_or(Cow::Borrowed(q), Cow::Owned)).collect();
+         let names = write_parts(out, &parts);
+         let ids = attach(rels, &sheet_rels, &names);
+-        SheetKept { p: Some(p), names, ids }
++        let vml = p.vml.as_ref().map(|v| follow.vml(v).map_or(Cow::Borrowed(v), Cow::Owned));
++        SheetKept { p: Some(p), vml, follow, names, ids }
+     }
+ 
+-    fn vml(&self) -> Option<&'a PreservedPart> {
+-        self.p?.vml.as_ref()
++    fn vml(&self) -> Option<&PreservedPart> {
++        self.vml.as_deref()
+     }
+ 
+     fn write_vml_rels(&self, vml: &PreservedPart, name: &str, out: &mut Out) {
+@@ -91,7 +100,7 @@ impl<'a> SheetKept<'a> {
+         if let Some(p) = self.p {
+             for slot in SHEET_SLOTS {
+                 for e in p.elements.iter().filter(|e| e.slot == *slot) {
+-                    if let Some(mut x) = remap(&e.xml, &self.ids) {
++                    if let Some(mut x) = remap(&self.follow.element(&e.xml), &self.ids) {
+                         if *slot == "controls"
+                             && !placed
+                             && let Some(i) = controls_insert_at(&x)
+diff --git a/crates/xlsx/src/passthrough/write.rs b/crates/xlsx/src/passthrough/write.rs
+index 82e7d92e5ed5a417288822d806c932cfca1bd41e..14d2ba3c84d6e38a0e30fe4fca5f734d6b9b22f9 100644
+--- a/crates/xlsx/src/passthrough/write.rs
++++ b/crates/xlsx/src/passthrough/write.rs
+@@ -1,6 +1,8 @@
+ use super::read::{map_rel_ids, vml_block_max};
+ use super::*;
+ 
++use std::borrow::Borrow;
++
+ // ---------------------------------------------------------------- writing
+ 
+ /// Names given to kept parts while a package is written.
+@@ -167,13 +169,13 @@ pub(super) fn part_rels_xml(rels: &[PreservedRel], names: &NameMap) -> String {
+     s
+ }
+ 
+-pub(super) fn write_parts(out: &mut Out, parts: &[PreservedPart]) -> NameMap {
++pub(super) fn write_parts<P: Borrow<PreservedPart>>(out: &mut Out, parts: &[P]) -> NameMap {
+     write_parts_named(out, parts, NameMap::new())
+ }
+ 
+ /// [`write_parts`] with some parts' new names already chosen in `names`.
+-fn write_parts_named(out: &mut Out, parts: &[PreservedPart], mut names: NameMap) -> NameMap {
+-    for p in parts {
++fn write_parts_named<P: Borrow<PreservedPart>>(out: &mut Out, parts: &[P], mut names: NameMap) -> NameMap {
++    for p in parts.iter().map(Borrow::borrow) {
+         names.entry(normalize(&p.name)).or_insert_with(|| out.kept.claim(&p.name));
+     }
+     let own: HashSet<String> = names.values().cloned().collect();
+@@ -181,7 +183,7 @@ fn write_parts_named(out: &mut Out, parts: &[PreservedPart], mut names: NameMap)
+         names.entry(k.clone()).or_insert_with(|| v.clone());
+     }
+     let mut written = HashSet::new();
+-    for p in parts {
++    for p in parts.iter().map(Borrow::borrow) {
+         let Some(new) = names.get(&normalize(&p.name)).cloned() else { continue };
+         if !own.contains(&new) || !written.insert(new.clone()) {
+             continue;
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index fd5d683fd37a79a896dc9259966b1ca13a0a3456..27fc7205da7b71646bd3c9c7d81db95639845a10 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -722,6 +722,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
+         kept.workbook(&mut cx, &wb_part, data_model.as_deref(), &wb_xml, &file_to_model, libreoffice_ref_syntax.is_some());
+     wb.preserved = preserved;
+     crate::chart::kept::remember(&mut wb);
++    crate::passthrough::settle_options(&mut wb);
+     // A model part too large to keep makes saving refuse: losing it silently is never acceptable.
+     wb.dropped_model = kept.dropped_model();
+     crate::document_properties::promote(&mut wb, custom_properties);
+diff --git a/crates/xlsx/src/sheet_write.rs b/crates/xlsx/src/sheet_write.rs
+index 9cc114f824c44be1d07139b6c041cd75940134d5..6216da3ca169940524c9c3b6aa0d17a374112877 100644
+--- a/crates/xlsx/src/sheet_write.rs
++++ b/crates/xlsx/src/sheet_write.rs
+@@ -196,7 +196,7 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
+     let (rules_frag, x14_cf) = build_sheet_rules(sheet, &mut part.features, &mut rels, out);
+     push_fragment_kids(&mut part.root, &rules_frag);
+ 
+-    let kept = build_sheet_printing(sheet, &mut part.features.print, &mut rels, out);
++    let kept = build_sheet_printing(wb, si, sheet, &mut part.features.print, &mut rels, out);
+     part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &mut rels, out);
+     let (legacy_rid, notes_frag) = write_sheet_notes_frag(sheet, si, &kept, &mut rels, out);
+     part.features.legacy_drawing = legacy_rid;
+@@ -566,7 +566,14 @@ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut R
+     Some(rels.add("drawing", &format!("../drawings/drawing{dn}.xml")))
+ }
+ 
+-fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut Rels, out: &mut Out) -> crate::passthrough::SheetKept<'a> {
++fn build_sheet_printing<'a>(
++    wb: &Workbook,
++    si: usize,
++    sheet: &'a Sheet,
++    print: &mut CraftPrint,
++    rels: &mut Rels,
++    out: &mut Out,
++) -> crate::passthrough::SheetKept<'a> {
+     let p = &sheet.print;
+     if p.gridlines || p.headings || p.center_h || p.center_v {
+         print.options = Some(CraftPrintOptions {
+@@ -578,7 +585,7 @@ fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut
+             ..Default::default()
+         });
+     }
+-    let kept = crate::passthrough::SheetKept::write(sheet, rels, out);
++    let kept = crate::passthrough::SheetKept::write(wb, si, sheet, rels, out);
+     let m = |i: usize| {
+         let inches = p.margins.get(i).copied().unwrap_or(0.75);
+         inches.to_string().parse::<f64>().unwrap_or(f64::from(inches))

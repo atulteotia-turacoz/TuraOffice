@@ -1,0 +1,2624 @@
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 5dc19674..8ca23e14 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -136,7 +136,7 @@ Ranked; estimates in Opus 5.5 agent-hours. Detail and the full beta-gate list in
+ 
+ | Date | What landed |
+ |---|---|
+-| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were, and so is the theme, with its pictures. A conditional format changes only the parts it names, and takes away those it names as none or automatic |
++| 2026-12-20 | XLSX: shapes, text boxes, lines and pictures keep their original XML, so colours, text formats, form, effects and names survive open and save, and an edit changes only what it is about; a text that comes from a cell follows the cell; objects nobody moved, charts included, keep their exact place. Objects of every kind keep their stacking order in the file, on screen and in PDFs, and Bring Forward and Send Backward work across kinds; charts keep their names, descriptions, locks and flags. Objects set not to print are left out of print and PDFs. Buttons, sliders and spin buttons keep the look the file gives them, and every sheet has shape numbers of its own. The screen and PDFs take an object's colours from its style and the theme, and leave out hidden objects. Column widths, row heights and their settings that nobody changed are saved as they were, and so is the theme, with its pictures. A conditional format changes only the parts it names, and takes away those it names as none or automatic. Cells keep their named style and the parts that are their own, styles and theme fonts stay as the file has them, and so do a table's formats |
+ | 2026-12-19 | XLSX: links on shapes, text boxes, pictures, connectors, equations, ink and charts stay on their object through open, edits, sheet copies and save, with their target text and screen tip unchanged; links on part of an object's text, links for pointing at an object and links that can't be read are named on open and on save |
+ | 2026-12-18 | What-If data tables are live: `data.dataTable` makes `{=TABLE(…)}` results that recalculate with the workbook, follow inserted and deleted rows and columns, and refuse an edit of part of them; XLSX files keep their data tables. Results that can't be brought up to date are reported in the app, in command `warnings` and on save; `static: true` still writes values |
+ | 2026-12-18 | XLSX charts keep their original chart part through edits: only what changed is written into it, so axis limits, label options, error bars and other settings GridCraft doesn't model survive (#1675, #1676), and stored series values follow their cells (#1677) |
+diff --git a/crates/calc/src/tests.rs b/crates/calc/src/tests.rs
+index da59997a..7738f21a 100644
+--- a/crates/calc/src/tests.rs
++++ b/crates/calc/src/tests.rs
+@@ -873,6 +873,7 @@ fn arrays_do_not_spill_in_tables() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     t.set("C4", "=SEQUENCE(2)");
+     t.set("E1", "=SEQUENCE(4)");
+@@ -903,6 +904,7 @@ fn one_value_array_in_a_table_is_not_a_spill() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     };
+     let mut t = T::new();
+     t.wb.sheet_mut(0).unwrap().tables.push(table("B3:C6"));
+@@ -1761,6 +1763,7 @@ fn subtotal_skips_filtered_rows() {
+             unique_name: None,
+             query_field_id: None,
+             xml: None,
++            formats: Default::default(),
+         }],
+         style: String::new(),
+         banded_rows: false,
+@@ -1772,6 +1775,7 @@ fn subtotal_skips_filtered_rows() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     sh.autofilter = Some(AutoFilter { range: gridcraft_core::RangeRef::parse("C1:C7").unwrap(), criteria: crit() });
+     // Rows 3 and 5 are filtered out; row 9 (outside both filters) is hidden by hand.
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 6d3717d1..81954618 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -395,6 +395,9 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
+                 }
+             }
+         }
++        if matches!(what, "all" | "formats") {
++            super::format::name_table_columns(cx, sheet, &ranges, None)?;
++        }
+         Ok(Json::Null)
+     })
+ }
+@@ -434,7 +437,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                     } else {
+                         Some(src_sheet.style_id(at(0)))
+                     };
+-                    let line_style = line_style.map(|st| if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) });
++                    let line_style = line_style.map(|st| if same { st } else { cx.wb.adopt_style(&wb, st) });
+                     let (dest_line, src_line) = if rows {
+                         (RangeRef::rows(line, line), RangeRef::rows(sl, sl))
+                     } else {
+@@ -464,7 +467,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+                     sh.line_entry(rows, line).style = line_style;
+                     for c in cells {
+                         let st = src_sheet.style_id(at(if rows { c.col } else { c.row }));
+-                        let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
++                        let st = if same { st } else { cx.wb.adopt_style(&wb, st) };
+                         super::format::restyle(cx, dest_sheet, c, st)?;
+                         cx.touch(dest_sheet, c);
+                     }
+@@ -484,7 +487,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
+             for c in dest.iter().take(2_000_000) {
+                 let sc = CellRef::new(src.start.row + (c.row - dest.start.row) % h, src.start.col + (c.col - dest.start.col) % w);
+                 let st = src_sheet.style_id(sc);
+-                let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
++                let st = if same { st } else { cx.wb.adopt_style(&wb, st) };
+                 super::format::restyle(cx, dest_sheet, c, st)?;
+                 cx.touch(dest_sheet, c);
+             }
+diff --git a/crates/engine/src/cmd/edit/cell.rs b/crates/engine/src/cmd/edit/cell.rs
+index b7ba7e87..3ad3a6a4 100644
+--- a/crates/engine/src/cmd/edit/cell.rs
++++ b/crates/engine/src/cmd/edit/cell.rs
+@@ -27,8 +27,12 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
+         return Ok(if c.is_blank() { None } else { Some(c) });
+     }
+     let fmt_is_text = wb.styles.get(style).num_fmt.as_str() == "@";
++    // An apostrophe before the text makes it text and isn't a part of it: the cell is marked.
++    let marked = input.starts_with('\'');
++    let style = if marked && !wb.styles.get(style).quote_prefix { wb.styles.derive(style, |s| s.quote_prefix = true) } else { style };
+     if fmt_is_text {
+-        return Ok(Some(Cell::styled(gridcraft_core::cap_value(Value::text(input)), style)));
++        let text = if marked { input.strip_prefix('\'').unwrap_or(input) } else { input };
++        return Ok(Some(Cell::styled(gridcraft_core::cap_value(Value::text(text)), style)));
+     }
+     let is_formula = is_formula_input(input);
+     if is_formula && gridcraft_model::python::is_py_formula(input) {
+diff --git a/crates/engine/src/cmd/edit/paste_special.rs b/crates/engine/src/cmd/edit/paste_special.rs
+index f3d8a54c..00a3bcab 100644
+--- a/crates/engine/src/cmd/edit/paste_special.rs
++++ b/crates/engine/src/cmd/edit/paste_special.rs
+@@ -135,7 +135,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
+             if same_doc {
+                 return id;
+             }
+-            *style_map.entry(id).or_insert_with(|| wb.styles.intern(src_wb.styles.get(id).clone()))
++            *style_map.entry(id).or_insert_with(|| wb.adopt_style(&src_wb, id))
+         };
+         let mut moved_formulas = std::collections::BTreeMap::new();
+         let mut moved_pictures = std::collections::BTreeMap::new();
+diff --git a/crates/engine/src/cmd/extra.rs b/crates/engine/src/cmd/extra.rs
+index 4b3a8dc7..d71004e5 100644
+--- a/crates/engine/src/cmd/extra.rs
++++ b/crates/engine/src/cmd/extra.rs
+@@ -345,7 +345,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             "New Cell Style…",
+             ["Home", "Styles"],
+             None,
+-            "{name, fromCell?: \"A1\" (default: active cell)}",
++            "{name, fromCell?: \"A1\" (default: active cell)} → a style that has the name already is replaced, and its cells follow in the parts that aren't their own",
+             has_doc,
+             new_cell_style
+         ),
+diff --git a/crates/engine/src/cmd/extra/cells.rs b/crates/engine/src/cmd/extra/cells.rs
+index 0ee429d8..123c074a 100644
+--- a/crates/engine/src/cmd/extra/cells.rs
++++ b/crates/engine/src/cmd/extra/cells.rs
+@@ -70,13 +70,7 @@ pub(super) fn toggle_checkbox(s: &mut Session, p: &Json) -> Result<Json> {
+ pub(super) fn theme_fonts(s: &mut Session, p: &Json) -> Result<Json> {
+     let (major, minor) = (str_param(p, "major"), str_param(p, "minor"));
+     edit(s, |cx| {
+-        let theme = &mut cx.wb.theme;
+-        if let Some(m) = major {
+-            theme.major_font = m.to_string();
+-        }
+-        if let Some(m) = minor {
+-            theme.minor_font = m.to_string();
+-        }
++        cx.wb.set_theme_fonts(major, minor);
+         Ok(Json::Null)
+     })
+ }
+@@ -115,10 +109,12 @@ pub(super) fn new_cell_style(s: &mut Session, p: &Json) -> Result<Json> {
+     let d = s.doc()?;
+     let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
+     let c = cell_param(s, p, "fromCell")?.unwrap_or(d.selection.active);
++    if d.wb.find_cell_style(&name) == Some(None) {
++        return Err(EngineError::Other("The style of plain cells can't be replaced with New Cell Style. Choose another name.".into()));
++    }
+     let style = d.wb.styles.get(sh.style_id(c)).clone();
+     edit(s, |cx| {
+-        cx.wb.cell_styles.retain(|(n, _)| !n.eq_ignore_ascii_case(&name));
+-        cx.wb.cell_styles.push((name.clone(), style.clone()));
++        cx.wb.set_cell_style(&name, &style);
+         Ok(json!({"name": name}))
+     })
+ }
+diff --git a/crates/engine/src/cmd/extra/data.rs b/crates/engine/src/cmd/extra/data.rs
+index 3800e7d0..5a20176b 100644
+--- a/crates/engine/src/cmd/extra/data.rs
++++ b/crates/engine/src/cmd/extra/data.rs
+@@ -104,6 +104,7 @@ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
+                     unique_name: None,
+                     query_field_id,
+                     xml: None,
++                    formats: Default::default(),
+                 },
+             });
+         }
+diff --git a/crates/engine/src/cmd/forecast.rs b/crates/engine/src/cmd/forecast.rs
+index 3f8a77d9..d3fad93e 100644
+--- a/crates/engine/src/cmd/forecast.rs
++++ b/crates/engine/src/cmd/forecast.rs
+@@ -425,6 +425,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+                     unique_name: None,
+                     query_field_id: None,
+                     xml: None,
++                    formats: Default::default(),
+                 })
+                 .collect(),
+             style: "TableStyleMedium2".into(),
+@@ -437,6 +438,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         });
+         let q = gridcraft_formula::quote_sheet(&sheet_name);
+         let col_ref = |c: u32| format!("{q}!${0}$2:${0}${end_row}", col_letters(c));
+diff --git a/crates/engine/src/cmd/format.rs b/crates/engine/src/cmd/format.rs
+index 5bf46b5c..3e612b3c 100644
+--- a/crates/engine/src/cmd/format.rs
++++ b/crates/engine/src/cmd/format.rs
+@@ -153,7 +153,7 @@ pub fn specs() -> Vec<CommandSpec> {
+             "Cell Styles",
+             ["Home", "Styles"],
+             None,
+-            "{range?, name: \"Good\"|\"Bad\"|\"Neutral\"|\"Heading 1\"|\"Title\"|\"Total\"|\"Accent1\"…|\"Normal\"}",
++            "{range?, name: \"Good\"|\"Bad\"|\"Neutral\"|\"Heading 1\"|\"Title\"|\"Total\"|\"Accent1\"…|\"Normal\"} (a style changes only the parts it covers, such as the number format; Normal clears all formats)",
+             has_doc,
+             cell_style
+         ),
+@@ -240,6 +240,17 @@ fn with(p: &Json, key: &str, v: Json) -> Json {
+ 
+ /// Applies `f` to the style of every targeted cell (whole rows/columns set the line format too).
+ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) -> Result<Json> {
++    apply_styles(s, p, |wb, id| wb.styles.derive(id, &f), |_, _, _| Ok(()))
++}
++
++/// Gives every targeted cell the style `restyled` makes of its own (whole rows/columns set the line
++/// format too), and then does `after` with the sheet and the ranges.
++fn apply_styles(
++    s: &mut Session,
++    p: &Json,
++    restyled: impl Fn(&mut gridcraft_model::Workbook, StyleId) -> StyleId,
++    after: impl Fn(&mut super::Ctx, usize, &[RangeRef]) -> Result<()>,
++) -> Result<Json> {
+     let sheet = target_sheet(s, p)?;
+     let ranges = target_ranges(s, p)?;
+     let guarded = s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.protection.is_some());
+@@ -272,7 +283,7 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+                         let info = if full_rows && !full_cols { sh.and_then(|s| s.rows.get(&line)) } else { sh.and_then(|s| s.cols.get(&line)) };
+                         info.and_then(|i| i.style).unwrap_or_default()
+                     };
+-                    let new = *cache.entry(cur).or_insert_with(|| cx.wb.styles.derive(cur, &f));
++                    let new = *cache.entry(cur).or_insert_with(|| restyled(&mut cx.wb, cur));
+                     guard_flags!(cur, new);
+                     let sh = cx.sheet_mut(sheet)?;
+                     sh.line_entry(full_rows && !full_cols, line).style = Some(new);
+@@ -281,7 +292,7 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+                 let cells: Vec<(CellRef, StyleId)> =
+                     cx.wb.sheet(sheet).map(|sh| sh.cells.iter_range(*r).map(|(c, x)| (c, x.style)).collect()).unwrap_or_default();
+                 for (c, st) in &cells {
+-                    let new = *cache.entry(*st).or_insert_with(|| cx.wb.styles.derive(*st, &f));
++                    let new = *cache.entry(*st).or_insert_with(|| restyled(&mut cx.wb, *st));
+                     guard_flags!(*st, new);
+                     restyle(cx, sheet, *c, new)?;
+                 }
+@@ -297,13 +308,14 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) ->
+             }
+             for c in r.iter() {
+                 let st = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
+-                let new = *cache.entry(st).or_insert_with(|| cx.wb.styles.derive(st, &f));
++                let new = *cache.entry(st).or_insert_with(|| restyled(&mut cx.wb, st));
+                 if new != st {
+                     guard_flags!(st, new);
+                     restyle(cx, sheet, c, new)?;
+                 }
+             }
+         }
++        after(cx, sheet, &ranges)?;
+         Ok(Json::Null)
+     })
+ }
+@@ -354,11 +366,8 @@ fn underline(s: &mut Session, p: &Json) -> Result<Json> {
+ 
+ fn font_name(s: &mut Session, p: &Json) -> Result<Json> {
+     let Some(name) = str_param(p, "name").map(str::to_string) else { return Err(bad("home.fontName", "missing `name`")) };
+-    apply_style(s, p, |st| {
+-        st.font.name = name.clone();
+-        st.font.charset = None;
+-        st.font.family = None;
+-    })
++    let body = s.doc()?.wb.theme.minor_font.clone();
++    apply_style(s, p, |st| st.font.choose_face(&name, &body))
+ }
+ 
+ fn font_size(s: &mut Session, p: &Json) -> Result<Json> {
+@@ -589,6 +598,13 @@ fn format_cells(s: &mut Session, p: &Json) -> Result<Json> {
+             fields.entry("xlsx_builtin_num_fmt").or_insert(Json::Null);
+         }
+     }
++    // A cell's named style is chosen with home.cellStyle, and the mark comes from typing: the whole
++    // format of another cell doesn't bring them along.
++    if let Some(fields) = patch.as_object_mut() {
++        fields.retain(|key, _| !matches!(key.as_str(), "named" | "applied" | "quote_prefix"));
++    }
++    let theme = s.doc()?.wb.theme.clone();
++    let face = patch.get("font").map(|f| (f.get("theme_face").is_some(), f.get("minor").is_some())).unwrap_or_default();
+     // Validate by merging into the active style once.
+     let base = serde_json::to_value(active_style(s)?).map_err(|e| EngineError::Other(e.to_string()))?;
+     let merged = merge_json(base, &patch);
+@@ -597,8 +613,17 @@ fn format_cells(s: &mut Session, p: &Json) -> Result<Json> {
+     let turned_on = std::cell::Cell::new(false);
+     apply_style(s, p, |st| {
+         if let Ok(cur) = serde_json::to_value(&*st)
+-            && let Ok(new) = serde_json::from_value::<Style>(merge_json(cur, &patch))
++            && let Ok(mut new) = serde_json::from_value::<Style>(merge_json(cur, &patch))
+         {
++            if new.font.name != st.font.name {
++                // Another face follows the theme only when it was taken from a font that does.
++                if !face.0 || new.font.theme_face != Some(gridcraft_model::ThemeFace::Major) || new.font.name != theme.major_font {
++                    new.font.theme_face = None;
++                }
++                if !face.1 {
++                    new.font.minor = new.font.name != theme.minor_font;
++                }
++            }
+             let (old, now) = (&st.font, &new.font);
+             if (now.outline && !old.outline) || (now.shadow && !old.shadow) || (now.condense && !old.condense) || (now.extend && !old.extend) {
+                 turned_on.set(true);
+@@ -972,6 +997,7 @@ mod cell_styles;
+ mod sizes;
+ 
+ use cell_styles::cell_style;
++pub(crate) use cell_styles::name_table_columns;
+ pub use cell_styles::{CELL_STYLE_NAMES, builtin_cell_style};
+ use sizes::{EXACT_TEXT_WIDTHS, autofit_cols, autofit_rows, col_width, default_width, hide, row_height};
+ pub use sizes::{approx_text_width, chars_to_points};
+diff --git a/crates/engine/src/cmd/format/cell_styles.rs b/crates/engine/src/cmd/format/cell_styles.rs
+index 35de6653..28f984a8 100644
+--- a/crates/engine/src/cmd/format/cell_styles.rs
++++ b/crates/engine/src/cmd/format/cell_styles.rs
+@@ -1,11 +1,15 @@
++use gridcraft_model::ThemeFace;
++use gridcraft_model::named_styles::covering;
++
+ use super::{
+-    ACCOUNTING, BorderLine, BorderStyle, Borders, COMMA, Color, Fill, Json, NumFmt, Result, Session, Style, Theme, apply_style, bad, str_param,
++    ACCOUNTING, BorderLine, BorderStyle, Borders, COMMA, CellRef, Color, Fill, Json, NumFmt, RangeRef, Result, Session, Style, StyleId, Theme,
++    apply_styles, bad, str_param,
+ };
+ 
+ /// Built-in cell styles (our own palette).
+ pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
+-    let _ = theme;
+     let mut s = Style::default();
++    s.font.name.clone_from(&theme.minor_font);
+     let accent = |i: u8, tint: i16| Color::Theme(i, tint);
+     match name {
+         "Normal" => {}
+@@ -65,7 +69,8 @@ pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
+         "Title" => {
+             s.font.size = 18.0;
+             s.font.color = Color::Theme(3, 0);
+-            s.font.name = theme.major_font.clone();
++            s.font.name.clone_from(&theme.major_font);
++            s.font.theme_face = Some(ThemeFace::Major);
+         }
+         "Heading 1" => {
+             s.font.size = 15.0;
+@@ -120,7 +125,7 @@ pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
+             }
+         }
+     }
+-    Some(s)
++    Some(covering(s, builtin_parts(name)))
+ }
+ 
+ pub const CELL_STYLE_NAMES: &[&str] = &[
+@@ -173,27 +178,75 @@ pub const CELL_STYLE_NAMES: &[&str] = &[
+     "Percent",
+ ];
+ 
++/// The parts Excel's own style covers: number format, font, fill and border. The others stay as the
++/// cell has them.
++fn builtin_parts(name: &str) -> [bool; 4] {
++    match name {
++        "Comma" | "Comma [0]" | "Currency" | "Currency [0]" | "Percent" => [true, false, false, false],
++        "Explanatory Text" | "Warning Text" | "Title" | "Heading 4" => [false, true, false, false],
++        "Heading 1" | "Heading 2" | "Heading 3" | "Total" | "Linked Cell" => [false, true, false, true],
++        "Note" => [false, false, true, true],
++        "Calculation" | "Check Cell" | "Input" | "Output" => [false, true, true, true],
++        _ => [false, true, true, false],
++    }
++}
++
+ pub(super) fn cell_style(s: &mut Session, p: &Json) -> Result<Json> {
+-    let name = str_param(p, "name").unwrap_or("Normal").to_string();
+-    let d = s.doc()?;
+-    let style =
+-        d.wb.cell_styles
+-            .iter()
+-            .find(|(n, _)| n.eq_ignore_ascii_case(&name))
+-            .map(|(_, s)| s.clone())
+-            .or_else(|| builtin_cell_style(&name, &d.wb.theme));
+-    let Some(style) = style else { return Err(bad("home.cellStyle", format!("unknown cell style `{name}`"))) };
+-    // Number-format styles only change the number format.
+-    let only_fmt = matches!(name.as_str(), "Comma" | "Comma [0]" | "Currency" | "Currency [0]" | "Percent");
+-    apply_style(s, p, move |st| {
+-        if only_fmt {
+-            st.num_fmt = style.num_fmt.clone();
+-        } else {
+-            let keep_fmt = st.num_fmt.clone();
+-            *st = style.clone();
+-            if style.num_fmt.is_general() {
+-                st.num_fmt = keep_fmt;
++    let asked = str_param(p, "name").unwrap_or("Normal").to_string();
++    let wb = &s.doc()?.wb;
++    // The style of that name in this workbook, or else the built-in one, which is added to it.
++    let (name, style, new) = match wb.find_cell_style(&asked) {
++        Some(None) => return normal_style(s, p),
++        Some(Some(name)) => (name.to_string(), wb.named_style(name).cloned().unwrap_or_default(), false),
++        None => {
++            let Some(style) = builtin_cell_style(&asked, &wb.theme) else {
++                return Err(bad("home.cellStyle", format!("unknown cell style `{asked}`")));
++            };
++            (asked.clone(), style, true)
++        }
++    };
++    apply_styles(
++        s,
++        p,
++        |wb, id| {
++            let st = wb.styles.get(id).with_named(&name, &style);
++            wb.styles.intern(st)
++        },
++        |cx, sheet, ranges| {
++            if new {
++                cx.wb.add_builtin_style(&name, style.clone());
++            }
++            name_table_columns(cx, sheet, ranges, Some(&name))
++        },
++    )
++}
++
++/// The style "Normal": the cells become plain, whatever they had.
++fn normal_style(s: &mut Session, p: &Json) -> Result<Json> {
++    apply_styles(s, p, |_, _| StyleId::DEFAULT, |cx, sheet, ranges| name_table_columns(cx, sheet, ranges, None))
++}
++
++/// A style chosen for all data cells of a table's column is the column's too, for the rows that
++/// come later.
++pub(crate) fn name_table_columns(cx: &mut crate::cmd::Ctx, sheet: usize, ranges: &[RangeRef], name: Option<&str>) -> Result<()> {
++    let chosen = |t: &gridcraft_model::Table| -> Vec<usize> {
++        let Some(data) = t.data_range() else { return vec![] };
++        let whole = |col: u32| {
++            let cells = RangeRef::new(CellRef::new(data.start.row, col), CellRef::new(data.end.row, col));
++            ranges.iter().any(|r| r.contains(cells.start) && r.contains(cells.end))
++        };
++        (0..t.columns.len()).filter(|i| whole(data.start.col.saturating_add(*i as u32))).collect()
++    };
++    let columns: Vec<Vec<usize>> = cx.wb.sheet(sheet).map(|sh| sh.tables.iter().map(chosen).collect()).unwrap_or_default();
++    if columns.iter().all(Vec::is_empty) {
++        return Ok(());
++    }
++    for (table, columns) in cx.sheet_mut(sheet)?.tables.iter_mut().zip(columns) {
++        for i in columns {
++            if let Some(column) = table.columns.get_mut(i) {
++                column.formats.data_style = name.map(str::to_string);
+             }
+         }
+-    })
++    }
++    Ok(())
+ }
+diff --git a/crates/engine/src/cmd/insert/table.rs b/crates/engine/src/cmd/insert/table.rs
+index 6a0b3880..a3bc04ba 100644
+--- a/crates/engine/src/cmd/insert/table.rs
++++ b/crates/engine/src/cmd/insert/table.rs
+@@ -123,6 +123,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
+                     unique_name: None,
+                     query_field_id: None,
+                     xml: None,
++                    formats: Default::default(),
+                 })
+                 .collect(),
+             style,
+@@ -135,6 +136,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         });
+         cx.structural = true;
+         Ok(json!({"table": name, "range": r.a1()}))
+@@ -392,7 +394,8 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
+         let wb = &mut cx.wb;
+         let looks: Vec<(CellRef, Style)> = t.range.iter().map(|c| (c, crate::tables::table_cell_style(wb, si, &t, c))).collect();
+         for (c, st) in looks {
+-            let id = wb.styles.intern(st);
++            let was = wb.sheet(si).map(|sh| sh.style_id(c)).unwrap_or_default();
++            let id = wb.styles.derive(was, |s| *s = st);
+             if let Some(sh) = wb.sheet_mut(si) {
+                 sh.set_style(c, id);
+             }
+diff --git a/crates/engine/src/cmd/sheet.rs b/crates/engine/src/cmd/sheet.rs
+index b3ea65a7..c28def5a 100644
+--- a/crates/engine/src/cmd/sheet.rs
++++ b/crates/engine/src/cmd/sheet.rs
+@@ -1242,6 +1242,7 @@ fn shift_table_columns(t: &mut gridcraft_model::Table, at: u32, count: u32, inse
+                     unique_name: None,
+                     query_field_id: None,
+                     xml: None,
++                    formats: Default::default(),
+                 };
+                 t.columns.insert((idx + k).min(t.columns.len()), col);
+             }
+diff --git a/crates/engine/src/cmd/view.rs b/crates/engine/src/cmd/view.rs
+index 50b7efcb..ae75006b 100644
+--- a/crates/engine/src/cmd/view.rs
++++ b/crates/engine/src/cmd/view.rs
+@@ -618,12 +618,7 @@ fn theme(s: &mut Session, p: &Json) -> Result<Json> {
+             }
+         }
+         theme.colors = colors.unwrap_or(theme.colors);
+-        if let Some(m) = major {
+-            theme.major_font = m.to_string();
+-        }
+-        if let Some(m) = minor {
+-            theme.minor_font = m.to_string();
+-        }
++        cx.wb.set_theme_fonts(major, minor);
+         gridcraft_xlsx::refresh_look_colors(&mut cx.wb);
+         Ok(Json::Null)
+     })
+diff --git a/crates/engine/src/display.rs b/crates/engine/src/display.rs
+index 3b90c5c4..5f3ffe8b 100644
+--- a/crates/engine/src/display.rs
++++ b/crates/engine/src/display.rs
+@@ -61,8 +61,7 @@ pub fn edit_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
+     let Some(cell) = sheet.cell(c) else { return raw };
+     if let Value::Text(t) = &cell.value
+         && cell.formula.is_none()
+-        && wb.styles.get(cell.style).num_fmt.as_str() != "@"
+-        && text_needs_quote_prefix(t, wb.date_system)
++        && if wb.styles.get(cell.style).num_fmt.as_str() == "@" { t.starts_with('\'') } else { text_needs_quote_prefix(t, wb.date_system) }
+     {
+         return format!("'{raw}");
+     }
+diff --git a/crates/engine/src/macros/resolve.rs b/crates/engine/src/macros/resolve.rs
+index 66508099..215b4d19 100644
+--- a/crates/engine/src/macros/resolve.rs
++++ b/crates/engine/src/macros/resolve.rs
+@@ -905,6 +905,7 @@ mod tests {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         });
+         let inputs = vec![("Input".to_string(), place("B2:D2"), true), ("Plain".to_string(), place("B2:D2"), false)];
+         let env = Env { wb: &wb, active_sheet: 0, inputs: &inputs, output: None, item: None };
+diff --git a/crates/engine/src/tables.rs b/crates/engine/src/tables.rs
+index 402fb5c3..8097c117 100644
+--- a/crates/engine/src/tables.rs
++++ b/crates/engine/src/tables.rs
+@@ -627,10 +627,18 @@ pub(crate) fn fill_new_rows(cx: &mut crate::cmd::Ctx, si: usize, (c0, c1): (u32,
+         Some(sh) => new_cells
+             .iter()
+             .copied()
+-            .filter(|&tc| Style { num_fmt: Default::default(), ..cx.wb.styles.get(sh.style_id(tc)).clone() } == Style::default())
++            .filter(|&tc| Style { num_fmt: Default::default(), quote_prefix: false, ..cx.wb.styles.get(sh.style_id(tc)).clone() } == Style::default())
+             .collect(),
+         None => return,
+     };
++    // Those entered with an apostrophe keep its mark in the column's format.
++    let marked: std::collections::HashMap<CellRef, StyleId> = {
++        let of = |wb: &gridcraft_model::Workbook, c: CellRef| wb.sheet(si).map(|sh| sh.style_id(c)).unwrap_or_default();
++        let with_mark: Vec<CellRef> = plain.iter().copied().filter(|&c| cx.wb.styles.get(of(&cx.wb, c)).quote_prefix).collect();
++        let column = |wb: &gridcraft_model::Workbook, c: CellRef| of(wb, CellRef::new(old_end_row, c.col));
++        let columns: Vec<(CellRef, StyleId)> = with_mark.into_iter().map(|c| (c, column(&cx.wb, c))).collect();
++        columns.into_iter().map(|(c, id)| (c, cx.wb.styles.derive(id, |s| s.quote_prefix = true))).collect()
++    };
+     if let Some(sh_mut) = cx.wb.sheet_mut(si) {
+         // A column's validation covers the new row too, except cells that already have a
+         // rule of their own (pasted with the entry, or set before): rules never overlap,
+@@ -700,7 +708,7 @@ pub(crate) fn fill_new_rows(cx: &mut crate::cmd::Ctx, si: usize, (c0, c1): (u32,
+                     && plain.contains(&target_cell)
+                     && let Some(cell) = sh_mut.cells.get_mut(target_cell)
+                 {
+-                    cell.style = prev_style;
++                    cell.style = marked.get(&target_cell).copied().unwrap_or(prev_style);
+                 }
+                 continue;
+             }
+@@ -811,6 +819,7 @@ fn grow_right(
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             });
+             cx.rebuild_deps = true;
+         }
+diff --git a/crates/engine/tests/it/filter_whitespace.rs b/crates/engine/tests/it/filter_whitespace.rs
+index fe9b4704..c34d16ca 100644
+--- a/crates/engine/tests/it/filter_whitespace.rs
++++ b/crates/engine/tests/it/filter_whitespace.rs
+@@ -608,6 +608,7 @@ fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
+             unique_name: None,
+             query_field_id: None,
+             xml: None,
++            formats: Default::default(),
+         };
+         sh.tables.push(Table {
+             id: 1,
+@@ -626,6 +627,7 @@ fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         });
+         sh.tables.push(Table {
+             id: 2,
+@@ -644,6 +646,7 @@ fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         });
+         sh.rows.entry(1).or_default().hidden = true;
+         sh.rows.entry(2).or_default().hidden = true;
+diff --git a/crates/engine/tests/it/main.rs b/crates/engine/tests/it/main.rs
+index 1a45524b..623ba258 100644
+--- a/crates/engine/tests/it/main.rs
++++ b/crates/engine/tests/it/main.rs
+@@ -35,6 +35,7 @@ mod line_count_overflow;
+ mod line_sizes;
+ mod long_operator_chains;
+ mod merged_selection_keys;
++mod named_styles;
+ mod object_links;
+ mod object_look;
+ mod object_order;
+diff --git a/crates/engine/tests/it/named_styles.rs b/crates/engine/tests/it/named_styles.rs
+new file mode 100644
+index 00000000..d6e38b9a
+--- /dev/null
++++ b/crates/engine/tests/it/named_styles.rs
+@@ -0,0 +1,485 @@
++//! Cells keep the named style they were made from, which of their parts are their own, and the
++//! apostrophe mark; the styles, theme fonts and table entries of a file stay as they were, and
++//! commands change only what they are about.
++
++use std::collections::BTreeMap;
++
++use gridcraft_engine::Session;
++use serde_json::{Value as Json, json};
++
++use crate::drawn_objects::{open, part, saved};
++use crate::saved_objects::{attrs, consistent, parts, run, zipped};
++
++const SHEET: &str = "xl/worksheets/sheet1.xml";
++const STYLES: &str = "xl/styles.xml";
++const TABLE: &str = "xl/tables/table1.xml";
++const ONLY_NUMBER: &str = r#"applyFont="0" applyFill="0" applyBorder="0" applyAlignment="0" applyProtection="0""#;
++const NAMES: &str = r#"<cellStyle name="Currency" xfId="1" builtinId="4"/><cellStyle name="Emphasis" xfId="3" builtinId="26" customBuiltin="1"/><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Project code" xfId="2"/><cellStyle name="RowLevel_2" xfId="4" builtinId="1" iLevel="1" hidden="1"/>"#;
++
++/// The formats of cells, in the order of the cells of [`sheet`].
++const FORMATS: &str = r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="2" fillId="2" borderId="0" xfId="1" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" quotePrefix="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="2"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="1" applyNumberFormat="1" applyAlignment="1"/><xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="1"/>"#;
++
++/// A workbook with the cells B1 to B6 in those formats, a row and a column in the last, and the
++/// styles `names`; a table at D1:E4 with formats and styles.
++fn book_with(names: &str) -> Vec<u8> {
++    let mut s = Session::new();
++    s.new_workbook();
++    run(&mut s, "range.setValues", json!({"range": "D1", "values": [["Name", "Amount"], ["a", 1], ["b", 2], ["Total", 3]]}));
++    run(&mut s, "insert.table", json!({"range": "D1:E4", "header": true}));
++    let mut parts = parts(&saved(&mut s).package);
++    let font = |inside: &str| format!(r#"<font>{inside}<family val="2"/></font>"#);
++    let styles = format!(
++        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.00[$EUR]"/></numFmts><fonts count="5">{}{}{}{}{}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" {ONLY_NUMBER}/><xf numFmtId="0" fontId="3" fillId="0" borderId="0"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" applyNumberFormat="0" applyBorder="0" applyAlignment="0" applyProtection="0"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" applyNumberFormat="0"/></cellStyleXfs><cellXfs count="7">{FORMATS}</cellXfs><cellStyles count="5">{names}</cellStyles><dxfs count="3"><dxf><numFmt numFmtId="2" formatCode="0.00"/></dxf><dxf><font><b/></font></dxf><dxf><fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/><bgColor rgb="FF00FF00"/></patternFill></fill></dxf></dxfs></styleSheet>"#,
++        font(r#"<sz val="11"/><color theme="1"/><name val="Calibri"/>"#).replace("</font>", r#"<scheme val="minor"/></font>"#),
++        font(r#"<sz val="11"/><color theme="1"/><name val="Calibri"/>"#),
++        font(r#"<i/><sz val="11"/><color rgb="FF006100"/><name val="Arial"/>"#),
++        font(r#"<b/><sz val="11"/><color theme="1"/><name val="Arial"/>"#),
++        font(r#"<sz val="18"/><color theme="3"/><name val="Cambria"/>"#).replace("</font>", r#"<scheme val="major"/></font>"#),
++    );
++    let currency = attrs(names, "name")[0];
++    let mut edit = |name: &str, f: &dyn Fn(String) -> String| {
++        let text = String::from_utf8(parts[name].clone()).unwrap();
++        let new = f(text.clone());
++        assert_ne!(new, text, "{name}");
++        parts.insert(name.into(), new.into_bytes());
++    };
++    edit(STYLES, &|_| styles.clone());
++    edit("xl/theme/theme1.xml", &|t| {
++        let (before, rest) = t.split_once("<a:majorFont><a:latin typeface=\"").unwrap();
++        format!("{before}<a:majorFont><a:latin typeface=\"Cambria\"{}", rest.split_once('"').unwrap().1)
++    });
++    edit(SHEET, &|t| {
++        let (before, rest) = t.split_once("<sheetData>").unwrap();
++        let (cells, after) = rest.split_once("</sheetData>").unwrap();
++        let mut cells = cells.to_string();
++        for (row, value) in (1..).zip(["12", "", "7", "8", "9", "10"]) {
++            let cell = if value.is_empty() {
++                format!(r#"<c r="B{row}" s="{row}" t="inlineStr"><is><t>0012</t></is></c>"#)
++            } else {
++                format!(r#"<c r="B{row}" s="{row}"><v>{value}</v></c>"#)
++            };
++            let start = format!("<row r=\"{row}\"");
++            match cells.split_once(&start) {
++                Some((above, rest)) => {
++                    let (attrs, rest) = rest.split_once('>').unwrap();
++                    cells = format!("{above}{start}{attrs}>{cell}{rest}");
++                }
++                None => cells += &format!("{start}>{cell}</row>"),
++            }
++        }
++        cells += r#"<row r="9" s="6" customFormat="1"/>"#;
++        let before = before.split("<cols>").next().unwrap();
++        format!(r#"{before}<cols><col min="8" max="8" width="12" style="6" customWidth="1"/></cols><sheetData>{cells}</sheetData>{after}"#)
++    });
++    edit(TABLE, &|t| {
++        let t = t.replacen("<table ", r#"<table headerRowDxfId="1" headerRowCellStyle="Project code" "#, 1);
++        let t = t.replace(r#" name="Name""#, r#" name="Name" dataDxfId="2" totalsRowDxfId="1""#);
++        t.replace(r#" name="Amount""#, r#" name="Amount" totalsRowDxfId="0" dataCellStyle="Currency""#.replace("Currency", currency).as_str())
++    });
++    zipped(parts)
++}
++
++fn book() -> Vec<u8> {
++    book_with(NAMES)
++}
++
++/// The elements `name` in `xml`, each with what is in it.
++fn elements(xml: &str, name: &str) -> Vec<String> {
++    let mut found = vec![];
++    for rest in xml.split(&format!("<{name}")).skip(1).filter(|r| r.starts_with([' ', '>', '/'])) {
++        let tag = rest.split_once('>').unwrap().0;
++        let whole = if tag.ends_with('/') { tag.to_string() } else { rest.split(&format!("</{name}>")).next().unwrap().to_string() };
++        found.push(whole);
++    }
++    found
++}
++
++fn inside(xml: &str, name: &str) -> String {
++    elements(xml, name).first().map(|e| e.split_once('>').map_or("", |(_, e)| e).to_string()).unwrap_or_default()
++}
++
++/// What a saved format says: its style, the parts that are its own (`Number`, `Font`…, with the
++/// value of the flag), the mark, the format code's id, the fill and the font.
++#[derive(Clone, Debug, PartialEq)]
++struct Look {
++    style: String,
++    own: BTreeMap<String, String>,
++    quoted: bool,
++    number: String,
++    fill: String,
++    font: String,
++}
++
++impl Look {
++    fn own(&self) -> Vec<&str> {
++        self.own.iter().filter(|(_, v)| *v == "1").map(|(k, _)| k.as_str()).collect()
++    }
++}
++
++fn attr(tag: &str, name: &str) -> String {
++    attrs(&format!(" {tag}"), name).first().map(|v| v.to_string()).unwrap_or_default()
++}
++
++/// The looks of the cell formats of a package, by index.
++fn looks(package: &[u8]) -> Vec<Look> {
++    let styles = part(package, STYLES);
++    let names: BTreeMap<String, String> =
++        elements(&inside(&styles, "cellStyles"), "cellStyle").iter().map(|e| (attr(e, "xfId"), attr(e, "name"))).collect();
++    let (fonts, fills) = (elements(&inside(&styles, "fonts"), "font"), elements(&inside(&styles, "fills"), "fill"));
++    let codes: BTreeMap<String, String> = elements(&styles, "numFmt").iter().map(|e| (attr(e, "numFmtId"), attr(e, "formatCode"))).collect();
++    let look = |xf: &String| {
++        let head = xf.split('>').next().unwrap();
++        let own = head.split(" apply").skip(1).map(|a| {
++            let (name, value) = a.split_once('=').unwrap();
++            (name.to_string(), value[1..2].to_string())
++        });
++        let at = |list: &[String], id: &str| list[attr(head, id).parse::<usize>().unwrap()].clone();
++        let id = attr(head, "numFmtId");
++        Look {
++            style: names.get(&attr(head, "xfId")).unwrap_or_else(|| panic!("no style for {xf}")).clone(),
++            own: own.collect(),
++            quoted: attr(head, "quotePrefix") == "1",
++            number: codes.get(&id).cloned().unwrap_or(id),
++            fill: at(&fills, "fillId"),
++            font: at(&fonts, "fontId"),
++        }
++    };
++    elements(&inside(&styles, "cellXfs"), "xf").iter().map(look).collect()
++}
++
++/// The look of `cell`, a `row` or a `col` of the sheet with part `sheet`.
++fn look_in(package: &[u8], sheet: &str, at: &str) -> Look {
++    let xml = part(package, sheet);
++    let index = if let Some(row) = at.strip_prefix("row ") {
++        attr(&elements(&xml, "row").into_iter().find(|r| attr(r.split('>').next().unwrap(), "r") == row).unwrap(), "s")
++    } else if let Some(col) = at.strip_prefix("col ") {
++        let col: u32 = col.parse().unwrap();
++        let on = |c: &String| attr(c, "min").parse::<u32>().unwrap() <= col && col <= attr(c, "max").parse().unwrap();
++        attr(&elements(&xml, "col").into_iter().find(on).unwrap(), "style")
++    } else {
++        elements(&xml, "c").iter().find(|c| attr(c, "r") == at).map(|c| attr(c, "s")).unwrap_or_else(|| panic!("no {at}"))
++    };
++    looks(package)[index.parse::<usize>().unwrap_or(0)].clone()
++}
++
++fn look(s: &mut Session, at: &str) -> Look {
++    look_in(&saved(s).package, SHEET, at)
++}
++
++const PLACES: [&str; 8] = ["B1", "B2", "B3", "B4", "B5", "B6", "row 9", "col 8"];
++
++/// The formats of the cells, the styles and the table of a package.
++fn all(package: &[u8]) -> (Vec<Look>, Vec<String>, Vec<String>) {
++    consistent(package);
++    let styles = part(package, STYLES);
++    let ids = elements(&inside(&styles, "cellStyles"), "cellStyle");
++    let xfs = elements(&inside(&styles, "cellStyleXfs"), "xf");
++    // The style without its index, and the flags it has.
++    let named = ids.iter().map(|e| {
++        let id = attr(e, "xfId");
++        let xf = &xfs[id.parse::<usize>().unwrap()];
++        let flags: Vec<_> = xf.split('>').next().unwrap().trim_end_matches('/').split(' ').filter(|a| a.starts_with("apply")).collect();
++        format!("{} {}", e.trim_end_matches('/').replace(&format!(r#" xfId="{id}""#), ""), flags.join(" "))
++    });
++    (PLACES.map(|at| look_in(package, SHEET, at)).into(), named.collect(), table(package))
++}
++
++/// The table and its columns, with the formats they point to in place of the ids.
++fn table(package: &[u8]) -> Vec<String> {
++    let (xml, styles) = (part(package, TABLE), part(package, STYLES));
++    let formats = elements(&inside(&styles, "dxfs"), "dxf");
++    let tags = [elements(&xml, "table"), elements(&xml, "tableColumn")].concat();
++    let keep = |tag: &String| {
++        let tag = tag.split('>').next().unwrap();
++        let said = ["name", "headerRowDxfId", "dataDxfId", "totalsRowDxfId", "headerRowCellStyle", "dataCellStyle", "totalsRowCellStyle"];
++        let value = |name: &str| {
++            let value = attr(tag, name);
++            if name.ends_with("DxfId") && !value.is_empty() { formats[value.parse::<usize>().unwrap()].clone() } else { value }
++        };
++        said.map(|name| format!("{name}={}", value(name))).join(" ")
++    };
++    tags.iter().map(keep).collect()
++}
++
++#[test]
++fn what_nobody_changed_is_stored_as_it_was() {
++    let file = book();
++    let was = all(&file);
++    assert_eq!(was.0[0].style, "Currency");
++    assert!(was.2[1].contains("dataDxfId=><fill>"), "{:?}", was.2);
++    let mut s = open(&file).0;
++    let first = saved(&mut s).package;
++    assert_eq!(all(&first), was);
++    assert_eq!(all(&saved(&mut open(&first).0).package), was, "saved twice");
++    let json = run(&mut s, "file.saveBytes", json!({"format": "json"}));
++    let mut back = Session::new();
++    run(&mut back, "file.open", json!({"name": "back.json", "base64": json["base64"]}));
++    assert_eq!(all(&saved(&mut back).package), was, "by way of GridCraft's own format");
++}
++
++#[test]
++fn the_first_style_keeps_its_own_name() {
++    let names = NAMES.replace(r#"name="Normal""#, r#"name="Обычный""#).replace(r#"name="Currency""#, r#"name="Денежный""#);
++    let file = book_with(&names);
++    let was = all(&file);
++    let mut s = open(&file).0;
++    assert_eq!(all(&saved(&mut s).package), was);
++    // The style is found by what it is built in as, not added a second time.
++    run(&mut s, "home.cellStyle", json!({"range": "B6", "name": "Currency"}));
++    run(&mut s, "home.cellStyle", json!({"range": "B1", "name": "Normal"}));
++    let package = saved(&mut s).package;
++    assert_eq!(look_in(&package, SHEET, "B6").style, "Денежный");
++    assert_eq!(look_in(&package, SHEET, "B1").style, "Обычный");
++    assert_eq!(all(&package).1, was.1);
++}
++
++#[test]
++fn a_style_of_ones_own_stays_that_whatever_its_name() {
++    let file = book_with(&NAMES.replace("Project code", "Good"));
++    let (was, now) = (all(&file), all(&saved(&mut open(&file).0).package));
++    assert_eq!((now.0, now.1), (was.0, was.1));
++}
++
++#[test]
++fn styles_that_fit_nothing_do_no_harm() {
++    // Entries without a format, twice the same name, and a cell that refers to no style.
++    let names = format!(r#"{NAMES}<cellStyle name="Lost" xfId="99"/><cellStyle xfId="1"/><cellStyle name="Currency" xfId="2"/>"#);
++    let names = names.replace(r#"<cellStyle name="Project code" xfId="2"/>"#, "");
++    let mut s = open(&book_with(&names)).0;
++    let package = saved(&mut s).package;
++    consistent(&package);
++    assert_eq!(look_in(&package, SHEET, "B1").style, "Currency");
++    assert!(!part(&package, STYLES).contains("Lost"));
++    assert!(look_in(&package, SHEET, "B3").font.contains("<b/>"), "a cell looks the same whatever its style");
++}
++
++#[test]
++fn typing_and_clearing_contents_leave_the_format() {
++    let mut s = open(&book()).0;
++    let was = all(&saved(&mut s).package).0;
++    for input in ["text", "5", "=1+1", "'007", ""] {
++        for cell in &PLACES[..6] {
++            run(&mut s, "cell.set", json!({"cell": cell, "input": input}));
++        }
++        let now = all(&saved(&mut s).package).0;
++        for ((now, was), cell) in now.iter().zip(&was).zip(PLACES) {
++            // An apostrophe marks a cell that has no mark yet, and that stays.
++            let marked = now.quoted && !was.quoted;
++            assert_eq!(Look { quoted: was.quoted, ..now.clone() }, *was, "{cell} {input}");
++            assert!(!marked || matches!(input, "'007" | ""), "{cell} {input}");
++        }
++    }
++    run(&mut s, "edit.clearContents", json!({"range": "B1:B6"}));
++    assert!(look(&mut s, "B2").quoted);
++
++    run(&mut s, "home.numberFormat", json!({"range": "A2", "code": "@"}));
++    for cell in ["A1", "A2"] {
++        run(&mut s, "cell.set", json!({"cell": cell, "input": "'0042"}));
++        assert!(look(&mut s, cell).quoted, "{cell}");
++        assert_eq!(run(&mut s, "cell.get", json!({"cell": cell}))["value"], json!("0042"), "{cell}");
++    }
++}
++
++#[test]
++fn a_changed_part_is_the_cells_own_and_the_style_stays() {
++    let change = |id: &str, mut params: Json| {
++        let mut s = open(&book()).0;
++        let was = look(&mut s, "B6");
++        assert!(was.own().is_empty());
++        params["range"] = json!("B6");
++        run(&mut s, id, params);
++        let now = look(&mut s, "B6");
++        assert_eq!(now.style, "Currency", "{id}");
++        assert_ne!(now, was, "{id}");
++        now.own().iter().map(|o| o.to_string()).collect::<Vec<_>>()
++    };
++    assert_eq!(change("home.bold", json!({"on": true})), ["Font"]);
++    assert_eq!(change("home.fillColor", json!({"color": "#00FF00"})), ["Fill"]);
++    assert_eq!(change("home.borders", json!({"preset": "all"})), ["Border"]);
++    assert_eq!(change("home.numberFormat", json!({"code": "0.000"})), ["NumberFormat"]);
++    assert_eq!(change("home.formatCells", json!({"style": {"align": {"wrap": true}}})), ["Alignment"]);
++    // The dialog sends the whole format of one cell: the style of another is not a part of it.
++    let mut s = open(&book()).0;
++    let style = run(&mut s, "cell.get", json!({"cell": "B2"}))["style"].clone();
++    run(&mut s, "home.formatCells", json!({"range": "B4", "style": style}));
++    let now = look(&mut s, "B4");
++    assert_eq!((now.style.as_str(), now.quoted), ("Currency", false));
++}
++
++#[test]
++fn a_chosen_style_gives_the_parts_it_covers() {
++    let mut s = open(&book()).0;
++    let was = look(&mut s, "B1");
++    run(&mut s, "home.cellStyle", json!({"range": "B1", "name": "Bad"}));
++    let bad = look(&mut s, "B1");
++    assert_eq!((bad.style.as_str(), &bad.number), ("Bad", &was.number));
++    assert!(bad.fill != was.fill && bad.font != was.font && !bad.font.contains("<i/>"), "{bad:?}");
++    assert_eq!(bad.own(), ["NumberFormat"], "the format it had is its own now");
++
++    run(&mut s, "home.cellStyle", json!({"range": "B1", "name": "Percent"}));
++    let percent = look(&mut s, "B1");
++    assert_eq!((percent.style.as_str(), &percent.fill, &percent.font), ("Percent", &bad.fill, &bad.font));
++    assert_ne!(percent.number, bad.number);
++    let plain = look(&mut s, "B5");
++    run(&mut s, "home.cellStyle", json!({"range": "B5", "name": "Percent"}));
++    let now = look(&mut s, "B5");
++    assert_eq!((&now.fill, &now.font), (&plain.fill, &plain.font));
++
++    // The styles are written as Excel's own, with the parts they cover, beside those of the file.
++    let styles = all(&saved(&mut s).package).1;
++    let percent = styles.iter().find(|s| s.contains(r#"name="Percent""#)).unwrap();
++    assert!(percent.contains(r#"builtinId="5""#) && !percent.contains("customBuiltin") && percent.contains(r#"applyFont="0""#), "{percent}");
++    assert_eq!(styles.len(), 7);
++}
++
++#[test]
++fn normal_and_cleared_formats_take_everything_away() {
++    for (id, params) in [("home.cellStyle", json!({"range": "B1:B6", "name": "Normal"})), ("edit.clearFormats", json!({"range": "B1:B6"}))] {
++        let mut s = open(&book()).0;
++        run(&mut s, id, params);
++        let package = saved(&mut s).package;
++        let plain = looks(&package)[0].clone();
++        for cell in &PLACES[..6] {
++            assert_eq!(look_in(&package, SHEET, cell), plain, "{id} {cell}");
++        }
++        assert_eq!((plain.style.as_str(), plain.quoted, plain.number.as_str()), ("Normal", false, "0"));
++    }
++}
++
++#[test]
++fn style_and_mark_go_along_with_the_cells() {
++    let mut s = open(&book()).0;
++    let was = all(&saved(&mut s).package);
++    run(&mut s, "edit.copy", json!({"range": "B1:B6"}));
++    run(&mut s, "edit.paste", json!({"at": "J1"}));
++    run(&mut s, "selection.set", json!({"range": "B2"}));
++    run(&mut s, "edit.formatPainter", json!({}));
++    run(&mut s, "edit.formatPainter", json!({"apply": "L2"}));
++    let package = saved(&mut s).package;
++    for row in 1..=6 {
++        assert_eq!(look_in(&package, SHEET, &format!("J{row}")), was.0[row - 1]);
++    }
++    assert_eq!(look_in(&package, SHEET, "L2"), was.0[1]);
++
++    run(&mut s, "sheet.move", json!({"sheet": 0, "to": 1, "copy": true}));
++    let package = saved(&mut s).package;
++    for (at, was) in PLACES.iter().zip(&was.0) {
++        assert_eq!(look_in(&package, "xl/worksheets/sheet2.xml", at), *was, "{at} of the copied sheet");
++    }
++
++    // A new row takes the formats of the one above, a new column those of the one beside it.
++    let mut s = open(&book()).0;
++    run(&mut s, "home.insertRows", json!({"rows": "10:10"}));
++    run(&mut s, "home.insertColumns", json!({"cols": "C:C"}));
++    let package = saved(&mut s).package;
++    assert_eq!(look_in(&package, SHEET, "row 10"), was.0[6]);
++    assert_eq!(look_in(&package, SHEET, "C1"), was.0[0]);
++    assert_eq!(look_in(&package, SHEET, "col 9"), was.0[7]);
++    run(&mut s, "edit.undo", json!({"steps": 2}));
++    assert_eq!(all(&saved(&mut s).package), was);
++}
++
++#[test]
++fn a_style_goes_along_to_another_workbook() {
++    let mut s = open(&book()).0;
++    let was = all(&saved(&mut s).package);
++    run(&mut s, "edit.copy", json!({"range": "B1:B6"}));
++    s.new_workbook();
++    run(&mut s, "edit.paste", json!({"at": "B1"}));
++    let package = saved(&mut s).package;
++    consistent(&package);
++    for (at, was) in PLACES[..6].iter().zip(&was.0) {
++        assert_eq!(look_in(&package, SHEET, at).style, was.style, "{at}");
++        assert_eq!(look_in(&package, SHEET, at).quoted, was.quoted, "{at}");
++    }
++    let styles = all_styles(&package);
++    let currency = styles.iter().find(|s| s.contains(r#"name="Currency""#)).unwrap();
++    assert!(was.1.contains(currency), "{currency}");
++}
++
++fn all_styles(package: &[u8]) -> Vec<String> {
++    let styles = part(package, STYLES);
++    let xfs = elements(&inside(&styles, "cellStyleXfs"), "xf");
++    let flags = |id: &str| -> Vec<String> {
++        let head = xfs[id.parse::<usize>().unwrap()].split('>').next().unwrap().trim_end_matches('/').to_string();
++        head.split(' ').filter(|a| a.starts_with("apply")).map(str::to_string).collect()
++    };
++    elements(&inside(&styles, "cellStyles"), "cellStyle")
++        .iter()
++        .map(|e| {
++            let id = attr(e, "xfId");
++            format!("{} {}", e.trim_end_matches('/').replace(&format!(r#" xfId="{id}""#), ""), flags(&id).join(" "))
++        })
++        .collect()
++}
++
++#[test]
++fn cells_follow_their_style_in_the_parts_that_are_not_their_own() {
++    let mut s = open(&book()).0;
++    // B6 and the row have "Currency" with nothing of their own, B1 its own font and fill.
++    let was = look(&mut s, "B1");
++    run(&mut s, "cell.set", json!({"cell": "A8", "input": "1"}));
++    run(&mut s, "home.numberFormat", json!({"range": "A8", "code": "0.0000"}));
++    run(&mut s, "home.newCellStyle", json!({"name": "Currency", "fromCell": "A8"}));
++    let package = saved(&mut s).package;
++    let (b1, b4, b6) = (look_in(&package, SHEET, "B1"), look_in(&package, SHEET, "B4"), look_in(&package, SHEET, "B6"));
++    assert_eq!([&b6.number, &b1.number], ["0.0000"; 2]);
++    assert_eq!((&b1.font, &b1.fill), (&was.font, &was.fill));
++    assert_ne!(b4.number, "0.0000", "B4 has its own number format");
++    assert_eq!(look_in(&package, SHEET, "row 9").number, "0.0000");
++    let styles = all_styles(&package);
++    let currency = styles.iter().find(|s| s.contains(r#"name="Currency""#)).unwrap();
++    assert!(currency.contains(r#"builtinId="4""#) && currency.contains(r#"customBuiltin="1""#), "{currency}");
++    // A new style of the user's own isn't a built-in one.
++    run(&mut s, "home.newCellStyle", json!({"name": "Mine", "fromCell": "A8"}));
++    let mine = all_styles(&saved(&mut s).package).into_iter().find(|s| s.contains(r#"name="Mine""#)).unwrap();
++    assert!(!mine.contains("uiltin"), "{mine}");
++}
++
++#[test]
++fn fonts_follow_the_theme_until_a_face_is_chosen() {
++    let fonts = |s: &mut Session| [look(s, "B5").font, looks(&saved(s).package)[0].font.clone()];
++    for (id, [major, minor]) in [("pageLayout.themeFonts", ["major", "minor"]), ("pageLayout.theme", ["majorFont", "minorFont"])] {
++        let mut s = open(&book()).0;
++        run(&mut s, "home.bold", json!({"range": "B5", "on": true}));
++        run(&mut s, "home.fontSize", json!({"range": "B5", "size": 20}));
++        let was = fonts(&mut s);
++        assert!(was[0].contains(r#"<name val="Cambria"/>"#) && was[0].contains(r#"<scheme val="major"/>"#), "{was:?}");
++        let own = look(&mut s, "B1").font;
++        run(&mut s, id, json!({major: "Georgia", minor: "Verdana"}));
++        assert_eq!(fonts(&mut s), [was[0].replace("Cambria", "Georgia"), was[1].replace("Calibri", "Verdana")], "{id}");
++        assert_eq!(look(&mut s, "B1").font, own);
++        run(&mut s, "home.fontName", json!({"range": "B5", "name": "Tahoma"}));
++        let chosen = look(&mut s, "B5").font;
++        assert!(chosen.contains("Tahoma") && !chosen.contains("scheme"), "{chosen}");
++        // A face chosen by hand stays, also when the theme comes to have it and leaves it again.
++        run(&mut s, id, json!({major: "Tahoma", minor: "Arial"}));
++        run(&mut s, id, json!({major: "Georgia", minor: "Verdana"}));
++        assert_eq!(look(&mut s, "B5").font, chosen);
++        assert_eq!(look(&mut s, "B1").font, own);
++    }
++}
++
++#[test]
++fn a_table_keeps_its_formats_when_it_changes() {
++    let mut s = open(&book()).0;
++    let was = table(&saved(&mut s).package);
++    run(&mut s, "home.insertRows", json!({"rows": "3:3"}));
++    assert_eq!(table(&saved(&mut s).package), was);
++    run(&mut s, "home.insertColumns", json!({"cols": "E:E"}));
++    let now = table(&saved(&mut s).package);
++    assert_eq!([&now[0], &now[1], &now[3]], [&was[0], &was[1], &was[2]]);
++    assert!(!now[2].contains("<"), "the new column has none: {}", now[2]);
++
++    // A style chosen for the data of a column is the column's, one for a part of it isn't.
++    let mut s = open(&book()).0;
++    run(&mut s, "home.cellStyle", json!({"range": "D2:D3", "name": "Percent"}));
++    assert_eq!(table(&saved(&mut s).package), was);
++    run(&mut s, "home.cellStyle", json!({"range": "D2:D4", "name": "Percent"}));
++    let now = table(&saved(&mut s).package);
++    assert_eq!(now[1], was[1].replace("dataCellStyle=", "dataCellStyle=Percent"));
++    assert_eq!(now[2], was[2]);
++    run(&mut s, "home.cellStyle", json!({"range": "E2:E4", "name": "Normal"}));
++    let now = table(&saved(&mut s).package);
++    assert_eq!(now[2], was[2].replace("dataCellStyle=Currency", "dataCellStyle="));
++}
+diff --git a/crates/model/src/features.rs b/crates/model/src/features.rs
+index 5f811092..0627dadb 100644
+--- a/crates/model/src/features.rs
++++ b/crates/model/src/features.rs
+@@ -1,6 +1,7 @@
+ //! Sheet features beyond cells: tables, conditional formatting, data validation, comments,
+ //! hyperlinks, charts, images, autofilter, print settings.
+ 
++use std::sync::Arc;
+ use std::sync::atomic::{AtomicU64, Ordering};
+ 
+ use gridcraft_core::{CellRef, RangeRef};
+@@ -74,6 +75,42 @@ pub struct TableColumn {
+     /// deleted; inserted columns are unmapped.
+     #[serde(default)]
+     pub xml: Option<XmlColumnPr>,
++    /// The formats the column gives its cells when the table grows. They move with the column.
++    #[serde(default, skip_serializing_if = "TableFormats::is_empty")]
++    pub formats: TableFormats,
++}
++
++/// The formats and cell styles a table or one of its columns has for its header, its data and its
++/// totals, beside those of the cells. Kept for the saved file.
++#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct TableFormats {
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub header: Option<Arc<Style>>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub data: Option<Arc<Style>>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub totals: Option<Arc<Style>>,
++    /// The borders of the header, the whole table and the totals; columns have none.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub header_border: Option<Arc<Style>>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub table_border: Option<Arc<Style>>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub totals_border: Option<Arc<Style>>,
++    /// Names of cell styles.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub header_style: Option<String>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub data_style: Option<String>,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub totals_style: Option<String>,
++}
++
++impl TableFormats {
++    fn is_empty(&self) -> bool {
++        *self == TableFormats::default()
++    }
+ }
+ 
+ impl TableColumn {
+@@ -127,6 +164,8 @@ pub struct Table {
+     /// stays attached to its data connection. Never refreshed.
+     #[serde(default)]
+     pub query_table: Option<String>,
++    #[serde(default, skip_serializing_if = "TableFormats::is_empty")]
++    pub formats: TableFormats,
+ }
+ 
+ impl Table {
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+index 342bbe7f..e224bdd2 100644
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -12,6 +12,7 @@ pub mod data_table;
+ pub mod drawn;
+ pub mod features;
+ pub mod macros;
++pub mod named_styles;
+ pub mod paper;
+ pub mod password;
+ pub mod preserved;
+@@ -43,8 +44,8 @@ pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUi
+ pub use stacking::ObjAt;
+ pub use store::CellStore;
+ pub use style::{
+-    Alignment, BorderLine, BorderStyle, Borders, Color, FileTheme, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId, StyleTable,
+-    Theme, ThemeSource, Underline, VAlign, VertAlign,
++    Alignment, Applied, BorderLine, BorderStyle, Borders, Color, FileTheme, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, StyleId,
++    StyleTable, Theme, ThemeFace, ThemeSource, Underline, VAlign, VertAlign,
+ };
+ pub use workbook::{
+     CalcMode, CalcSettings, DefinedName, DefinedNames, DocProps, EQUATION_BUDGET_MESSAGE, IndirectReferenceSyntax, MAX_EQUATION_LAYOUT_BYTES,
+diff --git a/crates/model/src/named_styles.rs b/crates/model/src/named_styles.rs
+new file mode 100644
+index 00000000..85b792b3
+--- /dev/null
++++ b/crates/model/src/named_styles.rs
+@@ -0,0 +1,396 @@
++//! Named cell styles (the Cell Styles gallery): what a file says about them beside their format,
++//! and what their cells take from them.
++
++use std::collections::BTreeMap;
++use std::sync::Arc;
++
++use serde::{Deserialize, Serialize};
++
++use crate::style::{Alignment, Applied, Font, NumFmt, Style, StyleId, ThemeFace};
++use crate::workbook::Workbook;
++
++/// The number of parts of a format that a style covers or not, see [`Style::applied`].
++pub const PARTS: usize = 6;
++
++/// What a file says about a named style beside its format.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++pub struct CellStyleInfo {
++    /// `builtinId`: which of the spreadsheet's own styles it is, whatever its name.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub builtin: Option<u32>,
++    /// `iLevel`: the outline level a row or column style is for.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub level: Option<u32>,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub hidden: bool,
++    /// A built-in style somebody changed.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub custom: bool,
++}
++
++/// The style of cells without another, as a file has it: its name is in the file's language.
++#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++pub struct NormalStyle {
++    pub name: String,
++    pub style: Style,
++    #[serde(default)]
++    pub info: CellStyleInfo,
++    /// How many of the workbook's other styles the file lists before it.
++    #[serde(default)]
++    pub before: usize,
++}
++
++/// The ids of the built-in styles, by their English names.
++const BUILTIN: [(&str, u32); 29] = [
++    ("Normal", 0),
++    ("Comma", 3),
++    ("Currency", 4),
++    ("Percent", 5),
++    ("Comma [0]", 6),
++    ("Currency [0]", 7),
++    ("Note", 10),
++    ("Warning Text", 11),
++    ("Title", 15),
++    ("Heading 1", 16),
++    ("Heading 2", 17),
++    ("Heading 3", 18),
++    ("Heading 4", 19),
++    ("Input", 20),
++    ("Output", 21),
++    ("Calculation", 22),
++    ("Check Cell", 23),
++    ("Linked Cell", 24),
++    ("Total", 25),
++    ("Good", 26),
++    ("Bad", 27),
++    ("Neutral", 28),
++    ("Accent1", 29),
++    ("Accent2", 33),
++    ("Accent3", 37),
++    ("Accent4", 41),
++    ("Accent5", 45),
++    ("Accent6", 49),
++    ("Explanatory Text", 53),
++];
++
++/// The id of the built-in style with this English name.
++pub fn builtin_style_id(name: &str) -> Option<u32> {
++    let id = |name: &str| BUILTIN.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, id)| *id);
++    // The lighter ones follow their accent: 20%, 40% and 60%.
++    match name.split_once("% - ") {
++        Some((share, accent)) if accent.starts_with("Accent") => {
++            let step = match share {
++                "20" => 1,
++                "40" => 2,
++                "60" => 3,
++                _ => return None,
++            };
++            Some(id(accent)? + step)
++        }
++        _ => id(name),
++    }
++}
++
++impl Style {
++    /// Whether a named style with this format covers each part, see [`Style::applied`].
++    pub fn covers(&self) -> [bool; PARTS] {
++        self.applied.map(|a| a != Applied::No)
++    }
++
++    /// Which parts are other than in `base`.
++    pub fn parts_unlike(&self, base: &Style) -> [bool; PARTS] {
++        [
++            self.num_fmt != base.num_fmt,
++            self.font != base.font,
++            self.fill != base.fill,
++            self.borders != base.borders,
++            self.align != base.align,
++            self.protection != base.protection,
++        ]
++    }
++
++    /// Takes the parts marked in `parts` from `from`.
++    pub fn take_parts(&mut self, from: &Style, parts: [bool; PARTS]) {
++        let [number, font, fill, border, alignment, protection] = parts;
++        if number {
++            self.num_fmt = from.num_fmt.clone();
++        }
++        if font {
++            self.font = from.font.clone();
++        }
++        if fill {
++            self.fill = from.fill;
++        }
++        if border {
++            self.borders = from.borders;
++        }
++        if alignment {
++            self.align = from.align;
++        }
++        if protection {
++            self.protection = from.protection;
++        }
++    }
++
++    /// Which parts a file says are the cell's own when nothing else is noted: those unlike its
++    /// style `named`, or unlike a plain cell (in the font `normal`) where the style covers nothing.
++    pub fn needs_applying(&self, named: Option<&Style>, normal: &Font) -> [bool; PARTS] {
++        let mut base = Style { font: normal.clone(), ..Style::default() };
++        if let Some(named) = named {
++            base.take_parts(named, named.covers());
++        }
++        // A checkbox is the General number format with a mark of its own; files have no padding.
++        let plain = |s: &Style| Style {
++            num_fmt: if s.num_fmt.as_str() == "checkbox" { NumFmt::default() } else { s.num_fmt.clone() },
++            align: Alignment { padding: [None; 4], ..s.align },
++            ..s.clone()
++        };
++        plain(self).parts_unlike(&plain(&base))
++    }
++
++    /// Which parts are the cell's own, so that they stay when its style changes.
++    fn own_parts(&self, named: Option<&Style>, normal: &Font) -> [bool; PARTS] {
++        let mut own = self.needs_applying(named, normal);
++        for (own, said) in own.iter_mut().zip(self.applied) {
++            match said {
++                Applied::AsNeeded => {}
++                Applied::Yes => *own = true,
++                Applied::No | Applied::Unsaid => *own = false,
++            }
++        }
++        own
++    }
++
++    /// The format alone, without the style it comes from and the mark.
++    pub fn without_style(&self) -> Style {
++        Style { named: None, applied: Default::default(), quote_prefix: false, ..self.clone() }
++    }
++
++    /// This format as it is when a cell with it is given the named style.
++    pub fn with_named(&self, name: &str, style: &Style) -> Style {
++        let mut new = self.clone();
++        new.take_parts(style, style.covers());
++        new.named = Some(name.into());
++        for (said, covered) in new.applied.iter_mut().zip(style.covers()) {
++            if covered {
++                *said = Applied::AsNeeded;
++            }
++        }
++        new
++    }
++}
++
++impl Workbook {
++    /// The format of the named style cells refer to as `name`.
++    pub fn named_style(&self, name: &str) -> Option<&Style> {
++        self.cell_styles.iter().find(|(n, _)| n == name).map(|(_, s)| s)
++    }
++
++    fn is_normal(&self, name: &str) -> bool {
++        let own = self.normal_style.as_ref().is_some_and(|n| n.name.eq_ignore_ascii_case(name));
++        own || name.eq_ignore_ascii_case("Normal")
++    }
++
++    /// The name the workbook has for the style somebody calls `name`: that, or the one the same
++    /// built-in style has here. `Some(None)` is the style of plain cells.
++    pub fn find_cell_style(&self, name: &str) -> Option<Option<&str>> {
++        if self.is_normal(name) {
++            return Some(None);
++        }
++        let called = self.cell_styles.iter().find(|(n, _)| n.eq_ignore_ascii_case(name));
++        let builtin = || {
++            let id = builtin_style_id(name)?;
++            self.cell_styles.iter().find(|(n, _)| self.cell_style_info.get(n).is_some_and(|i| i.builtin == Some(id)))
++        };
++        called.or_else(builtin).map(|(n, _)| Some(n.as_str()))
++    }
++
++    /// Whether the workbook has a style with exactly this name, the one of plain cells included.
++    pub fn has_cell_style(&self, name: &str) -> bool {
++        self.normal_style.as_ref().map_or("Normal", |n| n.name.as_str()) == name || self.named_style(name).is_some()
++    }
++
++    /// Adds the built-in style `name` with the format `style`.
++    pub fn add_builtin_style(&mut self, name: &str, style: Style) {
++        self.cell_style_info.insert(name.to_string(), CellStyleInfo { builtin: builtin_style_id(name), ..Default::default() });
++        self.cell_styles.push((name.to_string(), style));
++    }
++
++    /// Makes `style` the format of the named style `name`, new or not. Cells that have the style
++    /// follow in the parts that aren't their own.
++    pub fn set_cell_style(&mut self, name: &str, style: &Style) {
++        let new = style.without_style();
++        let Some(at) = self.cell_styles.iter().position(|(n, _)| n.eq_ignore_ascii_case(name)) else {
++            // Named as a built-in style, it is that one, changed.
++            if let Some(id) = builtin_style_id(name) {
++                self.cell_style_info.insert(name.to_string(), CellStyleInfo { builtin: Some(id), custom: true, ..Default::default() });
++            }
++            self.cell_styles.push((name.to_string(), new));
++            return;
++        };
++        let Some((name, old)) = self.cell_styles.get_mut(at).map(|(n, s)| (n.clone(), std::mem::replace(s, new.clone()))) else { return };
++        if let Some(info) = self.cell_style_info.get_mut(&name).filter(|i| i.builtin.is_some()) {
++            info.custom = true;
++        }
++        let normal = self.styles.get(StyleId::DEFAULT).font.clone();
++        self.styles.change_all(|s| {
++            if s.named.as_deref() == Some(name.as_str()) {
++                let own = s.own_parts(Some(&old), &normal);
++                let mut follow = new.covers();
++                for (follow, own) in follow.iter_mut().zip(own) {
++                    *follow &= !own;
++                }
++                s.take_parts(&new, follow);
++            }
++        });
++    }
++
++    /// The format `id` of the workbook `from`, in this one, with the named style it comes from.
++    pub fn adopt_style(&mut self, from: &Workbook, id: StyleId) -> StyleId {
++        let mut style = from.styles.get(id).clone();
++        if let Some(name) = style.named.clone() {
++            style.named = self.adopt_cell_style(from, &name);
++        }
++        self.keep_theme_face(&mut style.font);
++        self.styles.intern(style)
++    }
++
++    /// The name here of the style `name` of the workbook `from`, which is added when there is none.
++    /// `None` when there is no such style, or it is that of plain cells here.
++    pub fn adopt_cell_style(&mut self, from: &Workbook, name: &str) -> Option<Arc<str>> {
++        let info = from.cell_style_info.get(name).copied();
++        let same = info.and_then(|i| i.builtin).and_then(|id| {
++            let is = |n: &str| self.cell_style_info.get(n).is_some_and(|i| i.builtin == Some(id) && i.level == info.and_then(|i| i.level));
++            self.cell_styles.iter().find(|(n, _)| is(n)).map(|(n, _)| n.as_str())
++        });
++        if let Some(found) = same.or_else(|| self.cell_styles.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(n, _)| n.as_str())) {
++            return Some(found.into());
++        }
++        if self.is_normal(name) {
++            return None;
++        }
++        let mut style = from.named_style(name)?.clone();
++        self.keep_theme_face(&mut style.font);
++        if let Some(info) = info {
++            self.cell_style_info.insert(name.to_string(), info);
++        }
++        self.cell_styles.push((name.to_string(), style));
++        Some(name.into())
++    }
++
++    /// Drops the font's tie to the theme when this workbook's theme has another face.
++    fn keep_theme_face(&self, font: &mut Font) {
++        if font.theme_face == Some(ThemeFace::Minor) || font.name != self.theme.major_font {
++            font.theme_face = None;
++        }
++    }
++
++    /// Changes the theme's fonts for headings and the body. Fonts that follow the theme change
++    /// with it, in cells, their formatted words and the named styles.
++    pub fn set_theme_fonts(&mut self, major: Option<&str>, minor: Option<&str>) {
++        let was = [self.theme.major_font.clone(), self.theme.minor_font.clone()];
++        if let Some(name) = major {
++            self.theme.major_font = name.to_string();
++        }
++        if let Some(name) = minor {
++            self.theme.minor_font = name.to_string();
++        }
++        let [old_major, old_minor] = was;
++        let (major, minor) = (self.theme.major_font.clone(), self.theme.minor_font.clone());
++        if (&old_major, &old_minor) == (&major, &minor) {
++            return;
++        }
++        let follow = |f: &mut Font| match f.theme_face {
++            Some(ThemeFace::Major) if old_major != major => f.name.clone_from(&major),
++            Some(ThemeFace::Major) => {}
++            Some(ThemeFace::Minor) if old_minor != minor => (f.name, f.theme_face) = (minor.clone(), None),
++            Some(ThemeFace::Minor) => {}
++            None if f.minor && f.name == old_minor => f.name.clone_from(&minor),
++            // Somebody chose this face before the theme had it.
++            None if f.name == minor => f.minor = false,
++            None => {}
++        };
++        self.styles.change_all(|s| follow(&mut s.font));
++        for (_, style) in &mut self.cell_styles {
++            follow(&mut style.font);
++        }
++        if let Some(normal) = &mut self.normal_style {
++            follow(&mut normal.style.font);
++        }
++        for sheet in &mut self.sheets {
++            let mut changed = Vec::new();
++            for (at, rich) in sheet.cells.iter().filter_map(|(at, cell)| Some((at, cell.rich.as_ref()?))) {
++                let mut new = rich.as_ref().clone();
++                new.runs.iter_mut().filter_map(|run| run.font.as_mut()).for_each(&follow);
++                if new != **rich {
++                    changed.push((at, Arc::new(new)));
++                }
++            }
++            if changed.is_empty() {
++                continue;
++            }
++            let sheet = Arc::make_mut(sheet);
++            for (at, rich) in changed {
++                if let Some(cell) = sheet.cells.get_mut(at) {
++                    cell.rich = Some(rich);
++                }
++            }
++        }
++    }
++}
++
++impl Font {
++    /// Takes the face `name`, chosen by hand: the font no longer follows the theme.
++    pub fn choose_face(&mut self, name: &str, body: &str) {
++        self.name = name.to_string();
++        (self.charset, self.family, self.theme_face) = (None, None, None);
++        self.minor = name != body;
++    }
++}
++
++/// What [`Workbook::cell_style_info`] holds.
++pub type CellStyleInfos = BTreeMap<String, CellStyleInfo>;
++
++/// A style that covers only the parts marked here: number format, font, fill and border.
++pub fn covering(style: Style, parts: [bool; 4]) -> Style {
++    let mut applied = [Applied::No; PARTS];
++    for (said, covered) in applied.iter_mut().zip(parts) {
++        if covered {
++            *said = Applied::AsNeeded;
++        }
++    }
++    Style { applied, ..style }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::style::{Borders, Color, Fill, Protection};
++
++    #[test]
++    fn built_in_styles_have_ids_of_their_own() {
++        let names = BUILTIN.iter().map(|(n, _)| n.to_string());
++        let light = (1..=6).flat_map(|i| [20, 40, 60].map(|p| format!("{p}% - Accent{i}")));
++        let ids: Vec<u32> = names.chain(light).map(|n| builtin_style_id(&n).unwrap()).collect();
++        assert_eq!(ids.iter().collect::<std::collections::BTreeSet<_>>().len(), ids.len());
++        assert_eq!(builtin_style_id("60% - Accent6"), Some(52));
++        assert_eq!([builtin_style_id("Mine"), builtin_style_id("30% - Accent1")], [None, None]);
++    }
++
++    #[test]
++    fn a_changed_part_of_a_styled_cell_is_its_own() {
++        let mut wb = Workbook::new();
++        wb.set_cell_style("Mine", &Style { fill: Fill::solid(Color::Rgb(1)), ..Style::default() });
++        let mine = wb.named_style("Mine").unwrap().clone();
++        let plain = wb.styles.intern(Style::default().with_named("Mine", &mine));
++        let bold = wb.styles.derive(plain, |s| s.font.bold = true);
++        assert_eq!(wb.styles.get(bold).applied.iter().filter(|a| **a == Applied::Yes).count(), 1);
++        let new = Style { fill: Fill::solid(Color::Rgb(2)), borders: Borders::default(), protection: Protection::default(), ..Style::default() };
++        wb.set_cell_style("mine", &new);
++        assert_eq!((wb.styles.get(plain).fill, wb.styles.get(plain).font.bold), (new.fill, false));
++        assert_eq!((wb.styles.get(bold).fill, wb.styles.get(bold).font.bold), (new.fill, true));
++        // Without a style nothing is noted, so going back gives the plain format again.
++        let own = wb.styles.derive(StyleId::DEFAULT, |s| s.font.bold = true);
++        assert_eq!(wb.styles.derive(own, |s| s.font.bold = false), StyleId::DEFAULT);
++    }
++}
+diff --git a/crates/model/src/rich.rs b/crates/model/src/rich.rs
+index f233b0f8..11422111 100644
+--- a/crates/model/src/rich.rs
++++ b/crates/model/src/rich.rs
+@@ -119,6 +119,7 @@ fn changed(font: &Font, old: &Font, new: &Font) -> Font {
+         charset: face.charset,
+         family: face.family,
+         minor: face.minor,
++        theme_face: face.theme_face,
+         size: pick(&font.size, &old.size, &new.size),
+         bold: pick(&font.bold, &old.bold, &new.bold),
+         italic: pick(&font.italic, &old.italic, &new.italic),
+diff --git a/crates/model/src/style.rs b/crates/model/src/style.rs
+index ad1898a0..2b17f750 100644
+--- a/crates/model/src/style.rs
++++ b/crates/model/src/style.rs
+@@ -262,6 +262,10 @@ pub struct Font {
+     /// theme's minor font. Fonts derived from it (bold, a colour, a size) keep the link.
+     #[serde(default = "default_minor")]
+     pub minor: bool,
++    /// The font follows the theme in another way: it has the heading font
++    /// (`<scheme val="major"/>`), or the body font under a name for another script.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub theme_face: Option<ThemeFace>,
+     /// Outlined (hollow) letters: an XLSX `<outline/>`. Kept and saved; GridCraft does not
+     /// draw it yet (the letters render solid). Always serialized, so a whole style sent back
+     /// through `home.formatCells` (the Format Cells dialog) clears it.
+@@ -279,6 +283,13 @@ pub struct Font {
+     pub extend: bool,
+ }
+ 
++/// Which of the theme's fonts a font follows.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
++pub enum ThemeFace {
++    Major,
++    Minor,
++}
++
+ fn default_minor() -> bool {
+     true
+ }
+@@ -289,7 +300,7 @@ impl Hash for Font {
+         self.name.hash(h);
+         self.size.to_bits().hash(h);
+         (self.bold, self.italic, self.underline, self.strike, self.color, self.vert, self.charset, self.family, self.minor, self.outline).hash(h);
+-        (self.shadow, self.condense, self.extend).hash(h);
++        (self.shadow, self.condense, self.extend, self.theme_face).hash(h);
+     }
+ }
+ 
+@@ -307,6 +318,7 @@ impl Default for Font {
+             charset: None,
+             family: None,
+             minor: true,
++            theme_face: None,
+             outline: false,
+             shadow: false,
+             condense: false,
+@@ -498,6 +510,47 @@ pub struct Style {
+     /// Differential formats only.
+     #[serde(default)]
+     pub dxf_stated: DxfStated,
++    /// The named style a cell's format comes from; `None` is the one of plain cells.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub named: Option<Arc<str>>,
++    /// For each part (number format, font, fill, border, alignment, protection) what the file says
++    /// about it: in a cell's format whether the part is the cell's own, in a named style's whether
++    /// the style covers it.
++    #[serde(default, skip_serializing_if = "Style::says_nothing")]
++    pub applied: [Applied; crate::named_styles::PARTS],
++    /// The cell's text was entered with an apostrophe before it (`quotePrefix`).
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub quote_prefix: bool,
++}
++
++/// What a file says about a part of a format with its `apply…` flag.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
++pub enum Applied {
++    /// What follows from the format: a cell's part is its own when it is unlike the style's, and a
++    /// style covers the part.
++    #[default]
++    AsNeeded,
++    Yes,
++    No,
++    /// Nothing, although the part is unlike the style's.
++    Unsaid,
++}
++
++impl Style {
++    fn says_nothing(applied: &[Applied; crate::named_styles::PARTS]) -> bool {
++        applied.iter().all(|a| *a == Applied::AsNeeded)
++    }
++
++    /// Notes the parts that are other than in `was` as the cell's own.
++    fn note_changes(&mut self, was: &Style) {
++        let own = if self.named.is_some() { Applied::Yes } else { Applied::AsNeeded };
++        let changed = self.parts_unlike(was);
++        for (said, changed) in self.applied.iter_mut().zip(changed) {
++            if changed {
++                *said = own;
++            }
++        }
++    }
+ }
+ 
+ /// The parts a differential format states at a value its `Style` can't tell from unset: a dxf's
+@@ -782,12 +835,20 @@ impl StyleTable {
+         self.styles.push(s);
+         id
+     }
+-    /// The style `id` changed by `f`, interned.
++    /// The style `id` changed by `f`, interned. A cell keeps the named style it has, and what
++    /// changed is its own.
+     pub fn derive(&mut self, id: StyleId, f: impl FnOnce(&mut Style)) -> StyleId {
+-        let mut s = self.get(id).clone();
++        let was = self.get(id);
++        let mut s = was.clone();
+         f(&mut s);
++        s.note_changes(was);
+         self.intern(s)
+     }
++    /// Changes every style with `f`; cells keep their ids.
++    pub fn change_all(&mut self, f: impl FnMut(&mut Style)) {
++        self.styles.iter_mut().for_each(f);
++        self.rebuild_index();
++    }
+     pub fn len(&self) -> usize {
+         self.styles.len()
+     }
+diff --git a/crates/model/src/workbook.rs b/crates/model/src/workbook.rs
+index d68653e7..4e01617e 100644
+--- a/crates/model/src/workbook.rs
++++ b/crates/model/src/workbook.rs
+@@ -469,6 +469,12 @@ pub struct Workbook {
+     pub custom_lists: Vec<Vec<String>>,
+     /// Named cell styles (Cell Styles gallery): name → style.
+     pub cell_styles: Vec<(String, crate::style::Style)>,
++    /// What the file says about those styles beside their formats, by name.
++    #[serde(default, skip_serializing_if = "crate::named_styles::CellStyleInfos::is_empty")]
++    pub cell_style_info: crate::named_styles::CellStyleInfos,
++    /// The style of plain cells as the file has it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub normal_style: Option<crate::named_styles::NormalStyle>,
+     /// Imported XLSX table-style definitions carried through an ordinary XLSX save.
+     #[serde(skip)]
+     pub preserved_table_styles: Option<Arc<crate::preserved::PreservedTableStyles>>,
+@@ -971,6 +977,8 @@ impl Workbook {
+             write_reservation: None,
+             custom_lists: vec![],
+             cell_styles: vec![],
++            cell_style_info: Default::default(),
++            normal_style: None,
+             preserved_table_styles: None,
+             phonetics: vec![],
+             vba_project: None,
+diff --git a/crates/ui-egui/src/grid/tests.rs b/crates/ui-egui/src/grid/tests.rs
+index 55df40a8..995c2b79 100644
+--- a/crates/ui-egui/src/grid/tests.rs
++++ b/crates/ui-egui/src/grid/tests.rs
+@@ -194,6 +194,7 @@ fn filter_menu_uses_the_table_whose_header_was_clicked() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     };
+     let mut sh = Sheet::new("S");
+     sh.tables.push(table(1, 0, 2));
+diff --git a/crates/xlsx/src/read.rs b/crates/xlsx/src/read.rs
+index 0bc13977..3f585a32 100644
+--- a/crates/xlsx/src/read.rs
++++ b/crates/xlsx/src/read.rs
+@@ -370,7 +370,7 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
+     if let Some(r) = find_rel(wb_rels, "styles").cloned() {
+         let part = cx.pkg.read_xml_with_source(&r.target);
+         if let Some((x, bytes)) = cx.optional_part(&r.target, part)? {
+-            let StylesIn { xfs, dxfs, palette, named, num_fmts } = read_styles(&x, &checkboxes, &wb.theme.minor_font);
++            let StylesIn { xfs, dxfs, palette, named, info, normal, num_fmts } = read_styles(&x, &checkboxes, &wb.theme.minor_font);
+             if x.child("tableStyles").and_then(|styles| styles.child("tableStyle")).is_some() {
+                 match crate::table_styles::read(&bytes, &palette) {
+                     Ok(styles) => wb.preserved_table_styles = styles.map(Arc::new),
+@@ -387,7 +387,7 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
+             cx.xf_map = xfs.into_iter().enumerate().map(|(i, s)| if i == 0 { StyleId::DEFAULT } else { cx.styles.intern(s) }).collect();
+             cx.dxfs = dxfs;
+             cx.palette = palette;
+-            wb.cell_styles = named;
++            (wb.cell_styles, wb.cell_style_info, wb.normal_style) = (named, info, normal);
+         }
+     } else {
+         cx.warn("no styles part");
+diff --git a/crates/xlsx/src/rich.rs b/crates/xlsx/src/rich.rs
+index 2535b59f..69f5db87 100644
+--- a/crates/xlsx/src/rich.rs
++++ b/crates/xlsx/src/rich.rs
+@@ -84,6 +84,7 @@ pub fn for_cell(rich: &Arc<RichText>, cell: &Font) -> Arc<RichText> {
+     for font in rich.runs.iter_mut().filter_map(|r| r.font.as_mut()) {
+         if font.name.is_empty() {
+             (font.name, font.charset, font.family, font.minor) = (cell.name.clone(), cell.charset, cell.family, cell.minor);
++            font.theme_face = cell.theme_face;
+         }
+         if font.size == 0.0 {
+             font.size = cell.size;
+diff --git a/crates/xlsx/src/sheet_read/parts.rs b/crates/xlsx/src/sheet_read/parts.rs
+index 8facec56..d42e4c68 100644
+--- a/crates/xlsx/src/sheet_read/parts.rs
++++ b/crates/xlsx/src/sheet_read/parts.rs
+@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
+ use std::sync::Arc;
+ 
+ use gridcraft_model::CommentThread;
++use gridcraft_model::features::TableFormats;
+ use gridcraft_model::preserved::PreservedNoteText;
+ use quick_xml::Reader;
+ use quick_xml::events::Event;
+@@ -15,6 +16,19 @@ use crate::write::NS_MAIN;
+ /// `rels` maps relationship ids to relationships (the first of duplicate ids). `budget` counts the
+ /// cells and bytes this sheet's hyperlinks have copied so far, across `<hyperlinks>` blocks.
+ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table {
++    let dxfs = &cx.dxfs;
++    let format = |id: Option<u32>| dxfs.get(id? as usize).cloned().map(Arc::new);
++    let formats = TableFormats {
++        header: format(t.header_row_dxf_id),
++        data: format(t.data_dxf_id),
++        totals: format(t.totals_row_dxf_id),
++        header_border: format(t.header_row_border_dxf_id),
++        table_border: format(t.table_border_dxf_id),
++        totals_border: format(t.totals_row_border_dxf_id),
++        header_style: t.header_row_cell_style.clone(),
++        data_style: t.data_cell_style.clone(),
++        totals_style: t.totals_row_cell_style.clone(),
++    };
+     let columns = t
+         .columns
+         .iter()
+@@ -49,6 +63,15 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
+                 unique_name: c.unique_name.clone(),
+                 query_field_id: c.query_table_field_id,
+                 xml,
++                formats: TableFormats {
++                    header: format(c.header_row_dxf_id),
++                    data: format(c.data_dxf_id),
++                    totals: format(c.totals_row_dxf_id),
++                    header_style: c.header_row_cell_style.clone(),
++                    data_style: c.data_cell_style.clone(),
++                    totals_style: c.totals_row_cell_style.clone(),
++                    ..Default::default()
++                },
+             }
+         })
+         .collect();
+@@ -72,6 +95,7 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
+         table_type: xml_table.then(|| "xml".to_string()),
+         connection_id: t.connection_id.filter(|_| xml_table),
+         query_table: None,
++        formats,
+     }
+ }
+ 
+diff --git a/crates/xlsx/src/sheet_write/parts.rs b/crates/xlsx/src/sheet_write/parts.rs
+index 21ce6f75..39091ed6 100644
+--- a/crates/xlsx/src/sheet_write/parts.rs
++++ b/crates/xlsx/src/sheet_write/parts.rs
+@@ -1,5 +1,7 @@
+ use std::collections::HashMap;
+ 
++use gridcraft_model::features::TableFormats;
++
+ use super::*;
+ 
+ use quick_xml::events::{BytesStart, Event};
+@@ -300,6 +302,31 @@ fn names_written_tables(wb: &Workbook, t: &Table, cols: &[String], name: &str, f
+     ok
+ }
+ 
++/// The attributes for the formats and cell styles of a table or a column.
++fn table_formats(wb: &Workbook, f: &TableFormats, out: &mut Out) -> String {
++    let mut s = String::new();
++    let formats = [
++        ("headerRowDxfId", &f.header),
++        ("dataDxfId", &f.data),
++        ("totalsRowDxfId", &f.totals),
++        ("headerRowBorderDxfId", &f.header_border),
++        ("tableBorderDxfId", &f.table_border),
++        ("totalsRowBorderDxfId", &f.totals_border),
++    ];
++    for (name, style) in formats {
++        if let Some(style) = style {
++            let _ = write!(s, " {name}=\"{}\"", dxf_id(&mut out.dxfs, style));
++        }
++    }
++    let styles = [("headerRowCellStyle", &f.header_style), ("dataCellStyle", &f.data_style), ("totalsRowCellStyle", &f.totals_style)];
++    for (name, style) in styles {
++        if let Some(style) = style.as_ref().filter(|style| wb.has_cell_style(style)) {
++            let _ = write!(s, " {name}=\"{}\"", esc_attr(style));
++        }
++    }
++    s
++}
++
+ pub(super) fn table_xml(wb: &Workbook, t: &Table, cols: &[String], name: &str, id: u32, filter: &[(u32, FilterCriterion)], out: &mut Out) -> String {
+     let mut s =
+         format!("{XML_DECL}<table xmlns=\"{NS_MAIN}\" id=\"{id}\" name=\"{0}\" displayName=\"{0}\" ref=\"{1}\"", esc_attr(name), t.range.a1());
+@@ -318,6 +345,7 @@ pub(super) fn table_xml(wb: &Workbook, t: &Table, cols: &[String], name: &str, i
+     if let Some(c) = t.connection_id.filter(|_| t.table_type.as_deref() != Some("queryTable") || t.query_table.is_some()) {
+         let _ = write!(s, " connectionId=\"{c}\"");
+     }
++    s.push_str(&table_formats(wb, &t.formats, out));
+     s.push('>');
+     if t.header_row && t.filter_button {
+         let end_row = if t.totals_row { t.range.end.row.saturating_sub(1).max(t.range.start.row) } else { t.range.end.row };
+@@ -372,6 +400,7 @@ pub(super) fn table_xml(wb: &Workbook, t: &Table, cols: &[String], name: &str, i
+         } else if let Some(l) = col.filter(|c| c.totals != TotalsFn::Custom).and_then(|c| c.totals_label.as_ref()) {
+             let _ = write!(s, " totalsRowLabel=\"{}\"", esc_attr(l));
+         }
++        s.push_str(&col.map(|c| table_formats(wb, &c.formats, out)).unwrap_or_default());
+         let calc = col.and_then(|c| c.formula.as_ref()).filter(kept);
+         let xml = col.and_then(|c| c.xml.as_ref());
+         if calc.is_none() && custom.is_none() && xml.is_none() {
+@@ -663,6 +692,7 @@ mod tests {
+             query_field_id: None,
+             unique_name: None,
+             xml: None,
++            formats: Default::default(),
+         };
+         let mut columns: Vec<TableColumn> = (0..10_000).map(|_| col("Total")).collect();
+         columns[1] = col("total3");
+@@ -683,6 +713,7 @@ mod tests {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         };
+         let names = table_columns(&t);
+         assert_eq!(names.len(), 10_000);
+diff --git a/crates/xlsx/src/styles.rs b/crates/xlsx/src/styles.rs
+index 03875082..e7ef0f10 100644
+--- a/crates/xlsx/src/styles.rs
++++ b/crates/xlsx/src/styles.rs
+@@ -3,11 +3,13 @@
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::fmt::Write as _;
++use std::sync::Arc;
+ 
++use gridcraft_model::named_styles::{CellStyleInfo, CellStyleInfos, NormalStyle, PARTS};
+ use gridcraft_model::style::{DxfStated, Protection};
+ use gridcraft_model::{
+-    Alignment, BorderLine, BorderStyle, Borders, Color, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, Underline, VAlign, VertAlign,
+-    Workbook,
++    Alignment, Applied, BorderLine, BorderStyle, Borders, Color, Fill, Font, HAlign, NumFmt, PatternType, ReadingOrder, Style, ThemeFace, Underline,
++    VAlign, VertAlign, Workbook,
+ };
+ 
+ use crate::tables::{INDEXED, builtin_format, builtin_id};
+@@ -28,6 +30,9 @@ pub struct StylesIn {
+     pub palette: Vec<u32>,
+     /// Named cell styles (`cellStyles` with their `cellStyleXfs`).
+     pub named: Vec<(String, Style)>,
++    /// What the file says about them beside their formats, and the style of plain cells.
++    pub info: CellStyleInfos,
++    pub normal: Option<NormalStyle>,
+     /// Custom number formats (`numFmts`) by id.
+     pub num_fmts: HashMap<u32, String>,
+ }
+@@ -100,6 +105,7 @@ pub fn model_font(f: &craft_xlsx::Font, palette: &[u32]) -> Font {
+         charset: f.charset.and_then(|v| u8::try_from(v).ok()),
+         family: f.family.and_then(|v| u8::try_from(v).ok()).filter(|v| *v <= MAX_FONT_FAMILY && *v != DEFAULT_FONT_FAMILY),
+         minor: f.scheme == Some(craft_xlsx::FontScheme::Minor),
++        theme_face: (f.scheme == Some(craft_xlsx::FontScheme::Major)).then_some(ThemeFace::Major),
+         // Text 1 (dk1) is what automatic font colour means in practice.
+         color: if color == Color::Theme(1, 0) { Color::Auto } else { color },
+     }
+@@ -369,35 +375,99 @@ pub fn read_styles(root: &El, checkboxes: &[bool], minor_font: &str) -> StylesIn
+     // The scheme link only means something on a font in the body face; elsewhere it stays as a new font has it.
+     let body_font = |e: &El| {
+         let mut f = read_font(e, &palette);
++        if f.minor && f.name != minor_font {
++            f.theme_face = Some(ThemeFace::Minor);
++        }
+         f.minor |= f.name != minor_font;
+         f
+     };
+     let fonts: Vec<Font> = root.child("fonts").map(|f| f.kids("font").map(body_font).collect()).unwrap_or_default();
+     let fills: Vec<Fill> = root.child("fills").map(|f| f.kids("fill").map(|e| read_fill(e, &palette, false)).collect()).unwrap_or_default();
+     let borders: Vec<Borders> = root.child("borders").map(|f| f.kids("border").map(|e| read_border(e, &palette)).collect()).unwrap_or_default();
+-    let xfs = root
+-        .child("cellXfs")
+-        .map(|x| x.kids("xf").map(|xf| read_xf(xf, &fonts, &fills, &borders, &shared_fmts, checkboxes)).collect())
+-        .unwrap_or_default();
+-    let style_xfs: Vec<Style> = root
+-        .child("cellStyleXfs")
+-        .map(|x| x.kids("xf").map(|xf| read_xf(xf, &fonts, &fills, &borders, &shared_fmts, &[])).collect())
+-        .unwrap_or_default();
+-    let mut named = Vec::new();
+-    if let Some(cs) = root.child("cellStyles") {
+-        for c in cs.kids("cellStyle") {
+-            if let (Some(name), Some(s)) = (c.attr("name"), c.attr_u32("xfId").and_then(|i| style_xfs.get(i as usize)))
+-                && name != "Normal"
+-            {
+-                named.push((name.to_string(), s.clone()));
+-            }
++    let read_style_xf = |xf: &El| {
++        let mut s = read_xf(xf, &fonts, &fills, &borders, &shared_fmts, &[]);
++        s.applied = applied(xf).map(|said| match said {
++            Some(true) => Applied::Yes,
++            Some(false) => Applied::No,
++            None => Applied::AsNeeded,
++        });
++        s
++    };
++    let style_xfs: Vec<Style> = root.child("cellStyleXfs").map(|x| x.kids("xf").map(read_style_xf).collect()).unwrap_or_default();
++    let NamedIn { styles: named, info, normal, names } = read_cell_styles(root, &style_xfs);
++    let by_name: HashMap<&str, &Style> = named.iter().rev().map(|(name, style)| (name.as_str(), style)).collect();
++    let mut xfs: Vec<Style> = Vec::new();
++    for xf in root.child("cellXfs").iter().flat_map(|x| x.kids("xf")) {
++        let mut s = read_xf(xf, &fonts, &fills, &borders, &shared_fmts, checkboxes);
++        s.quote_prefix = xf.flag("quotePrefix", false);
++        s.named = names.get(&xf.attr_u32("xfId").unwrap_or(0)).cloned();
++        let style = s.named.as_deref().and_then(|name| by_name.get(name)).copied();
++        let needs = s.needs_applying(style, &xfs.first().unwrap_or(&s).font);
++        for ((to, said), needs) in s.applied.iter_mut().zip(applied(xf)).zip(needs) {
++            *to = match said {
++                Some(true) if !needs => Applied::Yes,
++                Some(false) => Applied::No,
++                None if needs => Applied::Unsaid,
++                _ => Applied::AsNeeded,
++            };
+         }
++        xfs.push(s);
+     }
+     // Inline dxf format codes are interned: a code repeated by many dxfs is one allocation.
+     let mut inline_fmts = HashMap::new();
+     let dxfs: Vec<_> =
+         root.child("dxfs").map(|d| d.kids("dxf").map(|x| read_dxf(x, &palette, &shared_fmts, &mut inline_fmts)).collect()).unwrap_or_default();
+-    StylesIn { xfs, dxfs, palette, named, num_fmts: fmts }
++    StylesIn { xfs, dxfs, palette, named, info, normal, num_fmts: fmts }
++}
++
++/// The flags that say which parts a format applies, in the order of [`Style::applied`].
++const APPLY: [&str; PARTS] = ["applyNumberFormat", "applyFont", "applyFill", "applyBorder", "applyAlignment", "applyProtection"];
++
++fn applied(xf: &El) -> [Option<bool>; PARTS] {
++    APPLY.map(|name| xf.attr(name).map(|_| xf.flag(name, false)))
++}
++
++/// The named styles of a file.
++#[derive(Default)]
++struct NamedIn {
++    styles: Vec<(String, Style)>,
++    info: CellStyleInfos,
++    /// The style of plain cells, which isn't among `styles`.
++    normal: Option<NormalStyle>,
++    /// The other styles, by the index cell formats refer to them with.
++    names: HashMap<u32, Arc<str>>,
++}
++
++fn read_cell_styles(root: &El, style_xfs: &[Style]) -> NamedIn {
++    let mut read = NamedIn::default();
++    let Some(list) = root.child("cellStyles") else { return read };
++    let entries: Vec<(&El, &str, u32, &Style)> = list
++        .kids("cellStyle")
++        .filter_map(|c| c.attr_u32("xfId").and_then(|id| Some((c, c.attr("name")?, id, style_xfs.get(id as usize)?))))
++        .collect();
++    // Its name is in the language of the program that saved the file.
++    let first = entries.iter().position(|(c, ..)| c.attr_u32("builtinId") == Some(0));
++    let normal = first.or_else(|| entries.iter().position(|(_, name, ..)| *name == "Normal"));
++    let normal_id = normal.and_then(|i| entries.get(i)).map(|(_, _, id, _)| *id);
++    for (i, (c, name, id, style)) in entries.into_iter().enumerate() {
++        let info = CellStyleInfo {
++            builtin: c.attr_u32("builtinId"),
++            level: c.attr_u32("iLevel"),
++            hidden: c.flag("hidden", false),
++            custom: c.flag("customBuiltin", false),
++        };
++        if normal == Some(i) {
++            read.normal = Some(NormalStyle { name: name.to_string(), style: style.clone(), info, before: read.styles.len() });
++            continue;
++        }
++        // Also one that says nothing: a style of the user's own can have a built-in one's name.
++        read.info.entry(name.to_string()).or_insert(info);
++        if normal_id != Some(id) {
++            read.names.entry(id).or_insert_with(|| name.into());
++        }
++        read.styles.push((name.to_string(), style.clone()));
++    }
++    read
+ }
+ 
+ /// One differential format (`dxf`): the style it sets over a cell's own.
+@@ -432,7 +502,7 @@ fn read_dxf<'a>(x: &'a El, palette: &[u32], fmts: &HashMap<u32, NumFmt>, inline_
+         // Keep the model's raw scheme statement, including a spelling it does not interpret.
+         st.scheme = e.child_val("scheme").map(str::to_string);
+         // A differential font's scheme is in `dxf_stated`.
+-        s.font = Font { name, size, minor: s.font.minor, color, ..f };
++        s.font = Font { name, size, minor: s.font.minor, color, theme_face: None, ..f };
+     }
+     if let Some(n) = x.child("numFmt") {
+         if let Some(code) = n.attr("formatCode") {
+@@ -542,7 +612,11 @@ pub fn craft_font(f: &Font, dxf: Option<&DxfStated>, minor: bool) -> craft_xlsx:
+         Color::Theme(i, tint) => Some(craft_xlsx::Color { source: craft_xlsx::ColorSource::Theme(u32::from(i)), tint: f64::from(tint) / 1000.0 }),
+     };
+     let scheme = if dxf.is_none() {
+-        minor.then_some(craft_xlsx::FontScheme::Minor)
++        match f.theme_face {
++            Some(ThemeFace::Major) => Some(craft_xlsx::FontScheme::Major),
++            Some(ThemeFace::Minor) => Some(craft_xlsx::FontScheme::Minor),
++            None => minor.then_some(craft_xlsx::FontScheme::Minor),
++        }
+     } else {
+         match stated.scheme.as_deref() {
+             Some("major") => Some(craft_xlsx::FontScheme::Major),
+@@ -797,73 +871,89 @@ pub fn write_styles(wb: &Workbook, dxfs: &[Style], extra_fmts: &[String], mut nf
+     // The default style's font is font 0.
+     intern(&mut fonts, &mut font_map, &wb.styles.get(gridcraft_model::StyleId::DEFAULT).font);
+ 
++    let normal_font = &wb.styles.get(gridcraft_model::StyleId::DEFAULT).font;
++    // Named cell styles, each with a format of its own; the one of plain cells comes first there.
++    let (normal, before) = match &wb.normal_style {
++        Some(normal) => (normal.clone(), normal.before),
++        None => (
++            NormalStyle {
++                name: "Normal".into(),
++                style: Style { font: normal_font.clone(), ..Style::default() },
++                info: CellStyleInfo { builtin: Some(0), ..Default::default() },
++                before: 0,
++            },
++            0,
++        ),
++    };
++    let mut named: Vec<(&str, &Style, CellStyleInfo)> = wb
++        .cell_styles
++        .iter()
++        .filter(|(name, _)| !name.is_empty() && *name != normal.name)
++        .map(|(name, style)| (name.as_str(), style, cell_style_info(wb, name)))
++        .collect();
++    let before = before.min(named.len());
++    named.insert(before, (&normal.name, &normal.style, normal.info));
++    // The index of each style's format, by its place in the list.
++    let xf_index = |place: usize| match place.cmp(&before) {
++        std::cmp::Ordering::Less => place + 1,
++        std::cmp::Ordering::Equal => 0,
++        std::cmp::Ordering::Greater => place,
++    };
++    let by_name: HashMap<&str, (usize, &Style)> =
++        named.iter().enumerate().rev().map(|(place, (name, style, _))| (*name, (xf_index(place), *style))).collect();
++
++    let mut parts_of = |st: &Style| XfParts {
++        font: intern(&mut fonts, &mut font_map, &st.font),
++        fill: intern(&mut fills, &mut fill_map, &st.fill),
++        border: intern(&mut borders, &mut border_map, &st.borders),
++        // A checkbox is General plus the feature-property-bag complement (see `feature_bags`).
++        number: if st.num_fmt.as_str() == "checkbox" { 0 } else { nf.xf_id(&st.num_fmt) },
++    };
+     let mut xfs = String::new();
+     let mut count = 0;
+     for (_, st) in wb.styles.iter() {
+-        let font = intern(&mut fonts, &mut font_map, &st.font);
+-        let fill = intern(&mut fills, &mut fill_map, &st.fill);
+-        let border = intern(&mut borders, &mut border_map, &st.borders);
+-        // A checkbox is General plus the feature-property-bag complement (see `feature_bags`).
+-        let checkbox = st.num_fmt.as_str() == "checkbox";
+-        let fmt = if checkbox { 0 } else { nf.xf_id(&st.num_fmt) };
+-        let _ = write!(xfs, "<xf numFmtId=\"{fmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{border}\" xfId=\"0\"");
+-        if fmt != 0 {
+-            xfs.push_str(" applyNumberFormat=\"1\"");
+-        }
+-        if font != 0 {
+-            xfs.push_str(" applyFont=\"1\"");
+-        }
+-        if fill != 0 {
+-            xfs.push_str(" applyFill=\"1\"");
+-        }
+-        if border != 0 {
+-            xfs.push_str(" applyBorder=\"1\"");
+-        }
+-        let al = alignment_xml(&st.align);
+-        let pr = protection_xml(&st.protection);
+-        if al.is_some() {
+-            xfs.push_str(" applyAlignment=\"1\"");
+-        }
+-        if pr.is_some() {
+-            xfs.push_str(" applyProtection=\"1\"");
+-        }
+-        if al.is_none() && pr.is_none() && !checkbox {
+-            xfs.push_str("/>");
+-        } else {
+-            xfs.push('>');
+-            xfs.push_str(&al.unwrap_or_default());
+-            xfs.push_str(&pr.unwrap_or_default());
+-            if checkbox {
+-                xfs.push_str(&crate::feature_bags::checkbox_xf_ext());
++        let style = st.named.as_deref().and_then(|name| by_name.get(name)).copied();
++        let needs = st.needs_applying(style.map(|(_, style)| style), normal_font);
++        let mut flags = String::new();
++        for ((name, said), needs) in APPLY.iter().zip(st.applied).zip(needs) {
++            match said {
++                Applied::AsNeeded if !needs => {}
++                Applied::AsNeeded | Applied::Yes => flags.push_str(&format!(" {name}=\"1\"")),
++                Applied::No => flags.push_str(&format!(" {name}=\"0\"")),
++                Applied::Unsaid => {}
+             }
+-            xfs.push_str("</xf>");
+         }
++        let refers = format!(" xfId=\"{}\"{}", style.map_or(0, |(index, _)| index), if st.quote_prefix { " quotePrefix=\"1\"" } else { "" });
++        xfs.push_str(&xf_xml(st, &parts_of(st), &format!("{refers}{flags}")));
+         count += 1;
+     }
+ 
+-    // Named cell styles.
+-    let mut style_xfs = String::from("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/>");
+-    let mut cell_styles = String::from("<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>");
+-    let mut named = 1;
+-    for (name, st) in &wb.cell_styles {
+-        if name.is_empty() || name == "Normal" {
+-            continue;
++    let mut style_xfs = vec![String::new(); named.len()];
++    let mut cell_styles = String::new();
++    for (place, (name, st, info)) in named.iter().enumerate() {
++        let mut flags = String::new();
++        for (flag, said) in APPLY.iter().zip(st.applied) {
++            match said {
++                Applied::Yes => flags.push_str(&format!(" {flag}=\"1\"")),
++                Applied::No => flags.push_str(&format!(" {flag}=\"0\"")),
++                Applied::AsNeeded | Applied::Unsaid => {}
++            }
+         }
+-        let font = intern(&mut fonts, &mut font_map, &st.font);
+-        let fill = intern(&mut fills, &mut fill_map, &st.fill);
+-        let border = intern(&mut borders, &mut border_map, &st.borders);
+-        let fmt = nf.xf_id(&st.num_fmt);
+-        let _ = write!(style_xfs, "<xf numFmtId=\"{fmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{border}\"");
+-        let al = alignment_xml(&st.align);
+-        let pr = protection_xml(&st.protection);
+-        if al.is_none() && pr.is_none() {
+-            style_xfs.push_str("/>");
+-        } else {
+-            let _ = write!(style_xfs, ">{}{}</xf>", al.unwrap_or_default(), pr.unwrap_or_default());
++        let index = xf_index(place);
++        if let Some(xf) = style_xfs.get_mut(index) {
++            *xf = xf_xml(st, &parts_of(st), &flags);
+         }
+-        let _ = write!(cell_styles, "<cellStyle name=\"{}\" xfId=\"{named}\" customBuiltin=\"1\"/>", esc_attr(name));
+-        named += 1;
++        let _ = write!(cell_styles, "<cellStyle name=\"{}\" xfId=\"{index}\"", esc_attr(name));
++        for (attr, value) in
++            [("builtinId", info.builtin), ("iLevel", info.level), ("hidden", info.hidden.then_some(1)), ("customBuiltin", info.custom.then_some(1))]
++        {
++            if let Some(value) = value {
++                let _ = write!(cell_styles, " {attr}=\"{value}\"");
++            }
++        }
++        cell_styles.push_str("/>");
+     }
++    let (named, style_xfs) = (named.len(), style_xfs.concat());
+ 
+     let mut dx = String::new();
+     for d in dxfs {
+@@ -923,6 +1013,43 @@ pub fn write_styles(wb: &Workbook, dxfs: &[Style], extra_fmts: &[String], mut nf
+     (s, nf.map)
+ }
+ 
++/// Where a format's parts are in the lists of the styles part.
++struct XfParts {
++    number: u32,
++    font: u32,
++    fill: u32,
++    border: u32,
++}
++
++/// The `<xf>` of a format, with the attributes `more`.
++fn xf_xml(st: &Style, at: &XfParts, more: &str) -> String {
++    let checkbox = st.num_fmt.as_str() == "checkbox";
++    let XfParts { number, font, fill, border } = at;
++    let mut xf = format!("<xf numFmtId=\"{number}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{border}\"{more}");
++    let (al, pr) = (alignment_xml(&st.align), protection_xml(&st.protection));
++    if al.is_none() && pr.is_none() && !checkbox {
++        xf.push_str("/>");
++        return xf;
++    }
++    xf.push('>');
++    xf.push_str(&al.unwrap_or_default());
++    xf.push_str(&pr.unwrap_or_default());
++    if checkbox {
++        xf.push_str(&crate::feature_bags::checkbox_xf_ext());
++    }
++    xf.push_str("</xf>");
++    xf
++}
++
++/// What the file says about a named style. One without a record that has the name of a built-in
++/// style, such as from an older GridCraft file, is that one, changed.
++fn cell_style_info(wb: &Workbook, name: &str) -> CellStyleInfo {
++    wb.cell_style_info.get(name).copied().unwrap_or_else(|| {
++        let builtin = gridcraft_model::named_styles::builtin_style_id(name);
++        CellStyleInfo { builtin, custom: builtin.is_some(), ..Default::default() }
++    })
++}
++
+ /// A differential format element named `tag` (`dxf`, or `x14:dxf` inline in a worksheet rule).
+ pub fn dxf_xml(tag: &str, d: &Style, nf: &mut NumFmts) -> String {
+     let mut dx = format!("<{tag}>");
+diff --git a/crates/xlsx/src/tests/array_export.rs b/crates/xlsx/src/tests/array_export.rs
+index 635e1661..464b7038 100644
+--- a/crates/xlsx/src/tests/array_export.rs
++++ b/crates/xlsx/src/tests/array_export.rs
+@@ -223,6 +223,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Output".into(),
+@@ -232,6 +233,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: "TableStyleLight1".into(),
+@@ -244,6 +246,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let bytes = write_xlsx(&wb).unwrap();
+     let mut pkg = Package::open(&bytes).unwrap();
+@@ -281,6 +284,7 @@ fn this_row_references_are_written_in_long_form() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Output".into(),
+@@ -290,6 +294,7 @@ fn this_row_references_are_written_in_long_form() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: "TableStyleLight1".into(),
+@@ -302,6 +307,7 @@ fn this_row_references_are_written_in_long_form() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let bytes = write_xlsx(&wb).unwrap();
+     let mut pkg = Package::open(&bytes).unwrap();
+@@ -328,6 +334,7 @@ fn a_table_keeps_no_formula_that_names_what_is_not_in_the_file() {
+         unique_name: None,
+         query_field_id: None,
+         xml: None,
++        formats: Default::default(),
+     };
+     let formulas = [
+         ("Deals[@Value]*2", true),
+@@ -361,6 +368,7 @@ fn a_table_keeps_no_formula_that_names_what_is_not_in_the_file() {
+             table_type: None,
+             connection_id: None,
+             query_table: None,
++            formats: Default::default(),
+         };
+         let columns = vec![column("Value", None, Some(f)), column("Twice", Some(f), None), column("Last", None, None)];
+         sh.tables.push(table(1, "Deals", "A1:C4", columns));
+@@ -541,6 +549,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Output".into(),
+@@ -550,6 +559,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: "TableStyleLight1".into(),
+@@ -562,6 +572,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     sh.cells.set(at("A2"), Cell::value(Value::Number(3.0)));
+     sh.cells.set(at("B2"), formula("[@Input]*2", 6.0));
+diff --git a/crates/xlsx/src/tests/pivot_tests.rs b/crates/xlsx/src/tests/pivot_tests.rs
+index a5ad629c..a5bc59c4 100644
+--- a/crates/xlsx/src/tests/pivot_tests.rs
++++ b/crates/xlsx/src/tests/pivot_tests.rs
+@@ -73,6 +73,7 @@ fn workbook() -> Workbook {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             })
+             .collect(),
+         style: "TableStyleMedium2".into(),
+@@ -85,6 +86,7 @@ fn workbook() -> Workbook {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     wb.names_mut().push(DefinedName {
+         name: "SalesData".into(),
+diff --git a/crates/xlsx/src/tests/rich_text.rs b/crates/xlsx/src/tests/rich_text.rs
+index 2265d9b7..ee8de49f 100644
+--- a/crates/xlsx/src/tests/rich_text.rs
++++ b/crates/xlsx/src/tests/rich_text.rs
+@@ -108,6 +108,7 @@ fn a_table_header_keeps_its_formatted_runs() {
+             unique_name: None,
+             query_field_id: None,
+             xml: None,
++            formats: Default::default(),
+         }],
+         style: "TableStyleLight9".into(),
+         banded_rows: true,
+@@ -119,6 +120,7 @@ fn a_table_header_keeps_its_formatted_runs() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+     assert_eq!(back.sheets[0].tables.len(), 1);
+diff --git a/crates/xlsx/src/tests/roundtrip.rs b/crates/xlsx/src/tests/roundtrip.rs
+index df925577..b01dc818 100644
+--- a/crates/xlsx/src/tests/roundtrip.rs
++++ b/crates/xlsx/src/tests/roundtrip.rs
+@@ -374,6 +374,7 @@ fn sample() -> Workbook {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Amount".into(),
+@@ -383,6 +384,7 @@ fn sample() -> Workbook {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Tax".into(),
+@@ -392,6 +394,7 @@ fn sample() -> Workbook {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: "TableStyleLight9".into(),
+@@ -407,6 +410,7 @@ fn sample() -> Workbook {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let png = b"\x89PNG\r\n\x1a\n0000IHDRfake".to_vec();
+     s.images.push(Image {
+@@ -1011,6 +1015,7 @@ fn writing_repairs_invalid_models() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "x".into(),
+@@ -1020,6 +1025,7 @@ fn writing_repairs_invalid_models() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: String::new(),
+@@ -1032,6 +1038,7 @@ fn writing_repairs_invalid_models() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     s.cells.set(at("B2"), Cell::styled(Value::Number(1.0), StyleId(9999)));
+     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+@@ -1833,6 +1840,7 @@ fn table_newline_column_and_backslash_name_survive() {
+         unique_name: None,
+         query_field_id: None,
+         xml: None,
++        formats: Default::default(),
+     };
+     s.tables.push(Table {
+         id: 1,
+@@ -1851,6 +1859,7 @@ fn table_newline_column_and_backslash_name_survive() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     s.cells.set(at("D1"), Cell::formula(Formula::new("COUNTA(\\_Prime.1[Name])")));
+     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+@@ -1874,6 +1883,7 @@ fn hidden_total_row_keeps_its_calculations() {
+         unique_name: None,
+         query_field_id: None,
+         xml: None,
++        formats: Default::default(),
+     };
+     let mut wb = Workbook::new();
+     let s = wb.sheet_mut(0).unwrap();
+@@ -1898,6 +1908,7 @@ fn hidden_total_row_keeps_its_calculations() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let bytes = write_xlsx(&wb).unwrap();
+     let mut xml = String::new();
+@@ -1955,6 +1966,7 @@ fn header_and_totals_table_without_data_row_survives() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+             TableColumn {
+                 name: "Amount".into(),
+@@ -1964,6 +1976,7 @@ fn header_and_totals_table_without_data_row_survives() {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             },
+         ],
+         style: "TableStyleMedium2".into(),
+@@ -1976,6 +1989,7 @@ fn header_and_totals_table_without_data_row_survives() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     let (back, report) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+@@ -2283,6 +2297,7 @@ fn a_table_filter_criteria_survive_a_round_trip() {
+             unique_name: None,
+             query_field_id: None,
+             xml: None,
++            formats: Default::default(),
+         }],
+         style: "TableStyleMedium2".into(),
+         banded_rows: true,
+@@ -2294,6 +2309,7 @@ fn a_table_filter_criteria_survive_a_round_trip() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     // The dropdown of a table's header cell installs the sheet AutoFilter over the table's
+     // range, and `data.filterBy` stores its criteria there.
+@@ -2331,6 +2347,7 @@ fn a_partial_sheet_filter_is_not_folded_into_a_table() {
+         unique_name: None,
+         query_field_id: None,
+         xml: None,
++        formats: Default::default(),
+     };
+     s.tables.push(Table {
+         id: 1,
+@@ -2349,6 +2366,7 @@ fn a_partial_sheet_filter_is_not_folded_into_a_table() {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     });
+     s.autofilter = Some(AutoFilter {
+         range: rr("B1:B3"),
+diff --git a/crates/xlsx/src/tests/tablefilter.rs b/crates/xlsx/src/tests/tablefilter.rs
+index c193fd88..c627089c 100644
+--- a/crates/xlsx/src/tests/tablefilter.rs
++++ b/crates/xlsx/src/tests/tablefilter.rs
+@@ -27,6 +27,7 @@ fn table(range: &str, cols: &[&str]) -> Table {
+                 unique_name: None,
+                 query_field_id: None,
+                 xml: None,
++                formats: Default::default(),
+             })
+             .collect(),
+         style: String::new(),
+@@ -39,6 +40,7 @@ fn table(range: &str, cols: &[&str]) -> Table {
+         table_type: None,
+         connection_id: None,
+         query_table: None,
++        formats: Default::default(),
+     }
+ }
+ 
+diff --git a/docs/file-format-parity.md b/docs/file-format-parity.md
+index d1317ca5..af31a12b 100644
+--- a/docs/file-format-parity.md
++++ b/docs/file-format-parity.md
+@@ -1,6 +1,6 @@
+ # File-format parity
+ 
+-> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: conditional formats tell a part they don't name from one they take away; earlier: XLSX: a theme nobody changed is saved as it was, with its pictures; earlier: XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
++> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-12-20 · **Change:** minor (XLSX: cells keep their named style, its flags and the apostrophe mark, and tables their formats; earlier: XLSX: conditional formats tell a part they don't name from one they take away; earlier: XLSX: a theme nobody changed is saved as it was, with its pictures; earlier: XLSX: column widths, row heights and their settings that nobody changed are saved as they were; earlier: XLSX: shapes, text boxes, lines and pictures keep their look and exact place, objects of every kind their stacking order and charts their names, descriptions and flags; earlier: XLSX: links on drawn objects are kept; earlier: XLSX: a PivotTable keeps room for its filters through edits; earlier: XLSX: a table's stored formulas follow renames and deleted cells, and a chart's stored numbers are always numbers; PDF text fits and wraps by the named font's widths; earlier: PDF export draws Devanagari and the rupee and lira signs and names the characters it can't draw; earlier: XLSX custom document properties can travel through native workbooks when they form one valid leaf part; earlier: paper sizes: Page Layout → Size and the `pageLayout.size` and `pageLayout.pageSetup` command help list every paper in the shared `model::paper` catalog, and a Paper sizes paragraph states the XLSX paper IDs of Statement, Envelope #10 and Envelope DL, the explicit dimensions written for A0, A1 and B6 (ISO), and the Letter fallback for unknown IDs; earlier, XLSX PivotTable fields with spaces in their source header keep them (#1447); earlier: a web page's merged cell spans only the rows the table keeps, so the cells after a merge over a hidden row stay in their columns; earlier: SYLK import keeps the 1904 calendar flag, so dates and date functions match the file and a converted XLSX keeps them; earlier: XLSX: a shared string keeps its text, runs, phonetic runs and one phoneticPr and leaves out any other element directly inside it with a warning (run formatting and elements nested deeper are not kept, as before; one cut at the element cap loses what did not fit, and its phonetic data too when it lost text), a worksheet cell that repeats an address already read, or a row whose properties are read again over ones already read (the later ones kept), is counted in a warning (read again, as before), apart from the cases the 2026-12-01 entry names, and cell text past Excel's length is kept whole with a warning; earlier: a sheet can be left out of whole-workbook printing and PDF export, `pageLayout.pageSetup {excluded}`; Excel has no such flag, so XLSX neither reads nor writes it; earlier: CSV: an Excel `sep=` first line names the delimiter and isn't read as data, #1446; earlier: an unedited embedded chart keeps its original XML on save (#1668); .xls data validation is read; earlier: form controls: buttons, scroll bars and spin buttons read and written; web pages open their first table as a sheet; external-source PivotTables and the Data Model are kept on save when their connections are kept; earlier: one paper table, `model::paper`, for XLSX paper ids and print layout: `11x17`, `US Legal` and the other spellings keep their `paperSize`, XLSX id 34 (ECMA-376's 176×250 mm B5 envelope) reads as `B5 (ISO)` and prints at 176×250 mm instead of the old Letter fallback, and an empty paper name (no paper stated) writes no `paperSize`; Page Setup and Size take Statement, Envelope #10 and Envelope DL; earlier: XLSX and `.xls` column widths keep whether they were set by hand, so automatic ones still widen for wider number formats, #1077; earlier: the workbook model holds a document's default text languages and Asian/complex-script fonts, kept in GridCraft JSON, for OpenDocument; earlier: a protection password set in GridCraft keeps both its XLSX form and the SHA-256 digest OpenDocument stores; earlier: the style model keeps a cell's padding, for OpenDocument; XLSX and XLS have none, so they read none and the XLSX writer leaves it out; not drawn yet; earlier: XLSX fonts keep outlined letters, `<outline/>`, through open and save; GridCraft draws them solid; earlier: PDF honours cell reading direction and mirrors right-to-left sheets; earlier: Arabic PDF export no longer fails when a character or the Arabic font is missing; earlier: Arabic PDF text is shaped with embedded Noto Arabic glyphs beside the non-embedded standard, Symbol and CID fonts; earlier: .xls data validation is read; earlier: .xls is read by the shared craft-xls crate: the workbook opens on the sheet it was saved on, and rich-text (RString) cells are read; earlier: form controls: buttons, scroll bars and spin buttons read and written; earlier: a web page's first table opens as a sheet, also when the page is named `.xls`; earlier: `workbookPr filterPrivacy` kept, and honoured on save; earlier: a workbook's R1C1 reference style, `calcPr refMode`, is kept through open and save; earlier: XLSX page margins are written as their decimals, `0.3` rather than `0.30000001192092896`; earlier: Python cells in `.xlsx` as [MS-XLSX] specifies, `_xlfn._xlws.PY(…)` naming code in the Python part, with cached values, and in GridCraft JSON, with limits on open; earlier: equations in xlsx as Office Math with a marker in `descr` so an edit made in Excel reads back, read back only up to the equation source cap, and a brace with a label and a script on its other side keeps both; Symbol font in PDF; earlier: XLSX reads and writes Page Setup's page order, `pageSetup pageOrder`, and PDF export follows it; earlier: chart data tables: native c:dTable import/export; earlier: XLSX workbook-view selection, normalized tab ratios and sheet-edit regressions; fidelity estimates unchanged; earlier: formulas from Google Sheets' XLSX export open as the original formula instead of `IFERROR(__xludf.DUMMYFUNCTION(…),…)` when GridCraft calculates every function in it, and save as it; `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; earlier: `file.exportCsv {values: true}` writes raw values for automation; .xls dialog sheets are skipped instead of read as worksheets; `.xls` import reads each sheet's display options from WINDOW2: right-to-left, gridlines, headings, zeros, formulas; XLSX text boxes and shapes keep their paragraphs' right-to-left direction on save; CSV/TSV/TXT can open with every field kept as text via `file.open {csvAsText}`; formulas over Excel's 8,192 characters, and `%` or call chains past the nesting limit, are parse errors instead of stack overflows when a file is opened; XLSX PivotTables read and write `rowGrandTotals`/`colGrandTotals` the way Excel does, so a table saved with only one grand total opens with the right one; HTML export keeps right-to-left; CSV and text import detects likely Windows-1256 Arabic when invalid UTF-8 has Arabic byte runs; other invalid UTF-8 remains Windows-1252; HTML export places pictures and charts, as inline SVG, at their anchors; CSV and text open detects each column's date order from values that read only one way, warns when every date is ambiguous, and keeps a column with both kinds as text (#2765)) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
+ 
+ Every format Excel opens or saves, with GridCraft's read and write support, fidelity and tests.
+ Part of [target-app-parity.md](target-app-parity.md). **File formats: ~50% ready, 80–120 h**
+@@ -160,6 +160,7 @@ refresh. Counted under features (Get & Transform, ~10% ready), not here.
+ 
+ | Date | Change | Summary |
+ |---|---|---|
++| 2026-12-20 | minor | XLSX: cell, row and column formats keep `xfId`, the `apply…` flags and `quotePrefix`; `cellStyles` keeps its order, `builtinId`, `iLevel`, `hidden`, `customBuiltin` and the first style's own name, and `cellStyleXfs` its `apply…` flags; fonts keep `<scheme val="major"/>`; tables and their columns keep the formats (`dataDxfId`…) and cell styles (`dataCellStyle`…) they name. Changing a part makes it the cell's own; choosing a style gives the parts it covers; a replaced style and changed theme fonts reach the cells that follow them. A format index that no `cellStyle` names is still not kept: those cells look the same and have the first style. `.xls` files give the styles, not which cells have them |
+ | 2026-12-20 | minor | XLSX: a differential format (`dxf` of rules, `x14:dxf`, and those kept PivotTables refer to) keeps apart the parts it doesn't name and those it names as none or automatic: each side of a border, `patternType="none"`, the automatic text colour, the colours of a pattern, General, and the `vertical` and `horizontal` lines. A part that isn't named is no longer written (`<left/>`, `<diagonal/>`, `bgColor`), and a rule without a format has no `dxfId`. The grid and PDFs show it the same way: what isn't named leaves the cell's own, and none, automatic and off take it away |
+ | 2026-12-20 | minor | XLSX: the theme part is written back unchanged, with the pictures it refers to: names of the colour and font schemes, system colours, `panose`, fonts per script, `objectDefaults`, `extraClrSchemeLst`, `custClrLst` and `extLst`. The theme commands change only what they are about: a colour its slot, a set of colours the colours that differ and the name of `clrScheme`, a main font its `typeface`, and a theme its name and colours (GridCraft's themes have no fonts or effects of their own). A picture that can't be kept gives way to a plain fill. A theme part that is damaged, incomplete, not UTF-8 or larger than 4 MB is written anew from the colours, fonts and effects that could be read, as are those of Strict files; what is lost is named on open and on save |
+ | 2026-12-20 | minor | XLSX: the sizes of rows and columns are written back as the file has them until somebody changes them: `width`, `customWidth` and `bestFit` of each column (entries equal to the default too), `ht` and `customHeight` of each row, and `baseColWidth`, `defaultColWidth`, `defaultRowHeight`, `customHeight`, `thickTop` and `thickBottom` of `sheetFormatPr`. The height GridCraft gives an automatic row on its own screen is not written; an edit that changes it writes GridCraft's. A new standard width moves the columns without `customWidth`. `thickTop` and `thickBot` of rows follow the borders, and stay as they are where a file has others. `x14ac:dyDescent` is never written: Excel trusts automatic heights beside it even when they are out of date, and works them out again without it |
