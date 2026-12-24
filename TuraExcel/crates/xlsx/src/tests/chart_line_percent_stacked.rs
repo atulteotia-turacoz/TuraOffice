@@ -1,6 +1,6 @@
 //! Line chart groups by `grouping` and markers: `percentStacked` opens as a 100% stacked line.
 
-use gridcraft_model::{ChartKind, Workbook};
+use turaexcel_model::{ChartKind, Workbook};
 
 use crate::chart::{read_chart, write_chart};
 use crate::xml::parse;

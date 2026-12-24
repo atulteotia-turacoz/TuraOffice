@@ -73,17 +73,17 @@ pub fn chart_kind(t: &str, sub: &str) -> ChartKind {
 
 /// Builds series from a block: first row/column as names/categories when they're text.
 pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series> {
-    let q = gridcraft_formula::quote_sheet(&sh.name);
+    let q = turaexcel_formula::quote_sheet(&sh.name);
     let abs = |r: RangeRef| {
         format!(
             "{q}!${}${}:${}${}",
-            gridcraft_core::col_to_letters(r.start.col),
+            turaexcel_core::col_to_letters(r.start.col),
             r.start.row + 1,
-            gridcraft_core::col_to_letters(r.end.col),
+            turaexcel_core::col_to_letters(r.end.col),
             r.end.row + 1
         )
     };
-    let abs1 = |c: CellRef| format!("{q}!${}${}", gridcraft_core::col_to_letters(c.col), c.row + 1);
+    let abs1 = |c: CellRef| format!("{q}!${}${}", turaexcel_core::col_to_letters(c.col), c.row + 1);
     let is_text = |c: CellRef| sh.value(c).is_text() || sh.value(c).is_empty();
     let header_row = r.height() > 1
         && (r.start.col..=r.end.col).any(|c| sh.value(CellRef::new(r.start.row, c)).is_text())
@@ -195,8 +195,8 @@ pub fn recommend_charts(s: &Session, p: &Json) -> Result<Vec<(&'static str, &'st
     let (_, by_rows, series) = series_from_areas(sh, &areas)?;
     let ranges: Vec<RangeRef> = series
         .iter()
-        .filter_map(|x| match gridcraft_formula::parse(&x.values) {
-            Ok(gridcraft_formula::Expr::Ref(rf)) => Some(rf.range()),
+        .filter_map(|x| match turaexcel_formula::parse(&x.values) {
+            Ok(turaexcel_formula::Expr::Ref(rf)) => Some(rf.range()),
             _ => None,
         })
         .collect();
@@ -268,7 +268,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
     let at = cell_param_on(s, p, "at", sheet)?.unwrap_or_else(|| CellRef::new(bounds.start.row, bounds.end.col + 2));
     let title = str_param(p, "title").map(str::to_string).or_else(|| {
         if series.len() == 1 {
-            series[0].name.as_ref().map(|n| gridcraft_calc::evaluate(&d.wb, sheet, at, n).display())
+            series[0].name.as_ref().map(|n| turaexcel_calc::evaluate(&d.wb, sheet, at, n).display())
         } else {
             Some("Chart Title".into())
         }
@@ -299,7 +299,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
         first_slice_angle: 0,
         x_title: None,
         y_title: None,
-        source: (areas.len() == 1).then(|| format!("{}!{}", gridcraft_formula::quote_sheet(&sh.name), bounds.a1())),
+        source: (areas.len() == 1).then(|| format!("{}!{}", turaexcel_formula::quote_sheet(&sh.name), bounds.a1())),
         by_rows,
         pivot: None,
     };
@@ -332,8 +332,8 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
     let quartiles = p
         .get("quartiles")
         .map(|v| match v.as_str() {
-            Some("exclusive") => Ok(gridcraft_model::QuartileMethod::Exclusive),
-            Some("inclusive") => Ok(gridcraft_model::QuartileMethod::Inclusive),
+            Some("exclusive") => Ok(turaexcel_model::QuartileMethod::Exclusive),
+            Some("inclusive") => Ok(turaexcel_model::QuartileMethod::Inclusive),
             _ => Err(bad("quartiles", "expected exclusive or inclusive")),
         })
         .transpose()?;
@@ -380,7 +380,7 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
         }
         if let Some(v) = u32_param(p, "style") {
             // Legacy XLSX chart style IDs extend through 48. Preserve an explicitly requested
-            // supported ID even though GridCraft does not render Excel's full style catalogue.
+            // supported ID even though TuraExcel does not render Excel's full style catalogue.
             c.style = v.clamp(1, 48);
         }
         if let Some(v) = u32_param(p, "holeSize") {
@@ -480,8 +480,8 @@ fn series_block(series: &[Series]) -> Option<(String, bool)> {
     let mut rows = 0;
     for s in series {
         for (i, f) in [Some(&s.values), s.categories.as_ref(), s.name.as_ref()].into_iter().flatten().enumerate() {
-            let Ok(gridcraft_formula::Expr::Ref(r)) = gridcraft_formula::parse(f) else { return None };
-            let gridcraft_formula::SheetSel::Named(n) = &r.sheet else { return None };
+            let Ok(turaexcel_formula::Expr::Ref(r)) = turaexcel_formula::parse(f) else { return None };
+            let turaexcel_formula::SheetSel::Named(n) = &r.sheet else { return None };
             if !sheet.get_or_insert_with(|| n.clone()).eq_ignore_ascii_case(n) {
                 return None;
             }
@@ -492,7 +492,7 @@ fn series_block(series: &[Series]) -> Option<(String, bool)> {
             bounds = Some(bounds.map_or(range, |b| b.union(&range)));
         }
     }
-    Some((format!("{}!{}", gridcraft_formula::quote_sheet(&sheet?), bounds?.a1()), rows > 0 && rows == series.len()))
+    Some((format!("{}!{}", turaexcel_formula::quote_sheet(&sheet?), bounds?.a1()), rows > 0 && rows == series.len()))
 }
 
 pub(super) fn chart_delete(s: &mut Session, p: &Json) -> Result<Json> {

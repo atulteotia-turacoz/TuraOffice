@@ -1,14 +1,14 @@
-//! Agents in the open window: GridCraft's side of the ArtCraft Launcher's switch.
+//! Agents in the open window: TuraExcel's side of the ArtCraft Launcher's switch.
 //!
-//! While the launcher's *Settings › AI agents* switch names GridCraft (behind the suite's `AI-MCP`
+//! While the launcher's *Settings › AI agents* switch names TuraExcel (behind the suite's `AI-MCP`
 //! flag), the desktop app serves its control channel on loopback and publishes where in its
-//! settings folder (`craft_automation::agents::AgentLink`). Plain `gridcraft-cli mcp` reads that
+//! settings folder (`craft_automation::agents::AgentLink`). Plain `turaexcel-cli mcp` reads that
 //! file on every tool call ([`LiveBackend`], over the shared `craft_control::agents::Live`), so an
 //! MCP client's configuration holds no port and no token, and the app may start, quit or move to
-//! another port while the client stays connected. Adding GridCraft to MCP clients is the
-//! launcher's job (one entry for every Craft app); GridCraft writes no client configuration.
+//! another port while the client stays connected. Adding TuraExcel to MCP clients is the
+//! launcher's job (one entry for every Craft app); TuraExcel writes no client configuration.
 //!
-//! What is GridCraft's here: its launcher id, its agent settings file ([`SETTINGS_FILE`]), its
+//! What is TuraExcel's here: its launcher id, its agent settings file ([`SETTINGS_FILE`]), its
 //! window client ([`Window`], which authenticates the app before it proves it holds the token)
 //! and its headless session ([`Headless`] with the agent folders as automation roots).
 
@@ -20,21 +20,21 @@ use std::time::Duration;
 
 use craft_automation::security::{self, ProofRole};
 use craft_control::agents::{self as shared, AgentFolders, AgentSettings, Consent, HeadlessFolders, Route, WhenAppClosed};
-use gridcraft_engine::file_access::AutomationRoots;
+use turaexcel_engine::file_access::AutomationRoots;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
 use crate::headless::Headless;
 
-/// The id the ArtCraft Launcher's app list names GridCraft by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "gridcraft";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/GridCraft`).
-pub const APP_NAME: &str = "GridCraft";
+/// The id the ArtCraft Launcher's app list names TuraExcel by (its catalog id).
+pub const LAUNCHER_APP_ID: &str = "turaexcel";
+/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/TuraExcel`).
+pub const APP_NAME: &str = "TuraExcel";
 /// The desktop app's file name beside the CLI (without `.exe`).
-pub const APP_EXE: &str = "gridcraft";
+pub const APP_EXE: &str = "turaexcel";
 /// The agent settings in the settings folder: `{"controlPort", "readRoot", "writeRoot",
 /// "whenAppClosed", "allowAgentControl"}` (`craft_control::agents::AgentSettings`). The app writes it
-/// when they change, so `gridcraft-cli mcp` reads the current choice on every tool call.
+/// when they change, so `turaexcel-cli mcp` reads the current choice on every tool call.
 pub const SETTINGS_FILE: &str = "agents.json";
 /// The method the `agent_folders` tool calls: the folders this session's file commands may use.
 pub const FOLDERS_METHOD: &str = "agent.folders";
@@ -42,19 +42,19 @@ pub const FOLDERS_METHOD: &str = "agent.folders";
 /// The largest settings file read; the settings are a few short strings.
 const MAX_SETTINGS_FILE: u64 = 64 * 1024;
 
-/// GridCraft's settings folder for the platform `platform` (`std::env::consts::OS`), with
-/// environment variables from `env`: `%APPDATA%\GridCraft`, `~/Library/Application Support/GridCraft`,
-/// else `$XDG_CONFIG_HOME/gridcraft` (`~/.config/gridcraft`). The desktop app keeps `ui.json`,
-/// `prefs.json` and its agent files there; `gridcraft-cli mcp` looks for the open window there.
+/// TuraExcel's settings folder for the platform `platform` (`std::env::consts::OS`), with
+/// environment variables from `env`: `%APPDATA%\TuraExcel`, `~/Library/Application Support/TuraExcel`,
+/// else `$XDG_CONFIG_HOME/turaexcel` (`~/.config/turaexcel`). The desktop app keeps `ui.json`,
+/// `prefs.json` and its agent files there; `turaexcel-cli mcp` looks for the open window there.
 pub fn settings_dir_for(platform: &str, env: &impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
     match platform {
-        "macos" => env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/GridCraft")),
-        "windows" => env("APPDATA").map(|a| PathBuf::from(a).join("GridCraft")),
+        "macos" => env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/TuraExcel")),
+        "windows" => env("APPDATA").map(|a| PathBuf::from(a).join("TuraExcel")),
         _ => env("XDG_CONFIG_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|c| c.join("gridcraft")),
+            .map(|c| c.join("turaexcel")),
     }
 }
 
@@ -88,7 +88,7 @@ pub fn read_settings(dir: &Path) -> AgentSettings {
 }
 
 /// Saves `settings` in `dir` (created when missing), replacing the file in one step so a
-/// `gridcraft-cli mcp` reading it at the same time sees the old or the new settings, never half.
+/// `turaexcel-cli mcp` reading it at the same time sees the old or the new settings, never half.
 pub fn write_settings(dir: &Path, settings: &AgentSettings) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let text = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
@@ -99,8 +99,8 @@ pub fn write_settings(dir: &Path, settings: &AgentSettings) -> std::io::Result<(
     })
 }
 
-/// Whether the person lets agents use GridCraft now: with the suite's `AI-MCP` flag, the
-/// launcher's switch. GridCraft had no agent consent of its own before the switch, so without the
+/// Whether the person lets agents use TuraExcel now: with the suite's `AI-MCP` flag, the
+/// launcher's switch. TuraExcel had no agent consent of its own before the switch, so without the
 /// flag agents get a headless session, as `mcp` always gave them.
 pub fn allowed_now() -> bool {
     shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
@@ -171,7 +171,7 @@ impl Window {
 
     fn tcp_connect(&self) -> Result<TcpStream, AttemptError> {
         TcpStream::connect_timeout(&self.addr, CONNECT_TIMEOUT)
-            .map_err(|e| AttemptError::Unsent(format!("could not connect to the GridCraft window ({e})")))
+            .map_err(|e| AttemptError::Unsent(format!("could not connect to the TuraExcel window ({e})")))
     }
 
     fn open_connection(&self) -> Result<(BufReader<TcpStream>, TcpStream), AttemptError> {
@@ -182,7 +182,7 @@ impl Window {
         stream.set_write_timeout(Some(CALL_TIMEOUT)).map_err(setup_error)?;
         let mut conn = (BufReader::new(stream.try_clone().map_err(setup_error)?), stream);
         self.authenticate(&mut conn)
-            .map_err(|e| AttemptError::Handshake(format!("the GridCraft window handshake failed ({e}); the command was not sent")))?;
+            .map_err(|e| AttemptError::Handshake(format!("the TuraExcel window handshake failed ({e}); the command was not sent")))?;
         Ok(conn)
     }
 
@@ -196,12 +196,12 @@ impl Window {
             return Err(format!("{} answered the challenge without a proof; the control token was not used", self.addr));
         };
         if !security::proof_matches(&self.token, ProofRole::Server, &client_nonce, &server_nonce, &server_proof) {
-            return Err(format!("{} could not prove it holds GridCraft's agent token; nothing was sent to it", self.addr));
+            return Err(format!("{} could not prove it holds TuraExcel's agent token; nothing was sent to it", self.addr));
         }
         let proof = security::handshake_proof(&self.token, ProofRole::Client, &client_nonce, &server_nonce).map_err(|e| e.to_string())?;
         round_trip(conn, 0, &request_line(0, security::AUTH_METHOD, json!({"proof": proof})))
             .map_err(AttemptError::message)?
-            .map_err(|e| format!("GridCraft refused the agent token: {e}"))?;
+            .map_err(|e| format!("TuraExcel refused the agent token: {e}"))?;
         Ok(())
     }
 }
@@ -276,10 +276,10 @@ impl Backend for Window {
             round_trip(&mut conn, id, &line)
         }) {
             Ok(answer) => answer,
-            Err(AttemptError::Unsent(e)) => Err(format!("could not send the request to the GridCraft window ({e})")),
+            Err(AttemptError::Unsent(e)) => Err(format!("could not send the request to the TuraExcel window ({e})")),
             Err(AttemptError::Handshake(e)) => Err(e),
             Err(AttemptError::OutcomeUnknown(e)) => {
-                Err(format!("lost the reply from the GridCraft window ({e}); the command may have run. Check the workbook before retrying."))
+                Err(format!("lost the reply from the TuraExcel window ({e}); the command may have run. Check the workbook before retrying."))
             }
         }
     }
@@ -289,14 +289,14 @@ impl Backend for Window {
     }
 
     fn describe(&self) -> String {
-        format!("the open GridCraft window ({})", self.addr)
+        format!("the open TuraExcel window ({})", self.addr)
     }
 }
 
 /// The environment variable a client takes the control token from instead of the settings folder.
-pub const TOKEN_ENV: &str = "GRIDCRAFT_CONTROL_TOKEN";
+pub const TOKEN_ENV: &str = "TURAEXCEL_CONTROL_TOKEN";
 
-/// The client for a `gridcraft --control` window at `addr` (`7979`, `127.0.0.1:7979` or
+/// The client for a `turaexcel --control` window at `addr` (`7979`, `127.0.0.1:7979` or
 /// `localhost:7979`; loopback only, as the server is), with the token from [`TOKEN_ENV`] or the
 /// window's `agent-control.token` in the settings folder. The window authenticates first (the
 /// challenge handshake), so nothing derived from the token goes to another program on that port.
@@ -304,21 +304,21 @@ pub fn control_window(addr: &str) -> Result<Window, String> {
     let port = match addr.rsplit_once(':') {
         None => addr.trim().parse::<u16>().ok(),
         Some(("127.0.0.1" | "localhost", port)) => port.trim().parse::<u16>().ok(),
-        Some(_) => return Err(format!("{addr} is not a loopback address: GridCraft's control server listens on 127.0.0.1 only")),
+        Some(_) => return Err(format!("{addr} is not a loopback address: TuraExcel's control server listens on 127.0.0.1 only")),
     }
     .ok_or_else(|| format!("expected a port, 0-65535 (or 127.0.0.1:<port>), not `{addr}`"))?;
     let supplied = std::env::var(TOKEN_ENV).ok().filter(|t| !t.trim().is_empty());
     let file = settings_dir().map(|d| d.join(shared::TOKEN_FILE));
-    let names = craft_automation::args::EnvNames::for_app("GRIDCRAFT");
+    let names = craft_automation::args::EnvNames::for_app("TURAEXCEL");
     let token = match supplied {
         Some(t) => security::client_token(Some(t.trim()), None, &craft_automation::args::FlagNames::default(), &names),
         None => security::client_token(None, file.as_deref(), &craft_automation::args::FlagNames::default(), &names),
     }
-    .map_err(|e| format!("no control token: {e} (start GridCraft with --control on this machine and user, or set {TOKEN_ENV})"))?;
+    .map_err(|e| format!("no control token: {e} (start TuraExcel with --control on this machine and user, or set {TOKEN_ENV})"))?;
     let window = Window::new(port, token);
     window
         .reachable()
-        .map_err(|e| format!("cannot reach the GridCraft app on 127.0.0.1:{port}: {e} (start it with `gridcraft --control {port}`)"))?;
+        .map_err(|e| format!("cannot reach the TuraExcel app on 127.0.0.1:{port}: {e} (start it with `turaexcel --control {port}`)"))?;
     Ok(window)
 }
 
@@ -330,7 +330,7 @@ type SharedHeadless = Arc<Mutex<Headless>>;
 /// Prepares a fresh headless session (the CLI's `--in` / `--sample`).
 pub type PrepareFn = Box<dyn Fn(&mut Headless) -> Result<(), String> + Send + Sync>;
 
-/// What plain `gridcraft-cli mcp` needs to find the window.
+/// What plain `turaexcel-cli mcp` needs to find the window.
 pub struct LiveConfig {
     /// The app's settings folder: connection file, token file and agent settings.
     pub config_dir: PathBuf,
@@ -367,7 +367,7 @@ impl LiveConfig {
     }
 }
 
-/// Plain `gridcraft-cli mcp`: every call goes to the open window while the person lets agents use
+/// Plain `turaexcel-cli mcp`: every call goes to the open window while the person lets agents use
 /// it, otherwise to a headless session; a closed app follows the closed-app choice. The lookup is
 /// the shared `craft_control::agents::Live`; a session that went headless stays headless.
 pub struct LiveBackend {
@@ -425,7 +425,7 @@ impl Backend for LiveBackend {
     }
 
     fn describe(&self) -> String {
-        "the open GridCraft window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open TuraExcel window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
     }
 }
 

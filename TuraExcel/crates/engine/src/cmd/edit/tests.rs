@@ -149,7 +149,7 @@ fn go_to_workbook() -> Session {
     define(&mut s, "Rate", "=0.07", "Workbook");
     define(&mut s, "Total", "=SUM(Sheet1!$B$2:$B$5)", "Workbook");
     let wb = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb);
-    wb.names_mut().push(gridcraft_model::DefinedName {
+    wb.names_mut().push(turaexcel_model::DefinedName {
         name: "Secret".into(),
         scope: None,
         formula: "Sheet1!$Z$9".into(),
@@ -179,7 +179,7 @@ fn go_to_lists_the_named_ranges_of_every_sheet() {
 fn go_to_lists_many_aliases_and_follows_them() {
     let mut s = go_to_workbook();
     let wb = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb);
-    let alias = |name: String, formula: String| gridcraft_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
+    let alias = |name: String, formula: String| turaexcel_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
     wb.names_mut().push(alias("Chain0".into(), "Areas".into()));
     wb.names_mut().extend((1..20_000).map(|i| alias(format!("Chain{i}"), format!("Chain{},price", i - 1))));
     let list = s.execute("edit.goTo", json!({"list": true})).unwrap();
@@ -476,7 +476,7 @@ fn an_array_entered_outside_the_selection_covers_only_its_cell() {
 /// The value a full recalculation from scratch gives `a1` on the active sheet.
 fn fully_recalculated(s: &Session, a1: &str) -> Value {
     let mut fresh = (*s.doc().unwrap().wb).clone();
-    gridcraft_calc::Calc::new().recalc_all(&mut fresh);
+    turaexcel_calc::Calc::new().recalc_all(&mut fresh);
     fresh.active().unwrap().value(CellRef::parse(a1).unwrap())
 }
 
@@ -552,7 +552,7 @@ fn current_array_selects_the_legacy_range_containing_the_active_cell() {
 
 #[test]
 fn current_array_selects_the_realized_legacy_spill_when_an_overlap_is_blocked() {
-    use gridcraft_model::{Cell, Formula, Workbook};
+    use turaexcel_model::{Cell, Formula, Workbook};
 
     let at = |name| CellRef::parse(name).unwrap();
     let mut wb = Workbook::new();
@@ -560,7 +560,7 @@ fn current_array_selects_the_realized_legacy_spill_when_an_overlap_is_blocked() 
     owner.array = RangeRef::parse("B2:D2");
     wb.sheet_mut(0).unwrap().cells.set(at("B2"), Cell::formula(owner));
     // Establish B2's spill first, as in a workbook that already showed this array.
-    gridcraft_calc::Calc::new().recalc_all(&mut wb);
+    turaexcel_calc::Calc::new().recalc_all(&mut wb);
     let mut blocked = Formula::new("=SEQUENCE(3,1,100,100)");
     blocked.array = RangeRef::parse("C1:C3");
     wb.sheet_mut(0).unwrap().cells.set(at("C1"), Cell::formula(blocked));
@@ -568,7 +568,7 @@ fn current_array_selects_the_realized_legacy_spill_when_an_overlap_is_blocked() 
     let mut s = Session::new();
     s.add_document(crate::DocState::new(wb, None, "Overlap".into(), crate::Trust::FromFile));
     let sh = s.doc().unwrap().wb.active().unwrap();
-    assert_eq!(sh.value(at("C1")), Value::Error(gridcraft_core::CellError::Spill));
+    assert_eq!(sh.value(at("C1")), Value::Error(turaexcel_core::CellError::Spill));
     assert_eq!(sh.value(at("C2")), Value::number(20.0));
     assert_eq!(sh.spill_anchor(at("C2")), Some(at("B2")));
     assert!(!sh.spill_ranges.contains_key(&at("C1")));
@@ -580,7 +580,7 @@ fn current_array_selects_the_realized_legacy_spill_when_an_overlap_is_blocked() 
 
 #[test]
 fn current_array_ignores_malformed_anchor_metadata_and_keeps_a_single_cell_array() {
-    use gridcraft_model::{Cell, Formula, Workbook};
+    use turaexcel_model::{Cell, Formula, Workbook};
 
     let mut wb = Workbook::new();
     let sh = wb.sheet_mut(0).unwrap();

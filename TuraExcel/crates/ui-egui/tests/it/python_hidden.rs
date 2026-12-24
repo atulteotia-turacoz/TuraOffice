@@ -5,8 +5,8 @@
 
 use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable as _;
-use gridcraft_engine::Session;
-use gridcraft_engine::core::CellRef;
+use turaexcel_engine::Session;
+use turaexcel_engine::core::CellRef;
 use serde_json::json;
 
 use crate::common::Harness;

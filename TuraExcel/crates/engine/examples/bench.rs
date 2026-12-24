@@ -1,6 +1,6 @@
 //! Calculation benchmarks on fixed workbooks built in code (release build). Run through
 //! `cargo xtask bench`, which builds this in release and compares against a saved baseline, or
-//! directly: `cargo run --release -p gridcraft-engine --example bench -- [--quick] [--rows N]
+//! directly: `cargo run --release -p turaexcel-engine --example bench -- [--quick] [--rows N]
 //! [--reps N] [--filter NAME] [--json PATH]`.
 //!
 //! Every scenario builds its workbook untimed, runs one warm-up, then times `reps` runs of one
@@ -12,8 +12,8 @@
 
 use std::time::{Duration, Instant};
 
-use gridcraft_core::{CellRef, Value};
-use gridcraft_engine::Session;
+use turaexcel_core::{CellRef, Value};
+use turaexcel_engine::Session;
 use serde_json::{Value as Json, json};
 
 struct Cfg {
@@ -64,7 +64,7 @@ fn run() -> R<()> {
         ("xlsx.save", xlsx_save),
         ("xlsx.open", xlsx_open),
     ];
-    println!("GridCraft calc bench: {} rows, {} reps (median / min)\n", cfg.rows, cfg.reps);
+    println!("TuraExcel calc bench: {} rows, {} reps (median / min)\n", cfg.rows, cfg.reps);
     println!("{:<16} {:>10} {:>10} {:>9}  workload", "scenario", "median", "min", "cells");
     let mut results = Vec::new();
     // A failed scenario is reported and the others still run, so one regression doesn't hide

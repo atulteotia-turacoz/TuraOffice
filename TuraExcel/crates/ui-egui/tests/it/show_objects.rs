@@ -1,10 +1,10 @@
 //! Ctrl+6 hides and shows every object (Options › Advanced › "For objects, show"), through real input.
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, epaint::Shape, vec2};
-use gridcraft_engine::Session;
-use gridcraft_engine::core::CellRef;
-use gridcraft_engine::model::ShowObjects;
-use gridcraft_ui_egui::{SheetApp, grid::Geo};
+use turaexcel_engine::Session;
+use turaexcel_engine::core::CellRef;
+use turaexcel_engine::model::ShowObjects;
+use turaexcel_ui_egui::{SheetApp, grid::Geo};
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -115,7 +115,7 @@ fn zero_width_shape_outlines_paint_a_device_pixel_at_each_zoom() {
         shape.format.line_width_pt = width;
         shape.format.no_line = no_line;
         if no_line {
-            shape.fill = gridcraft_engine::model::Color::Rgb(0x654321);
+            shape.fill = turaexcel_engine::model::Color::Rgb(0x654321);
         }
     }
     session.execute("selection.set", json!({"range": "A1"})).unwrap();

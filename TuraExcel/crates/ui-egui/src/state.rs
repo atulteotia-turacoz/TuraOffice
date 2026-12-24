@@ -48,7 +48,7 @@ pub(crate) struct PendingSave {
     /// the workbook's file change before the answer, the question is asked again for the new one.
     pub destination: Option<String>,
     /// Exactly what the user is asked about.
-    pub losses: gridcraft_engine::cmd::file::SaveLosses,
+    pub losses: turaexcel_engine::cmd::file::SaveLosses,
     pub after: AfterSave,
 }
 
@@ -57,7 +57,7 @@ pub(crate) struct PendingSave {
 pub enum SaveLossAnswer {
     /// Save in the format asked for, without what it can't keep.
     Anyway,
-    /// Save as a GridCraft workbook (.json), which keeps it.
+    /// Save as a TuraExcel workbook (.json), which keeps it.
     Json,
     Cancel,
 }

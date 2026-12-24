@@ -3,7 +3,7 @@
 use crate::common::Harness;
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 fn harness() -> Harness {
@@ -179,7 +179,7 @@ fn a_dragged_summary_keeps_the_upstream_distinct_count_menu() {
     super::support::frames(&mut h, 3);
     let pt = &h.state().session.active().unwrap().wb.active().unwrap().pivots[0];
     let summary = pt.values.iter().find(|v| v.source_col == "Product").unwrap();
-    assert_eq!(summary.func, gridcraft_engine::model::PivotFunc::DistinctCount);
+    assert_eq!(summary.func, turaexcel_engine::model::PivotFunc::DistinctCount);
     assert!(h.state().message.is_none());
 }
 
@@ -479,7 +479,7 @@ fn source_drop_after_virtual_values_keeps_the_indicated_order_and_one_undo_step(
     assert_eq!(pt.rows.iter().map(|f| f.source_col.as_str()).collect::<Vec<_>>(), ["Region", "Units", "Product"]);
     assert_eq!(pt.values_position, Some(1), "the dropped field must follow Σ Values");
     assert_eq!(d.undo.len(), 1);
-    if let Ok(path) = std::env::var("GRIDCRAFT_PIVOT_DROP_SCREENSHOT") {
+    if let Ok(path) = std::env::var("TURAEXCEL_PIVOT_DROP_SCREENSHOT") {
         h.render().unwrap().save(path).unwrap();
     }
     h.state_mut().session.execute("edit.undo", json!({})).unwrap();

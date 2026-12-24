@@ -1,6 +1,6 @@
 //! Regression tests for Excel-compatible default chart styles.
 
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 fn session() -> Session {
@@ -35,7 +35,7 @@ fn new_charts_default_to_excel_style_two_and_keep_explicit_styles() {
             let wb = &s.doc().unwrap().wb;
             assert_eq!(wb.active().unwrap().charts[0].style, expected, "{kind}: in-memory style");
 
-            let bytes = gridcraft_engine::io::save_bytes(wb, "chart.xlsx").unwrap();
+            let bytes = turaexcel_engine::io::save_bytes(wb, "chart.xlsx").unwrap();
 
             let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
 
@@ -44,7 +44,7 @@ fn new_charts_default_to_excel_style_two_and_keep_explicit_styles() {
 
             assert!(xml.contains(&format!(r#"<c:style val="{expected}"/>"#)), "{kind}: expected style {expected} in {xml}");
 
-            let (reopened, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+            let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
 
             assert_eq!(reopened.active().unwrap().charts[0].style, expected, "{kind}: style after XLSX round-trip");
 
@@ -82,7 +82,7 @@ fn forecast_sheet_chart_uses_excel_style_two_in_xlsx() {
 
     assert_eq!(chart.style, 2, "Forecast Sheet chart must use Excel style 2");
 
-    let bytes = gridcraft_engine::io::save_bytes(wb, "forecast.xlsx").unwrap();
+    let bytes = turaexcel_engine::io::save_bytes(wb, "forecast.xlsx").unwrap();
 
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
 
@@ -92,7 +92,7 @@ fn forecast_sheet_chart_uses_excel_style_two_in_xlsx() {
 
     assert!(xml.contains(r#"<c:style val="2"/>"#), "Forecast Sheet XML must contain style 2: {xml}");
 
-    let (reopened, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+    let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
 
     assert_eq!(reopened.active().unwrap().charts[0].style, 2, "Forecast Sheet style must survive XLSX round-trip");
 }

@@ -1,7 +1,7 @@
 //! Leaving manual calculation: what waited in manual mode is calculated, and table headers
 //! keep what they hold.
 
-use gridcraft_core::{CellRef, Value};
+use turaexcel_core::{CellRef, Value};
 use serde_json::json;
 
 use super::{s, v};

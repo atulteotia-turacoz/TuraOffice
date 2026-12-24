@@ -2,13 +2,13 @@
 //!
 //! Excel (observed in Windows Excel 16 with synthetic workbooks) saves rows a filter hides as plain
 //! `hidden="1"` rows; a hidden row counts as filtered when it lies in an AutoFilter (sheet or table)
-//! that has criteria. Excel can't hold a sheet AutoFilter that overlaps a table, so GridCraft saves
+//! that has criteria. Excel can't hold a sheet AutoFilter that overlaps a table, so TuraExcel saves
 //! a table's filter in the table part and never creates a sheet AutoFilter over part of a table.
 
-use gridcraft_core::{CellRef, Value};
-use gridcraft_engine::calc::Calc;
-use gridcraft_engine::model::Workbook;
-use gridcraft_engine::{Session, io};
+use turaexcel_core::{CellRef, Value};
+use turaexcel_engine::calc::Calc;
+use turaexcel_engine::model::Workbook;
+use turaexcel_engine::{Session, io};
 use serde_json::{Value as Json, json};
 
 fn reopened(wb: &Workbook) -> Workbook {
@@ -116,7 +116,7 @@ fn a_narrower_range_inside_a_filtered_table_is_refused_not_dropped() {
     s.execute("data.filterBy", json!({"column":"A","values":["a"]})).unwrap();
     let back = reopened(wb(&s));
     let mut s = Session::new();
-    s.add_document(gridcraft_engine::DocState::new(back, None, "t".into(), gridcraft_engine::Trust::FromFile));
+    s.add_document(turaexcel_engine::DocState::new(back, None, "t".into(), turaexcel_engine::Trust::FromFile));
     s.execute("selection.set", json!({"cell":"D1"})).unwrap();
     assert!(s.execute("data.filter", json!({"range":"B1:B7"})).is_err());
     assert_eq!(wb(&s).active().unwrap().tables[0].filter.len(), 1, "the table's criteria are kept");
@@ -128,7 +128,7 @@ fn filtering_a_reopened_table_again_keeps_both_criteria() {
     s.execute("data.filterBy", json!({"column":"A","values":["a","c","e","f"]})).unwrap();
     let back = reopened(wb(&s));
     let mut s = Session::new();
-    s.add_document(gridcraft_engine::DocState::new(back, None, "t".into(), gridcraft_engine::Trust::FromFile));
+    s.add_document(turaexcel_engine::DocState::new(back, None, "t".into(), turaexcel_engine::Trust::FromFile));
     s.execute("selection.set", json!({"cell":"A2"})).unwrap();
     s.execute("data.filterBy", json!({"column":"B","custom":{"op":">","value":"50"}})).unwrap();
     let sh = wb(&s).active().unwrap();
@@ -177,7 +177,7 @@ fn turning_a_table_filter_off_keeps_rows_another_table_still_hides() {
     s.execute("selection.set", json!({"cell":"D2"})).unwrap();
     s.execute("data.filterBy", json!({"column":"D","values":["x1","x2"]})).unwrap();
     let mut s2 = Session::new();
-    s2.add_document(gridcraft_engine::DocState::new(reopened(wb(&s)), None, "t".into(), gridcraft_engine::Trust::FromFile));
+    s2.add_document(turaexcel_engine::DocState::new(reopened(wb(&s)), None, "t".into(), turaexcel_engine::Trust::FromFile));
     s2.execute("selection.set", json!({"cell":"A2"})).unwrap();
     s2.execute("data.filterBy", json!({"column":"A","values":["k1"]})).unwrap();
     s2.execute("data.filter", json!({})).unwrap();
@@ -204,11 +204,11 @@ fn turning_a_table_filter_off_hides_the_rows_of_all_other_filtered_tables() {
     s.execute("selection.set", json!({"cell":"D2"})).unwrap();
     s.execute("data.filterBy", json!({"column":"D","values":["x1","x2"]})).unwrap();
     let mut s2 = Session::new();
-    s2.add_document(gridcraft_engine::DocState::new(reopened(wb(&s)), None, "t".into(), gridcraft_engine::Trust::FromFile));
+    s2.add_document(turaexcel_engine::DocState::new(reopened(wb(&s)), None, "t".into(), turaexcel_engine::Trust::FromFile));
     s2.execute("selection.set", json!({"cell":"G2"})).unwrap();
     s2.execute("data.filterBy", json!({"column":"G","values":["z1","z3"]})).unwrap();
     let mut s3 = Session::new();
-    s3.add_document(gridcraft_engine::DocState::new(reopened(wb(&s2)), None, "t".into(), gridcraft_engine::Trust::FromFile));
+    s3.add_document(turaexcel_engine::DocState::new(reopened(wb(&s2)), None, "t".into(), turaexcel_engine::Trust::FromFile));
     s3.execute("selection.set", json!({"cell":"A2"})).unwrap();
     s3.execute("data.filterBy", json!({"column":"A","values":["k1"]})).unwrap();
     s3.execute("data.filter", json!({})).unwrap();

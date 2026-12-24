@@ -2,8 +2,8 @@
 
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
-use gridcraft_engine::{Session, core::CellRef, core::Value};
-use gridcraft_ui_egui::{Inbox, Services, SheetApp};
+use turaexcel_engine::{Session, core::CellRef, core::Value};
+use turaexcel_ui_egui::{Inbox, Services, SheetApp};
 use serde_json::json;
 
 const PW: &str = "synthetic-pw-8842";
@@ -17,13 +17,13 @@ fn encrypted_bytes() -> Vec<u8> {
     let mut s = Session::new();
     s.new_workbook();
     s.run("cell.set", json!({"cell": "A1", "input": "42"})).unwrap();
-    let xlsx = gridcraft_engine::io::save_bytes(&s.active().unwrap().wb, "book.xlsx").unwrap();
-    gridcraft_xlsx::testing::encrypt_workbook(&xlsx, PW)
+    let xlsx = turaexcel_engine::io::save_bytes(&s.active().unwrap().wb, "book.xlsx").unwrap();
+    turaexcel_xlsx::testing::encrypt_workbook(&xlsx, PW)
 }
 
 /// `encrypted_bytes()` written to `Secret.xlsx` in a fresh temp dir named after `tag`.
 fn encrypted_file(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("gridcraft-encrypted-ui-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaexcel-encrypted-ui-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Secret.xlsx");
     std::fs::write(&path, encrypted_bytes()).unwrap();
@@ -57,7 +57,7 @@ fn opening_an_encrypted_file_asks_for_its_password() {
     h.get_by_label("   OK   ").click();
     h.run_steps(3);
     let msg = h.state().message.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
-    assert!(msg.contains(gridcraft_engine::io::WRONG_PASSWORD), "{msg}");
+    assert!(msg.contains(turaexcel_engine::io::WRONG_PASSWORD), "{msg}");
     assert!(!msg.contains("wrong-guess"), "the password is never quoted: {msg}");
     assert_eq!(dialog(&h).as_deref(), Some("openPassword"));
     assert_eq!(h.state().dialog.as_ref().and_then(|d| d.values.get("password")), Some(&json!("")));
@@ -113,8 +113,8 @@ fn password_protected_open_shows_the_google_sheets_fallback_advisory() {
     let mut session = Session::new();
     session.new_workbook();
     session.run("cell.set", json!({"cell": "A1", "input": r#"=IFERROR(__xludf.DUMMYFUNCTION("QUERY(B1)"),42)"#})).unwrap();
-    let plain = gridcraft_xlsx::write_xlsx(&session.active().unwrap().wb).unwrap();
-    let encrypted = gridcraft_xlsx::testing::encrypt_workbook(&plain, PW);
+    let plain = turaexcel_xlsx::write_xlsx(&session.active().unwrap().wb).unwrap();
+    let encrypted = turaexcel_xlsx::testing::encrypt_workbook(&plain, PW);
     let inbox: Inbox = Default::default();
     let mut h = harness(Services { inbox: Some(inbox.clone()), ..Default::default() });
     inbox.lock().unwrap().push(("Encrypted export.xlsx".into(), encrypted));
@@ -140,7 +140,7 @@ fn an_untouched_password_field_is_incorrect_not_required() {
     h.get_by_label("   OK   ").click();
     h.run_steps(3);
     let msg = h.state().message.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
-    assert!(msg.contains(gridcraft_engine::io::WRONG_PASSWORD), "{msg}");
+    assert!(msg.contains(turaexcel_engine::io::WRONG_PASSWORD), "{msg}");
     assert_eq!(dialog(&h).as_deref(), Some("openPassword"));
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
@@ -149,7 +149,7 @@ fn an_untouched_password_field_is_incorrect_not_required() {
 fn the_backstage_closes_once_the_password_opens_the_workbook() {
     let path = encrypted_file("backstage");
     let mut h = harness(Services::default());
-    h.state_mut().backstage = Some(gridcraft_ui_egui::backstage::Backstage::new(gridcraft_ui_egui::backstage::Page::Open));
+    h.state_mut().backstage = Some(turaexcel_ui_egui::backstage::Backstage::new(turaexcel_ui_egui::backstage::Page::Open));
     h.state_mut().open_path(&path.to_string_lossy());
     h.run_steps(3);
     h.state_mut().dialog.as_mut().unwrap().values.insert("password".into(), json!(PW));
@@ -162,7 +162,7 @@ fn the_backstage_closes_once_the_password_opens_the_workbook() {
 
 #[test]
 fn app_open_over_the_control_channel_never_opens_a_dialog() {
-    use gridcraft_ui_egui::control::{Outcome, handle};
+    use turaexcel_ui_egui::control::{Outcome, handle};
     let path = encrypted_file("control");
     let p = path.to_string_lossy().to_string();
     let mut h = harness(Services::default());
@@ -173,7 +173,7 @@ fn app_open_over_the_control_channel_never_opens_a_dialog() {
     };
     let r = reply(handle(h.state_mut(), &ctx, "app.open", &json!({"path": p})));
     assert_eq!(r["ok"], json!(false), "{r}");
-    assert!(r["error"].as_str().unwrap_or_default().contains(gridcraft_engine::io::PASSWORD_REQUIRED), "{r}");
+    assert!(r["error"].as_str().unwrap_or_default().contains(turaexcel_engine::io::PASSWORD_REQUIRED), "{r}");
     assert_eq!(dialog(&h), None, "programmatic calls never open dialogs");
     let r = reply(handle(h.state_mut(), &ctx, "app.open", &json!({"path": p, "password": PW})));
     assert_eq!(r["ok"], json!(true), "{r}");

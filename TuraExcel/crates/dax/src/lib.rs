@@ -11,11 +11,11 @@
 //! that need a row context still read the row-based `DataModel`.
 //!
 //! ```
-//! use gridcraft_dax::{parse_expression, print_expression};
+//! use turaexcel_dax::{parse_expression, print_expression};
 //!
 //! let expr = parse_expression("1 + 2 * 3")?;
 //! assert_eq!(print_expression(&expr), "1 + 2 * 3");
-//! # Ok::<(), gridcraft_dax::ParseError>(())
+//! # Ok::<(), turaexcel_dax::ParseError>(())
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]

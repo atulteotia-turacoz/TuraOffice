@@ -20,8 +20,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
-use gridcraft_chart::Prim;
-use gridcraft_engine::model::Workbook;
+use turaexcel_chart::Prim;
+use turaexcel_engine::model::Workbook;
 
 /// Most charts kept, over all documents.
 const MAX_ENTRIES: usize = 64;
@@ -166,8 +166,8 @@ mod tests {
     use crate::SheetApp;
     use crate::chartview::tests::RENDERS;
     use egui::{Event, vec2};
-    use gridcraft_chart::ApproxMeasure;
-    use gridcraft_engine::Session;
+    use turaexcel_chart::ApproxMeasure;
+    use turaexcel_engine::Session;
     use serde_json::json;
 
     type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn the_name_scan_runs_once_per_workbook_allocation() {
         use crate::namevolatile::NameVolatility;
-        let name = |formula: &str| gridcraft_engine::model::DefinedName {
+        let name = |formula: &str| turaexcel_engine::model::DefinedName {
             name: "Clock".into(),
             scope: None,
             formula: formula.into(),
@@ -332,8 +332,8 @@ mod tests {
         let mut cache = ChartCache::default();
         for (i, ch) in sh.charts.iter().enumerate() {
             let fresh = || {
-                let data = gridcraft_chart::resolve(&d.wb, d.wb.active_sheet.get(), ch);
-                gridcraft_chart::render(ch, &data, ch.anchor.width, ch.anchor.height, &ApproxMeasure)
+                let data = turaexcel_chart::resolve(&d.wb, d.wb.active_sheet.get(), ch);
+                turaexcel_chart::render(ch, &data, ch.anchor.width, ch.anchor.height, &ApproxMeasure)
             };
             let expect = fresh();
             assert!(expect.len() > 3, "{:?} renders something", ch.kind);
@@ -501,7 +501,7 @@ mod tests {
 
     fn define(h: &mut Harness, name: &str, formula: &str) {
         let d = h.state_mut().session.active_mut().unwrap();
-        Arc::make_mut(&mut d.wb).names.push(gridcraft_engine::model::DefinedName {
+        Arc::make_mut(&mut d.wb).names.push(turaexcel_engine::model::DefinedName {
             name: name.into(),
             scope: None,
             formula: formula.into(),

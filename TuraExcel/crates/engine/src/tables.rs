@@ -1,8 +1,8 @@
 //! Table styles: how a cell inside a table looks (our own palettes, keyed by the familiar
 //! `TableStyleLight1…21 / Medium1…28 / Dark1…11` names so files round-trip).
 
-use gridcraft_core::{CellRef, RangeRef};
-use gridcraft_model::{
+use turaexcel_core::{CellRef, RangeRef};
+use turaexcel_model::{
     BorderLine, BorderStyle, Borders, Cell, Color, Fill, Formula, PatternType, Sheet, Style, StyleId, Table, TableColumn, TotalsFn, Workbook,
 };
 
@@ -385,7 +385,7 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
         // Headers are text: a number typed there, or a generated name, is written back as text.
         if name != text || !is_text {
             let style = sh.style_id(c);
-            sh.cells.set(c, Cell { value: gridcraft_core::Value::text(name.as_str()), style, ..Default::default() });
+            sh.cells.set(c, Cell { value: turaexcel_core::Value::text(name.as_str()), style, ..Default::default() });
         }
         if !old.eq_ignore_ascii_case(&name) {
             renames.push((si, table, range, old, name));
@@ -402,7 +402,7 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
             let Some(e) = f.expr() else { continue };
             let mut hit = false;
             let ne = e.map(&mut |x| match x {
-                gridcraft_formula::Expr::Struct(mut st) => {
+                turaexcel_formula::Expr::Struct(mut st) => {
                     for (si, table, range, old, name) in &renames {
                         let this = if st.table.is_empty() { i == *si && range.contains(c) } else { st.table.eq_ignore_ascii_case(table) };
                         if this {
@@ -414,7 +414,7 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
                             }
                         }
                     }
-                    gridcraft_formula::Expr::Struct(st)
+                    turaexcel_formula::Expr::Struct(st)
                 }
                 o => o,
             });
@@ -608,19 +608,19 @@ fn grow_down(
             let first = sh_mut.cell(first_cell).and_then(|cl| cl.formula.as_ref()).and_then(|f| f.expr());
             let shifted = sh_mut.cell(prev_cell).and_then(|cl| cl.formula.as_ref()).and_then(|f| {
                 let expr = f.expr()?;
-                let moved = gridcraft_formula::adjust::shift_relative(first?, i64::from(prev_cell.row.saturating_sub(first_data_row)), 0);
+                let moved = turaexcel_formula::adjust::shift_relative(first?, i64::from(prev_cell.row.saturating_sub(first_data_row)), 0);
                 (moved == expr).then(|| Formula {
                     dynamic: f.dynamic,
                     array: f.array.filter(|a| a.is_single()).map(|_| RangeRef::new(target_cell, target_cell)),
-                    ..Formula::from_expr(gridcraft_formula::adjust::shift_relative(expr, 1, 0))
+                    ..Formula::from_expr(turaexcel_formula::adjust::shift_relative(expr, 1, 0))
                 })
             });
             if let Some(shifted) = shifted {
                 let formula = Some(std::sync::Arc::new(shifted));
-                sh_mut.set_cell(target_cell, Cell { value: gridcraft_core::Value::Empty, formula, style, py: None });
+                sh_mut.set_cell(target_cell, Cell { value: turaexcel_core::Value::Empty, formula, style, py: None });
                 filled.insert(target_cell);
             } else if style != own_style {
-                sh_mut.set_cell(target_cell, Cell { value: gridcraft_core::Value::Empty, formula: None, style, py: None });
+                sh_mut.set_cell(target_cell, Cell { value: turaexcel_core::Value::Empty, formula: None, style, py: None });
             }
         }
     }
@@ -670,7 +670,7 @@ fn grow_right(
             let (entered, constant_text) = if t.header_row {
                 let cell = sh.cell(header_cell);
                 let value = match cell.and_then(|x| x.formula.as_ref()).and_then(|f| f.expr()) {
-                    Some(e) => gridcraft_calc::recalc::evaluate_expr(&cx.wb, si, header_cell, &e).scalar(),
+                    Some(e) => turaexcel_calc::recalc::evaluate_expr(&cx.wb, si, header_cell, &e).scalar(),
                     None => sh.value(header_cell),
                 };
                 let text = match value.as_text() {
@@ -692,7 +692,7 @@ fn grow_right(
     if let Some(sh_mut) = cx.wb.sheet_mut(si) {
         if write_header {
             let style = sh_mut.style_id(header_cell);
-            sh_mut.set_cell(header_cell, Cell { value: gridcraft_core::Value::text(header_name.as_str()), style, ..Default::default() });
+            sh_mut.set_cell(header_cell, Cell { value: turaexcel_core::Value::text(header_name.as_str()), style, ..Default::default() });
         }
         if let Some(tab_mut) = sh_mut.tables.get_mut(ti) {
             tab_mut.range = new_range;
@@ -735,13 +735,13 @@ fn unique_column_name(columns: &[TableColumn], wanted: &str) -> String {
 }
 
 /// The ranges of the sheet's multi-cell legacy array formulas.
-fn multi_cell_arrays(sh: &gridcraft_model::Sheet) -> Vec<RangeRef> {
+fn multi_cell_arrays(sh: &turaexcel_model::Sheet) -> Vec<RangeRef> {
     sh.cells.iter().filter_map(|(_, x)| x.formula.as_ref().and_then(|f| f.array)).filter(|a| !a.is_single()).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use gridcraft_core::{CellRef, Value};
+    use turaexcel_core::{CellRef, Value};
     use serde_json::json;
 
     use crate::Session;
@@ -763,13 +763,13 @@ mod tests {
         let sh = d.wb.sheet(0).unwrap();
         let names: Vec<&str> = sh.tables[0].columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["zz", "Column2", "ZZ2"]);
-        assert_eq!(sh.value(gridcraft_core::CellRef::new(0, 1)), Value::from("Column2"));
-        assert_eq!(sh.value(gridcraft_core::CellRef::new(0, 2)), Value::from("ZZ2"));
+        assert_eq!(sh.value(turaexcel_core::CellRef::new(0, 1)), Value::from("Column2"));
+        assert_eq!(sh.value(turaexcel_core::CellRef::new(0, 2)), Value::from("ZZ2"));
         s.execute("range.setValues", json!({"range": "A1", "values": [["x", "x", 5]]})).unwrap();
         let sh = s.doc().unwrap().wb.sheet(0).unwrap();
         let names: Vec<&str> = sh.tables[0].columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["x", "x2", "5"]);
-        assert_eq!(sh.value(gridcraft_core::CellRef::new(0, 2)), Value::from("5"));
+        assert_eq!(sh.value(turaexcel_core::CellRef::new(0, 2)), Value::from("5"));
     }
 
     #[test]
@@ -825,7 +825,7 @@ mod tests {
         s.execute("cell.set", json!({"cell": "A3", "input": "Inactive"})).unwrap();
 
         let sh = s.doc().unwrap().wb.sheet(0).unwrap();
-        let val = sh.validations.iter().find(|v| v.ranges.iter().any(|r| r.contains(gridcraft_core::CellRef::new(2, 0))));
+        let val = sh.validations.iter().find(|v| v.ranges.iter().any(|r| r.contains(turaexcel_core::CellRef::new(2, 0))));
         assert!(val.is_some(), "Validation must cover A3");
     }
 
@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(sh.tables[0].range.a1(), "A1:C2");
         assert_eq!(sh.tables[0].columns.len(), 3);
         assert_eq!(sh.tables[0].columns[2].name, "Column1");
-        assert_eq!(sh.value(CellRef::new(0, 2)), gridcraft_core::Value::from("Column1"));
+        assert_eq!(sh.value(CellRef::new(0, 2)), turaexcel_core::Value::from("Column1"));
     }
 
     #[test]
@@ -925,7 +925,7 @@ mod tests {
         // Undo (Ctrl+Z)
         s.execute("edit.undo", json!({})).unwrap();
         assert_eq!(s.doc().unwrap().wb.sheet(0).unwrap().tables[0].range.a1(), "A1:A2");
-        assert!(s.doc().unwrap().wb.sheet(0).unwrap().cell(gridcraft_core::CellRef::new(2, 0)).is_none());
+        assert!(s.doc().unwrap().wb.sheet(0).unwrap().cell(turaexcel_core::CellRef::new(2, 0)).is_none());
     }
 
     #[test]
@@ -980,8 +980,8 @@ mod tests {
         assert_eq!(sh.tables[0].range.a1(), "A1:C2");
         assert_eq!(sh.tables[0].columns.len(), 3);
         assert_eq!(sh.tables[0].columns[2].name, "Status");
-        assert_eq!(sh.value(CellRef::new(0, 2)), gridcraft_core::Value::from("Status"));
-        assert_eq!(sh.value(CellRef::new(1, 2)), gridcraft_core::Value::from("Active"));
+        assert_eq!(sh.value(CellRef::new(0, 2)), turaexcel_core::Value::from("Status"));
+        assert_eq!(sh.value(CellRef::new(1, 2)), turaexcel_core::Value::from("Active"));
     }
 
     #[test]
@@ -998,9 +998,9 @@ mod tests {
         assert_eq!(sh.tables[0].range.a1(), "A1:C3");
         assert_eq!(sh.tables[0].columns.len(), 3);
         assert_eq!(sh.tables[0].columns[2].name, "Column1");
-        assert_eq!(sh.value(CellRef::new(0, 2)), gridcraft_core::Value::from("Column1"));
-        assert_eq!(sh.value(CellRef::new(1, 2)), gridcraft_core::Value::number(100.0));
-        assert_eq!(sh.value(CellRef::new(2, 2)), gridcraft_core::Value::number(200.0));
+        assert_eq!(sh.value(CellRef::new(0, 2)), turaexcel_core::Value::from("Column1"));
+        assert_eq!(sh.value(CellRef::new(1, 2)), turaexcel_core::Value::number(100.0));
+        assert_eq!(sh.value(CellRef::new(2, 2)), turaexcel_core::Value::number(200.0));
     }
 
     fn names(s: &Session) -> Vec<String> {
@@ -1045,7 +1045,7 @@ mod tests {
         {
             let sh = std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap();
             sh.tables[0].header_row = false;
-            sh.tables[0].range = gridcraft_core::RangeRef::parse("A2:B3").unwrap();
+            sh.tables[0].range = turaexcel_core::RangeRef::parse("A2:B3").unwrap();
             sh.set_value(CellRef::new(2, 0), Value::number(3.0));
             sh.set_value(CellRef::new(2, 1), Value::number(4.0));
         }
@@ -1263,7 +1263,7 @@ mod tests {
             let sh = std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap();
             let cell = sh.cells.get_mut(CellRef::new(1, 1)).unwrap();
             let f = cell.formula.as_ref().unwrap();
-            cell.formula = Some(std::sync::Arc::new(gridcraft_model::Formula { dynamic: true, ..(**f).clone() }));
+            cell.formula = Some(std::sync::Arc::new(turaexcel_model::Formula { dynamic: true, ..(**f).clone() }));
         }
 
         s.execute("cell.set", json!({"cell": "A3", "input": 3})).unwrap();
@@ -1392,7 +1392,7 @@ mod tests {
         s.execute("cell.set", json!({"cell": "A3", "input": 3})).unwrap();
         let sh = s.doc().unwrap().wb.sheet(0).unwrap();
         let f = sh.cell(CellRef::new(2, 1)).and_then(|c| c.formula.clone()).unwrap();
-        assert_eq!(f.array, Some(gridcraft_core::RangeRef::new(CellRef::new(2, 1), CellRef::new(2, 1))));
+        assert_eq!(f.array, Some(turaexcel_core::RangeRef::new(CellRef::new(2, 1), CellRef::new(2, 1))));
     }
 
     #[test]

@@ -5,20 +5,20 @@
 //! `XMHierarchyDataID2PositionHashIndex` (`.hidx`) lookup. A write that changes a value must
 //! rebuild all of them together; a write that changes nothing must leave every stored byte alone.
 //!
-//! Set `GRIDCRAFT_VERTIPAQ_FIXTURE` to an extracted Excel `xl/model/item.data` to run these
+//! Set `TURAEXCEL_VERTIPAQ_FIXTURE` to an extracted Excel `xl/model/item.data` to run these
 //! tests; without it they are skipped so the suite stays machine independent.
 
-use gridcraft_dax::model_file::{
+use turaexcel_dax::model_file::{
     ModelColumnData, ModelData, ModelMeasure, column_metrics, read_measures, read_model, stored_contents, write_measures, write_model,
 };
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::value::Scalar;
 
 fn fixture() -> Option<Vec<u8>> {
-    let path = std::env::var("GRIDCRAFT_VERTIPAQ_FIXTURE").ok()?;
-    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("GRIDCRAFT_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
+    let path = std::env::var("TURAEXCEL_VERTIPAQ_FIXTURE").ok()?;
+    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("TURAEXCEL_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
 }
 
-fn table<'a>(model: &'a ModelData, name: &str) -> &'a gridcraft_dax::model_file::ModelTableData {
+fn table<'a>(model: &'a ModelData, name: &str) -> &'a turaexcel_dax::model_file::ModelTableData {
     model.tables.iter().find(|table| table.name == name).unwrap_or_else(|| panic!("missing table {name}"))
 }
 
@@ -270,12 +270,12 @@ fn a_no_op_rewrite_is_stable_and_touches_only_the_script() {
 /// Opt-in harness: writes a part with exactly one changed value plus the expectation JSON the
 /// Excel oracle run compares against.
 ///
-/// `GRIDCRAFT_VERTIPAQ_EXCEL_OUTPUT` is the `.data` path and `GRIDCRAFT_VERTIPAQ_EXCEL_EXPECT` the
+/// `TURAEXCEL_VERTIPAQ_EXCEL_OUTPUT` is the `.data` path and `TURAEXCEL_VERTIPAQ_EXCEL_EXPECT` the
 /// JSON path. The edited column is the first value-encoded column the model exposes.
 #[test]
 fn opt_in_export_single_value_for_the_excel_oracle() {
     let Some(base) = fixture() else { return };
-    let Ok(output) = std::env::var("GRIDCRAFT_VERTIPAQ_EXCEL_OUTPUT") else { return };
+    let Ok(output) = std::env::var("TURAEXCEL_VERTIPAQ_EXCEL_OUTPUT") else { return };
     let mut model = read_model(&base).expect("read model");
     let (table_name, column_name) = value_column(&model, &base);
     let target = column_mut(&mut model, &table_name, &column_name);
@@ -296,7 +296,7 @@ fn opt_in_export_single_value_for_the_excel_oracle() {
     let written = write_model(&base, &model).expect("write");
     // The Excel oracle reads the value through a pivot, so the part optionally carries one
     // measure; `write_measures` only rewrites the MDX script and the backup log.
-    let written = if std::env::var("GRIDCRAFT_VERTIPAQ_EXCEL_MEASURE").is_ok() {
+    let written = if std::env::var("TURAEXCEL_VERTIPAQ_EXCEL_MEASURE").is_ok() {
         let mut measures = read_measures(&written).expect("read measures");
         measures.push(ModelMeasure {
             table: table_name.clone(),
@@ -310,7 +310,7 @@ fn opt_in_export_single_value_for_the_excel_oracle() {
     };
     std::fs::write(&output, &written).expect("write output");
     let sum: f64 = column(&model, &table_name, &column_name).values.iter().filter_map(numeric).sum();
-    if let Ok(path) = std::env::var("GRIDCRAFT_VERTIPAQ_EXCEL_EXPECT") {
+    if let Ok(path) = std::env::var("TURAEXCEL_VERTIPAQ_EXCEL_EXPECT") {
         let expectation = serde_json::json!({
             "table": table_name,
             "column": column_name,
@@ -327,14 +327,14 @@ fn opt_in_export_single_value_for_the_excel_oracle() {
 /// Opt-in harness: reads the part Excel saved after opening the part this writer produced (and,
 /// when the workbook has no linked source, refreshing and re-saving it).
 ///
-/// `GRIDCRAFT_VERTIPAQ_RESAVED` is the extracted `xl/model/item.data`, `GRIDCRAFT_VERTIPAQ_EXCEL_EXPECT`
+/// `TURAEXCEL_VERTIPAQ_RESAVED` is the extracted `xl/model/item.data`, `TURAEXCEL_VERTIPAQ_EXCEL_EXPECT`
 /// the expectation JSON written by [`opt_in_export_single_value_for_the_excel_oracle`].
 #[test]
 fn opt_in_excel_resaved_part_reads_back() {
-    let Ok(path) = std::env::var("GRIDCRAFT_VERTIPAQ_RESAVED") else { return };
+    let Ok(path) = std::env::var("TURAEXCEL_VERTIPAQ_RESAVED") else { return };
     let data = std::fs::read(path).expect("read resaved part");
     let model = read_model(&data).expect("read resaved model");
-    let Ok(expectation) = std::env::var("GRIDCRAFT_VERTIPAQ_EXCEL_EXPECT") else { return };
+    let Ok(expectation) = std::env::var("TURAEXCEL_VERTIPAQ_EXCEL_EXPECT") else { return };
     let expectation: serde_json::Value = serde_json::from_slice(&std::fs::read(expectation).expect("read expectation")).expect("parse expectation");
     let table_name = expectation["table"].as_str().expect("table");
     let column_name = expectation["column"].as_str().expect("column");

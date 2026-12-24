@@ -1,5 +1,5 @@
 //! The enforcement check a confined launcher runs before it starts its program, and the fuller
-//! report `gridcraft-cli sandbox-check` prints.
+//! report `turaexcel-cli sandbox-check` prints.
 
 use std::ffi::OsString;
 use std::io::ErrorKind;
@@ -122,7 +122,7 @@ fn denied(r: std::io::Result<()>) -> Outcome {
 }
 
 fn write_probe(dir: &Path) -> Outcome {
-    let file = dir.join(format!("gridcraft-sandbox-write-probe-{}", std::process::id()));
+    let file = dir.join(format!("turaexcel-sandbox-write-probe-{}", std::process::id()));
     let r = std::fs::OpenOptions::new().write(true).create_new(true).open(&file);
     if r.is_ok() {
         let _ = std::fs::remove_file(&file);
@@ -164,10 +164,10 @@ fn spawn_probe(exe: &Path) -> Outcome {
 /// `--sandbox-report <canary> [<readable file> [<home directory>]]`, run confined: prints one line per attempt,
 /// `denied: <name>` or `allowed: <name> (<detail>)`, then the attempts that must work, and exits
 /// with 0 when every line is as the sandbox requires, 1 otherwise. Used by
-/// `gridcraft-cli sandbox-check` and the tests.
+/// `turaexcel-cli sandbox-check` and the tests.
 pub fn report(args: &[OsString]) -> i32 {
     let (Some(canary), readable) = (args.first(), args.get(1)) else {
-        eprintln!("gridcraft-sandbox: --sandbox-report needs the canary's path");
+        eprintln!("turaexcel-sandbox: --sandbox-report needs the canary's path");
         return 2;
     };
     let exe = std::env::current_exe().unwrap_or_default();

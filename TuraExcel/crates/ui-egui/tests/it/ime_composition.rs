@@ -6,9 +6,9 @@
 //! in-cell editor with the finished text. Plain ASCII keeps using `Event::Text` (no regression).
 
 use egui::{Event, ImeEvent};
-use gridcraft_engine::Session;
-use gridcraft_engine::core::CellRef;
-use gridcraft_ui_egui::SheetApp;
+use turaexcel_engine::Session;
+use turaexcel_engine::core::CellRef;
+use turaexcel_ui_egui::SheetApp;
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -64,7 +64,7 @@ fn grid_publishes_ime_request_before_the_first_keystroke() {
 #[test]
 fn grid_withholds_ime_request_when_it_does_not_own_keyboard_input() {
     let mut h = fixture();
-    h.state_mut().message = Some(("GridCraft".into(), "busy".into()));
+    h.state_mut().message = Some(("TuraExcel".into(), "busy".into()));
     h.run_steps(1);
     assert!(h.output().platform_output.ime.is_none(), "a message dialog must take IME ownership away from the grid");
 }

@@ -28,7 +28,7 @@ pub(super) struct PicCache {
     bytes: u64,
     /// Laid-out charts (with their [`chart_cost`](super::chart_cost)) keyed by (sheet, chart),
     /// rendered once however many pages they touch. Only charts that can still be drawn are kept.
-    pub(super) charts: std::collections::HashMap<(usize, usize), (Vec<gridcraft_chart::Prim>, usize)>,
+    pub(super) charts: std::collections::HashMap<(usize, usize), (Vec<turaexcel_chart::Prim>, usize)>,
     /// Charts too big for what was left of the budget: never drawn, so not rendered again.
     pub(super) rejected_charts: std::collections::HashSet<(usize, usize)>,
     /// Chart cost units emitted so far. Each page a chart touches gets its own copy in the PDF,
@@ -58,7 +58,7 @@ impl PicCache {
     /// The chart's primitives for one more page, or `None` once they no longer fit
     /// [`MAX_CHART_PRIMS`](super::MAX_CHART_PRIMS). `render` runs at most once per chart; a chart
     /// that doesn't fit is dropped at once and remembered, so its vectors are never retained.
-    pub(super) fn chart(&mut self, key: (usize, usize), render: impl FnOnce() -> Vec<gridcraft_chart::Prim>) -> Option<&[gridcraft_chart::Prim]> {
+    pub(super) fn chart(&mut self, key: (usize, usize), render: impl FnOnce() -> Vec<turaexcel_chart::Prim>) -> Option<&[turaexcel_chart::Prim]> {
         if self.rejected_charts.contains(&key) {
             return None;
         }
@@ -229,8 +229,8 @@ pub(super) fn draw_objects(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, 
         let (x, y, _, _) = place(r);
         // As for pictures, each page gets its own copy of the drawing commands.
         let prims = pics.chart((si, chi), || {
-            let data = gridcraft_chart::resolve(wb, si, ch);
-            gridcraft_chart::render(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure)
+            let data = turaexcel_chart::resolve(wb, si, ch);
+            turaexcel_chart::render(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure)
         });
         if let Some(prims) = prims {
             draw_prims(pg, prims, Xf { ox: x, oy: y, k: b.k });
@@ -244,20 +244,20 @@ fn draw_sparklines(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, b: &Bloc
         if !block.contains(sp.cell) {
             continue;
         }
-        let vals: Vec<Option<f64>> = match gridcraft_calc::evaluate(wb, si, sp.cell, &sp.source) {
+        let vals: Vec<Option<f64>> = match turaexcel_calc::evaluate(wb, si, sp.cell, &sp.source) {
             Value::Array(a) => a.iter().take(10_000).map(Value::as_f64).collect(),
             v => vec![v.as_f64()],
         };
         let color = rgb_of(sp.color, wb).unwrap_or([0x15, 0x60, 0x82]);
         let (x, y, w, h) = b.drawn_rect(RangeRef::cell(sp.cell));
         let (wpx, hpx) = (w / b.k, h / b.k);
-        let mut prims = gridcraft_chart::render_sparkline_vector(sp.kind, &vals, [color[0], color[1], color[2], 255], sp.markers, wpx, hpx);
+        let mut prims = turaexcel_chart::render_sparkline_vector(sp.kind, &vals, [color[0], color[1], color[2], 255], sp.markers, wpx, hpx);
         if sh.right_to_left {
             for prim in &mut prims {
                 match prim {
-                    gridcraft_chart::Prim::Rect { x, w, .. } => *x = wpx - *x - *w,
-                    gridcraft_chart::Prim::Line { pts, .. } => pts.iter_mut().for_each(|p| p[0] = wpx - p[0]),
-                    gridcraft_chart::Prim::Circle { cx, .. } => *cx = wpx - *cx,
+                    turaexcel_chart::Prim::Rect { x, w, .. } => *x = wpx - *x - *w,
+                    turaexcel_chart::Prim::Line { pts, .. } => pts.iter_mut().for_each(|p| p[0] = wpx - p[0]),
+                    turaexcel_chart::Prim::Circle { cx, .. } => *cx = wpx - *cx,
                     _ => {}
                 }
             }
@@ -266,7 +266,7 @@ fn draw_sparklines(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, b: &Bloc
     }
 }
 
-fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &gridcraft_model::Shape, b: &Block, (x, y, w, h): (f32, f32, f32, f32)) {
+fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Block, (x, y, w, h): (f32, f32, f32, f32)) {
     let fill = rgb_of(shp.fill, wb);
     let line_width = shp.format.stroke_width_pt().map(|width| width as f32 * b.scale);
     let line = rgb_of(shp.line, wb).filter(|_| !shp.format.no_line).map(|c| (c, line_width.unwrap_or(0.75 * b.k).max(0.25)));
@@ -312,7 +312,7 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &gridcraft_model::Shape, b: &Bl
     if shp.text.is_empty() {
         return;
     }
-    use gridcraft_model::{ShapeTextAlign, ShapeTextAnchor};
+    use turaexcel_model::{ShapeTextAlign, ShapeTextAnchor};
     let fm = &shp.format;
     let text_box = shp.kind == ShapeKind::TextBox;
     let size = fm.font_size.unwrap_or(11.0).clamp(1.0, 4000.0) * b.scale;
@@ -328,7 +328,7 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &gridcraft_model::Shape, b: &Bl
         ShapeTextAnchor::Bottom => y + h - 2.0 * b.k - block_h,
     } + size * 0.8;
     for l in lines.iter().take(500) {
-        let lw = gridcraft_pdf::text_width_with_direction(font, size, &l.text, l.direction);
+        let lw = turaexcel_pdf::text_width_with_direction(font, size, &l.text, l.direction);
         let lx = match align {
             ShapeTextAlign::Left => x + 2.0 * b.k,
             ShapeTextAlign::Center => x + (w - lw) / 2.0,

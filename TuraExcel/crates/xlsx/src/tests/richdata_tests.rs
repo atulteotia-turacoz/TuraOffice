@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use gridcraft_core::{CellError, CellRef, RangeRef, Value};
-use gridcraft_model::{Cell, CellPicture, Formula, Sheet, Workbook};
+use turaexcel_core::{CellError, CellRef, RangeRef, Value};
+use turaexcel_model::{Cell, CellPicture, Formula, Sheet, Workbook};
 
 use super::make_zip;
 use crate::package::Package;
@@ -226,7 +226,7 @@ fn a_picture_cells_long_fallback_text_is_not_counted() {
     // A picture in a cell is kept as the picture; its fallback text isn't kept, so a long one
     // isn't counted in the long-text warning.
     let mut parts = independent_parts(false);
-    let long = "a".repeat(gridcraft_core::MAX_CELL_CHARS as usize + 1);
+    let long = "a".repeat(turaexcel_core::MAX_CELL_CHARS as usize + 1);
     replace(&mut parts, "sheets/data.xml", r#"t="e" vm="2"><v>#VALUE!</v>"#, &format!(r#"t="inlineStr" vm="2"><is><t>{long}</t></is>"#));
     let (wb, report) = read_xlsx(&zip(&parts)).unwrap();
     assert!(wb.sheet(0).unwrap().cell_pictures.contains_key(&at("A1")));
@@ -237,7 +237,7 @@ fn a_picture_cells_long_fallback_text_is_not_counted() {
 fn a_plain_cell_repeating_a_picture_cell_leaves_the_picture_saved() {
     // A cell repeating the address of a picture cell replaces the cell's value, but the picture
     // stays and is what is saved there, as on main. A long text there was read, so it is counted.
-    let long = "a".repeat(gridcraft_core::MAX_CELL_CHARS as usize + 1);
+    let long = "a".repeat(turaexcel_core::MAX_CELL_CHARS as usize + 1);
     for (later, counted) in [(r#"<c r="A1"><v>5</v></c>"#.to_string(), 0), (format!(r#"<c r="A1" t="inlineStr"><is><t>{long}</t></is></c>"#), 1)] {
         let mut parts = independent_parts(false);
         let picture_cell = r#"<c r="A1" t="e" vm="2"><v>#VALUE!</v></c>"#;

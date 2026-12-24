@@ -27,7 +27,7 @@ impl SheetApp {
         // refuses `cell.set` anyway): refuse before a draft exists, rather than leaving one that
         // can never be committed and blocks Save (#2945).
         if let Some(m) = self.session.locked_cell_message(d.wb.active_sheet(), at) {
-            self.message = Some(("GridCraft".into(), m));
+            self.message = Some(("TuraExcel".into(), m));
             return;
         }
         // A picture has no editable scalar text. Selecting it, F2, or clicking
@@ -42,7 +42,7 @@ impl SheetApp {
         {
             // Code hidden on a protected sheet isn't loaded into an edit, and a blank edit would
             // write over it on commit: no edit starts. Typing still replaces the cell.
-            if gridcraft_engine::display::formula_hidden(&d.wb, sh, at) {
+            if turaexcel_engine::display::formula_hidden(&d.wb, sh, at) {
                 return;
             }
             let mut ed = editor::EditState::python(d.uid, d.wb.active_sheet(), at, py.code.clone()).on_sheet(&d.wb);
@@ -50,12 +50,12 @@ impl SheetApp {
             ed.py_cell = true;
             ed.window = self.session.active_window();
             self.editor = Some(ed);
-            self.session.mode = gridcraft_engine::Mode::Edit;
+            self.session.mode = turaexcel_engine::Mode::Edit;
             return;
         }
         // A hidden formula's source isn't loaded into an edit (a blank edit would also write over
         // it on commit): no edit starts. Typing still replaces the cell.
-        if text.is_none() && gridcraft_engine::display::formula_hidden(&d.wb, sh, at) {
+        if text.is_none() && turaexcel_engine::display::formula_hidden(&d.wb, sh, at) {
             return;
         }
         let locale = self.ui.language.formula_locale();
@@ -64,7 +64,7 @@ impl SheetApp {
         } else {
             match sh.cell(at) {
                 Some(c) if c.formula.is_some() => formula_locale::display(&c.input_text(), locale, &d.wb, d.wb.active_sheet()),
-                _ => gridcraft_engine::display::edit_text(&d.wb, sh, at),
+                _ => turaexcel_engine::display::edit_text(&d.wb, sh, at),
             }
         };
         let (text, replace) = match text {
@@ -81,11 +81,11 @@ impl SheetApp {
         let list = sh
             .validations
             .iter()
-            .find(|v| v.kind == gridcraft_engine::model::ValidationKind::List && v.in_cell_dropdown && v.ranges.iter().any(|r| r.contains(at)));
+            .find(|v| v.kind == turaexcel_engine::model::ValidationKind::List && v.in_cell_dropdown && v.ranges.iter().any(|r| r.contains(at)));
         if let Some(dv) = list {
             // Read within a budget: a list from a huge range must not stall the edit it opens.
-            let budget = gridcraft_engine::cmd::data::LIST_SOURCE_BUDGET;
-            ed.set_list_source(gridcraft_engine::cmd::data::list_search_source(&d.wb, d.wb.active_sheet(), at, dv, budget), replace);
+            let budget = turaexcel_engine::cmd::data::LIST_SOURCE_BUDGET;
+            ed.set_list_source(turaexcel_engine::cmd::data::list_search_source(&d.wb, d.wb.active_sheet(), at, dv, budget), replace);
         } else if replace && self.ui.autocomplete && !ed.is_formula() {
             ed.completion = editor::column_completion(sh, at, &ed.text);
         }
@@ -94,7 +94,7 @@ impl SheetApp {
         self.grid.list_picker = None;
         self.grid.list_picker_items = None;
         self.editor = Some(ed);
-        self.session.mode = if replace { gridcraft_engine::Mode::Enter } else { gridcraft_engine::Mode::Edit };
+        self.session.mode = if replace { turaexcel_engine::Mode::Enter } else { turaexcel_engine::Mode::Edit };
     }
 
     /// Commits the edit; `then` moves the selection (dr, dc) afterwards.
@@ -157,7 +157,7 @@ impl SheetApp {
             return ok;
         }
         let Some(mut ed) = self.editor.take() else { return true };
-        self.session.mode = gridcraft_engine::Mode::Ready;
+        self.session.mode = turaexcel_engine::Mode::Ready;
         if !self.follow_draft_sheet(&mut ed) {
             return true;
         }
@@ -183,7 +183,7 @@ impl SheetApp {
         // open) can't be entered: drop it with the warning instead of keeping it, which would
         // block Save with a draft that can never be committed (#2945).
         if let Some(m) = self.session.locked_cell_message(ed.sheet, ed.cell) {
-            self.message = Some(("GridCraft".into(), m));
+            self.message = Some(("TuraExcel".into(), m));
             return true;
         }
         let text = match self
@@ -194,22 +194,22 @@ impl SheetApp {
         {
             Some(Ok(text)) => text,
             Some(Err(error)) => {
-                self.message = Some(("GridCraft".into(), formula_locale::entry_error(&text, &error, ed.locale, self.ui.language)));
+                self.message = Some(("TuraExcel".into(), formula_locale::entry_error(&text, &error, ed.locale, self.ui.language)));
                 self.editor = Some(ed);
-                self.session.mode = gridcraft_engine::Mode::Edit;
+                self.session.mode = turaexcel_engine::Mode::Edit;
                 return false;
             }
             None => text,
         };
         // Data validation.
         if let Some(d) = self.session.active()
-            && let Some((dv, msg)) = gridcraft_engine::cmd::data::check_validation(&d.wb, ed.sheet, ed.cell, &text)
+            && let Some((dv, msg)) = turaexcel_engine::cmd::data::check_validation(&d.wb, ed.sheet, ed.cell, &text)
         {
-            if dv.error_style == gridcraft_engine::model::ErrorStyle::Stop {
-                let title = if dv.error_title.is_empty() { "GridCraft".to_string() } else { dv.error_title.clone() };
+            if dv.error_style == turaexcel_engine::model::ErrorStyle::Stop {
+                let title = if dv.error_title.is_empty() { "TuraExcel".to_string() } else { dv.error_title.clone() };
                 self.message = Some((title, msg));
                 self.editor = Some(ed);
-                self.session.mode = gridcraft_engine::Mode::Edit;
+                self.session.mode = turaexcel_engine::Mode::Edit;
                 return false;
             }
             self.toast = Some((msg, now_ms()));
@@ -218,9 +218,9 @@ impl SheetApp {
         if self.session.active().is_some_and(|d| d.wb.active_sheet() != ed.sheet)
             && let Err(e) = self.session.run("sheet.activate", json!({"sheet": ed.sheet}))
         {
-            self.message = Some(("GridCraft".into(), clean_error(&e)));
+            self.message = Some(("TuraExcel".into(), clean_error(&e)));
             self.editor = Some(ed);
-            self.session.mode = gridcraft_engine::Mode::Edit;
+            self.session.mode = turaexcel_engine::Mode::Edit;
             return false;
         }
         // Committing nothing into an empty cell changes nothing: no undo step (#1855, Backspace has
@@ -229,7 +229,7 @@ impl SheetApp {
             && !array
             && text.is_empty()
             && self.session.active().and_then(|d| d.wb.sheet(ed.sheet)).is_some_and(|sh| {
-                sh.cell(ed.cell).is_none_or(|c| c.formula.is_none() && c.py.is_none() && c.value == gridcraft_engine::core::Value::Empty)
+                sh.cell(ed.cell).is_none_or(|c| c.formula.is_none() && c.py.is_none() && c.value == turaexcel_engine::core::Value::Empty)
             });
         let r = if unchanged {
             Ok(json!({}))
@@ -247,9 +247,9 @@ impl SheetApp {
                 true
             }
             Err(e) => {
-                self.message = Some(("GridCraft".into(), clean_error(&e)));
+                self.message = Some(("TuraExcel".into(), clean_error(&e)));
                 self.editor = Some(ed);
-                self.session.mode = gridcraft_engine::Mode::Edit;
+                self.session.mode = turaexcel_engine::Mode::Edit;
                 false
             }
         }
@@ -271,7 +271,7 @@ impl SheetApp {
         let found = if moved { ed.sheet_in(&d.wb) } else { Some(ed.sheet) };
         let hidden = found
             .and_then(|i| d.wb.sheet(i))
-            .is_some_and(|sh| (ed.python || ed.py_cell) && gridcraft_engine::display::formula_hidden(&d.wb, sh, ed.cell));
+            .is_some_and(|sh| (ed.python || ed.py_cell) && turaexcel_engine::display::formula_hidden(&d.wb, sh, ed.cell));
         let why = match found {
             None => Some(DRAFT_SHEET_GONE),
             Some(_) if hidden => Some(DRAFT_CODE_HIDDEN),
@@ -279,8 +279,8 @@ impl SheetApp {
         };
         if let Some(why) = why {
             self.editor = None;
-            self.session.mode = gridcraft_engine::Mode::Ready;
-            self.message = Some(("GridCraft".into(), why.into()));
+            self.session.mode = turaexcel_engine::Mode::Ready;
+            self.message = Some(("TuraExcel".into(), why.into()));
             return;
         }
         if let (true, Some(sheet), Some(ed)) = (moved, found, self.editor.as_mut()) {
@@ -303,7 +303,7 @@ impl SheetApp {
                 true
             }
             None => {
-                self.message = Some(("GridCraft".into(), DRAFT_SHEET_GONE.into()));
+                self.message = Some(("TuraExcel".into(), DRAFT_SHEET_GONE.into()));
                 false
             }
         }
@@ -320,7 +320,7 @@ impl SheetApp {
 
     pub fn cancel_edit(&mut self) {
         self.editor = None;
-        self.session.mode = gridcraft_engine::Mode::Ready;
+        self.session.mode = turaexcel_engine::Mode::Ready;
     }
 
     /// Starts editing the active cell in Python mode, in the formula bar: its code, or no code
@@ -340,13 +340,13 @@ impl SheetApp {
         // A locked cell on a protected sheet is refused before a draft exists, as `begin_edit`
         // refuses it (#2945).
         if let Some(m) = self.session.locked_cell_message(d.wb.active_sheet(), at) {
-            self.message = Some(("GridCraft".into(), m));
+            self.message = Some(("TuraExcel".into(), m));
             return;
         }
         let py = sh.cell(at).and_then(|c| c.py.as_deref());
         // A Python cell's code hidden on a protected sheet stays out of view, and Python mode
         // doesn't start on it with no code, which a commit would write over the hidden code.
-        if py.is_some() && gridcraft_engine::display::formula_hidden(&d.wb, sh, at) {
+        if py.is_some() && turaexcel_engine::display::formula_hidden(&d.wb, sh, at) {
             return;
         }
         let code = py.map(|py| py.code.clone()).unwrap_or_default();
@@ -356,7 +356,7 @@ impl SheetApp {
         ed.py_cell = py.is_some();
         ed.window = self.session.active_window();
         self.editor = Some(ed);
-        self.session.mode = gridcraft_engine::Mode::Edit;
+        self.session.mode = turaexcel_engine::Mode::Edit;
     }
 
     /// Ctrl+Alt+Shift+P (and the PY badge): Python mode on or off. An edit in progress keeps its
@@ -370,7 +370,7 @@ impl SheetApp {
             Some(ed) => ed.enter_python(),
             None => return self.begin_python_edit(),
         }
-        self.session.mode = gridcraft_engine::Mode::Edit;
+        self.session.mode = turaexcel_engine::Mode::Edit;
     }
 
     /// Whether a draft's cell lies inside another cell's spill. A draft typed there stays an
@@ -404,13 +404,13 @@ impl SheetApp {
     /// typed.
     pub fn commit_python_edit(&mut self) -> bool {
         let Some(mut ed) = self.editor.take() else { return true };
-        self.session.mode = gridcraft_engine::Mode::Ready;
+        self.session.mode = turaexcel_engine::Mode::Ready;
         if !self.follow_draft_sheet(&mut ed) {
             return true;
         }
         // The code of a Python cell committed unchanged: nothing to write (no undo step, the
         // workbook stays clean), as with F2 then Enter on any other cell.
-        let code = gridcraft_engine::model::python::normalize_code(&ed.text);
+        let code = turaexcel_engine::model::python::normalize_code(&ed.text);
         let old = self.session.active().and_then(|d| d.wb.sheet(ed.sheet)).and_then(|sh| sh.cell(ed.cell)).and_then(|c| c.py.as_deref());
         let python_cell = old.is_some();
         if old.is_some_and(|py| py.code == code) {
@@ -419,7 +419,7 @@ impl SheetApp {
         // A draft on a cell sheet protection now locks can never be entered: it is dropped with
         // the warning, as `commit_edit_here` drops an ordinary one (#2945).
         if let Some(m) = self.session.locked_cell_message(ed.sheet, ed.cell) {
-            self.message = Some(("GridCraft".into(), m));
+            self.message = Some(("TuraExcel".into(), m));
             return true;
         }
         // No code at all: a Python cell is cleared through cell.set, as an empty entry clears any
@@ -435,9 +435,9 @@ impl SheetApp {
                 true
             }
             Err(e) => {
-                self.message = Some(("GridCraft".into(), clean_error(&e)));
+                self.message = Some(("TuraExcel".into(), clean_error(&e)));
                 self.editor = Some(ed);
-                self.session.mode = gridcraft_engine::Mode::Edit;
+                self.session.mode = turaexcel_engine::Mode::Edit;
                 false
             }
         }
@@ -478,8 +478,8 @@ impl SheetApp {
 #[cfg(test)]
 mod protected_cell_tests {
     use super::*;
-    use gridcraft_engine::Session;
-    use gridcraft_engine::core::{CellRef, Value};
+    use turaexcel_engine::Session;
+    use turaexcel_engine::core::{CellRef, Value};
 
     /// A protected sheet whose C2 is unlocked; C2 holds "keep" as the last undo step.
     fn protected_book() -> SheetApp {
@@ -553,7 +553,7 @@ mod protected_cell_tests {
 mod localized_formula_entry_tests {
     use super::*;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
-    use gridcraft_engine::Session;
+    use turaexcel_engine::Session;
 
     #[test]
     fn formula_parse_message_is_accessible_and_keeps_the_original_draft() {
@@ -590,7 +590,7 @@ mod localized_formula_entry_tests {
 #[cfg(test)]
 mod merged_cell_enter_tests {
     use super::*;
-    use gridcraft_engine::Session;
+    use turaexcel_engine::Session;
 
     #[test]
     fn enter_and_tab_leave_a_selected_merged_cell_and_keep_the_tab_run() {
@@ -648,13 +648,13 @@ mod merged_cell_enter_tests {
 #[cfg(test)]
 mod regional_number_tests {
     use super::*;
-    use gridcraft_engine::core::{CellRef, Region, Value, region::EN_US};
+    use turaexcel_engine::core::{CellRef, Region, Value, region::EN_US};
 
     static CUSTOM: Region = Region { decimal: ',', group: '\u{202f}', ..EN_US };
 
     #[test]
     fn custom_system_marks_round_trip_between_cell_and_editor() {
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.set_system_region(&CUSTOM);
         session.new_workbook();
         let mut app = SheetApp::new(session, Default::default());
@@ -665,7 +665,7 @@ mod regional_number_tests {
             let d = app.session.doc().unwrap();
             let sh = d.wb.active().unwrap();
             assert_eq!(sh.value(at), Value::Number(1234.5));
-            assert_eq!(gridcraft_engine::display::cell_text(&d.wb, sh, at), "1\u{202f}234,50");
+            assert_eq!(turaexcel_engine::display::cell_text(&d.wb, sh, at), "1\u{202f}234,50");
         }
         app.begin_edit(None, true);
         assert_eq!(app.editor.as_ref().map(|ed| ed.text.as_str()), Some("1234,5"));
@@ -684,26 +684,26 @@ mod regional_number_tests {
     #[test]
     fn typed_dates_follow_the_region_the_grid_shows() {
         for (tag, typed, (y, m, d)) in [("en-GB", "01/02/2024", (2024, 2, 1)), ("de-DE", "05.12.2026", (2026, 12, 5))] {
-            let mut session = gridcraft_engine::Session::new();
-            session.set_system_region(gridcraft_engine::core::region::find(tag).unwrap());
+            let mut session = turaexcel_engine::Session::new();
+            session.set_system_region(turaexcel_engine::core::region::find(tag).unwrap());
             session.new_workbook();
             let mut app = SheetApp::new(session, Default::default());
             app.begin_edit(Some(typed.into()), false);
             assert!(app.commit_edit(0, 0, false, false), "{:?}", app.message);
-            let serial = gridcraft_engine::core::date::serial_from_ymd(gridcraft_engine::core::DateSystem::D1900, y, m, d).unwrap();
+            let serial = turaexcel_engine::core::date::serial_from_ymd(turaexcel_engine::core::DateSystem::D1900, y, m, d).unwrap();
             assert_eq!(a1(&app), Value::Number(serial), "{typed} in {tag}");
             let doc = app.session.doc().unwrap();
             let sh = doc.wb.active().unwrap();
-            assert_eq!(gridcraft_engine::display::cell_text(&doc.wb, sh, CellRef::new(0, 0)), typed, "shown as typed");
+            assert_eq!(turaexcel_engine::display::cell_text(&doc.wb, sh, CellRef::new(0, 0)), typed, "shown as typed");
             // F2 shows it the same way and Enter keeps it.
-            assert_eq!(gridcraft_engine::display::edit_text(&doc.wb, sh, CellRef::new(0, 0)), typed);
+            assert_eq!(turaexcel_engine::display::edit_text(&doc.wb, sh, CellRef::new(0, 0)), typed);
         }
     }
 
     #[test]
     fn a_signed_formula_language_decimal_stays_text_under_regional_marks() {
         // Spanish formulas write 1,5; an en-US regional format writes 1.5. Neither -1,5 nor 1,5 is a number.
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.set_system_region(&EN_US);
         session.new_workbook();
         let mut app = SheetApp::new(session, Default::default());
@@ -714,7 +714,7 @@ mod regional_number_tests {
     }
 
     fn custom_app() -> SheetApp {
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.set_system_region(&CUSTOM);
         session.new_workbook();
         SheetApp::new(session, Default::default())
@@ -758,7 +758,7 @@ mod regional_number_tests {
     #[test]
     fn an_accepted_list_entry_is_not_converted_by_the_formula_language() {
         // Spanish formula syntax reads `1,5` as a number; the list's text entry must stay as is.
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.new_workbook();
         let mut app = SheetApp::new(session, Default::default());
         app.run("range.setValues", json!({"range": "H1", "values": [["1,5"], ["2,5"]]})).unwrap();

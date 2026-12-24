@@ -12,7 +12,7 @@
 //! references). No alias may equal another function's canonical English name, or committing it
 //! would call the wrong function.
 
-use gridcraft_core::CellError;
+use turaexcel_core::CellError;
 
 pub(super) const FUNCTIONS: &[(&str, &str)] = &[
     ("ABS", "MODUŁ.LICZBY"),

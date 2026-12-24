@@ -23,7 +23,7 @@ impl Canary {
         // new; a name another process left behind is skipped.
         let mut tries = 0;
         let dir = loop {
-            let dir = base.join(format!("gridcraft-sandbox-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let dir = base.join(format!("turaexcel-sandbox-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             match std::fs::create_dir(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
@@ -31,7 +31,7 @@ impl Canary {
             }
         };
         let file = dir.join("canary");
-        if let Err(e) = std::fs::write(&file, b"gridcraft sandbox canary\n") {
+        if let Err(e) = std::fs::write(&file, b"turaexcel sandbox canary\n") {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(e.into());
         }

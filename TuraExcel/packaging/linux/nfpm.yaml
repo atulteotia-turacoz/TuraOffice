@@ -12,15 +12,15 @@ version_schema: semver
 release: 1
 section: misc
 priority: optional
-maintainer: ${GRIDCRAFT_MAINTAINER}
+maintainer: ${TURAEXCEL_MAINTAINER}
 vendor: Learning Machines LLC
-homepage: https://getartcraft.com/apps/gridcraft
+homepage: https://getartcraft.com/apps/turaexcel
 license: MIT OR Apache-2.0
 description: |-
   Open-source, native spreadsheet that works the way Excel users expect.
   Opens and saves .xlsx workbooks and CSV/TSV files; hundreds of worksheet
   functions; formatting, sorting, filtering and charts.
-  Includes gridcraft-cli, a headless evaluator, converter and command runner.
+  Includes turaexcel-cli, a headless evaluator, converter and command runner.
 
 # The binaries link only glibc and libgcc_s directly. Windowing (X11/Wayland, xkbcommon) and the
 # GPU (Vulkan, EGL/GL) are loaded at runtime, so they are dependencies/recommendations here
@@ -55,8 +55,8 @@ overrides:
       - xdg-desktop-portal
 
 contents:
-  - src: ${STAGE}/usr/lib/gridcraft-nightly/gridcraft
-    dst: /usr/lib/gridcraft-nightly/gridcraft
+  - src: ${STAGE}/usr/lib/turaexcel-nightly/turaexcel
+    dst: /usr/lib/turaexcel-nightly/turaexcel
     file_info: { mode: 0755 }
   - src: ${STAGE}/usr/bin/${NFPM_BIN}
     dst: /usr/bin/${NFPM_BIN}

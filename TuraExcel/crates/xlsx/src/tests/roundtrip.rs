@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::Arc;
 
-use gridcraft_core::{CellError, CellRef, DateSystem, RangeRef, Value};
-use gridcraft_model::*;
+use turaexcel_core::{CellError, CellRef, DateSystem, RangeRef, Value};
+use turaexcel_model::*;
 
 use crate::package::Package;
 use crate::{read_xlsx, write_xlsx};
@@ -30,11 +30,11 @@ fn sample() -> Workbook {
         indirect_reference_syntax: None,
     };
     wb.protected_structure = true;
-    wb.structure_password = Some(gridcraft_model::PasswordHash::new_sha512("s3cret", b"0123456789abcdef"));
-    wb.write_reservation = Some(gridcraft_model::WriteReservation {
+    wb.structure_password = Some(turaexcel_model::PasswordHash::new_sha512("s3cret", b"0123456789abcdef"));
+    wb.write_reservation = Some(turaexcel_model::WriteReservation {
         user_name: "Ann & <Bob>".into(),
         read_only_recommended: true,
-        password: Some(gridcraft_model::PasswordHash::new_sha512("modify-me", b"fedcba9876543210")),
+        password: Some(turaexcel_model::PasswordHash::new_sha512("modify-me", b"fedcba9876543210")),
     });
     wb.props = DocProps {
         title: "T & <x>".into(),
@@ -143,7 +143,7 @@ fn sample() -> Workbook {
     s.show_zeros = false;
     s.right_to_left = true;
     s.zoom = 125;
-    s.view = gridcraft_model::SheetViewMode::PageLayout;
+    s.view = turaexcel_model::SheetViewMode::PageLayout;
     s.view_active = at("C7");
 
     let red_b = Box::new(red.clone());
@@ -312,7 +312,7 @@ fn sample() -> Workbook {
         sort: true,
         select_locked: true,
         select_unlocked: true,
-        password: Some(gridcraft_model::PasswordHash::new_sha512("sheet pw", b"fedcba9876543210")),
+        password: Some(turaexcel_model::PasswordHash::new_sha512("sheet pw", b"fedcba9876543210")),
         ..Default::default()
     });
     s.print = PrintSettings {
@@ -650,7 +650,7 @@ fn assert_sheet_cells_and_settings(wb: &Workbook, back: &Workbook, a: &Sheet, b:
     assert_eq!(b.tab_color, a.tab_color);
     assert_eq!((b.show_gridlines, b.show_headings, b.show_zeros, b.right_to_left, b.zoom), (false, false, false, true, 125));
     assert_eq!(b.view_active, a.view_active);
-    assert_eq!(b.view, gridcraft_model::SheetViewMode::PageLayout, "sheetView view=\"pageLayout\" round-trips");
+    assert_eq!(b.view, turaexcel_model::SheetViewMode::PageLayout, "sheetView view=\"pageLayout\" round-trips");
     assert_eq!(b.cond_formats, a.cond_formats);
     assert_eq!(b.validations, a.validations);
     assert_eq!(b.hyperlinks, a.hyperlinks);
@@ -1293,7 +1293,7 @@ fn dxf_protection_is_written_in_schema_order() {
     wb.sheets.push(Arc::new(Sheet::new("Other")));
     let mut st = Style { fill: Fill::solid(Color::Rgb(0xFFC7CE)), ..Style::default() };
     st.align.h = HAlign::Center;
-    st.protection = gridcraft_model::style::Protection { locked: false, hidden: true };
+    st.protection = turaexcel_model::style::Protection { locked: false, hidden: true };
     st.borders.left.style = BorderStyle::Thin;
     let s = wb.sheet_mut(0).unwrap();
     let rules = [
@@ -1866,7 +1866,7 @@ fn table_newline_column_and_backslash_name_survive() {
     assert_eq!(s.tables[0].columns[0].name, "Handle\nBars");
     assert_eq!(s.value(at("A1")), Value::text("Handle\nBars"));
     assert_eq!(s.cell(at("D1")).and_then(|c| c.formula.as_ref()).map(|f| f.text.as_str()), Some("COUNTA(\\_Prime.1[Name])"));
-    assert!(gridcraft_formula::parse("COUNTA(\\_Prime.1[Name])").is_ok(), "backslash table name parses as a structured reference");
+    assert!(turaexcel_formula::parse("COUNTA(\\_Prime.1[Name])").is_ok(), "backslash table name parses as a structured reference");
 }
 
 /// #4296: a table whose Total Row is turned off keeps each column's calculation in the file, as
@@ -2595,7 +2595,7 @@ fn r1c1_reference_style_is_kept() {
 #[test]
 fn remove_personal_information_is_kept_and_honoured() {
     // #3089: `<workbookPr filterPrivacy="1"/>` was dropped, so a workbook cleaned of personal
-    // information came back with it switched off, and GridCraft wrote the author and company back.
+    // information came back with it switched off, and TuraExcel wrote the author and company back.
     let bytes = super::minimal("<sheetData/>", &[], "", r#"<workbookPr filterPrivacy="1"/>"#);
     let (mut wb, _) = read_xlsx(&bytes).unwrap();
     assert!(wb.remove_personal_info);
@@ -2660,7 +2660,7 @@ fn protection_reads_explicit_objects_and_scenarios() {
     }
 }
 
-/// A password set in GridCraft (both forms) is written as its Excel form, which reads back and
+/// A password set in TuraExcel (both forms) is written as its Excel form, which reads back and
 /// verifies; a SHA-256 digest alone has no XLSX form, so its protection is kept without it.
 #[test]
 fn protection_passwords_write_the_form_xlsx_stores() {

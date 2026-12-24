@@ -1,4 +1,4 @@
-use gridcraft_engine::model::ObjKind;
+use turaexcel_engine::model::ObjKind;
 
 use super::editor::validation_arrow;
 use super::geo::Geo;
@@ -136,7 +136,7 @@ fn freeze_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poi
 /// The arrow's tip is the pointer position so it points at the top edge of the header.
 fn paint_table_column_cursor(ctx: &egui::Context, at: Pos2) {
     ctx.set_cursor_icon(CursorIcon::None);
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("gridcraft.table_column_cursor")));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("turaexcel.table_column_cursor")));
     let offset = |x, y| at + vec2(x, y);
     let tokens = crate::theme::Tokens::get(ctx);
     painter.line_segment([offset(0.0, -14.0), offset(0.0, -6.0)], Stroke::new(5.0, tokens.grid_bg));
@@ -159,7 +159,7 @@ fn header_edge_cursor(app: &SheetApp, ctx: &egui::Context, pointer: &egui::Point
 /// has no such shape. Black on a white outline, like the system cursors.
 fn paint_split_cursor(ctx: &egui::Context, at: Pos2, cols: bool) {
     ctx.set_cursor_icon(CursorIcon::None);
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("gridcraft.split_cursor")));
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("turaexcel.split_cursor")));
     // Drawn for columns (bars vertical); rows swap the axes.
     let pt = |x: f32, y: f32| if cols { pos2(at.x + x, at.y + y) } else { pos2(at.x + y, at.y + x) };
     let arrow = |dir: f32| vec![pt(dir * 10.0, 0.0), pt(dir * 6.0, -4.0), pt(dir * 6.0, 4.0)];

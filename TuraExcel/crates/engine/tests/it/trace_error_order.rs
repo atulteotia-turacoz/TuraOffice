@@ -6,7 +6,7 @@
 //! the names it reads among them, wherever the name is written (`=Spot+E2` finds E2 before Spot's
 //! cell). Excel's order through names is not compared here.
 
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 /// A new workbook with `names` defined, then `inputs` entered.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage the GridCraft Nightly-only handoff for the Arch packager.
+# Stage the TuraExcel Nightly-only handoff for the Arch packager.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,9 +11,9 @@ stage="$work/$basename"
 
 mkdir -p "$work"
 cp -R "$source_tree" "$stage"
-mkdir "$stage/bin/.gridcraft-nightly"
-mv "$stage/bin/gridcraft" "$stage/bin/.gridcraft-nightly/gridcraft"
-cp "$here/nightly-arch-launch.sh" "$stage/bin/gridcraft"
-chmod 755 "$stage/bin/gridcraft"
+mkdir "$stage/bin/.turaexcel-nightly"
+mv "$stage/bin/turaexcel" "$stage/bin/.turaexcel-nightly/turaexcel"
+cp "$here/nightly-arch-launch.sh" "$stage/bin/turaexcel"
+chmod 755 "$stage/bin/turaexcel"
 tar -C "$work" -czf "$destination/$basename.tar.gz" "$basename"
 echo "wrote $destination/$basename.tar.gz"

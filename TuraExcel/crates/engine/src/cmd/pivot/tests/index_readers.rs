@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{pt, reopen, sales, val};
-use gridcraft_core::Value;
+use turaexcel_core::Value;
 
 /// Three readers of different shapes, out of row order, and a static reader of two of them,
 /// saved and reopened: once the open's calculation built the index, the readers are static
@@ -50,7 +50,7 @@ fn getpivotdata_readers_of_a_reopened_report_turn_static_once_indexed() {
         .iter()
         .find(|cell| cell.items.len() == 2 && ["West", "Pears"].iter().all(|label| cell.items.iter().any(|item| item.label == *label)))
         .unwrap();
-    let shown = gridcraft_core::CellRef::new(start.row + west_pears.row, start.col + west_pears.col);
+    let shown = turaexcel_core::CellRef::new(start.row + west_pears.row, start.col + west_pears.col);
     assert_eq!(val(&s, &shown.a1()), expected[1], "the report cell K4 shows");
     s.execute("cell.set", json!({"cell": shown.a1(), "input": "61"})).unwrap();
     assert_eq!(values(&s), [415.0, 61.0, 835.0, 410.0].map(Value::Number), "after the report cell changed");

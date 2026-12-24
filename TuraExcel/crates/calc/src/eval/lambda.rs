@@ -53,7 +53,7 @@ impl<'h> Evaluator<'h> {
                     Err(x) => Tail::Done(err(x)),
                 }
             }
-            Expr::Call(name, args) if gridcraft_functions::lookup(name).is_none() && !is_special(name) => match self.name(name) {
+            Expr::Call(name, args) if turaexcel_functions::lookup(name).is_none() && !is_special(name) => match self.name(name) {
                 Ev::L(l) => self.tail_call(l, args),
                 Ev::V(Value::Error(x)) => Tail::Done(err(x)),
                 _ => Tail::Done(err(CellError::Name)),

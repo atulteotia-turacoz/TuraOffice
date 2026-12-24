@@ -4,8 +4,8 @@
 use super::show::{ok_cancel_enabled, track_pick};
 use super::{Dialog, Json, RefPick, SheetApp, json};
 use egui::{Color32, Sense, Stroke, StrokeKind, vec2};
-use gridcraft_engine::core::{CellRef, RangeRef};
-use gridcraft_engine::model::{CfRule, CfValueKind, Color as CellColor, Theme};
+use turaexcel_engine::core::{CellRef, RangeRef};
+use turaexcel_engine::model::{CfRule, CfValueKind, Color as CellColor, Theme};
 
 /// The list scrolls inside the dialog: a sheet read from a file can carry thousands of rules, and
 /// a list laid out in full made the window as tall as all of them (issue #3321).
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn formula_rule_picks_references_and_keeps_the_opening_range() {
-        let mut session = gridcraft_engine::Session::default();
+        let mut session = turaexcel_engine::Session::default();
         session.new_workbook();
         session.execute("selection.set", json!({"range": "B2:C5"})).unwrap();
         let mut app = SheetApp::new(session, Default::default());
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_rule_switched_to_formula_picks_on_the_opening_scope() {
-        let mut session = gridcraft_engine::Session::default();
+        let mut session = turaexcel_engine::Session::default();
         session.new_workbook();
         session.execute("selection.set", json!({"range": "B2:C5"})).unwrap();
         let mut app = SheetApp::new(session, Default::default());
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn colour_scale_rule_keeps_the_opening_range_without_grid_references() {
-        let mut session = gridcraft_engine::Session::default();
+        let mut session = turaexcel_engine::Session::default();
         session.new_workbook();
         session.execute("selection.set", json!({"range": "B2:C5"})).unwrap();
         let mut app = SheetApp::new(session, Default::default());

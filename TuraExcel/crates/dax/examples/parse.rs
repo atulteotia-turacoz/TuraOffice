@@ -1,13 +1,13 @@
 //! Parse DAX from the command line (or stdin), print its syntax tree and canonical text.
 //!
 //! ```text
-//! cargo run -p gridcraft-dax --example parse -- "1 + 2 * 3"
-//! echo "EVALUATE SUM('Sales'[Amount])" | cargo run -p gridcraft-dax --example parse
+//! cargo run -p turaexcel-dax --example parse -- "1 + 2 * 3"
+//! echo "EVALUATE SUM('Sales'[Amount])" | cargo run -p turaexcel-dax --example parse
 //! ```
 
 use std::io::{self, Read};
 
-use gridcraft_dax::{TokenKind, parse_expression, parse_query, print_expression, print_query, tokenize};
+use turaexcel_dax::{TokenKind, parse_expression, parse_query, print_expression, print_query, tokenize};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut text = std::env::args().skip(1).collect::<Vec<_>>().join(" ");

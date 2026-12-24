@@ -1,7 +1,7 @@
 //! Localized aliases accepted at user-entry boundaries; file syntax stays English.
 
 use crate::{Expr, ParseError, parser};
-use gridcraft_core::CellError;
+use turaexcel_core::CellError;
 
 /// Formula-entry syntax selected by the interface language. Other interface languages
 /// currently use the canonical English function table until a translation table is supplied.

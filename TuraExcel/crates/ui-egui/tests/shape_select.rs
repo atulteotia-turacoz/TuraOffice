@@ -1,10 +1,10 @@
 //! Selecting, moving and resizing an inserted shape through real pointer input.
 
 use egui::{Event, Modifiers, PointerButton, vec2};
-use gridcraft_engine::Session;
-use gridcraft_engine::core::CellRef;
-use gridcraft_engine::model::Anchor;
-use gridcraft_ui_egui::{SheetApp, grid::Geo};
+use turaexcel_engine::Session;
+use turaexcel_engine::core::CellRef;
+use turaexcel_engine::model::Anchor;
+use turaexcel_ui_egui::{SheetApp, grid::Geo};
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -19,14 +19,14 @@ fn fixture_of(kind: &str) -> (Harness, u32) {
     let id = if kind == "ink" {
         session.execute("draw.stroke", json!({"points": [[300, 100], [420, 200]]})).unwrap();
         let sh = session.doc().unwrap().wb.active().unwrap();
-        sh.shapes.iter().find(|s| s.kind == gridcraft_engine::model::ShapeKind::Ink).unwrap().id
+        sh.shapes.iter().find(|s| s.kind == turaexcel_engine::model::ShapeKind::Ink).unwrap().id
     } else {
         let height = if matches!(kind, "line" | "arrow") { 0 } else { 100 };
         let shape = session.execute("insert.shape", json!({"kind": kind, "at": "D3", "width": 160, "height": height})).unwrap();
         shape["shape"].as_u64().unwrap() as u32
     };
     let mut h = egui_kittest::Harness::builder()
-        .with_context_setup(gridcraft_ui_egui::framework::install_headless)
+        .with_context_setup(turaexcel_ui_egui::framework::install_headless)
         .with_size(vec2(1200.0, 800.0))
         .build_ui_state(
             |ui, app: &mut SheetApp| {
@@ -180,7 +180,7 @@ fn dragging_the_rotation_handle_turns_the_shape() {
     let (mut h, id) = fixture();
     select(&mut h, id);
     let r = rect(&h, id);
-    let knob = gridcraft_ui_egui::frame::rotate_handle(r, 0.0);
+    let knob = turaexcel_ui_egui::frame::rotate_handle(r, 0.0);
     assert!(handle_at(&h, knob), "the rotation handle shows");
     h.input_mut().events.push(Event::PointerMoved(knob));
     h.run_steps(2);
@@ -262,13 +262,13 @@ fn resizing_rotated_flat_lines_and_arrows_keeps_them_flat_and_undoes() {
         let (mut h, id) = fixture_of(kind);
         h.state_mut().run("object.move", json!({"kind": "shape", "id": id, "rotation": 90})).unwrap();
         h.run_steps(2);
-        h.state_mut().selected_object = Some(gridcraft_engine::model::ObjRef::new(gridcraft_engine::model::ObjKind::Shape, id));
+        h.state_mut().selected_object = Some(turaexcel_engine::model::ObjRef::new(turaexcel_engine::model::ObjKind::Shape, id));
         h.run_steps(2);
 
         let before_anchor = anchor(&h, id);
         let before = rect(&h, id);
         assert_eq!(before.height(), 0.0, "{kind} starts flat: {before:?}");
-        let handle = gridcraft_ui_egui::frame::Handle { x: 1, y: 1 }.at_turned(before, 90.0);
+        let handle = turaexcel_ui_egui::frame::Handle { x: 1, y: 1 }.at_turned(before, 90.0);
         drag(&mut h, handle, handle + vec2(0.0, 50.0));
 
         let after = rect(&h, id);
@@ -287,7 +287,7 @@ fn arrow_keys_follow_the_screen_on_a_right_to_left_sheet() {
     let (mut h, id) = fixture();
     h.state_mut().session.execute("view.rightToLeft", json!({"on": true})).unwrap();
     h.run_steps(2);
-    h.state_mut().selected_object = Some(gridcraft_engine::model::ObjRef::new(gridcraft_engine::model::ObjKind::Shape, id));
+    h.state_mut().selected_object = Some(turaexcel_engine::model::ObjRef::new(turaexcel_engine::model::ObjKind::Shape, id));
     h.run_steps(2);
     let x = |h: &Harness| {
         let a = anchor(h, id);

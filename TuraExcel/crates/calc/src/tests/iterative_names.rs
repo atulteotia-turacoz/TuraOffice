@@ -94,7 +94,7 @@ fn the_setting_switched_in_manual_mode_takes_effect_at_the_next_edit_and_f9() {
     for max_iterations in [100, 37, 1] {
         let count = f64::from(max_iterations);
         let mut t = loop_sheet(max_iterations);
-        t.wb.calc.mode = gridcraft_model::CalcMode::Manual;
+        t.wb.calc.mode = turaexcel_model::CalcMode::Manual;
         let readers = ["B1", "E1", "N1"];
         let dynamic = |t: &T| readers.iter().map(|at| t.calc.graph.is_dynamic((0, c(at)))).collect::<Vec<_>>();
         assert_eq!(dynamic(&t), [true; 3], "{max_iterations} iterations: name readers are dynamic under iteration");
@@ -112,7 +112,7 @@ fn the_setting_switched_in_manual_mode_takes_effect_at_the_next_edit_and_f9() {
         let moved: Vec<f64> = values(&t, &MOVING).iter().zip(&held).map(|(a, b)| a - b).collect();
         assert_eq!((moved[0], moved[3]), (count, 6.0 * count), "{max_iterations} iterations: F9 moves the loops by one batch");
         assert_eq!(t.num("Q1") - plain, count, "{max_iterations} iterations: F9 moves the plain loop too");
-        t.wb.calc.mode = gridcraft_model::CalcMode::Automatic;
+        t.wb.calc.mode = turaexcel_model::CalcMode::Automatic;
         assert_each_edit_moves_one_batch(&mut t, max_iterations, &format!("{max_iterations} iterations, after manual mode"));
     }
 }

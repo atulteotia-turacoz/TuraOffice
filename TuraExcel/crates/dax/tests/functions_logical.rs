@@ -1,7 +1,7 @@
 //! Integration tests for the logical catalog and its static validation.
 
-use gridcraft_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
-use gridcraft_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
+use turaexcel_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
+use turaexcel_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
 
 fn logical_catalog() -> Vec<&'static FunctionSpec> {
     catalog().iter().filter(|spec| spec.category == FunctionCategory::Logical).collect()
@@ -331,7 +331,7 @@ fn not_is_an_operator_and_has_no_zero_argument_syntax() {
     // The catalog record still documents the function form and rejects other arities when a
     // call node is built through the API.
     assert_eq!((spec("NOT").min_args, spec("NOT").max_args), (1, 1));
-    let call = gridcraft_dax::ast::Call { name: gridcraft_dax::ast::Name::bare("NOT"), args: vec![parse("TRUE"), parse("FALSE")] };
+    let call = turaexcel_dax::ast::Call { name: turaexcel_dax::ast::Name::bare("NOT"), args: vec![parse("TRUE"), parse("FALSE")] };
     let errors = validate_call(&call);
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].kind, ValidationErrorKind::Arity);

@@ -16,7 +16,7 @@
 //! - With no window left, the app quits, or (macOS) keeps running with its root hidden and the
 //!   menu bar showing until a workbook is created or opened.
 //!
-//! [`Session::windows`]: gridcraft_engine::Session::windows
+//! [`Session::windows`]: turaexcel_engine::Session::windows
 
 use craft_window::{WindowId, WindowList};
 use egui::Rect;

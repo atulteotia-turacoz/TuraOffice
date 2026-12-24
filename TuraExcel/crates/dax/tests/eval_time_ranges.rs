@@ -4,9 +4,9 @@
 //! always have a full calendar to draw from. `Date` is table 0 and `Sales` is table 1; the
 //! `Sales[Date]` -> `Date[Date]` relationship is the only cross-filtering path.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::value::{Scalar, TableValue};
-use gridcraft_dax::{Binder, BoundExpr, Evaluator, FilterContext, Literal, ScalarKey, parse_expression};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::value::{Scalar, TableValue};
+use turaexcel_dax::{Binder, BoundExpr, Evaluator, FilterContext, Literal, ScalarKey, parse_expression};
 
 const DATE_TABLE: usize = 0;
 const DATE_COLUMN: usize = 0;
@@ -411,14 +411,14 @@ fn interval_keywords_reach_the_evaluator_as_keywords() {
     let model = model();
     let evaluator = Evaluator::new(&model).expect("evaluator");
     let dateadd = BoundExpr::Call {
-        spec: gridcraft_dax::lookup("DATEADD").expect("DATEADD is catalogued"),
+        spec: turaexcel_dax::lookup("DATEADD").expect("DATEADD is catalogued"),
         args: vec![
             BoundExpr::Column { table: DATE_TABLE, column: DATE_COLUMN },
             BoundExpr::Literal(Literal::Integer(-1)),
             BoundExpr::Keyword("MONTH".into()),
         ],
     };
-    let countrows = BoundExpr::Call { spec: gridcraft_dax::lookup("COUNTROWS").expect("COUNTROWS is catalogued"), args: vec![dateadd] };
+    let countrows = BoundExpr::Call { spec: turaexcel_dax::lookup("COUNTROWS").expect("COUNTROWS is catalogued"), args: vec![dateadd] };
     let count = evaluator.evaluate_with(&countrows, dates((2024, 3, 1), (2024, 3, 31))).expect("count");
     assert_eq!(count, Scalar::Integer(29));
 }
@@ -568,7 +568,7 @@ fn nonblank_candidates_match_mixed_case_text_rows() {
             rows: vec![vec![Scalar::String("A".into())], vec![Scalar::String("a".into())], vec![Scalar::String("B".into())]],
         }],
         relationships: Vec::new(),
-        measures: vec![gridcraft_dax::model::Measure {
+        measures: vec![turaexcel_dax::model::Measure {
             name: "Rows".into(),
             formula: "COUNTROWS('T')".into(),
             table: Some("T".into()),

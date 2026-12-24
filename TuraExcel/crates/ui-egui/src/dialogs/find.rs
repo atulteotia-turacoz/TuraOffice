@@ -1,5 +1,5 @@
 use egui::Modifiers;
-use gridcraft_engine::model::Visibility;
+use turaexcel_engine::model::Visibility;
 
 use super::show::ok_cancel_with_button_priority;
 use super::{Dialog, Json, Key, SheetApp, json};
@@ -133,7 +133,7 @@ pub(super) fn go_to_entries(app: &SheetApp) -> Vec<String> {
     app.session
         .active()
         .map(|doc| {
-            let mut v = gridcraft_engine::cmd::edit::go_to_names(&doc.wb, doc.wb.active_sheet());
+            let mut v = turaexcel_engine::cmd::edit::go_to_names(&doc.wb, doc.wb.active_sheet());
             v.extend(doc.go_to_recent.iter().cloned());
             v
         })

@@ -59,11 +59,11 @@ pub fn builtin_id(code: &str) -> Option<u32> {
     BUILTIN_FORMATS.iter().find(|(i, c)| *c == code && !matches!(i, 5..=8 | 42 | 44)).map(|(i, _)| *i)
 }
 
-pub use gridcraft_core::color::INDEXED;
+pub use turaexcel_core::color::INDEXED;
 
 /// Paper sizes (`pageSetup paperSize`) we name. ID 12/13 are the JIS B4/B5 that
 /// `pageLayout.pageSetup` calls `B4`/`B5`; 42 is ISO B4, and 43–88 are the Japanese postcards,
-/// envelopes and B6. Their sizes are in `gridcraft_model::paper`, under the same names. 34 is
+/// envelopes and B6. Their sizes are in `turaexcel_model::paper`, under the same names. 34 is
 /// ECMA-376's "B5 envelope (176 mm by 250 mm)": the ISO B5 size, so it reads as `B5 (ISO)`.
 const PAPERS: [(u32, &str); 24] = [
     (1, "Letter"),
@@ -96,9 +96,9 @@ pub fn paper_name(id: u32) -> Option<&'static str> {
     PAPERS.iter().find(|(i, _)| *i == id).map(|(_, n)| *n)
 }
 
-/// The file ID for a paper name, spelled any way [`gridcraft_model::paper::canonical`] takes.
+/// The file ID for a paper name, spelled any way [`turaexcel_model::paper::canonical`] takes.
 pub fn paper_id(name: &str) -> Option<u32> {
-    let name = gridcraft_model::paper::canonical(name)?;
+    let name = turaexcel_model::paper::canonical(name)?;
     PAPERS.iter().find(|(_, n)| *n == name).map(|(i, _)| *i)
 }
 
@@ -348,12 +348,12 @@ mod tests {
     /// Papers without an XLSX id are written with custom paper dimensions.
     #[test]
     fn every_shared_paper_has_an_xlsx_id() {
-        for (name, _, _) in gridcraft_model::paper::PAPERS {
+        for (name, _, _) in turaexcel_model::paper::PAPERS {
             let id = paper_id(name);
             if matches!(name, "B6 (ISO)" | "A0" | "A1") {
                 assert_eq!(id, None);
-                let (w, h) = gridcraft_model::paper::size_pt(name).unwrap();
-                assert_eq!(gridcraft_model::paper::for_size(w, h), Some(name));
+                let (w, h) = turaexcel_model::paper::size_pt(name).unwrap();
+                assert_eq!(turaexcel_model::paper::for_size(w, h), Some(name));
             } else {
                 assert_eq!(id.and_then(paper_name), Some(name), "{name}");
             }
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn builtin_format_ids() {
-        // The one table of built-in formats (gridcraft-numfmt has none: file formats do not depend on it).
+        // The one table of built-in formats (turaexcel-numfmt has none: file formats do not depend on it).
         assert_eq!((0..=60).filter(|&id| builtin_format(id).is_some()).count(), 36);
         assert_eq!(builtin_format(0), Some("General"));
         assert_eq!(builtin_format(22), Some("m/d/yyyy h:mm"));

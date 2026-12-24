@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use gridcraft_core::{Array, CellError, Value};
+use turaexcel_core::{Array, CellError, Value};
 
 use crate::Arg;
 
@@ -285,7 +285,7 @@ pub(crate) fn to_sig_digits(x: f64, sig: usize) -> f64 {
 
 #[cfg(test)]
 pub(crate) mod testutil {
-    use gridcraft_core::{Array, CellError, DateSystem, Region, Value};
+    use turaexcel_core::{Array, CellError, DateSystem, Region, Value};
 
     use crate::{Arg, Ctx};
 
@@ -298,7 +298,7 @@ pub(crate) mod testutil {
     impl Default for TestCtx {
         /// Create a deterministic test context with the 1900 calendar and canonical region.
         fn default() -> Self {
-            TestCtx { state: 0x2545_F491_4F6C_DD1D, sys: DateSystem::D1900, region: gridcraft_core::region::default_region() }
+            TestCtx { state: 0x2545_F491_4F6C_DD1D, sys: DateSystem::D1900, region: turaexcel_core::region::default_region() }
         }
     }
     impl Ctx for TestCtx {

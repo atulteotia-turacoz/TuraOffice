@@ -1,4 +1,4 @@
-//! File content GridCraft does not model, carried through unchanged so that saving a workbook
+//! File content TuraExcel does not model, carried through unchanged so that saving a workbook
 //! never silently drops it (XLSX pass-through: custom XML, external links, connections, query
 //! tables, form controls, OLE objects, chart sheets, and the original XML of embedded charts).
 //!
@@ -27,7 +27,7 @@ pub const MAX_PRESERVED_RELS: usize = 10_000;
 /// Longest chain of relationships followed from an owner (also the XLSX pass-through limit).
 pub const MAX_PRESERVED_CHAIN: usize = 16;
 
-/// Relationship kinds rewritten by GridCraft or dependent on rewritten content.
+/// Relationship kinds rewritten by TuraExcel or dependent on rewritten content.
 pub const REWRITTEN_RELATIONSHIPS: &[&str] = &[
     "officedocument",
     "core-properties",
@@ -77,7 +77,7 @@ pub const CHART_SHEET_RELATIONSHIPS: &[&str] = &["chartsheet", "drawing", "chart
 /// to a kept part or to an external target.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreservedRel {
-    /// The id in the source file (`rId7`). Ids of an owner GridCraft writes are reassigned on save.
+    /// The id in the source file (`rId7`). Ids of an owner TuraExcel writes are reassigned on save.
     pub id: String,
     /// The full relationship type URI.
     pub rel_type: String,
@@ -97,7 +97,7 @@ pub struct PreservedPart {
     /// The part's own relationships, ids unchanged (the part's bytes refer to them).
     pub rels: Vec<PreservedRel>,
     /// Differential formats its XML refers to by `dxfId`, by their id in the source file's styles
-    /// part. GridCraft rewrites the styles part, so the ids are renumbered on save (kept
+    /// part. TuraExcel rewrites the styles part, so the ids are renumbered on save (kept
     /// PivotTables).
     pub dxfs: Vec<(u32, Style)>,
     /// Custom number formats its XML refers to by `numFmtId` (code by id in the source file),
@@ -120,7 +120,7 @@ pub struct PreservedXml {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreservedNoteText {
     pub author: String,
-    /// The plain text GridCraft displayed on import.
+    /// The plain text TuraExcel displayed on import.
     pub text: String,
     /// The XLSX string codec's `<text>` element with phonetic children removed.
     pub xml: String,
@@ -143,13 +143,13 @@ pub struct PreservedSheet {
 
 /// An embedded chart (a chart in a sheet's drawing) kept as it was in the source file, so that
 /// what the model doesn't hold (fonts, point colours, axis bounds, line dashes…) survives a save.
-/// It is written in place of GridCraft's own chart part only while the model's chart still equals
+/// It is written in place of TuraExcel's own chart part only while the model's chart still equals
 /// [`Self::chart`], apart from its id and position.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreservedChart {
     /// The id of the model chart read from it.
     pub id: u32,
-    /// The chart as GridCraft read it from the kept part (id 0, default anchor).
+    /// The chart as TuraExcel read it from the kept part (id 0, default anchor).
     pub chart: Chart,
     /// Part name of the chart part in the source file (no leading `/`).
     pub part: String,
@@ -234,7 +234,7 @@ impl Preserved {
 /// A kept part the reader could not keep: its package name, its unpacked size and why it was
 /// dropped.
 ///
-/// GridCraft keeps unmodelled content so that a save never loses it. A part above the per-part
+/// TuraExcel keeps unmodelled content so that a save never loses it. A part above the per-part
 /// limit, or one that no longer fits the keep budget (the kept bytes or the part slots another
 /// kept part already used), can't be kept, and unlike a part it can rebuild, it can't be put back
 /// either, so the writer refuses to save a workbook holding one of these instead of silently

@@ -2,10 +2,10 @@
 //!
 //! An extension is kept only when its URI is on an allowlist of entries that are one element
 //! holding attributes and nothing else: no children, no text, no relationship ids, no references
-//! to cells, names or parts GridCraft renumbers. They are rebuilt from the parsed element with the
+//! to cells, names or parts TuraExcel renumbers. They are rebuilt from the parsed element with the
 //! schema's attributes only, in source order. Extensions that point at other content (slicer
 //! caches and lists, timelines, the data model, PivotTable caches, Google Sheets custom data with
-//! its `r:id`) are left out: GridCraft rewrites or drops what they point at. Extensions GridCraft
+//! its `r:id`) are left out: TuraExcel rewrites or drops what they point at. Extensions TuraExcel
 //! models itself (x14 conditional formats, data validations, sparklines) are read into the model
 //! and written by the sheet writer, never kept here. Every other extension is dropped and counted
 //! in a read warning.
@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use gridcraft_model::{IndirectReferenceSyntax, Preserved, PreservedXml, Sheet};
+use turaexcel_model::{IndirectReferenceSyntax, Preserved, PreservedXml, Sheet};
 
 use crate::read::Ctx;
 use crate::xml::{El, esc_attr};
@@ -186,7 +186,7 @@ fn warn_dropped(cx: &mut Ctx<'_>, owner: &str, list: &[String]) {
     }
     let n = list.len();
     cx.warn(format!(
-        "{owner}: {n} Excel extension{} GridCraft does not model {} dropped ({named})",
+        "{owner}: {n} Excel extension{} TuraExcel does not model {} dropped ({named})",
         if n == 1 { "" } else { "s" },
         if n == 1 { "was" } else { "were" }
     ));

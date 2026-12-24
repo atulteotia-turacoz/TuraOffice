@@ -4,9 +4,9 @@ use crate::common::Harness;
 use egui::Key;
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::{NodeT, Queryable as _};
-use gridcraft_engine::io::base64_decode;
-use gridcraft_engine::model::{Orientation, PrintSettings};
-use gridcraft_ui_egui::control::{Outcome, handle};
+use turaexcel_engine::io::base64_decode;
+use turaexcel_engine::model::{Orientation, PrintSettings};
+use turaexcel_ui_egui::control::{Outcome, handle};
 use serde_json::json;
 
 fn print_settings(h: &Harness) -> &PrintSettings {
@@ -153,7 +153,7 @@ fn page_setup_orientation_rejects_control_confirmation_after_workbook_change() {
     let other = app.session.new_workbook();
     assert_ne!(origin, other);
     assert_eq!(app.session.active_index(), other);
-    let before = |app: &gridcraft_ui_egui::SheetApp| {
+    let before = |app: &turaexcel_ui_egui::SheetApp| {
         app.session.documents().iter().map(|doc| (doc.wb.active().unwrap().print.clone(), doc.undo.len())).collect::<Vec<_>>()
     };
     let saved = before(app);

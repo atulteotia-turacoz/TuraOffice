@@ -1,4 +1,4 @@
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::{Value as Json, json};
 
 fn read(s: &mut Session, sheet: &str, range: &str, formulas: bool) -> Vec<Json> {
@@ -57,7 +57,7 @@ fn convert_to_range_keeps_array_range_and_rewrites_qualified_names() {
 
     s.execute("table.convertToRange", json!({"table": "Orders"})).unwrap();
     let doc = s.doc().unwrap();
-    let arr = doc.wb.sheet(0).and_then(|sh| sh.cells.get(gridcraft_core::CellRef::new(0, 3)).and_then(|c| c.formula.clone())).unwrap();
+    let arr = doc.wb.sheet(0).and_then(|sh| sh.cells.get(turaexcel_core::CellRef::new(0, 3)).and_then(|c| c.formula.clone())).unwrap();
     assert!(arr.array.is_some(), "array range lost");
     assert_eq!(read(&mut s, "Sheet1", "D1:D2", false), vec![json!(30.0), json!(30.0)]);
     let f = read(&mut s, "Sheet1", "F1", true);
@@ -113,7 +113,7 @@ fn convert_to_range_refuses_formulas_that_would_not_reparse() {
     s.execute("home.insertSheet", json!({"name": "Other"})).unwrap();
     // Each `Orders[Amount]` becomes the longer `Sheet1!$B$2:$B$3`.
     let long = format!("=SUM({})", vec!["Orders[Amount]"; 500].join("+"));
-    assert!(long.len() < gridcraft_formula::MAX_FORMULA_LEN);
+    assert!(long.len() < turaexcel_formula::MAX_FORMULA_LEN);
     s.execute("cell.set", json!({"sheet": "Other", "cell": "A1", "input": long})).unwrap();
     assert!(s.execute("table.convertToRange", json!({"table": "Orders"})).is_err());
     assert!(s.doc().unwrap().wb.table("Orders").is_some());

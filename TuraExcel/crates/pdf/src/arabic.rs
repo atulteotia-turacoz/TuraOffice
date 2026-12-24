@@ -552,7 +552,7 @@ impl Subset {
                     mappings.push(format!("<{code:02X}> {}\n", unicode_string(&glyph.source, false)));
                 }
             }
-            let mut cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /GridCraftArabicUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n".to_string();
+            let mut cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /TuraExcelArabicUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n".to_string();
             for group in mappings.chunks(100) {
                 let _ = writeln!(cmap, "{} beginbfchar", group.len());
                 for mapping in group {
@@ -564,7 +564,7 @@ impl Subset {
             out.stream(cmap_id, "", cmap.as_bytes())?;
             out.object(id,
                 &format!(
-                    "<< /Type /Font /Subtype /Type3 /Name /GridCraftArabic /FontBBox [{} {} {} {}] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [1 {names}] >> /FirstChar 1 /LastChar {} /Widths [{widths}] /Resources << >> /ToUnicode {cmap_id} 0 R >>",
+                    "<< /Type /Font /Subtype /Type3 /Name /TuraExcelArabic /FontBBox [{} {} {} {}] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [1 {names}] >> /FirstChar 1 /LastChar {} /Widths [{widths}] /Resources << >> /ToUnicode {cmap_id} 0 R >>",
                     n(bounds[0]),
                     n(bounds[1]),
                     n(bounds[2]),
@@ -682,7 +682,7 @@ mod tests {
     fn no_bundled_or_installed_face_is_not_an_error() {
         for bold in [false, true] {
             assert!(matches!(super::find_face(&[], &[], bold), Ok(None)));
-            assert!(matches!(super::find_face(&[], &[std::env::temp_dir().join("gridcraft-no-fonts-here")], bold), Ok(None)));
+            assert!(matches!(super::find_face(&[], &[std::env::temp_dir().join("turaexcel-no-fonts-here")], bold), Ok(None)));
         }
     }
 

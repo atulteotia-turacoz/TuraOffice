@@ -1,7 +1,7 @@
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
-use gridcraft_engine::Session;
-use gridcraft_engine::model::{ObjKind, ObjRef};
+use turaexcel_engine::Session;
+use turaexcel_engine::model::{ObjKind, ObjRef};
 use serde_json::json;
 
 #[test]

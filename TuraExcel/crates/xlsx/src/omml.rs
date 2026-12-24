@@ -1,5 +1,5 @@
 //! Equations in drawings: Office Math Markup (ECMA-376 Part 1 §22.1) read back into LaTeX for the
-//! common subset, the inverse of `gridcraft_math::to_omml`. A construct outside the subset makes
+//! common subset, the inverse of `turaexcel_math::to_omml`. A construct outside the subset makes
 //! the whole equation unreadable as maths (`None`), and the caller keeps it as a text box.
 
 use crate::xml::El;
@@ -19,7 +19,7 @@ pub fn to_latex(e: &El) -> Option<String> {
     let math = craft_math::omml::read_str(&xml)?;
     let out = normalize_nonbreaking_spaces(&craft_math::math_latex::to_latex(&math.nodes));
     let out = out.trim().to_string();
-    (!out.is_empty() && gridcraft_math::check(&out).is_ok()).then_some(out)
+    (!out.is_empty() && turaexcel_math::check(&out).is_ok()).then_some(out)
 }
 
 // The pinned emitter uses \nbsp plus a delimiter in math runs, then trims the output.
@@ -411,7 +411,7 @@ mod tests {
     #[allow(clippy::disallowed_methods)] // tests run only off wasm, where the clock exists
     fn latex_past_the_source_cap_stops_converting_and_falls_back() {
         // 100,000 sibling runs: the conversion stops once its LaTeX exceeds the cap that
-        // `gridcraft_math::check` enforces, instead of building the whole string and then
+        // `turaexcel_math::check` enforces, instead of building the whole string and then
         // refusing it, so the caller falls back to the writer's text in bounded time.
         let wide = el(&"<m:r><m:t>x</m:t></m:r>".repeat(100_000));
         let start = std::time::Instant::now();
@@ -419,17 +419,17 @@ mod tests {
         assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
         // One run whose text alone is past the cap is refused before it is escaped (each
         // backslash would otherwise grow to `\textbackslash `).
-        let long = el(&format!("<m:r><m:rPr><m:nor/></m:rPr><m:t>{}</m:t></m:r>", "\\".repeat(gridcraft_math::MAX_SOURCE_BYTES + 1)));
+        let long = el(&format!("<m:r><m:rPr><m:nor/></m:rPr><m:t>{}</m:t></m:r>", "\\".repeat(turaexcel_math::MAX_SOURCE_BYTES + 1)));
         assert_eq!(to_latex(&long), None);
         // Groups count the braces they add even when no run adds text.
-        let groups = el(&"<m:box><m:e/></m:box>".repeat(gridcraft_math::MAX_SOURCE_BYTES / 2 + 1));
+        let groups = el(&"<m:box><m:e/></m:box>".repeat(turaexcel_math::MAX_SOURCE_BYTES / 2 + 1));
         assert_eq!(to_latex(&groups), None);
         // At the cap the equation still reads back, and the cap counts the LaTeX produced, not
         // the run's bytes: a minus sign (three bytes of UTF-8) becomes a one-byte `-`.
-        let at_cap = el(&"<m:r><m:t>x</m:t></m:r>".repeat(gridcraft_math::MAX_SOURCE_BYTES));
-        assert_eq!(to_latex(&at_cap).map(|s| s.len()), Some(gridcraft_math::MAX_SOURCE_BYTES));
-        let minus = el(&format!("<m:r><m:t>{}</m:t></m:r>", "\u{2212}".repeat(gridcraft_math::MAX_SOURCE_BYTES)));
-        assert_eq!(to_latex(&minus), Some("-".repeat(gridcraft_math::MAX_SOURCE_BYTES)));
+        let at_cap = el(&"<m:r><m:t>x</m:t></m:r>".repeat(turaexcel_math::MAX_SOURCE_BYTES));
+        assert_eq!(to_latex(&at_cap).map(|s| s.len()), Some(turaexcel_math::MAX_SOURCE_BYTES));
+        let minus = el(&format!("<m:r><m:t>{}</m:t></m:r>", "\u{2212}".repeat(turaexcel_math::MAX_SOURCE_BYTES)));
+        assert_eq!(to_latex(&minus), Some("-".repeat(turaexcel_math::MAX_SOURCE_BYTES)));
     }
 
     #[test]
@@ -437,7 +437,7 @@ mod tests {
         // The writer keeps an author's blank row and drops only the empty row a trailing `\\`
         // leaves; the reader joins rows with `\\`, so the count of `\\` is the row count less one.
         let back = |src: &str| {
-            let omml = gridcraft_math::to_omml(src, 11.0, None).unwrap();
+            let omml = turaexcel_math::to_omml(src, 11.0, None).unwrap();
             to_latex(&crate::xml::parse(format!("<x xmlns:m=\"m\" xmlns:a=\"a\">{omml}</x>").as_bytes()).unwrap().children[0].clone()).unwrap()
         };
         let cases = back("\\begin{cases} x \\\\ \\\\ y \\end{cases}");
@@ -448,12 +448,12 @@ mod tests {
 
     #[test]
     fn a_space_in_text_mode_survives_the_round_trip() {
-        let omml = gridcraft_math::to_omml("\\text{if } x", 11.0, None).unwrap();
+        let omml = turaexcel_math::to_omml("\\text{if } x", 11.0, None).unwrap();
         let back =
             to_latex(&crate::xml::parse(format!("<x xmlns:m=\"m\" xmlns:a=\"a\">{omml}</x>").as_bytes()).unwrap().children[0].clone()).unwrap();
         assert!(back.contains("\\text{ }") || back.contains("if }"), "the space after `if` is still there: {back}");
-        let spaces = |l: &gridcraft_math::MathList| l.items.iter().filter(|i| matches!(i, gridcraft_math::Item::Glyph(g) if g.ch == ' ')).count();
-        let (a, b) = (gridcraft_math::layout("\\text{if } x").unwrap(), gridcraft_math::layout(&back).unwrap());
+        let spaces = |l: &turaexcel_math::MathList| l.items.iter().filter(|i| matches!(i, turaexcel_math::Item::Glyph(g) if g.ch == ' ')).count();
+        let (a, b) = (turaexcel_math::layout("\\text{if } x").unwrap(), turaexcel_math::layout(&back).unwrap());
         assert_eq!(spaces(&a), spaces(&b), "{back}");
     }
 
@@ -503,17 +503,17 @@ mod tests {
             latex(&format!("<m:limLow><m:e>{}<m:r><m:t>+1</m:t></m:r></m:e>{lim}</m:limLow>", brace("\u{23DF}", "bot"))).as_deref(),
             Some("\\underset{n}{\\underbrace{x}+1}")
         );
-        // Written by GridCraft and read back, both scripts are there and the glyphs are the same.
+        // Written by TuraExcel and read back, both scripts are there and the glyphs are the same.
         let back = |src: &str| {
-            let omml = gridcraft_math::to_omml(src, 11.0, None).unwrap();
+            let omml = turaexcel_math::to_omml(src, 11.0, None).unwrap();
             to_latex(&crate::xml::parse(format!("<x xmlns:m=\"m\" xmlns:a=\"a\">{omml}</x>").as_bytes()).unwrap().children[0].clone()).unwrap()
         };
         let glyphs = |l: &str| -> Vec<char> {
-            let mut g: Vec<char> = gridcraft_math::layout(l)
+            let mut g: Vec<char> = turaexcel_math::layout(l)
                 .unwrap()
                 .items
                 .iter()
-                .filter_map(|i| if let gridcraft_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
+                .filter_map(|i| if let turaexcel_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
                 .filter(|c| !c.is_whitespace())
                 .collect();
             g.sort_unstable();
@@ -609,15 +609,15 @@ mod tests {
 
     #[test]
     fn writing_then_reading_keeps_the_maths() {
-        for (_, src) in gridcraft_math::GALLERY {
-            let omml = gridcraft_math::to_omml(src, 11.0, None).unwrap();
+        for (_, src) in turaexcel_math::GALLERY {
+            let omml = turaexcel_math::to_omml(src, 11.0, None).unwrap();
             let back =
                 to_latex(&crate::xml::parse(format!("<x xmlns:m=\"m\" xmlns:a=\"a\">{omml}</x>").as_bytes()).unwrap().children[0].clone()).unwrap();
-            let (a, b) = (gridcraft_math::layout(src).unwrap(), gridcraft_math::layout(&back).unwrap());
-            let glyphs = |l: &gridcraft_math::MathList| -> String {
+            let (a, b) = (turaexcel_math::layout(src).unwrap(), turaexcel_math::layout(&back).unwrap());
+            let glyphs = |l: &turaexcel_math::MathList| -> String {
                 l.items
                     .iter()
-                    .filter_map(|i| if let gridcraft_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
+                    .filter_map(|i| if let turaexcel_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
                     .filter(|c| !c.is_whitespace())
                     .collect()
             };

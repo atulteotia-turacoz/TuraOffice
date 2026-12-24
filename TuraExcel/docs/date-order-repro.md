@@ -7,7 +7,7 @@ This fictional two-row workbook is generated entirely in Rust. It contains date 
 It contains no private data, Excel-authored files or GETPIVOTDATA. Choose a new path:
 
 ```sh
-cargo run -p gridcraft-engine --example date_order_pivot -- /tmp/regional-date-pivot.xlsx
+cargo run -p turaexcel-engine --example date_order_pivot -- /tmp/regional-date-pivot.xlsx
 ```
 
 | Date text | it-IT date | Month | Amount |
@@ -21,16 +21,16 @@ en-US region recalculates the January DATEVALUE to `#VALUE!`. Refreshing the piv
 then removes January, reproducing the former en-US-only behavior:
 
 ```sh
-cargo run -p gridcraft-cli -- run --in /tmp/regional-date-pivot.xlsx \
+cargo run -p turaexcel-cli -- run --in /tmp/regional-date-pivot.xlsx \
   --cmd 'data.refreshAll' --print A1:G7
 ```
 
 Select a DMY region before the first recalculation to retain the report:
 
 ```sh
-cargo run -p gridcraft-cli -- run --region it-IT --in /tmp/regional-date-pivot.xlsx \
+cargo run -p turaexcel-cli -- run --region it-IT --in /tmp/regional-date-pivot.xlsx \
   --cmd 'data.refreshAll' --print A1:G7
-cargo run -p gridcraft -- --region it-IT /tmp/regional-date-pivot.xlsx
+cargo run -p turaexcel -- --region it-IT /tmp/regional-date-pivot.xlsx
 ```
 
 January stays **17**, February **23**, total **40**, with unchanged source text and formulas.
@@ -38,7 +38,7 @@ To recover an already-open en-US session, execute `app.region` with `{"region":"
 then `data.refreshAll`. The first recalculates formulas; the second rebuilds the report.
 
 ```sh
-cargo test -p gridcraft-engine --test it region_
+cargo test -p turaexcel-engine --test it region_
 ```
 
 The generated tests cover both ambiguous and unambiguous January text, two XLSX

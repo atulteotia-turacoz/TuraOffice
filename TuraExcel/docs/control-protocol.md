@@ -1,23 +1,23 @@
-# GridCraft control protocol
+# TuraExcel control protocol
 
 Start the desktop app with a control port:
 
 ```sh
-gridcraft --control 7979            # or GRIDCRAFT_CONTROL_PORT=7979
+turaexcel --control 7979            # or TURAEXCEL_CONTROL_PORT=7979
 ```
 
 ## One server for scripts and agents
 
-GridCraft serves its control channel with the framework's control server
+TuraExcel serves its control channel with the framework's control server
 (`craft_automation::server`), the same one every Craft app uses. It runs in two ways:
 
-- `--control PORT` (or `GRIDCRAFT_CONTROL_PORT`) starts it for the whole run, on `127.0.0.1:PORT`.
-- While the ArtCraft Launcher's AI agents switch names GridCraft, the window starts and stops it
+- `--control PORT` (or `TURAEXCEL_CONTROL_PORT`) starts it for the whole run, on `127.0.0.1:PORT`.
+- While the ArtCraft Launcher's AI agents switch names TuraExcel, the window starts and stops it
   by itself and publishes the port in `agent-connection.json` in the settings folder
   ([`mcp.md`](mcp.md#agents-in-the-open-window)). `--control` takes precedence for the run.
 
 Both take the same requests and methods (below), and both confine file commands: to the agent
-folders (File › Options › Agents, or `Documents/ArtCraft/Agents/GridCraft`), or for `--control` to
+folders (File › Options › Agents, or `Documents/ArtCraft/Agents/TuraExcel`), or for `--control` to
 `--automation-read-root DIR` / `--automation-write-root DIR` when the launch names them. A
 screenshot's `path` must lie in the write folder, and requests can't change the agent settings
 (`options.agents`). A request line is at most 1 MiB and a reply at most 8 MiB.
@@ -27,9 +27,9 @@ screenshot's `path` must lie in the write folder, and requests can't change the 
 The port is reachable by every program on the machine, so every connection must prove it knows
 the app's token. **There is no way to turn this off.**
 
-- The token (64 hex characters) is in `agent-control.token` in the settings folder (`%APPDATA%\GridCraft`,
-  `~/Library/Application Support/GridCraft`, `~/.config/gridcraft`), created on first use and readable
-  by its owner only. Or choose it: `GRIDCRAFT_CONTROL_TOKEN=…` (preferred) or `--control-token …`
+- The token (64 hex characters) is in `agent-control.token` in the settings folder (`%APPDATA%\TuraExcel`,
+  `~/Library/Application Support/TuraExcel`, `~/.config/turaexcel`), created on first use and readable
+  by its owner only. Or choose it: `TURAEXCEL_CONTROL_TOKEN=…` (preferred) or `--control-token …`
   (visible in the process list), 64 hex characters.
 - The challenge handshake: `{"id":1,"method":"auth.challenge","params":{"clientNonce":"<64 hex>"}}`
   is answered with `{"serverNonce","serverProof"}`. The client checks the proof (HMAC-SHA256 keyed
@@ -38,8 +38,8 @@ the app's token. **There is no way to turn this off.**
   from it. The one-line `{"method":"auth","params":{"token":"…"}}` is accepted too.
 - No method is answered before authentication; a refused connection gets
   `{"ok":false,"error":"authentication required"}` and is closed.
-- `gridcraft-cli send` and `gridcraft-cli mcp` always use the challenge, with
-  `GRIDCRAFT_CONTROL_TOKEN` if set, else the token file. A connection lost during a request is never
+- `turaexcel-cli send` and `turaexcel-cli mcp` always use the challenge, with
+  `TURAEXCEL_CONTROL_TOKEN` if set, else the token file. A connection lost during a request is never
   sent again: the request may already have run.
 
 ## Requests
@@ -64,7 +64,7 @@ connection; nothing sent after it runs. Blank lines are skipped.
 
 | Method | Params | What it does |
 |---|---|---|
-| `engine.execute` | `{command, params, window?, doc?}` | Runs any engine command (see `engine.commands` or `gridcraft-cli commands`) in the active window, or in the window named by `window` (a window id) or `doc` (a workbook id: its most recent window). The active window stays in front afterwards unless the command itself switches windows. `edit.goTo`, `edit.goToSpecial`, `selection.set` and `selection.move` scroll the active cell into view, as Go To does in the window |
+| `engine.execute` | `{command, params, window?, doc?}` | Runs any engine command (see `engine.commands` or `turaexcel-cli commands`) in the active window, or in the window named by `window` (a window id) or `doc` (a workbook id: its most recent window). The active window stays in front afterwards unless the command itself switches windows. `edit.goTo`, `edit.goToSpecial`, `selection.set` and `selection.move` scroll the active cell into view, as Go To does in the window |
 | `window.list` | | The open windows: `[{window, doc, index, title, dirty, active, hidden}]`. `title` is the workbook name, or "Book1:1", "Book1:2"… when a workbook has several windows; `index` is the workbook's position among the open workbooks |
 | `engine.commands` | `{search?}` | Every command: id, label, ribbon path, shortcut, params doc, enabled; `search` keeps those whose id, label or ribbon path contains it (case-insensitive) |
 | `engine.journal` | | Commands run so far (replayable; a command that runs other commands, like Subtotal, is one entry; a Run Script entry carries its steps inline as `commands`). Passwords (`password`, `…Password` params) are left out, so a replayed Protect Sheet has no password. Capped at 10,000 entries and 64 MB (serialized); past either cap the oldest entries go |
@@ -157,12 +157,12 @@ password returns "The password is incorrect." The password is left out of the jo
 quoted in an error. The opened workbook has no save path, so Save asks where to save it, without
 the password, and never replaces the encrypted original.
 
-For a headless equivalent (no window), use `gridcraft-cli mcp` or `gridcraft-cli run`;
+For a headless equivalent (no window), use `turaexcel-cli mcp` or `turaexcel-cli run`;
 see [`mcp.md`](mcp.md) and [`cli.md`](cli.md).
 
 ### Region and date-text recalculation
 
-Start with `gridcraft --region it-IT --control 7979 book.xlsx` to select the region
+Start with `turaexcel --region it-IT --control 7979 book.xlsx` to select the region
 before the first recalculation for this launch, without overwriting the saved preference.
 `app.region` queries the effective region or deliberately replaces it and updates the saved choice.
 Use `{"region":"auto"}` to restore the host default. The `group` response is empty when no grouping
@@ -205,7 +205,7 @@ whole print job in sheet order, or `null` to clear a bound; the result reports b
 settings. `ui.printSubmit` explicitly submits the current print-ready PDF without opening a
 dialog; inspect `ui.printSettings` until `busy` becomes false and check `status`/`detail`. The
 browser keeps its own print hook. PDF export remains
-separate. GridCraft accepts the existing `file.print` sheet/pagination params on
+separate. TuraExcel accepts the existing `file.print` sheet/pagination params on
 `ui.printSubmit`, and the page range of `ui.printSettings` when the call names neither `from` nor
 `to`; the engine `file.print` command returns the PDF without spooling.
 

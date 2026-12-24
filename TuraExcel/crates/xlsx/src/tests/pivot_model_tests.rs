@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, Value};
-use gridcraft_model::{Cell, PivotField, PivotFunc, PivotTable, PivotValue, Sheet, Workbook};
+use turaexcel_core::{CellRef, Value};
+use turaexcel_model::{Cell, PivotField, PivotFunc, PivotTable, PivotValue, Sheet, Workbook};
 
 use super::minimal;
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
     ModelPivotScalar, ModelPivotSpec, ModelPivotTable, ModelPivotValue, attach_model_pivot, read_kept_model_pivots, read_model_pivots, read_xlsx,
     write_model_pivot, write_xlsx,
 };
-use gridcraft_model::preserved::{Preserved, PreservedPart, PreservedXml};
+use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedXml};
 
 fn at(a: &str) -> CellRef {
     CellRef::parse(a).unwrap()
@@ -490,8 +490,8 @@ fn kept_pivot_caches_share_one_pivot_caches_wrapper() {
 fn an_existing_connections_part_is_reused_and_patched() {
     let mut wb = workbook();
     let kept = "<connections xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><connection id=\"4\" name=\"Query - Sales\" type=\"1\"/></connections>";
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-        parts: vec![gridcraft_model::PreservedPart {
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+        parts: vec![turaexcel_model::PreservedPart {
             name: "xl/connections.xml".into(),
             content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
             data: Arc::from(kept.as_bytes().to_vec()),
@@ -518,8 +518,8 @@ fn an_existing_connections_part_is_reused_and_patched() {
 fn an_existing_model_connection_id_wins() {
     let mut wb = workbook();
     let kept = "<connections xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><connection id=\"1\" keepAlive=\"1\" name=\"ThisWorkbookDataModel\" type=\"5\"/></connections>";
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-        parts: vec![gridcraft_model::PreservedPart {
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+        parts: vec![turaexcel_model::PreservedPart {
             name: "xl/connections.xml".into(),
             content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
             data: Arc::from(kept.as_bytes().to_vec()),
@@ -941,8 +941,8 @@ fn one_real_connection_keeps_the_extension_but_omits_the_blank_ones() {
 fn connection_names_are_resolved_from_the_kept_connections_part() {
     let kept = "<connections xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><connection id=\"1\" keepAlive=\"1\" name=\"ThisWorkbookDataModel\" type=\"5\"/><connection id=\"2\" name=\"WorksheetConnection_book.xlsx!Sales\" type=\"102\"/><connection id=\"3\" name=\"WorksheetConnection_book.xlsx!Products\" type=\"102\"/><connection id=\"4\" name=\"WorksheetConnection_book.xlsx!Customers\" type=\"102\"/></connections>";
     let mut wb = workbook();
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-        parts: vec![gridcraft_model::PreservedPart {
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+        parts: vec![turaexcel_model::PreservedPart {
             name: "xl/connections.xml".into(),
             content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
             data: Arc::from(kept.as_bytes().to_vec()),
@@ -1377,7 +1377,7 @@ fn dropping_a_stale_pivot_keeps_a_cache_another_pivot_binds() {
     let cache = r#"<?xml version="1.0"?><pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cacheSource type="external" connectionId="1"/><cacheFields count="0"/></pivotCacheDefinition>"#;
     let stale = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="ModelPivot" cacheId="0"><location ref="A3:B4"/></pivotTableDefinition>"#;
     let other = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Other" cacheId="1"><location ref="A1:B2"/></pivotTableDefinition>"#;
-    let cache_rel = |id: &str| gridcraft_model::PreservedRel {
+    let cache_rel = |id: &str| turaexcel_model::PreservedRel {
         id: id.into(),
         rel_type: cache_ty.into(),
         target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1407,7 +1407,7 @@ fn dropping_a_stale_pivot_keeps_a_cache_another_pivot_binds() {
                 ..Default::default()
             },
         ],
-        rels: vec![gridcraft_model::PreservedRel {
+        rels: vec![turaexcel_model::PreservedRel {
             id: "rId20".into(),
             rel_type: cache_ty.into(),
             target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1461,7 +1461,7 @@ fn a_reopened_pivot_that_names_its_cache_only_by_id_is_updated_in_place() {
                 ..Default::default()
             },
         ],
-        rels: vec![gridcraft_model::PreservedRel {
+        rels: vec![turaexcel_model::PreservedRel {
             id: "rId20".into(),
             rel_type: cache_ty.into(),
             target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1491,7 +1491,7 @@ fn dropping_a_stale_pivot_keeps_a_cache_a_sheet_pivot_binds() {
     let cache = r#"<?xml version="1.0"?><pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cacheSource type="external" connectionId="1"/><cacheFields count="0"/></pivotCacheDefinition>"#;
     let stale = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="ModelPivot" cacheId="0"><location ref="A3:B4"/></pivotTableDefinition>"#;
     let other = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Other" cacheId="1"><location ref="A1:B2"/></pivotTableDefinition>"#;
-    let cache_rel = |id: &str| gridcraft_model::PreservedRel {
+    let cache_rel = |id: &str| turaexcel_model::PreservedRel {
         id: id.into(),
         rel_type: cache_ty.into(),
         target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1566,7 +1566,7 @@ fn updating_a_pivot_shares_no_cache_with_a_pivot_kept_on_a_sheet() {
     let cache = r#"<?xml version="1.0"?><pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" originalMarker="yes"><cacheSource type="external" connectionId="1"/><cacheFields count="0"/></pivotCacheDefinition>"#;
     let table = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="ModelPivot" cacheId="1"><location ref="A3:B4"/></pivotTableDefinition>"#;
     let other = r#"<?xml version="1.0"?><pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="Other" cacheId="1"><location ref="A1:B2"/></pivotTableDefinition>"#;
-    let cache_rel = |id: &str| gridcraft_model::PreservedRel {
+    let cache_rel = |id: &str| turaexcel_model::PreservedRel {
         id: id.into(),
         rel_type: cache_ty.into(),
         target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1692,7 +1692,7 @@ fn a_refused_save_leaves_the_workbook_unchanged() {
     // clear the refusal — the original model is still lost.
     let mut wb = workbook();
     wb.dropped_model =
-        Some(gridcraft_model::preserved::DroppedPart { name: "xl/model/item.data".into(), size: None, reason: "it is too large".into() });
+        Some(turaexcel_model::preserved::DroppedPart { name: "xl/model/item.data".into(), size: None, reason: "it is too large".into() });
     for model_data in [None, Some(b"replacement model".as_slice())] {
         let err = write_model_pivot(&mut wb, "Pivot", at("A3"), &spec(), &report(), model_data).expect_err("the refusal stands");
         assert!(matches!(&err, IoError::DroppedPart { part, .. } if part == "xl/model/item.data"), "{err:?}");
@@ -1721,7 +1721,7 @@ fn dropping_a_stale_pivot_keeps_a_cache_a_sheet_pivot_names_by_id() {
                 name: "xl/pivotTables/pivotTable1.xml".into(),
                 content_type: crate::pivot_model::CT_PIVOT_TABLE.into(),
                 data: Arc::from(stale.as_bytes()),
-                rels: vec![gridcraft_model::PreservedRel {
+                rels: vec![turaexcel_model::PreservedRel {
                     id: "rId1".into(),
                     rel_type: cache_ty.into(),
                     target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1736,7 +1736,7 @@ fn dropping_a_stale_pivot_keeps_a_cache_a_sheet_pivot_names_by_id() {
                 ..Default::default()
             },
         ],
-        rels: vec![gridcraft_model::PreservedRel {
+        rels: vec![turaexcel_model::PreservedRel {
             id: "rId20".into(),
             rel_type: cache_ty.into(),
             target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1800,7 +1800,7 @@ fn updating_a_pivot_shares_no_cache_a_sheet_pivot_names_by_id() {
                 name: "xl/pivotTables/pivotTable1.xml".into(),
                 content_type: crate::pivot_model::CT_PIVOT_TABLE.into(),
                 data: Arc::from(table.as_bytes()),
-                rels: vec![gridcraft_model::PreservedRel {
+                rels: vec![turaexcel_model::PreservedRel {
                     id: "rId1".into(),
                     rel_type: cache_ty.into(),
                     target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1815,7 +1815,7 @@ fn updating_a_pivot_shares_no_cache_a_sheet_pivot_names_by_id() {
                 ..Default::default()
             },
         ],
-        rels: vec![gridcraft_model::PreservedRel {
+        rels: vec![turaexcel_model::PreservedRel {
             id: "rId20".into(),
             rel_type: cache_ty.into(),
             target: "xl/pivotCache/pivotCacheDefinition1.xml".into(),
@@ -1866,7 +1866,7 @@ fn replacement_model_bytes_replace_the_part_the_workbook_keeps() {
             data: Arc::from(b"old model".as_slice()),
             ..Default::default()
         }],
-        rels: vec![gridcraft_model::PreservedRel {
+        rels: vec![turaexcel_model::PreservedRel {
             id: "rId50".into(),
             rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/powerPivotData".into(),
             target: "xl/model/custom.data".into(),
@@ -1992,8 +1992,8 @@ fn kept_parts_read_a_reopened_package_pivots() {
 fn a_requested_connection_id_taken_by_another_connection_is_replaced() {
     let mut wb = workbook();
     let kept = "<connections xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><connection id=\"1\" name=\"Query - Sales\" type=\"1\"/></connections>";
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-        parts: vec![gridcraft_model::PreservedPart {
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+        parts: vec![turaexcel_model::PreservedPart {
             name: "xl/connections.xml".into(),
             content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
             data: Arc::from(kept.as_bytes().to_vec()),
@@ -2016,8 +2016,8 @@ fn an_empty_connections_part_is_extended_and_a_broken_one_refuses_the_apply() {
     // A valid empty root (`<connections …/>`) has no close tag, but it takes the model connection.
     let make = |xml: &str| {
         let mut wb = workbook();
-        wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-            parts: vec![gridcraft_model::PreservedPart {
+        wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+            parts: vec![turaexcel_model::PreservedPart {
                 name: "xl/connections.xml".into(),
                 content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
                 data: Arc::from(xml.as_bytes().to_vec()),
@@ -2049,8 +2049,8 @@ fn a_connection_id_is_read_through_the_xml_not_by_spacing() {
     // model connection the next free id instead of duplicating it.
     let mut wb = workbook();
     let kept = "<connections xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\n  <connection\n      id='1' name='Query - Sales' type='1'/>\n</connections>";
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved {
-        parts: vec![gridcraft_model::PreservedPart {
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved {
+        parts: vec![turaexcel_model::PreservedPart {
             name: "xl/connections.xml".into(),
             content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml".into(),
             data: Arc::from(kept.as_bytes().to_vec()),

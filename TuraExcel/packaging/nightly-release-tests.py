@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nightly source-contract regression tests for GridCraft; local checks, not live API/crypto evidence."""
+"""Nightly source-contract regression tests for TuraExcel; local checks, not live API/crypto evidence."""
 import base64
 import copy
 import hashlib
@@ -112,7 +112,7 @@ def assert_nightly_serialization(source):
         if row is None or row[1] in values:
             raise ValueError("malformed or duplicate nightly concurrency entry")
         values[row[1]] = row[2].rstrip()
-    if values != {"group": "gridcraft-nightly-release", "cancel-in-progress": "false"}:
+    if values != {"group": "turaexcel-nightly-release", "cancel-in-progress": "false"}:
         raise ValueError("nightly serialization must use its stable group and no cancellation")
 
 
@@ -244,8 +244,8 @@ class TrustedSourcePreparation(unittest.TestCase):
             ("cancel-in-progress: false", "cancel-in-progress: true"),
             ("cancel-in-progress: false", "cancel-in-progress: ${{ github.event_name == 'push' }}"),
             ("cancel-in-progress: false\n", ""),
-            ("group: gridcraft-nightly-release", "group: ${{ github.run_id }}"),
-            ("group: gridcraft-nightly-release", "group: release-${{ github.ref }}"),
+            ("group: turaexcel-nightly-release", "group: ${{ github.run_id }}"),
+            ("group: turaexcel-nightly-release", "group: release-${{ github.ref }}"),
             ("concurrency:\n", "concurrency: ${{ github.run_id }}\n"),
             ("concurrency:\n", "  concurrency:\n"),
         ):
@@ -326,11 +326,11 @@ class NightlyEnabledCallers(unittest.TestCase):
     """Producer and signer run only in their exact context, for the reviewed manual actor."""
 
     GUARDS = {
-        "nightly.yml": "github.repository == 'storytold/gridcraft' && github.ref == 'refs/heads/main' && "
+        "nightly.yml": "github.repository == 'atulteotia-turacoz/TuraOffice' && github.ref == 'refs/heads/main' && "
                        "github.ref_type == 'branch' && (github.event_name == 'schedule' || "
                        "github.event_name == 'workflow_dispatch')",
-        "nightly-dispatch.yml": "github.repository == 'storytold/gridcraft' && github.event_name == 'workflow_run'",
-        "nightly-sign.yml": "github.repository == 'storytold/gridcraft' && github.event_name == 'workflow_dispatch' && "
+        "nightly-dispatch.yml": "github.repository == 'atulteotia-turacoz/TuraOffice' && github.event_name == 'workflow_run'",
+        "nightly-sign.yml": "github.repository == 'atulteotia-turacoz/TuraOffice' && github.event_name == 'workflow_dispatch' && "
                             "github.ref == 'refs/heads/nightly-signer' && github.ref_type == 'branch'",
     }
 
@@ -403,7 +403,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
                     "max_artifact_bytes", "platforms"}
         self.assertEqual(set(self.policy), expected)
         self.assertEqual(self.policy["schema"], "craft-nightly-release-policy/v3")
-        self.assertEqual(self.policy["repository"], "storytold/gridcraft")
+        self.assertEqual(self.policy["repository"], "atulteotia-turacoz/TuraOffice")
         self.assertEqual(self.policy["release_branch"], SIGNER_BRANCH, "the signer runs on its dedicated branch")
         self.assertIs(type(self.policy["repository_id"]), int)
         self.assertGreater(self.policy["repository_id"], 0)
@@ -463,7 +463,7 @@ class NightlyInstalledPolicy(unittest.TestCase):
         candidate = self.policy["candidate_policy"]
         self.assertEqual(set(candidate), {"schema", "epoch", "repository", "branch", "required_workflows", "sonar"})
         self.assertEqual(candidate["schema"], "craft-nightly-candidate-policy/v3")
-        self.assertEqual((candidate["repository"], candidate["branch"]), ("storytold/gridcraft", "main"))
+        self.assertEqual((candidate["repository"], candidate["branch"]), ("atulteotia-turacoz/TuraOffice", "main"))
         self.assertTrue(isinstance(candidate["epoch"], str) and 0 < len(candidate["epoch"]) <= 128)
         rows = candidate["required_workflows"]
         self.assertTrue(rows)
@@ -823,14 +823,14 @@ class NightlySignerBranchTrustClosure(unittest.TestCase):
         (_, guard), = job_conditions(sign.split("\njobs:\n", 1)[1])
         self.assertIn("github.ref == 'refs/heads/" + SIGNER_BRANCH + "'", guard)
         self.assertNotIn("refs/heads/release", sign, "the signer no longer runs on the stable branch")
-        self.assertEqual(re.findall(r"(?m)^      app-name: (\S+)$", sign), ["gridcraft"], "the shared signer needs the reviewed registry app")
+        self.assertEqual(re.findall(r"(?m)^      app-name: (\S+)$", sign), ["turaexcel"], "the shared signer needs the reviewed registry app")
         self.assertTrue(DISPATCHER.exists(), "scheduled nightly requires the completion dispatcher")
         dispatcher = DISPATCHER.read_text()
         producer_name = re.findall(r"(?m)^name: (.+)$", (ROOT / ".github/workflows/nightly.yml").read_text())[0]
         self.assertIn(f"workflows: [{producer_name}]", dispatcher, "dispatcher must match the producer workflow name")
         self.assertIn("refs/heads/" + SIGNER_BRANCH, dispatcher, "dispatcher must target the signer branch")
-        self.assertIn("https://api.github.com/repos/storytold/gridcraft/actions/workflows/nightly-sign.yml/dispatches",
-                      dispatcher, "dispatcher must target gridcraft nightly-sign.yml")
+        self.assertIn("https://api.github.com/repos/atulteotia-turacoz/TuraOffice/actions/workflows/nightly-sign.yml/dispatches",
+                      dispatcher, "dispatcher must target turaexcel nightly-sign.yml")
         self.assertNotIn("false &&", dispatcher, "dispatcher must be enabled for scheduled runs")
         self.assertEqual(json.loads(INSTALLED_POLICY.read_text())["release_branch"], SIGNER_BRANCH)
         self.assertFalse((ROOT / "docs/nightly-signing-policy.example.json").exists(),

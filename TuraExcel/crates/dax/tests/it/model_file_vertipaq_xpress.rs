@@ -1,6 +1,6 @@
 //! Xpress8 encoder/decoder properties required by the VertiPaq specification (§4.4, §4.5).
 
-use gridcraft_dax::model_file::xpress8;
+use turaexcel_dax::model_file::xpress8;
 
 fn corpus() -> Vec<Vec<u8>> {
     let mut cases: Vec<Vec<u8>> = Vec::new();

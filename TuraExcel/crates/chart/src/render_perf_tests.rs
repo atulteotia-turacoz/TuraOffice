@@ -7,7 +7,7 @@ use super::kinds::squarify;
 use super::legend::{legend_capacity, swatch_w};
 use super::*;
 use crate::{ApproxMeasure, Measure};
-use gridcraft_model::LegendPos;
+use turaexcel_model::LegendPos;
 
 /// The pre-rewrite `Ctx::fit`: one `Measure` call per candidate length, longest first.
 fn fit_reference(ctx: &Ctx, s: &str, size: f32, maxw: f32) -> String {

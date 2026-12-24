@@ -1,17 +1,17 @@
 //! VertiPaq writing: round trips, idempotence, container legality and value edits.
 //!
-//! Set `GRIDCRAFT_VERTIPAQ_FIXTURE` to an extracted Excel `xl/model/item.data` to run these
+//! Set `TURAEXCEL_VERTIPAQ_FIXTURE` to an extracted Excel `xl/model/item.data` to run these
 //! tests; without it they are skipped so the suite stays machine independent.
 
-use gridcraft_dax::model_file::{ModelData, is_model_file, read_model, write_model};
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::model_file::{ModelData, is_model_file, read_model, write_model};
+use turaexcel_dax::value::Scalar;
 
 fn fixture() -> Option<Vec<u8>> {
-    let path = std::env::var("GRIDCRAFT_VERTIPAQ_FIXTURE").ok()?;
-    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("GRIDCRAFT_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
+    let path = std::env::var("TURAEXCEL_VERTIPAQ_FIXTURE").ok()?;
+    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("TURAEXCEL_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
 }
 
-fn find<'a>(model: &'a ModelData, table: &str, column: &str) -> &'a gridcraft_dax::model_file::ModelColumnData {
+fn find<'a>(model: &'a ModelData, table: &str, column: &str) -> &'a turaexcel_dax::model_file::ModelColumnData {
     model
         .tables
         .iter()
@@ -133,18 +133,18 @@ fn every_sampled_truncation_of_the_rewritten_stream_is_an_error() {
 }
 
 /// Opt-in harness: writes the rewritten stream and/or a JSON dump for the Excel oracle run.
-/// Set `GRIDCRAFT_VERTIPAQ_OUTPUT` to an output path and `GRIDCRAFT_VERTIPAQ_DUMP` to a JSON path.
+/// Set `TURAEXCEL_VERTIPAQ_OUTPUT` to an output path and `TURAEXCEL_VERTIPAQ_DUMP` to a JSON path.
 #[test]
 fn opt_in_export_for_the_excel_oracle() {
     let Some(base) = fixture() else { return };
     let model = read_model(&base).expect("read");
-    if let Ok(output) = std::env::var("GRIDCRAFT_VERTIPAQ_OUTPUT") {
+    if let Ok(output) = std::env::var("TURAEXCEL_VERTIPAQ_OUTPUT") {
         let written = write_model(&base, &model).expect("write");
         std::fs::write(&output, &written).expect("write output");
         let back = read_model(&written).expect("read back");
         assert_eq!(back, model);
     }
-    if let Ok(output) = std::env::var("GRIDCRAFT_VERTIPAQ_MODIFIED_OUTPUT") {
+    if let Ok(output) = std::env::var("TURAEXCEL_VERTIPAQ_MODIFIED_OUTPUT") {
         let mut modified = model.clone();
         let mut changed = 0usize;
         if let Some(table) = modified.tables.iter_mut().find(|table| table.name == "Sales")
@@ -166,7 +166,7 @@ fn opt_in_export_for_the_excel_oracle() {
             assert_eq!(back, modified);
         }
     }
-    if let Ok(dump) = std::env::var("GRIDCRAFT_VERTIPAQ_DUMP") {
+    if let Ok(dump) = std::env::var("TURAEXCEL_VERTIPAQ_DUMP") {
         std::fs::write(dump, serde_json::to_vec_pretty(&model).expect("serialize")).expect("write dump");
     }
 }
@@ -180,12 +180,12 @@ fn relationship_and_table_metadata_edits_are_rejected() {
     if let Some(relationship) = model.relationships.first_mut() {
         relationship.active = !relationship.active;
         let error = write_model(&base, &model).expect_err("an activity edit must be rejected");
-        assert!(matches!(error, gridcraft_dax::model_file::ModelFileError::Unsupported(_)), "{error:?}");
+        assert!(matches!(error, turaexcel_dax::model_file::ModelFileError::Unsupported(_)), "{error:?}");
     }
     let mut model = read_model(&base).expect("read");
     if let Some(table) = model.tables.first_mut() {
         table.visible = !table.visible;
         let error = write_model(&base, &model).expect_err("a visibility edit must be rejected");
-        assert!(matches!(error, gridcraft_dax::model_file::ModelFileError::Unsupported(_)), "{error:?}");
+        assert!(matches!(error, turaexcel_dax::model_file::ModelFileError::Unsupported(_)), "{error:?}");
     }
 }

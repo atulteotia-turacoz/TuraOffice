@@ -5,10 +5,10 @@
 //! covers the opposite direction. A formula that quietly fell back to the row scan leaves its
 //! counter at zero, so these assertions fail if the wiring is ever removed.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::pivot_table::{PivotLayout, PivotTable};
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, FilterContext, StorageStats, parse_expression};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::pivot_table::{PivotLayout, PivotTable};
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, FilterContext, StorageStats, parse_expression};
 
 fn model() -> DataModel {
     let mut model = DataModel {
@@ -71,7 +71,7 @@ fn evaluate(evaluator: &Evaluator<'_>, model: &DataModel, formula: &str) -> (Sca
     (value, evaluator.storage_stats())
 }
 
-fn evaluate_table(evaluator: &Evaluator<'_>, model: &DataModel, formula: &str) -> (gridcraft_dax::TableValue, StorageStats) {
+fn evaluate_table(evaluator: &Evaluator<'_>, model: &DataModel, formula: &str) -> (turaexcel_dax::TableValue, StorageStats) {
     let expr = parse_expression(formula).expect("parse");
     let bound = Binder::new(model).bind_expression(&expr).expect("bind");
     let table = evaluator.evaluate_table(&bound).expect("table");
@@ -103,7 +103,7 @@ fn countrows_uses_the_filtered_row_id_set() {
 
     // A filter becomes a storage column scan, and the count follows from the row ids.
     let mut filtered = FilterContext::default();
-    filtered.set(1, 1, [gridcraft_dax::ScalarKey::String("East".into())]);
+    filtered.set(1, 1, [turaexcel_dax::ScalarKey::String("East".into())]);
     let expr = parse_expression("COUNTROWS(Sales)").expect("parse");
     let bound = Binder::new(&model).bind_expression(&expr).expect("bind");
     assert_eq!(evaluator.evaluate_with(&bound, filtered).expect("evaluate"), Scalar::Integer(2));
@@ -136,7 +136,7 @@ fn relatedtable_resolves_through_the_relationship_index() {
 
     // Filtered related rows: West only, so product 1 has one row and product 2 none.
     let mut filtered = FilterContext::default();
-    filtered.set(1, 1, [gridcraft_dax::ScalarKey::String("West".into())]);
+    filtered.set(1, 1, [turaexcel_dax::ScalarKey::String("West".into())]);
     let expr = parse_expression("SUMX(Product, COUNTROWS(RELATEDTABLE(Sales)))").expect("parse");
     let bound = Binder::new(&model).bind_expression(&expr).expect("bind");
     assert_eq!(evaluator.evaluate_with(&bound, filtered).expect("evaluate"), Scalar::Decimal(1.0));

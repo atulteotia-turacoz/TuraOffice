@@ -63,13 +63,13 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119
 ## This repository
 <!-- craft-agents:end -->
 
-GridCraft is a Rust-native spreadsheet (egui/eframe), run natively and on the web through WASM. It is clean-room work targeting Microsoft Excel parity. Siblings with the same layout and conventions: `../designcraft` (the closest reference), `../photocraft`, `../vectorcraft`, `../pdfcraft`, `../filmcraft`, `../lightcraft`, `../effectcraft`.
+TuraExcel is a Rust-native spreadsheet (egui/eframe), run natively and on the web through WASM. It is clean-room work targeting Microsoft Excel parity. Siblings with the same layout and conventions: `../designcraft` (the closest reference), `../photocraft`, `../vectorcraft`, `../pdfcraft`, `../filmcraft`, `../lightcraft`, `../effectcraft`.
 
 Layout:
 
 - Layers (`cargo xtask layers` checks them): `core`/`numfmt`/`pdf`/`sandbox` L0, `formula`/`functions`/`math` L1, `model`/`calc`/`xlsx` L2, `chart` L3, `engine` L5, `ui-egui`/`mcp` L6, `apps/*` L7. Nothing below L6 depends on egui, eframe, winit or rfd.
 - Commands live in `crates/engine/src/cmd/*`; ids follow Excel's ribbon (`home.bold`, `data.sortAscending`) plus primitives (`cell.set`, `range.setValues`). UI-only commands live in `crates/ui-egui`. Panels act through `app.run(id, params)`; colours come from `theme::Tokens`. A command called with empty params runs with defaults or returns an error; only menu-style invocation opens a dialog (`UiRequest::Dialog`).
-- `apps/gridcraft` (desktop), `apps/gridcraft-cli` (headless, MCP), `xtask/`.
+- `apps/turaexcel` (desktop), `apps/turaexcel-cli` (headless, MCP), `xtask/`.
 
 Checks for the crates you changed: `cargo test -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo xtask layers`, `cargo xtask assets`, `cargo xtask wasm`, `cargo xtask parity` (regenerates `docs/parity-checklist.md`), `cargo xtask i18n-report`.
 
@@ -80,6 +80,6 @@ Paths and conventions:
 - Fonts: storytold/craft-fonts through the optional `CRAFT_FONTS_DIR` build input.
 - Test corpora live in a separate corpus repository, pinned and sha256-verified. Test workbooks are built in code.
 - Progress log: `ROADMAP.md`. `plan/` is an optional gitignored notebook.
-- Run with a control channel: `cargo run --release -p gridcraft -- --sample sales --control 7979`. Drive it with `gridcraft-cli send 7979 <method> '<json>'`; methods are in `crates/ui-egui/src/control.rs`, the protocol in `docs/control-protocol.md`. Offscreen render: `cargo run -p gridcraft-ui-egui --example snapshot -- --sample sales out.png`. Headless: `gridcraft-cli eval '=SUM(1,2,3)'`, `gridcraft-cli mcp`.
-- Headless column ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): `cargo xtask parity` marks a catalog id `headless: yes` only when the engine registry (what `gridcraft-cli` and the MCP server load) has it. A missing id takes its `no`/`partial` value and `reach:` (`window`, `os` or `engine-gap`) from `HEADLESS` in `xtask/src/parity.rs`, or reads `unknown`. When a command lands, delete its mark; the check fails on a stale one.
+- Run with a control channel: `cargo run --release -p turaexcel -- --sample sales --control 7979`. Drive it with `turaexcel-cli send 7979 <method> '<json>'`; methods are in `crates/ui-egui/src/control.rs`, the protocol in `docs/control-protocol.md`. Offscreen render: `cargo run -p turaexcel-ui-egui --example snapshot -- --sample sales out.png`. Headless: `turaexcel-cli eval '=SUM(1,2,3)'`, `turaexcel-cli mcp`.
+- Headless column ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): `cargo xtask parity` marks a catalog id `headless: yes` only when the engine registry (what `turaexcel-cli` and the MCP server load) has it. A missing id takes its `no`/`partial` value and `reach:` (`window`, `os` or `engine-gap`) from `HEADLESS` in `xtask/src/parity.rs`, or reads `unknown`. When a command lands, delete its mark; the check fails on a stale one.
 - Docs: `ROADMAP.md`, `docs/gaps.md` (ranked work), `docs/architecture.md`, `docs/target-app-parity.md`, `docs/roadmap.md`, `docs/contributors.md`.

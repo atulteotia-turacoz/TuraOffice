@@ -1,5 +1,5 @@
 use super::{CellRef, EngineError, Json, RangeRef, Result, Session, TableColumn, TotalsFn, Value, bad, edit, json, ok, str_param, target_range};
-use gridcraft_model::{Cell, Workbook};
+use turaexcel_model::{Cell, Workbook};
 
 pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
     let r = str_param(p, "range").and_then(RangeRef::parse).ok_or_else(|| bad("table.resize", "missing `range`"))?;
@@ -189,15 +189,15 @@ pub(super) fn from_csv(s: &mut Session, p: &Json) -> Result<Json> {
     }
     // With no separator given (0) the reader picks comma, semicolon or tab by the text. Dates are
     // read as serials of the workbook they go into.
-    let opts = gridcraft_xlsx::CsvOptions {
+    let opts = turaexcel_xlsx::CsvOptions {
         delimiter: delimiter.unwrap_or(0),
         date_system: s.doc()?.wb.date_system,
         max_used_cells: Some(MAX_IMPORT_CELLS),
         ..Default::default()
     };
     // The cell limit is enforced while parsing, before an oversized file is stored.
-    let (wb, report) = gridcraft_xlsx::read_csv_with_report(&bytes, &opts).map_err(|e| match e {
-        gridcraft_xlsx::IoError::TooLarge(_) => too_many_cells(),
+    let (wb, report) = turaexcel_xlsx::read_csv_with_report(&bytes, &opts).map_err(|e| match e {
+        turaexcel_xlsx::IoError::TooLarge(_) => too_many_cells(),
         e => EngineError::Other(e.to_string()),
     })?;
     // Pasted at a cell, the text covers every field it has, blank ones included (all of them, for
@@ -278,7 +278,7 @@ fn json_rows(arr: &[Json]) -> Result<Vec<Vec<Json>>> {
             for k in m.keys() {
                 if !seen.contains(k.as_str()) {
                     // Stop collecting at the column limit.
-                    if keys.len() >= gridcraft_core::MAX_COLS as usize {
+                    if keys.len() >= turaexcel_core::MAX_COLS as usize {
                         return Err(EngineError::Other("The data has more fields than a sheet has columns.".into()));
                     }
                     seen.insert(k.as_str());
@@ -290,7 +290,7 @@ fn json_rows(arr: &[Json]) -> Result<Vec<Vec<Json>>> {
     if arr.is_empty() {
         return Err(EngineError::Other("Nothing to import.".into()));
     }
-    if arr.len() as u64 + 1 > u64::from(gridcraft_core::MAX_ROWS) {
+    if arr.len() as u64 + 1 > u64::from(turaexcel_core::MAX_ROWS) {
         return Err(EngineError::Other("The data has more rows than a sheet has.".into()));
     }
     if (arr.len() as u64 + 1).saturating_mul(keys.len().max(1) as u64) > MAX_IMPORT_CELLS {
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn pasted_text_keeps_its_place_formats_and_sheet() {
-        use gridcraft_core::{CellRef, Value};
+        use turaexcel_core::{CellRef, Value};
         let mut s = s();
         s.execute("cell.set", json!({"cell": "B2", "input": "old"})).unwrap();
         // Another sheet is active when the paste aimed at Sheet1 runs.
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_paste_clears_under_trailing_blanks_and_dates_follow_the_workbooks_date_system() {
-        use gridcraft_core::{CellRef, DateSystem, Value};
+        use turaexcel_core::{CellRef, DateSystem, Value};
         let at = |a1: &str| CellRef::parse(a1).unwrap();
         let pasted = |system: DateSystem| {
             let mut s = s();
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn a_paste_with_more_records_or_fields_than_a_sheet_has_is_refused() {
-        use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, Value};
+        use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, Value};
         let mut s = s();
         s.execute("cell.set", json!({"cell": "A1", "input": "old"})).unwrap();
         // One record per line break, so a record past the last row; then a field past the last column.

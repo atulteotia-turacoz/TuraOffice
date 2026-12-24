@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, Value};
-use gridcraft_model::{Chart, ChartKind, DefinedName, Sheet, Workbook};
+use turaexcel_core::{CellRef, Value};
+use turaexcel_model::{Chart, ChartKind, DefinedName, Sheet, Workbook};
 
 const NS: &str =
     r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
@@ -397,7 +397,7 @@ fn chart_cache_counts_and_series_are_bounded() {
 
     let huge = r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numLit><c:ptCount val="2000000"/><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser>"#;
     let chart = read(&chart_xml(false, &format!("<c:pieChart>{huge}</c:pieChart>"), ""));
-    assert_eq!(chart.series[0].values.split(',').count(), gridcraft_core::MAX_ROWS as usize);
+    assert_eq!(chart.series[0].values.split(',').count(), turaexcel_core::MAX_ROWS as usize);
 
     let series: String = (0..300)
         .map(|i| format!(r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>{i}</c:v></c:pt></c:numLit></c:val></c:ser>"#))

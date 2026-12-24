@@ -1,6 +1,6 @@
 //! Importing a combination chart keeps each series' own group kind, the first group's included.
 
-use gridcraft_model::ChartKind;
+use turaexcel_model::ChartKind;
 
 use crate::chart::read_chart;
 use crate::xml::parse;
@@ -48,7 +48,7 @@ fn line_first_group_stays_a_line() {
 /// Verifies explicit `<c:style>` values round-trip unchanged through chart XML serialization.
 #[test]
 fn explicit_chart_style_survives_xml_roundtrip() {
-    use gridcraft_model::Workbook;
+    use turaexcel_model::Workbook;
 
     for kind in [ChartKind::ColumnClustered, ChartKind::BarClustered, ChartKind::Line] {
         for style in [1, 9, 48] {
@@ -87,7 +87,7 @@ fn explicit_chart_style_survives_xml_roundtrip() {
 /// read and written. The chart's kind is its first series'.
 #[test]
 fn series_keep_their_own_markers_and_lines() {
-    use gridcraft_model::{Chart, Series, Workbook};
+    use turaexcel_model::{Chart, Series, Workbook};
     let no_marker = "<c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:marker><c:symbol val=\"none\"/></c:marker><c:val><c:numRef><c:f>Data!$A$1:$A$5</c:f></c:numRef></c:val></c:ser>";
     let xml = format!(
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea>{}</c:plotArea></c:chart></c:chartSpace>",
@@ -112,7 +112,7 @@ fn series_keep_their_own_markers_and_lines() {
 /// the series' own order.
 #[test]
 fn combo_series_keep_their_kinds_and_order() {
-    use gridcraft_model::{Chart, Series, Workbook};
+    use turaexcel_model::{Chart, Series, Workbook};
     let xml = format!(
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea>{}{}</c:plotArea></c:chart></c:chartSpace>",
         bar(&ser(0)),
@@ -152,7 +152,7 @@ fn combo_series_keep_their_kinds_and_order() {
 /// kind, not a combination.
 #[test]
 fn one_kind_on_two_axes_stays_one_kind() {
-    use gridcraft_model::{Chart, Series, Workbook};
+    use turaexcel_model::{Chart, Series, Workbook};
     let xml = format!(
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea>{}</c:plotArea></c:chart></c:chartSpace>",
         bar(&ser(0))
@@ -172,7 +172,7 @@ fn one_kind_on_two_axes_stays_one_kind() {
 /// volume columns.
 #[test]
 fn stock_with_volume_keeps_its_stock_group() {
-    use gridcraft_model::{Chart, Series, Workbook};
+    use turaexcel_model::{Chart, Series, Workbook};
     let xml = format!(
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea>{}</c:plotArea></c:chart></c:chartSpace>",
         bar(&ser(0))
@@ -222,8 +222,8 @@ fn a_secondary_scatter_listed_first_stays_secondary() {
 }
 
 /// A chart of `kind` whose series have `kinds` (and secondary flags).
-fn chart_of(kind: ChartKind, kinds: &[(Option<ChartKind>, bool)]) -> gridcraft_model::Chart {
-    use gridcraft_model::{Chart, Series};
+fn chart_of(kind: ChartKind, kinds: &[(Option<ChartKind>, bool)]) -> turaexcel_model::Chart {
+    use turaexcel_model::{Chart, Series};
     let xml = format!(
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea>{}</c:plotArea></c:chart></c:chartSpace>",
         bar(&ser(0))
@@ -238,14 +238,14 @@ fn chart_of(kind: ChartKind, kinds: &[(Option<ChartKind>, bool)]) -> gridcraft_m
 }
 
 /// The chart written to XLSX, and read back.
-fn round_trip(chart: &gridcraft_model::Chart) -> (String, gridcraft_model::Chart) {
-    let xml = crate::chart::write_chart(&gridcraft_model::Workbook::new(), 0, chart, "Book1");
+fn round_trip(chart: &turaexcel_model::Chart) -> (String, turaexcel_model::Chart) {
+    let xml = crate::chart::write_chart(&turaexcel_model::Workbook::new(), 0, chart, "Book1");
     let back = read_chart(&parse(xml.as_bytes()).unwrap()).unwrap().0;
     (xml, back)
 }
 
 /// What a chart draws: each series' values, kind and axis.
-fn drawn(c: &gridcraft_model::Chart) -> Vec<(String, ChartKind, bool)> {
+fn drawn(c: &turaexcel_model::Chart) -> Vec<(String, ChartKind, bool)> {
     let any_primary = c.series.iter().any(|s| !s.secondary);
     (0..c.series.len()).map(|i| c.series_kind(i)).zip(&c.series).map(|(k, s)| (s.values.clone(), k, s.secondary && any_primary)).collect()
 }

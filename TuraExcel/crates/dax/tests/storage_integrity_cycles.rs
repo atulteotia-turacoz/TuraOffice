@@ -5,10 +5,10 @@
 //! chain cannot overflow the stack. These tests cover the plain cycle, the self relationship, the
 //! edge a bidirectional relationship adds, the acyclic control, the cap and determinism.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::storage::ModelStorage;
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{IntegrityCheck, IntegrityFinding, MAX_REPORTED_CYCLES, Severity, validate_model};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::storage::ModelStorage;
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{IntegrityCheck, IntegrityFinding, MAX_REPORTED_CYCLES, Severity, validate_model};
 
 fn link_table(name: &str, key: i64) -> ModelTable {
     ModelTable {
@@ -36,7 +36,7 @@ fn model(tables: Vec<ModelTable>, relationships: Vec<Relationship>) -> DataModel
     DataModel { tables, relationships, measures: Vec::new() }
 }
 
-fn cycles(report: &gridcraft_dax::IntegrityReport) -> Vec<&IntegrityFinding> {
+fn cycles(report: &turaexcel_dax::IntegrityReport) -> Vec<&IntegrityFinding> {
     report.findings_for(IntegrityCheck::CircularRelationship).collect()
 }
 

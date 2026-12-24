@@ -1,6 +1,6 @@
 //! An empty on-disk XLSX is a placeholder for an explicit Save.
 
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 #[test]
@@ -36,7 +36,7 @@ fn only_existing_empty_xlsx_paths_use_the_placeholder() {
         let path = dir.path().join(format!("input.{ext}"));
         let bytes: &[u8] = if ext == "xlsx" { b"not a workbook" } else { b"" };
         std::fs::write(&path, bytes).unwrap();
-        let expected = gridcraft_engine::io::open_bytes(path.to_str().unwrap(), bytes).is_ok();
+        let expected = turaexcel_engine::io::open_bytes(path.to_str().unwrap(), bytes).is_ok();
         assert_eq!(session.execute("file.open", json!({"path": path.to_str().unwrap()})).is_ok(), expected);
     }
     assert!(session.execute("file.open", json!({"name": "upload.xlsx", "base64": ""})).is_err());

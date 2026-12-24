@@ -4,7 +4,7 @@
 //! `ORDER BY`, `START AT`, `FUNCTION`, `MPARAMETER`, `WITH VISUAL SHAPE`, `AXIS ROWS`,
 //! `AXIS COLUMNS`, `GROUP`, `TOTAL` and `DENSIFY` (https://dax.guide/statements/).
 
-use gridcraft_dax::{
+use turaexcel_dax::{
     AxisKind, Definition, ExprKind, Literal, ParameterSubtype, ParameterType, PassingMode, Query, SortDirection, StartValue, parse_expression,
     parse_query, print_expression, print_query,
 };

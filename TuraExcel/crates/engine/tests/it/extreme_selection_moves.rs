@@ -1,5 +1,5 @@
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS};
-use gridcraft_engine::Session;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS};
+use turaexcel_engine::Session;
 use serde_json::json;
 
 #[test]

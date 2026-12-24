@@ -1,5 +1,5 @@
-use gridcraft_core::{CellRef, Value};
-use gridcraft_engine::Session;
+use turaexcel_core::{CellRef, Value};
+use turaexcel_engine::Session;
 use serde_json::json;
 
 fn define(s: &mut Session, name: &str, refers_to: &str, scope: &str) {

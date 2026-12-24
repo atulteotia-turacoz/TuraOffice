@@ -5,8 +5,8 @@
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-use gridcraft_core::{Array, CellError, CellRef, RangeRef, Value};
-use gridcraft_model::{Cell, PyCode, PyOutput, Workbook};
+use turaexcel_core::{Array, CellError, CellRef, RangeRef, Value};
+use turaexcel_model::{Cell, PyCode, PyOutput, Workbook};
 use serde_json::json;
 
 use super::{s, v};
@@ -219,10 +219,10 @@ fn excel_authored_python_cells_are_read_as_python() {
     assert_eq!(b1.code, "df = xl(\"C1:C3\", headers=True)\ndf.describe()", "a parameter is put back as its reference");
     assert!(b1.object);
     assert_eq!(v(&s, "B1"), Value::text("DataFrame"));
-    // Saved by GridCraft, the code goes back into a Python part, the reference as text.
+    // Saved by TuraExcel, the code goes back into a Python part, the reference as text.
     let again = save(&mut s, "xlsx");
     assert!(part(&again, "xl/python.xml").contains("<code>df = xl(\"C1:C3\", headers=True)\ndf.describe()</code>"));
-    // The string-literal form (other applications, files GridCraft wrote before) still reads.
+    // The string-literal form (other applications, files TuraExcel wrote before) still reads.
     let literal = "<sheetData><row r=\"1\"><c r=\"A1\"><f>_xlfn._xlws.PY(\"1 + 1\",1)</f><v>2</v></c></row></sheetData>";
     open(&mut s, "literal.xlsx", &excel_shaped(literal, None));
     assert_eq!(code(&s, "A1").map(|p| (p.code, p.object)), Some(("1 + 1".to_string(), true)));
@@ -325,7 +325,7 @@ fn long_warning(n: u64) -> String {
 fn long_text_in_a_python_spill_is_kept_and_warned_about() {
     // A Python cell's spilled values are its result, kept and saved, so text in them longer than
     // Excel allows in a cell is kept whole with the warning a plain cell's gets; at the limit, no warning.
-    let most = gridcraft_core::MAX_CELL_CHARS as usize;
+    let most = turaexcel_core::MAX_CELL_CHARS as usize;
     let book = |n: usize| {
         let data = format!(
             "<sheetData><row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">_xlfn._xlws.PY(0,0)</f><v>1</v></c></row>\
@@ -387,7 +387,7 @@ fn a_repeated_address_in_a_python_spill_in_a_later_row_element_is_found_in_the_s
 fn a_long_spilled_text_is_counted_when_read_even_where_a_repeat_replaces_it() {
     // A long A2 in A1's spill, then a second A2: the long text is counted as it is read, so a
     // plain value replacing it leaves the count at one, and a second long one makes it two.
-    let long = format!("<c r=\"A2\" t=\"inlineStr\"><is><t>{}</t></is></c>", "a".repeat(gridcraft_core::MAX_CELL_CHARS as usize + 1));
+    let long = format!("<c r=\"A2\" t=\"inlineStr\"><is><t>{}</t></is></c>", "a".repeat(turaexcel_core::MAX_CELL_CHARS as usize + 1));
     let count = |second: &str| {
         let data = format!(
             "<sheetData><row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A3\">_xlfn._xlws.PY(0,0)</f><v>1</v></c></row>\
@@ -583,7 +583,7 @@ fn a_second_code_in_a_python_script_is_dropped_with_a_warning() {
 }
 
 fn unknown_warning(n: u64) -> String {
-    format!("the Python part: {n} element(s) GridCraft does not read (unknown elements) were left out and will not be saved")
+    format!("the Python part: {n} element(s) TuraExcel does not read (unknown elements) were left out and will not be saved")
 }
 
 fn unknown_warnings(warnings: &[String]) -> Vec<String> {
@@ -736,7 +736,7 @@ fn deleting_the_data_python_code_reads_drops_its_kept_result() {
 
 #[test]
 fn a_script_is_measured_after_its_escapes_are_decoded() {
-    let max = gridcraft_model::python::MAX_FORMULA_CHARS;
+    let max = turaexcel_model::python::MAX_FORMULA_CHARS;
     // 2,000 tabs written as `_x0009_`: 14,000 characters in the file, 2,004 as code, which fits.
     let escaped = format!("x = 1{}end", "_x0009_".repeat(2_000));
     assert!(escaped.chars().count() > max);
@@ -772,7 +772,7 @@ fn many_cells_naming_one_long_script_take_from_one_budget() {
 
 /// Plants a cached spill over `range` (anchored at its start) with `value` at `at`, as a file
 /// read leaves it.
-fn cached_spill(sh: &mut gridcraft_model::Sheet, range: RangeRef, spilled: &[(CellRef, Value)]) {
+fn cached_spill(sh: &mut turaexcel_model::Sheet, range: RangeRef, spilled: &[(CellRef, Value)]) {
     sh.spill_ranges.insert(range.start, range);
     for (c, v) in spilled {
         sh.spill.insert(*c, v.clone());
@@ -781,7 +781,7 @@ fn cached_spill(sh: &mut gridcraft_model::Sheet, range: RangeRef, spilled: &[(Ce
 
 /// The value stored in the cell itself (not a spilled one), with whether it holds code or a
 /// formula.
-fn stored(sh: &gridcraft_model::Sheet, c: CellRef) -> (Value, bool) {
+fn stored(sh: &turaexcel_model::Sheet, c: CellRef) -> (Value, bool) {
     sh.cell(c).map(|x| (x.value.clone(), x.py.is_some() || x.formula.is_some())).unwrap_or((Value::Empty, false))
 }
 
@@ -790,7 +790,7 @@ fn a_result_cut_by_the_budget_keeps_its_cached_spill_as_values() {
     // Five Python cells each with a cached 1,000 x 1,000 spill: the budget rebuilds four results;
     // the fifth cell keeps only its own value, and the values it spilled stay as plain values.
     let mut wb = Workbook::new();
-    let bold = wb.styles.derive(gridcraft_model::StyleId::DEFAULT, |st| st.font.bold = true);
+    let bold = wb.styles.derive(turaexcel_model::StyleId::DEFAULT, |st| st.font.bold = true);
     let sh = wb.sheet_mut(0).unwrap();
     for i in 0..5u32 {
         let col = i * 1_000;
@@ -836,7 +836,7 @@ fn a_result_cut_by_the_budget_keeps_its_cached_spill_as_values() {
 
 #[test]
 fn code_too_long_for_a_cell_keeps_its_whole_cached_result_as_values() {
-    let long = PyCode::new(&"x".repeat(gridcraft_model::python::MAX_FORMULA_CHARS));
+    let long = PyCode::new(&"x".repeat(turaexcel_model::python::MAX_FORMULA_CHARS));
     assert!(!long.fits());
     let mut wb = Workbook::new();
     let sh = wb.sheet_mut(0).unwrap();
@@ -883,7 +883,7 @@ fn a_spill_range_claiming_the_whole_sheet_is_dropped_on_open() {
     // Walking the claimed range would take hours; the test finishing is the check.
     open(&mut s, "evil.xlsx", &evil);
     let sh = s.doc().unwrap().wb.active().unwrap();
-    assert!(sh.spill_ranges.values().all(|r| r.count() <= gridcraft_model::python::MAX_RESULT_CELLS as u64), "{:?}", sh.spill_ranges);
+    assert!(sh.spill_ranges.values().all(|r| r.count() <= turaexcel_model::python::MAX_RESULT_CELLS as u64), "{:?}", sh.spill_ranges);
     // Edits afterwards don't walk the claimed range either.
     s.execute("cell.set", json!({"cell": "H9", "input": "1"})).unwrap();
     s.execute("formulas.calculateNow", json!({})).unwrap();
@@ -954,9 +954,9 @@ fn hostile_python_content_in_files_is_capped() {
     // PY formulas from other formats become Python cells; non-literal PY calls stay formulas.
     let mut wb = Workbook::new();
     let sh = wb.sheet_mut(0).unwrap();
-    sh.set_cell(CellRef::new(0, 0), Cell::formula(gridcraft_model::Formula::new("=PY(\"1+\"&\"1\",1)")));
-    sh.set_cell(CellRef::new(1, 0), Cell::formula(gridcraft_model::Formula::new("=PY(A1,0)")));
-    sh.set_cell(CellRef::new(2, 0), Cell::formula(gridcraft_model::Formula::new("=_xlfn._xlws.PY(\"2\",0)")));
+    sh.set_cell(CellRef::new(0, 0), Cell::formula(turaexcel_model::Formula::new("=PY(\"1+\"&\"1\",1)")));
+    sh.set_cell(CellRef::new(1, 0), Cell::formula(turaexcel_model::Formula::new("=PY(A1,0)")));
+    sh.set_cell(CellRef::new(2, 0), Cell::formula(turaexcel_model::Formula::new("=_xlfn._xlws.PY(\"2\",0)")));
     crate::io::adopt_python(&mut wb);
     let sh = wb.sheet(0).unwrap();
     let a1 = sh.cell(CellRef::new(0, 0)).unwrap();
@@ -988,10 +988,10 @@ fn py_formulas_over_the_size_limit_keep_only_their_value() {
     };
     let mut wb = Workbook::new();
     let sh = wb.sheet_mut(0).unwrap();
-    let cell = |text: String| Cell { value: Value::text("cached"), ..Cell::formula(gridcraft_model::Formula::new(&text)) };
+    let cell = |text: String| Cell { value: Value::text("cached"), ..Cell::formula(turaexcel_model::Formula::new(&text)) };
     sh.set_cell(CellRef::new(0, 0), cell(format!("_xlfn._xlws.PY({},0)", lits(8_080))));
     sh.set_cell(CellRef::new(1, 0), cell(format!("_xlfn._xlws.PY({},0)", lits(8_079))));
-    let xlsx = gridcraft_xlsx::write_xlsx(&wb).unwrap();
+    let xlsx = turaexcel_xlsx::write_xlsx(&wb).unwrap();
     let (wb, warnings) = crate::io::open_bytes("long.xlsx", &xlsx).unwrap();
     let sh = wb.sheet(0).unwrap();
     let over = sh.cell(CellRef::new(0, 0)).unwrap();
@@ -1032,7 +1032,7 @@ fn a_dropped_python_result_keeps_its_spill_as_values() {
     }
     assert_eq!(sh.value(CellRef::parse("C2").unwrap()), Value::Number(8.0), "a sound result keeps its spill");
     // A save writes the kept values as plain values, and the sound spill as a spill.
-    let xml = sheet_xml(&gridcraft_xlsx::write_xlsx(&wb).unwrap());
+    let xml = sheet_xml(&turaexcel_xlsx::write_xlsx(&wb).unwrap());
     assert!(xml.contains("<c r=\"A2\"><v>8</v></c>") && xml.contains("<c r=\"B3\"><v>8</v></c>"), "{xml}");
     assert!(xml.contains("r=\"C2\""), "{xml}");
 }
@@ -1051,7 +1051,7 @@ fn a_formula_entered_in_a_python_spill_takes_the_area_as_a_formula_would() {
     assert_eq!(v(&s, "A1"), Value::Error(CellError::Spill));
     let wb = &s.doc().unwrap().wb;
     let mut fresh = (**wb).clone();
-    gridcraft_calc::Calc::new().recalc_all(&mut fresh);
+    turaexcel_calc::Calc::new().recalc_all(&mut fresh);
     for c in ["A1", "A2", "A3"] {
         let c = CellRef::parse(c).unwrap();
         assert_eq!(wb.active().unwrap().value(c), fresh.active().unwrap().value(c), "{c}");

@@ -1,8 +1,8 @@
 //! Header AutoFit and resize gestures, driven through real egui pointer events.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::{SheetApp, grid::Geo};
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::{SheetApp, grid::Geo};
 use serde_json::json;
 
 fn harness(selection: &str) -> egui_kittest::Harness<'static, SheetApp> {
@@ -283,16 +283,16 @@ fn table_filter_autofit_works_through_command_and_header_double_click() {
             let app = h.state();
             let sheet = app.session.active().unwrap().wb.active().unwrap();
             let geo = Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
-            let cell = gridcraft_engine::core::CellRef::new(0, 0);
+            let cell = turaexcel_engine::core::CellRef::new(0, 0);
             let rect = geo.cell_rect(sheet, cell);
-            let button = gridcraft_ui_egui::grid::filter_button_rect(&geo, sheet, cell);
+            let button = turaexcel_ui_egui::grid::filter_button_rect(&geo, sheet, cell);
             // The heading as the grid draws it: in the table style's font, bold in the header row.
             // Measured as AutoFit measured it, with the app's fonts (they differ from machine to
             // machine). The app installs them before AutoFit runs; AutoFit without them, on the
             // engine's estimate, is `autofit_filter_buttons` in the engine's tests.
             let wb = &app.session.active().unwrap().wb;
             let table = sheet.table_at(cell).expect("A1 is the table's header");
-            let font = gridcraft_engine::tables::table_cell_style(wb, wb.active_sheet(), table, cell).font;
+            let font = turaexcel_engine::tables::table_cell_style(wb, wb.active_sheet(), table, cell).font;
             assert!(font.bold, "the table style draws its header bold");
             let measure = app.session.text_width.as_ref().expect("the app measures text with its fonts");
             let text_width = measure("Quarterly Revenue", &font, true) * geo.z;

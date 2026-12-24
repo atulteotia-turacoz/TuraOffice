@@ -7,9 +7,9 @@ use std::fmt::Write as _;
 use craft_drawingml::chart::{Chart as DmlChart, ChartType, Trendline as DmlTrendline, TrendlineType};
 use craft_drawingml::color::SchemeSlot;
 use craft_drawingml::style::{ColorBase, ColorRef as DmlColor, Fill as DmlFill};
-use gridcraft_core::{CellRef, RangeRef, Value, category_levels};
-use gridcraft_formula::Expr;
-use gridcraft_model::{Chart, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook};
+use turaexcel_core::{CellRef, RangeRef, Value, category_levels};
+use turaexcel_formula::Expr;
+use turaexcel_model::{Chart, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook};
 
 use crate::drawing::{dml_color, srgb};
 use crate::xml::{El, esc, num};
@@ -154,7 +154,7 @@ impl ChartReadBudget {
 }
 
 /// Excel's maximum worksheet row count bounds cache expansion while preserving declared trailing gaps.
-const MAX_CACHED_POINTS: usize = gridcraft_core::MAX_ROWS as usize;
+const MAX_CACHED_POINTS: usize = turaexcel_core::MAX_ROWS as usize;
 
 /// The points of a cache or literal (`c` holds `ptCount`, `pts` the `<c:pt>`s), by index; missing
 /// points are `None`. Points without a valid `idx` (schema-invalid, but some writers omit it) go
@@ -817,12 +817,12 @@ pub(crate) fn ref_values(wb: &Workbook, sheet_idx: usize, f: &str) -> Option<Vec
 }
 
 fn is_ref(f: &str) -> bool {
-    matches!(gridcraft_formula::parse(f), Ok(Expr::Ref(_)))
+    matches!(turaexcel_formula::parse(f), Ok(Expr::Ref(_)))
 }
 
 /// The items of an array constant (`{1,"a";#N/A,2}`), row-major; nothing for anything else.
 fn array_items(f: &str) -> Vec<Expr> {
-    match gridcraft_formula::parse(f) {
+    match turaexcel_formula::parse(f) {
         Ok(Expr::Array(rows)) => rows.into_iter().flatten().collect(),
         _ => Vec::new(),
     }
@@ -832,11 +832,11 @@ fn array_items(f: &str) -> Vec<Expr> {
 /// Microsoft 365). A workbook-scoped name is written `[0]!Name`, as Excel writes it, a
 /// sheet-scoped one `Sheet!Name`; an undefined name gets `[0]!`, as the file it came from had.
 fn chart_ref_to_file(wb: &Workbook, si: usize, f: &str) -> String {
-    let on_sheet = |i: usize, n: &str| wb.sheet(i).map(|sh| format!("{}!{n}", gridcraft_formula::quote_sheet(&sh.name)));
+    let on_sheet = |i: usize, n: &str| wb.sheet(i).map(|sh| format!("{}!{n}", turaexcel_formula::quote_sheet(&sh.name)));
     match wb.name_reference(si, f) {
         Some((Some(i), n, _)) => on_sheet(i, &n).unwrap_or_else(|| crate::fmla::text_to_file(f)),
         Some((None, n, def)) => {
-            def.and_then(|d| d.scope).and_then(|i| on_sheet(i, &n)).unwrap_or_else(|| format!("{}{n}", gridcraft_formula::WORKBOOK_NAME_PREFIX))
+            def.and_then(|d| d.scope).and_then(|i| on_sheet(i, &n)).unwrap_or_else(|| format!("{}{n}", turaexcel_formula::WORKBOOK_NAME_PREFIX))
         }
         None => crate::fmla::text_to_file(f),
     }
@@ -860,7 +860,7 @@ fn num_data(tag: &str, f: Option<&str>, fmt: Option<&str>, wb: &Workbook, si: us
         for (i, e) in items.iter().enumerate() {
             let n = match e {
                 Expr::Number(n) => Some(*n),
-                Expr::Unary(gridcraft_formula::UnOp::Neg, x) => match **x {
+                Expr::Unary(turaexcel_formula::UnOp::Neg, x) => match **x {
                     Expr::Number(n) => Some(-n),
                     _ => None,
                 },
@@ -953,9 +953,9 @@ fn str_data(tag: &str, f: &str, wb: &Workbook, si: usize) -> String {
 /// Formula-bearing `c:f`/`cx:f` text never passes through this literal boundary.
 pub(crate) fn literal_name_from_file(text: String) -> String {
     let trimmed = text.trim();
-    let bare = trimmed.strip_prefix(gridcraft_formula::WORKBOOK_NAME_PREFIX).unwrap_or(trimmed);
+    let bare = trimmed.strip_prefix(turaexcel_formula::WORKBOOK_NAME_PREFIX).unwrap_or(trimmed);
     let synthetic = bare.get(0.."_xlchart.".len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case("_xlchart."));
-    if synthetic || matches!(gridcraft_formula::parse(trimmed), Ok(Expr::Paren(_))) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text }
+    if synthetic || matches!(turaexcel_formula::parse(trimmed), Ok(Expr::Paren(_))) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text }
 }
 
 /// The text of a literal series name: a quoted formula literal (`"Sales ""East"""`) without its

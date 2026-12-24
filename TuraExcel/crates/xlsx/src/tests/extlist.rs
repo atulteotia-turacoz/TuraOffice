@@ -113,16 +113,16 @@ fn sparkline_group_members_and_display_settings_survive_xlsx_save() {
     let sheet = back.sheet(0).unwrap();
     assert_eq!(sheet.sparklines, wb.sheet(0).unwrap().sparklines);
     assert!(sheet.is_col_hidden(1));
-    let cell = gridcraft_core::CellRef::new(1, 0);
+    let cell = turaexcel_core::CellRef::new(1, 0);
     assert_eq!(sheet.cell(cell).unwrap().formula.as_ref().unwrap().text, "1+2");
-    assert_eq!(sheet.value(cell), gridcraft_core::Value::number(3.0));
+    assert_eq!(sheet.value(cell), turaexcel_core::Value::number(3.0));
 }
 
 #[test]
 fn self_contained_extensions_survive_saves_in_source_order() {
     let (wb, report) = read_xlsx(&package()).unwrap();
     let w = report.warnings.iter().find(|w| w.starts_with("the workbook:")).unwrap_or_else(|| panic!("{:?}", report.warnings));
-    // The data model's extension names no other part GridCraft rewrites: it is kept verbatim, so
+    // The data model's extension names no other part TuraExcel rewrites: it is kept verbatim, so
     // only the Google Sheets custom data (whose `r:id` is renumbered) is reported as dropped.
     assert!(
         w.contains("1 Excel extension") && w.contains("GOOGLESHEETSCUSTOMDATAVERSION2") && !w.contains("{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}"),
@@ -317,8 +317,8 @@ fn a_modelled_extension_with_an_unmodelled_child_is_reported_dropped() {
 
 #[test]
 fn libreoffice_reference_string_syntax_round_trips_separately_from_ref_mode() {
-    use gridcraft_core::CellRef;
-    use gridcraft_model::IndirectReferenceSyntax::{CalcA1, CalcA1ExcelA1, ExcelA1, ExcelR1C1, Unspecified};
+    use turaexcel_core::CellRef;
+    use turaexcel_model::IndirectReferenceSyntax::{CalcA1, CalcA1ExcelA1, ExcelA1, ExcelR1C1, Unspecified};
 
     const URI: &str = "{7626C862-2A13-11E5-B345-FEFF819CDC9F}";
     const LOEXT: &str = "http://schemas.libreoffice.org/";
@@ -346,7 +346,7 @@ fn libreoffice_reference_string_syntax_round_trips_separately_from_ref_mode() {
         assert_eq!(wb.calc.r1c1, mode == "R1C1");
         assert_eq!(wb.calc.indirect_reference_syntax, setting);
         assert_eq!(report.warnings.iter().any(|warning| warning.contains(URI)), syntax.is_some() && setting.is_none());
-        assert!(!report.warnings.iter().any(|warning| warning.contains("GridCraft uses A1 for INDIRECT")));
+        assert!(!report.warnings.iter().any(|warning| warning.contains("TuraExcel uses A1 for INDIRECT")));
 
         let saved = write_xlsx(&wb).unwrap();
         let (reopened, _) = read_xlsx(&saved).unwrap();
@@ -376,7 +376,7 @@ fn libreoffice_reference_string_syntax_round_trips_separately_from_ref_mode() {
 
 #[test]
 fn a_new_workbook_has_no_ext_lists() {
-    let saved = write_xlsx(&gridcraft_model::Workbook::new()).unwrap();
+    let saved = write_xlsx(&turaexcel_model::Workbook::new()).unwrap();
     assert!(!part(&saved, "xl/workbook.xml").contains("extLst"));
     assert!(!part(&saved, "xl/worksheets/sheet1.xml").contains("extLst"));
 }

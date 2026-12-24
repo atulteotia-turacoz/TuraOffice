@@ -1,7 +1,7 @@
 //! Defined names in recalculation: names as static precedents of the formulas that read them, and
 //! their trees, parsed when written.
 
-use gridcraft_core::RangeRef;
+use turaexcel_core::RangeRef;
 
 use super::*;
 use crate::eval::{Area, MAX_BUILD_NAME_AREAS, MAX_BUILD_NAME_TEXT, MAX_NAME_AREAS, NAME_DEPTH};
@@ -59,7 +59,7 @@ pub(super) fn set_on(t: &mut T, sheet: usize, at: &str, input: &str) {
     let cell = if input.starts_with('=') {
         Cell::formula(Formula::new(input))
     } else {
-        Cell::value(gridcraft_core::parse::parse_input(input, t.wb.date_system).value)
+        Cell::value(turaexcel_core::parse::parse_input(input, t.wb.date_system).value)
     };
     t.wb.sheet_mut(sheet).unwrap().cells.set(c(at), cell);
     t.calc.cells_changed(&mut t.wb, &[(sheet, c(at))]);
@@ -88,15 +88,15 @@ pub(super) fn check_step(t: &T, step: &str, watched: &[(&str, Value)]) {
 }
 
 pub(super) fn define(t: &mut T, name: &str, scope: Option<usize>, formula: &str) {
-    t.wb.names_mut().push(gridcraft_model::DefinedName { name: name.into(), scope, formula: formula.into(), comment: String::new(), hidden: false });
+    t.wb.names_mut().push(turaexcel_model::DefinedName { name: name.into(), scope, formula: formula.into(), comment: String::new(), hidden: false });
 }
 
 /// The deepest of the definitions `make(inner, k)` that the parser accepts, by `k`.
 fn deepest(inner: &str, make: fn(&str, usize) -> String) -> String {
-    let (mut low, mut high) = (0, gridcraft_formula::MAX_FORMULA_LEN);
+    let (mut low, mut high) = (0, turaexcel_formula::MAX_FORMULA_LEN);
     while low < high {
         let middle = (low + high).div_ceil(2);
-        if gridcraft_formula::parse_name(&make(inner, middle)).is_ok() {
+        if turaexcel_formula::parse_name(&make(inner, middle)).is_ok() {
             low = middle;
         } else {
             high = middle - 1;
@@ -226,13 +226,13 @@ fn repeated_references_keep_the_first_of_each_in_order() {
     // set in a longer one: either way the first of each area stays, in the order written.
     let t = T::new();
     let cell = |at: &str| Area { sheet: 0, range: RangeRef::cell(c(at)) };
-    let short = gridcraft_formula::parse("=SUM(C1,A1,C1,B1,A1)").unwrap();
+    let short = turaexcel_formula::parse("=SUM(C1,A1,C1,B1,A1)").unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &short);
     assert!(!dynamic);
     assert_eq!(areas, vec![cell("C1"), cell("A1"), cell("B1")]);
     // Twenty cells of row 1, then three of them again: 23 areas, past the short list.
     let row: Vec<String> = (b'A'..=b'T').map(|col| format!("{}1", col as char)).collect();
-    let long = gridcraft_formula::parse(&format!("=SUM({},C1,A1,T1)", row.join(","))).unwrap();
+    let long = turaexcel_formula::parse(&format!("=SUM({},C1,A1,T1)", row.join(","))).unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &long);
     assert!(!dynamic);
     assert_eq!(areas, row.iter().map(|at| cell(at)).collect::<Vec<_>>());
@@ -247,7 +247,7 @@ fn sheet_scoped_names_used_from_another_sheet_are_dynamic() {
     // resolve against Sheet1 when the graph is built: a static edge to Sheet1!A1 would leave the
     // cell stale when Data!A1 changes. Used on its own sheet it stays static.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     define(&mut t, "Markup", Some(0), "LAMBDA(amount,amount+$A$1)");
     t.set("A1", "10");
     t.set("B1", "=Markup(1)");
@@ -255,7 +255,7 @@ fn sheet_scoped_names_used_from_another_sheet_are_dynamic() {
         let cell = if input.starts_with('=') {
             Cell::formula(Formula::new(input))
         } else {
-            Cell::value(gridcraft_core::parse::parse_input(input, t.wb.date_system).value)
+            Cell::value(turaexcel_core::parse::parse_input(input, t.wb.date_system).value)
         };
         t.wb.sheet_mut(1).unwrap().cells.set(c(at), cell);
         t.calc.cells_changed(&mut t.wb, &[(1, c(at))]);
@@ -279,7 +279,7 @@ fn a_workbook_name_resolves_on_each_sheet_that_uses_it() {
     // An unqualified reference in a workbook-wide name resolves on the sheet of the cell using it,
     // so one graph build resolving the name from two sheets keeps an answer per sheet.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     define(&mut t, "Base", None, "$A$1");
     for sheet in [0, 1] {
         t.wb.sheet_mut(sheet).unwrap().cells.set(c("B1"), Cell::formula(Formula::new("=Base")));
@@ -302,7 +302,7 @@ fn a_name_qualified_by_a_sheet_with_spaces_or_a_bang_follows_its_own_cells() {
     // `'Profit!Loss'!Total` is its own name and resolves statically rather than going dynamic.
     let mut t = T::new();
     for (sheet, name) in [("Sales", "Data"), (" Sales ", "Data"), ("Profit!Loss", "Total")] {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(sheet)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(sheet)));
         let scope = t.wb.sheets.len() - 1;
         define(&mut t, name, Some(scope), "$A$1");
         t.wb.sheet_mut(scope).unwrap().cells.set(c("A1"), Cell::value(Value::number(scope as f64)));
@@ -354,7 +354,7 @@ fn a_workbook_qualified_name_reads_the_workbook_name_past_the_sheets_own() {
     // and a sheet without a name of its own; `[0]!Local`, defined only for the sheet, is #NAME?.
     // `Sheet1!Rate` and the bare `Rate` read the sheet's own.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     for (at, input) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("A4", "4"), ("A5", "5"), ("C1", "7"), ("C2", "8"), ("D1", "10"), ("E1", "6")] {
         t.set(at, input);
     }
@@ -406,7 +406,7 @@ fn a_workbook_qualified_name_reads_the_workbook_name_past_the_sheets_own() {
 #[test]
 fn a_workbook_qualified_name_is_never_a_binding() {
     // `[0]!Name` is the workbook-wide name whatever a LET or LAMBDA binds, a binding spelled
-    // `[0]!Name` included (`gridcraft_formula::may_be_bound`): the evaluator reads the name, so the
+    // `[0]!Name` included (`turaexcel_formula::may_be_bound`): the evaluator reads the name, so the
     // walk gives the name's cell as a precedent, and each reader follows it. A LET variable, a
     // LAMBDA parameter, and a LET in another case around one binding the bare spelling.
     let mut t = T::new();
@@ -433,7 +433,7 @@ fn a_workbook_qualified_name_is_never_a_binding() {
 fn isomitted_reads_bindings_as_the_name_lookup_does() {
     // ISOMITTED asks the evaluator's one binding lookup (`Evaluator::binding`): a plain spelling
     // finds its LET variable or LAMBDA parameter in any case, `[0]!Name` never finds one
-    // (`gridcraft_formula::may_be_bound`), even a binding spelled `[0]!Name` whose value is empty.
+    // (`turaexcel_formula::may_be_bound`), even a binding spelled `[0]!Name` whose value is empty.
     let mut t = T::new();
     t.set("Z9", "4");
     define(&mut t, "Gap", None, "Sheet1!$Z$9");
@@ -470,7 +470,7 @@ fn a_sheet_name_with_apostrophes_is_resolved_as_the_evaluator_reads_it() {
     // follows that sheet's A1, as the evaluator reads it; stripping every apostrophe would make it
     // `ledger`'s own `Total`, static and stale.
     let mut t = T::new();
-    t.wb.sheets = vec![std::sync::Arc::new(gridcraft_model::Sheet::new("ledger")), std::sync::Arc::new(gridcraft_model::Sheet::new("ledger'"))];
+    t.wb.sheets = vec![std::sync::Arc::new(turaexcel_model::Sheet::new("ledger")), std::sync::Arc::new(turaexcel_model::Sheet::new("ledger'"))];
     define(&mut t, "Total", Some(0), "$A$1");
     define(&mut t, "Total", Some(1), "$A$1");
     t.wb.sheet_mut(0).unwrap().cells.set(c("A1"), Cell::value(Value::number(1.0)));
@@ -841,7 +841,7 @@ fn nesting_past_what_the_parser_allows_resolves_on_a_small_stack() {
     // Trees built in code, deeper than the parser allows (unary minus, parentheses, `%`, a range
     // whose left operand is a range, an operator chain), resolve to their cell on a 256 KiB thread
     // without overflowing it: the walk's stack use doesn't grow with the nesting.
-    use gridcraft_formula::{BinOp, Expr, UnOp};
+    use turaexcel_formula::{BinOp, Expr, UnOp};
     // Frees a tree one node at a time: the derived drop recurses once per level, more than the
     // thread's stack holds for these trees.
     fn dismantle(root: Expr) {
@@ -870,7 +870,7 @@ fn nesting_past_what_the_parser_allows_resolves_on_a_small_stack() {
             ];
             for (kind, wrap) in wraps {
                 for levels in [255, 256, 10_000, 100_000] {
-                    let mut e = gridcraft_formula::parse("=A1").unwrap();
+                    let mut e = turaexcel_formula::parse("=A1").unwrap();
                     for _ in 0..levels {
                         e = wrap(e);
                     }
@@ -952,10 +952,10 @@ fn a_name_of_more_areas_than_the_cap_is_dynamic_and_still_follows_its_cells() {
     // sheet at each. Past the cap it brings nothing, and a name around it only its own areas (in an
     // IF branch never taken).
     for word in ["north", "south", "east", "west", "upper", "lower"] {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(word)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(word)));
     }
     let direct = format!("({})", (1..=cap / 7 + 1).map(|r| format!("Sheet1:lower!$C${r}")).collect::<Vec<_>>().join(","));
-    assert!(direct.len() <= gridcraft_formula::MAX_FORMULA_LEN);
+    assert!(direct.len() <= turaexcel_formula::MAX_FORMULA_LEN);
     define(&mut t, "direct_many", None, &direct);
     define(&mut t, "around_direct", None, "IF(TRUE,SUM(first_sixth),SUM(direct_many))");
     // A name mentioned again where its areas were already added adds nothing and counts nothing: a
@@ -1233,7 +1233,7 @@ fn sheet_scoped_names_of_one_spelling_evaluate_per_sheet_in_one_pass() {
     // Two sheets with their own `Rate`: one pass calculating both readers looks each up from its
     // own sheet, whatever it parsed for the other.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     for (scope, value) in [(0, "1"), (1, "2")] {
         define(&mut t, "Rate", Some(scope), value);
         t.wb.sheet_mut(scope).unwrap().cells.set(c("A1"), Cell::formula(Formula::new("=Rate")));
@@ -1250,7 +1250,7 @@ fn a_one_shot_evaluation_finds_names_as_the_pass_does() {
     // workbook-wide one is listed first, the workbook-wide one from Data, in any letter case, and
     // the first of two spellings.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     t.set("A1", "1");
     t.set("A2", "2");
     t.set("A3", "3");
@@ -1269,7 +1269,7 @@ fn a_sheet_scoped_name_read_from_another_sheet_keeps_its_scope_in_the_pass() {
     // `Price` belongs to Sheet1 and reads `$A$1` there. Two cells on Data read `Sheet1!Price`: both
     // read the one stored parse, and must still read Sheet1's A1, not Data's.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     t.set("A1", "5");
     t.wb.sheet_mut(1).unwrap().cells.set(c("A1"), Cell::value(Value::number(99.0)));
     define(&mut t, "Price", Some(0), "$A$1");
@@ -1287,7 +1287,7 @@ fn a_workbook_name_read_from_many_sheets_resolves_on_each_in_one_pass() {
     // unqualified references still resolve on that sheet.
     let mut t = T::new();
     for s in 1..40 {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(format!("Other{s}"))));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(format!("Other{s}"))));
     }
     define(&mut t, "here", None, "$A$1*2");
     for s in 0..40 {
@@ -1338,7 +1338,7 @@ fn a_name_after_a_computed_range_counts_for_the_formula() {
     // the formula's own list holds B5 as well as the box A1:B5.
     let mut t = T::new();
     define(&mut t, "named_cell", None, "Sheet1!$B$5");
-    let e = gridcraft_formula::parse("=SUM(A1:INDEX(named_cell,1))+SUM(named_cell)").unwrap();
+    let e = turaexcel_formula::parse("=SUM(A1:INDEX(named_cell,1))+SUM(named_cell)").unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     assert!(!dynamic);
     assert_eq!(areas, vec![Area { sheet: 0, range: RangeRef::parse("A1:B5").unwrap() }, Area { sheet: 0, range: RangeRef::parse("B5").unwrap() }]);
@@ -1550,7 +1550,7 @@ fn a_let_variable_is_unbound_after_its_let() {
     // After the LET, `edge` is the defined name again: `$A$1:edge` there is the static box A1:B2.
     let mut t = T::new();
     define(&mut t, "edge", None, "Sheet1!$B$2");
-    let e = gridcraft_formula::parse("=LET(edge,$D$9,edge)+SUM($A$1:edge)").unwrap();
+    let e = turaexcel_formula::parse("=LET(edge,$D$9,edge)+SUM($A$1:edge)").unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     assert!(!dynamic);
     assert_eq!(areas, vec![Area { sheet: 0, range: RangeRef::parse("D9").unwrap() }, Area { sheet: 0, range: RangeRef::parse("A1:B2").unwrap() }]);
@@ -1563,7 +1563,7 @@ fn an_odd_trailing_let_element_is_read_as_an_expression() {
     let mut t = T::new();
     define(&mut t, "trailing", None, "Sheet1!$C$3");
     for (formula, cell) in [("=LET(lead,1,trailing,2)", "C3"), ("=LET(lead,$B$2,lead,2)", "B2")] {
-        let e = gridcraft_formula::parse(formula).unwrap();
+        let e = turaexcel_formula::parse(formula).unwrap();
         let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
         assert!(!dynamic, "{formula}");
         assert_eq!(areas, vec![Area { sheet: 0, range: RangeRef::parse(cell).unwrap() }], "{formula}");
@@ -1652,8 +1652,8 @@ fn a_spill_name_read_whole_and_in_a_range_is_right_in_either_order() {
     let mut t = T::new();
     t.set("G1", "=SEQUENCE(3)");
     define(&mut t, "Tail", None, "Sheet1!$G$1#");
-    let whole = gridcraft_formula::parse("=SUM(Tail)").unwrap();
-    let ranged = gridcraft_formula::parse("=SUM(A1:Tail)").unwrap();
+    let whole = turaexcel_formula::parse("=SUM(Tail)").unwrap();
+    let ranged = turaexcel_formula::parse("=SUM(A1:Tail)").unwrap();
     let mut names = crate::eval::NameCache::default();
     assert!(!crate::eval::precedents_with(&t.wb, 0, &whole, &mut names).1);
     assert!(crate::eval::precedents_with(&t.wb, 0, &ranged, &mut names).1);
@@ -1709,7 +1709,7 @@ fn a_volatile_function_under_a_prefix_the_parser_leaves_is_dynamic() {
     let mut t = T::new();
     define(&mut t, "Adjustment", None, "0");
     for formula in ["=_xlws._xlfn.RAND()", "=_xlfn._xlfn.NOW()+Adjustment"] {
-        let e = gridcraft_formula::parse(formula).unwrap();
+        let e = turaexcel_formula::parse(formula).unwrap();
         assert!(crate::eval::precedents(&t.wb, 0, &e).1, "{formula}");
     }
 }
@@ -1766,10 +1766,10 @@ fn names_kept_up_to(room: usize, later: &[(String, &str)]) -> (T, crate::eval::N
     }
     let mut names = crate::eval::NameCache::default();
     for k in 0..copies {
-        let reader = gridcraft_formula::parse(&format!("={}", copy_name(k))).unwrap();
+        let reader = turaexcel_formula::parse(&format!("={}", copy_name(k))).unwrap();
         assert!(!crate::eval::precedents_with(&t.wb, 0, &reader, &mut names).1, "{} is within the budget", copy_name(k));
     }
-    let reader = gridcraft_formula::parse("=SUM(tail_part)").unwrap();
+    let reader = turaexcel_formula::parse("=SUM(tail_part)").unwrap();
     assert!(!crate::eval::precedents_with(&t.wb, 0, &reader, &mut names).1, "tail_part is within the budget");
     assert_eq!(names.cached(), MAX_BUILD_NAME_AREAS - room, "{copies} copies and {tail} cells");
     (t, names)
@@ -1804,7 +1804,7 @@ fn a_span_of_sheets_counts_each_mention_against_a_names_areas() {
         let mut t = T::new();
         let names: Vec<String> = (0..sheets).map(|k| format!("span_{}", word_for(k))).collect();
         for name in &names {
-            let mut sheet = gridcraft_model::Sheet::new(name);
+            let mut sheet = turaexcel_model::Sheet::new(name);
             sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
             t.wb.sheets.push(std::sync::Arc::new(sheet));
         }
@@ -1830,10 +1830,10 @@ fn a_range_over_a_span_of_sheets_finds_each_box_by_its_sheet() {
     let mut t = T::new();
     let names: Vec<String> = (0..sheets).map(|k| format!("span_{}", word_for(k))).collect();
     for name in &names {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(name)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(name)));
     }
     let (first, last) = (&names[0], &names[sheets - 1]);
-    let formula = gridcraft_formula::parse(&format!("=SUM(({first}:{last}!A1):({first}:{last}!B3))")).unwrap();
+    let formula = turaexcel_formula::parse(&format!("=SUM(({first}:{last}!A1):({first}:{last}!B3))")).unwrap();
     crate::eval::BOXES_LOOKED_AT.with(|n| n.set(0));
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &formula);
     let looked_at = crate::eval::BOXES_LOOKED_AT.with(std::cell::Cell::get);
@@ -1862,7 +1862,7 @@ fn a_range_operand_over_a_span_of_sheets_counts_each_mention_against_a_names_are
     for (front, value, dynamic) in [(front(at_bound), value(at_bound), false), (front(at_bound + 1), value(at_bound + 1), true)] {
         let mut t = T::new();
         for name in &names {
-            let mut sheet = gridcraft_model::Sheet::new(name);
+            let mut sheet = turaexcel_model::Sheet::new(name);
             sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
             t.wb.sheets.push(std::sync::Arc::new(sheet));
         }
@@ -1889,7 +1889,7 @@ fn a_reference_repeated_before_a_span_of_sheets_counts_as_it_does_after() {
     let mut t = T::new();
     let names: Vec<String> = (0..1000).map(|k| format!("span_{}", word_for(k))).collect();
     for name in &names {
-        let mut sheet = gridcraft_model::Sheet::new(name);
+        let mut sheet = turaexcel_model::Sheet::new(name);
         sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
         t.wb.sheets.push(std::sync::Arc::new(sheet));
     }
@@ -1907,7 +1907,7 @@ fn a_reference_repeated_before_a_span_of_sheets_counts_as_it_does_after() {
         ("span_first", format!("{span}+{repeats}")),
         ("too_many_distinct", format!("{distinct}+{span}")),
     ] {
-        assert!(formula.len() <= gridcraft_formula::MAX_FORMULA_LEN, "{name} fits in a definition");
+        assert!(formula.len() <= turaexcel_formula::MAX_FORMULA_LEN, "{name} fits in a definition");
         define(&mut t, name, None, &formula);
     }
     t.set("B1", "=repeats_first");
@@ -1945,7 +1945,7 @@ fn a_name_bound_in_two_nested_scopes_stays_bound_until_the_outer_one_ends() {
         ("=LET(edge,$D$9,LET(edge,$C$3,edge)+edge)+edge", vec![cell("D9"), cell("C3"), cell("B2")]),
         ("=LAMBDA(edge,LET(edge,$C$3,edge)+edge)", vec![cell("C3")]),
     ] {
-        let e = gridcraft_formula::parse(formula).unwrap();
+        let e = turaexcel_formula::parse(formula).unwrap();
         let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
         assert!(!dynamic, "{formula}");
         assert_eq!(areas, expected, "{formula}");
@@ -1959,7 +1959,7 @@ fn a_name_used_before_and_after_its_let_binding_reads_the_defined_name_then_the_
     // bound name in a range's operand (dynamic); bound too late, the result would read B2.
     let mut t = T::new();
     define(&mut t, "edge", None, "Sheet1!$B$2");
-    let e = gridcraft_formula::parse("=LET(before,SUM($A$1:edge),edge,$D$9,before+edge)").unwrap();
+    let e = turaexcel_formula::parse("=LET(before,SUM($A$1:edge),edge,$D$9,before+edge)").unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     assert!(!dynamic);
     assert_eq!(areas, vec![Area { sheet: 0, range: RangeRef::parse("A1:B2").unwrap() }, Area { sheet: 0, range: RangeRef::parse("D9").unwrap() }]);
@@ -1984,7 +1984,7 @@ fn a_lookup_under_many_bound_names_compares_one_per_check() {
             _ => parameters[199 - k].as_str(),
         })
         .collect();
-    let e = gridcraft_formula::parse(&format!("=LAMBDA({},{})", parameters.join(","), mentions.join("+"))).unwrap();
+    let e = turaexcel_formula::parse(&format!("=LAMBDA({},{})", parameters.join(","), mentions.join("+"))).unwrap();
     crate::eval::BOUND_NAMES_COMPARED.with(|n| n.set(0));
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     let compared = crate::eval::BOUND_NAMES_COMPARED.with(std::cell::Cell::get);
@@ -2008,7 +2008,7 @@ fn a_recursive_name_calling_itself_inside_a_let_reads_the_defined_name_and_stays
     for (formula, expected) in
         [("=walker(Sheet1!$A$1)", vec![cell("A1"), cell("C2"), cell("C1")]), ("=strider(Sheet1!$A$1)", vec![cell("A1"), cell("C2")])]
     {
-        let e = gridcraft_formula::parse(formula).unwrap();
+        let e = turaexcel_formula::parse(formula).unwrap();
         let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
         assert!(!dynamic, "{formula}");
         assert_eq!(areas, expected, "{formula}");
@@ -2025,7 +2025,7 @@ fn a_name_in_many_range_operands_is_boxed_once() {
     let cells = (1..=300).map(|r| format!("Sheet1!$D${r}")).collect::<Vec<_>>().join(",");
     define(&mut t, "scattered", None, &format!("({cells})"));
     define(&mut t, "repeater", None, &vec!["SUM(scattered:$A$1)"; 200].join("+"));
-    let e = gridcraft_formula::parse("=repeater").unwrap();
+    let e = turaexcel_formula::parse("=repeater").unwrap();
     crate::eval::BOXES_LOOKED_AT.with(|n| n.set(0));
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     let looked_at = crate::eval::BOXES_LOOKED_AT.with(std::cell::Cell::get);
@@ -2047,7 +2047,7 @@ fn past_its_area_limit_a_definition_builds_no_boxes_for_its_range_operands() {
     let mut t = T::new();
     let names: Vec<String> = (0..sheets).map(|k| format!("span_{}", word_for(k))).collect();
     for name in &names {
-        let mut sheet = gridcraft_model::Sheet::new(name);
+        let mut sheet = turaexcel_model::Sheet::new(name);
         sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
         t.wb.sheets.push(std::sync::Arc::new(sheet));
     }
@@ -2055,9 +2055,9 @@ fn past_its_area_limit_a_definition_builds_no_boxes_for_its_range_operands() {
     let summed = format!("SUM((SUMIF($A$1:$A$2,1,{}:{}!$B$1:$B$2)):$A$1)", names[0], names[1999]);
     let operands = [vec!["SUM(spread:$A$1)".to_string(); 20], vec![summed; 20]].concat().join("+");
     let overflowing = format!("IF(TRUE,SUM({}:{}!$A$1),{operands})", names[0], names[sheets - 1]);
-    assert!(overflowing.len() <= gridcraft_formula::MAX_FORMULA_LEN, "the definition fits");
+    assert!(overflowing.len() <= turaexcel_formula::MAX_FORMULA_LEN, "the definition fits");
     define(&mut t, "overflowing", None, &overflowing);
-    let e = gridcraft_formula::parse("=overflowing").unwrap();
+    let e = turaexcel_formula::parse("=overflowing").unwrap();
     crate::eval::BOXES_LOOKED_AT.with(|n| n.set(0));
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
     let looked_at = crate::eval::BOXES_LOOKED_AT.with(std::cell::Cell::get);
@@ -2080,7 +2080,7 @@ fn a_name_in_range_operands_on_several_sheets_gives_the_boxes_of_its_areas() {
     // the formula or in a definition.
     let mut t = T::new();
     for name in ["north", "south"] {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(name)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(name)));
     }
     define(&mut t, "spread", None, "(north!$B$2,Sheet1!$C$5,north!$D$9,south!$A$3,Sheet1!$E$1)");
     define(&mut t, "twin", None, "(Sheet1!$G$1,Sheet1!$G$2)");
@@ -2109,7 +2109,7 @@ fn a_name_in_range_operands_on_several_sheets_gives_the_boxes_of_its_areas() {
             ],
         ),
     ] {
-        let e = gridcraft_formula::parse(formula).unwrap();
+        let e = turaexcel_formula::parse(formula).unwrap();
         let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &e);
         assert!(!dynamic, "{formula}");
         assert_eq!(areas, expected, "{formula}");
@@ -2129,7 +2129,7 @@ fn a_name_held_as_its_boxes_counts_its_areas_when_repeats_are_removed() {
     let mut t = T::new();
     let sheets: Vec<String> = (0..1000).map(|k| format!("span_{}", word_for(k))).collect();
     for name in &sheets {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(name)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(name)));
     }
     let column = |rows: std::ops::RangeInclusive<u32>| format!("({})", rows.map(|r| format!("$C${r}")).collect::<Vec<_>>().join(","));
     define(&mut t, "lower_cells", None, &column(1..=500));
@@ -2141,14 +2141,14 @@ fn a_name_held_as_its_boxes_counts_its_areas_when_repeats_are_removed() {
     let span = format!("SUM({}:{}!$A$1)", sheets[0], sheets[999]);
     define(&mut t, "fits_after_removal", None, &format!("SUM(({written}+column_cells+{span}):$B$1)"));
     define(&mut t, "past_after_removal", None, &format!("SUM(({written}+longer_column+{span}):$B$1)"));
-    assert!(t.wb.names.iter().all(|n| n.formula.len() <= gridcraft_formula::MAX_FORMULA_LEN), "each definition fits");
-    let fits = gridcraft_formula::parse("=fits_after_removal").unwrap();
+    assert!(t.wb.names.iter().all(|n| n.formula.len() <= turaexcel_formula::MAX_FORMULA_LEN), "each definition fits");
+    let fits = turaexcel_formula::parse("=fits_after_removal").unwrap();
     let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &fits);
     assert!(!dynamic);
     let mut expected = vec![Area { sheet: 0, range: RangeRef::parse("B1:C1000").unwrap() }];
     expected.extend((1..=1000).map(|sheet| Area { sheet, range: RangeRef::cell(c("A1")) }));
     assert_eq!(areas, expected);
-    let past = gridcraft_formula::parse("=past_after_removal").unwrap();
+    let past = turaexcel_formula::parse("=past_after_removal").unwrap();
     assert!(crate::eval::precedents(&t.wb, 0, &past).1, "1,200 distinct areas and a span of 1,000 sheets");
 }
 
@@ -2164,14 +2164,14 @@ fn a_span_repeated_after_many_references_sifts_only_the_areas_added_since() {
     let mut t = T::new();
     let sheets: Vec<String> = (0..10).map(word_for).collect();
     for name in &sheets {
-        let mut sheet = gridcraft_model::Sheet::new(name);
+        let mut sheet = turaexcel_model::Sheet::new(name);
         sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
         t.wb.sheets.push(std::sync::Arc::new(sheet));
     }
     // With the 1,000 cells and the 10 sheets, 16 areas short of MAX_NAME_AREAS.
     let wide: Vec<String> = (0..MAX_NAME_AREAS - 1026).map(|k| format!("wide_{}", word_for(k))).collect();
     for name in &wide {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(name)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(name)));
     }
     for r in 1..=1000 {
         t.wb.sheet_mut(0).unwrap().cells.set(c(&format!("C{r}")), Cell::value(Value::number(1.0)));
@@ -2179,7 +2179,7 @@ fn a_span_repeated_after_many_references_sifts_only_the_areas_added_since() {
     let cells = (1..=1000).map(|r| format!("$C${r}")).collect::<Vec<_>>().join("+");
     let spans = vec![format!("SUM({}:{}!$A$1)", sheets[0], sheets[9]); 40].join("+");
     let crowded = format!("{cells}+SUM({}:{}!$A$1)+{spans}", wide[0], wide[wide.len() - 1]);
-    assert!(crowded.len() <= gridcraft_formula::MAX_FORMULA_LEN, "the definition fits");
+    assert!(crowded.len() <= turaexcel_formula::MAX_FORMULA_LEN, "the definition fits");
     define(&mut t, "crowded", None, &crowded);
     t.wb.sheet_mut(0).unwrap().cells.set(c("B1"), Cell::formula(Formula::new("=crowded")));
     crate::eval::AREAS_SIFTED.with(|n| n.set(0));
@@ -2206,14 +2206,14 @@ fn a_span_repeated_after_a_removal_of_repeats_counts_as_held_when_a_name_joins_t
     let mut t = T::new();
     let names: Vec<String> = (0..10).map(|k| format!("span_{}", word_for(k))).collect();
     for name in &names {
-        let mut sheet = gridcraft_model::Sheet::new(name);
+        let mut sheet = turaexcel_model::Sheet::new(name);
         sheet.cells.set(c("A1"), Cell::value(Value::number(1.0)));
         t.wb.sheets.push(std::sync::Arc::new(sheet));
     }
     // With the 1,000 cells and the 10 sheets, 16 areas short of MAX_NAME_AREAS.
     let wide: Vec<String> = (0..MAX_NAME_AREAS - 1026).map(|k| format!("wide_{}", word_for(k))).collect();
     for name in &wide {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(name)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(name)));
     }
     for r in 1..=1000 {
         t.wb.sheet_mut(0).unwrap().cells.set(c(&format!("C{r}")), Cell::value(Value::number(1.0)));
@@ -2225,7 +2225,7 @@ fn a_span_repeated_after_a_removal_of_repeats_counts_as_held_when_a_name_joins_t
     let distinct = (1..=1000).map(|r| format!("$C${r}")).collect::<Vec<_>>().join("+");
     define(&mut t, "ten_cells", None, &format!("SUM({})", (1..=10).map(|r| format!("Sheet1!$D${r}")).collect::<Vec<_>>().join(",")));
     let spans_repeated = format!("{distinct}+SUM({}:{}!$A$1)+{span}+{span}+{span}+ten_cells", wide[0], wide[wide.len() - 1]);
-    assert!(spans_repeated.len() <= gridcraft_formula::MAX_FORMULA_LEN, "the definition fits");
+    assert!(spans_repeated.len() <= turaexcel_formula::MAX_FORMULA_LEN, "the definition fits");
     define(&mut t, "spans_repeated", None, &spans_repeated);
     t.set("B1", "=spans_repeated");
     t.calc.recalc_all(&mut t.wb);
@@ -2373,7 +2373,7 @@ fn a_reader_of_a_name_of_a_name_whose_array_covers_its_cells_is_static_and_calcu
 #[test]
 fn a_reader_whose_array_covers_no_cell_it_reads_through_a_name_stays_static() {
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     define(&mut t, "price_row", None, "Sheet1!$F$1:$G$1");
     define(&mut t, "data_row", None, "Data!$C$4:$D$4");
     t.set("F1", "3");
@@ -2543,7 +2543,7 @@ fn a_name_of_a_whole_column_read_for_its_shape_follows_the_used_extent() {
     // recalculation does (B1 was 5 and is 20). A plain reference with no name stays static, as it
     // always was, and so does a reader of a name of a block the evaluator reads whole.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     for r in 1..=5 {
         set_on(&mut t, 1, &format!("A{r}"), &r.to_string());
     }
@@ -2602,7 +2602,7 @@ fn an_area_is_cut_by_the_same_rule_in_the_walk_and_the_evaluator() {
     // is cut, and after a value entered in Data!B1040000 grows the used range each matches a full
     // recalculation.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     for r in 1..=5 {
         set_on(&mut t, 1, &format!("A{r}"), &r.to_string());
     }
@@ -2680,7 +2680,7 @@ fn resolving_readers_again_gives_back_their_old_charges_first() {
     // batch.
     for shrinking_first in [false, true] {
         let (mut t, _) = wide_readers(readers_at_budget() - 1, false, false);
-        t.wb.calc.mode = gridcraft_model::CalcMode::Manual;
+        t.wb.calc.mode = turaexcel_model::CalcMode::Manual;
         define(&mut t, "growing_name", None, "1");
         define(&mut t, "shrinking_name", None, "wide_name");
         for (at, formula) in [("B2", "=growing_name"), ("B3", "=shrinking_name")] {
@@ -2771,7 +2771,7 @@ fn a_subtotal_reading_a_name_follows_the_used_range_past_its_cell_budget() {
 /// The names of the lookup tests: spellings differing in letter case, sheet-scoped names against
 /// workbook-wide ones, non-ASCII names (compared with ASCII case folding only, as the scan does).
 fn names_in_several_spellings(t: &mut T) {
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Second")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Second")));
     let names: [(&str, Option<usize>); 12] = [
         ("Rate", None),
         ("RATE", None),
@@ -2862,7 +2862,7 @@ fn a_build_or_pass_indexes_the_names_only_past_a_few_lookups() {
     }
     // In a build alone, through the precedent walk: none below the count, one past it.
     for (count, built) in [(scanned, 0), (scanned + 1, 1), (scanned * 3, 1)] {
-        let formula = gridcraft_formula::parse(&reading(count)).unwrap();
+        let formula = turaexcel_formula::parse(&reading(count)).unwrap();
         crate::eval::NAME_INDEXES_BUILT.with(|n| n.set(0));
         let (areas, dynamic) = crate::eval::precedents(&t.wb, 0, &formula);
         assert!(!dynamic && !areas.is_empty(), "{count} names");
@@ -2923,7 +2923,7 @@ fn the_build_budget_counts_each_name_resolved_for_a_sheet() {
     for (count, past) in [(budget, false), (budget + 1, true)] {
         let mut t = T::new();
         t.set("C1", "2");
-        let one = |name: String| gridcraft_model::DefinedName { name, scope: None, formula: "1".into(), comment: String::new(), hidden: false };
+        let one = |name: String| turaexcel_model::DefinedName { name, scope: None, formula: "1".into(), comment: String::new(), hidden: false };
         t.wb.names_mut().extend((0..count).map(|k| one(spelled(k))));
         let words: Vec<String> = (0..budget).map(spelled).collect();
         let mut readers: Vec<(CellRef, String)> =
@@ -2947,7 +2947,7 @@ fn the_build_budget_counts_each_name_resolved_for_a_sheet() {
         assert_eq!(values(&t), (3.0, 3.0), "{count}");
         let mut names = crate::eval::NameCache::default();
         for (at, formula) in &readers {
-            let reader = gridcraft_formula::parse(formula).unwrap();
+            let reader = turaexcel_formula::parse(formula).unwrap();
             let dynamic = crate::eval::precedents_with(&t.wb, 0, &reader, &mut names).1;
             assert_eq!(dynamic, past && *at == extra_reader, "{count}: {at:?}");
         }
@@ -2962,7 +2962,7 @@ fn the_build_budget_counts_each_name_resolved_for_a_sheet() {
 #[test]
 fn a_report_range_stored_the_wrong_way_round_is_put_in_order() {
     let mut t = T::new();
-    let report = gridcraft_model::PivotTable { last_range: Some(RangeRef { start: c("F6"), end: c("A1") }), ..Default::default() };
+    let report = turaexcel_model::PivotTable { last_range: Some(RangeRef { start: c("F6"), end: c("A1") }), ..Default::default() };
     t.wb.sheet_mut(0).unwrap().pivots.push(report);
     for (at, input) in [("Q1", "1"), ("J1", "=GETPIVOTDATA(\"Sales\",A1:G7)"), ("D10", "=SEQUENCE(3)+Q1"), ("H20", "=D11+1")] {
         t.set(at, input);
@@ -2985,17 +2985,17 @@ fn a_names_boxes_are_kept_only_when_fewer_than_its_areas_and_are_charged() {
     // three boxes that would not shorten the list: it keeps none and is charged nothing more.
     let mut t = T::new();
     for sheet in ["Second", "Third"] {
-        t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new(sheet)));
+        t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new(sheet)));
     }
     define(&mut t, "one_sheet", None, "Sheet1!$A$1,Sheet1!$B$2");
     define(&mut t, "three_sheets", None, "Sheet1!$A$1,Second!$A$1,Third!$A$1");
     for (name, kept) in [("one_sheet", 1), ("three_sheets", 0)] {
         let mut names = crate::eval::NameCache::default();
-        let plain = gridcraft_formula::parse(&format!("=SUM({name})")).unwrap();
+        let plain = turaexcel_formula::parse(&format!("=SUM({name})")).unwrap();
         assert!(!crate::eval::precedents_with(&t.wb, 0, &plain, &mut names).1, "{name}");
         let resolved = names.cached();
         assert_eq!(names.boxes_kept(), 0, "{name}: no range operand has met it yet");
-        let ranged = gridcraft_formula::parse(&format!("=SUM($C$1:{name})+SUM($D$1:{name})")).unwrap();
+        let ranged = turaexcel_formula::parse(&format!("=SUM($C$1:{name})+SUM($D$1:{name})")).unwrap();
         crate::eval::precedents_with(&t.wb, 0, &ranged, &mut names);
         assert_eq!(names.boxes_kept(), kept, "{name}: boxes kept");
         assert_eq!(names.cached(), resolved + kept, "{name}: the boxes kept are charged");
@@ -3014,10 +3014,10 @@ fn a_names_boxes_are_kept_at_the_build_budget_and_not_one_past_it() {
     let mut seen = Vec::new();
     for (room, kept) in [(charge + 1, 1), (charge, 0)] {
         let (t, mut names) = names_kept_up_to(room, &[("one_sheet".into(), "Sheet1!$A$1,Sheet1!$B$2")]);
-        let plain = gridcraft_formula::parse("=SUM(one_sheet)").unwrap();
+        let plain = turaexcel_formula::parse("=SUM(one_sheet)").unwrap();
         assert!(!crate::eval::precedents_with(&t.wb, 0, &plain, &mut names).1, "one_sheet is static with room {room}");
         assert_eq!(names.cached(), MAX_BUILD_NAME_AREAS - room + charge, "one_sheet's entry and areas are charged");
-        let ranged = gridcraft_formula::parse("=SUM($C$1:one_sheet)+SUM($D$1:one_sheet)").unwrap();
+        let ranged = turaexcel_formula::parse("=SUM($C$1:one_sheet)+SUM($D$1:one_sheet)").unwrap();
         let (precedents, dynamic) = crate::eval::precedents_with(&t.wb, 0, &ranged, &mut names);
         assert!(!dynamic, "the range operands are static with room {room}");
         assert_eq!(names.boxes_kept(), kept, "boxes kept with room {room}");
@@ -3037,7 +3037,7 @@ fn a_name_resolves_after_local_bindings_and_built_in_calls_as_excel_does() {
     // word spelled like one reads the LET variable or LAMBDA parameter in scope
     // (`=LET(LEN,5,LEN+1)` and `=LAMBDA(LEN,LEN+1)(5)` give 6).
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     define(&mut t, "LEN", None, "5");
     define(&mut t, "rate", None, "7");
     // The workbook-wide name comes first in the list, so a lookup that ignored the scope would
@@ -3064,9 +3064,9 @@ fn a_name_resolves_after_local_bindings_and_built_in_calls_as_excel_does() {
     // The precedent walk agrees: a call of the built-in has no edge from the name, a bare word has.
     let mut t = T::new();
     define(&mut t, "LEN", None, "Sheet1!$C$9");
-    let call = gridcraft_formula::parse("=LEN(\"abc\")").unwrap();
+    let call = turaexcel_formula::parse("=LEN(\"abc\")").unwrap();
     assert_eq!(crate::eval::precedents(&t.wb, 0, &call), (vec![], false), "LEN(\"abc\") reads no cell");
-    let bare = gridcraft_formula::parse("=LEN").unwrap();
+    let bare = turaexcel_formula::parse("=LEN").unwrap();
     assert_eq!(crate::eval::precedents(&t.wb, 0, &bare), (vec![Area { sheet: 0, range: RangeRef::cell(c("C9")) }], false), "=LEN reads C9");
 }
 
@@ -3079,7 +3079,7 @@ fn a_names_body_snaps_by_its_root_through_the_stored_parse_on_every_cell_and_she
     // before the rule looks at its root: the values are the ones the rule gives.
     const ULP: f64 = f64::EPSILON;
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Data")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Data")));
     for (at, value) in [("A1", 1.0), ("B1", 1.0 + ULP), ("A2", 1.0), ("B2", 1.0 + ULP), ("A3", 2.0), ("B3", 2.0 + 2.0 * ULP)] {
         t.wb.sheet_mut(0).unwrap().cells.set(c(at), Cell::value(Value::Number(value)));
     }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::eval::Area;
-use gridcraft_core::RangeRef;
+use turaexcel_core::RangeRef;
 
 /// `=ROWS(<chain>)` where the chain is a range operation over about `links` distinct cells of A to
 /// Z, joined by `:` (which the parser nests to the left, each link closing over all before it),
@@ -31,12 +31,12 @@ fn the_references_in_order_of_a_range_chain_take_work_in_proportion_to_its_links
     // boxes takes a few looks per link at any length. Closing each range over all the areas listed
     // before it, as the walk did, looked about 2,000 times per link at the longest chain here.
     let mut t = T::new();
-    t.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Other")));
+    t.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Other")));
     let mut per_link = Vec::new();
     for links in [200, 700, 2_000] {
         let text = chain(links);
-        assert!(text.len() <= gridcraft_formula::MAX_FORMULA_LEN, "the chain of {links} links fits in a formula");
-        let e = gridcraft_formula::parse(&text).unwrap();
+        assert!(text.len() <= turaexcel_formula::MAX_FORMULA_LEN, "the chain of {links} links fits in a formula");
+        let e = turaexcel_formula::parse(&text).unwrap();
         crate::eval::BOXES_LOOKED_AT.with(|n| n.set(0));
         let areas = crate::eval::references_in_order(&t.wb, 0, &e);
         let looked_at = crate::eval::BOXES_LOOKED_AT.with(std::cell::Cell::get);

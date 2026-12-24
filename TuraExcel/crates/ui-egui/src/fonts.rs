@@ -480,7 +480,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_scan_catalogs_fonts_and_reads_each_folder_once() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-scan-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-fonts-scan-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Sub")).expect("temp dir");
         std::fs::write(dir.join("Ubuntu-Light.ttf"), epaint_default_fonts::UBUNTU_LIGHT).expect("write");
@@ -498,7 +498,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_back_to_a_parent_folder_ends_the_scan() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-loop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-fonts-loop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Sub")).expect("temp dir");
         std::fs::write(dir.join("Sub/Ubuntu-Light.ttf"), epaint_default_fonts::UBUNTU_LIGHT).expect("write");
@@ -510,7 +510,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn binding_a_family_binds_all_four_roles_and_never_stores_missing_data() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-bind-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-fonts-bind-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("Ubuntu-Light.ttf");
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn styles_a_family_has_no_face_for_are_imitated() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-synthetic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-fonts-synthetic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         // One font file stands in for every face; each face is its own (path, index) by its name.
@@ -688,7 +688,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_family_bound_under_two_names_shares_its_font_data() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-alias-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-fonts-alias-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("Ubuntu-Light.ttf");

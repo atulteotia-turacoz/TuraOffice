@@ -1,7 +1,7 @@
 //! Charts with more categories than pixels: every point is drawn (none is cut at a fixed count),
 //! and shapes closer than a pixel are merged per pixel column without changing the picture.
 
-use gridcraft_model::{Chart, ChartKind, LegendPos};
+use turaexcel_model::{Chart, ChartKind, LegendPos};
 
 use super::{assert_sane, chart, series};
 use crate::render::UNMERGED;

@@ -3,8 +3,8 @@
 //! The dialog restores the grid selection it changed when it lets go of the grid (see
 //! [`restore_selection`], called from `ref_edit::end_pick`) and keeps the worksheet it opened on.
 
-use gridcraft_engine::Selection;
-use gridcraft_engine::core::{CellRef, RangeRef, Value, col_to_letters};
+use turaexcel_engine::Selection;
+use turaexcel_engine::core::{CellRef, RangeRef, Value, col_to_letters};
 
 use super::show::ok_cancel;
 use super::{Dialog, Json, Sense, SheetApp, json, vec2};
@@ -46,7 +46,7 @@ type Choice = (String, String, bool);
 /// Opens Custom Sort on the range, worksheet and header guess of `data.sort`, seeding "Sort by" from the
 /// active column (#1906). A request that can't be resolved is reported and opens nothing.
 pub(super) fn open(app: &mut SheetApp, params: &Json) -> Option<Dialog> {
-    let (sheet, range, header) = match gridcraft_engine::cmd::data::sort_context(&app.session, params) {
+    let (sheet, range, header) = match turaexcel_engine::cmd::data::sort_context(&app.session, params) {
         Ok(context) => context,
         Err(e) => {
             app.message = Some(("Sort".into(), crate::clean_error(&e.to_string())));

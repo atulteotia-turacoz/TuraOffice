@@ -135,7 +135,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
         // Styles from another workbook must be re-interned.
         let dest_name = cx.wb.sheet(dest_sheet).map(|sh| sh.name.clone()).unwrap_or_default();
         let mut style_map = std::collections::HashMap::new();
-        let mut map_style = |id: StyleId, wb: &mut gridcraft_model::Workbook| -> StyleId {
+        let mut map_style = |id: StyleId, wb: &mut turaexcel_model::Workbook| -> StyleId {
             if same_doc {
                 return id;
             }
@@ -250,9 +250,9 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                             // those references before the workbook-wide move adjustment below.
                             let e = if dest_sheet != src_index {
                                 e.map(&mut |x| match x {
-                                    gridcraft_formula::Expr::Ref(mut r) if r.sheet == gridcraft_formula::SheetSel::Current => {
-                                        r.sheet = gridcraft_formula::SheetSel::Named(src_sheet_name.clone());
-                                        gridcraft_formula::Expr::Ref(r)
+                                    turaexcel_formula::Expr::Ref(mut r) if r.sheet == turaexcel_formula::SheetSel::Current => {
+                                        r.sheet = turaexcel_formula::SheetSel::Named(src_sheet_name.clone());
+                                        turaexcel_formula::Expr::Ref(r)
                                     }
                                     other => other,
                                 })
@@ -268,30 +268,30 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                         }
                         let moved = if transpose {
                             // A transposed paste turns the references instead of shifting them (#2450).
-                            gridcraft_formula::adjust::transpose_relative(e, sc, dest)
+                            turaexcel_formula::adjust::transpose_relative(e, sc, dest)
                         } else {
-                            gridcraft_formula::adjust::shift_relative(e, dest.row as i64 - sc.row as i64, dest.col as i64 - sc.col as i64)
+                            turaexcel_formula::adjust::shift_relative(e, dest.row as i64 - sc.row as i64, dest.col as i64 - sc.col as i64)
                         };
                         Some(std::sync::Arc::new(Formula { dynamic: f.dynamic, ..Formula::from_expr(moved) }))
                     };
-                    let moved_py = |cell: &Cell| -> Result<Option<std::sync::Arc<gridcraft_model::PyCode>>> {
+                    let moved_py = |cell: &Cell| -> Result<Option<std::sync::Arc<turaexcel_model::PyCode>>> {
                         let Some(py) = cell.py.clone() else { return Ok(None) };
                         if !cut_move || dest_sheet == src_index {
                             return Ok(Some(py));
                         }
-                        let qualified = gridcraft_model::python::rewrite_xl(&py.code, |reference| {
-                            let e = gridcraft_formula::parse(reference).ok()?.map(&mut |x| match x {
-                                gridcraft_formula::Expr::Ref(mut r) if r.sheet == gridcraft_formula::SheetSel::Current => {
-                                    r.sheet = gridcraft_formula::SheetSel::Named(src_sheet_name.clone());
-                                    gridcraft_formula::Expr::Ref(r)
+                        let qualified = turaexcel_model::python::rewrite_xl(&py.code, |reference| {
+                            let e = turaexcel_formula::parse(reference).ok()?.map(&mut |x| match x {
+                                turaexcel_formula::Expr::Ref(mut r) if r.sheet == turaexcel_formula::SheetSel::Current => {
+                                    r.sheet = turaexcel_formula::SheetSel::Named(src_sheet_name.clone());
+                                    turaexcel_formula::Expr::Ref(r)
                                 }
                                 other => other,
                             });
-                            Some(gridcraft_formula::print(&e))
+                            Some(turaexcel_formula::print(&e))
                         });
                         Ok(Some(match qualified {
                             Some(code) => {
-                                let moved = gridcraft_model::PyCode { code, ..(*py).clone() };
+                                let moved = turaexcel_model::PyCode { code, ..(*py).clone() };
                                 check_python_fits(&moved, &dest_name, dest)?;
                                 std::sync::Arc::new(moved)
                             }
@@ -302,7 +302,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                         let sheet_prefix = if live_src == Some(dest_sheet) {
                             String::new()
                         } else {
-                            format!("{}!", gridcraft_formula::quote_sheet(&src_sheet_name))
+                            format!("{}!", turaexcel_formula::quote_sheet(&src_sheet_name))
                         };
                         new.formula = Some(std::sync::Arc::new(Formula::new(&format!("={sheet_prefix}{}", sc.a1()))));
                         new.value = Value::Empty;
@@ -355,7 +355,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                         {
                             if old_picture.is_some() || new_picture.is_some() {
                                 new_picture = None;
-                                new.value = Value::Error(gridcraft_core::CellError::Value);
+                                new.value = Value::Error(turaexcel_core::CellError::Value);
                             }
                             let a = old.value.clone();
                             let b = new.value.clone();
@@ -371,7 +371,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                                     "multiply" => Value::number(x * y),
                                     "divide" => {
                                         if y == 0.0 {
-                                            Value::Error(gridcraft_core::CellError::Div0)
+                                            Value::Error(turaexcel_core::CellError::Div0)
                                         } else {
                                             Value::number(x / y)
                                         }
@@ -393,7 +393,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                                     _ => None,
                                 }
                             {
-                                let text = format!("=({}){sym}{}", f.text, gridcraft_core::number_to_text(y));
+                                let text = format!("=({}){sym}{}", f.text, turaexcel_core::number_to_text(y));
                                 new.formula = Some(std::sync::Arc::new(Formula::new(&text)));
                                 new.value = Value::Empty;
                             }
@@ -487,9 +487,9 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
             move_cut_rules(cx, live, (src_index, dest_sheet), src, at)?;
             // References elsewhere to the moved block now point to its new place.
             let e = if dest_sheet == src_index {
-                gridcraft_formula::adjust::Edit::Move { from: src, to_row: at.row, to_col: at.col }
+                turaexcel_formula::adjust::Edit::Move { from: src, to_row: at.row, to_col: at.col }
             } else {
-                gridcraft_formula::adjust::Edit::MoveToSheet { from: src, to_sheet: dest_name.clone(), to_row: at.row, to_col: at.col }
+                turaexcel_formula::adjust::Edit::MoveToSheet { from: src, to_sheet: dest_name.clone(), to_row: at.row, to_col: at.col }
             };
             rewrite_all_formulas(&mut cx.wb, &src_sheet_name, &e)?;
             cx.structural = true;
@@ -552,7 +552,7 @@ fn without_rows(range: RangeRef, skip: &std::collections::BTreeSet<u32>) -> Vec<
 /// `size` is one tile's (height, width) at the destination; `pasted` is all the tiles together.
 fn paste_validations(
     cx: &mut crate::cmd::Ctx<'_>,
-    src_sheet: &gridcraft_model::Sheet,
+    src_sheet: &turaexcel_model::Sheet,
     src: RangeRef,
     dest_sheet: usize,
     pasted: RangeRef,
@@ -676,24 +676,24 @@ fn paste_validations(
 /// shifts those into the block once. `snapshot` is the source sheet before the block moved.
 pub(crate) fn move_cut_rules(
     cx: &mut crate::cmd::Ctx,
-    snapshot: &gridcraft_model::Sheet,
+    snapshot: &turaexcel_model::Sheet,
     (from, to): (usize, usize),
     src: RangeRef,
     at: CellRef,
 ) -> Result<()> {
-    let mut cfs: Vec<gridcraft_model::CondFormat> = crate::cmd::data::moved_rule_parts(&snapshot.cond_formats, src, at);
-    let mut dvs: Vec<gridcraft_model::Validation> = crate::cmd::data::moved_rule_parts(&snapshot.validations, src, at);
+    let mut cfs: Vec<turaexcel_model::CondFormat> = crate::cmd::data::moved_rule_parts(&snapshot.cond_formats, src, at);
+    let mut dvs: Vec<turaexcel_model::Validation> = crate::cmd::data::moved_rule_parts(&snapshot.validations, src, at);
     if from != to {
         let name = |t: &mut String| {
-            if let Ok(e) = gridcraft_formula::parse(t.trim_start_matches('=')) {
+            if let Ok(e) = turaexcel_formula::parse(t.trim_start_matches('=')) {
                 let e = e.map(&mut |x| match x {
-                    gridcraft_formula::Expr::Ref(mut r) if r.sheet == gridcraft_formula::SheetSel::Current => {
-                        r.sheet = gridcraft_formula::SheetSel::Named(snapshot.name.clone());
-                        gridcraft_formula::Expr::Ref(r)
+                    turaexcel_formula::Expr::Ref(mut r) if r.sheet == turaexcel_formula::SheetSel::Current => {
+                        r.sheet = turaexcel_formula::SheetSel::Named(snapshot.name.clone());
+                        turaexcel_formula::Expr::Ref(r)
                     }
                     other => other,
                 });
-                *t = format!("{}{}", if t.starts_with('=') { "=" } else { "" }, gridcraft_formula::print(&e));
+                *t = format!("{}{}", if t.starts_with('=') { "=" } else { "" }, turaexcel_formula::print(&e));
             }
         };
         // Every formula, thresholds included: an unnamed reference would read the destination sheet.
@@ -711,7 +711,7 @@ pub(crate) fn place_moved_rules(
     (from, to): (usize, usize),
     src: RangeRef,
     at: CellRef,
-    (cfs, dvs): (Vec<gridcraft_model::CondFormat>, Vec<gridcraft_model::Validation>),
+    (cfs, dvs): (Vec<turaexcel_model::CondFormat>, Vec<turaexcel_model::Validation>),
 ) -> Result<()> {
     let source = cx.sheet_mut(from)?;
     crate::cmd::data::remove_rule_cells(&mut source.cond_formats, &[src]);
@@ -729,16 +729,16 @@ pub(crate) fn place_moved_rules(
 /// ([`Workbook::rewrite_references`]) and its Python cells, and moves the legacy array ranges
 /// on `target`.
 ///
-/// [`Workbook::rewrite_references`]: gridcraft_model::Workbook::rewrite_references
-pub(crate) fn rewrite_all_formulas(wb: &mut gridcraft_model::Workbook, target: &str, e: &gridcraft_formula::adjust::Edit) -> Result<()> {
+/// [`Workbook::rewrite_references`]: turaexcel_model::Workbook::rewrite_references
+pub(crate) fn rewrite_all_formulas(wb: &mut turaexcel_model::Workbook, target: &str, e: &turaexcel_formula::adjust::Edit) -> Result<()> {
     rewrite_all_formulas_many(wb, target, std::slice::from_ref(e))
 }
 
 /// [`rewrite_all_formulas`] for several edits applied in order, visiting each formula once.
-pub(crate) fn rewrite_all_formulas_many(wb: &mut gridcraft_model::Workbook, target: &str, edits: &[gridcraft_formula::adjust::Edit]) -> Result<()> {
-    use gridcraft_formula::adjust::Edit;
+pub(crate) fn rewrite_all_formulas_many(wb: &mut turaexcel_model::Workbook, target: &str, edits: &[turaexcel_formula::adjust::Edit]) -> Result<()> {
+    use turaexcel_formula::adjust::Edit;
     let adjust_all =
-        |host: &str, expr: gridcraft_formula::Expr| edits.iter().fold(expr, |expr, e| gridcraft_formula::adjust::adjust(expr, host, target, e));
+        |host: &str, expr: turaexcel_formula::Expr| edits.iter().fold(expr, |expr, e| turaexcel_formula::adjust::adjust(expr, host, target, e));
     wb.rewrite_references(&|host, expr| adjust_all(host.name, expr));
     // Rows and columns inserted or deleted on the target sheet move its legacy array ranges too
     // (a cut moves its arrays itself).
@@ -772,8 +772,8 @@ pub(crate) fn rewrite_all_formulas_many(wb: &mut gridcraft_model::Workbook, targ
 /// make a cell's code longer than one cell holds (a longer sheet name, `Z1` becoming `AA1`) refuses
 /// the whole edit, which then changes nothing: see [`check_python_fits`].
 pub(crate) fn rewrite_python_refs(
-    wb: &mut gridcraft_model::Workbook,
-    f: &impl Fn(&str, gridcraft_formula::Expr) -> gridcraft_formula::Expr,
+    wb: &mut turaexcel_model::Workbook,
+    f: &impl Fn(&str, turaexcel_formula::Expr) -> turaexcel_formula::Expr,
 ) -> Result<()> {
     for si in 0..wb.sheets.len() {
         let Some(sh) = wb.sheets.get(si) else { continue };
@@ -782,15 +782,15 @@ pub(crate) fn rewrite_python_refs(
         for (c, cell) in sh.cells.iter() {
             let Some(py) = &cell.py else { continue };
             let mut lost = false;
-            let changed = gridcraft_model::python::rewrite_xl(&py.code, |reference| {
-                let expr = gridcraft_formula::parse(reference).ok()?;
-                let before = gridcraft_formula::print(&expr);
-                let after = gridcraft_formula::print(&f(&host, expr));
+            let changed = turaexcel_model::python::rewrite_xl(&py.code, |reference| {
+                let expr = turaexcel_formula::parse(reference).ok()?;
+                let before = turaexcel_formula::print(&expr);
+                let after = turaexcel_formula::print(&f(&host, expr));
                 lost |= (after.contains("#REF!") && !before.contains("#REF!")) || area_shape(&before) != area_shape(&after);
                 (after != before).then_some(after)
             });
             if let Some(code) = changed {
-                check_python_fits(&gridcraft_model::PyCode { code: code.clone(), object: py.object, ..Default::default() }, &host, c)?;
+                check_python_fits(&turaexcel_model::PyCode { code: code.clone(), object: py.object, ..Default::default() }, &host, c)?;
                 new_code.push((c, code, lost));
             }
         }
@@ -806,7 +806,7 @@ pub(crate) fn rewrite_python_refs(
                 py.code = code;
                 if lost {
                     py.output = None;
-                    cell.value = Value::Error(gridcraft_core::CellError::Blocked);
+                    cell.value = Value::Error(turaexcel_core::CellError::Blocked);
                 }
             }
         }
@@ -824,14 +824,14 @@ fn area_shape(reference: &str) -> Option<(u32, u32)> {
 /// Refuses Python code an edit has made longer than one cell holds: the limit `python.set`
 /// enforces and opening a file applies (code over it is dropped to its value on open). The edit
 /// is refused rather than made, so no code is lost and none keeps a reference the edit moved.
-pub(crate) fn check_python_fits(py: &gridcraft_model::PyCode, sheet: &str, at: CellRef) -> Result<()> {
+pub(crate) fn check_python_fits(py: &turaexcel_model::PyCode, sheet: &str, at: CellRef) -> Result<()> {
     if py.fits() {
         return Ok(());
     }
     Err(EngineError::Other(format!(
         "The edit would make the Python code in {}!{} longer than Excel's {}-character formula limit, so nothing was changed. Shorten the code first.",
-        gridcraft_formula::quote_sheet(sheet),
+        turaexcel_formula::quote_sheet(sheet),
         at.a1(),
-        gridcraft_model::python::MAX_FORMULA_CHARS
+        turaexcel_model::python::MAX_FORMULA_CHARS
     )))
 }

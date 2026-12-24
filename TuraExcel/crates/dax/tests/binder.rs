@@ -1,8 +1,8 @@
 //! Model metadata and name-binding tests.
 
-use gridcraft_dax::binder::{BoundExpr, BoundVariable};
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::{Binder, parse_expression};
+use turaexcel_dax::binder::{BoundExpr, BoundVariable};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::{Binder, parse_expression};
 
 fn sample_model() -> DataModel {
     let mut model = DataModel {
@@ -455,9 +455,9 @@ fn concatenate_x_binds_a_bare_order_word_in_every_pair() {
 fn a_datatable_type_word_is_never_a_table_name() {
     let mut model = sample_model();
     // A table called `INTEGER` must not capture DATATABLE's type word.
-    model.tables.push(gridcraft_dax::model::ModelTable {
+    model.tables.push(turaexcel_dax::model::ModelTable {
         name: "INTEGER".into(),
-        columns: vec![gridcraft_dax::model::ModelColumn { name: "Id".into(), data_type: Some("Int64".into()) }],
+        columns: vec![turaexcel_dax::model::ModelColumn { name: "Id".into(), data_type: Some("Int64".into()) }],
         rows: Vec::new(),
     });
     match bind(&model, "DATATABLE ( \"Id\", INTEGER, { { 1 } } )") {

@@ -1,7 +1,7 @@
 //! Formatting: Home › Font, Alignment, Number, Styles, Cells › Format.
 
-use gridcraft_core::{CellRef, RangeRef};
-use gridcraft_model::{BorderLine, BorderStyle, Borders, Color, Fill, HAlign, NumFmt, Style, StyleId, Theme, Underline, VAlign, VertAlign};
+use turaexcel_core::{CellRef, RangeRef};
+use turaexcel_model::{BorderLine, BorderStyle, Borders, Color, Fill, HAlign, NumFmt, Style, StyleId, Theme, Underline, VAlign, VertAlign};
 use serde_json::{Value as Json, json};
 
 use super::{
@@ -670,7 +670,7 @@ fn format_cells(s: &mut Session, p: &Json) -> Result<Json> {
     ok()
 }
 
-const UNDRAWN_FONT_EFFECTS: &str = "Outline, shadow, condense and extend font effects are kept and saved, but GridCraft doesn't draw them yet.";
+const UNDRAWN_FONT_EFFECTS: &str = "Outline, shadow, condense and extend font effects are kept and saved, but TuraExcel doesn't draw them yet.";
 
 /// The style patch with camelCase keys (`numFmt`, `diagDown`, as documented) renamed to the
 /// style's own snake_case (`num_fmt`, `diag_down`). Keys starting with a capital (`Rgb`) stay.
@@ -813,7 +813,7 @@ fn merge(s: &mut Session, p: &Json, how: &str) -> Result<Json> {
                 .iter_range(reach)
                 // A Python cell's result is blocked and unblocked like a formula's.
                 .filter(|(_, x)| {
-                    (x.formula.is_some() || x.py.is_some()) && x.value == gridcraft_core::Value::Error(gridcraft_core::CellError::Spill)
+                    (x.formula.is_some() || x.py.is_some()) && x.value == turaexcel_core::Value::Error(turaexcel_core::CellError::Spill)
                 });
             touched.extend(blocked.map(|(c, _)| (sheet, c)));
         }
@@ -918,7 +918,7 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
                     break;
                 }
                 budget -= 1;
-                if !matches!(sh.value_ref(c), Some(gridcraft_core::Value::Number(_)))
+                if !matches!(sh.value_ref(c), Some(turaexcel_core::Value::Number(_)))
                     || sh.cols.get(&c.col).is_some_and(|i| i.custom || i.hidden)
                     || in_merge(c)
                 {
@@ -950,10 +950,10 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 /// Adds or removes one decimal place in the number format (Increase/Decrease Decimal).
-pub fn adjust_decimals(code: &str, value: &gridcraft_core::Value, delta: i32) -> String {
+pub fn adjust_decimals(code: &str, value: &turaexcel_core::Value, delta: i32) -> String {
     if code == "General" {
         // Start from the displayed number of decimals.
-        let text = value.as_f64().map(gridcraft_core::number_to_text).unwrap_or_default();
+        let text = value.as_f64().map(turaexcel_core::number_to_text).unwrap_or_default();
         let dec = text.split_once('.').map_or(0, |(_, d)| d.len()) as i32;
         let n = (dec + delta).max(0) as usize;
         return if n == 0 { "0".into() } else { format!("0.{}", "0".repeat(n)) };
@@ -1024,7 +1024,7 @@ fn decimals(s: &mut Session, p: &Json, delta: i32) -> Result<Json> {
     set_fmt(s, p, &new)
 }
 
-pub use gridcraft_model::points_to_chars;
+pub use turaexcel_model::points_to_chars;
 
 mod cell_styles;
 mod sizes;
@@ -1058,7 +1058,7 @@ mod tests {
 
     #[test]
     fn decimal_steps() {
-        let v = gridcraft_core::Value::Number(1.5);
+        let v = turaexcel_core::Value::Number(1.5);
         assert_eq!(adjust_decimals("General", &v, 1), "0.00");
         assert_eq!(adjust_decimals("General", &v, -1), "0");
         assert_eq!(adjust_decimals("0", &v, 1), "0.0");
@@ -1085,7 +1085,7 @@ mod tests {
         let text = s.execute("cell.get", json!({"cell": "A1"})).unwrap()["text"].as_str().unwrap().to_string();
         assert_eq!(text, "3.141592650");
         assert!(w > default, "the column widens for {text}: {w} vs {default}");
-        assert!(w >= approx_text_width(&text, gridcraft_model::DEFAULT_FONT_SIZE, false), "and fits it");
+        assert!(w >= approx_text_width(&text, turaexcel_model::DEFAULT_FONT_SIZE, false), "and fits it");
         assert!(!custom, "it isn't a width set by hand, so it can widen again");
         s.execute("home.increaseDecimal", json!({"range": "A1"})).unwrap();
         assert!(col(&s, 0).0 > w, "one more decimal, a little wider again");
@@ -1276,8 +1276,8 @@ mod tests {
             assert_eq!(font[effect], false, "{effect} remains set after applying the copied whole style");
         }
 
-        let xlsx = gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
-        let (reopened, _) = gridcraft_xlsx::read_xlsx(&xlsx).unwrap();
+        let xlsx = turaexcel_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&xlsx).unwrap();
         let sheet = reopened.sheet(0).unwrap();
         let font = &reopened.styles.get(sheet.style_id(CellRef::new(0, 1))).font;
         assert_eq!((font.shadow, font.condense, font.extend), (false, false, false), "B1 after XLSX reopen");

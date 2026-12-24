@@ -1,4 +1,4 @@
-use gridcraft_core::{CellRef, Value};
+use turaexcel_core::{CellRef, Value};
 use serde_json::json;
 
 use crate::Session;
@@ -558,7 +558,7 @@ fn consolidate_propagates_source_errors_in_arithmetic_modes() {
             json!({"sources": ["Sheet1!A1", "Sheet1!B1"], "destination": "D1", "function": func, "topRow": false, "leftColumn": false}),
         )
         .unwrap();
-        assert_eq!(v(&s, "D1"), Value::Error(gridcraft_core::CellError::NA), "function {func} should propagate #N/A");
+        assert_eq!(v(&s, "D1"), Value::Error(turaexcel_core::CellError::NA), "function {func} should propagate #N/A");
     }
     s.execute(
         "data.consolidate",
@@ -581,7 +581,7 @@ fn consolidate_propagates_source_errors_in_arithmetic_modes() {
             json!({"sources": ["Sheet1!A2", "Sheet1!B2"], "destination": "D2", "function": func, "topRow": false, "leftColumn": false}),
         )
         .unwrap();
-        assert_eq!(v(&s, "D2"), Value::Error(gridcraft_core::CellError::Div0), "function {func} should propagate #DIV/0!");
+        assert_eq!(v(&s, "D2"), Value::Error(turaexcel_core::CellError::Div0), "function {func} should propagate #DIV/0!");
     }
 }
 

@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use egui::{Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
-use gridcraft_engine::cf::{CfCache, CfLook};
-use gridcraft_engine::core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, col_to_letters};
-use gridcraft_engine::model::{BorderLine, BorderStyle, Color, HAlign, LineIndex, PatternType, Sheet, Style, Underline, VAlign, Workbook};
+use turaexcel_engine::cf::{CfCache, CfLook};
+use turaexcel_engine::core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, col_to_letters};
+use turaexcel_engine::model::{BorderLine, BorderStyle, Color, HAlign, LineIndex, PatternType, Sheet, Style, Underline, VAlign, Workbook};
 use serde_json::json;
 
 use crate::SheetApp;
@@ -188,7 +188,7 @@ pub enum Drag {
     },
     /// Moving a floating object, or resizing it from one of its eight handles.
     Object {
-        obj: gridcraft_engine::model::ObjRef,
+        obj: turaexcel_engine::model::ObjRef,
         start: Pos2,
         orig: (CellRef, f32, f32, f32, f32),
         handle: Option<crate::objects::Handle>,
@@ -198,7 +198,7 @@ pub enum Drag {
     },
     /// Turning a shape about the centre of `rect` (its screen rect as the drag began).
     Rotate {
-        obj: gridcraft_engine::model::ObjRef,
+        obj: turaexcel_engine::model::ObjRef,
         rect: Rect,
         stepped: bool,
     },
@@ -297,13 +297,13 @@ impl Trace {
 }
 
 /// The entries of an open list-validation dropdown, read within the list search budget
-/// ([`gridcraft_engine::cmd::data::LIST_SOURCE_BUDGET`]).
+/// ([`turaexcel_engine::cmd::data::LIST_SOURCE_BUDGET`]).
 pub struct ListPickerItems {
     /// The workbook version they were read from: any edit makes a new one.
     pub(crate) wb: std::sync::Arc<Workbook>,
     pub(crate) sheet: usize,
     pub(crate) cell: CellRef,
-    pub source: gridcraft_engine::cmd::data::ListSource,
+    pub source: turaexcel_engine::cmd::data::ListSource,
 }
 
 #[derive(Default)]
@@ -322,7 +322,7 @@ pub struct GridState {
     /// same label are not the drag's to merge or cancel.
     pub resize_base: Option<Arc<Workbook>>,
     /// The redo stack when that drag began; Esc puts it back (the preview commands clear it).
-    pub resize_redo: Vec<gridcraft_engine::HistoryEntry>,
+    pub resize_redo: Vec<turaexcel_engine::HistoryEntry>,
     pub ensure_visible: bool,
     /// With `ensure_visible`: scroll to the moving end of the selection instead of the active cell
     /// (Shift/Ctrl+Shift+arrows keep the active cell on the anchor while the far corner moves).
@@ -338,7 +338,7 @@ pub struct GridState {
     /// Column and row of the clicked header cell, and where to open the menu.
     pub filter_menu: Option<(u32, u32, Pos2)>,
     /// Pending popup edits travel with this window and are dropped when its menu or window closes.
-    pub filter_checks: Option<Vec<gridcraft_engine::cmd::data::FilterChoice>>,
+    pub filter_checks: Option<Vec<turaexcel_engine::cmd::data::FilterChoice>>,
     pub filter_search: String,
     pub filter_buttons: Vec<egui::Id>,
     /// Whether a non-empty search narrows an unfiltered column to its matching values on Apply.
@@ -412,7 +412,7 @@ pub struct GridState {
     pub focused_control: Option<u32>,
     /// Insert › Controls: the kind a click or drag on the grid places, and where the drag began
     /// (logical position).
-    pub placing: Option<gridcraft_engine::model::ControlKind>,
+    pub placing: Option<turaexcel_engine::model::ControlKind>,
     pub place_start: Option<Pos2>,
     /// The horizontal scrollbar's track in the sheet tab bar (hit-testing for tests).
     pub hscroll: Option<Rect>,

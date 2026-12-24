@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::Arc;
 
-use gridcraft_core::date::serial_from_ymd;
-use gridcraft_core::{CellRef, RangeRef, Value};
-use gridcraft_model::*;
+use turaexcel_core::date::serial_from_ymd;
+use turaexcel_core::{CellRef, RangeRef, Value};
+use turaexcel_model::*;
 
 use super::minimal;
 use crate::xml;
@@ -20,7 +20,7 @@ fn rr(a: &str) -> RangeRef {
 }
 
 fn date(y: i64, m: i64, d: i64) -> f64 {
-    serial_from_ymd(gridcraft_core::DateSystem::D1900, y, m, d).unwrap()
+    serial_from_ymd(turaexcel_core::DateSystem::D1900, y, m, d).unwrap()
 }
 
 fn field(name: &str) -> PivotField {
@@ -474,7 +474,7 @@ fn large_cache_is_written_without_records() {
 fn boolean_and_error_cache_flags_match_excel() {
     let mut wb = Workbook::new();
     let s = wb.sheet_mut(0).unwrap();
-    let na = || Value::Error(gridcraft_core::CellError::NA);
+    let na = || Value::Error(turaexcel_core::CellError::NA);
     let cols: [(&str, [Value; 3]); 7] = [
         ("K", [Value::text("a"), Value::text("b"), Value::text("a")]),
         ("BoolOnly", [Value::Bool(true), Value::Bool(false), Value::Bool(true)]),
@@ -929,7 +929,7 @@ fn small_pivot(columns: &[(&str, Vec<Value>)], pt: impl FnOnce(&mut PivotTable))
         }
         rows = rows.max(vals.len());
     }
-    let last = format!("{}{}", gridcraft_core::col_to_letters(columns.len() as u32 - 1), rows + 1);
+    let last = format!("{}{}", turaexcel_core::col_to_letters(columns.len() as u32 - 1), rows + 1);
     let mut table = PivotTable { id: 1, name: "PT".into(), source: format!("Data!$A$1:{last}"), anchor: at("A3"), ..PivotTable::default() };
     pt(&mut table);
     let mut report = Sheet::new("Report");
@@ -1004,9 +1004,9 @@ fn trend_values(bytes: &[u8]) -> Vec<PivotValue> {
 const GC_DISTINCT: &str = "<ext uri=\"{80B1AD42-0C9F-45FF-B109-D57FB0F4F0B4}\" xmlns:gc=\"https://github.com/storytold/gridcraft/ns/pivot/2026\"><gc:summary func=\"distinctCount\"/></ext>";
 
 #[test]
-fn distinct_count_round_trips_through_a_gridcraft_extension() {
+fn distinct_count_round_trips_through_a_turaexcel_extension() {
     // The file format's subtotal list has no distinct count: the field is written as Count, which
-    // other readers use, with a GridCraft marker that brings Distinct Count back on open.
+    // other readers use, with a TuraExcel marker that brings Distinct Count back on open.
     let (bytes, table, cache) =
         trend_with(|v| vec![PivotValue { func: PivotFunc::DistinctCount, name: "Distinct Count of Sales".into(), ..v.clone() }]);
     assert!(table.contains("<dataField name=\"Distinct Count of Sales\" fld=\"4\" subtotal=\"count\""), "{table}");
@@ -1029,7 +1029,7 @@ fn rank_and_distinct_count_write_one_extension_each() {
 }
 
 #[test]
-fn count_without_the_gridcraft_extension_reads_as_count() {
+fn count_without_the_turaexcel_extension_reads_as_count() {
     // Plain `subtotal="count"`, as Excel writes it, stays Count; so does a stale marker on a field
     // whose function was changed to something else.
     let (bytes, table, cache) = trend_with(|v| vec![PivotValue { func: PivotFunc::Count, name: "Count of Sales".into(), ..v.clone() }]);

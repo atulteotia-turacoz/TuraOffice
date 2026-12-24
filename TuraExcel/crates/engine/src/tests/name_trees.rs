@@ -4,9 +4,9 @@
 use super::*;
 
 /// Asserts that every name's stored tree is the parse of its text, and that some name has one.
-fn trees_follow_texts(wb: &gridcraft_model::Workbook, step: &str) {
+fn trees_follow_texts(wb: &turaexcel_model::Workbook, step: &str) {
     for (position, n) in wb.names.iter().enumerate() {
-        let parsed = gridcraft_formula::parse_name(&n.formula).ok();
+        let parsed = turaexcel_formula::parse_name(&n.formula).ok();
         assert_eq!(wb.names.parsed(position).map(|e| &**e), parsed.as_ref(), "{step}: the tree of '{}' is that of '{}'", n.name, n.formula);
     }
     assert!((0..wb.names.len()).any(|position| wb.names.parsed(position).is_some()), "{step}: some name has a tree");
@@ -57,7 +57,7 @@ fn every_write_to_the_names_leaves_each_tree_the_parse_of_its_text() {
     // Delete, then undo and redo it, and undo it again.
     s.execute("formulas.deleteName", json!({"name": "rate_card"})).unwrap();
     step(&s, "delete");
-    assert_eq!(v(&s, "B1"), Value::Error(gridcraft_core::CellError::Name));
+    assert_eq!(v(&s, "B1"), Value::Error(turaexcel_core::CellError::Name));
     s.execute("edit.undo", json!({})).unwrap();
     assert_eq!(formula_of(&s, "rate_card"), "0.35");
     step(&s, "undo");

@@ -20,9 +20,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use gridcraft_chart::Prim;
-use gridcraft_engine::core::Value;
-use gridcraft_engine::model::{Sparkline, Workbook};
+use turaexcel_chart::Prim;
+use turaexcel_engine::core::Value;
+use turaexcel_engine::model::{Sparkline, Workbook};
 
 use crate::SheetApp;
 
@@ -69,12 +69,12 @@ fn prim_bytes(p: &Prim) -> usize {
 pub(crate) fn render(wb: &Workbook, si: usize, sp: &Sparkline, (w, h): (f32, f32)) -> Vec<Prim> {
     #[cfg(test)]
     tests::BUILT.with(|b| b.borrow_mut().push(sp.cell));
-    let vals: Vec<Option<f64>> = match gridcraft_engine::calc::evaluate(wb, si, sp.cell, &sp.source) {
+    let vals: Vec<Option<f64>> = match turaexcel_engine::calc::evaluate(wb, si, sp.cell, &sp.source) {
         Value::Array(a) => a.data.iter().map(Value::as_f64).collect(),
         v => vec![v.as_f64()],
     };
     let col = sp.color.resolve(&wb.theme).unwrap_or([0x2B, 0x7C, 0xD3]);
-    gridcraft_chart::render_sparkline(sp.kind, &vals, [col[0], col[1], col[2], 255], sp.markers, w, h)
+    turaexcel_chart::render_sparkline(sp.kind, &vals, [col[0], col[1], col[2], 255], sp.markers, w, h)
 }
 
 /// `v` rounded to 1/64 px. A cell's on-screen width is the difference of its two edges, so it
@@ -114,7 +114,7 @@ impl<'a> Sparks<'a> {
             size,
             || {
                 let mut names = || self.names.lock().unwrap_or_else(PoisonError::into_inner).get(doc_wb);
-                gridcraft_chart::formula_is_volatile_with(wb, si, &sp.source, &mut names)
+                turaexcel_chart::formula_is_volatile_with(wb, si, &sp.source, &mut names)
             },
             || render(wb, si, sp, size),
         );
@@ -224,8 +224,8 @@ pub(crate) mod tests {
 
     use super::*;
     use egui::{Event, vec2};
-    use gridcraft_engine::Session;
-    use gridcraft_engine::core::CellRef;
+    use turaexcel_engine::Session;
+    use turaexcel_engine::core::CellRef;
     use serde_json::json;
 
     thread_local! {
@@ -280,7 +280,7 @@ pub(crate) mod tests {
         s.execute("insert.sparkline", json!({"range": "B11:M11", "location": "N11", "type": "column"})).unwrap();
         let d = s.active_mut().unwrap();
         let wb = Arc::make_mut(&mut d.wb);
-        wb.names.push(gridcraft_engine::model::DefinedName {
+        wb.names.push(turaexcel_engine::model::DefinedName {
             name: "Clock".into(),
             scope: None,
             formula: "OFFSET($B$11,0,0,1,RANDBETWEEN(1,12))".into(),
@@ -305,7 +305,7 @@ pub(crate) mod tests {
         let mut cache = SparkCache::default();
         let size = (64.0, 17.0);
         for (i, sp) in sh.sparklines.iter().enumerate() {
-            let volatile = || gridcraft_chart::formula_is_volatile(&d.wb, si, &sp.source);
+            let volatile = || turaexcel_chart::formula_is_volatile(&d.wb, si, &sp.source);
             let expect = render(&d.wb, si, sp, size);
             assert!(!expect.is_empty(), "{:?} at {:?} draws something", sp.kind, sp.cell);
             let first = cache.get(d.uid, &d.wb, (si, i), size, volatile, || render(&d.wb, si, sp, size));
@@ -318,7 +318,7 @@ pub(crate) mod tests {
             assert_eq!(&*second, &expect[..], "{:?} at {:?}: second use", sp.kind, sp.cell);
         }
         for sp in &sh.sparklines[8..] {
-            assert!(gridcraft_chart::formula_is_volatile(&d.wb, si, &sp.source), "{} is volatile", sp.source);
+            assert!(turaexcel_chart::formula_is_volatile(&d.wb, si, &sp.source), "{} is volatile", sp.source);
         }
         // Another cell size is laid out again, for that size.
         let sp = &sh.sparklines[0];
@@ -338,8 +338,8 @@ pub(crate) mod tests {
     fn rounding_the_size_never_lifts_a_box_over_the_one_pixel_cut_off() {
         for v in [0.0, 0.5, 0.99, 0.992, 0.9999, 0.999_999_9] {
             assert!(quantize(v) < 1.0, "{v} stays under 1 px");
-            let drawn = gridcraft_chart::render_sparkline(
-                gridcraft_engine::model::SparklineKind::Line,
+            let drawn = turaexcel_chart::render_sparkline(
+                turaexcel_engine::model::SparklineKind::Line,
                 &[Some(1.0), Some(2.0), Some(3.0)],
                 [0, 0, 0, 255],
                 false,

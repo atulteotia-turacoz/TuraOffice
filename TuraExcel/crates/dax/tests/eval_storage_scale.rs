@@ -22,10 +22,10 @@
 
 use std::time::{Duration, Instant};
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable};
-use gridcraft_dax::pivot_table::{PivotLayout, PivotTable};
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, FilterContext, StorageStats, parse_expression};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable};
+use turaexcel_dax::pivot_table::{PivotLayout, PivotTable};
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, FilterContext, StorageStats, parse_expression};
 
 const ROWS: usize = 100_000;
 const REGIONS: [&str; 8] = ["East", "West", "North", "South", "Centre", "Coastal", "Inland", "Metro"];
@@ -171,7 +171,7 @@ fn filtered_pivot_at_scale_counts_one_region() {
     }
     let pivot = PivotTable::new("East only", "Total Amount")
         .with_row_fields(vec!["Sales[Region]".into()])
-        .with_filter(gridcraft_dax::pivot_table::PivotFilter::new("Sales[Region]", [Scalar::String("East".into())]))
+        .with_filter(turaexcel_dax::pivot_table::PivotFilter::new("Sales[Region]", [Scalar::String("East".into())]))
         .with_grand_totals(true)
         .with_layout(PivotLayout::Tabular);
     let started = Instant::now();

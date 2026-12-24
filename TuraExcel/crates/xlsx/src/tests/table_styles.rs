@@ -1,5 +1,5 @@
-use gridcraft_core::{CellRef, Value};
-use gridcraft_model::{BorderLine, BorderStyle, Color, Fill, PatternType};
+use turaexcel_core::{CellRef, Value};
+use turaexcel_model::{BorderLine, BorderStyle, Color, Fill, PatternType};
 
 use crate::{package::Package, read_xlsx, write_xlsx};
 
@@ -34,18 +34,18 @@ fn assert_table_style_roundtrip(input_main: &str, inline_code: Option<&str>) {
     let inline_format = inline_code.map_or_else(String::new, |code| format!(r#" formatCode="{code}""#));
     // Extend this generated fixture with bindings inherited from both DXF ancestors.
     let styles = format!(
-        r#"<styleSheet xmlns="{input_main}" xmlns:s="{input_main}" xmlns:fx="urn:gridcraft:format-extension">
+        r#"<styleSheet xmlns="{input_main}" xmlns:s="{input_main}" xmlns:fx="urn:turaexcel:format-extension">
         <numFmts count="2"><numFmt numFmtId="177" formatCode="0.000"/><numFmt numFmtId="178" formatCode="0.00000"/></numFmts>
         <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
           <fill><patternFill patternType="solid"><fgColor rgb="FF445566"/></patternFill></fill></fills>
         <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
           <xf numFmtId="178" fontId="0" fillId="2" borderId="0" applyNumberFormat="1" applyFill="1"/>
           <xf numFmtId="177" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellXfs>
-        <dxfs count="3" xmlns:meta="urn:gridcraft:format-metadata">
+        <dxfs count="3" xmlns:meta="urn:turaexcel:format-metadata">
           <dxf><fill><patternFill><bgColor rgb="FFAA2233"/></patternFill></fill></dxf>
           <dxf><fx:numFmt numFmtId="190" formatCode="extension-code"/><s:numFmt numFmtId="177"{inline_format}/><fill><core:gradientFill xmlns:core="{input_main}" degree="45">
             <stop position="0"><color rgb="FF111111"/></stop><stop position="1"><color rgb="FF222222"/></stop>
-          </core:gradientFill></fill><extLst><ext uri="urn:gridcraft:format-extension"><fx:payload meta:hint="kept"/></ext></extLst></dxf>
+          </core:gradientFill></fill><extLst><ext uri="urn:turaexcel:format-extension"><fx:payload meta:hint="kept"/></ext></extLst></dxf>
           <dxf><fill><patternFill><bgColor rgb="FF239AC1"/></patternFill></fill></dxf>
         </dxfs>
         <tableStyles count="1" defaultTableStyle="HuntAccent" defaultPivotStyle="PivotStyleLight16">
@@ -98,7 +98,7 @@ fn assert_table_style_roundtrip(input_main: &str, inline_code: Option<&str>) {
 
     let mut package = Package::open(&saved).unwrap();
     let sheet_xml = package.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
-    let namespaces = craft_xml::Canonical::new(&[("", MAIN), ("fx", "urn:gridcraft:format-extension"), ("meta", "urn:gridcraft:format-metadata")]);
+    let namespaces = craft_xml::Canonical::new(&[("", MAIN), ("fx", "urn:turaexcel:format-extension"), ("meta", "urn:turaexcel:format-metadata")]);
     let bytes = package.read("xl/styles.xml").unwrap().unwrap();
     let styles = craft_xml::Options::canonical(&namespaces).parse(&bytes).unwrap();
     let dxfs: Vec<_> = styles.child("dxfs").unwrap().children("dxf").collect();

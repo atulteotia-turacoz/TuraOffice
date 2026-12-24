@@ -27,9 +27,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gridcraft_calc::{Calc, CallGives, Key};
-use gridcraft_formula::{BinOp, Expr, UnOp};
-use gridcraft_model::{CalcMode, DefinedName, Workbook};
+use turaexcel_calc::{Calc, CallGives, Key};
+use turaexcel_formula::{BinOp, Expr, UnOp};
+use turaexcel_model::{CalcMode, DefinedName, Workbook};
 
 /// Recalculates after an edit that may have changed defined names: `edited` are the cells whose
 /// content changed (empty when only names did), `old` the workbook before the edit, which `wb`
@@ -206,7 +206,7 @@ fn may_be_references(names: &[&DefinedName], affected: &HashSet<String>) -> bool
 /// - literals, arrays of them, and operators that compute a value (arithmetic, a text join, a
 ///   comparison, negation, a percent) can't, whatever their operands;
 /// - a reference, a structured reference, an invoked expression (`LAMBDA(x,x)(A1)`), and a call
-///   of a function [`gridcraft_calc::call_gives`] says may give one can;
+///   of a function [`turaexcel_calc::call_gives`] says may give one can;
 /// - parentheses, the range, union and intersection operators, `@`, a spill reference and a trim
 ///   reference can when an operand can;
 /// - a name can, with a sheet prefix or without, whatever its definitions: this judgement doesn't
@@ -215,7 +215,7 @@ fn may_be_references(names: &[&DefinedName], affected: &HashSet<String>) -> bool
 /// - a call by a name that isn't a function can, whatever the name's definitions, which are not
 ///   followed either.
 fn may_give_reference(formula: &str) -> bool {
-    let Ok(e) = gridcraft_formula::parse_name(formula) else { return false };
+    let Ok(e) = turaexcel_formula::parse_name(formula) else { return false };
     // An explicit stack: a long chain of operators must not recurse once per operand.
     let mut pending = vec![&e];
     while let Some(x) = pending.pop() {
@@ -226,7 +226,7 @@ fn may_give_reference(formula: &str) -> bool {
                 pending.push(a);
                 pending.push(b);
             }
-            Expr::Call(f, _) => match gridcraft_calc::call_gives(f) {
+            Expr::Call(f, _) => match turaexcel_calc::call_gives(f) {
                 CallGives::Value => {}
                 CallGives::MayBeReference | CallGives::ByName => return true,
             },
@@ -267,7 +267,7 @@ fn for_each_mention(e: &Expr, mut f: impl FnMut(&str)) {
         let x = match step {
             Step::Visit(x) => x,
             Step::Bind(n) => {
-                let folded = gridcraft_formula::fold_name(n);
+                let folded = turaexcel_formula::fold_name(n);
                 *bound.entry(folded.clone()).or_insert(0) += 1;
                 order.push(folded);
                 continue;
@@ -285,7 +285,7 @@ fn for_each_mention(e: &Expr, mut f: impl FnMut(&str)) {
             }
         };
         let mut mention = |n: &str| {
-            if bound.is_empty() || !gridcraft_formula::may_be_bound(n) || !bound.contains_key(&gridcraft_formula::fold_name(n)) {
+            if bound.is_empty() || !turaexcel_formula::may_be_bound(n) || !bound.contains_key(&turaexcel_formula::fold_name(n)) {
                 f(n.rsplit('!').next().unwrap_or(n));
             }
         };
@@ -373,7 +373,7 @@ fn name_readers(wb: &Workbook, changed: &HashSet<String>) -> (Vec<Key>, HashSet<
             *done = true;
             #[cfg(test)]
             DEFINITIONS_PARSED.with(|count| count.set(count.get().saturating_add(1)));
-            let Ok(e) = gridcraft_formula::parse_name(&n.formula) else { continue };
+            let Ok(e) = turaexcel_formula::parse_name(&n.formula) else { continue };
             let name = n.name.to_ascii_lowercase();
             for_each_mention(&e, |m| {
                 mentioned.insert(m.to_ascii_lowercase());
@@ -525,7 +525,7 @@ fn mentions(text: &str, names: &HashSet<String>, capitals: bool) -> bool {
 mod tests {
     use std::collections::HashSet;
 
-    use gridcraft_core::{CellRef, Value};
+    use turaexcel_core::{CellRef, Value};
     use serde_json::json;
 
     use super::{DEFINITIONS_PARSED, INDEX_BUDGET, MAX_INDEX_BYTES, NAME_COMPARISONS};
@@ -607,9 +607,9 @@ mod tests {
         // `near_miss` reads `_sc_watched`, whose text holds the changed name `_sc_watch`: its
         // definition is parsed, and found not to mention it, so its reader is not one; the reader
         // of `_sc_watch` itself is.
-        let mut wb = gridcraft_model::Workbook::new();
+        let mut wb = turaexcel_model::Workbook::new();
         for (name, formula) in [("_sc_watched", "5"), ("near_miss", "_sc_watched+1")] {
-            wb.names_mut().push(gridcraft_model::DefinedName {
+            wb.names_mut().push(turaexcel_model::DefinedName {
                 name: name.into(),
                 scope: None,
                 formula: formula.into(),
@@ -619,7 +619,7 @@ mod tests {
         }
         let sheet = wb.sheet_mut(0).unwrap();
         for (at, formula) in [("A1", "=LEN(_sc_watch)"), ("C1", "=near_miss")] {
-            sheet.cells.set(CellRef::parse(at).unwrap(), gridcraft_model::Cell::formula(gridcraft_model::Formula::new(formula)));
+            sheet.cells.set(CellRef::parse(at).unwrap(), turaexcel_model::Cell::formula(turaexcel_model::Formula::new(formula)));
         }
         let changed: HashSet<String> = ["_sc_watch".to_string()].into_iter().collect();
         DEFINITIONS_PARSED.with(|n| n.set(0));
@@ -654,7 +654,7 @@ mod tests {
             }
             {
                 let wb = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb);
-                let mut unparsed = gridcraft_model::Cell::formula(gridcraft_model::Formula::new("=SUM((1,"));
+                let mut unparsed = turaexcel_model::Cell::formula(turaexcel_model::Formula::new("=SUM((1,"));
                 unparsed.value = Value::Number(42.0);
                 wb.sheet_mut(0).unwrap().cells.set(CellRef::parse("E5").unwrap(), unparsed);
             }
@@ -719,7 +719,7 @@ mod tests {
         // changed definition, a name added or removed, the same definition moved to another
         // scope, two spellings of one name changing places, and two names of different scopes
         // changing places, which changes what neither reads.
-        let name = |name: &str, scope: Option<usize>, formula: &str| gridcraft_model::DefinedName {
+        let name = |name: &str, scope: Option<usize>, formula: &str| turaexcel_model::DefinedName {
             name: name.into(),
             scope,
             formula: formula.into(),
@@ -728,7 +728,7 @@ mod tests {
         };
         let changed = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<HashSet<String>>();
         let base = [name("Rate", None, "0.07"), name("Total", None, "Sheet1!$A$1")];
-        let cases: Vec<(&str, Vec<gridcraft_model::DefinedName>, HashSet<String>)> = vec![
+        let cases: Vec<(&str, Vec<turaexcel_model::DefinedName>, HashSet<String>)> = vec![
             ("unchanged", base.to_vec(), changed(&[])),
             ("definition changed", vec![name("Rate", None, "0.08"), base[1].clone()], changed(&["rate"])),
             ("name added", vec![base[0].clone(), base[1].clone(), name("Extra", None, "1")], changed(&["extra"])),
@@ -785,7 +785,7 @@ mod tests {
         // invoked expressions can; a mentioned name can, with a sheet prefix or without and
         // whatever its definitions (text, a chain of names, a cycle), since the judgement doesn't
         // follow a name to its definitions, and a name joined to text can't.
-        let name = |name: &str, formula: &str| gridcraft_model::DefinedName {
+        let name = |name: &str, formula: &str| turaexcel_model::DefinedName {
             name: name.into(),
             scope: None,
             formula: formula.into(),
@@ -795,7 +795,7 @@ mod tests {
         const WORDS: [&str; 9] = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
         // `changed_name` reads `link_one`, which reads `link_two`, and so on: `links` names in
         // all, the last defined as `end`.
-        let chain = |links: usize, end: &str| -> Vec<gridcraft_model::DefinedName> {
+        let chain = |links: usize, end: &str| -> Vec<turaexcel_model::DefinedName> {
             let mut list = vec![name("changed_name", "link_one")];
             for k in 0..links {
                 let next = if k + 1 == links { end.to_string() } else { format!("link_{}", WORDS[k + 1]) };
@@ -810,7 +810,7 @@ mod tests {
             list
         };
         let long_list = format!("\"{}\"", "x".repeat(9_000));
-        let cases: Vec<(&str, Vec<gridcraft_model::DefinedName>, bool)> = vec![
+        let cases: Vec<(&str, Vec<turaexcel_model::DefinedName>, bool)> = vec![
             ("a number", alone("5"), false),
             ("text joined", alone("\"first part\"&\"second part\""), false),
             ("a definition that doesn't parse", alone(&long_list), false),

@@ -10,9 +10,9 @@
 //! `TIME`, `WEEKDAY`) live with the evaluator families that implement them, under
 //! `tests/eval_*.rs`.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable};
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, parse_expression};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable};
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, parse_expression};
 
 fn model() -> DataModel {
     let mut model = DataModel { tables: Vec::new(), relationships: Vec::new(), measures: Vec::new() };
@@ -176,8 +176,8 @@ fn strict_equality_matches_a_decimal_column_against_an_integer_literal() {
     assert_eq!(eval_in_sales("COUNTROWS(FILTER(Sales, Sales[Region] == \"east\"))"), Scalar::Integer(2));
     // `strict_eq` keeps text case-sensitive but joins numeric keys across variants, so a
     // relationship whose keys are Integer on one side and Decimal on the other still matches.
-    assert!(gridcraft_dax::Scalar::Integer(2).strict_eq(&Scalar::Decimal(2.0)));
-    assert!(!gridcraft_dax::Scalar::Integer(2).strict_eq(&Scalar::Decimal(2.5)));
+    assert!(turaexcel_dax::Scalar::Integer(2).strict_eq(&Scalar::Decimal(2.0)));
+    assert!(!turaexcel_dax::Scalar::Integer(2).strict_eq(&Scalar::Decimal(2.5)));
     assert!(!Scalar::String("a".into()).strict_eq(&Scalar::String("A".into())));
     // Beyond 2^53 two integers share an `f64`, and they must stay distinct keys.
     assert!(!Scalar::Integer(9_007_199_254_740_992).strict_eq(&Scalar::Integer(9_007_199_254_740_993)));

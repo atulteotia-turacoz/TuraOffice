@@ -1,11 +1,11 @@
 //! Agents in the open window: the ArtCraft Launcher's switch lets agents into this window.
 //!
-//! The switch, the control server, its token and the connection file `gridcraft-cli mcp` finds
+//! The switch, the control server, its token and the connection file `turaexcel-cli mcp` finds
 //! the window by are the framework's (`craft_automation::agents::AgentSwitch` and `AgentLink`).
-//! GridCraft supplies its agent settings (saved by the app, `options.agents`), runs the requests
+//! TuraExcel supplies its agent settings (saved by the app, `options.agents`), runs the requests
 //! that arrive with its own control methods (`control::poll`), and confines their file commands to
 //! the agent folders: the folders set on the Agents page of File › Options, or
-//! `Documents/ArtCraft/Agents/GridCraft` for an empty one.
+//! `Documents/ArtCraft/Agents/TuraExcel` for an empty one.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,9 +13,9 @@ use std::sync::Arc;
 use craft_automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, AgentSwitch, LinkProblem};
 use craft_automation::control::{ControlChannel, ControlRequest};
 use craft_ui::runtime::windows::WindowHost;
-use gridcraft_engine::file_access::AutomationRoots;
+use turaexcel_engine::file_access::AutomationRoots;
 
-/// The control method `gridcraft-cli mcp`'s `agent_folders` tool calls.
+/// The control method `turaexcel-cli mcp`'s `agent_folders` tool calls.
 pub const FOLDERS_METHOD: &str = "agent.folders";
 
 /// The `agent_folders` answer for the folders agent requests may use now: `null` for a direction
@@ -27,7 +27,7 @@ pub fn folders_answer(roots: &AutomationRoots) -> serde_json::Value {
     craft_control::agents::folders_answer(&folders)
 }
 
-/// Saves the agent settings where `gridcraft-cli mcp` reads them; `Err` says why it couldn't.
+/// Saves the agent settings where `turaexcel-cli mcp` reads them; `Err` says why it couldn't.
 pub type SaveFn = Box<dyn Fn(&AgentSettings) -> Result<(), String>>;
 
 /// The agents link of the open window.
@@ -54,7 +54,7 @@ impl Agents {
             save,
             channel: None,
             roots: AutomationRoots::none(),
-            default_folder: craft_control::agents::default_folder("GridCraft"),
+            default_folder: craft_control::agents::default_folder("TuraExcel"),
         }
     }
 
@@ -109,9 +109,9 @@ impl Agents {
         self.switch.mcp_flag()
     }
 
-    /// Whether the launcher's switch lets agents use GridCraft now.
+    /// Whether the launcher's switch lets agents use TuraExcel now.
     pub fn allowed(&self) -> bool {
-        // GridCraft had no agent consent of its own before the switch.
+        // TuraExcel had no agent consent of its own before the switch.
         self.switch.allows(false)
     }
 
@@ -163,6 +163,6 @@ impl crate::SheetApp {
     /// or click it sent can't save outside them or change the agent settings.
     pub fn with_agent_input<T>(&mut self, pass: impl FnOnce(&mut Self) -> T) -> T {
         let roots = self.agent_input.clone();
-        gridcraft_engine::file_access::confine(roots.as_ref(), || pass(self))
+        turaexcel_engine::file_access::confine(roots.as_ref(), || pass(self))
     }
 }

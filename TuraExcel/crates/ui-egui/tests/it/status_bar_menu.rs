@@ -2,8 +2,8 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use gridcraft_engine::{Session, StatusBarStats};
-use gridcraft_ui_egui::SheetApp;
+use turaexcel_engine::{Session, StatusBarStats};
+use turaexcel_ui_egui::SheetApp;
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;

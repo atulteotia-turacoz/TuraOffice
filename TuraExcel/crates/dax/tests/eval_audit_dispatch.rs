@@ -15,10 +15,10 @@
 //! `INFO.*` metadata functions are not in that list: they evaluate against the model catalogue
 //! itself (returning row counts), so the dispatch audit covers them like any other function.
 
-use gridcraft_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog};
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, parse_expression};
+use turaexcel_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, parse_expression};
 
 /// Whether this build links every evaluator family.
 ///
@@ -27,7 +27,7 @@ use gridcraft_dax::{Binder, Evaluator, parse_expression};
 /// apply to a build that links all of them; they arm themselves again as soon as the last family
 /// lands, so the audit keeps its full strength on the assembled crate.
 fn all_families_linked() -> bool {
-    gridcraft_dax::eval::linked_families().count() == gridcraft_dax::eval::ALL_FAMILIES.len()
+    turaexcel_dax::eval::linked_families().count() == turaexcel_dax::eval::ALL_FAMILIES.len()
 }
 
 fn model() -> DataModel {

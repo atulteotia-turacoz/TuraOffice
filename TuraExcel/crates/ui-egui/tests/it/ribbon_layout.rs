@@ -3,11 +3,11 @@
 
 use egui::{accesskit::Role, vec2};
 use egui_kittest::kittest::Queryable as _;
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::i18n::Language;
-use gridcraft_ui_egui::icons::Icon;
-use gridcraft_ui_egui::ribbon::{RibbonOverflow, TABS};
-use gridcraft_ui_egui::{SheetApp, widgets};
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::i18n::Language;
+use turaexcel_ui_egui::icons::Icon;
+use turaexcel_ui_egui::ribbon::{RibbonOverflow, TABS};
+use turaexcel_ui_egui::{SheetApp, widgets};
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 
@@ -146,7 +146,7 @@ fn size_menu_scrolls_keyboard_focus_into_view_before_selecting() {
     let track = h.get_by_role_and_label(Role::ScrollBar, "Paper Size").rect();
     assert!(h.get_by_role_and_label(Role::Button, "Envelope DL").rect().top() >= track.bottom());
 
-    for _ in gridcraft_engine::model::paper::PAPERS {
+    for _ in turaexcel_engine::model::paper::PAPERS {
         if h.get_by_role_and_label(Role::Button, "Envelope DL").is_focused() {
             break;
         }

@@ -4,21 +4,21 @@
 //! split into bands of rows and columns that fit the printable area at the page scale, honouring
 //! manual breaks, repeated title rows/columns, headings, Fit To and centring, and the pages follow
 //! the sheet's page order ("down, then over" by default, or "over, then down"). Each page is
-//! drawn into a PDF with `gridcraft-pdf`: fills, gridlines, borders, formatted text (fonts mapped
+//! drawn into a PDF with `turaexcel-pdf`: fills, gridlines, borders, formatted text (fonts mapped
 //! to the standard 14 PDF fonts), merged cells, wrapping, overflow into empty neighbours,
 //! conditional formats, table styles, charts, images, shapes and sparklines. Headers and footers
 //! support `&L`/`&C`/`&R` sections and the `&P &N &D &T &A &F &Z` codes. A page range
 //! (`from`/`to`, File › Print's Pages … to …) prints some of the job's pages, each still numbered
 //! as in the whole job.
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
 #[cfg(test)]
-use gridcraft_model::{Alignment, CellPicture, Image, SheetViewMode};
-use gridcraft_model::{
+use turaexcel_model::{Alignment, CellPicture, Image, SheetViewMode};
+use turaexcel_model::{
     Anchor, BorderLine, BorderStyle, Borders, Color, HAlign, Orientation, PageOrder, PatternType, PrintSettings, ReadingOrder, ShapeKind, Sheet,
     Style, StyleId, StyleTable, Underline, VAlign, Visibility, Workbook,
 };
-use gridcraft_pdf::{Baseline, Font, Page, PdfDoc, Point, Rect, Rgb, TextDirection};
+use turaexcel_pdf::{Baseline, Font, Page, PdfDoc, Point, Rect, Rgb, TextDirection};
 use serde_json::{Value as Json, json};
 
 use super::{
@@ -39,8 +39,8 @@ pub use header_footer::{
 
 /// What a chart's drawing costs in the PDF: one unit per primitive plus one per path point (a
 /// smoothed line holds thousands of points, each written out) and per point of a wedge's outline.
-fn chart_cost(prims: &[gridcraft_chart::Prim]) -> usize {
-    use gridcraft_chart::Prim;
+fn chart_cost(prims: &[turaexcel_chart::Prim]) -> usize {
+    use turaexcel_chart::Prim;
     prims
         .iter()
         .map(|p| match p {
@@ -71,7 +71,7 @@ pub(super) struct PaperCommandParams {
 }
 
 pub(super) static PAPER_COMMAND_PARAMS: std::sync::LazyLock<PaperCommandParams> = std::sync::LazyLock::new(|| {
-    let papers = gridcraft_model::paper::PAPERS.map(|(name, _, _)| name).join("|");
+    let papers = turaexcel_model::paper::PAPERS.map(|(name, _, _)| name).join("|");
     PaperCommandParams {
         size: format!("{{paper: {papers} (B4/B5/B6 are the JIS sizes)}}"),
         setup: format!(
@@ -132,7 +132,7 @@ const MISSING_ARABIC_FONT: &str = "Some Arabic text could not be drawn in this P
 
 /// Renders laid-out sheets to a PDF.
 pub fn render_pdf(wb: &Workbook, layouts: &[SheetLayout], file: &str, path: &str) -> Result<RenderedPdf> {
-    render_pdf_with_image_budget(wb, layouts, file, path, gridcraft_pdf::MAX_DOC_IMAGE_BYTES, 1..=usize::MAX)
+    render_pdf_with_image_budget(wb, layouts, file, path, turaexcel_pdf::MAX_DOC_IMAGE_BYTES, 1..=usize::MAX)
 }
 
 /// [`render_pdf`] keeping at most `image_bytes` of picture data in the document (tests lower it
@@ -254,7 +254,7 @@ fn build_pdf(s: &mut Session, p: &Json, cmd: &str) -> Result<(Vec<u8>, usize)> {
     let lays = layouts(&d.wb, &opts);
     let (first, last) = opts.page_span(lays.iter().map(|l| l.pages.len()).sum(), cmd)?;
     let path = d.path.clone().unwrap_or_default();
-    let pdf = render_pdf_with_image_budget(&d.wb, &lays, &d.display_title(), &path, gridcraft_pdf::MAX_DOC_IMAGE_BYTES, first..=last)?;
+    let pdf = render_pdf_with_image_budget(&d.wb, &lays, &d.display_title(), &path, turaexcel_pdf::MAX_DOC_IMAGE_BYTES, first..=last)?;
     if pdf.missing_arabic_font {
         s.ui_requests.push(crate::UiRequest::Message(MISSING_ARABIC_FONT.into()));
     }
@@ -307,7 +307,7 @@ fn print_preview(s: &mut Session, p: &Json) -> Result<Json> {
                 "sheet": name,
                 "range": r.a1(),
                 "rows": format!("{}:{}", rb.0 + 1, rb.1 + 1),
-                "columns": format!("{}:{}", gridcraft_core::col_to_letters(cb.0), gridcraft_core::col_to_letters(cb.1)),
+                "columns": format!("{}:{}", turaexcel_core::col_to_letters(cb.0), turaexcel_core::col_to_letters(cb.1)),
                 "scale": (lay.scale * 1000.0).round() / 10.0,
                 "paper": lay.settings.paper,
                 "orientation": if lay.settings.orientation == Orientation::Landscape { "landscape" } else { "portrait" },
@@ -355,7 +355,7 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
         None => None,
         Some(name) => {
             // Stored under its table name, which every file format knows.
-            let paper = gridcraft_model::paper::canonical(name).ok_or_else(|| bad(CMD, format!("unknown paper size `{name}`")))?;
+            let paper = turaexcel_model::paper::canonical(name).ok_or_else(|| bad(CMD, format!("unknown paper size `{name}`")))?;
             Some(paper.to_string())
         }
     };
@@ -418,7 +418,7 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
         let mut v: Vec<u32> = a
             .iter()
             .filter_map(|x| match x {
-                Json::String(t) => gridcraft_core::letters_to_col(t.trim().trim_start_matches('$')),
+                Json::String(t) => turaexcel_core::letters_to_col(t.trim().trim_start_matches('$')),
                 Json::Number(n) => n.as_u64().filter(|c| *c >= 2 && *c <= MAX_COLS as u64).map(|c| c as u32 - 1),
                 _ => None,
             })

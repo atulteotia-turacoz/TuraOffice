@@ -1,9 +1,9 @@
 [package]
-name = "gridcraft-sandbox"
+name = "turaexcel-sandbox"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "GridCraft's confined launcher for helper processes: Landlock and seccomp on Linux, sandbox-exec on macOS, refused elsewhere"
+description = "TuraExcel's confined launcher for helper processes: Landlock and seccomp on Linux, sandbox-exec on macOS, refused elsewhere"
 
 [lints]
 workspace = true
@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 thiserror = { workspace = true }
 
-# The confinement layers' system calls sit behind these crates' safe APIs; GridCraft's own code
+# The confinement layers' system calls sit behind these crates' safe APIs; TuraExcel's own code
 # has no `unsafe`. Exact pins: they are the security boundary.
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "=0.4.7"

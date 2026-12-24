@@ -1,8 +1,8 @@
 //! #1447: a source header keeps its leading and trailing spaces through a PivotTable, a refresh
 //! and an XLSX save.
 
-use gridcraft_engine::Session;
-use gridcraft_engine::core::{CellRef, Value};
+use turaexcel_engine::Session;
+use turaexcel_engine::core::{CellRef, Value};
 use serde_json::{Value as Json, json};
 
 fn run(s: &mut Session, command: &str, params: Json) -> Json {
@@ -20,7 +20,7 @@ fn source() -> Session {
     s
 }
 
-fn first_pivot(s: &Session) -> &gridcraft_engine::model::PivotTable {
+fn first_pivot(s: &Session) -> &turaexcel_engine::model::PivotTable {
     s.doc().unwrap().wb.sheets.iter().flat_map(|sh| sh.pivots.iter()).next().expect("a PivotTable")
 }
 
@@ -92,6 +92,6 @@ fn axis_command_does_not_pick_a_value_caption_of_the_same_name() {
     run(&mut s, "pivot.sort", json!({"field": "Sum of Sales", "order": "desc"}));
     run(&mut s, "pivot.valueSettings", json!({"field": "Sum of Sales", "func": "average"}));
     let pivot = first_pivot(&s);
-    assert_eq!(pivot.rows[0].sort, gridcraft_engine::model::PivotSort::Desc);
-    assert_eq!(pivot.values[0].func, gridcraft_engine::model::PivotFunc::Average);
+    assert_eq!(pivot.rows[0].sort, turaexcel_engine::model::PivotSort::Desc);
+    assert_eq!(pivot.values[0].func, turaexcel_engine::model::PivotFunc::Average);
 }

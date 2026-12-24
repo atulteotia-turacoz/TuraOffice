@@ -1,8 +1,8 @@
 //! Integration tests for the parent-child catalog and its static validation.
 
-use gridcraft_dax::functions::{BlankPolicy, FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
-use gridcraft_dax::types::{DataType, InferredType, infer_type};
-use gridcraft_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
+use turaexcel_dax::functions::{BlankPolicy, FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
+use turaexcel_dax::types::{DataType, InferredType, infer_type};
+use turaexcel_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
 
 fn parent_child_catalog() -> Vec<&'static FunctionSpec> {
     catalog().iter().filter(|spec| spec.category == FunctionCategory::ParentChild).collect()
@@ -280,5 +280,5 @@ fn every_catalog_example_parses_and_validates() {
 
     // A concrete end-to-end expression from the dax.guide page.
     let expr = parse("PATHCONTAINS ( PATH ( Account[AccountKey], Account[ParentAccountKey] ), 2 )");
-    assert_eq!(gridcraft_dax::print_expression(&expr), "PATHCONTAINS(PATH(Account[AccountKey], Account[ParentAccountKey]), 2)");
+    assert_eq!(turaexcel_dax::print_expression(&expr), "PATHCONTAINS(PATH(Account[AccountKey], Account[ParentAccountKey]), 2)");
 }

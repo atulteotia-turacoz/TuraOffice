@@ -1,15 +1,15 @@
 [package]
-name = "gridcraft-formula"
+name = "turaexcel-formula"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "GridCraft formula language: lexer, parser, printer and reference adjustment"
+description = "TuraExcel formula language: lexer, parser, printer and reference adjustment"
 
 [lints]
 workspace = true
 
 [dependencies]
-gridcraft-core = { workspace = true }
+turaexcel-core = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 unicode-general-category = "1.1"

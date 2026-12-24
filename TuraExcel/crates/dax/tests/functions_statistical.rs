@@ -1,7 +1,7 @@
 //! Integration tests for the statistical catalog.
 
-use gridcraft_dax::functions::{FunctionCategory, FunctionFlags, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
-use gridcraft_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
+use turaexcel_dax::functions::{FunctionCategory, FunctionFlags, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
+use turaexcel_dax::{Expr, ExprKind, ValidationError, ValidationErrorKind, parse_expression, validate_call, validate_expression};
 
 /// Every statistical function in dax.guide index order, with its documented arity range.
 /// `usize::MAX` marks the open-ended signatures of LINEST, LINESTX and SAMPLE.

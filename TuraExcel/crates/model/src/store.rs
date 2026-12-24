@@ -8,7 +8,7 @@ use std::collections::btree_map::Entry;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, RangeRef};
+use turaexcel_core::{CellRef, RangeRef};
 use serde::{Deserialize, Serialize};
 
 use crate::cell::Cell;
@@ -246,20 +246,20 @@ impl CellStore {
                     {
                         bytes = bytes.saturating_add(size_of::<crate::cell::Formula>() + formula.text.len());
                         if let Some(expr) = &formula.expr {
-                            expr.walk(&mut |_| bytes = bytes.saturating_add(size_of::<gridcraft_formula::Expr>()));
+                            expr.walk(&mut |_| bytes = bytes.saturating_add(size_of::<turaexcel_formula::Expr>()));
                         }
                     }
                     match &cell.value {
-                        gridcraft_core::Value::Text(text)
+                        turaexcel_core::Value::Text(text)
                             if !next_cell.and_then(|c| c.value.as_text()).is_some_and(|t| std::ptr::eq(t, text.as_ref())) =>
                         {
                             bytes = bytes.saturating_add(text.len());
                         }
-                        gridcraft_core::Value::Array(array)
-                            if !next_cell.is_some_and(|c| matches!(&c.value, gridcraft_core::Value::Array(a) if Arc::ptr_eq(a, array))) =>
+                        turaexcel_core::Value::Array(array)
+                            if !next_cell.is_some_and(|c| matches!(&c.value, turaexcel_core::Value::Array(a) if Arc::ptr_eq(a, array))) =>
                         {
                             bytes = bytes.saturating_add(
-                                size_of::<gridcraft_core::Array>() + array.data.len().saturating_mul(size_of::<gridcraft_core::Value>()),
+                                size_of::<turaexcel_core::Array>() + array.data.len().saturating_mul(size_of::<turaexcel_core::Value>()),
                             );
                         }
                         _ => {}
@@ -271,7 +271,7 @@ impl CellStore {
     }
     /// Removes every cell in `r` and returns them, row-major.
     pub fn take_range(&mut self, r: RangeRef) -> Vec<(CellRef, Cell)> {
-        if r.end.col < gridcraft_core::MAX_COLS - 1 {
+        if r.end.col < turaexcel_core::MAX_COLS - 1 {
             // A block with columns to its right: cutting it out of each row map measured slower
             // than removing its cells one by one (#3575).
             let keys: Vec<CellRef> = self.iter_range(r).map(|(c, _)| c).collect();
@@ -284,7 +284,7 @@ impl CellStore {
     /// would land before `from`... callers delete the vacated block first.
     pub fn shift_rows(&mut self, from: u32, delta: i64) {
         let moved = self.take_rows(from..=u32::MAX, 0..=u32::MAX);
-        self.put_rows(moved.into_iter().filter_map(|(row, cols)| Some((shifted(row, delta, gridcraft_core::MAX_ROWS)?, cols))));
+        self.put_rows(moved.into_iter().filter_map(|(row, cols)| Some((shifted(row, delta, turaexcel_core::MAX_ROWS)?, cols))));
     }
     pub fn shift_cols(&mut self, from: u32, delta: i64) {
         let moved = self.take_rows(0..=u32::MAX, from..=u32::MAX);
@@ -315,7 +315,7 @@ impl CellStore {
             if v - at < count { None } else { Some(v - before.get(i).copied().unwrap_or_default()) }
         };
         let keys: Vec<CellRef> = if rows {
-            let r = RangeRef::new(CellRef::new(first, 0), CellRef::new(gridcraft_core::MAX_ROWS - 1, gridcraft_core::MAX_COLS - 1));
+            let r = RangeRef::new(CellRef::new(first, 0), CellRef::new(turaexcel_core::MAX_ROWS - 1, turaexcel_core::MAX_COLS - 1));
             self.iter_range(r).map(|(c, _)| c).collect()
         } else {
             self.iter().filter(|(c, _)| c.col >= first).map(|(c, _)| c).collect()
@@ -331,7 +331,7 @@ impl CellStore {
     /// Shifts cells within rows `r0..=r1` and columns `>= from` horizontally (Insert/Delete Cells
     /// with shift right/left).
     pub fn shift_cols_in_rows(&mut self, r0: u32, r1: u32, from: u32, delta: i64) {
-        let r = RangeRef::new(CellRef::new(r0, from), CellRef::new(r1, gridcraft_core::MAX_COLS - 1));
+        let r = RangeRef::new(CellRef::new(r0, from), CellRef::new(r1, turaexcel_core::MAX_COLS - 1));
         let moved = self.take_rows(r.start.row..=r.end.row, r.start.col..=r.end.col);
         self.put_rows(moved.into_iter().map(|(row, cols)| (row, shift_keys(cols, delta))));
     }
@@ -339,9 +339,9 @@ impl CellStore {
     pub fn shift_rows_in_cols(&mut self, c0: u32, c1: u32, from: u32, delta: i64) {
         // Cell by cell: the moved cells sit between columns that stay, so moving row maps
         // measured no faster here (#3575).
-        let range = RangeRef::new(CellRef::new(from, c0), CellRef::new(gridcraft_core::MAX_ROWS - 1, c1));
+        let range = RangeRef::new(CellRef::new(from, c0), CellRef::new(turaexcel_core::MAX_ROWS - 1, c1));
         for (c, cell) in self.take_range(range) {
-            if let Some(nr) = shifted(c.row, delta, gridcraft_core::MAX_ROWS) {
+            if let Some(nr) = shifted(c.row, delta, turaexcel_core::MAX_ROWS) {
                 self.set(CellRef::new(nr, c.col), cell);
             }
         }
@@ -477,7 +477,7 @@ fn shifted(at: u32, delta: i64, limit: u32) -> Option<u32> {
 fn shift_keys(cols: BTreeMap<u32, Cell>, delta: i64) -> BTreeMap<u32, Cell> {
     let mut out = BTreeMap::new();
     for (col, cell) in cols {
-        if let Some(c) = shifted(col, delta, gridcraft_core::MAX_COLS) {
+        if let Some(c) = shifted(col, delta, turaexcel_core::MAX_COLS) {
             out.insert(c, cell);
         }
     }
@@ -487,7 +487,7 @@ fn shift_keys(cols: BTreeMap<u32, Cell>, delta: i64) -> BTreeMap<u32, Cell> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gridcraft_core::{MAX_COLS, MAX_ROWS, Value};
+    use turaexcel_core::{MAX_COLS, MAX_ROWS, Value};
 
     fn c(r: u32, col: u32) -> CellRef {
         CellRef::new(r, col)

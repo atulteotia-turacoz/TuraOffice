@@ -10,13 +10,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The stable window/Wayland app id, matching the `.desktop` file and the hicolor icon name.
-pub const APP_ID: &str = "ai.storyteller.gridcraft";
+pub const APP_ID: &str = "com.turacoz.turaexcel";
 /// The nightly window id and Windows AUMID.
-pub const NIGHTLY_APP_ID: &str = "ai.storyteller.gridcraft.nightly-v1";
+pub const NIGHTLY_APP_ID: &str = "com.turacoz.turaexcel.nightly-v1";
 /// The nightly Flatpak package (and macOS bundle) identity, `packaging/linux/flatpak-bundle.sh`.
 /// A different string from [`NIGHTLY_APP_ID`] on purpose: inside its sandbox the Flatpak names the
 /// window after the package id, which is what its `.desktop` file and portal entry carry.
-pub const NIGHTLY_PACKAGE_ID: &str = "ai.storyteller.gridcraft.nightly";
+pub const NIGHTLY_PACKAGE_ID: &str = "com.turacoz.turaexcel.nightly";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
@@ -28,7 +28,7 @@ static SELECTED: AtomicU8 = AtomicU8::new(0);
 static VERSION: OnceLock<&'static str> = OnceLock::new();
 
 /// Fix the channel and its version for this process, once. `version` is the build's own identity
-/// (`GRIDCRAFT_BUILT_VERSION` from `build.rs`), not a value read from the environment at runtime.
+/// (`TURAEXCEL_BUILT_VERSION` from `build.rs`), not a value read from the environment at runtime.
 pub fn select(channel: Channel, version: &'static str) -> Result<(), String> {
     let value = match channel {
         Channel::Stable => 1,
@@ -55,8 +55,8 @@ pub fn app_id() -> &'static str {
 
 pub const fn name_for(channel: Channel) -> &'static str {
     match channel {
-        Channel::Stable => "GridCraft",
-        Channel::NightlyV1 => "GridCraft Nightly",
+        Channel::Stable => "TuraExcel",
+        Channel::NightlyV1 => "TuraExcel Nightly",
     }
 }
 
@@ -125,15 +125,15 @@ mod tests {
 
     #[test]
     fn the_two_channels_have_distinct_ids_and_names() {
-        assert_eq!(id_for(Channel::Stable), "ai.storyteller.gridcraft");
-        assert_eq!(id_for(Channel::NightlyV1), "ai.storyteller.gridcraft.nightly-v1");
+        assert_eq!(id_for(Channel::Stable), "com.turacoz.turaexcel");
+        assert_eq!(id_for(Channel::NightlyV1), "com.turacoz.turaexcel.nightly-v1");
         assert_ne!(id_for(Channel::Stable), id_for(Channel::NightlyV1));
         // Three strings, not two: the Flatpak package id is not the window id, and neither is stable's.
-        assert_eq!(NIGHTLY_PACKAGE_ID, "ai.storyteller.gridcraft.nightly");
+        assert_eq!(NIGHTLY_PACKAGE_ID, "com.turacoz.turaexcel.nightly");
         assert_ne!(NIGHTLY_PACKAGE_ID, id_for(Channel::NightlyV1));
         assert_ne!(NIGHTLY_PACKAGE_ID, id_for(Channel::Stable));
-        assert_eq!(name_for(Channel::Stable), "GridCraft");
-        assert_eq!(name_for(Channel::NightlyV1), "GridCraft Nightly");
+        assert_eq!(name_for(Channel::Stable), "TuraExcel");
+        assert_eq!(name_for(Channel::NightlyV1), "TuraExcel Nightly");
         assert!(stable_services_for(Channel::Stable));
         assert!(!stable_services_for(Channel::NightlyV1));
     }
@@ -149,8 +149,8 @@ mod tests {
 
     #[test]
     fn nightly_titles_name_the_channel_and_keep_the_document() {
-        assert_eq!(window_title_for(Channel::NightlyV1, "Book1"), "Book1 \u{2014} GridCraft Nightly");
-        assert_eq!(window_title_for(Channel::NightlyV1, ""), " \u{2014} GridCraft Nightly");
+        assert_eq!(window_title_for(Channel::NightlyV1, "Book1"), "Book1 \u{2014} TuraExcel Nightly");
+        assert_eq!(window_title_for(Channel::NightlyV1, ""), " \u{2014} TuraExcel Nightly");
         let nightly = "0.19.1-nightly.20261124.7.1.gabcdef012345";
         assert_eq!(version_for(Channel::NightlyV1, Some(nightly)), nightly);
         assert_eq!(version_for(Channel::NightlyV1, None), env!("CARGO_PKG_VERSION"), "a nightly build without its own version is not invented");

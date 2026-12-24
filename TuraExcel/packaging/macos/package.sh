@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
-#   $DIST/gridcraft-<version>-macos-<arch>.dmg          GridCraft.app on a drag-to-Applications DMG
-#   $DIST/gridcraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#   $DIST/turaexcel-<version>-macos-<arch>.dmg          TuraExcel.app on a drag-to-Applications DMG
+#   $DIST/turaexcel-cli-<version>-macos-<arch>.zip      the headless CLI
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
 #
@@ -39,9 +39,9 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 SHORT_VERSION="${VERSION%%-*}"
 WORK="$CARGO_TARGET_DIR/macos-package"
-APP="$WORK/GridCraft.app"
-DMG="$DIST/gridcraft-$VERSION-macos-$ARCH.dmg"
-CLI_ZIP="$DIST/gridcraft-cli-$VERSION-macos-$ARCH.zip"
+APP="$WORK/TuraExcel.app"
+DMG="$DIST/turaexcel-$VERSION-macos-$ARCH.dmg"
+CLI_ZIP="$DIST/turaexcel-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
 if [[ "$IDENTITY" = "-" ]]; then
@@ -52,13 +52,13 @@ else
   warn "macOS: APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID incomplete; signed but not notarized"
 fi
 
-echo "==> GridCraft $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
+echo "==> TuraExcel $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
 
 # ---- build -------------------------------------------------------------------------------------
 if [[ "$SKIP_BUILD" = 0 ]]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p gridcraft -p gridcraft-cli "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p turaexcel -p turaexcel-cli "${args[@]}")
 fi
 
 rm -rf "$WORK"
@@ -68,7 +68,7 @@ case "$ARCH" in
   aarch64)   want_archs="arm64" ;;
   x86_64)    want_archs="x86_64" ;;
 esac
-for bin in gridcraft gridcraft-cli; do
+for bin in turaexcel turaexcel-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   if [[ "${#inputs[@]}" -eq 1 ]]; then
@@ -125,35 +125,35 @@ notarize() {
   fi
 }
 
-# ---- GridCraft.app ----------------------------------------------------------------------------
+# ---- TuraExcel.app ----------------------------------------------------------------------------
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
-cp "$WORK/bin/gridcraft" "$APP/Contents/MacOS/GridCraft"
-# The CLI too, beside the app: the ArtCraft Launcher finds `gridcraft-cli` next to the app's
-# executable and registers `gridcraft-cli mcp` for agents.
-cp "$WORK/bin/gridcraft-cli" "$APP/Contents/MacOS/gridcraft-cli"
-cp "$ROOT/assets/app-icon/gridcraft.icns" "$APP/Contents/Resources/GridCraft.icns"
+cp "$WORK/bin/turaexcel" "$APP/Contents/MacOS/TuraExcel"
+# The CLI too, beside the app: the ArtCraft Launcher finds `turaexcel-cli` next to the app's
+# executable and registers `turaexcel-cli mcp` for agents.
+cp "$WORK/bin/turaexcel-cli" "$APP/Contents/MacOS/turaexcel-cli"
+cp "$ROOT/assets/app-icon/turaexcel.icns" "$APP/Contents/Resources/TuraExcel.icns"
 # Bundled dependency font notices are installed before the app is signed.
 cp "$ROOT/NOTICE" "$ROOT/ATTRIBUTION.md" "$APP/Contents/Resources/"
 # Licences of the embedded craft-fonts fonts (only when built with CRAFT_FONTS_DIR).
 copy_font_licences "$APP/Contents/Resources"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
-  -e "s/@BUILD_SHA@/${GRIDCRAFT_BUILD_SHA:-unknown}/g" \
+  -e "s/@BUILD_SHA@/${TURAEXCEL_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 # The bundled CLI is nested executable code; sign it before sealing the app bundle.
-sign --options runtime --identifier ai.storyteller.gridcraft-cli "$APP/Contents/MacOS/gridcraft-cli"
-sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/GridCraft"
+sign --options runtime --identifier com.turacoz.turaexcel-cli "$APP/Contents/MacOS/turaexcel-cli"
+sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/TuraExcel"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 
 if [[ "$NOTARIZE" = 1 ]]; then
-  ditto -c -k --keepParent "$APP" "$WORK/GridCraft-notarize.zip"
-  notarize "$WORK/GridCraft-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$WORK/TuraExcel-notarize.zip"
+  notarize "$WORK/TuraExcel-notarize.zip"
   stapler_retry staple "$APP"
   stapler_retry validate "$APP"
   spctl --assess --type execute -vvv "$APP"
@@ -163,7 +163,7 @@ fi
 echo "==> building $DMG"
 STAGE="$WORK/dmg"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/GridCraft.app"
+ditto "$APP" "$STAGE/TuraExcel.app"
 ln -s /Applications "$STAGE/Applications"
 # Finder window layout: background, icon size and positions (packaging/macos/dmg/README.md).
 mkdir -p "$STAGE/.background"
@@ -173,7 +173,7 @@ rm -f "$DMG" "$WORK/raw.dmg"
 # makehybrid + convert builds the image without attaching a device, unlike `create -srcfolder`,
 # which is flaky on CI runners ("Resource busy") and hangs in sandboxed sessions.
 # The volume name has no version: .DS_Store finds the background through an alias that includes it.
-hdiutil makehybrid -hfs -hfs-volume-name "GridCraft" -hfs-openfolder "$STAGE" -o "$WORK/raw.dmg" "$STAGE"
+hdiutil makehybrid -hfs -hfs-volume-name "TuraExcel" -hfs-openfolder "$STAGE" -o "$WORK/raw.dmg" "$STAGE"
 hdiutil convert "$WORK/raw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"
 rm -f "$WORK/raw.dmg"
 sign "$DMG"
@@ -187,12 +187,12 @@ fi
 
 # ---- CLI ---------------------------------------------------------------------------------------
 echo "==> building $CLI_ZIP"
-CLI_DIR="$WORK/gridcraft-cli-$VERSION-macos-$ARCH"
+CLI_DIR="$WORK/turaexcel-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/gridcraft-cli" "$CLI_DIR/"
+cp "$WORK/bin/turaexcel-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
-sign --options runtime "$CLI_DIR/gridcraft-cli"
-codesign --verify --strict --verbose=2 "$CLI_DIR/gridcraft-cli"
+sign --options runtime "$CLI_DIR/turaexcel-cli"
+codesign --verify --strict --verbose=2 "$CLI_DIR/turaexcel-cli"
 rm -f "$CLI_ZIP"
 ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"
 # A bare Mach-O can't carry a stapled ticket; Gatekeeper looks the notarization up online.
@@ -200,11 +200,11 @@ if [[ "$NOTARIZE" = 1 ]]; then notarize "$CLI_ZIP"; fi
 
 HOST_ARCH="$(uname -m)"
 if [[ "$ARCH" = universal || ( "$ARCH" = aarch64 && "$HOST_ARCH" = arm64 ) || ( "$ARCH" = x86_64 && "$HOST_ARCH" = x86_64 ) ]]; then
-  "$WORK/bin/gridcraft-cli" --version
+  "$WORK/bin/turaexcel-cli" --version
 elif [[ "$ARCH" = x86_64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
-  arch -x86_64 "$WORK/bin/gridcraft-cli" --version
+  arch -x86_64 "$WORK/bin/turaexcel-cli" --version
 else
-  warn "macOS: skipped gridcraft-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
+  warn "macOS: skipped turaexcel-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
 fi
 echo "==> done"
 ls -lh "$DMG" "$CLI_ZIP"

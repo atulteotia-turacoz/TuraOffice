@@ -1,4 +1,4 @@
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 /// Value-list and equality criteria ignore leading and trailing spaces (#2911).
@@ -280,8 +280,8 @@ fn filter_by_selected_whitespace_cell_keeps_blanks_visible_2943() {
 /// Legacy saved criteria with whitespace-only `<filter val="   "/>` and `blanks: false` migrate on load and update row visibility immediately (#2943).
 #[test]
 fn restored_whitespace_only_criterion_keeps_rows_visible_on_reapply_2943() {
-    use gridcraft_engine::cmd::data::{filter_choices, filter_choices_params};
-    use gridcraft_model::{AutoFilter, FilterCriterion};
+    use turaexcel_engine::cmd::data::{filter_choices, filter_choices_params};
+    use turaexcel_model::{AutoFilter, FilterCriterion};
 
     let mut s = Session::new();
     s.new_workbook();
@@ -306,7 +306,7 @@ fn restored_whitespace_only_criterion_keeps_rows_visible_on_reapply_2943() {
         let wb = std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb);
         let sh = wb.sheet_mut(0).unwrap();
         sh.autofilter = Some(AutoFilter {
-            range: gridcraft_core::RangeRef::parse("A1:A4").unwrap(),
+            range: turaexcel_core::RangeRef::parse("A1:A4").unwrap(),
             criteria: vec![(0, FilterCriterion::Values { values: vec!["   ".into()], blanks: false, identities: vec![] })],
         });
         sh.rows.entry(1).or_default().hidden = true;
@@ -315,8 +315,8 @@ fn restored_whitespace_only_criterion_keeps_rows_visible_on_reapply_2943() {
 
     // 1. XLSX save + reopen migrates `<filter val="   "/>` AND reapplies immediately on open so
     //    the genuinely empty row A2 is visible before any user `data.reapply` command.
-    let bytes = gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
-    let (reopened, _) = gridcraft_engine::io::open_bytes("legacy_filter.xlsx", &bytes).unwrap();
+    let bytes = turaexcel_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
+    let (reopened, _) = turaexcel_engine::io::open_bytes("legacy_filter.xlsx", &bytes).unwrap();
     {
         let sh = reopened.sheet(0).unwrap();
         assert!(!sh.is_row_hidden(1), "genuinely empty row must be visible immediately on open");
@@ -329,7 +329,7 @@ fn restored_whitespace_only_criterion_keeps_rows_visible_on_reapply_2943() {
     {
         let wb = std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb);
         wb.sheet_mut(0).unwrap().autofilter = Some(AutoFilter {
-            range: gridcraft_core::RangeRef::parse("A1:A4").unwrap(),
+            range: turaexcel_core::RangeRef::parse("A1:A4").unwrap(),
             criteria: vec![(0, FilterCriterion::Values { values: vec!["   ".into()], blanks: false, identities: vec![] })],
         });
     }
@@ -406,8 +406,8 @@ fn restored_whitespace_only_criterion_keeps_rows_visible_on_reapply_2943() {
 /// Nonblank cells formatted to display only spaces stay selectable in both dropdown and selected-cell actions (#2943).
 #[test]
 fn nonblank_space_formatted_cells_stay_selectable_2943() {
-    use gridcraft_core::CellRef;
-    use gridcraft_engine::cmd::data::{filter_by_cell_params, filter_choices, filter_choices_params};
+    use turaexcel_core::CellRef;
+    use turaexcel_engine::cmd::data::{filter_by_cell_params, filter_choices, filter_choices_params};
 
     let mut s = Session::new();
     s.new_workbook();
@@ -478,7 +478,7 @@ fn nonblank_space_formatted_cells_stay_selectable_2943() {
 /// Checklist selections survive number-format changes, Show Formulas toggles, and XLSX save/reopen (#2943).
 #[test]
 fn checklist_identity_survives_format_change_show_formulas_and_xlsx_2943() {
-    use gridcraft_engine::cmd::data::{filter_choices, filter_choices_params};
+    use turaexcel_engine::cmd::data::{filter_choices, filter_choices_params};
 
     // 1. Numeric `42` selected under General stays selected after formatting as `" "` and running `data.reapply`,
     //    without matching literal text `"42"`.
@@ -514,8 +514,8 @@ fn checklist_identity_survives_format_change_show_formulas_and_xlsx_2943() {
     sf.execute("data.filterBy", filter_choices_params("A", &only_formula)).unwrap();
 
     // Save + reopen XLSX while formula identity is active, then `data.reapply` must still hide literal `"Card"`.
-    let bytes = gridcraft_xlsx::write_xlsx(&sf.doc().unwrap().wb).unwrap();
-    let (reopened, _) = gridcraft_engine::io::open_bytes("formula_identity.xlsx", &bytes).unwrap();
+    let bytes = turaexcel_xlsx::write_xlsx(&sf.doc().unwrap().wb).unwrap();
+    let (reopened, _) = turaexcel_engine::io::open_bytes("formula_identity.xlsx", &bytes).unwrap();
     sf.active_mut().unwrap().wb = std::sync::Arc::new(reopened);
     sf.execute("data.reapply", json!({})).unwrap();
     {
@@ -543,8 +543,8 @@ fn checklist_identity_survives_format_change_show_formulas_and_xlsx_2943() {
 /// Migration preserves manually hidden rows and respects sibling side-by-side table filters (#2943).
 #[test]
 fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
-    use gridcraft_core::RangeRef;
-    use gridcraft_model::{AutoFilter, FilterCriterion, Table, TableColumn, TotalsFn};
+    use turaexcel_core::RangeRef;
+    use turaexcel_model::{AutoFilter, FilterCriterion, Table, TableColumn, TotalsFn};
 
     // 1. Manually hidden `"Card"` row stays hidden when `["   ", "Card"]` migrates on open,
     //    while genuinely empty row excluded by old filter becomes visible.
@@ -572,8 +572,8 @@ fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
         sh.rows.entry(2).or_default().hidden = true;
         sh.rows.entry(4).or_default().hidden = true;
     }
-    let bytes = gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
-    let (reopened, _) = gridcraft_engine::io::open_bytes("manual_hidden.xlsx", &bytes).unwrap();
+    let bytes = turaexcel_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
+    let (reopened, _) = turaexcel_engine::io::open_bytes("manual_hidden.xlsx", &bytes).unwrap();
     let sh = reopened.sheet(0).unwrap();
     assert!(!sh.is_row_hidden(1), "empty row A2 excluded by old filter becomes visible");
     assert!(sh.is_row_hidden(2), "manually hidden matching Card row A3 must remain hidden");
@@ -649,8 +649,8 @@ fn migration_preserves_manual_hidden_rows_and_sibling_table_filters_2943() {
         sh.rows.entry(2).or_default().hidden = true;
         sh.rows.entry(3).or_default().hidden = true;
     }
-    let tbytes = gridcraft_xlsx::write_xlsx(&st.doc().unwrap().wb).unwrap();
-    let (treopened, _) = gridcraft_engine::io::open_bytes("two_tables.xlsx", &tbytes).unwrap();
+    let tbytes = turaexcel_xlsx::write_xlsx(&st.doc().unwrap().wb).unwrap();
+    let (treopened, _) = turaexcel_engine::io::open_bytes("two_tables.xlsx", &tbytes).unwrap();
     let tsh = treopened.sheet(0).unwrap();
     assert!(tsh.is_row_hidden(1), "row 1 (West) is still excluded by RightTable and must stay hidden");
     assert!(!tsh.is_row_hidden(2), "row 2 (empty + East) passes both tables after migration and becomes visible");
@@ -677,7 +677,7 @@ fn slicer_groups_whitespace_variants_into_single_tile_2943() {
 
     let wb = &s.doc().unwrap().wb;
     let sl = wb.active().unwrap().slicers.iter().find(|x| x.id == id).unwrap();
-    let tiles = gridcraft_engine::cmd::slicer::slicer_items(wb, 0, sl);
+    let tiles = turaexcel_engine::cmd::slicer::slicer_items(wb, 0, sl);
     assert_eq!(tiles, vec![("Card".to_string(), true), ("Other".to_string(), true)]);
 
     s.execute("slicer.toggle", json!({"slicer": id, "value": "Card"})).unwrap();
@@ -708,7 +708,7 @@ fn slicer_groups_unicode_case_variants_into_single_tile_2943() {
 
     let wb = &s.doc().unwrap().wb;
     let sl = wb.active().unwrap().slicers.iter().find(|x| x.id == id).unwrap();
-    let tiles = gridcraft_engine::cmd::slicer::slicer_items(wb, 0, sl);
+    let tiles = turaexcel_engine::cmd::slicer::slicer_items(wb, 0, sl);
     // Unicode case variants 'ÉCOLE' and 'école' must share one tile.
     assert_eq!(tiles.len(), 2, "must produce 2 tiles: ÉCOLE and autre, but was {tiles:?}");
     assert!(tiles.iter().any(|(t, on)| (t == "ÉCOLE" || t == "école") && *on));

@@ -138,10 +138,10 @@ mod tests {
 
     #[test]
     fn manual_update_check_links_open_through_the_host() {
-        const NOTES_URL: &str = "https://github.com/storytold/gridcraft/releases/tag/v99.0.0";
-        const OTHER_URL: &str = "https://github.com/storytold/gridcraft/issues";
+        const NOTES_URL: &str = "https://github.com/atulteotia-turacoz/TuraOffice/releases/tag/v99.0.0";
+        const OTHER_URL: &str = "https://github.com/atulteotia-turacoz/TuraOffice/issues";
         let releases_url = crate::UPDATE_APP.releases_url();
-        let pins = std::env::temp_dir().join(format!("gridcraft-test-missing-update-pins-{}.json", std::process::id()));
+        let pins = std::env::temp_dir().join(format!("turaexcel-test-missing-update-pins-{}.json", std::process::id()));
         let release = Release { tag: "v99.0.0".into(), html_url: NOTES_URL.into(), ..Default::default() };
         let failure = "test update service unavailable";
         let cases = [
@@ -154,7 +154,7 @@ mod tests {
             let opened = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&opened);
             let services = crate::Services { open_url: Some(Box::new(move |url| sink.borrow_mut().push(url.to_owned()))), ..Default::default() };
-            let mut app = SheetApp::new(gridcraft_engine::Session::new(), services);
+            let mut app = SheetApp::new(turaexcel_engine::Session::new(), services);
             app.updates_rt.updater = Updater::new(&crate::UPDATE_APP, VERSION).with_pins_path(&pins).with_source(Arc::new(move || answer.clone()));
             app.run_or_alert("help.checkForUpdates", serde_json::json!({}));
             let ctx = egui::Context::default();

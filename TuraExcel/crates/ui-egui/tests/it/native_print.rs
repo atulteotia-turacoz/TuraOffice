@@ -1,7 +1,7 @@
 //! Native print onboarding preserves engine PDF generation and submits the selected settings.
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::printing::{Destination, Duplex, Feedback, Printer};
-use gridcraft_ui_egui::{Services, SheetApp};
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::printing::{Destination, Duplex, Feedback, Printer};
+use turaexcel_ui_egui::{Services, SheetApp};
 use serde_json::json;
 use std::{cell::RefCell, rc::Rc};
 
@@ -207,7 +207,7 @@ fn print_settings_hold_the_page_range_that_print_submit_prints() {
     assert_eq!((&set["from"], &set["to"]), (&json!(2), &json!(null)));
     assert_eq!(submit(&mut app, json!({})), ["Page 2 of 5", "Page 3 of 5", "Page 4 of 5", "Page 5 of 5"]);
     app.run("ui.printSettings", json!({"from": null})).unwrap();
-    assert_eq!(app.print_pages, gridcraft_ui_egui::printing::PageRange::default());
+    assert_eq!(app.print_pages, turaexcel_ui_egui::printing::PageRange::default());
     assert_eq!(submit(&mut app, json!({})).len(), 5);
     // A range after the last page is refused when printing, with nothing sent to the printer.
     app.run("ui.printSettings", json!({"from": 6})).unwrap();
@@ -220,7 +220,7 @@ fn print_settings_hold_the_page_range_that_print_submit_prints() {
 /// Each window keeps its own page range: a range set in one window's Print view doesn't print
 /// from another window, and comes back when its window is active again.
 fn each_window_keeps_its_own_page_range() {
-    use gridcraft_ui_egui::printing::PageRange;
+    use turaexcel_ui_egui::printing::PageRange;
     let mut app = SheetApp::new(five_pages(), Services::default());
     // The first frame makes the window's interface state its own.
     app.follow_active_window();
@@ -242,8 +242,8 @@ fn each_window_keeps_its_own_page_range() {
 /// `ui.printSettings` and `ui.printSubmit` sent to another window through the control channel
 /// read, change and print that window's page range, and leave the active window's alone.
 fn print_calls_for_another_window_use_its_page_range() {
-    use gridcraft_ui_egui::control::{Outcome, handle};
-    use gridcraft_ui_egui::printing::PageRange;
+    use turaexcel_ui_egui::control::{Outcome, handle};
+    use turaexcel_ui_egui::printing::PageRange;
     let mut app = SheetApp::new(five_pages(), Services::default());
     app.printing.printers.push(Printer::new("Queue").is_default(true));
     let jobs = Rc::new(RefCell::new(Vec::new()));
@@ -333,7 +333,7 @@ fn the_print_views_page_fields_set_the_range_and_the_preview_follows() {
     // In another language the labels come from its catalog, or stay English where it has none.
     h.state_mut().run("app.language.set", json!({"language": "de"})).unwrap();
     h.run_steps(3);
-    let de = gridcraft_ui_egui::i18n::Language::De;
+    let de = turaexcel_ui_egui::i18n::Language::De;
     assert_eq!(h.get_by_role_and_label(Role::TextInput, de.tr("Pages")).value().as_deref(), Some("4"));
     assert!(h.query_by_role_and_label(Role::TextInput, de.tr("Print pages|to")).is_some());
 }
@@ -343,7 +343,7 @@ fn the_print_views_page_fields_set_the_range_and_the_preview_follows() {
 fn create_pdf_exports_the_page_range_under_it() {
     use egui::accesskit::Role;
     use egui_kittest::kittest::Queryable;
-    let dir = std::env::temp_dir().join(format!("gridcraft-export-range-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaexcel-export-range-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let target = dir.join("Range.pdf");
     let path = target.to_string_lossy().into_owned();
@@ -363,6 +363,6 @@ fn create_pdf_exports_the_page_range_under_it() {
     h.run_steps(3);
     assert!(h.state().message.is_none(), "{:?}", h.state().message);
     assert_eq!(footers(&std::fs::read(&target).unwrap()), ["Page 4 of 5", "Page 5 of 5"]);
-    assert_eq!(h.state().print_pages, gridcraft_ui_egui::printing::PageRange::default(), "File › Print keeps its own range");
+    assert_eq!(h.state().print_pages, turaexcel_ui_egui::printing::PageRange::default(), "File › Print keeps its own range");
     let _ = std::fs::remove_dir_all(&dir);
 }

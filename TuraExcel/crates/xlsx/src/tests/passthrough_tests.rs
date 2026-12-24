@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::Arc;
 
-use gridcraft_model::Sheet;
+use turaexcel_model::Sheet;
 
 use super::make_zip;
 use crate::package::{normalize, resolve, split_dir};
@@ -280,7 +280,7 @@ fn assert_kept_sheet_parts(u: &Unpacked, sheet: &str, sx: &str) {
     assert!(pos("<pageSetup") < pos("<legacyDrawing") && pos("<legacyDrawing") < pos("<oleObjects") && pos("<oleObjects") < pos("<controls"));
     // Query table: a sheet relationship only.
     assert!(u.rels(sheet).iter().any(|r| r.1.ends_with("/queryTable") && u.parts.get(&r.2).is_some_and(|b| b == QUERY_TABLE.as_bytes())));
-    // One VML drawing: the kept control shapes plus GridCraft's note, in a fresh shape block.
+    // One VML drawing: the kept control shapes plus TuraExcel's note, in a fresh shape block.
     let vml_id = attr_of(sx, "legacyDrawing", "r:id");
     let vml_part = u.target(sheet, &vml_id).1;
     let vml = u.text(&vml_part);
@@ -293,7 +293,7 @@ fn assert_kept_sheet_parts(u: &Unpacked, sheet: &str, sx: &str) {
     assert_eq!(u.parts.get(&img[0].2).unwrap(), EMF);
 }
 
-fn assert_round_trip_kept_content(wb: &gridcraft_model::Workbook, out: &[u8]) {
+fn assert_round_trip_kept_content(wb: &turaexcel_model::Workbook, out: &[u8]) {
     // Reading the output keeps the same content again.
     let (wb2, rep2) = read_xlsx(out).unwrap();
     assert!(!rep2.warnings.iter().any(|w| w.contains("dropped")), "{:?}", rep2.warnings);
@@ -316,7 +316,7 @@ fn edited_workbooks_keep_consistent_relationships() {
     let s = wb.sheet_mut(1).unwrap();
     s.name = "Renamed".into();
     s.comments.clear();
-    s.set_value(gridcraft_core::CellRef::new(5, 5), gridcraft_core::Value::Number(3.0));
+    s.set_value(turaexcel_core::CellRef::new(5, 5), turaexcel_core::Value::Number(3.0));
     let u = Unpacked::new(&write_xlsx(&wb).unwrap());
     u.assert_valid();
     let sheet = sheet_part(&u, "Renamed");
@@ -386,7 +386,7 @@ fn damaged_kept_content_is_dropped_without_failing_the_read() {
         ("rId4", "customXml", "../customXml/missing.xml"),
         // A cycle: item1 → itemProps1 → item1.
         ("rId5", "customXml", "../customXml/item1.xml"),
-        // Kept content that points into a part GridCraft rewrites.
+        // Kept content that points into a part TuraExcel rewrites.
         ("rId6", "customXml", "../customXml/item2.xml"),
         // Damaged rels behind a kept part.
         ("rId7", "connections", "connections.xml"),
@@ -769,21 +769,21 @@ fn a_query_field_with_single_quoted_attributes_follows_its_column() {
 /// Where a link with `target`, in a workbook read from `from`, points once saved into `to`.
 #[cfg(unix)]
 fn rebased(target: &str, from: &str, to: &str) -> String {
-    let link = |rel_type: &str| gridcraft_model::PreservedRel {
+    let link = |rel_type: &str| turaexcel_model::PreservedRel {
         id: "rId1".into(),
         rel_type: format!("{NS_R}/{rel_type}"),
         target: target.into(),
         external: true,
     };
-    let part = gridcraft_model::PreservedPart {
+    let part = turaexcel_model::PreservedPart {
         name: "xl/externalLinks/externalLink1.xml".into(),
         content_type: String::new(),
         data: Arc::from(&b""[..]),
         rels: vec![link("externalLinkPath"), link("hyperlink")],
         ..Default::default()
     };
-    let mut wb = gridcraft_model::Workbook::new();
-    wb.preserved = Some(Arc::new(gridcraft_model::Preserved { parts: vec![part], ..Default::default() }));
+    let mut wb = turaexcel_model::Workbook::new();
+    wb.preserved = Some(Arc::new(turaexcel_model::Preserved { parts: vec![part], ..Default::default() }));
     wb.source_dir = Some(from.into());
     let Some(out) = crate::rebase_links(&wb, std::path::Path::new(to)) else { return target.into() };
     let rels = &out.preserved.as_ref().unwrap().parts[0].rels;
@@ -991,8 +991,8 @@ fn chart_sheets_survive_a_round_trip_in_place() {
 /// Original generated package/inputs; inspection follows the written package relationships.
 #[test]
 fn chart_sheets_survive_the_native_json_and_scjson_workbook_format() {
-    use gridcraft_core::{CellRef, Value};
-    use gridcraft_model::Workbook;
+    use turaexcel_core::{CellRef, Value};
+    use turaexcel_model::Workbook;
 
     for active in [2, 1] {
         let (mut wb, _) = read_xlsx(&chartsheet_package_with_active(active)).unwrap();
@@ -1060,7 +1060,7 @@ fn a_passive_save_keeps_the_active_chart_tab_until_a_worksheet_is_selected() {
     source.parts.insert("xl/chartsheets/sheet1.xml".into(), chart.as_bytes().to_vec());
     let package = make_zip(&source.parts.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect::<Vec<_>>());
     let (wb, _) = read_xlsx(&package).unwrap();
-    assert_eq!(wb.active_sheet(), 0, "GridCraft still opens a modelled worksheet");
+    assert_eq!(wb.active_sheet(), 0, "TuraExcel still opens a modelled worksheet");
     let saved = write_xlsx(&wb.clone()).unwrap();
     let out = Unpacked::new(&saved);
     out.assert_valid();
@@ -1161,9 +1161,9 @@ fn file_version_and_calc_features_survive_a_save() {
         assert!(text.contains(&format!("<extLst>{x15}{calc_features}</extLst>")), "{text}");
     }
 
-    // A workbook that had neither gets a <fileVersion> naming GridCraft (#1699), kept on the next
+    // A workbook that had neither gets a <fileVersion> naming TuraExcel (#1699), kept on the next
     // save, and no calcFeatures: Excel recalculates it on open.
-    let new = write_xlsx(&gridcraft_model::Workbook::new()).unwrap();
+    let new = write_xlsx(&turaexcel_model::Workbook::new()).unwrap();
     let (reread, _) = read_xlsx(&new).unwrap();
     for saved in [new, write_xlsx(&reread).unwrap()] {
         let u = Unpacked::new(&saved);
@@ -1171,7 +1171,7 @@ fn file_version_and_calc_features_survive_a_save() {
         let plain = u.text("xl/workbook.xml");
         let root = xml::parse(plain.as_bytes()).unwrap();
         assert_eq!(root.children.first().map(|e| e.name.as_str()), Some("fileVersion"), "{plain}");
-        assert!(plain.contains(r#"<fileVersion appName="gridcraft"/>"#) && !plain.contains("extLst"), "{plain}");
+        assert!(plain.contains(r#"<fileVersion appName="turaexcel"/>"#) && !plain.contains("extLst"), "{plain}");
     }
 }
 
@@ -1184,7 +1184,7 @@ const HF_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="u
 const NOTE_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1027" type="#_x0000_t202" style="position:absolute"><v:textbox><div>old note<br></div></v:textbox><x:ClientData ObjectType="Note"><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape></xml>"##;
 
 /// #1257: a letterhead in the header and a picture in the footer (`&G`), drawn from a VML part
-/// that `<legacyDrawingHF>` names, next to a note whose VML drawing GridCraft rewrites.
+/// that `<legacyDrawingHF>` names, next to a note whose VML drawing TuraExcel rewrites.
 fn header_picture_package() -> Vec<u8> {
     let types = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/></Types>"#;
     let workbook = format!(
@@ -1384,7 +1384,7 @@ fn pivot_tables_on_another_workbook_survive_a_save() {
     for by_name in [false, true] {
         let src = ext_pivot_package(by_name, false, "externalLinkPath");
         let (wb, rep) = read_xlsx(&src).unwrap();
-        // Not modelled (GridCraft can't refresh it), but said so.
+        // Not modelled (TuraExcel can't refresh it), but said so.
         assert!(wb.sheets.iter().all(|s| s.pivots.is_empty()));
         assert!(rep.warnings.iter().any(|w| w.contains("Ext1") && w.contains("another workbook")), "{:?}", rep.warnings);
         assert!(!rep.warnings.iter().any(|w| w.contains("dropped")), "{:?}", rep.warnings);
@@ -1453,10 +1453,10 @@ fn pivot_tables_sharing_a_cache_on_another_workbook_keep_one_cache() {
 
 #[test]
 fn written_pivot_caches_do_not_reuse_kept_cache_ids() {
-    use gridcraft_core::{CellRef, Value};
-    use gridcraft_model::{Cell, PivotField, PivotTable, PivotValue};
+    use turaexcel_core::{CellRef, Value};
+    use turaexcel_model::{Cell, PivotField, PivotTable, PivotValue};
     let (mut wb, _) = read_xlsx(&ext_pivot_package(false, false, "externalLinkPath")).unwrap();
-    // A PivotTable GridCraft models, on a list on "More".
+    // A PivotTable TuraExcel models, on a list on "More".
     {
         let more = wb.sheet_mut(1).unwrap();
         for (a, v) in [("D1", Value::text("K")), ("E1", Value::text("V")), ("D2", Value::text("a")), ("E2", Value::number(2.0))] {
@@ -1564,7 +1564,7 @@ struct ConnPkg {
     big_model: bool,
     /// `xl/connections.xml` and its workbook relationship.
     connections: bool,
-    /// The connections part has a relationship to content GridCraft rewrites (so it can't be kept).
+    /// The connections part has a relationship to content TuraExcel rewrites (so it can't be kept).
     connections_blocked: bool,
     /// The connection the Data Model cache names.
     model_connection: u32,
@@ -1679,14 +1679,14 @@ fn content_type_of(u: &Unpacked, part: &str) -> String {
 }
 
 /// Bytes kept by a read workbook.
-fn kept_bytes(wb: &gridcraft_model::Workbook) -> usize {
+fn kept_bytes(wb: &turaexcel_model::Workbook) -> usize {
     wb.preserved.as_ref().map_or(0, |p| p.byte_len()) + wb.sheets.iter().filter_map(|s| s.preserved.as_ref()).map(|p| p.byte_len()).sum::<usize>()
 }
 
 #[test]
 fn pivot_tables_on_the_data_model_and_a_connection_survive_a_save() {
     let (wb, rep) = read_xlsx(&conn_pivot_package(CONN_PKG)).unwrap();
-    assert!(wb.sheets.iter().all(|s| s.pivots.is_empty()), "not modelled: GridCraft can't refresh them");
+    assert!(wb.sheets.iter().all(|s| s.pivots.is_empty()), "not modelled: TuraExcel can't refresh them");
     assert!(rep.warnings.iter().any(|w| w.contains("OnModel") && w.contains("Data Model")), "{:?}", rep.warnings);
     assert!(rep.warnings.iter().any(|w| w.contains("OnConnection") && w.contains("a data connection")), "{:?}", rep.warnings);
     assert!(rep.warnings.iter().any(|w| w.contains("Data Model is kept")), "{:?}", rep.warnings);
@@ -1853,10 +1853,10 @@ fn connection_pivot_tables_need_their_connections() {
 }
 #[test]
 fn modelled_form_controls_join_kept_ones_in_one_controls_element() {
-    use gridcraft_model::{Anchor, ControlKind, FormControl};
+    use turaexcel_model::{Anchor, ControlKind, FormControl};
     let (mut wb, _) = read_xlsx(&rich_package()).unwrap();
     assert!(wb.sheet(0).unwrap().controls.is_empty(), "a check box stays with pass-through");
-    let anchor = Anchor { cell: gridcraft_core::CellRef::new(8, 1), width: 120.0, height: 20.0, ..Default::default() };
+    let anchor = Anchor { cell: turaexcel_core::CellRef::new(8, 1), width: 120.0, height: 20.0, ..Default::default() };
     let slider = FormControl { id: 900, kind: ControlKind::Slider, anchor, link: Some("$B$9".into()), value: 40, ..Default::default() };
     if let Some(sh) = wb.sheet_mut(0) {
         sh.controls.push(slider);
@@ -1899,8 +1899,8 @@ fn modelled_form_controls_join_kept_ones_in_one_controls_element() {
 
 #[test]
 fn a_sheet_of_modelled_controls_keeps_nothing_for_them() {
-    use gridcraft_model::{ControlKind, FormControl};
-    let mut wb = gridcraft_model::Workbook::default();
+    use turaexcel_model::{ControlKind, FormControl};
+    let mut wb = turaexcel_model::Workbook::default();
     if let Some(sh) = wb.sheet_mut(0) {
         sh.controls.push(FormControl { id: 1, kind: ControlKind::Button, text: "Go".into(), ..Default::default() });
         sh.controls.push(FormControl { id: 2, kind: ControlKind::Spin, ..Default::default() });
@@ -1926,7 +1926,7 @@ const CHART_RELS: &[(&str, &str, &str)] = &[
     ("rId3", "chartUserShapes", "../drawings/drawing2.xml"),
 ];
 
-/// A column chart with what GridCraft's chart model doesn't hold: a title taken from a cell on
+/// A column chart with what TuraExcel's chart model doesn't hold: a title taken from a cell on
 /// another sheet, a title and a chart-wide font size, a series line dash, one point's colour, gap
 /// width and overlap, axis bounds and an axis number format.
 fn formatted_chart_xml() -> String {
@@ -1992,8 +1992,8 @@ fn written_chart(u: &Unpacked) -> String {
 }
 
 /// Two charts are the same apart from their id and position.
-fn same_chart(a: &gridcraft_model::Chart, b: &gridcraft_model::Chart) -> bool {
-    gridcraft_model::Chart { id: b.id, anchor: b.anchor, ..a.clone() } == *b
+fn same_chart(a: &turaexcel_model::Chart, b: &turaexcel_model::Chart) -> bool {
+    turaexcel_model::Chart { id: b.id, anchor: b.anchor, ..a.clone() } == *b
 }
 
 #[test]
@@ -2005,7 +2005,7 @@ fn an_unedited_embedded_chart_keeps_its_xml_and_parts_on_save() {
         let ch = &wb.sheet(0).unwrap().charts[0];
         assert_eq!(ch.pivot.is_some(), chart.contains("<c:pivotSource>"));
         assert_eq!(ch.series[0].values, "Data!$B$2:$B$4", "matching caches leave the series live");
-        let values = [10.0, 20.0, 30.0].map(gridcraft_core::Value::Number).to_vec();
+        let values = [10.0, 20.0, 30.0].map(turaexcel_core::Value::Number).to_vec();
         assert_eq!(crate::chart::ref_values(&wb, 0, &ch.series[0].values), Some(values));
 
         let out = write_xlsx(&wb).unwrap();
@@ -2037,10 +2037,10 @@ fn a_moved_and_resized_kept_chart_keeps_its_xml() {
         let ch = &wb.sheet(0).unwrap().charts[0];
         assert_eq!(ch.pivot.is_some(), chart.contains("<c:pivotSource>"));
         assert_eq!(ch.series[0].values, "Data!$B$2:$B$4", "matching caches leave the series live");
-        let values = [10.0, 20.0, 30.0].map(gridcraft_core::Value::Number).to_vec();
+        let values = [10.0, 20.0, 30.0].map(turaexcel_core::Value::Number).to_vec();
         assert_eq!(crate::chart::ref_values(&wb, 0, &ch.series[0].values), Some(values));
         let ch = &mut wb.sheet_mut(0).unwrap().charts[0];
-        ch.anchor.cell = gridcraft_core::CellRef::new(20, 6);
+        ch.anchor.cell = turaexcel_core::CellRef::new(20, 6);
         ch.anchor.width += 120.0;
         ch.anchor.height /= 2.0;
         let moved = ch.anchor;
@@ -2048,7 +2048,7 @@ fn a_moved_and_resized_kept_chart_keeps_its_xml() {
         let u = Unpacked::new(&out);
         u.assert_valid();
         assert_eq!(u.text(&written_chart(&u)), chart);
-        // The drawing, which GridCraft writes, has the new position.
+        // The drawing, which TuraExcel writes, has the new position.
         let (wb2, _) = read_xlsx(&out).unwrap();
         let a = wb2.sheet(0).unwrap().charts[0].anchor;
         assert_eq!(a.cell, moved.cell);
@@ -2058,14 +2058,14 @@ fn a_moved_and_resized_kept_chart_keeps_its_xml() {
 
 #[test]
 fn an_edited_kept_chart_is_written_from_the_model() {
-    use gridcraft_model::{Chart, ChartKind};
+    use turaexcel_model::{Chart, ChartKind};
     type Edit = fn(&mut Chart);
     let chart = formatted_chart_xml();
     let edits: [(&str, Edit); 4] = [
         ("title", |c| c.title = Some("Renamed".into())),
         ("series range", |c| c.series[0].values = "Data!$B$2:$B$3".into()),
         ("kind", |c| c.kind = ChartKind::Line),
-        ("legend", |c| c.legend = gridcraft_model::LegendPos::Bottom),
+        ("legend", |c| c.legend = turaexcel_model::LegendPos::Bottom),
     ];
     for (what, edit) in edits {
         let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
@@ -2120,14 +2120,14 @@ fn a_kept_chart_naming_a_renamed_or_deleted_sheet_is_written_from_the_model() {
 #[test]
 fn damaged_or_oversized_kept_charts_fall_back_to_the_model() {
     let chart = formatted_chart_xml();
-    let check = |wb: &gridcraft_model::Workbook, what: &str| {
+    let check = |wb: &turaexcel_model::Workbook, what: &str| {
         let u = Unpacked::new(&write_xlsx(wb).unwrap());
         u.assert_valid();
         let written = u.text(&written_chart(&u));
         assert!(!written.contains("prstDash"), "{what}: {written}");
         assert!(u.find(CHART_STYLE.as_bytes()).is_empty(), "{what}");
     };
-    let kept = |wb: &gridcraft_model::Workbook| wb.sheet(0).unwrap().preserved.as_ref().is_some_and(|p| !p.charts.is_empty());
+    let kept = |wb: &turaexcel_model::Workbook| wb.sheet(0).unwrap().preserved.as_ref().is_some_and(|p| !p.charts.is_empty());
     // A missing style part, and a graph that reaches a worksheet: read as before, nothing kept.
     let missing: Vec<(&str, &str, &str)> = vec![("rId1", crate::chartex::REL_STYLE, "style9.xml")];
     let worksheet: Vec<(&str, &str, &str)> = vec![("rId1", "worksheet", "../worksheets/sheet2.xml")];
@@ -2145,7 +2145,7 @@ fn damaged_or_oversized_kept_charts_fall_back_to_the_model() {
     assert!(!kept(&wb));
     check(&wb, "too large");
     // Kept XML that no longer parses, or a kept chart without its chart part: the model writes it.
-    type Damage = fn(&mut gridcraft_model::PreservedChart);
+    type Damage = fn(&mut turaexcel_model::PreservedChart);
     let damages: [(&str, Damage); 2] = [
         ("damaged XML", |k| {
             let part = k.part.clone();
@@ -2273,10 +2273,10 @@ fn document_properties_package(shape: &str) -> Vec<u8> {
     make_zip(&files)
 }
 
-fn assert_document_property_controls(wb: &gridcraft_model::Workbook) {
+fn assert_document_property_controls(wb: &turaexcel_model::Workbook) {
     assert_eq!(wb.props.title, "Built-in title");
     assert_eq!(wb.props.company, "Example Company");
-    assert_eq!(wb.sheet(0).unwrap().value(gridcraft_core::CellRef::new(0, 0)), gridcraft_core::Value::Number(44.0));
+    assert_eq!(wb.sheet(0).unwrap().value(turaexcel_core::CellRef::new(0, 0)), turaexcel_core::Value::Number(44.0));
 }
 
 fn assert_custom_property_package(bytes: &[u8]) {
@@ -2311,7 +2311,7 @@ fn custom_document_properties_survive_native_round_trips() {
         } else {
             craft_gridcraft_format::write_with_kept(&wb, "future_entries", &[serde_json::json!({"opaque": true})]).unwrap()
         };
-        let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
+        let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
         assert!(native.preserved.is_none(), "this proof must not borrow runtime XLSX preservation");
         assert_document_property_controls(&native);
         assert_custom_property_package(&write_xlsx(&native).unwrap());
@@ -2319,7 +2319,7 @@ fn custom_document_properties_survive_native_round_trips() {
     let (absent, _) = read_xlsx(&document_properties_package("absent")).unwrap();
     let bytes = craft_gridcraft_format::write(&absent).unwrap();
     assert!(!String::from_utf8_lossy(&bytes).contains("custom_properties"), "old native shape stays unchanged");
-    let old: gridcraft_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
+    let old: turaexcel_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
     assert!(old.props.custom_properties.is_none());
     let out = Unpacked::new(&write_xlsx(&old).unwrap());
     out.assert_valid();
@@ -2337,8 +2337,8 @@ fn custom_document_properties_survive_native_round_trips() {
         ("doctype", VALUED_CUSTOM_PROPS.replacen("<Properties", "<!DOCTYPE Properties><Properties", 1)),
         ("doctype with empty subset", VALUED_CUSTOM_PROPS.replacen("<Properties", "<!DOCTYPE Properties []><Properties", 1)),
     ] {
-        invalid["props"]["custom_properties"] = serde_json::json!(gridcraft_model::b64::encode(xml.as_bytes()));
-        let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&serde_json::to_vec(&invalid).unwrap()).unwrap();
+        invalid["props"]["custom_properties"] = serde_json::json!(turaexcel_model::b64::encode(xml.as_bytes()));
+        let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&serde_json::to_vec(&invalid).unwrap()).unwrap();
         assert!(write_xlsx(&native).unwrap_err().to_string().contains("not a Properties XML part"), "{shape}");
     }
     assert_custom_property_encoding_controls();
@@ -2365,8 +2365,8 @@ fn assert_custom_property_encoding_controls() {
             let mut low = units.clone();
             low[at] = 0xDC00;
             for invalid in [odd, encode(&high), encode(&low), encode(&doctype)] {
-                let mut wb = gridcraft_model::Workbook::default();
-                wb.props.custom_properties = Some(gridcraft_model::CustomProperties::Xml(Arc::from(invalid)));
+                let mut wb = turaexcel_model::Workbook::default();
+                wb.props.custom_properties = Some(turaexcel_model::CustomProperties::Xml(Arc::from(invalid)));
                 assert!(write_xlsx(&wb).unwrap_err().to_string().contains("not a Properties XML part"));
             }
         }
@@ -2385,8 +2385,8 @@ fn assert_custom_property_encoded_round_trip(payload: &[u8]) {
     package.parts.insert("docProps/custom.xml".into(), payload.to_vec());
     let files: Vec<_> = package.parts.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     let (wb, _) = read_xlsx(&make_zip(&files)).unwrap();
-    assert!(matches!(&wb.props.custom_properties, Some(gridcraft_model::CustomProperties::Xml(data)) if data.as_ref() == payload));
-    let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&wb).unwrap()).unwrap();
+    assert!(matches!(&wb.props.custom_properties, Some(turaexcel_model::CustomProperties::Xml(data)) if data.as_ref() == payload));
+    let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&wb).unwrap()).unwrap();
     let out = Unpacked::new(&write_xlsx(&native).unwrap());
     out.assert_valid();
     assert_eq!(out.find(payload).len(), 1, "property XML changed or was dropped");
@@ -2399,7 +2399,7 @@ fn assert_nonstandard_custom_properties_shape(shape: &str) {
         assert!(report.warnings.iter().any(|w| w.contains("docProps/second.xml is missing")));
         assert_eq!(wb.preserved.as_deref().unwrap().package_rels.len(), 1, "only one source root could be retained");
     }
-    assert_eq!(wb.props.custom_properties, Some(gridcraft_model::CustomProperties::XlsxOnly));
+    assert_eq!(wb.props.custom_properties, Some(turaexcel_model::CustomProperties::XlsxOnly));
     assert!(craft_gridcraft_format::write(&wb).unwrap_err().to_string().contains("keep the original file"));
     let direct = write_xlsx(&wb).unwrap();
     let u = Unpacked::new(&direct);
@@ -2440,9 +2440,9 @@ fn assert_nonstandard_custom_properties_shape(shape: &str) {
     ) {
         // Direct XLSX writing repairs relationship IDs and drops missing parts. Re-importing
         // that now-supported package may promote it; the original property XML survives.
-        assert!(matches!(again.props.custom_properties.as_ref(), Some(gridcraft_model::CustomProperties::Xml(_))));
+        assert!(matches!(again.props.custom_properties.as_ref(), Some(turaexcel_model::CustomProperties::Xml(_))));
         let bytes = craft_gridcraft_format::write(&again).unwrap();
-        let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
+        let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&bytes).unwrap();
         assert_custom_property_package(&write_xlsx(&native).unwrap());
     } else {
         assert!(craft_gridcraft_format::write(&again).unwrap_err().to_string().contains("keep the original file"));
@@ -2454,7 +2454,7 @@ fn assert_nonstandard_custom_properties_shape(shape: &str) {
     assert!(craft_gridcraft_format::write_with_kept(&copied, "future_entries", &[serde_json::json!({})]).is_err());
     if shape == "alias" {
         let mut duplicate = wb.clone();
-        duplicate.props.custom_properties = Some(gridcraft_model::CustomProperties::Xml(Arc::from(VALUED_CUSTOM_PROPS.as_bytes())));
+        duplicate.props.custom_properties = Some(turaexcel_model::CustomProperties::Xml(Arc::from(VALUED_CUSTOM_PROPS.as_bytes())));
         assert!(write_xlsx(&duplicate).unwrap_err().to_string().contains("two write owners"));
     }
 }
@@ -2464,7 +2464,7 @@ fn incomplete_root_metadata_without_custom_property_evidence_allows_native_expor
     for shape in ["incomplete-metadata-absent", "metadata-limit-absent"] {
         let (wb, _) = read_xlsx(&document_properties_package(shape)).unwrap();
         assert!(wb.props.custom_properties.is_none(), "{shape}");
-        let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&wb).unwrap()).unwrap();
+        let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&wb).unwrap()).unwrap();
         assert_document_property_controls(&native);
     }
 }
@@ -2477,8 +2477,8 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
     assert!(craft_gridcraft_format::write(&absent).is_ok());
     // An existing, well-formed but empty relationships part is as eligible as no .rels part.
     let (empty, _) = read_xlsx(&document_properties_package("empty-outgoing")).unwrap();
-    assert!(matches!(&empty.props.custom_properties, Some(gridcraft_model::CustomProperties::Xml(_))));
-    let native: gridcraft_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&empty).unwrap()).unwrap();
+    assert!(matches!(&empty.props.custom_properties, Some(turaexcel_model::CustomProperties::Xml(_))));
+    let native: turaexcel_model::Workbook = craft_gridcraft_format::read(&craft_gridcraft_format::write(&empty).unwrap()).unwrap();
     assert_custom_property_package(&write_xlsx(&native).unwrap());
     for shape in [
         "strict",
@@ -2510,8 +2510,8 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
     package.parts.insert("_rels/.rels".into(), root.into_bytes());
     let files: Vec<_> = package.parts.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     let (wb, _) = read_xlsx(&make_zip(&files)).unwrap();
-    assert_eq!(wb.sheet(0).unwrap().value(gridcraft_core::CellRef::new(0, 0)), gridcraft_core::Value::Number(44.0));
-    assert_eq!(wb.props.custom_properties, Some(gridcraft_model::CustomProperties::XlsxOnly));
+    assert_eq!(wb.sheet(0).unwrap().value(turaexcel_core::CellRef::new(0, 0)), turaexcel_core::Value::Number(44.0));
+    assert_eq!(wb.props.custom_properties, Some(turaexcel_model::CustomProperties::XlsxOnly));
     assert!(craft_gridcraft_format::write(&wb).unwrap_err().to_string().contains("keep the original file"));
 
     // A custom leaf can also be owned by an imported raw chart or VML part. Recreate the
@@ -2520,15 +2520,15 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
         let bytes = if owner == "chart" { embedded_chart_package(&formatted_chart_xml(), CHART_RELS) } else { rich_package() };
         let (mut wb, _) = read_xlsx(&bytes).unwrap();
         wb.props.custom_properties = None;
-        let root = gridcraft_model::PreservedRel {
+        let root = turaexcel_model::PreservedRel {
             id: "customProps".into(),
             rel_type: format!("{NS_R}/custom-properties"),
             target: "docProps/custom.xml".into(),
             external: false,
         };
-        let kept = Arc::make_mut(wb.preserved.get_or_insert_with(|| Arc::new(gridcraft_model::Preserved::default())));
+        let kept = Arc::make_mut(wb.preserved.get_or_insert_with(|| Arc::new(turaexcel_model::Preserved::default())));
         kept.package_rels.push(root.clone());
-        kept.parts.push(gridcraft_model::PreservedPart {
+        kept.parts.push(turaexcel_model::PreservedPart {
             name: root.target.clone(),
             content_type: "application/vnd.openxmlformats-officedocument.custom-properties+xml".into(),
             data: Arc::from(VALUED_CUSTOM_PROPS.as_bytes()),
@@ -2536,7 +2536,7 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
         });
         let sheet = wb.sheet_mut(0).unwrap();
         let kept = Arc::make_mut(sheet.preserved.as_mut().unwrap());
-        let shared = gridcraft_model::PreservedRel { id: "shared".into(), rel_type: "https://example.invalid/shared".into(), ..root };
+        let shared = turaexcel_model::PreservedRel { id: "shared".into(), rel_type: "https://example.invalid/shared".into(), ..root };
         if owner == "chart" {
             assert!(!kept.charts.is_empty());
             kept.charts[0].parts[0].rels.push(shared);
@@ -2547,7 +2547,7 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
             &mut wb,
             crate::document_properties::SourceProperties { roots: crate::document_properties::PropertyRoots::Complete(1), leaf: true },
         );
-        assert_eq!(wb.props.custom_properties, Some(gridcraft_model::CustomProperties::XlsxOnly), "{owner}");
+        assert_eq!(wb.props.custom_properties, Some(turaexcel_model::CustomProperties::XlsxOnly), "{owner}");
         assert!(wb.preserved.as_deref().unwrap().parts.iter().any(|p| p.name == "docProps/custom.xml"));
         assert!(craft_gridcraft_format::write(&wb).is_err());
     }

@@ -2,8 +2,8 @@
 //! assembled here from the spec's structures; no Excel-produced file is used. The expected
 //! rules are what the `.xlsx` reader gives for the same rule.
 
-use gridcraft_core::{CellRef, RangeRef};
-use gridcraft_model::{CfOperator, ErrorStyle, Validation, ValidationKind, Workbook};
+use turaexcel_core::{CellRef, RangeRef};
+use turaexcel_model::{CfOperator, ErrorStyle, Validation, ValidationKind, Workbook};
 
 use super::xls_tests::{cat, compound, rec, u16s};
 use crate::{ReadReport, read_xls};
@@ -288,7 +288,7 @@ fn malformed_rules_are_repaired_or_skipped() {
         ),
         ("truncated message", rec(0x01BE, &cat(&[&flags(1, 0, 4, DEFAULTS).to_le_bytes(), &u16s(&[40]), &[0], b"short"])), None),
         ("empty record", rec(0x01BE, &[]), None),
-        // A formula GridCraft can't decode (an unknown token).
+        // A formula TuraExcel can't decode (an unknown token).
         ("unknown token", rule(7, 0, 0, &[0xFF], &[], &[[1, 5, 1, 1]]), None),
         // No ranges at all.
         ("no ranges", rule(1, 0, 4, &hex("1e0000"), &[], &[]), None),

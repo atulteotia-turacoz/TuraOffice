@@ -4,7 +4,7 @@
 
 
 Every known shortfall against Excel, one entry each, ranked by user impact (what blocks someone
-using GridCraft for real work first). This is the work list: pick from the top, check the open
+using TuraExcel for real work first). This is the work list: pick from the top, check the open
 PRs first (50 open on 2026-10-10; several already address entries here), and update the entry
 when you land work. Estimates are Opus 5.5 agent-hours. Area detail lives in the linked parity
 docs; the summary is in [target-app-parity.md](target-app-parity.md).
@@ -23,7 +23,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Evidence:** round-trip tests cover our own files only (`crates/xlsx/src/tests/`); PivotTable
   round-trip noted as "unverified in real Excel" since 10-07; #64 (dynamic-array flag) shows the
   class of bug.
-- **Check:** `packaging/windows/excel-open-check/check.ps1` saves workbooks with `gridcraft-cli` and opens each result in real Excel through COM with `CorruptLoad` = normal load, so a repair is a failure. The 0.12.1 run (18 public synthetic fixtures + 7 feature scenarios: charts, pivots with pivot chart and slicer, CF, validation, tables and names, shapes and pictures, sheets and protection) gave 24 of 25 saved files opening cleanly; the 25th (`gc_legacy_to_array`) is not a repair but Excel taking over 200 s on legacy formulas saved as whole-column array formulas (#410, open PRs #417, #1367, #1660). Still open: a run over a large real-world corpus.
+- **Check:** `packaging/windows/excel-open-check/check.ps1` saves workbooks with `turaexcel-cli` and opens each result in real Excel through COM with `CorruptLoad` = normal load, so a repair is a failure. The 0.12.1 run (18 public synthetic fixtures + 7 feature scenarios: charts, pivots with pivot chart and slicer, CF, validation, tables and names, shapes and pictures, sheets and protection) gave 24 of 25 saved files opening cleanly; the 25th (`gc_legacy_to_array`) is not a repair but Excel taking over 200 s on legacy formulas saved as whole-column array formulas (#410, open PRs #417, #1367, #1660). Still open: a run over a large real-world corpus.
 - **Impact:** the main format; a repair prompt or silent loss destroys trust.
 - **Estimate:** 15–25 h, plus owner time in Excel. [file-format-parity.md](file-format-parity.md)
 
@@ -50,7 +50,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   faster, in ~21 s instead of ~145 s, and opened alone about 2× faster, in ~17 s instead of ~36 s. When another formula reads a formula's spill cells through a defined name, the
   name now behaves as a direct reference does: a loop of that shape runs to the round limit,
   where it previously stopped after two evaluations. Such a loop is wrong both ways (#4470):
-  Excel reports it as a circular reference, and whether and how GridCraft should is still open.
+  Excel reports it as a circular reference, and whether and how TuraExcel should is still open.
   A known regression: when an array is laid out in a later round of a calculation because it
   reads, through a name, a cell an earlier round of the same calculation wrote, a dynamic
   formula (INDIRECT, OFFSET) that read the array's cells earlier keeps a stale value until a full
@@ -74,7 +74,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   still dropped on read with a warning, while the other Excel 2010 conditional format rules
   (including cross-sheet cell-value and expression rules) are read and written. In tested
   synthetic files, Excel for Mac 16.114 stored cross-sheet expression and `cfvo` rules in x14;
-  GridCraft-written main-section cfvo files opened without a repair prompt.
+  TuraExcel-written main-section cfvo files opened without a repair prompt.
 - **Evidence:** `crates/xlsx/src/passthrough.rs` (what is kept, and why the rest isn't).
 - **Impact:** open-edit-save still simplifies workbooks with slicers, timelines or Power Pivot.
 - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
@@ -116,7 +116,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   formats, merges, sizes, names, and cell formatting: fonts, fills, borders, alignment); exact theme colours (XFExt), charts, pictures, comments, conditional
   formats, validation and BIFF5 files are not read, and `.xls` is never written. Password-encrypted
   `.xlsx` workbooks (Agile and Standard encryption) open with their password since #11, but are
-  saved without it: GridCraft can't write an encrypted file yet. Encrypted `.xls` (FILEPASS) and
+  saved without it: TuraExcel can't write an encrypted file yet. Encrypted `.xls` (FILEPASS) and
   RC4-encrypted files are still refused with a message.
 - **Impact:** common in finance, government and anything older than 2007; encrypted files are
   routine in business.

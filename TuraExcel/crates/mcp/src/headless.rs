@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gridcraft_engine::{
+use turaexcel_engine::{
     Session, Target,
     file_access::{self, AutomationRoots},
 };
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::backend::Backend;
 
 /// Error for methods that need a window.
-pub(crate) const NO_UI: &str = "no window in this session: open GridCraft with AI agents on (ArtCraft Launcher › Settings › AI agents) and run `gridcraft-cli mcp` without --headless";
+pub(crate) const NO_UI: &str = "no window in this session: open TuraExcel with AI agents on (ArtCraft Launcher › Settings › AI agents) and run `turaexcel-cli mcp` without --headless";
 
 /// Headless backend: a [`Session`] with one blank workbook to start with.
 pub struct Headless {
@@ -90,8 +90,8 @@ impl Backend for Headless {
             // commands with the same id.
             // Their params may name a `window` or `doc` to act in, except for the window commands,
             // whose own params those are.
-            m if gridcraft_engine::find_command(m).is_some() => {
-                if gridcraft_engine::windows::is_window_command(m) {
+            m if turaexcel_engine::find_command(m).is_some() => {
+                if turaexcel_engine::windows::is_window_command(m) {
                     return self.execute(Target::Active, m, params);
                 }
                 let target = Target::from_json(&params).map_err(|e| e.to_string())?;

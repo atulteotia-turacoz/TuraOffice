@@ -2326,25 +2326,25 @@ CREATE MEASURE 'Sales'[Net]=1;\n</Text></Command></Commands><CalculationProperti
     }
 
     /// Opt-in local verification against a real workbook stream. Set
-    /// `GRIDCRAFT_MODEL_FIXTURE` to an extracted `xl/model/item.data`; optionally set
-    /// `GRIDCRAFT_MODEL_OUTPUT` to write a copy with an appended probe measure.
+    /// `TURAEXCEL_MODEL_FIXTURE` to an extracted `xl/model/item.data`; optionally set
+    /// `TURAEXCEL_MODEL_OUTPUT` to write a copy with an appended probe measure.
     #[test]
     fn fixture_round_trip_when_configured() -> Result<()> {
-        let Ok(input_path) = std::env::var("GRIDCRAFT_MODEL_FIXTURE") else {
+        let Ok(input_path) = std::env::var("TURAEXCEL_MODEL_FIXTURE") else {
             return Ok(());
         };
         let data = std::fs::read(&input_path).map_err(|error| ModelFileError::Corrupt(format!("read fixture: {error}")))?;
         let measures = read_measures(&data)?;
         println!("fixture measures: {measures:?}");
-        let Ok(output_path) = std::env::var("GRIDCRAFT_MODEL_OUTPUT") else {
+        let Ok(output_path) = std::env::var("TURAEXCEL_MODEL_OUTPUT") else {
             return Ok(());
         };
         let mut updated = measures.clone();
         updated.push(ModelMeasure {
             table: "Sales".to_string(),
-            name: std::env::var("GRIDCRAFT_MODEL_PROBE_NAME").unwrap_or_else(|_| "Model File Probe".to_string()),
-            formula: std::env::var("GRIDCRAFT_MODEL_PROBE_FORMULA").unwrap_or_else(|_| "SUM(Sales[Amount])".to_string()),
-            format: std::env::var("GRIDCRAFT_MODEL_PROBE_FORMAT").unwrap_or_else(|_| "0.00".to_string()),
+            name: std::env::var("TURAEXCEL_MODEL_PROBE_NAME").unwrap_or_else(|_| "Model File Probe".to_string()),
+            formula: std::env::var("TURAEXCEL_MODEL_PROBE_FORMULA").unwrap_or_else(|_| "SUM(Sales[Amount])".to_string()),
+            format: std::env::var("TURAEXCEL_MODEL_PROBE_FORMAT").unwrap_or_else(|_| "0.00".to_string()),
         });
         let bytes = write_measures(&data, &updated)?;
         std::fs::write(&output_path, &bytes).map_err(|error| ModelFileError::Corrupt(format!("write output: {error}")))?;

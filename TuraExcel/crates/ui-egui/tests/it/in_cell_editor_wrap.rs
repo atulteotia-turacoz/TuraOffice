@@ -1,8 +1,8 @@
 //! The in-cell editor of a Wrap Text cell keeps the column's width and wraps, growing down, as
 //! Excel's does; it used to widen to one long line.
 use egui::{Context, Id, RawInput, Rect, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::SheetApp;
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::SheetApp;
 use serde_json::json;
 
 const TEXT: &str = "Since the 1960s, NASA has left hardware across the solar system, on the Moon, on Mars, and in deep space.";
@@ -23,7 +23,7 @@ fn frames(ctx: &Context, app: &mut SheetApp) {
 /// The editor's text field rect while A1 (narrow, wrap on or off) is edited with [`TEXT`].
 fn editor_rect(wrap: bool) -> Rect {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     let mut session = Session::new();
     session.new_workbook();
     session.execute("home.columnWidth", json!({"cols": "A:A", "chars": 12})).unwrap();
@@ -32,7 +32,7 @@ fn editor_rect(wrap: bool) -> Rect {
     frames(&ctx, &mut app);
     app.begin_edit(Some(TEXT.into()), false);
     frames(&ctx, &mut app);
-    ctx.read_response(Id::unique("gridcraft.cell_editor")).expect("the in-cell editor is shown").rect
+    ctx.read_response(Id::unique("turaexcel.cell_editor")).expect("the in-cell editor is shown").rect
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn a_wrap_text_cell_edits_wrapped_at_the_column_width() {
 #[test]
 fn a_short_wrap_text_edit_stays_one_line_tall() {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     let mut session = Session::new();
     session.new_workbook();
     session.execute("home.wrapText", json!({"range": "A1", "on": true})).unwrap();
@@ -56,7 +56,7 @@ fn a_short_wrap_text_edit_stays_one_line_tall() {
     frames(&ctx, &mut app);
     app.begin_edit(Some("short".into()), false);
     frames(&ctx, &mut app);
-    let field = ctx.read_response(Id::unique("gridcraft.cell_editor")).expect("the in-cell editor is shown").rect;
+    let field = ctx.read_response(Id::unique("turaexcel.cell_editor")).expect("the in-cell editor is shown").rect;
     assert!(field.height() < 30.0, "a one-line edit doesn't reach over the rows below: {field:?}");
 }
 
@@ -66,7 +66,7 @@ fn a_short_wrap_text_edit_stays_one_line_tall() {
 #[test]
 fn the_editor_measures_the_text_at_the_fields_wrap_width() {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     let mut session = Session::new();
     session.new_workbook();
     session.execute("home.columnWidth", json!({"cols": "A:A", "chars": 12})).unwrap();
@@ -75,12 +75,12 @@ fn the_editor_measures_the_text_at_the_fields_wrap_width() {
     frames(&ctx, &mut app);
     app.begin_edit(Some(TEXT.into()), false);
     frames(&ctx, &mut app);
-    let field = ctx.read_response(Id::unique("gridcraft.cell_editor")).expect("the in-cell editor is shown").rect;
+    let field = ctx.read_response(Id::unique("turaexcel.cell_editor")).expect("the in-cell editor is shown").rect;
     let sheet = app.session.active().unwrap().wb.active().unwrap().clone();
-    let st = app.session.active().unwrap().wb.styles.get(sheet.style_id(gridcraft_engine::cell(0, 0))).clone();
+    let st = app.session.active().unwrap().wb.styles.get(sheet.style_id(turaexcel_engine::cell(0, 0))).clone();
     // The grid draws at its zoom: the cell is the field plus the 2 px inset a side, the font scales.
     let z = (field.width() + 4.0) / sheet.col_width(0);
-    let font = egui::FontId::new(st.font.size * 96.0 / 72.0 * z, gridcraft_ui_egui::theme::cell_family(&st.font.name, st.font.bold, st.font.italic));
+    let font = egui::FontId::new(st.font.size * 96.0 / 72.0 * z, turaexcel_ui_egui::theme::cell_family(&st.font.name, st.font.bold, st.font.italic));
     let at =
         |w: f32| ctx.fonts_mut(|f| f.layout_job(egui::text::LayoutJob::simple(TEXT.into(), font.clone(), egui::Color32::PLACEHOLDER, w)).size().y);
     let (own, with_margin) = (at(field.width()), at(field.width() - 8.0));
@@ -94,14 +94,14 @@ fn the_editor_measures_the_text_at_the_fields_wrap_width() {
 fn an_unwrapped_multiline_edit_shows_every_line() {
     let field = |text: &str| {
         let ctx = Context::default();
-        gridcraft_ui_egui::framework::install_headless(&ctx);
+        turaexcel_ui_egui::framework::install_headless(&ctx);
         let mut session = Session::new();
         session.new_workbook();
         let mut app = crate::common::app(session);
         frames(&ctx, &mut app);
         app.begin_edit(Some(text.into()), false);
         frames(&ctx, &mut app);
-        ctx.read_response(Id::unique("gridcraft.cell_editor")).expect("the in-cell editor is shown").rect
+        ctx.read_response(Id::unique("turaexcel.cell_editor")).expect("the in-cell editor is shown").rect
     };
     let one = field("one").height();
     let two = field("one\ntwo").height();

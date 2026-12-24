@@ -1,9 +1,9 @@
 //! Pulls chart data (names, categories, values, formats, colours) out of a workbook.
 
-use gridcraft_calc::evaluate;
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, category_levels, number_to_text};
-use gridcraft_model::{Chart, ChartKind, Theme, Workbook, style::apply_tint};
-use gridcraft_numfmt::{NumberFormat, format_value};
+use turaexcel_calc::evaluate;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, category_levels, number_to_text};
+use turaexcel_model::{Chart, ChartKind, Theme, Workbook, style::apply_tint};
+use turaexcel_numfmt::{NumberFormat, format_value};
 
 use crate::{ChartData, Rgba, SeriesData, TrendlineData};
 
@@ -104,11 +104,11 @@ fn eval_list(wb: &Workbook, sheet: usize, formula: &str) -> Vec<Value> {
 }
 
 /// calc reads a reference of up to this many cells at its full size and trims a larger one to the
-/// sheet's used range (`FULL_SIZE_CELLS` in `gridcraft_calc::eval`). A clipped reference must stay
+/// sheet's used range (`FULL_SIZE_CELLS` in `turaexcel_calc::eval`). A clipped reference must stay
 /// above it, or the clip would turn a trimmed read into a full-size one with trailing blanks.
 const CALC_FULL_SIZE_CELLS: u64 = 16_384;
 /// Bounded references up to this many cells are read at their full size too
-/// (`FULL_SIZE_BOUNDED_CELLS` in `gridcraft_calc::eval`).
+/// (`FULL_SIZE_BOUNDED_CELLS` in `turaexcel_calc::eval`).
 const CALC_FULL_SIZE_BOUNDED_CELLS: u64 = 1_048_576;
 
 /// `formula` as a plain reference (`Sheet!A1:A1000000`) cut after the rows that can still hold
@@ -231,7 +231,7 @@ const MAX_NAME_DEPTH: u32 = 8;
 const MAX_NAMES_FOLLOWED: usize = 64;
 
 /// Defined names already followed for one chart, each with the sheet its formula is read on.
-type Seen<'a> = Vec<(&'a gridcraft_model::DefinedName, usize)>;
+type Seen<'a> = Vec<(&'a turaexcel_model::DefinedName, usize)>;
 
 /// State of one volatility check.
 struct Scan<'a, 'n> {
@@ -378,8 +378,8 @@ fn name_tokens(f: &str) -> Vec<&str> {
                 continue;
             }
             '\'' => quoted_end(f, i, '\'').unwrap_or(f.len()),
-            '[' if f[start..].starts_with(gridcraft_formula::WORKBOOK_NAME_PREFIX) => {
-                ident_end(f, start + gridcraft_formula::WORKBOOK_NAME_PREFIX.len())
+            '[' if f[start..].starts_with(turaexcel_formula::WORKBOOK_NAME_PREFIX) => {
+                ident_end(f, start + turaexcel_formula::WORKBOOK_NAME_PREFIX.len())
             }
             c if is_ident_char(c) => ident_end(f, i),
             c => {
@@ -403,13 +403,13 @@ fn name_tokens(f: &str) -> Vec<&str> {
 
 /// The defined name `t` (`Name` or `Sheet1!Name`) seen from `sheet`, and the sheet its own
 /// formula is read on.
-fn defined_name<'a>(wb: &'a Workbook, sheet: usize, t: &str) -> Option<(&'a gridcraft_model::DefinedName, usize)> {
-    if t.starts_with(gridcraft_formula::WORKBOOK_NAME_PREFIX) {
+fn defined_name<'a>(wb: &'a Workbook, sheet: usize, t: &str) -> Option<(&'a turaexcel_model::DefinedName, usize)> {
+    if t.starts_with(turaexcel_formula::WORKBOOK_NAME_PREFIX) {
         let (_, _, definition) = wb.parsed_name_reference(sheet, t)?;
         return Some((definition?, sheet));
     }
     // `'Bob''s'!Name`: the sheet is unquoted as everywhere else (#2012).
-    let (at, bare) = match gridcraft_core::split_sheet(t) {
+    let (at, bare) = match turaexcel_core::split_sheet(t) {
         (Some(s), bare) => (wb.sheet_index(&s)?, bare),
         (None, bare) => (sheet, bare),
     };
@@ -467,7 +467,7 @@ fn clip_label(s: &str, room: usize) -> String {
 
 /// The label of category `i` (value `v`) in at most `room` bytes: formatted with its source
 /// cell's number format when it is a number.
-fn category_label(wb: &Workbook, src: Option<(&gridcraft_model::Sheet, RangeRef)>, i: usize, v: &Value, room: usize) -> String {
+fn category_label(wb: &Workbook, src: Option<(&turaexcel_model::Sheet, RangeRef)>, i: usize, v: &Value, room: usize) -> String {
     if room == 0 {
         return String::new(); // nothing fits: skip the number formatting
     }
@@ -705,7 +705,7 @@ mod explicit_style_palette_tests {
 
 #[cfg(test)]
 mod label_budget_tests {
-    use gridcraft_model::Workbook;
+    use turaexcel_model::Workbook;
 
     /// Security: category labels are clipped before they are copied, with one byte budget per
     /// series. A formula broadcasting one long text to 100,000 categories used to copy it
@@ -731,7 +731,7 @@ mod label_budget_tests {
         if let Some(sh) = wb.sheet_mut(0) {
             for r in 0..rows {
                 for c in 0..5 {
-                    sh.set_value(gridcraft_core::CellRef::new(r, c), gridcraft_core::Value::text("x".repeat(255)));
+                    sh.set_value(turaexcel_core::CellRef::new(r, c), turaexcel_core::Value::text("x".repeat(255)));
                 }
             }
         }
@@ -745,7 +745,7 @@ mod label_budget_tests {
 
 #[cfg(test)]
 mod tests {
-    use gridcraft_model::Workbook;
+    use turaexcel_model::Workbook;
 
     use super::*;
 

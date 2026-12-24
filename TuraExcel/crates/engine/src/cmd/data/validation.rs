@@ -1,4 +1,4 @@
-use gridcraft_formula::{BinOp, Expr, RefKind, Reference, UnOp};
+use turaexcel_formula::{BinOp, Expr, RefKind, Reference, UnOp};
 
 use super::{
     Cell, CellRef, CfOperator, EngineError, ErrorStyle, Json, RangeRef, Result, Session, Validation, ValidationKind, Value, Workbook, bad,
@@ -101,7 +101,7 @@ impl Rule for Validation {
     }
 }
 
-impl Rule for gridcraft_model::CondFormat {
+impl Rule for turaexcel_model::CondFormat {
     fn parts(&mut self) -> (&mut Vec<RangeRef>, Vec<&mut String>) {
         (&mut self.ranges, self.rule.relative_formulas_mut())
     }
@@ -242,14 +242,14 @@ fn has_incomplete_list_range(source: &str) -> bool {
     if !source.contains(':') || !source.contains('$') {
         return false;
     }
-    let Ok(Expr::Binary(BinOp::Range, left, right)) = gridcraft_formula::parse(source) else { return false };
+    let Ok(Expr::Binary(BinOp::Range, left, right)) = turaexcel_formula::parse(source) else { return false };
     let cell = |expr: &Expr| matches!(expr, Expr::Ref(Reference { kind: RefKind::Cell(_), .. }));
     let incomplete = |expr: &Expr| {
         let Expr::Name(name) = expr else { return false };
         let (_, endpoint) = name.rsplit_once('!').unwrap_or(("", name));
         let Some(endpoint) = endpoint.strip_prefix('$') else { return false };
         let column = endpoint.strip_suffix('$').unwrap_or(endpoint);
-        gridcraft_core::letters_to_col(column).is_some() || endpoint.parse::<u32>().is_ok_and(|row| (1..=gridcraft_core::MAX_ROWS).contains(&row))
+        turaexcel_core::letters_to_col(column).is_some() || endpoint.parse::<u32>().is_ok_and(|row| (1..=turaexcel_core::MAX_ROWS).contains(&row))
     };
     (cell(&left) && incomplete(&right)) || (incomplete(&left) && cell(&right))
 }
@@ -259,13 +259,13 @@ fn has_incomplete_list_range(source: &str) -> bool {
 fn is_literal_list(f: &str) -> bool {
     f.starts_with('"')
         || (!f.contains('!')
-            && gridcraft_formula::parse(f).map(|e| !matches!(e, Expr::Ref(_) | Expr::Name(_) | Expr::Unary(UnOp::Spill, _))).unwrap_or(true))
+            && turaexcel_formula::parse(f).map(|e| !matches!(e, Expr::Ref(_) | Expr::Name(_) | Expr::Unary(UnOp::Spill, _))).unwrap_or(true))
 }
 
 fn spill_list_source(f: &str) -> Option<String> {
     let t = f.trim();
     let reference = t.strip_prefix('=').unwrap_or(t).trim_start();
-    matches!(gridcraft_formula::parse(reference), Ok(Expr::Unary(UnOp::Spill, _))).then(|| format!("={reference}"))
+    matches!(turaexcel_formula::parse(reference), Ok(Expr::Unary(UnOp::Spill, _))).then(|| format!("={reference}"))
 }
 
 /// The Source text for a spill list, including when a workbook stored it without the leading '='.
@@ -302,7 +302,7 @@ pub fn list_items(wb: &Workbook, sheet: usize, at: CellRef, dv: &Validation) -> 
         return items.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
     }
     let first = RangeRef::top_left(&dv.ranges).unwrap_or(at);
-    match gridcraft_calc::evaluate(wb, sheet, at, &formula_at(f, first, at)) {
+    match turaexcel_calc::evaluate(wb, sheet, at, &formula_at(f, first, at)) {
         Value::Array(a) => a.data.iter().filter(|v| !v.is_empty()).map(Value::display).collect(),
         v if !v.is_empty() && !v.is_error() => vec![v.display()],
         _ => vec![],
@@ -340,13 +340,13 @@ pub fn list_search_source(wb: &Workbook, sheet: usize, at: CellRef, dv: &Validat
     }
     let first = RangeRef::top_left(&dv.ranges).unwrap_or(at);
     let work = u64::try_from(budget).unwrap_or(u64::MAX);
-    match gridcraft_calc::evaluate_bounded(wb, sheet, at, &formula_at(f, first, at), work) {
+    match turaexcel_calc::evaluate_bounded(wb, sheet, at, &formula_at(f, first, at), work) {
         // One area is read as the evaluator would (several areas or sheets are `#VALUE!`: no list).
-        gridcraft_calc::Bounded::Areas(areas) => match areas.as_slice() {
+        turaexcel_calc::Bounded::Areas(areas) => match areas.as_slice() {
             [a] => walk_area(wb, a.sheet, a.range, budget),
             _ => ListSource::default(),
         },
-        gridcraft_calc::Bounded::Value(Value::Array(a)) => {
+        turaexcel_calc::Bounded::Value(Value::Array(a)) => {
             let mut out = ListSource::default();
             for (n, v) in a.data.iter().enumerate() {
                 if n >= budget {
@@ -359,9 +359,9 @@ pub fn list_search_source(wb: &Workbook, sheet: usize, at: CellRef, dv: &Validat
             }
             out
         }
-        gridcraft_calc::Bounded::Value(v) if !v.is_empty() && !v.is_error() => ListSource { items: vec![v.display()], truncated: false },
-        gridcraft_calc::Bounded::Value(_) => ListSource::default(),
-        gridcraft_calc::Bounded::Exhausted => ListSource { items: vec![], truncated: true },
+        turaexcel_calc::Bounded::Value(v) if !v.is_empty() && !v.is_error() => ListSource { items: vec![v.display()], truncated: false },
+        turaexcel_calc::Bounded::Value(_) => ListSource::default(),
+        turaexcel_calc::Bounded::Exhausted => ListSource { items: vec![], truncated: true },
     }
 }
 
@@ -539,7 +539,7 @@ pub fn check_validation(wb: &Workbook, sheet: usize, at: CellRef, input: &str) -
     if input.is_empty() && dv.allow_blank {
         return None;
     }
-    let v = gridcraft_core::parse::parse_input(input, wb.date_system).value;
+    let v = turaexcel_core::parse::parse_input(input, wb.date_system).value;
     // The formulas are written for the top-left cell of all the areas and see the value being entered,
     // as in Excel (a custom `=A1>10` on A1:A9 checks A5's new value at A5).
     let first = RangeRef::top_left(&dv.ranges).unwrap_or(at);
@@ -556,7 +556,7 @@ pub fn check_validation(wb: &Workbook, sheet: usize, at: CellRef, input: &str) -
         entered = w;
         &entered
     };
-    let eval = |f: &str| gridcraft_calc::evaluate(wb, sheet, at, &formula_at(f, first, at));
+    let eval = |f: &str| turaexcel_calc::evaluate(wb, sheet, at, &formula_at(f, first, at));
     let num = |f: &str| eval(f).to_number().ok();
     let ok = match dv.kind {
         // The list is the one the dropdown showed before the entry, as in Excel: a source that takes
@@ -594,8 +594,8 @@ fn formula_at(f: &str, first: CellRef, at: CellRef) -> String {
     if first == at {
         return f.to_string();
     }
-    match gridcraft_formula::parse(f.trim_start_matches('=')) {
-        Ok(e) => gridcraft_formula::print(&gridcraft_formula::adjust::shift_relative(
+    match turaexcel_formula::parse(f.trim_start_matches('=')) {
+        Ok(e) => turaexcel_formula::print(&turaexcel_formula::adjust::shift_relative(
             e,
             at.row as i64 - first.row as i64,
             at.col as i64 - first.col as i64,
@@ -611,7 +611,7 @@ pub(in super::super) fn move_rule_formula(f: &str, first: CellRef, to: CellRef) 
         return f.to_string();
     }
     let moved = formula_at(f, first, to);
-    let has_relative = gridcraft_formula::parse(f.trim_start_matches('=')).is_ok_and(|e| gridcraft_formula::print(&e) != moved);
+    let has_relative = turaexcel_formula::parse(f.trim_start_matches('=')).is_ok_and(|e| turaexcel_formula::print(&e) != moved);
     let eq = if f.starts_with('=') { "=" } else { "" };
     if has_relative { format!("{eq}{moved}") } else { f.to_string() }
 }

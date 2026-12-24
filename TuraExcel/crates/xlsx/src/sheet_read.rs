@@ -7,10 +7,10 @@ use craft_xlsx::{
     CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind, Row as CraftRow, SheetEntry as CraftSheetEntry,
     SheetKind as CraftSheetKind, SheetPart as CraftSheetPart, Visibility as CraftVisibility,
 };
-use gridcraft_core::date::{serial_from_ymd, time_fraction};
-use gridcraft_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
-use gridcraft_formula::Expr;
-use gridcraft_model::{
+use turaexcel_core::date::{serial_from_ymd, time_fraction};
+use turaexcel_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
+use turaexcel_formula::Expr;
+use turaexcel_model::{
     AutoFilter, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink, LineInfo,
     NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineAxis, SparklineEmpty,
     SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind, XmlColumnPr,
@@ -134,7 +134,7 @@ fn record_python_spill(st: &mut RowState, sheet: &mut Sheet, pos: CellRef) {
     }
     st.dynamic_checks = st.dynamic_checks.saturating_add(st.dynamic.len() as u64);
     let Some(r) = st.dynamic.iter().rev().find(|r| r.start == pos).copied() else { return };
-    if r.count() > 1 && r.count() <= gridcraft_model::python::MAX_RESULT_CELLS as u64 {
+    if r.count() > 1 && r.count() <= turaexcel_model::python::MAX_RESULT_CELLS as u64 {
         sheet.spill_ranges.insert(pos, r);
     }
 }
@@ -315,7 +315,7 @@ fn apply_craft_sheet_part(
             let px = col_width_to_px(w);
             if px > 0.0 {
                 sheet.default_col_width = px;
-                if (0.0..65_536.0).contains(&w) && (px == gridcraft_model::DEFAULT_COL_WIDTH || px_to_col_width(px) != w) {
+                if (0.0..65_536.0).contains(&w) && (px == turaexcel_model::DEFAULT_COL_WIDTH || px_to_col_width(px) != w) {
                     sheet.xlsx_default_col_width = Some(w);
                 }
             }
@@ -488,7 +488,7 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
     info.collapsed = c.collapsed;
     if let Some(s) = c.style {
         let id = cx.style(Some(s));
-        if id != gridcraft_model::StyleId::DEFAULT {
+        if id != turaexcel_model::StyleId::DEFAULT {
             info.style = Some(id);
         }
     }
@@ -556,15 +556,15 @@ fn apply_craft_view(v: &craft_xlsx::SheetView, sheet: &mut Sheet) {
     sheet.show_zeros = v.show_zeros.unwrap_or(true);
     sheet.show_outline_symbols = v.show_outline_symbols.unwrap_or(true);
     sheet.right_to_left = v.right_to_left.unwrap_or(false);
-    sheet.view = v.view.as_deref().and_then(gridcraft_model::SheetViewMode::parse).unwrap_or_default();
+    sheet.view = v.view.as_deref().and_then(turaexcel_model::SheetViewMode::parse).unwrap_or_default();
     let saved_percent = |percent: Option<u32>| percent.filter(|z| (10..=400).contains(z)).map(|z| z as u16);
-    sheet.view_zooms = gridcraft_model::SheetViewZooms {
+    sheet.view_zooms = turaexcel_model::SheetViewZooms {
         normal: saved_percent(v.zoom_scale_normal),
         page_layout: saved_percent(v.zoom_scale_page_layout_view),
         page_break_preview: saved_percent(v.zoom_scale_sheet_layout_view),
     };
     sheet.zoom = v.zoom_scale.map(|z| z.clamp(10, 400) as u16).or_else(|| sheet.view_zooms.get(sheet.view)).unwrap_or(100);
-    use gridcraft_model::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    use turaexcel_model::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
     if [Normal, PageLayout, PageBreakPreview].into_iter().any(|mode| mode != sheet.view && sheet.view_zooms.get(mode).is_some()) {
         // The active view's zoom is also needed when switching back from a remembered view.
         sheet.view_zooms.remember(sheet.view, sheet.zoom);
@@ -588,7 +588,7 @@ fn apply_craft_view(v: &craft_xlsx::SheetView, sheet: &mut Sheet) {
             let x = p.x_split.filter(position);
             let y = p.y_split.filter(position);
             if x.unwrap_or(0.0) > 0.0 || y.unwrap_or(0.0) > 0.0 {
-                sheet.split_pane = Some(gridcraft_model::sheet::SplitPane {
+                sheet.split_pane = Some(turaexcel_model::sheet::SplitPane {
                     x,
                     y,
                     top_left: p.top_left_cell.as_deref().and_then(CellRef::parse),
@@ -640,10 +640,10 @@ fn apply_craft_print(print: &craft_xlsx::Print, fit_to_page: bool, sheet: &mut S
         // OOXML gives a complete custom size precedence over the paper ID. An unknown custom
         // size cannot be represented by this model; leave the default rather than use the ID.
         let paper = match dimensions {
-            Some((w, h)) => gridcraft_model::paper::for_size(w, h),
+            Some((w, h)) => turaexcel_model::paper::for_size(w, h),
             None => ps.paper_size.and_then(paper_name),
         };
-        sheet.print.error_print_mode = ps.errors.as_deref().and_then(gridcraft_model::ErrorPrintMode::parse);
+        sheet.print.error_print_mode = ps.errors.as_deref().and_then(turaexcel_model::ErrorPrintMode::parse);
         if let Some(p) = paper {
             sheet.print.paper = p.to_string();
         }
@@ -819,7 +819,7 @@ fn warn_row_state(cx: &mut Ctx<'_>, name: &str, st: &RowState) {
         cx.warn(format!(
             "sheet \"{name}\": {} cell text(s) longer than Excel's limit of {} UTF-16 units were read; they were not cut to that length",
             st.long,
-            gridcraft_core::MAX_CELL_CHARS
+            turaexcel_core::MAX_CELL_CHARS
         ));
     }
 }
@@ -925,7 +925,7 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
         CraftValue::Shared(i) => match cx.sst.get(*i as usize).and_then(Option::as_ref) {
             Some(s) => {
                 // A text within the limit in bytes is within it in units; only longer ones are looked up.
-                long = s.len() > gridcraft_core::MAX_CELL_CHARS as usize && cx.long_strings.contains(&(*i as usize));
+                long = s.len() > turaexcel_core::MAX_CELL_CHARS as usize && cx.long_strings.contains(&(*i as usize));
                 Value::Text(s.clone())
             }
             // Past the table, or a string that lost text at the element cap and kept none.
@@ -999,7 +999,7 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
     let spilled_from = if formula.is_none() && py.is_none() && !st.shared_copy_refused { dynamic_range(st, pos) } else { None };
     let python_anchor = spilled_from.is_some_and(|r| sheet.cells.get(r.start).is_some_and(|a| a.py.is_some()));
     let value = match spilled_from {
-        Some(r) if python_anchor && r.count() <= gridcraft_model::python::MAX_RESULT_CELLS as u64 => {
+        Some(r) if python_anchor && r.count() <= turaexcel_model::python::MAX_RESULT_CELLS as u64 => {
             // A Python cell's spilled text is kept and saved, so a long one counts.
             if long && matches!(value, Value::Text(_)) {
                 st.long = st.long.saturating_add(1);
@@ -1061,7 +1061,7 @@ fn read_craft_formula_text(
         CraftFormulaKind::Shared => {
             let si = f.shared_index?;
             if !text.is_empty() {
-                let expr = gridcraft_formula::parse(text).ok();
+                let expr = turaexcel_formula::parse(text).ok();
                 let cost = shared_cost(text, expr.as_ref());
                 st.shared.insert(si, Shared { anchor: pos, expr, text: text.to_string(), unwrapped: *unwrapped, cost });
                 Some(Formula::new(text))
@@ -1071,12 +1071,12 @@ fn read_craft_formula_text(
                     return None;
                 };
                 if sh.expr.is_none()
-                    && sh.text.len() > gridcraft_formula::MAX_FORMULA_LEN
-                    && sh.text.chars().count() > gridcraft_formula::MAX_FORMULA_LEN
+                    && sh.text.len() > turaexcel_formula::MAX_FORMULA_LEN
+                    && sh.text.chars().count() > turaexcel_formula::MAX_FORMULA_LEN
                 {
                     cx.warn(format!(
                         "a shared formula is longer than {} characters; kept the cached values of the cells that share it",
-                        gridcraft_formula::MAX_FORMULA_LEN
+                        turaexcel_formula::MAX_FORMULA_LEN
                     ));
                     st.shared_copy_refused = true;
                     return None;
@@ -1091,7 +1091,7 @@ fn read_craft_formula_text(
                     Some(e) => {
                         let dr = pos.row as i64 - sh.anchor.row as i64;
                         let dc = pos.col as i64 - sh.anchor.col as i64;
-                        Formula::from_expr(gridcraft_formula::adjust::shift_relative(e.clone(), dr, dc))
+                        Formula::from_expr(turaexcel_formula::adjust::shift_relative(e.clone(), dr, dc))
                     }
                     None => Formula::new(&sh.text),
                 })
@@ -1269,7 +1269,7 @@ fn read_sparkline_group(cx: &Ctx<'_>, group: &El, sheet: &mut Sheet) {
             sheet.sparklines.push(Sparkline { cell, source, kind, color, markers, group: Some(settings) });
         }
     }
-    // Old GridCraft files and newly authored sparklines use a one-member gap group.
+    // Old TuraExcel files and newly authored sparklines use a one-member gap group.
     if sheet.sparklines.len() == start + 1
         && settings.minimum.is_none()
         && settings.maximum.is_none()
@@ -1331,7 +1331,7 @@ mod tests {
 
     #[test]
     fn shared_formula_budget_stops_expansion() {
-        let expr = gridcraft_formula::parse("SUM(1,2,3)").ok();
+        let expr = turaexcel_formula::parse("SUM(1,2,3)").ok();
         let cost = shared_cost("SUM(1,2,3)", expr.as_ref());
         assert!(cost > 64 + 4 * std::mem::size_of::<Expr>() as u64);
         let cap = cost * 3;
@@ -1345,11 +1345,11 @@ mod tests {
     #[test]
     fn ordinary_shared_formulas_are_free_and_long_ones_pay_their_excess() {
         let text = r#"IF(AND(A1>0,B1<>""),VLOOKUP(C1,Sheet2!$A$1:$D$500,4,FALSE)*SUM(D1:D10)/COUNT(D1:D10),IFERROR(E1/F1,0))"#;
-        let expr = gridcraft_formula::parse(text).ok();
+        let expr = turaexcel_formula::parse(text).ok();
         assert!(expr.is_some());
         assert_eq!(extra_shared_cost(shared_cost(text, expr.as_ref())), 0, "an ordinary formula costs nothing extra");
         let long = vec![format!("SUM({}1)", "1,".repeat(199)); 10].join("+");
-        let expr = gridcraft_formula::parse(&long).ok();
+        let expr = turaexcel_formula::parse(&long).ok();
         assert!(expr.is_some());
         let cost = shared_cost(&long, expr.as_ref());
         assert_eq!(extra_shared_cost(cost), cost - SHARED_FORMULA_FREE_COST);

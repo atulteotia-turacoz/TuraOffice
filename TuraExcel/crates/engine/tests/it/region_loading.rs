@@ -1,8 +1,8 @@
 //! Regional formula dates are selected before a workbook's first recalculation.
 
-use gridcraft_engine::core::{CellError, CellRef, DateSystem, Value};
-use gridcraft_engine::{DocState, Prefs, Session, Trust, find_region};
-use gridcraft_model::Workbook;
+use turaexcel_engine::core::{CellError, CellRef, DateSystem, Value};
+use turaexcel_engine::{DocState, Prefs, Session, Trust, find_region};
+use turaexcel_model::Workbook;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -56,7 +56,7 @@ fn new_workbooks_use_the_regional_preference_before_calculating_formulas() {
         s.new_workbook();
         assert_eq!(s.doc().unwrap().wb.region.tag, region);
         s.execute("cell.set", json!({"cell": "A1", "input": format!("=DATEVALUE(\"{text}\")")})).unwrap();
-        let expected = gridcraft_engine::core::date::serial_from_ymd(DateSystem::D1900, 2026, month, day).unwrap();
+        let expected = turaexcel_engine::core::date::serial_from_ymd(DateSystem::D1900, 2026, month, day).unwrap();
         assert_eq!(value(&s, "A1"), Value::Number(expected), "new workbook in {region}");
     }
 }
@@ -74,7 +74,7 @@ fn opening_recalculates_cached_dates_in_mdy_dmy_and_ymd_for_both_date_systems() 
             assert_eq!(doc.wb.region.tag, region);
             assert_eq!(doc.wb.date_system, sys);
             assert!(!doc.is_dirty(), "opening under {region} is not an edit");
-            let expected = gridcraft_engine::core::date::serial_from_ymd(sys, 2026, month, day).unwrap();
+            let expected = turaexcel_engine::core::date::serial_from_ymd(sys, 2026, month, day).unwrap();
             assert_eq!(value(&s, "B1"), Value::Number(expected), "DATEVALUE on open in {region}, {sys:?}");
             assert_eq!(value(&s, "C1"), Value::Number(month as f64), "dependent MONTH on open in {region}");
             assert_eq!(value(&s, "D1"), Value::Number(0.75), "TIMEVALUE on open in {region}, {sys:?}");
@@ -86,7 +86,7 @@ fn opening_recalculates_cached_dates_in_mdy_dmy_and_ymd_for_both_date_systems() 
 #[test]
 /// Preserve explicit CSV text import while applying the selected formula region.
 fn csv_text_import_preserves_identifiers_and_uses_the_selected_formula_region() {
-    let csv = gridcraft_engine::io::base64_encode(b"00123,13/01/2026\n");
+    let csv = turaexcel_engine::io::base64_encode(b"00123,13/01/2026\n");
     let mut s = Session::new();
     s.prefs.region = "it-IT".into();
     s.execute("file.open", json!({"name": "regional-dates.csv", "base64": csv, "csvAsText": true})).unwrap();
@@ -101,8 +101,8 @@ fn csv_text_import_preserves_identifiers_and_uses_the_selected_formula_region() 
 #[test]
 /// Keep main's per-column CSV date inference separate from subsequent regional formula parsing.
 fn csv_automatic_date_inference_remains_independent_of_formula_region() {
-    let csv = gridcraft_engine::io::base64_encode(b"00123,13/01/2026\n");
-    let expected = gridcraft_engine::core::date::serial_from_ymd(DateSystem::D1900, 2026, 1, 13).unwrap();
+    let csv = turaexcel_engine::io::base64_encode(b"00123,13/01/2026\n");
+    let expected = turaexcel_engine::core::date::serial_from_ymd(DateSystem::D1900, 2026, 1, 13).unwrap();
     for (region, expected_day) in [("en-US", 1.0), ("it-IT", 2.0)] {
         let mut s = Session::new();
         s.prefs.region = region.into();

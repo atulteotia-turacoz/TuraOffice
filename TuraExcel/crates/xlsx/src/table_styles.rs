@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 
 use craft_xlsx::ns::{MAIN, MAIN_STRICT};
 use craft_xml::{El, Node};
-use gridcraft_model::NumFmt;
-use gridcraft_model::preserved::{PreservedTableStyle, PreservedTableStyleElement, PreservedTableStyles};
+use turaexcel_model::NumFmt;
+use turaexcel_model::preserved::{PreservedTableStyle, PreservedTableStyleElement, PreservedTableStyles};
 
 use crate::styles::NumFmts;
 use crate::tables::{INDEXED, builtin_format, is_locale_format};
@@ -26,7 +26,7 @@ fn output_namespace(uri: &str) -> &str {
     if uri == MAIN_STRICT { MAIN } else { uri }
 }
 
-// GridCraft writes Transitional SpreadsheetML. Preserve the names and foreign bindings.
+// TuraExcel writes Transitional SpreadsheetML. Preserve the names and foreign bindings.
 fn normalize_dxf_namespaces(element: &mut El) {
     for (name, uri) in &mut element.attrs {
         if uri == MAIN_STRICT && (name == "xmlns" || name.starts_with("xmlns:")) {

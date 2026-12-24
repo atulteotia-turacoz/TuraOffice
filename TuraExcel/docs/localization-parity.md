@@ -19,7 +19,7 @@ Cell text now uses shared Unicode bidi layout while retaining logical source ind
   `cargo xtask i18n-report` lists what each one still lacks. The status bar statistics, resize
   tips, sheet notes, Goal Seek and macro toasts and the equation editor's error messages, its own
   and those of the RaTeX equation parser, now follow the interface language (a parser message of
-  a shape GridCraft does not know stays English).
+  a shape TuraExcel does not know stays English).
   Where an older bullet below says status messages are English literals, this one supersedes it.
 - **A first catalog exists, for the ribbon only.** `crates/ui-egui/src/i18n.rs` (merged 10-10 in
   #31, #104, #82; German added 10-11) adds an interface-language preference that defaults to the
@@ -70,12 +70,12 @@ Cell text now uses shared Unicode bidi layout while retaining logical source ind
 - **Desktop number settings.** With no region override, the grid and typed numeric cells use
   the formatting locale, independent of the interface. Windows and macOS use the system's
   decimal and grouping marks; Linux follows the numeric locale (`LC_ALL`, `LC_NUMERIC`, `LANG`),
-  using GridCraft's region table where it has the locale and CLDR data otherwise; the C locale
+  using TuraExcel's region table where it has the locale and CLDR data otherwise; the C locale
   means en-US. The OS settings are read once per launch. In File › Options › General,
   **Regional format** defaults to **System**; choosing a named region overrides the OS without
   changing the interface language. A `--region TAG` flag overrides the choice for one launch.
   Typed numbers, dates and times are read in the region the grid shows them in (`01/02/2024` is
-  1 February in en-GB), including what Ctrl+; and Ctrl+Shift+; insert. GridCraft reads them only
+  1 February in en-GB), including what Ctrl+; and Ctrl+Shift+; insert. TuraExcel reads them only
   in the selected convention; it does not guess another one. For example, `1,234` means 1.234
   with a decimal comma, or 1234 with a grouping comma, and `$1.234` stays text where the
   currency isn't `$`. Pasted text is still read the en-US way.
@@ -134,7 +134,7 @@ Cell text now uses shared Unicode bidi layout while retaining logical source ind
   arrow keys, editor, popups and floating objects follow; text follows its cell reading direction inside its box,
   and the sheet tabs and horizontal scrollbar are not mirrored yet; PDF export mirrors RTL sheets.
   Text boxes and shapes keep their paragraphs' right-to-left direction (`a:pPr rtl`) through XLSX
-  save, though GridCraft still draws that text left to right. IME input goes
+  save, though TuraExcel still draws that text left to right. IME input goes
   through egui/winit and is unverified for Chinese, Japanese and Korean.
 - **Names in any script.** Defined names (Define Name, Create from Selection) are limited to
   255 characters, counted as characters rather than UTF-8 bytes, so a 255-letter Arabic name is
@@ -218,7 +218,7 @@ language (none so far) and of localized function names.
 | 2026-10-20 | minor | Japanese: furigana (`rPh` phonetic runs and `<phoneticPr>` in `xl/sharedStrings.xml`) is no longer deleted by an open + save; it is kept on the workbook and written back (a `<phoneticPr>` without runs is kept too, while duplicate texts with different readings keep only the first, reported on open). Display of the readings is still missing (`crates/xlsx/src/tests/phonetic_tests.rs`) |
 | 2026-10-20 | minor | Japanese catalog (`i18n/ja.rs`) covers every key the Brazilian Portuguese catalog translates: the 398-label shared core moved verbatim plus 545 dialog, message, Backstage and menu strings — 943 keys, ~12% → ~43%. A test parses `pt.rs`'s source, so the two catalogs can't drift apart again. Portuguese re-measured at 943 (was 923) |
 | 2026-10-20 | minor | Dutch (nl) interface catalog (`i18n/nl.rs`, 518 labels, ~24%): the shared key set every language must cover (ribbon, context menus, File view, dialog titles, Options page), matching the German, French and Czech catalogs; `nl-NL`, `nl-BE` locale tags resolve to Dutch |
-| 2026-10-20 | minor | XLSX: a theme's per-script typefaces (`<a:font script="Arab">`, Hebr, Jpan…) are kept through open + save, so Arabic Excel's theme fonts for shapes, charts and theme-font cells survive a GridCraft save |
+| 2026-10-20 | minor | XLSX: a theme's per-script typefaces (`<a:font script="Arab">`, Hebr, Jpan…) are kept through open + save, so Arabic Excel's theme fonts for shapes, charts and theme-font cells survive a TuraExcel save |
 | 2026-10-20 | trivial | XLSX: a workbook theme's major/minor East Asian (`<a:ea>`) and complex-script (`<a:cs>`) typefaces are kept through open + save, so a Japanese workbook keeps its theme's East Asian font; rendering does not resolve them yet (follow-up) |
 | 2026-10-19 | minor | Text order (Sort, SORT/SORTBY, `<`/`>`, approximate MATCH/XLOOKUP, `"<x"` criteria) compares letters first: Arabic vowel and Quranic marks, tatweel and invisible format characters (bidi marks, embeddings and isolates, ZWJ/ZWNJ, BOM, soft hyphen) no longer decide where text sorts, and Arabic-Indic digits sort as digits. Text with the same letters then sorts letter by letter, unmarked before marked, marks in Excel's order (sukun before shadda) and digits ASCII, Arabic-Indic, Extended Arabic-Indic; checked against Excel 16.0 build 20527 (en-US). Equality is unchanged |
 | 2026-10-19 | minor | XLSX fonts retain charset and family metadata so systems can select a substitute font with the intended script when the named font is unavailable |

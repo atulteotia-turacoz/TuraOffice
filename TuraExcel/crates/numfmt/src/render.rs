@@ -2,9 +2,9 @@
 
 use std::fmt::Write as _;
 
-use gridcraft_core::DateSystem;
-use gridcraft_core::date::{datetime_from_serial, max_serial};
-use gridcraft_core::region::{Grouping, Region};
+use turaexcel_core::DateSystem;
+use turaexcel_core::date::{datetime_from_serial, max_serial};
+use turaexcel_core::region::{Grouping, Region};
 
 use crate::calendar::Calendar;
 use crate::decimal::{decimal_digits, fixed, fixed_from_digits};

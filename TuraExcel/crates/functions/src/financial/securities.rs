@@ -2,7 +2,7 @@ use super::day_count::{
     basis_arg, coup_daybs, coup_days, coup_daysnc, coupons, date, date_in, day_count, freq_arg, shift_months, year_frac, year_length, ymd,
 };
 use super::{Arg, CellError, Ctx, DateSystem, R, Value, days_in_month, has, num, num_val, opt_bool};
-use gridcraft_core::date::days_in_month_in;
+use turaexcel_core::date::days_in_month_in;
 
 // ---------------------------------------------------------------------------------------------
 // Securities

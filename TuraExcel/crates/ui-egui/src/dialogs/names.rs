@@ -1,6 +1,6 @@
 use super::show::ok_cancel;
 use super::{Dialog, Field, Json, Key, SheetApp, json};
-use gridcraft_engine::core::{CellRef, Value};
+use turaexcel_engine::core::{CellRef, Value};
 
 pub(super) fn open_create_from_selection(app: &SheetApp) -> Option<Dialog> {
     let doc = app.session.active()?;
@@ -91,7 +91,7 @@ pub(super) fn name_manager(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
 pub(super) fn pasteable_names(app: &SheetApp) -> Vec<String> {
     app.session
         .active()
-        .map(|doc| gridcraft_engine::cmd::formulas::pasteable_names(&doc.wb).into_iter().map(|(n, _)| n).collect())
+        .map(|doc| turaexcel_engine::cmd::formulas::pasteable_names(&doc.wb).into_iter().map(|(n, _)| n).collect())
         .unwrap_or_default()
 }
 

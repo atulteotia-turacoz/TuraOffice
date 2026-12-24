@@ -3,7 +3,7 @@ use super::{
     Baseline, CellRef, Color, Font, HAlign, MAX_COLS, Page, Point, RangeRef, ReadingOrder, Sheet, Style, StyleTable, TextDirection, Underline,
     VAlign, Value, Workbook,
 };
-use gridcraft_model::ErrorPrintMode;
+use turaexcel_model::ErrorPrintMode;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) const PAD_PX: f32 = 2.0;
@@ -27,10 +27,10 @@ pub(super) fn wrap_lines(text: &str, font: Font, size: f32, width: f32, directio
     let mut out = Vec::new();
     for para in text.split('\n') {
         let direction = direction.resolve(para);
-        if gridcraft_pdf::width_is_char_sum(font, para, direction) {
+        if turaexcel_pdf::width_is_char_sum(font, para, direction) {
             wrap_summed_paragraph(para, font, size, width, direction, &mut out);
         } else {
-            let fits = |s: &str| gridcraft_pdf::text_width_with_direction(font, size, s, direction) <= width;
+            let fits = |s: &str| turaexcel_pdf::text_width_with_direction(font, size, s, direction) <= width;
             wrap_measured_paragraph(para, &fits, direction, &mut out);
         }
         if out.len() > MAX_WRAP_LINES {
@@ -236,7 +236,7 @@ thread_local! {
 }
 
 /// A printed cell's value through the look's number format `code`.
-fn format_for_print(v: &Value, code: &str, wb: &gridcraft_model::Workbook) -> gridcraft_numfmt::Formatted {
+fn format_for_print(v: &Value, code: &str, wb: &turaexcel_model::Workbook) -> turaexcel_numfmt::Formatted {
     #[cfg(test)]
     FORMAT_CALLS.with(|n| n.set(n.get() + 1));
     crate::display::format(v, code, wb)
@@ -288,7 +288,7 @@ fn text_for_print(
     b: &Block,
     placement: &TextPlacement<'_>,
     value: &Value,
-    formatted: gridcraft_numfmt::Formatted,
+    formatted: turaexcel_numfmt::Formatted,
     font: Font,
     size: f32,
     avail: f32,
@@ -299,9 +299,9 @@ fn text_for_print(
     if placement.look.style.num_fmt.as_str() == "General"
         && let Value::Number(n) = value
     {
-        let digit = gridcraft_pdf::text_width(font, size, "0").max(0.1);
+        let digit = turaexcel_pdf::text_width(font, size, "0").max(0.1);
         let max_chars = (avail / digit).floor().max(1.0) as usize;
-        return gridcraft_numfmt::format_general_fit_in(*n, max_chars.min(11), b.wb.region).unwrap_or_else(|| "#".repeat(max_chars.min(255)));
+        return turaexcel_numfmt::format_general_fit_in(*n, max_chars.min(11), b.wb.region).unwrap_or_else(|| "#".repeat(max_chars.min(255)));
     }
     // The look's code, which a conditional format can override (#1163), formatted once by the caller.
     with_fill_space(formatted.text, formatted.fill)
@@ -328,7 +328,7 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) 
     let upright_avail = (h - 2.0 * pad).max(0.0);
     let code = st.num_fmt.as_str();
     let formatted = format_for_print(&v, code, wb);
-    let mut color = formatted.color.and_then(gridcraft_numfmt::FormatColor::rgb).or_else(|| rgb_of(st.font.color, wb)).unwrap_or([0, 0, 0]);
+    let mut color = formatted.color.and_then(turaexcel_numfmt::FormatColor::rgb).or_else(|| rgb_of(st.font.color, wb)).unwrap_or([0, 0, 0]);
     if l.cf.as_ref().and_then(|x| x.style.as_ref()).is_some_and(|s| s.font.color != Color::Auto) {
         color = rgb_of(st.font.color, wb).unwrap_or(color);
     }
@@ -345,15 +345,15 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) 
         return;
     }
     let direction = text_direction(st.align.reading_order.unwrap_or_default()).resolve(&text);
-    let mut tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
+    let mut tw = turaexcel_pdf::text_width_with_direction(font, size, &text, direction);
     if st.align.shrink && !st.align.wrap && tw > fit_width && tw > 0.0 {
         size = (size * fit_width / tw).max(1.0);
-        tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
+        tw = turaexcel_pdf::text_width_with_direction(font, size, &text, direction);
     }
     if is_num && !wrap && tw > fit_width + 0.01 && !sh.show_formulas {
-        let hash = gridcraft_pdf::text_width(font, size, "#").max(0.1);
+        let hash = turaexcel_pdf::text_width(font, size, "#").max(0.1);
         text = "#".repeat(((fit_width / hash).floor().max(1.0) as usize).min(255));
-        tw = gridcraft_pdf::text_width_with_direction(font, size, &text, direction);
+        tw = turaexcel_pdf::text_width_with_direction(font, size, &text, direction);
     }
     let h_align = text_align(st.align.h, &v, direction, sh.right_to_left);
     let rotated = rot != 0 && rot != 255;
@@ -414,7 +414,7 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) 
             } else {
                 (x + pad + (last - i) * line_h, y + pad + downward_inset)
             };
-            let tw = gridcraft_pdf::text_width_with_direction(font, size, &t.text, t.direction);
+            let tw = turaexcel_pdf::text_width_with_direction(font, size, &t.text, t.direction);
             let (sn, cs) = angle.sin_cos();
             let (ascent, descent) = extents.unwrap_or((size * 0.8, size * 0.22));
             let ox = if sh.right_to_left { b.mirror_axis - ox - tw * cs - (ascent - descent) * sn } else { ox };
@@ -429,7 +429,7 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) 
         let chars: Vec<&str> = stacked.graphemes(true).take(500).collect();
         let mut yy = y + pad + extents.map_or(size * 0.8, |e| e.0);
         for ch in chars {
-            let cw = gridcraft_pdf::text_width(font, size, ch);
+            let cw = turaexcel_pdf::text_width(font, size, ch);
             pg.text_with_direction(Point::new(b.text_x(x + (w - cw) / 2.0, cw), yy), size, font, color, ch, direction);
             yy += line_h;
             if yy > y + h + line_h {
@@ -440,7 +440,7 @@ pub(super) fn draw_text(pg: &mut Page, b: &Block, placement: TextPlacement<'_>) 
         return;
     }
     for (i, line) in lines.iter().enumerate() {
-        let lw = gridcraft_pdf::text_width_with_direction(font, size, &line.text, line.direction);
+        let lw = turaexcel_pdf::text_width_with_direction(font, size, &line.text, line.direction);
         let lx = match h_align {
             HAlign::Right => x + w - pad - lw - indent,
             HAlign::Center => x + (w + across - lw) / 2.0,

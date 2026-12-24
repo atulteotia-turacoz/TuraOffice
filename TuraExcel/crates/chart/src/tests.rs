@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, Value};
-use gridcraft_model::{Anchor, Chart, ChartKind, Color, LegendPos, Series, SparklineKind, Style, Workbook};
+use turaexcel_core::{CellRef, Value};
+use turaexcel_model::{Anchor, Chart, ChartKind, Color, LegendPos, Series, SparklineKind, Style, Workbook};
 
 use crate::render::{DOWN, MAX_MARKERS};
 use crate::*;
@@ -332,7 +332,7 @@ fn pareto_line_falls_back_to_the_second_theme_accent() {
         categories: ["A", "B", "C", "D"].iter().map(|s| s.to_string()).collect(),
         series: vec![series("Count", &[4.0, 3.0, 2.0, 1.0], [20, 96, 130, 255], ChartKind::Pareto)],
     };
-    let accent = series_color(&gridcraft_model::Theme::default(), 1);
+    let accent = series_color(&turaexcel_model::Theme::default(), 1);
     assert_ne!(accent, d.series[0].color);
     let entries = legend_entries(&c, &d);
     assert_eq!(entries.get(1).map(|e| e.1), Some(accent), "the legend swatch matches the line");
@@ -721,7 +721,7 @@ fn axis_labels_use_number_format() {
 #[test]
 fn resolve_from_workbook() {
     let mut wb = Workbook::new();
-    let cur = wb.styles.intern(Style { num_fmt: gridcraft_model::NumFmt::new("$#,##0"), ..Style::default() });
+    let cur = wb.styles.intern(Style { num_fmt: turaexcel_model::NumFmt::new("$#,##0"), ..Style::default() });
     {
         let s = wb.sheet_mut(0).unwrap();
         s.name = "Sales".into();
@@ -881,7 +881,7 @@ fn resolve_from_workbook() {
 
 #[test]
 fn palette_beyond_six_series() {
-    let theme = gridcraft_model::Theme::default();
+    let theme = turaexcel_model::Theme::default();
     let p = default_palette(&theme, 14);
     assert_eq!(p.len(), 14);
     assert_ne!(p[0], p[6]);
@@ -1690,14 +1690,14 @@ fn union_series_references() {
     assert_eq!(d.series[0].name, "Sum of X");
     assert_eq!(d.categories, vec!["a", "b", "d"]);
     *wb.names_mut() = vec![
-        gridcraft_model::DefinedName {
+        turaexcel_model::DefinedName {
             name: "Amounts".into(),
             scope: None,
             formula: "Sheet1!$B$1:$B$2,Sheet1!$B$4".into(),
             comment: String::new(),
             hidden: false,
         },
-        gridcraft_model::DefinedName {
+        turaexcel_model::DefinedName {
             name: "Labels".into(),
             scope: None,
             formula: "Sheet1!$A$1:$A$2,Sheet1!$A$4".into(),
@@ -1716,7 +1716,7 @@ fn union_series_references() {
 #[test]
 fn named_category_blocks_keep_their_levels_and_scope() {
     let mut wb = Workbook::new();
-    let mut data = gridcraft_model::Sheet::new(" Sales ");
+    let mut data = turaexcel_model::Sheet::new(" Sales ");
     for (r, (outer, inner, value)) in [("North", "a", 1.0), ("South", "b", 2.0)].iter().enumerate() {
         data.set_value(CellRef::new(r as u32, 0), Value::from(*outer));
         data.set_value(CellRef::new(r as u32, 1), Value::from(*inner));
@@ -1724,8 +1724,8 @@ fn named_category_blocks_keep_their_levels_and_scope() {
     }
     wb.sheets.push(Arc::new(data));
     *wb.names_mut() = vec![
-        gridcraft_model::DefinedName { name: "Groups".into(), scope: Some(1), formula: "$A$1:$B$2".into(), comment: String::new(), hidden: false },
-        gridcraft_model::DefinedName { name: "Amounts".into(), scope: Some(1), formula: "$C$1:$C$2".into(), comment: String::new(), hidden: false },
+        turaexcel_model::DefinedName { name: "Groups".into(), scope: Some(1), formula: "$A$1:$B$2".into(), comment: String::new(), hidden: false },
+        turaexcel_model::DefinedName { name: "Amounts".into(), scope: Some(1), formula: "$C$1:$C$2".into(), comment: String::new(), hidden: false },
     ];
     for innermost in [false, true] {
         let mut direct = chart(ChartKind::ColumnClustered);
@@ -1834,7 +1834,7 @@ fn pie_points_follow_workbook_theme() {
     let legend: Vec<Rgba> = legend_entries(&c, &d).iter().map(|e| e.1).collect();
     assert_eq!(legend.len(), 40);
     assert_eq!(legend.get(37), Some(&series_color(&wb.theme, 37)));
-    assert_ne!(series_color(&wb.theme, 37), series_color(&gridcraft_model::Theme::default(), 37));
+    assert_ne!(series_color(&wb.theme, 37), series_color(&turaexcel_model::Theme::default(), 37));
 }
 
 #[test]
@@ -1919,7 +1919,7 @@ fn drawing_and_resolving_agree_on_the_combo_plot_kind() {
                 let resolved: Vec<ChartKind> = resolve(&wb, 0, &c).series.iter().map(|s| s.kind).collect();
                 assert_eq!(resolved, c.series_kinds(), "{ck:?} {sk:?} {i}");
                 if ck != ChartKind::Combo {
-                    assert!(gridcraft_model::same_family(ck, resolved[i]), "{ck:?} {sk:?} {i}");
+                    assert!(turaexcel_model::same_family(ck, resolved[i]), "{ck:?} {sk:?} {i}");
                 } else {
                     assert_ne!(resolved[i], ChartKind::Combo);
                 }
@@ -2145,7 +2145,7 @@ fn a_huge_trendline_forecast_does_not_collapse_the_columns() {
 
 #[test]
 fn box_whisker_draws_each_series_quartile_method() {
-    use gridcraft_model::QuartileMethod;
+    use turaexcel_model::QuartileMethod;
     let mut c = chart(ChartKind::BoxWhisker);
     c.legend = LegendPos::None;
     c.series = vec![Series::default(), Series { quartiles: QuartileMethod::Inclusive, ..Default::default() }];
@@ -2171,7 +2171,7 @@ fn box_whisker_draws_each_series_quartile_method() {
 fn parenthesized_name_titles_follow_cells_while_literal_titles_stay_literal() {
     let mut wb = Workbook::new();
     wb.sheet_mut(0).unwrap().set_value(CellRef::new(0, 0), Value::from("Before"));
-    wb.names_mut().push(gridcraft_model::DefinedName {
+    wb.names_mut().push(turaexcel_model::DefinedName {
         name: "Title".into(),
         scope: None,
         formula: "$A$1".into(),
@@ -2211,7 +2211,7 @@ fn a_series_named_by_a_name_on_a_sheet_with_an_apostrophe_resolves() {
         s.set_value(CellRef::new(1, 0), Value::Number(4.0));
         s.set_value(CellRef::new(2, 0), Value::Number(9.0));
     }
-    wb.names_mut().push(gridcraft_model::DefinedName {
+    wb.names_mut().push(turaexcel_model::DefinedName {
         name: "Title".into(),
         scope: Some(0),
         formula: "'Bob''s'!$A$1".into(),
@@ -2249,7 +2249,7 @@ fn a_series_named_by_a_name_on_a_sheet_with_a_bang_resolves() {
         s.set_value(CellRef::new(1, 0), Value::Number(4.0));
         s.set_value(CellRef::new(2, 0), Value::Number(9.0));
     }
-    wb.names_mut().push(gridcraft_model::DefinedName {
+    wb.names_mut().push(turaexcel_model::DefinedName {
         name: "Title".into(),
         scope: Some(0),
         formula: "'a!b'!$A$1".into(),
@@ -2328,7 +2328,7 @@ fn volatile_defined_names_are_followed() {
         });
         c
     };
-    let name = |name: &str, scope: Option<usize>, formula: &str| gridcraft_model::DefinedName {
+    let name = |name: &str, scope: Option<usize>, formula: &str| turaexcel_model::DefinedName {
         name: name.into(),
         scope,
         formula: formula.into(),
@@ -2368,7 +2368,7 @@ fn volatile_defined_names_are_followed() {
     assert!(!has_volatile_series(&wb, 0, &with("=Rates")));
     assert!(!has_volatile_series(&wb, 0, &with("=\"FreshClock\"")));
     // Dice belongs to sheet 0: seen from another sheet it isn't defined.
-    wb.sheets.push(Arc::new(gridcraft_model::Sheet::new("Other")));
+    wb.sheets.push(Arc::new(turaexcel_model::Sheet::new("Other")));
     assert!(!has_volatile_series(&wb, 1, &with("=Dice")));
     assert!(has_volatile_series(&wb, 1, &with("=FreshClock")));
     wb.names_mut().push(name("FreshClock", Some(1), "42"));
@@ -2385,7 +2385,7 @@ fn volatile_defined_names_are_followed() {
 /// formula that calls a volatile name that way must not be taken for stable.
 #[test]
 fn volatile_names_are_followed_through_literal_indirect_and_question_marks() {
-    let name = |name: &str, formula: &str| gridcraft_model::DefinedName {
+    let name = |name: &str, formula: &str| turaexcel_model::DefinedName {
         name: name.into(),
         scope: None,
         formula: formula.into(),
@@ -2419,7 +2419,7 @@ fn volatile_names_are_followed_through_literal_indirect_and_question_marks() {
 /// while no name of the workbook is volatile, and an unclosed quote is text, not an INDIRECT call.
 #[test]
 fn computed_indirect_is_volatile_only_when_a_name_is() {
-    let name = |name: &str, formula: &str| gridcraft_model::DefinedName {
+    let name = |name: &str, formula: &str| turaexcel_model::DefinedName {
         name: name.into(),
         scope: None,
         formula: formula.into(),
@@ -2585,7 +2585,7 @@ fn explicit_style_nine_draws_white_column_outlines() {
 }
 
 /// Excel's default line weights are 3 pt for style 1 and 5 pt for style 9.
-/// Other styles retain GridCraft's existing stroke width.
+/// Other styles retain TuraExcel's existing stroke width.
 #[test]
 fn explicit_excel_styles_set_line_stroke_width() {
     let color: Rgba = [17, 73, 131, 255];

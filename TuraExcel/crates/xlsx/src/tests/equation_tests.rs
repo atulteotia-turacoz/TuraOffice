@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-use gridcraft_core::CellRef;
-use gridcraft_model::*;
+use turaexcel_core::CellRef;
+use turaexcel_model::*;
 
 use crate::{read_xlsx, write_xlsx};
 
@@ -152,7 +152,7 @@ fn office_math_without_a_source_is_converted_to_latex() {
     let trailing_nbsp = r"\frac{x}{y}~";
     let wb = book(vec![equation(1, "B2", quad, Color::Auto), equation(2, "B8", sum, Color::Auto), equation(3, "B14", trailing_nbsp, Color::Auto)]);
     let mut parts = unzip(&write_xlsx(&wb).unwrap());
-    // Strip GridCraft's source, as a file saved by another application would be.
+    // Strip TuraExcel's source, as a file saved by another application would be.
     let name = parts.keys().find(|k| k.starts_with("xl/drawings/drawing")).unwrap().clone();
     let mut d = drawing(&parts);
     while let Some(a) = d.find(" descr=\"gridcraft:latex:") {
@@ -169,11 +169,11 @@ fn office_math_without_a_source_is_converted_to_latex() {
         assert_eq!(x.kind, ShapeKind::Equation, "{}", x.text);
         // The conversion lays out to the same glyphs as the original.
         let glyphs = |t: &str| -> String {
-            gridcraft_math::layout(t)
+            turaexcel_math::layout(t)
                 .unwrap()
                 .items
                 .iter()
-                .filter_map(|i| if let gridcraft_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
+                .filter_map(|i| if let turaexcel_math::Item::Glyph(g) = i { Some(g.ch) } else { None })
                 .collect()
         };
         assert_eq!(glyphs(&x.text), glyphs(src), "{} from {src}", x.text);
@@ -251,7 +251,7 @@ fn a_text_box_stays_a_text_box_and_hostile_sources_survive() {
 
 #[test]
 fn office_math_edited_elsewhere_reads_back_as_edited() {
-    // GridCraft writes the source in the description and Office Math in the body. Another
+    // TuraExcel writes the source in the description and Office Math in the body. Another
     // application that edits the Office Math (Excel) leaves the description alone; the marker in
     // the description no longer matches the body, so the Office Math is converted and the stale
     // source dropped, and the next save writes the edited equation.
@@ -293,7 +293,7 @@ fn a_marker_over_garbage_office_math_falls_back_without_panicking() {
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].kind, ShapeKind::Equation);
     assert_eq!(s[0].text, "x^2");
-    // A description whose marker is malformed is not GridCraft's source: with Office Math the
+    // A description whose marker is malformed is not TuraExcel's source: with Office Math the
     // maths is converted; without it the box is text.
     let d2 = drawing(&unzip(&write_xlsx(&wb).unwrap())).replace("descr=\"gridcraft:latex:", "descr=\"gridcraft:latex:zz:");
     parts.insert(name, d2.into_bytes());
@@ -309,7 +309,7 @@ fn office_math_outside_the_subset_reads_the_fallback() {
     let mut parts = unzip(&write_xlsx(&wb).unwrap());
     let name = parts.keys().find(|k| k.starts_with("xl/drawings/drawing")).unwrap().clone();
     let mut d = drawing(&parts);
-    // Another writer: no GridCraft source, Office Math the reader does not convert,
+    // Another writer: no TuraExcel source, Office Math the reader does not convert,
     // and a fallback text box with its own text.
     while let Some(a) = d.find(" descr=\"gridcraft:latex:") {
         let b = d[a + 8..].find('"').unwrap() + a + 9;
@@ -385,7 +385,7 @@ fn hostile_sources_round_trip_exactly() {
 
 #[test]
 fn office_math_beside_text_or_other_math_is_not_an_equation() {
-    // Another writer's text box: no GridCraft source, and Office Math the reader converts, but
+    // Another writer's text box: no TuraExcel source, and Office Math the reader converts, but
     // sharing the box with ordinary text or with a second equation. Taking it as one equation
     // would drop the rest, so it stays a text box (or the writer's fallback is read).
     let saved = || {
@@ -449,7 +449,7 @@ fn office_math_beside_text_or_other_math_is_not_an_equation() {
 #[test]
 fn a_brace_with_scripts_on_both_sides_round_trips() {
     // `\underbrace{x}_{n}^{2}`: the label is the brace's limit and the exponent a superscript
-    // around the whole. With GridCraft's source in the description, the marker matches the body
+    // around the whole. With TuraExcel's source in the description, the marker matches the body
     // and the source comes back as written; with the source stripped (a file another application
     // saved) the Office Math is converted and the exponent is still there.
     let src = "\\underbrace{x}_{n}^{2}";
@@ -544,7 +544,7 @@ fn a_paragraph_split_in_an_equation_without_office_math_reads_back_as_the_edit()
 }
 
 /// The saved Office Math of `src` with its first run coloured green (as a coloured source is
-/// written when the converter carries `\color`), read back; `keep_descr` keeps GridCraft's own
+/// written when the converter carries `\color`), read back; `keep_descr` keeps TuraExcel's own
 /// source in the description, else the equation is another writer's Office Math.
 fn first_run_green(src: &str, ink: Color, keep_descr: bool) -> Shape {
     let wb = book(vec![equation(1, "B2", src, ink)]);
@@ -574,7 +574,7 @@ fn first_run_green(src: &str, ink: Color, keep_descr: bool) -> Shape {
 }
 
 #[test]
-fn a_coloured_run_in_gridcraft_s_own_equation_is_not_the_frames_ink() {
+fn a_coloured_run_in_turaexcel_s_own_equation_is_not_the_frames_ink() {
     // `b` and `+d` have no colour of their own: they take the frame's ink, not the green of the
     // first run, which would paint the whole equation green after reopening the file.
     let src = "{\\color{green}a+{\\color{black}b}+c}+d";
@@ -589,7 +589,7 @@ fn a_coloured_run_in_gridcraft_s_own_equation_is_not_the_frames_ink() {
 #[test]
 fn another_writer_s_paragraph_end_colour_is_not_the_frames_ink() {
     // Another writer's Office Math with a green first run and a blue paragraph end: the blue
-    // `a:endParaRPr` is that writer's formatting, not GridCraft's saved ink, so the first run's
+    // `a:endParaRPr` is that writer's formatting, not TuraExcel's saved ink, so the first run's
     // colour stays the frame's ink as before.
     let s = first_run_green("a+b", Color::Rgb(0x0000FF), false);
     assert_eq!(s.line, Color::Rgb(0x008000));
@@ -597,9 +597,9 @@ fn another_writer_s_paragraph_end_colour_is_not_the_frames_ink() {
 
 #[test]
 fn an_equation_whose_office_math_was_rewritten_reads_its_first_run_as_the_frames_ink() {
-    // GridCraft's description is still there, but another application changed the Office Math
+    // TuraExcel's description is still there, but another application changed the Office Math
     // (`b` became `c`), so the marker no longer matches and the equation is rebuilt from the
-    // Office Math. The blue paragraph end GridCraft saved is not its ink any more: the green
+    // Office Math. The blue paragraph end TuraExcel saved is not its ink any more: the green
     // first run stands in, and the next save writes that back instead of the stale blue.
     let wb = book(vec![equation(1, "B2", "a+b", Color::Rgb(0x0000FF))]);
     let mut parts = unzip(&write_xlsx(&wb).unwrap());

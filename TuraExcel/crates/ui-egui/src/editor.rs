@@ -1,7 +1,7 @@
 //! In-cell / formula-bar editing state: point mode, reference colouring, function
 //! autocomplete and argument hints.
 
-use gridcraft_engine::core::{CellRef, RangeRef};
+use turaexcel_engine::core::{CellRef, RangeRef};
 
 /// How many distinct reference colours a formula cycles through (`Tokens::ref_colors`).
 pub const REF_COLOR_COUNT: usize = 8;
@@ -27,10 +27,10 @@ pub struct EditState {
     /// `point_anchor`, which holds a sheet index.
     pub sheet_order: u64,
     /// Syntax of this edit, captured when it starts (prevents a language switch reinterpreting it).
-    pub locale: gridcraft_engine::formula::FormulaLocale,
+    pub locale: turaexcel_engine::formula::FormulaLocale,
     /// Number marks of this edit, captured when it starts, so a region change while it is open
     /// (from automation or a script) doesn't reinterpret what was typed. `None`: canonical entry.
-    pub numbers: Option<&'static gridcraft_engine::core::Region>,
+    pub numbers: Option<&'static turaexcel_engine::core::Region>,
     pub cell: CellRef,
     pub text: String,
     /// Started by typing (Enter mode: arrows commit) rather than F2 (Edit mode: arrows move the caret).
@@ -114,7 +114,7 @@ impl ListSearch {
 
 /// A digest of the order of `wb`'s sheets by identity: it changes when a sheet is inserted,
 /// deleted or moved, not when one is renamed or edited.
-pub fn sheet_order(wb: &gridcraft_engine::model::Workbook) -> u64 {
+pub fn sheet_order(wb: &turaexcel_engine::model::Workbook) -> u64 {
     wb.sheets.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, sh| (h ^ sh.uid.get()).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
@@ -159,7 +159,7 @@ impl EditState {
     /// against the text right away (an edit started by typing); otherwise the list waits for
     /// the first change (F2 on an existing value).
     pub fn set_list_items(&mut self, items: Vec<String>, search_now: bool) {
-        let folded = items.iter().map(|i| gridcraft_engine::cmd::data::search_fold(i)).collect();
+        let folded = items.iter().map(|i| turaexcel_engine::cmd::data::search_fold(i)).collect();
         self.list = Some(ListSearch { items, folded, ..Default::default() });
         if search_now {
             self.update_list();
@@ -167,8 +167,8 @@ impl EditState {
     }
 
     /// Gives this edit a list read within the source budget
-    /// ([`gridcraft_engine::cmd::data::list_search_source`]), remembering whether it was cut short.
-    pub fn set_list_source(&mut self, source: gridcraft_engine::cmd::data::ListSource, search_now: bool) {
+    /// ([`turaexcel_engine::cmd::data::list_search_source`]), remembering whether it was cut short.
+    pub fn set_list_source(&mut self, source: turaexcel_engine::cmd::data::ListSource, search_now: bool) {
         self.set_list_items(source.items, search_now);
         if let Some(l) = self.list.as_mut() {
             l.truncated = source.truncated;
@@ -186,18 +186,18 @@ impl EditState {
         list.reveal = true;
         list.closed = false;
         let Some(typed) = typed else { return };
-        let term = gridcraft_engine::cmd::data::search_term(typed);
-        let cap = gridcraft_engine::cmd::data::LIST_MATCH_CAP;
+        let term = turaexcel_engine::cmd::data::search_term(typed);
+        let cap = turaexcel_engine::cmd::data::LIST_MATCH_CAP;
         // Text naming an entry exactly highlights that entry rather than the first match. The
         // kept matches stay the first `cap` in list order (as `data.validationList` returns), so
         // an exact entry past the cap isn't shown.
-        let whole = gridcraft_engine::cmd::data::search_fold(typed.trim());
+        let whole = turaexcel_engine::cmd::data::search_fold(typed.trim());
         let mut exact = None;
         for (i, f) in list.folded.iter().enumerate() {
             if list.matches.len() >= cap {
                 break;
             }
-            if !gridcraft_engine::cmd::data::search_matches(f, &term) {
+            if !turaexcel_engine::cmd::data::search_matches(f, &term) {
                 continue;
             }
             if exact.is_none() && *f == whole {
@@ -248,7 +248,7 @@ impl EditState {
     }
 
     /// Records the identity of the draft's sheet, from the workbook it is typed in.
-    pub fn on_sheet(mut self, wb: &gridcraft_engine::model::Workbook) -> EditState {
+    pub fn on_sheet(mut self, wb: &turaexcel_engine::model::Workbook) -> EditState {
         self.sheet_uid = wb.sheet(self.sheet).map_or(0, |sh| sh.uid.get());
         self.sheet_order = sheet_order(wb);
         self
@@ -256,7 +256,7 @@ impl EditState {
 
     /// The draft's sheet's index now, found by its identity, since commands insert, delete and
     /// move sheets under an open draft; `None` once the sheet is gone (or none was recorded).
-    pub fn sheet_in(&self, wb: &gridcraft_engine::model::Workbook) -> Option<usize> {
+    pub fn sheet_in(&self, wb: &turaexcel_engine::model::Workbook) -> Option<usize> {
         if self.sheet_uid == 0 {
             return None;
         }
@@ -528,12 +528,12 @@ impl EditState {
 pub fn formula_refs(text: &str) -> Vec<(usize, usize, RangeRef, Option<String>, usize)> {
     let body = text.strip_prefix('=').or_else(|| text.strip_prefix('+')).unwrap_or(text);
     let offset = text.len() - body.len();
-    let Ok(toks) = gridcraft_engine::formula::lexer::tokenize(body) else { return vec![] };
+    let Ok(toks) = turaexcel_engine::formula::lexer::tokenize(body) else { return vec![] };
     let mut out: Vec<(usize, usize, RangeRef, Option<String>, usize)> = Vec::new();
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut i = 0;
     while i < toks.len() {
-        use gridcraft_engine::formula::lexer::Tok;
+        use turaexcel_engine::formula::lexer::Tok;
         let (sheet, start, j) = match &toks[i].tok {
             Tok::Sheet(a, _) => (Some(a.clone()), toks[i].start, i + 1),
             _ => (None, toks[i].start, i),
@@ -581,7 +581,7 @@ pub fn ref_is_on_sheet(ref_sheet: Option<&str>, origin: &str, shown: &str) -> bo
 
 /// Excel-style AutoComplete: the one distinct text entry in the same column (contiguous data
 /// above and below) that starts with `typed` (case-insensitive). `None` when ambiguous.
-pub fn column_completion(sheet: &gridcraft_engine::model::Sheet, at: CellRef, typed: &str) -> Option<String> {
+pub fn column_completion(sheet: &turaexcel_engine::model::Sheet, at: CellRef, typed: &str) -> Option<String> {
     if typed.is_empty() || typed.starts_with('=') || typed.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-') {
         return None;
     }
@@ -590,8 +590,8 @@ pub fn column_completion(sheet: &gridcraft_engine::model::Sheet, at: CellRef, ty
     let mut ambiguous = false;
     let mut scan = |row: u32| -> bool {
         match sheet.value(CellRef::new(row, at.col)) {
-            gridcraft_engine::core::Value::Empty => false,
-            gridcraft_engine::core::Value::Text(t) => {
+            turaexcel_engine::core::Value::Empty => false,
+            turaexcel_engine::core::Value::Text(t) => {
                 let folded = t.to_lowercase();
                 if folded.starts_with(&lower) && folded.len() > lower.len() {
                     match &found {
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn list_search_keeps_list_order_when_the_exact_entry_is_past_the_cap() {
-        let cap = gridcraft_engine::cmd::data::LIST_MATCH_CAP;
+        let cap = turaexcel_engine::cmd::data::LIST_MATCH_CAP;
         let mut items: Vec<String> = (0..cap + 5).map(|i| format!("Item {i}")).collect();
         items.push("Item".into());
         let mut e = EditState::new(1, 0, CellRef::new(0, 0), "item".into(), true, false);

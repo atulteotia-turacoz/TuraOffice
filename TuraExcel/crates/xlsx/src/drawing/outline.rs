@@ -4,7 +4,7 @@ use craft_drawingml::color::ColorScheme;
 use craft_drawingml::part::NoSource;
 use craft_drawingml::read as dml;
 use craft_drawingml::style::{Compound, Dash, Fill, Line};
-use gridcraft_model::Color;
+use turaexcel_model::Color;
 
 use super::dml_color;
 use crate::chart::to_craft_el;

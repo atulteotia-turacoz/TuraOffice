@@ -1,4 +1,4 @@
-//! The GridCraft engine façade.
+//! The TuraExcel engine façade.
 //!
 //! Every user-visible action is a command with a stable id (`cell.set`, `home.bold`,
 //! `data.sortAscending`…) and JSON parameters. The egui UI, the CLI, the control channel and MCP
@@ -32,20 +32,20 @@ pub mod windows;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gridcraft_calc::Calc;
-use gridcraft_core::{CellRef, RangeRef};
-use gridcraft_model::Workbook;
+use turaexcel_calc::Calc;
+use turaexcel_core::{CellRef, RangeRef};
+use turaexcel_model::Workbook;
 use serde::Serialize;
 use serde_json::Value as Json;
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command, register_test_command};
-pub use gridcraft_calc as calc;
-pub use gridcraft_core as core;
-pub use gridcraft_formula as formula;
-pub use gridcraft_functions as functions;
-pub use gridcraft_math as math;
-pub use gridcraft_model as model;
-pub use gridcraft_numfmt as numfmt;
+pub use turaexcel_calc as calc;
+pub use turaexcel_core as core;
+pub use turaexcel_formula as formula;
+pub use turaexcel_functions as functions;
+pub use turaexcel_math as math;
+pub use turaexcel_model as model;
+pub use turaexcel_numfmt as numfmt;
 pub use selection::Selection;
 pub use windows::{Target, TargetGuard, WindowState, WindowView};
 
@@ -239,7 +239,7 @@ pub struct DocState {
     pub touched: Option<Vec<(String, CellRef)>>,
     /// While a macro step runs: the structural edits its command made (the sheet's name, the
     /// edit), so the macro's inputs, output and Repeat ranges follow their cells as formulas do.
-    pub edits: Option<Vec<(String, gridcraft_formula::adjust::Edit)>>,
+    pub edits: Option<Vec<(String, turaexcel_formula::adjust::Edit)>>,
     /// The references `edit.goTo` with `record: true` went to in this document, newest first,
     /// without names, each area written with its sheet (`Sheet1!B14:C22,Sheet1!F19:G30`).
     pub go_to_recent: Vec<String>,
@@ -261,7 +261,7 @@ const UNDO_BYTES_LIMIT: usize = 128 * 1024 * 1024;
 
 /// Comment and hyperlink text of a sheet: a changed sheet's snapshot keeps its own copy of these
 /// strings (an edit deep-copies them), so they count against the history budget with the cells.
-fn sheet_text_bytes(sheet: &gridcraft_model::Sheet) -> usize {
+fn sheet_text_bytes(sheet: &turaexcel_model::Sheet) -> usize {
     let comment_text_bytes = |author: &str, text: &str, replies: &Vec<(String, String)>, dates: &Vec<String>| {
         // The vectors' own storage counts too: an empty reply still takes an element.
         let replies = replies.iter().fold(replies.capacity().saturating_mul(std::mem::size_of::<(String, String)>()), |n, (a, t)| {
@@ -272,15 +272,15 @@ fn sheet_text_bytes(sheet: &gridcraft_model::Sheet) -> usize {
     };
     let comments = sheet.comments.values().fold(0usize, |sum, c| {
         let primary = comment_text_bytes(&c.author, &c.text, &c.replies, &c.dates);
-        let other_storage = c.other_threads.capacity().saturating_mul(std::mem::size_of::<gridcraft_model::CommentThread>());
+        let other_storage = c.other_threads.capacity().saturating_mul(std::mem::size_of::<turaexcel_model::CommentThread>());
         let others = c
             .other_threads
             .iter()
             .fold(other_storage, |n, thread| n.saturating_add(comment_text_bytes(&thread.author, &thread.text, &thread.replies, &thread.dates)));
-        sum.saturating_add(std::mem::size_of::<gridcraft_model::Comment>()).saturating_add(primary).saturating_add(others)
+        sum.saturating_add(std::mem::size_of::<turaexcel_model::Comment>()).saturating_add(primary).saturating_add(others)
     });
     sheet.hyperlinks.values().fold(comments, |sum, h| {
-        sum.saturating_add(std::mem::size_of::<gridcraft_model::Hyperlink>() + h.target.len() + h.tooltip.as_ref().map_or(0, String::len))
+        sum.saturating_add(std::mem::size_of::<turaexcel_model::Hyperlink>() + h.target.len() + h.tooltip.as_ref().map_or(0, String::len))
     })
 }
 
@@ -292,8 +292,8 @@ fn history_retained_bytes(older: &Workbook, newer: &Workbook) -> usize {
         if newer.sheets.iter().any(|next| Arc::ptr_eq(sheet, next)) {
             continue;
         }
-        bytes = bytes.saturating_add(std::mem::size_of::<gridcraft_model::Sheet>());
-        let empty = gridcraft_model::CellStore::new();
+        bytes = bytes.saturating_add(std::mem::size_of::<turaexcel_model::Sheet>());
+        let empty = turaexcel_model::CellStore::new();
         let next = newer.sheets.get(index).map_or(&empty, |next| &next.cells);
         bytes = bytes.saturating_add(sheet.cells.retained_bytes_against(next));
         bytes = bytes.saturating_add(sheet_text_bytes(sheet));
@@ -374,7 +374,7 @@ impl DocState {
     /// read from bytes (a file, a download, a recovery copy), [`Trust::Local`] only for a workbook
     /// made in this session.
     pub fn new(mut wb: Workbook, path: Option<String>, title: String, trust: Trust) -> DocState {
-        let _ = gridcraft_model::PIVOT_INDEXER.set(pivot::index_cells);
+        let _ = turaexcel_model::PIVOT_INDEXER.set(pivot::index_cells);
         let mut calc = Calc::new();
         calc.recalc_all(&mut wb);
         Self::with_calc(wb, calc, path, title, trust)
@@ -426,7 +426,7 @@ impl DocState {
     }
     /// Reinterprets formula date text in the session's region, preserving the saved state.
     /// Undo/redo uses this too: a history snapshot must not restore an old application option.
-    pub(crate) fn apply_region(&mut self, region: &'static gridcraft_core::Region) {
+    pub(crate) fn apply_region(&mut self, region: &'static turaexcel_core::Region) {
         if *self.wb.region == *region {
             return;
         }
@@ -567,9 +567,9 @@ impl Default for Prefs {
         Prefs {
             enter_direction: "down".into(),
             autocomplete: true,
-            user_name: "GridCraft User".into(),
-            default_font: gridcraft_model::DEFAULT_FONT.into(),
-            default_font_size: gridcraft_model::DEFAULT_FONT_SIZE,
+            user_name: "TuraExcel User".into(),
+            default_font: turaexcel_model::DEFAULT_FONT.into(),
+            default_font_size: turaexcel_model::DEFAULT_FONT_SIZE,
             default_zoom: 100,
             default_accounting_currency: "USD".into(),
             accounting_symbol_position: "auto".into(),
@@ -619,9 +619,9 @@ pub struct Session {
     pub clipboard: Option<Clipboard>,
     pub prefs: Prefs,
     /// Per-launch selection; serialized preferences retain the user's deliberate choice.
-    region_override: Option<&'static gridcraft_core::Region>,
+    region_override: Option<&'static turaexcel_core::Region>,
     /// A native host's effective settings. Headless sessions leave this unset.
-    system_region: Option<&'static gridcraft_core::Region>,
+    system_region: Option<&'static turaexcel_core::Region>,
     /// Running commands' content snapshots, rebound when only their runtime region changes.
     /// One entry per active execute call; released as that call returns, including on panic.
     region_frames: Vec<Option<(u64, Arc<Workbook>)>>,
@@ -697,9 +697,9 @@ pub struct Session {
 
 /// The region a tag names (`pt-BR`, case and `_` insensitive); an error listing the valid tags
 /// when there is none.
-pub fn find_region(tag: &str) -> Result<&'static gridcraft_core::Region> {
-    gridcraft_core::region::find(tag).ok_or_else(|| {
-        let tags: Vec<&str> = gridcraft_core::region::all().iter().map(|r| r.tag).collect();
+pub fn find_region(tag: &str) -> Result<&'static turaexcel_core::Region> {
+    turaexcel_core::region::find(tag).ok_or_else(|| {
+        let tags: Vec<&str> = turaexcel_core::region::all().iter().map(|r| r.tag).collect();
         EngineError::Other(format!("unknown region {tag:?} (use one of {})", tags.join(", ")))
     })
 }
@@ -710,11 +710,11 @@ impl Session {
         Session::default()
     }
     /// Effective region: a launch override, an explicit preference, then system or canonical defaults.
-    pub fn region(&self) -> &'static gridcraft_core::Region {
+    pub fn region(&self) -> &'static turaexcel_core::Region {
         self.region_override
-            .or_else(|| gridcraft_core::region::find(&self.prefs.region))
+            .or_else(|| turaexcel_core::region::find(&self.prefs.region))
             .or(self.system_region)
-            .unwrap_or_else(gridcraft_core::region::default_region)
+            .unwrap_or_else(turaexcel_core::region::default_region)
     }
 
     /// The active choice for the regional-format picker, including a one-launch override.
@@ -723,7 +723,7 @@ impl Session {
     }
 
     /// Supplies a host formatting default without persisting it in preferences or workbook files.
-    pub fn set_system_region(&mut self, region: &'static gridcraft_core::Region) {
+    pub fn set_system_region(&mut self, region: &'static turaexcel_core::Region) {
         self.system_region = Some(region);
         self.apply_region();
     }
@@ -735,7 +735,7 @@ impl Session {
     /// Sets the region (a tag such as `pt-BR`) and recalculates every open document.
     /// This leaves source formulas, workbook dirty state and PivotTable reports unchanged;
     /// refresh PivotTables separately after changing their calculated source dates.
-    pub fn set_region(&mut self, tag: &str) -> Result<&'static gridcraft_core::Region> {
+    pub fn set_region(&mut self, tag: &str) -> Result<&'static turaexcel_core::Region> {
         let setting = if tag.eq_ignore_ascii_case("auto") { "auto" } else { find_region(tag)?.tag };
         self.region_override = None;
         self.prefs.region = setting.into();
@@ -744,7 +744,7 @@ impl Session {
     }
     /// Selects a per-launch region without changing serialized preferences.
     /// A later deliberate [`Session::set_region`] choice replaces this override and is persisted.
-    pub fn set_region_override(&mut self, region: &'static gridcraft_core::Region) {
+    pub fn set_region_override(&mut self, region: &'static turaexcel_core::Region) {
         self.region_override = Some(region);
         self.apply_region();
     }
@@ -892,7 +892,7 @@ impl Session {
         wb.props.author = self.prefs.user_name.clone();
         for _ in 1..self.prefs.sheets_in_new_workbook.clamp(1, 255) {
             let name = wb.next_sheet_name();
-            wb.sheets.push(Arc::new(gridcraft_model::Sheet::new(name)));
+            wb.sheets.push(Arc::new(turaexcel_model::Sheet::new(name)));
         }
         // Apply the preference only when creating a blank workbook.
         // Opening an existing workbook must preserve its saved sheet zooms.
@@ -1496,7 +1496,7 @@ impl Session {
 }
 
 /// Convenience: the active workbook's active sheet.
-pub fn active_sheet(s: &Session) -> Option<&gridcraft_model::Sheet> {
+pub fn active_sheet(s: &Session) -> Option<&turaexcel_model::Sheet> {
     s.active().and_then(|d| d.wb.active())
 }
 

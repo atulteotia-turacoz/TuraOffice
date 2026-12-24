@@ -1,8 +1,8 @@
 //! Sheet density is a display transform, independent of stored zoom and physical print units.
 
 use egui_kittest::kittest::Queryable as _;
-use gridcraft_engine::core::CellRef;
-use gridcraft_engine::{DocState, Session, Trust};
+use turaexcel_engine::core::CellRef;
+use turaexcel_engine::{DocState, Session, Trust};
 use serde_json::json;
 
 // Expected normal-view size at a saved 100%, in logical display points. Do not derive it from
@@ -21,8 +21,8 @@ fn fixture(percent: u16) -> crate::common::Harness {
     source.execute("cell.set", json!({"cell": "A1", "input": "Sizing sample"})).unwrap();
     source.execute("view.zoom", json!({"percent": percent})).unwrap();
     source.execute("pageLayout.pageSetup", json!({"scale": 80, "paper": "Letter"})).unwrap();
-    let bytes = gridcraft_xlsx::write_xlsx(&source.active().unwrap().wb).unwrap();
-    let (book, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+    let bytes = turaexcel_xlsx::write_xlsx(&source.active().unwrap().wb).unwrap();
+    let (book, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
     assert_eq!(book.active().unwrap().zoom, percent, "the XLSX zoom is not migrated");
     assert_eq!(book.active().unwrap().print.scale, 80);
     let mut session = Session::new();

@@ -35,12 +35,12 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         }
     }
     let mut cmd = crate::cargo();
-    cmd.args(["run", "--release", "--quiet", "-p", "gridcraft-engine", "--example", "bench", "--"]).args(&pass).arg("--json").arg(&latest);
+    cmd.args(["run", "--release", "--quiet", "-p", "turaexcel-engine", "--example", "bench", "--"]).args(&pass).arg("--json").arg(&latest);
     // A stale file from an earlier run must not pass for this one's results.
     let _ = std::fs::remove_file(&latest);
     // The bench exits non-zero when a scenario fails but still writes the others' results:
     // compare those, then report the failure.
-    let status = crate::run(cmd, "cargo run --release -p gridcraft-engine --example bench");
+    let status = crate::run(cmd, "cargo run --release -p turaexcel-engine --example bench");
     let now = match read(&latest) {
         Ok(v) => v,
         Err(e) => return status.and(Err(e)),

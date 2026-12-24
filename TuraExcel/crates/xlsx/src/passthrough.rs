@@ -1,4 +1,4 @@
-//! Pass-through of package content GridCraft does not model, so that open → edit → save keeps it.
+//! Pass-through of package content TuraExcel does not model, so that open → edit → save keeps it.
 //!
 //! On read, the raw bytes of unmodelled parts are kept with their content type and their
 //! relationship graph, per owner: the package root (custom document properties, ribbon
@@ -14,7 +14,7 @@
 //! workbook and its `<pivotCache>` entry, its `cacheId` unchanged; a cache on a connection only
 //! when the connections are kept, and on the Data Model only when the model is kept. The workbook
 //! also keeps its `<fileVersion>` and the calcFeatures extension, which Excel needs to trust the
-//! saved values. Chart sheets are kept whole, and each embedded chart GridCraft reads keeps its
+//! saved values. Chart sheets are kept whole, and each embedded chart TuraExcel reads keeps its
 //! original chart part with the style, colour and shape parts behind it, together with the chart
 //! as it was read.
 //!
@@ -24,7 +24,7 @@
 //!
 //! On write, kept parts get fresh part names where needed and new relationship ids; the `r:id`s in
 //! kept XML are rewritten to match. Kept content is conservative:
-//! - Anything whose relationship graph reaches a part GridCraft reads and rewrites (worksheets,
+//! - Anything whose relationship graph reaches a part TuraExcel reads and rewrites (worksheets,
 //!   drawings, charts, tables, PivotTables, comments, slicers…) is not kept: it would point at
 //!   content that no longer exists in the same form. The PivotTables this reader keeps reach only
 //!   their own definition, cache and records parts, which no writer rewrites.
@@ -37,7 +37,7 @@
 //!   mapped to an XML element) are kept as they were, not adjusted to inserted or deleted rows.
 //! - An embedded chart's original XML is written back only while the model's chart still equals
 //!   what was read from it (its position aside) and every sheet its formulas name still exists;
-//!   otherwise GridCraft writes the chart from the model, as it does for charts it created.
+//!   otherwise TuraExcel writes the chart from the model, as it does for charts it created.
 //! - Strict Open XML files are not passed through (their namespaces differ from what we write).
 //! - Sizes are bounded: per part and per workbook.
 
@@ -47,7 +47,7 @@ use std::fmt::Write as _;
 use std::path::{Component, Path};
 use std::sync::Arc;
 
-use gridcraft_model::{
+use turaexcel_model::{
     Anchor, Chart, DroppedPart, Preserved, PreservedChart, PreservedPart, PreservedRel, PreservedSheet, PreservedXml, Sheet, Visibility, Workbook,
 };
 use quick_xml::events::attributes::Attribute;
@@ -76,22 +76,22 @@ pub use write::{
 };
 
 /// Most bytes kept for one workbook.
-pub const MAX_KEPT_TOTAL: usize = gridcraft_model::preserved::MAX_PRESERVED_BYTES;
+pub const MAX_KEPT_TOTAL: usize = turaexcel_model::preserved::MAX_PRESERVED_BYTES;
 /// Largest single kept part.
 ///
 /// The data model (`xl/model/item.data`) is exempt in neither direction: a model above this limit
 /// is not read (parsing it would cost more than it is worth), and the workbook then cannot be
 /// saved as XLSX until the caller accepts losing it, because the writer refuses
 /// ([`crate::IoError::DroppedPart`]) rather than drop it silently.
-pub const MAX_KEPT_PART: u64 = gridcraft_model::preserved::MAX_PRESERVED_PART_BYTES as u64;
+pub const MAX_KEPT_PART: u64 = turaexcel_model::preserved::MAX_PRESERVED_PART_BYTES as u64;
 /// Most parts kept for one workbook.
-pub(crate) const MAX_KEPT_PARTS: usize = gridcraft_model::preserved::MAX_PRESERVED_PARTS;
+pub(crate) const MAX_KEPT_PARTS: usize = turaexcel_model::preserved::MAX_PRESERVED_PARTS;
 /// Most relationships read from one rels part.
-const MAX_RELS: usize = gridcraft_model::preserved::MAX_PRESERVED_RELS;
+const MAX_RELS: usize = turaexcel_model::preserved::MAX_PRESERVED_RELS;
 /// Largest relationships, content-types or VML part read here.
 const MAX_META: u64 = 16 * 1024 * 1024;
 /// Longest chain of relationships followed from an owner.
-const MAX_CHAIN: usize = gridcraft_model::preserved::MAX_PRESERVED_CHAIN;
+const MAX_CHAIN: usize = turaexcel_model::preserved::MAX_PRESERVED_CHAIN;
 /// Largest kept XML fragment of a sheet.
 const MAX_FRAGMENT: usize = 4 * 1024 * 1024;
 /// Deepest element nesting accepted in a kept fragment.
@@ -151,19 +151,19 @@ const PIVOT_CACHE_GRAPH: &[&str] = &["pivotCacheDefinition", "pivotCacheRecords"
 /// The workbook's Data Model part (Power Pivot), kept byte for byte when its connections are.
 const DATA_MODEL_GRAPH: &[&str] = &["powerPivotData"];
 
-/// Relationship kinds GridCraft reads and rewrites, or that depend on content it rewrites:
+/// Relationship kinds TuraExcel reads and rewrites, or that depend on content it rewrites:
 /// kept content whose graph reaches one of them is dropped.
-const REWRITTEN: &[&str] = gridcraft_model::preserved::REWRITTEN_RELATIONSHIPS;
+const REWRITTEN: &[&str] = turaexcel_model::preserved::REWRITTEN_RELATIONSHIPS;
 
 /// Relationship kinds a chart sheet reaches that are otherwise rewritten: its drawing, chart and
 /// their style, colour and shape parts are kept byte for byte (the chart sheet is not modelled).
-const CHART_SHEET_GRAPH: &[&str] = gridcraft_model::preserved::CHART_SHEET_RELATIONSHIPS;
+const CHART_SHEET_GRAPH: &[&str] = turaexcel_model::preserved::CHART_SHEET_RELATIONSHIPS;
 
 /// Relationship kinds an embedded chart part reaches that are otherwise rewritten: its style,
 /// colour and user-shape parts are kept with it. A drawing or worksheet is never reached.
 const CHART_GRAPH: &[&str] = &["chart", "chartstyle", "chartcolorstyle", "chartusershapes"];
 
-/// Part-name prefixes (lower case) GridCraft's writer never produces: kept parts there keep their
+/// Part-name prefixes (lower case) TuraExcel's writer never produces: kept parts there keep their
 /// original names. Anything else is renamed so it can't collide with written parts.
 const OWN_DIRS: &[&str] = &[
     "customxml/",

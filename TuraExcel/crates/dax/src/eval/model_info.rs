@@ -5,7 +5,7 @@
 //! express (storage, segments, perspectives, roles, permissions, query groups, ...) return the
 //! documented columns with no rows.
 //!
-//! Two mappings are specific to GridCraft's model:
+//! Two mappings are specific to TuraExcel's model:
 //! - `INFO.MODEL` describes the single in-memory model (`Name` is `Model`).
 //! - `INFO.EXPRESSIONS` lists measure formulas, because [`DataModel`] has no Power Query
 //!   expressions; `Kind` is the model-expression value `1`.

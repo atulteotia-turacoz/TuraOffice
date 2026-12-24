@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Weak};
 
-use gridcraft_engine::model::Workbook;
+use turaexcel_engine::model::Workbook;
 
 #[derive(Default)]
 pub(crate) struct NameVolatility {
@@ -32,7 +32,7 @@ impl NameVolatility {
         {
             self.scans += 1;
         }
-        let volatile = gridcraft_chart::has_volatile_name(wb);
+        let volatile = turaexcel_chart::has_volatile_name(wb);
         self.known = Some((Arc::downgrade(wb), volatile));
         volatile
     }

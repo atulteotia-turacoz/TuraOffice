@@ -186,11 +186,11 @@ impl Language {
         }
     }
 
-    pub fn formula_locale(self) -> gridcraft_engine::formula::FormulaLocale {
+    pub fn formula_locale(self) -> turaexcel_engine::formula::FormulaLocale {
         match self {
-            Self::Es => gridcraft_engine::formula::FormulaLocale::Es,
-            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl,
-            _ => gridcraft_engine::formula::FormulaLocale::En,
+            Self::Es => turaexcel_engine::formula::FormulaLocale::Es,
+            Self::Pl => turaexcel_engine::formula::FormulaLocale::Pl,
+            _ => turaexcel_engine::formula::FormulaLocale::En,
         }
     }
 
@@ -389,7 +389,7 @@ pub fn saved_language(ui_json: &serde_json::Value) -> Option<Language> {
 /// egui context-data key holding the language of the frame being drawn. Widgets that only get a
 /// `Ui` (not the app) read it to translate their labels; [`set_current`] writes it once per frame.
 fn lang_key() -> egui::Id {
-    egui::Id::unique("gridcraft.language")
+    egui::Id::unique("turaexcel.language")
 }
 
 /// The language the current frame is drawing in. `En` when unset.
@@ -437,7 +437,7 @@ mod tests {
         }
     }
 
-    /// Every shipped catalog names GridCraft's own Diagram and Decorative Text features, and
+    /// Every shipped catalog names TuraExcel's own Diagram and Decorative Text features, and
     /// Diagram never repeats that catalog's chart word (both sit on the Insert tab).
     #[test]
     fn every_catalog_has_distinct_diagram_and_decorative_text() {
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn language_commands_switch_and_persist() {
-        let mut app = crate::SheetApp::new(gridcraft_engine::Session::default(), Default::default());
+        let mut app = crate::SheetApp::new(turaexcel_engine::Session::default(), Default::default());
         for language in Language::ALL {
             app.run("app.language.set", serde_json::json!({"language": language.code()})).unwrap();
             assert_eq!(app.ui.language, language);

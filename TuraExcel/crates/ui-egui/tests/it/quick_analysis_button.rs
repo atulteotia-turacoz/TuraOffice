@@ -1,11 +1,11 @@
 //! Quick Analysis: where the corner button sits, and when it keeps out of the way.
 
 use egui::{Rect, Vec2, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_engine::core::RangeRef;
-use gridcraft_ui_egui::SheetApp;
-use gridcraft_ui_egui::grid::Geo;
-use gridcraft_ui_egui::quick_analysis::{button_rect, is_hidden, toggle};
+use turaexcel_engine::Session;
+use turaexcel_engine::core::RangeRef;
+use turaexcel_ui_egui::SheetApp;
+use turaexcel_ui_egui::grid::Geo;
+use turaexcel_ui_egui::quick_analysis::{button_rect, is_hidden, toggle};
 use serde_json::json;
 
 fn app() -> SheetApp {
@@ -96,7 +96,7 @@ fn switching_sheets_closes_the_popup_even_for_the_same_selection() {
         let sh = app.session.active().unwrap().wb.active().unwrap().clone();
         let g = Geo::new(&sh, Rect::from_min_max(pos2(0.0, 0.0), pos2(1200.0, 800.0)), Vec2::ZERO);
         let ctx = egui::Context::default();
-        ctx.run_ui(egui::RawInput::default(), |ui| gridcraft_ui_egui::quick_analysis::show(app, ui, &g, &sh)).drop_without_applying_deltas();
+        ctx.run_ui(egui::RawInput::default(), |ui| turaexcel_ui_egui::quick_analysis::show(app, ui, &g, &sh)).drop_without_applying_deltas();
     };
     frame(&mut app);
     assert!(app.grid.quick_analysis.open.is_some(), "the popup stays open on its own sheet");
@@ -169,10 +169,10 @@ fn draws_focus_ring(app: &mut SheetApp, frames: usize) -> bool {
     let ctx = egui::Context::default();
     // No fade-in, so the colours are the theme's own.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
-    let ring = gridcraft_ui_egui::theme::Tokens::get(&ctx).popup_focus_ring();
+    let ring = turaexcel_ui_egui::theme::Tokens::get(&ctx).popup_focus_ring();
     let mut seen = false;
     for _ in 0..frames {
-        let out = ctx.run_ui(egui::RawInput::default(), |ui| gridcraft_ui_egui::quick_analysis::show(app, ui, &g, &sh));
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| turaexcel_ui_egui::quick_analysis::show(app, ui, &g, &sh));
         seen = out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke.color == ring && r.stroke.width == 2.0));
         out.drop_without_applying_deltas();
     }

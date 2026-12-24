@@ -2,7 +2,7 @@
 //!
 //! Token spans are byte offsets into the source, which the editor uses to colour references.
 
-use gridcraft_core::CellError;
+use turaexcel_core::CellError;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::ast::TrimMode;

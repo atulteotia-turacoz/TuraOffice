@@ -256,7 +256,7 @@ pub(super) struct Shot {
     pub(super) token: u64,
     pub(super) path: Option<String>,
     /// An agent's folders: the PNG is written through them (`save_image`).
-    pub(super) roots: Option<std::sync::Arc<gridcraft_engine::file_access::AutomationRoots>>,
+    pub(super) roots: Option<std::sync::Arc<turaexcel_engine::file_access::AutomationRoots>>,
     pub(super) reply: Sender<ControlResponse>,
     /// Monotonic deadline for the whole request, including retries.
     pub(super) deadline: f64,
@@ -399,7 +399,7 @@ pub fn issue_screenshots(app: &mut SheetApp, ctx: &egui::Context) {
     let now = crate::monotonic_ms();
     let pass = ctx.cumulative_pass_nr();
     // A pass whose output is already going to be discarded is not a settling frame and its
-    // layout is not the one to capture. GridCraft requests no discard after this call.
+    // layout is not the one to capture. TuraExcel requests no discard after this call.
     let discard = ctx.will_discard();
     let active_document = app.session.active().map(|d| d.uid);
     let current_viewport = ctx.viewport_id();
@@ -697,7 +697,7 @@ fn retry_capture(app: &mut SheetApp, i: usize, geometry: CaptureGeometry, epoch:
 pub fn save_image(
     image: std::sync::Arc<egui::ColorImage>,
     path: Option<&str>,
-    roots: Option<&std::sync::Arc<gridcraft_engine::file_access::AutomationRoots>>,
+    roots: Option<&std::sync::Arc<turaexcel_engine::file_access::AutomationRoots>>,
 ) -> Json {
     use image::ImageEncoder as _;
     let [w, h] = image.size;
@@ -720,7 +720,7 @@ pub fn save_image(
             return json!({"ok": false, "error": e.to_string()});
         }
         drop(rgba);
-        return match gridcraft_engine::file_access::confine(Some(roots), || gridcraft_engine::io::write_file(p, &png)) {
+        return match turaexcel_engine::file_access::confine(Some(roots), || turaexcel_engine::io::write_file(p, &png)) {
             Ok(()) => json!({"ok": true, "result": {"path": p, "width": w, "height": h}}),
             Err(e) => json!({"ok": false, "error": e.to_string()}),
         };
@@ -757,7 +757,7 @@ pub fn save_image(
                     )
                 });
             }
-            json!({"ok": true, "result": {"base64": gridcraft_engine::io::base64_encode(&png), "width": w, "height": h}})
+            json!({"ok": true, "result": {"base64": turaexcel_engine::io::base64_encode(&png), "width": w, "height": h}})
         }
     }
 }

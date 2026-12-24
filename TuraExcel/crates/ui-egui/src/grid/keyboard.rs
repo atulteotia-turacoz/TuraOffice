@@ -9,7 +9,7 @@ use super::{CellRef, Drag, SelectionMode, Sheet, SheetApp, json};
 /// within the workspace limit.
 fn keyboard_elsewhere(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response) -> bool {
     // Focus left on an editor that no longer exists goes back to the grid.
-    let stale = [egui::Id::unique("gridcraft.cell_editor"), egui::Id::unique("gridcraft.formula_bar"), crate::text_box::editor_id()];
+    let stale = [egui::Id::unique("turaexcel.cell_editor"), egui::Id::unique("turaexcel.formula_bar"), crate::text_box::editor_id()];
     let editing = app.editor.is_some() || app.text_box_editor.is_some();
     if !editing && ctx.memory(|m| m.focused()).is_some_and(|f| stale.contains(&f)) {
         resp.request_focus();
@@ -155,7 +155,7 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
                     Key::F8 if !cmd => toggle_selection_mode(app, shift),
                     Key::F9 => app.run_or_alert("formulas.calculateNow", json!({})),
                     Key::F4 if !cmd => {}
-                    // Ctrl+Shift+letter (⌘⇧letter) runs the macro with that shortcut, unless GridCraft uses it.
+                    // Ctrl+Shift+letter (⌘⇧letter) runs the macro with that shortcut, unless TuraExcel uses it.
                     _ if cmd && shift && !m.alt && crate::macro_ui::run_shortcut(app, key) => {}
                     _ if cmd && !crate::keymap::altgr_text(ctx, m, ctx.os() == egui::os::OperatingSystem::Mac) => {
                         // The same key the English table reads: Ctrl+Shift+, typing `;` is Ctrl+;.
@@ -231,7 +231,7 @@ fn request_grid_ime(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, 
     // when this owner gains focus and stay stable for ordinary text and selection updates.
     let gained_focus = resp.gained_focus();
     let generation = ctx.data_mut(|data| {
-        let g: &mut u64 = data.get_temp_mut_or_default(egui::Id::unique("gridcraft.grid_ime_generation"));
+        let g: &mut u64 = data.get_temp_mut_or_default(egui::Id::unique("turaexcel.grid_ime_generation"));
         if gained_focus || *g == 0 {
             *g = g.wrapping_add(1);
         }

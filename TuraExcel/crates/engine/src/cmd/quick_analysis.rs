@@ -1,13 +1,13 @@
 //! Quick Analysis › Totals: appends totals (or per-cell percentages / running totals) next to a
 //! block of numbers as ordinary formulas, in one undoable edit. The popup in the UI
 //! (`ui.quickAnalysis`) is a thin front end for this command; the control channel, CLI and MCP
-//! call it directly. The layout is GridCraft's own: aggregates go in the row below the block (or
+//! call it directly. The layout is TuraExcel's own: aggregates go in the row below the block (or
 //! the column to its right), per-cell results in a block of the same shape next to it.
 
 use std::collections::BTreeSet;
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use gridcraft_model::{Color, NumFmt, Sparkline, SparklineKind};
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_model::{Color, NumFmt, Sparkline, SparklineKind};
 use serde_json::{Value as Json, json};
 
 use super::{CommandSpec, EngineError, PROTECTED, Result, Session, bad, bool_param, cmd, edit, has_doc, str_param, target_range, target_sheet};

@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use gridcraft_core::{Array, CellError, Value};
+use turaexcel_core::{Array, CellError, Value};
 
 use crate::criteria::Criterion;
 use crate::util::{
@@ -100,7 +100,7 @@ fn round_dir(x: f64, digits: i32, up: bool) -> f64 {
 
 fn sum(a: &[Arg], _c: &mut dyn Ctx) -> R<Value> {
     // Left to right, each addition rounded; Excel snaps only the last one to zero.
-    num_val(gridcraft_core::arith::sum_snapped(&numbers(a)?))
+    num_val(turaexcel_core::arith::sum_snapped(&numbers(a)?))
 }
 
 /// PERCENTOF(data_subset, data_all) = SUM(data_subset) / SUM(data_all).

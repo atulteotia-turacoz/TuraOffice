@@ -1,6 +1,6 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
-use gridcraft_engine::{Session, core::CellRef};
-use gridcraft_ui_egui::{SheetApp, UiState, formula_bar::BarLayout, grid::Geo};
+use turaexcel_engine::{Session, core::CellRef};
+use turaexcel_ui_egui::{SheetApp, UiState, formula_bar::BarLayout, grid::Geo};
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;

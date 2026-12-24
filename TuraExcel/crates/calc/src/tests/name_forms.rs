@@ -1,7 +1,7 @@
 //! Every form of a defined-name reference crossed with every binding around it and every scope of
 //! the name: the evaluator, the precedent walk and a full recalculation must agree on which uses
 //! read a defined name and which read a LET variable or LAMBDA parameter
-//! (`gridcraft_formula::may_be_bound`, the split at the last `!`, a sheet's own name before the
+//! (`turaexcel_formula::may_be_bound`, the split at the last `!`, a sheet's own name before the
 //! workbook's). A use the walk takes for a binding while the evaluator reads the name gets no
 //! precedent and goes stale.
 //!
@@ -182,7 +182,7 @@ fn rejected(usage: Usage, form: &str) -> bool {
 /// `Edge` as well, each reading its source (a LAMBDA adding its argument when called).
 fn world(spelling: &Spelling, scoped: bool, usage: Usage) -> T {
     let mut book = T::new();
-    book.wb.sheets.push(std::sync::Arc::new(gridcraft_model::Sheet::new("Sheet2")));
+    book.wb.sheets.push(std::sync::Arc::new(turaexcel_model::Sheet::new("Sheet2")));
     for (sheet, at, value) in SOURCES {
         book.wb.sheet_mut(sheet).unwrap().cells.set(c(at), Cell::value(Value::number(value)));
     }
@@ -212,7 +212,7 @@ fn cases(spelling: &Spelling, scoped: bool, usage: Usage) -> (Vec<Case>, usize) 
                     for bind in binds {
                         let (used, bound_as) = (respell(form, spelling, mixed, false), respell(bind, spelling, mixed, true));
                         let text = formula(binding, usage, &bound_as, &used);
-                        let parses = gridcraft_formula::parse(&text[1..]).is_ok();
+                        let parses = turaexcel_formula::parse(&text[1..]).is_ok();
                         assert_eq!(!parses, rejected(usage, form), "{text}: the parser's answer and the skip rule differ");
                         if !parses {
                             skipped += 1;

@@ -1,4 +1,4 @@
-//! A confined launcher for helper processes that run code GridCraft doesn't trust, such as a
+//! A confined launcher for helper processes that run code TuraExcel doesn't trust, such as a
 //! workbook's Python cells.
 //!
 //! The parent builds a [`Policy`] (the paths the program may read, and the programs it may
@@ -19,7 +19,7 @@
 //! 4. only then replaces itself with the program.
 //!
 //! When any step fails, the program never runs: the launcher writes one line,
-//! `gridcraft-sandbox: refused: <reason>`, to its standard error and exits with
+//! `turaexcel-sandbox: refused: <reason>`, to its standard error and exits with
 //! [`REFUSED_EXIT_CODE`]. Other platforms (Windows, FreeBSD, the web) have no confinement here:
 //! [`support`] says so and [`launch_command`] refuses, so callers show `#BLOCKED!`.
 //!
@@ -52,7 +52,7 @@ pub const CONFINED_FLAG: &str = "--sandbox-confined";
 /// The first argument of the child the enforcement check tries to start; it exits at once.
 pub const PROBE_CHILD_FLAG: &str = "--sandbox-probe-child";
 /// The first argument of a confined run that reports what it may and may not do
-/// (`gridcraft-cli sandbox-check`).
+/// (`turaexcel-cli sandbox-check`).
 pub const REPORT_FLAG: &str = "--sandbox-report";
 /// The exit code of a launcher that refused to run its program.
 pub const REFUSED_EXIT_CODE: i32 = 97;
@@ -117,7 +117,7 @@ pub fn handle_args(args: &[OsString]) -> Option<i32> {
     let (first, rest) = args.split_first()?;
     if first == OsStr::new(LAUNCH_FLAG) || first == OsStr::new(CONFINED_FLAG) {
         let Err(e) = if first == OsStr::new(LAUNCH_FLAG) { launch(rest) } else { confined_again(rest) };
-        eprintln!("gridcraft-sandbox: refused: {e}");
+        eprintln!("turaexcel-sandbox: refused: {e}");
         return Some(REFUSED_EXIT_CODE);
     }
     if first == OsStr::new(PROBE_CHILD_FLAG) {
@@ -176,7 +176,7 @@ use unsupported as platform;
 mod unsupported {
     use super::{Command, OsString, Path, Result, SandboxError, Support, policy::Checked};
 
-    const WHY: &str = "GridCraft confines programs on Linux and macOS only";
+    const WHY: &str = "TuraExcel confines programs on Linux and macOS only";
 
     pub fn support() -> Support {
         Support::Unsupported(WHY.into())

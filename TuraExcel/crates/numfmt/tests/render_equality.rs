@@ -10,8 +10,8 @@
 
 use std::fmt::Write as _;
 
-use gridcraft_core::{DateSystem, Value};
-use gridcraft_numfmt::{NumberFormat, format_general_fit, format_value, text_function};
+use turaexcel_core::{DateSystem, Value};
+use turaexcel_numfmt::{NumberFormat, format_general_fit, format_value, text_function};
 
 // Placeholders far beyond the 15 significant digits.
 const LONG_DECIMALS: &str = "0.0000000000000000000000000";
@@ -124,7 +124,7 @@ fn values() -> Vec<f64> {
     v
 }
 
-fn fmt_formatted(f: &gridcraft_numfmt::Formatted) -> String {
+fn fmt_formatted(f: &turaexcel_numfmt::Formatted) -> String {
     format!("{:?}|{:?}|{:?}|{}", f.text, f.color, f.fill, f.numeric)
 }
 
@@ -207,7 +207,7 @@ fn check(name: &str, rows: &[(String, String)], golden: &str, path: &str) {
         .collect();
     assert!(
         actual.lines().count() == golden.lines().count() && bad.is_empty(),
-        "{name}: output differs from the recorded golden ({} vs {} rows). If the change is intended, re-record with\n  NUMFMT_BLESS=1 cargo test -p gridcraft-numfmt --test render_equality\n{}",
+        "{name}: output differs from the recorded golden ({} vs {} rows). If the change is intended, re-record with\n  NUMFMT_BLESS=1 cargo test -p turaexcel-numfmt --test render_equality\n{}",
         actual.lines().count(),
         golden.lines().count(),
         bad.join("\n")

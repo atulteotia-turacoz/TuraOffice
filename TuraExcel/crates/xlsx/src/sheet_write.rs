@@ -10,8 +10,8 @@ use craft_xlsx::{
     Pane as CraftPane, Print as CraftPrint, PrintOptions as CraftPrintOptions, Range as CraftRange, Row as CraftRow, Selection as CraftSelection,
     SheetFormat as CraftSheetFormat, SheetPart as CraftSheetPart, SheetView as CraftSheetView,
 };
-use gridcraft_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
-use gridcraft_model::{
+use turaexcel_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
+use turaexcel_model::{
     Cell, CfOperator, CfRule, CfValueKind, Color, CondFormat, ErrorStyle, FilterCriterion, Formula, LineInfo, NoteBox, NoteCorner, Orientation,
     PageOrder, Sheet, Sparkline, SparklineAxis, SparklineEmpty, SparklineKind, Style, Table, TotalsFn, Validation, ValidationKind, Workbook,
     default_icon_thresholds, icon_count,
@@ -92,7 +92,7 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     let mut rels = Rels::default();
     let Some(sheet) = wb.sheet(si) else { return (String::new(), rels) };
     let nstyles = wb.styles.len() as u32;
-    let sid = |s: gridcraft_model::StyleId| if s.0 < nstyles { s.0 } else { 0 };
+    let sid = |s: turaexcel_model::StyleId| if s.0 < nstyles { s.0 } else { 0 };
 
     let folded: Vec<Table> = match &sheet.autofilter {
         Some(af) if !af.criteria.is_empty() => sheet
@@ -178,10 +178,10 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     let max_col_outline = sheet.cols.values().map(|r| r.outline).max().unwrap_or(0);
     part.features.format = Some(CraftSheetFormat {
         default_col_width: sheet.xlsx_default_col_width.filter(|&width| col_width_to_px(width) == sheet.default_col_width).or_else(|| {
-            ((sheet.default_col_width - gridcraft_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
+            ((sheet.default_col_width - turaexcel_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
         }),
         default_row_height: Some(px_to_pt(sheet.default_row_height)),
-        custom_height: ((sheet.default_row_height - gridcraft_model::DEFAULT_ROW_HEIGHT).abs() > 0.01).then_some(true),
+        custom_height: ((sheet.default_row_height - turaexcel_model::DEFAULT_ROW_HEIGHT).abs() > 0.01).then_some(true),
         outline_level_row: (max_row_outline > 0).then_some(u32::from(max_row_outline)),
         outline_level_col: (max_col_outline > 0).then_some(u32::from(max_col_outline)),
         ..Default::default()
@@ -243,7 +243,7 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     (xml, rels)
 }
 
-fn build_craft_cols(sheet: &Sheet, sid: &dyn Fn(gridcraft_model::StyleId) -> u32) -> Vec<CraftColumn> {
+fn build_craft_cols(sheet: &Sheet, sid: &dyn Fn(turaexcel_model::StyleId) -> u32) -> Vec<CraftColumn> {
     let mut cols = Vec::new();
     let mut run: Option<(u32, u32, LineInfo)> = None;
     let push_run = |cols: &mut Vec<CraftColumn>, (a, b, i): (u32, u32, LineInfo)| {
@@ -266,7 +266,7 @@ fn build_craft_cols(sheet: &Sheet, sid: &dyn Fn(gridcraft_model::StyleId) -> u32
         });
     };
     for (&c, info) in &sheet.cols {
-        if c >= gridcraft_core::MAX_COLS {
+        if c >= turaexcel_core::MAX_COLS {
             continue;
         }
         run = match run {
@@ -293,8 +293,8 @@ fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
                 _ => "topRight",
             };
             let top_left = CellRef::new(
-                rows.max(sheet.view_top_left.row).min(gridcraft_core::MAX_ROWS - 1),
-                cols.max(sheet.view_top_left.col).min(gridcraft_core::MAX_COLS - 1),
+                rows.max(sheet.view_top_left.row).min(turaexcel_core::MAX_ROWS - 1),
+                cols.max(sheet.view_top_left.col).min(turaexcel_core::MAX_COLS - 1),
             )
             .a1();
             Some(CraftPane {
@@ -322,7 +322,7 @@ fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
         sqref: vec![to_craft_range(RangeRef::cell(sheet.view_active))],
         ..Default::default()
     };
-    use gridcraft_model::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    use turaexcel_model::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
     let saved_zoom = |mode| {
         let remembered = sheet.view_zooms.get(mode);
         let zoom = if mode == sheet.view && (remembered.is_some() || (mode == Normal && sheet.zoom != 100)) { Some(sheet.zoom) } else { remembered };
@@ -336,7 +336,7 @@ fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
         show_zeros: (!sheet.show_zeros).then_some(false),
         show_outline_symbols: (!sheet.show_outline_symbols).then_some(false),
         right_to_left: sheet.right_to_left.then_some(true),
-        view: (sheet.view != gridcraft_model::SheetViewMode::Normal).then(|| sheet.view.as_str().to_string()),
+        view: (sheet.view != turaexcel_model::SheetViewMode::Normal).then(|| sheet.view.as_str().to_string()),
         zoom_scale: (sheet.zoom != 100 && (10..=400).contains(&sheet.zoom)).then_some(u32::from(sheet.zoom)),
         zoom_scale_normal: saved_zoom(Normal),
         zoom_scale_page_layout_view: saved_zoom(PageLayout),
@@ -352,7 +352,7 @@ fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
 struct CellWriteInput<'a> {
     reference: CellRef,
     cell: Option<&'a Cell>,
-    picture: Option<&'a std::sync::Arc<gridcraft_model::CellPicture>>,
+    picture: Option<&'a std::sync::Arc<turaexcel_model::CellPicture>>,
     header_override: Option<&'a String>,
     spill_value: Option<&'a Value>,
     dynamic_range: Option<&'a RangeRef>,
@@ -427,7 +427,7 @@ fn write_sparkline_group(s: &mut String, sheet: &Sheet, first: &Sparkline, membe
         let src = if member.source.contains('!') {
             member.source.clone()
         } else {
-            format!("{}!{}", gridcraft_formula::quote_sheet(&sheet.name), member.source)
+            format!("{}!{}", turaexcel_formula::quote_sheet(&sheet.name), member.source)
         };
         let _ = write!(s, "<x14:sparkline><xm:f>{}</xm:f><xm:sqref>{}</xm:sqref></x14:sparkline>", esc(&src), member.cell.a1());
     }
@@ -590,8 +590,8 @@ fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut
     print.setup = Some(CraftPageSetup {
         paper_size: paper_id(&p.paper).filter(|&id| id != 1),
         cell_comments: p.note_print_mode.map(|mode| mode.id().into()),
-        paper_width: (paper_id(&p.paper).is_none()).then(|| gridcraft_model::paper::size_pt(&p.paper).map(|(w, _)| format!("{w}pt"))).flatten(),
-        paper_height: (paper_id(&p.paper).is_none()).then(|| gridcraft_model::paper::size_pt(&p.paper).map(|(_, h)| format!("{h}pt"))).flatten(),
+        paper_width: (paper_id(&p.paper).is_none()).then(|| turaexcel_model::paper::size_pt(&p.paper).map(|(w, _)| format!("{w}pt"))).flatten(),
+        paper_height: (paper_id(&p.paper).is_none()).then(|| turaexcel_model::paper::size_pt(&p.paper).map(|(_, h)| format!("{h}pt"))).flatten(),
         scale: (p.scale != 100 && (10..=400).contains(&p.scale)).then_some(u32::from(p.scale)),
         first_page_number: p.first_page_number,
         fit_to_width: p.fit_to.map(|(w, _)| u32::from(w)),
@@ -754,7 +754,7 @@ struct SheetCellData<'a> {
     dynamic: &'a BTreeMap<CellRef, RangeRef>,
 }
 
-fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::StyleId) -> u32, out: &mut Out) -> Vec<CraftRow> {
+fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(turaexcel_model::StyleId) -> u32, out: &mut Out) -> Vec<CraftRow> {
     let SheetCellData { workbook, index, sheet, overrides, extra, dynamic } = data;
     let mut keys: Vec<(CellRef, Option<&Cell>)> = Vec::with_capacity(sheet.cells.len());
     keys.extend(sheet.cells.iter().map(|(c, cell)| (c, Some(cell))));
@@ -839,7 +839,7 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(gridcraft_model::Style
     rows
 }
 
-fn build_craft_cell(input: CellWriteInput<'_>, sid: &dyn Fn(gridcraft_model::StyleId) -> u32, out: &mut Out) -> CraftCell {
+fn build_craft_cell(input: CellWriteInput<'_>, sid: &dyn Fn(turaexcel_model::StyleId) -> u32, out: &mut Out) -> CraftCell {
     let CellWriteInput { reference: c, cell, picture, header_override: ov, spill_value: extra, dynamic_range: dynamic } = input;
     let style = cell.map(|x| sid(x.style)).unwrap_or(0);
     let at = to_craft_cell_ref(c);

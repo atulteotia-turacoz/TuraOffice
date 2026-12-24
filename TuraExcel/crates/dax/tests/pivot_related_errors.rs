@@ -2,9 +2,9 @@
 //! unrelated tables, two relationships between the same tables, a second chain (a cycle in the
 //! relationship graph), inactive relationships and one-to-many paths.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::pivot_table::{PivotTable, PivotTableError};
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::pivot_table::{PivotTable, PivotTableError};
+use turaexcel_dax::value::Scalar;
 
 fn columns(names: &[(&str, &str)]) -> Vec<ModelColumn> {
     names.iter().map(|(name, kind)| ModelColumn { name: (*name).into(), data_type: Some((*kind).into()) }).collect()
@@ -73,7 +73,7 @@ fn a_field_on_an_unrelated_table_is_rejected() {
 
     // A filter is bound the same way, so it is rejected too.
     let filter = PivotTable::new("p", "Total Sales")
-        .with_filter(gridcraft_dax::pivot_table::PivotFilter::new("Other[Code]", [text("x")]))
+        .with_filter(turaexcel_dax::pivot_table::PivotFilter::new("Other[Code]", [text("x")]))
         .render(&model)
         .expect_err("unrelated filter");
     assert!(matches!(filter, PivotTableError::ForeignField { .. }), "{filter:?}");

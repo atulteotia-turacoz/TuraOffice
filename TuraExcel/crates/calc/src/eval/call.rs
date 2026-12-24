@@ -24,7 +24,7 @@ pub enum CallGives {
 /// OFFSET, INDIRECT, INDEX, XLOOKUP and TRIMRANGE make references; LET gives what its result gives,
 /// and LAMBDA's body gives whatever it gives where the LAMBDA is called. The other functions it
 /// handles itself give values, and so does every function in the registry
-/// (`gridcraft_functions::call` returns a `Value`). A function the evaluator handles itself and
+/// (`turaexcel_functions::call` returns a `Value`). A function the evaluator handles itself and
 /// this list doesn't name counts as one that may. Every name [`Evaluator::call`] dispatches on is
 /// listed here, which a test checks against its source.
 pub fn call_gives(name: &str) -> CallGives {
@@ -36,7 +36,7 @@ pub fn call_gives(name: &str) -> CallGives {
         | "SUBTOTAL" | "AGGREGATE" | "TEXT" | "ISOMITTED" | "MAP" | "REDUCE" | "SCAN" | "BYROW" | "BYCOL" | "MAKEARRAY" | "GROUPBY" | "PIVOTBY"
         | "NOW" | "TODAY" | "RAND" | "RANDBETWEEN" | "RANDARRAY" => CallGives::Value,
         _ if super::special::is_special(name) => CallGives::MayBeReference,
-        _ if gridcraft_functions::lookup(name).is_some() => CallGives::Value,
+        _ if turaexcel_functions::lookup(name).is_some() => CallGives::Value,
         _ => CallGives::ByName,
     }
 }
@@ -137,7 +137,7 @@ impl<'h> Evaluator<'h> {
                         Ok(c) => c,
                         Err(e) => return Value::Error(e),
                     };
-                    match gridcraft_numfmt::text_function(v, &code, sys) {
+                    match turaexcel_numfmt::text_function(v, &code, sys) {
                         Ok(s) => Value::text(s),
                         Err(e) => Value::Error(e),
                     }
@@ -254,13 +254,13 @@ impl<'h> Evaluator<'h> {
         }
         let index = self.value(&args[0]);
         if let Value::Array(_) = index {
-            let Some(spec) = gridcraft_functions::lookup("CHOOSE") else { return err(CellError::Name) };
+            let Some(spec) = turaexcel_functions::lookup("CHOOSE") else { return err(CellError::Name) };
             let mut evaluated = vec![Arg::val(index)];
             for argument in &args[1..] {
                 evaluated.push(Arg::val(self.value(argument)));
             }
             let mut context = FnCtx { ev: self, criteria: None, lambda: None };
-            return gridcraft_functions::call(spec, &evaluated, &mut context).pipe(Ev::V);
+            return turaexcel_functions::call(spec, &evaluated, &mut context).pipe(Ev::V);
         }
         let index = match index.to_number() {
             Ok(number) => number.trunc() as i64,
@@ -337,7 +337,7 @@ impl<'h> Evaluator<'h> {
     }
 
     pub(super) fn builtin(&mut self, name: &str, args: &[Expr]) -> Ev {
-        let Some(spec) = gridcraft_functions::lookup(name) else {
+        let Some(spec) = turaexcel_functions::lookup(name) else {
             // A defined name holding a LAMBDA, or a LET-bound lambda. `Walk::collect` in
             // `eval/special.rs` follows such a call as a name lookup by the same rule.
             let missing = if self.track_unavailable { CellError::UnavailableFunction } else { CellError::Name };
@@ -373,7 +373,7 @@ impl<'h> Evaluator<'h> {
                 lambda = Some(l.clone());
                 ev = Ev::V(Value::Empty);
             }
-            if spec.category == gridcraft_functions::Category::Database
+            if spec.category == turaexcel_functions::Category::Database
                 && i == 2
                 && let Ev::R(areas) = &ev
                 && let [area] = areas.as_slice()
@@ -417,7 +417,7 @@ impl<'h> Evaluator<'h> {
         }
         let database = criteria.is_some();
         let mut ctx = FnCtx { ev: self, criteria, lambda };
-        let v = gridcraft_functions::call(spec, &evaluated, &mut ctx);
+        let v = turaexcel_functions::call(spec, &evaluated, &mut ctx);
         // A computed criterion that ran out of work counted as not met: the result leaves
         // records out.
         if database && self.exhausted {
@@ -490,18 +490,18 @@ impl<'h> Evaluator<'h> {
         if !from_ref && !self.spend_on(&value) {
             return Err(err(CellError::Calc));
         }
-        let Some(count) = gridcraft_functions::lookup("COUNT") else {
+        let Some(count) = turaexcel_functions::lookup("COUNT") else {
             return Err(err(CellError::Name));
         };
         let args = [Arg { value, from_ref, blank_value: false }];
         if kind != Agg::Count {
-            match gridcraft_functions::numbers(&args) {
+            match turaexcel_functions::numbers(&args) {
                 Ok(ns) => ns.into_iter().for_each(|n| acc.add(n)),
                 Err(e) => return Err(err(e)),
             }
         }
         if kind != Agg::Sum {
-            match gridcraft_functions::call(count, &args, &mut FnCtx { ev: self, criteria: None, lambda: None }) {
+            match turaexcel_functions::call(count, &args, &mut FnCtx { ev: self, criteria: None, lambda: None }) {
                 Value::Number(n) => acc.count = acc.count.saturating_add(n as u64),
                 other => return Err(Ev::V(other)),
             }
@@ -518,7 +518,7 @@ impl<'h> Evaluator<'h> {
             return None;
         }
         let u = n.to_ascii_uppercase();
-        gridcraft_functions::lookup(&u).map(|_| u)
+        turaexcel_functions::lookup(&u).map(|_| u)
     }
 }
 

@@ -1,17 +1,17 @@
 # The sandbox for helper processes
 
-> **Last updated:** 2026-11-12 · **Change:** minor (no signals to another process on Linux, not even indirectly: `fcntl`'s notification commands and the socket ioctls that do the same are refused; earlier: no file changes by any route on Linux: Landlock's truncation right is required, and seccomp refuses what Landlock has no right for; earlier: more is refused on Linux: other processes, System V and POSIX queues, the terminal; earlier: first version: the `sandbox` crate and `gridcraft-cli sandbox-check`)
+> **Last updated:** 2026-11-12 · **Change:** minor (no signals to another process on Linux, not even indirectly: `fcntl`'s notification commands and the socket ioctls that do the same are refused; earlier: no file changes by any route on Linux: Landlock's truncation right is required, and seccomp refuses what Landlock has no right for; earlier: more is refused on Linux: other processes, System V and POSIX queues, the terminal; earlier: first version: the `sandbox` crate and `turaexcel-cli sandbox-check`)
 
-The sandbox is the layer GridCraft is to run code it doesn't trust in, such as a workbook's
+The sandbox is the layer TuraExcel is to run code it doesn't trust in, such as a workbook's
 Python cells: a separate process that confines itself before the code starts. Here only
-`gridcraft-cli sandbox-check` starts it, and Python cells don't run ([architecture.md](architecture.md),
+`turaexcel-cli sandbox-check` starts it, and Python cells don't run ([architecture.md](architecture.md),
 Python cells). The crate is `crates/sandbox`, layer 0.
 This page describes what the confinement denies, how it is
 checked, and where it is available.
 
 ## Threat model
 
-The code is a program GridCraft doesn't trust, which may come from anyone. It runs with the person's
+The code is a program TuraExcel doesn't trust, which may come from anyone. It runs with the person's
 user account. Without a sandbox it could read and change the person's files, use the network and start
 other programs. The sandbox's job is that it can do none of these:
 
@@ -48,7 +48,7 @@ The files it may read can be read, and the code can use the CPU while it runs.
 1. The parent builds a `Policy` (read paths and executable paths), creates a `Canary` (a fresh file
    in the temporary directory, outside every allowed path) and spawns `launch_command`. That runs
    the application's own executable again, with `--sandbox-launch` and the policy.
-2. The application hands its arguments to `gridcraft_sandbox::handle_args` before anything else,
+2. The application hands its arguments to `turaexcel_sandbox::handle_args` before anything else,
    so a launcher run opens no window and writes no log.
 3. The launcher closes every open descriptor besides standard input, output and error, and refuses
    if one stays open. A desktop app's system libraries (Metal's shader cache on macOS) leave files
@@ -73,7 +73,7 @@ The files it may read can be read, and the code can use the CPU while it runs.
    doesn't count as a denial.
 6. Only then does the launcher replace itself with the program (`exec`), which inherits the
    confinement. When any step fails, the program never runs: the launcher prints
-   `gridcraft-sandbox: refused: <reason>` on standard error and exits with code 97.
+   `turaexcel-sandbox: refused: <reason>` on standard error and exits with code 97.
 
 ## Linux
 
@@ -174,13 +174,13 @@ Windows, FreeBSD and the web build have no confinement here: `support()` reports
 ## Checking a machine
 
 ```text
-gridcraft-cli sandbox-check
-gridcraft-cli sandbox-check --read /usr -- /usr/bin/python3 -I -c "print(1)"
+turaexcel-cli sandbox-check
+turaexcel-cli sandbox-check --read /usr -- /usr/bin/python3 -I -c "print(1)"
 ```
 
 Without a program it runs a confined copy of itself that tries each denied action, plus UDP and
 listing the home directory, and two that must still work (a thread, reading an allowed file). It
 prints one line per attempt. With a program it runs that program confined. Exit status 0 means
 everything is as required, and 1 not, including a launch the launcher refused (for example on a
-Linux kernel without Landlock, or older than 6.2). 2 means GridCraft has no sandbox for this kind of system at all
+Linux kernel without Landlock, or older than 6.2). 2 means TuraExcel has no sandbox for this kind of system at all
 (Windows, FreeBSD, an architecture other than x86_64 or aarch64, macOS without `sandbox-exec`).

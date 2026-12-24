@@ -1,8 +1,8 @@
 //! Columnar storage tests over the evaluator's in-memory model shape.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::storage::{Aggregate, Bitmap, ColumnData, ColumnKind, ColumnStorage, ModelStorage, StorageError, TableStorage};
-use gridcraft_dax::value::{Scalar, ScalarKey};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::storage::{Aggregate, Bitmap, ColumnData, ColumnKind, ColumnStorage, ModelStorage, StorageError, TableStorage};
+use turaexcel_dax::value::{Scalar, ScalarKey};
 
 fn sample_model() -> DataModel {
     DataModel {

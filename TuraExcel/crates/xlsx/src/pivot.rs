@@ -9,8 +9,8 @@
 //!
 //! Distinct Count: SpreadsheetML's subtotal list has no distinct count (Excel has one only for
 //! PivotTables on its Data Model, whose binary model part we don't write). Such a value field is
-//! written as `subtotal="count"` with a GridCraft `extLst` marker ([`EXT_GC_DATA_FIELD`]) that
-//! GridCraft reads back as Distinct Count; other readers ignore the unknown extension. The cache
+//! written as `subtotal="count"` with a TuraExcel `extLst` marker ([`EXT_GC_DATA_FIELD`]) that
+//! TuraExcel reads back as Distinct Count; other readers ignore the unknown extension. The cache
 //! of a PivotTable with a Distinct Count field is written without `refreshOnLoad`, so Excel opens
 //! it showing the distinct counts already on the sheet. A Refresh in Excel recomputes the field as
 //! Count.
@@ -22,7 +22,7 @@
 //! A PivotTable whose source is a range or name in another workbook (its cache's
 //! `worksheetSource` has an `r:id` to an `externalLinkPath` relationship), a data connection or
 //! the workbook's Data Model (`cacheSource type="external"` with a `connectionId` in
-//! `xl/connections.xml`) is not modelled: GridCraft never opens the other workbook, runs the
+//! `xl/connections.xml`) is not modelled: TuraExcel never opens the other workbook, runs the
 //! connection or loads the model, so it couldn't refresh it. [`read_pivots`] reports it instead,
 //! and `passthrough` keeps its PivotTable, cache and records parts unchanged (with the Data Model
 //! for a PivotTable on the model).
@@ -30,10 +30,10 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use gridcraft_core::date::{datetime_from_serial, iso_ymd, serial_from_iso_ymd};
-use gridcraft_core::{CellRef, DateSystem, RangeRef, Value, number_to_text};
-use gridcraft_formula::quote_sheet;
-use gridcraft_model::{
+use turaexcel_core::date::{datetime_from_serial, iso_ymd, serial_from_iso_ymd};
+use turaexcel_core::{CellRef, DateSystem, RangeRef, Value, number_to_text};
+use turaexcel_formula::quote_sheet;
+use turaexcel_model::{
     PivotCalcField, PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotLayout, PivotScopeItem, PivotShowAs, PivotSort, PivotTable, PivotValue,
     Workbook,
 };
@@ -88,7 +88,7 @@ const CUSTOM_SUBTOTALS: [&str; 11] = [
     "varPSubtotal",
 ];
 const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
-/// GridCraft's `dataField` extension: `<gc:summary func="distinctCount"/>` marks a value field
+/// TuraExcel's `dataField` extension: `<gc:summary func="distinctCount"/>` marks a value field
 /// written as `subtotal="count"` as a Distinct Count (see the module documentation).
 const EXT_GC_DATA_FIELD: &str = "{80B1AD42-0C9F-45FF-B109-D57FB0F4F0B4}";
 const NS_GC: &str = "https://github.com/storytold/gridcraft/ns/pivot/2026";
@@ -123,7 +123,7 @@ fn func_name(f: PivotFunc) -> &'static str {
         PivotFunc::Product => "product",
         PivotFunc::CountNumbers => "countNums",
         // The file format's subtotal list has no distinct count (Excel keeps it in a Data Model
-        // extension), so the nearest function is written, with a GridCraft extension that marks
+        // extension), so the nearest function is written, with a TuraExcel extension that marks
         // the field as Distinct Count (see the module documentation).
         PivotFunc::DistinctCount => "count",
         PivotFunc::StdDev => "stdDev",

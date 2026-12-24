@@ -49,9 +49,9 @@ impl SaveLosses {
         if !self.excluded.is_empty() {
             let list = sheet_list(&self.excluded);
             let alternative = if self.native_alternative {
-                "A GridCraft workbook (.json) keeps it."
+                "A TuraExcel workbook (.json) keeps it."
             } else {
-                "A GridCraft workbook (.json) would keep it but would leave out chart sheets that it cannot retain."
+                "A TuraExcel workbook (.json) would keep it but would leave out chart sheets that it cannot retain."
             };
             messages.push(format!(
                 "An .xlsx file can't keep that a sheet is left out of whole-workbook printing. Once the file is opened again, these sheets print with the others: {list}. {alternative}"
@@ -61,7 +61,7 @@ impl SaveLosses {
             let unsupported_ids = self.unsupported_external_charts.iter().map(|(id, _)| *id).collect::<std::collections::BTreeSet<_>>();
             if !self.unsupported_external_charts.is_empty() {
                 let list = sheet_list(&self.unsupported_external_charts);
-                messages.push(format!("These chart sheets contain unsupported external relationships and will be omitted from the GridCraft workbook: {list}. Other valid chart sheets and workbook content are kept. Keep the original .xlsx file to retain them."));
+                messages.push(format!("These chart sheets contain unsupported external relationships and will be omitted from the TuraExcel workbook: {list}. Other valid chart sheets and workbook content are kept. Keep the original .xlsx file to retain them."));
             }
             let remaining = self.omitted_charts.iter().filter(|(id, _)| !unsupported_ids.contains(id)).cloned().collect::<Vec<_>>();
             if !remaining.is_empty() {
@@ -92,7 +92,7 @@ pub fn save_losses(s: &Session, id: &str, p: &Json) -> SaveLosses {
     let Some(path) = str_param(p, "path").or(own) else { return SaveLosses::default() };
     let kind = super::save_kind(d, path);
     if kind == Some(FileKind::Json)
-        && let Some(rebased) = crate::io::source_dir(path).and_then(|dir| gridcraft_xlsx::rebase_links(&d.wb, &dir))
+        && let Some(rebased) = crate::io::source_dir(path).and_then(|dir| turaexcel_xlsx::rebase_links(&d.wb, &dir))
     {
         return format_losses(&rebased, kind);
     }
@@ -104,7 +104,7 @@ pub fn xlsx_save_losses(s: &Session) -> SaveLosses {
     s.active().map(|d| xlsx_losses(&d.wb)).unwrap_or_default()
 }
 
-fn xlsx_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
+fn xlsx_losses(wb: &turaexcel_model::Workbook) -> SaveLosses {
     let excluded: Vec<_> = wb.sheets.iter().filter(|sh| sh.print.excluded).map(|sh| (sh.uid.get(), sh.name.clone())).collect();
     let native_alternative = !excluded.is_empty() && native_losses(wb).omitted_charts.is_empty();
     SaveLosses { excluded, native_alternative, ..SaveLosses::default() }
@@ -112,11 +112,11 @@ fn xlsx_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
 
 /// What a native JSON save loses that an .xlsx save keeps. A chart sheet whose data sheet is gone
 /// is left out of both.
-fn native_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
-    let named = |sheet: &gridcraft_model::PreservedSheet| (u64::from(sheet.sheet_id), sheet.name.clone());
+fn native_losses(wb: &turaexcel_model::Workbook) -> SaveLosses {
+    let named = |sheet: &turaexcel_model::PreservedSheet| (u64::from(sheet.sheet_id), sheet.name.clone());
     let mut losses =
-        SaveLosses { omitted_charts: gridcraft_xlsx::native_chart_sheet_omissions(wb).into_iter().map(named).collect(), ..SaveLosses::default() };
-    let native = gridcraft_xlsx::native_workbook(wb);
+        SaveLosses { omitted_charts: turaexcel_xlsx::native_chart_sheet_omissions(wb).into_iter().map(named).collect(), ..SaveLosses::default() };
+    let native = turaexcel_xlsx::native_workbook(wb);
     if let Some(p) = native.as_ref().unwrap_or(wb).preserved.as_ref() {
         losses.omitted_charts.extend(p.native_chart_sheet_omissions().into_iter().map(named));
         losses.unsupported_external_charts = p.native_chart_sheet_unsupported_external_relationships().into_iter().map(named).collect();
@@ -124,7 +124,7 @@ fn native_losses(wb: &gridcraft_model::Workbook) -> SaveLosses {
     losses
 }
 
-fn format_losses(wb: &gridcraft_model::Workbook, kind: Option<FileKind>) -> SaveLosses {
+fn format_losses(wb: &turaexcel_model::Workbook, kind: Option<FileKind>) -> SaveLosses {
     match kind {
         Some(FileKind::Xlsx) => xlsx_losses(wb),
         Some(FileKind::Json) => native_losses(wb),

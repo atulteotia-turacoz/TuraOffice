@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Read};
 
-use gridcraft_model::{Color, ShapeKind, Workbook};
+use turaexcel_model::{Color, ShapeKind, Workbook};
 
 use super::minimal;
 use crate::{read_xlsx, write_xlsx};

@@ -1,7 +1,7 @@
 //! Memory-accounting tests: per-column encoded versus logical bytes and the model total.
 //!
-//! The store exposes [`gridcraft_dax::storage::StorageFootprint`] (via `ModelStorage::footprint`)
-//! with one [`gridcraft_dax::storage::ColumnFootprint`] per column. These tests pin the numbers that
+//! The store exposes [`turaexcel_dax::storage::StorageFootprint`] (via `ModelStorage::footprint`)
+//! with one [`turaexcel_dax::storage::ColumnFootprint`] per column. These tests pin the numbers that
 //! the encoding decisions are supposed to produce:
 //!
 //! * a 100k-row run-length column is at least an order of magnitude smaller than its full-width
@@ -11,9 +11,9 @@
 //! * a high-entropy column never grows beyond its payload plus its null bitmap;
 //! * the totals are the sums of the parts, and the ratio is the model-level claim.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable};
-use gridcraft_dax::storage::{ColumnKind, ModelStorage, StorageFootprint};
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable};
+use turaexcel_dax::storage::{ColumnKind, ModelStorage, StorageFootprint};
+use turaexcel_dax::value::Scalar;
 
 const ROWS: usize = 100_000;
 const REGIONS: [&str; 8] = ["East", "West", "North", "South", "Centre", "Coastal", "Inland", "Metro"];
@@ -45,7 +45,7 @@ fn model() -> DataModel {
     }
 }
 
-fn find<'a>(footprint: &'a StorageFootprint, name: &str) -> &'a gridcraft_dax::ColumnFootprint {
+fn find<'a>(footprint: &'a StorageFootprint, name: &str) -> &'a turaexcel_dax::ColumnFootprint {
     let table = footprint.tables.first().expect("one table");
     assert_eq!(table.table, "Sales");
     let index = match name {

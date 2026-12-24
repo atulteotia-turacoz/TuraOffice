@@ -1,6 +1,6 @@
-# GridCraft MCP server
+# TuraExcel MCP server
 
-`gridcraft-cli mcp` exposes GridCraft to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io):
+`turaexcel-cli mcp` exposes TuraExcel to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io):
 newline-delimited JSON-RPC 2.0 on stdin/stdout (protocol `2025-06-18`; `2025-03-26` and `2024-11-05` clients are
 answered in their own version). Logs go to stderr.
 
@@ -8,20 +8,20 @@ Where tool calls go:
 
 | Mode | Command | What it drives |
 |---|---|---|
-| Live (default) | `gridcraft-cli mcp` | The open GridCraft window while AI agents may use it (below), otherwise a session without a window. |
-| Headless | `gridcraft-cli mcp --headless [--in book.xlsx \| --sample budget]` | An in-process engine session, no window. `--in` and `--sample` always run headless. |
-| Remote (deprecated) | `gridcraft-cli mcp --connect 7979` | A running app started with `gridcraft --control 7979`, reached with the same challenge handshake (see [`control-protocol.md`](control-protocol.md)). Prints a deprecation line on stderr; it will be removed in a later release. |
+| Live (default) | `turaexcel-cli mcp` | The open TuraExcel window while AI agents may use it (below), otherwise a session without a window. |
+| Headless | `turaexcel-cli mcp --headless [--in book.xlsx \| --sample budget]` | An in-process engine session, no window. `--in` and `--sample` always run headless. |
+| Remote (deprecated) | `turaexcel-cli mcp --connect 7979` | A running app started with `turaexcel --control 7979`, reached with the same challenge handshake (see [`control-protocol.md`](control-protocol.md)). Prints a deprecation line on stderr; it will be removed in a later release. |
 
 ## Agents in the open window
 
 One switch serves every Craft app: **ArtCraft Launcher › Settings › AI agents › Let AI agents use
 Craft apps** (with the suite's `AI-MCP` flag on). The launcher adds one `ArtCraft` entry to the MCP
-clients it knows; GridCraft itself writes no client configuration.
+clients it knows; TuraExcel itself writes no client configuration.
 
-While the switch names GridCraft, the open window serves its control channel on loopback and
-publishes `agent-connection.json` in its settings folder (`%APPDATA%\GridCraft`,
-`~/Library/Application Support/GridCraft`, `~/.config/gridcraft`): the port, the process id and the
-token file (`agent-control.token`, readable by its owner only). Plain `gridcraft-cli mcp` reads that file
+While the switch names TuraExcel, the open window serves its control channel on loopback and
+publishes `agent-connection.json` in its settings folder (`%APPDATA%\TuraExcel`,
+`~/Library/Application Support/TuraExcel`, `~/.config/turaexcel`): the port, the process id and the
+token file (`agent-control.token`, readable by its owner only). Plain `turaexcel-cli mcp` reads that file
 before every tool call, so the client's configuration holds no port and no token, and the app may
 start, quit or move to another port while the client stays connected. The client authenticates the
 window first (`auth.challenge`): the window proves it holds the token before the client sends its
@@ -30,22 +30,22 @@ listening and removes the file at once, without a restart; a file a crashed run 
 at the next start.
 
 **File › Options › Agents** shows where the link stands, the control port (0 picks a free one),
-the folders agents may open from and save to, and what `gridcraft-cli mcp` does while GridCraft is
+the folders agents may open from and save to, and what `turaexcel-cli mcp` does while TuraExcel is
 closed: start it and wait (the default), use a session without a window with the agent folders, or
-report that GridCraft isn't running. `--when-closed launch|headless|error` overrides that choice for
+report that TuraExcel isn't running. `--when-closed launch|headless|error` overrides that choice for
 one MCP session. A session that went headless stays headless, so workbooks don't move under the
 agent. The settings are kept in `agents.json` in the settings folder; agents can't change them
 (`options.agents` refuses an agent request).
 
 Agent requests are confined to the agent folders, in the window as in a headless session: the
-folders set on the Agents page, or `Documents/ArtCraft/Agents/GridCraft` (created when used) for an
+folders set on the Agents page, or `Documents/ArtCraft/Agents/TuraExcel` (created when used) for an
 empty one. Opening or saving outside them, and a screenshot outside the write folder, is refused
 with the reason. Input an agent sends (`ui.key`, `ui.click`, `ui.text`, …) is applied in later
 frames; until it has all been applied, those frames run with the agent folders too, so a Ctrl+S or
 an edit on the Agents page sent by an agent can't save outside them or widen them. What the person
 does in the window is otherwise not confined. With agents let in but no usable folder (the default
 agent folder can't be made), nothing may be opened or saved. The `agent_folders` tool tells the
-agent which folders those are, as the window really opened them. With the switch off, `gridcraft-cli mcp` serves a session
+agent which folders those are, as the window really opened them. With the switch off, `turaexcel-cli mcp` serves a session
 without a window with only the folders given to the command (see below), as it always did.
 
 `--control PORT` runs the same server for the whole run (scripts, tests), confined the same way (to
@@ -55,13 +55,13 @@ the Agents page then says the launch options manage the connection.
 ## MCP clients
 
 With the ArtCraft Launcher, turn on its AI agents switch: it registers the suite once. Without it,
-add `gridcraft-cli mcp` as a stdio server in the client's MCP settings:
+add `turaexcel-cli mcp` as a stdio server in the client's MCP settings:
 
 ```json
 {
   "mcpServers": {
-    "gridcraft": {
-      "command": "gridcraft-cli",
+    "turaexcel": {
+      "command": "turaexcel-cli",
       "args": ["mcp"]
     }
   }
@@ -105,9 +105,9 @@ methods `-32601`.
 
 ## Resources
 
-- `gridcraft://workbook` — `document.inspect` of the active workbook.
-- `gridcraft://commands` — every command with its parameter docs.
-- `gridcraft://functions` — every worksheet function.
+- `turaexcel://workbook` — `document.inspect` of the active workbook.
+- `turaexcel://commands` — every command with its parameter docs.
+- `turaexcel://functions` — every worksheet function.
 
 `prompts/list` returns an empty list.
 
@@ -123,8 +123,8 @@ methods `-32601`.
 
 ## Embedding
 
-`gridcraft-mcp` is a library: `Server::new(Box::new(Headless::new()))` or
-`Server::new(Box::new(gridcraft_mcp::agents::control_window("7979")?))`, then `Server::serve(stdin, stdout)` or
+`turaexcel-mcp` is a library: `Server::new(Box::new(Headless::new()))` or
+`Server::new(Box::new(turaexcel_mcp::agents::control_window("7979")?))`, then `Server::serve(stdin, stdout)` or
 `Server::handle_line(line) -> Option<String>`. Implement the `Backend` trait (`call(method, params)`) to drive another
 host.
 
@@ -134,11 +134,11 @@ Use the in-process server with read and write folders chosen by the operator. Fo
 example, keep inputs readable and allow outputs only in a nested directory:
 
 ```sh
-gridcraft-cli mcp --headless --automation-read-root /path/to/project --automation-write-root /path/to/project/_artcraft
+turaexcel-cli mcp --headless --automation-read-root /path/to/project --automation-write-root /path/to/project/_artcraft
 ```
 
 These folders apply to sessions without a window. Without `--headless`, while agents may use an
-open GridCraft window, calls go to that window, which uses the folders of its Agents page instead.
+open TuraExcel window, calls go to that window, which uses the folders of its Agents page instead.
 
 Both folders must already exist. Give the same folder to both options if read and
 write access should have the same boundary; sibling folders also work. The CLI
@@ -182,7 +182,7 @@ and a process-wide OS sandbox remain outside this document-I/O policy.
 The canonical path policy follows the implementation accepted in
 [DeckCraft #247](https://github.com/storytold/deckcraft/pull/247); the additional
 native handle-based I/O uses `cap-std`, with native-only `getrandom` temporary names.
-On macOS and Linux the component-containment rule is equivalent. On Windows GridCraft
+On macOS and Linux the component-containment rule is equivalent. On Windows TuraExcel
 compares canonical components exactly rather than applying Unicode lowercasing,
 so distinct directories on case-sensitive volumes cannot be conflated. A casing
 mismatch can conservatively refuse access. Windows path display also preserves
@@ -194,8 +194,8 @@ Example MCP client configuration:
 ```json
 {
   "mcpServers": {
-    "gridcraft": {
-      "command": "/path/to/gridcraft-cli",
+    "turaexcel": {
+      "command": "/path/to/turaexcel-cli",
       "args": ["mcp", "--headless", "--automation-read-root", "/path/to/project", "--automation-write-root", "/path/to/project/_artcraft"]
     }
   }

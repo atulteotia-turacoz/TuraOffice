@@ -141,7 +141,7 @@ pub struct Theme {
 }
 
 impl Default for Theme {
-    /// GridCraft's own default theme ("Craft"): original palette. The East Asian and
+    /// TuraExcel's own default theme ("Craft"): original palette. The East Asian and
     /// complex-script typefaces stay empty: the file did not set one.
     fn default() -> Self {
         Theme {
@@ -197,7 +197,7 @@ pub struct Font {
     /// theme's minor font. Fonts derived from it (bold, a colour, a size) keep the link.
     #[serde(default = "default_minor")]
     pub minor: bool,
-    /// Outlined (hollow) letters: an XLSX `<outline/>`. Kept and saved; GridCraft does not
+    /// Outlined (hollow) letters: an XLSX `<outline/>`. Kept and saved; TuraExcel does not
     /// draw it yet (the letters render solid). Always serialized, so a whole style sent back
     /// through `home.formatCells` (the Format Cells dialog) clears it.
     #[serde(default)]

@@ -1,7 +1,7 @@
 use super::format::{calc_a1_to_excel, cell_format_code, r1c1_to_a1};
 use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, MAX_CELLS, Value, err};
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use gridcraft_model::IndirectReferenceSyntax;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_model::IndirectReferenceSyntax;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -97,7 +97,7 @@ impl<'h> Evaluator<'h> {
         let workbook = self.host.workbook();
         let date_system = workbook.date_system;
         let Some(syntax) = workbook.calc.indirect_reference_syntax else {
-            // Preserve GridCraft's existing Excel behavior for workbooks without the extension.
+            // Preserve TuraExcel's existing Excel behavior for workbooks without the extension.
             let a1 = match flag {
                 None | Some(Expr::Missing) => true,
                 Some(expr) => self.value(expr).scalar().to_bool().unwrap_or(true),
@@ -123,7 +123,7 @@ impl<'h> Evaluator<'h> {
     }
 
     fn indirect_reference(&mut self, text: &str, a1_ok: bool) -> Ev {
-        match gridcraft_formula::parse(text) {
+        match turaexcel_formula::parse(text) {
             Ok(Expr::Ref(_)) if !a1_ok => err(CellError::Ref),
             Ok(e @ (Expr::Ref(_) | Expr::Name(_) | Expr::Struct(_))) => match self.eval(&e) {
                 r @ Ev::R(_) => r,
@@ -271,7 +271,7 @@ impl<'h> Evaluator<'h> {
         if (3..=6).contains(&args.len())
             && let (Ev::R(look), Ev::R(ret)) = (self.eval(&args[1]), self.eval(&args[2]))
             && let ([l], [r]) = (look.as_slice(), ret.as_slice())
-            && let Some(spec) = gridcraft_functions::lookup("XMATCH")
+            && let Some(spec) = turaexcel_functions::lookup("XMATCH")
         {
             let key = self.value(&args[0]);
             let (l, r) = (*l, *r);
@@ -300,7 +300,7 @@ impl<'h> Evaluator<'h> {
                     }
                 }
                 let mut ctx = FnCtx { ev: self, criteria: None, lambda: None };
-                return match gridcraft_functions::call(spec, &xargs, &mut ctx) {
+                return match turaexcel_functions::call(spec, &xargs, &mut ctx) {
                     Value::Number(p) if p >= 1.0 => {
                         let k = p as u32 - 1;
                         let range = if vertical {
@@ -341,7 +341,7 @@ impl<'h> Evaluator<'h> {
         let wb = self.host.workbook();
         let sheet = wb.sheet(a.sheet);
         match kind.as_str() {
-            "address" => Ev::V(Value::text(format!("${}${}", gridcraft_core::col_to_letters(c.col), c.row + 1))),
+            "address" => Ev::V(Value::text(format!("${}${}", turaexcel_core::col_to_letters(c.col), c.row + 1))),
             "row" => Ev::V(Value::number(c.row as f64 + 1.0)),
             "col" => Ev::V(Value::number(c.col as f64 + 1.0)),
             "contents" => Ev::V(self.host.cell_value(a.sheet, c)),
@@ -353,7 +353,7 @@ impl<'h> Evaluator<'h> {
                     _ => "v",
                 }))
             }
-            "width" => Ev::V(Value::number(sheet.map_or(8.43, |s| gridcraft_model::points_to_chars(s.col_width(c.col) as f64)).round())),
+            "width" => Ev::V(Value::number(sheet.map_or(8.43, |s| turaexcel_model::points_to_chars(s.col_width(c.col) as f64)).round())),
             // Excel's `<folder>/[<file>]<sheet>`, which the classic sheet-name formula splits on
             // the `]`. Empty until the workbook has a file of its own, as in Excel (#1489).
             "filename" => Ev::V(Value::text(match &wb.source_path {
@@ -496,9 +496,9 @@ impl<'h> Evaluator<'h> {
             }
         }
         if let Some(k) = k {
-            return Ev::V(gridcraft_functions::aggregate_values_k(func, &values, &k));
+            return Ev::V(turaexcel_functions::aggregate_values_k(func, &values, &k));
         }
-        Ev::V(gridcraft_functions::aggregate_values(func, &values))
+        Ev::V(turaexcel_functions::aggregate_values(func, &values))
     }
 }
 
@@ -517,7 +517,7 @@ fn index_picks_several_values(src: &Ev, row: i64, col: i64, two_args: bool) -> b
 mod tests {
     use super::super::Host;
     use super::*;
-    use gridcraft_model::Workbook;
+    use turaexcel_model::Workbook;
 
     /// A sheet of blanks that counts the blocks it is asked for.
     struct Counting {
@@ -546,7 +546,7 @@ mod tests {
     fn eval(src: &str) -> (Value, usize) {
         let mut host = Counting { wb: Workbook::default(), cells_read: 0 };
         let mut ev = Evaluator::new(&mut host, 0, CellRef::new(0, 0));
-        let v = ev.value(&gridcraft_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")));
+        let v = ev.value(&turaexcel_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")));
         (v, host.cells_read)
     }
 

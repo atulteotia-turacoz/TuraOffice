@@ -1,6 +1,6 @@
 //! Worksheet page-setup settings read from XLSX and written back.
 
-use gridcraft_model::{ErrorPrintMode, PageOrder, Workbook};
+use turaexcel_model::{ErrorPrintMode, PageOrder, Workbook};
 
 use super::minimal;
 use crate::{read_xlsx, write_xlsx};
@@ -46,7 +46,7 @@ fn print_error_modes_survive_xlsx_save_and_reopen() {
         assert_eq!(reopened_print.error_print_mode, mode);
         assert_eq!(
             (reopened_print.paper.as_str(), reopened_print.orientation, reopened_print.scale),
-            ("A4", gridcraft_model::Orientation::Landscape, 93)
+            ("A4", turaexcel_model::Orientation::Landscape, 93)
         );
     }
 }
@@ -125,8 +125,8 @@ fn page_margins_are_written_as_their_decimals() {
 
 #[test]
 fn black_and_white_print_setting_and_cell_colors_survive_xlsx_save() {
-    use gridcraft_core::{CellRef, Value};
-    use gridcraft_model::{BorderLine, BorderStyle, Cell, Color, Fill, Orientation, StyleId};
+    use turaexcel_core::{CellRef, Value};
+    use turaexcel_model::{BorderLine, BorderStyle, Cell, Color, Fill, Orientation, StyleId};
 
     // Handwritten worksheet and styles for the SpreadsheetML blackAndWhite flag.
     let marker = CellRef::new(0, 0);

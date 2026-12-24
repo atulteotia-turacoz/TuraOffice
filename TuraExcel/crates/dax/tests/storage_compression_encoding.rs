@@ -11,9 +11,9 @@
 //!   and the allocation-free `for_each_value` scan;
 //! * the same aggregate answers whether or not a selection is sorted, has duplicates, or is empty.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable};
-use gridcraft_dax::storage::{ColumnData, ColumnKind, ColumnStorage, ModelStorage, SCAN_BATCH_ROWS, ValueRef};
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable};
+use turaexcel_dax::storage::{ColumnData, ColumnKind, ColumnStorage, ModelStorage, SCAN_BATCH_ROWS, ValueRef};
+use turaexcel_dax::value::Scalar;
 
 const ROWS: usize = 100_000;
 const REGIONS: [&str; 8] = ["East", "West", "North", "South", "Centre", "Coastal", "Inland", "Metro"];
@@ -224,7 +224,7 @@ fn for_each_value_scans_without_materializing_scalars() {
 fn filters_and_distinct_paths_read_packed_codes() {
     let storage = ModelStorage::from_model(&model()).expect("storage");
     let table = storage.table(0).expect("table");
-    let wanted = vec![gridcraft_dax::value::ScalarKey::String("West".into())];
+    let wanted = vec![turaexcel_dax::value::ScalarKey::String("West".into())];
     let rows = table.filter_rows(1, &wanted).expect("filter");
     assert_eq!(rows.len(), ROWS / REGIONS.len());
     assert!(rows.iter().all(|row| region(*row) == "West"));

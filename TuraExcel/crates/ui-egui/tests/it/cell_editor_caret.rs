@@ -1,7 +1,7 @@
 //! The caret of the in-cell editor stays visible on the cell's fill, whatever the theme.
 use egui::{Color32, Context, RawInput, Rect, Shape, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::{SheetApp, theme};
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::{SheetApp, theme};
 use serde_json::json;
 
 fn frame(ctx: &Context, app: &mut SheetApp) -> egui::FullOutput {
@@ -18,7 +18,7 @@ fn frame(ctx: &Context, app: &mut SheetApp) -> egui::FullOutput {
 /// The caret painted while editing A1 over `fill` (`None`: no fill), with the app in `dark` mode.
 fn caret(fill: Option<&str>, dark: bool) -> Color32 {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     theme::apply(&ctx, dark);
     let mut session = Session::new();
     session.new_workbook();

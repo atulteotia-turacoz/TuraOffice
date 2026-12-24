@@ -1,8 +1,8 @@
 use super::show::{ok_cancel, take_first_focus};
 use super::{Dialog, Json, SheetApp, json, vec2};
-use gridcraft_engine::formula::FormulaLocale;
-use gridcraft_engine::formula::lexer::{Tok, tokenize_locale};
-use gridcraft_engine::functions::params::{self, Params};
+use turaexcel_engine::formula::FormulaLocale;
+use turaexcel_engine::formula::lexer::{Tok, tokenize_locale};
+use turaexcel_engine::functions::params::{self, Params};
 use std::collections::HashMap;
 
 /// A function call in formula text: its name as written, its arguments' texts, and the byte
@@ -33,7 +33,7 @@ pub(crate) fn first_call(text: &str, locale: FormulaLocale) -> Option<Call> {
     (0..tokens.len()).find_map(|i| scan(text, &tokens, i))
 }
 
-fn scan(text: &str, tokens: &[gridcraft_engine::formula::lexer::Token], i: usize) -> Option<Call> {
+fn scan(text: &str, tokens: &[turaexcel_engine::formula::lexer::Token], i: usize) -> Option<Call> {
     let head = tokens.get(i)?;
     let Tok::Func(name) = &head.tok else { return None };
     let slice = |a: usize, b: usize| text.get(a..b).unwrap_or("").trim().to_string();
@@ -171,7 +171,7 @@ pub(crate) fn preview(app: &mut SheetApp, ctx: &egui::Context, text: &str) -> Op
     // Function arguments have formula syntax, not the standalone cell's numeric format.
     let formula = crate::formula_locale::canonical(text, locale, &doc.wb, sheet, cell, None).ok()?;
     let wb = std::sync::Arc::as_ptr(&doc.wb) as usize;
-    let id = egui::Id::unique("gridcraft.functionArguments.cache");
+    let id = egui::Id::unique("turaexcel.functionArguments.cache");
     let mut cache: Cache = ctx.data_mut(|m| m.get_temp(id)).unwrap_or_default();
     if cache.wb != wb || cache.values.len() > 256 {
         cache = Cache { wb, values: HashMap::new() };
@@ -193,7 +193,7 @@ pub(crate) fn show_value(v: &Json, locale: FormulaLocale) -> String {
         Json::Null => "0".to_string(),
         Json::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         Json::Number(n) => {
-            let text = gridcraft_engine::core::Value::Number(n.as_f64().unwrap_or(0.0)).display();
+            let text = turaexcel_engine::core::Value::Number(n.as_f64().unwrap_or(0.0)).display();
             text.replace('.', &locale.decimal_separator().to_string())
         }
         Json::String(s) => format!("\"{s}\""),
@@ -268,7 +268,7 @@ pub(super) fn function_arguments(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut 
                 let l = ui.label(if field.optional { text } else { text.strong() });
                 let Some(value) = args.get_mut(i) else { continue };
                 let r = ui
-                    .add(egui::TextEdit::singleline(value).id(egui::Id::unique("gridcraft.functionArguments").with(i)).desired_width(220.0))
+                    .add(egui::TextEdit::singleline(value).id(egui::Id::unique("turaexcel.functionArguments").with(i)).desired_width(220.0))
                     .labelled_by(l.id);
                 if i == 0 {
                     take_first_focus(d, &r);
@@ -355,7 +355,7 @@ mod tests {
         use egui_kittest::kittest::Queryable as _;
         let english = params::describe("SUM", "number").unwrap();
         crate::i18n::set_test_catalog(&[(english, "Catalog help for the number argument")]);
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.new_workbook();
         let mut app = SheetApp::new(session, Default::default());
         let d = open(&mut app, &json!({"name": "SUM"})).unwrap();

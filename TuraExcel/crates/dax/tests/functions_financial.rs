@@ -1,7 +1,7 @@
 //! Integration tests for the financial catalog.
 
-use gridcraft_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
-use gridcraft_dax::{Expr, ValidationErrorKind, parse_expression, validate_expression};
+use turaexcel_dax::functions::{FunctionCategory, FunctionSpec, ParamKind, ReturnType, catalog, lookup};
+use turaexcel_dax::{Expr, ValidationErrorKind, parse_expression, validate_expression};
 
 fn financial_catalog() -> Vec<&'static FunctionSpec> {
     catalog().iter().filter(|spec| spec.category == FunctionCategory::Financial).collect()
@@ -70,7 +70,7 @@ fn spec(name: &str) -> &'static FunctionSpec {
     lookup(name).unwrap_or_else(|| panic!("{name} is missing from the catalog"))
 }
 
-fn errors(src: &str) -> Vec<gridcraft_dax::ValidationError> {
+fn errors(src: &str) -> Vec<turaexcel_dax::ValidationError> {
     validate_expression(&parse(src))
 }
 

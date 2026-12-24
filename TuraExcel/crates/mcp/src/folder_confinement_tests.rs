@@ -2,14 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::{Backend, Headless, Server};
-use gridcraft_engine::{Session, file_access::AutomationRoots};
+use turaexcel_engine::{Session, file_access::AutomationRoots};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 fn fixture(label: &str) -> PathBuf {
     #[allow(clippy::disallowed_methods)] // Native-only filesystem fixture; retain every run.
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let base = std::env::temp_dir().join(format!("gridcraft-confined-{label}-{}-{stamp}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("turaexcel-confined-{label}-{}-{stamp}", std::process::id()));
     for sub in ["allowed", "allowed2", "outside"] {
         std::fs::create_dir_all(base.join(sub)).unwrap();
     }

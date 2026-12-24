@@ -1,6 +1,6 @@
 //! In-cell sparklines.
 
-use gridcraft_model::SparklineKind;
+use turaexcel_model::SparklineKind;
 
 use crate::render::{DOWN, MIN_BAR_PX, finalize};
 use crate::resolve::MAX_POINTS;

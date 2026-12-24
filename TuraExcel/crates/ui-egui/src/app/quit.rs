@@ -1,5 +1,5 @@
 use craft_ui::shell::embed::CloseDecision;
-use gridcraft_engine::cmd::file::{SaveLosses, save_losses, xlsx_save_losses};
+use turaexcel_engine::cmd::file::{SaveLosses, save_losses, xlsx_save_losses};
 
 use super::{AfterSave, Json, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetApp, json};
 
@@ -157,7 +157,7 @@ impl SheetApp {
         // The question stays in its window, so its workbook is the active one; should another be,
         // nothing is saved that the user wasn't asked about.
         if self.session.active().map(|d| d.uid) != Some(pending.doc) {
-            self.message = Some(("GridCraft".into(), "The workbook this question was about is no longer in front, so nothing was saved.".into()));
+            self.message = Some(("TuraExcel".into(), "The workbook this question was about is no longer in front, so nothing was saved.".into()));
             return true;
         }
         match answer {
@@ -187,7 +187,7 @@ impl SheetApp {
                     }
                 } else {
                     self.message =
-                        Some(("GridCraft".into(), "Saving under another name needs a file picker, which this window doesn't have.".into()));
+                        Some(("TuraExcel".into(), "Saving under another name needs a file picker, which this window doesn't have.".into()));
                     return false;
                 }
             }
@@ -201,7 +201,7 @@ impl SheetApp {
             Ok(r) => {
                 let deliver = self.services.host_save_as.as_ref().filter(|_| save_as).or(self.services.download.as_ref());
                 if let Some(deliver) = deliver
-                    && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(gridcraft_engine::io::base64_decode)
+                    && let Some(b) = r.get("base64").and_then(Json::as_str).and_then(turaexcel_engine::io::base64_decode)
                 {
                     deliver(r.get("name").and_then(Json::as_str).unwrap_or("Book.xlsx"), &b);
                 }
@@ -252,10 +252,10 @@ mod tests {
     /// written and nothing is agreed to for it.
     #[test]
     fn a_save_loss_answer_never_acts_on_another_workbook() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-loss-owner-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-loss-owner-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.new_workbook();
         let mut app = SheetApp::new(session, crate::Services::default());
         app.run("file.save", json!({"path": at("First.xlsx")})).unwrap();
@@ -279,10 +279,10 @@ mod tests {
     /// answer, Save Anyway writes neither file and asks again about the new one.
     #[test]
     fn save_anyway_asks_again_when_the_workbooks_file_changed() {
-        let dir = std::env::temp_dir().join(format!("gridcraft-loss-moved-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turaexcel-loss-moved-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
-        let mut session = gridcraft_engine::Session::new();
+        let mut session = turaexcel_engine::Session::new();
         session.new_workbook();
         let mut app = SheetApp::new(session, crate::Services::default());
         app.run("file.save", json!({"path": at("First.xlsx")})).unwrap();

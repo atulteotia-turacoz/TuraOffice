@@ -219,7 +219,7 @@ pub(super) fn filter_by(s: &mut Session, p: &Json) -> Result<Json> {
     Ok(json!({"hiddenRows": hidden}))
 }
 
-/// Character-wise Unicode lowercase key matching `gridcraft_core::compare_text`'s final tie-breaker
+/// Character-wise Unicode lowercase key matching `turaexcel_core::compare_text`'s final tie-breaker
 /// (avoiding `str::to_lowercase`'s context-sensitive Greek final sigma).
 fn filter_case_key(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).collect()
@@ -227,14 +227,14 @@ fn filter_case_key(s: &str) -> String {
 
 /// Does a value pass a custom comparison (`>`, `=*abc*`, `<>x`…)?
 fn custom_ok(v: &Value, text: &str, op: &str, crit: &str) -> bool {
-    let num = gridcraft_core::parse::parse_number_text(crit);
+    let num = turaexcel_core::parse::parse_number_text(crit);
     let cmp = match (v.as_f64(), num) {
         (Some(a), Some(b)) => a.partial_cmp(&b),
         // A numeric ordering comparison only matches numbers; blanks and text never do.
         (None, Some(_)) if matches!(op, "<" | "<=" | ">" | ">=") => None,
         _ => {
             let (lhs, rhs) = if matches!(op, "=" | "<>") { (text.trim(), crit.trim()) } else { (text, crit) };
-            Some(gridcraft_core::compare_text(lhs, rhs))
+            Some(turaexcel_core::compare_text(lhs, rhs))
         }
     };
     let wild = || crate::cmd::edit::wildcard(&text.trim().to_lowercase(), &crit.trim().to_lowercase());
@@ -445,7 +445,7 @@ fn row_matches_primary_identities(wb: &Workbook, sh: &Sheet, c: CellRef, v: &Val
 }
 
 /// Header-and-data range covered by a table's own AutoFilter (excluding any totals row).
-fn table_filter_range(t: &gridcraft_model::Table) -> Option<RangeRef> {
+fn table_filter_range(t: &turaexcel_model::Table) -> Option<RangeRef> {
     if !t.header_row {
         return None;
     }
@@ -497,7 +497,7 @@ struct PreparedFilter<'a> {
 impl<'a> PreparedFilter<'a> {
     /// Precomputes blank flags, value keys, Top10 thresholds, and column averages before evaluating rows.
     fn new(wb: &Workbook, sh: &Sheet, af_range: RangeRef, criteria: &'a [(u32, FilterCriterion)]) -> Self {
-        let range = RangeRef::new(af_range.start, CellRef::new(af_range.end.row.min(gridcraft_core::MAX_ROWS - 1), af_range.end.col));
+        let range = RangeRef::new(af_range.start, CellRef::new(af_range.end.row.min(turaexcel_core::MAX_ROWS - 1), af_range.end.col));
         let criterion_blanks = criteria
             .iter()
             .map(|(_, c)| match c {
@@ -833,7 +833,7 @@ fn formulas_read_body(wb: &Workbook, sheet: usize, start: Vec<CellRef>, body: Ra
             continue;
         }
         let Some(e) = sh.cell(cell).and_then(|c| c.formula.as_ref()).and_then(|f| f.expr()) else { continue };
-        for a in gridcraft_calc::eval::precedents(wb, sheet, &e).0 {
+        for a in turaexcel_calc::eval::precedents(wb, sheet, &e).0 {
             if a.sheet != sheet {
                 continue;
             }
@@ -1055,7 +1055,7 @@ fn column_filter_choices(wb: &Workbook, sheet: usize, col: u32, eligible_only: b
     let mut seen: std::collections::BTreeMap<Option<String>, ChoiceBucket> = std::collections::BTreeMap::new();
     // Imported end rows cannot add choices beyond the grid either.
     for row in
-        af.range.start.row.saturating_add(1)..=af.range.end.row.min(af.range.start.row.saturating_add(1_000_000)).min(gridcraft_core::MAX_ROWS - 1)
+        af.range.start.row.saturating_add(1)..=af.range.end.row.min(af.range.start.row.saturating_add(1_000_000)).min(turaexcel_core::MAX_ROWS - 1)
     {
         if eligible_only && !prepared.row_matches_other_columns(wb, sh, row, off) {
             continue;
@@ -1122,8 +1122,8 @@ fn column_filter_choices(wb: &Workbook, sheet: usize, col: u32, eligible_only: b
             .0
             .cmp(&sort_b.0)
             .then(sort_a.1.cmp(&sort_b.1))
-            .then_with(|| gridcraft_core::compare_text(&sort_a.2, &sort_b.2))
-            .then_with(|| gridcraft_core::compare_text(&choice_a.label, &choice_b.label))
+            .then_with(|| turaexcel_core::compare_text(&sort_a.2, &sort_b.2))
+            .then_with(|| turaexcel_core::compare_text(&choice_a.label, &choice_b.label))
             .then_with(|| id_a.cmp(id_b))
     });
     let mut label_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -1332,8 +1332,8 @@ mod unicode_filter_tests {
     /// and the dropdown still shows that entry as checked.
     #[test]
     fn legacy_ascii_folded_identity_keeps_matching_its_row() {
-        use gridcraft_core::{CellRef, RangeRef};
-        use gridcraft_model::AutoFilter;
+        use turaexcel_core::{CellRef, RangeRef};
+        use turaexcel_model::AutoFilter;
         let mut s = Session::new();
         s.new_workbook();
         s.execute("range.setValues", json!({"range": "A1", "values": [["Name"], ["Ä"], ["Other"]]})).unwrap();
@@ -1353,8 +1353,8 @@ mod unicode_filter_tests {
     /// A legacy identity for one case variant selects every row of the merged entry, as reapplying the unchanged checklist does.
     #[test]
     fn legacy_ascii_folded_identity_matches_all_case_variants_of_its_entry() {
-        use gridcraft_core::{CellRef, RangeRef};
-        use gridcraft_model::AutoFilter;
+        use turaexcel_core::{CellRef, RangeRef};
+        use turaexcel_model::AutoFilter;
         let mut s = Session::new();
         s.new_workbook();
         s.execute("range.setValues", json!({"range": "A1", "values": [["Name"], ["Ä"], ["ä"], ["Other"]]})).unwrap();

@@ -17,7 +17,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
     if d.wb.sheet(sheet).is_some_and(|sh| sh.tables.iter().any(|t| t.range.intersects(&r))) {
         return Err(EngineError::Other("A table can't overlap another table.".into()));
     }
-    let arrays = |sh: &gridcraft_model::Sheet| {
+    let arrays = |sh: &turaexcel_model::Sheet| {
         sh.cells.iter().any(|(_, x)| x.formula.as_ref().and_then(|f| f.array).is_some_and(|a| !a.is_single() && a.intersects(&r)))
     };
     if d.wb.sheet(sheet).is_some_and(arrays) {
@@ -40,7 +40,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
         return Err(EngineError::Other("The name entered already exists. Enter a unique name.".into()));
     }
     // Without a header row, the data moves down a row to make room for one: never a table with it.
-    let moves_a_table = |sh: &gridcraft_model::Sheet| {
+    let moves_a_table = |sh: &turaexcel_model::Sheet| {
         sh.tables.iter().any(|t| t.range.end.row >= r.start.row && t.range.start.col <= r.end.col && t.range.end.col >= r.start.col)
     };
     if !header && d.wb.sheet(sheet).is_some_and(moves_a_table) {
@@ -68,7 +68,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
             rewrite(cx, &name, &e)?;
             let sh = cx.sheet_mut(sheet)?;
             for (i, c) in (r.start.col..=r.end.col).enumerate() {
-                sh.set_value(CellRef::new(r.start.row, c), gridcraft_core::Value::text(format!("Column{}", i + 1)));
+                sh.set_value(CellRef::new(r.start.row, c), turaexcel_core::Value::text(format!("Column{}", i + 1)));
             }
             cx.structural = true;
             RangeRef::new(r.start, CellRef::new((r.end.row + 1).min(MAX_ROWS - 1), r.end.col))
@@ -101,7 +101,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
             next_suffix.insert(key, k);
             taken.insert(n.to_ascii_lowercase());
             // Headers are text.
-            sh.set_value(CellRef::new(r.start.row, c), gridcraft_core::Value::text(n.as_str()));
+            sh.set_value(CellRef::new(r.start.row, c), turaexcel_core::Value::text(n.as_str()));
             names.push(n);
         }
         sh.tables.push(Table {
@@ -234,10 +234,10 @@ fn write_totals(sh: &mut Sheet, ti: usize) {
             let f = format!("=SUBTOTAL({code},{}[{}])", t.name, col.name);
             sh.set_cell(
                 c,
-                Cell { formula: Some(std::sync::Arc::new(Formula::new(&f))), value: gridcraft_core::Value::Empty, style: sh.style_id(c), py: None },
+                Cell { formula: Some(std::sync::Arc::new(Formula::new(&f))), value: turaexcel_core::Value::Empty, style: sh.style_id(c), py: None },
             );
         } else if let Some(l) = &col.totals_label {
-            sh.set_value(c, gridcraft_core::Value::text(l.as_str()));
+            sh.set_value(c, turaexcel_core::Value::text(l.as_str()));
         } else {
             sh.remove_cell(c);
         }
@@ -316,14 +316,14 @@ pub(super) fn table_rename(s: &mut Session, p: &Json) -> Result<Json> {
         let shadowed_in_book = cx.wb.names.iter().any(|n| n.scope.is_none() && n.name.eq_ignore_ascii_case(&old));
         let sheet_of: std::collections::HashMap<String, usize> =
             cx.wb.sheets.iter().enumerate().map(|(i, s)| (s.name.to_ascii_lowercase(), i)).collect();
-        let rename = |sheet: Option<usize>, e: gridcraft_formula::Expr| {
+        let rename = |sheet: Option<usize>, e: turaexcel_formula::Expr| {
             let shadow = sheet.map_or(shadowed_in_book, |i| shadowed.get(i).copied().unwrap_or(false));
             e.map(&mut |x| match x {
-                gridcraft_formula::Expr::Struct(mut st) if st.table.eq_ignore_ascii_case(&old) => {
+                turaexcel_formula::Expr::Struct(mut st) if st.table.eq_ignore_ascii_case(&old) => {
                     st.table = name.clone();
-                    gridcraft_formula::Expr::Struct(st)
+                    turaexcel_formula::Expr::Struct(st)
                 }
-                gridcraft_formula::Expr::Name(n) if !shadow && n.eq_ignore_ascii_case(&old) => gridcraft_formula::Expr::Name(name.clone()),
+                turaexcel_formula::Expr::Name(n) if !shadow && n.eq_ignore_ascii_case(&old) => turaexcel_formula::Expr::Name(name.clone()),
                 o => o,
             })
         };
@@ -356,10 +356,10 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
         let rewrites: Vec<_> = rewrites.into_iter().map(|(i, c, e)| (i, c, Formula::from_expr(e))).collect();
         // Qualified references are longer than structured ones. Text past the parser's limit would
         // not parse after saving and reopening, leaving a formula that never recalculates.
-        if rewrites.iter().any(|(_, _, f)| f.text.chars().count() > gridcraft_formula::MAX_FORMULA_LEN) {
+        if rewrites.iter().any(|(_, _, f)| f.text.chars().count() > turaexcel_formula::MAX_FORMULA_LEN) {
             return Err(EngineError::Other(format!(
                 "Converting to a range would make a formula longer than {} characters.",
-                gridcraft_formula::MAX_FORMULA_LEN
+                turaexcel_formula::MAX_FORMULA_LEN
             )));
         }
         for (i, c, f) in rewrites {
@@ -388,14 +388,14 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
 
 /// Every formula that refers to table `t` on sheet `si`, rewritten with ordinary references to the
 /// cells it reads: absolute, except that a this-row reference keeps a relative row.
-fn plain_table_refs(wb: &gridcraft_model::Workbook, si: usize, t: &Table) -> Vec<(usize, CellRef, gridcraft_formula::Expr)> {
-    use gridcraft_formula::{Expr, RefKind, Reference, SheetSel, StructItem};
-    let plain = |from: usize, a: gridcraft_calc::Area, relative_row: bool| {
+fn plain_table_refs(wb: &turaexcel_model::Workbook, si: usize, t: &Table) -> Vec<(usize, CellRef, turaexcel_formula::Expr)> {
+    use turaexcel_formula::{Expr, RefKind, Reference, SheetSel, StructItem};
+    let plain = |from: usize, a: turaexcel_calc::Area, relative_row: bool| {
         let sheet = match wb.sheet(a.sheet) {
             Some(sh) if a.sheet != from => SheetSel::Named(sh.name.clone()),
             _ => SheetSel::Current,
         };
-        let end = |c: CellRef| gridcraft_formula::Anchor { row: c.row, col: c.col, row_abs: !relative_row, col_abs: true };
+        let end = |c: CellRef| turaexcel_formula::Anchor { row: c.row, col: c.col, row_abs: !relative_row, col_abs: true };
         let kind = if a.range.is_single() { RefKind::Cell(end(a.range.start)) } else { RefKind::Range(end(a.range.start), end(a.range.end)) };
         Expr::Ref(Reference { sheet, kind })
     };
@@ -407,17 +407,17 @@ fn plain_table_refs(wb: &gridcraft_model::Workbook, si: usize, t: &Table) -> Vec
             let ne = map_scoped(e, &mut Vec::new(), &mut |x, bound| match x {
                 Expr::Struct(st) if st.table.eq_ignore_ascii_case(&t.name) || (st.table.is_empty() && i == si && t.range.contains(c)) => {
                     hit = true;
-                    match gridcraft_calc::eval::resolve_struct(wb, i, c, &st) {
+                    match turaexcel_calc::eval::resolve_struct(wb, i, c, &st) {
                         Ok(a) => plain(i, a, st.specifiers.contains(&StructItem::ThisRow)),
                         Err(e) => Expr::Error(e),
                     }
                 }
                 // A name an enclosing LET or LAMBDA binds is that local variable, not the table.
-                Expr::Name(n) if !bound.iter().any(|b| gridcraft_formula::same_name(b, &n)) && names_table(wb, i, &n, &t.name) => {
+                Expr::Name(n) if !bound.iter().any(|b| turaexcel_formula::same_name(b, &n)) && names_table(wb, i, &n, &t.name) => {
                     hit = true;
                     match t.data_range() {
-                        Some(range) => plain(i, gridcraft_calc::Area { sheet: si, range }, false),
-                        None => Expr::Error(gridcraft_core::CellError::Ref),
+                        Some(range) => plain(i, turaexcel_calc::Area { sheet: si, range }, false),
+                        None => Expr::Error(turaexcel_core::CellError::Ref),
                     }
                 }
                 o => o,
@@ -430,15 +430,15 @@ fn plain_table_refs(wb: &gridcraft_model::Workbook, si: usize, t: &Table) -> Vec
     out
 }
 
-/// Rewrites every node of `e` with `f`, bottom-up as [`gridcraft_formula::Expr::map`] does, and
+/// Rewrites every node of `e` with `f`, bottom-up as [`turaexcel_formula::Expr::map`] does, and
 /// tells `f` which names an enclosing `LET` or `LAMBDA` binds: such a name is a local variable,
 /// not a reference to the table of the same name.
 fn map_scoped(
-    e: gridcraft_formula::Expr,
+    e: turaexcel_formula::Expr,
     bound: &mut Vec<String>,
-    f: &mut dyn FnMut(gridcraft_formula::Expr, &[String]) -> gridcraft_formula::Expr,
-) -> gridcraft_formula::Expr {
-    use gridcraft_formula::Expr;
+    f: &mut dyn FnMut(turaexcel_formula::Expr, &[String]) -> turaexcel_formula::Expr,
+) -> turaexcel_formula::Expr {
+    use turaexcel_formula::Expr;
     // A long operator chain nests one `Binary` per operator, thousands deep, so the left spine is
     // followed in a loop and only real nesting recurses, which the parser bounds.
     let mut spine = Vec::new();
@@ -507,7 +507,7 @@ fn map_scoped(
 /// Whether the name `n`, used on sheet `from`, denotes the table `table`. A sheet-qualified
 /// `Sheet1!Orders` is split at its last `!` as the calculator does. A defined name of the same
 /// name in scope wins over the table, so it is not the table.
-fn names_table(wb: &gridcraft_model::Workbook, from: usize, n: &str, table: &str) -> bool {
+fn names_table(wb: &turaexcel_model::Workbook, from: usize, n: &str, table: &str) -> bool {
     let (scope, bare) = match n.rsplit_once('!') {
         Some((s, b)) => match wb.sheet_index(s) {
             Some(i) => (i, b),

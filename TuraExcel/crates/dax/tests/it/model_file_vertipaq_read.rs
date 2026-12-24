@@ -1,10 +1,10 @@
 //! VertiPaq reading, metrics and container-robustness tests.
 //!
-//! The Excel-authored fixtures are never committed. Set `GRIDCRAFT_VERTIPAQ_FIXTURE` to an
+//! The Excel-authored fixtures are never committed. Set `TURAEXCEL_VERTIPAQ_FIXTURE` to an
 //! extracted `xl/model/item.data` to run the oracle-backed tests.
 //!
 //! `rejects_non_model_input_without_panicking` runs unconditionally. Every other test here needs
-//! the fixture, and a green run without `GRIDCRAFT_VERTIPAQ_FIXTURE` proves nothing about them —
+//! the fixture, and a green run without `TURAEXCEL_VERTIPAQ_FIXTURE` proves nothing about them —
 //! truncation sampling included.
 //!
 //! The exact numbers below belong to the three reference workbooks this suite was written against,
@@ -13,19 +13,19 @@
 //! 8-table model. Any other fixture only has to satisfy the general invariants (non-empty tables,
 //! aligned row counts, typed columns, plausible metrics).
 
-use gridcraft_dax::model_file::{ModelColumnMetrics, ModelData, column_metrics, is_model_file, read_model};
-use gridcraft_dax::value::Scalar;
+use turaexcel_dax::model_file::{ModelColumnMetrics, ModelData, column_metrics, is_model_file, read_model};
+use turaexcel_dax::value::Scalar;
 
 fn fixture() -> Option<Vec<u8>> {
-    let path = std::env::var("GRIDCRAFT_VERTIPAQ_FIXTURE").ok()?;
-    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("GRIDCRAFT_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
+    let path = std::env::var("TURAEXCEL_VERTIPAQ_FIXTURE").ok()?;
+    Some(std::fs::read(&path).unwrap_or_else(|error| panic!("TURAEXCEL_VERTIPAQ_FIXTURE={path} is unreadable: {error}")))
 }
 
-fn table<'a>(model: &'a ModelData, name: &str) -> &'a gridcraft_dax::model_file::ModelTableData {
+fn table<'a>(model: &'a ModelData, name: &str) -> &'a turaexcel_dax::model_file::ModelTableData {
     model.tables.iter().find(|table| table.name == name).unwrap_or_else(|| panic!("missing table {name}"))
 }
 
-fn column<'a>(model: &'a ModelData, table_name: &str, name: &str) -> &'a gridcraft_dax::model_file::ModelColumnData {
+fn column<'a>(model: &'a ModelData, table_name: &str, name: &str) -> &'a turaexcel_dax::model_file::ModelColumnData {
     table(model, table_name).columns.iter().find(|column| column.name == name).unwrap_or_else(|| panic!("missing {table_name}[{name}]"))
 }
 
@@ -184,7 +184,7 @@ fn every_sampled_truncation_is_an_error() {
 #[test]
 fn opt_in_export_metrics() {
     let Some(data) = fixture() else { return };
-    let Ok(output) = std::env::var("GRIDCRAFT_VERTIPAQ_METRICS") else { return };
+    let Ok(output) = std::env::var("TURAEXCEL_VERTIPAQ_METRICS") else { return };
     let metrics = column_metrics(&data).expect("metrics");
     std::fs::write(output, serde_json::to_vec_pretty(&metrics).expect("serialize")).expect("write metrics");
 }

@@ -10,16 +10,16 @@ pub(crate) const PY_FORMULA: &str = "Python cells are made with the python.set c
 
 /// Whether typing `input` into a cell is meant as a formula: `=…`, or `+…`/`-…` when the entry
 /// isn't a number on its own, as Excel takes `+5+4` and `+SUM(1)` (see
-/// [`gridcraft_core::parse::starts_formula`]). A `+…`/`-…` entry that doesn't parse as a formula
+/// [`turaexcel_core::parse::starts_formula`]). A `+…`/`-…` entry that doesn't parse as a formula
 /// still enters as text (`--`), see [`input_to_cell`].
 pub(crate) fn is_formula_input(input: &str) -> bool {
-    gridcraft_core::parse::starts_formula(input)
+    turaexcel_core::parse::starts_formula(input)
 }
 
 /// What typing `input` into a cell produces (constant or formula, plus an automatic number
 /// format). Inherits the destination's cell, row or column style, including its number
 /// format, before parsing. Errors when the formula can't be parsed.
-pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gridcraft_model::Workbook) -> Result<Option<Cell>> {
+pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut turaexcel_model::Workbook) -> Result<Option<Cell>> {
     let style = wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
     if input.is_empty() {
         let c = Cell { value: Value::Empty, formula: None, style, py: None };
@@ -27,10 +27,10 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
     }
     let fmt_is_text = wb.styles.get(style).num_fmt.as_str() == "@";
     if fmt_is_text {
-        return Ok(Some(Cell { value: gridcraft_core::cap_value(Value::text(input)), formula: None, style, py: None }));
+        return Ok(Some(Cell { value: turaexcel_core::cap_value(Value::text(input)), formula: None, style, py: None }));
     }
     let is_formula = is_formula_input(input);
-    if is_formula && gridcraft_model::python::is_py_formula(input) {
+    if is_formula && turaexcel_model::python::is_py_formula(input) {
         return Err(EngineError::Other(PY_FORMULA.into()));
     }
     // As in Excel, a `+` or `-` entry is a formula when it reads as one (`+5+4` enters `=+5+4`)
@@ -65,14 +65,14 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
                 None
             };
             if let Some(code) = auto {
-                cell.style = wb.styles.derive(style, |s| s.num_fmt = gridcraft_model::NumFmt::new(code));
+                cell.style = wb.styles.derive(style, |s| s.num_fmt = turaexcel_model::NumFmt::new(code));
             }
         }
         return Ok(Some(cell));
     }
-    let mut parsed = gridcraft_core::parse::parse_input(input, wb.date_system);
+    let mut parsed = turaexcel_core::parse::parse_input(input, wb.date_system);
     // Excel cuts typed text to 32,767 characters (after any leading apostrophe is dropped).
-    parsed.value = gridcraft_core::cap_value(parsed.value);
+    parsed.value = turaexcel_core::cap_value(parsed.value);
     // Like Excel's automatic percent entry: a bare number of 1 or more typed into a cell already
     // formatted as a percentage is a percent (3 -> 3%); smaller numbers are taken as fractions.
     if parsed.format.is_none()
@@ -87,7 +87,7 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
     if let Some(code) = parsed.format
         && wb.styles.get(style).num_fmt.as_str() == "General"
     {
-        style = wb.styles.derive(style, |s| s.num_fmt = gridcraft_model::NumFmt::new(code));
+        style = wb.styles.derive(style, |s| s.num_fmt = turaexcel_model::NumFmt::new(code));
     }
     // Wrap text automatically when the input has line breaks (Alt+Enter).
     if input.contains('\n') && !wb.styles.get(style).align.wrap {
@@ -98,9 +98,9 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
 
 /// Parses a formula as it is typed (without the `=`). Excel closes missing parentheses for you,
 /// and refuses a formula that still doesn't parse.
-pub(crate) fn parse_typed_formula(body: &str) -> Result<gridcraft_formula::Expr> {
+pub(crate) fn parse_typed_formula(body: &str) -> Result<turaexcel_formula::Expr> {
     // Excel closes missing parentheses for you.
-    let parsed = gridcraft_formula::parse_closing_parens(body, gridcraft_formula::parse);
+    let parsed = turaexcel_formula::parse_closing_parens(body, turaexcel_formula::parse);
     parsed.map_err(|e| EngineError::Other(format!("There's a problem with this formula: {e}")))
 }
 
@@ -108,12 +108,12 @@ pub(crate) fn parse_typed_formula(body: &str) -> Result<gridcraft_formula::Expr>
 /// refused when it's entered, rather than stored to show `#VALUE!`. Functions the registry doesn't
 /// hold (special forms like LET, LAMBDA, OFFSET, INDIRECT, SUBTOTAL), defined LAMBDA names and
 /// unknown functions are skipped.
-pub(crate) fn check_arg_counts(expr: &gridcraft_formula::Expr) -> Result<()> {
+pub(crate) fn check_arg_counts(expr: &turaexcel_formula::Expr) -> Result<()> {
     let mut bad = None;
     expr.walk(&mut |e| {
         if bad.is_none()
-            && let gridcraft_formula::Expr::Call(name, args) = e
-            && let Some(spec) = gridcraft_functions::lookup(name)
+            && let turaexcel_formula::Expr::Call(name, args) = e
+            && let Some(spec) = turaexcel_functions::lookup(name)
             && !spec.accepts(args.len())
         {
             let few = args.len() < spec.min_args;
@@ -320,7 +320,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
                             if text.contains('\n') && !cx.wb.styles.get(style).align.wrap {
                                 style = cx.wb.styles.derive(style, |s| s.align.wrap = true);
                             }
-                            Some(Cell { value: gridcraft_core::cap_value(Value::Text(text.as_str().into())), formula: None, style, py: None })
+                            Some(Cell { value: turaexcel_core::cap_value(Value::Text(text.as_str().into())), formula: None, style, py: None })
                         }
                     }
                     _ => input_to_cell(&input, sheet, at, &mut cx.wb)?,
@@ -398,7 +398,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
                 if let Some(f) = &cell.formula
                     && let Some(e) = f.expr()
                 {
-                    let shifted = gridcraft_formula::adjust::shift_relative(e, at.row as i64 - origin.row as i64, at.col as i64 - origin.col as i64);
+                    let shifted = turaexcel_formula::adjust::shift_relative(e, at.row as i64 - origin.row as i64, at.col as i64 - origin.col as i64);
                     cell.formula = Some(std::sync::Arc::new(Formula::from_expr(shifted)));
                 }
                 let sh = cx.sheet_mut(sheet)?;

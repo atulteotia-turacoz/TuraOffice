@@ -1,8 +1,8 @@
 //! Core evaluator tests over an in-memory model.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::value::{Scalar, TableValue};
-use gridcraft_dax::{Binder, Evaluator, FilterContext, parse_expression};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::value::{Scalar, TableValue};
+use turaexcel_dax::{Binder, Evaluator, FilterContext, parse_expression};
 
 fn model() -> DataModel {
     let mut model = DataModel {
@@ -133,15 +133,15 @@ fn filter_context_can_be_supplied() {
     let expr = parse_expression("[Total Sales]").expect("parse");
     let bound = Binder::new(&model).bind_expression(&expr).expect("bind");
     let mut filters = FilterContext::default();
-    filters.set(0, 0, [gridcraft_dax::ScalarKey::String("East".into())]);
+    filters.set(0, 0, [turaexcel_dax::ScalarKey::String("East".into())]);
     assert_eq!(evaluator.evaluate_with(&bound, filters).expect("eval"), Scalar::Decimal(40.0));
 }
 
 #[test]
 fn pivot_groups_and_evaluates_measures() {
     let model = model();
-    let fields = gridcraft_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("fields");
-    let table = gridcraft_dax::pivot(&model, "Total Sales", &fields).expect("pivot");
+    let fields = turaexcel_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("fields");
+    let table = turaexcel_dax::pivot(&model, "Total Sales", &fields).expect("pivot");
     assert_eq!(table.rows.len(), 2);
     assert_eq!(table.rows[0][0], Scalar::String("East".into()));
     assert_eq!(table.rows[0][1], Scalar::Decimal(40.0));
@@ -468,7 +468,7 @@ fn calculate_filters_replace_the_target_column_and_map_by_name() {
     let expr = parse_expression("CALCULATE([Total Sales], Sales[Region] = \"East\")").expect("parse");
     let bound = Binder::new(&model).bind_expression(&expr).expect("bind");
     let mut filters = FilterContext::default();
-    filters.set(0, 0, [gridcraft_dax::ScalarKey::String("West".into())]);
+    filters.set(0, 0, [turaexcel_dax::ScalarKey::String("West".into())]);
     assert_eq!(evaluator.evaluate_with(&bound, filters).expect("evaluate"), Scalar::Decimal(40.0));
 
     // VALUES(Sales[Amount]) exposes one column at position 0; it must filter Amount, not Region.
@@ -544,20 +544,20 @@ fn scalar_json_round_trip_preserves_variants() {
 
 #[test]
 fn scalar_keys_sort_numerically() {
-    let mut keys: Vec<gridcraft_dax::ScalarKey> =
-        [-2.5, -1.0, 0.0, 1.0, 2.5].into_iter().map(|value| gridcraft_dax::ScalarKey::from(&Scalar::Decimal(value))).collect();
+    let mut keys: Vec<turaexcel_dax::ScalarKey> =
+        [-2.5, -1.0, 0.0, 1.0, 2.5].into_iter().map(|value| turaexcel_dax::ScalarKey::from(&Scalar::Decimal(value))).collect();
     keys.sort();
     let back: Vec<f64> = keys.iter().map(|key| key.to_scalar().to_number().unwrap_or_default()).collect();
     assert_eq!(back, vec![-2.5, -1.0, 0.0, 1.0, 2.5]);
-    assert_eq!(gridcraft_dax::ScalarKey::from(&Scalar::Decimal(-0.0)), gridcraft_dax::ScalarKey::from(&Scalar::Decimal(0.0)));
+    assert_eq!(turaexcel_dax::ScalarKey::from(&Scalar::Decimal(-0.0)), turaexcel_dax::ScalarKey::from(&Scalar::Decimal(0.0)));
 }
 
 #[test]
 fn pivot_cross_puts_column_groups_in_columns() {
     let model = model();
-    let rows = gridcraft_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("rows");
-    let columns = gridcraft_dax::pivot_fields(&model, &["Sales[Flag]".into()]).expect("columns");
-    let table = gridcraft_dax::pivot_cross(&model, "Total Sales", &rows, &columns).expect("pivot");
+    let rows = turaexcel_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("rows");
+    let columns = turaexcel_dax::pivot_fields(&model, &["Sales[Flag]".into()]).expect("columns");
+    let table = turaexcel_dax::pivot_cross(&model, "Total Sales", &rows, &columns).expect("pivot");
     assert_eq!(table.columns.len(), 3);
     assert_eq!(table.rows.len(), 2);
     assert_eq!(table.rows[0][0], Scalar::String("East".into()));
@@ -584,12 +584,12 @@ fn pivot_validates_fields_even_for_an_empty_measure_table() {
     };
     model.parse_formulas().expect("model parses");
 
-    let foreign = gridcraft_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("field");
-    let error = gridcraft_dax::pivot(&model, "Empty Rows", &foreign).expect_err("a field from another table is rejected");
+    let foreign = turaexcel_dax::pivot_fields(&model, &["Sales[Region]".into()]).expect("field");
+    let error = turaexcel_dax::pivot(&model, "Empty Rows", &foreign).expect_err("a field from another table is rejected");
     assert!(error.to_string().contains("must belong to the measure table"), "{error}");
 
-    let own = gridcraft_dax::pivot_fields(&model, &["Empty[Key]".into()]).expect("field");
-    let table = gridcraft_dax::pivot(&model, "Empty Rows", &own).expect("an empty grouping still renders");
+    let own = turaexcel_dax::pivot_fields(&model, &["Empty[Key]".into()]).expect("field");
+    let table = turaexcel_dax::pivot(&model, "Empty Rows", &own).expect("an empty grouping still renders");
     assert!(table.rows.is_empty());
     assert_eq!(table.columns.len(), 2, "the row field and the measure header");
 }
@@ -647,7 +647,7 @@ fn distinct_count_folds_text_case() {
     assert_eq!(evaluate("DISTINCTCOUNT(Labels[Name])"), Scalar::Integer(3));
     // A filter set from that key matches every spelling, so COUNTROWS agrees with the count.
     let mut filters = FilterContext::default();
-    filters.set(0, 0, [gridcraft_dax::ScalarKey::String("A".into())]);
+    filters.set(0, 0, [turaexcel_dax::ScalarKey::String("A".into())]);
     let bound = Binder::new(&model).bind_expression(&parse_expression("COUNTROWS(Labels)").expect("parse")).expect("bind");
     assert_eq!(evaluator.evaluate_with(&bound, filters).expect("filtered count"), Scalar::Integer(2));
     // VALUES reports the same distinct set, keeping the first spelling it saw.
@@ -695,12 +695,12 @@ fn a_blank_dimension_member_drops_orphan_fact_rows() {
     // A filter on Products' BLANK member keeps no orphan fact rows: an orphan key does not join,
     // so `SUM` over the empty set is BLANK (the model's inner-join semantics).
     let mut filters = FilterContext::default();
-    filters.set(1, 0, [gridcraft_dax::ScalarKey::Blank]);
+    filters.set(1, 0, [turaexcel_dax::ScalarKey::Blank]);
     assert_eq!(evaluator.evaluate_with(&bound, filters).expect("blank member"), Scalar::Blank);
 
     // A concrete member still sees only its own rows: the orphan stays out of `"A"`.
     let mut filters = FilterContext::default();
-    filters.set(1, 0, [gridcraft_dax::ScalarKey::String("A".into())]);
+    filters.set(1, 0, [turaexcel_dax::ScalarKey::String("A".into())]);
     assert_eq!(evaluator.evaluate_with(&bound, filters).expect("matched member"), Scalar::Decimal(10.0));
 }
 
@@ -740,10 +740,10 @@ fn a_singleton_column_value_comes_from_the_visible_column() {
     };
     // A filter that names a value the column does not hold must not become the column's value.
     let mut filters = FilterContext::default();
-    filters.set(1, 0, [gridcraft_dax::ScalarKey::String("missing".into())]);
+    filters.set(1, 0, [turaexcel_dax::ScalarKey::String("missing".into())]);
     assert_eq!(evaluate("SELECTEDVALUE(Date[Date])", filters).expect("selected"), Scalar::Blank);
     // Two spellings of one value are one value under the `VALUES` collation, so it is a singleton.
     let mut filters = FilterContext::default();
-    filters.set(0, 0, [gridcraft_dax::ScalarKey::String("East".into()), gridcraft_dax::ScalarKey::String("east".into())]);
+    filters.set(0, 0, [turaexcel_dax::ScalarKey::String("East".into()), turaexcel_dax::ScalarKey::String("east".into())]);
     assert_eq!(evaluate("SELECTEDVALUE(Sales[Region])", filters).expect("selected"), Scalar::String("East".into()));
 }

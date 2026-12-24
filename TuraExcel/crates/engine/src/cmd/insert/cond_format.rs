@@ -107,14 +107,14 @@ fn check_cf_formula(cmd: &str, what: &str, formula: &str) -> Result<()> {
     if parsed.trim().is_empty() {
         return Err(bad(cmd, format!("the {what} formula is empty")));
     }
-    if gridcraft_formula::parse(parsed).is_err() {
+    if turaexcel_formula::parse(parsed).is_err() {
         return Err(bad(cmd, format!("invalid {what} formula `{formula}` — it does not parse; Excel would reject the saved file")));
     }
     Ok(())
 }
 
-fn check_cf_value(cmd: &str, what: &str, v: &gridcraft_model::features::CfValueKind) -> Result<()> {
-    if let gridcraft_model::features::CfValueKind::Formula(f) = v {
+fn check_cf_value(cmd: &str, what: &str, v: &turaexcel_model::features::CfValueKind) -> Result<()> {
+    if let turaexcel_model::features::CfValueKind::Formula(f) = v {
         check_cf_formula(cmd, what, f)?;
     }
     Ok(())
@@ -208,7 +208,7 @@ fn cf_rule(rule: &Json, cmd: &str) -> Result<CfRule> {
             let quote = |v: String| {
                 // A number, a formula, or text already written as a string literal (`"Closed"`, as
                 // in the file and in openpyxl's `CellIsRule`) is kept; other text is quoted.
-                if gridcraft_core::parse::parse_number_text(&v).is_some() || v.starts_with('=') {
+                if turaexcel_core::parse::parse_number_text(&v).is_some() || v.starts_with('=') {
                     v.trim_start_matches('=').to_string()
                 } else if is_string_literal(&v) {
                     v

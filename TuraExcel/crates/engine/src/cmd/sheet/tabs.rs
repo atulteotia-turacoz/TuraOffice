@@ -52,8 +52,8 @@ pub(super) fn delete_sheet(s: &mut Session, p: &Json) -> Result<Json> {
         cx.wb.sheets.remove(i);
         cx.wb.names_mut().retain(|n| n.scope != Some(i));
         // Every reference into the deleted sheet becomes #REF!.
-        cx.wb.rewrite_references(&|_, e| gridcraft_formula::adjust::delete_sheet(e, &name, &order));
-        crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| gridcraft_formula::adjust::delete_sheet(e, &name, &order))?;
+        cx.wb.rewrite_references(&|_, e| turaexcel_formula::adjust::delete_sheet(e, &name, &order));
+        crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| turaexcel_formula::adjust::delete_sheet(e, &name, &order))?;
         for n in cx.wb.names_mut().iter_mut() {
             if let Some(sc) = n.scope.as_mut()
                 && *sc > i
@@ -85,7 +85,7 @@ pub(super) fn rename_sheet(s: &mut Session, p: &Json) -> Result<Json> {
         let old = cx.wb.sheet(i).map(|s| s.name.clone()).unwrap_or_default();
         cx.sheet_mut(i)?.name = name.clone();
         // Every reference the workbook holds follows the sheet.
-        cx.wb.rewrite_references(&|_, e| gridcraft_formula::adjust::rename_sheet(e, &old, &name));
+        cx.wb.rewrite_references(&|_, e| turaexcel_formula::adjust::rename_sheet(e, &old, &name));
         // A PivotChart follows its PivotTable's sheet. Only a sheet holding such a chart is
         // copied, so the others stay shared with undo snapshots.
         let on_old = |link: Option<&str>| link.and_then(crate::pivot::parse_chart_link).is_some_and(|(sheet, _)| sheet.eq_ignore_ascii_case(&old));
@@ -102,7 +102,7 @@ pub(super) fn rename_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                 }
             }
         }
-        crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| gridcraft_formula::adjust::rename_sheet(e, &old, &name))?;
+        crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| turaexcel_formula::adjust::rename_sheet(e, &old, &name))?;
         cx.structural = true;
         Ok(Json::Null)
     })
@@ -121,7 +121,7 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
         if copy {
             let mut sh = (*src).clone();
             // The copy is a sheet of its own, not the one it was copied from.
-            sh.uid = gridcraft_model::SheetUid::fresh();
+            sh.uid = turaexcel_model::SheetUid::fresh();
             let base = sh.name.clone();
             // `Name (2)`: the name is shortened so the suffix fits in Excel's 31 characters.
             let name = (2..)
@@ -138,9 +138,9 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             // Text that names no other sheet is kept as written (a leading `=` included).
             let copy = sh.name.clone();
             let fix = |t: &mut String| {
-                let Ok(e) = gridcraft_formula::parse(t.trim_start_matches('=')) else { return };
-                let before = gridcraft_formula::print(&e);
-                let after = gridcraft_formula::print(&gridcraft_formula::adjust::rename_sheet(e, &base, &copy));
+                let Ok(e) = turaexcel_formula::parse(t.trim_start_matches('=')) else { return };
+                let before = turaexcel_formula::print(&e);
+                let after = turaexcel_formula::print(&turaexcel_formula::adjust::rename_sheet(e, &base, &copy));
                 if after != before {
                     *t = if t.starts_with('=') { format!("={after}") } else { after };
                 }
@@ -175,16 +175,16 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             sh.controls.iter_mut().for_each(|o| o.id = fresh());
             let at = to.min(n);
             // The copy gets its own copies of the sheet's names, referring to the copy.
-            let copies: Vec<gridcraft_model::DefinedName> = cx
+            let copies: Vec<turaexcel_model::DefinedName> = cx
                 .wb
                 .names
                 .iter()
                 .filter(|nm| nm.scope == Some(i))
                 .map(|nm| {
-                    let formula = gridcraft_formula::parse_name(&nm.formula)
-                        .map(|e| gridcraft_formula::print(&gridcraft_formula::adjust::rename_sheet(e, &base, &sh.name)))
+                    let formula = turaexcel_formula::parse_name(&nm.formula)
+                        .map(|e| turaexcel_formula::print(&turaexcel_formula::adjust::rename_sheet(e, &base, &sh.name)))
                         .unwrap_or_else(|_| nm.formula.clone());
-                    gridcraft_model::DefinedName { scope: Some(at), formula, ..nm.clone() }
+                    turaexcel_model::DefinedName { scope: Some(at), formula, ..nm.clone() }
                 })
                 .collect();
             let mut names = cx.wb.names_mut();
@@ -225,7 +225,7 @@ pub(super) fn tab_color(s: &mut Session, p: &Json) -> Result<Json> {
     let i = target_sheet(s, p)?;
     let c = crate::cmd::format::color_param(p.get("color"));
     edit(s, |cx| {
-        cx.sheet_mut(i)?.tab_color = c.filter(|c| *c != gridcraft_model::Color::Auto);
+        cx.sheet_mut(i)?.tab_color = c.filter(|c| *c != turaexcel_model::Color::Auto);
         Ok(Json::Null)
     })
 }

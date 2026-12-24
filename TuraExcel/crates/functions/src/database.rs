@@ -10,7 +10,7 @@
 
 use std::borrow::Cow;
 
-use gridcraft_core::{Array, CellError, Value, compare_text};
+use turaexcel_core::{Array, CellError, Value, compare_text};
 
 use crate::criteria::Criterion;
 use crate::util::{A, R, as_array, has, num_val};
@@ -21,7 +21,7 @@ fn find_column(db: &Array, label: &str) -> Option<usize> {
     let label = label.trim();
     (0..db.cols).find(|&c| match db.get(0, c) {
         Some(Value::Text(t)) => compare_text(t.trim(), label).is_eq(),
-        Some(Value::Number(n)) => gridcraft_core::number_to_text(*n) == label,
+        Some(Value::Number(n)) => turaexcel_core::number_to_text(*n) == label,
         _ => false,
     })
 }
@@ -56,7 +56,7 @@ fn cell_criterion(v: &Value) -> Option<Criterion> {
             let s: &str = t;
             let has_op = s.starts_with(['=', '<', '>']);
             let plain_text = !has_op
-                && gridcraft_core::parse::parse_number_text(s).is_none()
+                && turaexcel_core::parse::parse_number_text(s).is_none()
                 && !s.eq_ignore_ascii_case("TRUE")
                 && !s.eq_ignore_ascii_case("FALSE")
                 && CellError::parse(s).is_none();
@@ -82,7 +82,7 @@ fn matching_records(db: &Array, crit: &Array, ctx: &mut dyn Ctx) -> R<Vec<usize>
     let columns: Vec<Option<usize>> = (0..crit.cols)
         .map(|c| match crit.get(0, c) {
             Some(Value::Text(t)) => find_column(db, t),
-            Some(Value::Number(n)) => find_column(db, &gridcraft_core::number_to_text(*n)),
+            Some(Value::Number(n)) => find_column(db, &turaexcel_core::number_to_text(*n)),
             _ => None,
         })
         .collect();
@@ -325,7 +325,7 @@ pub(crate) fn specs() -> Vec<FnSpec> {
 #[cfg(test)]
 mod tests {
     use crate::util::testutil::*;
-    use gridcraft_core::{CellError, Value};
+    use turaexcel_core::{CellError, Value};
 
     /// The classic orchard table.
     fn db() -> Value {
@@ -379,8 +379,8 @@ mod tests {
             asked: usize,
         }
         impl crate::Ctx for Spent {
-            fn date_system(&self) -> gridcraft_core::DateSystem {
-                gridcraft_core::DateSystem::D1900
+            fn date_system(&self) -> turaexcel_core::DateSystem {
+                turaexcel_core::DateSystem::D1900
             }
             fn now_serial(&self) -> f64 {
                 0.0
@@ -388,7 +388,7 @@ mod tests {
             fn random(&mut self) -> f64 {
                 0.0
             }
-            fn computed_criterion(&mut self, _: usize, _: usize, _: &gridcraft_core::Array, _: usize) -> Option<bool> {
+            fn computed_criterion(&mut self, _: usize, _: usize, _: &turaexcel_core::Array, _: usize) -> Option<bool> {
                 self.asked += 1;
                 Some(true)
             }
@@ -413,7 +413,7 @@ mod tests {
     /// every criteria row.
     #[test]
     fn selection_work_is_bounded() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let column = |label: &str, len: usize, v: Value| {
             let mut data = vec![tv(label)];
             data.extend(std::iter::repeat_n(v, len));

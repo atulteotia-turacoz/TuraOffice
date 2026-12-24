@@ -1,8 +1,8 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 
-use gridcraft_engine::{Session, io};
-use gridcraft_model::Workbook;
+use turaexcel_engine::{Session, io};
+use turaexcel_model::Workbook;
 use serde_json::json;
 
 const COMMAND: &str = "chart.setScatterSeriesX";
@@ -27,7 +27,7 @@ fn scatter() -> (Session, u64) {
 
 fn assert_points(wb: &Workbook, second_x: [f64; 3]) {
     let chart = &wb.sheet(0).unwrap().charts[0];
-    let data = gridcraft_chart::resolve(wb, 0, chart);
+    let data = turaexcel_chart::resolve(wb, 0, chart);
     assert_eq!(data.series.len(), 2);
     for (series, (x, y)) in data.series.iter().zip([([1.0, 2.0, 3.0], [11.0, 12.0, 13.0]), (second_x, [24.0, 26.0, 28.0])]) {
         let x = x.map(Some);

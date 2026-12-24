@@ -1,5 +1,5 @@
-use gridcraft_core::{CellError, CellRef, Value};
-use gridcraft_model::{PivotLayout, PivotSort};
+use turaexcel_core::{CellError, CellRef, Value};
+use turaexcel_model::{PivotLayout, PivotSort};
 use serde_json::{Value as Json, json};
 
 use crate::Session;
@@ -37,7 +37,7 @@ fn val(s: &Session, a: &str) -> Value {
 fn text(s: &Session, a: &str) -> String {
     val(s, a).display()
 }
-fn pt(s: &Session) -> gridcraft_model::PivotTable {
+fn pt(s: &Session) -> turaexcel_model::PivotTable {
     s.doc().unwrap().wb.active().unwrap().pivots.last().unwrap().clone()
 }
 /// Finds the row (0-based) whose first report column holds `label`.
@@ -666,7 +666,7 @@ fn source_follows_a_renamed_table() {
     assert_eq!(total(&s), Value::Number(32.0));
     // The PivotTable is saved and still resolves after reopening.
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     let pts = &back.sheet(0).unwrap().pivots;
     assert_eq!(pts.len(), 1);
     assert!(crate::pivot::resolve_source(&back, &pts[0].source, 0).is_ok(), "{}", pts[0].source);
@@ -674,7 +674,7 @@ fn source_follows_a_renamed_table() {
 
 /// Edits the active sheet's last PivotTable in the model (settings only a file sets) and
 /// refreshes it.
-fn edit_pt(s: &mut Session, f: impl FnOnce(&mut gridcraft_model::PivotTable)) {
+fn edit_pt(s: &mut Session, f: impl FnOnce(&mut turaexcel_model::PivotTable)) {
     let d = s.doc_mut().unwrap();
     let wb = std::sync::Arc::make_mut(&mut d.wb);
     let si = wb.active_sheet();
@@ -897,12 +897,12 @@ fn dates_sort_after_logicals_and_errors() {
     assert_eq!(labels[..4], ["NA", "TRUE", "#DIV/0!", "46037"]);
 }
 
-fn pivot_chart(s: &Session) -> gridcraft_model::Chart {
+fn pivot_chart(s: &Session) -> turaexcel_model::Chart {
     s.doc().unwrap().wb.active().unwrap().charts.last().unwrap().clone()
 }
 fn plotted(s: &Session) -> Vec<Vec<Option<f64>>> {
     let d = s.doc().unwrap();
-    let data = gridcraft_chart::resolve(&d.wb, d.wb.active_sheet(), &pivot_chart(s));
+    let data = turaexcel_chart::resolve(&d.wb, d.wb.active_sheet(), &pivot_chart(s));
     data.series.into_iter().map(|x| x.values).collect()
 }
 
@@ -934,7 +934,7 @@ fn pivot_chart_follows_the_report() {
     assert_eq!(pts[0].iter().flatten().sum::<f64>(), TOTAL);
     // Survives an XLSX round trip as a PivotChart.
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     let si = back.sheet_index("Sheet2").unwrap();
     assert_eq!(back.sheet(si).unwrap().charts.first().and_then(|c| c.pivot.clone()).as_deref(), Some("Sheet2!PivotTable1"));
     // Renaming the sheet keeps the link; a refresh still rebinds.
@@ -960,7 +960,7 @@ fn pivot_chart_errors() {
     let r = s.execute("insert.pivotChart", json!({"pivot": "PivotTable1", "type": "line", "title": null})).unwrap();
     assert_eq!(r["series"], 1);
     let ch = pivot_chart(&s);
-    assert_eq!(ch.kind, gridcraft_model::ChartKind::Line);
+    assert_eq!(ch.kind, turaexcel_model::ChartKind::Line);
     assert_eq!(ch.title, None);
     // One undo step.
     s.execute("edit.undo", json!({})).unwrap();
@@ -1078,7 +1078,7 @@ fn getpivotdata_reads_the_report() {
     // Opening a saved workbook starts without an index (files don't carry it); the first
     // GETPIVOTDATA builds it.
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     s.add_document(crate::DocState::new(back, None, "Reopened".into(), crate::Trust::FromFile));
     let d = s.doc().unwrap();
     let sh = d.wb.sheet(d.wb.sheet_index("Sheet2").unwrap()).unwrap();
@@ -1096,7 +1096,7 @@ fn getpivotdata_reads_the_displayed_report() {
     s.execute("sheet.activate", json!({"sheet": "Sheet1"})).unwrap();
     s.execute("cell.set", json!({"cell": "E2", "input": "1100"})).unwrap();
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     s.add_document(crate::DocState::new(back, None, "Reopened".into(), crate::Trust::FromFile));
     s.execute("sheet.activate", json!({"sheet": "Sheet2"})).unwrap();
     let r = pt(&s).last_range.unwrap();
@@ -1119,7 +1119,7 @@ fn region_sales(s: &mut Session, region: &str) -> Value {
 
 fn reopen(s: &mut Session) {
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     s.add_document(crate::DocState::new(back, None, "Reopened".into(), crate::Trust::FromFile));
     s.execute("sheet.activate", json!({"sheet": "Sheet2"})).unwrap();
 }
@@ -1170,7 +1170,7 @@ fn getpivotdata_saves_no_index_when_the_lazy_build_fails() {
     // Saving the pivot must save no index at all, not an empty one: restoring an empty index
     // would count as an index and lock the reopened pivot against the lazy rebuild.
     let json = serde_json::to_string(&pt(&s)).unwrap();
-    let back: gridcraft_model::PivotTable = serde_json::from_str(&json).unwrap();
+    let back: turaexcel_model::PivotTable = serde_json::from_str(&json).unwrap();
     assert!(json.contains(r#""data_index":null"#), "a failed build saves no index, not an empty one: {json}");
     assert!(back.data_index.cells().is_none());
     // Reopened with the source restored, the lookup builds the index.
@@ -1239,7 +1239,7 @@ fn getpivotdata_index_is_saved_with_an_unrefreshed_pivot() {
     s.execute("sheet.activate", json!({"sheet": "Sheet2"})).unwrap();
     // The pivot as saved by the native format: the index of the stored report comes back with
     // it even though the source has since changed.
-    let back: gridcraft_model::PivotTable = serde_json::from_str(&serde_json::to_string(&pt(&s)).unwrap()).unwrap();
+    let back: turaexcel_model::PivotTable = serde_json::from_str(&serde_json::to_string(&pt(&s)).unwrap()).unwrap();
     let cells = back.data_index.cells().expect("index saved");
     assert_eq!(cells, pt(&s).data_index.cells().unwrap());
     let west = back.data_index.find("Sales", &[("Region", "West", false)]).unwrap();
@@ -1361,9 +1361,9 @@ fn getpivotdata_matches_numeric_items_by_value_before_label() {
 
 /// The static precedents of `formula` entered on sheet `sheet` of the session's workbook, and
 /// whether it is dynamic.
-fn walked(s: &Session, sheet: usize, formula: &str) -> (Vec<gridcraft_calc::Area>, bool) {
-    let e = gridcraft_formula::parse(formula).unwrap();
-    gridcraft_calc::eval::precedents(&s.doc().unwrap().wb, sheet, &e)
+fn walked(s: &Session, sheet: usize, formula: &str) -> (Vec<turaexcel_calc::Area>, bool) {
+    let e = turaexcel_formula::parse(formula).unwrap();
+    turaexcel_calc::eval::precedents(&s.doc().unwrap().wb, sheet, &e)
 }
 
 #[test]
@@ -1371,7 +1371,7 @@ fn getpivotdata_on_a_reference_into_a_report_depends_on_the_whole_report() {
     let mut s = sales();
     s.execute("insert.pivotTable", json!({"rows": ["Region"], "columns": ["Product"], "values": ["Sales"]})).unwrap();
     let report_sheet = s.doc().unwrap().wb.sheet_index("Sheet2").unwrap();
-    let area = |address: &str| gridcraft_calc::Area { sheet: report_sheet, range: gridcraft_core::RangeRef::parse(address).unwrap() };
+    let area = |address: &str| turaexcel_calc::Area { sheet: report_sheet, range: turaexcel_core::RangeRef::parse(address).unwrap() };
     // From the report's sheet, and from another sheet naming it: the report, then the reference.
     for (sheet, formula, reference) in
         [(report_sheet, r#"=GETPIVOTDATA("Sales",$A$3,"Region","East")"#, "A3"), (0, r#"=GETPIVOTDATA("Sales",Sheet2!C6,"Region","East")"#, "C6")]
@@ -1656,11 +1656,11 @@ fn numeric_empty_cell_caption_is_a_number() {
 }
 
 /// Saves the active workbook, applies `patch` to the first PivotTable part and reopens it.
-fn reopen_patched(s: &Session, patch: impl Fn(&str) -> String) -> (gridcraft_model::Workbook, Vec<String>) {
+fn reopen_patched(s: &Session, patch: impl Fn(&str) -> String) -> (turaexcel_model::Workbook, Vec<String>) {
     reopen_patched_part(s, "xl/pivotTables/pivotTable1.xml", patch)
 }
 /// Saves the active workbook, applies `patch` to `part` and reopens it.
-fn reopen_patched_part(s: &Session, part: &str, patch: impl Fn(&str) -> String) -> (gridcraft_model::Workbook, Vec<String>) {
+fn reopen_patched_part(s: &Session, part: &str, patch: impl Fn(&str) -> String) -> (turaexcel_model::Workbook, Vec<String>) {
     use std::io::{Read, Write};
     let bytes = crate::io::save_bytes(&s.doc().unwrap().wb, "t.xlsx").unwrap();
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
@@ -1696,7 +1696,7 @@ fn sort_by_value_in_a_column_keeps_its_scope() {
     });
     let si = wb.active_sheet();
     let p = wb.sheet(si).unwrap().pivots.last().unwrap();
-    let apples = gridcraft_model::PivotScopeItem { source_col: "Product".into(), item: "Apples".into(), ..Default::default() };
+    let apples = turaexcel_model::PivotScopeItem { source_col: "Product".into(), item: "Apples".into(), ..Default::default() };
     assert_eq!(p.rows[0].sort_scope, vec![apples]);
     let out = crate::pivot::compute(&wb, p, si).unwrap();
     let labels: Vec<String> = out.grid.iter().filter_map(|r| r.first()).map(|c| c.value.display()).collect();
@@ -1706,7 +1706,7 @@ fn sort_by_value_in_a_column_keeps_its_scope() {
     let again = crate::io::save_bytes(&wb, "t.xlsx").unwrap();
     let (back, _) = crate::io::open_bytes("t.xlsx", &again).unwrap();
     assert_eq!(back.sheet(si).unwrap().pivots.last().unwrap().rows[0].sort_scope, p.rows[0].sort_scope);
-    // A scope GridCraft can't represent (two Product items) loads as a sort by label, with
+    // A scope TuraExcel can't represent (two Product items) loads as a sort by label, with
     // a warning, instead of as a sort by the grand total.
     let bad = format!("<references count=\"2\">{values_ref}<reference field=\"1\" count=\"2\" selected=\"0\"><x v=\"0\"/><x v=\"1\"/></reference>");
     let (wb2, warnings) = reopen_patched(&s, |x| x.replace(one, &bad));
@@ -1717,12 +1717,12 @@ fn sort_by_value_in_a_column_keeps_its_scope() {
 }
 
 /// Saves and reopens a workbook.
-fn reopen_wb(wb: &gridcraft_model::Workbook) -> gridcraft_model::Workbook {
+fn reopen_wb(wb: &turaexcel_model::Workbook) -> turaexcel_model::Workbook {
     let bytes = crate::io::save_bytes(wb, "t.xlsx").unwrap();
     crate::io::open_bytes("t.xlsx", &bytes).unwrap().0
 }
 /// The labels in the report's first column, as computed from `wb`, keeping only `keep`.
-fn first_col(wb: &gridcraft_model::Workbook, keep: &[&str]) -> Vec<String> {
+fn first_col(wb: &turaexcel_model::Workbook, keep: &[&str]) -> Vec<String> {
     let si = wb.active_sheet();
     let p = wb.sheet(si).unwrap().pivots.last().unwrap();
     let out = crate::pivot::compute(wb, p, si).unwrap();
@@ -1736,7 +1736,7 @@ fn values_only() -> String {
 
 #[test]
 fn sort_scope_tells_date_levels_of_one_column_apart() {
-    use gridcraft_model::{PivotDateGroup, PivotField};
+    use turaexcel_model::{PivotDateGroup, PivotField};
     let mut s = sales();
     s.execute("insert.pivotTable", json!({"rows": ["Region"], "columns": ["Date"], "values": ["Sales"]})).unwrap();
     edit_pt(&mut s, |p| {
@@ -1759,7 +1759,7 @@ fn sort_scope_tells_date_levels_of_one_column_apart() {
     assert_eq!(first_col(&wb, &regions), ["West", "East", "North"]);
     // Saving writes both references back.
     let back = reopen_wb(&wb);
-    let scope = |wb: &gridcraft_model::Workbook| wb.sheet(wb.active_sheet()).unwrap().pivots.last().unwrap().rows[0].sort_scope.clone();
+    let scope = |wb: &turaexcel_model::Workbook| wb.sheet(wb.active_sheet()).unwrap().pivots.last().unwrap().rows[0].sort_scope.clone();
     assert_eq!(scope(&back).len(), 2);
     assert_eq!(scope(&back), scope(&wb));
     assert_eq!(first_col(&back, &regions), ["West", "East", "North"]);
@@ -1784,7 +1784,7 @@ fn custom_subtotal_functions_keep_the_subtotal_rows() {
     assert_ne!(p.rows[1].subtotal, Some(false));
     // Shown with the automatic subtotal, with a warning.
     let plain = reopen_wb(&s.doc().unwrap().wb);
-    let all = |wb: &gridcraft_model::Workbook| {
+    let all = |wb: &turaexcel_model::Workbook| {
         let si = wb.active_sheet();
         let out = crate::pivot::compute(wb, wb.sheet(si).unwrap().pivots.last().unwrap(), si).unwrap();
         out.grid.iter().map(|r| r.iter().map(|c| c.value.display()).collect::<Vec<_>>()).collect::<Vec<_>>()
@@ -1873,7 +1873,7 @@ fn manual_order_of_time_items_from_an_excel_cache() {
     s.execute("insert.pivotTable", json!({"rows": ["Shift"], "values": ["Sales"]})).unwrap();
     s.execute("pivot.sort", json!({"field": "Shift", "order": "none"})).unwrap();
     // The report's first column: times as minutes, and the blank item.
-    let shifts = |wb: &gridcraft_model::Workbook| -> Vec<String> {
+    let shifts = |wb: &turaexcel_model::Workbook| -> Vec<String> {
         let si = wb.active_sheet();
         let out = crate::pivot::compute(wb, wb.sheet(si).unwrap().pivots.last().unwrap(), si).unwrap();
         out.grid
@@ -2151,14 +2151,14 @@ fn bench_edit_on_sheet_with_large_report() {
     }
     if env("PIVOT_BENCH_REOPEN", 0) == 1 {
         let wb = (*s.doc().unwrap().wb).clone();
-        let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+        let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
         s.add_document(crate::DocState::new(back, None, "Reopened".into(), crate::Trust::FromFile));
     }
 }
 
 #[test]
 fn rank_ties_are_dense_and_count_numbers_is_captioned_count_of() {
-    // #1448 items 10 and 12: Excel ranks 5, 4, 3, 3, 4 as 1, 2, 3, 3, 2 (GridCraft gave 1, 2, 4,
+    // #1448 items 10 and 12: Excel ranks 5, 4, 3, 3, 4 as 1, 2, 3, 3, 2 (TuraExcel gave 1, 2, 4,
     // 4, 2), and captions a Count Numbers field "Count of Val".
     let mut s = Session::new();
     s.new_workbook();
@@ -2233,7 +2233,7 @@ fn distinct_count_survives_an_xlsx_round_trip_and_a_refresh() {
     let bytes = crate::io::save_bytes(&s.doc().unwrap().wb, "book.xlsx").unwrap();
 
     // The written sheet holds the distinct counts, and the cache doesn't ask for a refresh on open.
-    let (written, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+    let (written, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
     let sheet = written.sheet(0).unwrap();
     assert_eq!(cells.map(|a| sheet.value(CellRef::parse(a).unwrap())), expected);
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
@@ -2243,18 +2243,18 @@ fn distinct_count_survives_an_xlsx_round_trip_and_a_refresh() {
 
     let mut back = Session::new();
     back.execute("file.open", json!({"name": "book.xlsx", "base64": crate::io::base64_encode(&bytes)})).unwrap();
-    assert_eq!(pt(&back).values[0].func, gridcraft_model::PivotFunc::DistinctCount);
+    assert_eq!(pt(&back).values[0].func, turaexcel_model::PivotFunc::DistinctCount);
     back.execute("pivot.refresh", json!({"pivot": "PivotTable1"})).unwrap();
     assert_eq!(text(&back, "E3"), "Distinct Count of Customer");
     assert_eq!(cells.map(|a| val(&back, a)), expected, "a refresh after reopening still counts distinct customers");
 }
 
 #[test]
-fn saving_a_distinct_count_pivot_as_xlsx_says_only_gridcraft_reads_it() {
+fn saving_a_distinct_count_pivot_as_xlsx_says_only_turaexcel_reads_it() {
     // #3385: the file stores a plain Count; Excel's Refresh turns it into a count, so the user is told.
     let notices =
         |s: &mut Session| s.take_ui_requests().iter().filter(|r| matches!(r, crate::UiRequest::Message(m) if m.contains("Distinct Count"))).count();
-    let dir = std::env::temp_dir().join(format!("gridcraft-distinct-notice-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaexcel-distinct-notice-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::new();
     s.new_workbook();
@@ -2428,7 +2428,7 @@ fn source_follows_a_renamed_sheet() {
     s.execute("pivot.refresh", json!({"pivot": "RegionPivot"})).unwrap();
     // The PivotTable is saved and still refreshes after reopening.
     let wb = (*s.doc().unwrap().wb).clone();
-    let (back, _) = gridcraft_xlsx::read_xlsx(&gridcraft_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&turaexcel_xlsx::write_xlsx(&wb).unwrap()).unwrap();
     let si = back.sheet_index("Report").unwrap();
     let pts = &back.sheet(si).unwrap().pivots;
     assert_eq!(pts.len(), 1);

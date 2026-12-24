@@ -2,9 +2,9 @@
 //! range ready to be replaced by pointing or typing, as in Excel (#1834).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
-use gridcraft_engine::core::{CellRef, Value};
-use gridcraft_engine::{Mode, Session};
-use gridcraft_ui_egui::grid::Geo;
+use turaexcel_engine::core::{CellRef, Value};
+use turaexcel_engine::{Mode, Session};
+use turaexcel_ui_egui::grid::Geo;
 use serde_json::json;
 
 use crate::common::Harness;

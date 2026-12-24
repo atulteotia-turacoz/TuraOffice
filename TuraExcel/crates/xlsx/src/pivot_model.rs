@@ -2,7 +2,7 @@
 //! open a workbook whose PivotTable is backed by the workbook data model (an OLAP cache), rather
 //! than by a worksheet range.
 //!
-//! [`ModelPivotSpec`] is GridCraft's neutral description of such a pivot (tables, columns,
+//! [`ModelPivotSpec`] is TuraExcel's neutral description of such a pivot (tables, columns,
 //! relationships, measures, row/column fields, filters, values, layout and totals). It deliberately
 //! names columns and measures (`Sales[Region]`) instead of holding a data-model evaluator: the
 //! engine converts its own pivot type to this spec, renders the report, and calls
@@ -54,8 +54,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, number_to_text};
-use gridcraft_model::{Preserved, PreservedPart, PreservedRel, PreservedXml, Workbook};
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, number_to_text};
+use turaexcel_model::{Preserved, PreservedPart, PreservedRel, PreservedXml, Workbook};
 
 use crate::IoError;
 use crate::ReadReport;
@@ -1855,7 +1855,7 @@ pub fn read_kept_model_pivots(wb: &Workbook) -> Result<(Vec<ModelPivotPartInfo>,
             }
         }
     }
-    // The reader keeps a PivotTable with its sheet, and GridCraft's writer keeps its definition at
+    // The reader keeps a PivotTable with its sheet, and TuraExcel's writer keeps its definition at
     // the workbook's level; both are searched here (and a part kept in both only once).
     let sheet_parts = wb.sheets.iter().filter_map(|sheet| sheet.preserved.as_deref()).flat_map(|q| q.parts.iter());
     let (model_tables, relationships) = kept_model_extension(preserved);

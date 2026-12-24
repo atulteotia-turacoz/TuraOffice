@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gridcraft_formula::Expr;
+use turaexcel_formula::Expr;
 
 use super::{DefinedName, Workbook};
 
@@ -55,7 +55,7 @@ fn a_swap_that_keeps_the_length_keeps_the_later_names_trees() {
     }
     assert_eq!(wb.names.len(), 230, "one removed and one pushed keeps the length");
     for (i, n) in wb.names.iter().enumerate() {
-        let fresh = gridcraft_formula::parse_name(&n.formula).ok();
+        let fresh = turaexcel_formula::parse_name(&n.formula).ok();
         assert_eq!(wb.names.parsed(i).map(|t| &**t), fresh.as_ref(), "the tree of '{}' is the parse of its text", n.name);
         // A name that didn't change keeps a tree parsed before (one of a repeated text's trees),
         // not a new parse.
@@ -75,7 +75,7 @@ fn a_name_pushed_without_a_guard_is_parsed_and_moves_the_revision() {
         wb.names.push(defined(format!("Pushed{}", wb.names.len()), formula.into()));
         assert_ne!(wb.names_revision(), revision);
         assert!(wb.names.parses_follow_texts());
-        let fresh = gridcraft_formula::parse_name(formula).ok();
+        let fresh = turaexcel_formula::parse_name(formula).ok();
         assert_eq!(wb.names.parsed(wb.names.len() - 1).map(|t| &**t), fresh.as_ref());
     }
 }

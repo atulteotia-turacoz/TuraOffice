@@ -63,7 +63,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     let place = (d.uid, si);
     let mut view = app.view();
     // Page Layout view: pages on a desk, rulers above and left of the headings.
-    let paper = sh.view == gridcraft_engine::model::SheetViewMode::PageLayout;
+    let paper = sh.view == turaexcel_engine::model::SheetViewMode::PageLayout;
     let ruler = if paper && !app.session.hide_ruler { crate::paper_view::RULER } else { 0.0 };
     // Right-to-left sheets carry the vertical ruler on the right, beside the row headings.
     let grid_rect = if rtl {
@@ -225,7 +225,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
         sheet: sh,
         selection: &sel,
     });
-    if sh.view == gridcraft_engine::model::SheetViewMode::PageBreakPreview {
+    if sh.view == turaexcel_engine::model::SheetViewMode::PageBreakPreview {
         paint_pages(app, &painter.with_clip_rect(geo.cells), &geo, sh);
     }
     if geo.paper.is_some() {
@@ -277,7 +277,7 @@ struct ActiveCellVisibility<'a, F> {
     wb: &'a Workbook,
     si: usize,
     sh: &'a Sheet,
-    selection: &'a gridcraft_engine::Selection,
+    selection: &'a turaexcel_engine::Selection,
     paper: bool,
     make_geo: &'a F,
 }
@@ -287,7 +287,7 @@ fn selection_outline(
     ui: &egui::Ui,
     geo: &Geo,
     sh: &Sheet,
-    sel: &gridcraft_engine::Selection,
+    sel: &turaexcel_engine::Selection,
     place: (u64, usize),
     now: f64,
 ) -> Rect {
@@ -441,7 +441,7 @@ struct PanesInput<'a> {
     workbook: &'a Workbook,
     sheet_index: usize,
     sheet: &'a Sheet,
-    selection: &'a gridcraft_engine::Selection,
+    selection: &'a turaexcel_engine::Selection,
     outline: Rect,
     tokens: &'a Tokens,
 }
@@ -610,7 +610,7 @@ pub(crate) fn paint_headers(
     p: &Painter,
     geo: &Geo,
     sh: &Sheet,
-    sel: &gridcraft_engine::Selection,
+    sel: &turaexcel_engine::Selection,
     t: &Tokens,
     quads: &[PaneQuad],
     headings: &[TableHeading],
@@ -730,7 +730,7 @@ pub(crate) struct OverlayInput<'a> {
     workbook: &'a Workbook,
     sheet_index: usize,
     sheet: &'a Sheet,
-    selection: &'a gridcraft_engine::Selection,
+    selection: &'a turaexcel_engine::Selection,
 }
 
 pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
@@ -798,7 +798,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
         );
     }
     // Hyperlink tooltip.
-    if let Some(h) = hover.and_then(|c| gridcraft_engine::links::cell_link(wb, si, c))
+    if let Some(h) = hover.and_then(|c| turaexcel_engine::links::cell_link(wb, si, c))
         && app.editor.is_none()
     {
         let tip = h.tooltip.clone().unwrap_or_else(|| format!("{}\nClick once to follow. Click and hold to select this cell.", h.target));
@@ -845,13 +845,13 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
 /// pagination is the printing one (`layout_sheet`, no PDF), cached per (doc uid, revision, sheet)
 /// and computed only while the lines are shown. Other views draw nothing here.
 fn paint_page_breaks(app: &mut SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sh: &Sheet, t: &Tokens) {
-    if sh.view != gridcraft_engine::model::SheetViewMode::Normal || !sh.show_page_breaks || geo.paper.is_some() {
+    if sh.view != turaexcel_engine::model::SheetViewMode::Normal || !sh.show_page_breaks || geo.paper.is_some() {
         return;
     }
     let Some(d) = app.session.active() else { return };
     let key = (d.uid, d.revision, si);
     if app.grid.page_breaks.as_ref().is_none_or(|(k, ..)| *k != key) {
-        use gridcraft_engine::cmd::print::{PrintOptions, layout_sheet, page_break_bands};
+        use turaexcel_engine::cmd::print::{PrintOptions, layout_sheet, page_break_bands};
         let bands = layout_sheet(wb, si, &PrintOptions::default(), None).map(|l| page_break_bands(sh, &l)).unwrap_or_default();
         app.grid.page_breaks = Some((key, bands.0, bands.1));
     }
@@ -970,7 +970,7 @@ mod trace_arrow_tests {
     use super::*;
 
     fn app() -> SheetApp {
-        let mut s = gridcraft_engine::Session::new();
+        let mut s = turaexcel_engine::Session::new();
         s.new_workbook();
         SheetApp::new(s, Default::default())
     }
@@ -1239,7 +1239,7 @@ mod trace_arrow_tests {
 #[cfg(test)]
 mod page_break_tests {
     use super::*;
-    use gridcraft_engine::model::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT};
+    use turaexcel_engine::model::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT};
 
     /// Two pages across and two down, with a hidden row inside the first page row: the lines sit
     /// after columns E and J and after rows 10 and 20, and the hidden row takes no height.

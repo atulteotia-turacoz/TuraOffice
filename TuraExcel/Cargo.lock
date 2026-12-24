@@ -3146,303 +3146,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gridcraft"
-version = "0.20.0"
-dependencies = [
- "arboard",
- "chrono",
- "craft-automation",
- "craft-control",
- "craft-i18n",
- "craft-nightly",
- "craft-print",
- "craft-ui",
- "craft-update",
- "eframe",
- "egui",
- "fmv-macos-events",
- "gridcraft-engine",
- "gridcraft-mcp",
- "gridcraft-sandbox",
- "gridcraft-ui-egui",
- "image",
- "log",
- "muda",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "pollster 1.0.1",
- "rfd",
- "serde_json",
- "winit",
- "winresource",
- "winsafe",
-]
-
-[[package]]
-name = "gridcraft-calc"
-version = "0.20.0"
-dependencies = [
- "gridcraft-core",
- "gridcraft-formula",
- "gridcraft-functions",
- "gridcraft-model",
- "gridcraft-numfmt",
- "log",
-]
-
-[[package]]
-name = "gridcraft-chart"
-version = "0.20.0"
-dependencies = [
- "gridcraft-calc",
- "gridcraft-core",
- "gridcraft-formula",
- "gridcraft-model",
- "gridcraft-numfmt",
- "serde",
-]
-
-[[package]]
-name = "gridcraft-cli"
-version = "0.20.0"
-dependencies = [
- "clap",
- "clap_complete",
- "clap_mangen",
- "craft-control",
- "gridcraft-engine",
- "gridcraft-mcp",
- "gridcraft-sandbox",
- "log",
- "quick-xml 0.42.0",
- "serde_json",
- "thiserror 2.0.21",
- "zip",
-]
-
-[[package]]
-name = "gridcraft-core"
-version = "0.20.0"
-dependencies = [
- "chrono",
- "js-sys",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gridcraft-dax"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "js-sys",
- "quick-xml 0.42.0",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gridcraft-engine"
-version = "0.20.0"
-dependencies = [
- "cap-std",
- "craft-csv",
- "craft-gridcraft-format",
- "craft-html",
- "craft-pages",
- "encoding_rs",
- "getrandom 0.4.3",
- "gridcraft-calc",
- "gridcraft-chart",
- "gridcraft-core",
- "gridcraft-formula",
- "gridcraft-functions",
- "gridcraft-math",
- "gridcraft-model",
- "gridcraft-numfmt",
- "gridcraft-pdf",
- "gridcraft-xlsx",
- "image",
- "log",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "unicode-segmentation",
- "url",
- "web-time",
- "zip",
-]
-
-[[package]]
-name = "gridcraft-formula"
-version = "0.20.0"
-dependencies = [
- "gridcraft-core",
- "serde",
- "thiserror 2.0.21",
- "unicode-general-category",
-]
-
-[[package]]
-name = "gridcraft-functions"
-version = "0.20.0"
-dependencies = [
- "gridcraft-core",
- "regex",
-]
-
-[[package]]
-name = "gridcraft-math"
-version = "0.20.0"
-dependencies = [
- "ratex-font",
- "ratex-layout",
- "ratex-parser",
- "ratex-types",
-]
-
-[[package]]
-name = "gridcraft-mcp"
-version = "0.20.0"
-dependencies = [
- "craft-automation",
- "craft-control",
- "craft-mcp-server",
- "craft-ui",
- "egui",
- "gridcraft-engine",
- "log",
- "serde_json",
-]
-
-[[package]]
-name = "gridcraft-model"
-version = "0.20.0"
-dependencies = [
- "gridcraft-core",
- "gridcraft-formula",
- "gridcraft-math",
- "serde",
- "serde_json",
- "sha1 0.11.0",
- "sha2 0.11.1",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gridcraft-numfmt"
-version = "0.20.0"
-dependencies = [
- "gridcraft-core",
-]
-
-[[package]]
-name = "gridcraft-pdf"
-version = "0.20.0"
-dependencies = [
- "craft-pdf",
- "craft-stream-codecs",
- "harfrust 0.12.0",
- "sha2 0.11.1",
- "skrifa 0.44.0",
- "unicode-bidi",
-]
-
-[[package]]
-name = "gridcraft-sandbox"
-version = "0.20.0"
-dependencies = [
- "landlock",
- "libc",
- "nix",
- "seccompiler",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gridcraft-ui-egui"
-version = "0.20.0"
-dependencies = [
- "craft-automation",
- "craft-behavior",
- "craft-control",
- "craft-host",
- "craft-keymap",
- "craft-print",
- "craft-theme",
- "craft-ui",
- "craft-update",
- "craft-window",
- "egui",
- "egui_extras",
- "egui_kittest",
- "epaint_default_fonts",
- "gridcraft-chart",
- "gridcraft-engine",
- "gridcraft-xlsx",
- "image",
- "log",
- "serde",
- "serde_json",
- "skrifa 0.44.0",
- "sys-locale",
- "toml",
- "unicode-bidi",
- "web-sys",
- "web-time",
- "zbus",
-]
-
-[[package]]
-name = "gridcraft-web"
-version = "0.20.0"
-dependencies = [
- "craft-web-api",
- "craft-web-host",
- "eframe",
- "egui",
- "gridcraft-engine",
- "gridcraft-ui-egui",
- "js-sys",
- "log",
- "rfd",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
-name = "gridcraft-xlsx"
-version = "0.20.0"
-dependencies = [
- "craft-cfb",
- "craft-csv",
- "craft-drawingml",
- "craft-gridcraft-format",
- "craft-math",
- "craft-ods",
- "craft-offcrypto",
- "craft-opc",
- "craft-xls",
- "craft-xlsx",
- "craft-xml",
- "gridcraft-core",
- "gridcraft-formula",
- "gridcraft-functions",
- "gridcraft-math",
- "gridcraft-model",
- "quick-xml 0.42.0",
- "serde_json",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "zip",
-]
-
-[[package]]
 name = "guillotiere"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7029,6 +6732,303 @@ dependencies = [
 ]
 
 [[package]]
+name = "turaexcel"
+version = "0.21.0"
+dependencies = [
+ "arboard",
+ "chrono",
+ "craft-automation",
+ "craft-control",
+ "craft-i18n",
+ "craft-nightly",
+ "craft-print",
+ "craft-ui",
+ "craft-update",
+ "eframe",
+ "egui",
+ "fmv-macos-events",
+ "image",
+ "log",
+ "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "pollster 1.0.1",
+ "rfd",
+ "serde_json",
+ "turaexcel-engine",
+ "turaexcel-mcp",
+ "turaexcel-sandbox",
+ "turaexcel-ui-egui",
+ "winit",
+ "winresource",
+ "winsafe",
+]
+
+[[package]]
+name = "turaexcel-calc"
+version = "0.21.0"
+dependencies = [
+ "log",
+ "turaexcel-core",
+ "turaexcel-formula",
+ "turaexcel-functions",
+ "turaexcel-model",
+ "turaexcel-numfmt",
+]
+
+[[package]]
+name = "turaexcel-chart"
+version = "0.21.0"
+dependencies = [
+ "serde",
+ "turaexcel-calc",
+ "turaexcel-core",
+ "turaexcel-formula",
+ "turaexcel-model",
+ "turaexcel-numfmt",
+]
+
+[[package]]
+name = "turaexcel-cli"
+version = "0.21.0"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "clap_mangen",
+ "craft-control",
+ "log",
+ "quick-xml 0.42.0",
+ "serde_json",
+ "thiserror 2.0.21",
+ "turaexcel-engine",
+ "turaexcel-mcp",
+ "turaexcel-sandbox",
+ "zip",
+]
+
+[[package]]
+name = "turaexcel-core"
+version = "0.21.0"
+dependencies = [
+ "chrono",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "turaexcel-dax"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "js-sys",
+ "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "turaexcel-engine"
+version = "0.21.0"
+dependencies = [
+ "cap-std",
+ "craft-csv",
+ "craft-gridcraft-format",
+ "craft-html",
+ "craft-pages",
+ "encoding_rs",
+ "getrandom 0.4.3",
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "turaexcel-calc",
+ "turaexcel-chart",
+ "turaexcel-core",
+ "turaexcel-formula",
+ "turaexcel-functions",
+ "turaexcel-math",
+ "turaexcel-model",
+ "turaexcel-numfmt",
+ "turaexcel-pdf",
+ "turaexcel-xlsx",
+ "unicode-segmentation",
+ "url",
+ "web-time",
+ "zip",
+]
+
+[[package]]
+name = "turaexcel-formula"
+version = "0.21.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "turaexcel-core",
+ "unicode-general-category",
+]
+
+[[package]]
+name = "turaexcel-functions"
+version = "0.21.0"
+dependencies = [
+ "regex",
+ "turaexcel-core",
+]
+
+[[package]]
+name = "turaexcel-math"
+version = "0.21.0"
+dependencies = [
+ "ratex-font",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
+]
+
+[[package]]
+name = "turaexcel-mcp"
+version = "0.21.0"
+dependencies = [
+ "craft-automation",
+ "craft-control",
+ "craft-mcp-server",
+ "craft-ui",
+ "egui",
+ "log",
+ "serde_json",
+ "turaexcel-engine",
+]
+
+[[package]]
+name = "turaexcel-model"
+version = "0.21.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "turaexcel-core",
+ "turaexcel-formula",
+ "turaexcel-math",
+]
+
+[[package]]
+name = "turaexcel-numfmt"
+version = "0.21.0"
+dependencies = [
+ "turaexcel-core",
+]
+
+[[package]]
+name = "turaexcel-pdf"
+version = "0.21.0"
+dependencies = [
+ "craft-pdf",
+ "craft-stream-codecs",
+ "harfrust 0.12.0",
+ "sha2 0.11.1",
+ "skrifa 0.44.0",
+ "unicode-bidi",
+]
+
+[[package]]
+name = "turaexcel-sandbox"
+version = "0.21.0"
+dependencies = [
+ "landlock",
+ "libc",
+ "nix",
+ "seccompiler",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "turaexcel-ui-egui"
+version = "0.21.0"
+dependencies = [
+ "craft-automation",
+ "craft-behavior",
+ "craft-control",
+ "craft-host",
+ "craft-keymap",
+ "craft-print",
+ "craft-theme",
+ "craft-ui",
+ "craft-update",
+ "craft-window",
+ "egui",
+ "egui_extras",
+ "egui_kittest",
+ "epaint_default_fonts",
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "skrifa 0.44.0",
+ "sys-locale",
+ "toml",
+ "turaexcel-chart",
+ "turaexcel-engine",
+ "turaexcel-xlsx",
+ "unicode-bidi",
+ "web-sys",
+ "web-time",
+ "zbus",
+]
+
+[[package]]
+name = "turaexcel-web"
+version = "0.21.0"
+dependencies = [
+ "craft-web-api",
+ "craft-web-host",
+ "eframe",
+ "egui",
+ "js-sys",
+ "log",
+ "rfd",
+ "serde_json",
+ "turaexcel-engine",
+ "turaexcel-ui-egui",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "turaexcel-xlsx"
+version = "0.21.0"
+dependencies = [
+ "craft-cfb",
+ "craft-csv",
+ "craft-drawingml",
+ "craft-gridcraft-format",
+ "craft-math",
+ "craft-ods",
+ "craft-offcrypto",
+ "craft-opc",
+ "craft-xls",
+ "craft-xlsx",
+ "craft-xml",
+ "quick-xml 0.42.0",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "turaexcel-core",
+ "turaexcel-formula",
+ "turaexcel-functions",
+ "turaexcel-math",
+ "turaexcel-model",
+ "zip",
+]
+
+[[package]]
 name = "type-map"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8209,10 +8209,10 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
- "gridcraft-engine",
  "serde_json",
+ "turaexcel-engine",
 ]
 
 [[package]]

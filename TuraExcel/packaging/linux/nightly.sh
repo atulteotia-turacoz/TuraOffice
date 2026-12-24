@@ -13,21 +13,21 @@ done
 # shellcheck source=../nightly-common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../nightly-common.sh"
 nightly_init linux "$ARCH" x86_64-unknown-linux-gnu
-OUTPUT="$DIST/gridcraft-$VERSION-linux-x86_64-nightly.tar.gz"
+OUTPUT="$DIST/turaexcel-$VERSION-linux-x86_64-nightly.tar.gz"
 [[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || nightly_die 'refusing to replace an existing nightly archive'
 nightly_build_gui
 STAGE="$NIGHTLY_WORK/stage"
 mkdir -p "$STAGE"
-# The kit's tar layout: `gridcraft` is the launcher people run and `gridcraft-bin` is the GUI it
+# The kit's tar layout: `turaexcel` is the launcher people run and `turaexcel-bin` is the GUI it
 # starts. An unpacked archive is isolated too, because the GUI refuses to start without a launch
 # profile and the launcher is the only thing that supplies one. The launcher is craft-common-actions'
 # canonical template rendered for this app (scripts/nightly_app.py launcher), not a local script.
-cp "$NIGHTLY_GUI" "$STAGE/gridcraft-bin"
-chmod 755 "$STAGE/gridcraft-bin"
-cp "$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/gridcraft"
-chmod 755 "$STAGE/gridcraft"
+cp "$NIGHTLY_GUI" "$STAGE/turaexcel-bin"
+chmod 755 "$STAGE/turaexcel-bin"
+cp "$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/turaexcel"
+chmod 755 "$STAGE/turaexcel"
 # The nightly channel's own icon (deeper field); the archive member name stays as the helper requires.
-cp "$ROOT/assets/app-icon/gridcraft-nightly.png" "$STAGE/gridcraft-nightly.png"
+cp "$ROOT/assets/app-icon/turaexcel-nightly.png" "$STAGE/turaexcel-nightly.png"
 nightly_copy_notices "$STAGE"
 # The private mktemp cwd is the helper authority root, not a CLI path parent.
 (cd "$NIGHTLY_WORK" && python3 "$ROOT/packaging/nightly-archive.py" linux stage archive.tar.gz)

@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use gridcraft_formula::adjust::{Axis, Edit};
-use gridcraft_model::{Anchor, AnchorMode, PivotDataCell, PivotLookup, Sheet, Visibility};
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_formula::adjust::{Axis, Edit};
+use turaexcel_model::{Anchor, AnchorMode, PivotDataCell, PivotLookup, Sheet, Visibility};
 use serde_json::{Value as Json, json};
 
 use super::{
@@ -273,7 +273,7 @@ fn inherit_line_format(sh: &mut Sheet, axis: Axis, at: u32, count: u32) {
     if let Some(info) = prev {
         for i in at..at + count {
             let map = if axis == Axis::Rows { &mut sh.rows } else { &mut sh.cols };
-            map.insert(i, gridcraft_model::LineInfo { hidden: false, outline: 0, collapsed: false, ..info });
+            map.insert(i, turaexcel_model::LineInfo { hidden: false, outline: 0, collapsed: false, ..info });
         }
     }
 }
@@ -282,7 +282,7 @@ fn check_push_off_sheet(s: &Session, sheet: usize, axis: Axis, at: u32, count: u
     if let Some(u) = s.doc()?.wb.sheet(sheet).and_then(|sh| sh.used_range()) {
         let last = if axis == Axis::Rows { u.end.row } else { u.end.col };
         if last >= at && last as u64 + count as u64 >= limit as u64 {
-            return Err(EngineError::Other("To prevent possible loss of data, GridCraft cannot shift nonblank cells off of the worksheet.".into()));
+            return Err(EngineError::Other("To prevent possible loss of data, TuraExcel cannot shift nonblank cells off of the worksheet.".into()));
         }
     }
     Ok(())
@@ -412,7 +412,7 @@ fn delete_sheet_lines(s: &mut Session, p: &Json, axis: Axis, preserve_table_body
                 });
                 for row in retained {
                     for (at, mut cell) in sh.take_cells(row) {
-                        cell.value = gridcraft_core::Value::Empty;
+                        cell.value = turaexcel_core::Value::Empty;
                         cell.formula = None;
                         cell.py = None;
                         sh.cells.set(at, cell);
@@ -490,14 +490,14 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
         let original = cx.wb.sheets.get(sheet).cloned().ok_or_else(|| bad("sheet.moveColumns", "no such sheet"))?;
         let at = CellRef::new(0, destination);
         let block = RangeRef::cols(from, end - 1);
-        let mut cfs: Vec<gridcraft_model::CondFormat> = crate::cmd::data::moved_rule_parts(&original.cond_formats, block, at);
-        let mut dvs: Vec<gridcraft_model::Validation> = crate::cmd::data::moved_rule_parts(&original.validations, block, at);
+        let mut cfs: Vec<turaexcel_model::CondFormat> = crate::cmd::data::moved_rule_parts(&original.cond_formats, block, at);
+        let mut dvs: Vec<turaexcel_model::Validation> = crate::cmd::data::moved_rule_parts(&original.validations, block, at);
         // Each part's formulas, written for the moved cells where they stood, follow the insert
         // as those cells' formulas do; the move and delete below then rewrite them in place.
         let follow_insert = |t: &mut String| {
-            if let Ok(e) = gridcraft_formula::parse(t.trim_start_matches('=')) {
-                let e = gridcraft_formula::adjust::adjust(e, &name, &name, &insert);
-                *t = format!("{}{}", if t.starts_with('=') { "=" } else { "" }, gridcraft_formula::print(&e));
+            if let Ok(e) = turaexcel_formula::parse(t.trim_start_matches('=')) {
+                let e = turaexcel_formula::adjust::adjust(e, &name, &name, &insert);
+                *t = format!("{}{}", if t.starts_with('=') { "=" } else { "" }, turaexcel_formula::print(&e));
             }
         };
         cfs.iter_mut().flat_map(|r| r.rule.formulas_mut()).for_each(follow_insert);
@@ -587,7 +587,7 @@ fn insert_cells(s: &mut Session, p: &Json) -> Result<Json> {
             RangeRef::new(CellRef::new(r.start.row.max(MAX_ROWS.saturating_sub(r.height())), r.start.col), CellRef::new(MAX_ROWS - 1, r.end.col))
         };
         if sh.cells.iter_range(doomed).any(|(_, x)| x.has_content()) {
-            return Err(EngineError::Other("To prevent possible loss of data, GridCraft cannot shift nonblank cells off of the worksheet.".into()));
+            return Err(EngineError::Other("To prevent possible loss of data, TuraExcel cannot shift nonblank cells off of the worksheet.".into()));
         }
     }
     let right = shift == "right";
@@ -789,7 +789,7 @@ fn check_lines_protection(s: &Session, p: &Json, axis: Axis, at: u32, count: u32
         (Axis::Cols, true) => pr.insert_columns,
         (Axis::Cols, false) => pr.delete_columns,
     };
-    let locked = |st: gridcraft_model::StyleId| wb.styles.get(st).protection.locked;
+    let locked = |st: turaexcel_model::StyleId| wb.styles.get(st).protection.locked;
     let refuse = || EngineError::Other(PROTECTED.into());
     if !allowed {
         return Err(refuse());
@@ -824,14 +824,14 @@ struct LockedLines {
 }
 
 impl LockedLines {
-    fn of(sh: &Sheet, axis: Axis, locked: &impl Fn(gridcraft_model::StyleId) -> bool) -> Self {
+    fn of(sh: &Sheet, axis: Axis, locked: &impl Fn(turaexcel_model::StyleId) -> bool) -> Self {
         let (cross, cross_len) = if axis == Axis::Rows { (&sh.cols, MAX_COLS) } else { (&sh.rows, MAX_ROWS) };
         let styled: Vec<_> = cross.iter().filter_map(|(k, x)| x.style.map(|st| (*k, st))).collect();
         let locked_cross = styled.iter().filter(|(_, st)| locked(*st)).map(|(k, _)| *k).collect();
         Self { axis, locked_cross, plain_count: cross_len - styled.len() as u32 }
     }
 
-    fn unlocked(&self, sh: &Sheet, i: u32, locked: &impl Fn(gridcraft_model::StyleId) -> bool) -> bool {
+    fn unlocked(&self, sh: &Sheet, i: u32, locked: &impl Fn(turaexcel_model::StyleId) -> bool) -> bool {
         let rows = self.axis == Axis::Rows;
         let (line, cross_len) = if rows { (RangeRef::rows(i, i), MAX_COLS) } else { (RangeRef::cols(i, i), MAX_ROWS) };
         let mut stored = std::collections::HashSet::new();
@@ -864,7 +864,7 @@ impl LockedLines {
         }
         // Neither line has a format, so the cells take the workbook's Normal style, which a file
         // may have unlocked: then they all are.
-        if own.is_none() && !locked(gridcraft_model::StyleId::DEFAULT) {
+        if own.is_none() && !locked(turaexcel_model::StyleId::DEFAULT) {
             return true;
         }
         let plain = stored.iter().filter(|k| !cross.get(k).is_some_and(|x| x.style.is_some())).count();
@@ -874,15 +874,15 @@ impl LockedLines {
 
 /// Where a range of the edited sheet goes after a structural edit (`None` = deleted).
 pub(crate) fn map_range(r: RangeRef, e: &Edit) -> Option<RangeRef> {
-    let expr = gridcraft_formula::Expr::Ref(gridcraft_formula::Reference {
-        sheet: gridcraft_formula::SheetSel::Current,
-        kind: gridcraft_formula::RefKind::Range(
-            gridcraft_formula::Anchor { row: r.start.row, col: r.start.col, row_abs: false, col_abs: false },
-            gridcraft_formula::Anchor { row: r.end.row, col: r.end.col, row_abs: false, col_abs: false },
+    let expr = turaexcel_formula::Expr::Ref(turaexcel_formula::Reference {
+        sheet: turaexcel_formula::SheetSel::Current,
+        kind: turaexcel_formula::RefKind::Range(
+            turaexcel_formula::Anchor { row: r.start.row, col: r.start.col, row_abs: false, col_abs: false },
+            turaexcel_formula::Anchor { row: r.end.row, col: r.end.col, row_abs: false, col_abs: false },
         ),
     });
-    match gridcraft_formula::adjust::adjust(expr, "S", "S", e) {
-        gridcraft_formula::Expr::Ref(r) => Some(r.range()),
+    match turaexcel_formula::adjust::adjust(expr, "S", "S", e) {
+        turaexcel_formula::Expr::Ref(r) => Some(r.range()),
         _ => None,
     }
 }
@@ -1010,7 +1010,7 @@ pub(super) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
 
 /// Columns inserted inside a table become new table columns (with names no other column has);
 /// deleted ones leave it.
-fn shift_table_columns(t: &mut gridcraft_model::Table, at: u32, count: u32, insert: bool) {
+fn shift_table_columns(t: &mut turaexcel_model::Table, at: u32, count: u32, insert: bool) {
     if insert {
         if at > t.range.start.col && at <= t.range.end.col {
             let idx = (at - t.range.start.col) as usize;
@@ -1023,7 +1023,7 @@ fn shift_table_columns(t: &mut gridcraft_model::Table, at: u32, count: u32, inse
                         break name;
                     }
                 };
-                let col = gridcraft_model::TableColumn {
+                let col = turaexcel_model::TableColumn {
                     name,
                     totals: Default::default(),
                     totals_label: None,

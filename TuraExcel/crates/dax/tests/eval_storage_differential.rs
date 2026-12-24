@@ -14,10 +14,10 @@
 //! another. Each one additionally asserts the matching [`StorageStats`] counter moved, so a
 //! documented value can never be produced by the row-scan fallback and still pass.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::pivot_table::{PivotFilter, PivotLayout, PivotTable};
-use gridcraft_dax::value::{Scalar, TableValue};
-use gridcraft_dax::{Binder, Evaluator, StorageStats, parse_expression};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::pivot_table::{PivotFilter, PivotLayout, PivotTable};
+use turaexcel_dax::value::{Scalar, TableValue};
+use turaexcel_dax::{Binder, Evaluator, StorageStats, parse_expression};
 
 // Product  ProductKey Name       Category UnitPrice
 //          1          Widget     Hardware    20.00
@@ -319,7 +319,7 @@ fn pivot_cross_tab_matches_documented_values() {
 fn measures_evaluate_through_storage() {
     let model = model();
     let evaluator = Evaluator::new(&model).expect("evaluator");
-    let filtered = gridcraft_dax::FilterContext::default();
+    let filtered = turaexcel_dax::FilterContext::default();
     assert_eq!(evaluator.evaluate_measure("Total Amount", filtered.clone()).expect("measure"), Scalar::Decimal(280.0));
     assert_eq!(evaluator.evaluate_measure("Rows", filtered.clone()).expect("measure"), Scalar::Integer(7));
     assert_eq!(evaluator.evaluate_measure("Product Count", filtered.clone()).expect("measure"), Scalar::Integer(4));

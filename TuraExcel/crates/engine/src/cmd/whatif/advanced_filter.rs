@@ -7,7 +7,7 @@ enum Cond {
     /// Column offset in the list, comparison operator and operand text.
     Compare(u32, Value),
     /// A computed criterion: formula relative to the first data row, evaluated at `at`.
-    Computed(gridcraft_formula::Expr, CellRef),
+    Computed(turaexcel_formula::Expr, CellRef),
 }
 
 /// Splits `">=10"` into (`">="`, `"10"`); text without an operator means "begins with".
@@ -38,7 +38,7 @@ pub(crate) fn criterion_matches(v: &Value, text: &str, crit: &Value) -> bool {
             _ => true,
         };
     }
-    let num = gridcraft_core::parse::parse_number_text(operand);
+    let num = turaexcel_core::parse::parse_number_text(operand);
     let lower_text = text.to_lowercase();
     let lower_op = operand.to_lowercase();
     use std::cmp::Ordering;
@@ -47,7 +47,7 @@ pub(crate) fn criterion_matches(v: &Value, text: &str, crit: &Value) -> bool {
         (Value::Number(_), None) => None,
         (Value::Empty, _) => None,
         (_, Some(_)) if op != "begins" => None,
-        _ => Some(gridcraft_core::compare_text(text, operand)),
+        _ => Some(turaexcel_core::compare_text(text, operand)),
     };
     let wild = |pat: &str| crate::cmd::edit::wildcard(&lower_text, pat);
     match op {
@@ -89,13 +89,13 @@ pub(crate) fn criterion_matches(v: &Value, text: &str, crit: &Value) -> bool {
 /// explicit references to the list sheet advance per record; all other references stay fixed on
 /// their own sheet (or the criteria sheet when unqualified with an absolute row).
 fn shift_computed_criterion(
-    wb: &gridcraft_model::Workbook,
+    wb: &turaexcel_model::Workbook,
     list_sheet: usize,
     list_sheet_name: &str,
-    expr: gridcraft_formula::Expr,
+    expr: turaexcel_formula::Expr,
     dr: i64,
-) -> gridcraft_formula::Expr {
-    use gridcraft_formula::{Expr, RefKind, Reference, SheetSel, adjust::shift_relative};
+) -> turaexcel_formula::Expr {
+    use turaexcel_formula::{Expr, RefKind, Reference, SheetSel, adjust::shift_relative};
     expr.map(&mut |x| match x {
         Expr::Ref(r) => {
             let rel_row = match &r.kind {
@@ -144,7 +144,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
     // The value's General text, not the cell's display text: a format never changes the match, and
     // General's 11-character width never rounds two numeric headers into one key.
     let header_key =
-        |sheet: &gridcraft_model::Sheet, c: CellRef| crate::display::value_text_full_as(wb, &sheet.value(c), "General").trim().to_lowercase();
+        |sheet: &turaexcel_model::Sheet, c: CellRef| crate::display::value_text_full_as(wb, &sheet.value(c), "General").trim().to_lowercase();
     let headers: Vec<String> = (list.start.col..=list.end.col).map(|c| header_key(sh, CellRef::new(list.start.row, c))).collect();
     let first_data = list.start.row + 1;
     // Criteria rows → conditions.
@@ -200,7 +200,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
                 }
                 Cond::Computed(e, at) => {
                     let shifted = shift_computed_criterion(wb, si, &sh.name, e.clone(), row as i64 - first_data as i64);
-                    let v = gridcraft_calc::recalc::evaluate_expr(wb, criteria.map(|(si, _)| si).unwrap_or(si), *at, &shifted);
+                    let v = turaexcel_calc::recalc::evaluate_expr(wb, criteria.map(|(si, _)| si).unwrap_or(si), *at, &shifted);
                     matches!(v.scalar().to_bool(), Ok(true))
                 }
             })
@@ -269,7 +269,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
             if *k {
                 if let Some(e) = shm.rows.get_mut(row) {
                     e.hidden = false;
-                    if *e == gridcraft_model::LineInfo::default() {
+                    if *e == turaexcel_model::LineInfo::default() {
                         shm.rows.remove(row);
                     }
                 }

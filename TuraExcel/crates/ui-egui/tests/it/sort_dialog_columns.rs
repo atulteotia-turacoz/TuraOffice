@@ -3,8 +3,8 @@
 
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::SheetApp;
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::SheetApp;
 use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -90,7 +90,7 @@ fn add_level_keeps_adding_levels_when_every_column_is_used() {
 /// overlapping: the window widens for a longer translation.
 #[test]
 fn toolbar_fits_without_overlap_in_every_language() {
-    use gridcraft_ui_egui::i18n::Language;
+    use turaexcel_ui_egui::i18n::Language;
     for language in Language::ALL.into_iter().filter(|l| !matches!(l, Language::Ja | Language::Ko | Language::Zh | Language::Vi)) {
         let mut app = crate::common::app(sales());
         app.ui.language = language;
@@ -179,7 +179,7 @@ fn sorting_by_the_seeded_column_orders_the_rows() {
     h.run_steps(2);
     let d = h.state().session.active().unwrap();
     let sh = d.wb.active().unwrap();
-    let nums: Vec<i64> = (1..4).map(|r| sh.value(gridcraft_engine::core::CellRef::new(r, 1))).filter_map(|v| v.as_f64().map(|n| n as i64)).collect();
+    let nums: Vec<i64> = (1..4).map(|r| sh.value(turaexcel_engine::core::CellRef::new(r, 1))).filter_map(|v| v.as_f64().map(|n| n as i64)).collect();
     assert_eq!(nums, vec![10, 20, 30], "sort ran on the seeded column B");
 }
 
@@ -211,7 +211,7 @@ fn sort_dialog_keeps_the_worksheet_the_range_names() {
     h.run_steps(2);
     let doc = h.state().session.active().unwrap();
     let qty =
-        |sheet: &str, row| doc.wb.sheet(doc.wb.sheet_index(sheet).unwrap()).unwrap().value(gridcraft_engine::core::CellRef::new(row, 1)).as_f64();
+        |sheet: &str, row| doc.wb.sheet(doc.wb.sheet_index(sheet).unwrap()).unwrap().value(turaexcel_engine::core::CellRef::new(row, 1)).as_f64();
     assert_eq!((1..4).map(|r| qty("Other", r)).collect::<Vec<_>>(), [Some(1.0), Some(2.0), Some(3.0)]);
     assert_eq!((1..4).map(|r| qty("Sheet1", r)).collect::<Vec<_>>(), [Some(30.0), Some(10.0), Some(20.0)], "the other worksheet is untouched");
 }
@@ -270,7 +270,7 @@ fn sort_refuses_to_run_on_another_worksheet_and_stays_open() {
     assert!(state.message.is_some(), "the refusal is explained");
     h.state_mut().session.execute("sheet.activate", json!({"sheet": 0})).unwrap();
     let doc = h.state().session.active().unwrap();
-    let first = doc.wb.active().unwrap().value(gridcraft_engine::core::CellRef::new(1, 1)).as_f64();
+    let first = doc.wb.active().unwrap().value(turaexcel_engine::core::CellRef::new(1, 1)).as_f64();
     assert_eq!(first, Some(30.0), "the original worksheet was not sorted");
 }
 
@@ -291,7 +291,7 @@ fn sort_still_runs_after_its_worksheet_moves_to_another_position() {
     h.run_steps(2);
     assert!(h.state().dialog.is_none(), "the sort ran and the dialog closed");
     let sh = h.state().session.active().unwrap().wb.active().unwrap();
-    let revenue: Vec<_> = (1..4).map(|r| sh.value(gridcraft_engine::core::CellRef::new(r, 1)).as_f64()).collect();
+    let revenue: Vec<_> = (1..4).map(|r| sh.value(turaexcel_engine::core::CellRef::new(r, 1)).as_f64()).collect();
     assert_eq!(revenue, [Some(10.0), Some(20.0), Some(30.0)], "the moved worksheet was sorted");
 }
 
@@ -327,8 +327,8 @@ fn sort_cancel_restores_the_selection_of_the_opening_worksheet() {
     h.state_mut().session.execute("sheet.activate", json!({"sheet": 1})).unwrap();
     h.run_steps(2);
     let other = h.state().session.active().unwrap().selection.a1();
-    let done = gridcraft_ui_egui::control::handle(h.state_mut(), &egui::Context::default(), "ui.dialog.cancel", &json!({}));
-    assert!(matches!(done, gridcraft_ui_egui::control::Outcome::Done(_)));
+    let done = turaexcel_ui_egui::control::handle(h.state_mut(), &egui::Context::default(), "ui.dialog.cancel", &json!({}));
+    assert!(matches!(done, turaexcel_ui_egui::control::Outcome::Done(_)));
     assert_eq!(h.state().session.active().unwrap().selection.a1(), other, "the active worksheet's selection is left alone");
     h.state_mut().session.execute("sheet.activate", json!({"sheet": 0})).unwrap();
     assert_eq!(h.state().session.active().unwrap().selection.a1(), "B2", "the opening worksheet got its selection back");
@@ -339,8 +339,8 @@ fn sort_cancel_restores_the_selection_of_the_opening_worksheet() {
 fn sort_selection_is_restored_when_control_cancels_or_replaces_the_dialog() {
     let mut cancelled = harness(sales());
     cancelled.state_mut().open_dialog("sort", json!({}));
-    let done = gridcraft_ui_egui::control::handle(cancelled.state_mut(), &egui::Context::default(), "ui.dialog.cancel", &json!({}));
-    assert!(matches!(done, gridcraft_ui_egui::control::Outcome::Done(_)));
+    let done = turaexcel_ui_egui::control::handle(cancelled.state_mut(), &egui::Context::default(), "ui.dialog.cancel", &json!({}));
+    assert!(matches!(done, turaexcel_ui_egui::control::Outcome::Done(_)));
     assert!(cancelled.state().dialog.is_none());
     assert_eq!(cancelled.state().session.active().unwrap().selection.a1(), "B2");
 

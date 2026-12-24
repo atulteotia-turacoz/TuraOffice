@@ -301,7 +301,7 @@ const FIOASYNC: u64 = 0x5452;
 ///   switch the notification on — and those requests carry no data-direction bit, so they are
 ///   named alongside the others.
 /// - `TIOCSTI` and `TIOCLINUX`, which type into a terminal the program inherited, as when
-///   `gridcraft-cli sandbox-check` runs a program from a shell.
+///   `turaexcel-cli sandbox-check` runs a program from a shell.
 /// - An `ioctl` that hands the kernel data ([`IOC_WRITE`]), as those that change a file's flags or
 ///   attributes do (`FS_IOC_SETFLAGS`, `FS_IOC_FSSETXATTR`) on a descriptor opened only to read.
 ///   Landlock's rights don't cover them for files. Those that ask, as `isatty` does, and those that

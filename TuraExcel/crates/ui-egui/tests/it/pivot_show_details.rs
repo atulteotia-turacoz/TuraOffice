@@ -3,9 +3,9 @@
 //! cell for editing when Edit cells on double-click is on, and otherwise follows precedents.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
-use gridcraft_engine::Session;
-use gridcraft_engine::core::CellRef;
-use gridcraft_ui_egui::{SheetApp, grid::Geo};
+use turaexcel_engine::Session;
+use turaexcel_engine::core::CellRef;
+use turaexcel_ui_egui::{SheetApp, grid::Geo};
 use serde_json::json;
 
 fn harness() -> egui_kittest::Harness<'static, SheetApp> {

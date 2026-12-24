@@ -1,4 +1,4 @@
-//! GridCraft charts (layer L3, toolkit-free).
+//! TuraExcel charts (layer L3, toolkit-free).
 //!
 //! - [`resolve`] pulls series names, categories and values out of a workbook,
 //! - [`render`] lays a chart out into a list of drawing primitives ([`Prim`]) that any UI
@@ -6,7 +6,7 @@
 //! - [`render_sparkline`] draws in-cell sparklines and [`render_sparkline_vector`] keeps individual bars for vector export,
 //! - [`rasterize`] turns primitives into RGBA pixels for PNG export and tests.
 //!
-//! The look (palette, greys, spacing) is GridCraft's own design.
+//! The look (palette, greys, spacing) is TuraExcel's own design.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -20,7 +20,7 @@ mod trend;
 #[cfg(test)]
 mod tests;
 
-pub use gridcraft_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
+pub use turaexcel_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
 use serde::{Deserialize, Serialize};
 
 pub use axis::{Scale, format_number, nice_scale};

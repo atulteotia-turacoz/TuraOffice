@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::{Area, BinOp, Ev, Expr, Reference, SheetSel, UnOp, Value, Workbook, may_be_cut};
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 
 /// SUMIF and AVERAGEIF with a sum range: Excel sizes the sum range like the criteria range.
 pub(super) fn resizes_sum_range(name: &str, args: usize) -> bool {
@@ -279,12 +279,12 @@ const MAX_PRECEDENT_NODES: usize = 1_000_000;
 /// without its repeats (see `fit`).
 ///
 /// The level is the most distinct single-sheet cell references a formula can write out itself
-/// within Excel's limit of [`gridcraft_formula::MAX_FORMULA_LEN`] (8,192) characters, so a name
+/// within Excel's limit of [`turaexcel_formula::MAX_FORMULA_LEN`] (8,192) characters, so a name
 /// brings as many as a formula could hold without one: the [`TWO_CHARACTER_CELLS`] (`A1` to `Z9`)
 /// at three characters each with the comma, and the rest at four (`A10,`):
 /// 234 + (8,192 - 702) / 4 = 234 + 1,872 = 2,106. A span of sheets counts one area per sheet, so a
 /// shorter formula can write more areas than that.
-pub(crate) const MAX_NAME_AREAS: usize = TWO_CHARACTER_CELLS + (gridcraft_formula::MAX_FORMULA_LEN - 3 * TWO_CHARACTER_CELLS) / 4;
+pub(crate) const MAX_NAME_AREAS: usize = TWO_CHARACTER_CELLS + (turaexcel_formula::MAX_FORMULA_LEN - 3 * TWO_CHARACTER_CELLS) / 4;
 
 /// Cells whose reference is two characters long, `A1` to `Z9` (see [`MAX_NAME_AREAS`]).
 const TWO_CHARACTER_CELLS: usize = 26 * 9;
@@ -681,7 +681,7 @@ fn most_areas(depth: usize) -> usize {
 /// parses to `_XLFN.SUMIF` and runs SUMIF, reads the sum range as written. GETPIVOTDATA and the
 /// volatile functions go by the registry's name for the built-in, which errs towards dynamic.
 fn call_reads(wb: &Workbook, sheet: usize, written: &str, args: &[Expr], in_definition: bool, into: Collected<'_>, dynamic: &mut bool) {
-    let n = gridcraft_functions::lookup(written).map_or(written, |f| f.name);
+    let n = turaexcel_functions::lookup(written).map_or(written, |f| f.name);
     let Collected { list: out, distinct } = into;
     // GETPIVOTDATA reads the report cells, so it depends on the whole report its reference points
     // into (pivot commands recalculate everything). Any other reference is dynamic, and so is a
@@ -909,7 +909,7 @@ struct Site {
 /// script). (An optional parameter written `[x]` parses as a structured reference, not a name, so
 /// it never reaches the walk as one.)
 fn bound_name(n: &str) -> String {
-    gridcraft_formula::fold_name(n)
+    turaexcel_formula::fold_name(n)
 }
 
 impl Walk<'_, '_> {
@@ -933,7 +933,7 @@ impl Walk<'_, '_> {
         let wb = self.wb;
         // Found as the evaluator finds it: `[0]!Name` only as the workbook-wide name; otherwise
         // split at the last `!`, the sheet used as is, since the parser stores it unquoted.
-        let position = match name.strip_prefix(gridcraft_formula::WORKBOOK_NAME_PREFIX) {
+        let position = match name.strip_prefix(turaexcel_formula::WORKBOOK_NAME_PREFIX) {
             Some(bare) => self.names.lookup.find_workbook(wb, bare),
             None => match name.rsplit_once('!') {
                 Some((sheet_name, bare)) => match wb.sheet_index(sheet_name) {
@@ -1000,7 +1000,7 @@ impl Walk<'_, '_> {
         let outer_spill = std::mem::replace(&mut self.spill, false);
         let outer_budgeted = std::mem::replace(&mut self.budgeted, false);
         match expr {
-            Some(expr) if !gridcraft_formula::adjust::has_relative_refs(expr) => {
+            Some(expr) if !turaexcel_formula::adjust::has_relative_refs(expr) => {
                 self.names.entries.insert(key.clone(), NameEntry::Resolving { depth });
                 let outer_overflowed = std::mem::replace(&mut self.overflowed, false);
                 self.taken.push(Taken::default());
@@ -1179,7 +1179,7 @@ impl Walk<'_, '_> {
                     // Every bound name has a number, so a spelling without one isn't bound; with
                     // nothing bound, or for a name no binding can stand for (`may_be_bound`), none
                     // is looked up.
-                    let spelling = (state.bound.distinct() > 0 && gridcraft_formula::may_be_bound(name))
+                    let spelling = (state.bound.distinct() > 0 && turaexcel_formula::may_be_bound(name))
                         .then(|| bound_name(name))
                         .and_then(|f| self.find_spelling(&f));
                     if !spelling.is_some_and(|n| state.bound.contains(n)) {
@@ -1265,12 +1265,12 @@ impl Walk<'_, '_> {
         // `_xlfn.` and `_xlws.` prefix the parser leaves (`_xlws._xlfn.DSUM` parses to `_XLFN.DSUM`
         // and runs DSUM). The functions the evaluator implements itself go by the name as parsed,
         // as its dispatch reads them.
-        let spec = gridcraft_functions::lookup(n);
+        let spec = turaexcel_functions::lookup(n);
         let into = Collected { list, distinct: self.taken.last_mut().map(|t| &mut t.areas) };
         call_reads(self.wb, sheet, n, args, site.depth > 0, into, &mut state.dynamic);
         // A database function makes the formula dynamic (see `precedents_with`), and inside a
         // name's definition the name too, for every formula reading it.
-        if spec.is_some_and(|f| f.category == gridcraft_functions::Category::Database) {
+        if spec.is_some_and(|f| f.category == turaexcel_functions::Category::Database) {
             self.database = true;
             state.dynamic |= site.depth > 0;
         }
@@ -1437,5 +1437,5 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
 ];
 
 pub fn is_known_function(n: &str) -> bool {
-    is_special(&n.to_ascii_uppercase()) || gridcraft_functions::lookup(n).is_some()
+    is_special(&n.to_ascii_uppercase()) || turaexcel_functions::lookup(n).is_some()
 }

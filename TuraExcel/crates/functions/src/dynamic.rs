@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::hash::{BuildHasher, RandomState};
 
-use gridcraft_core::{Array, CellError, Value, sort_compare};
+use turaexcel_core::{Array, CellError, Value, sort_compare};
 
 use crate::util::{A, MAX_CELLS, R, arg, array_val, as_array, has, num, opt_bool, scalar};
 use crate::{Arg, Ctx, FnSpec, VAR};
@@ -1317,7 +1317,7 @@ pub(crate) fn specs() -> Vec<FnSpec> {
 
 #[cfg(test)]
 mod tests {
-    use gridcraft_core::{CellError, Value};
+    use turaexcel_core::{CellError, Value};
 
     use crate::util::as_array;
     use crate::util::testutil::*;
@@ -1370,7 +1370,7 @@ mod tests {
         let r = ev("SORT", vec![m(), av(row(&[1.0, 1.0, 2.0, 1.0])), av(row(&[1.0, -1.0, -1.0, 1.0]))]);
         assert_eq!(rows_of(&r), want);
         let idx = vec![1.0; 1_000_000];
-        let tall = av(gridcraft_core::Array::filled(2_000, 1, nv(1.0)).into());
+        let tall = av(turaexcel_core::Array::filled(2_000, 1, nv(1.0)).into());
         let r = ev("SORT", vec![tall, av(row(&idx))]);
         assert_eq!(rows_of(&r).len(), 2_000);
     }
@@ -1622,7 +1622,7 @@ mod tests {
         assert_eq!(super::check_output_size(usize::MAX, 2), Err(CellError::Num));
         assert_eq!(super::check_output_size(1_000_000, 10), Ok(()));
         // A 1M-row column beside a 9-wide row: ~1M input cells, but the padded result would be 10,000,010.
-        let tall = Value::from(gridcraft_core::Array::column(vec![nv(1.0); 1_000_001]));
+        let tall = Value::from(turaexcel_core::Array::column(vec![nv(1.0); 1_000_001]));
         let wide = row(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
         is_err(ev("HSTACK", vec![av(tall), av(wide)]), CellError::Num);
     }

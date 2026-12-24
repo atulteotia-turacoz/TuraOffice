@@ -16,7 +16,7 @@
 //!   single-row result.
 //!
 //! Week-based functions (`DATESWTD`, `STARTOFWEEK`, `ENDOFWEEK`, `NEXTWEEK`, `PREVIOUSWEEK`) take
-//! a calendar reference in the catalog. GridCraft has no calendar objects, so the reference is
+//! a calendar reference in the catalog. TuraExcel has no calendar objects, so the reference is
 //! resolved to the calendar table's date column and weeks are Sunday-based, which is the Excel /
 //! `WEEKDAY` default.
 //!
@@ -517,7 +517,7 @@ fn compute_table(ev: &Evaluator<'_>, name: &str, args: &[BoundExpr], ctx: &mut C
         "FIRSTDATE" => Ok(axis.first()),
         "LASTDATE" => Ok(axis.last()),
         "DATEADD" => {
-            // Arguments 4/5 (Extension/Truncation) exist only for model calendars. GridCraft has
+            // Arguments 4/5 (Extension/Truncation) exist only for model calendars. TuraExcel has
             // no calendar objects, so the date-column rules always apply: a selection that ends on
             // the last day of a period extends to the end of the shifted period, and day positions
             // that do not exist in the target month move to its last day (dax.guide/DATEADD).

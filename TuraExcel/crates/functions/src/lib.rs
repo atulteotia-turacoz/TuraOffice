@@ -1,4 +1,4 @@
-//! GridCraft worksheet function library.
+//! TuraExcel worksheet function library.
 //!
 //! Every function is described by a [`FnSpec`] (name, arity, category, which parameters take
 //! scalars, a signature and a one-line description) and implemented as a plain Rust function over
@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use gridcraft_core::{Array, CellError, DateSystem, Value};
+use turaexcel_core::{Array, CellError, DateSystem, Value};
 
 /// Builds a [`FnSpec`] whose implementation returns `Result<Value, CellError>`.
 ///
@@ -34,7 +34,7 @@ macro_rules! f {
             signature: $sig,
             description: $desc,
             imp: {
-                fn w(a: &[$crate::Arg], c: &mut dyn $crate::Ctx) -> gridcraft_core::Value {
+                fn w(a: &[$crate::Arg], c: &mut dyn $crate::Ctx) -> turaexcel_core::Value {
                     $crate::util::finish(($imp)(a, c))
                 }
                 w
@@ -53,7 +53,7 @@ macro_rules! f {
             signature: $sig,
             description: $desc,
             imp: {
-                fn w(a: &[$crate::Arg], c: &mut dyn $crate::Ctx) -> gridcraft_core::Value {
+                fn w(a: &[$crate::Arg], c: &mut dyn $crate::Ctx) -> turaexcel_core::Value {
                     $crate::util::finish(($imp)(a, c))
                 }
                 w
@@ -84,7 +84,7 @@ pub use stat::{aggregate_values, aggregate_values_k};
 
 /// The numbers `SUM` adds from `args`, in order, with its coercion and error rules: numbers in a
 /// reference or array count, text and booleans there are skipped, a typed scalar is coerced.
-pub fn numbers(args: &[Arg]) -> Result<Vec<f64>, gridcraft_core::CellError> {
+pub fn numbers(args: &[Arg]) -> Result<Vec<f64>, turaexcel_core::CellError> {
     util::numbers(args)
 }
 
@@ -116,8 +116,8 @@ pub trait Ctx {
     fn date_system(&self) -> DateSystem;
     /// The regional format for date text consumed by DATEVALUE and TIMEVALUE. Other worksheet
     /// functions keep their existing canonical en-US text-to-number coercion.
-    fn region(&self) -> &gridcraft_core::Region {
-        gridcraft_core::region::default_region()
+    fn region(&self) -> &turaexcel_core::Region {
+        turaexcel_core::region::default_region()
     }
     /// Current local date-time serial.
     fn now_serial(&self) -> f64;
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn nan_index_is_a_value_error() {
         use crate::util::testutil::*;
-        use gridcraft_core::CellError;
+        use turaexcel_core::CellError;
         let table = rf(arr(vec![vec![tv("Field"), tv("Other")], vec![nv(1.0), nv(2.0)]]));
         let nan = || av(Value::Number(f64::NAN));
         assert_eq!(ev("VLOOKUP", vec![n(1.0), table.clone(), nan()]), Value::Error(CellError::Value));
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn regexreplace_bounds_its_result() {
         use crate::util::testutil::*;
-        use gridcraft_core::CellError;
+        use turaexcel_core::CellError;
         let many = "a".repeat(32_767);
         assert_eq!(ev("REGEXREPLACE", vec![t(&many), t("."), t(&"b".repeat(32_767))]), Value::Error(CellError::Value));
         assert_eq!(ev("REGEXREPLACE", vec![t(&many), t("a"), t("b")]), Value::text("b".repeat(32_767)));
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn hostile_inputs_never_panic() {
         use crate::util::testutil::*;
-        use gridcraft_core::{Array, CellError};
+        use turaexcel_core::{Array, CellError};
         let mixed = Value::from(
             Array::new(2, 3, vec![Value::Number(1.0), Value::from("x"), Value::Empty, Value::Bool(true), Value::Number(-1e300), Value::Number(0.5)])
                 .unwrap(),

@@ -1,7 +1,7 @@
 //! Region changes recalculate formula dates without changing canonical command input.
 
-use gridcraft_engine::core::{CellError, CellRef, Value};
-use gridcraft_engine::{Session, Target};
+use turaexcel_engine::core::{CellError, CellRef, Value};
+use turaexcel_engine::{Session, Target};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -133,11 +133,11 @@ fn editing_an_imported_numeric_date_keeps_its_value_in_every_region() {
             let d = s.doc().unwrap();
             let sh = d.wb.active().unwrap();
             let at = CellRef::parse("A1").unwrap();
-            assert_eq!(gridcraft_engine::display::cell_text(&d.wb, sh, at), shown);
-            let text = gridcraft_engine::display::edit_text(&d.wb, sh, at);
+            assert_eq!(turaexcel_engine::display::cell_text(&d.wb, sh, at), shown);
+            let text = turaexcel_engine::display::edit_text(&d.wb, sh, at);
             assert_eq!(text, shown, "F2 shows the date as the grid does");
             // Enter in the editor respells regional text canonically before `cell.set`.
-            gridcraft_engine::core::parse::canonical_typed_input(&text, d.wb.date_system, d.wb.region).unwrap_or(text)
+            turaexcel_engine::core::parse::canonical_typed_input(&text, d.wb.date_system, d.wb.region).unwrap_or(text)
         };
         s.execute("cell.set", json!({"cell": "A1", "input": editor_text})).unwrap();
         assert_eq!(value(&s, "A1"), Value::Number(46024.0), "F2 then Enter in {region}");
@@ -412,7 +412,7 @@ fn committed_region_group_undo_redo_preserves_save_point() {
 /// A real save inside a group remains the save point after rollback; reverting saved edits is dirty.
 #[test]
 fn region_group_rollback_retains_a_save_performed_inside_the_group() {
-    let path = std::env::temp_dir().join(format!("gridcraft-region-group-save-{}.xlsx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("turaexcel-region-group-save-{}.xlsx", std::process::id()));
     assert!(!path.exists(), "synthetic test path must be unused");
     let mut s = clean_workbook();
     s.execute("file.save", json!({"path":path})).unwrap();
@@ -505,8 +505,8 @@ fn a_date_shown_like_a_grouped_number_is_edited_as_an_iso_date() {
     let d = s.doc().unwrap();
     let sh = d.wb.active().unwrap();
     let at = CellRef::parse("A1").unwrap();
-    assert_eq!(gridcraft_engine::display::cell_text(&d.wb, sh, at), "1.000");
-    assert_eq!(gridcraft_engine::display::edit_text(&d.wb, sh, at), "1900-01-01", "1.000 would read back as 1000 in de-DE");
+    assert_eq!(turaexcel_engine::display::cell_text(&d.wb, sh, at), "1.000");
+    assert_eq!(turaexcel_engine::display::edit_text(&d.wb, sh, at), "1900-01-01", "1.000 would read back as 1000 in de-DE");
 }
 
 #[test]
@@ -519,5 +519,5 @@ fn a_text_formatted_number_is_edited_canonically() {
     s.execute("home.numberFormat", json!({"range": "A1", "code": "@"})).unwrap();
     let d = s.doc().unwrap();
     let sh = d.wb.active().unwrap();
-    assert_eq!(gridcraft_engine::display::edit_text(&d.wb, sh, CellRef::parse("A1").unwrap()), "1.234");
+    assert_eq!(turaexcel_engine::display::edit_text(&d.wb, sh, CellRef::parse("A1").unwrap()), "1.234");
 }

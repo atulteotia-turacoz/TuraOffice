@@ -1,17 +1,17 @@
 [package]
-name = "gridcraft-chart"
+name = "turaexcel-chart"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "GridCraft charts: data resolution, layout into toolkit-free primitives, sparklines and a small rasteriser"
+description = "TuraExcel charts: data resolution, layout into toolkit-free primitives, sparklines and a small rasteriser"
 
 [lints]
 workspace = true
 
 [dependencies]
-gridcraft-core = { workspace = true }
-gridcraft-formula = { workspace = true }
-gridcraft-model = { workspace = true }
-gridcraft-calc = { workspace = true }
-gridcraft-numfmt = { workspace = true }
+turaexcel-core = { workspace = true }
+turaexcel-formula = { workspace = true }
+turaexcel-model = { workspace = true }
+turaexcel-calc = { workspace = true }
+turaexcel-numfmt = { workspace = true }
 serde = { workspace = true }

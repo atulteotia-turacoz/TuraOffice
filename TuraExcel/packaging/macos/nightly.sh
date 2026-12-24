@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # App-owned GUI-only Nightly for macOS, compile step only (no signing material):
 #
-#   $DIST/gridcraft-<version>-macos-$ARCH-nightly.zip   GridCraft Nightly.app, unsigned
+#   $DIST/turaexcel-<version>-macos-$ARCH-nightly.zip   TuraExcel Nightly.app, unsigned
 #
 # Usage: packaging/macos/nightly.sh --arch aarch64|x86_64
 #
-# Required env (nightly-common.sh): GRIDCRAFT_BUILD_CHANNEL=nightly-v1, GRIDCRAFT_VERSION,
-# GRIDCRAFT_BUILD_SHA, GRIDCRAFT_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
+# Required env (nightly-common.sh): TURAEXCEL_BUILD_CHANNEL=nightly-v1, TURAEXCEL_VERSION,
+# TURAEXCEL_BUILD_SHA, TURAEXCEL_BUILD_DATE, absolute CARGO_TARGET_DIR and DIST; CRAFT_FONTS_DIR optional.
 #
 # Not publishable by itself: the trusted step (nightly-sign.sh) signs, notarizes and staples it. No CLI,
 # DMG, document or URL types, and no stable package.sh. The bundle is not run here; the version query
@@ -31,21 +31,21 @@ nightly_refuse_signing_env
 nightly_init macos "$ARCH" "$ARCH-apple-darwin"
 # Keep in sync with LSMinimumSystemVersion in Info.plist.in (as package.sh).
 export MACOSX_DEPLOYMENT_TARGET=11.0
-OUTPUT="$DIST/gridcraft-$VERSION-macos-$ARCH-nightly.zip"
+OUTPUT="$DIST/turaexcel-$VERSION-macos-$ARCH-nightly.zip"
 [[ ! -e "$OUTPUT" && ! -L "$OUTPUT" ]] || nightly_die 'refusing to replace an existing nightly archive'
 nightly_compile_gui
 
 APP="$NIGHTLY_WORK/stage/$MAC_NIGHTLY_APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/docs"
-cp "$NIGHTLY_GUI" "$APP/Contents/MacOS/GridCraft"
-chmod 755 "$APP/Contents/MacOS/GridCraft"
-cp "$ROOT/assets/app-icon/gridcraft-nightly.icns" "$APP/Contents/Resources/gridcraft-nightly.icns"
+cp "$NIGHTLY_GUI" "$APP/Contents/MacOS/TuraExcel"
+chmod 755 "$APP/Contents/MacOS/TuraExcel"
+cp "$ROOT/assets/app-icon/turaexcel-nightly.icns" "$APP/Contents/Resources/turaexcel-nightly.icns"
 # Launcher admits notices under Resources/docs, not beside the icon.
 nightly_copy_notices "$APP/Contents/Resources/docs"
 # The private mktemp cwd is the helper authority root: stage the template inside it.
 cp "$HERE/Info.plist.in" "$NIGHTLY_WORK/Info.plist.in"
 (cd "$NIGHTLY_WORK" && python3 "$HERE/nightly_plist.py" --template Info.plist.in \
-  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$GRIDCRAFT_BUILD_SHA")
+  --output "stage/$MAC_NIGHTLY_APP/Contents/Info.plist" --version "$VERSION" --source-commit "$TURAEXCEL_BUILD_SHA")
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 mac_nightly_check_bundle "$NIGHTLY_WORK/stage" "$VERSION" "$ARCH"

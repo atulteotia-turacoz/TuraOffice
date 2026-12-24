@@ -1,4 +1,4 @@
-# gridcraft-pdf
+# turaexcel-pdf
 
 A small PDF 1.7 writer for shaped Arabic text, vector drawing and RGBA images.
 
@@ -9,7 +9,7 @@ The geometry-taking methods now use `Point` and `Rect` values to name their coor
 follows:
 
 ```rust
-use gridcraft_pdf::{Font, PdfDoc, Point, Rect};
+use turaexcel_pdf::{Font, PdfDoc, Point, Rect};
 
 let mut doc = PdfDoc::new();
 let page = doc.add_page(612.0, 792.0);

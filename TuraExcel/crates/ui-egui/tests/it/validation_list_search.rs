@@ -3,9 +3,9 @@
 
 use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::kittest::Queryable;
-use gridcraft_engine::Session;
-use gridcraft_engine::core::{CellRef, Value};
-use gridcraft_ui_egui::grid;
+use turaexcel_engine::Session;
+use turaexcel_engine::core::{CellRef, Value};
+use turaexcel_ui_egui::grid;
 use serde_json::json;
 
 use crate::common::{self, Harness};
@@ -79,7 +79,7 @@ fn typing_filters_the_list_to_entries_with_a_matching_word() {
     assert!(shown(&h, "Boston - United States of America"));
     assert!(shown(&h, "Los Angeles - United States of America"));
     assert!(!shown(&h, "London - United Kingdom"), "'United St' narrows to the United States");
-    if let Ok(path) = std::env::var("GRIDCRAFT_LIST_SEARCH_SCREENSHOT") {
+    if let Ok(path) = std::env::var("TURAEXCEL_LIST_SEARCH_SCREENSHOT") {
         key(&mut h, Key::ArrowDown, Modifiers::NONE);
         h.render().unwrap().save(path).unwrap();
     }
@@ -269,7 +269,7 @@ fn the_formula_bar_enter_button_takes_the_highlighted_entry() {
 fn a_list_from_a_huge_column_is_read_within_the_source_budget() {
     // Typing into a cell whose list is a whole column used far past the budget reads only the
     // budget's worth of it, and the edit knows the list was cut short.
-    let budget = gridcraft_engine::cmd::data::LIST_SOURCE_BUDGET;
+    let budget = turaexcel_engine::cmd::data::LIST_SOURCE_BUDGET;
     let rows: Vec<Vec<String>> = (0..budget + 1_000).map(|r| vec![format!("Item {r}")]).collect();
     let mut session = Session::new();
     session.new_workbook();
@@ -286,7 +286,7 @@ fn a_list_from_a_huge_column_is_read_within_the_source_budget() {
 fn the_dropdown_arrow_reads_a_huge_list_once_and_draws_only_its_visible_rows() {
     // The full list the arrow opens comes from a whole column used far past the search budget: it
     // is read once within the budget (not again every frame) and only the rows in view are drawn.
-    let budget = gridcraft_engine::cmd::data::LIST_SOURCE_BUDGET;
+    let budget = turaexcel_engine::cmd::data::LIST_SOURCE_BUDGET;
     let rows: Vec<Vec<String>> = (0..budget + 1_000).map(|r| vec![format!("Item {r}")]).collect();
     let mut session = Session::new();
     session.new_workbook();
@@ -327,7 +327,7 @@ fn the_highlighted_row_stays_inside_the_popup() {
         let note = h.get_by_label("More entries not shown").rect();
         assert!(row.bottom() <= note.top() + 0.5, "{item} at {row:?} runs under the note at {note:?}");
     };
-    let visible = gridcraft_ui_egui::editor::ListSearch::VISIBLE;
+    let visible = turaexcel_ui_egui::editor::ListSearch::VISIBLE;
     for _ in 1..visible {
         key(&mut h, Key::ArrowDown, Modifiers::NONE);
     }
@@ -339,7 +339,7 @@ fn the_highlighted_row_stays_inside_the_popup() {
         key(&mut h, Key::ArrowUp, Modifiers::NONE);
     }
     key(&mut h, Key::ArrowUp, Modifiers::NONE);
-    let last = format!("Item {:05}", gridcraft_engine::cmd::data::LIST_MATCH_CAP - 1);
+    let last = format!("Item {:05}", turaexcel_engine::cmd::data::LIST_MATCH_CAP - 1);
     inside(&h, &last);
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(value(&h, "B2"), last);

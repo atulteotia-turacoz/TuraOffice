@@ -2,13 +2,13 @@
 
 use serde_json::json;
 
-fn sheet_mut(s: &mut gridcraft_engine::Session) -> &mut gridcraft_engine::model::Sheet {
+fn sheet_mut(s: &mut turaexcel_engine::Session) -> &mut turaexcel_engine::model::Sheet {
     std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap()
 }
 
 #[test]
 fn whole_row_font_format_grows_row_height_and_undoes() {
-    let mut s = gridcraft_engine::Session::new();
+    let mut s = turaexcel_engine::Session::new();
     s.new_workbook();
     s.execute("range.setValues", json!({"range": "A5", "values": [["plain big bold"]]})).unwrap();
     let before = s.doc().unwrap().wb.active().unwrap().row_height(4);
@@ -21,7 +21,7 @@ fn whole_row_font_format_grows_row_height_and_undoes() {
 
 #[test]
 fn whole_column_font_format_grows_only_rows_with_cells() {
-    let mut s = gridcraft_engine::Session::new();
+    let mut s = turaexcel_engine::Session::new();
     s.new_workbook();
     s.execute("range.setValues", json!({"range": "A1", "values": [["a"]]})).unwrap();
     s.execute("range.setValues", json!({"range": "A50", "values": [["b"]]})).unwrap();
@@ -33,7 +33,7 @@ fn whole_column_font_format_grows_only_rows_with_cells() {
 
 #[test]
 fn whole_row_format_does_not_resize_custom_height_rows() {
-    let mut s = gridcraft_engine::Session::new();
+    let mut s = turaexcel_engine::Session::new();
     s.new_workbook();
     s.execute("range.setValues", json!({"range": "A5", "values": [["plain big bold"]]})).unwrap();
     {
@@ -48,7 +48,7 @@ fn whole_row_format_does_not_resize_custom_height_rows() {
 
 #[test]
 fn whole_row_format_keeps_hidden_rows_hidden() {
-    let mut s = gridcraft_engine::Session::new();
+    let mut s = turaexcel_engine::Session::new();
     s.new_workbook();
     s.execute("range.setValues", json!({"range": "A5", "values": [["plain big bold"]]})).unwrap();
     let before = s.doc().unwrap().wb.active().unwrap().row_height(4);
@@ -64,18 +64,18 @@ fn whole_row_format_keeps_hidden_rows_hidden() {
 fn many_merges_fit_rows_the_same_and_skip_merged_cells() {
     // Rows are fitted with one sweep over the sheet's merges; a merged cell still never grows
     // its row, and rows next to thousands of merges still fit.
-    let mut s = gridcraft_engine::Session::new();
+    let mut s = turaexcel_engine::Session::new();
     s.new_workbook();
     let values: Vec<_> = (0..2_000).map(|i| json!([format!("v{i}")])).collect();
     s.execute("range.setValues", json!({"range": "A1", "values": values})).unwrap();
     {
         let sh = sheet_mut(&mut s);
-        sh.merges.push(gridcraft_engine::core::RangeRef::parse("A3:B4").unwrap());
+        sh.merges.push(turaexcel_engine::core::RangeRef::parse("A3:B4").unwrap());
         for i in 0..20_000u32 {
             let row = 4 + i % 1_990;
-            sh.merges.push(gridcraft_engine::core::RangeRef::new(
-                gridcraft_engine::core::CellRef::new(row, 3 + (i % 7) * 2),
-                gridcraft_engine::core::CellRef::new(row + 3, 4 + (i % 7) * 2),
+            sh.merges.push(turaexcel_engine::core::RangeRef::new(
+                turaexcel_engine::core::CellRef::new(row, 3 + (i % 7) * 2),
+                turaexcel_engine::core::CellRef::new(row + 3, 4 + (i % 7) * 2),
             ));
         }
     }

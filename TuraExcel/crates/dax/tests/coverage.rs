@@ -8,10 +8,10 @@
 //! `catalog_counts_by_category` guards the documented catalog numbers; `catalog_names_are_unique`
 //! guards against a duplicate record hiding a missing function.
 
-use gridcraft_dax::functions::{FunctionCategory, ParamKind, ReturnType, catalog};
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable};
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, parse_expression};
+use turaexcel_dax::functions::{FunctionCategory, ParamKind, ReturnType, catalog};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable};
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, parse_expression};
 
 /// Whether this build links every evaluator family.
 ///
@@ -20,7 +20,7 @@ use gridcraft_dax::{Binder, Evaluator, parse_expression};
 /// assert that *no* catalogued function lacks an evaluator path, so the assertion below is armed
 /// again automatically as soon as the last family lands.
 fn all_families_linked() -> bool {
-    gridcraft_dax::eval::linked_families().count() == gridcraft_dax::eval::ALL_FAMILIES.len()
+    turaexcel_dax::eval::linked_families().count() == turaexcel_dax::eval::ALL_FAMILIES.len()
 }
 
 fn model() -> DataModel {
@@ -74,7 +74,7 @@ fn placeholder(kind: ParamKind) -> &'static str {
 /// Builds a minimal call with `arity` arguments taken from the matching overload (or the
 /// descriptive signature when no overload matches, which the shape test rejects).
 fn formula(name: &str, arity: usize) -> String {
-    let spec = gridcraft_dax::functions::lookup(name).expect("catalogued");
+    let spec = turaexcel_dax::functions::lookup(name).expect("catalogued");
     let kinds: Vec<ParamKind> = match spec.overload_for(arity) {
         Some(overload) => (0..arity).map(|index| overload.kind_at(index).unwrap_or(ParamKind::Any)).collect(),
         None => (0..arity).map(|index| spec.params.get(index).map(|param| param.kind).unwrap_or(ParamKind::Any)).collect(),
@@ -85,7 +85,7 @@ fn formula(name: &str, arity: usize) -> String {
 
 /// Every arity the catalog documents for a function, including the variadic minimum.
 fn documented_arities(name: &str) -> Vec<usize> {
-    let spec = gridcraft_dax::functions::lookup(name).expect("catalogued");
+    let spec = turaexcel_dax::functions::lookup(name).expect("catalogued");
     let mut arities: Vec<usize> = spec.overloads.iter().map(|overload| overload.arity()).collect();
     arities.push(spec.min_args);
     arities.sort_unstable();
@@ -183,6 +183,6 @@ fn catalog_names_are_unique() {
     names.dedup();
     assert_eq!(total, names.len(), "the catalog has duplicate function names");
     for spec in catalog() {
-        assert!(gridcraft_dax::functions::lookup(spec.name).is_some(), "{} is not reachable through lookup", spec.name);
+        assert!(turaexcel_dax::functions::lookup(spec.name).is_some(), "{} is not reachable through lookup", spec.name);
     }
 }

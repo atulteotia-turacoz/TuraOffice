@@ -1,8 +1,8 @@
 //! Ctrl+Shift+A (Control+Shift+A on a Mac) after a function name inserts its argument names, as
 //! in Excel.
 use egui::{Context, Event, Key, Modifiers, RawInput, Rect, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::SheetApp;
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::SheetApp;
 
 fn frame(ctx: &Context, app: &mut SheetApp, time: f64, events: Vec<Event>) {
     let mut output = ctx.run_ui(
@@ -27,7 +27,7 @@ fn ctrl_shift_a() -> Event {
 /// A cell editor holding `text`, caret at the end.
 fn editing(text: &str) -> (Context, SheetApp) {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     let mut session = Session::new();
     session.new_workbook();
     let mut app = crate::common::app(session);

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gridcraft_engine::{
+use turaexcel_engine::{
     Session,
     cmd::data::{filter_selection, filter_values},
     core::{CellRef, Value},
@@ -286,10 +286,10 @@ fn querying_a_table_backed_sheet_filter_is_read_only_and_preserves_xlsx_criteria
         }
         s.execute("selection.set", json!({"cell": "B3"})).unwrap();
         s.execute("data.filterBy", json!({"column": "B", "values": ["East"]})).unwrap();
-        let before = gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
+        let before = turaexcel_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
         assert_eq!(filter_values(&s.doc().unwrap().wb, 0, 2), vec![("Alpha".into(), true), ("Beta".into(), true)]);
-        assert_eq!(before, gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap());
-        let (reopened, _) = gridcraft_xlsx::read_xlsx(&before).unwrap();
+        assert_eq!(before, turaexcel_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap());
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&before).unwrap();
         let sh = reopened.active().unwrap();
         let criteria = if table { &sh.tables[0].filter } else { &sh.autofilter.as_ref().unwrap().criteria };
         assert_eq!(criteria, &vec![(0, FilterCriterion::Values { values: vec!["East".into()], blanks: false, identities: vec![] })]);
@@ -328,8 +328,8 @@ fn choices_are_bounded_at_the_last_sheet_row_and_empty_for_missing_data() {
 
 #[test]
 fn imported_filters_keep_choices_and_statistics_inside_the_grid() {
-    use gridcraft_engine::core::{MAX_ROWS, RangeRef};
-    use gridcraft_engine::model::AutoFilter;
+    use turaexcel_engine::core::{MAX_ROWS, RangeRef};
+    use turaexcel_engine::model::AutoFilter;
 
     for criterion in [FilterCriterion::Top10 { bottom: false, percent: false, count: 1 }, FilterCriterion::AboveAverage(true)] {
         let mut s = Session::new();
@@ -398,8 +398,8 @@ fn merging_hidden_choices_preserves_the_active_criterion() {
 
 #[test]
 fn large_values_criteria_preserve_unicode_case_and_blank_matching() {
-    use gridcraft_engine::core::RangeRef;
-    use gridcraft_engine::model::AutoFilter;
+    use turaexcel_engine::core::RangeRef;
+    use turaexcel_engine::model::AutoFilter;
     let mut s = Session::new();
     s.new_workbook();
     let sh = Arc::make_mut(&mut s.doc_mut().unwrap().wb).sheet_mut(0).unwrap();

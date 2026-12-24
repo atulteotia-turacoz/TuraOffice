@@ -1,9 +1,9 @@
 //! Insert › Text › WordArt: the style gallery. Previews are drawn in code from the engine's
-//! preset palette (`gridcraft_engine::cmd::wordart::STYLES`); picking one runs `insert.wordArt`.
+//! preset palette (`turaexcel_engine::cmd::wordart::STYLES`); picking one runs `insert.wordArt`.
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Sense, Ui, vec2};
-use gridcraft_engine::cmd::wordart::{STYLES, WordArtStyle};
-use gridcraft_engine::model::Theme;
+use turaexcel_engine::cmd::wordart::{STYLES, WordArtStyle};
+use turaexcel_engine::model::Theme;
 use serde_json::json;
 
 use crate::{SheetApp, theme};
@@ -14,7 +14,7 @@ pub(crate) fn paint_sample(p: &Painter, r: Rect, style: &WordArtStyle, theme: &T
     let family = theme::cell_family("", style.bold, style.italic);
     let font = FontId::new(px, family);
     let c = r.center();
-    let col = |c: gridcraft_engine::model::Color| c.resolve(theme).map(theme::color32).unwrap_or(Color32::BLACK);
+    let col = |c: turaexcel_engine::model::Color| c.resolve(theme).map(theme::color32).unwrap_or(Color32::BLACK);
     if let Some(sh) = style.shadow {
         p.text(c + vec2(1.5, 1.5), Align2::CENTER_CENTER, "Abc", font.clone(), col(sh));
     }

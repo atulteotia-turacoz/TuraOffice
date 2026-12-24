@@ -176,7 +176,7 @@ impl KeyTips {
         ctx.input_mut(|i| {
             i.events = events.into_iter().enumerate().filter_map(|(index, event)| (!consumed.contains(&index)).then_some(event)).collect()
         });
-        // With none of GridCraft's widgets focused (the File view), the runtime takes Escape as the
+        // With none of TuraExcel's widgets focused (the File view), the runtime takes Escape as the
         // window's cancel.
         if self.prefix.is_some() && crate::framework::take_window_cancel(ctx) {
             self.back();

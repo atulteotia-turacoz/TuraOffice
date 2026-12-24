@@ -1,8 +1,8 @@
 //! The Zoom dialog stores the Magnification the user picks.
 
 use egui_kittest::kittest::Queryable;
-use gridcraft_ui_egui::SheetApp;
-use gridcraft_ui_egui::control::{Outcome, handle};
+use turaexcel_ui_egui::SheetApp;
+use turaexcel_ui_egui::control::{Outcome, handle};
 use serde_json::{Value as Json, json};
 
 fn harness() -> egui_kittest::Harness<'static, SheetApp> {
@@ -120,7 +120,7 @@ fn fit_selection_zooms_so_the_selected_cells_fill_the_grid() {
     let app = h.state();
     let sheet = app.session.doc().unwrap().wb.active().unwrap();
     let geo = app.grid.geo.as_ref().unwrap();
-    let range = gridcraft_engine::core::RangeRef::parse("A1:J40").unwrap();
+    let range = turaexcel_engine::core::RangeRef::parse("A1:J40").unwrap();
     assert!(geo.cells.contains_rect(geo.range_rect(sheet, range)));
     assert!(zoom(&h) > 10 && zoom(&h) < 100, "{}", zoom(&h));
     // Fit selection over the control channel, before any frame is drawn, uses the grid size captured on opening.
@@ -151,7 +151,7 @@ fn fit_selection_keeps_capped_page_layout_range_inside_the_drawn_view() {
 }
 
 fn fit_selection_checks_rendered_range(print_scale: Option<u16>, selection: &str) {
-    use gridcraft_engine::core::RangeRef;
+    use turaexcel_engine::core::RangeRef;
     let mut h = crate::common::harness_with(
         crate::common::builder().with_size(egui::vec2(935.0, 800.0)),
         crate::common::app(crate::support::blank_session()),

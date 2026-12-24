@@ -24,7 +24,7 @@ impl Agg {
 pub(super) struct Acc {
     /// The sum of every number but the last, left to right.
     sum: f64,
-    /// The last number seen: `SUM` snaps only its last addition (see `gridcraft_core::arith::sum_snapped`).
+    /// The last number seen: `SUM` snaps only its last addition (see `turaexcel_core::arith::sum_snapped`).
     last: Option<f64>,
     pub(super) count: u64,
 }
@@ -59,7 +59,7 @@ impl Acc {
     pub(super) fn finish(&self, kind: Agg) -> Value {
         let plain = self.sum + self.last.unwrap_or(0.0);
         match kind {
-            Agg::Sum => Value::number(self.last.map_or(self.sum, |l| gridcraft_core::arith::snap_add(self.sum, l))),
+            Agg::Sum => Value::number(self.last.map_or(self.sum, |l| turaexcel_core::arith::snap_add(self.sum, l))),
             Agg::Count => Value::number(self.count as f64),
             Agg::Average if self.count == 0 => Value::Error(CellError::Div0),
             Agg::Average => Value::number(plain / self.count as f64),
@@ -69,7 +69,7 @@ impl Acc {
 
 // ---------------------------------------------------------------- operators
 
-pub(super) fn map_unary(v: &Value, f: &dyn Fn(f64) -> Value, plus: bool, sys: gridcraft_core::DateSystem) -> Value {
+pub(super) fn map_unary(v: &Value, f: &dyn Fn(f64) -> Value, plus: bool, sys: turaexcel_core::DateSystem) -> Value {
     match v {
         Value::Array(a) => Value::from(Array { rows: a.rows, cols: a.cols, data: a.data.iter().map(|x| map_unary(x, f, plus, sys)).collect() }),
         Value::Error(e) => Value::Error(*e),
@@ -181,7 +181,7 @@ pub(super) fn single(v: Value) -> Option<Value> {
 /// error for a result too large to hold, before the rest is built.
 pub(super) const MAX_CONCAT_ARRAY_BYTES: usize = 512 * 1024 * 1024;
 
-pub fn binary_values(op: BinOp, x: &Value, y: &Value, sys: gridcraft_core::DateSystem) -> Value {
+pub fn binary_values(op: BinOp, x: &Value, y: &Value, sys: turaexcel_core::DateSystem) -> Value {
     if op == BinOp::Concat && (matches!(x, Value::Array(_)) || matches!(y, Value::Array(_))) {
         return concat_arrays(x, y, sys, MAX_CONCAT_ARRAY_BYTES);
     }
@@ -189,11 +189,11 @@ pub fn binary_values(op: BinOp, x: &Value, y: &Value, sys: gridcraft_core::DateS
 }
 
 /// `a + b` or `a - b` with Excel's snap to zero (see [`super::Evaluator::value_root`]).
-pub(super) fn binary_scalar_snapped(op: BinOp, a: &Value, b: &Value, sys: gridcraft_core::DateSystem) -> Value {
+pub(super) fn binary_scalar_snapped(op: BinOp, a: &Value, b: &Value, sys: turaexcel_core::DateSystem) -> Value {
     match (a, b) {
         (Value::Error(_), _) | (_, Value::Error(_)) => binary_scalar(op, a, b, sys),
         _ => match (a.to_number_in(sys), b.to_number_in(sys)) {
-            (Ok(x), Ok(y)) => Value::number(gridcraft_core::arith::snap_add(x, if op == BinOp::Sub { -y } else { y })),
+            (Ok(x), Ok(y)) => Value::number(turaexcel_core::arith::snap_add(x, if op == BinOp::Sub { -y } else { y })),
             (Err(e), _) | (_, Err(e)) => Value::Error(e),
         },
     }
@@ -201,7 +201,7 @@ pub(super) fn binary_scalar_snapped(op: BinOp, a: &Value, b: &Value, sys: gridcr
 
 /// `x & y` with at least one array operand, giving `#NUM!` once the texts built so far pass `budget`
 /// bytes.
-fn concat_arrays(x: &Value, y: &Value, sys: gridcraft_core::DateSystem, budget: usize) -> Value {
+fn concat_arrays(x: &Value, y: &Value, sys: turaexcel_core::DateSystem, budget: usize) -> Value {
     let mut used = 0usize;
     try_zip2(x, y, |a, b| {
         let v = binary_scalar(BinOp::Concat, a, b, sys);
@@ -216,7 +216,7 @@ fn concat_arrays(x: &Value, y: &Value, sys: gridcraft_core::DateSystem, budget: 
     .unwrap_or(Value::Error(CellError::Num))
 }
 
-fn binary_scalar(op: BinOp, a: &Value, b: &Value, sys: gridcraft_core::DateSystem) -> Value {
+fn binary_scalar(op: BinOp, a: &Value, b: &Value, sys: turaexcel_core::DateSystem) -> Value {
     if let Value::Error(e) = a {
         return Value::Error(*e);
     }
@@ -243,7 +243,7 @@ fn binary_scalar(op: BinOp, a: &Value, b: &Value, sys: gridcraft_core::DateSyste
             }
         }),
         BinOp::Concat => match (a.to_text(), b.to_text()) {
-            (Ok(x), Ok(y)) => Value::text(gridcraft_core::cap_text(x + &y)),
+            (Ok(x), Ok(y)) => Value::text(turaexcel_core::cap_text(x + &y)),
             (Err(e), _) | (_, Err(e)) => Value::Error(e),
         },
         BinOp::Eq => Value::Bool(compare(a, b) == Equal),
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn concatenating_arrays_stops_at_the_byte_budget() {
-        let sys = gridcraft_core::DateSystem::default();
+        let sys = turaexcel_core::DateSystem::default();
         let col = Value::from(Array::column((0..100).map(|i| Value::number(i as f64)).collect()));
         let long = Value::text("x".repeat(100));
         // 100 cells of 101 or 102 bytes each: about 10 KB in all.

@@ -34,7 +34,7 @@ struct CacheIn {
     kept: Option<KeptSource>,
 }
 
-/// Where the data of a PivotTable GridCraft keeps unchanged (doesn't model) comes from.
+/// Where the data of a PivotTable TuraExcel keeps unchanged (doesn't model) comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptSource {
     /// A range or name in another workbook.
@@ -55,7 +55,7 @@ impl KeptSource {
     }
 }
 
-/// A PivotTable GridCraft doesn't model (its data is in another workbook, a data connection or
+/// A PivotTable TuraExcel doesn't model (its data is in another workbook, a data connection or
 /// the Data Model), kept unchanged for saving.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalPivot {
@@ -306,7 +306,7 @@ fn x14_ext<'a>(e: &'a El, uri: &str) -> Option<&'a El> {
 
 /// A pivot field's sort by value, from its `<autoSortScope>`: the data field (dataFields
 /// position) the scope's Values reference (`4294967294`) names, and the other references as
-/// (cache field, index into that field's `<items>`). `Err(())` for a scope GridCraft can't
+/// (cache field, index into that field's `<items>`). `Err(())` for a scope TuraExcel can't
 /// represent (a reference naming no item or several).
 type AutoSort = Result<(usize, Vec<(usize, usize)>), ()>;
 
@@ -545,7 +545,7 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
                 }),
             };
             let exts = || d.child("extLst").into_iter().flat_map(|l| l.kids("ext"));
-            // GridCraft's marker for a Distinct Count written as Count; ignored when the subtotal
+            // TuraExcel's marker for a Distinct Count written as Count; ignored when the subtotal
             // was changed to something else since.
             let distinct = exts()
                 .filter(|e| e.attr("uri") == Some(EXT_GC_DATA_FIELD))

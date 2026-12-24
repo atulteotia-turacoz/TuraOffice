@@ -1,12 +1,12 @@
-//! Floating objects on the sheet: charts (rendered by `gridcraft-chart` into primitives that
+//! Floating objects on the sheet: charts (rendered by `turaexcel-chart` into primitives that
 //! we paint with egui), pictures, shapes, equations, slicers and form controls (`form_controls.rs`).
 
 use std::sync::Arc;
 
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use gridcraft_chart::{ChartLabels, HAlign, Prim, VAlign};
-use gridcraft_engine::model::{Anchor, ObjKind, ObjRef, ShapeKind, Sheet, Workbook};
+use turaexcel_chart::{ChartLabels, HAlign, Prim, VAlign};
+use turaexcel_engine::model::{Anchor, ObjKind, ObjRef, ShapeKind, Sheet, Workbook};
 
 use crate::SheetApp;
 use crate::grid::Geo;
@@ -21,7 +21,7 @@ struct EguiMeasure<'a> {
     z: f32,
 }
 
-impl gridcraft_chart::Measure for EguiMeasure<'_> {
+impl turaexcel_chart::Measure for EguiMeasure<'_> {
     fn text_width(&self, text: &str, size: f32, bold: bool) -> f32 {
         let font = if bold { theme::ui_bold(size * self.z) } else { theme::ui_font(size * self.z) };
         self.painter.layout_no_wrap(text.to_string(), font, Color32::BLACK).size().x / self.z.max(0.01)
@@ -34,17 +34,17 @@ impl gridcraft_chart::Measure for EguiMeasure<'_> {
 
 /// Paints `chart` (not necessarily on the sheet: the Recommended Charts preview) scaled to fit
 /// `rect`.
-pub fn paint_chart(p: &Painter, rect: Rect, wb: &Workbook, sheet: usize, chart: &gridcraft_engine::model::Chart) {
+pub fn paint_chart(p: &Painter, rect: Rect, wb: &Workbook, sheet: usize, chart: &turaexcel_engine::model::Chart) {
     let (w, h) = (chart.anchor.width.max(1.0), chart.anchor.height.max(1.0));
     let z = (rect.width() / w).min(rect.height() / h);
     if !(z.is_finite() && z > 0.0) {
         return;
     }
     let origin = rect.center() - vec2(w * z, h * z) / 2.0;
-    let data = gridcraft_chart::resolve(wb, sheet, chart);
+    let data = turaexcel_chart::resolve(wb, sheet, chart);
     let m = EguiMeasure { painter: p, z };
     let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %") };
-    let prims = gridcraft_chart::render_with_labels(chart, &data, w, h, &m, &labels);
+    let prims = turaexcel_chart::render_with_labels(chart, &data, w, h, &m, &labels);
     paint_prims(&p.with_clip_rect(rect.intersect(p.clip_rect())), origin, &prims, z);
 }
 
@@ -202,8 +202,8 @@ fn area_mesh(v: &[Pos2], col: Color32) -> egui::Mesh {
 /// A shape's text with its formatting: size, bold/italic, typeface, colour, outline, horizontal
 /// alignment and vertical anchor. Shapes other than text boxes default to white text centred in
 /// the shape; text boxes to black text at the top left.
-fn paint_shape_text(p: &Painter, wb: &Workbook, sp: &gridcraft_engine::model::Shape, r: Rect, z: f32) {
-    use gridcraft_engine::model::{ShapeTextAlign, ShapeTextAnchor};
+fn paint_shape_text(p: &Painter, wb: &Workbook, sp: &turaexcel_engine::model::Shape, r: Rect, z: f32) {
+    use turaexcel_engine::model::{ShapeTextAlign, ShapeTextAnchor};
     let f = &sp.format;
     let word_art = sp.kind == ShapeKind::WordArt;
     let text_box = sp.kind == ShapeKind::TextBox;
@@ -254,18 +254,18 @@ fn paint_shape_text(p: &Painter, wb: &Workbook, sp: &gridcraft_engine::model::Sh
 }
 
 /// Resolves and renders `ch` (chart `ci` of sheet `si`), at zoom `z`.
-fn render_chart(p: &Painter, z: f32, wb: &Workbook, si: usize, ch: &gridcraft_engine::model::Chart) -> Vec<Prim> {
+fn render_chart(p: &Painter, z: f32, wb: &Workbook, si: usize, ch: &turaexcel_engine::model::Chart) -> Vec<Prim> {
     #[cfg(test)]
     tests::RENDERS.with(|c| c.set(c.get() + 1));
-    let data = gridcraft_chart::resolve(wb, si, ch);
+    let data = turaexcel_chart::resolve(wb, si, ch);
     let m = EguiMeasure { painter: p, z };
     let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %") };
-    gridcraft_chart::render_with_labels(ch, &data, ch.anchor.width, ch.anchor.height, &m, &labels)
+    turaexcel_chart::render_with_labels(ch, &data, ch.anchor.width, ch.anchor.height, &m, &labels)
 }
 
 /// The primitives of chart `ci` of sheet `si`: from the frame cache when the workbook, zoom and
 /// screen scale are those it was rendered for, else rendered now (see [`crate::chartcache`]).
-fn chart_prims(app: &SheetApp, p: &Painter, z: f32, wb: &Arc<Workbook>, si: usize, ci: usize, ch: &gridcraft_engine::model::Chart) -> Arc<[Prim]> {
+fn chart_prims(app: &SheetApp, p: &Painter, z: f32, wb: &Arc<Workbook>, si: usize, ci: usize, ch: &turaexcel_engine::model::Chart) -> Arc<[Prim]> {
     // Only the active document's own workbook is cached: anything else cannot be tied to a uid.
     let Some(d) = app.session.active().filter(|d| Arc::ptr_eq(&d.wb, wb)) else {
         return render_chart(p, z, wb, si, ch).into();
@@ -273,7 +273,7 @@ fn chart_prims(app: &SheetApp, p: &Painter, z: f32, wb: &Arc<Workbook>, si: usiz
     // A series that calls NOW or RAND, directly or through a defined name, must be evaluated
     // again on every paint.
     let mut names = || app.name_volatility.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(wb);
-    if gridcraft_chart::has_volatile_series_with(wb, si, ch, &mut names) {
+    if turaexcel_chart::has_volatile_series_with(wb, si, ch, &mut names) {
         return render_chart(p, z, wb, si, ch).into();
     }
     let mut cache = app.chart_cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -296,7 +296,7 @@ pub(crate) struct PaintedObject {
 /// Ctrl+6 (Options › Advanced › "For objects, show: Nothing"): objects are neither drawn nor
 /// clickable. Placeholders, which Excel no longer offers, show the objects.
 pub(crate) fn objects_hidden(wb: &Workbook) -> bool {
-    wb.show_objects == gridcraft_engine::model::ShowObjects::None
+    wb.show_objects == turaexcel_engine::model::ShowObjects::None
 }
 
 pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Workbook>, si: usize, sh: &Sheet) -> Vec<PaintedObject> {
@@ -312,7 +312,7 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
     {
         // Series that are not one block of cells: each series' values on this sheet.
         for s in &ch.series {
-            if let Ok(gridcraft_engine::formula::Expr::Ref(rf)) = gridcraft_engine::formula::parse(&s.values)
+            if let Ok(turaexcel_engine::formula::Expr::Ref(rf)) = turaexcel_engine::formula::parse(&s.values)
                 && rf.sheet_name().is_none_or(|n| n.eq_ignore_ascii_case(&sh.name))
             {
                 let rr = geo.range_rect(sh, rf.range());
@@ -368,10 +368,10 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
                 p.add(PathShape::convex_polygon(vec![pos2(r.center().x, r.top()), r.right_bottom(), r.left_bottom()], fill, outline));
             }
             ShapeKind::Ink => {
-                let pt = gridcraft_engine::cmd::draw::ink_width(sp);
+                let pt = turaexcel_engine::cmd::draw::ink_width(sp);
                 let w = pt * geo.z;
                 let pts: Vec<Pos2> =
-                    gridcraft_engine::cmd::draw::ink_points(sp).iter().map(|q| pos2(r.left() + q[0] * geo.z, r.top() + q[1] * geo.z)).collect();
+                    turaexcel_engine::cmd::draw::ink_points(sp).iter().map(|q| pos2(r.left() + q[0] * geo.z, r.top() + q[1] * geo.z)).collect();
                 if pts.len() >= 2 {
                     let col = ink_color(line, pt);
                     p.add(PathShape::line(pts, PathStroke::new(w, col)));
@@ -500,7 +500,7 @@ fn paint_slicers(p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sh: &Sheet) {
         if !r.intersects(p.clip_rect()) {
             continue;
         }
-        let items = gridcraft_engine::cmd::slicer::slicer_items(wb, si, sl);
+        let items = turaexcel_engine::cmd::slicer::slicer_items(wb, si, sl);
         let lay = slicer_layout(r, geo.z, items.len(), sl.columns);
         let radius = 4.0 * geo.z;
         // Card + soft shadow.
@@ -547,7 +547,7 @@ pub fn slicer_click(geo: &Geo, sh: &Sheet, wb: &Workbook, si: usize, p: Pos2) ->
         if !r.contains(p) {
             continue;
         }
-        let items = gridcraft_engine::cmd::slicer::slicer_items(wb, si, sl);
+        let items = turaexcel_engine::cmd::slicer::slicer_items(wb, si, sl);
         let lay = slicer_layout(r, geo.z, items.len(), sl.columns);
         if lay.clear.contains(p) {
             return Some((sl.id, SlicerAction::Clear));
@@ -587,7 +587,7 @@ pub(crate) fn selected_chart_data(
     si: usize,
     sh: &Sheet,
     clip: Rect,
-) -> Option<(u32, gridcraft_engine::chart_data::ChartData)> {
+) -> Option<(u32, turaexcel_engine::chart_data::ChartData)> {
     if objects_hidden(wb) {
         return None;
     }
@@ -601,7 +601,7 @@ pub(crate) fn selected_chart_data(
     if dragged.is_none() && !anchor_rect(geo, sh, &ch.anchor).intersects(clip) {
         return None;
     }
-    let data = gridcraft_engine::chart_data::chart_data(wb, si, ch).filter(|d| d.sheet == si)?;
+    let data = turaexcel_engine::chart_data::chart_data(wb, si, ch).filter(|d| d.sheet == si)?;
     Some((id, dragged.flatten().map_or(data, |to| data.moved(to))))
 }
 
@@ -613,7 +613,7 @@ fn data_handle_rect(h: crate::objects::Handle, rr: Rect) -> Rect {
 /// Outlines a chart's data as Excel does: series names in red, category labels in purple and
 /// values in blue (#4390), with a handle on each corner of the values (#4389). Each pane clips
 /// its own part, so frozen panes show the block once.
-fn paint_chart_data(p: &Painter, geo: &Geo, sh: &Sheet, data: &gridcraft_engine::chart_data::ChartData) {
+fn paint_chart_data(p: &Painter, geo: &Geo, sh: &Sheet, data: &turaexcel_engine::chart_data::ChartData) {
     let t = Tokens::get(p.ctx());
     let blocks = [(data.names, 1, false), (data.categories, 2, false), (Some(data.values), 0, true)];
     for (range, color, handles) in blocks.into_iter().filter_map(|(r, c, h)| r.map(|r| (r, t.ref_color(c, true), h))) {
@@ -634,7 +634,7 @@ fn paint_chart_data(p: &Painter, geo: &Geo, sh: &Sheet, data: &gridcraft_engine:
 /// The corner of the selected chart's values outline under `p`, with the chart and its values
 /// block. Like [`hit`], only over the cell area and while objects show; the caller asks
 /// [`hit`] first, since objects paint over the outline.
-pub fn chart_data_handle(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(u32, gridcraft_engine::core::RangeRef, crate::objects::Handle)> {
+pub fn chart_data_handle(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(u32, turaexcel_engine::core::RangeRef, crate::objects::Handle)> {
     if !geo.cells.contains(p) {
         return None;
     }
@@ -804,7 +804,7 @@ fn rounded_rect_points(r: Rect, radius: f32) -> Vec<Pos2> {
 pub(crate) mod tests {
     use std::cell::Cell;
 
-    use gridcraft_chart::Measure;
+    use turaexcel_chart::Measure;
 
     use super::*;
 

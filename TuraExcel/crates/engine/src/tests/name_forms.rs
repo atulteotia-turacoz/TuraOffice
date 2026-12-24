@@ -46,7 +46,7 @@ fn expected(binding: Binding, bound: bool, length: Option<usize>) -> Value {
     let reads = !bound || matches!(binding, Binding::Unbound | Binding::ScopeEnded);
     let named = match length {
         Some(length) => length as f64,
-        None if reads => return Value::Error(gridcraft_core::CellError::Name),
+        None if reads => return Value::Error(turaexcel_core::CellError::Name),
         None => f64::NAN,
     };
     let read = |given: f64| if bound { given } else { named };
@@ -86,7 +86,7 @@ fn the_readers_of_a_hidden_name_are_found_in_every_form_and_binding() {
                         (form.to_string(), bind.to_string())
                     };
                     let text = formula(binding, &bind, &used);
-                    assert!(gridcraft_formula::parse(&text[1..]).is_ok(), "{text} parses");
+                    assert!(turaexcel_formula::parse(&text[1..]).is_ok(), "{text} parses");
                     let bound = binding != Binding::Unbound && !used.starts_with("[0]!") && bind.eq_ignore_ascii_case(&used);
                     let mut s = s();
                     s.execute("home.insertSheet", json!({"name": "Sheet2"})).unwrap();

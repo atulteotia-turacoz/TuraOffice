@@ -1,8 +1,8 @@
 //! Pivot field buttons use the surface color for the active theme.
 
 use egui::{Color32, RawInput, Rect, Shape, pos2, vec2};
-use gridcraft_engine::Session;
-use gridcraft_ui_egui::{SheetApp, theme};
+use turaexcel_engine::Session;
+use turaexcel_ui_egui::{SheetApp, theme};
 use serde_json::json;
 
 /// Builds a pivot report at D3 and returns the painted shapes after six frames in the caller's light or dark mode.
@@ -18,7 +18,7 @@ fn render_pivot_field_buttons(dark: bool) -> Vec<Shape> {
     let mut app = crate::common::app(session);
     app.ui.dark = dark;
     let ctx = egui::Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     let mut output = egui::FullOutput::default();
     for _ in 0..6 {
         output = ctx.run_ui(RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0))), ..Default::default() }, |ui| {
@@ -80,7 +80,7 @@ fn the_field_list_scrollbar_sits_at_the_pane_edge() {
     session.execute("insert.pivotTable", json!({"source": "Sheet1!A1:N2", "destination": "Sheet1!A5", "rows": ["F1"], "values": ["F2"]})).unwrap();
     session.execute("selection.set", json!({"cell": "A5"})).unwrap();
     let mut h = egui_kittest::Harness::builder()
-        .with_context_setup(gridcraft_ui_egui::framework::install_headless)
+        .with_context_setup(turaexcel_ui_egui::framework::install_headless)
         .with_size(vec2(1200.0, 800.0))
         .build_ui_state(
             |ui, app: &mut SheetApp| {

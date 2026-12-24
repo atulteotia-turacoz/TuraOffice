@@ -14,9 +14,9 @@
 //! `Sales[ProductKey] -> Product[ProductKey]` and `Sales[StoreKey] -> Store[StoreKey]` are the two
 //! active relationships.
 
-use gridcraft_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::pivot_table::{PivotFilter, PivotLayout, PivotTable};
-use gridcraft_dax::value::{Scalar, TableValue};
+use turaexcel_dax::model::{DataModel, Measure, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::pivot_table::{PivotFilter, PivotLayout, PivotTable};
+use turaexcel_dax::value::{Scalar, TableValue};
 
 fn columns(names: &[(&str, &str)]) -> Vec<ModelColumn> {
     names.iter().map(|(name, kind)| ModelColumn { name: (*name).into(), data_type: Some((*kind).into()) }).collect()

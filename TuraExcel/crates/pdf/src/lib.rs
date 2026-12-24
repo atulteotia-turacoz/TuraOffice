@@ -1,4 +1,4 @@
-//! PDF 1.7 drawing for GridCraft print/export, with shared object and xref framing.
+//! PDF 1.7 drawing for TuraExcel print/export, with shared object and xref framing.
 //!
 //! - The 14 standard fonts (no embedding) with WinAnsiEncoding, plus approximate width tables
 //!   ([`text_width`]) so callers can measure, align and wrap text. Latin Extended-A letters
@@ -1422,8 +1422,8 @@ impl PdfDoc {
         out.object(1, "<< /Type /Catalog /Pages 2 0 R >>")?;
         let kids_s: Vec<String> = kids.iter().map(|k| format!("{k} 0 R")).collect();
         out.object(2, &format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids_s.join(" "), kids.len()))?;
-        let creator = if self.info.creator.is_empty() { "GridCraft" } else { &self.info.creator };
-        let mut info = format!("<< /Producer {} /Creator {}", pdf_text_string("GridCraft PDF"), pdf_text_string(creator));
+        let creator = if self.info.creator.is_empty() { "TuraExcel" } else { &self.info.creator };
+        let mut info = format!("<< /Producer {} /Creator {}", pdf_text_string("TuraExcel PDF"), pdf_text_string(creator));
         if !self.info.title.is_empty() {
             let _ = write!(info, " /Title {}", pdf_text_string(&self.info.title));
         }

@@ -11,7 +11,7 @@ use quick_xml::{NsReader, Writer};
 pub(super) fn table_name(name: &str, used: &mut HashSet<String>, n: u32) -> String {
     let mut s: String =
         name.chars().enumerate().map(|(i, c)| if c.is_alphanumeric() || c == '_' || c == '.' || (i == 0 && c == '\\') { c } else { '_' }).collect();
-    if s.is_empty() || !s.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\') || gridcraft_core::CellRef::parse(&s).is_some() {
+    if s.is_empty() || !s.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\') || turaexcel_core::CellRef::parse(&s).is_some() {
         s = format!("Table{n}");
     }
     let mut out = s.clone();
@@ -95,7 +95,7 @@ pub(super) fn autofilter_xml(range: RangeRef, criteria: &[(u32, FilterCriterion)
                 let _ = write!(s, "<dynamicFilter type=\"{}\"/>", if *above { "aboveAverage" } else { "belowAverage" });
             }
             FilterCriterion::FillColor(c) => {
-                let st = Style { fill: gridcraft_model::Fill::solid(*c), ..Default::default() };
+                let st = Style { fill: turaexcel_model::Fill::solid(*c), ..Default::default() };
                 let _ = write!(s, "<colorFilter dxfId=\"{}\"/>", dxf_id(&mut out.dxfs, &st));
             }
             FilterCriterion::FontColor(c) => {
@@ -256,7 +256,7 @@ fn set_attr(e: &BytesStart, key: &str, value: &str) -> BytesStart<'static> {
 }
 
 /// The criteria saved in a table's `<autoFilter>`: its own, plus those of a sheet AutoFilter
-/// that starts on the table's header row. GridCraft filters a table through the sheet
+/// that starts on the table's header row. TuraExcel filters a table through the sheet
 /// AutoFilter, but a file can't hold a sheet AutoFilter that overlaps a table (the sheet element
 /// is left out), so without this the criteria would be lost and the rows they hide would reopen
 /// as rows hidden by hand, which SUBTOTAL 1-11 counts.
@@ -385,7 +385,7 @@ struct ThreadRef<'a> {
     dates: &'a [String],
 }
 
-fn threads(comment: &gridcraft_model::Comment) -> impl Iterator<Item = ThreadRef<'_>> {
+fn threads(comment: &turaexcel_model::Comment) -> impl Iterator<Item = ThreadRef<'_>> {
     comment
         .other_threads
         .iter()
@@ -542,15 +542,15 @@ pub(super) fn threaded_xml(sheet: &Sheet, ids: &ThreadIds, persons: &mut Vec<Str
 
 /// A protection password hash as attributes, each name preceded by `prefix` (see
 /// [`crate::sheet_read::read_password`]).
-pub(crate) fn password_attrs(h: &gridcraft_model::PasswordHash, prefix: &str) -> String {
+pub(crate) fn password_attrs(h: &turaexcel_model::PasswordHash, prefix: &str) -> String {
     let name = |base: &str| crate::sheet_read::password_attr(prefix, base);
     // A SHA-256 digest alone (OpenDocument's form) has no Excel form: the protection is kept
-    // without its password. A password set in GridCraft writes its Excel form.
+    // without its password. A password set in TuraExcel writes its Excel form.
     let Some(h) = h.excel() else { return String::new() };
     match h {
-        gridcraft_model::PasswordHash::Sha256Digest(_) | gridcraft_model::PasswordHash::Both { .. } => String::new(),
-        gridcraft_model::PasswordHash::Legacy(h) => format!(" {}=\"{h:04X}\"", name("password")),
-        gridcraft_model::PasswordHash::Iterated { algorithm, hash, salt, spin_count } => format!(
+        turaexcel_model::PasswordHash::Sha256Digest(_) | turaexcel_model::PasswordHash::Both { .. } => String::new(),
+        turaexcel_model::PasswordHash::Legacy(h) => format!(" {}=\"{h:04X}\"", name("password")),
+        turaexcel_model::PasswordHash::Iterated { algorithm, hash, salt, spin_count } => format!(
             " {}=\"{}\" {}=\"{}\" {}=\"{}\" {}=\"{spin_count}\"",
             name("algorithmName"),
             esc_attr(algorithm),
@@ -617,7 +617,7 @@ pub(super) fn vml_xml(sheet: &Sheet, idmap: &str, base: u64, controls: &str) -> 
 
 #[cfg(test)]
 mod tests {
-    use gridcraft_model::TableColumn;
+    use turaexcel_model::TableColumn;
 
     use super::*;
 

@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use gridcraft_core::{CellError, CellRef, DateSystem, RangeRef, Value};
-use gridcraft_model::{Cell, DefinedName, Formula, Preserved, PreservedPart, PreservedRel, PreservedXml, Sheet, StyleId, Visibility, Workbook};
+use turaexcel_core::{CellError, CellRef, DateSystem, RangeRef, Value};
+use turaexcel_model::{Cell, DefinedName, Formula, Preserved, PreservedPart, PreservedRel, PreservedXml, Sheet, StyleId, Visibility, Workbook};
 
 use crate::write::{NS_MAIN, NS_REL, XML_DECL};
 use crate::xml::{esc, esc_attr};
@@ -307,7 +307,7 @@ fn remap_workbook_external_ordinals(wb: &mut Workbook, remap: &[Option<usize>], 
 pub(crate) fn remap_external_formula(text: &str, remap: &[Option<usize>]) -> Result<Option<String>, ()> {
     let mut out: Option<String> = None;
     let mut copied = 0;
-    for (span, old) in gridcraft_formula::workbook_reference_ordinals(text) {
+    for (span, old) in turaexcel_formula::workbook_reference_ordinals(text) {
         if old == 0 {
             continue;
         }

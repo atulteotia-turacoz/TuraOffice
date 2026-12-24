@@ -1,7 +1,7 @@
 //! Hand-written packages exercising specific reader paths.
 
-use gridcraft_core::{CellError, CellRef, DateSystem, RangeRef, Value};
-use gridcraft_model::{CalcMode, CfRule, Color, HAlign, PatternType, StyleId, Underline, Visibility};
+use turaexcel_core::{CellError, CellRef, DateSystem, RangeRef, Value};
+use turaexcel_model::{CalcMode, CfRule, Color, HAlign, PatternType, StyleId, Underline, Visibility};
 
 use super::minimal;
 use crate::read_xlsx;
@@ -168,7 +168,7 @@ fn styles_theme_and_sizes() {
     assert_sheet_settings(s);
 }
 
-fn assert_style_definitions(wb: &gridcraft_model::Workbook, s: &gridcraft_model::Sheet) {
+fn assert_style_definitions(wb: &turaexcel_model::Workbook, s: &turaexcel_model::Sheet) {
     let st1 = wb.styles.get(s.cell(at("A1")).unwrap().style);
     assert_eq!(st1.num_fmt.as_str(), "0.000\"kg\"");
     assert!(st1.font.bold && st1.font.italic && st1.font.strike);
@@ -196,7 +196,7 @@ fn assert_style_definitions(wb: &gridcraft_model::Workbook, s: &gridcraft_model:
     assert_eq!(wb.styles.get(s.cell(at("D1")).unwrap().style).num_fmt.as_str(), "General");
 }
 
-fn assert_theme(wb: &gridcraft_model::Workbook) {
+fn assert_theme(wb: &turaexcel_model::Workbook) {
     // Theme: file order dk1, lt1… maps to lt1, dk1… in the model.
     assert_eq!(wb.theme.colors[0], 0xFFFFFF);
     assert_eq!(wb.theme.colors[1], 0x000000);
@@ -206,7 +206,7 @@ fn assert_theme(wb: &gridcraft_model::Workbook) {
     assert_eq!(wb.theme.major_font, "Calibri Light");
 }
 
-fn assert_sheet_settings(s: &gridcraft_model::Sheet) {
+fn assert_sheet_settings(s: &turaexcel_model::Sheet) {
     // Sheet settings.
     assert_eq!(s.tab_color, Some(Color::Rgb(0x00B050)));
     assert_eq!(s.freeze, Some((2, 1)));
@@ -310,7 +310,7 @@ fn dxf_outline_font_survives_save() {
 /// format, or absent; saving must preserve those three meanings without adding flags to Normal.
 #[test]
 fn shadow_condense_and_extend_survive_save() {
-    fn flags(style: &gridcraft_model::Style) -> ([bool; 3], [bool; 3]) {
+    fn flags(style: &turaexcel_model::Style) -> ([bool; 3], [bool; 3]) {
         let font = &style.font;
         let stated = &style.dxf_stated;
         ([font.shadow, font.condense, font.extend], [stated.shadow, stated.condense, stated.extend])
@@ -472,7 +472,7 @@ Check this</t></r></text></comment></commentList></comments>"#;
     assert_eq!(t.name, "Sales");
     assert!(t.totals_row && t.header_row && t.filter_button && t.last_col && t.banded_rows);
     assert_eq!(t.columns[0].totals_label.as_deref(), Some("Total"));
-    assert_eq!(t.columns[1].totals, gridcraft_model::TotalsFn::Sum);
+    assert_eq!(t.columns[1].totals, turaexcel_model::TotalsFn::Sum);
     assert_eq!(t.columns[2].totals_label.as_deref(), Some("SUBTOTAL(109,[Tax])"));
     assert!(t.columns[2].formula.is_some());
     assert_eq!(t.style, "TableStyleMedium9");
@@ -482,7 +482,7 @@ Check this</t></r></text></comment></commentList></comments>"#;
     let v2 = &s.validations[1];
     assert!(!v2.in_cell_dropdown);
     assert_eq!(v2.f2.as_deref(), Some("10"));
-    assert_eq!(v2.error_style, gridcraft_model::ErrorStyle::Warning);
+    assert_eq!(v2.error_style, turaexcel_model::ErrorStyle::Warning);
     assert_eq!(s.validations[2].f1, "=Other!$A$1:$A$3");
     let af = s.autofilter.as_ref().unwrap();
     assert_eq!(af.criteria.len(), 2);
@@ -497,7 +497,7 @@ Check this</t></r></text></comment></commentList></comments>"#;
     assert!(pw.verify("test").unwrap() && !pw.verify("Test").unwrap());
     assert!(!rep.warnings.iter().any(|w| w.contains("password")), "{:?}", rep.warnings);
     assert_eq!(s.sparklines.len(), 1);
-    assert_eq!(s.sparklines[0].kind, gridcraft_model::SparklineKind::Column);
+    assert_eq!(s.sparklines[0].kind, turaexcel_model::SparklineKind::Column);
 }
 
 /// The sheet's hyperlinks as written: cell, relationship target (external only), location.
@@ -611,27 +611,27 @@ fn drawing_with_picture_and_chart() {
     assert_eq!(img.anchor.width, 118.0);
     assert_eq!(img.anchor.height, 100.0);
     // A plain twoCellAnchor is "Move and size with cells".
-    assert_eq!(img.anchor.mode, gridcraft_model::AnchorMode::MoveAndSize);
+    assert_eq!(img.anchor.mode, turaexcel_model::AnchorMode::MoveAndSize);
     let ch = &s.charts[0];
-    assert_eq!(ch.kind, gridcraft_model::ChartKind::Combo);
+    assert_eq!(ch.kind, turaexcel_model::ChartKind::Combo);
     assert_eq!(ch.title.as_deref(), Some("Sales"));
     assert_eq!(ch.anchor.width, 480.0);
     // A oneCellAnchor is "Move but don't size with cells".
-    assert_eq!(ch.anchor.mode, gridcraft_model::AnchorMode::MoveOnly);
+    assert_eq!(ch.anchor.mode, turaexcel_model::AnchorMode::MoveOnly);
     assert_eq!(ch.series.len(), 2);
     assert_eq!(ch.series[0].name.as_deref(), Some("Data!$B$1"));
     assert_eq!(ch.series[0].categories.as_deref(), Some("Data!$A$2:$A$5"));
     assert_eq!(ch.series[0].color, Some(Color::Rgb(0xFF0000)));
     assert_eq!(ch.series[1].name.as_deref(), Some("Lit"));
     assert!(ch.series[1].secondary);
-    assert_eq!(ch.series[1].kind, Some(gridcraft_model::ChartKind::LineMarkers));
+    assert_eq!(ch.series[1].kind, Some(turaexcel_model::ChartKind::LineMarkers));
     assert!(ch.data_labels && ch.gridlines);
-    assert_eq!(ch.legend, gridcraft_model::LegendPos::Top);
+    assert_eq!(ch.legend, turaexcel_model::LegendPos::Top);
     assert_eq!(ch.x_title.as_deref(), Some("Region"));
     // A twoCellAnchor with editAs="absolute" is "Don't move or size with cells".
     let sp = &s.shapes[0];
-    assert_eq!(sp.kind, gridcraft_model::ShapeKind::Ellipse);
-    assert_eq!(sp.anchor.mode, gridcraft_model::AnchorMode::Absolute);
+    assert_eq!(sp.kind, turaexcel_model::ShapeKind::Ellipse);
+    assert_eq!(sp.anchor.mode, turaexcel_model::AnchorMode::Absolute);
 }
 
 fn chartex_with_scoped_names(values: &str) -> Vec<u8> {
@@ -692,7 +692,7 @@ fn drawing_with_chartex_in_alternate_content() {
     assert!(s.shapes.is_empty(), "the fallback isn't read as well");
     assert!(wb.names.is_empty(), "the chart's names aren't workbook names");
     let ch = &s.charts[0];
-    assert_eq!(ch.kind, gridcraft_model::ChartKind::Waterfall);
+    assert_eq!(ch.kind, turaexcel_model::ChartKind::Waterfall);
     assert_eq!(ch.title.as_deref(), Some("Bridge"));
     assert_eq!(ch.anchor.cell, at("E2"));
     assert_eq!(ch.series.len(), 1);
@@ -700,7 +700,7 @@ fn drawing_with_chartex_in_alternate_content() {
     assert_eq!(ch.series[0].categories.as_deref(), Some("Data!$A$2:$A$5"));
     assert_eq!(ch.series[0].values, "Data!$B$2:$B$5");
     assert!(ch.data_labels && ch.gridlines);
-    assert_eq!(ch.legend, gridcraft_model::LegendPos::Top);
+    assert_eq!(ch.legend, turaexcel_model::LegendPos::Top);
 
     let (back, _) = read_xlsx(&crate::write_xlsx(&wb).unwrap()).unwrap();
     let series = &back.sheet(0).unwrap().charts[0].series[0];
@@ -720,9 +720,9 @@ fn bare_chartex_names_resolve_only_in_the_chart_sheets_scope() {
 
 #[test]
 fn chartex_parts_as_excel_expects_them() {
-    use gridcraft_model::{Chart, ChartKind, LegendPos, Series};
-    let mut wb = gridcraft_model::Workbook::new();
-    let mut sheet = gridcraft_model::Sheet::new("Data");
+    use turaexcel_model::{Chart, ChartKind, LegendPos, Series};
+    let mut wb = turaexcel_model::Workbook::new();
+    let mut sheet = turaexcel_model::Sheet::new("Data");
     sheet.charts.push(Chart {
         id: 1,
         kind: ChartKind::Waterfall,
@@ -778,15 +778,15 @@ fn chartex_parts_as_excel_expects_them() {
 
 #[test]
 fn doughnut_writes_every_series_as_a_ring_with_hole_and_angle() {
-    use gridcraft_model::{Chart, ChartKind, LegendPos, Series};
+    use turaexcel_model::{Chart, ChartKind, LegendPos, Series};
     let ser = |name: &str, values: &str| Series {
         name: Some(name.into()),
         categories: Some("Data!$A$2:$A$4".into()),
         values: values.into(),
         ..Default::default()
     };
-    let mut wb = gridcraft_model::Workbook::new();
-    let mut sheet = gridcraft_model::Sheet::new("Data");
+    let mut wb = turaexcel_model::Workbook::new();
+    let mut sheet = turaexcel_model::Sheet::new("Data");
     sheet.charts.push(Chart {
         id: 1,
         kind: ChartKind::Doughnut,
@@ -822,9 +822,9 @@ fn doughnut_writes_every_series_as_a_ring_with_hole_and_angle() {
 
 #[test]
 fn pareto_chartex_parts() {
-    use gridcraft_model::{Chart, ChartKind, LegendPos, Series};
-    let mut wb = gridcraft_model::Workbook::new();
-    let mut sheet = gridcraft_model::Sheet::new("Data");
+    use turaexcel_model::{Chart, ChartKind, LegendPos, Series};
+    let mut wb = turaexcel_model::Workbook::new();
+    let mut sheet = turaexcel_model::Sheet::new("Data");
     sheet.charts.push(Chart {
         id: 1,
         kind: ChartKind::Pareto,
@@ -866,11 +866,11 @@ fn pareto_chartex_parts() {
 
 #[test]
 fn pareto_multi_series_keeps_one_hidden_column_per_extra_series() {
-    use gridcraft_model::{Chart, ChartKind, LegendPos, Series};
+    use turaexcel_model::{Chart, ChartKind, LegendPos, Series};
     // Excel 365 keeps the second value column as a hidden clusteredColumn plus its own
     // paretoLine (observed by opening and re-saving such a chart). The writer must match.
-    let mut wb = gridcraft_model::Workbook::new();
-    let mut sheet = gridcraft_model::Sheet::new("Data");
+    let mut wb = turaexcel_model::Workbook::new();
+    let mut sheet = turaexcel_model::Sheet::new("Data");
     sheet.charts.push(Chart {
         id: 1,
         kind: ChartKind::Pareto,

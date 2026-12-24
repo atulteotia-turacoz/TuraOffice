@@ -3,11 +3,11 @@
 //! chart plots, through real pointer input.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, vec2};
-use gridcraft_engine::core::RangeRef;
-use gridcraft_ui_egui::theme::Tokens;
+use turaexcel_engine::core::RangeRef;
+use turaexcel_ui_egui::theme::Tokens;
 use serde_json::json;
 
-type Harness = egui_kittest::Harness<'static, gridcraft_ui_egui::SheetApp>;
+type Harness = egui_kittest::Harness<'static, turaexcel_ui_egui::SheetApp>;
 
 /// 10..50 down A1:A5 and 5s below them, charted from A1:A5, which stays the cell selection as
 /// after Insert › Chart, so the fill handle sits on the outline's bottom-right corner.
@@ -83,8 +83,8 @@ fn dragging_the_values_corner_extends_the_chart_data() {
     button(&mut h, target, false);
     assert_eq!(values(&h), "Sheet1!$A$1:$A$8", "the chart plots the dragged block");
     assert_eq!(h.state().selected_chart(), Some(id), "the chart stays selected");
-    let a6 = h.state().session.doc().unwrap().wb.active().unwrap().value(gridcraft_engine::core::CellRef::parse("A6").unwrap());
-    assert_eq!(a6, gridcraft_engine::core::Value::number(5.0), "the press did not drag the fill handle");
+    let a6 = h.state().session.doc().unwrap().wb.active().unwrap().value(turaexcel_engine::core::CellRef::parse("A6").unwrap());
+    assert_eq!(a6, turaexcel_engine::core::Value::number(5.0), "the press did not drag the fill handle");
     h.state_mut().run("edit.undo", json!({})).unwrap();
     assert_eq!(values(&h), "Sheet1!$A$1:$A$5", "one undo step puts the block back");
 }
@@ -217,9 +217,9 @@ fn the_preview_stays_while_the_drag_scrolls_the_chart_away() {
     // The exact split is the frozen edge, but the next pane still takes its own cells.
     let across = target + vec2(20.0, 0.0);
     press_and_move_on(&mut h, target, across);
-    assert!(matches!(h.state().grid.drag, gridcraft_ui_egui::grid::Drag::ChartData { to: Some(r), .. } if r.end.col > 0));
+    assert!(matches!(h.state().grid.drag, turaexcel_ui_egui::grid::Drag::ChartData { to: Some(r), .. } if r.end.col > 0));
     press_and_move_on(&mut h, across, target);
-    assert!(matches!(h.state().grid.drag, gridcraft_ui_egui::grid::Drag::ChartData { to: Some(r), .. } if r == RangeRef::parse("A1:A8").unwrap()));
+    assert!(matches!(h.state().grid.drag, turaexcel_ui_egui::grid::Drag::ChartData { to: Some(r), .. } if r == RangeRef::parse("A1:A8").unwrap()));
     // The paint pass precedes pointer interaction; the next frame shows the latest preview.
     h.step();
     assert!(values_outline_at(&h, "A1:A8"), "returning to the split snaps to the frozen edge");
@@ -246,10 +246,10 @@ fn a_scrolling_chart_corner_at_the_split_stays_in_the_scrolling_pane() {
     let g = app.grid.geo.as_ref().unwrap();
     let sh = app.session.doc().unwrap().wb.active().unwrap();
     assert!((corner.x - g.cells.left() - g.frozen_w).abs() <= 0.01);
-    assert!(gridcraft_ui_egui::chartview::hit(app, g, sh, corner).is_none());
-    assert!(gridcraft_ui_egui::chartview::chart_data_handle(app, g, sh, corner).is_some());
+    assert!(turaexcel_ui_egui::chartview::hit(app, g, sh, corner).is_none());
+    assert!(turaexcel_ui_egui::chartview::chart_data_handle(app, g, sh, corner).is_some());
     press_and_move(&mut h, corner, target);
-    assert!(matches!(h.state().grid.drag, gridcraft_ui_egui::grid::Drag::ChartData { .. }));
+    assert!(matches!(h.state().grid.drag, turaexcel_ui_egui::grid::Drag::ChartData { .. }));
     button(&mut h, target, false);
     assert_eq!(values(&h), "Sheet1!$E$1:$E$8");
 }
@@ -278,8 +278,8 @@ fn a_corner_hidden_under_frozen_rows_cannot_be_grabbed() {
     let hidden = block.left_top();
     let frozen_bottom = geo.y(sh, 2) + sh.row_height(2) as f32 * geo.z;
     assert!(geo.cells.contains(hidden) && hidden.y + 4.0 < frozen_bottom, "the top corner lies over the frozen rows: {hidden:?} {frozen_bottom}");
-    assert!(gridcraft_ui_egui::chartview::chart_data_handle(app, geo, sh, hidden).is_none(), "a hidden corner is not a handle");
-    assert!(gridcraft_ui_egui::chartview::chart_data_handle(app, geo, sh, block.right_bottom()).is_some(), "a visible corner still is");
+    assert!(turaexcel_ui_egui::chartview::chart_data_handle(app, geo, sh, hidden).is_none(), "a hidden corner is not a handle");
+    assert!(turaexcel_ui_egui::chartview::chart_data_handle(app, geo, sh, block.right_bottom()).is_some(), "a visible corner still is");
 }
 
 #[test]

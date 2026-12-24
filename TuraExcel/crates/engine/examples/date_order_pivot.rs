@@ -1,10 +1,10 @@
 //! Generate the original, fictional XLSX used by docs/date-order-repro.md.
-//! `cargo run -p gridcraft-engine --example date_order_pivot -- /tmp/date-order-pivot.xlsx`
+//! `cargo run -p turaexcel-engine --example date_order_pivot -- /tmp/date-order-pivot.xlsx`
 
 use std::error::Error;
 use std::io::{self, Write};
 
-use gridcraft_engine::Session;
+use turaexcel_engine::Session;
 use serde_json::json;
 
 /// Save a Rust-generated regional-date PivotTable to a new path without overwriting a file.
@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "insert.pivotTable",
         json!({"source": "Sheet1!$A$1:$D$3", "destination": "Sheet1!F3", "name": "Months", "rows": ["Month"], "columns": [], "values": ["Amount"]}),
     )?;
-    let bytes = gridcraft_engine::io::save_bytes(&s.doc()?.wb, "date-order-pivot.xlsx")?;
+    let bytes = turaexcel_engine::io::save_bytes(&s.doc()?.wb, "date-order-pivot.xlsx")?;
     std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?.write_all(&bytes)?;
     println!("Created {}: January 17, February 23, Grand Total 40 (it-IT).", path.display());
     Ok(())

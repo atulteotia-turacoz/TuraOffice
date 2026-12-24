@@ -1,7 +1,7 @@
 //! Password-encrypted workbooks. Excel wraps the ordinary OOXML package in a compound file with
 //! two streams, `EncryptionInfo` and `EncryptedPackage`. `craft-offcrypto` reads them (Agile and
 //! Standard encryption; RC4, Extensible, certificate-only and rights-managed files are named as
-//! unsupported); this module keeps GridCraft's error type.
+//! unsupported); this module keeps TuraExcel's error type.
 
 /// Why an encrypted workbook couldn't be decrypted.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

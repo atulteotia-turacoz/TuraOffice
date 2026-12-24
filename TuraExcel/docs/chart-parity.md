@@ -2,7 +2,7 @@
 
 > **Last reviewed:** 2026-10-18 · **Last updated:** 2026-11-16 · **Change:** minor (Pareto charts: sorted columns and a cumulative percentage line on a fixed 0–100% axis; earlier: an unedited embedded chart keeps its original XML on save (#1668); chart-data-table keys pass the series index to the shared combo plot-kind rule, restoring compilation after #1150; earlier: a selected chart outlines its series names, category labels and values in Excel's colours, and dragging a corner of the values outline changes the plotted block, #4389, #4390; earlier: combo series drawn and saved by their own kind; earlier: chart-data-table keys pass the series index to the shared combo plot-kind rule, restoring compilation after #1150; earlier: doughnut charts: every series is a concentric ring, the first series innermost; hole size and first slice angle kept; rotated slices cover their own sweep; legend names categories; earlier: charts resize from eight handles, chart data tables, legend keys and borders, native XLSX round-trip and print/PDF; earlier: selected chart source outlines stay beneath floating objects) · **Target:** Microsoft Excel (Microsoft 365), Excel for Mac 16.113.4
 
-Excel's chart types and chart elements against GridCraft. Part of
+Excel's chart types and chart elements against TuraExcel. Part of
 [target-app-parity.md](target-app-parity.md). **Breadth ~50%, ready ~30%, 40–60 h** (estimated).
 
 Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crates/chart/src`
@@ -13,7 +13,7 @@ Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crate
 
 ## Chart types
 
-| Excel type | Excel subtypes | GridCraft | Notes |
+| Excel type | Excel subtypes | TuraExcel | Notes |
 |---|---|---|---|
 | Column | clustered, stacked, 100% stacked, 3-D clustered/stacked/100%, 3-D column | 3 of 7 | no 3-D |
 | Bar | clustered, stacked, 100%, 3-D ×3 | 3 of 6 | no 3-D |
@@ -35,7 +35,7 @@ Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crate
 
 ## Chart elements and formatting
 
-| Element | Excel | GridCraft |
+| Element | Excel | TuraExcel |
 |---|---|---|
 | Move and resize the chart object | yes | yes (eight handles, each moving only its own edges; Format Chart Area Size fields) (#190) |
 | Selected chart source-data outline | visible on uncovered cells, beneath floating objects | painted above cells and below charts, shapes, pictures and slicers; retains pane clipping and right-to-left cell geometry (#2861); series names red, category labels purple, values one blue block (#4390); series that are not one block keep a blue outline per series |
@@ -53,7 +53,7 @@ Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crate
 | Up/down bars, high-low lines, drop lines, series lines | yes | **missing** |
 | Data table under the chart | yes | yes for column, bar, line, area and compatible combo charts: live formatted values, blank cells, grouped category headers, optional legend keys, horizontal/vertical borders and outline; native `c:dTable` XLSX round-trip; shared UI/print/PDF rendering |
 | Per-series / per-point fill, line, marker, effects | Format pane for every element | series colour only; Format Chart pane covers chart-level options |
-| Chart styles and colour palettes | ~16 styles × colour sets | new charts use Excel style 2; chart.set preserves requested legacy style IDs 1–48 and loaded XLSX styles are preserved; GridCraft does not offer or render the full Excel style catalogue, and uses its own palettes |
+| Chart styles and colour palettes | ~16 styles × colour sets | new charts use Excel style 2; chart.set preserves requested legacy style IDs 1–48 and loaded XLSX styles are preserved; TuraExcel does not offer or render the full Excel style catalogue, and uses its own palettes |
 | Chart sheets | yes | **kept, not editable**: not shown, and written back unchanged in their place on save (#727); left out when a sheet they plot is deleted or renamed. No F11 / Move Chart > New sheet |
 | Chart templates (`.crtx`) | yes | **missing** |
 | Recommended Charts | yes | dialog with recommendations from the data's shape (own heuristic) and an All Charts list, live previews (#215) |
@@ -88,13 +88,13 @@ the chart is written from the model as before, when the chart was edited (title,
 legend…), when a sheet its formulas name was renamed or deleted (including references the model
 doesn't hold, such as a title taken from a cell), or after a row or column insert that moved its
 series. Then only the fields the model holds survive. Not kept: histogram, waterfall and other
-chartex charts (their data goes through `_xlchart` defined names GridCraft renumbers on save),
-and charts GridCraft can't read. The kept part's cached series values (`c:numCache`) are not
+chartex charts (their data goes through `_xlchart` defined names TuraExcel renumbers on save),
+and charts TuraExcel can't read. The kept part's cached series values (`c:numCache`) are not
 refreshed when cells change (#1677). That is the main reason charts are **~30% ready**: a user who
 edits a chart from an Excel workbook still gets a simpler chart back (#1675).
 
 Series data, categories and names may refer to defined names, as dynamic (OFFSET) ranges do:
-Excel writes a workbook-scoped name as `[0]!Name` in `<c:f>`. GridCraft keeps that qualifier
+Excel writes a workbook-scoped name as `[0]!Name` in `<c:f>`. TuraExcel keeps that qualifier
 when loading and saving so sheet-scoped names cannot shadow it. Sheet-scoped names are written
 as `Sheet!Name`. With a bare name in `<c:f>`, Excel draws the whole chart blank without a
 repair prompt (observed in Excel for Windows, Microsoft 365). External books (`[1]Sheet1!…`)
@@ -126,7 +126,7 @@ Known gaps: a one-kind bar chart's secondary series get secondary axes in XLSX, 
 renderer does not yet draw for horizontal charts; a stock series in a combo
 beside stacked lines is saved in the stacked line group but drawn unstacked; a stock series
 beside columns (other than a 3- or 4-series stock group) is saved as a line and reopens as one;
-a per-series line or scatter kind left in an older GridCraft JSON workbook by a type change is
+a per-series line or scatter kind left in an older TuraExcel JSON workbook by a type change is
 honoured (markers gained or lines lost) rather than migrated, since it can't be told from a
 file's own per-series kind; the Forecast Sheet's
 column chart draws and saves its forecast series as columns, not lines.

@@ -1,8 +1,8 @@
 //! A chart's data as blocks on the sheet, and `chart.setValuesRange`, which dragging a corner of a
 //! selected chart's values outline runs (#4389, #4390).
 
-use gridcraft_core::RangeRef;
-use gridcraft_model::{Chart, Color};
+use turaexcel_core::RangeRef;
+use turaexcel_model::{Chart, Color};
 use serde_json::json;
 
 use super::s;
@@ -23,7 +23,7 @@ fn data(s: &Session) -> Option<ChartData> {
 
 /// Points each plotted series has, as the chart resolves them.
 fn points(s: &Session) -> Vec<usize> {
-    gridcraft_chart::resolve(&s.doc().unwrap().wb, 0, &chart(s)).series.iter().map(|se| se.values.len()).collect()
+    turaexcel_chart::resolve(&s.doc().unwrap().wb, 0, &chart(s)).series.iter().map(|se| se.values.len()).collect()
 }
 
 /// 10..80 down A1:A8, charted from A1:A5 only.

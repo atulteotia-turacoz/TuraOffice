@@ -2,9 +2,9 @@
 //! red, category labels in purple and values in blue (#4390). Dragging a corner of the values
 //! block points the chart at other cells, and the names and categories follow it (#4389).
 
-use gridcraft_core::{CellRef, RangeRef, col_to_letters};
-use gridcraft_formula::{Expr, RefKind, SheetSel, parse, quote_sheet};
-use gridcraft_model::{Chart, Series, Workbook};
+use turaexcel_core::{CellRef, RangeRef, col_to_letters};
+use turaexcel_formula::{Expr, RefKind, SheetSel, parse, quote_sheet};
+use turaexcel_model::{Chart, Series, Workbook};
 
 /// Most series a chart takes from a dragged block (Excel's limit per chart).
 pub const MAX_SERIES: u32 = 255;

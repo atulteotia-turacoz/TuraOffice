@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use gridcraft_core::addr::{letters_to_col, parse_a1_prefix};
-use gridcraft_core::{CellError, MAX_COLS, MAX_ROWS};
+use turaexcel_core::addr::{letters_to_col, parse_a1_prefix};
+use turaexcel_core::{CellError, MAX_COLS, MAX_ROWS};
 
 use crate::ast::{Anchor, BinOp, Expr, RefKind, Reference, SheetSel, StructItem, StructRef, TrimMode, UnOp};
 use crate::lexer::{Tok, Token, tokenize_locale};

@@ -181,7 +181,7 @@ fn copy_shift() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn copy_transpose() -> Result<(), Box<dyn std::error::Error>> {
-    let at = gridcraft_core::CellRef::new;
+    let at = turaexcel_core::CellRef::new;
     // The row of each reference drives its new column and the other way round (Excel, observed:
     // A1 → F6 carrying =B1+1 comes out as =F7+1).
     let e = parse("B1+SUM(B1:C3)+Sheet2!A1")?;
@@ -221,7 +221,7 @@ fn insert_delete() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn insert_delete_cells() -> Result<(), Box<dyn std::error::Error>> {
-    let range = |a: &str| gridcraft_core::RangeRef::parse(a);
+    let range = |a: &str| turaexcel_core::RangeRef::parse(a);
     let adj = |f: &str, e: &Edit| parse(f).map(|x| print(&adjust(x, "S", "S", e)));
     // Insert A3:A4, shifting down: column A moves, other columns and wider ranges don't.
     let ins = Edit::InsertCells { axis: Axis::Rows, range: range("A3:A4").ok_or("none")? };
@@ -240,10 +240,10 @@ fn insert_delete_cells() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn moves_and_renames() -> Result<(), Box<dyn std::error::Error>> {
-    let mv = Edit::Move { from: gridcraft_core::RangeRef::parse("A1:B2").ok_or("none")?, to_row: 9, to_col: 3 };
+    let mv = Edit::Move { from: turaexcel_core::RangeRef::parse("A1:B2").ok_or("none")?, to_row: 9, to_col: 3 };
     let e = parse("A1+B2+C3+SUM(A1:B2)")?;
     assert_eq!(print(&adjust(e, "S", "S", &mv)), "D10+E11+C3+SUM(D10:E11)");
-    let mv = Edit::Move { from: gridcraft_core::RangeRef::parse("B:C").ok_or("none")?, to_row: 0, to_col: 4 };
+    let mv = Edit::Move { from: turaexcel_core::RangeRef::parse("B:C").ok_or("none")?, to_row: 0, to_col: 4 };
     assert_eq!(print(&adjust(parse("SUM(B:B)+SUM($C:$C)+D1")?, "S", "S", &mv)), "SUM(E:E)+SUM($F:$F)+D1");
     let e = parse("Old!A1+'Old'!B2")?;
     assert_eq!(print(&rename_sheet(e, "Old", "New Name")), "'New Name'!A1+'New Name'!B2");
@@ -269,7 +269,7 @@ fn rename_sheet_updates_qualified_names() -> Result<(), Box<dyn std::error::Erro
 
 #[test]
 fn moves_between_sheets() -> Result<(), Box<dyn std::error::Error>> {
-    let mv = Edit::MoveToSheet { from: gridcraft_core::RangeRef::parse("A1:B2").ok_or("none")?, to_sheet: "New Name".into(), to_row: 9, to_col: 3 };
+    let mv = Edit::MoveToSheet { from: turaexcel_core::RangeRef::parse("A1:B2").ok_or("none")?, to_sheet: "New Name".into(), to_row: 9, to_col: 3 };
     for (host, input, expected) in [
         ("Source", "A1+$B$2+C3+SUM(A1:B2)", "'New Name'!D10+'New Name'!$E$11+C3+SUM('New Name'!D10:E11)"),
         ("Other", "A1+sOuRcE!$B2+Other!B2", "A1+'New Name'!$E11+Other!B2"),
@@ -278,14 +278,14 @@ fn moves_between_sheets() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(print(&adjust(parse(input)?, host, "Source", &mv)), expected);
     }
     let edge = Edit::MoveToSheet {
-        from: gridcraft_core::RangeRef::parse("A1:B2").ok_or("none")?,
+        from: turaexcel_core::RangeRef::parse("A1:B2").ok_or("none")?,
         to_sheet: "New Name".into(),
-        to_row: gridcraft_core::MAX_ROWS - 1,
+        to_row: turaexcel_core::MAX_ROWS - 1,
         to_col: 3,
     };
     assert_eq!(print(&adjust(parse("B2")?, "Source", "Source", &edge)), "#REF!");
     for (from, input, row, col, expected) in [("A:A", "$A:$A", 0, 2, "Dest!$C:$C"), ("1:1", "$1:$1", 2, 0, "Dest!$3:$3")] {
-        let mv = Edit::MoveToSheet { from: gridcraft_core::RangeRef::parse(from).ok_or("none")?, to_sheet: "Dest".into(), to_row: row, to_col: col };
+        let mv = Edit::MoveToSheet { from: turaexcel_core::RangeRef::parse(from).ok_or("none")?, to_sheet: "Dest".into(), to_row: row, to_col: col };
         assert_eq!(print(&adjust(parse(input)?, "Source", "Source", &mv)), expected);
     }
     Ok(())
@@ -294,7 +294,7 @@ fn moves_between_sheets() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn r1c1() -> Result<(), Box<dyn std::error::Error>> {
     let e = parse("A1+$B$2+SUM(C:C)")?;
-    assert_eq!(print_r1c1(&e, gridcraft_core::CellRef::new(1, 1)), "R[-1]C[-1]+R2C2+SUM(C[1])");
+    assert_eq!(print_r1c1(&e, turaexcel_core::CellRef::new(1, 1)), "R[-1]C[-1]+R2C2+SUM(C[1])");
     Ok(())
 }
 
@@ -386,7 +386,7 @@ fn trim_references() -> Result<(), Box<dyn std::error::Error>> {
         assert!(parse(bad).is_err(), "{bad} should fail");
     }
     // R1C1 keeps the operator.
-    assert_eq!(print_r1c1(&parse("SUM(A1:.B2)+ROWS(2.:2)")?, gridcraft_core::CellRef::new(0, 0)), "SUM(RC:.R[1]C[1])+ROWS(R[1].:R[1])");
+    assert_eq!(print_r1c1(&parse("SUM(A1:.B2)+ROWS(2.:2)")?, turaexcel_core::CellRef::new(0, 0)), "SUM(RC:.R[1]C[1])+ROWS(R[1].:R[1])");
     Ok(())
 }
 
@@ -413,7 +413,7 @@ fn prints_long_flat_chain_without_deep_recursion() -> Result<(), Box<dyn std::er
             e = Expr::Binary(BinOp::Add, Box::new(e), Box::new(Expr::Number(1.0)));
         }
         let text = print(&e);
-        let r1c1 = print_r1c1(&e, gridcraft_core::CellRef { row: 0, col: 0 });
+        let r1c1 = print_r1c1(&e, turaexcel_core::CellRef { row: 0, col: 0 });
         // Dropping the deep tree recurses; leak it so only the printer is under test.
         std::mem::forget(e);
         (text, r1c1)
@@ -656,7 +656,7 @@ fn parse_tokens_reads_another_syntaxs_tokens() -> Result<(), ParseError> {
 #[test]
 fn parse_tokens_refuses_hostile_tokens() -> Result<(), ParseError> {
     use crate::lexer::{Tok, Token};
-    use gridcraft_core::{MAX_COLS, MAX_ROWS};
+    use turaexcel_core::{MAX_COLS, MAX_ROWS};
     let one = |tok| crate::parse_tokens(vec![Token { tok, start: 0, end: 0 }]);
     let anchor = |row, col| Anchor { row, col, row_abs: false, col_abs: false };
     let reference = |kind| Tok::Ref(Reference { sheet: SheetSel::Current, kind });
@@ -824,7 +824,7 @@ fn print_with_a_dialect() -> Result<(), ParseError> {
 /// `print` and `print_r1c1` go through the default dialect: Excel's text is unchanged.
 #[test]
 fn default_dialect_prints_excel_text_unchanged() -> Result<(), ParseError> {
-    let at = gridcraft_core::CellRef::new(4, 2);
+    let at = turaexcel_core::CellRef::new(4, 2);
     for (a1, r1c1) in [
         ("SUM(A1:B2,$C$3)", "SUM(R[-4]C[-2]:R[-3]C[-1],R3C3)"),
         ("IF(TRUE,\"a\"\"b\",FALSE)", "IF(TRUE,\"a\"\"b\",FALSE)"),

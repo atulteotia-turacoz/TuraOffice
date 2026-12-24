@@ -18,7 +18,7 @@ pub(super) fn check_step(s: &Session, step: &str, watched: &[(&str, Value)]) {
     }
     let ours = &s.doc().unwrap().wb;
     let mut full = (**ours).clone();
-    gridcraft_calc::Calc::default().recalc_all(&mut full);
+    turaexcel_calc::Calc::default().recalc_all(&mut full);
     for (mine, theirs) in ours.sheets.iter().zip(&full.sheets) {
         let cells: std::collections::BTreeSet<CellRef> =
             [mine, theirs].iter().flat_map(|sheet| sheet.cells.iter().map(|(at, _)| at).chain(sheet.spill.keys().copied())).collect();
@@ -192,7 +192,7 @@ fn carry_watch_range(s: &mut Session) {
         let d = s.doc_mut().unwrap();
         let wb = std::sync::Arc::make_mut(&mut d.wb);
         wb.names_mut().retain(|n| n.name != "_sc_watch");
-        wb.names_mut().push(gridcraft_model::DefinedName {
+        wb.names_mut().push(turaexcel_model::DefinedName {
             name: "_sc_watch".into(),
             scope: None,
             formula: "Sheet1!$A$1:$A$5".into(),
@@ -510,7 +510,7 @@ fn reordering_two_spellings_of_one_name_recalculates_its_readers() {
     {
         let wb = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb);
         for (name, formula) in [("_sc_watch", "\"[]\""), ("_SC_WATCH", "\"shadow\"")] {
-            wb.names_mut().push(gridcraft_model::DefinedName {
+            wb.names_mut().push(turaexcel_model::DefinedName {
                 name: name.into(),
                 scope: None,
                 formula: formula.into(),
@@ -638,7 +638,7 @@ fn a_long_scenario_list_draws_no_volatile_value() {
     assert!(stored(&s, "_sc_scenarios").contains("\"&\""), "the scenario list is stored in chunks");
     assert_eq!(shown(&s), drawn, "after adding a scenario");
     s.execute("formulas.watchWindow", json!({"add": "x".repeat(9_000)})).unwrap();
-    assert!(gridcraft_formula::parse_name(&stored(&s, "_sc_watch")).is_err(), "the long watch list doesn't parse");
+    assert!(turaexcel_formula::parse_name(&stored(&s, "_sc_watch")).is_err(), "the long watch list doesn't parse");
     assert_eq!(shown(&s), drawn, "after adding a long watch entry");
 
     s.execute("formulas.defineName", json!({"name": "Watch_len", "refersTo": "=LEN(_sc_watch)"})).unwrap();
@@ -647,7 +647,7 @@ fn a_long_scenario_list_draws_no_volatile_value() {
     s.execute("formulas.watchWindow", json!({"add": "Sheet1!B1"})).unwrap();
     assert_eq!(shown(&s), drawn, "after adding an entry to the long list");
     s.execute("formulas.watchWindow", json!({"remove": "x".repeat(9_000)})).unwrap();
-    assert!(gridcraft_formula::parse_name(&stored(&s, "_sc_watch")).is_ok(), "the shorter watch list parses");
+    assert!(turaexcel_formula::parse_name(&stored(&s, "_sc_watch")).is_ok(), "the shorter watch list parses");
     assert_eq!(shown(&s), drawn, "after removing the long entry");
     s.execute("formulas.watchWindow", json!({"add": "Sheet1!B2"})).unwrap();
     assert_eq!(shown(&s), drawn, "after adding an entry to the short list");
@@ -694,7 +694,7 @@ fn alias_step(s: &mut Session, readers: &[(&str, &str)], cmd: &str, params: serd
 /// Defines, changes, carries through undo and redo, and removes the watch list's name, checking
 /// `readers` after each step: each reads a name that picks row 1 for an empty list, then a row
 /// further down for each entry, and shows `gone` once the name is removed.
-fn walk_the_watch_list(readers: &[(&str, &str)], gone: gridcraft_core::CellError) {
+fn walk_the_watch_list(readers: &[(&str, &str)], gone: turaexcel_core::CellError) {
     let row = |r: f64| Value::Number(r);
     let mut s = watch_alias_session(readers);
     // Before the first entry there is no list's name, as after it is removed.
@@ -736,7 +736,7 @@ fn a_formula_reaching_the_watch_list_through_an_alias_in_indirect_text_follows_i
             ("D3", "=ROW(INDIRECT(\"Watch_far\"))"),
             ("D4", "=Text_row(\"Watch_far\")"),
         ],
-        gridcraft_core::CellError::Ref,
+        turaexcel_core::CellError::Ref,
     );
 }
 
@@ -747,7 +747,7 @@ fn a_formula_reading_an_alias_of_the_watch_list_follows_it() {
     // Without the list's name, its #NAME? passes through them.
     walk_the_watch_list(
         &[("E1", "=ROW(Watch_target)"), ("E2", "=ROW(Watch_relay)"), ("E3", "=ROW(Watch_far)"), ("E4", "=Watch_offset(0)")],
-        gridcraft_core::CellError::Name,
+        turaexcel_core::CellError::Name,
     );
 }
 
@@ -770,7 +770,7 @@ fn a_formula_reaching_a_rewritten_reference_through_an_alias_follows_it() {
     s.execute("data.solver", model("B20")).unwrap();
     assert_eq!((v(&s, "C1"), v(&s, "C2")), (Value::Number(20.0), Value::Number(21.0)), "both follow the saved objective");
     let mut full = (*s.doc().unwrap().wb).clone();
-    gridcraft_calc::Calc::default().recalc_all(&mut full);
+    turaexcel_calc::Calc::default().recalc_all(&mut full);
     for at in ["C1", "C2"] {
         assert_eq!(v(&s, at), full.active().unwrap().value(CellRef::parse(at).unwrap()), "{at}");
     }
@@ -810,7 +810,7 @@ fn every_kind_of_name_writer_recalculates_its_readers() {
     }
     let model = |objective: &str| json!({"objective": objective, "variables": "C1", "constraints": ["C1 <= 2"], "method": "simplex", "keep": false, "saveModel": true});
     let length = |text: &str| Value::Number(text.len() as f64);
-    let missing = Value::Error(gridcraft_core::CellError::Name);
+    let missing = Value::Error(turaexcel_core::CellError::Name);
     // The command, its params, and the reader whose value it changes with its new value (`None`:
     // saving the model to cells, or a rename, after which the reader shows the same value through
     // the new name: `Rate` (3) to `Pace` keeps A6 at 6, and `Other` (A1 is 7) to `Far` keeps A7 at
@@ -839,7 +839,7 @@ fn every_kind_of_name_writer_recalculates_its_readers() {
         ("formulas.defineName", json!({"name": "Pace", "refersTo": "=3", "oldName": "Rate"}), None),
         ("formulas.deleteName", json!({"name": "Pace"}), Some((5, missing.clone()))),
         ("sheet.rename", json!({"sheet": "Other", "name": "Far"}), None),
-        ("home.deleteSheet", json!({"sheet": "Far"}), Some((6, Value::Error(gridcraft_core::CellError::Ref)))),
+        ("home.deleteSheet", json!({"sheet": "Far"}), Some((6, Value::Error(turaexcel_core::CellError::Ref)))),
     ];
     // Before any of them, only the names A6 and A7 read exist.
     let mut expected = [missing.clone(), missing.clone(), missing.clone(), missing.clone(), missing, Value::Number(2.0), Value::Number(8.0)];
@@ -858,7 +858,7 @@ fn every_kind_of_name_writer_recalculates_its_readers() {
         }
         check_step(&s, &format!("{command} {params}"), &watched(&expected));
     }
-    assert_eq!(v(&s, "A5"), Value::Error(gridcraft_core::CellError::Name), "the model is gone after Reset All");
+    assert_eq!(v(&s, "A5"), Value::Error(turaexcel_core::CellError::Name), "the model is gone after Reset All");
 }
 
 #[test]
@@ -876,7 +876,7 @@ fn a_called_lambda_name_given_the_watch_list_follows_it_through_indirect() {
     for (entry, expected) in [("Sheet1!B10", 10.0), ("Sheet1!B20", 20.0)] {
         s.execute("formulas.watchWindow", json!({"add": entry})).unwrap();
         let mut full = (*s.doc().unwrap().wb).clone();
-        gridcraft_calc::Calc::default().recalc_all(&mut full);
+        turaexcel_calc::Calc::default().recalc_all(&mut full);
         let recalculated = full.active().unwrap().value(CellRef::parse("A1").unwrap());
         assert_eq!(recalculated, Value::Number(expected), "after adding {entry}, a full recalculation");
         assert_eq!(v(&s, "A1"), recalculated, "after adding {entry}");
@@ -932,9 +932,9 @@ fn a_formula_reading_the_name_the_watch_list_aliases_follows_it_through_indirect
         assert_eq!(v(&s, "C5"), Value::Number(2.0), "{alias}: before");
         s.execute("formulas.watchWindow", json!({"add": "Sheet1!B1"})).unwrap();
         let mut full = (*s.doc().unwrap().wb).clone();
-        gridcraft_calc::Calc::default().recalc_all(&mut full);
+        turaexcel_calc::Calc::default().recalc_all(&mut full);
         let recalculated = full.active().unwrap().value(CellRef::parse("C5").unwrap());
-        assert_eq!(recalculated, Value::Error(gridcraft_core::CellError::Ref), "{alias}: a full recalculation");
+        assert_eq!(recalculated, Value::Error(turaexcel_core::CellError::Ref), "{alias}: a full recalculation");
         assert_eq!(v(&s, "C5"), recalculated, "{alias}: after adding a watch entry");
     }
 }
@@ -982,7 +982,7 @@ fn a_use_of_the_watch_list_outside_a_binding_of_its_name_follows_it() {
 #[test]
 fn a_workbook_qualified_use_of_the_watch_list_follows_it_past_a_binding_of_that_spelling() {
     // `[0]!_sc_watch` is the workbook-wide name whatever a LET or LAMBDA binds, a binding spelled
-    // `[0]!_sc_watch` included (`gridcraft_formula::may_be_bound`): the evaluator reads the list,
+    // `[0]!_sc_watch` included (`turaexcel_formula::may_be_bound`): the evaluator reads the list,
     // so the search for its readers finds each formula, and each follows the list. A LET variable,
     // a LAMBDA parameter, and a LET in another case.
     let mut s = s();

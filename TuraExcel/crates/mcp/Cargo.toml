@@ -1,9 +1,9 @@
 [package]
-name = "gridcraft-mcp"
+name = "turaexcel-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "GridCraft MCP server: JSON-RPC 2.0 over stdio, driving a running app or a headless session"
+description = "TuraExcel MCP server: JSON-RPC 2.0 over stdio, driving a running app or a headless session"
 
 [lints]
 workspace = true
@@ -14,7 +14,7 @@ craft-mcp-server = { workspace = true }
 # challenge handshake's proofs (`security`): plain `mcp` finds the open window with them.
 craft-control = { workspace = true, features = ["agents"] }
 craft-automation = { workspace = true, features = ["agents"] }
-gridcraft-engine = { workspace = true }
+turaexcel-engine = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 

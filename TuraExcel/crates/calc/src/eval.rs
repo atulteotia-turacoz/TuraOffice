@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use gridcraft_core::{Array, CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, compare};
-use gridcraft_formula::{BinOp, Expr, Reference, SheetSel, StructItem, StructRef, UnOp};
-use gridcraft_functions::{Arg, Ctx};
-use gridcraft_model::Workbook;
+use turaexcel_core::{Array, CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, compare};
+use turaexcel_formula::{BinOp, Expr, Reference, SheetSel, StructItem, StructRef, UnOp};
+use turaexcel_functions::{Arg, Ctx};
+use turaexcel_model::Workbook;
 
 mod array;
 mod call;
@@ -334,11 +334,11 @@ struct FnCtx<'a, 'h> {
 }
 
 impl Ctx for FnCtx<'_, '_> {
-    fn date_system(&self) -> gridcraft_core::DateSystem {
+    fn date_system(&self) -> turaexcel_core::DateSystem {
         self.ev.host.workbook().date_system
     }
     /// Expose the workbook runtime region to DATEVALUE and TIMEVALUE.
-    fn region(&self) -> &gridcraft_core::Region {
+    fn region(&self) -> &turaexcel_core::Region {
         self.ev.host.workbook().region
     }
     fn now_serial(&self) -> f64 {
@@ -363,7 +363,7 @@ impl Ctx for FnCtx<'_, '_> {
             return Some(false);
         }
         let expr = self.ev.host.workbook().sheet(area.sheet)?.cell(at)?.formula.as_ref()?.expr_arc()?;
-        let shifted = gridcraft_formula::adjust::shift_relative((*expr).clone(), record as i64 - 1, 0);
+        let shifted = turaexcel_formula::adjust::shift_relative((*expr).clone(), record as i64 - 1, 0);
         let env = (0..db.cols)
             .filter_map(|c| match db.get(0, c) {
                 Some(Value::Text(t)) if !t.trim().is_empty() => {
@@ -513,7 +513,7 @@ impl<'h> Evaluator<'h> {
     pub fn reference_areas(&self, r: &Reference) -> Result<Vec<Area>, CellError> {
         let range = r.range();
         let sheets = self.resolve_sheet(&r.sheet).map_err(|error| {
-            let external = gridcraft_formula::is_external_workbook_qualifier;
+            let external = turaexcel_formula::is_external_workbook_qualifier;
             if self.track_unavailable
                 && match &r.sheet {
                     SheetSel::Current => false,
@@ -673,14 +673,14 @@ impl<'h> Evaluator<'h> {
     /// for (`[0]!Name`, `may_be_bound`). Every evaluator lookup of a binding by a name's spelling
     /// goes through here, so they agree on which uses are bindings.
     pub(super) fn binding(&self, n: &str) -> Option<&Ev> {
-        if !gridcraft_formula::may_be_bound(n) {
+        if !turaexcel_formula::may_be_bound(n) {
             return None;
         }
-        self.env.iter().rev().find(|(k, _)| gridcraft_formula::same_name(k, n)).map(|(_, v)| v)
+        self.env.iter().rev().find(|(k, _)| turaexcel_formula::same_name(k, n)).map(|(_, v)| v)
     }
 
     /// Resolves a name in a formula, in this order:
-    /// 1. A call `NAME(…)` runs the function GridCraft has by that spelling (`call`, then the
+    /// 1. A call `NAME(…)` runs the function TuraExcel has by that spelling (`call`, then the
     ///    registry in `builtin`), before any binding or defined name; only without one is `NAME`
     ///    looked up as below, for a LAMBDA. A bare word starts at the next step.
     /// 2. A LET variable or LAMBDA parameter in scope, the innermost first (`same_name`).
@@ -701,7 +701,7 @@ impl<'h> Evaluator<'h> {
         // `eval/special.rs`): LET/LAMBDA bindings before defined names (a workbook-qualified
         // `[0]!Name` is never a binding, `may_be_bound`), the split at the last `!`, a name scoped
         // to the sheet before a workbook-wide one. A change here changes it there.
-        let workbook_name = n.starts_with(gridcraft_formula::WORKBOOK_NAME_PREFIX);
+        let workbook_name = n.starts_with(turaexcel_formula::WORKBOOK_NAME_PREFIX);
         if let Some(v) = self.binding(n) {
             return v.clone();
         }
@@ -709,7 +709,7 @@ impl<'h> Evaluator<'h> {
         // workbook-wide name, past a sheet's own name of that spelling; `Sheet1!Name` from that
         // sheet, which the parser stores unquoted, so it is used as is (`' Sales '` keeps its
         // spaces) and split at the last `!` (`'a!b'!Name`); a bare name from the formula's sheet.
-        let (position, bare) = match n.strip_prefix(gridcraft_formula::WORKBOOK_NAME_PREFIX) {
+        let (position, bare) = match n.strip_prefix(turaexcel_formula::WORKBOOK_NAME_PREFIX) {
             Some(bare) => (self.host.workbook_name_position(bare), bare),
             None => match n.rsplit_once('!') {
                 Some((s, b)) => match self.host.workbook().sheet_index(s) {
@@ -734,8 +734,8 @@ impl<'h> Evaluator<'h> {
             // Relative references in a name are relative to A1: used here, they move by this
             // cell's offset from it. Only then is the shared parse copied.
             let shifted;
-            let expr: &Expr = if gridcraft_formula::adjust::has_relative_refs(&expr) {
-                shifted = gridcraft_formula::adjust::shift_relative_wrapping((*expr).clone(), self.at.row as i64, self.at.col as i64);
+            let expr: &Expr = if turaexcel_formula::adjust::has_relative_refs(&expr) {
+                shifted = turaexcel_formula::adjust::shift_relative_wrapping((*expr).clone(), self.at.row as i64, self.at.col as i64);
                 &shifted
             } else {
                 &expr
@@ -771,7 +771,7 @@ impl<'h> Evaluator<'h> {
     /// The error for a `Qualifier!Name` whose qualifier is no sheet: `missing`, unless the
     /// qualifier names a workbook that isn't available.
     fn missing_name_error(&self, n: &str, missing: CellError) -> CellError {
-        let external = n.rsplit_once('!').is_some_and(|(qualifier, _)| gridcraft_formula::is_external_workbook_qualifier(qualifier));
+        let external = n.rsplit_once('!').is_some_and(|(qualifier, _)| turaexcel_formula::is_external_workbook_qualifier(qualifier));
         if self.track_unavailable && external { CellError::UnavailableWorkbook } else { missing }
     }
 
@@ -974,7 +974,7 @@ impl<T> Pipe for T {}
 #[cfg(test)]
 mod fuel_tests {
     use super::*;
-    use gridcraft_model::Workbook;
+    use turaexcel_model::Workbook;
 
     struct Empty {
         wb: Workbook,
@@ -998,7 +998,7 @@ mod fuel_tests {
         let mut host = Empty { wb: Workbook::default() };
         let mut ev = Evaluator::new(&mut host, 0, CellRef::new(0, 0));
         ev.fuel = fuel;
-        ev.value(&gridcraft_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")))
+        ev.value(&turaexcel_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")))
     }
 
     /// Evaluates `src` in `wb` with `work` units of work, and the work left.
@@ -1006,7 +1006,7 @@ mod fuel_tests {
         let mut host = Empty { wb };
         let mut ev = Evaluator::new(&mut host, 0, CellRef::new(0, 0));
         ev.work = work;
-        let v = ev.value(&gridcraft_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")));
+        let v = ev.value(&turaexcel_formula::parser::parse(src).unwrap_or_else(|e| panic!("{e}")));
         (v, ev.work)
     }
 
@@ -1037,9 +1037,9 @@ mod fuel_tests {
     /// database function can't see: it must answer #CALC!, not a count that leaves records out.
     #[test]
     fn a_computed_criterion_out_of_work_makes_the_database_function_calc() {
-        use gridcraft_model::{Cell, Formula};
+        use turaexcel_model::{Cell, Formula};
         let mut wb = Workbook::new();
-        let name = |name: String, formula: String| gridcraft_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
+        let name = |name: String, formula: String| turaexcel_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
         wb.names_mut().push(name("Step0".into(), "1".into()));
         for i in 1..=60 {
             wb.names_mut().push(name(format!("Step{i}"), format!("Step{}+Step{}", i - 1, i - 1)));
@@ -1064,7 +1064,7 @@ mod fuel_tests {
             let mut host = Stored { wb: host_wb(criterion) };
             let mut ev = Evaluator::new(&mut host, 0, CellRef::new(9, 9));
             ev.work = 100_000;
-            ev.value(&gridcraft_formula::parser::parse("=DCOUNT(A1:B3,\"age\",D1:D2)").unwrap())
+            ev.value(&turaexcel_formula::parser::parse("=DCOUNT(A1:B3,\"age\",D1:D2)").unwrap())
         };
         assert_eq!(run("=B2>0"), Value::number(2.0), "a cheap criterion counts every record");
         assert!(is_calc(&run("=Step60>0")), "{:?}", run("=Step60>0"));
@@ -1074,7 +1074,7 @@ mod fuel_tests {
     fn names_that_double_at_each_step_run_out_of_work() {
         // Step1 = Step0+Step0, Step2 = Step1+Step1, ...: Step60 would evaluate Step0 2^60 times.
         let mut wb = Workbook::default();
-        let name = |name: String, formula: String| gridcraft_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
+        let name = |name: String, formula: String| turaexcel_model::DefinedName { name, scope: None, formula, comment: String::new(), hidden: false };
         wb.names_mut().push(name("Step0".into(), "1".into()));
         for i in 1..=60 {
             wb.names_mut().push(name(format!("Step{i}"), format!("Step{}+Step{}", i - 1, i - 1)));

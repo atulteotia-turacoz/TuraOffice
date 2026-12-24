@@ -5,7 +5,7 @@ pub(super) fn page_layout(app: &mut SheetApp, ui: &mut Ui) {
     let th = big_button(ui, Icon::Theme, "Themes", "Themes", true);
     anchor_keytip(app, ui, &th, &["pageLayout.theme"]);
     egui::Popup::menu(&th).show(|ui| {
-        for (name, colors) in gridcraft_engine::cmd::view::themes() {
+        for (name, colors) in turaexcel_engine::cmd::view::themes() {
             ui.horizontal(|ui| {
                 for c in colors.iter().skip(4).take(6) {
                     let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
@@ -51,7 +51,7 @@ pub(super) fn page_layout(app: &mut SheetApp, ui: &mut Ui) {
     egui::Popup::menu(&s).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).max_height_from_constrain(true).show(|ui| {
         let lang = app.ui.language;
         egui::ScrollArea::vertical().vertical_scroll_bar_label(lang.tr("Paper Size")).show(ui, |ui| {
-            for (paper, _, _) in gridcraft_engine::model::paper::PAPERS {
+            for (paper, _, _) in turaexcel_engine::model::paper::PAPERS {
                 let row = ui.button(lang.tr(paper));
                 if row.gained_focus() && !ui.clip_rect().contains_rect(row.rect) {
                     row.scroll_to_me(None);

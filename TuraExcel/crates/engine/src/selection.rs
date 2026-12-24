@@ -1,7 +1,7 @@
 //! Cell selection: one or more ranges with an active cell.
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use gridcraft_model::Sheet;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_model::Sheet;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,7 +353,7 @@ fn region_where(sheet: &Sheet, c: CellRef, counts: impl Fn(CellRef) -> bool) -> 
 }
 
 fn has_region_content(sheet: &Sheet, c: CellRef) -> bool {
-    sheet.cell(c).is_some_and(gridcraft_model::Cell::has_content) || sheet.spill.contains_key(&c)
+    sheet.cell(c).is_some_and(turaexcel_model::Cell::has_content) || sheet.spill.contains_key(&c)
 }
 
 /// A connected strip beyond the bounds rejects the region. Clipping it would change what counts as connected.
@@ -405,7 +405,7 @@ fn region_within(c: CellRef, bounds: RangeRef, filled: impl Fn(CellRef) -> bool)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gridcraft_core::Value;
+    use turaexcel_core::Value;
 
     #[test]
     fn jumps() {

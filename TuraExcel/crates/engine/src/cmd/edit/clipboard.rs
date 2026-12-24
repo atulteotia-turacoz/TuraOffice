@@ -1,4 +1,4 @@
-use gridcraft_model::Hyperlink;
+use turaexcel_model::Hyperlink;
 
 use super::cell::input_to_cell;
 use super::paste_special::paste_special;
@@ -9,7 +9,7 @@ use super::{
 
 // ---------------------------------------------------------------- clipboard
 
-fn trim_clipboard_range(sh: &gridcraft_model::Sheet, range: RangeRef) -> RangeRef {
+fn trim_clipboard_range(sh: &turaexcel_model::Sheet, range: RangeRef) -> RangeRef {
     if range.is_full_cols() || range.is_full_rows() {
         let used = sh.used_range().unwrap_or(RangeRef::cell(range.start));
         range.intersection(&used.union(&RangeRef::cell(range.start))).unwrap_or(range)
@@ -91,7 +91,7 @@ fn visible_row_runs(range: RangeRef, hidden: &std::collections::BTreeSet<u32>) -
 
 /// The validation rules of `src` cut into the areas of a packed block: one rule per area a rule
 /// touches, over that area's part moved by the area's shift. `sorted` areas run in order.
-fn pack_validations(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &[(i64, i64)], across: bool) -> Vec<gridcraft_model::Validation> {
+fn pack_validations(src: &turaexcel_model::Sheet, sorted: &[RangeRef], shifts: &[(i64, i64)], across: bool) -> Vec<turaexcel_model::Validation> {
     let key = |c: CellRef| if across { c.col } else { c.row };
     let mut packed_rules = Vec::new();
     for dv in &src.validations {
@@ -124,7 +124,7 @@ fn pack_validations(src: &gridcraft_model::Sheet, sorted: &[RangeRef], shifts: &
 /// bottom), without overlapping. Returns a copy of the workbook whose sheet holds the areas packed
 /// into one block at the first area's place, and that block. Formulas travel as their values, as
 /// in Excel. `None` when the areas don't line up.
-fn slide_together(wb: &gridcraft_model::Workbook, sheet: usize, areas: &[RangeRef]) -> Option<(gridcraft_model::Workbook, RangeRef)> {
+fn slide_together(wb: &turaexcel_model::Workbook, sheet: usize, areas: &[RangeRef]) -> Option<(turaexcel_model::Workbook, RangeRef)> {
     let first = *areas.first()?;
     let across = areas.iter().all(|a| a.start.row == first.start.row && a.end.row == first.end.row);
     let down = areas.iter().all(|a| a.start.col == first.start.col && a.end.col == first.end.col);
@@ -472,7 +472,7 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
 /// source recorded for it in its HTML, with a format that shows the same text when one can be
 /// inferred and the cell has none. The HTML cell must show the same text as the tab-separated
 /// field, so HTML that belongs to another copy (or a table laid out differently) changes nothing.
-fn numeric_from_html(cell: &mut Cell, field: &str, html: Option<&crate::clip_html::HtmlCell>, wb: &mut gridcraft_model::Workbook) {
+fn numeric_from_html(cell: &mut Cell, field: &str, html: Option<&crate::clip_html::HtmlCell>, wb: &mut turaexcel_model::Workbook) {
     let Some(hc) = html else { return };
     let Some(n) = hc.num else { return };
     if cell.formula.is_some() || !matches!(cell.value, Value::Text(_)) || wb.styles.get(cell.style).num_fmt.as_str() == "@" {
@@ -485,7 +485,7 @@ fn numeric_from_html(cell: &mut Cell, field: &str, html: Option<&crate::clip_htm
     if wb.styles.get(cell.style).num_fmt.as_str() == "General"
         && let Some(code) = crate::clip_html::format_for(field, n)
     {
-        cell.style = wb.styles.derive(cell.style, |s| s.num_fmt = gridcraft_model::NumFmt::new(&code));
+        cell.style = wb.styles.derive(cell.style, |s| s.num_fmt = turaexcel_model::NumFmt::new(&code));
     }
 }
 

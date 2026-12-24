@@ -5,10 +5,10 @@
 //! column representation, and a model [`ModelStorage::from_model`] rejects outright — and assert
 //! that evaluation keeps its original (row-scan) DAX results and reports the fallback.
 
-use gridcraft_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
-use gridcraft_dax::storage::StorageError;
-use gridcraft_dax::value::Scalar;
-use gridcraft_dax::{Binder, Evaluator, parse_expression};
+use turaexcel_dax::model::{DataModel, ModelColumn, ModelTable, Relationship};
+use turaexcel_dax::storage::StorageError;
+use turaexcel_dax::value::Scalar;
+use turaexcel_dax::{Binder, Evaluator, parse_expression};
 
 fn eval(model: &DataModel, formula: &str) -> Scalar {
     let evaluator = Evaluator::new(model).expect("evaluator");
@@ -134,7 +134,7 @@ fn pivot_over_a_non_faithful_model_groups_rows() {
             ],
             rows: vec![vec![Scalar::String("East".into()), Scalar::Integer(10)], vec![Scalar::String("West".into())]],
         }],
-        measures: vec![gridcraft_dax::Measure {
+        measures: vec![turaexcel_dax::Measure {
             name: "Total".into(),
             formula: "SUM(Sales[Amount])".into(),
             table: Some("Sales".into()),
@@ -145,10 +145,10 @@ fn pivot_over_a_non_faithful_model_groups_rows() {
     };
     model.parse_formulas().expect("model parses");
 
-    let pivot = gridcraft_dax::pivot_table::PivotTable::new("By region", "Total")
+    let pivot = turaexcel_dax::pivot_table::PivotTable::new("By region", "Total")
         .with_row_fields(vec!["Sales[Region]".into()])
         .with_grand_totals(true)
-        .with_layout(gridcraft_dax::pivot_table::PivotLayout::Tabular);
+        .with_layout(turaexcel_dax::pivot_table::PivotLayout::Tabular);
     let (table, stats) = pivot.render_with_stats(&model).expect("render");
 
     assert_eq!(table.rows.len(), 3);

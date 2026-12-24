@@ -1,8 +1,8 @@
 //! Review tab: protection, spelling (basic), workbook statistics, comment navigation and the
 //! Comments pane, Show All Notes and Convert to Comments.
 
-use gridcraft_core::CellRef;
-use gridcraft_model::{EditRange, PasswordHash, SheetProtection, Visibility, password_hash};
+use turaexcel_core::CellRef;
+use turaexcel_model::{EditRange, PasswordHash, SheetProtection, Visibility, password_hash};
 use serde_json::{Value as Json, json};
 
 use super::{CommandSpec, DocState, EngineError, Result, Session, bad, bool_param, cmd, edit, has_doc, str_param, target_ranges, target_sheet};
@@ -216,8 +216,8 @@ fn new_password_hash(d: &DocState, what: &str, pw: &str) -> PasswordHash {
 fn new_salt(d: &DocState, what: &str) -> [u8; 16] {
     static SALT_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SALT_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let seed = format!("{what}\u{0}{n}\u{0}{}\u{0}{}", d.uid, gridcraft_calc::now_serial().to_bits());
-    gridcraft_model::password::salt_from(seed.as_bytes())
+    let seed = format!("{what}\u{0}{n}\u{0}{}\u{0}{}", d.uid, turaexcel_calc::now_serial().to_bits());
+    turaexcel_model::password::salt_from(seed.as_bytes())
 }
 
 fn range_text(r: &EditRange) -> String {
@@ -436,11 +436,11 @@ mod tests {
         s.execute("insert.table", json!({"range": "A1:B2", "header": true})).unwrap();
         // An imported header can hold a number: only a structural edit would turn it back into text.
         let d = s.doc_mut().unwrap();
-        std::sync::Arc::make_mut(&mut d.wb).sheet_mut(0).unwrap().set_value(gridcraft_core::CellRef::new(0, 0), gridcraft_core::Value::Number(7.0));
+        std::sync::Arc::make_mut(&mut d.wb).sheet_mut(0).unwrap().set_value(turaexcel_core::CellRef::new(0, 0), turaexcel_core::Value::Number(7.0));
         s.execute("review.protectSheet", json!({})).unwrap();
         s.execute("review.unprotectSheet", json!({})).unwrap();
-        let v = s.doc().unwrap().wb.sheet(0).unwrap().value(gridcraft_core::CellRef::new(0, 0));
-        assert_eq!(v, gridcraft_core::Value::Number(7.0));
+        let v = s.doc().unwrap().wb.sheet(0).unwrap().value(turaexcel_core::CellRef::new(0, 0));
+        assert_eq!(v, turaexcel_core::Value::Number(7.0));
     }
 
     #[test]
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(s.doc().unwrap().wb.active().unwrap().protection.as_ref(), Some(&prot));
         s.execute("review.unprotectSheet", json!({"password": "pa55"})).unwrap();
         assert!(!s.doc().unwrap().wb.active().unwrap().is_protected());
-        // A GridCraft JSON workbook saved before carried the internal hash under `password_hash`.
+        // A TuraExcel JSON workbook saved before carried the internal hash under `password_hash`.
         let old = format!(
             r#"{{"password_hash": {}, "select_locked": true, "select_unlocked": true, "format_cells": false, "format_columns": false, "format_rows": false, "insert_columns": false, "insert_rows": false, "delete_columns": false, "delete_rows": false, "sort": false, "autofilter": false}}"#,
             password_hash("old")

@@ -1,0 +1,37 @@
+[package]
+name = "turaexcel-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraExcel command line: inspect, convert, evaluate, script and serve MCP without a window"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "turaexcel_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "turaexcel-cli"
+path = "src/main.rs"
+
+[dependencies]
+turaexcel-sandbox = { workspace = true }
+turaexcel-engine = { workspace = true }
+turaexcel-mcp = { workspace = true }
+# `mcp`: the closed-app choice and starting the desktop app beside the CLI.
+craft-control = { workspace = true, features = ["agents"] }
+serde_json = { workspace = true }
+log = { workspace = true }
+# `check`: validating the packages TuraExcel writes (content types, relationships).
+zip = { workspace = true }
+quick-xml = { workspace = true }
+thiserror = { workspace = true }
+clap = { workspace = true }
+
+[dev-dependencies]
+# The completions and man pages (examples/man-and-completions.rs), generated from the clap definition.
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }

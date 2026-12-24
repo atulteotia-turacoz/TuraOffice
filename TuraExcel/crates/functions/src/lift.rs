@@ -1,7 +1,7 @@
 //! Automatic array lifting: a function given an array where it expects a scalar is applied to
 //! each element, broadcasting single rows/columns like Excel's dynamic arrays.
 
-use gridcraft_core::{Array, CellError, Value};
+use turaexcel_core::{Array, CellError, Value};
 
 use crate::util::MAX_CELLS;
 use crate::{Arg, Ctx, FnSpec};
@@ -209,7 +209,7 @@ fn call_lifted_within(spec: &FnSpec, args: &[Arg], ctx: &mut dyn Ctx, budget: us
 
 #[cfg(test)]
 mod tests {
-    use gridcraft_core::{CellError, Value};
+    use turaexcel_core::{CellError, Value};
 
     use crate::util::testutil::*;
     use crate::util::{R, num};
@@ -245,7 +245,7 @@ mod tests {
         is_err(crate::call(&s, &[n(1.0)], &mut TestCtx::default()), CellError::Value);
         let huge = crate::call(
             &s,
-            &[av(gridcraft_core::Array::filled(1, 100_000, nv(1.0)).into()), av(gridcraft_core::Array::filled(100_000, 1, nv(1.0)).into())],
+            &[av(turaexcel_core::Array::filled(1, 100_000, nv(1.0)).into()), av(turaexcel_core::Array::filled(100_000, 1, nv(1.0)).into())],
             &mut TestCtx::default(),
         );
         is_err(huge, CellError::Num);
@@ -257,7 +257,7 @@ mod tests {
     /// the 1.6 KB file holding it).
     #[test]
     fn lifted_lookups_stop_past_their_work_budget() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let tall = |n: usize| av(Array::filled(n, 1, nv(-1.0)).into());
         let wide = |n: usize| av(Array::filled(1, n, nv(-1.0)).into());
         is_err(ev("XMATCH", vec![tall(1_048_576), tall(1_048_576)]), CellError::Num);
@@ -285,7 +285,7 @@ mod tests {
     /// x range cells past the budget is `#NUM!` before any scan runs.
     #[test]
     fn lifted_criteria_aggregates_stop_past_their_work_budget() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let tall = |n: usize| av(Array::filled(n, 1, nv(-1.0)).into());
         is_err(ev("COUNTIF", vec![tall(1_000_000), tall(501)]), CellError::Num);
         is_err(ev("SUMIF", vec![tall(1_000_000), tall(501)]), CellError::Num);
@@ -307,7 +307,7 @@ mod tests {
     /// periods of all elements are added up first, so an over-budget call runs none of them.
     #[test]
     fn lifted_period_loops_stop_past_their_work_budget() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let ends = |len: usize, end: f64| av(Array::filled(len, 1, nv(end)).into());
         let args = |len: usize, end: f64| vec![n(0.01), n(1e7), n(1000.0), n(1.0), ends(len, end), n(0.0)];
         // 51 elements of 1e7 periods each is past 5e8.
@@ -327,7 +327,7 @@ mod tests {
     /// characters read are charged, so a long text repeated down a column can't cost gigabytes of parsing.
     #[test]
     fn lifted_period_loops_charge_the_text_they_parse() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         // 20,000 elements x 32,000 characters is past 5e8 though no call reaches its loop (rate is negative).
         let long = Value::text(format!("{}5", "0".repeat(32_000)));
         let ends = av(Array::filled(20_000, 1, long).into());
@@ -341,7 +341,7 @@ mod tests {
     /// elements keep their own errors instead of one budget `#NUM!`.
     #[test]
     fn lifted_period_loops_charge_only_the_text_they_reach() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let rates = av(Array::filled(20_000, 1, Value::text("x")).into());
         let long = Value::text(format!("{}5", "0".repeat(32_000)));
         let out = ev("CUMIPMT", vec![rates, n(10.0), n(1000.0), n(1.0), av(long), n(0.0)]);
@@ -352,7 +352,7 @@ mod tests {
     /// not charged, so rejected elements can't push a valid one over the budget.
     #[test]
     fn lifted_period_loops_do_not_charge_rejected_calls() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let mut ends = vec![nv(1e7 + 1.0); 60];
         ends.push(nv(12.0));
         let ends = av(Array::new(ends.len(), 1, ends).unwrap_or_else(|| panic!("shape")).into());
@@ -366,7 +366,7 @@ mod tests {
     /// whole result before keeping one cell; their cells count against the budget.
     #[test]
     fn lifted_array_results_count_against_the_budget() {
-        use gridcraft_core::Array;
+        use turaexcel_core::Array;
         let spec = crate::lookup("MUNIT").unwrap_or_else(|| panic!("MUNIT isn't registered"));
         let dims = |n: usize| [av(Array::filled(n, 1, nv(10.0)).into())];
         // Ten 10x10 identity matrices are 1,000 cells.

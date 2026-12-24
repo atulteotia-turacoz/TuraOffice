@@ -18,7 +18,7 @@ use crate::agents::{LiveBackend, LiveConfig, Window, write_settings};
 fn temp(label: &str) -> PathBuf {
     #[allow(clippy::disallowed_methods)] // native-only fixture
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("gridcraft-agents-{label}-{}-{stamp}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turaexcel-agents-{label}-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -46,7 +46,7 @@ fn window(dir: &Path) -> (Listening, Receiver<ControlRequest>) {
     let token = craft_automation::security::server_token(None, Some(&token_file)).unwrap();
     let host = craft_ui::runtime::windows::WindowHost::of(&egui::Context::default());
     let (requests, server) = craft_automation::server::listen(0, token, host).unwrap();
-    write_connection(dir, &Connection::new(server.addr.port(), token_file, "GridCraft test")).unwrap();
+    write_connection(dir, &Connection::new(server.addr.port(), token_file, "TuraExcel test")).unwrap();
     (server, requests)
 }
 
@@ -94,7 +94,7 @@ fn a_closed_app_follows_the_closed_app_choice() {
     let dir = temp("closed");
     // A connection file a crashed app left behind: nothing listens on its port.
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    write_connection(&dir, &Connection::new(port, dir.join(TOKEN_FILE), "GridCraft test")).unwrap();
+    write_connection(&dir, &Connection::new(port, dir.join(TOKEN_FILE), "TuraExcel test")).unwrap();
     let err = LiveBackend::new(config(&dir, yes, WhenAppClosed::Error)).call("ping", json!({})).unwrap_err();
     assert!(err.contains("isn't running"), "{err}");
 
@@ -276,6 +276,6 @@ fn remote_backend_does_not_retry_a_refused_handshake() {
     let response = crate::call_tool(&mut window, "get_cell", &json!({"cell": "A1"}));
     assert!(response.is_error);
     let message = response.content[0]["text"].as_str().unwrap();
-    assert!(message.contains("could not connect to the GridCraft window"), "{message}");
+    assert!(message.contains("could not connect to the TuraExcel window"), "{message}");
     assert!(!message.contains("handshake failed") && !message.contains("Check the workbook"), "{message}");
 }

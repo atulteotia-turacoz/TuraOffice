@@ -22,9 +22,9 @@ LAUNCHER = ROOT / "packaging/linux/nightly-launch.sh"
 TAR_LAUNCHER = ROOT / "packaging/linux/nightly-tar-launch.sh"
 PACKAGE = ROOT / "packaging/linux/package.sh"
 NIGHTLY_VERSION = "0.19.1-nightly.20261124.7.1.gabcdef012345"
-PROFILE = "gridcraft-nightly/profile"
+PROFILE = "turaexcel-nightly/profile"
 # The tar launcher is the shared template rendered for this app; these are its bytes.
-TAR_PROFILE = "ai.storyteller.gridcraft.nightly"
+TAR_PROFILE = "com.turacoz.turaexcel.nightly"
 TAR_LAUNCHER_SHA256 = "da4d5c6187527b57bb3d6b9f2b8791dff71c2f3421a4116cbda3cd3314b54af7"
 
 RECORDER = """#!/bin/sh
@@ -49,13 +49,13 @@ class MovedTreeLauncher(unittest.TestCase):
     def install(self, layout):
         """Each placement puts the GUI and this launcher where its format does.
 
-        appdir: AppRun at the root, GUI in usr/bin (also usr/bin/gridcraft-nightly).
-        tree: a plain tree tarball, bin/gridcraft-nightly beside bin/gridcraft.
+        appdir: AppRun at the root, GUI in usr/bin (also usr/bin/turaexcel-nightly).
+        tree: a plain tree tarball, bin/turaexcel-nightly beside bin/turaexcel.
         """
         tree = self.root / layout
         binary, launcher_name = {
-            "appdir": (tree / "usr/bin/gridcraft", tree / "AppRun"),
-            "tree": (tree / "bin/gridcraft", tree / "bin/gridcraft-nightly"),
+            "appdir": (tree / "usr/bin/turaexcel", tree / "AppRun"),
+            "tree": (tree / "bin/turaexcel", tree / "bin/turaexcel-nightly"),
         }[layout]
         binary.parent.mkdir(parents=True)
         binary.write_text(RECORDER)
@@ -91,10 +91,10 @@ class MovedTreeLauncher(unittest.TestCase):
         refused = run([str(launcher), "book.xlsx"], cwd=self.root, env={"PATH": os.environ["PATH"]}, check=False)
         self.assertEqual(refused.returncode, 2)
         self.assertIn("XDG_DATA_HOME and HOME are both unset", refused.stderr)
-        (self.root / "appdir/usr/bin/gridcraft").unlink()
+        (self.root / "appdir/usr/bin/turaexcel").unlink()
         missing = run([str(launcher)], cwd=self.root, env=self.env, check=False)
         self.assertEqual(missing.returncode, 2)
-        self.assertIn("no GridCraft binary", missing.stderr)
+        self.assertIn("no TuraExcel binary", missing.stderr)
         self.assertFalse(self.data.exists(), "a refused launch creates no data folder")
 
     def test_the_launcher_is_portable_shell(self):
@@ -105,7 +105,7 @@ class MovedTreeLauncher(unittest.TestCase):
 
 
 class CanonicalTarLauncher(unittest.TestCase):
-    """The plain nightly tar's entrypoint: the shared template, rendered for GridCraft."""
+    """The plain nightly tar's entrypoint: the shared template, rendered for TuraExcel."""
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -116,14 +116,14 @@ class CanonicalTarLauncher(unittest.TestCase):
         self.env = {"PATH": os.environ["PATH"], "XDG_DATA_HOME": str(self.data)}
 
     def install(self):
-        """The kit's flat tar: the `gridcraft` launcher beside the `gridcraft-bin` GUI."""
+        """The kit's flat tar: the `turaexcel` launcher beside the `turaexcel-bin` GUI."""
         tree = self.root / "tar"
         tree.mkdir()
-        (tree / "gridcraft-bin").write_text(RECORDER)
-        (tree / "gridcraft-bin").chmod(0o755)
-        shutil.copy2(TAR_LAUNCHER, tree / "gridcraft")
-        (tree / "gridcraft").chmod(0o755)
-        return tree / "gridcraft"
+        (tree / "turaexcel-bin").write_text(RECORDER)
+        (tree / "turaexcel-bin").chmod(0o755)
+        shutil.copy2(TAR_LAUNCHER, tree / "turaexcel")
+        (tree / "turaexcel").chmod(0o755)
+        return tree / "turaexcel"
 
     def prefix(self, profile_root):
         return ["<--launch-profile>", "<nightly-v1>", "<--profile-root>", f"<{profile_root}>"]
@@ -163,18 +163,18 @@ class CanonicalTarLauncher(unittest.TestCase):
 
     def test_a_missing_gui_fails_before_anything_runs(self):
         launcher = self.install()
-        (self.root / "tar/gridcraft-bin").unlink()
+        (self.root / "tar/turaexcel-bin").unlink()
         missing = run([str(launcher), "book.xlsx"], cwd=self.root, env=self.env, check=False)
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, "")
 
-    def test_the_bytes_are_the_shared_template_rendered_for_gridcraft(self):
+    def test_the_bytes_are_the_shared_template_rendered_for_turaexcel(self):
         data = TAR_LAUNCHER.read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), TAR_LAUNCHER_SHA256,
-                         "the tar launcher must stay byte for byte scripts/nightly-launcher.sh.in rendered for gridcraft")
-        self.assertIn(b'target="$dir/gridcraft-bin"', data)
-        self.assertIn(b'/ai.storyteller.gridcraft.nightly"', data)
-        self.assertNotIn(b"gridcraft-nightly/profile", data, "the profile root is the package identity")
+                         "the tar launcher must stay byte for byte scripts/nightly-launcher.sh.in rendered for turaexcel")
+        self.assertIn(b'target="$dir/turaexcel-bin"', data)
+        self.assertIn(b'/com.turacoz.turaexcel.nightly"', data)
+        self.assertNotIn(b"turaexcel-nightly/profile", data, "the profile root is the package identity")
 
 
 class FlatNightlyTar(unittest.TestCase):
@@ -182,14 +182,14 @@ class FlatNightlyTar(unittest.TestCase):
 
     def test_the_flat_tar_stages_the_kit_layout(self):
         source = (ROOT / "packaging/linux/nightly.sh").read_text()
-        self.assertIn('cp "$NIGHTLY_GUI" "$STAGE/gridcraft-bin"', source, "the GUI is <app>-bin")
-        self.assertIn('"$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/gridcraft"', source, "the launcher is <app>")
-        self.assertNotIn('"$STAGE/gridcraft-nightly"', source, "the flat tar's launcher is gridcraft")
+        self.assertIn('cp "$NIGHTLY_GUI" "$STAGE/turaexcel-bin"', source, "the GUI is <app>-bin")
+        self.assertIn('"$ROOT/packaging/linux/nightly-tar-launch.sh" "$STAGE/turaexcel"', source, "the launcher is <app>")
+        self.assertNotIn('"$STAGE/turaexcel-nightly"', source, "the flat tar's launcher is turaexcel")
         policy = (ROOT / "packaging/nightly-archive.py").read_text()
-        self.assertIn('{"gridcraft", "gridcraft-bin", "gridcraft-nightly.png"}', policy)
-        self.assertIn('required = {"gridcraft", "gridcraft-bin", "gridcraft-nightly.png"', policy)
+        self.assertIn('{"turaexcel", "turaexcel-bin", "turaexcel-nightly.png"}', policy)
+        self.assertIn('required = {"turaexcel", "turaexcel-bin", "turaexcel-nightly.png"', policy)
         launcher = TAR_LAUNCHER.read_text()
-        self.assertIn('target="$dir/gridcraft-bin"', launcher, "the launcher starts the GUI the tar ships")
+        self.assertIn('target="$dir/turaexcel-bin"', launcher, "the launcher starts the GUI the tar ships")
 
 
 class StagedFormats(unittest.TestCase):
@@ -204,7 +204,7 @@ class StagedFormats(unittest.TestCase):
         self.stubs = self.root / "stubs"
         for directory in (self.target / "release", self.dist, self.stubs):
             directory.mkdir(parents=True, exist_ok=True)
-        for name in ("gridcraft", "gridcraft-cli"):
+        for name in ("turaexcel", "turaexcel-cli"):
             binary = self.target / "release" / name
             binary.write_text(RECORDER)
             binary.chmod(0o755)
@@ -213,7 +213,7 @@ class StagedFormats(unittest.TestCase):
         example.parent.mkdir(parents=True, exist_ok=True)
         example.write_text(
             '#!/bin/sh\nmkdir -p "$1"\n'
-            'for f in gridcraft-cli.bash _gridcraft-cli gridcraft-cli.fish gridcraft-cli.1 gridcraft-cli-run.1; do\n'
+            'for f in turaexcel-cli.bash _turaexcel-cli turaexcel-cli.fish turaexcel-cli.1 turaexcel-cli-run.1; do\n'
             '  echo "stub" >"$1/$f"\n'
             'done\n'
         )
@@ -233,8 +233,8 @@ class StagedFormats(unittest.TestCase):
             "CARGO_TARGET_DIR": str(self.target),
             "DIST": str(self.dist),
             "STUB_NFPM_DIR": str(self.root),
-            "GRIDCRAFT_BUILD_DATE": "2026-11-24",
-            "GRIDCRAFT_BUILD_SHA": "a" * 40,
+            "TURAEXCEL_BUILD_DATE": "2026-11-24",
+            "TURAEXCEL_BUILD_SHA": "a" * 40,
         }
 
     def stage(self, formats="deb tar", **extra):
@@ -243,76 +243,76 @@ class StagedFormats(unittest.TestCase):
         return self.target / "linux-package"
 
     def nightly(self):
-        return self.stage(GRIDCRAFT_BUILD_CHANNEL="nightly-v1", GRIDCRAFT_VERSION=NIGHTLY_VERSION)
+        return self.stage(TURAEXCEL_BUILD_CHANNEL="nightly-v1", TURAEXCEL_VERSION=NIGHTLY_VERSION)
 
     def test_nightly_deb_installs_a_launcher_and_the_gui_beside_it(self):
         work = self.nightly()
         stage = work / "nfpm-root"
-        launcher = stage / "usr/bin/gridcraft-nightly"
-        gui = stage / "usr/lib/gridcraft-nightly/gridcraft"
+        launcher = stage / "usr/bin/turaexcel-nightly"
+        gui = stage / "usr/lib/turaexcel-nightly/turaexcel"
         self.assertTrue(self.executable(launcher))
         self.assertTrue(self.executable(gui))
-        self.assertFalse((stage / "usr/bin/gridcraft").exists(), "the GUI moved out of usr/bin")
-        self.assertTrue(self.executable(stage / "usr/bin/gridcraft-nightly-cli"))
+        self.assertFalse((stage / "usr/bin/turaexcel").exists(), "the GUI moved out of usr/bin")
+        self.assertTrue(self.executable(stage / "usr/bin/turaexcel-nightly-cli"))
         text = launcher.read_text()
-        self.assertIn('exec "/usr/lib/gridcraft-nightly/gridcraft" --launch-profile nightly-v1', text)
+        self.assertIn('exec "/usr/lib/turaexcel-nightly/turaexcel" --launch-profile nightly-v1', text)
         self.assertIn(f"/{PROFILE}", text)
         self.assertEqual(gui.read_text(), RECORDER, "the packaged GUI is the built binary, unchanged")
         rendered = (self.root / "rendered.yaml").read_text()
-        self.assertIn(f"src: {stage}/usr/lib/gridcraft-nightly/gridcraft", rendered)
-        self.assertIn("dst: /usr/lib/gridcraft-nightly/gridcraft", rendered)
+        self.assertIn(f"src: {stage}/usr/lib/turaexcel-nightly/turaexcel", rendered)
+        self.assertIn("dst: /usr/lib/turaexcel-nightly/turaexcel", rendered)
         self.assertIn("file_info: { mode: 0755 }", rendered)
 
     def test_nightly_desktop_and_metainfo_are_the_nightly_identity(self):
         work = self.nightly()
         applications = work / "nfpm-root/usr/share/applications"
-        desktop = applications / "ai.storyteller.gridcraft.nightly-v1.desktop"
+        desktop = applications / "com.turacoz.turaexcel.nightly-v1.desktop"
         self.assertEqual(sorted(p.name for p in applications.iterdir()), [desktop.name])
         text = desktop.read_text()
-        self.assertIn("Exec=gridcraft-nightly %F\n", text)
-        self.assertIn("TryExec=gridcraft-nightly\n", text)
-        self.assertIn("StartupWMClass=ai.storyteller.gridcraft.nightly-v1\n", text)
-        self.assertIn("Name=GridCraft Nightly\n", text)
+        self.assertIn("Exec=turaexcel-nightly %F\n", text)
+        self.assertIn("TryExec=turaexcel-nightly\n", text)
+        self.assertIn("StartupWMClass=com.turacoz.turaexcel.nightly-v1\n", text)
+        self.assertIn("Name=TuraExcel Nightly\n", text)
         self.assertNotIn("MimeType=", text)
-        metainfo = (work / "nfpm-root/usr/share/metainfo/ai.storyteller.gridcraft.nightly-v1.metainfo.xml").read_text()
+        metainfo = (work / "nfpm-root/usr/share/metainfo/com.turacoz.turaexcel.nightly-v1.metainfo.xml").read_text()
         self.assertNotIn("<mediatype>", metainfo)
-        self.assertIn("<binary>gridcraft-nightly</binary>", metainfo)
+        self.assertIn("<binary>turaexcel-nightly</binary>", metainfo)
 
     def test_nightly_tar_ships_the_launcher_beside_the_binary(self):
         self.nightly()
-        archive = self.dist / f"gridcraft-{NIGHTLY_VERSION}-linux-x86_64.tar.gz"
+        archive = self.dist / f"turaexcel-{NIGHTLY_VERSION}-linux-x86_64.tar.gz"
         with tarfile.open(archive) as tar:
             names = {member.name.split("/", 1)[-1] for member in tar.getmembers()}
-            launcher = tar.extractfile("gridcraft-%s-linux-x86_64/bin/gridcraft-nightly" % NIGHTLY_VERSION).read().decode()
-            binary = tar.extractfile("gridcraft-%s-linux-x86_64/bin/gridcraft" % NIGHTLY_VERSION).read().decode()
-            desktop = tar.extractfile("gridcraft-%s-linux-x86_64/share/applications/ai.storyteller.gridcraft.desktop" % NIGHTLY_VERSION).read().decode()
-        self.assertIn("bin/gridcraft", names)
+            launcher = tar.extractfile("turaexcel-%s-linux-x86_64/bin/turaexcel-nightly" % NIGHTLY_VERSION).read().decode()
+            binary = tar.extractfile("turaexcel-%s-linux-x86_64/bin/turaexcel" % NIGHTLY_VERSION).read().decode()
+            desktop = tar.extractfile("turaexcel-%s-linux-x86_64/share/applications/com.turacoz.turaexcel.desktop" % NIGHTLY_VERSION).read().decode()
+        self.assertIn("bin/turaexcel", names)
         self.assertEqual(binary, RECORDER)
         self.assertEqual(launcher, LAUNCHER.read_text())
-        self.assertIn("Exec=gridcraft-nightly %F\n", desktop)
-        self.assertIn("Name=GridCraft Nightly\n", desktop)
+        self.assertIn("Exec=turaexcel-nightly %F\n", desktop)
+        self.assertIn("Name=TuraExcel Nightly\n", desktop)
         self.assertNotIn("MimeType=", desktop)
 
     def test_a_stable_tree_is_unchanged(self):
         work = self.stage()
         stage = work / "root"
         self.assertEqual(stage, work / "root", "a stable build packages its one stage")
-        self.assertTrue(self.executable(stage / "usr/bin/gridcraft"))
-        self.assertTrue(self.executable(stage / "usr/bin/gridcraft-cli"))
-        self.assertFalse((stage / "usr/bin/gridcraft-nightly").exists())
+        self.assertTrue(self.executable(stage / "usr/bin/turaexcel"))
+        self.assertTrue(self.executable(stage / "usr/bin/turaexcel-cli"))
+        self.assertFalse((stage / "usr/bin/turaexcel-nightly").exists())
         self.assertFalse((stage / "usr/lib").exists())
         rendered = (self.root / "rendered.yaml").read_text()
-        self.assertNotIn("gridcraft-nightly", rendered)
-        self.assertIn(f"src: {stage}/usr/bin/gridcraft\n", rendered)
-        desktop = (stage / "usr/share/applications/ai.storyteller.gridcraft.desktop").read_text()
-        self.assertIn("Exec=gridcraft %F\n", desktop)
+        self.assertNotIn("turaexcel-nightly", rendered)
+        self.assertIn(f"src: {stage}/usr/bin/turaexcel\n", rendered)
+        desktop = (stage / "usr/share/applications/com.turacoz.turaexcel.desktop").read_text()
+        self.assertIn("Exec=turaexcel %F\n", desktop)
         self.assertIn("MimeType=", desktop)
         import tomllib
         cargo_version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-        with tarfile.open(self.dist / f"gridcraft-{cargo_version}-linux-x86_64.tar.gz") as tar:
+        with tarfile.open(self.dist / f"turaexcel-{cargo_version}-linux-x86_64.tar.gz") as tar:
             names = {member.name.split("/", 1)[-1] for member in tar.getmembers()}
-        self.assertIn("bin/gridcraft", names)
-        self.assertNotIn("bin/gridcraft-nightly", names)
+        self.assertIn("bin/turaexcel", names)
+        self.assertNotIn("bin/turaexcel-nightly", names)
 
     def test_nightly_appimage_runs_its_launcher_as_apprun(self):
         tool = self.stubs / "appimagetool"
@@ -321,21 +321,21 @@ class StagedFormats(unittest.TestCase):
         (self.stubs / "runtime").write_text("runtime fixture")
         work = self.stage(
             "appimage",
-            GRIDCRAFT_BUILD_CHANNEL="nightly-v1",
-            GRIDCRAFT_VERSION=NIGHTLY_VERSION,
+            TURAEXCEL_BUILD_CHANNEL="nightly-v1",
+            TURAEXCEL_VERSION=NIGHTLY_VERSION,
             APPIMAGETOOL=str(tool),
             APPIMAGE_RUNTIME=str(self.stubs / "runtime"),
         )
-        appdir = work / "GridCraft.AppDir"
+        appdir = work / "TuraExcel.AppDir"
         self.assertTrue(self.executable(appdir / "AppRun"))
         self.assertEqual((appdir / "AppRun").read_text(), LAUNCHER.read_text(), "AppRun is the launcher, not a symlink")
         self.assertFalse((appdir / "AppRun").is_symlink())
-        self.assertEqual((appdir / "usr/bin/gridcraft-nightly").read_text(), LAUNCHER.read_text())
-        self.assertEqual((appdir / "usr/bin/gridcraft").read_text(), RECORDER, "the binary stays in usr/bin")
-        desktop = (appdir / "usr/share/applications/ai.storyteller.gridcraft.nightly-v1.desktop").read_text()
-        self.assertIn("Exec=gridcraft-nightly %F\n", desktop)
-        self.assertIn("TryExec=gridcraft-nightly\n", desktop)
-        self.assertIn("StartupWMClass=ai.storyteller.gridcraft.nightly-v1\n", desktop)
+        self.assertEqual((appdir / "usr/bin/turaexcel-nightly").read_text(), LAUNCHER.read_text())
+        self.assertEqual((appdir / "usr/bin/turaexcel").read_text(), RECORDER, "the binary stays in usr/bin")
+        desktop = (appdir / "usr/share/applications/com.turacoz.turaexcel.nightly-v1.desktop").read_text()
+        self.assertIn("Exec=turaexcel-nightly %F\n", desktop)
+        self.assertIn("TryExec=turaexcel-nightly\n", desktop)
+        self.assertIn("StartupWMClass=com.turacoz.turaexcel.nightly-v1\n", desktop)
         self.assertNotIn("MimeType=", desktop)
 
     def executable(self, path):

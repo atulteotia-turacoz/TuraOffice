@@ -1,9 +1,9 @@
 //! Insert tab: tables, charts, sparklines, pictures, shapes, hyperlinks, comments and notes,
 //! conditional formatting (Home › Styles) and symbols.
 
-use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use gridcraft_formula::adjust::{Axis, Edit};
-use gridcraft_model::{
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_formula::adjust::{Axis, Edit};
+use turaexcel_model::{
     Anchor, BorderLine, BorderStyle, Borders, Cell, CellPicture, CfOperator, CfRule, CfValueKind, Chart, ChartKind, Color, Comment, CondFormat, Fill,
     Formula, Hyperlink, Image, LegendPos, ObjKind, ObjRef, Series, Shape, ShapeKind, Sheet, Sparkline, SparklineKind, Style, Table, TableColumn,
     TotalsFn, Workbook,
@@ -328,7 +328,7 @@ mod tests {
         assert!(!get(&s).data_table.as_ref().unwrap().horizontal_border);
         s.execute("cell.set", json!({"cell": "B2", "input": "=12*3"})).unwrap();
         let d = s.active().unwrap();
-        assert_eq!(gridcraft_chart::resolve(&d.wb, 0, &get(&s)).series[0].values[0], Some(36.0));
+        assert_eq!(turaexcel_chart::resolve(&d.wb, 0, &get(&s)).series[0].values[0], Some(36.0));
         s.execute("chart.addElement", json!({"element": "dataTable", "on": false})).unwrap();
         assert_eq!(get(&s).data_table, None);
         // Old JSON documents have no table field.
@@ -351,8 +351,8 @@ mod tests {
         s.execute("chart.set", json!({"title": "Sales"})).unwrap();
         assert_eq!(style(&s), 48);
         let workbook = s.active().unwrap().wb.clone();
-        let bytes = gridcraft_xlsx::write_xlsx(&workbook).unwrap();
-        let (reopened, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+        let bytes = turaexcel_xlsx::write_xlsx(&workbook).unwrap();
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
         assert_eq!(reopened.active().unwrap().charts[0].style, 48);
         // Keep the command's existing lower/upper normalization for out-of-range values.
         s.execute("chart.set", json!({"style": 49})).unwrap();
@@ -417,9 +417,9 @@ mod tests {
                     })
                     .collect();
             }
-            gridcraft_model::features::work::take_series_visits();
+            turaexcel_model::features::work::take_series_visits();
             s.execute("chart.addElement", json!({"element": "trendline"})).unwrap();
-            let visits = gridcraft_model::features::work::take_series_visits();
+            let visits = turaexcel_model::features::work::take_series_visits();
             let c = s.active().unwrap().wb.active().unwrap().charts[0].clone();
             assert!(c.series.iter().all(|se| se.trendlines.len() == 1));
             visits

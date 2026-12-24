@@ -1,8 +1,8 @@
 //! Mixed-script baselines and clipping, without starting the installed-font scanner.
 
 use egui::{Color32, Context, FontFamily, FontId};
-use gridcraft_engine::{Session, core::CellRef};
-use gridcraft_ui_egui::{SheetApp, i18n::Language, theme};
+use turaexcel_engine::{Session, core::CellRef};
+use turaexcel_ui_egui::{SheetApp, i18n::Language, theme};
 use serde_json::json;
 
 fn activate(ctx: &Context, definitions: egui::FontDefinitions) {
@@ -49,7 +49,7 @@ fn primary_text_bounds(galley: &egui::Galley) -> (f32, f32) {
 #[test]
 fn cjk_and_latin_share_a_baseline_in_cells_and_window_titles() {
     let ctx = Context::default();
-    gridcraft_ui_egui::framework::install_headless(&ctx);
+    turaexcel_ui_egui::framework::install_headless(&ctx);
     ctx.set_pixels_per_point(2.0);
     activate(&ctx, theme::font_definitions_for_language(Language::Zh));
     for role in [theme::CELL, theme::CELL_BOLD, theme::CELL_ITALIC, theme::CELL_BOLD_ITALIC, theme::UI_BOLD] {
@@ -73,7 +73,7 @@ fn mixed_script_wrapping_keeps_fixed_row_clips_alignment_and_editor_height() {
     const TEXT: &str = "中文ABC2026\n文字xyz123";
     for zoom in [80, 100, 280] {
         let ctx = Context::default();
-        gridcraft_ui_egui::framework::install_headless(&ctx);
+        turaexcel_ui_egui::framework::install_headless(&ctx);
         ctx.set_pixels_per_point(2.0);
         let mut session = Session::new();
         session.new_workbook();
@@ -96,7 +96,7 @@ fn mixed_script_wrapping_keeps_fixed_row_clips_alignment_and_editor_height() {
             return;
         }
         let sheet = app.session.active().unwrap().wb.active().unwrap();
-        let geo = gridcraft_ui_egui::grid::Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
+        let geo = turaexcel_ui_egui::grid::Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
         assert_eq!(sheet.row_height(0), 32.0, "rendering must preserve the manual row height");
         for col in 0..3 {
             let rect = geo.cell_rect(sheet, CellRef::new(0, col));
@@ -121,7 +121,7 @@ fn mixed_script_wrapping_keeps_fixed_row_clips_alignment_and_editor_height() {
         }
         app.begin_edit(None, false);
         let out = frames(&ctx, &mut app);
-        let field = ctx.read_response(egui::Id::unique("gridcraft.cell_editor")).expect("editor is visible").rect;
+        let field = ctx.read_response(egui::Id::unique("turaexcel.cell_editor")).expect("editor is visible").rect;
         let editor = out
             .shapes
             .iter()
@@ -141,7 +141,7 @@ fn same_row_cells_keep_their_baseline_with_baseline_aligned_fallbacks() {
         for valign in ["Top", "Bottom", "Center"] {
             let mixed = if wraps[1] && valign == "Top" { "Hello\n中文" } else { "Hello 中文" };
             let ctx = Context::default();
-            gridcraft_ui_egui::framework::install_headless(&ctx);
+            turaexcel_ui_egui::framework::install_headless(&ctx);
             ctx.set_pixels_per_point(2.0);
             activate(&ctx, theme::font_definitions_for_language(Language::Zh));
             let mut session = Session::new();
@@ -163,7 +163,7 @@ fn same_row_cells_keep_their_baseline_with_baseline_aligned_fallbacks() {
             let mut app = SheetApp::new(session, Default::default());
             let out = frames(&ctx, &mut app);
             let sheet = app.session.active().unwrap().wb.active().unwrap();
-            let geo = gridcraft_ui_egui::grid::Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
+            let geo = turaexcel_ui_egui::grid::Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
             let mut baselines = Vec::new();
             for (col, text) in ["1", mixed].iter().enumerate() {
                 let rect = geo.cell_rect(sheet, CellRef::new(0, col as u32));

@@ -2,8 +2,8 @@
 
 use std::io::Read;
 
-use gridcraft_core::CellRef;
-use gridcraft_model::{Comment, NoteBox, NoteCorner, NotePrintMode, Orientation, Workbook};
+use turaexcel_core::CellRef;
+use turaexcel_model::{Comment, NoteBox, NoteCorner, NotePrintMode, Orientation, Workbook};
 
 use super::minimal;
 use crate::package::Package;
@@ -50,7 +50,7 @@ fn formatted_runs_move_with_a_note_and_survive_save() {
     let note = sheet.comments.remove(&b2()).unwrap();
     assert_eq!(note.text, "Warning: check & <this>");
     sheet.comments.insert(CellRef::new(2, 2), note);
-    sheet.set_value(CellRef::new(0, 0), gridcraft_core::Value::Number(42.0));
+    sheet.set_value(CellRef::new(0, 0), turaexcel_core::Value::Number(42.0));
 
     let written = written_comment(&wb);
     assert_eq!(written.attr("ref"), Some("C3"));
@@ -110,7 +110,7 @@ fn mixed_direct_text_and_runs_do_not_drop_note_text() {
     assert_eq!(text.text, expected);
 }
 
-/// The written VML part (GridCraft writes one per sheet with notes).
+/// The written VML part (TuraExcel writes one per sheet with notes).
 fn written_vml(bytes: &[u8]) -> String {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let name = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).find(|n| n.ends_with(".vml")).expect("a VML part");
@@ -143,7 +143,7 @@ fn an_unedited_notes_box_is_saved_where_and_as_big_as_it_was() {
     let vml = written_vml(&write_xlsx(&wb).unwrap());
     assert!(vml.contains("<x:Anchor>1, 10, 0, 2, 5, 32, 5, 8</x:Anchor>"), "{vml}");
     assert!(vml.contains("width:224.25pt;height:89.25pt"), "{vml}");
-    // and once more through GridCraft's own output
+    // and once more through TuraExcel's own output
     let (wb2, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
     assert_eq!(wb2.sheets[0].comments[&b2()].note_box, wb.sheets[0].comments[&b2()].note_box);
 }
