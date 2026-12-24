@@ -8789,7 +8789,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "turaword"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "craft-nightly",
@@ -8818,7 +8818,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-account"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "js-sys",
@@ -8835,7 +8835,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-addins"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-zip",
  "log",
@@ -8848,7 +8848,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-cli"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-zip",
  "image",
@@ -8868,7 +8868,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-coauthor"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.3.4",
@@ -8883,7 +8883,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-coauthor-server"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "log",
  "serde",
@@ -8896,11 +8896,11 @@ dependencies = [
 
 [[package]]
 name = "turaword-control-key"
-version = "0.20.1"
+version = "0.21.0"
 
 [[package]]
 name = "turaword-doc"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
  "craft-codepage",
@@ -8916,7 +8916,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-docbin"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "cfb",
  "craft-doc-binary",
@@ -8928,7 +8928,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-docx"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
  "cfb",
@@ -8947,7 +8947,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-engine"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
  "cfb",
@@ -8989,7 +8989,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-fonts"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "brotli-decompressor 5.0.3",
  "harfrust 0.13.3",
@@ -9004,7 +9004,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-formats"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chardetng",
  "chrono",
@@ -9034,7 +9034,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-geom"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-image-codecs",
  "craft-tiff",
@@ -9044,7 +9044,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-layout"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-metafile",
  "craft-proof",
@@ -9064,7 +9064,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-mcp"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "craft-mcp-server",
@@ -9078,7 +9078,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-pdf"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "craft-metafile",
@@ -9099,7 +9099,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-reflib"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
  "craft-xml",
@@ -9109,7 +9109,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-render"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-metafile",
  "image",
@@ -9123,7 +9123,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-speech"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -9137,7 +9137,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-ui-egui"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "cfb",
  "chrono",
@@ -9175,7 +9175,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-validate"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-image-codecs",
  "craft-tiff",
@@ -9190,7 +9190,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-web"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "eframe",
@@ -9211,7 +9211,7 @@ dependencies = [
 
 [[package]]
 name = "turaword-zotero"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "log",
  "proptest",
@@ -10585,7 +10585,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "serde",
  "serde_json",

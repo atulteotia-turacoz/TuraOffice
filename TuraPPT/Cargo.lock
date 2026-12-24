@@ -8175,7 +8175,7 @@ dependencies = [
 
 [[package]]
 name = "turappt"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "cpal",
@@ -8199,7 +8199,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-account"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "js-sys",
  "keyring",
@@ -8215,7 +8215,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-anim"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "serde",
  "turappt-geom",
@@ -8224,7 +8224,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-cli"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "serde_json",
@@ -8235,14 +8235,14 @@ dependencies = [
 
 [[package]]
 name = "turappt-color"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-drawingml",
 ]
 
 [[package]]
 name = "turappt-engine"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "craft-metafile",
@@ -8276,7 +8276,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-fonts"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "epaint_default_fonts",
@@ -8289,7 +8289,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-format"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-deckcraft-format",
  "craft-rtf",
@@ -8300,7 +8300,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-geom"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-drawingml",
  "kurbo",
@@ -8309,7 +8309,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-mcp"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "craft-mcp-server",
@@ -8321,7 +8321,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-media"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-audio",
  "craft-media",
@@ -8334,7 +8334,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-model"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-drawingml",
  "serde",
@@ -8347,7 +8347,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-pdf"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-pdf",
  "hayro-syntax",
@@ -8365,7 +8365,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-ppt"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "image",
  "log",
@@ -8380,7 +8380,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-pptx"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-cfb",
  "craft-drawingml",
@@ -8400,7 +8400,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-render"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft-metafile",
  "craft-svg",
@@ -8420,7 +8420,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-text"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "craft",
@@ -8435,7 +8435,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-ui-egui"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "chrono",
  "craft",
@@ -8468,7 +8468,7 @@ dependencies = [
 
 [[package]]
 name = "turappt-web"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "craft",
  "eframe",
@@ -9883,7 +9883,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "serde_json",
 ]
