@@ -57,7 +57,7 @@ not set, so an existing settings file keeps working:
 | `TURAOFFICE_LISTEN` (`TURAWORD_ACCOUNT_LISTEN`) | The address to listen on. Default `127.0.0.1:8787`. `--listen ADDR` overrides it. |
 | `TURAOFFICE_SIGNUP` (`TURAWORD_SIGNUP`) | Who may create an account: `invite` (default: with an invite code), `open` (anyone) or `closed` (nobody; accounts only from the command line). `--signup MODE` overrides it. |
 | `TURAOFFICE_DEFAULT_APPS` (`TURAWORD_DEFAULT_APPS`) | The apps an account made without an invite may use, `turaword,turappt,turaexcel` by default. |
-| `TURAOFFICE_DOWNLOADS_DIR` (`TURAWORD_DOWNLOADS_DIR`) | A folder of installers the website offers (files named `turaword…`, `wordcraft…` or `turappt…`, ending in `.dmg`, `.pkg`, `.msi`, `.exe`, `.zip`, `.AppImage`, `.deb`, `.rpm`, `.tar.gz` or `.flatpak`; a browser version's `…-web-…` zip is never offered). `--downloads DIR` overrides it. |
+| `TURAOFFICE_DOWNLOADS_DIR` (`TURAWORD_DOWNLOADS_DIR`) | A folder of installers the website offers (files named `turaword…`, `wordcraft…`, `turappt…` or `turaexcel…`, ending in `.dmg`, `.pkg`, `.msi`, `.exe`, `.zip`, `.AppImage`, `.deb`, `.rpm`, `.tar.gz` or `.flatpak`; a browser version's `…-web-…` zip is never offered). `--downloads DIR` overrides it. |
 | `TURAOFFICE_WEB_DIR` | The folder of browser versions, `<folder>/<app id>/index.html`, served at `/app/<app id>/`. Default `/var/lib/turaoffice/web`. `--web DIR` overrides it. |
 | `TURAOFFICE_DOCUMENTS_DIR` | Where shared documents' versions are kept, one folder per document, one file per version. Default `/var/lib/turaoffice/documents`; made (mode 700) at start when missing, and the server refuses to start when it can't write there. `--documents DIR` overrides it. |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted by an upload or a save, in MB (1 to 4096). Default `200`. |
@@ -200,7 +200,8 @@ most 1024 bytes); display names are 1 to 100 characters without control characte
 ### Shared documents
 
 The contract with the apps is [shared-documents.md](shared-documents.md); the routes, all under
-`/v1/documents` (`src/documents.rs`):
+`/v1/documents` (`src/documents.rs`). Each document belongs to one app: `turaword` (`.docx`),
+`turappt` (`.pptx`) or `turaexcel` (`.xlsx`; migration 6 allows it in the database):
 
 | Method and path | Answer |
 |---|---|
@@ -279,7 +280,7 @@ the apps' browser versions (`src/web.rs`):
 
 | Page | What it is |
 |---|---|
-| `/` | TuraOffice's landing page. The header has the apps and, signed out, **Sign in** and **Sign up**; signed in, Documents, the account's initials and name, Sign out, and Admin for administrators. Signed out it introduces the three apps (no links into them, no installers). Signed in it shows a card with an icon for each app: **Open in the browser** (`/app/<app id>/`) and the installers for an app the account may use; "Your account can't use …" for one it may not; "Coming soon" for TuraExcel; and a link to the shared documents (`/documents`). |
+| `/` | TuraOffice's landing page. The header has the apps and, signed out, **Sign in** and **Sign up**; signed in, Documents, the account's initials and name, Sign out, and Admin for administrators. Signed out it introduces the three apps (no links into them, no installers). Signed in it shows a card with an icon for each app: **Open in the browser** (`/app/<app id>/`) and the installers for an app the account may use; "Your account can't use …" for one it may not; and a link to the shared documents (`/documents`). |
 | `/signin`, `/signup` | Sign in, and create an account (with the Invite code field when sign-up is by invite; closed sign-up says to ask an administrator). Creating an account signs it in. `/signin?next=PATH` returns to PATH, a path on this site only (anything else goes to `/`). |
 | `/account` | Name, email, role and the apps the account may use; change the name and the password (other sessions end). |
 | `/admin` | Administrators and superadmins: the accounts (role, apps, status, last sign-in) with the actions the role allows, and the invites (make one with uses, expiry, label and apps, its code shown once; revoke). |
@@ -329,7 +330,8 @@ browser versions' files get `X-Content-Type-Options: nosniff` and `X-Frame-Optio
 
 ## In TuraWord and headless
 
-TuraPPT's side is described in `TuraPPT/docs/accounts.md`. In TuraWord:
+TuraPPT's side is described in `TuraPPT/docs/accounts.md`; TuraExcel signs in the same way as
+TuraPPT (app id `turaexcel`). In TuraWord:
 
 - The title bar shows Sign in; signed in, the account's initials open a menu with the name, the
   email, Account settings… (File › Account) and Sign out.

@@ -161,6 +161,7 @@ pub(super) fn shared_documents(base: &str) {
 
     locks_and_saves(&ada, &carol, &id, &v1);
     versions_and_restore(&ada, &bob, &carol, &id, &v1);
+    workbooks(&ada, &carol);
 
     // Changing a role is the same call; removing someone takes their access.
     let r = ada.json("POST", &format!("/v1/documents/{id}/shares"), json!({"email": "bob@example.com", "role": "editor"}));
@@ -202,6 +203,40 @@ fn upload_and_download(ada: &Client) -> (String, Vec<u8>) {
     assert_eq!(r.header("cache-control"), "no-store");
     assert!(r.header("content-disposition").starts_with("attachment; filename=\"Quarterly report.docx\""), "{}", r.header("content-disposition"));
     (id, v1)
+}
+
+/// TuraExcel workbooks (`.xlsx`) work like the other apps' documents: upload, the app filter,
+/// sharing, the edit lock, a save, a conflict and the download's type.
+fn workbooks(ada: &Client, carol: &Client) {
+    let v1 = doc_bytes(7, 30_000);
+    let r = ada.upload("turaexcel", "Budget", &v1);
+    assert_eq!(r.status, 201, "{}", r.json());
+    let doc = r.json()["document"].clone();
+    assert_eq!((doc["app"].as_str(), doc["name"].as_str()), (Some("turaexcel"), Some("Budget.xlsx")));
+    let id = doc["id"].as_str().unwrap().to_string();
+    let only_excel = ada.get("/v1/documents?app=turaexcel").json();
+    let names: Vec<&str> = only_excel["owned"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Budget.xlsx"], "{only_excel}");
+    assert_eq!(ada.json("PATCH", &format!("/v1/documents/{id}"), json!({"name": "Budget.docx"})).status, 400);
+
+    let r = ada.json("POST", &format!("/v1/documents/{id}/shares"), json!({"email": "carol@example.com", "role": "editor"}));
+    assert_eq!(r.status, 200, "{}", r.json());
+    let r = carol.lock(&id);
+    assert_eq!(r.status, 200, "{}", r.json());
+    let token = r.json()["lock_token"].as_str().unwrap().to_string();
+    assert_eq!(ada.lock(&id).status, 423);
+    let v2 = doc_bytes(8, 30_000);
+    let r = carol.save(&id, 1, &token, &v2);
+    assert_eq!((r.status, r.json()["document"]["version"].as_i64()), (200, Some(2)), "{}", r.json());
+    let r = carol.save(&id, 1, &token, b"stale");
+    assert_eq!((r.status, r.json()["code"].as_str()), (409, Some("conflict")));
+    assert_eq!(carol.req("DELETE", &format!("/v1/documents/{id}/lock"), &[("X-Lock-Token", &token)], None).status, 204);
+
+    let r = ada.get(&format!("/v1/documents/{id}/content"));
+    assert_eq!((r.status, r.body.as_slice()), (200, v2.as_slice()));
+    assert_eq!(r.header("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    assert_eq!(ada.get(&format!("/v1/documents/{id}/content?version=1")).body, v1);
+    assert_eq!(ada.req("DELETE", &format!("/v1/documents/{id}"), &[], None).status, 204);
 }
 
 /// Sharing by email (Bob views, Carol edits; the owner comes first) and the lists.
@@ -393,7 +428,9 @@ fn accounts_without_access_find_nothing() {
     assert!(bob.get("/v1/documents").json()["shared"].as_array().unwrap().is_empty());
     let r = bob.upload("turappt", "Mine", b"PK");
     assert_eq!((r.status, r.json()["code"].as_str()), (403, Some("no_app_access")));
-    assert_eq!(bob.upload("turaexcel", "Sheet", b"PK").status, 400);
+    let r = bob.upload("turaexcel", "Sheet", b"PK");
+    assert_eq!((r.status, r.json()["code"].as_str()), (403, Some("no_app_access")));
+    assert_eq!(bob.upload("turacalc", "Sheet", b"PK").status, 400);
     let r = ada.json("POST", &format!("/v1/documents/{id}/shares"), json!({"email": "bob@example.com", "role": "viewer"}));
     assert_eq!((r.status, r.json()["code"].as_str()), (409, Some("no_app_access")));
 
@@ -542,4 +579,18 @@ fn links_and_the_documents_pages() {
     assert_eq!(ada.get(&link).0, 404);
     // The start page links to the documents.
     assert!(ada.get("/").2.contains("href=\"/documents\""));
+}
+
+#[test]
+fn a_workbook_link_opens_turaexcel() {
+    let server = server_with(|app| app);
+    let base = server.url();
+    let (ada_api, _) = account(&base, "ada@example.com", "Ada");
+    let mut ada = Browser::new(&base);
+    ada.post("/signin", &[("email", "ada@example.com"), ("password", "long enough"), ("next", "/")], None);
+    // A TuraExcel workbook's link opens the browser version of TuraExcel.
+    let sheet = ada_api.upload("turaexcel", "Budget", b"PK sheet").json()["document"]["id"].as_str().unwrap().to_string();
+    assert_eq!(ada.get(&format!("/d/{sheet}")).1, format!("/app/turaexcel/?doc={sheet}"));
+    let (_, _, list) = ada.get("/documents");
+    assert!(list.contains("Budget.xlsx") && list.contains("TuraExcel") && list.contains(&format!("/app/turaexcel/?doc={sheet}")), "{list}");
 }

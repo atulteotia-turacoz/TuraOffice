@@ -192,7 +192,7 @@ pub struct NewInvite {
 }
 
 /// The apps whose documents the server keeps, with the file extension each stores.
-pub const DOC_APPS: &[(&str, &str)] = &[("turaword", ".docx"), ("turappt", ".pptx")];
+pub const DOC_APPS: &[(&str, &str)] = &[("turaword", ".docx"), ("turappt", ".pptx"), ("turaexcel", ".xlsx")];
 
 /// The extension documents of `app` keep (`.docx`), when the server keeps its documents.
 pub fn doc_extension(app: &str) -> Option<&'static str> {

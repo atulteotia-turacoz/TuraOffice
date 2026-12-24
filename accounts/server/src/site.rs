@@ -259,8 +259,8 @@ pub fn installers(dir: &FsPath) -> Vec<(&'static str, String)> {
     out
 }
 
-/// Which app an installer's file name belongs to: `turappt…` is TuraPPT, `turaword…` and
-/// `wordcraft…` are TuraWord.
+/// Which app an installer's file name belongs to: `turappt…` is TuraPPT, `turaexcel…` TuraExcel,
+/// `turaword…` and `wordcraft…` are TuraWord.
 pub fn installer_app(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     let kind = [".dmg", ".pkg", ".msi", ".exe", ".zip", ".appimage", ".deb", ".rpm", ".tar.gz", ".flatpak"];
@@ -274,6 +274,8 @@ pub fn installer_app(name: &str) -> Option<&'static str> {
     }
     if n.starts_with("turappt") {
         Some("turappt")
+    } else if n.starts_with("turaexcel") {
+        Some("turaexcel")
     } else if n.starts_with("turaword") || n.starts_with("wordcraft") {
         Some("turaword")
     } else {
@@ -323,8 +325,8 @@ fn app_blurb(id: &str) -> (&'static str, [&'static str; 3]) {
             ["Opens and saves .pptx", "Presenter view and slide show", "Vector PDF export and printing"],
         ),
         "turaexcel" => (
-            "Spreadsheets with formulas, charts and tables, in the same family as TuraWord and TuraPPT.",
-            ["Planned: opens and saves .xlsx", "Planned: formulas and charts", "Same account as the other apps"],
+            "Work with spreadsheets: formulas and functions, charts, tables, sorting and filters, pivot tables, and export to PDF.",
+            ["Opens and saves .xlsx", "Formulas, charts and pivot tables", "PDF export and printing"],
         ),
         _ => (
             "Write, edit and share documents: styles, tables, track changes, comments, references, and export to PDF.",
@@ -341,12 +343,7 @@ fn app_card(id: &str, u: &User, downloads: &[(&'static str, String)]) -> String 
         let _ = write!(li, "<li>{}</li>", esc(p));
     }
     let name = app_name(id);
-    let (title, body) = if crate::web::coming_soon(id) {
-        (
-            format!("{}<span>{name}</span><span class=\"tag soon\">Coming soon</span>", mark(id)),
-            format!("<p class=\"hint\">{name} is coming soon. There is nothing to open or install yet.</p>"),
-        )
-    } else if !u.may_use(id) {
+    let (title, body) = if !u.may_use(id) {
         (
             format!("{}<span>{name}</span><span class=\"tag no\">No access</span>", mark(id)),
             format!("<p class=\"hint\">Your account can't use {name} yet. Ask an administrator for access.</p>"),
@@ -380,8 +377,7 @@ fn app_card(id: &str, u: &User, downloads: &[(&'static str, String)]) -> String 
 /// The signed-out introduction to an app: what it is, no links into it.
 fn app_intro(id: &str) -> String {
     let (blurb, _) = app_blurb(id);
-    let soon = if crate::web::coming_soon(id) { "<span class=\"tag soon\">Coming soon</span>" } else { "" };
-    format!("<article class=\"card app-card\" id=\"{id}\"><h3>{}<span>{}</span>{soon}</h3><p>{}</p></article>", mark(id), app_name(id), esc(blurb))
+    format!("<article class=\"card app-card\" id=\"{id}\"><h3>{}<span>{}</span></h3><p>{}</p></article>", mark(id), app_name(id), esc(blurb))
 }
 
 async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> Response {
@@ -399,7 +395,7 @@ async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> R
                 "<section class=\"hero\"><div class=\"wrap hero-row\"><div class=\"hero-text\">\
                  <p class=\"eyebrow\">Documents, presentations and spreadsheets</p>\
                  <h1>TuraOffice: one account for TuraWord, TuraPPT and TuraExcel.</h1>\
-                 <p class=\"lead\">Write documents in TuraWord and build presentations in TuraPPT, on your computer or in the browser. TuraExcel is coming soon. Sign in once and every app knows you.</p>\
+                 <p class=\"lead\">Write documents in TuraWord, build presentations in TuraPPT and work with spreadsheets in TuraExcel, on your computer or in the browser. Sign in once and every app knows you.</p>\
                  <div class=\"actions\"><a class=\"button primary big\" href=\"/signin\">Sign in</a><a class=\"button ghost big\" href=\"/signup\">Create your account</a></div>\
                  <p class=\"note\">Sign in to open the apps in the browser and to download the installers.</p></div>\
                  <div class=\"hero-art\" aria-hidden=\"true\"><div class=\"tile\">{WORD_MARK}<span>TuraWord</span></div><div class=\"tile\">{PPT_MARK}<span>TuraPPT</span></div><div class=\"tile\">{EXCEL_MARK}<span>TuraExcel</span></div></div>\
@@ -422,7 +418,7 @@ async fn home<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap) -> R
                 "<section class=\"apps signed-in\" id=\"apps\"><div class=\"wrap\">\
                  <h1>Welcome, {}</h1><p class=\"lead\">Choose an app to open it in the browser, or download it for your computer.</p>\
                  <div class=\"cards three\">{cards}</div>\
-                 <p class=\"documents-link\"><a class=\"button\" href=\"/documents\">Your shared documents</a> Documents and presentations on the server: yours and those shared with you.</p>\
+                 <p class=\"documents-link\"><a class=\"button\" href=\"/documents\">Your shared documents</a> Documents, presentations and workbooks on the server: yours and those shared with you.</p>\
                  <p class=\"note\">Signed in as {}. <a href=\"/account\">Your account</a></p></div></section>",
                 esc(&v.user.display_name),
                 esc(&v.user.email)
@@ -1178,12 +1174,16 @@ mod tests {
         assert_eq!(installer_label("turaword-0.20.1-windows-x64-portable.zip"), "Download for Windows: portable, no install");
         assert_eq!(installer_label("turaword-cli-0.20.1-macos-universal.zip"), "Download for macOS (Apple silicon and Intel): command-line tools");
         assert_eq!(installer_label("turappt-0.20.1-linux-x86_64.deb"), "Download for Linux");
+        assert_eq!(installer_label("turaexcel-0.21.0-windows-x64-portable.zip"), "Download for Windows: portable, no install");
         assert_eq!(installer_label("turappt-setup.zip"), "Download turappt-setup.zip");
     }
 
     #[test]
     fn installers_belong_to_their_app_and_names_stay_in_the_folder() {
         assert_eq!(installer_app("turappt-0.20.0-macos-universal.dmg"), Some("turappt"));
+        assert_eq!(installer_app("turaexcel-0.21.0-windows-x64.msi"), Some("turaexcel"));
+        assert_eq!(installer_app("turaexcel-cli-0.21.0-macos-universal.zip"), Some("turaexcel"));
+        assert_eq!(installer_app("turaexcel-web-0.21.0.zip"), None);
         assert_eq!(installer_app("TuraWord-1.0.msi"), Some("turaword"));
         assert_eq!(installer_app("wordcraft-cli-0.20.0-macos-universal.zip"), Some("turaword"));
         assert_eq!(installer_app("turappt-notes.txt"), None);

@@ -1,7 +1,7 @@
 # Deploying TuraOffice
 
 TuraOffice is three apps with one sign-in: TuraWord (documents), TuraPPT (presentations) and
-TuraExcel (spreadsheets, not built yet). The apps are installed on people's computers or opened in
+TuraExcel (spreadsheets). The apps are installed on people's computers or opened in
 the browser, and documents stay on people's computers unless someone shares one (then it is kept
 on the server, see [shared-documents.md](shared-documents.md)). The server does four things:
 
@@ -37,7 +37,8 @@ were there:
              │   /app/<app id>/    browser apps ◀── /var/lib/turaoffice/web/<app id>/   │
              │   /documents /d/ID  shared documents ◀▶ /var/lib/turaoffice/documents/   │
              │                                                                          │
-             │   turaoffice-update (hourly) ◀── GitHub releases turaword-v…, turappt-v… │
+             │   turaoffice-update (hourly) ◀── releases turaword-v…, turappt-v…,       │
+             │                                  turaexcel-v…                            │
              └──────────────────────────────────────────────────────────────────────────┘
 
  Desktop apps on people's computers ──HTTPS──▶ turaoffice.turacoz.com/v1/… (sign-in only)
@@ -123,7 +124,7 @@ same database URL, so the same database and accounts), stops and disables
 `turaword-account-server`, `turaword-backup.timer` and `turaword-site-update.timer`, and starts
 `turaoffice-server` in their place. Old files are left where they are; remove them when you are
 happy. The database is not renamed or copied, and nothing in it changes except the new schema
-migration (TuraExcel is allowed as an app).
+migrations (TuraExcel is allowed as an app, and TuraExcel workbooks as shared documents).
 
 If the database `TuraWord` already exists but no settings file does (for example you made it by
 hand), the script stops and asks you to write `/etc/turaoffice/server.env` yourself:
@@ -200,15 +201,16 @@ languagetool`).
 Each app is built from its own folder. The version is `[workspace.package] version` in that app's
 `Cargo.toml`. On macOS, build with `DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 
-| What | Build on | TuraWord (`cd TuraWord`) | TuraPPT (`cd TuraPPT`) |
-|---|---|---|---|
-| macOS DMG | a Mac | `packaging/macos/package.sh --arch universal` | `packaging/macos/package.sh --arch universal` |
-| Windows MSI and portable zip | Windows | `packaging\windows\package.ps1` | `packaging\windows\package.ps1` |
-| Linux `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | Linux | `packaging/linux/package.sh` | `packaging/linux/package.sh` |
-| Browser version | Mac or Linux with `trunk` and the `wasm32-unknown-unknown` target | `packaging/web/package.sh` → `turaword-web-<version>.zip` | `packaging/web/package.sh` → `turappt-web-<version>.zip` |
+| What | Build on | TuraWord (`cd TuraWord`) | TuraPPT (`cd TuraPPT`) | TuraExcel (`cd TuraExcel`) |
+|---|---|---|---|---|
+| macOS DMG | a Mac | `packaging/macos/package.sh --arch universal` | `packaging/macos/package.sh --arch universal` | `packaging/macos/package.sh --arch universal` |
+| Windows MSI and portable zip | Windows | `packaging\windows\package.ps1` | `packaging\windows\package.ps1` | `packaging\windows\package.ps1` |
+| Linux `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | Linux | `packaging/linux/package.sh` | `packaging/linux/package.sh` | `packaging/linux/package.sh` |
+| Browser version | Mac or Linux with `trunk` and the `wasm32-unknown-unknown` target | `packaging/web/package.sh` → `turaword-web-<version>.zip` | `packaging/web/package.sh` → `turappt-web-<version>.zip` | `packaging/web/package.sh` → `turaexcel-web-<version>.zip` |
 
-The files land in each app's `dist/`, named `turaword-<version>-…` and `turappt-<version>-…`.
-TuraExcel has nothing to build yet.
+The files land in each app's `dist/`, named `turaword-<version>-…`, `turappt-<version>-…` and
+`turaexcel-<version>-…`. (The exact script options can differ per app; the release workflows in
+`.github/workflows/` are the reference.)
 
 Write the checksums beside the files, one `SHA256SUMS.txt` per app and version:
 
@@ -238,7 +240,7 @@ One repository, `atulteotia-turacoz/TuraOffice`, holds every app, so **each app 
 |---|---|---|
 | TuraWord | `turaword-v<version>`, e.g. `turaword-v0.21.0` | `turaword-…` installers, `turaword-cli-…zip`, `turaword-web-<version>.zip` (older releases: `wordcraft-web-<version>.zip`), `SHA256SUMS.txt` |
 | TuraPPT | `turappt-v<version>`, e.g. `turappt-v0.20.0` | `turappt-…` installers, `turappt-web-<version>.zip`, `SHA256SUMS.txt` |
-| TuraExcel | `turaexcel-v<version>` (later) | `turaexcel-…` |
+| TuraExcel | `turaexcel-v<version>`, e.g. `turaexcel-v0.21.0` | `turaexcel-…` installers, `turaexcel-cli-…zip`, `turaexcel-web-<version>.zip`, `SHA256SUMS.txt` |
 
 Never use a bare `v<version>` tag. Mark app releases as not "latest" (`--latest=false`): the
 update script looks up each app's newest release by its tag prefix, not GitHub's "latest".
@@ -248,7 +250,13 @@ update script looks up each app's newest release by its tag prefix, not GitHub's
   build the browser zip yet: build it on a Mac (section 3) and add it to the release with its line
   in `SHA256SUMS.txt` (`gh release upload turaword-v0.21.0 dist/turaword-web-0.21.0.zip
   SHA256SUMS.txt --clobber`), or publish it with `--from`.
-- **TuraPPT:** no workflow yet. Build by hand (section 3), then
+- **TuraPPT:** pushing `turappt-v<version>` runs `.github/workflows/turappt-release.yml` (macOS
+  DMG, Windows MSI and portable zip, the CLI zip, the browser zip, `SHA256SUMS.txt`).
+- **TuraExcel:** pushing `turaexcel-v<version>` runs `.github/workflows/turaexcel-release.yml`, the
+  same set of files as TuraPPT's. The first TuraExcel release makes the TuraExcel card list
+  installers and open the browser version (`sudo turaoffice-update --app turaexcel` publishes it at
+  once).
+- Built by hand instead (section 3):
 
   ```sh
   gh release create turappt-v0.20.0 TuraPPT/dist/turappt-0.20.0-* TuraPPT/dist/turappt-web-0.20.0.zip \
@@ -273,7 +281,7 @@ written from the files as copied. `--app` may be left out when the folder holds 
 
 ```sh
 sudo turaoffice-update                                 # every app's newest release
-sudo turaoffice-update --app turappt                   # one app
+sudo turaoffice-update --app turappt                   # one app (turaword, turappt, turaexcel)
 sudo turaoffice-update --tag turaword-v0.20.0          # a given release, e.g. to go back
 sudo turaoffice-update --from DIR --app turaword       # files copied by hand
 sudo turaoffice-update --force --app turappt           # publish again although it's live
@@ -290,7 +298,7 @@ What ends up on the server:
 | Path on the server | Served at | Contents |
 |---|---|---|
 | `/var/lib/turaoffice/downloads/` | `/downloads/FILE`, listed on the app's card | The newest installers of each app (flat, no sub-folders) |
-| `/var/lib/turaoffice/web/turappt` → `.versions/turappt-0.20.0/` | `/app/turappt/` | The browser version (a link to the live version) |
+| `/var/lib/turaoffice/web/turappt` → `.versions/turappt-0.20.0/` | `/app/turappt/` | The browser version (a link to the live version); likewise `web/turaword` and `web/turaexcel` |
 | `/var/lib/turaoffice/web/.versions/` | nothing | The live and the previous browser version of each app |
 
 ## 5. Give people access
@@ -299,28 +307,29 @@ Sign in at `https://turaoffice.turacoz.com/` with the superadmin and open **Admi
 (choose their apps), set each account's apps, roles and passwords. Or on the server:
 
 ```sh
-sudo turaoffice-admin invite create --uses 1 --expires 7d --label "Ada" --apps turaword,turappt
+sudo turaoffice-admin invite create --uses 1 --expires 7d --label "Ada" --apps turaword,turappt,turaexcel
 sudo turaoffice-admin user apps --email someone@turacoz.com --apps turaword,turappt,turaexcel
 sudo turaoffice-admin user list
 ```
 
 An account sees a card for every app: **Open in the browser** and the installers for apps it may
-use, "Your account can't use … Ask an administrator" for the others, and "Coming soon" for
-TuraExcel. New accounts get all three apps unless the invite says otherwise
+use, and "Your account can't use … Ask an administrator" for the others. An app with nothing
+published yet says "No installer is on this server yet", and its `/app/<app id>/` page says the
+browser version is not published yet. New accounts get all three apps unless the invite says otherwise
 (`TURAOFFICE_DEFAULT_APPS`).
 
 ## 6. Point the apps at the server
 
-Both desktop apps require sign-in: they open on a sign-in screen, work only for an account that
+All three desktop apps require sign-in: they open on a sign-in screen, work only for an account that
 may use them, and keep working offline for 7 days after the last successful check. Their built-in
 server is `https://turaoffice.turacoz.com`, so with the server at that address nothing needs
 setting. Only point them elsewhere (for example at a test server) with one of these:
 
-| | TuraWord | TuraPPT |
-|---|---|---|
-| For everyone, locked (recommended) | — (no policy file yet) | Policy file `{ "settings": { "accountServer": "https://turaoffice.turacoz.com" } }` at `/Library/Application Support/TuraPPT/policy.json` (macOS), `C:\ProgramData\TuraPPT\policy.json` (Windows), `/etc/turappt/policy.json` (Linux); see `TuraPPT/docs/admin-policy.md` |
-| Per computer (environment variable) | `TURA_ACCOUNT_SERVER` (shared) or `TURAWORD_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAPPT_ACCOUNT_SERVER` |
-| Per person | File › Options › General › Account server | Preferences › Account › Account server |
+| | TuraWord | TuraPPT | TuraExcel |
+|---|---|---|---|
+| For everyone, locked (recommended) | — (no policy file yet) | Policy file `{ "settings": { "accountServer": "https://turaoffice.turacoz.com" } }` at `/Library/Application Support/TuraPPT/policy.json` (macOS), `C:\ProgramData\TuraPPT\policy.json` (Windows), `/etc/turappt/policy.json` (Linux); see `TuraPPT/docs/admin-policy.md` | Policy file with the same `accountServer` key at `/Library/Application Support/TuraExcel/policy.json` (macOS), `C:\ProgramData\TuraExcel\policy.json` (Windows), `/etc/turaexcel/policy.json` (Linux) |
+| Per computer (environment variable) | `TURA_ACCOUNT_SERVER` (shared) or `TURAWORD_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAPPT_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAEXCEL_ACCOUNT_SERVER` |
+| Per person | File › Options › General › Account server | Preferences › Account › Account server | File › Account |
 
 The apps accept `https://` for any address and `http://` only for this computer. The browser
 versions under `/app/` are already on the server and need nothing.
@@ -339,8 +348,8 @@ Then in a browser:
 
 1. `https://turaoffice.turacoz.com/` signed out: TuraOffice, Sign in and Sign up, the three apps,
    no download links.
-2. Sign in: three cards with icons. TuraWord and TuraPPT open in the browser and list their
-   installers; TuraExcel says "Coming soon".
+2. Sign in: three cards with icons. Each opens its browser version and lists its installers (once
+   that app's release is published).
 3. With an account without TuraPPT: its card says so, and `/app/turappt/` answers "No access".
 4. Install TuraPPT on a computer with the policy file and sign in from its title bar.
 
@@ -384,22 +393,17 @@ Co-author on a Server… using `wss://coauthor.turacoz.com/v1/docs`.
 | Signing in on the website loops back to Sign in | The proxy doesn't send `X-Forwarded-Proto: https` (the cookie is `Secure`) or rewrites `Host`; use the block from `install.sh` |
 | "That form has expired" on every form | `Host` / `X-Forwarded-Host` doesn't match the address in the browser |
 | "TuraPPT is not published yet" | No browser zip has been published for it: section 4 |
-| `turaoffice-update: … has no release on … yet` | No `turappt-v…`/`turaword-v…` release, or a private repository without `GITHUB_TOKEN` |
+| `turaoffice-update: … has no release on … yet` | No `turappt-v…`/`turaword-v…`/`turaexcel-v…` release, or a private repository without `GITHUB_TOKEN` |
 | `a file does not match SHA256SUMS.txt` | The download or copy is damaged, or the sums are old. Nothing was published |
 | The apps say grammar checking isn't set up or isn't answering | `TURAOFFICE_LANGUAGETOOL_URL` is missing from `server.env` (restart after adding it), or LanguageTool isn't running: `systemctl status languagetool`, `journalctl -u languagetool -n 50` (Java needs about 1 GB of memory). `journalctl -u turaoffice-server` says why a check failed |
 
 ## Known limits
 
-- **TuraExcel is a placeholder.** It is accepted as an app everywhere (accounts, invites, the
-  command line), its card says "Coming soon", and it has no installers or browser version. When a
-  web build is published to `/var/lib/turaoffice/web/turaexcel/` the server serves it, but the
-  card stays "Coming soon" until `COMING_SOON` in `accounts/server/src/web.rs` changes.
 - **The browser versions don't sign in to the account API themselves.** The server lets only
   signed-in accounts with access load them, but inside the page the app doesn't know who is signed
   in (its account client has no browser transport and the server sends no CORS headers).
-- **Release automation.** TuraWord's workflow builds macOS and Windows installers only (no Linux
-  package, no browser zip). TuraPPT and TuraExcel have no release workflow; their releases are
-  made by hand.
+- **Release automation.** The release workflows build macOS and Windows packages and the browser
+  zip; no Linux packages.
 - **Signing.** Installers aren't signed with a company certificate yet, so macOS and Windows warn
   the first time.
 - **Updates of installed apps.** The desktop apps don't update themselves from this server;

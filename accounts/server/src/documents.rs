@@ -1,6 +1,6 @@
-//! Shared documents over the API (`docs/shared-documents.md`): TuraWord documents and TuraPPT
-//! presentations kept on the server, shared by email with viewers and editors, edited by one person
-//! at a time under an edit lock, every save kept as a version.
+//! Shared documents over the API (`docs/shared-documents.md`): TuraWord documents, TuraPPT
+//! presentations and TuraExcel workbooks kept on the server, shared by email with viewers and
+//! editors, edited by one person at a time under an edit lock, every save kept as a version.
 //!
 //! The desktop apps authenticate with `Authorization: Bearer`; the browser versions with the
 //! website's session cookie, and then every request that changes something carries `X-CSRF-Token`.
@@ -215,6 +215,7 @@ fn content_type(name: &str) -> &'static str {
     match extension(name).as_str() {
         ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         _ => "application/octet-stream",
     }
 }
@@ -443,7 +444,7 @@ async fn create<S: Store>(State(app): State<Arc<App<S>>>, method: Method, header
 async fn create_inner<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap, q: CreateQuery, body: Body) -> Result<Early, Early> {
     let me = caller(app, method, headers).await?;
     if !DOC_APPS.iter().any(|(a, _)| *a == q.app) {
-        return Err(early(error(StatusCode::BAD_REQUEST, "`app` must be turaword or turappt.")));
+        return Err(early(error(StatusCode::BAD_REQUEST, "`app` must be turaword, turappt or turaexcel.")));
     }
     if !me.may_use(&q.app) {
         let m = format!("Your account can't use {}. Ask an administrator for access.", app_name(&q.app));
@@ -478,7 +479,7 @@ async fn list<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers:
     if let Some(a) = filter
         && !DOC_APPS.iter().any(|(id, _)| *id == a)
     {
-        return error(StatusCode::BAD_REQUEST, "`app` must be turaword or turappt.");
+        return error(StatusCode::BAD_REQUEST, "`app` must be turaword, turappt or turaexcel.");
     }
     let docs = match app.store.documents_of(me.id).await {
         Ok(d) => d,
@@ -877,6 +878,9 @@ mod tests {
         assert_eq!(document_name("  Report ", "turaword").unwrap(), "Report.docx");
         assert_eq!(document_name("Deck.PPTX", "turappt").unwrap(), "Deck.PPTX");
         assert_eq!(document_name("Deck.docx", "turappt").unwrap(), "Deck.docx.pptx");
+        assert_eq!(document_name(" Budget ", "turaexcel").unwrap(), "Budget.xlsx");
+        assert_eq!(document_name("Budget.XLSX", "turaexcel").unwrap(), "Budget.XLSX");
+        assert_eq!(document_name("Budget.pptx", "turaexcel").unwrap(), "Budget.pptx.xlsx");
         for bad in ["", "   ", "a/b", "a\\b", "a\nb", "a\0b"] {
             assert!(document_name(bad, "turaword").is_err(), "{bad:?}");
         }

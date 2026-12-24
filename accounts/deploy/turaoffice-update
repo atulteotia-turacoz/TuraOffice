@@ -8,10 +8,10 @@
 #   sudo turaoffice-update --force ...             # publish again even if that version is live
 #
 # Releases come from GitHub (REPO, atulteotia-turacoz/TuraOffice), one tag per app and version:
-# turaword-v<version>, turappt-v<version> (later turaexcel-v<version>). Every file is checked
+# turaword-v<version>, turappt-v<version>, turaexcel-v<version>. Every file is checked
 # against the release's SHA256SUMS.txt first; a file that doesn't match stops the update and
 # nothing changes. Then
-#   - the installers (turappt-…, turaword-… / wordcraft-cli-…) go into DOWNLOADS_DIR, and that
+#   - the installers (turappt-…, turaexcel-…, turaword-… / wordcraft-cli-…) go into DOWNLOADS_DIR, and that
 #     app's files from earlier versions are removed (other apps' files are left alone);
 #   - the browser version, <app>-web-<version>.zip (TuraWord's may be wordcraft-web-<version>.zip),
 #     is unpacked beside the live one and switched in with one rename: WEB_DIR/<app> is a link to

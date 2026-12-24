@@ -225,7 +225,7 @@ if [ ! -f "$env_dir/update.env" ]; then
     install -o root -g root -m 600 /dev/null "$env_dir/update.env"
     cat > "$env_dir/update.env" <<'UPDATE'
 # turaoffice-update settings (root only).
-# The GitHub repository whose releases are published (tags turaword-v<version>, turappt-v<version>).
+# The GitHub repository whose releases are published (tags turaword-v<version>, turappt-v<version>, turaexcel-v<version>).
 REPO=atulteotia-turacoz/TuraOffice
 # Where installers and browser versions go: the server's TURAOFFICE_DOWNLOADS_DIR and TURAOFFICE_WEB_DIR.
 DOWNLOADS_DIR=/var/lib/turaoffice/downloads
@@ -386,12 +386,12 @@ Next steps:
 $site_steps
   1. Open https://$domain : the landing page, with Sign in and Sign up. Sign in with
      $admin_email: the TuraWord, TuraPPT and TuraExcel cards open the browser versions
-     (/app/turaword/, /app/turappt/) and list the installers. Admin manages accounts, roles,
-     app access and invites.
+     (/app/turaword/, /app/turappt/, /app/turaexcel/) and list the installers. Admin manages
+     accounts, roles, app access and invites.
   2. Point the desktop apps at https://$domain (docs/deployment.md, "Point the apps at the server").
   3. Invite people on the Admin page, or:
-       sudo turaoffice-admin invite create --uses 1 --expires 7d --label "Name" --apps turaword,turappt
-  4. New releases (tags turaword-v..., turappt-v...) are published every hour:
+       sudo turaoffice-admin invite create --uses 1 --expires 7d --label "Name" --apps turaword,turappt,turaexcel
+  4. New releases (tags turaword-v..., turappt-v..., turaexcel-v...) are published every hour:
        sudo turaoffice-update            # now
        systemctl list-timers turaoffice-update.timer
   5. Backups (the database and the shared documents' files) run nightly to

@@ -23,14 +23,6 @@ use crate::site::{self, Visitor};
 use crate::store::{APPS, Store};
 use crate::{App, app_name};
 
-/// Apps that are announced but not built yet: their card says "Coming soon".
-pub const COMING_SOON: &[&str] = &["turaexcel"];
-
-/// Whether `id` is an app that has no release yet.
-pub fn coming_soon(id: &str) -> bool {
-    COMING_SOON.contains(&id)
-}
-
 /// The app id in a URL, if it is one of [`APPS`] (exactly, in lowercase).
 fn known_app(id: &str) -> Option<&'static str> {
     APPS.iter().map(|(a, _)| *a).find(|a| *a == id)
@@ -138,14 +130,10 @@ fn not_found_page(v: Option<&Visitor>) -> Response {
 
 /// The page for an app whose browser version is not on the server.
 fn not_published(id: &str, v: &Visitor) -> Response {
-    let text = if coming_soon(id) {
-        format!("{} is coming soon. It isn't available yet, in the browser or as an installer.", app_name(id))
-    } else {
-        format!(
-            "The browser version of {} is not published on this server yet. Ask an administrator, or use the installer from the start page.",
-            app_name(id)
-        )
-    };
+    let text = format!(
+        "The browser version of {} is not published on this server yet. Ask an administrator, or use the installer from the start page.",
+        app_name(id)
+    );
     page(
         StatusCode::NOT_FOUND,
         "Not published yet",
@@ -325,7 +313,6 @@ mod tests {
         for bad in ["TuraPPT", "excel", "..", ""] {
             assert_eq!(known_app(bad), None, "{bad:?}");
         }
-        assert!(coming_soon("turaexcel") && !coming_soon("turaword"));
     }
 
     #[test]

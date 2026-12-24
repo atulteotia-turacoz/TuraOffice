@@ -21,6 +21,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (3, include_str!("../migrations/0003_roles_apps.sql")),
     (4, include_str!("../migrations/0004_turaexcel.sql")),
     (5, include_str!("../migrations/0005_documents.sql")),
+    (6, include_str!("../migrations/0006_turaexcel_documents.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -725,6 +726,17 @@ mod tests {
         assert_eq!(version, 4);
         for (id, _) in crate::store::APPS {
             assert_eq!(sql.matches(&format!("'{id}'")).count(), 4, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_last_documents_check_allows_every_document_app() {
+        // Migration 6 replaces the check on documents.app: every app with shared documents must be
+        // in the last migration that sets it.
+        let (version, sql) = *MIGRATIONS.iter().rev().find(|(_, sql)| sql.contains("app IN (")).unwrap();
+        assert_eq!(version, 6);
+        for (id, _) in crate::store::DOC_APPS {
+            assert!(sql.contains(&format!("'{id}'")), "{id}");
         }
     }
 }

@@ -120,7 +120,7 @@ async fn list_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap,
     let rest = "<th scope=\"col\">Last change</th><th scope=\"col\">Editing now</th><th scope=\"col\"><span class=\"sr\">Actions</span></th>";
     let body = format!(
         "<section class=\"wrap admin\"><h1>Documents</h1>{message}\
-         <p>Documents and presentations kept on the TuraOffice server. Share one from TuraWord or TuraPPT with File › Share.</p>\
+         <p>Documents, presentations and workbooks kept on the TuraOffice server. Share one from TuraWord, TuraPPT or TuraExcel with File › Share.</p>\
          <h2>My documents</h2><div class=\"table-wrap\"><table><thead><tr>{head}{rest}</tr></thead><tbody>{mine}</tbody></table></div>\
          <h2>Shared with me</h2><div class=\"table-wrap\"><table><thead><tr>{head}<th scope=\"col\">Owner</th>{rest}</tr></thead><tbody>{shared}</tbody></table></div></section>"
     );

@@ -32,7 +32,8 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A web folder with TuraPPT's browser version only, and a file beside it that must stay private.
+/// A web folder with TuraPPT's and TuraExcel's browser versions (no TuraWord), and a file beside it
+/// that must stay private.
 fn web_folder(root: &Path) -> PathBuf {
     let web = root.join("web");
     let ppt = web.join("turappt");
@@ -41,6 +42,7 @@ fn web_folder(root: &Path) -> PathBuf {
     write(&ppt.join("turappt-web-0123abcd_bg.wasm"), "\0asm");
     write(&ppt.join("sub/index.html"), "sub page");
     write(&ppt.join(".hidden"), "HIDDEN-FILE");
+    write(&web.join("turaexcel/index.html"), "<!doctype html><html><head><title>TuraExcel web</title></head><body></body></html>");
     write(&web.join("secret.txt"), "SECRET-FILE");
     write(&root.join("outside.txt"), "OUTSIDE-FILE");
     #[cfg(unix)]
@@ -56,12 +58,22 @@ fn names_who_is_signed_in(ada: &mut Browser, body: &str) {
     assert_eq!(ada.get("/app/turappt/index.html").2, body);
 }
 
+/// TuraExcel's start page names who is signed in, like the others', inside its `<head>`.
+fn turaexcel_names_who_is_signed_in(ada: &mut Browser) {
+    let (s, _, kind, page) = ada.get_with_headers("/app/turaexcel/");
+    assert_eq!((s, kind.as_str()), (200, "text/html; charset=utf-8|no-cache"));
+    assert!(page.contains("<meta name=\"tura-user-email\" content=\"ada@example.com\"><meta name=\"tura-csrf\" content=\""), "{page}");
+    assert!(page.find("tura-user-name").is_some_and(|at| page.find("</head>").is_some_and(|head| at < head)), "{page}");
+}
+
 fn downloads_folder(root: &Path) -> PathBuf {
     let d = root.join("downloads");
     write(&d.join("turappt-1.0-macos.dmg"), "ppt installer");
     write(&d.join("turaword-1.0-macos.dmg"), "word installer");
+    write(&d.join("turaexcel-1.0-windows-x64.msi"), "excel installer");
     // A browser version's zip is not an installer, wherever it is.
     write(&d.join("turappt-web-1.0.zip"), "web zip");
+    write(&d.join("turaexcel-web-1.0.zip"), "web zip");
     d
 }
 
@@ -75,11 +87,11 @@ fn the_landing_page_shows_three_app_cards_after_sign_in() {
     // Signed out: TuraOffice and the three apps, with their icons, but nothing to open or download.
     let (s, _, home) = ada.get("/");
     assert_eq!(s, 200);
-    for want in ["TuraOffice", "id=\"turaword\"", "id=\"turappt\"", "id=\"turaexcel\"", "Coming soon", "href=\"/signin\"", "href=\"/signup\""] {
+    for want in ["TuraOffice", "id=\"turaword\"", "id=\"turappt\"", "id=\"turaexcel\"", "href=\"/signin\"", "href=\"/signup\""] {
         assert!(home.contains(want), "{want}");
     }
     assert!(home.matches("<svg class=\"mark\"").count() >= 6, "the icons");
-    assert!(!home.contains("/downloads/") && !home.contains("href=\"/app/"), "{home}");
+    assert!(!home.contains("/downloads/") && !home.contains("href=\"/app/") && !home.contains("Coming soon"), "{home}");
 
     // Signed in (open sign-up gives every app): a card per app, each with its icon.
     let form = [("display_name", "Ada"), ("email", "ada@example.com"), ("password", "long enough")];
@@ -94,7 +106,10 @@ fn the_landing_page_shows_three_app_cards_after_sign_in() {
     assert!(card("turaword").contains("href=\"/app/turaword/\"") && card("turaword").contains("/downloads/turaword-1.0-macos.dmg"));
     assert!(card("turappt").contains("href=\"/app/turappt/\"") && card("turappt").contains("/downloads/turappt-1.0-macos.dmg"));
     assert!(!home.contains("turappt-web-1.0.zip"), "a web zip is not offered as an installer");
-    assert!(card("turaexcel").contains("Coming soon") && !card("turaexcel").contains("href="), "{}", card("turaexcel"));
+    let excel = card("turaexcel");
+    assert!(excel.contains("href=\"/app/turaexcel/\"") && excel.contains("/downloads/turaexcel-1.0-windows-x64.msi"), "{excel}");
+    assert!(excel.contains("Download for Windows: installer") && !excel.contains("Coming soon"), "{excel}");
+    assert!(!home.contains("turaexcel-web-1.0.zip"), "a web zip is not offered as an installer");
     // Signed in, the web zip still isn't served as an installer.
     assert_eq!(ada.get("/downloads/turappt-web-1.0.zip").0, 404);
 }
@@ -163,13 +178,11 @@ fn browser_versions_need_a_session_with_access() {
         assert!(!body.contains("SECRET-FILE") && !body.contains("OUTSIDE-FILE") && !body.contains("HIDDEN-FILE"), "{bad}: {body}");
     }
 
-    // A browser version that isn't on the server says so, and TuraExcel is coming soon.
+    // A browser version that isn't on the server says so.
     let (s, _, page) = ada.get("/app/turaword/");
     assert_eq!(s, 404);
     assert!(page.contains("not published yet") && page.contains("TuraWord"), "{page}");
-    let (s, _, page) = ada.get("/app/turaexcel/");
-    assert_eq!(s, 404);
-    assert!(page.contains("coming soon"), "{page}");
+    turaexcel_names_who_is_signed_in(&mut ada);
 
     // Without access: refused, and the card says so instead of linking.
     let a = agent();
@@ -185,6 +198,32 @@ fn browser_versions_need_a_session_with_access() {
     assert_eq!(ada.get("/app/turappt/turappt-web-0123abcd_bg.wasm").0, 403);
     let (_, _, home) = ada.get("/");
     assert!(!home.contains("href=\"/app/turappt/\"") && home.contains("can't use TuraPPT"));
+    assert_eq!(ada.get("/app/turaexcel/").0, 403);
+    assert!(!home.contains("href=\"/app/turaexcel/\"") && home.contains("can't use TuraExcel"));
+}
+
+#[test]
+fn turaexcel_installers_go_only_to_accounts_with_turaexcel() {
+    let tmp = Scratch::new("excel-dl");
+    let downloads = downloads_folder(&tmp.0);
+    let server = start_with_web(|| async { seed(MemoryStore::new()).await }, roomy(), Signup::Open, Some(downloads), None).unwrap();
+    let base = server.url();
+    let mut ada = Browser::new(&base);
+    let form = [("display_name", "Ada"), ("email", "ada@example.com"), ("password", "long enough")];
+    assert_eq!(ada.post("/signup", &form, None).0, 303);
+    assert_eq!(ada.get("/downloads/turaexcel-1.0-windows-x64.msi").0, 200);
+    assert_eq!(ada.get("/downloads/turaexcel-web-1.0.zip").0, 404);
+
+    let a = agent();
+    let (_, root) = login(&a, &base, ROOT, ROOT_PASSWORD, None);
+    let root = token_of(&root);
+    let (_, users) = json_call(&a, "GET", &format!("{base}/v1/admin/users"), Some(&root), None);
+    let id = users["users"].as_array().unwrap().iter().find(|u| u["email"] == "ada@example.com").unwrap()["id"].as_i64().unwrap();
+    let (s, _) = json_call(&a, "POST", &format!("{base}/v1/admin/users/{id}/apps"), Some(&root), Some(json!({"apps": ["turaword", "turappt"]})));
+    assert_eq!(s, 200);
+    let (s, _, page) = ada.get("/downloads/turaexcel-1.0-windows-x64.msi");
+    assert!(s == 403 && page.contains("can't use TuraExcel"), "{s}");
+    assert!(!ada.get("/").2.contains("turaexcel-1.0-windows-x64.msi"));
 }
 
 #[test]

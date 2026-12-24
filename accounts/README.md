@@ -30,8 +30,8 @@ schemas.
 
 Put `TURAOFFICE_DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/TuraWord` in
 `~/.config/turaoffice/server.env` (`chmod 600`), then `accounts/run-local.sh` and open
-http://127.0.0.1:8787. Installers in `dist/` and browser versions in `dist/web/<app id>/` at the
-top of the checkout are served to signed-in users.
+http://127.0.0.1:8787. Installers in `dist/` and browser versions in `dist/web/<app id>/` (`turaword`,
+`turappt`, `turaexcel`) at the top of the checkout are served to signed-in users.
 
 Docs: [docs/account-server.md](../docs/account-server.md) (settings, API, website, command line),
 [docs/deployment.md](../docs/deployment.md) (the server).

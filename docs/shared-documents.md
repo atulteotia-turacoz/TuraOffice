@@ -1,20 +1,20 @@
 # Shared documents on the TuraOffice server
 
-A TuraWord document or TuraPPT presentation can live on the TuraOffice server instead of only on
-one computer. Its owner shares it with other TuraOffice accounts by email, each as a viewer or an
-editor; they open it from the desktop apps or the browser versions. Only one person edits at a
+A TuraWord document, TuraPPT presentation or TuraExcel workbook can live on the TuraOffice server
+instead of only on one computer. Its owner shares it with other TuraOffice accounts by email, each
+as a viewer or an editor; they open it from the desktop apps or the browser versions. Only one person edits at a
 time (an edit lock), every save is kept as a version, and an earlier version can be restored.
 
-This file is the contract between the server (`accounts/`) and the apps (`TuraWord/`, `TuraPPT/`).
-Change it first when the API changes.
+This file is the contract between the server (`accounts/`) and the apps (`TuraWord/`, `TuraPPT/`,
+`TuraExcel/`). Change it first when the API changes.
 
 ## What is stored
 
-- **Document**: `id` (22-character random URL-safe text, not guessable), `app` (`turaword` or
-  `turappt`), `name` (file name with extension, 1–200 characters, no `/` `\` or control
-  characters), owner, created and updated times, `version` (the current version number, from 1).
-  TuraWord stores `.docx`; TuraPPT stores `.pptx`. The server keeps the bytes as sent and does
-  not read them.
+- **Document**: `id` (22-character random URL-safe text, not guessable), `app` (`turaword`,
+  `turappt` or `turaexcel`), `name` (file name with extension, 1–200 characters, no `/` `\` or
+  control characters), owner, created and updated times, `version` (the current version number,
+  from 1). TuraWord stores `.docx`; TuraPPT stores `.pptx`; TuraExcel stores `.xlsx`. The server
+  keeps the bytes as sent and does not read them.
 - **Versions**: every save adds one: number, size, SHA-256, author, time. Kept for ever in this
   first release (deleting a document deletes its versions). Bytes live on disk under
   `TURAOFFICE_DOCUMENTS_DIR` (default `/var/lib/turaoffice/documents`, one folder per document,
@@ -92,7 +92,8 @@ disk. Uploads are written to a temporary file while they arrive, then checked an
 
 ## The apps
 
-Both apps work the same way (TuraWord with `.docx`, TuraPPT with `.pptx`):
+All three apps work the same way (TuraWord with `.docx`, TuraPPT with `.pptx`, TuraExcel with
+`.xlsx`):
 
 - **File › Share**: when the document is not on the server yet, ask for its name (default: the
   file's name with the app's extension) and upload it (`POST /v1/documents`), which also makes it
