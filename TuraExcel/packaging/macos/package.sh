@@ -130,7 +130,7 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/turaexcel" "$APP/Contents/MacOS/TuraExcel"
-# The CLI too, beside the app: the ArtCraft Launcher finds `turaexcel-cli` next to the app's
+# The CLI too, beside the app: the launcher finds `turaexcel-cli` next to the app's
 # executable and registers `turaexcel-cli mcp` for agents.
 cp "$WORK/bin/turaexcel-cli" "$APP/Contents/MacOS/turaexcel-cli"
 cp "$ROOT/assets/app-icon/turaexcel.icns" "$APP/Contents/Resources/TuraExcel.icns"

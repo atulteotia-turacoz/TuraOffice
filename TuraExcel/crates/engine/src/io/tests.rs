@@ -2,9 +2,9 @@ use super::*;
 
 #[test]
 fn imported_indirect_convention_applies_after_xlsx_reopen() {
+    use serde_json::json;
     use turaexcel_core::Value;
     use turaexcel_model::IndirectReferenceSyntax;
-    use serde_json::json;
 
     let mut book = Workbook::new();
     book.calc.indirect_reference_syntax = Some(IndirectReferenceSyntax::ExcelR1C1);
@@ -30,9 +30,9 @@ fn imported_indirect_convention_applies_after_xlsx_reopen() {
 
 #[test]
 fn bare_aggregate_rank_recalculates_after_xlsx_reopen() {
+    use serde_json::json;
     use turaexcel_core::{CellError, Value};
     use turaexcel_model::{Cell, Formula};
-    use serde_json::json;
 
     let mut wb = Workbook::new();
     let sh = wb.sheet_mut(0).unwrap();
@@ -96,11 +96,11 @@ fn copied(wb: &Workbook, range: &str) -> String {
 
 #[test]
 fn native_save_warns_about_an_unsupported_imported_chart_and_keeps_the_rest() {
-    use turaexcel_core::Value;
-    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
     use serde_json::json;
     use std::io::{Cursor, Read, Write};
     use std::sync::Arc;
+    use turaexcel_core::Value;
+    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
 
     let mut source = Workbook::new();
     let cell = CellRef::new(0, 0);
@@ -168,9 +168,9 @@ fn native_save_warns_about_an_unsupported_imported_chart_and_keeps_the_rest() {
 
 #[test]
 fn native_save_omits_unsupported_external_chart_graph_with_warning_and_keeps_sibling() {
-    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
     use serde_json::json;
     use std::sync::Arc;
+    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
 
     let mut source = Workbook::new();
     let mut charts = Preserved::default();
@@ -234,9 +234,9 @@ fn native_save_omits_unsupported_external_chart_graph_with_warning_and_keeps_sib
 
 #[test]
 fn native_save_omits_chart_sheets_that_plot_a_linked_workbook_or_a_missing_sheet() {
-    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
     use serde_json::json;
     use std::sync::Arc;
+    use turaexcel_model::preserved::{Preserved, PreservedPart, PreservedRel, PreservedSheet};
 
     let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let rel = |id: &str, kind: &str, target: &str| PreservedRel {

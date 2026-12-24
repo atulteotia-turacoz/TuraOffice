@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --package xtask --"
+
+# The font pack is vendored under third_party/ (the same craft-fonts pack TuraPPT uses), so builds
+# need no network. A value already set in the environment wins.
+[env]
+CRAFT_FONTS_DIR = { value = "third_party/craft-fonts", relative = true }

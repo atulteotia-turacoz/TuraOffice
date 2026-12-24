@@ -5,11 +5,11 @@
 //! that has criteria. Excel can't hold a sheet AutoFilter that overlaps a table, so TuraExcel saves
 //! a table's filter in the table part and never creates a sheet AutoFilter over part of a table.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, Value};
 use turaexcel_engine::calc::Calc;
 use turaexcel_engine::model::Workbook;
 use turaexcel_engine::{Session, io};
-use serde_json::{Value as Json, json};
 
 fn reopened(wb: &Workbook) -> Workbook {
     let bytes = io::save_bytes(wb, "t.xlsx").unwrap();

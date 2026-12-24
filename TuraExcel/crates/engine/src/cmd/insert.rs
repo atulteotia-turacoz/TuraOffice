@@ -1,6 +1,7 @@
 //! Insert tab: tables, charts, sparklines, pictures, shapes, hyperlinks, comments and notes,
 //! conditional formatting (Home › Styles) and symbols.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use turaexcel_formula::adjust::{Axis, Edit};
 use turaexcel_model::{
@@ -8,7 +9,6 @@ use turaexcel_model::{
     Formula, Hyperlink, Image, LegendPos, ObjKind, ObjRef, Series, Shape, ShapeKind, Sheet, Sparkline, SparklineKind, Style, Table, TableColumn,
     TotalsFn, Workbook,
 };
-use serde_json::{Value as Json, json};
 
 use super::sheet::{rewrite, shift_cell_features};
 use super::{

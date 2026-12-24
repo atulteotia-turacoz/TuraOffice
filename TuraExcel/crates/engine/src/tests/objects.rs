@@ -1,8 +1,8 @@
 //! Floating objects of every kind: found, moved, listed, stacked and deleted by `{kind, id}`.
 
+use serde_json::json;
 use turaexcel_core::CellRef;
 use turaexcel_model::{Anchor, AnchorMode, ObjKind, ObjRef, Sheet};
-use serde_json::json;
 
 use super::s;
 use crate::Session;

@@ -19,10 +19,10 @@
 //!   reads as one (a defined name called `Output`) becomes `{"$text": …}`, and `{{` in a string
 //!   becomes `{{{{`.
 
-use turaexcel_core::{CellRef, RangeRef, Value};
-use turaexcel_model::{ColType, InputKind, MAX_MACRO_STEPS, Macro, NamedInput, Step, StepKind, Workbook};
 use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
+use turaexcel_core::{CellRef, RangeRef, Value};
+use turaexcel_model::{ColType, InputKind, MAX_MACRO_STEPS, Macro, NamedInput, Step, StepKind, Workbook};
 
 use super::policy::{Policy, macro_policy};
 use crate::Selection;

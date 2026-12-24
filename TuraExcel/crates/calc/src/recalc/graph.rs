@@ -1,8 +1,8 @@
 use super::RangeRef;
 use crate::eval::Area;
-use turaexcel_core::CellRef;
 use std::collections::BTreeSet;
 use std::hash::{BuildHasherDefault, Hasher};
+use turaexcel_core::CellRef;
 
 /// A fast, non-cryptographic hasher for cell keys (FxHash-style multiply-rotate).
 #[derive(Default, Clone, Copy)]

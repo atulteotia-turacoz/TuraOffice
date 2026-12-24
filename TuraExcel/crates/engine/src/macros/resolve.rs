@@ -22,9 +22,9 @@
 //! references in steps are absolute: they don't follow row inserts (as in VBA); a `Name:` anchor
 //! does.
 
+use serde_json::{Map, Value as Json};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use turaexcel_model::{RepeatOf, Workbook};
-use serde_json::{Map, Value as Json};
 
 /// A resolved reference: a block of cells on a sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

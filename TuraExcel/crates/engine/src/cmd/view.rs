@@ -1,8 +1,8 @@
 //! View tab (sheet view state that's saved with the file) and Page Layout settings.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::RangeRef;
 use turaexcel_model::{Orientation, Workbook};
-use serde_json::{Value as Json, json};
 
 use super::{
     CommandSpec, EngineError, Result, Session, always, bad, bool_param, cell_param, cell_param_on, cmd, edit, f64_param, has_doc, split_sheet,
@@ -761,8 +761,8 @@ mod tests {
 
     #[test]
     fn shared_view_zoom_updates_the_saved_normal_zoom_without_adding_other_attributes() {
-        use turaexcel_model::{SheetViewMode, SheetViewZooms};
         use std::io::{Cursor, Read};
+        use turaexcel_model::{SheetViewMode, SheetViewZooms};
 
         for (initial_zoom, normal) in [(130, Some(130)), (100, None)] {
             let mut wb = Workbook::new();

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use turaexcel_model::{Sparkline, SparklineKind};
 use serde_json::json;
+use turaexcel_model::{Sparkline, SparklineKind};
 
 use super::*;
 

@@ -3,8 +3,8 @@
 //! along the way and from the source's own references into it. The sheet and the expected
 //! sources and arrows are the ones measured in Excel.
 
-use turaexcel_engine::Session;
 use serde_json::{Value as Json, json};
+use turaexcel_engine::Session;
 
 /// The measured sheet. A4 is a typed `#N/A`; I1's own formula gives `#REF!`.
 fn measured() -> Session {

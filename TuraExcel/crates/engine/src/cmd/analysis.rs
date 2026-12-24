@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
 use turaexcel_model::{Cell, NumFmt, Sheet};
-use serde_json::{Value as Json, json};
 
 use super::whatif::parse_range;
 use super::{CommandSpec, EngineError, Result, Session, bad, cmd, edit, has_doc, str_param};
@@ -1908,8 +1908,8 @@ fn run(s: &mut Session, p: &Json) -> Result<Json> {
 
 #[cfg(test)]
 mod tests {
-    use turaexcel_core::{CellRef, Value};
     use serde_json::{Value as Json, json};
+    use turaexcel_core::{CellRef, Value};
 
     use super::{MAX_OUTCOMES, call, f64_of, pmf_table};
     use crate::Session;

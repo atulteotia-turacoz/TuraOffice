@@ -1,11 +1,11 @@
 //! Ctrl+6 hides and shows every object (Options › Advanced › "For objects, show"), through real input.
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, epaint::Shape, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
 use turaexcel_engine::model::ShowObjects;
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

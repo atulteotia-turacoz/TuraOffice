@@ -1,7 +1,7 @@
 //! Equations: insert, edit, the layout cache and its rebuild on load.
 
-use turaexcel_model::{Color, Shape, ShapeKind};
 use serde_json::json;
+use turaexcel_model::{Color, Shape, ShapeKind};
 
 use super::s;
 use crate::Session;

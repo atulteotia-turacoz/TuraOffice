@@ -6,9 +6,9 @@
 
 use std::time::Instant;
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
-use serde_json::json;
 
 fn main() {
     let rows: u32 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(1_000_000);

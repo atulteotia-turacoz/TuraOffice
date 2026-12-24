@@ -69,7 +69,7 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
 }
 
 /// The Agents section: the shared Agents page over the saved agent settings, with the suite's
-/// `AI-MCP` flag (the ArtCraft Launcher's switch decides; the page has no switch of its own).
+/// `AI-MCP` flag (the launcher's switch decides; the page has no switch of its own).
 /// A change runs `options.agents`, which saves it where `turaexcel-cli mcp` reads it.
 #[cfg(not(target_arch = "wasm32"))]
 fn agents_options(app: &mut SheetApp, ui: &mut Ui, lang: Language) {

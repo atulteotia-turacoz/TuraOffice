@@ -1,9 +1,9 @@
 //! A chart's data as blocks on the sheet, and `chart.setValuesRange`, which dragging a corner of a
 //! selected chart's values outline runs (#4389, #4390).
 
+use serde_json::json;
 use turaexcel_core::RangeRef;
 use turaexcel_model::{Chart, Color};
-use serde_json::json;
 
 use super::s;
 use crate::Session;

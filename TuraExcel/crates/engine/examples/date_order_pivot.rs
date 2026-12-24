@@ -4,8 +4,8 @@
 use std::error::Error;
 use std::io::{self, Write};
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 /// Save a Rust-generated regional-date PivotTable to a new path without overwriting a file.
 fn main() -> Result<(), Box<dyn Error>> {

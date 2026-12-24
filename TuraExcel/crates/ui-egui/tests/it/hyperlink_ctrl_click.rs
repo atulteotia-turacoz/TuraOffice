@@ -1,10 +1,10 @@
 //! Ctrl+click on a hyperlink cell follows the link (#1198), like a plain click does.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Shape};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

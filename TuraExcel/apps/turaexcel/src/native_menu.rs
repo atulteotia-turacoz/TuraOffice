@@ -4,10 +4,10 @@
 use std::str::FromStr;
 use std::sync::mpsc::{Receiver, channel};
 
-use turaexcel_ui_egui::{OpenWindow, SheetApp};
 use muda::accelerator::Accelerator;
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use serde_json::{Value, json};
+use turaexcel_ui_egui::{OpenWindow, SheetApp};
 
 type Entry = (&'static str, &'static str, Option<&'static str>);
 
@@ -184,8 +184,7 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Check for Updates…", "app.checkForUpdates", None),
                 ("Agent Control (MCP)…", "dialog:agents", None),
                 ("Contributors…", "dialog:about:Contributors", None),
-                ("TuraExcel on getartcraft.com", "url:https://getartcraft.com/apps/turaexcel", None),
-                ("Join the ArtCraft Discord…", "url:https://discord.gg/artcraft", None),
+                ("TuraExcel on GitHub", "url:https://github.com/atulteotia-turacoz/TuraOffice/tree/main/TuraExcel", None),
             ],
         ),
     ]

@@ -6,10 +6,10 @@
 //! in-cell editor with the finished text. Plain ASCII keeps using `Event::Text` (no regression).
 
 use egui::{Event, ImeEvent};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

@@ -5,9 +5,9 @@
 //! running in parallel threads of the same process.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 fn harness(selection: &str) -> egui_kittest::Harness<'static, SheetApp> {
     let mut session = Session::new();

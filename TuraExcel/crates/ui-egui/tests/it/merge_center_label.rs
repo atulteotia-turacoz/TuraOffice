@@ -2,10 +2,10 @@
 //! its icon does.
 
 use egui::{Event, Shape, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::SheetApp;
 use turaexcel_ui_egui::i18n::Language;
-use serde_json::json;
 
 #[test]
 fn clicking_the_label_merges_and_centers() {

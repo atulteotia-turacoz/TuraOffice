@@ -1,7 +1,7 @@
 //! Test that XLSX smooth line settings round-trip correctly.
 
-use turaexcel_model::{Anchor, Chart, ChartKind, Color, LegendPos, Series, Sheet, Workbook};
 use std::sync::Arc;
+use turaexcel_model::{Anchor, Chart, ChartKind, Color, LegendPos, Series, Sheet, Workbook};
 
 use crate::{read_xlsx, write_xlsx};
 

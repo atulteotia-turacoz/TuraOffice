@@ -1,8 +1,8 @@
 //! CSV and TSV export is capped: two cells far apart in a sheet would otherwise make a file as
 //! big as the whole rectangle between them. A refused export is an error and writes nothing.
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn two_far_cells() -> Session {
     let mut s = Session::new();

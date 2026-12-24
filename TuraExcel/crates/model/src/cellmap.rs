@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use turaexcel_core::CellRef;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use turaexcel_core::CellRef;
 
 pub fn serialize<S: Serializer, V: Serialize>(map: &BTreeMap<CellRef, V>, s: S) -> Result<S::Ok, S::Error> {
     s.collect_map(map.iter().map(|(k, v)| (k.a1(), v)))

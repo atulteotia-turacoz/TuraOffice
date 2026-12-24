@@ -3,10 +3,10 @@
 
 use egui::text_selection::TextCursorState;
 use egui::{FontId, Key, Rect, Sense, Stroke, StrokeKind, TextEdit, pos2, vec2};
+use serde_json::json;
 use turaexcel_engine::DocState;
 use turaexcel_engine::core::CellRef;
 use turaexcel_engine::model::Sheet;
-use serde_json::json;
 
 use crate::SheetApp;
 use crate::code_editor::{self, FieldOptions, Lang};

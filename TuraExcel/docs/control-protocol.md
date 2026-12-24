@@ -12,7 +12,7 @@ TuraExcel serves its control channel with the framework's control server
 (`craft_automation::server`), the same one every Craft app uses. It runs in two ways:
 
 - `--control PORT` (or `TURAEXCEL_CONTROL_PORT`) starts it for the whole run, on `127.0.0.1:PORT`.
-- While the ArtCraft Launcher's AI agents switch names TuraExcel, the window starts and stops it
+- While the launcher's AI agents switch names TuraExcel, the window starts and stops it
   by itself and publishes the port in `agent-connection.json` in the settings folder
   ([`mcp.md`](mcp.md#agents-in-the-open-window)). `--control` takes precedence for the run.
 

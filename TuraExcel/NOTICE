@@ -1,18 +1,25 @@
+TuraExcel
+Copyright (c) 2026 Turacoz, for the changes made in this fork.
+TuraExcel is derived from GridCraft (https://github.com/storytold/gridcraft), forked at upstream
+commit 75bd528a468fd42a1ad2855fd82a1d691c35bcec (main, 2026-12-23); the original notice follows
+and still applies.
+
+Vendored third-party material is under third_party/, each directory with its own licence files:
+craft-update (from craft-libs, MIT OR Apache-2.0) and the craft-fonts font pack.
+
 GridCraft
 Copyright (c) 2026 ArtCraft Team and the GridCraft contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option
 (LICENSE-MIT, LICENSE-APACHE).
 
-The ArtCraft name, wordmark and logos in docs/brand/ are trademarks of the ArtCraft Team. They are
-not open source and are not covered by the license above; their terms are in
-docs/brand/LICENSE-brand.txt.
+The ArtCraft name, wordmark and logos are trademarks of the ArtCraft Team; this fork does not include them.
 
 Third-party material
 
 This product bundles third-party material under its own licenses, listed below. The per-file
 list (author, source, license) is in ATTRIBUTION.md.
 
-GridCraft's original assets and the UI's bundled egui font inputs are listed in ATTRIBUTION.md.
+TuraExcel's (GridCraft's) original assets and the UI's bundled egui font inputs are listed in ATTRIBUTION.md.
 Builds made with craft-fonts (CRAFT_FONTS_DIR) also embed the fonts listed there under the SIL Open
 Font License 1.1.
 

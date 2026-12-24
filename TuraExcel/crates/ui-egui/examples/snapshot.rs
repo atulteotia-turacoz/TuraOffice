@@ -7,9 +7,9 @@
 //! `--refedit key=range` collapses the open dialog to its reference box `key`, then selects
 //! `range` on the grid, as a person picking a range for that box does.
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

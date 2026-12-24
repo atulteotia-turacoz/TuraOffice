@@ -1,10 +1,10 @@
 //! Ctrl+Shift+U (Control+Shift+U in Excel for Mac) expands and collapses the formula bar.
 
 use egui::{Event, Key, Modifiers, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::SheetApp;
 use turaexcel_ui_egui::keymap::{Shortcut, lookup};
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

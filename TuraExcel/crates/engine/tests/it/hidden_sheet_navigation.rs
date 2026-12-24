@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use turaexcel_engine::{Session, model::Visibility};
 use serde_json::json;
+use turaexcel_engine::{Session, model::Visibility};
 
 fn workbook(hidden: &[usize], active: usize) -> Session {
     let mut session = Session::new();

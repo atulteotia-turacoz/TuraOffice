@@ -1,9 +1,9 @@
 //! The 100% stacked area chart: `insert.chart` and `chart.set` take type `area` with subtype
 //! `stacked100`.
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_model::ChartKind;
-use serde_json::json;
 
 fn session() -> Session {
     let mut s = Session::new();

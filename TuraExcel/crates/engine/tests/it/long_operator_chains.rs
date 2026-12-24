@@ -3,9 +3,9 @@
 //! left. Entering, editing, saving and reopening such a formula must neither overflow the stack
 //! nor fall back to an error: Excel computes it.
 
+use serde_json::json;
 use turaexcel_core::{CellRef, Value};
 use turaexcel_engine::{DocState, Session, io};
-use serde_json::json;
 
 /// Excel's longest flat chain of literals: 4,096 operands, 8,192 characters with the `=`.
 fn literal_chain(op: &str) -> String {

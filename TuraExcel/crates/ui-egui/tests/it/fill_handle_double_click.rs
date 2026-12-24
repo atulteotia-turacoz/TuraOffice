@@ -2,10 +2,10 @@
 //! even with the pointer up for a frame between the two clicks.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 fn harness() -> egui_kittest::Harness<'static, SheetApp> {
     let mut session = Session::new();

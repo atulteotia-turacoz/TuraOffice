@@ -224,9 +224,9 @@ pub(crate) mod tests {
 
     use super::*;
     use egui::{Event, vec2};
+    use serde_json::json;
     use turaexcel_engine::Session;
     use turaexcel_engine::core::CellRef;
-    use serde_json::json;
 
     thread_local! {
         /// The cells of the sparklines evaluated and laid out on this thread, in order (a test

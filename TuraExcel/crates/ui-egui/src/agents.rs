@@ -1,4 +1,4 @@
-//! Agents in the open window: the ArtCraft Launcher's switch lets agents into this window.
+//! Agents in the open window: the launcher's switch lets agents into this window.
 //!
 //! The switch, the control server, its token and the connection file `turaexcel-cli mcp` finds
 //! the window by are the framework's (`craft_automation::agents::AgentSwitch` and `AgentLink`).

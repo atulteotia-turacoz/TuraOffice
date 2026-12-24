@@ -276,6 +276,15 @@ fn sane_python_output(v: &turaexcel_core::Value) -> bool {
         }
 }
 
+/// The format crate's read error in TuraExcel's words: the crate names the format after GridCraft,
+/// the app TuraExcel is derived from.
+fn json_read_error(e: craft_gridcraft_format::Error) -> EngineError {
+    match e {
+        craft_gridcraft_format::Error::Read(why) => EngineError::Other(format!("not a TuraExcel JSON workbook: {why}")),
+        other => EngineError::Other(other.to_string()),
+    }
+}
+
 /// A JSON workbook keeps cell values as written, and an array in one may not hold the
 /// `rows × cols` values that indexing assumes (#2160). Like Excel repairing a damaged file, the
 /// open goes on: such a value is dropped, so the cell is empty until its formula, if it has one,
@@ -358,7 +367,7 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
     }
     match kind {
         Some(FileKind::Json) => {
-            let mut wb: Workbook = craft_gridcraft_format::read(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
+            let mut wb: Workbook = craft_gridcraft_format::read(bytes).map_err(json_read_error)?;
             wb.styles.rebuild_index();
             let chart_sheets_unreadable = wb.preserved.as_ref().is_some_and(|p| p.chart_sheets_unreadable);
             if chart_sheets_unreadable {

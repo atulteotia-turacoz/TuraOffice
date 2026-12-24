@@ -7,9 +7,9 @@
 use egui::{Color32, Key, Sense, Stroke, StrokeKind, vec2};
 
 use crate::icons::{self, Icon};
+use serde_json::{Map, Value as Json, json};
 use turaexcel_engine::core::{CellRef, RangeRef};
 use turaexcel_engine::model::Orientation;
-use serde_json::{Map, Value as Json, json};
 
 use crate::SheetApp;
 use crate::theme;

@@ -2,11 +2,11 @@
 
 use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
 use turaexcel_ui_egui::i18n::Language;
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 /// Builds the standard interaction harness around the caller's session with four warm-up passes.
 fn harness(session: Session) -> egui_kittest::Harness<'static, SheetApp> {

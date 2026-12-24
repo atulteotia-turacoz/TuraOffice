@@ -2,11 +2,11 @@
 //! Go To and Select over the control channel scroll the active cell into view.
 
 use egui::{Event, Key, Modifiers};
+use serde_json::{Value as Json, json};
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, RangeRef};
 use turaexcel_ui_egui::control::{Outcome, handle};
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::{Value as Json, json};
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

@@ -2,8 +2,8 @@
 
 use std::io::Read;
 
-use turaexcel_engine::Session;
 use serde_json::{Value as Json, json};
+use turaexcel_engine::Session;
 
 fn run(s: &mut Session, command: &str, params: Json) -> Json {
     s.execute(command, params).unwrap()

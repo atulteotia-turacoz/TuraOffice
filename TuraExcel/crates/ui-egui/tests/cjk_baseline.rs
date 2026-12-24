@@ -1,9 +1,9 @@
 //! Mixed-script baselines and clipping, without starting the installed-font scanner.
 
 use egui::{Color32, Context, FontFamily, FontId};
+use serde_json::json;
 use turaexcel_engine::{Session, core::CellRef};
 use turaexcel_ui_egui::{SheetApp, i18n::Language, theme};
-use serde_json::json;
 
 fn activate(ctx: &Context, definitions: egui::FontDefinitions) {
     ctx.set_fonts(definitions);

@@ -1,9 +1,9 @@
 //! Sheet density is a display transform, independent of stored zoom and physical print units.
 
 use egui_kittest::kittest::Queryable as _;
+use serde_json::json;
 use turaexcel_engine::core::CellRef;
 use turaexcel_engine::{DocState, Session, Trust};
-use serde_json::json;
 
 // Expected normal-view size at a saved 100%, in logical display points. Do not derive it from
 // the production scale: this test must catch both a return to 0.8 and an unintended platform change.

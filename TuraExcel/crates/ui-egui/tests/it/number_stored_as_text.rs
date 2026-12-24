@@ -1,9 +1,9 @@
 //! A number stored as text gets Excel's green corner and a warning button whose menu converts it (#1994).
 
 use egui_kittest::kittest::Queryable as _;
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

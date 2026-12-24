@@ -1,9 +1,9 @@
 //! #1447: a source header keeps its leading and trailing spaces through a PivotTable, a refresh
 //! and an XLSX save.
 
+use serde_json::{Value as Json, json};
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
-use serde_json::{Value as Json, json};
 
 fn run(s: &mut Session, command: &str, params: Json) -> Json {
     s.execute(command, params).unwrap()

@@ -1,6 +1,6 @@
+use std::collections::HashSet;
 use turaexcel_calc::is_known_function;
 use turaexcel_formula::FormulaLocale;
-use std::collections::HashSet;
 
 #[test]
 fn every_polish_name_belongs_to_a_known_function() {

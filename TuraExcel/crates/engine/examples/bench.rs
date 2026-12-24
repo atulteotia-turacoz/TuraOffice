@@ -12,9 +12,9 @@
 
 use std::time::{Duration, Instant};
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, Value};
 use turaexcel_engine::Session;
-use serde_json::{Value as Json, json};
 
 struct Cfg {
     rows: usize,

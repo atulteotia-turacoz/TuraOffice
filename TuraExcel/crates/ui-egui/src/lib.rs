@@ -12,7 +12,11 @@
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.turacoz.turaexcel.png")),
     accent: Some([0x1f, 0x9d, 0x55]),
-    ..craft_update::suite::TURAEXCEL
+    developer: "Turacoz",
+    bundle_id_override: Some("com.turacoz.turaexcel"),
+    // TuraOffice releases every app from one repository: TuraExcel's are tagged `turaexcel-v<version>`.
+    tag_stem: Some("turaexcel"),
+    ..craft_update::app::App::new("turaexcel", "TuraExcel", "Spreadsheets and data", "atulteotia-turacoz/TuraOffice")
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,10 +82,10 @@ pub use window_ui::WindowUi;
 
 use std::collections::HashMap;
 
-use turaexcel_engine::core::{CellRef, RangeRef};
-use turaexcel_engine::{Session, UiRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
+use turaexcel_engine::core::{CellRef, RangeRef};
+use turaexcel_engine::{Session, UiRequest};
 
 pub use control::{ControlRequest, ControlResponse};
 
@@ -295,7 +299,7 @@ pub struct SheetApp {
     /// passes click as requests that run at the next `before_input`, so this carries the input's origin to it.
     pub(crate) links_from_synthetic: bool,
     pub control_rx: Option<std::sync::mpsc::Receiver<ControlRequest>>,
-    /// Agents in this window through the ArtCraft Launcher's switch; `None` without a settings
+    /// Agents in this window through the launcher's switch; `None` without a settings
     /// folder, in a nightly and in tests.
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
@@ -458,5 +462,22 @@ mod viewport_command_tests {
             assert!(a.viewport_commands.contains(&expected), "{id} queues {expected:?}");
         }
         assert!(a.run("ui.window.beginResize", serde_json::json!({"direction": "diagonal"})).is_err());
+    }
+
+    /// TuraOffice releases every app from one repository. TuraExcel's update check looks only at
+    /// its own `turaexcel-v<version>` releases there, never at TuraWord's, TuraPPT's or a plain `v` tag.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_update_check_takes_only_turaexcels_releases_from_the_turaoffice_repository() {
+        let app = crate::UPDATE_APP;
+        assert_eq!((app.repo, app.tag_stem), ("atulteotia-turacoz/TuraOffice", Some("turaexcel")));
+        let releases = r#"[{"tag_name":"turaword-v0.30.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"v0.40.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turappt-v0.25.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turaexcel-v0.21.0","prerelease":false,"draft":false,"assets":[]},
+            {"tag_name":"turaexcel-v0.20.1","prerelease":false,"draft":false,"assets":[]}]"#;
+        let newest = craft_update::parse_github_release_list_for(releases, app.repo, app.tag_stem, false).ok().flatten();
+        assert_eq!(newest.as_ref().map(|r| r.tag.as_str()), Some("turaexcel-v0.21.0"));
+        assert_eq!(newest.and_then(|r| r.version).map(|v| v.to_string()).as_deref(), Some("0.21.0"));
     }
 }

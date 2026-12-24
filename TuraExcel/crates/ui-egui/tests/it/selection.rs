@@ -1,10 +1,10 @@
 //! Cell selection consumes every pointer position without editing cell contents.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
+use serde_json::{Value, json};
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, RangeRef};
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::{Value, json};
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

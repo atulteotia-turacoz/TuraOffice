@@ -1,10 +1,10 @@
 //! Shrink to fit (#375): too-wide content is drawn in a smaller font inside its cell.
 
 use egui::Shape;
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

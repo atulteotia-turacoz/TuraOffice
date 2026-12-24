@@ -2,9 +2,13 @@
 //!
 //! Scans all git-tracked (and untracked, not ignored) files and fails if an asset is not listed
 //! as `` `path` `` in ATTRIBUTION.md's table. An asset is:
-//! - any file under `assets/`, `docs/brand/` or `docs/images/`;
+//! - any file under `assets/` or `docs/images/`;
 //! - any file in `examples/` with an asset or sample-workbook extension (`.xlsx`, `.csv`, ...);
 //! - anywhere else, any image, icon or font file, or a workbook (`.xlsx`/`.xlsm`/`.xls`).
+//!
+//! Folders with their own records are not scanned: `third_party/` (vendored code and the font pack,
+//! each with its own licence and attribution files) and `turacoz-sheets-pilot/` (the pilot's test
+//! workbooks, whose origin is in its `workbooks/` notes).
 //!
 //! See the asset rule in AGENTS.md: no vendor artwork, and every asset has an attribution row.
 
@@ -17,13 +21,18 @@ const ASSET_EXT: &[&str] =
 /// Extra extensions that count as assets inside `examples/` (sample data).
 const EXAMPLE_EXT: &[&str] = &["csv", "tsv", "json"];
 /// Every file under these directories is an asset.
-const ASSET_DIRS: &[&str] = &["assets/", "docs/brand/", "docs/images/"];
+const ASSET_DIRS: &[&str] = &["assets/", "docs/images/"];
+/// Folders that keep their own attribution records and are not scanned.
+const OWN_RECORDS: &[&str] = &["third_party/", "turacoz-sheets-pilot/"];
 
 fn ext(path: &str) -> String {
     Path::new(path).extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase).unwrap_or_default()
 }
 
 pub fn is_asset(path: &str) -> bool {
+    if OWN_RECORDS.iter().any(|d| path.starts_with(d)) {
+        return false;
+    }
     let e = ext(path);
     if ASSET_DIRS.iter().any(|d| path.starts_with(d)) || ASSET_EXT.contains(&e.as_str()) {
         return true;
@@ -67,9 +76,9 @@ mod tests {
             "crates/x/src/lib.rs".into(),
             "docs/images/b.png".into(),
             "tests/fixture.xlsx".into(),
-            "docs/brand/LICENSE-brand.txt".into(),
+            "third_party/craft-fonts/fonts/a.ttf".into(),
         ];
-        let md = "| `assets/app-icon/a.svg` | me | here | MIT |\n| `docs/brand/LICENSE-brand.txt` | x | y | z |";
+        let md = "| `assets/app-icon/a.svg` | me | here | MIT |";
         assert_eq!(missing(&files, md), vec!["docs/images/b.png".to_string(), "tests/fixture.xlsx".into()]);
     }
 

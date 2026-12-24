@@ -166,9 +166,9 @@ mod tests {
     use crate::SheetApp;
     use crate::chartview::tests::RENDERS;
     use egui::{Event, vec2};
+    use serde_json::json;
     use turaexcel_chart::ApproxMeasure;
     use turaexcel_engine::Session;
-    use serde_json::json;
 
     type Harness = egui_kittest::Harness<'static, SheetApp>;
 

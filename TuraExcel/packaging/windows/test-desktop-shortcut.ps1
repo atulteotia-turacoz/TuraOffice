@@ -16,7 +16,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUN
 }
 if (-not $WorkDir) { $WorkDir = Join-Path $env:RUNNER_TEMP 'turaexcel-shortcut-smoke' }
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$InstallDir = Join-Path $env:ProgramFiles 'ArtCraft\TuraExcel'
+$InstallDir = Join-Path $env:ProgramFiles 'Turacoz\TuraExcel'
 $DesktopLink = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'TuraExcel.lnk'
 $StartLink = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'TuraExcel.lnk'
 $ChoiceKey = 'HKLM:\Software\TuraExcel\Installer'

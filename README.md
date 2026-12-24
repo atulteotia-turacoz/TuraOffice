@@ -6,7 +6,7 @@ Turacoz's office suite: three apps, one sign-in, one website.
 |---|---|---|---|
 | [`TuraWord/`](TuraWord/) | Word processor (Rust) | `turaword` | `/app/turaword/` |
 | [`TuraPPT/`](TuraPPT/) | Presentations (Rust) | `turappt` | `/app/turappt/` |
-| [`TuraExcel/`](TuraExcel/) | Spreadsheets: placeholder, not built yet | `turaexcel` | `/app/turaexcel/` |
+| [`TuraExcel/`](TuraExcel/) | Spreadsheets (Rust; fork of GridCraft, early: no sign-in yet) | `turaexcel` | `/app/turaexcel/` |
 | [`accounts/`](accounts/) | `turaoffice-server`: sign-in and sign-up, roles and app access, the landing page, the installers and the browser versions | | |
 | [`docs/`](docs/) | Deployment and the account server | | |
 

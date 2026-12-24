@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU8;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use turaexcel_ui_egui::ControlRequest;
 use serde_json::{Value, json};
+use turaexcel_ui_egui::ControlRequest;
 
 /// How often a waiting call looks for the app's reply, in milliseconds (about a frame).
 #[cfg(target_arch = "wasm32")]
@@ -61,8 +61,8 @@ mod web {
 
     use craft_web_api::methods::Methods;
     use craft_web_api::page::{PageApi, Request};
-    use turaexcel_ui_egui::{ControlRequest, SheetApp};
     use serde_json::json;
+    use turaexcel_ui_egui::{ControlRequest, SheetApp};
     use wasm_bindgen_futures::JsFuture;
 
     use super::{POLL_MS, Pending};

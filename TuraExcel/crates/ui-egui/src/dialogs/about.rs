@@ -1,5 +1,10 @@
 use super::Dialog;
 
+/// Where TuraExcel's source lives (the TuraOffice repository, folder `TuraExcel/`).
+const SOURCE_URL: &str = "https://github.com/atulteotia-turacoz/TuraOffice/tree/main/TuraExcel";
+/// The licence and the copyright of the original work and of this fork (NOTICE).
+const COPYRIGHT: &str = "MIT OR Apache-2.0 · © 2026 ArtCraft Team and the GridCraft contributors · TuraExcel changes © 2026 Turacoz";
+
 /// Help ▸ About TuraExcel: the app, its contributors and the AI models that helped. The credits
 /// are compiled in (`crate::credits`, docs/contributors.md).
 pub(super) fn about(ui: &mut egui::Ui, d: &mut Dialog) {
@@ -20,10 +25,11 @@ pub(super) fn about(ui: &mut egui::Ui, d: &mut Dialog) {
             if let Some(commit) = crate::channel::commit() {
                 ui.label(egui::RichText::new(format!("Built from {commit}")).small());
             }
+            let lang = crate::i18n::current(ui.ctx());
             ui.add_space(4.0);
-            ui.label("A clean-room, open-source, Rust-native spreadsheet. Part of ArtCraft.");
-            ui.hyperlink_to("getartcraft.com/apps/turaexcel", "https://getartcraft.com/apps/turaexcel");
-            ui.hyperlink_to("Join the ArtCraft Discord", "https://discord.gg/artcraft");
+            ui.label(lang.tr("The spreadsheet app of TuraOffice, written in Rust. Derived from GridCraft."));
+            ui.hyperlink_to(lang.tr("Source on GitHub"), SOURCE_URL);
+            ui.label(egui::RichText::new(lang.tr(COPYRIGHT)).small());
         }
     }
 }

@@ -1,5 +1,5 @@
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn table() -> Session {
     let mut s = Session::new();

@@ -433,8 +433,8 @@ fn pathological_source_at_the_cap_finishes_in_bounded_time() {
     // inside the bound (the slowest, `\ce{+-+-...}`, takes 0.8 s in a debug build on an Apple M
     // series machine; catastrophic backtracking would take minutes), so a regression in RaTeX or
     // its dependencies shows up here without making a slow CI runner fail.
-    use turaexcel_math::{MAX_DEPTH, MAX_SOURCE_BYTES, check, layout, to_omml};
     use std::time::{Duration, Instant};
+    use turaexcel_math::{MAX_DEPTH, MAX_SOURCE_BYTES, check, layout, to_omml};
     let fill = |head: &str, body: &str, tail: &str| {
         let room = MAX_SOURCE_BYTES.saturating_sub(head.len() + tail.len());
         let mut s = String::from(head);

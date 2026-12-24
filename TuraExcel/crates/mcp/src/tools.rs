@@ -389,7 +389,7 @@ fn base_tool_definitions() -> Vec<Value> {
         tool(
             "screenshot",
             "Screenshot",
-            "Save a PNG screenshot of the TuraExcel window to `path` (inside the agent folders: see agent_folders). Needs the open              window: AI agents on in ArtCraft Launcher › Settings › AI agents.",
+            "Save a PNG screenshot of the TuraExcel window to `path` (inside the agent folders: see agent_folders). Needs the open              window: AI agents on in the launcher › Settings › AI agents.",
             obj(json!({"path": string("Output PNG path")}), &["path"]),
             true,
         ),

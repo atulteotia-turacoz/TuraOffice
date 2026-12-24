@@ -1,11 +1,11 @@
 //! Drag cursors are asserted frame by frame through real egui pointer input (#936).
 
 use egui::{CursorIcon, Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, RangeRef, Value};
 use turaexcel_ui_egui::SheetApp;
 use turaexcel_ui_egui::grid::{Drag, Geo, freeze_handles};
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

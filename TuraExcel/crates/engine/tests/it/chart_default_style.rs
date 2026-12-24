@@ -1,7 +1,7 @@
 //! Regression tests for Excel-compatible default chart styles.
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn session() -> Session {
     let mut s = Session::new();

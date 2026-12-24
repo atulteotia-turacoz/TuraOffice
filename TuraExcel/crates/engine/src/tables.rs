@@ -741,8 +741,8 @@ fn multi_cell_arrays(sh: &turaexcel_model::Sheet) -> Vec<RangeRef> {
 
 #[cfg(test)]
 mod tests {
-    use turaexcel_core::{CellRef, Value};
     use serde_json::json;
+    use turaexcel_core::{CellRef, Value};
 
     use crate::Session;
 

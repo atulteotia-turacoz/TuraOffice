@@ -1,9 +1,9 @@
 //! The 100% stacked line charts: `insert.chart` and `chart.set` take type `line` with subtype
 //! `stacked100` or `stacked100Markers`.
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_model::ChartKind;
-use serde_json::json;
 
 fn session() -> Session {
     let mut s = Session::new();

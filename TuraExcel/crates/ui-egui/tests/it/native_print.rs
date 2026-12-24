@@ -1,9 +1,9 @@
 //! Native print onboarding preserves engine PDF generation and submits the selected settings.
+use serde_json::json;
+use std::{cell::RefCell, rc::Rc};
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::printing::{Destination, Duplex, Feedback, Printer};
 use turaexcel_ui_egui::{Services, SheetApp};
-use serde_json::json;
-use std::{cell::RefCell, rc::Rc};
 
 #[test]
 /// Opening settings and exporting do not spool; a configured native print submits its settings, and a spool error is reported.

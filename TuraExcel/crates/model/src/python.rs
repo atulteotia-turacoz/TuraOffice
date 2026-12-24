@@ -2,8 +2,8 @@
 //! `PY("…",0|1)` formula of the function's syntax, and the `xl("…")` references inside it). An
 //! xlsx file keeps the code in its Python part instead (see the xlsx crate).
 
-use turaexcel_core::{CellError, Value};
 use serde::{Deserialize, Serialize};
+use turaexcel_core::{CellError, Value};
 
 /// Excel's limit on the characters of one formula. A Python cell's code must fit in it once it is
 /// written as the PY formula of the function's syntax ([`PyCode::to_file_formula`]): quotes are

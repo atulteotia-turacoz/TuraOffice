@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 craft-mcp-server = { workspace = true }
-# The ArtCraft Launcher's switch, the connection file and the live client (`agents`), and the
+# The launcher's switch, the connection file and the live client (`agents`), and the
 # challenge handshake's proofs (`security`): plain `mcp` finds the open window with them.
 craft-control = { workspace = true, features = ["agents"] }
 craft-automation = { workspace = true, features = ["agents"] }

@@ -1,7 +1,7 @@
 //! An empty on-disk XLSX is a placeholder for an explicit Save.
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 #[test]
 fn empty_xlsx_keeps_its_path_until_explicit_save() {

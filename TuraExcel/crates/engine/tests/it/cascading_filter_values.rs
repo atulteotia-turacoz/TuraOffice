@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
+use serde_json::json;
 use turaexcel_engine::{
     Session,
     cmd::data::{filter_selection, filter_values},
     core::{CellRef, Value},
     model::{Cell, Color, FilterCriterion, PyCode},
 };
-use serde_json::json;
 
 #[test]
 fn python_cells_offer_cached_results_without_exposing_or_changing_code() {

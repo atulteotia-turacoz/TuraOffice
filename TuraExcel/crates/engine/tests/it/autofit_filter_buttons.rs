@@ -1,6 +1,6 @@
+use serde_json::json;
 use turaexcel_core::CellRef;
 use turaexcel_engine::Session;
-use serde_json::json;
 
 fn table() -> Session {
     let mut s = Session::new();

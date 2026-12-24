@@ -8,8 +8,8 @@
 //! This choice is independent of interface language and does not change canonical command input.
 //!
 //! `--control <port>` (or `TURAEXCEL_CONTROL_PORT`) serves the framework's loopback control server
-//! for the whole run (`craft_automation::server`, the one agents reach through the ArtCraft
-//! Launcher's switch): `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`,
+//! for the whole run (`craft_automation::server`, the one agents reach through the
+//! launcher's switch): `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`,
 //! after the challenge handshake with the token in `agent-control.token` in the settings folder
 //! (or `--control-token` / `TURAEXCEL_CONTROL_TOKEN`, 64 hex characters). Its file commands are
 //! confined to the agent folders, or to the automation roots given. See `turaexcel_ui_egui::control`
@@ -39,10 +39,10 @@ mod profile_root;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::doc_windows::DocWindows;
 use turaexcel_ui_egui::{Services, SheetApp};
-use serde_json::json;
 
 /// The app, its native window per workbook window, and (macOS) the menu bar and Finder events.
 /// The session record and its notice flag are only meaningful in the nightly channel.
@@ -126,7 +126,7 @@ fn config_dir() -> Option<std::path::PathBuf> {
     app_dirs::config_dir()
 }
 
-/// Agents in the open window (`turaexcel_ui_egui::agents`): while the ArtCraft Launcher's switch
+/// Agents in the open window (`turaexcel_ui_egui::agents`): while the launcher's switch
 /// names TuraExcel, the window serves agents on loopback and publishes the connection in its
 /// settings folder, where `turaexcel-cli mcp` finds it. A connection file a crashed run left is
 /// removed first. `settings` false (`TURAEXCEL_NO_PREFS`) reads and saves no agent settings.

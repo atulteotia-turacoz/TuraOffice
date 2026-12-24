@@ -1,7 +1,7 @@
 //! Literal chart categories that contain a comma, a semicolon or a quote stay one category on save.
 
-use turaexcel_model::{Anchor, Chart, ChartKind, LegendPos, Series, Sheet, Workbook};
 use std::sync::Arc;
+use turaexcel_model::{Anchor, Chart, ChartKind, LegendPos, Series, Sheet, Workbook};
 
 use crate::{read_xlsx, write_xlsx};
 

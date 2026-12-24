@@ -1,8 +1,8 @@
 //! Cell selection: one or more ranges with an active cell.
 
+use serde::{Deserialize, Serialize};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use turaexcel_model::Sheet;
-use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Selection {

@@ -1,10 +1,10 @@
 //! Native ink remains editable after XLSX saves, including a save after an unrelated cell edit.
 
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::cmd::draw::{ink_points, ink_width};
 use turaexcel_engine::core::{CellRef, Value};
 use turaexcel_engine::model::{Shape, ShapeKind};
-use serde_json::json;
 
 fn workbook() -> Session {
     let mut session = Session::new();

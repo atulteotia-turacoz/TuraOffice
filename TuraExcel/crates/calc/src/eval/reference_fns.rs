@@ -1,9 +1,9 @@
 use super::format::{calc_a1_to_excel, cell_format_code, r1c1_to_a1};
 use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, MAX_CELLS, Value, err};
-use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
-use turaexcel_model::IndirectReferenceSyntax;
 use std::borrow::Cow;
 use std::sync::Arc;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
+use turaexcel_model::IndirectReferenceSyntax;
 
 enum ReferenceTextSyntax {
     ExcelA1,

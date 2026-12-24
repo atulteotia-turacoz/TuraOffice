@@ -5,9 +5,9 @@
 //! from which command a tile maps to ([`tiles`]).
 
 use egui::{Align2, Color32, Id, Order, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use serde_json::{Value as Json, json};
 use turaexcel_engine::core::RangeRef;
 use turaexcel_engine::model::Sheet;
-use serde_json::{Value as Json, json};
 
 use crate::SheetApp;
 use crate::grid::{Drag, Geo};

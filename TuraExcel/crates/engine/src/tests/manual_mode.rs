@@ -1,8 +1,8 @@
 //! Leaving manual calculation: what waited in manual mode is calculated, and table headers
 //! keep what they hold.
 
-use turaexcel_core::{CellRef, Value};
 use serde_json::json;
+use turaexcel_core::{CellRef, Value};
 
 use super::{s, v};
 use crate::Session;

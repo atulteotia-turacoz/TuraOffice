@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use turaexcel_engine::{Session, core::Region};
 use serde_json::{Value, json};
+use turaexcel_engine::{Session, core::Region};
 
 use crate::args::{CatArgs, Command, ConvertArgs, EvalArgs, FunctionsArgs, InfoArgs, ListArgs, McpArgs, RunArgs, RunStep, SendArgs};
 use crate::error::{CliError, unicode};
@@ -401,7 +401,7 @@ fn functions(a: &FunctionsArgs, io: &mut Io) -> Result<(), CliError> {
 }
 
 /// The stderr line for `mcp --connect`: the flag works for one more release.
-const CONNECT_DEPRECATED: &str = "turaexcel-cli: --connect is deprecated and will be removed in a later release; plain `turaexcel-cli mcp` finds the open TuraExcel window while AI agents are on in ArtCraft Launcher › Settings › AI agents";
+const CONNECT_DEPRECATED: &str = "turaexcel-cli: --connect is deprecated and will be removed in a later release; plain `turaexcel-cli mcp` finds the open TuraExcel window while AI agents are on in the launcher › Settings › AI agents";
 
 /// The session a headless `mcp` serves: `--in` (read through the roots when they are given), `--sample`, or a blank one.
 fn mcp_session(io: &mut Io, a: &McpArgs) -> Result<Session, CliError> {

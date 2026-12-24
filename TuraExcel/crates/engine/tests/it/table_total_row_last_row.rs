@@ -1,6 +1,6 @@
+use serde_json::json;
 use turaexcel_core::{CellRef, MAX_ROWS};
 use turaexcel_engine::Session;
-use serde_json::json;
 
 fn refused(range: &str) {
     let mut s = Session::new();

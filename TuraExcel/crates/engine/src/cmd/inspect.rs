@@ -1,7 +1,7 @@
 //! Read-only commands for agents: inspect the workbook, read ranges, cell details.
 
-use turaexcel_core::{CellRef, RangeRef, Value};
 use serde_json::{Value as Json, json};
+use turaexcel_core::{CellRef, RangeRef, Value};
 
 use super::{CommandSpec, EngineError, Result, Session, always, bad, bool_param, cell_param_on, cmd, has_doc, str_param, target_range, target_sheet};
 

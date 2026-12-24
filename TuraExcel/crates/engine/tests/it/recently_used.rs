@@ -1,8 +1,8 @@
 //! Formulas › Recently Used: the functions most recently entered in a formula, from any command
 //! that enters one, kept in the preferences rather than read back from the journal.
 
-use turaexcel_engine::Session;
 use serde_json::{Value as Json, json};
+use turaexcel_engine::Session;
 
 fn recent(s: &mut Session) -> Vec<String> {
     let list = s.execute("formulas.recentlyUsed", json!({})).unwrap();

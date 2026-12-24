@@ -1,6 +1,6 @@
+use serde_json::json;
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS};
 use turaexcel_engine::Session;
-use serde_json::json;
 
 #[test]
 fn selection_move_clamps_extreme_displacements() {

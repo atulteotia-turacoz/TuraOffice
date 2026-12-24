@@ -6,10 +6,10 @@ use std::rc::Rc;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, OutputCommand, PointerButton};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
 use turaexcel_ui_egui::{Services, SheetApp, grid};
-use serde_json::json;
 
 fn harness(services: Services) -> egui_kittest::Harness<'static, SheetApp> {
     let mut session = Session::new();

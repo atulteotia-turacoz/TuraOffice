@@ -1,12 +1,12 @@
 //! Quick Analysis: where the corner button sits, and when it keeps out of the way.
 
 use egui::{Rect, Vec2, pos2, vec2};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::RangeRef;
 use turaexcel_ui_egui::SheetApp;
 use turaexcel_ui_egui::grid::Geo;
 use turaexcel_ui_egui::quick_analysis::{button_rect, is_hidden, toggle};
-use serde_json::json;
 
 fn app() -> SheetApp {
     let mut s = Session::new();

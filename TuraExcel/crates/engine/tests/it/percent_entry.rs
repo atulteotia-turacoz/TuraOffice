@@ -1,7 +1,7 @@
 //! Typing a bare number into a Percentage-formatted cell enters it as a percent (issue #1967).
 
-use turaexcel_engine::display::cell_text;
 use serde_json::json;
+use turaexcel_engine::display::cell_text;
 
 fn enter(input: &str) -> String {
     let mut s = turaexcel_engine::Session::new();

@@ -1,8 +1,8 @@
 //! Ctrl+Enter (`range.fill`) gives every cell what typing the input there gives it: a General
 //! cell gets the input's automatic number format, a formatted cell keeps its own.
 
-use turaexcel_engine::Session;
 use serde_json::{Value, json};
+use turaexcel_engine::Session;
 
 fn session() -> Session {
     let mut s = Session::new();

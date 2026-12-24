@@ -1,5 +1,5 @@
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn freeze(s: &Session) -> Option<(u32, u32)> {
     s.doc().unwrap().wb.active().unwrap().freeze

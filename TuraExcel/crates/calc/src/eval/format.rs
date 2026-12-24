@@ -1,6 +1,6 @@
 use super::{CellError, Value};
-use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, quote_sheet, unquote_sheet};
 use std::borrow::Cow;
+use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, quote_sheet, unquote_sheet};
 
 /// CELL("format") code for a number format.
 pub(super) fn cell_format_code(code: &str) -> String {

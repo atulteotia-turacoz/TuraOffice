@@ -3,9 +3,9 @@
 //! buttons are off, and a click neither runs the command nor raises its refusal.
 
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

@@ -2,12 +2,12 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, vec2};
 use egui_kittest::kittest::Queryable as _;
+use serde_json::json;
 use turaexcel_engine::{
     Session,
     core::{CellRef, Value},
 };
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 fn editing(text: &str, formula_bar: bool) -> egui_kittest::Harness<'static, SheetApp> {
     let mut session = Session::new();

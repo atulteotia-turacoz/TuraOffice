@@ -24,9 +24,9 @@
 //! saved as hidden sheet-scoped names (`solver_opt`, `solver_adj`, `solver_lhs1`…), so it
 //! travels with the workbook through XLSX.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, RangeRef, Value};
 use turaexcel_model::{Cell, DefinedName, Sheet, Workbook};
-use serde_json::{Value as Json, json};
 
 use super::check_arrays;
 use super::whatif::Trial;

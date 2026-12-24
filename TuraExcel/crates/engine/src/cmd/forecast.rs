@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, RangeRef, Value};
 use turaexcel_functions::Timeline;
 use turaexcel_model::{Anchor, Cell, Chart, ChartKind, Formula, LegendPos, Series, Sheet, StyleId, Table, TableColumn, TotalsFn};
-use serde_json::{Value as Json, json};
 
 use super::{CommandSpec, EngineError, Result, Session, bad, bool_param, cmd, edit, has_doc, split_sheet, str_param};
 use crate::selection::current_region;
@@ -509,8 +509,8 @@ fn steps_to(timeline: &Timeline, end: f64, cap: u32) -> Result<u32> {
 
 #[cfg(test)]
 mod tests {
-    use turaexcel_core::{CellRef, Value};
     use serde_json::json;
+    use turaexcel_core::{CellRef, Value};
 
     use crate::Session;
 

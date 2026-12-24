@@ -3,8 +3,8 @@
 use crate::common::Harness;
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn harness() -> Harness {
     let mut session = Session::new();

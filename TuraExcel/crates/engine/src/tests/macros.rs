@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use turaexcel_core::CellRef;
 use serde_json::{Value as Json, json};
+use turaexcel_core::CellRef;
 
 use super::{s, v};
 use crate::{EngineError, Session};

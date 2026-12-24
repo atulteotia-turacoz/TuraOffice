@@ -1,4 +1,4 @@
-//! Agents in the open window: TuraExcel's side of the ArtCraft Launcher's switch.
+//! Agents in the open window: TuraExcel's side of the launcher's switch.
 //!
 //! While the launcher's *Settings › AI agents* switch names TuraExcel (behind the suite's `AI-MCP`
 //! flag), the desktop app serves its control channel on loopback and publishes where in its
@@ -20,13 +20,13 @@ use std::time::Duration;
 
 use craft_automation::security::{self, ProofRole};
 use craft_control::agents::{self as shared, AgentFolders, AgentSettings, Consent, HeadlessFolders, Route, WhenAppClosed};
-use turaexcel_engine::file_access::AutomationRoots;
 use serde_json::{Value, json};
+use turaexcel_engine::file_access::AutomationRoots;
 
 use crate::backend::Backend;
 use crate::headless::Headless;
 
-/// The id the ArtCraft Launcher's app list names TuraExcel by (its catalog id).
+/// The id the launcher's app list names TuraExcel by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "turaexcel";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/TuraExcel`).
 pub const APP_NAME: &str = "TuraExcel";
@@ -425,7 +425,7 @@ impl Backend for LiveBackend {
     }
 
     fn describe(&self) -> String {
-        "the open TuraExcel window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open TuraExcel window while AI agents may use it (the launcher › Settings › AI agents), otherwise a session without a window".into()
     }
 }
 

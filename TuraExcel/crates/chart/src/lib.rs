@@ -20,8 +20,8 @@ mod trend;
 #[cfg(test)]
 mod tests;
 
-pub use turaexcel_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
 use serde::{Deserialize, Serialize};
+pub use turaexcel_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
 
 pub use axis::{Scale, format_number, nice_scale};
 pub use raster::rasterize;

@@ -2,10 +2,10 @@
 
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::model::ChartKind;
 use turaexcel_ui_egui::SheetApp;
-use serde_json::json;
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
 

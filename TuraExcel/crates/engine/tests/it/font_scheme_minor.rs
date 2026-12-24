@@ -2,8 +2,8 @@
 
 use std::io::Read;
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn styles_xml(session: &Session) -> String {
     let bytes = turaexcel_xlsx::write_xlsx(&session.doc().unwrap().wb).unwrap();

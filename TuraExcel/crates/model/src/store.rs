@@ -8,8 +8,8 @@ use std::collections::btree_map::Entry;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use turaexcel_core::{CellRef, RangeRef};
 use serde::{Deserialize, Serialize};
+use turaexcel_core::{CellRef, RangeRef};
 
 use crate::cell::Cell;
 

@@ -2,9 +2,9 @@
 //! preset palette (`turaexcel_engine::cmd::wordart::STYLES`); picking one runs `insert.wordArt`.
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Sense, Ui, vec2};
+use serde_json::json;
 use turaexcel_engine::cmd::wordart::{STYLES, WordArtStyle};
 use turaexcel_engine::model::Theme;
-use serde_json::json;
 
 use crate::{SheetApp, theme};
 

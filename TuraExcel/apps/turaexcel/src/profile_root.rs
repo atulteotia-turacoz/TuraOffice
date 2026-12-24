@@ -47,14 +47,14 @@ fn extra_forbidden_roots(env: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf>
         // (`install-policy.wxi`).
         let mut roots = Vec::new();
         if let Some(local) = non_empty_abs(&env, "LOCALAPPDATA") {
-            roots.push(local.join("Programs").join("ArtCraft").join("TuraExcel"));
+            roots.push(local.join("Programs").join("Turacoz").join("TuraExcel"));
         }
         if let Some(profile) = non_empty_abs(&env, "USERPROFILE") {
             roots.push(profile.join(".turaexcel"));
         }
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs(&env, key) {
-                roots.push(base.join("ArtCraft").join("TuraExcel"));
+                roots.push(base.join("Turacoz").join("TuraExcel"));
             }
         }
         roots
@@ -226,9 +226,9 @@ mod tests {
 
         #[cfg(target_os = "windows")]
         {
-            assert!(roots.contains(&local.join("Programs").join("ArtCraft").join("TuraExcel")));
+            assert!(roots.contains(&local.join("Programs").join("Turacoz").join("TuraExcel")));
             assert!(roots.contains(&home.join(".turaexcel")));
-            assert!(roots.contains(&program_files.join("ArtCraft").join("TuraExcel")));
+            assert!(roots.contains(&program_files.join("Turacoz").join("TuraExcel")));
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {

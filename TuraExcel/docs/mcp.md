@@ -14,7 +14,7 @@ Where tool calls go:
 
 ## Agents in the open window
 
-One switch serves every Craft app: **ArtCraft Launcher › Settings › AI agents › Let AI agents use
+One switch serves every Craft app: **the launcher › Settings › AI agents › Let AI agents use
 Craft apps** (with the suite's `AI-MCP` flag on). The launcher adds one `ArtCraft` entry to the MCP
 clients it knows; TuraExcel itself writes no client configuration.
 
@@ -54,7 +54,7 @@ the Agents page then says the launch options manage the connection.
 
 ## MCP clients
 
-With the ArtCraft Launcher, turn on its AI agents switch: it registers the suite once. Without it,
+With the launcher, turn on its AI agents switch: it registers the suite once. Without it,
 add `turaexcel-cli mcp` as a stdio server in the client's MCP settings:
 
 ```json

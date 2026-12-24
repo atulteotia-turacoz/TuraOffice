@@ -1,5 +1,5 @@
-use turaexcel_core::{CellRef, Value};
 use serde_json::json;
+use turaexcel_core::{CellRef, Value};
 
 use crate::Session;
 
@@ -4054,7 +4054,7 @@ fn inserting_a_column_next_to_far_right_data_names_turaexcel_in_the_refusal() {
     sess.execute("cell.set", json!({"cell": "XFD1", "input": "2"})).unwrap();
     let e = sess.execute("home.insertColumns", json!({"cols": "A:A"})).unwrap_err();
     assert!(e.to_string().contains("TuraExcel cannot shift nonblank cells"), "{e}");
-    assert!(!e.to_string().contains("Excel"), "{e}");
+    assert!(!e.to_string().replace("TuraExcel", "").contains("Excel"), "names TuraExcel, not Excel: {e}");
 }
 
 #[test]
@@ -4065,7 +4065,7 @@ fn inserting_cells_refuses_to_push_values_off_the_sheet() {
         sess.execute("cell.set", json!({"cell": edge, "input": "2"})).unwrap();
         let e = sess.execute("home.insertCells", json!({"range": "A1", "shift": shift})).unwrap_err();
         assert!(e.to_string().contains("loss of data"), "{e}");
-        assert!(e.to_string().contains("TuraExcel") && !e.to_string().contains("Excel"), "{e}");
+        assert!(e.to_string().contains("TuraExcel") && !e.to_string().replace("TuraExcel", "").contains("Excel"), "{e}");
         assert_eq!(v(&sess, "A1"), Value::Number(1.0));
         assert_eq!(v(&sess, edge), Value::Number(2.0));
         // A value that still fits moves to the last valid cell.
@@ -8922,8 +8922,8 @@ fn whole_column_copy_of_a_filtered_range_leaves_the_hidden_rows_out() {
 
 #[test]
 fn file_properties_returns_only_builtin_fields_with_any_custom_properties() {
-    use turaexcel_model::CustomProperties;
     use std::sync::Arc;
+    use turaexcel_model::CustomProperties;
 
     let xml = br#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"/>"#;
     let cases = [("absent", None), ("promoted", Some(CustomProperties::Xml(Arc::from(&xml[..])))), ("XLSX-only", Some(CustomProperties::XlsxOnly))];

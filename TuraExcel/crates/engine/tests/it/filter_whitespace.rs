@@ -1,5 +1,5 @@
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 /// Value-list and equality criteria ignore leading and trailing spaces (#2911).
 #[test]

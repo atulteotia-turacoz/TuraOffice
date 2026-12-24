@@ -5,9 +5,9 @@
 //! [`super::data::apply_filter`] hides the rows. Creating a slicer (`insert.slicer` /
 //! `table.insertSlicer`) selects everything, i.e. applies no filter.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::CellRef;
 use turaexcel_model::{Anchor, AnchorMode, AutoFilter, FilterCriterion, Slicer, Workbook};
-use serde_json::{Value as Json, json};
 
 use super::{
     CommandSpec, EngineError, Result, Session, bad, bool_param, cell_param_on, cmd, edit, f64_param, has_doc, str_param, target_sheet, u32_param,

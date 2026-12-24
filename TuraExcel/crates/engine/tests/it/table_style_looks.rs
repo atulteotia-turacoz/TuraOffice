@@ -3,11 +3,11 @@
 
 use std::io::{Cursor, Read, Write};
 
+use serde_json::json;
 use turaexcel_core::CellRef;
 use turaexcel_engine::model::*;
 use turaexcel_engine::tables::{ShownEdges, shown_edges, table_cell_shown_style, table_cell_style};
 use turaexcel_engine::{Session, io};
-use serde_json::json;
 
 const ROWS: u32 = 6; // header + 5 data rows
 const COLS: u32 = 5;

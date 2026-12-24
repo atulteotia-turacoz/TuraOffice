@@ -3,8 +3,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use turaexcel_core::{CellRef, RangeRef};
 use serde::{Deserialize, Serialize};
+use turaexcel_core::{CellRef, RangeRef};
 
 use crate::style::{Color, Style};
 

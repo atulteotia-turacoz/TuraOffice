@@ -3,11 +3,11 @@
 
 use std::fmt::Write as _;
 
-use turaexcel_core::MAX_CELL_CHARS;
-use turaexcel_model::{PhoneticProps, PhoneticRun, PhoneticString};
 use quick_xml::Reader;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
+use turaexcel_core::MAX_CELL_CHARS;
+use turaexcel_model::{PhoneticProps, PhoneticRun, PhoneticString};
 
 use crate::IoError;
 

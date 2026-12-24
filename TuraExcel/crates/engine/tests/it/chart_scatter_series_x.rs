@@ -1,9 +1,9 @@
 use std::io::{Cursor, Read};
 use std::sync::Arc;
 
+use serde_json::json;
 use turaexcel_engine::{Session, io};
 use turaexcel_model::Workbook;
-use serde_json::json;
 
 const COMMAND: &str = "chart.setScatterSeriesX";
 

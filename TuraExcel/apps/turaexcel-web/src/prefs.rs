@@ -77,10 +77,10 @@ impl PrefsSync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use turaexcel_engine::Session;
     use turaexcel_ui_egui::Services;
     use turaexcel_ui_egui::i18n::Language;
-    use serde_json::json;
 
     fn app() -> SheetApp {
         let mut app = SheetApp::new(Session::new(), Services::default());

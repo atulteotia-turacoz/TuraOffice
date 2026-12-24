@@ -169,8 +169,8 @@ fn print_preview_draws_checkbox_cells_but_keeps_plain_booleans() {
 #[test]
 fn print_preview_uses_error_modes_and_preserves_visible_formulas() {
     use egui::Shape;
-    use turaexcel_engine::model::ErrorPrintMode;
     use serde_json::json;
+    use turaexcel_engine::model::ErrorPrintMode;
 
     let mut h = harness(Services::default());
     for (cell, input) in [("A1", "=1/0"), ("A2", "#REF!"), ("A3", "'#DIV/0!")] {

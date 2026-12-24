@@ -123,7 +123,7 @@ is GUI, `turaexcel-cli.exe` console), signs both executables, builds the MSI wit
 the MSI, and zips a portable build.
 
 - `turaexcel.wxs`: a dual-scope package (per-user by default into
-  `%LOCALAPPDATA%\Programs\ArtCraft\TuraExcel`, per-machine into `Program Files\ArtCraft\TuraExcel` (`Program Files (x86)` for the 32-bit build),
+  `%LOCALAPPDATA%\Programs\Turacoz\TuraExcel`, per-machine into `Program Files\Turacoz\TuraExcel` (`Program Files (x86)` for the 32-bit build),
   see `packaging/windows/INSTALLATION.md`), advertised Start Menu shortcut, App
   Paths (Win+R `turaexcel`). File types: ProgIds `TuraExcel.Workbook` (`.xlsx`, `.xlsm`) and
   `TuraExcel.TextData` (`.csv`, `.tsv`), listed under each extension's `OpenWithProgids` and

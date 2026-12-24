@@ -1,12 +1,12 @@
 //! More ribbon commands: Chart Design and Format, object arrangement, workbook views, table
 //! tools, Get Data, scripts (Automate), cell checkboxes, theme colours and fonts.
 
+use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, RangeRef, Value};
 use turaexcel_model::{
     Anchor, Chart, Color, DefinedName, HAlign, LegendPos, NumFmt, Shape, ShapeKind, Sheet, SheetViewMode, TableColumn, TotalsFn, Trendline,
     TrendlineKind, Workbook,
 };
-use serde_json::{Value as Json, json};
 
 use super::{
     CommandSpec, EngineError, Result, Session, always, anchor_mode_name, bad, bool_param, cell_param, cell_param_on, cmd, edit, f64_param, has_doc,

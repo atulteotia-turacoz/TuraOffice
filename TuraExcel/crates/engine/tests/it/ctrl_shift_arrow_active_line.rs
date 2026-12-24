@@ -1,7 +1,7 @@
 //! Ctrl/Cmd+Shift+arrow searches the active cell's column (or row) from the moving edge (#3484).
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn table() -> Session {
     // Headers in A2:K2, a key column in A3:A13, nothing else filled.

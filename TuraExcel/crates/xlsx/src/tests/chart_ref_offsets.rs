@@ -1,8 +1,8 @@
 //! Chart caches keep the position of every point inside the referenced range.
 
+use std::sync::Arc;
 use turaexcel_core::{CellRef, Value};
 use turaexcel_model::{Sheet, Workbook};
-use std::sync::Arc;
 
 use crate::chart::ref_values;
 

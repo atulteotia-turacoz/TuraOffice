@@ -40,7 +40,7 @@ craft-update = { workspace = true }
 rfd = { workspace = true }
 arboard = { workspace = true, features = ["image-data"] }
 turaexcel-mcp = { workspace = true }
-# Agents in the open window: the ArtCraft Launcher's switch and the stale connection file.
+# Agents in the open window: the launcher's switch and the stale connection file.
 craft-control = { workspace = true, features = ["agents"] }
 # `--control`: the framework's control server and its token, the ones the agents link runs.
 craft-automation = { workspace = true, features = ["agents", "ui"] }

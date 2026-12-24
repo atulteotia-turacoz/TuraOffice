@@ -5,9 +5,9 @@
 //! frame for the requested font size; editing keeps the current scale and resizes the frame to
 //! the new content.
 
+use serde_json::{Value as Json, json};
 use turaexcel_math::{MathError, MathList};
 use turaexcel_model::{Anchor, AnchorMode, Color, EquationCache, Shape, ShapeKind};
-use serde_json::{Value as Json, json};
 
 use super::{CommandSpec, EngineError, PROTECTED, Result, Session, bad, cell_param, cmd, edit, f64_param, has_doc, ok, str_param, u32_param};
 

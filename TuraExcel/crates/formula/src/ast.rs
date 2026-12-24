@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use turaexcel_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use serde::{Deserialize, Serialize};
+use turaexcel_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 
 /// One end of a reference, with `$` anchors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

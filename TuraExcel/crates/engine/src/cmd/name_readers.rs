@@ -525,8 +525,8 @@ fn mentions(text: &str, names: &HashSet<String>, capitals: bool) -> bool {
 mod tests {
     use std::collections::HashSet;
 
-    use turaexcel_core::{CellRef, Value};
     use serde_json::json;
+    use turaexcel_core::{CellRef, Value};
 
     use super::{DEFINITIONS_PARSED, INDEX_BUDGET, MAX_INDEX_BYTES, NAME_COMPARISONS};
     use crate::Session;

@@ -6,8 +6,8 @@
 //! the names it reads among them, wherever the name is written (`=Spot+E2` finds E2 before Spot's
 //! cell). Excel's order through names is not compared here.
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 /// A new workbook with `names` defined, then `inputs` entered.
 fn session(inputs: &[(&str, &str)], names: &[(&str, &str)]) -> Session {

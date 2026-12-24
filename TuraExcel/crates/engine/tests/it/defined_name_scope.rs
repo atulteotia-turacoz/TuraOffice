@@ -1,6 +1,6 @@
+use serde_json::json;
 use turaexcel_core::{CellRef, Value};
 use turaexcel_engine::Session;
-use serde_json::json;
 
 fn define(s: &mut Session, name: &str, refers_to: &str, scope: &str) {
     s.execute("formulas.defineName", json!({"name": name, "refersTo": refers_to, "scope": scope})).unwrap();

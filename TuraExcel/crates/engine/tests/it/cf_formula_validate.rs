@@ -1,8 +1,8 @@
 //! #1999: a conditional-format rule whose formula doesn't parse must be rejected at
 //! creation (Excel's object model refuses it too), not saved and poison the file.
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn session() -> Session {
     let mut s = Session::new();

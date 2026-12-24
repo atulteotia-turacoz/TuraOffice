@@ -1,8 +1,8 @@
 //! Clearing a large sparse selection must invalidate every changed cell (issue #1032).
 
+use serde_json::json;
 use turaexcel_core::{CellError, CellRef, Value};
 use turaexcel_engine::Session;
-use serde_json::json;
 
 fn value(s: &Session, address: &str) -> Value {
     s.doc().unwrap().wb.active().unwrap().value(CellRef::parse(address).unwrap())

@@ -32,13 +32,14 @@ pub mod windows;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde::Serialize;
+use serde_json::Value as Json;
 use turaexcel_calc::Calc;
 use turaexcel_core::{CellRef, RangeRef};
 use turaexcel_model::Workbook;
-use serde::Serialize;
-use serde_json::Value as Json;
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command, register_test_command};
+pub use selection::Selection;
 pub use turaexcel_calc as calc;
 pub use turaexcel_core as core;
 pub use turaexcel_formula as formula;
@@ -46,7 +47,6 @@ pub use turaexcel_functions as functions;
 pub use turaexcel_math as math;
 pub use turaexcel_model as model;
 pub use turaexcel_numfmt as numfmt;
-pub use selection::Selection;
 pub use windows::{Target, TargetGuard, WindowState, WindowView};
 
 #[derive(Debug, thiserror::Error)]

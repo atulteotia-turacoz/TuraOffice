@@ -2,8 +2,8 @@
 //! estimate (words can't split, so each drawn line ends early and narrow columns
 //! need more lines than width/estimate suggests).
 
-use turaexcel_engine::Session;
 use serde_json::json;
+use turaexcel_engine::Session;
 
 fn session() -> Session {
     let mut s = Session::new();

@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use turaexcel_model::{DefinedName, Macro, Step, StepKind, Workbook};
 use serde_json::{Value as Json, json};
+use turaexcel_model::{DefinedName, Macro, Step, StepKind, Workbook};
 
 use crate::cmd::stash;
 

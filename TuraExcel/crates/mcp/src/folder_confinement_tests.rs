@@ -2,9 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::{Backend, Headless, Server};
-use turaexcel_engine::{Session, file_access::AutomationRoots};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use turaexcel_engine::{Session, file_access::AutomationRoots};
 
 fn fixture(label: &str) -> PathBuf {
     #[allow(clippy::disallowed_methods)] // Native-only filesystem fixture; retain every run.
