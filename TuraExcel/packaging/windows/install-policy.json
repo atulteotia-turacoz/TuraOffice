@@ -1,7 +1,7 @@
 {
   "id": "turaexcel",
   "name": "TuraExcel",
-  "upgradeCode": "5511327B-F305-41BE-92D0-EB84944E7C4D",
+  "upgradeCode": "BB22AC47-DE08-42BB-8C0C-DDA9BFFF0136",
   "sources": [
     "turaexcel.wxs"
   ],

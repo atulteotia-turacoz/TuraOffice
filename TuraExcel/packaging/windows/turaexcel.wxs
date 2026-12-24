@@ -3,8 +3,8 @@
   <?ifndef HasCraftFontLicences ?>
   <?define HasCraftFontLicences=0 ?>
   <?endif?>
-  <Package Name="TuraExcel" Manufacturer="Learning Machines LLC" Version="$(var.Version)" UpgradeCode="5511327B-F305-41BE-92D0-EB84944E7C4D" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="TuraExcel spreadsheet" Manufacturer="Learning Machines LLC" />
+  <Package Name="TuraExcel" Manufacturer="Turacoz" Version="$(var.Version)" UpgradeCode="BB22AC47-DE08-42BB-8C0C-DDA9BFFF0136" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="TuraExcel spreadsheet" Manufacturer="Turacoz" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
          (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
@@ -13,9 +13,9 @@
 
     <Icon Id="TuraexcelIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="TuraexcelIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/turaexcel" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/turaexcel" />
-    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+    <Property Id="ARPURLINFOABOUT" Value="https://turaoffice.turacoz.com/" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://turaoffice.turacoz.com/" />
+    <Property Id="ARPHELPLINK" Value="https://turaoffice.turacoz.com/" />
 
     <!-- An explicit command-line value wins. Otherwise retain the previous installation's
          choice, defaulting to off for a fresh install. Run only in the first sequence so the
@@ -152,7 +152,7 @@
     </ComponentGroup>
     <?endif?>
     <ComponentGroup Id="TuraexcelFiles" Directory="INSTALLFOLDER">
-      <Component Id="TuraexcelApp" Guid="0507D4B6-12FF-4882-84E1-59083E74A4EB">
+      <Component Id="TuraexcelApp" Guid="055F487B-26D3-4960-B510-A750ADB5BC62">
         <File Id="TuraexcelExe" Source="$(var.BinDir)\turaexcel.exe" KeyPath="yes">
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="TuraExcel" Description="TuraExcel spreadsheet" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="TuraexcelIcon.ico" IconIndex="0" />
         </File>

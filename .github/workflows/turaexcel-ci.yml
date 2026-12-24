@@ -1,0 +1,85 @@
+name: TuraExcel CI
+
+# Quality gates for TuraExcel on every push to main and every pull request that touches it, run in
+# TuraExcel/ (its own Cargo workspace) on Linux: the steps of `cargo xtask ci`, one GitHub step
+# each, so a failing step doesn't hide the result of the others (the job still fails when any of
+# them fails). The other folders of the repository (TuraWord/, TuraPPT/, accounts/) are not built
+# here.
+#
+# TuraExcel still builds the craft-libs crates and the egui/winit/winprint.rs forks from the
+# public storytold repositories at the revisions pinned in TuraExcel/Cargo.lock (see
+# turaexcel-release.yml); the fonts are vendored in TuraExcel/third_party/craft-fonts.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'TuraExcel/**'
+      - '.github/workflows/turaexcel-ci.yml'
+  pull_request:
+    paths:
+      - 'TuraExcel/**'
+      - '.github/workflows/turaexcel-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: turaexcel-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+defaults:
+  run:
+    working-directory: TuraExcel
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          rustc --version
+      # Each check runs even when an earlier step failed (`success() || failure()`), but not after
+      # a cancel.
+      - name: Untranslated strings (report only)
+        run: cargo xtask i18n-report
+      - name: Format
+        if: success() || failure()
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: success() || failure()
+        run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
+      - name: Tests and doctests
+        if: success() || failure()
+        run: cargo xtask test
+      - name: Assets attribution
+        if: success() || failure()
+        run: cargo xtask assets
+      - name: Crate layers
+        if: success() || failure()
+        run: cargo xtask layers
+      - name: WebAssembly build check
+        if: success() || failure()
+        run: cargo xtask wasm
+      - name: Parity checklist up to date
+        if: success() || failure()
+        run: cargo xtask parity --check
+      - name: Key tips up to date
+        if: success() || failure()
+        run: cargo xtask keytips --check

@@ -29,8 +29,8 @@ fn main() {
     res.set_icon("../../assets/app-icon/turaexcel.ico")
         .set("ProductName", "TuraExcel")
         .set("FileDescription", "TuraExcel spreadsheet")
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the GridCraft authors. MIT OR Apache-2.0.")
+        .set("CompanyName", "Turacoz")
+        .set("LegalCopyright", "Copyright (c) the TuraExcel authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "turaexcel.exe")
         .set("InternalName", "turaexcel");
     if let Err(e) = res.compile() {

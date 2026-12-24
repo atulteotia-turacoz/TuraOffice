@@ -1,0 +1,245 @@
+name: TuraExcel Release
+
+# Builds TuraExcel's macOS DMG, Windows MSI and portable zip and browser version from TuraExcel/, and publishes them
+# with SHA256SUMS.txt on the GitHub Release for the tag.
+#
+# - Pushing a tag `turaexcel-v<version>` (it must equal `[workspace.package] version` in
+#   TuraExcel/Cargo.toml) builds and publishes that release, named "TuraExcel <version>". Tags are
+#   prefixed with the app id because this repository holds several apps; the release is never
+#   marked as the repository's latest, so the apps' releases don't displace each other.
+# - Running it by hand builds the packages as workflow artifacts. Give it an existing tag to
+#   (re)publish that release as well.
+#
+# Dependencies: unlike TuraPPT, TuraExcel still builds the craft-libs crates and the egui, winit,
+# winprint.rs and craft-ai-integrations forks from the public storytold repositories on GitHub, at
+# the revisions pinned in TuraExcel/Cargo.lock (checked: all fetchable without credentials). If
+# those repositories or revisions ever disappear, these builds break: vendor them under
+# TuraExcel/third_party/ as TuraPPT did.
+#
+# Signing is optional. With no Apple or Windows signing secrets the packages are ad-hoc signed
+# (macOS) or unsigned (Windows). The compile steps never see a secret: the signed packages are made
+# in a later step from the binaries already built (`--skip-build` / `-SkipBuild`).
+#
+# Asset names are the ones the in-app updater looks for (craft-update's `parse_asset_name`, with
+# the app id `turaexcel` from UPDATE_APP in crates/ui-egui/src/lib.rs):
+#   turaexcel-<version>-macos-universal.dmg
+#   turaexcel-<version>-windows-x64.msi
+#   turaexcel-<version>-windows-x64-portable.zip
+#   SHA256SUMS.txt
+# plus turaexcel-cli-<version>-macos-universal.zip, which the updater ignores, and
+# turaexcel-web-<version>.zip, which the server's turaoffice-update publishes at /app/turaexcel/.
+on:
+  push:
+    tags: ['turaexcel-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (e.g. turaexcel-v0.21.0). Empty: build the selected branch only, publish nothing.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: turaexcel-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  # The tag being released; empty for a build-only manual run.
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  # The vendored font pack (TuraExcel/.cargo/config.toml points builds at it too). Set here as an
+  # absolute path so the packaging scripts also ship the fonts' OFL licences with the packages.
+  CRAFT_FONTS_DIR: ${{ github.workspace }}/TuraExcel/third_party/craft-fonts
+
+# Every build step runs in TuraExcel/, its own Cargo workspace.
+defaults:
+  run:
+    working-directory: TuraExcel
+
+jobs:
+  version:
+    name: Check the tag against TuraExcel/Cargo.toml
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+          persist-credentials: false
+      - id: v
+        run: |
+          version="$(awk '/^\[/ { p = ($0 == "[workspace.package]"); next } p && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }' Cargo.toml)"
+          if [[ -z "$version" ]]; then echo "::error::no [workspace.package] version in Cargo.toml"; exit 1; fi
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "turaexcel-v$version" ]]; then
+            echo "::error::tag $RELEASE_TAG does not match the version in TuraExcel/Cargo.toml ($version); expected turaexcel-v$version"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "TuraExcel $version${RELEASE_TAG:+ (tag $RELEASE_TAG)}"
+
+  macos:
+    name: macOS (universal DMG)
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      # Whether the optional signing secrets exist; the secrets themselves are passed only to the
+      # steps that sign.
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+          rustc --version
+      - name: Build and package (ad-hoc signed)
+        run: packaging/macos/package.sh --arch universal
+      - name: Import the Developer ID certificate
+        if: env.HAS_APPLE_CERT == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: packaging/macos/import-cert.sh
+      - name: Sign and notarize
+        if: env.HAS_APPLE_CERT == 'true'
+        env:
+          # Notarization runs only when all three are set (package.sh); otherwise signed only.
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: packaging/macos/package.sh --arch universal --skip-build
+      - name: Remove the signing keychain
+        if: always() && env.MACOS_KEYCHAIN != ''
+        run: security delete-keychain "$MACOS_KEYCHAIN" || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: macos
+          path: |
+            TuraExcel/dist/release/turaexcel-*-macos-*.dmg
+            TuraExcel/dist/release/turaexcel-cli-*-macos-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows (x64 MSI and portable zip)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      HAS_WINDOWS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE != '' || secrets.AZURE_CLIENT_SECRET != '' }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: TuraExcel
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+          rustc --version
+      - name: WiX v5
+        # package.ps1 adds the UI extension itself.
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build and package (unsigned)
+        run: ./packaging/windows/package.ps1 -Arch x64
+      - name: Sign
+        if: env.HAS_WINDOWS_SIGNING == 'true'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+        # Signs the exes, builds the MSI around them and signs it, and zips the signed exes.
+        run: ./packaging/windows/package.ps1 -Arch x64 -SkipBuild
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: windows
+          path: |
+            TuraExcel/dist/release/turaexcel-*-windows-x64.msi
+            TuraExcel/dist/release/turaexcel-*-windows-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: Browser version (zip)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+          persist-credentials: false
+      - name: Rust and trunk
+        # trunk 0.22.2: Trunk.toml pins it and the wasm-bindgen and wasm-opt it downloads.
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          cargo install trunk --version 0.22.2 --locked
+      - name: Build and package
+        run: packaging/web/package.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: web
+          path: TuraExcel/dist/release/turaexcel-web-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish the GitHub Release
+    needs: [version, macos, windows, web]
+    # Publishes without the macOS DMG when GitHub has no Mac runner for it (the job then fails
+    # unstarted): re-running the failed macOS job later runs this again and adds the DMG.
+    if: >-
+      always() && (github.event_name == 'push' || inputs.tag != '') &&
+      needs.version.result == 'success' && needs.windows.result == 'success' && needs.web.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Only the downloaded packages are used here; there is no checkout, so no TuraExcel/ folder.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          rm -f SHA256SUMS.txt
+          sha256sum -- * >SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            prerelease=()
+            # A version with a pre-release part (0.21.0-rc.1) is marked so; the updater skips those.
+            if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$RELEASE_TAG" --verify-tag --title "TuraExcel $VERSION" --generate-notes --latest=false "${prerelease[@]}"
+          fi
+          gh release upload "$RELEASE_TAG" dist/* --clobber
+          gh release view "$RELEASE_TAG"

@@ -158,6 +158,31 @@ estimate it is about 50% ready for real work. Next up: XLSX fidelity on real-wor
 workbooks and multi-threaded recalc, chart depth, text in every script, and `.xls` import. Stage,
 numbers and estimates are in [ROADMAP.md](ROADMAP.md); the ranked work list is [`docs/gaps.md`](docs/gaps.md).
 
+## Releases
+
+A release is cut from `main` of the TuraOffice repository:
+
+1. Set the version: `cargo xtask version set X.Y.Z` (it changes `[workspace.package] version` in
+   `Cargo.toml`), commit it with `Cargo.lock`.
+2. Push a tag `turaexcel-vX.Y.Z` that equals that version. The workflow
+   `.github/workflows/turaexcel-release.yml` refuses a tag that doesn't match.
+3. It builds and publishes the GitHub release "TuraExcel X.Y.Z" (never marked the repository's
+   latest, so TuraWord's and TuraPPT's releases keep theirs) with:
+   `turaexcel-X.Y.Z-macos-universal.dmg`, `turaexcel-cli-X.Y.Z-macos-universal.zip`,
+   `turaexcel-X.Y.Z-windows-x64.msi`, `turaexcel-X.Y.Z-windows-x64-portable.zip`,
+   `turaexcel-web-X.Y.Z.zip` (the browser version, which the TuraOffice server's
+   `turaoffice-update` publishes at `/app/turaexcel/`) and `SHA256SUMS.txt`. The release is
+   published even when the Mac job fails; re-running that job later adds the DMG. Without signing
+   secrets the Mac build is ad-hoc signed and the Windows build unsigned (`packaging/macos`,
+   `packaging/windows/sign.ps1`).
+
+Running the workflow by hand builds the same files as workflow artifacts without publishing (give
+it an existing tag to publish that release). `.github/workflows/turaexcel-ci.yml` runs the
+`cargo xtask ci` checks on every push to `main` and pull request touching `TuraExcel/`. Both build
+the craft-libs crates and the egui, winit and winprint.rs forks from the public storytold
+repositories at the revisions in `Cargo.lock`; if those ever become unavailable, vendor them under
+`third_party/` as TuraPPT did.
+
 ## Fonts
 
 The craft-fonts pack is vendored under `third_party/craft-fonts` (the same pack TuraPPT uses);
