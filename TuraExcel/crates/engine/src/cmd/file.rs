@@ -152,6 +152,14 @@ fn same_file(a: &str, b: &str) -> bool {
 }
 
 fn save(s: &mut Session, p: &Json) -> Result<Json> {
+    // A workbook kept on the TuraOffice server saves there (`share.save`): a new version, never
+    // over someone else's newer one.
+    if str_param(p, "path").is_none()
+        && let Some(uid) = s.active().map(|d| d.uid).filter(|uid| s.cloud.doc(*uid).is_some())
+    {
+        return crate::cloud::save(s, uid);
+    }
+    let server_doc = s.active().map(|d| d.uid).filter(|uid| s.cloud.doc(*uid).is_some());
     let path = match str_param(p, "path").map(str::to_string).or_else(|| s.active().and_then(|d| d.path.clone())) {
         Some(p) => p,
         None => {
@@ -198,6 +206,11 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
     }
     if distinct_notice {
         s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));
+    }
+    // Saved to this computer as a workbook: it stops being a server workbook and gives back its
+    // edit lock (Save As to this computer, the way out of a conflict).
+    if let Some(uid) = server_doc.filter(|_| matches!(kind, Some(crate::io::FileKind::Xlsx | crate::io::FileKind::Json))) {
+        crate::cloud::detach(s, uid)?;
     }
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }

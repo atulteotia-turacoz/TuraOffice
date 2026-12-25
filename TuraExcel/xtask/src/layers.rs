@@ -31,6 +31,10 @@ pub const TABLE: &[(&str, Class)] = &[
     ("pdf", Class::Layer(0)),
     // The confined launcher for helper processes; the Python worker and the apps use it.
     ("sandbox", Class::Layer(0)),
+    // The TuraOffice account server's client (sign-in, the keychain, shared documents); it needs
+    // no other workspace crate, and the engine (L5) runs the `account.*` and `share.*` commands
+    // over it.
+    ("account", Class::Layer(0)),
     ("formula", Class::Layer(1)),
     ("dax", Class::Layer(1)),
     ("functions", Class::Layer(1)),

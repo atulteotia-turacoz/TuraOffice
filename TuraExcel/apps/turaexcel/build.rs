@@ -54,8 +54,8 @@ fn main() {
     res.set_icon(build_channel::windows_icon_path(nightly))
         .set("ProductName", if nightly { "TuraExcel Nightly" } else { "TuraExcel" })
         .set("FileDescription", if nightly { "TuraExcel Nightly spreadsheet" } else { "TuraExcel spreadsheet" })
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the GridCraft authors. MIT OR Apache-2.0.")
+        .set("CompanyName", "Turacoz")
+        .set("LegalCopyright", "Copyright (c) the TuraExcel and GridCraft authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "turaexcel.exe")
         .set("InternalName", "turaexcel");
     if nightly {

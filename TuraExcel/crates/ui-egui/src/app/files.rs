@@ -2,6 +2,12 @@ use super::{Json, Notice, NoticeKind, OpenWindow, SaveRequest, SheetApp, clean_e
 
 impl SheetApp {
     pub fn open_path(&mut self, path: &str) {
+        // Before the sign-in, files given at launch or dropped wait for it.
+        if self.gate_closed() {
+            let path = path.to_string();
+            self.after_access(move |app| app.open_path(&path));
+            return;
+        }
         match self.run("file.open", json!({"path": path})) {
             Ok(r) => self.after_open(Some(path), &r),
             // A password-protected workbook: ask for the password; the dialog opens it.

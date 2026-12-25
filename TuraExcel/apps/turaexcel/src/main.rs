@@ -97,6 +97,9 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self) {
         print::finish_pending_jobs();
+        // Edit locks on TuraOffice workbooks go back to the server, so the next person needn't
+        // wait for them to run out.
+        self.app.release_edit_locks();
         save_prefs(&self.app);
         // A ready update installs once the process has exited. The macOS exit below skips
         // dropping the app, so the helper is started here. A nightly has no updater at all.
@@ -689,6 +692,19 @@ fn main() -> eframe::Result<()> {
         app.session.new_workbook();
     }
     app.after_engine(); // Show warnings from the sample.
+    // TuraExcel works only for a signed-in TuraOffice account that may use it (or offline for
+    // seven days after the server last said so): docs/account-server.md at the repository root.
+    // Not switchable off in this binary. The sign-in stays in the system keychain between runs
+    // ("TuraExcel account"); an organization's policy file may fix the account server.
+    turaexcel_engine::account::use_keychain();
+    if let Some(policy) = turaexcel_engine::account::organization_policy() {
+        if let Some(problem) = &policy.problem {
+            log::warn!("policy {}: {problem}", policy.source.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
+        }
+        let owner = policy.owner().to_string();
+        app.lock_account_server(policy.server.clone(), Some(owner));
+    }
+    app.require_sign_in();
     // Nightly installations are updated by the Launcher.
     if !nightly {
         app.start_update_check();

@@ -329,7 +329,7 @@ setting. Only point them elsewhere (for example at a test server) with one of th
 |---|---|---|---|
 | For everyone, locked (recommended) | — (no policy file yet) | Policy file `{ "settings": { "accountServer": "https://turaoffice.turacoz.com" } }` at `/Library/Application Support/TuraPPT/policy.json` (macOS), `C:\ProgramData\TuraPPT\policy.json` (Windows), `/etc/turappt/policy.json` (Linux); see `TuraPPT/docs/admin-policy.md` | Policy file with the same `accountServer` key at `/Library/Application Support/TuraExcel/policy.json` (macOS), `C:\ProgramData\TuraExcel\policy.json` (Windows), `/etc/turaexcel/policy.json` (Linux) |
 | Per computer (environment variable) | `TURA_ACCOUNT_SERVER` (shared) or `TURAWORD_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAPPT_ACCOUNT_SERVER` | `TURA_ACCOUNT_SERVER` (shared) or `TURAEXCEL_ACCOUNT_SERVER` |
-| Per person | File › Options › General › Account server | Preferences › Account › Account server | File › Account |
+| Per person | File › Options › General › Account server | Preferences › Account › Account server | File › Account › Account server (shown while signed out), or `turaexcel-cli` command `account.server {"url": …}` |
 
 The apps accept `https://` for any address and `http://` only for this computer. The browser
 versions under `/app/` are already on the server and need nothing.

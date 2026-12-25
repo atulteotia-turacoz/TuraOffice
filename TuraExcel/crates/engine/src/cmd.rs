@@ -1,6 +1,7 @@
 //! The command registry. Ids follow Excel's ribbon (`home.bold`, `insert.chart`,
 //! `data.sortAscending`) plus primitive editing commands (`cell.set`, `selection.set`).
 
+pub mod account;
 pub mod analysis;
 pub mod controls;
 pub mod data;
@@ -21,6 +22,7 @@ pub mod print;
 pub mod python;
 pub mod quick_analysis;
 pub mod review;
+pub mod share;
 pub mod sheet;
 pub mod slicer;
 pub mod solver;
@@ -193,6 +195,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(analysis::specs());
         v.extend(print::specs());
         v.extend(quick_analysis::specs());
+        v.extend(account::specs());
+        v.extend(share::specs());
         v
     })
 }

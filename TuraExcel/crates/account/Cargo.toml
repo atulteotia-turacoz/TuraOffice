@@ -1,0 +1,35 @@
+[package]
+name = "turaexcel-account"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraExcel's account client: the TuraOffice account server's API over HTTPS, the server address rules, the session token in the operating system's keychain and workbooks shared on the server"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# An in-memory account server, documents server and token vault for tests in other crates.
+test-support = []
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Tokens and invite codes are wiped from memory when dropped.
+zeroize = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# HTTP client (ureq with rustls), as craft-update uses it.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The macOS Keychain, Windows Credential Manager or the Secret Service (the `v1` default picks the
+# store per platform; no OpenSSL).
+keyring = "4.2"
+keyring-core = "1"
+
+# The documents API in the browser: `fetch` with the website's session cookie and CSRF token.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "Headers", "Request", "RequestInit", "RequestCredentials", "Response"] }

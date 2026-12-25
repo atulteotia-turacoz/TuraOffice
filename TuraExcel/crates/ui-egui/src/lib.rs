@@ -70,6 +70,7 @@ pub mod tabs;
 pub mod text_box;
 mod text_direction;
 pub mod theme;
+pub mod turaoffice;
 #[cfg(not(target_arch = "wasm32"))]
 mod updates_ui;
 #[cfg(not(target_arch = "wasm32"))]
@@ -422,6 +423,8 @@ pub struct SheetApp {
     pub framework_dialogs: craft_ui::dialog::DialogHost,
     /// Who TuraExcel is to the framework's dialogs.
     framework_host: std::sync::Arc<craft_host::Host>,
+    /// The TuraOffice account, the sign-in gate and shared workbooks ([`turaoffice`]).
+    pub turaoffice: turaoffice::TuraOffice,
 }
 
 /// Strips the engine's error prefixes for message boxes.

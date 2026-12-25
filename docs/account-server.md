@@ -331,7 +331,22 @@ browser versions' files get `X-Content-Type-Options: nosniff` and `X-Frame-Optio
 ## In TuraWord and headless
 
 TuraPPT's side is described in `TuraPPT/docs/accounts.md`; TuraExcel signs in the same way as
-TuraPPT (app id `turaexcel`). In TuraWord:
+TuraPPT (app id `turaexcel`):
+
+- The desktop app shows a sign-in page instead of the workbook until the server says the account
+  may use TuraExcel; files given at launch or dropped wait for it. Offline it keeps working for
+  seven days after the server last said yes, and asks again every six hours while in use. When
+  access ends, the open workbooks stay behind a page that offers Save all and quit, and editing is
+  off. The sign-in is kept in the system keychain (entry "TuraExcel account").
+- File › Account shows the account (name, email, role) with Sign out, which first asks about
+  unsaved workbooks. New comments and notes are signed with the account's name
+  (`account.author`).
+- The browser version uses the website's sign-in (the page's `tura-user-*` metas); File › Account
+  shows that account and the website's Sign out.
+- The code: `TuraExcel/crates/account` (client, keychain, policy file), `crates/engine/src/account.rs`
+  and `cmd/account.rs`, `crates/ui-egui/src/turaoffice.rs`.
+
+In TuraWord:
 
 - The title bar shows Sign in; signed in, the account's initials open a menu with the name, the
   email, Account settings… (File › Account) and Sign out.

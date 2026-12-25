@@ -20,6 +20,9 @@ craft-theme = { workspace = true }
 craft-window = { workspace = true }
 turaexcel-engine = { workspace = true }
 turaexcel-chart = { workspace = true }
+# The TuraOffice account (the sign-in gate, File › Account) and shared workbooks (File › Share).
+turaexcel-account = { workspace = true }
+zeroize = { workspace = true }
 # `monochrome_emoji_fonts` restores the Noto Emoji and emoji-icon faces that 0.37 moved behind
 # this feature. The UI draws ✕, ◀, ↘ and 📋 as text; without these faces the strict kittest
 # harness (and a host with no symbol font) renders them as tofu.
@@ -40,6 +43,8 @@ web-time = { workspace = true }
 zbus = "=5.19.0"
 
 [dev-dependencies]
+turaexcel-account = { workspace = true, features = ["test-support"] }
+turaexcel-engine = { workspace = true, features = ["test-support"] }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
 epaint_default_fonts = { workspace = true }
 turaexcel-xlsx = { workspace = true, features = ["test-support"] }

@@ -10,9 +10,13 @@ TuraExcel is an internal fork of [GridCraft](https://github.com/storytold/gridcr
 (`main`, 2026-12-23) with its history, and maintained by Turacoz in
 [atulteotia-turacoz/TuraOffice](https://github.com/atulteotia-turacoz/TuraOffice) under `TuraExcel/`.
 
-Status: **step 1 of the fork** (import and rename). Not done yet: sign-in to the TuraOffice account
-server, the fixes from the [Turacoz Sheets pilot](turacoz-sheets-pilot/README.md), vendoring the
-remaining git dependencies, and adapting the installers in `packaging/` to TuraOffice releases.
+Status: a TuraOffice app. The desktop app needs a TuraOffice account that may use TuraExcel
+(sign-in page at launch, seven days offline, File › Account); the browser version is served at
+`https://turaoffice.turacoz.com/app/turaexcel/` to signed-in accounts; workbooks can be kept on the
+TuraOffice server and shared (File › Share, File › Open › TuraOffice, File › Info › Version
+history; see `../docs/shared-documents.md` and `../docs/account-server.md`). Releases are tagged
+`turaexcel-v<version>` (below). The craft-libs crates and the egui/winit forks still come from
+pinned storytold git revisions (all fetch anonymously; not vendored).
 
 ## A look around
 

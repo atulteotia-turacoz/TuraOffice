@@ -1,5 +1,7 @@
 //! The browser shell: web `Services`, drag-and-drop, and the eframe web runner.
 
+use std::cell::{OnceCell, RefCell};
+
 use turaexcel_engine::Session;
 use turaexcel_ui_egui::{Inbox, Services, SheetApp};
 use wasm_bindgen::JsCast as _;
@@ -8,9 +10,80 @@ use wasm_bindgen::JsValue;
 const CANVAS_ID: &str = "turaexcel_canvas";
 const LOADING_ID: &str = "turaexcel_loading";
 
+thread_local! {
+    /// The requests that give back the edit locks this tab holds on TuraOffice workbooks, as of
+    /// the last frame (`Cloud::leave_requests`). The leave listener runs outside any frame.
+    static LEAVING: RefCell<Vec<turaexcel_account::docs::Request>> = const { RefCell::new(Vec::new()) };
+    /// The leave listener, kept for the page's life.
+    static LEAVE_LISTENER: OnceCell<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>> = const { OnceCell::new() };
+}
+
+/// Gives the edit locks back when the tab closes or the page is left, so the next person needn't
+/// wait for them to run out (120 s): on `pagehide`, or `beforeunload` in a browser without
+/// `pagehide`, each lock's `DELETE /v1/documents/{id}/lock` goes with `keepalive`.
+fn release_locks_on_leave() {
+    LEAVE_LISTENER.with(|listener| {
+        if listener.get().is_some() {
+            return;
+        }
+        let Some(window) = web_sys::window() else { return };
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(|_: web_sys::Event| {
+            let requests = LEAVING.with(|leaving| std::mem::take(&mut *leaving.borrow_mut()));
+            if !requests.is_empty() {
+                turaexcel_account::send_on_leave(&requests);
+            }
+        });
+        let has_pagehide = js_sys::Reflect::has(&window, &JsValue::from_str("onpagehide")).unwrap_or(false);
+        let event = if has_pagehide { "pagehide" } else { "beforeunload" };
+        if window.add_event_listener_with_callback(event, handler.as_ref().unchecked_ref()).is_ok() {
+            let _ = listener.set(handler);
+        }
+    });
+}
+
+/// The `content` of the page's `<meta name="…">`, when set.
+fn page_meta(doc: &web_sys::Document, name: &str) -> Option<String> {
+    let meta = doc.query_selector(&format!("meta[name=\"{name}\"]")).ok().flatten()?;
+    meta.get_attribute("content").filter(|v| !v.trim().is_empty())
+}
+
+/// Who signed in on the TuraOffice website that served this page (it names them in the page's
+/// `tura-user-name` and `tura-user-email` metas). None elsewhere.
+fn website_account() -> Option<turaexcel_ui_egui::turaoffice::BrowserAccount> {
+    let doc = web_sys::window()?.document()?;
+    let email = page_meta(&doc, "tura-user-email")?;
+    let name = page_meta(&doc, "tura-user-name").unwrap_or_default();
+    Some(turaexcel_ui_egui::turaoffice::BrowserAccount { name, email })
+}
+
+/// Leaves the website's session as its own Sign out button does: a form posted to `/signout` with
+/// the page's `tura-csrf` token. The website then shows its start page.
+fn sign_out_of_website() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Some(csrf) = page_meta(&doc, "tura-csrf") else {
+        log::error!("sign out: the page has no website session");
+        return;
+    };
+    let form = doc.create_element("form").ok().and_then(|e| e.dyn_into::<web_sys::HtmlFormElement>().ok());
+    let input = doc.create_element("input").ok().and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+    let (Some(form), Some(input), Some(body)) = (form, input, doc.body()) else {
+        log::error!("sign out: couldn't build the form");
+        return;
+    };
+    form.set_method("post");
+    form.set_action("/signout");
+    input.set_type("hidden");
+    input.set_name("csrf");
+    input.set_value(&csrf);
+    if form.append_child(&input).is_err() || body.append_child(&form).is_err() || form.submit().is_err() {
+        log::error!("sign out: the form wasn't sent");
+    }
+}
+
 /// Starts the eframe web runner for the TuraExcel canvas. It adjusts the WebGPU device limits to the adapter's, optionally selects the WebGL backend from the query string, and builds the shell with the requested sample or host bridge, browser language rules, stored preferences and the loading/error page state.
 pub fn start() {
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
+    release_locks_on_leave();
     wasm_bindgen_futures::spawn_local(async {
         let Some(document) = web_sys::window().and_then(|w| w.document()) else {
             log::error!("no document");
@@ -63,7 +136,10 @@ pub fn start() {
                     if let Some(bridge) = &app_bridge {
                         bridge.connect(&mut services, inbox.clone(), cc.egui_ctx.clone());
                     }
-                    let mut app = SheetApp::new(session, services);
+                    let mut app = SheetApp::new(session, services).with_browser_account(website_account());
+                    if app.turaoffice.browser_account.is_some() {
+                        app.turaoffice.website_sign_out = Some(Box::new(sign_out_of_website));
+                    }
                     app.ui.system_theme = true;
                     // `?chrome=none|notitlebar|nofiletab`: a host that embeds the sheet in its own window and owns the files
                     // can leave the title bar and/or the File tab undrawn (`Chrome`, #1877). An unknown value keeps
@@ -99,6 +175,15 @@ pub fn start() {
                             crate::host::Bridge::set_author(&mut app, &author);
                         }
                         bridge.post_ready();
+                    }
+                    // `/d/<id>`, the link people send, comes here as `?doc=<id>`: that workbook from
+                    // the TuraOffice server, with the website's session.
+                    if app_bridge.is_none()
+                        && let Some(id) = query_param("doc").map(|d| d.trim().to_string()).filter(|d| !d.is_empty())
+                        && let Err(e) = app.open_server_document_on_start(&id)
+                    {
+                        log::error!("shared workbook: {e}");
+                        app.message = Some(("TuraExcel".into(), turaexcel_ui_egui::clean_error(&e)));
                     }
                     crate::api::install(&mut app, cc.egui_ctx.clone());
                     Ok(Box::new(WebShell { app, inbox, bridge: app_bridge, prefs }))
@@ -160,6 +245,8 @@ impl eframe::App for WebShell {
         }
         self.app.logic(ctx);
         self.app.close_path(ctx);
+        let leaving = self.app.session.cloud.leave_requests();
+        LEAVING.with(|l| *l.borrow_mut() = leaving);
         // Store changed preferences straight away: a reload or closed tab runs no exit code (#1562).
         let changed = self.prefs.changed(&self.app);
         if !changed.is_empty() {

@@ -6,11 +6,15 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod catalog;
 pub mod cf;
 pub mod chart_data;
 mod chart_svg;
 mod clip_html;
+pub mod cloud;
+#[cfg(test)]
+mod cloud_tests;
 pub mod cmd;
 pub mod display;
 pub mod file_access;
@@ -541,6 +545,10 @@ pub struct Prefs {
     /// (at most [`recent::MAX`]; see [`recent`]). An application list, as in Excel.
     #[serde(deserialize_with = "recent::lenient")]
     pub recent_functions: Vec<String>,
+    /// The TuraOffice account server (File › Account; `account.server`): empty for the default
+    /// (`turaexcel_account::DEFAULT_SERVER`). `TURAEXCEL_ACCOUNT_SERVER`, `TURA_ACCOUNT_SERVER` and
+    /// an organization's policy override it (`account::server`).
+    pub account_server: String,
 }
 
 /// Reads a saved string leniently: one of `allowed`, else `default` (a value of another type
@@ -597,6 +605,7 @@ impl Default for Prefs {
             region: "auto".into(),
             status_bar: StatusBarStats::default(),
             recent_functions: recent::defaults(),
+            account_server: String::new(),
         }
     }
 }
@@ -709,6 +718,8 @@ pub struct Session {
     /// Measures cell text for AutoFit Column Width. Without it (CLI, MCP) AutoFit uses
     /// [`cmd::format::approx_text_width`].
     pub text_width: Option<TextWidth>,
+    /// Workbooks kept on the TuraOffice server (`share.*` commands; [`cloud`]).
+    pub cloud: cloud::Cloud,
 }
 
 /// The region a tag names (`pt-BR`, case and `_` insensitive); an error listing the valid tags
@@ -885,6 +896,8 @@ impl Session {
     pub fn close_document(&mut self, i: usize) {
         if i < self.docs.len() {
             let d = self.docs.remove(i);
+            // A workbook from the TuraOffice server gives its edit lock back.
+            cloud::closed(self, d.uid);
             self.groups.retain(|g| g.doc != d.uid);
             // A macro being debugged in this workbook ends with it; its group just went.
             if self.macro_debug.as_ref().is_some_and(|m| m.doc == d.uid)
@@ -1045,7 +1058,44 @@ impl Session {
     /// Runs a command by id. Undoable commands record a history step when the workbook changed,
     /// unless an undo group is open on the document (the group then makes the step).
     /// Panics inside commands are caught and reported; the workbook is restored.
+    ///
+    /// A sign-in the embedder requires comes first ([`account::gate_refusal`]), and a workbook
+    /// from the TuraOffice server that is read-only ([`cloud::ReadOnly`]) can't be changed: a
+    /// command that edits it is refused, and one that changed it anyway is put back.
     pub fn execute(&mut self, id: &str, params: Json) -> Result<Json> {
+        if self.depth > 0 {
+            return self.execute_command(id, params);
+        }
+        if let Some(why) = account::gate_refusal(id) {
+            return Err(EngineError::Disabled(id.to_string(), why));
+        }
+        let read_only = self.active().filter(|d| self.cloud.read_only(d.uid).is_some()).map(|d| (d.uid, d.wb.clone(), d.undo.len()));
+        let Some((uid, before, undo_len)) = read_only.filter(|_| !id.starts_with("share.")) else {
+            return self.execute_command(id, params);
+        };
+        if find_command(id).is_some_and(|spec| spec.undoable) {
+            return Err(EngineError::Disabled(id.to_string(), self.read_only_reason().unwrap_or_default()));
+        }
+        let result = self.execute_command(id, params);
+        let changed = self.docs.iter_mut().find(|d| d.uid == uid).filter(|d| !Arc::ptr_eq(&d.wb, &before));
+        if let Some(d) = changed {
+            d.wb = before;
+            d.undo.truncate(undo_len);
+            d.calc.rebuild(&d.wb);
+            d.revision += 1;
+            return Err(EngineError::Disabled(id.to_string(), self.read_only_reason().unwrap_or_default()));
+        }
+        result
+    }
+
+    /// Why the active workbook can't be changed now: a TuraOffice server workbook that someone
+    /// else is editing, that the account may only view, whose edit lock was lost, or an earlier
+    /// version ([`cloud::ReadOnly`]).
+    pub fn read_only_reason(&self) -> Option<String> {
+        self.active().and_then(|d| self.cloud.read_only(d.uid)).map(cloud::ReadOnly::text)
+    }
+
+    fn execute_command(&mut self, id: &str, params: Json) -> Result<Json> {
         let (spec, query) = self.prepare_command(id)?;
         // Independent preference commands during a paused debug run must survive
         // a later macro rollback. Steps execute with the debugger's machine out.

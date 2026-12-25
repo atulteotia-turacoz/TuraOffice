@@ -86,6 +86,12 @@ impl SheetApp {
     }
 
     fn close_if_saved(&mut self, quitting: bool, ctx: &egui::Context) {
+        // A TuraOffice workbook's Save runs in the background: it closes (and quitting goes on)
+        // once the server has the new version (`turaoffice`), and stays open if the Save fails.
+        if let Some(uid) = self.session.active().map(|d| d.uid).filter(|uid| self.session.cloud.doc(*uid).is_some_and(|sd| sd.saving)) {
+            self.turaoffice.close_after_save = Some((uid, quitting));
+            return;
+        }
         if self.session.active().is_some_and(|x| !x.is_dirty()) {
             self.run_or_alert("file.close", json!({"force": true, "document": true}));
             if quitting {

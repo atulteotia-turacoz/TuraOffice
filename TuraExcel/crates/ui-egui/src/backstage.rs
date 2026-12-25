@@ -41,13 +41,17 @@ pub enum Page {
     Info,
     SaveAs,
     Print,
+    /// Workbooks kept on the TuraOffice server: upload, the link and the people
+    /// ([`crate::turaoffice::share_page`]).
+    Share,
     Export,
     Options,
     Account,
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Export, Page::Options, Page::Account];
+    pub const ALL: [Page; 10] =
+        [Page::Home, Page::New, Page::Open, Page::Info, Page::SaveAs, Page::Print, Page::Share, Page::Export, Page::Options, Page::Account];
 
     /// The id `ui.backstage` and `ui.dialog {"name": "backstage", "page": …}` take.
     pub fn id(self) -> &'static str {
@@ -58,6 +62,7 @@ impl Page {
             Page::Info => "info",
             Page::SaveAs => "saveAs",
             Page::Print => "print",
+            Page::Share => "share",
             Page::Export => "export",
             Page::Options => "options",
             Page::Account => "account",
@@ -78,6 +83,7 @@ impl Page {
             Page::Info => "Info",
             Page::SaveAs => "Save As",
             Page::Print => "Print",
+            Page::Share => "Share",
             Page::Export => "Export",
             Page::Options => "Options",
             Page::Account => "Account",
@@ -92,6 +98,7 @@ impl Page {
             Page::Info => Icon::Info,
             Page::SaveAs => Icon::Save,
             Page::Print => Icon::Print,
+            Page::Share => Icon::Share,
             Page::Export => Icon::Share,
             Page::Options => Icon::Settings,
             Page::Account => Icon::Info,
@@ -249,7 +256,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
             if nav_item(ui, Icon::Save, lang.tr("Save"), false, nav_text, nav_sel).clicked() {
                 save(app, &mut out);
             }
-            for page in [Page::SaveAs, Page::Print, Page::Export] {
+            for page in [Page::SaveAs, Page::Print, Page::Share, Page::Export] {
                 if nav_item(ui, page.icon(), lang.tr(page.label()), bs.page == page, nav_text, nav_sel).clicked() {
                     out.page = Some(page);
                 }
@@ -286,6 +293,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                     Page::Info => info(app, ui, &mut bs),
                     Page::SaveAs => save_as(app, ui, &mut bs, &mut out),
                     Page::Print => print(app, ui, &mut bs, &mut out),
+                    Page::Share => crate::turaoffice::share_page(app, ui),
                     Page::Export => export(app, ui, &mut bs, &mut out),
                     Page::Options => options(app, ui),
                     Page::Account => account(app, ui),
@@ -324,7 +332,8 @@ fn save(app: &mut SheetApp, out: &mut Outcome) {
     if !app.commit_edit(0, 0, false, false) {
         return;
     }
-    if app.session.active().is_some_and(|d| d.path.is_some()) {
+    // A workbook on the TuraOffice server saves there, as one with a file saves to it.
+    if app.session.active().is_some_and(|d| d.path.is_some() || app.session.cloud.doc(d.uid).is_some()) {
         app.run_or_alert("file.save", json!({}));
         out.close = true;
     } else {
@@ -651,6 +660,9 @@ fn open_page(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outc
         }
     }
     ui.add_space(22.0);
+    section(ui, lang, "TuraOffice");
+    crate::turaoffice::open_list(app, ui);
+    ui.add_space(22.0);
     section(ui, lang, "Recent");
     clear_recent_button(app, ui, clear_recent);
     recent_list(app, ui, bs, out, usize::MAX);
@@ -689,7 +701,8 @@ fn info(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage) {
         return;
     };
     let title = d.display_title();
-    let path = d.path.clone();
+    // A workbook kept on the TuraOffice server is there, not "not saved".
+    let path = d.path.clone().or_else(|| app.session.cloud.doc(d.uid).map(|_| lang.tr("On TuraOffice").to_string()));
     let sheets = d.wb.sheets.len();
     let protected = d.wb.protected_structure;
     let current: Vec<String> = {
@@ -724,6 +737,8 @@ fn info(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage) {
             dim(ui, lang.tr(text));
         });
     });
+    // A workbook on the TuraOffice server: its versions, to open one or restore it.
+    crate::turaoffice::version_history(app, ui);
     ui.add_space(22.0);
     section(ui, lang, "Properties");
     egui::Grid::new("backstage_props").num_columns(2).spacing(vec2(18.0, 8.0)).show(ui, |ui| {
@@ -893,6 +908,9 @@ pub fn export_as(app: &mut SheetApp, fmt: &str, params: Json) -> bool {
 fn account(app: &mut SheetApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let lang = app.ui.language;
+    section(ui, lang, "TuraOffice account");
+    crate::turaoffice::account_section(app, ui);
+    ui.add_space(22.0);
     section(ui, lang, "Product Information");
     ui.label(RichText::new(crate::channel::name()).font(theme::ui_bold(16.0)).color(t.text));
     ui.add_space(8.0);

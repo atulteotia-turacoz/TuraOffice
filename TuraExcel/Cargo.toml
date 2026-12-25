@@ -28,6 +28,8 @@ turaexcel-ui-egui = { path = "crates/ui-egui" }
 turaexcel-mcp = { path = "crates/mcp" }
 turaexcel-pdf = { path = "crates/pdf" }
 turaexcel-math = { path = "crates/math" }
+# The TuraOffice account server's client (sign-in, the keychain, shared documents).
+turaexcel-account = { path = "crates/account" }
 # Every craft-libs crate (craft-update, craft-window and the file-format crates here, craft-ui in
 # ui-egui, craft-print in the app, craft-web-api and craft-web-host in the web app) comes from one
 # craft-libs revision.
@@ -67,6 +69,8 @@ craft-nightly = { git = "https://github.com/storytold/craft-libs", rev = "d525cf
 
 # foundation
 thiserror = "2"
+# Secrets (account tokens, passwords, invite codes, edit-lock tokens) wiped from memory when dropped.
+zeroize = "1.9"
 # Command lines: clap derive types, with completions and man pages generated from them (RFC-0018).
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"

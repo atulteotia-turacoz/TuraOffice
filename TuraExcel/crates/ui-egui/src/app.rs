@@ -111,6 +111,7 @@ impl SheetApp {
             updates_rt: Default::default(),
             framework_dialogs: Default::default(),
             framework_host: crate::framework::host(),
+            turaoffice: Default::default(),
         }
     }
 
@@ -166,6 +167,8 @@ impl SheetApp {
         self.poll_printing(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         updates_ui::tick(self, ctx);
+        // The TuraOffice account, the sign-in gate and shared workbooks' requests.
+        crate::turaoffice::tick(self, ctx);
         // Files read asynchronously (web file picker, dropped files).
         self.poll_async_opens();
         self.autosave(ctx);
@@ -249,13 +252,20 @@ impl SheetApp {
         if self.chrome.title_bar {
             ribbon::title_bar(self, ui);
         }
-        if self.backstage.is_some() {
+        if self.gate_closed() {
+            // Signed out, refused or offline too long: the sign-in page instead of the workbook.
+            self.backstage = None;
+            self.grid.tab_strip_layout = None;
+            crate::turaoffice::gate_page(self, ui);
+        } else if self.backstage.is_some() {
             // File tab: the Backstage view replaces everything below the title bar.
             self.grid.tab_strip_layout = None;
             backstage::show(self, ui);
         } else {
             ribbon::show(self, ui);
             widgets::notice_bar(self, ui);
+            // A TuraOffice workbook that is read-only, or whose last Save didn't happen.
+            crate::turaoffice::bar(self, ui);
             // Python mode edits only in the formula bar: it shows while a Python edit is open,
             // also when the preference hides it.
             if self.session.prefs.formula_bar || self.editor.as_ref().is_some_and(|e| e.python) {
