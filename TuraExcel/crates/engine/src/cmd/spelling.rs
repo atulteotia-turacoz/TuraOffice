@@ -1,5 +1,7 @@
 //! Spelling: checks text cells against the system word list (`/usr/share/dict/words` on macOS
-//! and Linux; nothing is bundled) plus a user dictionary kept in the engine preferences.
+//! and Linux), a bundled medical word list (drug names, anatomy, diseases and clinical terms;
+//! `assets/dictionaries/medical-en.txt`, see `ATTRIBUTION.md`) and a user dictionary kept in the
+//! engine preferences.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -41,23 +43,35 @@ fn dictionary() -> &'static HashSet<String> {
     })
 }
 
+/// The bundled medical word list: lower-case words, one per line.
+const MEDICAL_WORDS: &str = include_str!("../../../../assets/dictionaries/medical-en.txt");
+
+fn medical() -> &'static HashSet<&'static str> {
+    static WORDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    WORDS.get_or_init(|| MEDICAL_WORDS.lines().map(str::trim).filter(|w| !w.is_empty()).collect())
+}
+
+/// Whether the system word list or the medical word list has `l` (lower case).
+fn listed(l: &str) -> bool {
+    dictionary().contains(l) || medical().contains(l)
+}
+
 fn known(s: &Session, w: &str) -> bool {
     let l = w.to_lowercase();
-    let dict = dictionary();
-    if dict.contains(&l) || s.prefs.user_dictionary.iter().any(|u| u.eq_ignore_ascii_case(w)) {
+    if listed(&l) || s.prefs.user_dictionary.iter().any(|u| u.eq_ignore_ascii_case(w)) {
         return true;
     }
     // Simple inflections the list doesn't spell out.
     for suf in ["s", "es", "ed", "ing", "ly", "er", "ers", "'s"] {
         if let Some(stem) = l.strip_suffix(suf)
             && stem.len() > 2
-            && (dict.contains(stem) || dict.contains(&format!("{stem}e")))
+            && (listed(stem) || listed(&format!("{stem}e")))
         {
             return true;
         }
     }
     if let Some(stem) = l.strip_suffix("ies")
-        && dict.contains(&format!("{stem}y"))
+        && listed(&format!("{stem}y"))
     {
         return true;
     }
@@ -101,9 +115,8 @@ fn edits1(w: &str) -> Vec<String> {
 }
 
 fn suggestions(w: &str) -> Vec<String> {
-    let dict = dictionary();
     let l = w.to_lowercase();
-    let mut out: Vec<String> = edits1(&l).into_iter().filter(|c| dict.contains(c)).collect();
+    let mut out: Vec<String> = edits1(&l).into_iter().filter(|c| listed(c)).collect();
     out.sort();
     out.dedup();
     out.truncate(6);
@@ -195,5 +208,27 @@ mod tests {
         assert_eq!(edits1(&"a".repeat(MAX_SUGGEST_LEN)).len(), 54 * MAX_SUGGEST_LEN + 25);
         assert!(edits1(&"a".repeat(MAX_SUGGEST_LEN + 1)).is_empty());
         assert!(edits1(&"a".repeat(1_000_000)).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod medical_tests {
+    use super::*;
+
+    /// Drug names, anatomy, diseases and clinical terms are words whatever the system word list
+    /// has, with their simple inflections, and a misspelled one gets the right suggestion.
+    #[test]
+    fn medical_words_are_known_and_suggested() {
+        let s = Session::new();
+        for w in
+            ["metformin", "Atorvastatin", "acetaminophen", "duodenum", "humerus", "tachycardia", "dyspnea", "hepatitis", "nephrology", "myocardial"]
+        {
+            assert!(known(&s, w), "{w}");
+        }
+        assert!(known(&s, "tachycardias"), "an inflection of a listed word");
+        assert!(!known(&s, "metformni"));
+        assert!(suggestions("metformni").contains(&"metformin".to_string()), "{:?}", suggestions("metformni"));
+        assert!(suggestions("Tachycardai").contains(&"Tachycardia".to_string()));
+        assert!(medical().len() > 15_000 && medical().iter().all(|w| w.chars().all(|c| c.is_ascii_lowercase())));
     }
 }
