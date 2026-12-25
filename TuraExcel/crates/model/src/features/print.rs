@@ -225,6 +225,11 @@ impl PrintSettings {
             HfPage::Odd
         }
     }
+    /// The number `&P` prints on the sheet's `index`-th printed page (1-based) when the sheet
+    /// prints on its own: Page Setup's First page number plus the pages before, or `index`.
+    pub fn shown_page(&self, index: usize) -> usize {
+        self.first_page_number.map_or(index, |n| n as usize + index.saturating_sub(1))
+    }
     /// The header (`footer` false) or footer of a page kind.
     pub fn hf(&self, page: HfPage, footer: bool) -> &String {
         match (page, footer) {

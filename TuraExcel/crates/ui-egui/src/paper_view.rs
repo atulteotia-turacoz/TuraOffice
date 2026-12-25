@@ -270,7 +270,7 @@ pub(crate) fn paint_headers_footers(app: &SheetApp, ui: &egui::Ui, p: &Painter, 
                 continue;
             }
             let cx = HfContext {
-                page: n,
+                page: sh.print.shown_page(n),
                 pages: total,
                 sheet: sh.name.clone(),
                 file: d.display_title(),
@@ -371,7 +371,7 @@ fn set_option(app: &mut SheetApp, key: &str, on: bool) {
 /// Which header/footer pair a page shows: the first page, an even page, or the rest.
 fn page_kind(sh: &Sheet, pg: &PageGrid, page: (usize, usize)) -> HfPage {
     let n = pg.page_number(page.0, page.1).map_or(1, |(n, _)| n);
-    sh.print.hf_page(n == 1, n)
+    sh.print.hf_page(n == 1, sh.print.shown_page(n))
 }
 
 /// Starts (or moves) editing a header or footer section.

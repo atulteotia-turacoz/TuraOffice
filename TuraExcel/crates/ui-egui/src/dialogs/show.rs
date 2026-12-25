@@ -139,18 +139,31 @@ pub(crate) fn build_params(d: &Dialog) -> Json {
                 }
             }
         }
-        "pageSetup" => {
-            // A margin dragged below zero is zero, as the Margins command makes it (Page Setup
-            // refuses negative margins from other callers).
-            for key in ["left", "right", "top", "bottom", "header", "footer"] {
-                if let Some(inches) = d.values.get(key).and_then(Json::as_f64) {
-                    v[key] = json!(inches.max(0.0));
-                }
-            }
-        }
+        "pageSetup" => page_setup_params(d, &mut v),
         _ => {}
     }
     v
+}
+
+/// Page Setup's params as the command takes them.
+fn page_setup_params(d: &Dialog, v: &mut Json) {
+    // A margin dragged below zero is zero, as the Margins command makes it (Page Setup refuses
+    // negative margins from other callers).
+    for key in ["left", "right", "top", "bottom", "header", "footer"] {
+        if let Some(inches) = d.values.get(key).and_then(Json::as_f64) {
+            v[key] = json!(inches.max(0.0));
+        }
+    }
+    // First page number: the (translated) Auto word, or empty, means Automatic.
+    let auto = d.values.get("firstPageAuto").and_then(Json::as_str).unwrap_or("Auto");
+    if let Some(m) = v.as_object_mut() {
+        m.remove("firstPageAuto");
+        if let Some(t) = m.get("firstPageNumber").and_then(Json::as_str).map(str::trim)
+            && (t.is_empty() || t.eq_ignore_ascii_case(auto))
+        {
+            m.insert("firstPageNumber".into(), json!("auto"));
+        }
+    }
 }
 
 fn command_error(app: &mut SheetApp, d: &mut Dialog, e: String) {
@@ -738,7 +751,10 @@ pub(super) fn form_fields(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
                         } else {
                             ui.add(egui::TextEdit::singleline(&mut s).desired_width(320.0)).labelled_by(label.id)
                         };
-                        take_first_focus(d, &r);
+                        // Page Setup opens on its first margin, not on a later text box.
+                        if d.name != "pageSetup" {
+                            take_first_focus(d, &r);
+                        }
                         if r.changed() {
                             d.set_value(key, json!(s));
                         }

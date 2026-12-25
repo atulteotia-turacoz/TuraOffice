@@ -405,12 +405,14 @@ impl Dialog {
         use Field::{Choice, Number};
 
         // Open on the active sheet's saved settings and apply them in one undo step.
-        let (margins, order, orientation, draft) = app
+        let (margins, order, orientation, draft, first_page) = app
             .session
             .active()
             .and_then(|d| d.wb.active())
-            .map(|s| (s.print.margins, s.print.page_order, s.print.orientation, s.print.draft))
-            .unwrap_or(([0.7, 0.7, 0.75, 0.75, 0.3, 0.3], Default::default(), Orientation::Portrait, false));
+            .map(|s| (s.print.margins, s.print.page_order, s.print.orientation, s.print.draft, s.print.first_page_number))
+            .unwrap_or(([0.7, 0.7, 0.75, 0.75, 0.3, 0.3], Default::default(), Orientation::Portrait, false, None));
+        // The First page number box shows Auto (Automatic) or the number.
+        let first_page = first_page.map_or_else(|| app.ui.language.tr("Auto").to_string(), |n| n.to_string());
         let orientation = match orientation {
             Orientation::Portrait => "portrait",
             Orientation::Landscape => "landscape",
@@ -435,9 +437,10 @@ impl Dialog {
                     options: vec![("downThenOver", "Down, then over"), ("overThenDown", "Over, then down")],
                 },
                 Field::Check { key: "draft", label: "Draft quality" },
+                Field::Text { key: "firstPageNumber", label: "First page number:" },
             ],
             json!({"left": left, "right": right, "top": top, "bottom": bottom, "header": header, "footer": footer,
-                "orientation": orientation, "pageOrder": order.id(), "draft": draft}),
+                "orientation": orientation, "pageOrder": order.id(), "draft": draft, "firstPageNumber": first_page, "firstPageAuto": app.ui.language.tr("Auto")}),
         );
         dialog.page_setup_target = app.sheet_key();
         dialog

@@ -76,7 +76,7 @@ pub(super) static PAPER_COMMAND_PARAMS: std::sync::LazyLock<PaperCommandParams> 
     PaperCommandParams {
         size: format!("{{paper: {papers} (B4/B5/B6 are the JIS sizes)}}"),
         setup: format!(
-            "{{sheet?, orientation?: portrait|landscape, paper?: {papers} (B4/B5/B6 are the JIS sizes), margins?: {{left,right,top,bottom,header,footer}} (inches; also accepted as top-level keys), scale?: 10..400, fitWidth?, fitHeight? (pages; 0 = automatic), fitToPage?: bool, centerH?, centerV?, gridlines?, headings?, draft?: bool (omit worksheet graphics and gridlines), header?: \"&L&A&RPage &P of &N\", footer?, printArea?: \"A1:F50\" (\"\" clears), titleRows?: \"1:2\", titleCols?: \"A:A\", rowBreaks?: [46, 91], colBreaks?: [\"K\"], pageOrder?: downThenOver|overThenDown, excluded?: bool (left out when the whole workbook prints, unless every visible sheet is)}} → the sheet's print settings"
+            "{{sheet?, orientation?: portrait|landscape, paper?: {papers} (B4/B5/B6 are the JIS sizes), margins?: {{left,right,top,bottom,header,footer}} (inches; also accepted as top-level keys), scale?: 10..400, fitWidth?, fitHeight? (pages; 0 = automatic), fitToPage?: bool, centerH?, centerV?, gridlines?, headings?, draft?: bool (omit worksheet graphics and gridlines), header?: \"&L&A&RPage &P of &N\", footer?, printArea?: \"A1:F50\" (\"\" clears), titleRows?: \"1:2\", titleCols?: \"A:A\", rowBreaks?: [46, 91], colBreaks?: [\"K\"], pageOrder?: downThenOver|overThenDown, firstPageNumber?: 1..32767 | \"auto\" | null (the number the first printed page takes; Automatic carries on from the sheet before), excluded?: bool (left out when the whole workbook prints, unless every visible sheet is)}} → the sheet's print settings"
         ),
     }
 });
@@ -181,6 +181,9 @@ fn render_pdf_with_image_budget(
     let total: usize = layouts.iter().map(|l| l.pages.len()).sum();
     let (date, time) = hf_date_time(wb);
     let mut page_no = 0usize;
+    // The number `&P` prints, and odd/even pages go by: Page Setup's First page number starts a
+    // sheet at that number, and Automatic carries on from the sheet before.
+    let mut shown = 0usize;
     let mut pending_links = Vec::new();
     let mut printed_blocks = Vec::new();
     // Decoded pictures are reused across the pages their anchor covers: a floating picture
@@ -189,6 +192,9 @@ fn render_pdf_with_image_budget(
     let mut pics = PicCache::default();
     for lay in layouts {
         let Some(sh) = wb.sheet(lay.sheet) else { continue };
+        if let Some(n) = lay.settings.first_page_number {
+            shown = (n as usize).saturating_sub(1);
+        }
         let mut cf = crate::cf::CfCache::new();
         let k = lay.k();
         // Draft leaves the gridlines out of the print; the sheet's own option stays as it is.
@@ -196,6 +202,7 @@ fn render_pdf_with_image_budget(
         let (aw, ah) = lay.avail();
         for (pi, (ri, ci)) in lay.pages.iter().enumerate() {
             page_no += 1;
+            shown += 1;
             if !pages.contains(&page_no) {
                 continue;
             }
@@ -248,7 +255,7 @@ fn render_pdf_with_image_budget(
                 pg.rect_stroke(ox, oy, lay.heading_w * k, lay.heading_h * k, 0.3, [0xA0, 0xA0, 0xA0]);
             }
             let cx = HfContext {
-                page: page_no,
+                page: shown,
                 pages: total,
                 sheet: sh.name.clone(),
                 file: file.to_string(),
@@ -256,7 +263,7 @@ fn render_pdf_with_image_budget(
                 date: date.clone(),
                 time: time.clone(),
             };
-            draw_header_footer(pg, lay, lay.settings.hf_page(pi == 0, page_no), &cx);
+            draw_header_footer(pg, lay, lay.settings.hf_page(pi == 0, shown), &cx);
         }
     }
     for link in pending_links {
@@ -383,6 +390,19 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
                 return Err(bad(CMD, format!("pageOrder must be downThenOver or overThenDown, not `{shown}`")));
             }
         },
+    };
+    // Excel's First page number box: a whole number up to 32767, or Automatic.
+    let first_page_number = match p.get("firstPageNumber") {
+        None => None,
+        Some(Json::Null) => Some(None),
+        Some(Json::String(t)) if matches!(t.trim().to_ascii_lowercase().as_str(), "" | "auto" | "automatic") => Some(None),
+        Some(v) => {
+            let n = v.as_u64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()));
+            match n {
+                Some(n @ 1..=32767) => Some(Some(n as u32)),
+                _ => return Err(bad(CMD, format!("firstPageNumber must be a whole number from 1 to 32767 or auto, not `{v}`"))),
+            }
+        }
     };
     let paper = match str_param(p, "paper") {
         None => None,
@@ -535,6 +555,9 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
         }
         if let Some(o) = page_order {
             pr.page_order = o;
+        }
+        if let Some(n) = first_page_number {
+            pr.first_page_number = n;
         }
         Ok(())
     })?;

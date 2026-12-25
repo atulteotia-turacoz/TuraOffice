@@ -937,6 +937,31 @@ fn first_and_even_pages_print_their_own_headers() {
     assert!(contains(&pdf, "(Odd 1) Tj") && contains(&pdf, "(Odd 2) Tj") && !contains(&pdf, "(Cover) Tj"));
 }
 
+/// Page Setup's First page number: `&P` starts there, odd and even pages go by that number (page
+/// 1 of a sheet numbered from 2 prints the even header), and Automatic counts on from 1.
+#[test]
+fn the_first_page_number_numbers_pages_and_picks_odd_and_even_headers() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["a"], ["b"], ["c"], ["d"]]})).unwrap();
+    s.execute("pageLayout.pageSetup", json!({"rowBreaks": [2]})).unwrap();
+    s.execute("pageLayout.headerFooter", json!({"header": "&COdd &P of &N", "evenHeader": "&CEven &P of &N", "differentOddEven": true})).unwrap();
+    let r = s.execute("pageLayout.pageSetup", json!({"firstPageNumber": 2})).unwrap();
+    assert_eq!(r["first_page_number"], 2);
+    let (pdf, pages) = pdf_of(&mut s, json!({}));
+    assert_eq!(pages, 2);
+    assert!(contains(&pdf, "(Even 2 of 2) Tj") && contains(&pdf, "(Odd 3 of 2) Tj"), "{}", String::from_utf8_lossy(&pdf).matches(" Tj").count());
+    // With Different First Page, the first page keeps its own header whatever its number.
+    s.execute("pageLayout.headerFooter", json!({"differentFirst": true, "firstHeader": "&CCover"})).unwrap();
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    assert!(contains(&pdf, "(Cover) Tj") && contains(&pdf, "(Odd 3 of 2) Tj") && !contains(&pdf, "(Even 2 of 2) Tj"));
+    s.execute("pageLayout.headerFooter", json!({"differentFirst": false})).unwrap();
+    s.execute("pageLayout.pageSetup", json!({"firstPageNumber": "auto"})).unwrap();
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    assert!(contains(&pdf, "(Odd 1 of 2) Tj") && contains(&pdf, "(Even 2 of 2) Tj"));
+    assert!(s.execute("pageLayout.pageSetup", json!({"firstPageNumber": 0})).is_err());
+    assert!(s.execute("pageLayout.pageSetup", json!({"firstPageNumber": 40000})).is_err());
+}
+
 /// The y position of the first `(text) Tj` in a PDF (PDF space: larger is higher on the page).
 fn text_y(pdf: &[u8], text: &str) -> Option<f32> {
     let s = String::from_utf8_lossy(pdf);
