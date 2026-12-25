@@ -7,9 +7,17 @@ use crate::xml::{self, El};
 
 pub use craft_opc::{normalize, resolve, split_dir};
 
-/// Largest decompressed part accepted.
+/// Largest decompressed part accepted. A worksheet of a ~100 MB workbook unpacks to a gigabyte
+/// or more of XML (Excel's files compress about tenfold), so the desktop takes parts up to 2 GiB;
+/// the browser, with at most 4 GiB of memory in all, keeps 512 MiB.
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_PART: u64 = 2048 * 1024 * 1024;
+#[cfg(target_arch = "wasm32")]
 pub const MAX_PART: u64 = 512 * 1024 * 1024;
 /// Largest total decompressed size read from one package.
+#[cfg(not(target_arch = "wasm32"))]
+pub const MAX_TOTAL: u64 = 4096 * 1024 * 1024;
+#[cfg(target_arch = "wasm32")]
 pub const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
 /// Most entries accepted in the zip directory.
 pub const MAX_ENTRIES: usize = 200_000;
@@ -59,10 +67,17 @@ pub(crate) fn craft_error(e: craft_xlsx::Error) -> IoError {
     }
 }
 
+/// The package reader's limits, with TuraExcel's part and package sizes (see [`MAX_PART`]).
+fn craft_limits() -> craft_xlsx::Limits {
+    let defaults = craft_xlsx::Limits::default();
+    let xml = craft_xml::Limits { max_input: usize::try_from(MAX_PART).unwrap_or(usize::MAX), ..defaults.xml };
+    craft_xlsx::Limits { package: LIMITS, xml, ..defaults }
+}
+
 impl<'a> Package<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Package<'a>, IoError> {
         let opc = craft_opc::LazyPackage::open(bytes, &LIMITS).map_err(error)?;
-        let craft = craft_xlsx::Package::open(bytes, &craft_xlsx::Limits::default()).map_err(craft_error)?;
+        let craft = craft_xlsx::Package::open(bytes, &craft_limits()).map_err(craft_error)?;
         Ok(Package { opc, craft, bytes })
     }
 

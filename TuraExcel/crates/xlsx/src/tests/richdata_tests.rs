@@ -361,7 +361,7 @@ fn picture_metadata_limits_and_relationship_read_errors_do_not_block_workbooks()
     let mut parts = independent_parts(false);
     replace(&mut parts, "sheets/data.xml", "</sheetData>", "<row r=\"3\"><c r=\"C3\"><v>42</v></c></row></sheetData>");
     let oversized_xml = oversized_entry(zip(&parts), "rich/values.xml", 16 * 1024 * 1024 + 1);
-    let broken_rels = oversized_entry(zip(&parts), "rich/_rels/images.xml.rels", 512 * 1024 * 1024 + 1);
+    let broken_rels = oversized_entry(zip(&parts), "rich/_rels/images.xml.rels", crate::package::MAX_PART as u32 + 1);
     let (_, values) = parts.iter_mut().find(|(path, _)| path == "rich/values.xml").unwrap();
     *values = format!("<rvData count=\"100001\">{}</rvData>", "<rv/>".repeat(100_001)).into_bytes();
     for bytes in [oversized_xml, broken_rels, zip(&parts)] {

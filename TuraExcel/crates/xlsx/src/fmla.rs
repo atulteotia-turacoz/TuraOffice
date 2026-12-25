@@ -161,6 +161,35 @@ fn strip_param_prefix(n: String) -> String {
     }
 }
 
+/// Formula text read from a file → model text (see [`from_file`]), with the parsed tree when it
+/// is exactly the one `Formula::new` would build from that text: the file's text was already in
+/// model form (as Excel writes it) and no prefix was stripped. Saves parsing and printing every
+/// formula of a large workbook twice.
+pub(crate) fn from_file_parsed(text: &str) -> (String, Option<Expr>) {
+    let body = text.strip_prefix('=').unwrap_or(text);
+    match turaexcel_formula::parse(body) {
+        Ok(e) => {
+            let mut stripped = false;
+            let e = e.map(&mut |x| match x {
+                Expr::Name(n) => Expr::Name(strip_noting(n, &mut stripped)),
+                Expr::Call(n, args) => Expr::Call(strip_noting(n, &mut stripped), args),
+                other => other,
+            });
+            let printed = turaexcel_formula::print(&e);
+            let exact = !stripped && printed == body;
+            (printed, exact.then_some(e))
+        }
+        Err(_) => (body.to_string(), None),
+    }
+}
+
+fn strip_noting(n: String, stripped: &mut bool) -> String {
+    let len = n.len();
+    let n = strip_param_prefix(n);
+    *stripped |= n.len() != len;
+    n
+}
+
 /// Formula text read from a file → model text (strips prefixes when it parses).
 pub fn from_file(text: &str) -> String {
     let body = text.strip_prefix('=').unwrap_or(text);
@@ -363,6 +392,32 @@ mod tests {
         assert_eq!(text_to_file(&input), expected);
     }
     use super::*;
+
+    /// A formula read once (tree kept) is exactly the formula read twice: the same text and tree
+    /// as `Formula::new(from_file(..))`, and no tree kept when the file's text was not already
+    /// in model form.
+    #[test]
+    fn a_formula_parsed_once_is_the_formula_parsed_twice() {
+        for (raw, kept) in [
+            ("B2*2", true),
+            ("=SUM(A1:B2)/COUNT(A:A)", true),
+            ("IF(A1>0,\"yes\",\"no\")", true),
+            ("-1+2^-3%", true),
+            ("sum( a1 : b2 )", false),
+            ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", false),
+            ("1/0.1000", false),
+            ("SUM(", false),
+        ] {
+            let (text, parsed) = from_file_parsed(raw);
+            let twice = Formula::new(&from_file(raw));
+            assert_eq!(text, from_file(raw), "{raw}");
+            assert_eq!(parsed.is_some(), kept, "{raw}");
+            if let Some(e) = parsed {
+                assert_eq!(text, twice.text, "{raw}");
+                assert!(twice.expr.as_deref() == Some(&e), "{raw}");
+            }
+        }
+    }
 
     /// Formulas without a file spelling skip the rewrite; the text must be what it would give.
     #[test]

@@ -14,9 +14,29 @@ use crate::styles::{StylesIn, read_styles};
 use crate::xml::{self, El};
 use crate::{IoError, ReadReport};
 
-/// State shared while reading one package.
+/// State shared while reading one package: the package, and what has been read from it.
 pub struct Ctx<'a> {
     pub pkg: Package<'a>,
+    /// Everything but the package, so a worksheet's rows can be read into the model while the
+    /// package streams them (see `sheet_read::read_sheet`). `cx.field` reaches it through `Deref`.
+    pub state: ReadState<'a>,
+}
+
+impl<'a> std::ops::Deref for Ctx<'a> {
+    type Target = ReadState<'a>;
+    fn deref(&self) -> &ReadState<'a> {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Ctx<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.state
+    }
+}
+
+/// What has been read from a package so far (see [`Ctx`]).
+pub struct ReadState<'a> {
     pub report: ReadReport,
     /// The shared strings by index, `None` for a string that lost all its text at the element cap:
     /// a cell using it reads as one naming a string the table doesn't hold.
@@ -140,7 +160,7 @@ impl SheetNames {
     }
 }
 
-impl Ctx<'_> {
+impl ReadState<'_> {
     pub fn warn(&mut self, m: impl Into<String>) {
         self.report.warn(m);
     }
@@ -185,6 +205,9 @@ impl Ctx<'_> {
     pub fn style(&self, xf: Option<u32>) -> StyleId {
         xf.and_then(|i| self.xf_map.get(i as usize).copied()).unwrap_or_default()
     }
+}
+
+impl Ctx<'_> {
     /// Reads and parses an optional part: problems other than size limits become warnings.
     pub fn optional_xml(&mut self, part: &str) -> Result<Option<El>, IoError> {
         let read = self.pkg.read_xml(part);
@@ -485,8 +508,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
     let functions = opts.functions;
     let known_function = opts.known_function;
     let pkg = Package::open(bytes)?;
-    let mut cx = Ctx {
-        pkg,
+    let state = ReadState {
         report: ReadReport::default(),
         sst: vec![],
         long_strings: Default::default(),
@@ -524,6 +546,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         cells: 0,
         slicers: Default::default(),
     };
+    let mut cx = Ctx { pkg, state };
     let root_rels = cx.pkg.rels("")?;
     let wb_part = find_rel(&root_rels, "officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "xl/workbook.xml".into());
     let (wb_xml, wb_bytes, libreoffice_ref_syntax) = workbook_xml(&mut cx.pkg, &wb_part)?;
@@ -776,13 +799,13 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
     wb.apply_name_call_case();
     // Legacy formulas read as dynamic-array formulas with Excel's implicit `@`.
     crate::array_formula::apply_legacy(&mut wb, legacy_formulas, functions);
-    wb.styles = cx.styles;
-    wb.phonetics = cx.phonetics;
-    if let Some(warning) = cx.google_sheets_fallbacks.warning() {
+    wb.styles = cx.state.styles;
+    wb.phonetics = cx.state.phonetics;
+    if let Some(warning) = cx.state.google_sheets_fallbacks.warning() {
         // The file-open notice displays the first ordinary reader warning.
-        cx.report.warn_first(warning);
+        cx.state.report.warn_first(warning);
     }
-    Ok((wb, cx.report))
+    Ok((wb, cx.state.report))
 }
 
 /// Strips a sheet qualifier (`'My Sheet'!$A$1` → `$A$1`).

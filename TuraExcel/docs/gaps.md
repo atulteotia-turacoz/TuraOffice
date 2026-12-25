@@ -27,8 +27,15 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Impact:** the main format; a repair prompt or silent loss destroys trust.
 - **Estimate:** 15–25 h, plus owner time in Excel. [file-format-parity.md](file-format-parity.md)
 
-### 2. Large workbooks don't open; recalc is single-threaded (P, H)
-- **Missing:** streaming read for ~100 MB XLSX; multi-threaded recalc; faster whole-column
+### 2. Large workbooks are slow to open; recalc is single-threaded (P, H)
+- **Done (round 2):** worksheet rows go into the model as they stream (they were all held first),
+  formulas are parsed once, and the desktop takes parts up to 2 GB, packages up to 4 GB and 32
+  million cells (512 MB, 1 GB and 16 million in the browser). A 51 MB workbook whose sheet
+  unpacks to 581 MB (15.7 million cells) was refused and now opens in 26 s at 3.9 GB peak memory
+  (debug build); a 106 MB one (12 million cells) went from 26.6 s and 5.0 GB to 23.7 s and 4.0 GB.
+- **Missing:** lower memory per cell (about 250 bytes; a 1 GB sheet needs 6 to 8 GB of memory);
+  the XML parser in craft-libs still unpacks a whole sheet part before streaming its rows and
+  takes most of the open time; multi-threaded recalc; faster whole-column
   SUMIFS and lookups (100 of either over 100k rows take 0.16–0.59 s per edit); whole-sheet
   operations bounded. A 100k-dependent edit measures 90–106 ms, around the 100 ms target
   (`cargo xtask bench`).

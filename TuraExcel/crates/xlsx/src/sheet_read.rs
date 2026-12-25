@@ -20,7 +20,7 @@ use turaexcel_model::{
 use crate::IoError;
 use crate::fmla::{from_file, mentions_dummy_function, unwrap_google_sheets};
 use crate::package::{Rel, craft_error};
-use crate::read::Ctx;
+use crate::read::{Ctx, ReadState};
 use crate::sizes;
 use crate::styles::read_color;
 use crate::tables::{col_width_to_px, paper_name, pt_to_px};
@@ -52,6 +52,9 @@ struct LinkBudget {
 
 #[derive(Default)]
 struct RowState {
+    /// Rows read without properties of their own: they get an entry when the sheet turns out to
+    /// hide rows by default (said after the rows are streamed).
+    plain_rows: Vec<u32>,
     shared: HashMap<u32, Shared>,
     /// Skip the fallback scan for sheets with no candidate formula left after unwrapping.
     may_keep_google_sheets_fallbacks: bool,
@@ -158,8 +161,13 @@ fn settle_python_spills_past_budget(st: &RowState, sheet: &mut Sheet) {
     }
 }
 
-/// The most cell elements read from one workbook, across its sheets: the reader's own cap.
-/// (`calc::eval::MAX_CELLS` has the same value but limits one array result, not a workbook.)
+/// The most cell elements read from one workbook, across its sheets: the reader's own cap. The
+/// desktop takes the cells of a ~100 MB workbook (a gigabyte of sheet XML holds about 25
+/// million); the browser keeps 16 million. (`calc::eval::MAX_CELLS` limits one array result, not
+/// a workbook.)
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const MAX_CELLS: u64 = 32_000_000;
+#[cfg(target_arch = "wasm32")]
 pub(crate) const MAX_CELLS: u64 = 16_000_000;
 /// Target and tooltip bytes kept for hyperlinks of one sheet, over all cells: the same URL is
 /// copied for every cell of its range, so length × cells must stay bounded whatever the file.
@@ -247,9 +255,13 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     };
     let prev_warnings = cx.pkg.craft_mut().warnings().len();
     let mut remaining_cells = MAX_CELLS.saturating_sub(cx.cells);
-    let mut rows = Vec::new();
-    let sheet_part = cx
-        .pkg
+    // Each row goes into the model as the package streams it, so a large sheet is never held
+    // twice (as the package's rows and as model cells) while it is read.
+    let (cells_before, warnings_before) = (cx.cells, cx.report.warnings.len());
+    let mut total_cells = 0u64;
+    let mut row_error = None;
+    let Ctx { pkg, state } = &mut *cx;
+    let sheet_part = pkg
         .craft_mut()
         .sheet(&entry, |row| {
             let n = row.cells.len() as u64;
@@ -257,17 +269,24 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
                 return Err(craft_xlsx::Error::TooLarge(format!("the workbook has more than {MAX_CELLS} cells")));
             }
             remaining_cells -= n;
-            rows.push(row);
-            Ok(())
+            total_cells += n;
+            read_craft_row(state, &mut sheet, &mut st, &row).map_err(|e| {
+                // Reported as the row reader says, not as damaged XML.
+                row_error = Some(e);
+                craft_xlsx::Error::TooLarge(String::new())
+            })
         })
-        .map_err(|e| match e {
-            craft_xlsx::Error::TooLarge(m) if m.contains("XML") || m.contains("node") || m.contains("nested") => {
+        .map_err(|e| match (e, row_error.take()) {
+            (_, Some(e)) => craft_error(e),
+            (craft_xlsx::Error::TooLarge(m), None) if m.contains("XML") || m.contains("node") || m.contains("nested") => {
                 IoError::Format(format!("sheet \"{name}\" is damaged ({m})"))
             }
-            other => craft_error(other),
+            (other, None) => craft_error(other),
         })?;
-    let total_cells: u64 = rows.iter().map(|r| r.cells.len() as u64).sum();
     if sheet_part.dropped_cells > 0 && sheet_part.dropped_cells.saturating_add(total_cells) > crate::xml::MAX_XML_NODES as u64 {
+        // Nothing of the rows is kept: neither their cells' charge nor what they warned of.
+        cx.cells = cells_before;
+        cx.report.warnings.truncate(warnings_before);
         cx.warn(format!("sheet \"{name}\" is damaged: more than {} cells", crate::xml::MAX_XML_NODES));
         return Ok((Sheet::new(name), Default::default()));
     }
@@ -275,14 +294,16 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     if too_many_merges {
         cx.warn(format!("sheet \"{name}\" is damaged: more than {} merge cells", crate::xml::MAX_XML_NODES));
     }
-    // Rows and columns hidden by default: set before them, so a listed one with nothing to say
-    // still gets an entry and shows.
+    // Rows and columns hidden by default: a listed one with nothing to say still gets an entry
+    // and shows (the rows were read before the sheet said so).
     if let Some(f) = &sheet_part.features.format {
         sheet.rows_hidden_by_default = f.zero_height.unwrap_or(false);
         sheet.cols_hidden_by_default = f.default_col_width.is_some_and(|w| col_width_to_px(w) <= 0.0);
     }
-    for row in &rows {
-        read_craft_row(cx, &mut sheet, &mut st, row).map_err(craft_error)?;
+    if sheet.rows_hidden_by_default {
+        for r in std::mem::take(&mut st.plain_rows) {
+            sheet.rows.entry(r).or_default();
+        }
     }
     charge_cells(cx, sheet_part.dropped_cells)?;
     let new_warnings: Vec<String> = cx.pkg.craft_mut().warnings().get(prev_warnings..).unwrap_or_default().to_vec();
@@ -861,7 +882,7 @@ fn warn_row_state(cx: &mut Ctx<'_>, name: &str, st: &RowState) {
 }
 
 /// Charges `n` cell elements against the workbook's [`MAX_CELLS`].
-fn charge_cells(cx: &mut Ctx<'_>, n: u64) -> Result<(), IoError> {
+fn charge_cells(cx: &mut ReadState<'_>, n: u64) -> Result<(), IoError> {
     cx.cells = cx.cells.saturating_add(n);
     if cx.cells > MAX_CELLS {
         return Err(IoError::TooLarge(format!("the workbook has more than {MAX_CELLS} cells")));
@@ -869,7 +890,7 @@ fn charge_cells(cx: &mut Ctx<'_>, n: u64) -> Result<(), IoError> {
     Ok(())
 }
 
-fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &CraftRow) -> Result<(), craft_xlsx::Error> {
+fn read_craft_row(cx: &mut ReadState<'_>, sheet: &mut Sheet, st: &mut RowState, row: &CraftRow) -> Result<(), craft_xlsx::Error> {
     let r = row.index;
     let mut info = LineInfo::default();
     if let Some(ht) = row.height {
@@ -896,8 +917,8 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
         if sheet.rows.insert(r, info).is_some_and(|old| old != LineInfo::default()) {
             st.repeated = st.repeated.saturating_add(1);
         }
-    } else if sheet.rows_hidden_by_default {
-        sheet.rows.entry(r).or_default();
+    } else {
+        st.plain_rows.push(r);
     }
     // The rightmost column of the cells this row element has held so far: a cell not to its right
     // is out of column order.
@@ -960,7 +981,7 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
     Ok(())
 }
 
-fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &craft_xlsx::Cell, pos: CellRef) {
+fn read_craft_cell(cx: &mut ReadState<'_>, sheet: &mut Sheet, st: &mut RowState, c: &craft_xlsx::Cell, pos: CellRef) {
     let style = cx.style((c.style != 0).then_some(c.style));
     // Text longer than Excel allows is kept whole, since cutting it would lose the user's data at
     // the next save; it is counted for the warning as the cell is read (see below).
@@ -1083,7 +1104,7 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
     sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py, rich });
 }
 
-fn read_craft_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &CraftFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
+fn read_craft_formula(cx: &mut ReadState<'_>, st: &mut RowState, f: &CraftFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
     let mut unwrapped = false;
     let fm = read_craft_formula_text(cx, st, f, pos, dynamic, &mut unwrapped)?;
     let dynamic = dynamic || unwrapped;
@@ -1091,19 +1112,20 @@ fn read_craft_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &CraftFormula, pos
 }
 
 fn read_craft_formula_text(
-    cx: &mut Ctx<'_>,
+    cx: &mut ReadState<'_>,
     st: &mut RowState,
     f: &CraftFormula,
     pos: CellRef,
     dynamic: bool,
     unwrapped: &mut bool,
 ) -> Option<Formula> {
-    let mut model = from_file(f.text.trim());
+    let (mut model, mut parsed) = crate::fmla::from_file_parsed(f.text.trim());
     if let Some(known) = cx.known_function
         && mentions_dummy_function(&model)
     {
         if let Some(u) = unwrap_google_sheets(&model, known) {
             model = u;
+            parsed = None;
             *unwrapped = true;
         }
         st.may_keep_google_sheets_fallbacks |= !*unwrapped || mentions_dummy_function(&model);
@@ -1113,10 +1135,11 @@ fn read_craft_formula_text(
         CraftFormulaKind::Shared => {
             let si = f.shared_index?;
             if !text.is_empty() {
-                let expr = turaexcel_formula::parse(text).ok();
+                let fm = model_formula(text, parsed);
+                let expr = fm.expr.as_deref().cloned();
                 let cost = shared_cost(text, expr.as_ref());
                 st.shared.insert(si, Shared { anchor: pos, expr, text: text.to_string(), unwrapped: *unwrapped, cost });
-                Some(Formula::new(text))
+                Some(fm)
             } else {
                 let Some(sh) = st.shared.get(&si) else {
                     cx.warn("a shared formula refers to a missing master cell; kept the cached value");
@@ -1153,7 +1176,7 @@ fn read_craft_formula_text(
             if text.is_empty() {
                 return None;
             }
-            let mut fm = Formula::new(text);
+            let mut fm = model_formula(text, parsed);
             let range = f.range.map(to_range_ref).unwrap_or(RangeRef::cell(pos));
             if !range.is_single() {
                 push_dynamic(st, range);
@@ -1173,9 +1196,18 @@ fn read_craft_formula_text(
             if text.is_empty() {
                 None
             } else {
-                Some(Formula::new(text))
+                Some(model_formula(text, parsed))
             }
         }
+    }
+}
+
+/// `Formula::new(text)`, from the tree already parsed when there is one (see
+/// [`crate::fmla::from_file_parsed`]).
+fn model_formula(text: &str, parsed: Option<turaexcel_formula::Expr>) -> Formula {
+    match parsed {
+        Some(e) => Formula { text: text.to_string(), expr: Some(std::sync::Arc::new(e)), array: None, dynamic: false },
+        None => Formula::new(text),
     }
 }
 
@@ -1472,42 +1504,44 @@ mod tests {
     fn ctx(pkg: crate::package::Package<'_>) -> Ctx<'_> {
         Ctx {
             pkg,
-            report: Default::default(),
-            sst: vec![],
-            long_strings: Default::default(),
-            sst_rich: Default::default(),
-            rich_runs: 0,
-            phonetics: vec![],
-            xf_map: vec![],
-            dxfs: vec![],
-            palette: vec![],
-            drawing_theme: None,
-            theme: None,
-            date_system: DateSystem::D1900,
-            styles: Default::default(),
-            persons: Default::default(),
-            next_id: 1,
-            num_fmts: Default::default(),
-            cell_pictures: vec![],
-            cf_ext_ids: vec![],
-            sheet_exts: vec![],
-            sheet_exts_dropped: vec![],
-            known_function: None,
-            google_sheets_fallbacks: Default::default(),
-            python: Default::default(),
-            chart_parts: vec![],
-            keep_groups: false,
-            lost_links: vec![],
-            looks: Default::default(),
-            frames: Default::default(),
-            groups: Default::default(),
-            controls_kept: 0,
-            cells: 0,
-            slicers: Default::default(),
-            shared_formula_bytes: 0,
-            legacy_formulas: vec![],
-            pivot_charts: vec![],
-            chart_budget: crate::chart::ChartReadBudget::new(),
+            state: crate::read::ReadState {
+                report: Default::default(),
+                sst: vec![],
+                long_strings: Default::default(),
+                sst_rich: Default::default(),
+                rich_runs: 0,
+                phonetics: vec![],
+                xf_map: vec![],
+                dxfs: vec![],
+                palette: vec![],
+                drawing_theme: None,
+                theme: None,
+                date_system: DateSystem::D1900,
+                styles: Default::default(),
+                persons: Default::default(),
+                next_id: 1,
+                num_fmts: Default::default(),
+                cell_pictures: vec![],
+                cf_ext_ids: vec![],
+                sheet_exts: vec![],
+                sheet_exts_dropped: vec![],
+                known_function: None,
+                google_sheets_fallbacks: Default::default(),
+                python: Default::default(),
+                chart_parts: vec![],
+                keep_groups: false,
+                lost_links: vec![],
+                looks: Default::default(),
+                frames: Default::default(),
+                groups: Default::default(),
+                controls_kept: 0,
+                cells: 0,
+                slicers: Default::default(),
+                shared_formula_bytes: 0,
+                legacy_formulas: vec![],
+                pivot_charts: vec![],
+                chart_budget: crate::chart::ChartReadBudget::new(),
+            },
         }
     }
 
