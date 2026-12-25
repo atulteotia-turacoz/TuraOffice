@@ -581,3 +581,47 @@ fn a_chart_that_is_hidden_is_neither_drawn_nor_hit() {
     assert_eq!(shown(Frame { client: no_print, ..Default::default() }), (true, true));
     assert_eq!(shown(Frame { hidden: true, ..Default::default() }), (false, false));
 }
+
+/// A click on a picture or shape that carries a link follows it, as in Excel (pilot: "clicking a
+/// linked object does nothing"); Cmd+click selects the object instead, and a web address asks
+/// before it is opened.
+#[test]
+fn a_click_on_a_linked_shape_or_picture_follows_its_link() {
+    let (mut h, objs) = fixture();
+    h.state_mut().run("insert.link", json!({"kind": "shape", "id": objs.shape.id, "target": "Sheet1!Z40"})).unwrap();
+    h.state_mut().run("insert.link", json!({"kind": "image", "id": objs.image.id, "target": "https://example.org/plan"})).unwrap();
+    h.run_steps(2);
+    let p = grab_point(&h, &objs, objs.shape);
+    click(&mut h, p);
+    assert_eq!(h.state().session.active().unwrap().selection.active, at("Z40"), "the link's place is selected");
+    assert_ne!(h.state().selected_object, Some(objs.shape), "following the link does not select the shape");
+    // Scroll back so the shape is on screen again, then Cmd+click selects it.
+    h.state_mut().run("edit.goTo", json!({"reference": "A1"})).unwrap();
+    h.run_steps(4);
+    let p = grab_point(&h, &objs, objs.shape);
+    click_with(&mut h, p, Modifiers::COMMAND);
+    assert_eq!(h.state().selected_object, Some(objs.shape));
+    assert_eq!(h.state().session.active().unwrap().selection.active, at("A1"));
+    let p = grab_point(&h, &objs, objs.image);
+    double_click(&mut h, p);
+    let dialog = h.state().dialog.as_ref().map(|d| d.name.clone());
+    assert_eq!(dialog.as_deref(), Some("openLink"), "a web address asks first");
+}
+
+/// Insert › Link with a picture or shape selected edits the object's link, not the cell's.
+#[test]
+fn the_link_dialog_with_a_shape_selected_links_the_shape() {
+    let (mut h, objs) = fixture();
+    h.state_mut().selected_object = Some(objs.shape);
+    h.state_mut().open_dialog("insertLink", json!({}));
+    h.run_steps(2);
+    let d = h.state().dialog.as_ref().unwrap();
+    assert_eq!(d.values.get("kind").and_then(|v| v.as_str()), Some("shape"));
+    assert_eq!(d.values.get("id").and_then(|v| v.as_u64()), Some(objs.shape.id as u64));
+    let mut params = serde_json::Value::Object(d.values.clone());
+    params["target"] = json!("Sheet1!B3");
+    h.state_mut().run("insert.link", params).unwrap();
+    let sh_link = h.state().session.doc().unwrap().wb.active().unwrap().object_link(objs.shape).cloned().unwrap();
+    assert_eq!(sh_link.target, "#Sheet1!B3");
+    assert!(!sh_link.external);
+}

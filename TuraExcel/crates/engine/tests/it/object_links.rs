@@ -408,3 +408,39 @@ fn a_turaexcel_workbook_has_the_links() {
     let parts = consistent(&saved(&mut s).0);
     assert!(!parts[DRAWING].contains("hlinkClick"));
 }
+
+/// `insert.link` with `kind` and `id` puts a link on a new shape or picture: a place in the
+/// workbook is saved as `#Sheet!A1` inside the package, an address outside it, and both come back
+/// on reopening; `remove` takes it away, and objects that can't carry one are refused.
+#[test]
+fn insert_link_links_a_shape_or_picture() {
+    let mut s = Session::new();
+    s.new_workbook();
+    let shape = run(&mut s, "insert.shape", json!({"kind": "rectangle", "at": "C3", "width": 100, "height": 40}))["shape"].as_u64().unwrap();
+    let chart = {
+        run(&mut s, "range.setValues", json!({"range": "A1", "values": [["Qty"], [3], [5]]}));
+        run(&mut s, "insert.chart", json!({"range": "A1:A3", "type": "column", "at": "H2"}))["chart"].as_u64().unwrap()
+    };
+    let done = run(&mut s, "insert.link", json!({"kind": "shape", "id": shape, "target": "Sheet1!B9", "tooltip": "Totals"}));
+    assert_eq!(done["link"], json!("#Sheet1!B9"));
+    let link =
+        s.doc().unwrap().wb.active().unwrap().object_link(turaexcel_engine::model::ObjRef::new(ObjKind::Shape, shape as u32)).cloned().unwrap();
+    assert_eq!((link.target.as_str(), link.external, link.tooltip.as_deref()), ("#Sheet1!B9", false, Some("Totals")));
+    // Undo takes the link away again.
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().unwrap().wb.active().unwrap().object_link(turaexcel_engine::model::ObjRef::new(ObjKind::Shape, shape as u32)).is_none());
+    run(&mut s, "insert.link", json!({"kind": "shape", "id": shape, "target": "https://example.org/plan"}));
+    let (bytes, _) = saved(&mut s);
+    let parts = consistent(&bytes);
+    assert!(parts[DRAWING].contains("hlinkClick"));
+    assert!(parts[RELS].contains(r#"Target="https://example.org/plan" TargetMode="External""#), "{}", parts[RELS]);
+    let (reopened, _) = open(&bytes);
+    let sheet = reopened.doc().unwrap().wb.active().unwrap();
+    let link = sheet.shapes.iter().find_map(|x| x.link.clone()).unwrap();
+    assert_eq!((link.target.as_str(), link.external), ("https://example.org/plan", true));
+    run(&mut s, "insert.link", json!({"kind": "shape", "id": shape, "remove": true}));
+    assert!(s.doc().unwrap().wb.active().unwrap().shapes.iter().all(|x| x.link.is_none()));
+    assert!(s.execute("insert.link", json!({"kind": "chart", "id": chart, "target": "Sheet1!A1"})).is_err());
+    assert!(s.execute("insert.link", json!({"kind": "shape", "id": 9999, "target": "Sheet1!A1"})).is_err());
+    assert!(s.execute("insert.link", json!({"kind": "shape", "id": shape})).is_err(), "a target is needed");
+}

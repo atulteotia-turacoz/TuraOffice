@@ -6,8 +6,8 @@ use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use turaexcel_formula::adjust::{Axis, Edit};
 use turaexcel_model::{
     Anchor, BorderLine, BorderStyle, Borders, Cell, CellPicture, CfOperator, CfRule, CfValueKind, Chart, ChartKind, Color, Comment, CondFormat, Fill,
-    Formula, Hyperlink, Image, LegendPos, ObjKind, ObjRef, Series, Shape, ShapeKind, Sheet, Sparkline, SparklineKind, Style, Table, TableColumn,
-    TotalsFn, Workbook,
+    Formula, Hyperlink, Image, LegendPos, ObjKind, ObjRef, ObjectLink, Series, Shape, ShapeKind, Sheet, Sparkline, SparklineKind, Style, Table,
+    TableColumn, TotalsFn, Workbook,
 };
 
 use super::sheet::{rewrite, shift_cell_features};
@@ -183,7 +183,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Link",
             ["Insert", "Links"],
             Some("Cmd+K"),
-            "{cell?, target: \"https://…\" | \"Book.xlsx\" | \"Sheet2!A1\" | \"mailto:…\", text?, tooltip?, remove?: bool}",
+            "{cell?, kind?: image|shape, id? (a picture or shape on the active sheet instead of a cell), target: \"https://…\" | \"Book.xlsx\" | \"Sheet2!A1\" | \"mailto:…\", text?, tooltip?, remove?: bool}",
             has_doc,
             insert_link
         ),

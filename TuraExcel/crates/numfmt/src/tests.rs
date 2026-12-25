@@ -1004,6 +1004,42 @@ fn indian_grouping_displays_three_then_two() {
     assert_eq!(fin("en-GB", "#,##0", 1234567.0), "1,234,567");
 }
 
+/// A code written in the Indian pattern groups three digits, then twos, in any region; Google
+/// Sheets and LibreOffice read it the same way. Commas in the three-digit pattern, or a single
+/// comma, keep the region's grouping.
+#[test]
+fn indian_pattern_in_the_code_groups_in_lakhs_and_crores() {
+    assert_eq!(f("#,##,##0.00", 1107430.0), "11,07,430.00");
+    assert_eq!(f("#,##,##0", 123456789.0), "12,34,56,789");
+    assert_eq!(f("##,##,##0", 100000.0), "1,00,000");
+    assert_eq!(f("#,##,##0.00", 999.5), "999.50");
+    assert_eq!(f("#,##,##0.00;[Red]-#,##,##0.00", -1234567.0), "-12,34,567.00");
+    assert_eq!(f("\"₹\"#,##,##0.00", 1107430.0), "₹11,07,430.00");
+    assert_eq!(f("#,##,###", 1234567.0), "12,34,567");
+    assert_eq!(f("#,##,##0,", 123456789.0), "1,23,457");
+    assert_eq!(fin("de-DE", "#,##,##0.00", 1107430.0), "11.07.430,00");
+    assert_eq!(fin("en-IN", "#,##,##0.00", 1107430.0), "11,07,430.00");
+    // Not the Indian pattern.
+    assert_eq!(f("#,###,##0", 123456789.0), "123,456,789");
+    assert_eq!(f("#,##0.00", 1107430.0), "1,107,430.00");
+    assert_eq!(f("#,#,##0", 1234567.0), "1,234,567");
+    assert!(NumberFormat::parse("#,##,##0.00").inner.sections.iter().all(|s| s.indian));
+}
+
+#[test]
+fn text_function_follows_the_regions_digit_grouping() {
+    let n = Value::Number(1107430.0);
+    let en_in = turaexcel_core::region::find("en-IN").expect("en-IN");
+    assert_eq!(text_function_in(&n, "#,##0.00", S, en_in).as_deref(), Ok("11,07,430.00"));
+    assert_eq!(text_function_in(&n, "#,##,##0.00", S, &EN_US).as_deref(), Ok("11,07,430.00"));
+    assert_eq!(text_function_in(&n, "#,##0.00", S, &EN_US).as_deref(), Ok("1,107,430.00"));
+    assert_eq!(text_function(&n, "#,##,##0.00", S).as_deref(), Ok("11,07,430.00"));
+    // Other conventions of the region stay canonical, so VALUE reads the result back.
+    let de = turaexcel_core::region::find("de-DE").expect("de-DE");
+    assert_eq!(text_function_in(&n, "#,##0.00", S, de).as_deref(), Ok("1,107,430.00"));
+    assert_eq!(text_function_in(&Value::Number(46290.0), "d mmmm yyyy", S, en_in).as_deref(), Ok("25 September 2026"));
+}
+
 /// What Brazilian workbooks hit, value → stored code → what Excel shows in pt-BR (the table
 /// posted on #3709). `[$R$-416]` is the currency tag Excel writes on a Brazilian machine: the tag
 /// stays as it is and the number after it takes the region's separators.

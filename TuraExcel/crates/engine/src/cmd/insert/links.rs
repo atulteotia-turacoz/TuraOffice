@@ -1,6 +1,6 @@
 use super::{
-    Cell, Comment, EngineError, Hyperlink, Json, PROTECTED, RangeRef, Result, Session, Workbook, bool_param, cell_param_on, edit, json, ok,
-    split_sheet, str_param, target_ranges, target_sheet,
+    Cell, Comment, EngineError, Hyperlink, Json, ObjectLink, PROTECTED, RangeRef, Result, Session, Workbook, bad, bool_param, cell_param_on, edit,
+    json, ok, split_sheet, str_param, target_ranges, target_sheet,
 };
 
 #[cfg(test)]
@@ -11,6 +11,9 @@ pub(super) fn compiled() -> bool {
 // ---------------------------------------------------------------- links & comments
 
 pub(super) fn insert_link(s: &mut Session, p: &Json) -> Result<Json> {
+    if p.get("kind").is_some() || p.get("id").is_some() {
+        return object_link(s, p);
+    }
     let sheet = target_sheet(s, p)?;
     let at = cell_param_on(s, p, "cell", sheet)?.unwrap_or(s.doc()?.selection.active);
     if bool_param(p, "remove").unwrap_or(false) {
@@ -40,6 +43,30 @@ pub(super) fn insert_link(s: &mut Session, p: &Json) -> Result<Json> {
         sh.hyperlinks.insert(at, Hyperlink { target: target.clone(), tooltip: tooltip.clone(), external, auto_pasted: false });
         cx.touch(sheet, at);
         Ok(Json::Null)
+    })
+}
+
+/// Puts a hyperlink on a picture or shape, or with `remove` takes it away. A click on the object
+/// then follows it, as in Excel; the link is saved in the drawing.
+fn object_link(s: &mut Session, p: &Json) -> Result<Json> {
+    const CMD: &str = "insert.link";
+    let (sheet, o) = super::objects::object_param(s, p, CMD)?;
+    let link = if bool_param(p, "remove").unwrap_or(false) {
+        None
+    } else {
+        let Some(target) = str_param(p, "target").map(str::trim).filter(|t| !t.is_empty()) else {
+            return Err(bad(CMD, "missing `target`"));
+        };
+        let external = links_outside(&s.doc()?.wb, sheet, target);
+        // A place in this workbook is saved as `#Sheet!A1`, as Excel writes it in a drawing.
+        let target = if external || target.starts_with('#') { target.to_string() } else { format!("#{target}") };
+        let tooltip = str_param(p, "tooltip").filter(|t| !t.is_empty()).map(str::to_string);
+        Some(ObjectLink { target, external, tooltip })
+    };
+    edit(s, |cx| {
+        let slot = cx.sheet_mut(sheet)?.object_link_mut(o).ok_or_else(|| bad(CMD, "only a picture or shape can carry a link"))?;
+        *slot = link.clone();
+        Ok(json!({"object": o, "link": link.as_ref().map(|l| l.target.clone())}))
     })
 }
 

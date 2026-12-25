@@ -125,6 +125,11 @@ pub fn start() {
                     turaexcel_ui_egui::framework::install_headless(&cc.egui_ctx);
                     let inbox: Inbox = Inbox::default();
                     let mut session = Session::new();
+                    // The browser's language sets the regional formats, as the system's does on
+                    // the desktop (an explicit choice in Options still wins).
+                    if let Some(tag) = web_sys::window().and_then(|w| w.navigator().language()) {
+                        session.set_system_region(crate::prefs::browser_region(&tag));
+                    }
                     // In host mode the host sends the workbook to edit; no sample meanwhile.
                     let q = if app_bridge.is_some() { String::new() } else { query() };
                     if let Some(name) = q.split(['?', '&']).find_map(|kv| kv.strip_prefix("sample=")) {

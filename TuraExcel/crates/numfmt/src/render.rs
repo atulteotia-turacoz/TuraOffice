@@ -484,6 +484,13 @@ pub(crate) fn shown_value(sec: &Section, v: f64) -> Option<f64> {
 
 /// Renders a non-negative number through a number section.
 pub(crate) fn render_number(sec: &Section, v: f64, region: &Region) -> Out {
+    let indian;
+    let region = if sec.indian && region.grouping != Grouping::Indian {
+        indian = Region { grouping: Grouping::Indian, ..*region };
+        &indian
+    } else {
+        region
+    };
     let mut x = scaled(sec, v.abs());
     if !x.is_finite() {
         x = f64::MAX;

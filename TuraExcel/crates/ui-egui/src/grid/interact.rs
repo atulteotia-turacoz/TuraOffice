@@ -166,6 +166,20 @@ pub(super) fn interact(
         // hover cursor shows.
         let under = at.and_then(|p| object_under(app, geo, sh, p));
         let handle = under.and_then(|(.., h)| h);
+        // A click on a linked picture or shape follows the link, as in Excel; Ctrl or Cmd+click,
+        // a right-click or a drag selects it instead.
+        if primary_clicked
+            && !primary_drag
+            && !resp.double_clicked()
+            && handle.is_none()
+            && !mods.command
+            && !mods.ctrl
+            && let Some((obj, _, _)) = under
+            && let Some(link) = sh.object_link(obj)
+        {
+            follow_object_link(app, link.target.clone(), link.external);
+            return;
+        }
         if let Some(p) = at
             && let Some((obj, _, _)) = under
         {
@@ -1476,6 +1490,20 @@ pub fn follow_link(app: &mut SheetApp, target: &str) {
         LinkKind::External(url) => app.open_dialog("openLink", json!({"url": url})),
         LinkKind::Refused(why) => app.message = Some(("Hyperlink".into(), why)),
     }
+}
+
+/// A click on a picture or shape that carries a link: a place in this workbook is selected, a web
+/// or e-mail address asks first ([`follow_link`]); a link to a file outside the workbook is not
+/// opened, and the message says so.
+pub fn follow_object_link(app: &mut SheetApp, target: String, external: bool) {
+    use turaexcel_engine::links::{LinkKind, classify};
+    if external && matches!(classify(&target), LinkKind::Internal(_)) {
+        let lang = app.ui.language;
+        let why = lang.tr("Links to files outside the workbook aren't opened from TuraExcel.");
+        app.message = Some((lang.tr("Hyperlink").to_string(), format!("{why}\n\n{target}")));
+        return;
+    }
+    follow_link(app, &target);
 }
 
 /// Moves the pointed cell one step, or with `jump` (Ctrl+arrow) to the edge of its data region;

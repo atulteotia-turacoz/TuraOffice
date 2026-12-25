@@ -10,8 +10,8 @@ use turaexcel_core::{CellRef, RangeRef, Value};
 use crate::cell::{Cell, CellPicture};
 use crate::data_table::DataTable;
 use crate::features::{
-    Anchor, AutoFilter, Chart, Comment, CondFormat, FormControl, Hyperlink, Image, LineInfo, ObjKind, ObjRef, PivotTable, PrintSettings, Shape,
-    ShapeKind, SheetProtection, Slicer, Sparkline, Table, Validation,
+    Anchor, AutoFilter, Chart, Comment, CondFormat, FormControl, Hyperlink, Image, LineInfo, ObjKind, ObjRef, ObjectLink, PivotTable, PrintSettings,
+    Shape, ShapeKind, SheetProtection, Slicer, Sparkline, Table, Validation,
 };
 use crate::store::CellStore;
 use crate::style::{Color, StyleId};
@@ -423,6 +423,34 @@ impl Sheet {
             ObjKind::Slicer => self.slicers.iter_mut().find(|c| c.id == o.id).map(|c| &mut c.anchor),
             ObjKind::Equation => self.shapes.iter_mut().find(|c| c.id == o.id && c.kind == ShapeKind::Equation).map(|c| &mut c.anchor),
             ObjKind::Control => self.controls.iter_mut().find(|c| c.id == o.id).map(|c| &mut c.anchor),
+        }
+    }
+
+    /// The hyperlink on a picture or shape (`None` for objects that can't carry one: charts,
+    /// slicers, equations and form controls, whose `link` is their linked cell).
+    pub fn object_link(&self, o: ObjRef) -> Option<&ObjectLink> {
+        match o.kind {
+            ObjKind::Image => self.images.iter().find(|c| c.id == o.id).and_then(|c| c.link.as_ref()),
+            ObjKind::Shape => self.shapes.iter().find(|c| c.id == o.id && c.kind != ShapeKind::Equation).and_then(|c| c.link.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// Whether `o` is a picture or shape here, so it can carry a hyperlink.
+    pub fn object_can_link(&self, o: ObjRef) -> bool {
+        match o.kind {
+            ObjKind::Image => self.images.iter().any(|c| c.id == o.id),
+            ObjKind::Shape => self.shapes.iter().any(|c| c.id == o.id && c.kind != ShapeKind::Equation),
+            _ => false,
+        }
+    }
+
+    /// The hyperlink slot of a picture or shape, for setting or removing it.
+    pub fn object_link_mut(&mut self, o: ObjRef) -> Option<&mut Option<ObjectLink>> {
+        match o.kind {
+            ObjKind::Image => self.images.iter_mut().find(|c| c.id == o.id).map(|c| &mut c.link),
+            ObjKind::Shape => self.shapes.iter_mut().find(|c| c.id == o.id && c.kind != ShapeKind::Equation).map(|c| &mut c.link),
+            _ => None,
         }
     }
 

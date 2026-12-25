@@ -705,6 +705,27 @@ impl Dialog {
                 d.link = Some(url);
                 d
             }
+            // With a picture or shape selected, the link goes on the object (a click on it
+            // follows the link), as in Excel.
+            "insertLink"
+                if let Some(o) = app.selected_object
+                    && app.session.active().and_then(|d| d.wb.active()).is_some_and(|sh| sh.object_can_link(o)) =>
+            {
+                let mut d = Dialog::form(
+                    "insertLink",
+                    "Insert Hyperlink",
+                    "insert.link",
+                    vec![Text { key: "target", label: "Link to (web address, e-mail or Sheet!A1):" }, Text { key: "tooltip", label: "ScreenTip:" }],
+                    json!({"target": "https://", "kind": o.kind.name(), "id": o.id}),
+                );
+                if let Some(link) = app.session.active().and_then(|d| d.wb.active()).and_then(|sh| sh.object_link(o)) {
+                    let target = if link.external { link.target.clone() } else { link.target.trim_start_matches('#').to_string() };
+                    d.values.insert("target".into(), json!(target));
+                    d.values.insert("tooltip".into(), json!(link.tooltip));
+                    d.title = "Edit Hyperlink".into();
+                }
+                d
+            }
             "insertLink" => {
                 let mut d = Dialog::form(
                     "insertLink",

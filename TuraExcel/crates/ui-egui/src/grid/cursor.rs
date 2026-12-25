@@ -89,6 +89,16 @@ fn hover_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poin
     // A form control works on click unless it is selected (or Ctrl or Cmd is held).
     let mods = ctx.input(|i| i.modifiers);
     let works = hit.is_some_and(|(o, _)| o.kind == ObjKind::Control && app.selected_object != Some(o) && !mods.command && !mods.ctrl);
+    // A linked picture or shape follows its link on click, as Excel does: a pointing hand and
+    // the link's screen tip (or address) show it.
+    let link = hit.and_then(|(o, _)| sh.object_link(o)).filter(|_| !mods.command && !mods.ctrl);
+    let works = works || link.is_some();
+    if let Some(l) = link
+        && !pointer.any_down()
+    {
+        let tip = l.tooltip.clone().unwrap_or_else(|| l.target.trim_start_matches('#').to_string());
+        resp.clone().on_hover_text_at_pointer(tip);
+    }
     let on_object = hit.is_some();
     // A corner of the selected chart's values outline resizes the chart's data, where no object covers it.
     let data_handle = if idle && !on_object { crate::chartview::chart_data_handle(app, geo, sh, p).map(|(.., h)| h) } else { None };

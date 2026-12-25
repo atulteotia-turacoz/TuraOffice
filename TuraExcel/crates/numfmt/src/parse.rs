@@ -137,6 +137,9 @@ pub(crate) struct Section {
     pub cond: Option<Cond>,
     pub kind: SecKind,
     pub thousands: bool,
+    /// The grouping commas are written in the Indian pattern (`#,##,##0`: three digits, then
+    /// groups of two), so digits group that way whatever the region's own grouping.
+    pub indian: bool,
     /// Number of scaling commas (each divides by 1000).
     pub scale: i32,
     pub percent: i32,
@@ -555,6 +558,7 @@ fn analyze(raw: Raw) -> Section {
         cond,
         kind: SecKind::Number,
         thousands: false,
+        indian: false,
         scale: 0,
         percent: 0,
         has_at: toks.iter().any(|t| matches!(t, Tok::At)),
@@ -676,11 +680,19 @@ fn analyze_number(mut toks: Vec<Tok>, mut sec: Section) -> Section {
     }
     let last_exp = toks.iter().rposition(|t| matches!(t, Tok::Exp { .. }));
     let scientific = toks.iter().skip_while(|t| !matches!(t, Tok::Digit(_))).any(|t| matches!(t, Tok::Exp { .. }));
+    // Digit placeholders seen since the last grouping comma, and the size of each group closed by
+    // a later grouping comma (the first, partial group excluded).
+    let mut since_group = 0usize;
+    let mut groups: Vec<usize> = Vec::new();
+    let mut grouped = false;
     for i in 0..toks.len() {
         let Some(t) = toks.get(i).cloned() else { break };
         let replace = match t {
             Tok::Digit(_) => {
                 seen_digit = true;
+                if !seen_point && !seen_exp {
+                    since_group += 1;
+                }
                 None
             }
             Tok::Point => {
@@ -708,6 +720,11 @@ fn analyze_number(mut toks: Vec<Tok>, mut sec: Section) -> Section {
                 let next_digit = digit_after_commas.get(i).copied().unwrap_or(false);
                 if seen_digit && next_digit && !seen_point && !seen_exp {
                     sec.thousands = true;
+                    if grouped {
+                        groups.push(since_group);
+                    }
+                    grouped = true;
+                    since_group = 0;
                     Some(Tok::Lit(String::new()))
                 } else if seen_digit && scientific {
                     // Observed: a scientific section never scales; any other comma after the
@@ -749,6 +766,9 @@ fn analyze_number(mut toks: Vec<Tok>, mut sec: Section) -> Section {
             *slot = r;
         }
     }
+    // `#,##,##0`: the last group holds three digits and an inner one two. Commas written in the
+    // three-digit pattern (`#,###,##0`), or only one comma (`#,##0`), keep the region's grouping.
+    sec.indian = grouped && since_group == 3 && groups.contains(&2);
     if sec.fraction {
         // A decimal point in a fraction section is literal.
         for t in toks.iter_mut() {

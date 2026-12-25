@@ -32,6 +32,19 @@ pub fn restore(app: &mut SheetApp, ui: Option<&str>, prefs: Option<&str>) {
     }
 }
 
+/// The regional formats for the browser's language tag (`navigator.language`), as the desktop
+/// takes the system's: `en-IN` groups digits in lakhs and crores and writes dates day first.
+/// A language of India with no table of its own (`hi-IN`, `ta-IN`) uses English (India), whose
+/// conventions the Indian regional settings share; any other tag resolves as the desktop does.
+pub fn browser_region(tag: &str) -> &'static turaexcel_engine::core::Region {
+    use turaexcel_engine::core::region;
+    let t = tag.trim().replace('_', "-");
+    if region::find(&t).is_none() && t.rsplit('-').next().is_some_and(|r| r.eq_ignore_ascii_case("IN")) {
+        return region::lookup("en-IN");
+    }
+    region::lookup(&t)
+}
+
 /// Tracks what was last written, so the store is written only when a preference changed.
 #[derive(Default)]
 pub struct PrefsSync {
@@ -158,5 +171,16 @@ mod tests {
             assert_eq!(a.ui.language, Language::De);
             assert_eq!(a.session.prefs.enter_direction, "down");
         }
+    }
+
+    /// The browser's language picks the regional formats; Indian languages share en-IN's.
+    #[test]
+    fn browser_language_picks_the_regional_formats() {
+        assert_eq!(browser_region("en-IN").tag, "en-IN");
+        assert_eq!(browser_region("hi-IN").tag, "en-IN");
+        assert_eq!(browser_region("ta_IN").tag, "en-IN");
+        assert_eq!(browser_region("en-GB").tag, "en-GB");
+        assert_eq!(browser_region("en-US").tag, "en-US");
+        assert_eq!(browser_region("de").tag, "de-DE");
     }
 }

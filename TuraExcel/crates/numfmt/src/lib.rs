@@ -635,6 +635,18 @@ impl NumberFormat {
 const MAX_CELL_TEXT_CHARS: usize = 32_767;
 
 pub fn text_function(v: &Value, code: &str, sys: DateSystem) -> Result<String, CellError> {
+    text_function_grouped(v, code, sys, EN_US.grouping)
+}
+
+/// [`text_function`] with the region's digit grouping: with the Indian grouping of en-IN,
+/// `TEXT(1107430,"#,##0.00")` is `11,07,430.00`, as Excel gives on a computer set to India.
+/// Separators, month names and the other canonical en-US spellings stay as they are, so the
+/// result still reads back through `VALUE` and text-to-number conversion, which are canonical.
+pub fn text_function_in(v: &Value, code: &str, sys: DateSystem, region: &Region) -> Result<String, CellError> {
+    text_function_grouped(v, code, sys, region.grouping)
+}
+
+fn text_function_grouped(v: &Value, code: &str, sys: DateSystem, grouping: turaexcel_core::region::Grouping) -> Result<String, CellError> {
     if code.is_empty() {
         return Ok(String::new());
     }
@@ -661,7 +673,8 @@ pub fn text_function(v: &Value, code: &str, sys: DateSystem) -> Result<String, C
     if !n.is_finite() {
         return Err(CellError::Num);
     }
-    let (f, overflow) = fmt.format_number(n, sys, &EN_US, false);
+    let region = Region { grouping, ..EN_US };
+    let (f, overflow) = fmt.format_number(n, sys, &region, false);
     if overflow { Err(CellError::Value) } else { Ok(f.text) }
 }
 

@@ -521,3 +521,24 @@ fn a_text_formatted_number_is_edited_canonically() {
     let sh = d.wb.active().unwrap();
     assert_eq!(turaexcel_engine::display::edit_text(&d.wb, sh, CellRef::parse("A1").unwrap()), "1.234");
 }
+
+#[test]
+/// TEXT follows the region's digit grouping, as Excel does on a computer set to India (pilot
+/// invoice: `="Please pay "&TEXT(F21,"#,##0.00")`), and a code in the Indian pattern groups in
+/// lakhs and crores in any region.
+fn text_uses_indian_grouping_in_en_in_and_for_indian_codes() {
+    let mut s = clean_workbook();
+    s.execute("cell.set", json!({"cell": "A1", "input": "1107430"})).unwrap();
+    s.execute("cell.set", json!({"cell": "B1", "input": "=\"Please pay \"&TEXT(A1,\"#,##0.00\")"})).unwrap();
+    s.execute("cell.set", json!({"cell": "B2", "input": "=TEXT(A1,\"#,##,##0.00\")"})).unwrap();
+    s.set_region("en-US").unwrap();
+    assert_eq!(value(&s, "B1"), Value::from("Please pay 1,107,430.00"));
+    assert_eq!(value(&s, "B2"), Value::from("11,07,430.00"));
+    s.set_region("en-IN").unwrap();
+    assert_eq!(value(&s, "B1"), Value::from("Please pay 11,07,430.00"));
+    assert_eq!(value(&s, "B2"), Value::from("11,07,430.00"));
+    // The cell display of the same codes.
+    let wb = &s.doc().unwrap().wb;
+    assert_eq!(turaexcel_engine::display::format(&value(&s, "A1"), "#,##0.00", wb).text, "11,07,430.00");
+    assert_eq!(turaexcel_engine::display::format(&value(&s, "A1"), "#,##,##0.00", wb).text, "11,07,430.00");
+}
