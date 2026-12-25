@@ -321,6 +321,26 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                                                 app.run_or_alert("pivot.sort", json!({"pivot": name, "field": f.name, "order": o}));
                                             }
                                         }
+                                        ui.separator();
+                                        let measure = info["values"]
+                                            .as_array()
+                                            .and_then(|v| v.first())
+                                            .and_then(|v| v["name"].as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        for (dialog, l) in [
+                                            ("pivotLabelFilter", "Label Filters…"),
+                                            ("pivotDateFilter", "Date Filters…"),
+                                            ("pivotValueFilter", "Value Filters…"),
+                                        ] {
+                                            if ui.button(lang.tr(l)).clicked() {
+                                                app.open_dialog(dialog, json!({"pivot": name, "field": f.source, "measure": measure}));
+                                            }
+                                        }
+                                        if ui.button(lang.tr("Clear Filter")).clicked() {
+                                            app.run_or_alert("pivot.fieldFilter", json!({"pivot": name, "field": f.source, "clear": true}));
+                                        }
+                                        ui.separator();
                                         for (g, l) in [
                                             ("years", "Group by Years"),
                                             ("quarters", "Group by Quarters"),

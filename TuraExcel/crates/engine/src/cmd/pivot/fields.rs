@@ -257,6 +257,13 @@ pub(super) fn update(s: &mut Session, p: &Json, f: impl FnOnce(&mut PivotTable, 
         let src = pv::read_source(&cx.wb, &pt.source, si).map_err(other)?;
         let mut new = pt.clone();
         let mut out = f(&mut new, &src, &cx.wb)?;
+        // A value filter goes with its value field, as in Excel.
+        let measures: Vec<String> = new.values.iter().map(|v| v.name.to_ascii_lowercase()).collect();
+        for field in new.rows.iter_mut().chain(new.columns.iter_mut()) {
+            if field.value_filter.as_ref().is_some_and(|vf| !vf.measure.as_deref().is_some_and(|m| measures.contains(&m.to_ascii_lowercase()))) {
+                field.value_filter = None;
+            }
+        }
         if let Some(slot) = cx.sheet_mut(si)?.pivots.get_mut(pi) {
             *slot = new;
         }
@@ -611,6 +618,10 @@ pub(super) fn value_settings(s: &mut Session, p: &Json) -> Result<Json> {
         for f in pt.rows.iter_mut().chain(pt.columns.iter_mut()) {
             if f.sort_by.as_deref().is_some_and(|b| b.eq_ignore_ascii_case(&cur.name)) {
                 f.sort_by = Some(name.clone());
+            }
+            // So do value filters on it.
+            if let Some(vf) = f.value_filter.as_mut().filter(|vf| vf.measure.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&cur.name))) {
+                vf.measure = Some(name.clone());
             }
         }
         if let Some(slot) = pt.values.get_mut(i) {

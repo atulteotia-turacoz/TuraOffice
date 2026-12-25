@@ -365,7 +365,13 @@ fn field_json(f: &PivotField) -> Json {
         "group": group_name(f.date_group),
         "numberFormat": f.number_format,
         "collapsed": f.collapsed_items,
+        "labelFilter": f.label_filter.as_ref().map(item_filter_json),
+        "valueFilter": f.value_filter.as_ref().map(item_filter_json),
     })
+}
+
+fn item_filter_json(f: &turaexcel_model::PivotItemFilter) -> Json {
+    json!({"type": f.op.as_str(), "value": f.value1, "value2": f.value2, "measure": f.measure, "order": if f.top { "top" } else { "bottom" }})
 }
 
 pub(super) fn pivot_json(wb: &Workbook, si: usize, pt: &PivotTable) -> Json {

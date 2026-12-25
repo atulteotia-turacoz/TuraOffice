@@ -88,6 +88,160 @@ pub struct PivotField {
     /// Number format of the item labels (Field Settings > Number Format); `None` = the source
     /// column's format.
     pub number_format: Option<String>,
+    /// Label Filters or Date Filters on this field's items (`None` = no such filter).
+    pub label_filter: Option<PivotItemFilter>,
+    /// Value Filters (comparisons and Top 10) on this field's items (`None` = no such filter).
+    pub value_filter: Option<PivotItemFilter>,
+}
+
+macro_rules! filter_ops {
+    ($($v:ident = $s:literal,)*) => {
+        /// What a label, date or value filter on a row or column field tests: the names follow the
+        /// file format's filter types (`ST_PivotFilterType`).
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum PivotFilterOp {
+            #[default]
+            $($v,)*
+        }
+
+        impl PivotFilterOp {
+            /// Every filter kind, in the order of the file format's list.
+            pub const ALL: &'static [PivotFilterOp] = &[$(PivotFilterOp::$v,)*];
+
+            /// The filter type as the file format writes it (`captionBeginsWith`).
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(PivotFilterOp::$v => $s,)*
+                }
+            }
+
+            /// The filter kind a file format type names (case is ignored).
+            pub fn parse(s: &str) -> Option<PivotFilterOp> {
+                Self::ALL.iter().copied().find(|op| op.as_str().eq_ignore_ascii_case(s))
+            }
+        }
+    };
+}
+
+filter_ops! {
+    CaptionEqual = "captionEqual",
+    CaptionNotEqual = "captionNotEqual",
+    CaptionBeginsWith = "captionBeginsWith",
+    CaptionNotBeginsWith = "captionNotBeginsWith",
+    CaptionEndsWith = "captionEndsWith",
+    CaptionNotEndsWith = "captionNotEndsWith",
+    CaptionContains = "captionContains",
+    CaptionNotContains = "captionNotContains",
+    CaptionGreaterThan = "captionGreaterThan",
+    CaptionGreaterThanOrEqual = "captionGreaterThanOrEqual",
+    CaptionLessThan = "captionLessThan",
+    CaptionLessThanOrEqual = "captionLessThanOrEqual",
+    CaptionBetween = "captionBetween",
+    CaptionNotBetween = "captionNotBetween",
+    Count = "count",
+    Percent = "percent",
+    Sum = "sum",
+    ValueEqual = "valueEqual",
+    ValueNotEqual = "valueNotEqual",
+    ValueGreaterThan = "valueGreaterThan",
+    ValueGreaterThanOrEqual = "valueGreaterThanOrEqual",
+    ValueLessThan = "valueLessThan",
+    ValueLessThanOrEqual = "valueLessThanOrEqual",
+    ValueBetween = "valueBetween",
+    ValueNotBetween = "valueNotBetween",
+    DateEqual = "dateEqual",
+    DateNotEqual = "dateNotEqual",
+    DateOlderThan = "dateOlderThan",
+    DateOlderThanOrEqual = "dateOlderThanOrEqual",
+    DateNewerThan = "dateNewerThan",
+    DateNewerThanOrEqual = "dateNewerThanOrEqual",
+    DateBetween = "dateBetween",
+    DateNotBetween = "dateNotBetween",
+    Tomorrow = "tomorrow",
+    Today = "today",
+    Yesterday = "yesterday",
+    NextWeek = "nextWeek",
+    ThisWeek = "thisWeek",
+    LastWeek = "lastWeek",
+    NextMonth = "nextMonth",
+    ThisMonth = "thisMonth",
+    LastMonth = "lastMonth",
+    NextQuarter = "nextQuarter",
+    ThisQuarter = "thisQuarter",
+    LastQuarter = "lastQuarter",
+    NextYear = "nextYear",
+    ThisYear = "thisYear",
+    LastYear = "lastYear",
+    YearToDate = "yearToDate",
+    Q1 = "Q1",
+    Q2 = "Q2",
+    Q3 = "Q3",
+    Q4 = "Q4",
+    M1 = "M1",
+    M2 = "M2",
+    M3 = "M3",
+    M4 = "M4",
+    M5 = "M5",
+    M6 = "M6",
+    M7 = "M7",
+    M8 = "M8",
+    M9 = "M9",
+    M10 = "M10",
+    M11 = "M11",
+    M12 = "M12",
+}
+
+impl PivotFilterOp {
+    /// A Top 10 filter (by items, percent or sum).
+    pub fn is_top10(self) -> bool {
+        matches!(self, Self::Count | Self::Percent | Self::Sum)
+    }
+    /// A value filter: Top 10 or a comparison of a value field.
+    pub fn is_value(self) -> bool {
+        self.is_top10() || self.as_str().starts_with("value")
+    }
+    /// A filter on the item labels (Label Filters).
+    pub fn is_caption(self) -> bool {
+        self.as_str().starts_with("caption")
+    }
+    /// A filter on dates (Date Filters).
+    pub fn is_date(self) -> bool {
+        !self.is_value() && !self.is_caption()
+    }
+    /// Takes two operands (between, not between).
+    pub fn is_range(self) -> bool {
+        matches!(
+            self,
+            Self::CaptionBetween | Self::CaptionNotBetween | Self::ValueBetween | Self::ValueNotBetween | Self::DateBetween | Self::DateNotBetween
+        )
+    }
+    /// Takes no operand (Today, This Month, Q1, …).
+    pub fn is_dynamic(self) -> bool {
+        self.is_date() && !self.as_str().starts_with("date")
+    }
+}
+
+/// A label, date or value filter on a row or column field's items.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotItemFilter {
+    pub op: PivotFilterOp,
+    /// First operand: label text (with `*` and `?` wildcards) for a label filter, a number for a
+    /// value filter, a date serial for a date filter, the count, percent or sum for Top 10. Empty
+    /// for the filters that take none (Today, Q1, …).
+    pub value1: String,
+    /// Second operand of between and not between.
+    pub value2: Option<String>,
+    /// The value field (its caption) a value filter or Top 10 tests.
+    pub measure: Option<String>,
+    /// Top 10: the largest items (`true`) or the smallest.
+    pub top: bool,
+}
+
+impl Default for PivotItemFilter {
+    fn default() -> Self {
+        Self { op: PivotFilterOp::default(), value1: String::new(), value2: None, measure: None, top: true }
+    }
 }
 
 impl PivotField {

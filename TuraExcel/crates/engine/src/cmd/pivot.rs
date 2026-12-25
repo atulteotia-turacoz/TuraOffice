@@ -31,7 +31,7 @@ use charts::{insert_pivot_chart, recommended};
 use create::{insert_pivot, options, show_details, summarize_table};
 use fields::{add_field, calculated_field, fields, list, move_field, remove_field, value_settings};
 pub(crate) use guard::{adjust_pivots, check_pivots, refuse_rearranging};
-use layout::{change_source, collapse, delete, filter, grand_totals, group, layout, refresh, refresh_all, sort};
+use layout::{change_source, collapse, delete, field_filter, filter, grand_totals, group, layout, refresh, refresh_all, sort};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -118,6 +118,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{pivot?, field: caption or source field | index: n, func?, name?, showAs?: normal|percentOfGrandTotal|percentOfColumnTotal|percentOfRowTotal|runningTotal|rank, numberFormat?: \"#,##0\" | null, replace?}",
             has_doc,
             value_settings
+        ),
+        cmd!(
+            "pivot.fieldFilter",
+            "Label, Date and Value Filters",
+            [],
+            None,
+            "{pivot?, field (a row or column field), type: captionEqual|captionNotEqual|captionBeginsWith|captionNotBeginsWith|captionEndsWith|captionNotEndsWith|captionContains|captionNotContains|captionGreaterThan|captionGreaterThanOrEqual|captionLessThan|captionLessThanOrEqual|captionBetween|captionNotBetween (label filters; `*` and `?` wildcards) | valueEqual|valueNotEqual|valueGreaterThan|valueGreaterThanOrEqual|valueLessThan|valueLessThanOrEqual|valueBetween|valueNotBetween|top10 (value filters, with `measure`: a value field caption, default the first; top10 takes `by`: items|percent|sum and `order`: top|bottom) | dateEqual|dateNotEqual|dateOlderThan|dateOlderThanOrEqual|dateNewerThan|dateNewerThanOrEqual|dateBetween|dateNotBetween (value: serial or yyyy-mm-dd) | today|yesterday|tomorrow|thisWeek|lastWeek|nextWeek|thisMonth|lastMonth|nextMonth|thisQuarter|lastQuarter|nextQuarter|thisYear|lastYear|nextYear|yearToDate|Q1..Q4|M1..M12, value?, value2? (between), clear?: true|label|date|value, replace?}. Hidden items leave the subtotals and grand totals; a value filter ranks an inner field's items within each outer item",
+            has_doc,
+            field_filter
         ),
         cmd!("pivot.filter", "Filter Items", [], None, "{pivot?, field, selected: [\"East\", ..] | null (all), replace?}", has_doc, filter),
         cmd!(

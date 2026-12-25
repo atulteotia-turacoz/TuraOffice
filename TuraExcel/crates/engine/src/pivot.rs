@@ -20,6 +20,7 @@ use crate::pivot_calc::CalcSet;
 
 mod charts;
 mod compute;
+mod filters;
 mod items;
 mod output;
 

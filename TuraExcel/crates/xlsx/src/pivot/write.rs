@@ -757,7 +757,8 @@ fn table_xml(pt: &PivotTable, idx: usize, cache_id: u32, c: &Cache, fmt_id: &dyn
     if !pt.grand_totals_rows {
         s.push_str(" colGrandTotals=\"0\"");
     }
-    s.push_str(" multipleFieldFilters=\"0\"");
+    let both = pt.rows.iter().chain(&pt.columns).any(|f| f.label_filter.is_some() && f.value_filter.is_some());
+    let _ = write!(s, " multipleFieldFilters=\"{}\"", u8::from(both));
     if pt.classic_layout {
         s.push_str(" gridDropZones=\"1\"");
     }
@@ -830,6 +831,7 @@ fn table_xml(pt: &PivotTable, idx: usize, cache_id: u32, c: &Cache, fmt_id: &dyn
         let _ = write!(s, " name=\"{}\"", esc_attr(&pt.style));
     }
     s.push_str(" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/>");
+    write_field_filters(&mut s, pt, c, &layout);
     let overridden = pt.rows.iter().chain(&pt.columns).any(|f| f.subtotal.is_some_and(|own| own != pt.subtotals));
     if !pt.show_values_row || overridden {
         s.push_str("<extLst>");
@@ -992,6 +994,95 @@ fn write_auto_sort_scope(s: &mut String, pt: &PivotTable, c: &Cache, vals: &[(us
         let _ = write!(s, "<reference field=\"{field}\" count=\"1\" selected=\"0\"><x v=\"{x}\"/></reference>");
     }
     s.push_str("</references></pivotArea></autoSortScope>");
+}
+
+/// The label, date and value filters of the axis fields (`<filters>`), as Excel writes them: the
+/// filter type and operands, and an `autoFilter` that says the same in its terms.
+fn write_field_filters(s: &mut String, pt: &PivotTable, c: &Cache, layout: &PivotTableLayout<'_>) {
+    let mut out = String::new();
+    let mut id = 0u32;
+    for (field, fld) in pt.rows.iter().chain(&pt.columns).zip(&c.axis_map) {
+        let Some(fld) = fld else { continue };
+        for filter in [&field.label_filter, &field.value_filter].into_iter().flatten() {
+            let measure = if filter.op.is_value() {
+                match layout.values.iter().position(|(_, v)| filter.measure.as_deref().is_some_and(|m| same(&v.name, m))) {
+                    Some(m) => Some(m),
+                    None => continue,
+                }
+            } else {
+                None
+            };
+            id += 1;
+            let _ = write!(out, "<filter fld=\"{fld}\" type=\"{}\" evalOrder=\"-1\" id=\"{id}\"", filter.op.as_str());
+            if let Some(m) = measure {
+                let _ = write!(out, " iMeasureFld=\"{m}\"");
+            }
+            if filter.op.is_caption() {
+                let _ = write!(out, " stringValue1=\"{}\"", esc_attr(&filter.value1));
+                if let Some(v2) = filter.value2.as_deref().filter(|_| filter.op.is_range()) {
+                    let _ = write!(out, " stringValue2=\"{}\"", esc_attr(v2));
+                }
+            }
+            out.push_str("><autoFilter ref=\"A1\"><filterColumn colId=\"0\">");
+            out.push_str(&auto_filter_xml(filter));
+            out.push_str("</filterColumn></autoFilter></filter>");
+        }
+    }
+    if id > 0 {
+        let _ = write!(s, "<filters count=\"{id}\">{out}</filters>");
+    }
+}
+
+/// The `filterColumn` content that expresses a field filter.
+fn auto_filter_xml(f: &PivotItemFilter) -> String {
+    let a = esc_attr(&f.value1);
+    let b = esc_attr(f.value2.as_deref().unwrap_or(""));
+    let one = |op: &str, v: &str| {
+        if op.is_empty() {
+            format!("<customFilters><customFilter val=\"{v}\"/></customFilters>")
+        } else {
+            format!("<customFilters><customFilter operator=\"{op}\" val=\"{v}\"/></customFilters>")
+        }
+    };
+    let between = || {
+        format!(
+            "<customFilters and=\"1\"><customFilter operator=\"greaterThanOrEqual\" val=\"{a}\"/><customFilter operator=\"lessThanOrEqual\" val=\"{b}\"/></customFilters>"
+        )
+    };
+    let not_between = || {
+        format!(
+            "<customFilters><customFilter operator=\"lessThan\" val=\"{a}\"/><customFilter operator=\"greaterThan\" val=\"{b}\"/></customFilters>"
+        )
+    };
+    use PivotFilterOp as O;
+    match f.op {
+        O::Count | O::Percent | O::Sum => {
+            let mut t = format!("<top10 val=\"{a}\" filterVal=\"{a}\"");
+            if !f.top {
+                t.push_str(" top=\"0\"");
+            }
+            if f.op == O::Percent {
+                t.push_str(" percent=\"1\"");
+            }
+            t.push_str("/>");
+            t
+        }
+        O::CaptionEqual | O::ValueEqual | O::DateEqual => one("", &a),
+        O::CaptionNotEqual | O::ValueNotEqual | O::DateNotEqual => one("notEqual", &a),
+        O::CaptionBeginsWith => one("", &format!("{a}*")),
+        O::CaptionNotBeginsWith => one("notEqual", &format!("{a}*")),
+        O::CaptionEndsWith => one("", &format!("*{a}")),
+        O::CaptionNotEndsWith => one("notEqual", &format!("*{a}")),
+        O::CaptionContains => one("", &format!("*{a}*")),
+        O::CaptionNotContains => one("notEqual", &format!("*{a}*")),
+        O::CaptionGreaterThan | O::ValueGreaterThan | O::DateNewerThan => one("greaterThan", &a),
+        O::CaptionGreaterThanOrEqual | O::ValueGreaterThanOrEqual | O::DateNewerThanOrEqual => one("greaterThanOrEqual", &a),
+        O::CaptionLessThan | O::ValueLessThan | O::DateOlderThan => one("lessThan", &a),
+        O::CaptionLessThanOrEqual | O::ValueLessThanOrEqual | O::DateOlderThanOrEqual => one("lessThanOrEqual", &a),
+        O::CaptionBetween | O::ValueBetween | O::DateBetween => between(),
+        O::CaptionNotBetween | O::ValueNotBetween | O::DateNotBetween => not_between(),
+        dynamic => format!("<dynamicFilter type=\"{}\"/>", dynamic.as_str()),
+    }
 }
 
 fn write_page_fields(s: &mut String, c: &Cache, layout: &PivotTableLayout<'_>) {

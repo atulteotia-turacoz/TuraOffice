@@ -1,3 +1,4 @@
+use super::filters;
 use super::items::{Acc, ByValue, FieldItems, build_tree, collect_siblings, date_flags, is_collapsed, item_label};
 use super::output::{
     AggMap, CellKind, ColKind, ColSpec, Ctx, Grid, Line, LineKind, Output, RowKind, ValSrc, caption, data_cols_exceed_sheet, flatten_cols,
@@ -85,6 +86,8 @@ struct AggregateInput<'a> {
     col_fmts: &'a [String],
     row_dates: &'a [Vec<bool>],
     col_dates: &'a [Vec<bool>],
+    /// The records the label, date and value filters keep (`None` = no such filters).
+    keep: Option<&'a [bool]>,
     empty: bool,
 }
 
@@ -109,6 +112,9 @@ fn aggregate_record(
     ri: usize,
     rec: &[Value],
 ) -> Result<(), String> {
+    if input.keep.is_some_and(|keep| !keep.get(ri).copied().unwrap_or(false)) {
+        return Ok(());
+    }
     for (((c, _, group, _), fmt), selected) in input.filters.iter().zip(input.filter_fmts).zip(input.filter_sets) {
         if let Some(selected) = selected {
             let label = item_label(input.wb, rec.get(*c).unwrap_or(&Value::Empty), *group, fmt);
@@ -172,6 +178,14 @@ fn aggregate_record(
         return Err("The PivotTable report is too large.".into());
     }
     Ok(())
+}
+
+/// Whether a record passes the item and report filters (the items ticked in a field's list).
+fn passes_item_filters(wb: &Workbook, rec: &[Value], filters: &[ReportFilter<'_>], fmts: &[String], sets: &[Option<HashSet<String>>]) -> bool {
+    filters.iter().zip(fmts).zip(sets).all(|(((c, _, group, _), fmt), selected)| match selected {
+        Some(selected) => selected.contains(&item_label(wb, rec.get(*c).unwrap_or(&Value::Empty), *group, fmt).to_ascii_lowercase()),
+        None => true,
+    })
 }
 
 fn aggregate_source(input: AggregateInput<'_>, probe: &mut Option<&mut Probe>) -> Result<AggregateData, String> {
@@ -588,6 +602,26 @@ pub(super) fn compute_from(wb: &Workbook, pt: &PivotTable, src: &Source, mut pro
     let col_fmts: Vec<String> = cols.iter().map(|(c, f)| field_fmt(*c, f)).collect();
     let row_dates: Vec<Vec<bool>> = rows.iter().map(|(c, f)| date_flags(wb, src, *c, f.date_group)).collect();
     let col_dates: Vec<Vec<bool>> = cols.iter().map(|(c, f)| date_flags(wb, src, *c, f.date_group)).collect();
+    let keep = if filters::any(&rows, &cols) {
+        let mut keep: Vec<bool> = src.rows.iter().map(|rec| passes_item_filters(wb, rec, &filters, &filter_fmts, &filter_sets)).collect();
+        let row_axis: Vec<filters::AxisField<'_>> = rows
+            .iter()
+            .zip(&row_fmts)
+            .zip(&row_dates)
+            .map(|(((column, field), format), dates)| filters::AxisField { column: *column, field, format, dates })
+            .collect();
+        let col_axis: Vec<filters::AxisField<'_>> = cols
+            .iter()
+            .zip(&col_fmts)
+            .zip(&col_dates)
+            .map(|(((column, field), format), dates)| filters::AxisField { column: *column, field, format, dates })
+            .collect();
+        let input = filters::FilterInput { wb, src, rows: &row_axis, cols: &col_axis, vals: &vals, calc: &calc, today: turaexcel_calc::now_serial() };
+        filters::apply(&input, &mut keep);
+        Some(keep)
+    } else {
+        None
+    };
     let aggregate = aggregate_source(
         AggregateInput {
             wb,
@@ -604,6 +638,7 @@ pub(super) fn compute_from(wb: &Workbook, pt: &PivotTable, src: &Source, mut pro
             col_fmts: &col_fmts,
             row_dates: &row_dates,
             col_dates: &col_dates,
+            keep: keep.as_deref(),
             empty,
         },
         &mut probe,

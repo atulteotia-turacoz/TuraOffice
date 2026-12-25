@@ -139,6 +139,11 @@ impl FieldItems {
     }
 }
 
+/// The label of a record's value as an axis field shows it (`date`: the cell has a date format).
+pub(super) fn record_label(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: bool) -> String {
+    make_item(wb, v, group, fmt, date, 0).1.label
+}
+
 /// The label of a source value under a date grouping (for filters and field lists).
 pub fn item_label(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str) -> String {
     make_item(wb, v, group, fmt, false, 0).1.label

@@ -34,8 +34,8 @@ use turaexcel_core::date::{datetime_from_serial, iso_ymd, serial_from_iso_ymd};
 use turaexcel_core::{CellRef, DateSystem, RangeRef, Value, number_to_text};
 use turaexcel_formula::quote_sheet;
 use turaexcel_model::{
-    PivotCalcField, PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotLayout, PivotScopeItem, PivotShowAs, PivotSort, PivotTable, PivotValue,
-    Workbook,
+    PivotCalcField, PivotDateGroup, PivotField, PivotFilter, PivotFilterOp, PivotFunc, PivotItemFilter, PivotLayout, PivotScopeItem, PivotShowAs,
+    PivotSort, PivotTable, PivotValue, Workbook,
 };
 
 use crate::IoError;

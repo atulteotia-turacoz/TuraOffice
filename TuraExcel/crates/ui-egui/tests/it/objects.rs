@@ -599,7 +599,9 @@ fn a_click_on_a_linked_shape_or_picture_follows_its_link() {
     h.state_mut().run("edit.goTo", json!({"reference": "A1"})).unwrap();
     h.run_steps(4);
     let p = grab_point(&h, &objs, objs.shape);
-    click_with(&mut h, p, Modifiers::COMMAND);
+    // The modifier the platform really sends for Cmd+click (Mac) or Ctrl+click (elsewhere).
+    let command = if cfg!(target_os = "macos") { Modifiers::MAC_CMD | Modifiers::COMMAND } else { Modifiers::CTRL | Modifiers::COMMAND };
+    click_with(&mut h, p, command);
     assert_eq!(h.state().selected_object, Some(objs.shape));
     assert_eq!(h.state().session.active().unwrap().selection.active, at("A1"));
     let p = grab_point(&h, &objs, objs.image);

@@ -1,7 +1,7 @@
 use super::{
     CUSTOM_SUBTOTALS, CellRef, Ctx, DateSystem, EXT_GC_DATA_FIELD, EXT_X14_FIELD, EXT_X14_TABLE, EXT_XPDL_TABLE, El, HashMap, IoError, MAX_FIELDS,
-    PivotCalcField, PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotLayout, PivotScopeItem, PivotShowAs, PivotSort, PivotTable, PivotValue,
-    RangeRef, VALUES_FIELD, abs_range, func_caption, func_from, number_to_text, quote_sheet, serial_from_iso_ymd,
+    PivotCalcField, PivotDateGroup, PivotField, PivotFilter, PivotFilterOp, PivotFunc, PivotItemFilter, PivotLayout, PivotScopeItem, PivotShowAs,
+    PivotSort, PivotTable, PivotValue, RangeRef, VALUES_FIELD, abs_range, func_caption, func_from, number_to_text, quote_sheet, serial_from_iso_ymd,
 };
 
 /// A cache field as read.
@@ -355,6 +355,55 @@ fn field_ref(cx: &mut Ctx<'_>, cache: &CacheIn, i: usize) -> Option<(String, Piv
     }
 }
 
+/// The label, date and value filters (`<filters>`) on the axis fields. `axis_ix` is each axis
+/// field's cache field (rows then columns), `data_value` each data field's value index.
+fn read_field_filters(cx: &mut Ctx<'_>, x: &El, pt: &mut PivotTable, axis_ix: &[usize], data_value: &[Option<usize>]) {
+    let Some(list) = x.child("filters") else { return };
+    for f in list.kids("filter").take(MAX_FIELDS) {
+        let Some(op) = f.attr("type").and_then(PivotFilterOp::parse) else {
+            cx.warn(format!("PivotTable \"{}\": a filter of type {} is not supported", pt.name, f.attr("type").unwrap_or("?")));
+            continue;
+        };
+        let Some(fld) = f.attr_u32("fld").map(|v| v as usize) else { continue };
+        let Some(k) = axis_ix.iter().position(|i| *i == fld) else {
+            cx.warn(format!("PivotTable \"{}\": a filter on a field outside the rows and columns is not supported", pt.name));
+            continue;
+        };
+        let column = f.path(&["autoFilter", "filterColumn"]);
+        let customs: Vec<&El> = column.and_then(|c| c.child("customFilters")).map(|c| c.kids("customFilter").collect()).unwrap_or_default();
+        let custom_val = |i: usize| customs.get(i).and_then(|c| c.attr("val")).map(str::to_string);
+        let mut filter = PivotItemFilter { op, top: true, ..PivotItemFilter::default() };
+        if op.is_top10() {
+            let t = column.and_then(|c| c.child("top10"));
+            filter.value1 = t.and_then(|t| t.attr("val")).unwrap_or("10").to_string();
+            filter.top = t.is_none_or(|t| t.flag("top", true));
+        } else if op.is_caption() {
+            filter.value1 = f.attr("stringValue1").map(str::to_string).or_else(|| custom_val(0)).unwrap_or_default();
+            filter.value2 = op.is_range().then(|| f.attr("stringValue2").map(str::to_string).or_else(|| custom_val(1)).unwrap_or_default());
+        } else if !op.is_dynamic() {
+            // Value and date comparisons: the numbers are in the custom filters.
+            filter.value1 = custom_val(0).unwrap_or_default();
+            filter.value2 = op.is_range().then(|| custom_val(1).unwrap_or_default());
+        }
+        if op.is_value() {
+            let m = f.attr_u32("iMeasureFld").map(|v| v as usize).unwrap_or(0);
+            filter.measure = data_value.get(m).copied().flatten().and_then(|v| pt.values.get(v)).map(|v| v.name.clone());
+            if filter.measure.is_none() {
+                cx.warn(format!("PivotTable \"{}\": a value filter names a missing value field; it was dropped", pt.name));
+                continue;
+            }
+        }
+        let field = if k < pt.rows.len() { pt.rows.get_mut(k) } else { pt.columns.get_mut(k - pt.rows.len()) };
+        if let Some(field) = field {
+            if op.is_value() {
+                field.value_filter = Some(filter);
+            } else {
+                field.label_filter = Some(filter);
+            }
+        }
+    }
+}
+
 fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<PivotTable> {
     let mut pt = PivotTable { id, ..PivotTable::default() };
     if let Some(n) = x.attr("name").filter(|n| !n.trim().is_empty()) {
@@ -419,8 +468,8 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
     pt.empty_caption = caption("missingCaption").filter(|_| x.flag("showMissing", true));
     pt.show_values_row = !x14_ext(x, EXT_X14_TABLE).is_some_and(|e| e.flag("hideValuesRow", false));
     pt.classic_layout = x.flag("gridDropZones", false);
-    if x.child("calculatedItems").is_some() || x.path(&["filters", "filter"]).is_some() {
-        cx.warn(format!("PivotTable \"{}\": calculated items and label/value filters are not supported", pt.name));
+    if x.child("calculatedItems").is_some() {
+        cx.warn(format!("PivotTable \"{}\": calculated items are not supported", pt.name));
     }
 
     let mut filters: Vec<PivotFilter> = Vec::new();
@@ -619,6 +668,8 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
             f.sort_scope = scope;
         }
     }
+
+    read_field_filters(cx, x, &mut pt, &axis_ix, &data_value);
 
     // Calculated fields of the cache (each PivotTable on it can use them); the first of a
     // lower-cased name wins, looked up in a set rather than by scanning the fields kept so far.

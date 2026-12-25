@@ -1102,3 +1102,51 @@ fn trimmed_pivot_field_finds_its_header_with_spaces() {
     }
     assert_eq!(table(&padded), table(&plain));
 }
+
+/// A cache over Region (text) and Sales (numbers), for the field filter tests.
+const FILTER_CACHE: &str = r#"<pivotCacheDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cacheSource type="worksheet"><worksheetSource ref="A1:B3" sheet="Sheet1"/></cacheSource><cacheFields count="2"><cacheField name="Region"><sharedItems><s v="East"/><s v="West"/></sharedItems></cacheField><cacheField name="Sales"><sharedItems containsNumber="1"/></cacheField></cacheFields></pivotCacheDefinition>"#;
+
+#[test]
+fn field_filters_written_by_excel_are_read() {
+    // A Top 3 by items and a "begins with" label filter on one field, as Excel saves them.
+    let table = r#"<pivotTableDefinition xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="P" cacheId="1" multipleFieldFilters="1"><location ref="D3:E6" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/><pivotFields count="2"><pivotField axis="axisRow" showAll="0"><items count="3"><item x="0"/><item x="1"/><item t="default"/></items></pivotField><pivotField dataField="1" showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><dataFields count="1"><dataField name="Sum of Sales" fld="1" baseField="0" baseItem="0"/></dataFields><pivotTableStyleInfo name="PivotStyleLight16"/><filters count="2"><filter fld="0" type="count" evalOrder="-1" id="2" iMeasureFld="0"><autoFilter ref="A1"><filterColumn colId="0"><top10 val="3" filterVal="3"/></filterColumn></autoFilter></filter><filter fld="0" type="captionBeginsWith" evalOrder="-1" id="3" stringValue1="We"><autoFilter ref="A1"><filterColumn colId="0"><customFilters><customFilter val="We*"/></customFilters></filterColumn></autoFilter></filter></filters></pivotTableDefinition>"#;
+    let (wb, report) = read_xlsx(&with_pivot(table, Some(FILTER_CACHE))).unwrap();
+    let pt = wb.sheet(0).unwrap().pivots.first().expect("pivot read").clone();
+    let f = &pt.rows[0];
+    let vf = f.value_filter.as_ref().expect("value filter");
+    assert_eq!((vf.op, vf.value1.as_str(), vf.top, vf.measure.as_deref()), (PivotFilterOp::Count, "3", true, Some("Sum of Sales")));
+    let lf = f.label_filter.as_ref().expect("label filter");
+    assert_eq!((lf.op, lf.value1.as_str()), (PivotFilterOp::CaptionBeginsWith, "We"));
+    assert!(!report.warnings.iter().any(|w| w.contains("filter")), "{:?}", report.warnings);
+}
+
+#[test]
+fn field_filters_are_written_with_their_auto_filter() {
+    let mut wb = workbook();
+    let at = wb.sheets.iter().position(|s| s.name == "Report").unwrap();
+    let p = wb.sheet_mut(at).unwrap().pivots.first_mut().unwrap();
+    let measure = p.values[0].name.clone();
+    p.rows[0].value_filter =
+        Some(PivotItemFilter { op: PivotFilterOp::Percent, value1: "25".into(), top: false, measure: Some(measure), ..Default::default() });
+    p.rows[0].label_filter =
+        Some(PivotItemFilter { op: PivotFilterOp::CaptionBetween, value1: "A&B".into(), value2: Some("M".into()), ..Default::default() });
+    p.columns[0].label_filter = Some(PivotItemFilter { op: PivotFilterOp::ThisMonth, ..Default::default() });
+    let bytes = write_xlsx(&wb).unwrap();
+    let t = String::from_utf8(unzip(&bytes)["xl/pivotTables/pivotTable1.xml"].clone()).unwrap();
+    assert!(t.contains(" multipleFieldFilters=\"1\""), "{t}");
+    let filters = &t[t.find("<filters").expect("filters written")..];
+    assert!(filters.starts_with("<filters count=\"3\">"), "{filters}");
+    assert!(filters.contains("type=\"captionBetween\" evalOrder=\"-1\" id=\"1\" stringValue1=\"A&amp;B\" stringValue2=\"M\""), "{filters}");
+    assert!(filters.contains("<customFilters and=\"1\"><customFilter operator=\"greaterThanOrEqual\" val=\"A&amp;B\"/>"), "{filters}");
+    assert!(filters.contains("type=\"percent\" evalOrder=\"-1\" id=\"2\" iMeasureFld=\"0\""), "{filters}");
+    assert!(filters.contains("<top10 val=\"25\" filterVal=\"25\" top=\"0\" percent=\"1\"/>"), "{filters}");
+    assert!(filters.contains("<dynamicFilter type=\"thisMonth\"/>"), "{filters}");
+    // `filters` comes after the style info, as the schema orders them.
+    assert!(t.find("<pivotTableStyleInfo").unwrap() < t.find("<filters").unwrap());
+    let (back, _) = read_xlsx(&bytes).unwrap();
+    let q = back.sheets.iter().find(|s| s.name == "Report").unwrap().pivots.first().unwrap();
+    let p = wb.sheets.iter().find(|s| s.name == "Report").unwrap().pivots.first().unwrap();
+    assert_eq!(q.rows[0].value_filter, p.rows[0].value_filter);
+    assert_eq!(q.rows[0].label_filter, p.rows[0].label_filter);
+    assert_eq!(q.columns[0].label_filter, p.columns[0].label_filter);
+}

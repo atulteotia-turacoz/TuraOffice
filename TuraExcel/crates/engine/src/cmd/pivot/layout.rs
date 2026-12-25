@@ -55,6 +55,134 @@ pub(super) fn filter(s: &mut Session, p: &Json) -> Result<Json> {
     })
 }
 
+/// An operand of a filter as text: a string as given, a number in its shortest form.
+fn operand(p: &Json, key: &str) -> Option<String> {
+    match p.get(key)? {
+        Json::String(s) => Some(s.clone()),
+        Json::Number(n) => n.as_f64().map(turaexcel_core::number_to_text),
+        _ => None,
+    }
+}
+
+/// A date filter's operand as a date serial: a number, or a `yyyy-mm-dd` date.
+fn date_operand(wb: &turaexcel_model::Workbook, text: &str) -> Option<String> {
+    let t = text.trim();
+    if let Ok(n) = t.parse::<f64>() {
+        return Some(turaexcel_core::number_to_text(n.floor()));
+    }
+    let mut parts = t.split('-').map(|x| x.trim().parse::<i64>());
+    let (Some(Ok(y)), Some(Ok(m)), Some(Ok(d)), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return None };
+    turaexcel_core::date::serial_from_ymd(wb.date_system, y, m, d).map(turaexcel_core::number_to_text)
+}
+
+/// Label Filters, Date Filters and Value Filters on a row or column field.
+pub(super) fn field_filter(s: &mut Session, p: &Json) -> Result<Json> {
+    const C: &str = "pivot.fieldFilter";
+    let field = str_param(p, "field").ok_or_else(|| bad(C, "missing `field`"))?.to_string();
+    let clear = match p.get("clear") {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => None,
+        Some(Json::Bool(true)) => Some("all".to_string()),
+        Some(Json::String(k)) => match k.to_ascii_lowercase().as_str() {
+            k @ ("all" | "label" | "date" | "value") => Some(k.to_string()),
+            k => return Err(bad(C, format!("unknown `clear` `{k}` (all|label|date|value)"))),
+        },
+        Some(_) => return Err(bad(C, "`clear` is true or all|label|date|value")),
+    };
+    let op = match (str_param(p, "type").filter(|t| !t.is_empty()), &clear) {
+        (Some(t), _) => Some(match t.to_ascii_lowercase().as_str() {
+            "top10" | "top" => turaexcel_model::PivotFilterOp::Count,
+            _ => turaexcel_model::PivotFilterOp::parse(t).ok_or_else(|| bad(C, format!("unknown filter type `{t}`")))?,
+        }),
+        (None, Some(_)) => None,
+        (None, None) => return Err(bad(C, "missing `type` (captionBeginsWith, valueGreaterThan, count, dateBetween, thisMonth, …) or `clear`")),
+    };
+    let given = |k: &str| str_param(p, k).filter(|v| !v.trim().is_empty());
+    let op = match (op, given("by").map(str::to_ascii_lowercase).as_deref()) {
+        (Some(o), Some("items")) if o.is_top10() => Some(turaexcel_model::PivotFilterOp::Count),
+        (Some(o), Some("percent")) if o.is_top10() => Some(turaexcel_model::PivotFilterOp::Percent),
+        (Some(o), Some("sum")) if o.is_top10() => Some(turaexcel_model::PivotFilterOp::Sum),
+        (Some(o), Some(b)) if o.is_top10() => return Err(bad(C, format!("unknown `by` `{b}` (items|percent|sum)"))),
+        (o, _) => o,
+    };
+    let value1 = operand(p, "value");
+    let value2 = operand(p, "value2");
+    let measure = given("measure").map(str::to_string);
+    let top = match given("order") {
+        None => true,
+        Some(o) if o.eq_ignore_ascii_case("top") => true,
+        Some(o) if o.eq_ignore_ascii_case("bottom") => false,
+        Some(o) => return Err(bad(C, format!("unknown `order` `{o}` (top|bottom)"))),
+    };
+    update(s, p, |pt, src, wb| {
+        let field = canonical(C, src, &field)?;
+        let f = axis_field(C, pt, &field)?;
+        if let Some(kind) = &clear {
+            let is_date = f.label_filter.as_ref().is_some_and(|x| x.op.is_date());
+            match kind.as_str() {
+                "label" if !is_date => f.label_filter = None,
+                "date" if is_date => f.label_filter = None,
+                "value" => f.value_filter = None,
+                "all" => {
+                    f.label_filter = None;
+                    f.value_filter = None;
+                }
+                _ => {}
+            }
+        }
+        let Some(op) = op else { return Ok(json!({"field": field, "cleared": clear})) };
+        let need =
+            |v: &Option<String>, what: &str| v.clone().filter(|x| !x.trim().is_empty()).ok_or_else(|| bad(C, format!("this filter needs `{what}`")));
+        let mut filter = turaexcel_model::PivotItemFilter { op, top, ..Default::default() };
+        if op.is_value() {
+            let measures: Vec<String> = pt.values.iter().map(|v| v.name.clone()).collect();
+            let m = match &measure {
+                Some(m) => measures
+                    .iter()
+                    .find(|n| n.eq_ignore_ascii_case(m))
+                    .cloned()
+                    .ok_or_else(|| bad(C, format!("`{m}` isn't a value field of the PivotTable")))?,
+                None => measures.first().cloned().ok_or_else(|| other("Add a value field before filtering by value."))?,
+            };
+            filter.measure = Some(m);
+            let n = need(&value1, "value")?;
+            let x: f64 = n.trim().parse().map_err(|_| bad(C, "`value` must be a number"))?;
+            if op.is_top10() && (x <= 0.0 || (op == turaexcel_model::PivotFilterOp::Percent && x > 100.0)) {
+                return Err(bad(C, "Top 10 needs a positive `value` (a percent of at most 100)"));
+            }
+            if op == turaexcel_model::PivotFilterOp::Count && x.fract() != 0.0 {
+                return Err(bad(C, "Top 10 by items needs a whole number of items"));
+            }
+            filter.value1 = turaexcel_core::number_to_text(x);
+            if op.is_range() {
+                let n2 = need(&value2, "value2")?;
+                let y: f64 = n2.trim().parse().map_err(|_| bad(C, "`value2` must be a number"))?;
+                filter.value2 = Some(turaexcel_core::number_to_text(y));
+            }
+        } else if op.is_date() {
+            if !op.is_dynamic() {
+                let a = need(&value1, "value")?;
+                filter.value1 = date_operand(wb, &a).ok_or_else(|| bad(C, "`value` must be a date serial or yyyy-mm-dd"))?;
+                if op.is_range() {
+                    let b = need(&value2, "value2")?;
+                    filter.value2 = Some(date_operand(wb, &b).ok_or_else(|| bad(C, "`value2` must be a date serial or yyyy-mm-dd"))?);
+                }
+            }
+        } else {
+            filter.value1 = need(&value1, "value")?;
+            if op.is_range() {
+                filter.value2 = Some(need(&value2, "value2")?);
+            }
+        }
+        let f = axis_field(C, pt, &field)?;
+        if op.is_value() {
+            f.value_filter = Some(filter);
+        } else {
+            f.label_filter = Some(filter);
+        }
+        Ok(json!({"field": field, "type": op.as_str()}))
+    })
+}
+
 fn axis_field<'a>(cmd: &str, pt: &'a mut PivotTable, field: &str) -> Result<&'a mut PivotField> {
     pt.rows
         .iter_mut()

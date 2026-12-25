@@ -40,6 +40,12 @@ with the limits given), **missing**.
 | Links on pictures and shapes (pilot: "clicking a linked object does nothing") | A click on a picture or shape with a link follows it: a place in the workbook is selected, a web or e-mail address asks first, a file outside the workbook is refused with a message. Ctrl/Cmd+click, a right-click or a drag selects the object instead. The pointer is a hand and the screen tip shows over it. `insert.link` takes `kind` and `id` to put a link on a picture or shape (or `remove`); Insert › Link with one selected edits the object's link. Saved in the drawing as Excel writes it. | engine `object_links::insert_link_links_a_shape_or_picture`; ui `objects::a_click_on_a_linked_shape_or_picture_follows_its_link`, `objects::the_link_dialog_with_a_shape_selected_links_the_shape` |
 | Chart axis options | Format Chart › Axis Options sets the value axis' minimum, maximum, major unit and number format, and a scatter or bubble chart's horizontal minimum, maximum and major unit; an empty box is automatic. `chart.set` takes `axisMin`, `axisMax`, `majorUnit`, `axisFormat`, `xAxisMin`, `xAxisMax`, `xMajorUnit` (`null` = automatic; bounds the wrong way round, a unit of 0 or less and non-numbers are refused). Read from and written to `c:scaling/c:min`, `c:max`, `c:majorUnit` and the axis' `c:numFmt`, also when a chart read from a file keeps its own XML. Charts opened from Excel with fixed axes now draw them. Bars beyond a fixed bound stop at the plot edge and scatter points beyond it are left out, as in Excel; a line through a point beyond a bound is drawn along the bound, where Excel cuts it at the edge. Fixed a latent bug on the way: an axis number format with a quoted literal (`0" leads"`) wrote broken XML. | engine `cmd::insert::tests::chart_axis_bounds_units_and_format`; chart `fixed_axis_bounds_and_major_unit`, `fixed_axis_labels_and_format_are_drawn`; ui `committed_text_fields::typing_axis_bounds_in_format_chart_fixes_the_value_axis` |
 
+## Implemented in round 2
+
+| Item | What changed | Tests |
+|---|---|---|
+| PivotTable label, date and value filters | A row or column field's menu in the field list has Label Filters (equals, begins with, ends with, contains and their negatives with `*` and `?` wildcards; greater/less than; between), Date Filters (equals, before, after, between; today, yesterday, tomorrow; this/last/next week, month, quarter and year; year to date; quarters 1–4; each month) and Value Filters (comparisons of a value field and Top 10 by items, percent or sum, top or bottom), and Clear Filter. `pivot.fieldFilter` does the same for the CLI and MCP; `pivot.fields` reports each field's filters. As in Excel for a PivotTable not on a data model, hidden items leave the subtotals and grand totals; an inner field's value filter ranks its items within each outer item against their totals across the columns; a field can have a label (or date) filter and a value filter at once; ties at the Top 10 cut-off are all kept; weeks start on Sunday. A value filter follows a renamed value field and goes away with it. Read from and written to `pivotTableDefinition/filters` (filter type, `iMeasureFld`, `stringValue1/2` and an `autoFilter` with `top10`, `customFilters` or `dynamicFilter`, `multipleFieldFilters`). | engine `cmd::pivot::tests::field_filters` (9 tests); xlsx `field_filters_written_by_excel_are_read`, `field_filters_are_written_with_their_auto_filter`; ui `pivot_field_filters` (2 tests) |
+
 ## Gap list, in order of Turacoz need
 
 ### 1. Everyday sheets: entry, formatting, formulas (publication plans, invoices, literature lists)
@@ -86,7 +92,7 @@ with the limits given), **missing**.
 | Area | Status | Notes |
 |---|---|---|
 | PivotTables: create, Recommended, field list, layouts, values on rows/columns, date grouping, Show Values As, calculated fields, sort by value, item filters, refresh, GETPIVOTDATA, Show Details | done | |
-| PivotTable value filters (Top 10, greater than) and label filters (contains, begins with) | missing | Next most useful pivot item for reports. |
+| PivotTable value filters (Top 10, comparisons), label filters and date filters | done | Round 2. Filters on report-filter (page) fields are item lists only, as before; Excel's "include new items in manual filter" and evaluation order between fields (`evalOrder`) are not kept: fields filter outer first, rows before columns. |
 | PivotTable number grouping, calculated items, timelines, Generate GetPivotData on click | missing | gaps.md §8. |
 | PivotCharts, slicers on PivotTables | partial | PivotCharts are created and follow refreshes; slicers work on tables and PivotTables in the app, but a PivotTable's slicer is not kept in `.xlsx` (gaps.md §3). |
 | Goal Seek, Scenario Manager, data tables, Solver (LP, nonlinear, evolutionary, reports), Analysis ToolPak (19 tools) | done | No Population report; ToolPak tools give no charts. |
@@ -129,8 +135,7 @@ never run, by owner decision), Office Scripts, add-ins.
 
 ## Next items, in order
 
-1. PivotTable value and label filters (model, report, `.xlsx` `pivotTableDefinition/filters`,
-   field menu).
+1. (Done in round 2.) PivotTable value and label filters.
 2. Chart formatting depth: data label options, per-series line and marker formatting, minor
    units, log scale and reverse order.
 3. Saving with a password to open; "New from template".
