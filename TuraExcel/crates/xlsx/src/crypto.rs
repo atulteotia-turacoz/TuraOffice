@@ -32,6 +32,13 @@ pub fn decrypt(bytes: &[u8], password: &str) -> Result<Vec<u8>, DecryptError> {
     craft_offcrypto::decrypt(bytes, Some(password)).map_err(DecryptError::from)
 }
 
+/// `package` (an OOXML zip) encrypted with `password` as Excel 2010 and later do: agile
+/// encryption, AES-256 in CBC mode, SHA-512 with 100,000 spins and an HMAC over the encrypted
+/// stream ([MS-OFFCRYPTO] §2.3.4.10–§2.3.4.15).
+pub fn encrypt(package: &[u8], password: &str) -> Result<Vec<u8>, DecryptError> {
+    craft_offcrypto::encrypt(package, password).map_err(DecryptError::from)
+}
+
 /// Whether the right password could decrypt this encrypted workbook, checked without one. An
 /// error names a scheme no password opens (RC4, rights management…) or damage, so callers can
 /// say so instead of asking for a password first.

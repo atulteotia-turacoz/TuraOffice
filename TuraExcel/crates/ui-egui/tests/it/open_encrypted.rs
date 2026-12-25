@@ -64,13 +64,15 @@ fn opening_an_encrypted_file_asks_for_its_password() {
     assert_eq!(h.state().dialog.as_ref().and_then(|d| d.values.get("path")), Some(&json!(p)));
     h.state_mut().message = None;
 
-    // The right one opens the workbook: no save path, in Recent, with the notice.
+    // The right one opens the workbook: its file kept (Save encrypts it again with the same
+    // password), in Recent, with the notice.
     h.state_mut().dialog.as_mut().unwrap().values.insert("password".into(), json!(PW));
     h.get_by_label("   OK   ").click();
     h.run_steps(3);
     assert_eq!(dialog(&h), None);
     assert_eq!(a1(&h), Value::Number(42.0));
-    assert_eq!(h.state().session.active().unwrap().path, None);
+    assert_eq!(h.state().session.active().unwrap().path.as_deref(), Some(p.as_str()));
+    assert!(h.state().session.active().unwrap().open_password.is_some());
     assert_eq!(h.state().ui.recent.first(), Some(&p));
     assert!(h.state().notice.as_ref().is_some_and(|n| n.text.contains("password-protected")));
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -181,4 +183,52 @@ fn app_open_over_the_control_channel_never_opens_a_dialog() {
     assert_eq!(a1(&h), Value::Number(42.0));
     assert_eq!(h.state().ui.recent.first(), Some(&p));
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+/// File › Info › Encrypt with Password: the dialog sets the password to open, and a mismatched
+/// confirmation is refused.
+#[test]
+fn the_encrypt_dialog_sets_the_password_to_open() {
+    let mut h = harness(Services::default());
+    h.state_mut().run_or_alert("file.new", json!({}));
+    h.state_mut().open_dialog("encryptPassword", json!({}));
+    h.run_steps(3);
+    assert_eq!(dialog(&h).as_deref(), Some("encryptPassword"));
+    let values = &mut h.state_mut().dialog.as_mut().unwrap().values;
+    values.insert("password".into(), json!(PW));
+    values.insert("confirmPassword".into(), json!("typo"));
+    h.get_by_label("   OK   ").click();
+    h.run_steps(3);
+    assert!(h.state().session.active().unwrap().open_password.is_none(), "mismatched passwords are refused");
+    h.state_mut().message = None;
+    h.state_mut().open_dialog("encryptPassword", json!({}));
+    h.run_steps(3);
+    let values = &mut h.state_mut().dialog.as_mut().unwrap().values;
+    values.insert("password".into(), json!(PW));
+    values.insert("confirmPassword".into(), json!(PW));
+    h.get_by_label("   OK   ").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.active().unwrap().open_password.as_ref().map(|p| p.get().to_string()).as_deref(), Some(PW));
+}
+
+/// File › New › From template… makes an unsaved workbook from the picked template.
+#[test]
+fn a_new_workbook_from_a_picked_template() {
+    let dir = std::env::temp_dir().join(format!("turaexcel-template-ui-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Budget.xltx");
+    let mut s = Session::new();
+    s.new_workbook();
+    s.run("cell.set", json!({"cell": "A1", "input": "42"})).unwrap();
+    std::fs::write(&path, turaexcel_engine::io::save_bytes(&s.active().unwrap().wb, "Budget.xltx").unwrap()).unwrap();
+    let picked = path.to_string_lossy().to_string();
+    let mut h = harness(Services { pick_open: Some(Box::new(move || Some(picked.clone()))), ..Default::default() });
+    h.state_mut().run("ui.backstage", json!({"page": "new"})).unwrap();
+    h.run_steps(3);
+    h.get_by_label("From template…").click();
+    h.run_steps(3);
+    let d = h.state().session.active().unwrap();
+    assert_eq!((d.display_title(), d.path.clone()), ("Budget1".to_string(), None));
+    assert_eq!(a1(&h), Value::Number(42.0));
+    std::fs::remove_dir_all(dir).unwrap();
 }

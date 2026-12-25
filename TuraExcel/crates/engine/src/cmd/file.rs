@@ -10,7 +10,8 @@ pub use losses::{SaveLosses, save_losses, xlsx_save_losses};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"}", always, new_workbook),
+        cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"} | {template: path} | {template: name, base64} (a new, unsaved workbook from a template: .xltx, .xltm or any workbook; titled after it, as Budget1 from Budget.xltx), plus {password} for a password-protected template", always, new_workbook),
+        cmd!(noundo "file.encrypt", "Encrypt with Password", ["File", "Info"], None, "{password, confirmPassword?} (an empty password removes it) → {encrypted}: the password to open the workbook; saving as .xlsx encrypts the file with it (agile encryption, AES-256, SHA-512), as Excel does. Without `password` asks for it", has_doc, encrypt),
         cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)", always, open),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
@@ -36,6 +37,9 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Create a blank or sample workbook using the session region before its first calculation.
 fn new_workbook(s: &mut Session, p: &Json) -> Result<Json> {
+    if let Some(template) = str_param(p, "template") {
+        return from_template(s, p, template);
+    }
     let i = match str_param(p, "sample") {
         Some(name) => {
             let mut wb = crate::sample::build(name).ok_or_else(|| bad("file.new", format!("unknown sample `{name}`")))?;
@@ -46,6 +50,62 @@ fn new_workbook(s: &mut Session, p: &Json) -> Result<Json> {
         None => s.new_workbook(),
     };
     Ok(json!({"index": i, "title": s.doc()?.display_title()}))
+}
+
+/// File › New from a template: a new workbook with the template's sheets, styles and settings,
+/// unsaved and named after the template with a number (`Budget1`), so Save asks where to put it
+/// and never writes over the template.
+fn from_template(s: &mut Session, p: &Json, template: &str) -> Result<Json> {
+    let (name, bytes) = match str_param(p, "base64") {
+        Some(b) => (template.to_string(), crate::io::base64_decode(b).ok_or_else(|| bad("file.new", "invalid base64"))?),
+        None => (template.to_string(), crate::io::read_file(template)?),
+    };
+    let file = std::path::Path::new(&name).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or(&name).to_string();
+    if !matches!(crate::io::FileKind::from_path(&file), Some(crate::io::FileKind::Xlsx))
+        && turaexcel_xlsx::sniff(&bytes) != turaexcel_xlsx::Format::Xlsx
+    {
+        return Err(bad("file.new", format!("'{file}' is not a template or workbook TuraExcel can open (.xltx, .xltm, .xlsx, .xlsm).")));
+    }
+    let (mut wb, warnings) = crate::io::open_bytes_with(&file, &bytes, str_param(p, "password"), false)?;
+    wb.region = s.region();
+    let stem = std::path::Path::new(&file).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book").to_string();
+    // Excel numbers the workbooks made from a template: Budget1, Budget2…
+    let taken = |t: &str| s.documents().iter().any(|d| d.display_title() == t || d.title == t);
+    let title = (1..).map(|n| format!("{stem}{n}")).find(|t| !taken(t)).unwrap_or(stem);
+    let doc = DocState::new(wb, None, title, crate::Trust::FromFile);
+    let i = s.add_document(doc);
+    let warnings: Vec<&String> = warnings.iter().filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();
+    Ok(json!({"index": i, "title": s.doc()?.display_title(), "warnings": warnings}))
+}
+
+/// File › Info › Protect Workbook › Encrypt with Password: sets (or with an empty password
+/// removes) the password an `.xlsx` save encrypts the workbook with.
+fn encrypt(s: &mut Session, p: &Json) -> Result<Json> {
+    let Some(password) = p.get("password") else {
+        s.ui_requests.push(crate::UiRequest::Dialog("encryptPassword".into(), json!({})));
+        return ok();
+    };
+    let password = password.as_str().ok_or_else(|| bad("file.encrypt", "`password` must be text"))?;
+    if let Some(confirm) = p.get("confirmPassword")
+        && confirm.as_str() != Some(password)
+    {
+        return Err(bad("file.encrypt", "The passwords don't match."));
+    }
+    // Excel's limit for a password to open.
+    if password.chars().count() > 255 {
+        return Err(bad("file.encrypt", "A password can be at most 255 characters long."));
+    }
+    let d = s.doc_mut()?;
+    d.open_password = (!password.is_empty()).then(|| crate::OpenPassword::new(password));
+    Ok(json!({"encrypted": d.open_password.is_some()}))
+}
+
+/// `bytes` of an `.xlsx` save of `d`, encrypted with its password to open when it has one.
+fn protected(d: &DocState, bytes: Vec<u8>) -> Result<Vec<u8>> {
+    match &d.open_password {
+        Some(pw) => turaexcel_xlsx::encrypt(&bytes, pw.get()).map_err(|e| EngineError::Other(format!("The workbook couldn't be encrypted: {e}."))),
+        None => Ok(bytes),
+    }
 }
 
 /// Open a file or supplied bytes, then attach its document under the current session region.
@@ -108,10 +168,9 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     } else {
         std::path::Path::new(&name).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("Book").to_string()
     };
-    // An import has no save target: ordinary Save must ask for a new destination. Neither does a
-    // workbook decrypted with its password, so Save never replaces the encrypted original with
-    // an unprotected copy.
-    let path = str_param(p, "path").filter(|_| !imported && !encrypted && !read_only).map(str::to_string);
+    // An import has no save target: ordinary Save must ask for a new destination. A workbook
+    // decrypted with its password keeps its file: Save encrypts it again with that password.
+    let path = str_param(p, "path").filter(|_| !imported && !read_only).map(str::to_string);
     // Replace an untouched blank Book1 like Excel does.
     if s.documents().len() == 1
         && s.active().is_some_and(|d| d.path.is_none() && !d.is_dirty() && d.undo.is_empty() && d.wb.sheets.iter().all(|sh| sh.cells.is_empty()))
@@ -120,6 +179,9 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     }
     // Someone else may have made the file: its active content asks before it runs.
     let mut doc = DocState::new(wb, path, title, crate::Trust::FromFile);
+    if encrypted && !imported {
+        doc.open_password = str_param(p, "password").map(crate::OpenPassword::new);
+    }
     if read_only {
         doc.read_only_source = str_param(p, "path").map(str::to_string);
     }
@@ -184,6 +246,8 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         Some(kind) => crate::io::save_bytes_as(wb, &path, kind)?,
         None => crate::io::save_bytes(wb, &path)?,
     };
+    let xlsx = kind.or_else(|| crate::io::FileKind::from_path(&path)) == Some(crate::io::FileKind::Xlsx);
+    let bytes = if xlsx { protected(d, bytes)? } else { bytes };
     crate::io::write_file(&path, &bytes)?;
     // Only a field the user was not told about yet raises the notice: a known path is no proof,
     // since a Distinct Count added after an earlier save is still unreported.
@@ -254,6 +318,7 @@ fn save_bytes(s: &mut Session, p: &Json) -> Result<Json> {
     let name = format!("{}.{fmt}", std::path::Path::new(&d.display_title()).file_stem().and_then(|x| x.to_str()).unwrap_or("Book"));
     // The file name goes into a PivotChart's link to its PivotTable.
     let bytes = crate::io::save_bytes(&d.wb, &name)?;
+    let bytes = if fmt == "xlsx" { protected(d, bytes)? } else { bytes };
     if fmt == "xlsx" && !distinct_count_fields(&d.wb).is_empty() {
         s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));
     }

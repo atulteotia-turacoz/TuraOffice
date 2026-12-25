@@ -433,6 +433,13 @@ fn new_tiles(app: &mut SheetApp, ui: &mut Ui, out: &mut Outcome) {
                 out.close = true;
             }
         }
+        // A template from this computer (a native file picker; the web version has none here).
+        if app.services.pick_open.is_some() && tile(ui, lang.tr("From template…"), None).clicked() {
+            if let Some(path) = app.services.pick_open.as_ref().and_then(|pick| pick()) {
+                app.run_or_alert("file.new", json!({"template": path}));
+            }
+            out.close = true;
+        }
     });
 }
 
@@ -733,6 +740,24 @@ fn info(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage) {
                 "Sheet structure is locked: sheets can't be added, moved, renamed or deleted."
             } else {
                 "Lock the sheet structure so sheets can't be added, moved, renamed or deleted."
+            };
+            dim(ui, lang.tr(text));
+        });
+    });
+    ui.add_space(10.0);
+    let encrypted = app.session.active().is_some_and(|d| d.open_password.is_some());
+    ui.horizontal(|ui| {
+        if square_button(ui, Icon::Lock, lang.tr("Encrypt with Password")).clicked() {
+            app.open_dialog("encryptPassword", json!({}));
+        }
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.add_space(14.0);
+            ui.label(RichText::new(lang.tr("Encrypt with Password")).font(theme::ui_bold(13.5)).color(t.text));
+            let text = if encrypted {
+                "A password is required to open this workbook (saved as .xlsx)."
+            } else {
+                "Require a password to open this workbook: an .xlsx save is encrypted with it."
             };
             dim(ui, lang.tr(text));
         });

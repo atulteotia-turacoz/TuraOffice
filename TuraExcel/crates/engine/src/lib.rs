@@ -218,6 +218,25 @@ pub enum Mode {
     Point,
 }
 
+/// A workbook's password to open. Never shown in debug output, and wiped from memory when dropped.
+#[derive(Clone)]
+pub struct OpenPassword(zeroize::Zeroizing<String>);
+
+impl OpenPassword {
+    pub fn new(password: &str) -> OpenPassword {
+        OpenPassword(zeroize::Zeroizing::new(password.to_string()))
+    }
+    pub fn get(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for OpenPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenPassword(..)")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct DocState {
     pub wb: Arc<Workbook>,
@@ -242,6 +261,9 @@ pub struct DocState {
     /// The file a read-only open came from (`readOnly` on a workbook with a password to modify).
     /// Save never writes over it, so the reservation holds; Save As to another file still works.
     pub read_only_source: Option<String>,
+    /// The password to open the workbook with (File › Info › Encrypt with Password, or the one it
+    /// was opened with): an `.xlsx` save encrypts the file with it. Kept for this session only.
+    pub open_password: Option<OpenPassword>,
     /// Whether the scripts stored in this workbook may run (`automate.runScript`). A workbook
     /// that arrives already carrying scripts (opened from a file) starts untrusted until the
     /// user trusts it in this session (`automate.trustScripts`); one with no scripts starts
@@ -433,6 +455,7 @@ impl DocState {
             unlocked_ranges: vec![],
             content_kind: None,
             read_only_source: None,
+            open_password: None,
             scripts_trusted,
             trust,
             touched: None,

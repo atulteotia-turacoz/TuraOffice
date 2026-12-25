@@ -653,6 +653,17 @@ impl Dialog {
                     values,
                 )
             }
+            "encryptPassword" => Dialog::form(
+                "encryptPassword",
+                "Encrypt Document",
+                "file.encrypt",
+                vec![
+                    Note("Encrypt the contents of this file: it opens only with the password. A lost or forgotten password can't be recovered. Leave the boxes empty to remove the password.".into()),
+                    Password { key: "password", label: "Password:" },
+                    Password { key: "confirmPassword", label: "Reenter password:" },
+                ],
+                json!({"password": "", "confirmPassword": ""}),
+            ),
             "unprotectSheet" => Dialog::form(
                 "unprotectSheet",
                 "Unprotect Sheet",

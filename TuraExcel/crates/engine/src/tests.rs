@@ -7709,7 +7709,7 @@ fn encrypted_workbooks_open_with_their_password() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn a_decrypted_workbook_never_overwrites_its_encrypted_original() {
+fn a_decrypted_workbook_never_overwrites_its_encrypted_original_with_an_unprotected_copy() {
     const PW: &str = "synthetic-pw-5522";
     let nonce = unique_nonce();
     let dir = std::env::temp_dir().join(format!("turaexcel-encrypted-{}-{nonce}", std::process::id()));
@@ -7720,13 +7720,78 @@ fn a_decrypted_workbook_never_overwrites_its_encrypted_original() {
 
     let mut s = s();
     s.execute("file.open", json!({"path": path, "password": PW})).unwrap();
-    assert_eq!(s.doc().unwrap().path, None);
+    // As in Excel, the workbook keeps its file and its password: Save encrypts it again.
+    assert_eq!(s.doc().unwrap().path.as_deref(), Some(path.to_str().unwrap()));
     s.take_ui_requests();
     s.execute("cell.set", json!({"cell": "A1", "input": "43"})).unwrap();
     s.execute("file.save", json!({})).unwrap();
-    assert!(s.take_ui_requests().iter().any(|r| matches!(r, crate::UiRequest::Dialog(name, _) if name == "saveAs")));
-    assert_eq!(std::fs::read(&path).unwrap(), bytes, "the encrypted original is untouched");
+    let saved = std::fs::read(&path).unwrap();
+    assert_eq!(turaexcel_xlsx::sniff(&saved), turaexcel_xlsx::Format::Encrypted, "the saved file is still encrypted");
+    assert!(crate::io::open_bytes("Secret.xlsx", &saved).is_err(), "it does not open without the password");
+    let (wb, _) = crate::io::open_bytes_with_password("Secret.xlsx", &saved, Some(PW)).unwrap();
+    assert_eq!(wb.sheet(0).unwrap().value(CellRef::parse("A1").unwrap()), Value::Number(43.0));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// File › Info › Encrypt with Password: an `.xlsx` save is encrypted with the password (agile
+/// encryption) and opens with it; an empty password saves it plain again. The password never
+/// reaches the journal.
+#[test]
+fn encrypt_with_password_saves_an_encrypted_workbook() {
+    const PW: &str = "synthetic-pw-7731";
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "42"})).unwrap();
+    assert!(s.execute("file.encrypt", json!({"password": PW, "confirmPassword": "other"})).is_err());
+    assert!(s.doc().unwrap().open_password.is_none());
+    // Without a password it asks for one.
+    s.take_ui_requests();
+    s.execute("file.encrypt", json!({})).unwrap();
+    assert!(s.take_ui_requests().iter().any(|r| matches!(r, crate::UiRequest::Dialog(n, _) if n == "encryptPassword")));
+    let r = s.execute("file.encrypt", json!({"password": PW, "confirmPassword": PW})).unwrap();
+    assert_eq!(r["encrypted"], true);
+    assert!(!format!("{:?}", s.doc().unwrap()).contains(PW), "never in debug output");
+    let saved = s.execute("file.saveBytes", json!({})).unwrap();
+    let bytes = crate::io::base64_decode(saved["base64"].as_str().unwrap()).unwrap();
+    assert_eq!(turaexcel_xlsx::sniff(&bytes), turaexcel_xlsx::Format::Encrypted);
+    assert!(turaexcel_xlsx::decrypt(&bytes, "wrong").is_err());
+    let plain = turaexcel_xlsx::decrypt(&bytes, PW).unwrap();
+    let (wb, _) = turaexcel_xlsx::read_xlsx(&plain).unwrap();
+    assert_eq!(wb.sheet(0).unwrap().value(CellRef::parse("A1").unwrap()), Value::Number(42.0));
+    // Other formats are not encrypted.
+    let csv = s.execute("file.saveBytes", json!({"format": "csv"})).unwrap();
+    assert_eq!(crate::io::base64_decode(csv["base64"].as_str().unwrap()).unwrap(), b"42\r\n");
+    let journal = serde_json::to_string(&s.journal).unwrap();
+    assert!(!journal.contains(PW), "the password never reaches the journal");
+    s.execute("file.encrypt", json!({"password": ""})).unwrap();
+    let saved = s.execute("file.saveBytes", json!({})).unwrap();
+    let bytes = crate::io::base64_decode(saved["base64"].as_str().unwrap()).unwrap();
+    assert_eq!(turaexcel_xlsx::sniff(&bytes), turaexcel_xlsx::Format::Xlsx);
+}
+
+/// File › New from a template: a new, unsaved workbook with the template's content, named after
+/// it with a number; Save asks where to put it.
+#[test]
+fn a_new_workbook_from_a_template() {
+    let mut src = s();
+    src.execute("cell.set", json!({"cell": "A1", "input": "Budget"})).unwrap();
+    src.execute("cell.set", json!({"cell": "B2", "input": "=1+2"})).unwrap();
+    let template = crate::io::save_bytes(&src.doc().unwrap().wb, "Budget.xltx").unwrap();
+    let b64 = crate::io::base64_encode(&template);
+    let mut s = Session::new();
+    let r = s.execute("file.new", json!({"template": "Budget.xltx", "base64": b64})).unwrap();
+    assert_eq!(r["title"], "Budget1");
+    assert_eq!(v(&s, "A1"), Value::Text("Budget".into()));
+    assert_eq!(v(&s, "B2"), Value::Number(3.0));
+    assert_eq!(s.doc().unwrap().path, None);
+    assert!(!s.doc().unwrap().is_dirty());
+    let r = s.execute("file.new", json!({"template": "Budget.xltx", "base64": b64})).unwrap();
+    assert_eq!(r["title"], "Budget2");
+    s.take_ui_requests();
+    s.execute("file.save", json!({})).unwrap();
+    assert!(s.take_ui_requests().iter().any(|r| matches!(r, crate::UiRequest::Dialog(n, _) if n == "saveAs")));
+    // Not a workbook: refused.
+    let csv = crate::io::base64_encode(b"a,b\n1,2\n");
+    assert!(s.execute("file.new", json!({"template": "list.csv", "base64": csv})).is_err());
 }
 
 fn quick_analysis_block(s: &mut Session) {
