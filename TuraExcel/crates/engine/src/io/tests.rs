@@ -1539,6 +1539,7 @@ fn a_chart_from_a_file_keeps_its_settings_through_edits_of_the_workbook() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });

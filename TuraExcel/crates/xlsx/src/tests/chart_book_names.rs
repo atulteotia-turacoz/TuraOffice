@@ -88,6 +88,7 @@ fn chart_names_are_written_qualified() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });
@@ -172,6 +173,7 @@ fn chart_names_keep_spaces_around_a_quoted_sheet_name() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });

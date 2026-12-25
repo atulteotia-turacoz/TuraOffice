@@ -963,11 +963,55 @@ pub struct Chart {
     /// of the cells with the X values.
     #[serde(default)]
     pub x_number_format: Option<String>,
+    /// Format Axis › Axis Options: fixed bounds, major unit and number format of the value axes
+    /// (the vertical one, and a scatter or bubble chart's horizontal one). Empty = automatic.
+    #[serde(default, skip_serializing_if = "ChartAxes::is_auto")]
+    pub axes: ChartAxes,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<ObjectLink>,
     /// What the file it was read from says of its frame: its name, description, flags…
     #[serde(default, skip_serializing_if = "crate::drawn::FileFrame::is_none")]
     pub file: crate::drawn::FileFrame,
+}
+
+/// Fixed bounds and major unit of one value axis; `None` = automatic, as Excel's "Auto".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AxisScale {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// Distance between gridlines and labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub major: Option<f64>,
+}
+
+impl AxisScale {
+    pub fn is_auto(&self) -> bool {
+        self.min.is_none() && self.max.is_none() && self.major.is_none()
+    }
+}
+
+/// The value axes' own options (see [`Chart::axes`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChartAxes {
+    /// The primary vertical (value) axis; the horizontal one in a bar chart.
+    #[serde(skip_serializing_if = "AxisScale::is_auto")]
+    pub value: AxisScale,
+    /// Number format of the value axis' labels, when it isn't the one of the plotted cells.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_format: Option<String>,
+    /// The horizontal axis of a scatter or bubble chart (its X values).
+    #[serde(skip_serializing_if = "AxisScale::is_auto")]
+    pub x: AxisScale,
+}
+
+impl ChartAxes {
+    pub fn is_auto(&self) -> bool {
+        self.value.is_auto() && self.value_format.is_none() && self.x.is_auto()
+    }
 }
 
 /// Whether a series of kind `b` can be drawn in a chart of kind `a` without making it a combo:
@@ -1788,6 +1832,7 @@ mod series_kind_tests {
             by_rows: false,
             pivot: None,
             x_number_format: None,
+            axes: Default::default(),
             link: None,
             file: Default::default(),
         }
@@ -1954,6 +1999,7 @@ mod tests {
             by_rows: false,
             pivot: None,
             x_number_format: None,
+            axes: Default::default(),
             link: None,
             file: Default::default(),
         };

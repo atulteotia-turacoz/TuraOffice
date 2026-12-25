@@ -5,6 +5,7 @@ use super::{
     Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_POINTS, MIN_BAR_PX, Prim, Rgba, Scale,
     SeriesData, TEXT, VAlign, WHITE, clean, nice_scale,
 };
+use crate::axis::fixed_scale;
 
 // ---------------------------------------------------------------- cartesian (column/bar/line/area/combo)
 
@@ -252,7 +253,7 @@ fn series_spans(data: &ChartData, fams: &[Fam], sec: &[bool], ncat: usize) -> Ve
     spans
 }
 
-fn axis_scales(data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option<(f64, f64)>>]) -> Vec<(Scale, Fmt)> {
+fn axis_scales(chart: &Chart, data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option<(f64, f64)>>]) -> Vec<(Scale, Fmt)> {
     // Axis scales.
     let mut axes: Vec<(Scale, Fmt)> = Vec::new();
     for axis in [false, true] {
@@ -274,6 +275,9 @@ fn axis_scales(data: &ChartData, fams: &[Fam], sec: &[bool], spans: &[Vec<Option
             let code = members.first().and_then(|i| data.series.get(*i)).map(|s| s.number_format.as_str()).unwrap_or("General");
             (nice_scale(lo, hi, force_zero), Fmt::new(code))
         };
+        // The primary value axis' own bounds, major unit and number format (Format Axis).
+        let (scale, fmt) =
+            if axis { (scale, fmt) } else { (fixed_scale(scale, &chart.axes.value), chart.axes.value_format.as_deref().map_or(fmt, Fmt::new)) };
         axes.push((scale, fmt));
         if !axis && sec.iter().all(|s| !s) {
             break;
@@ -325,7 +329,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 
     let spans = series_spans(data, &fams, &sec, ncat);
 
-    let axes = axis_scales(data, &fams, &sec, &spans);
+    let axes = axis_scales(chart, data, &fams, &sec, &spans);
     let Some((s1, f1)) = axes.first() else { return };
     let y1 = ValAxis { scale: *s1, fmt: f1 };
     let y2 = axes.get(1).map(|(s, f)| ValAxis { scale: *s, fmt: f });
@@ -353,7 +357,12 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
     let cat_len = if horizontal { plot.h } else { plot.w };
     let cw = cat_len / ncat_slots as f32;
     let center = |j: usize| if horizontal { plot.bottom() - (j as f32 + 0.5) * cw } else { plot.x + (j as f32 + 0.5) * cw };
-    let vpos = |v: f64, sc: &Scale| if horizontal { plot.x + sc.frac(v) * plot.w } else { plot.bottom() - sc.frac(v) * plot.h };
+    // With fixed bounds, values beyond them stop at the plot area's edge, as Excel clips them.
+    let clip = !chart.axes.value.is_auto();
+    let vpos = |v: f64, sc: &Scale| {
+        let f = if clip { sc.frac(v).clamp(0.0, 1.0) } else { sc.frac(v) };
+        if horizontal { plot.x + f * plot.w } else { plot.bottom() - f * plot.h }
+    };
 
     let (slot_of, nslots) = column_slots(&fams, &sec);
     let bw = cw / (nslots + 1.5);
@@ -526,22 +535,25 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
         }
     }
     let Some((ylo, yhi)) = value_range(all.iter().flatten().flatten().map(|p| p.1)) else { return };
-    let xs = nice_scale(xlo, xhi, false);
-    let ys = nice_scale(ylo, yhi, false);
+    let xs = fixed_scale(nice_scale(xlo, xhi, false), &chart.axes.x);
+    let ys = fixed_scale(nice_scale(ylo, yhi, false), &chart.axes.value);
     let dates = data.series.first().map(|s| s.date_system).unwrap_or_default();
     // The first series with X values of its own says how they are shown.
     let x_format = data.series.iter().find(|s| s.x.is_some()).map_or("General", |s| s.x_number_format.as_str());
     let fx = Fmt::dated(x_format, dates);
-    let fy = Fmt::dated(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"), dates);
+    let fy = Fmt::dated(chart.axes.value_format.as_deref().or(data.series.first().map(|s| s.number_format.as_str())).unwrap_or("General"), dates);
     let plot = frame(ctx, area, CatAxis::Numeric(xs, &fx), &ValAxis { scale: ys, fmt: &fy }, None, false, chart.gridlines);
     if !plot.ok() {
         return;
     }
     let map = |(x, y): (f64, f64)| [plot.x + xs.frac(x) * plot.w, plot.bottom() - ys.frac(y) * plot.h];
+    // Points beyond a fixed bound are not drawn, as Excel leaves them out of the plot area.
+    let within = |v: f64, sc: &Scale| v >= sc.min - (sc.max - sc.min) * 1e-9 && v <= sc.max + (sc.max - sc.min) * 1e-9;
+    let inside = |(x, y): (f64, f64)| (chart.axes.x.is_auto() || within(x, &xs)) && (chart.axes.value.is_auto() || within(y, &ys));
     let bubble = chart.kind == ChartKind::Bubble;
     let rmax = plot.w.min(plot.h) * 0.12;
     for (s, pts) in data.series.iter().zip(&all) {
-        let px: Vec<Option<[f32; 2]>> = pts.iter().map(|p| p.map(map)).collect();
+        let px: Vec<Option<[f32; 2]>> = pts.iter().map(|p| p.filter(|p| inside(*p)).map(map)).collect();
         let sizes = s.sizes.as_deref().unwrap_or(&[]);
         let smax = if sizes.is_empty() { 1.0 } else { sizes.iter().flatten().fold(0.0f64, |a, b| a.max(*b)) };
         let radius = |size: f64| ((size / smax).sqrt() as f32 * rmax).max(1.0);

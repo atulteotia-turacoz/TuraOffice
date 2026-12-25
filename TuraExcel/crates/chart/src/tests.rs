@@ -62,6 +62,7 @@ fn chart(kind: ChartKind) -> Chart {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     }
@@ -2671,4 +2672,48 @@ fn narrow_style_9_bars_retain_visible_fill() {
         assert_eq!(narrow_bars.len(), count, "Direct unmerged path must emit all {count} bars individually for {kind:?}");
         assert!(narrow_bars.iter().all(Option::is_none), "Narrow style 9 bars must omit the 1 px white outline: {narrow_bars:?}");
     }
+}
+
+/// Format Axis bounds: a fixed bound replaces the automatic one, the step is the fixed major unit
+/// or a nice one for the new span, and ticks never pass the maximum.
+#[test]
+fn fixed_axis_bounds_and_major_unit() {
+    use crate::axis::fixed_scale;
+    use turaexcel_model::AxisScale;
+    let auto = nice_scale(0.0, 61870.0, true);
+    assert_eq!(fixed_scale(auto, &AxisScale::default()), auto);
+    let s = fixed_scale(auto, &AxisScale { min: Some(20000.0), max: Some(65000.0), major: None });
+    assert_eq!((s.min, s.max), (20000.0, 65000.0));
+    assert_eq!(s.ticks().first(), Some(&20000.0));
+    assert!(s.ticks().iter().all(|t| *t <= 65000.0));
+    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(25000.0) });
+    assert_eq!((s.min, s.max, s.step), (0.0, 70000.0, 25000.0));
+    assert_eq!(s.ticks(), vec![0.0, 25000.0, 50000.0]);
+    // A fixed minimum above the automatic maximum still gets a span.
+    let s = fixed_scale(auto, &AxisScale { min: Some(90000.0), max: None, major: None });
+    assert!(s.max > 90000.0, "{s:?}");
+    // A tiny unit on a wide span draws at most 50 intervals.
+    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(1.0) });
+    assert!(s.ticks().len() <= 51);
+}
+
+/// A line chart with fixed bounds labels its value axis from the minimum with the major unit and
+/// in the axis' own number format.
+#[test]
+fn fixed_axis_labels_and_format_are_drawn() {
+    let mut c = chart(ChartKind::Line);
+    c.data_labels = false;
+    c.axes.value = turaexcel_model::AxisScale { min: Some(30.0), max: Some(80.0), major: Some(10.0) };
+    c.axes.value_format = Some("0\" leads\"".into());
+    let d = ChartData {
+        categories: vec!["Jan".into(), "Feb".into(), "Mar".into()],
+        series: vec![series("Leads", &[40.0, 55.0, 95.0], [20, 96, 130, 255], ChartKind::Line)],
+        ..ChartData::default()
+    };
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    let t = texts(&prims);
+    for label in ["30 leads", "40 leads", "80 leads"] {
+        assert!(t.contains(&label), "{label} in {t:?}");
+    }
+    assert!(!t.contains(&"90 leads") && !t.contains(&"0 leads"), "{t:?}");
 }

@@ -195,6 +195,61 @@ fn selection(app: &mut SheetApp, ui: &mut Ui) {
     }
 }
 
+/// The text of an axis setting: its number, or empty for automatic.
+fn axis_text(v: Option<f64>) -> String {
+    v.map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// What an edited axis field sends: a number, `null` (automatic) when emptied, else the text as
+/// typed, which `chart.set` refuses with a message.
+fn axis_param(text: &str) -> Json {
+    let t = text.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("auto") {
+        Json::Null
+    } else {
+        t.parse::<f64>().ok().filter(|v| v.is_finite()).map_or_else(|| json!(t), |v| json!(v))
+    }
+}
+
+/// Format Axis › Axis Options: the value axis' bounds, major unit and number format, and a
+/// scatter or bubble chart's horizontal bounds. An empty field is automatic.
+fn axis_options(app: &mut SheetApp, ui: &mut Ui, chart: &turaexcel_engine::model::Chart) {
+    let lang = crate::i18n::current(ui.ctx());
+    let id = chart.id;
+    let scatter =
+        matches!(chart.kind, turaexcel_chart::ChartKind::Scatter | turaexcel_chart::ChartKind::ScatterLines | turaexcel_chart::ChartKind::Bubble);
+    ui.label(egui::RichText::new(lang.tr("Leave a box empty for automatic.")).italics());
+    let mut rows: Vec<(&str, &str, String)> = vec![
+        ("Value axis minimum:", "axisMin", axis_text(chart.axes.value.min)),
+        ("Value axis maximum:", "axisMax", axis_text(chart.axes.value.max)),
+        ("Value axis major unit:", "majorUnit", axis_text(chart.axes.value.major)),
+    ];
+    if scatter {
+        rows.extend([
+            ("Horizontal axis minimum:", "xAxisMin", axis_text(chart.axes.x.min)),
+            ("Horizontal axis maximum:", "xAxisMax", axis_text(chart.axes.x.max)),
+            ("Horizontal axis major unit:", "xMajorUnit", axis_text(chart.axes.x.major)),
+        ]);
+    }
+    egui::Grid::new(("turaexcel.chart_axis_options", id)).num_columns(2).show(ui, |ui| {
+        for (label, key, current) in rows {
+            ui.label(lang.tr(label));
+            let field = egui::Id::unique(("turaexcel.chart_axis", key, id));
+            if let Some(text) = crate::widgets::committed_text(ui, field, &current, None) {
+                app.run_or_alert("chart.set", json!({"chart": id, key: axis_param(&text)}));
+            }
+            ui.end_row();
+        }
+        ui.label(lang.tr("Value axis number format:"));
+        let field = egui::Id::unique(("turaexcel.chart_axis_format", id));
+        if let Some(code) = crate::widgets::committed_text(ui, field, chart.axes.value_format.as_deref().unwrap_or(""), None) {
+            let code = code.trim();
+            app.run_or_alert("chart.set", json!({"chart": id, "axisFormat": if code.is_empty() { Json::Null } else { json!(code) }}));
+        }
+        ui.end_row();
+    });
+}
+
 /// Draws the chart format pane: title, type, legend, elements/axis titles, series colors, palettes/layouts and size.
 fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
     let Some(id) = app.selected_chart() else {
@@ -290,6 +345,9 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
             }
         });
     });
+    if !matches!(chart.kind, turaexcel_chart::ChartKind::Pie | turaexcel_chart::ChartKind::Doughnut) {
+        ui.collapsing(lang.tr("Axis Options"), |ui| axis_options(app, ui, &chart));
+    }
     ui.collapsing("Data Table", |ui| {
         let supported = chart.supports_data_table();
         let mut on = chart.data_table.is_some();

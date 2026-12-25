@@ -193,6 +193,7 @@ pub(crate) fn from_dml_chartex(dc: craft_drawingml::chart::Chart, root: Option<&
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     })

@@ -12,10 +12,12 @@ use craft_drawingml::color::SchemeSlot;
 use craft_drawingml::style::{ColorBase, ColorRef as DmlColor, Fill as DmlFill};
 use turaexcel_core::{CellError, CellRef, RangeRef, Value, category_levels};
 use turaexcel_formula::Expr;
-use turaexcel_model::{Chart, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook};
+use turaexcel_model::{
+    AxisScale, Chart, ChartAxes, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook,
+};
 
 use crate::drawing::{dml_color, srgb};
-use crate::xml::{El, esc, num};
+use crate::xml::{El, esc, esc_attr, num};
 
 // ---------------------------------------------------------------- reading
 
@@ -562,6 +564,18 @@ fn plot_axes(plot: Option<&El>, fallback: ChartKind) -> PlotAxes<'_> {
     PlotAxes { first_kind, primary: primary_axes, across: x_ax, up: y_ax }
 }
 
+/// A value axis' fixed bounds (`c:scaling/c:min`, `c:max`) and major unit; a category or date
+/// axis has none we keep.
+fn axis_scale(a: Option<&El>) -> AxisScale {
+    let Some(a) = a.filter(|a| a.name == "valAx") else { return AxisScale::default() };
+    let number = |v: Option<&str>| v.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+    let scaling = a.child("scaling");
+    let (min, max) = (number(scaling.and_then(|s| s.child_val("min"))), number(scaling.and_then(|s| s.child_val("max"))));
+    // Bounds the wrong way round are not a scale Excel draws; leave them automatic.
+    let (min, max) = if min.zip(max).is_some_and(|(lo, hi)| lo >= hi) { (None, None) } else { (min, max) };
+    AxisScale { min, max, major: number(a.child_val("majorUnit")).filter(|v| *v > 0.0) }
+}
+
 pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut ChartReadBudget) -> (Chart, Vec<PivotSeriesCache>) {
     let plot = root.and_then(|r| r.path(&["chart", "plotArea"]));
     let groups = plot_groups(plot);
@@ -590,6 +604,17 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
         .and_then(|f| f.attr("formatCode"))
         .filter(|c| !c.trim().is_empty())
         .map(str::to_string);
+    let axes = ChartAxes {
+        value: axis_scale(y_ax),
+        value_format: y_ax
+            .filter(|a| a.name == "valAx")
+            .and_then(|a| a.child("numFmt"))
+            .filter(|f| !f.flag("sourceLinked", false))
+            .and_then(|f| f.attr("formatCode"))
+            .filter(|c| !c.trim().is_empty())
+            .map(str::to_string),
+        x: axis_scale(x_ax),
+    };
     let pivot = dc.pivot_source.as_deref().map(strip_book).filter(|n| !n.is_empty()).map(str::to_string);
     let series = dc
         .series
@@ -724,6 +749,7 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
         by_rows: false,
         pivot,
         x_number_format,
+        axes,
         link: None,
         file: Default::default(),
     };
@@ -1265,15 +1291,19 @@ struct Ax<'a> {
     /// A number format of its own; without one it has the cells'.
     format: Option<&'a str>,
     crosses_max: bool,
+    /// Fixed bounds and major unit (value axes only).
+    scale: AxisScale,
 }
 
 fn axis_xml(a: &Ax<'_>) -> String {
     let mut s = format!(
-        "<c:{0}><c:axId val=\"{1}\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"{2}\"/><c:axPos val=\"{3}\"/>",
+        "<c:{0}><c:axId val=\"{1}\"/><c:scaling><c:orientation val=\"minMax\"/>{4}{5}</c:scaling><c:delete val=\"{2}\"/><c:axPos val=\"{3}\"/>",
         if a.cat { "catAx" } else { "valAx" },
         a.id,
         a.delete as u8,
-        a.pos
+        a.pos,
+        a.scale.max.filter(|_| !a.cat).map(|v| format!("<c:max val=\"{}\"/>", num(v))).unwrap_or_default(),
+        a.scale.min.filter(|_| !a.cat).map(|v| format!("<c:min val=\"{}\"/>", num(v))).unwrap_or_default(),
     );
     if a.grid {
         s.push_str("<c:majorGridlines/>");
@@ -1284,7 +1314,8 @@ fn axis_xml(a: &Ax<'_>) -> String {
     let _ = write!(
         s,
         "<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{}\"/><c:crosses val=\"{}\"/>",
-        esc(a.format.unwrap_or("General")),
+        // An attribute: a quoted literal in the code (`0" leads"`) must be escaped too.
+        esc_attr(a.format.unwrap_or("General")),
         u8::from(a.format.is_none()),
         a.cross,
         if a.crosses_max { "max" } else { "autoZero" }
@@ -1292,7 +1323,11 @@ fn axis_xml(a: &Ax<'_>) -> String {
     if a.cat {
         s.push_str("<c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>");
     } else {
-        s.push_str("<c:crossBetween val=\"between\"/></c:valAx>");
+        s.push_str("<c:crossBetween val=\"between\"/>");
+        if let Some(u) = a.scale.major {
+            let _ = write!(s, "<c:majorUnit val=\"{}\"/>", num(u));
+        }
+        s.push_str("</c:valAx>");
     }
     s
 }
@@ -1420,6 +1455,7 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             title: ch.x_title.as_deref(),
             format: ch.x_number_format.as_deref().filter(|_| !cat),
             crosses_max: false,
+            scale: if cat { AxisScale::default() } else { ch.axes.x },
         }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
@@ -1429,8 +1465,9 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             delete: false,
             grid: ch.gridlines,
             title: ch.y_title.as_deref(),
-            format: None,
+            format: ch.axes.value_format.as_deref(),
             crosses_max: false,
+            scale: ch.axes.value,
         }));
     }
     // The secondary axes: their categories (or x values) hidden, their values on the far side.
@@ -1441,7 +1478,18 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
         Axes::Category => (true, "b", "r"),
     };
     if !cat_pos.is_empty() {
-        s.push_str(&axis_xml(&Ax { cat, id: 3, cross: 4, pos: cat_pos, delete: true, grid: false, title: None, format: None, crosses_max: false }));
+        s.push_str(&axis_xml(&Ax {
+            cat,
+            id: 3,
+            cross: 4,
+            pos: cat_pos,
+            delete: true,
+            grid: false,
+            title: None,
+            format: None,
+            crosses_max: false,
+            scale: AxisScale::default(),
+        }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
             id: 4,
@@ -1452,6 +1500,7 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             title: None,
             format: None,
             crosses_max: true,
+            scale: AxisScale::default(),
         }));
     }
     if let Some(t) = &ch.data_table {

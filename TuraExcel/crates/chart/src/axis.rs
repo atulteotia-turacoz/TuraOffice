@@ -21,7 +21,9 @@ impl Scale {
         if !(span.is_finite() && self.step.is_finite() && self.step > 0.0 && span > 0.0) {
             return vec![self.min];
         }
-        let n = ((span / self.step).round() as i64).clamp(1, 50);
+        // Whole steps that fit: a fixed major unit need not divide the span, and no tick goes past
+        // `max` (a step wider than the span leaves `min` alone).
+        let n = ((span / self.step + 1e-9).floor() as i64).clamp(0, 50);
         (0..=n)
             .map(|i| {
                 let v = self.min + i as f64 * self.step;
@@ -107,6 +109,51 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
         return Scale { min: lo, max: hi, step: range };
     }
     Scale { min, max, step }
+}
+
+/// A step of 1, 2 or 5 × 10ⁿ giving at most 8 intervals over `range`.
+fn nice_step(range: f64) -> f64 {
+    if !(range.is_finite() && range > 0.0) {
+        return 1.0;
+    }
+    let e = (range / 8.0).log10().floor();
+    for k in [e - 1.0, e, e + 1.0, e + 2.0] {
+        for m in [1.0, 2.0, 5.0] {
+            let s = m * 10f64.powf(k);
+            if s.is_finite() && s > 0.0 && range / s <= 8.0 + 1e-9 {
+                return s;
+            }
+        }
+    }
+    range
+}
+
+/// `auto` with an axis' fixed bounds and major unit (Format Axis › Axis Options), as Excel draws
+/// them: a fixed bound replaces the automatic one, and the gridline step is the fixed major unit
+/// or else a nice step for the new span. A fixed bound beyond the other, automatic one still gets
+/// a span of five steps; at most 50 intervals are drawn.
+pub fn fixed_scale(auto: Scale, fixed: &turaexcel_model::AxisScale) -> Scale {
+    if fixed.is_auto() {
+        return auto;
+    }
+    let finite = |v: Option<f64>| v.filter(|v| v.is_finite()).map(clean);
+    let major = fixed.major.filter(|s| s.is_finite() && *s > 0.0);
+    let mut min = finite(fixed.min).unwrap_or(auto.min);
+    let mut max = finite(fixed.max).unwrap_or(auto.max);
+    if max <= min {
+        let step = major.unwrap_or(auto.step);
+        if finite(fixed.max).is_some() && finite(fixed.min).is_none() {
+            min = max - step * 5.0;
+        } else {
+            max = min + step * 5.0;
+        }
+    }
+    if !(max > min && (max - min).is_finite()) {
+        return auto;
+    }
+    let span = max - min;
+    let step = major.unwrap_or_else(|| nice_step(span));
+    Scale { min, max, step: if span / step > 50.0 { span / 50.0 } else { step } }
 }
 
 /// A number format prepared once and reused for many labels.

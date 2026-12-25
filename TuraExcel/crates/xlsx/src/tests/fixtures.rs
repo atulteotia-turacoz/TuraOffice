@@ -747,6 +747,7 @@ fn chartex_parts_as_excel_expects_them() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });
@@ -809,6 +810,7 @@ fn doughnut_writes_every_series_as_a_ring_with_hole_and_angle() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });
@@ -855,6 +857,7 @@ fn pareto_chartex_parts() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });
@@ -912,6 +915,7 @@ fn pareto_multi_series_keeps_one_hidden_column_per_extra_series() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });

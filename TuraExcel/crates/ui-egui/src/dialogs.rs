@@ -119,6 +119,61 @@ struct RefPick {
     applies_to: String,
 }
 
+/// Insert Hyperlink: for the selected picture or shape, else for the active cell (Edit Hyperlink
+/// on a linked cell, as in Excel).
+fn insert_link_dialog(app: &SheetApp) -> Dialog {
+    use Field::Text;
+    if let Some(d) = object_link_dialog(app) {
+        return d;
+    }
+    let mut d = Dialog::form(
+        "insertLink",
+        "Insert Hyperlink",
+        "insert.link",
+        vec![
+            Text { key: "text", label: "Display:" },
+            Text { key: "target", label: "Link to (web address, e-mail or Sheet!A1):" },
+            Text { key: "tooltip", label: "ScreenTip:" },
+        ],
+        json!({"target": "https://"}),
+    );
+    if let Some(doc) = app.session.active()
+        && let Some(sheet) = doc.wb.active()
+        && let Some(link) = sheet.hyperlinks.get(&doc.selection.active)
+    {
+        let text = turaexcel_engine::display::cell_text(&doc.wb, sheet, doc.selection.active);
+        d.values.insert("target".into(), json!(link.target));
+        d.values.insert("text".into(), json!(text));
+        d.values.insert("tooltip".into(), json!(link.tooltip));
+        d.original_link_text = Some(text);
+        // As in Excel, the dialog on a linked cell edits that link.
+        d.title = "Edit Hyperlink".into();
+    }
+    d
+}
+
+/// Insert Hyperlink for the selected picture or shape, prefilled with its link; `None` when no
+/// picture or shape is selected.
+fn object_link_dialog(app: &SheetApp) -> Option<Dialog> {
+    use Field::Text;
+    let o = app.selected_object?;
+    let sheet = app.session.active().and_then(|d| d.wb.active()).filter(|sh| sh.object_can_link(o))?;
+    let mut d = Dialog::form(
+        "insertLink",
+        "Insert Hyperlink",
+        "insert.link",
+        vec![Text { key: "target", label: "Link to (web address, e-mail or Sheet!A1):" }, Text { key: "tooltip", label: "ScreenTip:" }],
+        json!({"target": "https://", "kind": o.kind.name(), "id": o.id}),
+    );
+    if let Some(link) = sheet.object_link(o) {
+        let target = if link.external { link.target.clone() } else { link.target.trim_start_matches('#').to_string() };
+        d.values.insert("target".into(), json!(target));
+        d.values.insert("tooltip".into(), json!(link.tooltip));
+        d.title = "Edit Hyperlink".into();
+    }
+    Some(d)
+}
+
 impl Dialog {
     pub fn name(&self) -> &str {
         &self.name
@@ -705,53 +760,8 @@ impl Dialog {
                 d.link = Some(url);
                 d
             }
-            // With a picture or shape selected, the link goes on the object (a click on it
-            // follows the link), as in Excel.
-            "insertLink"
-                if let Some(o) = app.selected_object
-                    && app.session.active().and_then(|d| d.wb.active()).is_some_and(|sh| sh.object_can_link(o)) =>
-            {
-                let mut d = Dialog::form(
-                    "insertLink",
-                    "Insert Hyperlink",
-                    "insert.link",
-                    vec![Text { key: "target", label: "Link to (web address, e-mail or Sheet!A1):" }, Text { key: "tooltip", label: "ScreenTip:" }],
-                    json!({"target": "https://", "kind": o.kind.name(), "id": o.id}),
-                );
-                if let Some(link) = app.session.active().and_then(|d| d.wb.active()).and_then(|sh| sh.object_link(o)) {
-                    let target = if link.external { link.target.clone() } else { link.target.trim_start_matches('#').to_string() };
-                    d.values.insert("target".into(), json!(target));
-                    d.values.insert("tooltip".into(), json!(link.tooltip));
-                    d.title = "Edit Hyperlink".into();
-                }
-                d
-            }
-            "insertLink" => {
-                let mut d = Dialog::form(
-                    "insertLink",
-                    "Insert Hyperlink",
-                    "insert.link",
-                    vec![
-                        Text { key: "text", label: "Display:" },
-                        Text { key: "target", label: "Link to (web address, e-mail or Sheet!A1):" },
-                        Text { key: "tooltip", label: "ScreenTip:" },
-                    ],
-                    json!({"target": "https://"}),
-                );
-                if let Some(doc) = app.session.active()
-                    && let Some(sheet) = doc.wb.active()
-                    && let Some(link) = sheet.hyperlinks.get(&doc.selection.active)
-                {
-                    let text = turaexcel_engine::display::cell_text(&doc.wb, sheet, doc.selection.active);
-                    d.values.insert("target".into(), json!(link.target));
-                    d.values.insert("text".into(), json!(text));
-                    d.values.insert("tooltip".into(), json!(link.tooltip));
-                    d.original_link_text = Some(text);
-                    // As in Excel, the dialog on a linked cell edits that link.
-                    d.title = "Edit Hyperlink".into();
-                }
-                d
-            }
+            // With a picture or shape selected, the link goes on the object, as in Excel.
+            "insertLink" => insert_link_dialog(app),
             "sparkline" => Dialog::form(
                 "sparkline",
                 "Create Sparklines",

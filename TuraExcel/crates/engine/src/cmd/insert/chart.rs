@@ -306,6 +306,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
         by_rows,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     };
@@ -332,9 +333,55 @@ fn find_chart(s: &Session, p: &Json) -> Result<(usize, usize)> {
     idx.map(|i| (sheet, i)).ok_or_else(|| bad("chart", "no such chart"))
 }
 
+/// One Format Axis setting of `chart.set`: `None` when not given, `Some(None)` for automatic
+/// (`null` or `"auto"`), else the number, which must be finite (and above 0 for a major unit).
+fn axis_number(p: &Json, key: &str, positive: bool) -> Result<Option<Option<f64>>> {
+    match p.get(key) {
+        None => Ok(None),
+        Some(Json::Null) => Ok(Some(None)),
+        Some(Json::String(t)) if t.eq_ignore_ascii_case("auto") => Ok(Some(None)),
+        Some(v) => match v.as_f64().filter(|n| n.is_finite() && (!positive || *n > 0.0)) {
+            Some(n) => Ok(Some(Some(n))),
+            None => Err(bad("chart.set", format!("`{key}` must be {} or null (automatic)", if positive { "a number above 0" } else { "a number" }))),
+        },
+    }
+}
+
+/// Applies the axis settings of `p` with keys `min`, `max`, `major` to `scale`; bounds that end up
+/// the wrong way round are refused.
+fn apply_axis(scale: &mut turaexcel_model::AxisScale, p: &Json, keys: [&str; 3]) -> Result<()> {
+    let [min, max, major] = keys;
+    let mut next = *scale;
+    if let Some(v) = axis_number(p, min, false)? {
+        next.min = v;
+    }
+    if let Some(v) = axis_number(p, max, false)? {
+        next.max = v;
+    }
+    if let Some(v) = axis_number(p, major, true)? {
+        next.major = v;
+    }
+    if next.min.zip(next.max).is_some_and(|(lo, hi)| lo >= hi) {
+        return Err(bad("chart.set", format!("`{min}` must be less than `{max}`")));
+    }
+    *scale = next;
+    Ok(())
+}
+
 pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
     let (si, ci) = find_chart(s, p)?;
     let at = cell_param_on(s, p, "at", si)?;
+    // Format Axis: checked before the edit, so a refused value changes nothing.
+    let mut axes = s.doc()?.wb.sheet(si).and_then(|sh| sh.charts.get(ci)).map(|c| c.axes.clone()).unwrap_or_default();
+    apply_axis(&mut axes.value, p, ["axisMin", "axisMax", "majorUnit"])?;
+    apply_axis(&mut axes.x, p, ["xAxisMin", "xAxisMax", "xMajorUnit"])?;
+    match p.get("axisFormat") {
+        None => {}
+        Some(Json::Null) => axes.value_format = None,
+        Some(Json::String(code)) if code.trim().is_empty() || code.eq_ignore_ascii_case("auto") => axes.value_format = None,
+        Some(Json::String(code)) => axes.value_format = Some(code.clone()),
+        Some(_) => return Err(bad("chart.set", "`axisFormat` must be a number format code or null (the cells' format)")),
+    }
     let quartiles = p
         .get("quartiles")
         .map(|v| match v.as_str() {
@@ -416,6 +463,7 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
         if let Some(v) = f64_param(p, "dy") {
             c.anchor.dy = v as f32;
         }
+        c.axes = axes.clone();
         Ok(Json::Null)
     })
 }

@@ -109,7 +109,14 @@ pub(super) const AXIS: &[&str] = &[
     "crossAx",
     "crosses",
     "crossesAt",
+    "crossBetween",
+    "majorUnit",
+    "minorUnit",
+    "dispUnits",
+    "extLst",
 ];
+/// The children of an axis' `c:scaling`, in schema order.
+pub(super) const SCALING: &[&str] = &["logBase", "orientation", "max", "min", "extLst"];
 pub(super) const LABELS: &[&str] = &[
     "dLbl",
     "numFmt",

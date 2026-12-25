@@ -71,3 +71,40 @@ fn typing_a_table_name_on_the_table_design_tab_renames_the_table() {
     let name = h.state().session.active().unwrap().wb.active().unwrap().tables[0].name.clone();
     assert_eq!(name, "Sales");
 }
+
+#[test]
+/// Format Chart › Axis Options: the value axis minimum, maximum and major unit fields fix the
+/// axis; emptying a field makes it automatic again.
+fn typing_axis_bounds_in_format_chart_fixes_the_value_axis() {
+    let mut session = session();
+    session.execute("selection.set", json!({"range": "A1:B3"})).unwrap();
+    let chart = session.execute("insert.chart", json!({"type": "column", "at": "D3"})).unwrap();
+    let id = chart["chart"].as_u64().unwrap() as u32;
+    let mut h = harness(session);
+    h.state_mut().select_object_id(Some(id));
+    h.state_mut().grid.pane = Some("formatChart".into());
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Axis Options").click();
+    h.run_steps(2);
+    let field_beside = |h: &Harness, label: &str| {
+        let l = h.get_by_label(label).rect();
+        h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| r.left() > l.left() && (r.center().y - l.center().y).abs() < 8.0).unwrap()
+    };
+    let axes = |h: &Harness| h.state().session.active().unwrap().wb.active().unwrap().charts.iter().find(|c| c.id == id).unwrap().axes.clone();
+    let field = field_beside(&h, "Value axis maximum:");
+    retype(&mut h, field, "5");
+    let field = field_beside(&h, "Value axis major unit:");
+    retype(&mut h, field, "0.5");
+    assert_eq!((axes(&h).value.max, axes(&h).value.major), (Some(5.0), Some(0.5)));
+    let field = field_beside(&h, "Value axis maximum:");
+    h.input_mut().events.push(Event::PointerMoved(field.center()));
+    h.run_steps(1);
+    h.get_all_by_role(Role::TextInput).find(|n| n.rect() == field).unwrap().click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press(Key::Backspace);
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(axes(&h).value.max, None, "an emptied box is automatic");
+}

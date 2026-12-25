@@ -10,15 +10,15 @@ mod stored;
 mod tree;
 
 use craft_xml::{El, Local, Node};
-use turaexcel_model::{CellLabels, Chart, ChartKind, Color, LegendPos, PreservedChart, Trendline, Workbook};
+use turaexcel_model::{AxisScale, CellLabels, Chart, ChartKind, Color, LegendPos, PreservedChart, Trendline, Workbook};
 
 pub(crate) use stored::{remember, unchanged};
 pub(crate) use tree::{kid, named, place, put, take};
 
 use self::series::{Cx, continued, group_name, has_cell_labels, has_trendlines, regroup, update_list};
 use self::tree::{
-    AXIS, CHART, CHART_SPACE, DATA_TABLE, GROUP, LABELS, LEGEND, Names, SERIES, has, is_axis, is_group, plot_mut, plot_of, set_flag, set_text,
-    set_title_text, set_val,
+    AXIS, CHART, CHART_SPACE, DATA_TABLE, GROUP, LABELS, LEGEND, Names, SCALING, SERIES, has, is_axis, is_group, plot_mut, plot_of, set_flag,
+    set_text, set_title_text, set_val,
 };
 use super::{
     ChartReadBudget, chart_ref_to_file, dlbls, is_defined_name, is_ref, literal_text, plot_axes, read_chart_with_budget, strip_book, title_xml,
@@ -51,6 +51,56 @@ fn title_axes(root: &El, kind: ChartKind) -> (Option<usize>, Option<usize>) {
     let axes = plot_axes(Some(&plot), kind);
     let at = |a: Option<&crate::xml::El>| a.and_then(|a| plot.children.iter().position(|c| std::ptr::eq(c, a)));
     (at(axes.across), at(axes.up))
+}
+
+/// Writes a value axis' fixed bounds and major unit, taking away those that became automatic.
+fn set_scale(axis: &mut El, scale: &AxisScale, names: &Names) -> Option<()> {
+    if axis.child_mut(Local("scaling")).is_none() {
+        place(axis, names.element("<c:scaling><c:orientation val=\"minMax\"/></c:scaling>")?, AXIS);
+    }
+    let scaling = axis.child_mut(Local("scaling"))?;
+    for (name, v) in [("max", scale.max), ("min", scale.min)] {
+        match v {
+            Some(v) => set_val(scaling, name, &crate::xml::num(v), SCALING),
+            None => {
+                take(scaling, name);
+            }
+        }
+    }
+    match scale.major {
+        Some(u) => set_val(axis, "majorUnit", &crate::xml::num(u), AXIS),
+        None => {
+            take(axis, "majorUnit");
+        }
+    }
+    Some(())
+}
+
+/// Writes a value axis' own number format, or with `None` links it to the cells' again.
+fn set_axis_format(axis: &mut El, code: Option<&str>, names: &Names) -> Option<()> {
+    let xml = format!("<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/>", crate::xml::esc_attr(code.unwrap_or("General")), u8::from(code.is_none()));
+    put(axis, names.element(&xml)?, AXIS);
+    Some(())
+}
+
+/// Writes a changed Format Axis setup into the value axis (`up`) and a scatter's X axis (`across`).
+fn set_axes(root: &mut El, old: &Chart, new: &Chart, (across, up): (Option<usize>, Option<usize>), names: &Names) -> Option<()> {
+    if let Some(up) = up {
+        let axis = plot_mut(root)?.elements_mut().nth(up)?;
+        if axis.local() == "valAx" {
+            set_scale(axis, &new.axes.value, names)?;
+            if old.axes.value_format != new.axes.value_format {
+                set_axis_format(axis, new.axes.value_format.as_deref(), names)?;
+            }
+        }
+    }
+    if let Some(across) = across.filter(|_| old.axes.x != new.axes.x) {
+        let axis = plot_mut(root)?.elements_mut().nth(across)?;
+        if axis.local() == "valAx" {
+            set_scale(axis, &new.axes.x, names)?;
+        }
+    }
+    Some(())
 }
 
 fn set_style(root: &mut El, style: u32) {
@@ -179,6 +229,9 @@ fn patch(root: &mut El, old: &Chart, new: &Chart, wb: &Workbook, si: usize, book
             set_title(plot_mut(root)?.elements_mut().nth(at)?, text.as_deref(), AXIS, names)?;
         }
     }
+    if old.axes != new.axes {
+        set_axes(root, old, new, (across, up), names)?;
+    }
     if let Some(up) = up.filter(|_| old.gridlines != new.gridlines) {
         let axis = plot_mut(root)?.elements_mut().nth(up)?;
         // Gridlines that are there but not drawn give way too.
@@ -226,6 +279,9 @@ fn says(root: &El, raw: &Chart, old: &Chart, new: &Chart, wb: &Workbook, si: usi
     let clean = |t: &Option<String>| t.as_ref().map(|t| t.chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>());
     let on_axes = || {
         back.gridlines == *pick(&raw.gridlines, &old.gridlines, &new.gridlines)
+            && back.axes.value == pick(&raw.axes, &old.axes, &new.axes).value
+            && back.axes.value_format == pick(&raw.axes, &old.axes, &new.axes).value_format
+            && (!group(&["scatterChart", "bubbleChart"]) || back.axes.x == pick(&raw.axes, &old.axes, &new.axes).x)
             && (!group(&["scatterChart", "bubbleChart"])
                 || back.x_number_format == *pick(&raw.x_number_format, &old.x_number_format, &new.x_number_format))
             && clean(&back.x_title) == clean(pick(&raw.x_title, &old.x_title, &new.x_title))

@@ -508,6 +508,7 @@ fn sample() -> Workbook {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     };
@@ -2832,6 +2833,7 @@ fn issue_778_xlsx_xml_import_save_reopen_roundtrip() {
         by_rows: false,
         pivot: None,
         x_number_format: None,
+        axes: Default::default(),
         link: None,
         file: Default::default(),
     });

@@ -112,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Properties",
             ["Chart Design"],
             None,
-            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, at?, width?, height?, dx?, dy?}",
+            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit? (scatter and bubble), at?, width?, height?, dx?, dy?}",
             has_doc,
             chart_set
         ),
@@ -450,6 +450,81 @@ mod tests {
         assert!(s.active().unwrap().wb.active().unwrap().charts[0].data_table.is_none());
         s.execute("edit.undo", json!({})).unwrap();
         assert!(s.active().unwrap().wb.active().unwrap().charts[0].data_table.is_some());
+    }
+
+    /// Format Axis › Axis Options: fixed bounds, major unit and number format of the value axis
+    /// (and a scatter's X axis), with `null` back to automatic; refused values change nothing;
+    /// saved as `c:scaling/c:min`, `c:max`, `c:majorUnit` and the axis' `c:numFmt`.
+    #[test]
+    fn chart_axis_bounds_units_and_format() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("range.setValues", json!({"range": "A1", "values": [["Month", "Leads"], ["Jan", 40], ["Feb", 55], ["Mar", 70]]})).unwrap();
+        s.execute("insert.chart", json!({"range": "A1:B4", "type": "line"})).unwrap();
+        let get = |s: &Session| s.active().unwrap().wb.active().unwrap().charts[0].clone();
+        s.execute("chart.set", json!({"axisMin": 30, "axisMax": 80, "majorUnit": 10, "axisFormat": "#,##0\" leads\""})).unwrap();
+        let axes = get(&s).axes;
+        assert_eq!((axes.value.min, axes.value.max, axes.value.major), (Some(30.0), Some(80.0), Some(10.0)));
+        assert_eq!(axes.value_format.as_deref(), Some("#,##0\" leads\""));
+        let before = s.active().unwrap().wb.clone();
+        for bad in [json!({"axisMin": 90}), json!({"majorUnit": 0}), json!({"majorUnit": -2}), json!({"axisMax": "x"}), json!({"axisFormat": 3})] {
+            assert!(s.execute("chart.set", bad.clone()).is_err(), "{bad}");
+            assert_eq!(s.active().unwrap().wb, before, "{bad}");
+        }
+        let bytes = turaexcel_xlsx::write_xlsx(&s.active().unwrap().wb).unwrap();
+        let xml = {
+            use std::io::Read as _;
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+            let mut xml = String::new();
+            zip.by_name("xl/charts/chart1.xml").unwrap().read_to_string(&mut xml).unwrap();
+            xml
+        };
+        assert!(xml.contains("<c:max val=\"80\"/><c:min val=\"30\"/>"), "{xml}");
+        assert!(xml.contains("<c:majorUnit val=\"10\"/>"), "{xml}");
+        assert!(xml.contains("formatCode=\"#,##0&quot; leads&quot;\" sourceLinked=\"0\""), "{xml}");
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
+        assert_eq!(reopened.active().unwrap().charts[0].axes, axes);
+        // Edited again after reopening, then automatic: the file's own chart XML is patched, so
+        // what the model doesn't hold (a minor unit here) stays.
+        let bytes = {
+            use std::io::{Read as _, Write as _};
+            let mut input = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let mut output = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for i in 0..input.len() {
+                let mut part = input.by_index(i).unwrap();
+                let name = part.name().unwrap().to_string();
+                let mut data = Vec::new();
+                part.read_to_end(&mut data).unwrap();
+                if name == "xl/charts/chart1.xml" {
+                    data = String::from_utf8(data).unwrap().replace("</c:valAx>", "<c:minorUnit val=\"5\"/></c:valAx>").into_bytes();
+                }
+                output.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                output.write_all(&data).unwrap();
+            }
+            output.finish().unwrap().into_inner()
+        };
+        let mut s2 = Session::new();
+        s2.execute("file.open", json!({"name": "axes.xlsx", "base64": crate::io::base64_encode(&bytes)})).unwrap();
+        s2.execute("chart.set", json!({"axisMin": null, "axisMax": 100, "majorUnit": "auto", "axisFormat": null})).unwrap();
+        let bytes = turaexcel_xlsx::write_xlsx(&s2.active().unwrap().wb).unwrap();
+        let patched = {
+            use std::io::Read as _;
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+            let mut xml = String::new();
+            zip.by_name("xl/charts/chart1.xml").unwrap().read_to_string(&mut xml).unwrap();
+            xml
+        };
+        assert!(patched.contains("<c:minorUnit val=\"5\"/>") && !patched.contains("<c:min ") && !patched.contains("majorUnit"), "{patched}");
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
+        let axes = &reopened.active().unwrap().charts[0].axes;
+        assert_eq!((axes.value.min, axes.value.max, axes.value.major, axes.value_format.as_deref()), (None, Some(100.0), None, None));
+        s.execute("chart.set", json!({"axisMin": null, "axisMax": null, "majorUnit": null, "axisFormat": null})).unwrap();
+        assert!(get(&s).axes.is_auto());
+        // A scatter chart's horizontal axis.
+        s.execute("chart.set", json!({"type": "scatter", "xAxisMin": 1, "xAxisMax": 3})).unwrap();
+        let bytes = turaexcel_xlsx::write_xlsx(&s.active().unwrap().wb).unwrap();
+        let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
+        assert_eq!(reopened.active().unwrap().charts[0].axes.x, turaexcel_model::AxisScale { min: Some(1.0), max: Some(3.0), major: None });
     }
 
     #[test]
