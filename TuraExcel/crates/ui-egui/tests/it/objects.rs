@@ -591,23 +591,27 @@ fn a_click_on_a_linked_shape_or_picture_follows_its_link() {
     h.state_mut().run("insert.link", json!({"kind": "shape", "id": objs.shape.id, "target": "Sheet1!Z40"})).unwrap();
     h.state_mut().run("insert.link", json!({"kind": "image", "id": objs.image.id, "target": "https://example.org/plan"})).unwrap();
     h.run_steps(2);
-    let p = grab_point(&h, &objs, objs.shape);
-    click(&mut h, p);
-    assert_eq!(h.state().session.active().unwrap().selection.active, at("Z40"), "the link's place is selected");
-    assert_ne!(h.state().selected_object, Some(objs.shape), "following the link does not select the shape");
-    // Scroll back so the shape is on screen again, then Cmd+click selects it.
-    h.state_mut().run("edit.goTo", json!({"reference": "A1"})).unwrap();
-    h.run_steps(4);
-    let p = grab_point(&h, &objs, objs.shape);
-    // The modifier the platform really sends for Cmd+click (Mac) or Ctrl+click (elsewhere).
+    // Cmd+click (Mac) or Ctrl+click (elsewhere) selects the shape and leaves its link alone. Done
+    // first, while every object is on screen: following a link scrolls the sheet.
     let command = if cfg!(target_os = "macos") { Modifiers::MAC_CMD | Modifiers::COMMAND } else { Modifiers::CTRL | Modifiers::COMMAND };
+    let before = h.state().session.active().unwrap().selection.active;
+    let p = grab_point(&h, &objs, objs.shape);
     click_with(&mut h, p, command);
-    assert_eq!(h.state().selected_object, Some(objs.shape));
-    assert_eq!(h.state().session.active().unwrap().selection.active, at("A1"));
+    assert_eq!(h.state().selected_object, Some(objs.shape), "Ctrl or Cmd+click selects the shape");
+    assert_eq!(h.state().session.active().unwrap().selection.active, before, "the link is not followed");
+    h.state_mut().selected_object = None;
+    // A web address asks before it is opened.
     let p = grab_point(&h, &objs, objs.image);
     double_click(&mut h, p);
     let dialog = h.state().dialog.as_ref().map(|d| d.name.clone());
     assert_eq!(dialog.as_deref(), Some("openLink"), "a web address asks first");
+    h.state_mut().dialog = None;
+    h.state_mut().selected_object = None;
+    // A plain click follows the shape's link to its place in the workbook.
+    let p = grab_point(&h, &objs, objs.shape);
+    click(&mut h, p);
+    assert_eq!(h.state().session.active().unwrap().selection.active, at("Z40"), "the link's place is selected");
+    assert_ne!(h.state().selected_object, Some(objs.shape), "following the link does not select the shape");
 }
 
 /// Insert › Link with a picture or shape selected edits the object's link, not the cell's.
