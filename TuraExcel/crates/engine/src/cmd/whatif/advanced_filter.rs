@@ -239,7 +239,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
                     // The full output footprint was checked above.
                     let to = CellRef::new(dest.row + i as u32, dest.col + c - list.start.col);
                     let style = sh.style_id(src);
-                    (to, Cell { value: sh.value(src), formula: None, style, py: None })
+                    (to, Cell { rich: sh.cell(src).and_then(|x| x.rich.clone()), ..Cell::styled(sh.value(src), style) })
                 })
             })
             .collect();
@@ -269,7 +269,7 @@ pub(super) fn advanced_filter(s: &mut Session, p: &Json) -> Result<Json> {
             if *k {
                 if let Some(e) = shm.rows.get_mut(row) {
                     e.hidden = false;
-                    if *e == turaexcel_model::LineInfo::default() {
+                    if *e == turaexcel_model::LineInfo::default() && !shm.rows_hidden_by_default {
                         shm.rows.remove(row);
                     }
                 }

@@ -203,6 +203,7 @@ fn new_anchor(s: &Session, p: &Json, size: (f32, f32)) -> Result<Anchor> {
         width: dim("width", size.0),
         height: dim("height", size.1),
         mode: anchor_mode_param(p).unwrap_or(AnchorMode::MoveOnly),
+        file: Default::default(),
     })
 }
 
@@ -329,6 +330,10 @@ fn format(s: &mut Session, p: &Json) -> Result<Json> {
     let (sheet, i, mut c) = find(s, CMD, p)?;
     check_unlocked(s, sheet, &c)?;
     if let Some(t) = text_param(CMD, p, "text")? {
+        // A description that only repeats the caption goes on doing so; another is somebody's own.
+        if c.kind == ControlKind::Button && !c.alt.is_empty() && c.alt.split_whitespace().eq(c.text.split_whitespace()) {
+            c.alt.clone_from(&t);
+        }
         c.text = t;
     }
     if let Some(n) = text_param(CMD, p, "name")? {

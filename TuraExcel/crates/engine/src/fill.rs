@@ -10,6 +10,7 @@ use turaexcel_numfmt::{FormatKind, NumberFormat};
 
 use crate::Result;
 use crate::cmd::Ctx;
+use crate::cmd::data::{Spread, spread_rules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FillMode {
@@ -284,6 +285,8 @@ pub fn fill_except(
             match mode {
                 FillMode::Formats => {
                     let mut existing = sh.cell(*t).cloned().unwrap_or_default();
+                    let (old, new) = (&cx.wb.styles.get(existing.style).font, &cx.wb.styles.get(cell.style).font);
+                    existing.rich = existing.rich.and_then(|rich| rich.restyled(old, new)).map(Arc::new);
                     existing.style = cell.style;
                     writes.push((*t, Some(existing)));
                     continue;
@@ -312,6 +315,7 @@ pub fn fill_except(
                         cell.value = v;
                     }
                     cell.style = style;
+                    cell.rich = cell.rich.filter(|_| mode != FillMode::ValuesOnly);
                 }
             }
             if let Some(picture) = sh.cell_pictures.get(&sc) {
@@ -320,6 +324,7 @@ pub fn fill_except(
             writes.push((*t, if cell.is_blank() { None } else { Some(cell) }));
         }
     }
+    fill_rules(cx, sheet, (src, target), (vertical, forward), mode, skip_rows)?;
     let sh = cx.sheet_mut(sheet)?;
     for (c, cell) in &writes {
         match cell {
@@ -333,6 +338,38 @@ pub fn fill_except(
     sh.cell_pictures.extend(pictures);
     for (c, _) in writes {
         cx.touch(sheet, c);
+    }
+    Ok(())
+}
+
+/// Fills the conditional formats of `src` into the cells of `target` the fill writes, as its other
+/// formats are, and its validation where the contents are filled too.
+fn fill_rules(
+    cx: &mut Ctx,
+    sheet: usize,
+    (src, target): (RangeRef, RangeRef),
+    (vertical, forward): (bool, bool),
+    mode: FillMode,
+    skip_rows: &std::collections::BTreeSet<u32>,
+) -> Result<()> {
+    let grows = if vertical { target.height() > src.height() } else { target.width() > src.width() };
+    if !grows || mode == FillMode::ValuesOnly {
+        return Ok(());
+    }
+    // The written cells: the source's lanes, beyond the source.
+    let mut filled = src;
+    match (vertical, forward) {
+        (true, true) => (filled.start.row, filled.end.row) = (src.end.row.saturating_add(1), target.end.row),
+        (true, false) => (filled.start.row, filled.end.row) = (target.start.row, src.start.row.saturating_sub(1)),
+        (false, true) => (filled.start.col, filled.end.col) = (src.end.col.saturating_add(1), target.end.col),
+        (false, false) => (filled.start.col, filled.end.col) = (target.start.col, src.start.col.saturating_sub(1)),
+    }
+    let Some(source) = cx.wb.sheet(sheet).filter(|sh| !sh.cond_formats.is_empty() || !sh.validations.is_empty()).cloned() else { return Ok(()) };
+    let origin = (i64::from(src.start.row), i64::from(src.start.col));
+    let spread = Spread { origin, fill: true, ..Spread::over(src, filled, skip_rows, true) };
+    crate::cmd::edit::spread_cond_formats(cx, &source, sheet, &spread)?;
+    if mode != FillMode::Formats && !source.validations.is_empty() {
+        spread_rules(&source.validations, &mut cx.sheet_mut(sheet)?.validations, &spread)?;
     }
     Ok(())
 }
@@ -808,7 +845,7 @@ pub fn series(cx: &mut Ctx, sheet: usize, options: SeriesOptions<'_>) -> Result<
                 break;
             }
             let c = if rows { CellRef::new(lane, r.start.col + i) } else { CellRef::new(r.start.row + i, lane) };
-            writes.push((c, Cell { value: Value::number(round15(v)), formula: None, style, py: None }));
+            writes.push((c, Cell::styled(Value::number(round15(v)), style)));
         }
     }
     let sh = cx.sheet_mut(sheet)?;
@@ -867,7 +904,7 @@ pub fn flash_fill(cx: &mut Ctx, sheet: usize, at: CellRef) -> Result<usize> {
     }
     let sh = cx.sheet_mut(sheet)?;
     for (c, out) in &writes {
-        sh.set_cell(*c, Cell { value: Value::text(out.as_str()), formula: None, style, py: None });
+        sh.set_cell(*c, Cell::styled(Value::text(out.as_str()), style));
     }
     for (c, _) in writes {
         cx.touch(sheet, c);

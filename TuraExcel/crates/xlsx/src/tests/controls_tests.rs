@@ -2,7 +2,7 @@
 //! only VML or with odd values give valid controls.
 
 use turaexcel_core::CellRef;
-use turaexcel_model::{Anchor, AnchorMode, Comment, ControlAction, ControlKind, FormControl, MacroInput, Sheet, Workbook};
+use turaexcel_model::{Anchor, AnchorMode, Comment, ControlAction, ControlKind, ControlSource, FormControl, MacroInput, Sheet, Workbook};
 
 use super::minimal;
 use crate::package::Package;
@@ -13,7 +13,7 @@ fn at(a: &str) -> CellRef {
 }
 
 fn anchor(cell: &str, width: f32, height: f32) -> Anchor {
-    Anchor { cell: at(cell), dx: 4.0, dy: 3.0, width, height, mode: AnchorMode::MoveOnly }
+    Anchor { cell: at(cell), dx: 4.0, dy: 3.0, width, height, mode: AnchorMode::MoveOnly, file: Default::default() }
 }
 
 fn note(author: &str, text: &str) -> Comment {
@@ -841,4 +841,88 @@ fn kept_vml_leaves_out_modelled_controls_by_the_readers_shape_number() {
         assert_eq!(back.sheet(0).unwrap().controls.len(), 2);
         out = write_xlsx(&back).unwrap();
     }
+}
+
+/// What a file had of a control can come from a TuraExcel file as well, which anybody can write:
+/// XML that says more than a control does, or isn't XML, stays out of the workbook.
+#[test]
+fn kept_xml_that_is_no_control_is_not_written() {
+    const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let data = r#"<x:ClientData ObjectType="Button"><x:Anchor>1, 0, 1, 0, 3, 0, 3, 0</x:Anchor></x:ClientData>"#;
+    let caption = "<v:textbox><div>Run &lt;it&gt; &amp; go</div></v:textbox>";
+    let shape = |attrs: &str, inside: &str| format!(r##"<v:shape id="_x0000_s1025" type="#_x0000_t201"{attrs}>{inside}{caption}{data}</v:shape>"##);
+    let anchor = format!(
+        r#"<xdr:twoCellAnchor xmlns:xdr="{XDR}"><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>"#
+    );
+    let entry = |attrs: &str| format!(r#"<control><controlPr{attrs}><anchor><from/><to/></anchor></controlPr></control>"#);
+    let vml = |vml: String| ControlSource { vml, ..Default::default() };
+    let properties = |properties: String| ControlSource { properties, ..Default::default() };
+    let twin = |inside: &str| ControlSource { twin: format!("{anchor}{inside}<xdr:clientData/></xdr:twoCellAnchor>"), ..Default::default() };
+    let sources = [
+        vml(shape("", r#"<v:fill o:relid="rIdEvil"/>"#)),
+        vml(shape(r#" evil:a="1""#, "")),
+        vml(shape(r#" xmlns:x="urn:evil""#, "")),
+        vml(shape("", "</v:shape><v:shape id=\"evil\">")),
+        vml(shape("", "<evil>")),
+        vml(format!("{}<evil/>", shape("", ""))),
+        vml("<evil/>".into()),
+        properties(format!(r#"<formControlPr xmlns="{X14}" objectType="Button" evil:a="1"/>"#)),
+        properties(r#"<formControlPr xmlns="urn:evil" objectType="Button"/>"#.into()),
+        properties(format!(r#"<formControlPr xmlns="{X14}" xmlns:r="{R}" objectType="Button" r:id="rIdEvil"/>"#)),
+        properties("evil".into()),
+        ControlSource { entry: entry(r#" r:id="rIdEvil""#), ..Default::default() },
+        ControlSource { entry: entry(r#" evil:a="1""#), ..Default::default() },
+        ControlSource { entry: "<control evil='1'/>".into(), ..Default::default() },
+        twin(&format!(r#"<xdr:pic><xdr:blipFill xmlns:r="{R}" r:embed="rIdEvil"/></xdr:pic>"#)),
+        twin(&format!(r#"<xdr:sp xmlns:r="{R}" r:id="rIdEvil"/>"#)),
+        twin("<xdr:sp/><xdr:sp evil='1'/>"),
+        twin("<xdr:sp><evil></xdr:sp>"),
+    ];
+    for mut source in sources {
+        let mut wb = book();
+        let control = &mut wb.sheet_mut(0).unwrap().controls[2];
+        source.read = control.clone();
+        control.file = source.clone().into();
+        let bytes = write_xlsx(&wb).unwrap();
+        let mut pkg = Package::open(&bytes).unwrap();
+        for name in pkg.names() {
+            let xml = text(&mut pkg, &name);
+            assert!(!xml.contains("evil") && !xml.contains("Evil"), "{source:?}: {name}: {xml}");
+            assert!(crate::xml::parse(xml.as_bytes()).is_ok(), "{source:?}: {name}: {xml}");
+            assert!(crate::passthrough::undeclared(&xml, &[]).is_empty(), "{source:?}: {name}: {xml}");
+        }
+        let back = read_xlsx(&bytes).unwrap().0;
+        let controls = &back.sheet(0).unwrap().controls;
+        assert_eq!(controls.len(), 4, "{source:?}");
+        assert_eq!(controls.iter().filter(|c| c.text == "Run <it> & go").count(), 1, "{source:?}");
+    }
+}
+
+/// Controls that name one large properties part don't each keep it without end.
+#[test]
+fn what_is_kept_of_controls_is_bounded() {
+    let mut controls = String::from(r#"<controls xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">"#);
+    for i in 0..3_000 {
+        controls.push_str(&format!(
+            r#"<control shapeId="{}" r:id="rIdA" name="c{i}"><controlPr><anchor><from><xdr:col>1</xdr:col><xdr:row>{i}</xdr:row></from><to><xdr:col>2</xdr:col><xdr:row>{}</xdr:row></to></anchor></controlPr></control>"#,
+            2000 + i,
+            i + 1
+        ));
+    }
+    controls.push_str("</controls>");
+    let rels = r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp" Target="../ctrlProps/a.xml"/></Relationships>"#;
+    let filler = "a".repeat(60_000);
+    let prop = format!(
+        r#"<formControlPr xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" objectType="Scroll" val="45"><extLst><ext uri="{filler}"/></extLst></formControlPr>"#
+    );
+    let bytes = minimal(&format!("<sheetData/>{controls}"), &[("xl/worksheets/_rels/sheet1.xml.rels", rels), ("xl/ctrlProps/a.xml", &prop)], "", "");
+    let (wb, report) = read_xlsx(&bytes).unwrap();
+    let controls = &wb.sheet(0).unwrap().controls;
+    assert_eq!(controls.len(), 3_000);
+    let kept = |c: &FormControl| c.file.get().map_or(0, |s| s.properties.len());
+    assert!(controls.iter().map(kept).sum::<usize>() < 3_000 * filler.len() / 2);
+    assert!(kept(&controls[0]) > filler.len() && controls.iter().all(|c| c.value == 45), "the first ones are whole, and all are read");
+    assert!(report.warnings.iter().any(|w| w.contains("can't be kept on save") && w.contains("more")), "{:?}", report.warnings);
 }

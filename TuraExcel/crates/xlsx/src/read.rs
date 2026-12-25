@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use turaexcel_core::{DateSystem, RangeRef};
 use turaexcel_model::{
-    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, Sheet, ShowObjects, Style, StyleId, StyleTable, Visibility,
-    Workbook, WorkbookView,
+    CalcMode, CellPicture, DefinedName, IndirectReferenceSyntax, PhoneticString, RichText, Sheet, ShowObjects, Style, StyleId, StyleTable,
+    Visibility, Workbook, WorkbookView,
 };
 
 use crate::package::{Package, Rel};
@@ -24,13 +24,20 @@ pub struct Ctx<'a> {
     /// The shared strings longer than Excel allows in a cell, by index: a sheet counts each cell
     /// it reads that uses one, without scanning the text again.
     pub long_strings: std::collections::HashSet<usize>,
+    /// Formatted runs of the shared strings that have any, by index.
+    pub sst_rich: std::collections::HashMap<usize, Arc<RichText>>,
+    /// Formatted runs kept so far, across the workbook (capped in [`crate::rich`]).
+    pub rich_runs: usize,
     /// Phonetic (furigana) data of the shared strings, one entry per base text.
     pub phonetics: Vec<PhoneticString>,
     /// Cell format index → model style.
     pub xf_map: Vec<StyleId>,
     pub dxfs: Vec<Style>,
     pub palette: Vec<u32>,
-    pub(crate) shape_outline_theme: Option<crate::drawing::OutlineTheme>,
+    /// The theme, for the colours of drawn objects.
+    pub(crate) drawing_theme: Option<crate::drawing::OutlineTheme>,
+    /// The theme part, until it is kept.
+    pub(crate) theme: Option<crate::passthrough::ThemeIn>,
     pub date_system: DateSystem,
     pub styles: StyleTable,
     /// Threaded-comment person id → display name.
@@ -66,8 +73,22 @@ pub struct Ctx<'a> {
     /// The current sheet's charts read from chart parts: (model chart id, chart part name). Their
     /// original XML is kept for saving (see `passthrough`).
     pub chart_parts: Vec<(u32, String)>,
+    /// Whether groups of drawn objects can be kept for saving (see `passthrough`).
+    pub keep_groups: bool,
+    /// The links of the current sheet's drawn objects that can't be kept.
+    pub lost_links: Vec<turaexcel_model::LostLink>,
+    /// The shapes and pictures of the current sheet, as the file has them.
+    pub(crate) looks: crate::drawing::LooksIn,
+    /// Reads what drawings say of the frames of charts and slicers.
+    pub(crate) frames: crate::drawing::FramesIn,
+    /// The current sheet's groups of objects, and the numbers of the form controls in them.
+    pub groups: crate::passthrough::GroupsIn,
+    /// Bytes kept so far of the form controls of every sheet.
+    pub controls_kept: usize,
     /// Cell elements read so far, across every sheet (capped by `sheet_read::MAX_CELLS`).
     pub cells: u64,
+    /// Slicers and the tables they may filter, until every sheet is read.
+    pub slicers: crate::slicer::SlicersIn,
 }
 
 /// The most worksheets read from one workbook (as the XLS reader allows).
@@ -151,6 +172,10 @@ impl Ctx<'_> {
         }
         self.phonetics = kept;
     }
+    /// The id the next object gets.
+    pub fn peek_object_id(&self) -> u32 {
+        self.next_id
+    }
     /// A fresh id for a chart, picture, shape or table.
     pub fn next_object_id(&mut self) -> u32 {
         let id = self.next_id;
@@ -210,6 +235,9 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
                 let mut lost = 0usize;
                 let mut unplaced = 0usize;
                 let mut props_lost = 0usize;
+                let mut rich = std::collections::HashMap::new();
+                let mut plain = 0usize;
+                let palette = cx.palette.clone();
                 let res = xml::parse_streaming(&b, xml::Streaming { split: &["si"], children: STRING_CHILDREN }, &mut |si| {
                     if sst.len() >= MAX_STRINGS {
                         return Err(IoError::TooLarge(format!("the workbook has more than {MAX_STRINGS} shared strings")));
@@ -249,6 +277,13 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
                         dropped += raw.saturating_sub(runs.len());
                         if !runs.is_empty() || props.is_some() {
                             phonetics.push(PhoneticString { text: text.clone(), runs, props });
+                        }
+                    }
+                    if si.child("r").is_some() {
+                        match crate::rich::read_runs(&si, &text, &palette, &mut cx.rich_runs) {
+                            Ok(Some(runs)) => drop(rich.insert(sst.len(), Arc::new(runs))),
+                            Ok(None) => {}
+                            Err(crate::rich::NotKept) => plain += 1,
                         }
                     }
                     sst.push(Some(Arc::from(text)));
@@ -297,6 +332,10 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
                 }
                 cx.sst = sst;
                 cx.long_strings = long_strings;
+                cx.sst_rich = rich;
+                if plain > 0 {
+                    cx.warn(crate::rich::NOT_KEPT);
+                }
                 cx.keep_phonetics(phonetics);
             }
             None => cx.warn(format!("missing part {}", r.target)),
@@ -309,11 +348,18 @@ fn read_shared_strings(cx: &mut Ctx<'_>, wb_rels: &[Rel]) -> Result<(), IoError>
 fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<(), IoError> {
     // Theme, then styles: a font's link to the theme's body font is read against it.
     if let Some(r) = find_rel(wb_rels, "theme").cloned()
-        && let Some(x) = cx.optional_xml(&r.target)?
+        && let part = cx.pkg.read_xml_with_source(&r.target)
+        && let Some((x, bytes)) = cx.optional_part(&r.target, part)?
     {
         wb.theme = crate::theme::read_theme(&x);
-        cx.shape_outline_theme = crate::theme::read_outline_theme(&x, &wb.theme);
+        let formats = crate::drawing::format_scheme(&bytes);
+        let pictures = formats.as_ref().is_some_and(|(_, pictures)| *pictures);
+        wb.theme.formats = formats.map(|(formats, _)| formats.into());
+        let others = ["objectDefaults", "extraClrSchemeLst", "custClrLst", "extLst"];
+        let more = others.iter().any(|name| x.child(name).is_some_and(|e| !e.children.is_empty()));
+        cx.theme = Some(crate::passthrough::ThemeIn { part: r.target, bytes, pictures, more });
     }
+    cx.drawing_theme = Some(crate::drawing::OutlineTheme::new(&wb.theme));
     // Cell checkboxes live in the feature property bags, which styles refer to.
     let mut checkboxes = Vec::new();
     if let Some(r) = find_rel(wb_rels, "FeaturePropertyBag").cloned()
@@ -324,7 +370,7 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
     if let Some(r) = find_rel(wb_rels, "styles").cloned() {
         let part = cx.pkg.read_xml_with_source(&r.target);
         if let Some((x, bytes)) = cx.optional_part(&r.target, part)? {
-            let StylesIn { xfs, dxfs, palette, named, num_fmts } = read_styles(&x, &checkboxes, &wb.theme.minor_font);
+            let StylesIn { xfs, dxfs, palette, named, info, normal, num_fmts } = read_styles(&x, &checkboxes, &wb.theme.minor_font);
             if x.child("tableStyles").and_then(|styles| styles.child("tableStyle")).is_some() {
                 match crate::table_styles::read(&bytes, &palette) {
                     Ok(styles) => wb.preserved_table_styles = styles.map(Arc::new),
@@ -341,7 +387,7 @@ fn read_workbook_styles(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) ->
             cx.xf_map = xfs.into_iter().enumerate().map(|(i, s)| if i == 0 { StyleId::DEFAULT } else { cx.styles.intern(s) }).collect();
             cx.dxfs = dxfs;
             cx.palette = palette;
-            wb.cell_styles = named;
+            (wb.cell_styles, wb.cell_style_info, wb.normal_style) = (named, info, normal);
         }
     } else {
         cx.warn("no styles part");
@@ -429,6 +475,12 @@ fn remember_imported_chart_tab(wb: &Workbook, active_rel: Option<&str>) {
     }
 }
 
+/// Is this defined name (in lower case) one a save writes from the model, so not the user's own? A
+/// sheet's filter range, or the `#N/A` name of one of the `slicer_caches`.
+fn written_anew(name: &str, scope: Option<usize>, text: &str, slicer_caches: &std::collections::HashSet<String>) -> bool {
+    name == "_xlnm._filterdatabase" || (scope.is_none() && text.eq_ignore_ascii_case("#N/A") && slicer_caches.contains(name))
+}
+
 pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(Workbook, ReadReport), IoError> {
     let functions = opts.functions;
     let known_function = opts.known_function;
@@ -438,11 +490,14 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         report: ReadReport::default(),
         sst: vec![],
         long_strings: Default::default(),
+        sst_rich: Default::default(),
+        rich_runs: 0,
         phonetics: vec![],
         xf_map: vec![],
         dxfs: vec![],
         palette: crate::tables::INDEXED.to_vec(),
-        shape_outline_theme: None,
+        drawing_theme: None,
+        theme: None,
         date_system: DateSystem::D1900,
         styles: StyleTable::default(),
         persons: Default::default(),
@@ -460,7 +515,14 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         google_sheets_fallbacks: Default::default(),
         python: Default::default(),
         chart_parts: vec![],
+        keep_groups: false,
+        lost_links: vec![],
+        looks: Default::default(),
+        frames: Default::default(),
+        controls_kept: 0,
+        groups: Default::default(),
         cells: 0,
+        slicers: Default::default(),
     };
     let root_rels = cx.pkg.rels("")?;
     let wb_part = find_rel(&root_rels, "officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "xl/workbook.xml".into());
@@ -472,6 +534,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
     drop(wb_bytes);
     let wb_rels = cx.pkg.rels(&wb_part)?;
     let mut kept = crate::passthrough::KeptReader::new(&mut cx);
+    cx.keep_groups = kept.keeps();
     cx.cell_pictures = match crate::richdata::read(&mut cx, &wb_rels) {
         Ok(pictures) => pictures,
         Err(error) => {
@@ -572,14 +635,21 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         sheet.preserved = crate::extlist::keep_sheet(&mut cx, &name, sheet.preserved.take(), kept.keeps());
         sheet.file_id = se.attr_u32("sheetId").unwrap_or(0);
         kept.charts(&mut cx, &mut sheet);
+        kept.groups(&mut cx, &mut sheet);
+        kept.looks(&mut cx, &mut sheet);
+        crate::drawing::note_lost_links(&mut cx, &mut sheet);
+        // The controls are listed in an order of their own.
+        sheet.sort_objects();
         sheet.visibility = match se.attr("state") {
             Some("hidden") => Visibility::Hidden,
             Some("veryHidden") => Visibility::VeryHidden,
             _ => Visibility::Visible,
         };
+        crate::slicer::read_sheet(&mut cx, &rel.target, wb.sheets.len())?;
         file_to_model.push(Some(wb.sheets.len()));
         wb.sheets.push(Arc::new(sheet));
     }
+    let slicer_names = crate::slicer::attach(&mut cx, &mut wb, &wb_rels)?;
     if wb.sheets.is_empty() {
         cx.warn("the workbook has no worksheets; added an empty sheet");
         wb.sheets.push(Arc::new(Sheet::new("Sheet1")));
@@ -601,7 +671,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
             };
             let text = d.text.trim();
             let lname = name.to_ascii_lowercase();
-            if lname == "_xlnm._filterdatabase" {
+            if written_anew(&lname, scope, text, &slicer_names) {
                 continue;
             }
             if lname.starts_with("_xlchart.") {
@@ -690,6 +760,10 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
     let (preserved, custom_properties) =
         kept.workbook(&mut cx, &wb_part, data_model.as_deref(), &wb_xml, &file_to_model, libreoffice_ref_syntax.is_some());
     wb.preserved = preserved;
+    kept.theme(&mut cx, &mut wb);
+    crate::passthrough::resolve_kept_charts(&mut wb, &chart_names);
+    crate::chart::kept::remember(&mut wb);
+    crate::passthrough::settle_options(&mut wb);
     // A model part too large to keep makes saving refuse: losing it silently is never acceptable.
     wb.dropped_model = kept.dropped_model();
     crate::document_properties::promote(&mut wb, custom_properties);

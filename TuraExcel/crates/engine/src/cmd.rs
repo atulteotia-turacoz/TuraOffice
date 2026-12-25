@@ -5,6 +5,7 @@ pub mod analysis;
 pub mod controls;
 pub mod data;
 pub mod draw;
+pub(crate) mod drawn;
 pub mod edit;
 pub mod equation;
 pub mod extra;
@@ -33,6 +34,7 @@ mod name_readers;
 
 use serde::Serialize;
 use serde_json::Value as Json;
+use serde_json::json;
 use turaexcel_calc::Key;
 use turaexcel_core::{CellRef, RangeRef};
 use turaexcel_model::Workbook;
@@ -297,6 +299,19 @@ pub(crate) fn ok() -> Result<Json> {
     Ok(Json::Null)
 }
 
+/// Adds `messages` to the `warnings` of a command's result.
+pub(crate) fn add_warnings(result: &mut Json, messages: &[String]) {
+    if messages.is_empty() {
+        return;
+    }
+    if result.is_null() {
+        *result = json!({});
+    }
+    if let Some(list) = result.as_object_mut().and_then(|o| o.entry("warnings").or_insert_with(|| json!([])).as_array_mut()) {
+        list.extend(messages.iter().map(|m| json!(m)));
+    }
+}
+
 /// A range parameter (`"A1:B2"`, `"Sheet2!A1"`, `"B:B"`), defaulting to the current selection's
 /// areas.
 pub(crate) fn target_ranges(s: &Session, p: &Json) -> Result<Vec<RangeRef>> {
@@ -396,6 +411,9 @@ pub struct Ctx<'a> {
     /// table grow it. Other commands that rewrite or move cells (sort, Format Painter, checkboxes)
     /// leave tables as they are.
     pub entry: bool,
+    /// The command may change some of the cells of a PivotTable's report: one of the PivotTable's
+    /// own commands, or typing in a cell (the report takes that back when it is refreshed).
+    pub in_pivot: bool,
     /// The structural edits the command made, in order (the sheet's name, the edit), as
     /// references were rewritten for them.
     pub edits: Vec<(String, turaexcel_formula::adjust::Edit)>,
@@ -409,7 +427,7 @@ pub(crate) fn edit<R>(s: &mut Session, f: impl FnOnce(&mut Ctx) -> Result<R>) ->
     commit(d, |cx| {
         let r = f(cx)?;
         crate::tables::auto_expand_tables(cx);
-        crate::tables::sync_headers(cx);
+        crate::tables::sync_headers(cx)?;
         Ok(r)
     })
 }
@@ -439,9 +457,24 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
         grown: Vec::new(),
         entry: false,
         filter_resorts: Vec::new(),
+        in_pivot: false,
     };
     let r = f(&mut ctx)?;
-    let Ctx { mut wb, mut changed, structural, recalc_all, mut fit_rows, protection_checked, edits, rebuild_deps, grown, filter_resorts, .. } = ctx;
+    crate::tables::drop_lost_references(&d.wb, &mut ctx.wb)?;
+    let Ctx {
+        mut wb,
+        mut changed,
+        structural,
+        recalc_all,
+        mut fit_rows,
+        protection_checked,
+        edits,
+        rebuild_deps,
+        grown,
+        filter_resorts,
+        in_pivot,
+        ..
+    } = ctx;
     // Equations whose source changed (or that arrived without a layout, as from a paste) are
     // laid out here, so painting only ever reads the cache.
     wb.refresh_equations();
@@ -450,6 +483,10 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     }
     if !structural {
         check_arrays(&d.wb, &wb)?;
+    }
+    whatif::check_data_tables(&d.wb, &mut wb, &changed, &edits)?;
+    if !in_pivot {
+        pivot::check_pivots(&d.wb, &mut wb, &changed, structural)?;
     }
     if wb.calc.precision_as_displayed {
         round_edited_as_displayed(&d.wb, &mut wb, &mut changed, structural);
@@ -509,12 +546,13 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
             sweep = Some((si, MergeSweep::new(left)));
         }
         if let Some((_, sw)) = sweep.as_mut() {
-            fit_row_height(&mut wb, si, row, sw);
+            refit_row(&mut wb, si, row, sw);
         }
     }
     if let Some(t0) = t0 {
         eprintln!("commit: + rows {:?}", since(t0));
     }
+    drawn::settle(&d.wb, &mut wb);
     d.wb = std::sync::Arc::new(wb);
     d.selection = sel;
     Ok(r)
@@ -594,7 +632,8 @@ pub(crate) fn round_all_constants_as_displayed(wb: &mut Workbook) {
     let mut prec = turaexcel_calc::DisplayedPrecision::new();
     for si in 0..wb.sheets.len() {
         let Some(sh) = wb.sheets.get(si) else { continue };
-        let updates = displayed_updates(&mut prec, wb, si, sh.cells.iter().map(|(c, _)| c));
+        // A data table's results are rounded when they are calculated, like a formula's.
+        let updates = displayed_updates(&mut prec, wb, si, sh.cells.iter().map(|(c, _)| c).filter(|c| sh.data_table_at(*c).is_none()));
         if updates.is_empty() {
             continue;
         }
@@ -873,6 +912,25 @@ impl MergeSweep {
     }
 }
 
+/// [`fit_row_height`] after an edit: a row that comes out with another height no longer has the
+/// one from its file.
+fn refit_row(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep) {
+    let line = |wb: &Workbook| wb.sheet(si).and_then(|sh| sh.rows.get(&row)).copied();
+    let before = line(wb);
+    fit_row_height(wb, si, row, sweep);
+    if line(wb).is_some_and(|now| now.file_size.is_some() && Some(now.size) != before.map(|b| b.size))
+        && let Some(sh) = wb.sheet_mut(si)
+    {
+        let blank = sh.blank_line(true);
+        if let Some(e) = sh.rows.get_mut(&row) {
+            e.file_size = None;
+            if *e == blank && !sh.rows_hidden_by_default {
+                sh.rows.remove(&row);
+            }
+        }
+    }
+}
+
 /// [`auto_row_height`] with the sheet's merges taken from `sweep`.
 pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep) {
     // Out of budget: the row keeps the height it has.
@@ -896,7 +954,8 @@ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut
         {
             {
                 e.size = None;
-                if *e == turaexcel_model::LineInfo::default() {
+                // A visible entry is kept when rows are hidden by default: removing it would hide the row.
+                if *e == turaexcel_model::LineInfo::default() && !shm.rows_hidden_by_default {
                     shm.rows.remove(&row);
                 }
             }
@@ -941,9 +1000,11 @@ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut
         need = need.max(h.min(546.0));
     }
     let Some(shm) = wb.sheet_mut(si) else { return };
-    let e = shm.rows.entry(row).or_default();
+    // An entry no different from having none is dropped (hidden, when rows are hidden by default).
+    let blank = shm.blank_line(true);
+    let e = shm.line_entry(true, row);
     e.size = if (need - default).abs() < 0.5 { None } else { Some(need) };
-    if *e == turaexcel_model::LineInfo::default() {
+    if *e == blank {
         shm.rows.remove(&row);
     }
 }

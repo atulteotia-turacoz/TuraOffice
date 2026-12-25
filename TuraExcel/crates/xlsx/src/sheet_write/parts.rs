@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use turaexcel_model::features::TableFormats;
+
 use super::*;
 
 use quick_xml::events::{BytesStart, Event};
@@ -101,6 +103,7 @@ pub(super) fn autofilter_xml(range: RangeRef, criteria: &[(u32, FilterCriterion)
             FilterCriterion::FontColor(c) => {
                 let mut st = Style::default();
                 st.font.color = *c;
+                st.dxf_stated.color = *c == Color::Auto;
                 let _ = write!(s, "<colorFilter dxfId=\"{}\" cellColor=\"0\"/>", dxf_id(&mut out.dxfs, &st));
             }
             FilterCriterion::Icon { set, id } => {
@@ -263,11 +266,7 @@ fn set_attr(e: &BytesStart, key: &str, value: &str) -> BytesStart<'static> {
 pub(super) fn table_filter(sheet: &Sheet, t: &Table) -> Vec<(u32, FilterCriterion)> {
     let mut criteria = t.filter.clone();
     let Some(af) = sheet.autofilter.as_ref().filter(|af| {
-        t.header_row
-            && t.filter_button
-            && af.range.start.row == t.range.start.row
-            && af.range.intersects(&t.range)
-            && t.data_range().is_some_and(|d| af.range.end.row >= d.end.row)
+        t.header_row && t.filter_button && af.range.start.row == t.range.start.row && t.data_range().is_some_and(|d| af.range.end.row >= d.end.row)
     }) else {
         return criteria;
     };
@@ -282,7 +281,53 @@ pub(super) fn table_filter(sheet: &Sheet, t: &Table) -> Vec<(u32, FilterCriterio
     criteria
 }
 
-pub(super) fn table_xml(t: &Table, cols: &[String], name: &str, id: u32, filter: &[(u32, FilterCriterion)], out: &mut Out) -> String {
+/// Whether every table and column the formula `f` of table `t` names is written: Excel doesn't open
+/// a file with a table formula that names another. `t` is written as `name`, with the columns `cols`.
+fn names_written_tables(wb: &Workbook, t: &Table, cols: &[String], name: &str, f: &str) -> bool {
+    let Ok(e) = turaexcel_formula::parse(f.strip_prefix('=').unwrap_or(f)) else { return true };
+    let mut ok = true;
+    e.walk(&mut |x| {
+        let turaexcel_formula::Expr::Struct(st) = x else { return };
+        let other;
+        let cols = if st.table.is_empty() || st.table.eq_ignore_ascii_case(name) {
+            cols
+        } else {
+            let found = wb.table(&st.table).and_then(|(si, ti)| wb.sheet(si)?.tables.get(ti)).filter(|o| !o.name.eq_ignore_ascii_case(&t.name));
+            other = found.map(table_columns).unwrap_or_default();
+            ok &= found.is_some();
+            &other
+        };
+        ok &= [&st.col_start, &st.col_end].into_iter().flatten().all(|c| cols.iter().any(|w| w.to_lowercase() == c.to_lowercase()));
+    });
+    ok
+}
+
+/// The attributes for the formats and cell styles of a table or a column.
+fn table_formats(wb: &Workbook, f: &TableFormats, out: &mut Out) -> String {
+    let mut s = String::new();
+    let formats = [
+        ("headerRowDxfId", &f.header),
+        ("dataDxfId", &f.data),
+        ("totalsRowDxfId", &f.totals),
+        ("headerRowBorderDxfId", &f.header_border),
+        ("tableBorderDxfId", &f.table_border),
+        ("totalsRowBorderDxfId", &f.totals_border),
+    ];
+    for (name, style) in formats {
+        if let Some(style) = style {
+            let _ = write!(s, " {name}=\"{}\"", dxf_id(&mut out.dxfs, style));
+        }
+    }
+    let styles = [("headerRowCellStyle", &f.header_style), ("dataCellStyle", &f.data_style), ("totalsRowCellStyle", &f.totals_style)];
+    for (name, style) in styles {
+        if let Some(style) = style.as_ref().filter(|style| wb.has_cell_style(style)) {
+            let _ = write!(s, " {name}=\"{}\"", esc_attr(style));
+        }
+    }
+    s
+}
+
+pub(super) fn table_xml(wb: &Workbook, t: &Table, cols: &[String], name: &str, id: u32, filter: &[(u32, FilterCriterion)], out: &mut Out) -> String {
     let mut s =
         format!("{XML_DECL}<table xmlns=\"{NS_MAIN}\" id=\"{id}\" name=\"{0}\" displayName=\"{0}\" ref=\"{1}\"", esc_attr(name), t.range.a1());
     if !t.header_row {
@@ -300,13 +345,24 @@ pub(super) fn table_xml(t: &Table, cols: &[String], name: &str, id: u32, filter:
     if let Some(c) = t.connection_id.filter(|_| t.table_type.as_deref() != Some("queryTable") || t.query_table.is_some()) {
         let _ = write!(s, " connectionId=\"{c}\"");
     }
+    s.push_str(&table_formats(wb, &t.formats, out));
     s.push('>');
     if t.header_row && t.filter_button {
         let end_row = if t.totals_row { t.range.end.row.saturating_sub(1).max(t.range.start.row) } else { t.range.end.row };
         let r = RangeRef::new(t.range.start, CellRef::new(end_row, t.range.end.col));
         s.push_str(&autofilter_xml(r, filter, out));
+    } else if t.header_row && out.slicers.filters(&t.name) {
+        // A table with slicers has a filter even while its buttons are off.
+        let end_row = if t.totals_row { t.range.end.row.saturating_sub(1).max(t.range.start.row) } else { t.range.end.row };
+        let _ = write!(s, "<autoFilter ref=\"{}\">", RangeRef::new(t.range.start, CellRef::new(end_row, t.range.end.col)).a1());
+        for i in 0..cols.len() {
+            let _ = write!(s, "<filterColumn colId=\"{i}\" hiddenButton=\"1\"/>");
+        }
+        s.push_str("</autoFilter>");
     }
     let _ = write!(s, "<tableColumns count=\"{}\">", cols.len());
+    // The cells have their own formulas, so one that can't be kept here is left out.
+    let kept = |f: &&String| !f.is_empty() && names_written_tables(wb, t, cols, name, f);
     for (i, name) in cols.iter().enumerate() {
         let col = t.columns.get(i);
         let _ = write!(s, "<tableColumn id=\"{}\"", i + 1);
@@ -319,7 +375,12 @@ pub(super) fn table_xml(t: &Table, cols: &[String], name: &str, id: u32, filter:
         {
             let _ = write!(s, " queryTableFieldId=\"{f}\"");
         }
-        let totals = col.map(|c| c.totals).unwrap_or_default();
+        let mut totals = col.map(|c| c.totals).unwrap_or_default();
+        let custom = if totals == TotalsFn::Custom { col.and_then(|c| c.totals_label.as_ref()) } else { None };
+        if custom.is_some_and(|f| !kept(&f)) {
+            totals = TotalsFn::None;
+        }
+        let custom = custom.filter(kept);
         // A hidden Total Row keeps each column's calculation, as Excel's files do: turning the row
         // back on restores it (#4296). The reader takes them whether the row is shown or not.
         let f = match totals {
@@ -336,11 +397,11 @@ pub(super) fn table_xml(t: &Table, cols: &[String], name: &str, id: u32, filter:
         };
         if let Some(f) = f {
             let _ = write!(s, " totalsRowFunction=\"{f}\"");
-        } else if let Some(l) = col.and_then(|c| c.totals_label.as_ref()) {
+        } else if let Some(l) = col.filter(|c| c.totals != TotalsFn::Custom).and_then(|c| c.totals_label.as_ref()) {
             let _ = write!(s, " totalsRowLabel=\"{}\"", esc_attr(l));
         }
-        let calc = col.and_then(|c| c.formula.as_ref()).filter(|f| !f.is_empty());
-        let custom = if totals == TotalsFn::Custom { col.and_then(|c| c.totals_label.as_ref()) } else { None };
+        s.push_str(&col.map(|c| table_formats(wb, &c.formats, out)).unwrap_or_default());
+        let calc = col.and_then(|c| c.formula.as_ref()).filter(kept);
         let xml = col.and_then(|c| c.xml.as_ref());
         if calc.is_none() && custom.is_none() && xml.is_none() {
             s.push_str("/>");
@@ -631,6 +692,7 @@ mod tests {
             query_field_id: None,
             unique_name: None,
             xml: None,
+            formats: Default::default(),
         };
         let mut columns: Vec<TableColumn> = (0..10_000).map(|_| col("Total")).collect();
         columns[1] = col("total3");
@@ -651,6 +713,7 @@ mod tests {
             table_type: None,
             connection_id: None,
             query_table: None,
+            formats: Default::default(),
         };
         let names = table_columns(&t);
         assert_eq!(names.len(), 10_000);

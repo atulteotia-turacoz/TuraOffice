@@ -803,10 +803,9 @@ fn a_string_that_loses_an_empty_t_at_the_element_cap_is_taken_to_have_lost_text_
 }
 
 #[test]
-fn run_formatting_and_unknown_elements_inside_a_run_are_left_out_without_a_warning_as_on_main() {
-    // Only the direct children of a string are counted by name: the run's formatting and an
-    // unknown element inside a run are read with it and not kept, with no warning, as on main,
-    // and a save writes the text alone.
+fn unknown_elements_inside_a_run_are_left_out_without_a_warning_as_on_main() {
+    // Only the direct children of a string are counted by name: an unknown element inside a run is
+    // read with it and not kept, with no warning, as on main, and a save writes the run without it.
     let sst = r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><rPr><b/></rPr><t>bold</t></r><r><t>x</t><unknown/></r></si></sst>"#;
     let (wb, rep) = read_sst(sst.to_string());
     assert_eq!(a1(&wb), Value::Text("boldx".into()));
@@ -818,8 +817,8 @@ fn run_formatting_and_unknown_elements_inside_a_run_are_left_out_without_a_warni
         &mut part,
     )
     .unwrap();
-    assert!(part.contains("<si><t>boldx</t></si>"), "{part}");
-    assert!(!part.contains("rPr") && !part.contains("unknown"), "{part}");
+    assert!(part.contains("<t>bold</t>") && part.contains("<b/>") && part.contains("<t>x</t>"), "{part}");
+    assert!(!part.contains("unknown"), "{part}");
 }
 
 /// The count a warning made with `warning` reports, whatever it is, or 0 when there is none; the

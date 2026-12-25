@@ -7,7 +7,9 @@
 //!   WinAnsiEncoding (CJK and other scripts) are set in a predefined, non-embedded Adobe-GB1 CID
 //!   font with the `UniGB-UTF16-H` CMap instead of being replaced by `?`. Symbol uses its own
 //!   built-in encoding ([`symbol_code`]), for Greek letters and mathematical operators.
-//! - Arabic is shaped and set in embedded Type3 subsets, with exact shaped advances.
+//! - The rupee and lira signs, which neither of those has, are drawn in code as a Type3 font per
+//!   face.
+//! - Arabic and Devanagari are shaped and set in embedded Type3 subsets, with exact shaped advances.
 //! - Vector drawing: rectangles, lines (solid or dashed), polygons, circles (Bézier), clipping.
 //! - RGBA images as RGB image XObjects with a soft mask for alpha (run-length encoded). The
 //!   decoded image bytes one document keeps across all its pages are capped
@@ -19,9 +21,13 @@
 #![forbid(unsafe_code)]
 
 mod arabic;
+mod drawn;
+mod gb1;
 mod metrics;
+mod named;
 mod symbol;
 
+pub use named::{has_measured_fit, named_width};
 pub use symbol::{symbol_code, symbol_width};
 
 /// Paragraph base direction. Context follows spreadsheet reading order: the first
@@ -73,8 +79,8 @@ impl From<craft_pdf::classic::Error> for Error {
     }
 }
 
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 
@@ -271,7 +277,7 @@ pub fn width_is_char_sum(font: Font, text: &str, direction: TextDirection) -> bo
 }
 
 /// Width of `text` in points when set in `font` at `size` points.
-/// Arabic uses shaped advances. If its font cannot render the text, measurement returns zero
+/// Arabic and Devanagari use shaped advances. If its font cannot render the text, measurement returns zero
 /// and drawing that text causes [`PdfDoc::finish`] to return the rendering error.
 pub fn text_width(font: Font, size: f32, text: &str) -> f32 {
     text_width_with_direction(font, size, text, TextDirection::Auto)
@@ -329,10 +335,12 @@ pub fn win_ansi(c: char) -> u8 {
 }
 
 /// Objects a font resource takes: the CID font also has its descendant font and font descriptor,
-/// a Latin Extended-A face its font descriptor.
+/// a Latin Extended-A face its font descriptor, a drawn font its glyphs.
 fn font_objects(slot: usize) -> u32 {
     if slot == CID_FONT {
         3
+    } else if slot >= DRAWN_FONT {
+        drawn::OBJECTS
     } else if slot >= EXT_FONT {
         2
     } else {
@@ -393,8 +401,10 @@ fn font_descriptor(face: Font) -> String {
 const CID_FONT: usize = Font::ALL.len();
 /// Index of the first Latin Extended-A face (one per [`Font::ALL`] face, after the CID font).
 const EXT_FONT: usize = CID_FONT + 1;
+/// Index of the first drawn font (one per [`Font::ALL`] face, after the Latin Extended-A faces).
+const DRAWN_FONT: usize = EXT_FONT + Font::ALL.len();
 /// Number of font resources a page can use.
-const FONT_SLOTS: usize = EXT_FONT + Font::ALL.len();
+const FONT_SLOTS: usize = DRAWN_FONT + Font::ALL.len();
 /// Base font of the CID font used for characters WinAnsiEncoding lacks.
 const CID_BASE_FONT: &str = "STSong-Light";
 /// Default glyph width of the CID font (full-width), in 1/1000 em.
@@ -402,7 +412,7 @@ const CID_WIDTH: u16 = 1000;
 
 /// True when `c` has no WinAnsiEncoding byte and is drawn with the CID font.
 fn needs_cid(c: char) -> bool {
-    !c.is_control() && c != '?' && win_ansi(c) == b'?' && ext_code(c).is_none()
+    !c.is_control() && c != '?' && win_ansi(c) == b'?' && ext_code(c).is_none() && drawn::code(c).is_none()
 }
 
 /// The byte of `c` in the Latin Extended-A encoding (U+0100..=U+017F at 0x80..=0xFF), for
@@ -419,11 +429,14 @@ enum Run {
     Ansi,
     Ext,
     Cid,
+    Drawn,
 }
 
 fn run_kind(c: char) -> Run {
     if ext_code(c).is_some() {
         Run::Ext
+    } else if drawn::code(c).is_some() {
+        Run::Drawn
     } else if needs_cid(c) {
         Run::Cid
     } else {
@@ -634,6 +647,9 @@ pub struct Page {
     arabic: arabic::Subset,
     error: Option<Error>,
     missing_arabic_font: bool,
+    /// Characters left to the non-embedded CID font that it need not have, at most
+    /// [`MAX_UNDRAWN`] of them.
+    undrawn: BTreeSet<char>,
 }
 
 /// Most bytes of content per page before further drawing is dropped (keeps hostile inputs from
@@ -647,6 +663,8 @@ const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 pub const MAX_DOC_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// Deepest `q` nesting a PDF consumer must support (the PDF specification's implementation limits).
 const MAX_SAVE_DEPTH: usize = 28;
+/// Most distinct characters a page remembers in [`Page::undrawn`].
+const MAX_UNDRAWN: usize = 64;
 /// Line join styles, as the `j` operator takes them.
 const JOIN_MITER: u8 = 0;
 const JOIN_ROUND: u8 = 1;
@@ -784,6 +802,15 @@ impl Page {
         self.op(&s);
     }
 
+    /// Squeezes (or stretches) what is drawn next by `factor` across the page, keeping the points
+    /// at `x` where they are, until the next [`Page::restore`]. A factor of 1 does nothing.
+    pub fn scale_x(&mut self, x: f32, factor: f32) {
+        if factor != 1.0 && extent(factor) && finite(&[x]) {
+            let s = format!("{} 0 0 1 {} 0 cm", n(factor), n(x - x * factor));
+            self.op(&s);
+        }
+    }
+
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
         if !(extent(w) && extent(h) && finite(&[x, y])) || self.full() {
             return;
@@ -914,13 +941,13 @@ impl Page {
         self.op(&s);
     }
 
-    /// Arabic ink extents above and below the baseline, in points. Standard font text returns
+    /// Ink extents of shaped (Arabic or Devanagari) text above and below the baseline, in points. Standard font text returns
     /// `None`. Font errors are recorded for [`PdfDoc::finish`], just as when drawing text.
     pub fn text_vertical_extents(&mut self, font: Font, size: f32, text: &str) -> Option<(f32, f32)> {
         self.text_vertical_extents_with_direction(font, size, text, TextDirection::Auto)
     }
 
-    /// Arabic ink extents with an explicit paragraph base direction.
+    /// [`Page::text_vertical_extents`] with an explicit paragraph base direction.
     pub fn text_vertical_extents_with_direction(&mut self, font: Font, size: f32, text: &str, direction: TextDirection) -> Option<(f32, f32)> {
         if !arabic::shaped(font, text) {
             return None;
@@ -962,7 +989,7 @@ impl Page {
         let matrix = format!("{} {} {} {} {} {}", n(cs), n(-sn), n(sn), n(cs), n(origin.x), n(self.y(origin.y)));
         let size = size.min(10_000.0);
         let shaping = arabic::shaping(font, text);
-        self.missing_arabic_font |= shaping == arabic::Shaping::NoFont;
+        self.missing_arabic_font |= arabic::lacks_arabic_face(font, text);
         if shaping == arabic::Shaping::Shaped {
             self.shaped_text(&matrix, size, font, color, text, direction);
         } else {
@@ -981,8 +1008,11 @@ impl Page {
                 return;
             }
         };
+        let undrawn = std::mem::take(&mut self.arabic.undrawn);
+        self.note_undrawn(&undrawn);
         let ext = self.arabic.uses_ext.get(font.index()).copied().unwrap_or(false).then_some(EXT_FONT + font.index());
-        for slot in [Some(font.index()), self.arabic.uses_cid.then_some(CID_FONT), ext].into_iter().flatten() {
+        let drawn = self.arabic.uses_drawn.get(font.index()).copied().unwrap_or(false).then_some(DRAWN_FONT + font.index());
+        for slot in [Some(font.index()), self.arabic.uses_cid.then_some(CID_FONT), ext, drawn].into_iter().flatten() {
             if let Some(f) = self.fonts.get_mut(slot) {
                 *f = true;
             }
@@ -1017,8 +1047,12 @@ impl Page {
             let end = rest.char_indices().find(|(_, c)| kind_of(*c) != kind).map_or(rest.len(), |(i, _)| i);
             let (run, tail) = rest.split_at(end);
             let (slot, string) = match kind {
-                Run::Cid => (CID_FONT, pdf_utf16_string(run)),
+                Run::Cid => {
+                    self.note_undrawn(run);
+                    (CID_FONT, pdf_utf16_string(run))
+                }
                 Run::Ext => (EXT_FONT + fi, pdf_ext_string(run)),
+                Run::Drawn => (DRAWN_FONT + fi, drawn::pdf_string(run)),
                 Run::Ansi => (fi, pdf_string_in(run, symbol)),
             };
             if let Some(f) = self.fonts.get_mut(slot) {
@@ -1037,6 +1071,19 @@ impl Page {
         let _ = write!(s, "BT\n{runs}ET");
         let s = if visual != text { format!("/Span << /ActualText {} >> BDC\n{s}\nEMC", arabic::unicode_string(text, true)) } else { s };
         self.text_op(&s);
+    }
+
+    /// Records which characters of `text`, set in the CID font, a reader need not be able to show.
+    /// Arabic without a face is reported on its own, see [`PdfDoc::missing_arabic_font`].
+    fn note_undrawn(&mut self, text: &str) {
+        for c in text.chars() {
+            if self.undrawn.len() >= MAX_UNDRAWN {
+                return;
+            }
+            if !gb1::covers(c) && !(self.missing_arabic_font && arabic::is_arabic(c)) {
+                self.undrawn.insert(c);
+            }
+        }
     }
 
     fn text_op(&mut self, s: &str) {
@@ -1200,6 +1247,7 @@ impl PdfDoc {
             arabic: arabic::Subset::default(),
             error: None,
             missing_arabic_font: false,
+            undrawn: BTreeSet::new(),
         });
         let i = self.pages.len() - 1;
         &mut self.pages[i]
@@ -1251,6 +1299,12 @@ impl PdfDoc {
         self.pages.iter().any(|page| page.missing_arabic_font)
     }
 
+    /// Characters of the document's text that no font in the PDF has and that are left to a reader's
+    /// own fonts, where they may not show: each once, in code order. Pages remember at most 64 each.
+    pub fn undrawn_characters(&self) -> String {
+        self.pages.iter().flat_map(|page| page.undrawn.iter().copied()).collect::<BTreeSet<char>>().into_iter().collect()
+    }
+
     /// Serializes the document. A document without pages gets one blank Letter page.
     ///
     /// Every object is written straight into the output buffer (nothing is staged in an
@@ -1259,7 +1313,7 @@ impl PdfDoc {
     /// numbered during writing (fonts, then per page its new images, content stream and page
     /// dictionary), with the catalog, page tree and info dictionary last.
     ///
-    /// Returns an error if the Arabic font is unusable, text exceeds a size limit, or the
+    /// Returns an error if a shaped script's font is unusable, text exceeds a size limit, or the
     /// shared envelope writer refuses object counts, offsets or an allocation.
     pub fn finish(mut self) -> Result<Vec<u8>, Error> {
         if let Some(error) = self.pages.iter().find_map(|page| page.error.clone()) {
@@ -1321,6 +1375,10 @@ impl PdfDoc {
                             "<< /Type /FontDescriptor /FontName /{CID_BASE_FONT} /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 93 >>"
                         ),
                     )?;
+                    continue;
+                }
+                if let Some(face) = i.checked_sub(DRAWN_FONT).and_then(|f| Font::ALL.get(f)) {
+                    drawn::write_font(&mut out, *id, *face)?;
                     continue;
                 }
                 if let Some(face) = i.checked_sub(EXT_FONT).and_then(|f| Font::ALL.get(f)) {

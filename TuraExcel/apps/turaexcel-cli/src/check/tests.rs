@@ -282,7 +282,7 @@ fn diff_detects_changed_cond_format_rule() {
     use turaexcel_engine::model::{CfRule, CfValueKind, Color, CondFormat};
     let bar = |gradient: bool, priority: u32| CondFormat {
         ranges: vec![turaexcel_engine::core::RangeRef::parse("A1").unwrap()],
-        rule: CfRule::DataBar { min: CfValueKind::Min, max: CfValueKind::Max, color: Color::Rgb(0x638EC6), gradient, show_value: true },
+        rule: CfRule::DataBar { min: CfValueKind::Min, max: CfValueKind::Max, color: Color::Rgb(0x638EC6), gradient, show_value: true, ext: None },
         priority,
         stop_if_true: false,
     };

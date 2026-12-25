@@ -86,8 +86,8 @@ fn selection_pane_lists_and_stacks_slicers() {
     for k in ObjKind::ALL {
         assert!(kinds.contains(&k.name()), "{k:?} listed in {kinds:?}");
     }
-    assert_eq!(kinds.last(), Some(&"control"), "form controls stack on top");
-    assert_eq!(kinds.get(kinds.len() - 2), Some(&"slicer"), "slicers stack above charts, pictures and shapes");
+    assert_eq!(kinds.last(), Some(&"slicer"), "the newest object is on top");
+    assert_eq!(kinds.get(kinds.len() - 2), Some(&"control"), "whatever the kinds");
     let names: Vec<&str> = items.iter().map(|o| o["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"Region") && names.contains(&"Qty"), "{names:?}");
     assert!(names.contains(&format!("Slider {}", objs[5].id).as_str()), "{names:?}");

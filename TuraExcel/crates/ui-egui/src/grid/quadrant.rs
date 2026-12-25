@@ -1,7 +1,8 @@
 use super::active_row::paint_active_row;
 use super::cell_paint::{
-    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border,
-    paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
+    Look, MergedArea, NumberRoom, RunLook, Squeezed, cell_job, cell_text_y, center_across_end, col32, display_text, fitted_number,
+    galley_baseline_bounds, look, merged_edges, paint_border, paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rich_job,
+    rotated_text_pos, shrink_font, squeezed_galley, wrapped_cell_text_y,
 };
 use super::geo::Geo;
 use super::tables::{filter_button_rect, paint_filter_button};
@@ -9,6 +10,9 @@ use super::{
     CellRef, CfCache, CfLook, Color32, FontId, HAlign, MAX_COLS, Painter, Pos2, RangeRef, Rect, Sheet, Stroke, StrokeKind, Tokens, Underline, VAlign,
     Value, Workbook, pos2, theme, vec2,
 };
+use turaexcel_engine::model::{RichText, TextRun};
+use turaexcel_engine::number_fit::{self, NumberWidth, general_chars};
+use turaexcel_engine::text_fit::{self, NamedText};
 
 /// Mirror what the grid painted into `layer` (the shape indices in `range`) for a right-to-left
 /// sheet. Geometry is reflected; text and meshes (glyphs, pictures) keep their reading direction
@@ -379,12 +383,64 @@ fn should_expand_text(filter_space: f32, overflows: bool, across_end: u32, col: 
     filter_space == 0.0 && (overflows || across_end > col) && !in_merge
 }
 
-fn number_fit_span(value: &Value, alignment: &turaexcel_engine::model::Alignment, show_formulas: bool, horizontal: f32, height: f32) -> f32 {
-    if alignment.wrap && matches!(alignment.rotation, -90 | 90) && matches!(value, Value::Number(_)) && !show_formulas && alignment.h != HAlign::Fill
-    {
-        height
-    } else {
-        horizontal
+/// Most lines of wrapped text laid out by the named font's widths.
+const MAX_WRAP_LINES: usize = 2000;
+
+/// The length a number turned by `rotation` has for itself in a row `height` high. `across` tells
+/// how wide the cells are that it may lean over, given how wide it can use.
+fn turned_span(rotation: i16, height: f32, size: f32, across: &dyn Fn(f32) -> f32) -> f32 {
+    if matches!(rotation.abs(), 90 | 255) {
+        return height;
+    }
+    let room = |width: f32| number_fit::turned_room(rotation, width, height, size);
+    room(across(room(f32::INFINITY) * f32::from(rotation.unsigned_abs()).to_radians().cos() + size))
+}
+
+/// Stacked text, a character to a line, as `job` lays it out. A number's digits move together in
+/// a low row; one that still doesn't fit is `#`s.
+fn stacked_job(text: &str, number: bool, height: f32, size: f32, job: impl FnOnce(String) -> egui::text::LayoutJob) -> egui::text::LayoutJob {
+    let mut chars = text_fit::letters(text);
+    let most = number_fit::stacked_chars(height, size);
+    if number && chars.len() > most {
+        chars = vec!["#"; most];
+    }
+    let pitch = if number { number_fit::stack_pitch(chars.len(), height, size) } else { size * 1.2 };
+    let mut job = job(chars.join("\n"));
+    job.halign = egui::Align::Center;
+    for section in &mut job.sections {
+        section.format.line_height = Some(pitch);
+    }
+    job
+}
+
+/// `text` with `n` times the repeat fill `ch` of its number format at byte `pos`.
+fn with_repeats(text: &str, ch: char, pos: usize, n: usize) -> String {
+    let mut s = text.to_string();
+    if text.is_char_boundary(pos) {
+        s.insert_str(pos, &ch.to_string().repeat(n));
+    }
+    s
+}
+
+/// The room of one line of text in `clip`, the cell `rect` with the neighbours it runs over.
+fn line_room(align: HAlign, rect: Rect, clip: Rect, text_left: f32, indent: f32) -> f32 {
+    let centre = rect.center().x;
+    match align {
+        HAlign::CenterAcross => clip.width(),
+        HAlign::Center | HAlign::Distributed => 2.0 * (centre - clip.left()).min(clip.right() - centre),
+        HAlign::Right => rect.right() - clip.left() - indent,
+        _ => clip.right() - text_left - indent,
+    }
+}
+
+/// Paints over the gridlines that text of the cell `rect` passes through on its way over `clip`.
+fn cover_gridlines(q: &mut QuadrantPaint<'_>, rect: Rect, clip: Rect) {
+    let inner = Rect::from_min_max(pos2(clip.left() + 1.0, clip.top() + 0.5), pos2(clip.right() - 1.0, clip.bottom() - 1.0));
+    let extra_l = Rect::from_min_max(inner.min, pos2(rect.left() + 1.0, inner.bottom()));
+    let extra_r = Rect::from_min_max(pos2(rect.right() - 1.0, inner.top()), inner.max);
+    for extra in [extra_l, extra_r].into_iter().filter(|r| r.width() > 0.0) {
+        q.painter.rect_filled(extra, 0.0, q.tokens.grid_bg);
+        paint_active_row(q, Some(extra));
     }
 }
 
@@ -400,7 +456,6 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     let wb = q.workbook;
     let si = q.sheet_index;
     let sh = q.sheet;
-    let t = q.tokens;
     let z = geo.z;
     let (c0, c1) = q.cols;
     let in_merge = |cell| merges.iter().find(|m| m.contains(cell)).copied();
@@ -436,10 +491,55 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     let ppp = p.ctx().pixels_per_point();
     let bold_dx = |size: f32| if embolden { (size / 36.0).max(1.0 / ppp) } else { 0.0 };
     // Digits fit by the cell's own font and size, not the default 11pt (9pt marks in narrow columns).
-    let char_w = p.layout_no_wrap("0".to_string(), font.clone(), Color32::PLACEHOLDER).size().x.max(1.0);
+    // A font whose widths are known is measured by them, whatever substitute draws it, so the
+    // grid and the printed page agree on what fits (see `number_fit`).
+    let named_width = |text: &str| NumberWidth::of_value(&st.font, text, st.num_fmt.as_str()).map(|n| n.scaled(z));
+    let digit_w = || p.layout_no_wrap("0".to_string(), font.clone(), Color32::PLACEHOLDER).size().x.max(1.0);
     let avail_w = rect.right() - text_left;
-    let fit_span = number_fit_span(&v, &st.align, sh.show_formulas, avail_w, rect.height());
-    let (mut text, ncolor, numeric, fill_char) = display_text(wb, sh, c, &v, st, fit_span / z.max(0.1) * z, char_w);
+    let indent = st.align.indent as f32 * 9.0 * z;
+    let number_w = (avail_w - indent).max(0.0);
+    let rotation = st.align.rotation;
+    let stacked = rotation == 255;
+    let rotated = rotation != 0 && !stacked;
+    let slanted = rotated && rotation.abs() != 90;
+    // The edges of the cells from this one on that text `need` wide takes up, as far as `free` allows.
+    let spread = |align: HAlign, need: f32, free: &dyn Fn(CellRef) -> bool| {
+        let (mut left, mut right) = (rect.left(), rect.right());
+        if matches!(align, HAlign::Left | HAlign::Center | HAlign::Justify) {
+            let mut cc = c.col + 1;
+            while right - rect.left() < need && cc < MAX_COLS && free(CellRef::new(c.row, cc)) && cc <= c1 + 20 {
+                right = geo.x_end(sh, cc);
+                cc += 1;
+            }
+        }
+        if matches!(align, HAlign::Right | HAlign::Center) {
+            let mut cc = c.col;
+            while rect.right() - left < need && cc > 0 && free(CellRef::new(c.row, cc - 1)) && cc + 20 > c0 {
+                cc -= 1;
+                left = geo.x(sh, cc);
+            }
+        }
+        (left, right)
+    };
+    // Slanted numbers lean over empty neighbours and over those slanted the same way.
+    let leans_over = |cell: CellRef| {
+        empty_ok(cell)
+            || geo.same_col_pane(cell.col, c.col) && in_merge(cell).is_none() && wb.styles.get(sh.style_id(cell)).align.rotation == rotation
+    };
+    let number_align = if st.align.h == HAlign::General { HAlign::Right } else { painted_halign(st.align.h, geo.rtl) };
+    // A number fits along the direction it runs in.
+    let turned_number = rotation != 0 && matches!(v, Value::Number(_)) && !sh.show_formulas && st.align.h != HAlign::Fill;
+    let fit_span = if turned_number {
+        turned_span(rotation, rect.height(), size, &|reach| {
+            let (left, right) = if in_merge(c).is_some() { (rect.left(), rect.right()) } else { spread(number_align, reach, &leans_over) };
+            right - left
+        })
+    } else {
+        number_w
+    };
+    let (mut text, ncolor, numeric, fill_char) = display_text(wb, sh, c, &v, st, || {
+        if stacked && turned_number { number_fit::stacked_chars(fit_span, size).min(11) } else { general_chars(&st.font, digit_w(), fit_span, z) }
+    });
     if sh.show_formulas && sh.cell(c).is_some_and(|cell| cell.formula.is_some()) {
         text = crate::formula_locale::display(&text, crate::i18n::current(p.ctx()).formula_locale(), wb, si);
     }
@@ -458,28 +558,94 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
         },
         h => painted_halign(h, geo.rtl),
     };
-    let indent = st.align.indent as f32 * 9.0 * z;
     let pad = 2.5 * z;
-    let rotated = st.align.rotation != 0 && st.align.rotation != 255;
+    // Words with formatting of their own, while the cell shows its text as it holds it.
+    let rich = sh
+        .cell(c)
+        .and_then(turaexcel_engine::model::Cell::rich_text)
+        .filter(|_| fill_char.is_none() && matches!(&v, Value::Text(t) if t.as_ref() == text.as_str()));
+    let one_color = cfl.as_ref().and_then(|l| l.style.as_ref()).is_some_and(turaexcel_engine::model::Style::names_color);
+    let run_look = RunLook { wb, cell: &st.font, color, slant, one_color };
+    let job_for = |text: String, font: &FontId, one_line: bool, wrap: f32| match rich {
+        Some(rich) => rich_job(rich, &run_look, font, one_line, wrap),
+        None => cell_job(text, font.clone(), color, wrap, slant),
+    };
+    // Runs differ in height: the whole line counts, not the first run's font.
+    let text_bounds = |galley: &egui::Galley| if rich.is_some() { (0.0, galley.size().y) } else { galley_baseline_bounds(galley) };
+    if stacked {
+        let job = stacked_job(&text, turned_number, rect.height(), size, |chars| cell_job(chars, font, color, f32::INFINITY, slant));
+        let galley = p.layout_job(job);
+        let pos = pos2(rect.center().x - galley.rect.center().x, cell_text_y(st.align.v, *rect, galley.size().y, z));
+        let cp = p.with_clip_rect(rect.intersect(p.clip_rect()));
+        q.label_hit.paint(c, &cp, || paint_cell_galley(&cp, pos, galley, color, bold_dx(size)));
+        return;
+    }
+    // The text as laid out, unless the fonts its cell names would break it elsewhere (see `text_fit`):
+    // then it is broken there, and squeezed where the font that draws it is too wide for that.
+    let wrapped = |galley: std::sync::Arc<egui::Galley>, font: &FontId, room: f32, set: &dyn Fn(&mut egui::text::LayoutJob)| {
+        let Some(named) = NamedText::of(&st.font, rich, &text) else { return galley };
+        let lines = named.scaled(z).lines(room.max(size), z, MAX_WRAP_LINES);
+        let of_line = |line: &text_fit::Line| text.get(line.range.clone()).unwrap_or_default().trim_end();
+        if galley.rows.len() == lines.len() && galley.rows.iter().zip(&lines).all(|(row, line)| row.text().trim_end() == of_line(line)) {
+            return galley;
+        }
+        let layout = |font: FontId, spacing: f32| {
+            let mut job = match rich {
+                Some(rich) => {
+                    let texts = text_fit::with_breaks(&lines, rich.runs.iter().map(|run| run.text.as_str()));
+                    let runs = texts.into_iter().zip(&rich.runs).map(|(text, run)| TextRun { text, font: run.font.clone() }).collect();
+                    rich_job(&RichText { runs }, &run_look, &font, false, f32::INFINITY)
+                }
+                None => cell_job(text_fit::with_breaks(&lines, [text.as_str()]).concat(), font, color, f32::INFINITY, slant),
+            };
+            for section in &mut job.sections {
+                section.format.extra_letter_spacing = spacing;
+            }
+            set(&mut job);
+            p.layout_job(job)
+        };
+        let broken = layout(font.clone(), 0.0);
+        let inner = (room - 2.0 * pad).max(1.0);
+        let wide: Vec<Squeezed> = broken
+            .rows
+            .iter()
+            .zip(&lines)
+            .map(|(row, line)| {
+                let drawn = row.size.x;
+                Squeezed { chars: row.glyphs.len(), drawn, width: text_fit::line_width(line.width, drawn, inner, room) }
+            })
+            .filter(|line| line.drawn > line.width)
+            .collect();
+        let broken = if wide.is_empty() { broken } else { squeezed_galley(&wide, font, layout) };
+        // It still stands for the cell's own text: the breaks are only how it is laid out.
+        let mut broken = (*broken).clone();
+        broken.job = galley.job.clone();
+        std::sync::Arc::new(broken)
+    };
     let can_wrap = turaexcel_engine::display::cell_can_wrap(wb, sh, c, &v);
     // Rotated text wraps along its own direction (below), not across the column width.
     if !rotated && can_wrap && (st.align.wrap || st.align.h == HAlign::Justify) {
         let wrap_w = (rect.width() - 2.0 * pad - indent).max(4.0);
-        let mut job = cell_job(text.clone(), font.clone(), color, wrap_w, slant);
-        job.direction = direction;
-        job.halign_min_is_start = false;
-        job.halign = match painted_halign(halign, geo.rtl) {
-            HAlign::Center | HAlign::CenterAcross => egui::Align::Center,
-            HAlign::Right => egui::Align::RIGHT,
-            _ => egui::Align::LEFT,
+        let mut job = job_for(text.clone(), &font, false, wrap_w);
+        let set = |job: &mut egui::text::LayoutJob| {
+            job.direction = direction;
+            job.halign_min_is_start = false;
+            job.halign = match painted_halign(halign, geo.rtl) {
+                HAlign::Center | HAlign::CenterAcross => egui::Align::Center,
+                HAlign::Right => egui::Align::RIGHT,
+                _ => egui::Align::LEFT,
+            };
         };
-        let galley = p.layout_job(job);
+        set(&mut job);
+        let room = (rect.width() - indent).max(0.0);
+        let galley = wrapped(p.layout_job(job), &font, room, &set);
+        let inset = pad.min(((room - galley.rect.width()) / 2.0).max(0.0));
         let x = match halign {
             HAlign::Center | HAlign::CenterAcross => rect.center().x - galley.rect.center().x,
-            HAlign::Right => rect.right() - pad - galley.rect.right(),
-            _ => text_left + pad + indent - galley.rect.left(),
+            HAlign::Right => rect.right() - inset - galley.rect.right(),
+            _ => text_left + inset + indent - galley.rect.left(),
         };
-        let (text_top, text_bottom) = galley_baseline_bounds(&galley);
+        let (text_top, text_bottom) = text_bounds(&galley);
         let y = wrapped_cell_text_y(st.align.v, *rect, text_bottom - text_top, z) - text_top;
         let text_clip = wrapped_text_clip(p, *rect, &galley, y, st.align.v);
         let cp = p.with_clip_rect(text_clip);
@@ -489,7 +655,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     // Wrap Text off: Excel ignores the line breaks and draws the whole string on one line.
     let first_line: String = text.chars().filter(|&ch| ch != '\n' && ch != '\r').collect();
     // The fill position indexes `text`; move it back by the breaks removed before it.
-    let fill_char = fill_char.map(|(ch, pos)| (ch, pos.saturating_sub(text.get(..pos).map_or(0, |s| s.matches(['\n', '\r']).count()))));
+    let mut fill_char = fill_char.map(|(ch, pos)| (ch, pos.saturating_sub(text.get(..pos).map_or(0, |s| s.matches(['\n', '\r']).count()))));
     // Shrink to fit: too-wide content is drawn in a smaller font so it fits the cell (or the
     // merged area): it neither spills, nor is clipped, nor turns into ####.
     // Wrap Text takes precedence even for values that stay on one line.
@@ -498,39 +664,38 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
         .flatten();
     let shrunk = small.is_some();
     let font = small.unwrap_or(font);
-    let layout = |text: String| {
-        let mut job = cell_job(text, font.clone(), color, f32::INFINITY, slant);
+    let layout_spaced = |text: String, font: FontId, spacing: f32| {
+        let mut job = job_for(text, &font, true, f32::INFINITY);
+        for section in &mut job.sections {
+            section.format.extra_letter_spacing = spacing;
+        }
         job.direction = direction;
         job.halign_min_is_start = false;
         p.layout_job(job)
     };
+    let layout = |text: String| layout_spaced(text, font.clone(), 0.0);
     let mut galley = layout(first_line.clone());
-    let mut w = galley.size().x;
-    // Wrapped upright numbers fit along the cell's height. Repeat fills keep their column span.
-    let number_avail = fill_char.map_or(fit_span, |_| avail_w) - 2.0 * pad;
-    let hashed = !shrunk && (numeric || matches!(v, Value::Number(_))) && w > number_avail && st.align.h != HAlign::Fill;
-    if hashed {
-        // Measured on `#` itself: it is wider than `0` in some fonts, and #### must fit its cell.
-        let hash_w = p.layout_no_wrap("#".to_string(), font.clone(), color).size().x.max(1.0);
-        let n = (number_avail / hash_w).floor().max(1.0) as usize;
-        galley = layout("#".repeat(n));
-        w = galley.size().x;
+    let mut inset = pad;
+    let room = NumberRoom { named: named_width(&first_line), inner: fit_span - 2.0 * pad, full: fit_span };
+    if !shrunk
+        && (numeric || matches!(v, Value::Number(_)))
+        && st.align.h != HAlign::Fill
+        && let Some((fitted, left)) = fitted_number(&first_line, &font, &galley, &room, layout_spaced)
+    {
+        (galley, inset, fill_char) = (fitted, left, None);
     }
-    // Repeat fill (`*` in number formats) / Fill alignment. A number already shown as #### keeps
-    // it: rebuilding it from the text would overflow and clip its leading digits.
+    let mut w = galley.size().x;
+    // Repeat fill (`*` in number formats) / Fill alignment. A number already squeezed or shown
+    // as #### keeps that: rebuilding it from the text would overflow and clip its leading digits.
     if let Some((ch, pos)) = fill_char
-        && !hashed
         && pos <= first_line.len()
     {
         let base_w = w;
         let cw = p.layout_no_wrap(ch.to_string(), font.clone(), color).size().x.max(1.0);
+        let span = if turned_number { fit_span } else { avail_w };
         // A merged cell's width counts offscreen columns: no screen shows more repeats than this.
-        let n = ((((avail_w - 2.0 * pad) - base_w) / cw).floor().max(0.0) as usize).min(MAX_FILL_REPEATS);
-        let mut s = first_line.clone();
-        if first_line.is_char_boundary(pos) {
-            s.insert_str(pos, &ch.to_string().repeat(n));
-        }
-        galley = layout(s);
+        let n = ((((span - 2.0 * pad) - base_w) / cw).floor().max(0.0) as usize).min(MAX_FILL_REPEATS);
+        galley = layout(with_repeats(&first_line, ch, pos, n));
         w = galley.size().x;
     }
     // Center Across Selection: the text is centred over this cell and the empty cells to its right that also use it.
@@ -544,50 +709,47 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     };
     // Overflow into empty neighbours for text (not upright text, whose width is its line height).
     let mut clip = *rect;
-    let overflows = text_overflows_cell(numeric, &v, st.align.rotation, w, rect.width(), pad);
+    let named = NamedText::of(&st.font, rich, &first_line)
+        .filter(|_| w > rect.width() - 2.0 * pad - indent && !numeric && !matches!(v, Value::Number(_)) && !rotated && !shrunk)
+        .filter(|_| st.align.h != HAlign::Fill && fill_char.is_none())
+        .map(|n| n.scaled(z));
+    let lean = if slanted && turned_number {
+        let (sin, cos) = f32::from(rotation.unsigned_abs()).to_radians().sin_cos();
+        pad + w * cos + size * 1.2 * sin
+    } else {
+        0.0
+    };
+    let overflows = lean > rect.width() || text_overflows_cell(numeric, &v, rotation, w, rect.width(), pad);
     if should_expand_text(filter_space, overflows, across_end, c.col, in_merge(c).is_some()) {
-        let mut right = rect.right();
-        let mut left = rect.left();
+        let (left, mut right) = if lean > 0.0 { spread(halign, lean, &leans_over) } else { spread(halign, w + 2.0 * pad, &empty_ok) };
         if across_end > c.col {
             right = geo.x_end(sh, across_end);
-        }
-        if matches!(halign, HAlign::Left | HAlign::Center | HAlign::Justify) {
-            let mut cc = c.col + 1;
-            while right - rect.left() < w + 2.0 * pad && cc < MAX_COLS && empty_ok(CellRef::new(c.row, cc)) && cc <= c1 + 20 {
-                right = geo.x_end(sh, cc);
-                cc += 1;
-            }
-        }
-        if matches!(halign, HAlign::Right | HAlign::Center) {
-            let mut cc = c.col;
-            while rect.right() - left < w + 2.0 * pad && cc > 0 && empty_ok(CellRef::new(c.row, cc - 1)) && cc + 20 > c0 {
-                cc -= 1;
-                left = geo.x(sh, cc);
-            }
         }
         clip = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
         // Paint over the gridlines the text passes through.
         if lk.fill.is_none() {
-            let inner = Rect::from_min_max(pos2(clip.left() + 1.0, clip.top() + 0.5), pos2(clip.right() - 1.0, clip.bottom() - 1.0));
-            let extra_l = Rect::from_min_max(inner.min, pos2(rect.left() + 1.0, inner.bottom()));
-            let extra_r = Rect::from_min_max(pos2(rect.right() - 1.0, inner.top()), inner.max);
-            if extra_l.width() > 0.0 {
-                p.rect_filled(extra_l, 0.0, t.grid_bg);
-                paint_active_row(q, Some(extra_l));
+            cover_gridlines(q, *rect, clip);
+        }
+    }
+    if let Some(named) = named {
+        let room = line_room(halign, *rect, clip, text_left, indent);
+        let inner = (room - 2.0 * pad).max(1.0);
+        if let Some(width) = named.fitted_width(w, inner, room, z).filter(|width| *width < w || w > inner) {
+            if width < w {
+                let line = Squeezed { chars: first_line.chars().count(), drawn: w, width };
+                galley = squeezed_galley(&[line], &font, |font, spacing| layout_spaced(first_line.clone(), font, spacing));
+                w = galley.size().x;
             }
-            if extra_r.width() > 0.0 {
-                p.rect_filled(extra_r, 0.0, t.grid_bg);
-                paint_active_row(q, Some(extra_r));
-            }
+            inset = pad.min(((room - w) / 2.0).max(0.0));
         }
     }
     let x = match halign {
         HAlign::CenterAcross => clip.center().x - w / 2.0,
         HAlign::Center | HAlign::Distributed => rect.center().x - w / 2.0,
-        HAlign::Right => rect.right() - pad - w - indent,
-        _ => text_left + pad + indent,
+        HAlign::Right => rect.right() - inset - w - indent,
+        _ => text_left + inset + indent,
     };
-    let (text_top, text_bottom) = galley_baseline_bounds(&galley);
+    let (text_top, text_bottom) = text_bounds(&galley);
     let text_height = text_bottom - text_top;
     let y = cell_text_y(st.align.v, *rect, text_height, z) - text_top;
     let cp = p.with_clip_rect(clip.intersect(p.clip_rect()));
@@ -595,22 +757,22 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
         let angle = -(st.align.rotation as f32).to_radians();
         // Upright (±90°) wrapped text wraps to the row height: lines then stack across the column.
         let galley = if can_wrap && st.align.wrap && st.align.rotation.abs() == 90 {
-            let mut job = cell_job(text.clone(), font.clone(), color, (rect.height() - 2.0 * pad).max(4.0), slant);
-            job.direction = direction;
-            p.layout_job(job)
+            let mut job = job_for(text.clone(), &font, false, (rect.height() - 2.0 * pad).max(4.0));
+            let set = |job: &mut egui::text::LayoutJob| job.direction = direction;
+            set(&mut job);
+            wrapped(p.layout_job(job), &font, rect.height(), &set)
         } else {
             galley.clone()
         };
-        let pos = rotated_text_pos(*rect, galley.size(), angle, halign, st.align.v, pad, indent);
+        let pos = rotated_text_pos(*rect, galley.size(), angle, halign, st.align.v, inset, indent);
         q.label_hit.paint(c, &cp, || paint_rotated_galley(&cp, pos, galley, color, angle, bold_dx(font.size)));
     } else {
         let text_x = unwrapped_cell_text_x(x, &galley, geo.rtl);
         q.label_hit.paint(c, &cp, || paint_cell_galley(&cp, pos2(text_x, y), galley, color, bold_dx(font.size)));
     }
-    paint_text_decorations(
-        &cp,
-        TextDecoration { x, y: y + text_top, width: w, height: text_height, color, underline: st.font.underline, strike: st.font.strike },
-    );
+    // Formatted words carry their own underline and strikethrough.
+    let (underline, strike) = rich.map_or((st.font.underline, st.font.strike), |_| (Underline::None, false));
+    paint_text_decorations(&cp, TextDecoration { x, y: y + text_top, width: w, height: text_height, color, underline, strike });
 }
 
 /// Cancel the RTL paint pass's ink offset so it reflects the logical alignment box.

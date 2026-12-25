@@ -1,3 +1,4 @@
+use super::text_format::{Entry, LostFormatting};
 use super::{
     Cell, CellRef, EngineError, Formula, Json, MAX_ROWS, RangeRef, Result, Session, StyleId, Value, bad, bool_param, cell_param_on, edit, json,
     locked_cell_error, str_param, target_range, target_ranges, target_sheet,
@@ -22,12 +23,16 @@ pub(crate) fn is_formula_input(input: &str) -> bool {
 pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut turaexcel_model::Workbook) -> Result<Option<Cell>> {
     let style = wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
     if input.is_empty() {
-        let c = Cell { value: Value::Empty, formula: None, style, py: None };
+        let c = Cell::styled(Value::Empty, style);
         return Ok(if c.is_blank() { None } else { Some(c) });
     }
     let fmt_is_text = wb.styles.get(style).num_fmt.as_str() == "@";
+    // An apostrophe before the text makes it text and isn't a part of it: the cell is marked.
+    let marked = input.starts_with('\'');
+    let style = if marked && !wb.styles.get(style).quote_prefix { wb.styles.derive(style, |s| s.quote_prefix = true) } else { style };
     if fmt_is_text {
-        return Ok(Some(Cell { value: turaexcel_core::cap_value(Value::text(input)), formula: None, style, py: None }));
+        let text = if marked { input.strip_prefix('\'').unwrap_or(input) } else { input };
+        return Ok(Some(Cell::styled(turaexcel_core::cap_value(Value::text(text)), style)));
     }
     let is_formula = is_formula_input(input);
     if is_formula && turaexcel_model::python::is_py_formula(input) {
@@ -93,7 +98,7 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut tur
     if input.contains('\n') && !wb.styles.get(style).align.wrap {
         style = wb.styles.derive(style, |s| s.align.wrap = true);
     }
-    Ok(Some(Cell { value: parsed.value, formula: None, style, py: None }))
+    Ok(Some(Cell::styled(parsed.value, style)))
 }
 
 /// Parses a formula as it is typed (without the `=`). Excel closes missing parentheses for you,
@@ -144,8 +149,11 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         return Err(EngineError::Other(m));
     }
     let active_sheet = s.doc()?.wb.active_sheet();
+    let entry = if bool_param(p, "inPlace").unwrap_or(false) { Entry::Edits } else { Entry::Replaces };
+    let mut lost = LostFormatting::default();
     edit(s, |cx| {
         cx.entry = true;
+        cx.in_pivot = !input.is_empty();
         if array {
             // Legacy Ctrl+Shift+Enter array formula over the selection, when the selection holds
             // the cell; a cell elsewhere (or on another sheet) gets a one-cell array.
@@ -213,7 +221,8 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
             }
             return Ok(Json::Null);
         }
-        let cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
+        let mut cell = input_to_cell(&input, sheet, at, &mut cx.wb)?;
+        lost.carry(&cx.wb, sheet, at, &mut cell, entry);
         let sh = cx.sheet_mut(sheet)?;
         match cell {
             Some(c) => sh.set_cell(at, c),
@@ -226,7 +235,7 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         Ok(Json::Null)
     })?;
     let v = s.doc()?.wb.sheet(sheet).map(|sh| sh.value(at)).unwrap_or_default();
-    Ok(json!({"cell": at.a1(), "value": v.display()}))
+    Ok(lost.report(json!({"cell": at.a1(), "value": v.display()})))
 }
 
 pub(crate) fn json_to_input(v: &Json) -> String {
@@ -282,6 +291,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
     // caller can notice a "05.04.2026" that became a date without reading the file back (#2255).
     let mut converted: Vec<(CellRef, String)> = Vec::new();
     let mut converted_count = 0;
+    let mut lost = LostFormatting::default();
     edit(s, |cx| {
         cx.entry = true;
         for (ri, row) in rows.iter().enumerate() {
@@ -292,19 +302,11 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
             for (ci, v) in cols.iter().enumerate() {
                 let Some(at) = start.offset(ri as i64, ci as i64) else { continue };
                 let input = json_to_input(v);
-                let cell = match v {
-                    Json::Number(n) => Some(Cell {
-                        value: Value::number(n.as_f64().unwrap_or(0.0)),
-                        formula: None,
-                        style: cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default(),
-                        py: None,
-                    }),
-                    Json::Bool(b) => Some(Cell {
-                        value: Value::Bool(*b),
-                        formula: None,
-                        style: cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default(),
-                        py: None,
-                    }),
+                let mut cell = match v {
+                    Json::Number(n) => {
+                        Some(Cell::styled(Value::number(n.as_f64().unwrap_or(0.0)), cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default()))
+                    }
+                    Json::Bool(b) => Some(Cell::styled(Value::Bool(*b), cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default())),
                     // Text as given: no date or number reading, and a leading `'` is part of the
                     // text rather than the marker that makes it text. A formula is still a
                     // formula, which is what the ticket asks for and what `=` means in a cell.
@@ -320,7 +322,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
                             if text.contains('\n') && !cx.wb.styles.get(style).align.wrap {
                                 style = cx.wb.styles.derive(style, |s| s.align.wrap = true);
                             }
-                            Some(Cell { value: turaexcel_core::cap_value(Value::Text(text.as_str().into())), formula: None, style, py: None })
+                            Some(Cell::styled(turaexcel_core::cap_value(Value::Text(text.as_str().into())), style))
                         }
                     }
                     _ => input_to_cell(&input, sheet, at, &mut cx.wb)?,
@@ -338,6 +340,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
                         converted.push((at, input.clone()));
                     }
                 }
+                lost.carry(&cx.wb, sheet, at, &mut cell, Entry::Replaces);
                 let sh = cx.sheet_mut(sheet)?;
                 match cell {
                     Some(c) => sh.set_cell(at, c),
@@ -362,7 +365,7 @@ pub(super) fn range_set_values(s: &mut Session, p: &Json) -> Result<Json> {
                 .collect()
             })
             .unwrap_or_default();
-    Ok(json!({"cells": count, "convertedCount": converted_count, "converted": reported}))
+    Ok(lost.report(json!({"cells": count, "convertedCount": converted_count, "converted": reported})))
 }
 
 pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
@@ -370,6 +373,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
     let ranges = target_ranges(s, p)?;
     let input = str_param(p, "input").unwrap_or("").to_string();
     let origin = s.doc()?.selection.active;
+    let mut lost = LostFormatting::default();
     edit(s, |cx| {
         cx.entry = true;
         // Each cell gets what typing the input there gives: the automatic number format where
@@ -386,7 +390,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
                     continue;
                 }
                 let style = cx.wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
-                let base = match by_style.get(&style) {
+                let mut base = match by_style.get(&style) {
                     Some(c) => c.clone(),
                     None => {
                         let c = input_to_cell(&input, sheet, at, &mut cx.wb)?;
@@ -394,6 +398,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
                         c
                     }
                 };
+                lost.carry(&cx.wb, sheet, at, &mut base, Entry::Replaces);
                 let mut cell = base.unwrap_or_default();
                 if let Some(f) = &cell.formula
                     && let Some(e) = f.expr()
@@ -407,6 +412,7 @@ pub(super) fn range_fill(s: &mut Session, p: &Json) -> Result<Json> {
                 cx.touch(sheet, at);
             }
         }
-        Ok(Json::Null)
+        Ok(json!({}))
     })
+    .map(|result| lost.report(result))
 }

@@ -15,6 +15,7 @@ pub(super) fn insert_sheet(s: &mut Session, p: &Json) -> Result<Json> {
         // Excel inserts before the active sheet; the "+" button appends after it.
         let at = before.unwrap_or(cx.wb.active_sheet() + 1).min(cx.wb.sheets.len());
         cx.wb.sheets.insert(at, Arc::new(Sheet::new(name.clone())));
+        super::chart_sheets_follow(&mut cx.wb, None, Some(at));
         // Names scoped to later sheets shift.
         for n in cx.wb.names_mut().iter_mut() {
             if let Some(sc) = n.scope.as_mut()
@@ -51,6 +52,7 @@ pub(super) fn delete_sheet(s: &mut Session, p: &Json) -> Result<Json> {
     edit_doc(d, |cx| {
         cx.wb.sheets.remove(i);
         cx.wb.names_mut().retain(|n| n.scope != Some(i));
+        super::chart_sheets_follow(&mut cx.wb, Some(i), None);
         // Every reference into the deleted sheet becomes #REF!.
         cx.wb.rewrite_references(&|_, e| turaexcel_formula::adjust::delete_sheet(e, &name, &order));
         crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| turaexcel_formula::adjust::delete_sheet(e, &name, &order))?;
@@ -83,23 +85,37 @@ pub(super) fn rename_sheet(s: &mut Session, p: &Json) -> Result<Json> {
     s.doc()?.wb.check_sheet_name(&name, Some(i)).map_err(EngineError::Other)?;
     edit(s, |cx| {
         let old = cx.wb.sheet(i).map(|s| s.name.clone()).unwrap_or_default();
+        // The only cells a rename changes are formulas following the name, also on a protected
+        // sheet: none of them is edited. A protected workbook structure was refused above.
+        cx.protection_checked = true;
         cx.sheet_mut(i)?.name = name.clone();
         // Every reference the workbook holds follows the sheet.
         cx.wb.rewrite_references(&|_, e| turaexcel_formula::adjust::rename_sheet(e, &old, &name));
         // A PivotChart follows its PivotTable's sheet. Only a sheet holding such a chart is
         // copied, so the others stay shared with undo snapshots.
         let on_old = |link: Option<&str>| link.and_then(crate::pivot::parse_chart_link).is_some_and(|(sheet, _)| sheet.eq_ignore_ascii_case(&old));
+        let follow = |ch: &mut turaexcel_model::Chart| {
+            if let Some((sheet, pivot)) = ch.pivot.as_deref().and_then(crate::pivot::parse_chart_link)
+                && sheet.eq_ignore_ascii_case(&old)
+            {
+                ch.pivot = Some(crate::pivot::chart_link(&name, &pivot));
+            }
+        };
+        // A chart inside a kept group or on a kept chart sheet (id 0) has no chart of a sheet to follow.
+        let grouped = |k: &turaexcel_model::PreservedChart| k.id == 0 && on_old(k.chart.pivot.as_deref());
+        if let Some(p) = cx.wb.preserved.as_mut().filter(|p| p.charts.iter().any(grouped)) {
+            Arc::make_mut(p).charts.iter_mut().for_each(|k| follow(&mut k.chart));
+        }
         for si in 0..cx.wb.sheets.len() {
-            if !cx.wb.sheets.get(si).is_some_and(|sh| sh.charts.iter().any(|ch| on_old(ch.pivot.as_deref()))) {
+            let Some(sh) = cx.wb.sheets.get(si) else { continue };
+            let in_group = sh.preserved.as_ref().is_some_and(|p| p.charts.iter().any(grouped));
+            if !in_group && !sh.charts.iter().any(|ch| on_old(ch.pivot.as_deref())) {
                 continue;
             }
             let Some(sh) = cx.wb.sheet_mut(si) else { continue };
-            for ch in sh.charts.iter_mut() {
-                if let Some((sheet, pivot)) = ch.pivot.as_deref().and_then(crate::pivot::parse_chart_link)
-                    && sheet.eq_ignore_ascii_case(&old)
-                {
-                    ch.pivot = Some(crate::pivot::chart_link(&name, &pivot));
-                }
+            sh.charts.iter_mut().for_each(follow);
+            if let Some(p) = sh.preserved.as_mut().filter(|_| in_group) {
+                Arc::make_mut(p).charts.iter_mut().filter(|k| k.id == 0).for_each(|k| follow(&mut k.chart));
             }
         }
         crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| turaexcel_formula::adjust::rename_sheet(e, &old, &name))?;
@@ -118,6 +134,7 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let n = cx.wb.sheets.len();
         let Some(src) = cx.wb.sheets.get(i).cloned() else { return Err(bad("sheet.move", "no such sheet")) };
+        let mut left_out: Option<String> = None;
         if copy {
             let mut sh = (*src).clone();
             // The copy is a sheet of its own, not the one it was copied from.
@@ -130,7 +147,7 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                     let keep = 31usize.saturating_sub(suffix.chars().count());
                     format!("{}{suffix}", base.chars().take(keep).collect::<String>().trim_end())
                 })
-                .find(|nm| cx.wb.sheet_index(nm).is_none())
+                .find(|nm| cx.wb.sheet_index(nm).is_none() && !cx.wb.is_chart_sheet(nm))
                 .unwrap_or(base.clone());
             sh.name = name;
             // A copied sheet's charts plot the copy's own data, as Excel's do (its formulas keep
@@ -145,19 +162,68 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                     *t = if t.starts_with('=') { format!("={after}") } else { after };
                 }
             };
-            for ch in &mut sh.charts {
+            let fix_series = |ch: &mut turaexcel_model::Chart| {
                 for se in &mut ch.series {
                     fix(&mut se.values);
                     for t in [&mut se.categories, &mut se.name, &mut se.bubble_sizes].into_iter().flatten() {
                         fix(t);
                     }
+                    if let Some(l) = &mut se.cell_labels {
+                        fix(&mut l.cells);
+                    }
                 }
+            };
+            for ch in &mut sh.charts {
+                fix_series(ch);
                 if let Some(t) = ch.source.as_mut() {
                     fix(t);
                 }
             }
-            sh.tables.clear(); // table names must be unique
-            sh.preserved = None; // kept file content (form controls, OLE objects…) stays with the original
+            // A shape that shows the text of a cell of the sheet shows the copy's.
+            for c in sh.shapes.iter_mut().filter_map(|s| s.file.get_mut()?.cell.as_mut()) {
+                fix(&mut c.formula);
+            }
+            // The copied charts keep the formatting they had in the file.
+            let mut kept_charts = sh.preserved.as_ref().map(|p| p.charts.clone()).unwrap_or_default();
+            // Kept file content (groups, form controls, OLE objects…) stays with the original.
+            kept_charts.retain(|k| k.id != 0);
+            if let Some(p) = &sh.preserved {
+                let controls = p.elements.iter().any(|e| e.slot == "controls" || e.slot == "oleObjects");
+                left_out = match (p.groups.iter().any(|g| !g.control), controls) {
+                    (true, true) => Some(
+                        "The copy doesn't have the sheet's groups of objects, form controls and embedded objects: TuraExcel keeps them for the original sheet only.",
+                    ),
+                    (true, false) => Some("The copy doesn't have the sheet's groups of objects: TuraExcel keeps them for the original sheet only."),
+                    (false, true) => {
+                        Some("The copy doesn't have the sheet's form controls and embedded objects that TuraExcel keeps without showing them.")
+                    }
+                    (false, false) => None,
+                }
+                .map(str::to_string);
+                if let Some(text) = left_out.as_mut().filter(|_| p.groups.iter().any(|g| !g.control && g.xml.contains("hlinkClick"))) {
+                    text.push_str(" The links on the objects in those groups are not copied either.");
+                }
+            }
+            for k in &mut kept_charts {
+                fix_series(&mut k.chart);
+                k.sources.iter_mut().for_each(|s| fix(&mut s.formula));
+            }
+            // The copy has the tables' cells without the tables (their names must be unique), so
+            // its formulas read those cells, not the tables left on the original.
+            let mut plain = cx.wb.clone();
+            for t in std::mem::take(&mut sh.tables) {
+                for (_, c, e) in crate::cmd::insert::plain_table_refs(&plain, i, &t).into_iter().filter(|(si, ..)| *si == i) {
+                    if let Some(f) = plain.sheet_mut(i).and_then(|s| s.cells.get_mut(c)).and_then(|cell| cell.formula.as_mut()) {
+                        *f = Arc::new(turaexcel_model::Formula { array: f.array, dynamic: f.dynamic, ..turaexcel_model::Formula::from_expr(e) });
+                    }
+                }
+                if let Some(s) = plain.sheet(i) {
+                    sh.cells = s.cells.clone();
+                }
+            }
+            let order: Vec<u32> = sh.stacked().into_iter().map(|(id, _)| id).collect();
+            let [mut lost_links, mut lost_looks] = sh.preserved.as_ref().map(|p| [p.lost_links.clone(), p.lost_looks.clone()]).unwrap_or_default();
+            sh.preserved = None;
             // Object ids are unique across the workbook (selection and the `{kind, id}` commands
             // rely on it), so the copied objects get fresh ones (free ones, even when a file used
             // the largest id).
@@ -168,11 +234,25 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             }
             let mut ids = ids.into_iter();
             let mut fresh = || ids.next().unwrap_or(u32::MAX);
-            sh.charts.iter_mut().for_each(|o| o.id = fresh());
-            sh.images.iter_mut().for_each(|o| o.id = fresh());
-            sh.shapes.iter_mut().for_each(|o| o.id = fresh());
-            sh.slicers.iter_mut().for_each(|o| o.id = fresh());
-            sh.controls.iter_mut().for_each(|o| o.id = fresh());
+            let mut renumbered = std::collections::HashMap::new();
+            let drawn = sh.charts.iter_mut().map(|o| &mut o.id);
+            let drawn = drawn.chain(sh.images.iter_mut().map(|o| &mut o.id)).chain(sh.shapes.iter_mut().map(|o| &mut o.id));
+            let drawn = drawn.chain(sh.slicers.iter_mut().map(|o| &mut o.id)).chain(sh.controls.iter_mut().map(|o| &mut o.id));
+            for id in drawn {
+                let new = fresh();
+                renumbered.insert(std::mem::replace(id, new), new);
+            }
+            let follow = |id: &mut u32| renumbered.get(id).map(|new| *id = *new).is_some();
+            kept_charts.iter_mut().for_each(|k| {
+                follow(&mut k.id);
+            });
+            // The copied objects lack the same links and looks the originals do.
+            lost_links.retain_mut(|l| l.object.as_mut().is_some_and(follow));
+            lost_looks.retain_mut(|l| l.object.as_mut().is_some_and(follow));
+            if !kept_charts.is_empty() || !lost_links.is_empty() || !lost_looks.is_empty() {
+                sh.preserved = Some(Arc::new(turaexcel_model::Preserved { charts: kept_charts, lost_links, lost_looks, ..Default::default() }));
+            }
+            sh.restack(order.iter().filter_map(|id| renumbered.get(id).copied()).collect());
             let at = to.min(n);
             // The copy gets its own copies of the sheet's names, referring to the copy.
             let copies: Vec<turaexcel_model::DefinedName> = cx
@@ -198,11 +278,13 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             names.extend(copies);
             drop(names);
             cx.wb.sheets.insert(at, Arc::new(sh));
+            super::chart_sheets_follow(&mut cx.wb, None, Some(at));
             cx.wb.set_active_sheet(at);
         } else {
             let sh = cx.wb.sheets.remove(i);
             let at = to.min(n - 1);
             cx.wb.sheets.insert(at, sh);
+            super::chart_sheets_follow(&mut cx.wb, Some(i), Some(at));
             cx.wb.set_active_sheet(at);
             // Sheet-level names follow their sheet.
             for nm in cx.wb.names_mut().iter_mut() {
@@ -217,7 +299,7 @@ pub(super) fn move_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             }
         }
         cx.structural = true;
-        Ok(Json::Null)
+        Ok(left_out.map_or(Json::Null, |w| json!({"warnings": [w]})))
     })
 }
 

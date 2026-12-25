@@ -86,10 +86,13 @@ pub(super) fn insert_picture(s: &mut Session, p: &Json) -> Result<Json> {
             height: f64_param(p, "height").map(|v| v as f32).unwrap_or(h as f32 * scale),
             // Excel inserts pictures as "Move but don't size with cells" (`editAs="oneCell"`).
             mode: anchor_mode_param(p).unwrap_or(turaexcel_model::AnchorMode::MoveOnly),
+            file: Default::default(),
         },
         data: data.into(),
         mime,
         alt: str_param(p, "alt").unwrap_or("").into(),
+        link: None,
+        file: Default::default(),
     };
     let sheet = d.wb.active_sheet();
     edit(s, |cx| {
@@ -158,6 +161,7 @@ pub(super) fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
             width: f64_param(p, "width").unwrap_or(144.0) as f32,
             height: f64_param(p, "height").unwrap_or(if kind == ShapeKind::Line { 0.0 } else { 96.0 }) as f32,
             mode: anchor_mode_param(p).unwrap_or_default(),
+            file: Default::default(),
         },
         fill,
         line,
@@ -165,6 +169,8 @@ pub(super) fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
         format: Default::default(),
         rotation: 0.0,
         math: Default::default(),
+        link: None,
+        file: Default::default(),
     };
     let sheet = d.wb.active_sheet();
     edit(s, |cx| {

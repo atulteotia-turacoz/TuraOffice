@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use turaexcel_core::{CellRef, RangeRef, Value};
 
 use crate::cell::{Cell, CellPicture};
+use crate::data_table::DataTable;
 use crate::features::{
     Anchor, AutoFilter, Chart, Comment, CondFormat, FormControl, Hyperlink, Image, LineInfo, ObjKind, ObjRef, PivotTable, PrintSettings, Shape,
     ShapeKind, SheetProtection, Slicer, Sparkline, Table, Validation,
@@ -158,10 +159,20 @@ pub struct Sheet {
     pub rows: BTreeMap<u32, LineInfo>,
     /// Default column width and row height in pixels at 96 dpi (a file stores row heights in points).
     pub default_col_width: f32,
-    /// The XLSX default column width when saving the pixel value would change or omit it.
-    #[serde(skip)]
+    /// The default column width an XLSX file states, or that was chosen here, in characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xlsx_default_col_width: Option<f64>,
+    /// What the XLSX file the sheet was read from says of the sizes of all its lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_sizes: Option<crate::FileSizes>,
     pub default_row_height: f32,
+    /// Rows without an entry in `rows` are hidden (XLSX `sheetFormatPr zeroHeight`, written when
+    /// most rows are hidden): only rows with an entry show, unless that entry is hidden itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rows_hidden_by_default: bool,
+    /// The same for columns and `cols` (XLSX `defaultColWidth="0"`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cols_hidden_by_default: bool,
     pub merges: Vec<RangeRef>,
     /// Frozen rows and columns (top/left).
     pub freeze: Option<(u32, u32)>,
@@ -206,13 +217,19 @@ pub struct Sheet {
     /// On-sheet slicer widgets (filter a table column by clicking value tiles).
     #[serde(default)]
     pub slicers: Vec<Slicer>,
-    /// Form controls (buttons, sliders, spin buttons). They paint above every other object and
-    /// take clicks first.
+    /// Form controls (buttons, sliders, spin buttons).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<FormControl>,
+    /// The ids of the drawn objects from the back to the front, where that isn't the order they
+    /// were made in (see [`Sheet::stacked`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stack: Vec<u32>,
     /// PivotTables whose output lives on this sheet.
     #[serde(default)]
     pub pivots: Vec<PivotTable>,
+    /// What-If data tables whose results are on this sheet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_tables: Vec<DataTable>,
     pub protection: Option<SheetProtection>,
     /// Allow Edit Ranges (meaningful while the sheet is protected).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -261,7 +278,10 @@ impl Sheet {
             rows: BTreeMap::new(),
             default_col_width: DEFAULT_COL_WIDTH,
             xlsx_default_col_width: None,
+            file_sizes: None,
             default_row_height: DEFAULT_ROW_HEIGHT,
+            rows_hidden_by_default: false,
+            cols_hidden_by_default: false,
             merges: vec![],
             freeze: None,
             split_pane: None,
@@ -289,7 +309,9 @@ impl Sheet {
             sparklines: vec![],
             slicers: vec![],
             controls: vec![],
+            stack: vec![],
             pivots: vec![],
+            data_tables: vec![],
             protection: None,
             edit_ranges: vec![],
             print: PrintSettings::default(),
@@ -299,6 +321,11 @@ impl Sheet {
             view_zooms: SheetViewZooms::default(),
             preserved: None,
         }
+    }
+
+    /// The data table whose results area contains `c`.
+    pub fn data_table_at(&self, c: CellRef) -> Option<&DataTable> {
+        self.data_tables.iter().find(|t| t.body().is_some_and(|b| b.contains(c)))
     }
 
     pub fn cell(&self, c: CellRef) -> Option<&Cell> {
@@ -500,7 +527,7 @@ impl Sheet {
     }
     pub fn set_value(&mut self, c: CellRef, v: Value) {
         let style = self.style_id(c);
-        self.set_cell(c, Cell { value: v, formula: None, style, py: None });
+        self.set_cell(c, Cell::styled(v, style));
     }
     /// Replaces content, removing any picture at this address. Style-only edits use set_style.
     pub fn set_cell(&mut self, c: CellRef, cell: Cell) {
@@ -519,7 +546,7 @@ impl Sheet {
     /// Pictures retain a scalar fallback for calculation and unsupported consumers.
     pub fn set_picture(&mut self, c: CellRef, picture: Arc<CellPicture>) {
         let style = self.style_id(c);
-        self.cells.set(c, Cell { value: Value::Error(turaexcel_core::CellError::Value), formula: None, style, py: None });
+        self.cells.set(c, Cell::styled(Value::Error(turaexcel_core::CellError::Value), style));
         self.cell_pictures.insert(c, picture);
     }
     pub fn input_text(&self, c: CellRef) -> String {
@@ -551,18 +578,48 @@ impl Sheet {
         match self.cols.get(&col) {
             Some(i) if i.hidden => 0.0,
             Some(LineInfo { size: Some(w), .. }) => *w,
-            _ => self.default_col_width,
+            Some(_) => self.default_col_width,
+            None => self.unlisted_col_width(),
         }
+    }
+    /// Width of a column without an entry in `cols`, as [`Sheet::unlisted_row_height`].
+    pub fn unlisted_col_width(&self) -> f32 {
+        if self.cols_hidden_by_default { 0.0 } else { self.default_col_width }
     }
     pub fn row_height(&self, row: u32) -> f32 {
         match self.rows.get(&row) {
             Some(i) if i.hidden => 0.0,
             Some(LineInfo { size: Some(h), .. }) => *h,
-            _ => self.default_row_height,
+            Some(_) => self.default_row_height,
+            None => self.unlisted_row_height(),
         }
     }
+    /// Height of a row without an entry in `rows`: the default height, or zero when rows are
+    /// hidden by default.
+    pub fn unlisted_row_height(&self) -> f32 {
+        if self.rows_hidden_by_default { 0.0 } else { self.default_row_height }
+    }
     pub fn is_row_hidden(&self, row: u32) -> bool {
-        self.rows.get(&row).is_some_and(|r| r.hidden)
+        self.rows.get(&row).map_or(self.rows_hidden_by_default, |r| r.hidden)
+    }
+    /// A new entry for a row (or else a column) that has none, as the line is now: hidden when
+    /// rows (columns) are hidden by default, so giving a line a style, size or outline level does
+    /// not show it.
+    pub fn blank_line(&self, rows: bool) -> LineInfo {
+        LineInfo { hidden: if rows { self.rows_hidden_by_default } else { self.cols_hidden_by_default }, ..LineInfo::default() }
+    }
+    /// The row's (or else the column's) entry, created as [`Sheet::blank_line`] when it has none.
+    pub fn line_entry(&mut self, rows: bool, line: u32) -> &mut LineInfo {
+        let blank = self.blank_line(rows);
+        if rows { &mut self.rows } else { &mut self.cols }.entry(line).or_insert(blank)
+    }
+    /// Position index over the rows (sizes of hidden and unlisted rows included).
+    pub fn row_index(&self) -> LineIndex {
+        LineIndex::with_unlisted(&self.rows, self.default_row_height, self.unlisted_row_height(), turaexcel_core::MAX_ROWS)
+    }
+    /// Position index over the columns.
+    pub fn col_index(&self) -> LineIndex {
+        LineIndex::with_unlisted(&self.cols, self.default_col_width, self.unlisted_col_width(), turaexcel_core::MAX_COLS)
     }
     /// Whether `row` is hidden by an applied filter: a hidden row below the header of the
     /// sheet AutoFilter while it has criteria, or a hidden data row of a filtered table.
@@ -578,32 +635,33 @@ impl Sheet {
         sheet.into_iter().chain(tables).collect()
     }
     pub fn is_col_hidden(&self, col: u32) -> bool {
-        self.cols.get(&col).is_some_and(|r| r.hidden)
+        self.cols.get(&col).map_or(self.cols_hidden_by_default, |r| r.hidden)
     }
     /// Y offset (points) of the top of `row`.
     pub fn row_top(&self, row: u32) -> f64 {
-        let mut y = row as f64 * self.default_row_height as f64;
-        for (r, info) in self.rows.range(..row) {
-            let _ = r;
+        let unlisted = self.unlisted_row_height() as f64;
+        let mut y = row as f64 * unlisted;
+        for info in self.rows.range(..row).map(|(_, info)| info) {
             let h = if info.hidden { 0.0 } else { info.size.unwrap_or(self.default_row_height) };
-            y += h as f64 - self.default_row_height as f64;
+            y += h as f64 - unlisted;
         }
         y
     }
     pub fn col_left(&self, col: u32) -> f64 {
-        let mut x = col as f64 * self.default_col_width as f64;
+        let unlisted = self.unlisted_col_width() as f64;
+        let mut x = col as f64 * unlisted;
         for (_, info) in self.cols.range(..col) {
             let w = if info.hidden { 0.0 } else { info.size.unwrap_or(self.default_col_width) };
-            x += w as f64 - self.default_col_width as f64;
+            x += w as f64 - unlisted;
         }
         x
     }
     /// Row containing y (points from the top), clamped.
     pub fn row_at(&self, y: f64) -> u32 {
-        line_at(y, self.default_row_height as f64, &self.rows, turaexcel_core::MAX_ROWS)
+        line_at(y, self.default_row_height as f64, self.unlisted_row_height() as f64, &self.rows, turaexcel_core::MAX_ROWS)
     }
     pub fn col_at(&self, x: f64) -> u32 {
-        line_at(x, self.default_col_width as f64, &self.cols, turaexcel_core::MAX_COLS)
+        line_at(x, self.default_col_width as f64, self.unlisted_col_width() as f64, &self.cols, turaexcel_core::MAX_COLS)
     }
 
     /// The merged range containing `c`, if any.
@@ -629,6 +687,7 @@ impl Sheet {
 /// when every row has an explicit height (common in imported files).
 #[derive(Clone, Debug, Default)]
 pub struct LineIndex {
+    /// Size of a line without an entry (an entry without a size takes the axis default instead).
     default: f64,
     max: u32,
     /// (line, start position of that line, its size), sorted by line.
@@ -637,12 +696,17 @@ pub struct LineIndex {
 
 impl LineIndex {
     pub fn new(custom: &BTreeMap<u32, LineInfo>, default: f32, max: u32) -> LineIndex {
-        let default = default as f64;
+        LineIndex::with_unlisted(custom, default, default, max)
+    }
+    /// [`LineIndex::new`] where a line without an entry is `unlisted` long (zero for rows hidden
+    /// by default) and an entry without a size is `default` long.
+    pub fn with_unlisted(custom: &BTreeMap<u32, LineInfo>, default: f32, unlisted: f32, max: u32) -> LineIndex {
+        let (default, unlisted) = (default as f64, unlisted as f64);
         let mut lines = Vec::with_capacity(custom.len());
         let mut pos = 0.0;
         let mut prev = 0u32;
         for (&line, info) in custom {
-            pos += (line - prev) as f64 * default;
+            pos += (line - prev) as f64 * unlisted;
             // A negative size (only a malformed file has one) counts as zero, so positions only
             // grow and the searches below stay valid.
             let size = if info.hidden { 0.0 } else { info.size.map_or(default, |s| s as f64).max(0.0) };
@@ -650,7 +714,7 @@ impl LineIndex {
             pos += size;
             prev = line + 1;
         }
-        LineIndex { default, max, lines }
+        LineIndex { default: unlisted, max, lines }
     }
     /// Start position of `line`.
     pub fn start(&self, line: u32) -> f64 {
@@ -703,9 +767,9 @@ impl LineIndex {
     }
     /// The line containing `pos`.
     pub fn at(&self, pos: f64) -> u32 {
-        if pos <= 0.0 {
-            return 0;
-        }
+        // A position at or before the top is the first line that shows there, not line 0 when
+        // that one is hidden (NaN counts as zero).
+        let pos = pos.max(0.0);
         // Last custom line starting at or before pos.
         let i = self.lines.partition_point(|e| e.1 <= pos);
         let (base_line, base_pos) = match i.checked_sub(1).and_then(|k| self.lines.get(k)) {
@@ -726,18 +790,18 @@ impl LineIndex {
     }
 }
 
-/// Inverse of the cumulative size along an axis with sparse custom sizes.
-fn line_at(pos: f64, default: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -> u32 {
-    if pos <= 0.0 {
-        return 0;
-    }
+/// Inverse of the cumulative size along an axis with sparse custom sizes: lines without an entry
+/// are `unlisted` long, entries without a size `default` long.
+fn line_at(pos: f64, default: f64, unlisted: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -> u32 {
+    // As in `LineIndex::at`: at or before the top is the first line that shows there.
+    let pos = pos.max(0.0);
     let mut start_pos = 0.0; // position of line `idx`
     let mut idx: u32 = 0;
     for (&line, info) in custom.iter() {
-        // Lines idx..line have default size.
-        let span = (line - idx) as f64 * default;
+        // Lines idx..line have no entry.
+        let span = (line - idx) as f64 * unlisted;
         if pos < start_pos + span {
-            let k = ((pos - start_pos) / default).floor() as u32;
+            let k = ((pos - start_pos) / unlisted).floor() as u32;
             return (idx + k).min(max - 1);
         }
         start_pos += span;
@@ -748,10 +812,10 @@ fn line_at(pos: f64, default: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -
         start_pos += size;
         idx = line + 1;
     }
-    if default <= 0.0 {
+    if unlisted <= 0.0 {
         return idx.min(max - 1);
     }
-    let k = ((pos - start_pos) / default).floor();
+    let k = ((pos - start_pos) / unlisted).floor();
     let r = idx as f64 + k;
     if r >= max as f64 { max - 1 } else { r as u32 }
 }
@@ -760,6 +824,72 @@ fn line_at(pos: f64, default: f64, custom: &BTreeMap<u32, LineInfo>, max: u32) -
 mod tests {
     use super::*;
     use crate::cell::Formula;
+
+    /// With rows hidden by default, a row without an entry is hidden and zero high, a row
+    /// with one shows at its own or the default height unless it is hidden itself, and positions
+    /// (row_top, row_at, LineIndex) count only the rows that show.
+    #[test]
+    fn rows_hidden_by_default_show_only_rows_with_an_entry() {
+        let mut s = Sheet::new("S");
+        s.rows_hidden_by_default = true;
+        for r in [0, 1, 2, 3, 119] {
+            s.rows.insert(r, LineInfo::default());
+        }
+        s.rows.insert(8, LineInfo { hidden: true, ..Default::default() });
+        s.rows.insert(2, LineInfo { size: Some(40.0), ..Default::default() });
+        let d = s.default_row_height;
+        for r in [4, 8, 118, turaexcel_core::MAX_ROWS - 1] {
+            assert!(s.is_row_hidden(r), "row {r}");
+            assert_eq!(s.row_height(r), 0.0, "row {r}");
+        }
+        for r in [0, 1, 3, 119] {
+            assert!(!s.is_row_hidden(r), "row {r}");
+            assert_eq!(s.row_height(r), d, "row {r}");
+        }
+        assert_eq!(s.row_height(2), 40.0);
+        // Rows 0, 1, 2 (40) and 3 come before row 119; nothing after it shows.
+        let top = 3.0 * d as f64 + 40.0;
+        assert_eq!(s.row_top(4), top);
+        assert_eq!(s.row_top(119), top);
+        assert_eq!(s.row_top(turaexcel_core::MAX_ROWS - 1), top + d as f64);
+        assert_eq!(s.row_at(top + 1.0), 119);
+        // Position zero is the first row that shows, as is a position above the sheet.
+        s.rows.remove(&0);
+        assert_eq!(s.row_at(0.0), 1);
+        assert_eq!(s.row_at(-5.0), 1);
+        assert_eq!(s.row_index().at(0.0), 1);
+        assert_eq!(s.row_index().at(f64::NAN), 1);
+        s.rows.insert(0, LineInfo::default());
+        assert_eq!(s.row_at(0.0), 0);
+        let idx = s.row_index();
+        assert_eq!(idx.start(119), top);
+        assert_eq!(idx.visible(0, turaexcel_core::MAX_ROWS - 1).collect::<Vec<_>>(), vec![0, 1, 2, 3, 119]);
+        assert_eq!(idx.next_visible(4), Some(119));
+        assert_eq!(idx.next_visible(120), None);
+        // A new entry starts hidden, so giving a row a style does not show it.
+        s.line_entry(true, 50).style = Some(crate::style::StyleId(1));
+        assert!(s.is_row_hidden(50));
+        // Off, the same entries behave as before: unlisted rows show at the default height.
+        s.rows_hidden_by_default = false;
+        assert!(!s.is_row_hidden(4));
+        assert_eq!(s.row_height(4), d);
+        assert_eq!(s.row_index().next_visible(4), Some(4));
+    }
+
+    /// The same for columns, whose standard width stays what an entry without a width has.
+    #[test]
+    fn columns_hidden_by_default_show_only_columns_with_an_entry() {
+        let mut s = Sheet::new("S");
+        s.cols_hidden_by_default = true;
+        s.cols.insert(1, LineInfo::default());
+        s.cols.insert(3, LineInfo { size: Some(40.0), ..Default::default() });
+        let d = s.default_col_width;
+        assert_eq!([0, 1, 2, 3, 4].map(|c| s.col_width(c)), [0.0, d, 0.0, 40.0, 0.0]);
+        assert!(s.is_col_hidden(0) && !s.is_col_hidden(1) && s.is_col_hidden(turaexcel_core::MAX_COLS - 1));
+        assert_eq!((s.col_left(3), s.col_left(100)), (d as f64, d as f64 + 40.0));
+        assert_eq!((s.col_at(0.0), s.col_at(d as f64 + 1.0)), (1, 3));
+        assert_eq!(s.col_index().visible(0, turaexcel_core::MAX_COLS - 1).collect::<Vec<_>>(), vec![1, 3]);
+    }
 
     /// `LineIndex::visible` lists exactly the lines a line-by-line size check shows, for hidden
     /// runs at the start, in the middle and up to the end of the axis, custom sizes (zero and
@@ -1014,8 +1144,19 @@ mod tests {
                 source: None,
                 by_rows: false,
                 pivot: None,
+                x_number_format: None,
+                link: None,
+                file: Default::default(),
             }),
-            ObjKind::Image => s.images.push(Image { id, anchor, data: Arc::new(vec![]), mime: String::new(), alt: String::new() }),
+            ObjKind::Image => s.images.push(Image {
+                id,
+                anchor,
+                data: Arc::new(vec![]),
+                mime: String::new(),
+                alt: String::new(),
+                link: None,
+                file: Default::default(),
+            }),
             ObjKind::Shape | ObjKind::Equation => s.shapes.push(Shape {
                 id,
                 kind: if kind == ObjKind::Equation { ShapeKind::Equation } else { ShapeKind::default() },
@@ -1026,10 +1167,19 @@ mod tests {
                 rotation: 0.0,
                 format: ShapeFormat::default(),
                 math: EquationCache::default(),
+                link: None,
+                file: Default::default(),
             }),
-            ObjKind::Slicer => {
-                s.slicers.push(Slicer { id, table: String::new(), column: String::new(), caption: String::new(), anchor, selected: None, columns: 1 })
-            }
+            ObjKind::Slicer => s.slicers.push(Slicer {
+                id,
+                table: String::new(),
+                column: String::new(),
+                caption: String::new(),
+                anchor,
+                selected: None,
+                columns: 1,
+                file: None,
+            }),
             ObjKind::Control => s.controls.push(FormControl { id, anchor, ..Default::default() }),
         }
     }

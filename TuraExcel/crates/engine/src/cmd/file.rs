@@ -72,7 +72,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         return ok();
     };
     let encrypted = turaexcel_xlsx::sniff(&bytes) == turaexcel_xlsx::Format::Encrypted;
-    let (mut wb, warnings) = if empty_placeholder {
+    let (mut wb, mut warnings) = if empty_placeholder {
         (turaexcel_model::Workbook::new(), Vec::new())
     } else {
         crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?
@@ -126,6 +126,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     if crate::io::FileKind::from_path(&name).is_none() && turaexcel_xlsx::sniff(&bytes) == turaexcel_xlsx::Format::Xlsx {
         doc.content_kind = Some(crate::io::FileKind::Xlsx);
     }
+    warnings.extend(super::whatif::out_of_date(&doc.wb));
     let i = s.add_document(doc);
     // The decrypted-workbook notice is for the info bar, not a message box.
     let shown: Vec<&str> = warnings.iter().map(String::as_str).filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();

@@ -20,6 +20,9 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
     let arrays = |sh: &turaexcel_model::Sheet| {
         sh.cells.iter().any(|(_, x)| x.formula.as_ref().and_then(|f| f.array).is_some_and(|a| !a.is_single() && a.intersects(&r)))
     };
+    if d.wb.sheet(sheet).is_some_and(|sh| sh.data_tables.iter().any(|t| t.body().is_some_and(|b| b.intersects(&r)))) {
+        return Err(EngineError::Other(crate::tables::OVER_DATA_TABLE.into()));
+    }
     if d.wb.sheet(sheet).is_some_and(arrays) {
         return Err(EngineError::Other("Multi-cell array formulas aren't allowed in tables.".into()));
     }
@@ -120,6 +123,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
                     unique_name: None,
                     query_field_id: None,
                     xml: None,
+                    formats: Default::default(),
                 })
                 .collect(),
             style,
@@ -132,6 +136,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
             table_type: None,
             connection_id: None,
             query_table: None,
+            formats: Default::default(),
         });
         cx.structural = true;
         Ok(json!({"table": name, "range": r.a1()}))
@@ -234,7 +239,13 @@ fn write_totals(sh: &mut Sheet, ti: usize) {
             let f = format!("=SUBTOTAL({code},{}[{}])", t.name, col.name);
             sh.set_cell(
                 c,
-                Cell { formula: Some(std::sync::Arc::new(Formula::new(&f))), value: turaexcel_core::Value::Empty, style: sh.style_id(c), py: None },
+                Cell {
+                    formula: Some(std::sync::Arc::new(Formula::new(&f))),
+                    value: turaexcel_core::Value::Empty,
+                    style: sh.style_id(c),
+                    py: None,
+                    rich: None,
+                },
             );
         } else if let Some(l) = &col.totals_label {
             sh.set_value(c, turaexcel_core::Value::text(l.as_str()));
@@ -309,6 +320,13 @@ pub(super) fn table_rename(s: &mut Session, p: &Json) -> Result<Json> {
         if let Some(t) = cx.sheet_mut(si)?.tables.get_mut(ti) {
             t.name = name.clone();
         }
+        for sheet in 0..cx.wb.sheets.len() {
+            if cx.wb.sheet(sheet).is_some_and(|sh| sh.slicers.iter().any(|sl| sl.table.eq_ignore_ascii_case(&old))) {
+                for sl in cx.sheet_mut(sheet)?.slicers.iter_mut().filter(|sl| sl.table.eq_ignore_ascii_case(&old)) {
+                    sl.table = name.clone();
+                }
+            }
+        }
         // Every reference to the table follows the rename. A bare name that is also a defined
         // name where it is held resolves to the defined name, so it is not the table; in a
         // workbook name, that is a workbook-level defined name.
@@ -369,11 +387,15 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
                 cell.formula = Some(std::sync::Arc::new(Formula { array, dynamic, ..f }));
             }
         }
+        // What else refers to it follows too: names, rules, and formulas other tables keep.
+        let as_table = cx.wb.clone();
+        cx.wb.rewrite_references(&|host, e| plain_refs(&as_table, host.sheet, host.cell, (si, &t), e).1);
         // Apply the table look as plain formatting, then drop the table.
         let wb = &mut cx.wb;
         let looks: Vec<(CellRef, Style)> = t.range.iter().map(|c| (c, crate::tables::table_cell_style(wb, si, &t, c))).collect();
         for (c, st) in looks {
-            let id = wb.styles.intern(st);
+            let was = wb.sheet(si).map(|sh| sh.style_id(c)).unwrap_or_default();
+            let id = wb.styles.derive(was, |s| *s = st);
             if let Some(sh) = wb.sheet_mut(si) {
                 sh.set_style(c, id);
             }
@@ -388,46 +410,60 @@ pub(super) fn table_convert(s: &mut Session, p: &Json) -> Result<Json> {
 
 /// Every formula that refers to table `t` on sheet `si`, rewritten with ordinary references to the
 /// cells it reads: absolute, except that a this-row reference keeps a relative row.
-fn plain_table_refs(wb: &turaexcel_model::Workbook, si: usize, t: &Table) -> Vec<(usize, CellRef, turaexcel_formula::Expr)> {
+pub(crate) fn plain_table_refs(wb: &turaexcel_model::Workbook, si: usize, t: &Table) -> Vec<(usize, CellRef, turaexcel_formula::Expr)> {
+    let mut out = Vec::new();
+    for (i, sh) in wb.sheets.iter().enumerate() {
+        for (c, x) in sh.cells.iter() {
+            let Some(e) = x.formula.as_ref().and_then(|f| f.expr()) else { continue };
+            let (hit, e) = plain_refs(wb, Some(i), Some(c), (si, t), e);
+            if hit {
+                out.push((i, c, e));
+            }
+        }
+    }
+    out
+}
+
+/// `e`, held on sheet `from` (and written for cell `at` there), with ordinary references for those
+/// to table `t` of sheet `si`, and whether it has any.
+fn plain_refs(
+    wb: &turaexcel_model::Workbook,
+    from: Option<usize>,
+    at: Option<CellRef>,
+    (si, t): (usize, &Table),
+    e: turaexcel_formula::Expr,
+) -> (bool, turaexcel_formula::Expr) {
     use turaexcel_formula::{Expr, RefKind, Reference, SheetSel, StructItem};
-    let plain = |from: usize, a: turaexcel_calc::Area, relative_row: bool| {
+    let plain = |a: turaexcel_calc::Area, relative_row: bool| {
         let sheet = match wb.sheet(a.sheet) {
-            Some(sh) if a.sheet != from => SheetSel::Named(sh.name.clone()),
+            Some(sh) if Some(a.sheet) != from => SheetSel::Named(sh.name.clone()),
             _ => SheetSel::Current,
         };
         let end = |c: CellRef| turaexcel_formula::Anchor { row: c.row, col: c.col, row_abs: !relative_row, col_abs: true };
         let kind = if a.range.is_single() { RefKind::Cell(end(a.range.start)) } else { RefKind::Range(end(a.range.start), end(a.range.end)) };
         Expr::Ref(Reference { sheet, kind })
     };
-    let mut out = Vec::new();
-    for (i, sh) in wb.sheets.iter().enumerate() {
-        for (c, x) in sh.cells.iter() {
-            let Some(e) = x.formula.as_ref().and_then(|f| f.expr()) else { continue };
-            let mut hit = false;
-            let ne = map_scoped(e, &mut Vec::new(), &mut |x, bound| match x {
-                Expr::Struct(st) if st.table.eq_ignore_ascii_case(&t.name) || (st.table.is_empty() && i == si && t.range.contains(c)) => {
-                    hit = true;
-                    match turaexcel_calc::eval::resolve_struct(wb, i, c, &st) {
-                        Ok(a) => plain(i, a, st.specifiers.contains(&StructItem::ThisRow)),
-                        Err(e) => Expr::Error(e),
-                    }
-                }
-                // A name an enclosing LET or LAMBDA binds is that local variable, not the table.
-                Expr::Name(n) if !bound.iter().any(|b| turaexcel_formula::same_name(b, &n)) && names_table(wb, i, &n, &t.name) => {
-                    hit = true;
-                    match t.data_range() {
-                        Some(range) => plain(i, turaexcel_calc::Area { sheet: si, range }, false),
-                        None => Expr::Error(turaexcel_core::CellError::Ref),
-                    }
-                }
-                o => o,
-            });
-            if hit {
-                out.push((i, c, ne));
+    let mut hit = false;
+    let here = from == Some(si) && at.is_some_and(|c| t.range.contains(c));
+    let e = map_scoped(e, &mut Vec::new(), &mut |x, bound| match x {
+        Expr::Struct(st) if st.table.eq_ignore_ascii_case(&t.name) || (st.table.is_empty() && here) => {
+            hit = true;
+            match turaexcel_calc::eval::resolve_struct(wb, from.unwrap_or(si), at.unwrap_or_default(), &st) {
+                Ok(a) => plain(a, st.specifiers.contains(&StructItem::ThisRow)),
+                Err(e) => Expr::Error(e),
             }
         }
-    }
-    out
+        // A name an enclosing LET or LAMBDA binds is that local variable, not the table.
+        Expr::Name(n) if !bound.iter().any(|b| turaexcel_formula::same_name(b, &n)) && names_table(wb, from.unwrap_or(si), &n, &t.name) => {
+            hit = true;
+            match t.data_range() {
+                Some(range) => plain(turaexcel_calc::Area { sheet: si, range }, false),
+                None => Expr::Error(turaexcel_core::CellError::Ref),
+            }
+        }
+        o => o,
+    });
+    (hit, e)
 }
 
 /// Rewrites every node of `e` with `f`, bottom-up as [`turaexcel_formula::Expr::map`] does, and

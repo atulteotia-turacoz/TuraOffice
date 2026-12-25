@@ -18,6 +18,7 @@ pub mod fill;
 pub mod io;
 pub mod links;
 pub mod macros;
+pub mod number_fit;
 pub mod outline;
 pub mod paper;
 pub mod pivot;
@@ -27,6 +28,7 @@ pub mod record;
 pub mod sample;
 pub mod selection;
 pub mod tables;
+pub mod text_fit;
 pub mod windows;
 
 use std::collections::HashMap;
@@ -128,6 +130,18 @@ struct GroupStep {
     selection: Selection,
     len: usize,
     stepped: bool,
+}
+
+/// The formats the Format Painter has picked up, from the workbook as it was then.
+#[derive(Clone, Debug)]
+pub struct FormatPainter {
+    pub wb: Arc<Workbook>,
+    pub sheet: usize,
+    pub src: RangeRef,
+    /// Painting goes on until it is turned off (a double-clicked button).
+    pub sticky: bool,
+    pub doc_uid: u64,
+    pub trust: Trust,
 }
 
 /// The clipboard: a block of cells (with formulas and styles) or marching-ants reference.
@@ -376,15 +390,18 @@ impl DocState {
     pub fn new(mut wb: Workbook, path: Option<String>, title: String, trust: Trust) -> DocState {
         let _ = turaexcel_model::PIVOT_INDEXER.set(pivot::index_cells);
         let mut calc = Calc::new();
+        cmd::drawn::note_cells(&mut wb);
         calc.recalc_all(&mut wb);
+        cmd::drawn::follow_cells(&mut wb);
         Self::with_calc(wb, calc, path, title, trust)
     }
     /// A workbook as its file saved it: the dependency graph is built but nothing is
     /// evaluated, so every value is the one the file holds until an edit reaches it. `trust`
     /// is as for [`DocState::new`].
-    pub fn from_saved(wb: Workbook, path: Option<String>, title: String, trust: Trust) -> DocState {
+    pub fn from_saved(mut wb: Workbook, path: Option<String>, title: String, trust: Trust) -> DocState {
         let mut calc = Calc::new();
         calc.rebuild(&wb);
+        cmd::drawn::note_cells(&mut wb);
         Self::with_calc(wb, calc, path, title, trust)
     }
     fn with_calc(mut wb: Workbook, calc: Calc, path: Option<String>, title: String, trust: Trust) -> DocState {
@@ -635,8 +652,7 @@ pub struct Session {
     /// dry run is put back, and journaling it would evict the person's own oldest entries.
     pub(crate) journal_paused: u32,
     pub ui_requests: Vec<UiRequest>,
-    /// Format painter source style (sticky when double-clicked).
-    pub format_painter: Option<(Arc<Workbook>, usize, RangeRef, bool)>,
+    pub format_painter: Option<FormatPainter>,
     /// Find state (last search).
     pub last_find: Option<Json>,
     /// View › Show › Ruler is off (rulers in Page Layout view; an application option).
@@ -1066,6 +1082,7 @@ impl Session {
             None => (0, 0, String::new(), Selection::default()),
         });
         let doc_uid = before.as_ref().map(|(uid, ..)| *uid);
+        let started_from = before.as_ref().filter(|_| self.depth == 0 && !query).map(|(uid, wb, _)| (*uid, wb.clone()));
         let requests_before = self.ui_requests.len();
         let marked = doc_uid.zip(start).map(|(uid, (_, len))| (uid, len));
         self.marks.extend(marked);
@@ -1104,7 +1121,7 @@ impl Session {
         if marked.is_some() {
             self.marks.pop();
         }
-        let result = match result {
+        let mut result = match result {
             Ok(r) => r,
             Err(p) => {
                 let msg = p
@@ -1231,6 +1248,9 @@ impl Session {
         if self.depth == 0 {
             self.trim_history();
             self.group_step = None;
+            if let Some((uid, wb)) = started_from {
+                self.tell_stale_tables(uid, &wb, &mut result);
+            }
         } else if let Some(uid) = doc_uid {
             self.bound_tail(uid);
         }
@@ -1466,6 +1486,23 @@ impl Session {
 
     pub fn run(&mut self, id: &str, params: Json) -> std::result::Result<Json, String> {
         self.execute(id, params).map_err(|e| e.to_string())
+    }
+
+    /// After a command: says which data tables it left with results that are out of date, in its
+    /// `warnings` and, when the person didn't choose that, in a message.
+    fn tell_stale_tables(&mut self, uid: u64, before: &Arc<Workbook>, result: &mut Result<Json>) {
+        let (Ok(out), Some(d)) = (result, self.docs.iter().find(|d| d.uid == uid)) else { return };
+        if Arc::ptr_eq(before, &d.wb) {
+            return;
+        }
+        let (messages, shown) = cmd::whatif::newly_out_of_date(before, &d.wb);
+        if messages.is_empty() {
+            return;
+        }
+        cmd::add_warnings(out, &messages);
+        if shown {
+            self.ui_requests.push(UiRequest::Message(messages.join("\n\n")));
+        }
     }
 
     pub fn take_ui_requests(&mut self) -> Vec<UiRequest> {

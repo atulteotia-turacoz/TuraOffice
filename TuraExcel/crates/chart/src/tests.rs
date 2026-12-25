@@ -61,6 +61,9 @@ fn chart(kind: ChartKind) -> Chart {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     }
 }
 
@@ -76,6 +79,7 @@ fn series(name: &str, values: &[f64], color: Rgba, kind: ChartKind) -> SeriesDat
         smooth: false,
         trendlines: Vec::new(),
         number_format: "$#,##0".into(),
+        ..SeriesData::default()
     }
 }
 
@@ -750,6 +754,7 @@ fn resolve_from_workbook() {
             // References use their cells' format, whatever the series says.
             number_format: Some("0%".into()),
             innermost_categories: false,
+            cell_labels: None,
         },
         Series {
             name: None,
@@ -764,6 +769,7 @@ fn resolve_from_workbook() {
             trendlines: Vec::new(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         },
         Series {
             name: Some("Literal".into()),
@@ -778,6 +784,7 @@ fn resolve_from_workbook() {
             trendlines: Vec::new(),
             number_format: Some("0.0%".into()),
             innermost_categories: false,
+            cell_labels: None,
         },
     ];
     let d = resolve(&wb, 0, &c);
@@ -820,6 +827,7 @@ fn resolve_from_workbook() {
             trendlines: Vec::new(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         },
         Series {
             name: None,
@@ -834,6 +842,7 @@ fn resolve_from_workbook() {
             trendlines: Vec::new(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         },
     ];
     let d = resolve(&wb, 0, &c);
@@ -853,6 +862,7 @@ fn resolve_from_workbook() {
         trendlines: Vec::new(),
         number_format: None,
         innermost_categories: false,
+        cell_labels: None,
     }];
     let d = resolve(&wb, 0, &c);
     assert_eq!(d.series[0].x.as_ref().map(|x| x.len()), Some(3));
@@ -873,6 +883,7 @@ fn resolve_from_workbook() {
         trendlines: Vec::new(),
         number_format: None,
         innermost_categories: false,
+        cell_labels: None,
     }];
     let d = resolve(&wb, 7, &c);
     assert_eq!(d.series.len(), 1);
@@ -1187,6 +1198,7 @@ fn fuzz_random_data_and_sizes() {
                     })
                     .collect(),
                 number_format: ["General", "$#,##0", "0.00%", "yyyy-mm-dd", "#,##0.0;[Red]-#,##0.0", "@"][(r.next() % 6) as usize].into(),
+                ..SeriesData::default()
             })
             .collect();
         let ncat = (r.next() % 50) as usize;
@@ -1808,6 +1820,7 @@ fn pie_points_follow_workbook_theme() {
         trendlines: Vec::new(),
         number_format: None,
         innermost_categories: false,
+        cell_labels: None,
     }];
     let d = resolve(&wb, 0, &c);
     let expected = vec![series_color(&wb.theme, 0), series_color(&wb.theme, 1)];
@@ -2292,6 +2305,7 @@ fn volatile_series_formulas_are_detected() {
             quartiles: Default::default(),
             trendlines: vec![],
             innermost_categories: false,
+            cell_labels: None,
             number_format: None,
         });
         c
@@ -2324,6 +2338,7 @@ fn volatile_defined_names_are_followed() {
             quartiles: Default::default(),
             trendlines: vec![],
             innermost_categories: false,
+            cell_labels: None,
             number_format: None,
         });
         c

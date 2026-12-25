@@ -78,7 +78,11 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
                 p["with"] = json!(with);
                 p["all"] = json!(true);
                 match app.run("edit.replace", p) {
-                    Ok(r) => app.toast = Some((format!("All done. We made {} replacements.", r["replaced"]), crate::now_ms())),
+                    Ok(r) => {
+                        let done = format!("All done. We made {} replacements.", r["replaced"]);
+                        let lost = r["warnings"][0].as_str().map(|w| format!(" {w}")).unwrap_or_default();
+                        app.toast = Some((done + &lost, crate::now_ms()));
+                    }
                     Err(e) => app.message = Some(("Find and Replace".into(), crate::clean_error(&e))),
                 }
             }

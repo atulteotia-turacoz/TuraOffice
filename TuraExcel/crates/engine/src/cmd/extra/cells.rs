@@ -67,18 +67,12 @@ pub(super) fn toggle_checkbox(s: &mut Session, p: &Json) -> Result<Json> {
     })
 }
 
-pub(super) fn theme_colors(s: &mut Session, p: &Json) -> Result<Json> {
-    let mut params = object_params(p);
-    if params.get("name").is_none() {
-        params["name"] = json!(s.doc()?.wb.theme.name.clone());
-    }
-    s.execute("pageLayout.theme", params)
-}
-
 pub(super) fn theme_fonts(s: &mut Session, p: &Json) -> Result<Json> {
-    let name = s.doc()?.wb.theme.name.clone();
-    let colors: Vec<String> = s.doc()?.wb.theme.colors.iter().map(|c| format!("#{c:06X}")).collect();
-    s.execute("pageLayout.theme", json!({"name": name, "colors": colors, "majorFont": p.get("major"), "minorFont": p.get("minor")}))
+    let (major, minor) = (str_param(p, "major"), str_param(p, "minor"));
+    edit(s, |cx| {
+        cx.wb.set_theme_fonts(major, minor);
+        Ok(Json::Null)
+    })
 }
 
 pub(super) fn background(s: &mut Session, p: &Json) -> Result<Json> {
@@ -115,10 +109,12 @@ pub(super) fn new_cell_style(s: &mut Session, p: &Json) -> Result<Json> {
     let d = s.doc()?;
     let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
     let c = cell_param(s, p, "fromCell")?.unwrap_or(d.selection.active);
+    if d.wb.find_cell_style(&name) == Some(None) {
+        return Err(EngineError::Other("The style of plain cells can't be replaced with New Cell Style. Choose another name.".into()));
+    }
     let style = d.wb.styles.get(sh.style_id(c)).clone();
     edit(s, |cx| {
-        cx.wb.cell_styles.retain(|(n, _)| !n.eq_ignore_ascii_case(&name));
-        cx.wb.cell_styles.push((name.clone(), style.clone()));
+        cx.wb.set_cell_style(&name, &style);
         Ok(json!({"name": name}))
     })
 }

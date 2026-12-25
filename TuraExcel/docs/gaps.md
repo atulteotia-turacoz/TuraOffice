@@ -66,7 +66,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Estimate:** 25–40 h. [target-app-parity.md](target-app-parity.md#performance), [hardware-parity.md](hardware-parity.md)
 
 ### 3. Some unmodelled XLSX content is dropped on save (FF)
-- **Missing:** slicers and their caches, timelines, unmodelled `extLst` entries (among them x14 data bar settings beyond a solid fill,
+- **Missing:** slicers of PivotTables and their caches (those of tables are kept), timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
   icon sets, colour scales and the text rules containsText, notContainsText, beginsWith and
   endsWith), chart details. Pass-through (#330) keeps custom XML, external links, connections,
   sheet query tables and supported table-linked query parts, printer settings, form and ActiveX controls, OLE objects and sheet
@@ -75,8 +75,11 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   (including cross-sheet cell-value and expression rules) are read and written. In tested
   synthetic files, Excel for Mac 16.114 stored cross-sheet expression and `cfvo` rules in x14;
   TuraExcel-written main-section cfvo files opened without a repair prompt.
+  Formatting of parts of a cell's text (#906) is kept, but there is no command to format part of a
+  text yet; a double underline on part of a text shows as a single one in the grid, and rotated and
+  right-to-left text prints in the cell's own font.
 - **Evidence:** `crates/xlsx/src/passthrough.rs` (what is kept, and why the rest isn't).
-- **Impact:** open-edit-save still simplifies workbooks with slicers, timelines or Power Pivot.
+- **Impact:** open-edit-save still simplifies workbooks with PivotTable slicers, timelines or Power Pivot.
 - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
 
 ### 4. Charts lose options on round trip; shallow chart model (F, FF)
@@ -87,17 +90,17 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Estimate:** 25–35 h for beta (40–60 h full). [chart-parity.md](chart-parity.md)
 
 ### 5. Text in non-Latin scripts doesn't render or export (L)
-- **Missing:** cross-platform script coverage, Devanagari/Thai shaping verification, non-Latin PDF outside Arabic and Arabic UI layout.
+- **Missing:** cross-platform script coverage, Devanagari/Thai shaping verification in the UI, non-Latin PDF outside Arabic and Devanagari (export names the characters it can't draw) and Arabic UI layout.
 - **Evidence:** system-font fallback for CJK, Thai and Hebrew landed in #38 (closed #32); #142
   (Chinese text) awaits confirmation; #54 (symbols as boxes on Fedora). Arabic shared shaping/bidi,
   editing and cell Context/LTR/RTL now have focused regressions and full gates. Arabic font
   delivery and PDF output are separate PRs; other script shaping still needs verification.
-- **Missing:** CJK font fallback, complex shaping (Arabic, Devanagari, Thai), bidi, non-Latin PDF outside Arabic.
+- **Missing:** CJK font fallback, complex shaping (Arabic, Devanagari, Thai), bidi, non-Latin PDF outside Arabic and Devanagari.
 - **Evidence:** system-font fallback for CJK, Thai and Hebrew landed in #38 (closed #32), and for
   Arabic (system, fontconfig and craft-fonts faces); a UI font with Arabic of its own (DejaVu Sans
   in the Flatpak) still draws interface Arabic ahead of fontconfig's choice (#229); #142
   (Chinese text) awaits confirmation; #54 (symbols as boxes on Fedora); no shaping for Arabic or
-  Devanagari in the UI. PDF now shapes Arabic with licensed glyph outlines, preserves cell reading direction, and mirrors RTL sheets.
+  Devanagari in the UI. PDF now shapes Arabic and Devanagari with licensed glyph outlines, preserves cell reading direction, and mirrors RTL sheets.
 - **Impact:** blocks most of the world's users even with an English UI.
 - **Estimate:** 12–20 h. [localization-parity.md](localization-parity.md)
 

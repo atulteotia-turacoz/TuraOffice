@@ -22,7 +22,7 @@ fn op_param(s: Option<&str>) -> CfOperator {
 
 /// Removes a set of cuts from one validation range in a row sweep, updating the result once
 /// instead of fragmenting it again for every cut.
-fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
+pub(crate) fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
     let mut events = std::collections::BTreeMap::<u64, Vec<((u32, u32), bool)>>::new();
     for cut in cuts {
         let Some(i) = r.intersection(cut) else { continue };
@@ -90,7 +90,7 @@ fn subtract_ranges(r: RangeRef, cuts: &[RangeRef]) -> Vec<RangeRef> {
 }
 
 /// A conditional format or validation: ranges, and formulas written for their top-left cell.
-pub(in super::super) trait Rule: Clone {
+pub(crate) trait Rule: Clone {
     fn parts(&mut self) -> (&mut Vec<RangeRef>, Vec<&mut String>);
 }
 
@@ -408,76 +408,12 @@ fn walk_area(wb: &Workbook, sheet: usize, range: RangeRef, budget: usize) -> Lis
 pub fn search_fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars().flat_map(char::to_lowercase) {
-        match fold_latin(ch) {
+        match turaexcel_core::fold_latin(ch) {
             Some(f) => out.push_str(f),
             None => out.push(ch),
         }
     }
     out
-}
-
-/// The unaccented spelling of a lower-case Latin letter (`é` → `e`, `ß` → `ss`, `ộ` → `o`);
-/// combining marks fold to nothing. `None` leaves the character as it is.
-fn fold_latin(c: char) -> Option<&'static str> {
-    Some(match c {
-        '\u{300}'..='\u{36f}' => "",
-        'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
-        'æ' => "ae",
-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
-        'ð' | 'ď' | 'đ' => "d",
-        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
-        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
-        'ĥ' | 'ħ' => "h",
-        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
-        'ĵ' => "j",
-        'ķ' => "k",
-        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
-        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
-        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
-        'œ' => "oe",
-        'ŕ' | 'ŗ' | 'ř' => "r",
-        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
-        'ß' => "ss",
-        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
-        'þ' => "th",
-        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
-        'ŵ' => "w",
-        'ý' | 'ÿ' | 'ŷ' => "y",
-        'ź' | 'ż' | 'ž' => "z",
-        // Latin Extended-B and Latin Extended Additional (Vietnamese, pinyin tones, …): the base
-        // letter of each canonical decomposition (Unicode 15).
-        'ǎ' | 'ǟ' | 'ǡ' | 'ǻ' | 'ȁ' | 'ȃ' | 'ȧ' | 'ḁ' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
-            "a"
-        }
-        'ḃ' | 'ḅ' | 'ḇ' => "b",
-        'ḉ' => "c",
-        'ḋ' | 'ḍ' | 'ḏ' | 'ḑ' | 'ḓ' => "d",
-        'ȅ' | 'ȇ' | 'ȩ' | 'ḕ' | 'ḗ' | 'ḙ' | 'ḛ' | 'ḝ' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => "e",
-        'ḟ' => "f",
-        'ǧ' | 'ǵ' | 'ḡ' => "g",
-        'ȟ' | 'ḣ' | 'ḥ' | 'ḧ' | 'ḩ' | 'ḫ' | 'ẖ' => "h",
-        'ǐ' | 'ȉ' | 'ȋ' | 'ḭ' | 'ḯ' | 'ỉ' | 'ị' => "i",
-        'ǰ' => "j",
-        'ǩ' | 'ḱ' | 'ḳ' | 'ḵ' => "k",
-        'ḷ' | 'ḹ' | 'ḻ' | 'ḽ' => "l",
-        'ḿ' | 'ṁ' | 'ṃ' => "m",
-        'ǹ' | 'ṅ' | 'ṇ' | 'ṉ' | 'ṋ' => "n",
-        'ơ' | 'ǒ' | 'ǫ' | 'ǭ' | 'ȍ' | 'ȏ' | 'ȫ' | 'ȭ' | 'ȯ' | 'ȱ' | 'ṍ' | 'ṏ' | 'ṑ' | 'ṓ' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ'
-        | 'ở' | 'ỡ' | 'ợ' => "o",
-        'ṕ' | 'ṗ' => "p",
-        'ȑ' | 'ȓ' | 'ṙ' | 'ṛ' | 'ṝ' | 'ṟ' => "r",
-        'ṡ' | 'ṣ' | 'ṥ' | 'ṧ' | 'ṩ' => "s",
-        'ṫ' | 'ṭ' | 'ṯ' | 'ṱ' | 'ẗ' => "t",
-        'ư' | 'ǔ' | 'ǖ' | 'ǘ' | 'ǚ' | 'ǜ' | 'ȕ' | 'ȗ' | 'ṳ' | 'ṵ' | 'ṷ' | 'ṹ' | 'ṻ' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => {
-            "u"
-        }
-        'ṽ' | 'ṿ' => "v",
-        'ẁ' | 'ẃ' | 'ẅ' | 'ẇ' | 'ẉ' | 'ẘ' => "w",
-        'ẋ' | 'ẍ' => "x",
-        'ȳ' | 'ẏ' | 'ẙ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => "y",
-        'ẑ' | 'ẓ' | 'ẕ' => "z",
-        _ => return None,
-    })
 }
 
 /// The search term as typed, folded for [`search_matches`]. Leading spaces are ignored.

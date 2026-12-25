@@ -1,11 +1,15 @@
+use turaexcel_model::ThemeFace;
+use turaexcel_model::named_styles::covering;
+
 use super::{
-    ACCOUNTING, BorderLine, BorderStyle, Borders, COMMA, Color, Fill, Json, NumFmt, Result, Session, Style, Theme, apply_style, bad, str_param,
+    ACCOUNTING, BorderLine, BorderStyle, Borders, COMMA, CellRef, Color, Fill, Json, NumFmt, RangeRef, Result, Session, Style, StyleId, Theme,
+    apply_styles, bad, str_param,
 };
 
 /// Built-in cell styles (our own palette).
 pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
-    let _ = theme;
     let mut s = Style::default();
+    s.font.name.clone_from(&theme.minor_font);
     let accent = |i: u8, tint: i16| Color::Theme(i, tint);
     match name {
         "Normal" => {}
@@ -65,7 +69,8 @@ pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
         "Title" => {
             s.font.size = 18.0;
             s.font.color = Color::Theme(3, 0);
-            s.font.name = theme.major_font.clone();
+            s.font.name.clone_from(&theme.major_font);
+            s.font.theme_face = Some(ThemeFace::Major);
         }
         "Heading 1" => {
             s.font.size = 15.0;
@@ -120,7 +125,7 @@ pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
             }
         }
     }
-    Some(s)
+    Some(covering(s, builtin_parts(name)))
 }
 
 pub const CELL_STYLE_NAMES: &[&str] = &[
@@ -173,27 +178,75 @@ pub const CELL_STYLE_NAMES: &[&str] = &[
     "Percent",
 ];
 
+/// The parts Excel's own style covers: number format, font, fill and border. The others stay as the
+/// cell has them.
+fn builtin_parts(name: &str) -> [bool; 4] {
+    match name {
+        "Comma" | "Comma [0]" | "Currency" | "Currency [0]" | "Percent" => [true, false, false, false],
+        "Explanatory Text" | "Warning Text" | "Title" | "Heading 4" => [false, true, false, false],
+        "Heading 1" | "Heading 2" | "Heading 3" | "Total" | "Linked Cell" => [false, true, false, true],
+        "Note" => [false, false, true, true],
+        "Calculation" | "Check Cell" | "Input" | "Output" => [false, true, true, true],
+        _ => [false, true, true, false],
+    }
+}
+
 pub(super) fn cell_style(s: &mut Session, p: &Json) -> Result<Json> {
-    let name = str_param(p, "name").unwrap_or("Normal").to_string();
-    let d = s.doc()?;
-    let style =
-        d.wb.cell_styles
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(&name))
-            .map(|(_, s)| s.clone())
-            .or_else(|| builtin_cell_style(&name, &d.wb.theme));
-    let Some(style) = style else { return Err(bad("home.cellStyle", format!("unknown cell style `{name}`"))) };
-    // Number-format styles only change the number format.
-    let only_fmt = matches!(name.as_str(), "Comma" | "Comma [0]" | "Currency" | "Currency [0]" | "Percent");
-    apply_style(s, p, move |st| {
-        if only_fmt {
-            st.num_fmt = style.num_fmt.clone();
-        } else {
-            let keep_fmt = st.num_fmt.clone();
-            *st = style.clone();
-            if style.num_fmt.is_general() {
-                st.num_fmt = keep_fmt;
+    let asked = str_param(p, "name").unwrap_or("Normal").to_string();
+    let wb = &s.doc()?.wb;
+    // The style of that name in this workbook, or else the built-in one, which is added to it.
+    let (name, style, new) = match wb.find_cell_style(&asked) {
+        Some(None) => return normal_style(s, p),
+        Some(Some(name)) => (name.to_string(), wb.named_style(name).cloned().unwrap_or_default(), false),
+        None => {
+            let Some(style) = builtin_cell_style(&asked, &wb.theme) else {
+                return Err(bad("home.cellStyle", format!("unknown cell style `{asked}`")));
+            };
+            (asked.clone(), style, true)
+        }
+    };
+    apply_styles(
+        s,
+        p,
+        |wb, id| {
+            let st = wb.styles.get(id).with_named(&name, &style);
+            wb.styles.intern(st)
+        },
+        |cx, sheet, ranges| {
+            if new {
+                cx.wb.add_builtin_style(&name, style.clone());
+            }
+            name_table_columns(cx, sheet, ranges, Some(&name))
+        },
+    )
+}
+
+/// The style "Normal": the cells become plain, whatever they had.
+fn normal_style(s: &mut Session, p: &Json) -> Result<Json> {
+    apply_styles(s, p, |_, _| StyleId::DEFAULT, |cx, sheet, ranges| name_table_columns(cx, sheet, ranges, None))
+}
+
+/// A style chosen for all data cells of a table's column is the column's too, for the rows that
+/// come later.
+pub(crate) fn name_table_columns(cx: &mut crate::cmd::Ctx, sheet: usize, ranges: &[RangeRef], name: Option<&str>) -> Result<()> {
+    let chosen = |t: &turaexcel_model::Table| -> Vec<usize> {
+        let Some(data) = t.data_range() else { return vec![] };
+        let whole = |col: u32| {
+            let cells = RangeRef::new(CellRef::new(data.start.row, col), CellRef::new(data.end.row, col));
+            ranges.iter().any(|r| r.contains(cells.start) && r.contains(cells.end))
+        };
+        (0..t.columns.len()).filter(|i| whole(data.start.col.saturating_add(*i as u32))).collect()
+    };
+    let columns: Vec<Vec<usize>> = cx.wb.sheet(sheet).map(|sh| sh.tables.iter().map(chosen).collect()).unwrap_or_default();
+    if columns.iter().all(Vec::is_empty) {
+        return Ok(());
+    }
+    for (table, columns) in cx.sheet_mut(sheet)?.tables.iter_mut().zip(columns) {
+        for i in columns {
+            if let Some(column) = table.columns.get_mut(i) {
+                column.formats.data_style = name.map(str::to_string);
             }
         }
-    })
+    }
+    Ok(())
 }

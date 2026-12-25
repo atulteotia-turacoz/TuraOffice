@@ -3,6 +3,7 @@ use super::{
     Cell, CellRef, EngineError, Formula, Json, RangeRef, Result, Session, StyleId, Value, bad, bool_param, cell_param_on, edit, json, str_param,
     target_sheet,
 };
+use crate::cmd::data::{Spread, coalesce};
 
 #[allow(clippy::cognitive_complexity)] // The command applies the selected paste mode in one atomic edit.
 pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
@@ -127,6 +128,8 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
     // paste with an operation keep them, as they keep the cell's format.
     let replace_notes = what == What::All && !link && op == "none";
     let unlocked = s.doc()?.unlocked_ranges.clone();
+    // Conditional formats go with the other formats.
+    let pastes_rules = !link && matches!(what, What::All | What::AllExceptBorders | What::Formats);
     edit(s, |cx| {
         // Notes and column widths write no cell, formats and validation none unless linked (a linked
         // paste writes a formula into every cell): only the rest is an entry that grows a table.
@@ -139,7 +142,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
             if same_doc {
                 return id;
             }
-            *style_map.entry(id).or_insert_with(|| wb.styles.intern(src_wb.styles.get(id).clone()))
+            *style_map.entry(id).or_insert_with(|| wb.adopt_style(&src_wb, id))
         };
         let mut moved_formulas = std::collections::BTreeMap::new();
         let mut moved_pictures = std::collections::BTreeMap::new();
@@ -316,6 +319,7 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                                 new.formula = shift(&sc_cell);
                                 new.value = if new.formula.is_some() { Value::Empty } else { sc_cell.value.clone() };
                                 new.py = moved_py(&sc_cell)?;
+                                new.rich = sc_cell.rich.clone();
                                 let st = map_style(sc_cell.style, &mut cx.wb);
                                 new.style = if what == What::AllExceptBorders {
                                     let borders = cx.wb.styles.get(old.style).borders;
@@ -344,7 +348,13 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
                                     new.style = cx.wb.styles.derive(old.style, |s| s.num_fmt = nf);
                                 }
                             }
-                            What::Formats => new.style = map_style(sc_cell.style, &mut cx.wb),
+                            What::Formats => {
+                                new.style = map_style(sc_cell.style, &mut cx.wb);
+                                if let Some(rich) = &old.rich {
+                                    let (from, to) = (&cx.wb.styles.get(old.style).font, &cx.wb.styles.get(new.style).font);
+                                    new.rich = rich.restyled(from, to).map(std::sync::Arc::new);
+                                }
+                            }
                             What::Comments | What::Validation | What::ColumnWidths => {}
                         }
                         // Operations combine numbers with what is already there.
@@ -449,6 +459,11 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
         if !link && !cut_move && matches!(what, What::All | What::AllExceptBorders | What::Validation) {
             paste_validations(cx, src_sheet, src, dest_sheet, pasted, PasteMode { transpose, skip_blanks, skip_rows: &skip_rows })?;
         }
+        if pastes_rules && !cut_move {
+            let held = if skip_blanks { filled_areas(src_sheet, src) } else { vec![src] };
+            let spread = Spread { held, transpose, ..Spread::over(src, pasted, &skip_rows, same_doc && clip.sheet == dest_sheet) };
+            super::spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
+        }
         if what == What::ColumnWidths {
             // Each pasted column takes the width of the column copied to it (transposed, the
             // copied rows land in columns and all take the last copied column's width).
@@ -499,19 +514,31 @@ pub(super) fn paste_special(s: &mut Session, p: &Json) -> Result<Json> {
         Ok(())
     })?;
     // Formulas and validation from an untrusted file leave the destination untrusted; plain values,
-    // formats (cell styles and merged areas, no conditional formats), column widths and notes
-    // carry nothing active. A linked paste writes a formula into every cell whatever `what` says,
+    // formats (cell styles, merged areas and conditional formats without formulas), column widths
+    // and notes carry nothing active. A linked paste writes a formula into every cell whatever `what` says,
     // except for column widths and notes, which write no cells at all.
     let passive =
         matches!(what, What::ColumnWidths | What::Comments) || (!link && matches!(what, What::Formats | What::Values | What::ValuesAndNumberFormats));
-    if !same_doc && !passive {
+    let active_rules = pastes_rules && crate::cmd::data::rules_calculate(&src_sheet.cond_formats, src);
+    if !same_doc && (!passive || active_rules) {
         let d = s.doc_mut()?;
         d.trust = d.trust.receive(clip.trust);
     }
     if cut_move {
         s.clipboard = None;
     }
-    Ok(json!({"pasted": s.doc()?.selection.a1()}))
+    let mut out = json!({"pasted": s.doc()?.selection.a1()});
+    if !cut_move
+        && !link
+        && !matches!(what, What::Formats | What::Comments | What::Validation | What::ColumnWidths)
+        && let Some((notice, whole)) = clip.wb.sheet(clip.sheet).and_then(|sh| crate::cmd::whatif::pasted_as_values(sh, src))
+    {
+        crate::cmd::add_warnings(&mut out, std::slice::from_ref(&notice));
+        if whole && what != What::Values && what != What::ValuesAndNumberFormats {
+            s.ui_requests.push(crate::UiRequest::Message(notice));
+        }
+    }
+    Ok(out)
 }
 
 /// Most cells one Paste Link writes (it writes a formula into every cell of the copied area,
@@ -530,8 +557,19 @@ struct PasteMode<'a> {
     skip_rows: &'a std::collections::BTreeSet<u32>,
 }
 
+/// The cells of `src` that hold something, as areas: what Skip Blanks pastes.
+fn filled_areas(sheet: &turaexcel_model::Sheet, src: RangeRef) -> Vec<RangeRef> {
+    let holds = |c: CellRef, x: &Cell| x.formula.is_some() || x.py.is_some() || !sheet.value(c).is_empty();
+    let stored = sheet.cells.iter_range(src).filter(|(c, x)| holds(*c, x)).map(|(c, _)| c);
+    let side = sheet.spill.keys().filter(|c| !sheet.value(**c).is_empty()).chain(sheet.cell_pictures.keys()).copied();
+    let cells: std::collections::BTreeSet<CellRef> = stored.chain(side.filter(|c| src.contains(*c))).collect();
+    let mut areas: Vec<RangeRef> = cells.into_iter().map(RangeRef::cell).collect();
+    coalesce(&mut areas);
+    areas
+}
+
 /// `range` less the rows in `skip`: the runs of rows between them, as ranges of its columns.
-fn without_rows(range: RangeRef, skip: &std::collections::BTreeSet<u32>) -> Vec<RangeRef> {
+pub(crate) fn without_rows(range: RangeRef, skip: &std::collections::BTreeSet<u32>) -> Vec<RangeRef> {
     let mut out = Vec::new();
     let mut next = range.start.row;
     for &row in skip.range(range.start.row..=range.end.row) {
@@ -618,7 +656,7 @@ fn paste_validations(
     let mut total = 0usize;
     for dv in &src_sheet.validations {
         let parts: Vec<RangeRef> = dv.ranges.iter().filter_map(|r| r.intersection(&src)).collect();
-        let Some(first) = dv.ranges.first().map(|r| r.start) else { continue };
+        let Some(first) = RangeRef::top_left(&dv.ranges) else { continue };
         if parts.is_empty() {
             continue;
         }
@@ -646,10 +684,10 @@ fn paste_validations(
         }
         // The rows a filter hides keep what they have.
         let ranges: Vec<RangeRef> = ranges.into_iter().flat_map(|r| without_rows(r, skip_rows)).collect();
-        let Some(anchor) = ranges.first().map(|r| r.start) else { continue };
+        let Some(anchor) = RangeRef::top_left(&ranges) else { continue };
         let mut rule = dv.clone();
         // Relative references move with the rule, as pasted formulas do: they are written for the
-        // rule's first cell.
+        // rule's top-left cell.
         rule.f1 = super::super::data::move_rule_formula(&dv.f1, first, anchor);
         rule.f2 = dv.f2.as_ref().map(|f| super::super::data::move_rule_formula(f, first, anchor));
         rule.ranges = ranges;
@@ -742,7 +780,7 @@ pub(crate) fn rewrite_all_formulas_many(wb: &mut turaexcel_model::Workbook, targ
     wb.rewrite_references(&|host, expr| adjust_all(host.name, expr));
     // Rows and columns inserted or deleted on the target sheet move its legacy array ranges too
     // (a cut moves its arrays itself).
-    let moves_arrays = |e: &&Edit| matches!(e, Edit::Insert { .. } | Edit::Delete { .. } | Edit::InsertCells { .. } | Edit::DeleteCells { .. });
+    let moves_arrays = |e: &&Edit| !matches!(e, Edit::Move { .. } | Edit::MoveToSheet { .. });
     if edits.iter().any(|e| moves_arrays(&e))
         && let Some(si) = wb.sheet_index(target)
         && let Some(sheet) = wb.sheet_mut(si)
@@ -757,6 +795,10 @@ pub(crate) fn rewrite_all_formulas_many(wb: &mut turaexcel_model::Workbook, targ
                 cell.formula = Some(std::sync::Arc::new(Formula { array, ..(*f).clone() }));
             }
         }
+    }
+    for e in edits {
+        crate::cmd::whatif::adjust_data_tables(wb, target, e)?;
+        crate::cmd::pivot::adjust_pivots(wb, target, e)?;
     }
     rewrite_python_refs(wb, &adjust_all)
 }

@@ -8,7 +8,8 @@
 //! its `r:id`) are left out: TuraExcel rewrites or drops what they point at. Extensions TuraExcel
 //! models itself (x14 conditional formats, data validations, sparklines) are read into the model
 //! and written by the sheet writer, never kept here. Every other extension is dropped and counted
-//! in a read warning.
+//! in a read warning. The two that point at table slicers are read by [`crate::slicer`], which
+//! reports the slicers it can't keep.
 //!
 //! Kept extensions go into the owner's [`Preserved`] as elements of slot `"ext"`: the workbook's
 //! are written by `write.rs`, a sheet's after the extensions the sheet writer emits, skipping any
@@ -205,7 +206,7 @@ pub(crate) fn keep_workbook(cx: &mut Ctx<'_>, data_model: Option<&str>, ext_lst:
     let mut lost = vec![];
     for ext in list.kids("ext") {
         let u = uri(ext);
-        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) {
+        if kept.iter().any(|k| k.eq_ignore_ascii_case(u)) || crate::slicer::reads(ext) {
             continue;
         }
         // The data model's extension names the model's tables and relationships, which cannot be
@@ -501,7 +502,7 @@ pub(crate) fn read_sheet_ext(cx: &mut Ctx<'_>, ext: &El) {
         return;
     }
     let u = uri(ext);
-    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) {
+    if cx.sheet_exts.iter().any(|(k, _)| k.eq_ignore_ascii_case(u)) || crate::slicer::reads(ext) {
         return;
     }
     match rebuild(ext, SHEET) {

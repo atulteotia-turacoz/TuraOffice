@@ -1,3 +1,5 @@
+use turaexcel_model::{ObjKind, ObjRef};
+
 use super::{
     CellRef, Chart, Color, EngineError, Json, LegendPos, RangeRef, Result, Session, Trendline, TrendlineKind, bad, bool_param, cell_param_on, edit,
     f64_param, json, split_sheet, str_param, u32_param,
@@ -42,7 +44,7 @@ pub(super) fn add_element(s: &mut Session, p: &Json) -> Result<Json> {
                     }
                 }
             }
-            "dataLabels" => c.data_labels = on,
+            "dataLabels" => c.set_labels(on),
             "dataTable" => crate::cmd::insert::update_data_table(c, p, Some(on))?,
             "gridlines" => c.gridlines = on,
             "axisTitles" => {
@@ -131,7 +133,7 @@ pub(super) fn quick_layout(s: &mut Session, p: &Json) -> Result<Json> {
             _ => (LegendPos::Right, false, true, false),
         };
         c.legend = legend;
-        c.data_labels = labels;
+        c.set_labels(labels);
         c.gridlines = grid;
         if axes {
             c.x_title.get_or_insert_with(|| "Axis Title".into());
@@ -318,13 +320,38 @@ pub(super) fn move_chart(s: &mut Session, p: &Json) -> Result<Json> {
         None => None,
     };
     let at = cell_param_on(s, p, "at", target.unwrap_or(si))?;
+    let Some(dest) = target.filter(|dest| *dest != si) else {
+        return edit(s, |cx| {
+            if let Some((chart, cell)) = cx.sheet_mut(si)?.charts.get_mut(ci).zip(at) {
+                chart.anchor.cell = cell;
+            }
+            Ok(Json::Null)
+        });
+    };
     edit(s, |cx| {
-        let mut chart = cx.sheet_mut(si)?.charts.remove(ci);
+        let from = cx.sheet_mut(si)?;
+        let mut chart = from.charts.remove(ci);
+        // What the file had for the chart goes along.
+        let kept = from.preserved.as_ref().and_then(|p| p.charts.iter().find(|k| k.id == chart.id)).cloned();
+        let mut lost_links = vec![];
+        if let Some(p) = from.preserved.as_mut().filter(|p| p.lost_links.iter().any(|l| l.object == Some(chart.id))) {
+            let links = &mut std::sync::Arc::make_mut(p).lost_links;
+            lost_links = links.extract_if(.., |l| l.object == Some(chart.id)).collect();
+        }
         if let Some(a) = at {
             chart.anchor.cell = a;
         }
-        let dest = target.unwrap_or(si);
-        cx.sheet_mut(dest)?.charts.push(chart);
+        chart.anchor.forget_file_id();
+        let to = cx.sheet_mut(dest)?;
+        let o = ObjRef::new(ObjKind::Chart, chart.id);
+        to.charts.push(chart);
+        to.arrange(o, true, true);
+        if kept.is_some() || !lost_links.is_empty() {
+            let mut p = to.preserved.as_deref().cloned().unwrap_or_default();
+            p.charts.extend(kept);
+            p.lost_links.extend(lost_links);
+            to.preserved = Some(std::sync::Arc::new(p));
+        }
         Ok(Json::Null)
     })
 }

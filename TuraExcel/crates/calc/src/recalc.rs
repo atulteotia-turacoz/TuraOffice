@@ -8,7 +8,8 @@
 //! evaluation as a safety net for dynamic references. Cycles produce `#CIRC!` unless iterative
 //! calculation is on: then a formula read while it is being evaluated gives its previous value,
 //! and the formulas that read one are evaluated again until the loop settles
-//! (`PassHost::iterate_loops`).
+//! (`PassHost::iterate_loops`). What-If data tables are calculated after the formulas
+//! (`data_tables`).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -29,10 +30,12 @@ fn index_spills<'a>(batch: usize, on_sheet: usize, areas: impl ExactSizeIterator
     batch > INDEX_SPILLS_FROM && areas.len() > 0 && indexing_pays(areas, on_sheet)
 }
 
+mod data_tables;
 mod graph;
 mod pass_host;
 mod saved_formulas;
 
+use data_tables::TableScope;
 #[cfg(test)]
 use graph::Intervals;
 pub use graph::{FxHasher, Graph, Key};
@@ -68,6 +71,7 @@ pub struct Calc {
     /// [`Calc::resolve_again`] build the graph again first when the workbook's setting differs.
     iterative: bool,
     saved_formulas: HashMap<Key, SavedFormula>,
+    tables: TableScope,
 }
 
 /// Who gets the cells when two arrays want the same ones. Excel (measured by a reviewer on
@@ -180,6 +184,7 @@ impl Default for Calc {
             name_charges: HashMap::default(),
             iterative: false,
             saved_formulas: HashMap::default(),
+            tables: TableScope::default(),
         }
     }
 }
@@ -406,7 +411,7 @@ impl Calc {
         cells.into_iter().filter(|c| self.graph.nodes.contains_key(&(sheet, *c))).map(|c| (sheet, c)).collect()
     }
 
-    /// Recalculates every formula (F9 / Ctrl+Alt+F9, and after loading).
+    /// Recalculates every formula and data table (F9 / Ctrl+Alt+F9, and after loading).
     pub fn recalc_all(&mut self, wb: &mut Workbook) {
         self.recalc_all_recording(wb, None);
     }
@@ -440,17 +445,26 @@ impl Calc {
         let all: Vec<Key> = self.graph.nodes.keys().copied().collect();
         self.standing = Standing { held: true, keys: held, areas };
         self.run_and_resolve(wb, all, true, retained);
+        self.refresh_tables(wb, None);
         self.standing = Standing::default();
     }
 
     /// Runs a pass ([`Calc::run`]), full or incremental, then resolves the GETPIVOTDATA readers
     /// again if the pass built the value index of some report ([`Calc::resolve_indexed_readers`]).
-    fn run_and_resolve(&mut self, wb: &mut Workbook, dirty: Vec<Key>, full: bool, retained: Option<&mut HashMap<Key, SavedFormulaReason>>) {
+    /// Returns the formulas an incremental pass evaluated.
+    fn run_and_resolve(
+        &mut self,
+        wb: &mut Workbook,
+        dirty: Vec<Key>,
+        full: bool,
+        retained: Option<&mut HashMap<Key, SavedFormulaReason>>,
+    ) -> HashSet<Key> {
         let unindexed = Self::unindexed_reports(wb);
-        self.run(wb, dirty, full, retained);
+        let evaluated = self.run(wb, dirty, full, retained);
         if unindexed > 0 && Self::unindexed_reports(wb) < unindexed {
             self.resolve_indexed_readers(wb);
         }
+        evaluated
     }
 
     /// After a pass that built the value index of some PivotTable report (one read from a
@@ -587,6 +601,7 @@ impl Calc {
             // Only the edited formulas themselves are evaluated.
             let own: Vec<Key> = changed.iter().copied().filter(|k| self.graph.nodes.contains_key(k)).collect();
             self.run_and_resolve(wb, own, false, None);
+            self.tables_wait_for(wb, changed, cleared);
             return;
         }
         let mut seeds: Vec<Key> = changed.to_vec();
@@ -659,7 +674,7 @@ impl Calc {
         let dirty = self.dirty_closure(wb, &seeds, &areas);
         let t1 = prof_now();
         let n = dirty.len();
-        self.run_and_resolve(wb, dirty, false, None);
+        self.run_with_tables(wb, changed, dirty, areas);
         if std::env::var_os("TURAEXCEL_PROFILE").is_some() {
             eprintln!("recalc: {} seeds, closure {} cells {:.1} ms, run {:.1} ms", seeds.len(), n, t1 - t0, prof_now() - t1);
         }
@@ -668,6 +683,12 @@ impl Calc {
     /// The formulas to recalculate after `seeds` and every cell of `areas` changed: the seeds
     /// that are formulas, and everything that reads them, directly or through other formulas.
     fn dirty_closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)]) -> Vec<Key> {
+        self.closure(wb, seeds, areas, true)
+    }
+
+    /// [`Calc::dirty_closure`], without `dynamic` leaving out the formulas whose references are
+    /// only known while evaluating (and what reads them) unless something in the walk reaches them.
+    fn closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)], dynamic: bool) -> Vec<Key> {
         let mut seen: HashSet<Key> = HashSet::default();
         let mut queue: VecDeque<Key> = VecDeque::new();
         // Each range-index entry is listed once in the whole walk: many changed cells under one
@@ -703,7 +724,7 @@ impl Calc {
                 }
             }
         }
-        for k in &self.graph.dynamic {
+        for k in self.graph.dynamic.iter().filter(|_| dynamic) {
             if seen.insert(*k) {
                 queue.push_back(*k);
             }
@@ -720,8 +741,15 @@ impl Calc {
         seen.into_iter().collect()
     }
 
-    /// Evaluates the dirty set and writes results (and spills) back.
-    fn run(&mut self, wb: &mut Workbook, mut dirty: Vec<Key>, full: bool, mut retained: Option<&mut HashMap<Key, SavedFormulaReason>>) {
+    /// Evaluates the dirty set and writes results (and spills) back. Returns the formulas an
+    /// incremental pass evaluated (none for a full one).
+    fn run(
+        &mut self,
+        wb: &mut Workbook,
+        mut dirty: Vec<Key>,
+        full: bool,
+        mut retained: Option<&mut HashMap<Key, SavedFormulaReason>>,
+    ) -> HashSet<Key> {
         let mut dynamic_again = !self.graph.dynamic.is_empty();
         self.last_recalc_cells = 0;
         let mut seen: HashSet<Key> = HashSet::default();
@@ -825,6 +853,7 @@ impl Calc {
         } else {
             self.circular.retain(|k| self.graph.nodes.contains_key(k));
         }
+        seen
     }
 
     fn write_back(
@@ -975,6 +1004,7 @@ fn spill_is_blocked(
         || range.iter().any(|cell| cell != anchor.1 && (sheet.cells.has(cell) || (sheet.spill.contains_key(&cell) && !outranked(cell))))
         || sheet.merges.iter().any(|merge| merge.intersects(&range))
         || (array_len > 1 && sheet.tables.iter().any(|table| table.range.contains(anchor.1)))
+        || sheet.data_tables.iter().any(|table| table.body().is_some_and(|body| body.intersects(&range)))
 }
 
 fn fill_spill(sheet: &mut turaexcel_model::Sheet, anchor: CellRef, range: RangeRef, array: &Array) {

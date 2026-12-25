@@ -48,6 +48,7 @@ fn series(name: &str, values: &str) -> Series {
         quartiles: Default::default(),
         number_format: None,
         innermost_categories: false,
+        cell_labels: None,
     }
 }
 
@@ -86,6 +87,9 @@ fn chart_names_are_written_qualified() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![Arc::new(s), Arc::new(Sheet::new("My Data"))];
     *wb.names_mut() = vec![
@@ -167,6 +171,9 @@ fn chart_names_keep_spaces_around_a_quoted_sheet_name() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![Arc::new(s), Arc::new(Sheet::new(" Sales "))];
     *wb.names_mut() = vec![

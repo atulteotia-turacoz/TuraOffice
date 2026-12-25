@@ -223,6 +223,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Output".into(),
@@ -232,6 +233,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: "TableStyleLight1".into(),
@@ -244,6 +246,7 @@ fn calculated_table_column_keeps_formula_and_cell_value() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     let bytes = write_xlsx(&wb).unwrap();
     let mut pkg = Package::open(&bytes).unwrap();
@@ -281,6 +284,7 @@ fn this_row_references_are_written_in_long_form() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Output".into(),
@@ -290,6 +294,7 @@ fn this_row_references_are_written_in_long_form() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: "TableStyleLight1".into(),
@@ -302,6 +307,7 @@ fn this_row_references_are_written_in_long_form() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     let bytes = write_xlsx(&wb).unwrap();
     let mut pkg = Package::open(&bytes).unwrap();
@@ -317,6 +323,67 @@ fn this_row_references_are_written_in_long_form() {
 }
 
 /// Compare both cell and formula metadata, collecting all boundaries in the group on failure.
+/// Excel doesn't open a file whose tables keep a formula naming a table or column that isn't in it.
+#[test]
+fn a_table_keeps_no_formula_that_names_what_is_not_in_the_file() {
+    let column = |name: &str, formula: Option<&str>, total: Option<&str>| TableColumn {
+        name: name.into(),
+        totals: if total.is_some() { TotalsFn::Custom } else { TotalsFn::None },
+        totals_label: total.map(String::from),
+        formula: formula.map(String::from),
+        unique_name: None,
+        query_field_id: None,
+        xml: None,
+        formats: Default::default(),
+    };
+    let formulas = [
+        ("Deals[@Value]*2", true),
+        ("deals[@value]*OTHER[Rate]", true),
+        ("[@Value]*2", true),
+        ("SUM(Deals[[Value]:[Last]])", true),
+        ("B2*2", true),
+        ("Old[@Value]*2", false),
+        ("Deals[@Gone]*2", false),
+        ("[@Gone]*2", false),
+        ("IF(TRUE,1,SUM(Deals[[Value]:[Gone]]))", false),
+        ("SUM(Other[Value])", false),
+    ];
+    for (f, kept) in formulas {
+        let mut wb = Workbook::new();
+        let sh = wb.sheet_mut(0).unwrap();
+        let table = |id: u32, name: &str, at: &str, columns: Vec<TableColumn>| Table {
+            id,
+            name: name.into(),
+            range: range(at),
+            header_row: true,
+            totals_row: true,
+            columns,
+            style: "TableStyleLight1".into(),
+            banded_rows: true,
+            banded_cols: false,
+            first_col: false,
+            last_col: false,
+            filter_button: true,
+            filter: vec![],
+            table_type: None,
+            connection_id: None,
+            query_table: None,
+            formats: Default::default(),
+        };
+        let columns = vec![column("Value", None, Some(f)), column("Twice", Some(f), None), column("Last", None, None)];
+        sh.tables.push(table(1, "Deals", "A1:C4", columns));
+        sh.tables.push(table(2, "Other", "E1:E4", vec![column("Rate", None, None)]));
+        let bytes = write_xlsx(&wb).unwrap();
+        let table = Package::open(&bytes).unwrap().read_xml("xl/tables/table1.xml").unwrap().unwrap();
+        let columns: Vec<&El> = table.child("tableColumns").unwrap().kids("tableColumn").collect();
+        assert_eq!(columns[0].child("totalsRowFormula").is_some(), kept, "{f}");
+        assert_eq!(columns[0].attr("totalsRowFunction"), kept.then_some("custom"), "{f}");
+        assert_eq!(columns[1].child("calculatedColumnFormula").is_some(), kept, "{f}");
+        let (back, warnings) = read_xlsx(&bytes).unwrap();
+        assert_eq!(back.sheet(0).unwrap().tables[0].columns[1].formula.is_some(), kept, "{f}: {warnings:?}");
+    }
+}
+
 fn check_formula_metadata(mut wb: Workbook, sheet_index: usize, cases: &[(&str, bool)]) {
     for (i, (text, _)) in cases.iter().enumerate() {
         let f = Formula::new(text);
@@ -482,6 +549,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Output".into(),
@@ -491,6 +559,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: "TableStyleLight1".into(),
@@ -503,6 +572,7 @@ fn implicit_intersection_metadata_distinguishes_table_rows_and_columns() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     sh.cells.set(at("A2"), Cell::value(Value::Number(3.0)));
     sh.cells.set(at("B2"), formula("[@Input]*2", 6.0));

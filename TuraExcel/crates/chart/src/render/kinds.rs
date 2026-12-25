@@ -519,8 +519,14 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
             draw_thin(ctx, thin.take());
             let fill = point_color(data, j);
             wedge(ctx, &ring, a as f32, sweep as f32, fill);
-            if (chart.data_labels || names) && vals.len() <= MAX_LABELS {
-                let t = if names { cat_label(data, j).into_owned() } else { f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None) };
+            if (chart.data_labels || names || s.cell_labels.is_some()) && vals.len() <= MAX_LABELS {
+                let t = if let Some(t) = s.cell_label(j) {
+                    t.to_string()
+                } else if names {
+                    cat_label(data, j).into_owned()
+                } else {
+                    f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None)
+                };
                 let mid = (a + sweep / 2.0) as f32;
                 let rr = if ri > 0.0 { (r + ri) / 2.0 } else { r * 0.65 };
                 let room = sweep as f32 * rr;
@@ -596,8 +602,8 @@ pub(super) fn doughnut(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx)
             if sweep > MIN_SLICE_SWEEP {
                 let fill = point_color(data, j);
                 wedge(ctx, &ring, a, sweep, fill);
-                if chart.data_labels && n <= MAX_LABELS {
-                    let t = f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None);
+                if (chart.data_labels || s.cell_labels.is_some()) && n <= MAX_LABELS {
+                    let t = s.cell_label(j).map_or_else(|| f.format(s.values.get(j).copied().flatten().unwrap_or(0.0), None), str::to_string);
                     let mid = a + sweep / 2.0;
                     let rr = (outer + inner) / 2.0;
                     if ctx.tw(&t, LABEL_SIZE) <= (sweep * rr).max(outer - inner) && sweep * rr >= LABEL_SIZE {

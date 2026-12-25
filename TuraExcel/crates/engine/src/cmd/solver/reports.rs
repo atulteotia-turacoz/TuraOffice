@@ -365,12 +365,13 @@ pub(super) fn write_reports(cx: &mut Ctx, at: usize, built: Vec<(String, Lines)>
         let mut sheet = Sheet::new(name);
         for (r, c, v, b) in lines {
             let style = if b { bold } else { turaexcel_model::StyleId::DEFAULT };
-            sheet.set_cell(CellRef::new(r, c), Cell { value: v, formula: None, style, py: None });
+            sheet.set_cell(CellRef::new(r, c), Cell::styled(v, style));
         }
         for (c, w) in [(0u32, 14.0f32), (1, 110.0), (2, 140.0), (3, 120.0), (4, 120.0), (5, 155.0), (6, 140.0), (7, 140.0)] {
             sheet.cols.insert(c, turaexcel_model::LineInfo { size: Some(w), ..Default::default() });
         }
         cx.wb.sheets.insert(at + i, std::sync::Arc::new(sheet));
+        crate::cmd::sheet::chart_sheets_follow(&mut cx.wb, None, Some(at + i));
     }
     for nm in cx.wb.names_mut().iter_mut() {
         if let Some(sc) = nm.scope.as_mut()

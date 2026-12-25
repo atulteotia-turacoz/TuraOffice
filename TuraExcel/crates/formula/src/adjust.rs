@@ -153,6 +153,11 @@ pub enum Edit {
     /// Delete Cells shifting up (`Rows`) or left (`Cols`): `range` goes and the cells below
     /// (right of) it move back by its height (width), within its columns (rows) only.
     DeleteCells { axis: Axis, range: RangeRef },
+    /// The rows of `range` are emptied and go below the ones after them, down to row `end`, which
+    /// move up, within its columns only; everything further down stays. References that take in
+    /// more than the emptied rows get shorter, as when those are deleted; a reference to emptied
+    /// cells alone follows them, so none becomes `#REF!`.
+    EmptyRows { range: RangeRef, end: u32 },
     /// Cut-paste to another sheet; fully contained references follow the destination sheet too.
     MoveToSheet { from: RangeRef, to_sheet: String, to_row: u32, to_col: u32 },
 }
@@ -298,6 +303,15 @@ fn adjust_ref(r: Reference, edit: &Edit) -> Option<Reference> {
             let axis = *axis;
             let lines = if matches!(edit, Edit::InsertCells { .. }) { Edit::Insert { axis, at, count } } else { Edit::Delete { axis, at, count } };
             adjust_ref(r, &lines)
+        }
+        Edit::EmptyRows { range, end } => {
+            let below = end.saturating_add(1).saturating_sub(range.height());
+            if range.contains_range(&r.range()) {
+                return adjust_ref(r, &Edit::Move { from: *range, to_row: below, to_col: range.start.col });
+            }
+            let left = RangeRef::new(CellRef::new(below, range.start.col), CellRef::new(*end, range.end.col));
+            let shorter = adjust_ref(r, &Edit::DeleteCells { axis: Axis::Rows, range: *range })?;
+            adjust_ref(shorter, &Edit::InsertCells { axis: Axis::Rows, range: left })
         }
         Edit::Move { from, to_row, to_col } => {
             let dr = *to_row as i64 - from.start.row as i64;

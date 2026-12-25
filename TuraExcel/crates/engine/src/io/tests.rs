@@ -526,10 +526,20 @@ fn html_export_embeds_images_as_data_uris() {
     let mut wb = Workbook::new();
     wb.sheet_mut(0).unwrap().images.push(turaexcel_model::Image {
         id: 1,
-        anchor: turaexcel_model::Anchor { cell: CellRef::new(0, 0), dx: 0.0, dy: 0.0, width: 72.0, height: 36.0, mode: Default::default() },
+        anchor: turaexcel_model::Anchor {
+            cell: CellRef::new(0, 0),
+            dx: 0.0,
+            dy: 0.0,
+            width: 72.0,
+            height: 36.0,
+            mode: Default::default(),
+            file: Default::default(),
+        },
         data: vec![1, 2, 3].into(),
         mime: "image/png".into(),
         alt: "a \"logo\"".into(),
+        link: None,
+        file: Default::default(),
     });
     let html = to_html(&wb, 0).unwrap();
     assert!(
@@ -548,10 +558,20 @@ fn html_export_places_images_at_their_anchor_using_sheet_geometry() {
     sh.rows.insert(1, turaexcel_model::LineInfo { size: Some(30.0), ..Default::default() });
     sh.images.push(turaexcel_model::Image {
         id: 1,
-        anchor: turaexcel_model::Anchor { cell: CellRef::new(3, 2), dx: 5.0, dy: 7.0, width: 10.0, height: 20.0, mode: Default::default() },
+        anchor: turaexcel_model::Anchor {
+            cell: CellRef::new(3, 2),
+            dx: 5.0,
+            dy: 7.0,
+            width: 10.0,
+            height: 20.0,
+            mode: Default::default(),
+            file: Default::default(),
+        },
         data: vec![1].into(),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     sh.set_value(CellRef::new(1, 1), turaexcel_core::Value::Number(1.0));
     let html = to_html(&wb, 0).unwrap();
@@ -574,10 +594,13 @@ fn book_with_picture(anchor: &str, cell_at: (u32, u32)) -> Workbook {
             width: 10.0,
             height: 10.0,
             mode: Default::default(),
+            file: Default::default(),
         },
         data: vec![1].into(),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     wb
 }
@@ -1077,17 +1100,17 @@ fn csv_writes_displayed_text() {
         (styled("yyyy-mm-dd"), styled("$#,##0.00"), styled("0.0%"), styled("# ?/?"), styled("@"), styled("0.00"), styled("#,##0"));
     let sh = wb.sheet_mut(0).unwrap();
     let cells = [
-        ("A1", Cell { value: Value::Number(46023.0), formula: None, style: date, py: None }),
-        ("B1", Cell { value: Value::Number(1234.5), formula: None, style: money, py: None }),
-        ("C1", Cell { value: Value::Number(0.125), formula: None, style: pct, py: None }),
-        ("D1", Cell { value: Value::Number(1.5), formula: None, style: frac, py: None }),
-        ("E1", Cell { value: Value::text("007"), formula: None, style: text, py: None }),
-        ("F1", Cell { value: Value::Error(CellError::NA), formula: None, style: money, py: None }),
-        ("G1", Cell { value: Value::Bool(true), formula: None, style: StyleId::DEFAULT, py: None }),
+        ("A1", Cell::styled(Value::Number(46023.0), date)),
+        ("B1", Cell::styled(Value::Number(1234.5), money)),
+        ("C1", Cell::styled(Value::Number(0.125), pct)),
+        ("D1", Cell::styled(Value::Number(1.5), frac)),
+        ("E1", Cell::styled(Value::text("007"), text)),
+        ("F1", Cell::styled(Value::Error(CellError::NA), money)),
+        ("G1", Cell::styled(Value::Bool(true), StyleId::DEFAULT)),
         ("A2", Cell { value: Value::Number(46024.0), style: date, ..Cell::formula(Formula::new("A1+1")) }),
-        ("B2", Cell { value: Value::Number(12345678.9), formula: None, style: fixed, py: None }),
-        ("C2", Cell { value: Value::Number(-0.25), formula: None, style: StyleId::DEFAULT, py: None }),
-        ("D2", Cell { value: Value::Number(1234567.0), formula: None, style: thousands, py: None }),
+        ("B2", Cell::styled(Value::Number(12345678.9), fixed)),
+        ("C2", Cell::styled(Value::Number(-0.25), StyleId::DEFAULT)),
+        ("D2", Cell::styled(Value::Number(1234567.0), thousands)),
     ];
     for (a, c) in cells {
         sh.set_cell(CellRef::parse(a).unwrap(), c);
@@ -1168,7 +1191,7 @@ fn delimited_exports_write_general_numbers_as_text_converts_them() {
         (Value::Number(code), unit),
     ];
     for (col, (value, style)) in cells.into_iter().enumerate() {
-        sh.set_cell(CellRef::new(0, col as u32), Cell { value, formula: None, py: None, style });
+        sh.set_cell(CellRef::new(0, col as u32), Cell::styled(value, style));
     }
     for (path, sep) in [("out.csv", ","), ("out.txt", "\t")] {
         let output = String::from_utf8(save_bytes(&wb, path).unwrap()).unwrap();
@@ -1307,6 +1330,278 @@ fn opening_google_sheets_export_unwraps_only_formulas_turaexcel_calculates() {
     turaexcel_calc::Calc::new().recalc_all(&mut opened);
     assert_eq!(opened.sheets[0].value(CellRef::parse("A3").unwrap()), Value::Number(18.0));
     assert_eq!(opened.sheets[0].value(CellRef::parse("A2").unwrap()), Value::text("salut"));
+}
+
+/// Bold and colour on one word of a cell belong to the user's data: a save keeps them, or the user
+/// is told that formatting of text inside a cell is lost.
+#[test]
+fn formatting_of_one_word_in_a_cell_is_kept_on_save_or_its_loss_is_reported() {
+    use std::io::{Cursor, Read, Write};
+
+    const TEXT: &str = "Pay urgent invoices";
+    const STRINGS: &str = "xl/sharedStrings.xml";
+    let part = |package: &[u8], name: &str| {
+        let mut text = String::new();
+        zip::ZipArchive::new(Cursor::new(package)).unwrap().by_name(name).unwrap().read_to_string(&mut text).unwrap();
+        text
+    };
+    // Whether a run of the package holds just the word, bold and red.
+    let word_is_formatted = |package: &[u8]| {
+        [STRINGS, "xl/worksheets/sheet1.xml"].iter().any(|name| {
+            part(package, name)
+                .split("<r>")
+                .skip(1)
+                .filter_map(|run| run.split_once("</r>"))
+                .any(|(run, _)| run.contains(">urgent<") && (run.contains("<b/>") || run.contains("<b ")) && run.contains(r#"rgb="FFFF0000""#))
+        })
+    };
+    // Opens and saves with no edits; returns the saved file and everything both steps reported.
+    let open_and_save = |package: &[u8]| {
+        let mut session = crate::Session::new();
+        let opened = session.execute("file.open", serde_json::json!({"name": "notes.xlsx", "base64": base64_encode(package)})).unwrap();
+        assert_eq!(session.doc().unwrap().wb.sheets[0].value(CellRef::new(0, 0)), turaexcel_core::Value::text(TEXT));
+        let saved = session.execute("file.saveBytes", serde_json::json!({"format": "xlsx"})).unwrap();
+        let reports: Vec<String> = [&opened["warnings"], &saved["warnings"]]
+            .into_iter()
+            .filter_map(serde_json::Value::as_array)
+            .flatten()
+            .filter_map(|w| w.as_str().map(str::to_lowercase))
+            .collect();
+        (base64_decode(saved["base64"].as_str().unwrap()).unwrap(), reports)
+    };
+
+    let mut wb = Workbook::new();
+    wb.sheet_mut(0).unwrap().set_value(CellRef::new(0, 0), turaexcel_core::Value::text(TEXT));
+    let plain = turaexcel_xlsx::write_xlsx(&wb).unwrap();
+    // The same package, its one string split into runs.
+    let plain_item = format!("<si><t>{TEXT}</t></si>");
+    let strings = part(&plain, STRINGS);
+    assert!(strings.contains(&plain_item), "{strings}");
+    let runs = r#"<si><r><t xml:space="preserve">Pay </t></r><r><rPr><b/><sz val="11"/><color rgb="FFFF0000"/><rFont val="Calibri"/></rPr><t>urgent</t></r><r><t xml:space="preserve"> invoices</t></r></si>"#;
+    let mut source = zip::ZipArchive::new(Cursor::new(&plain)).unwrap();
+    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+        let mut entry = source.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        package.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        if name == STRINGS {
+            package.write_all(strings.replace(&plain_item, runs).as_bytes()).unwrap();
+        } else {
+            std::io::copy(&mut entry, &mut package).unwrap();
+        }
+    }
+    let formatted = package.finish().unwrap().into_inner();
+    assert!(word_is_formatted(&formatted) && !word_is_formatted(&plain));
+
+    let (saved, reports) = open_and_save(&formatted);
+    // Only a report the plain text doesn't get, and that speaks of formatting, is about the runs.
+    let (_, unrelated) = open_and_save(&plain);
+    let names_formatting = |w: &str| w.contains("rich text") || w.split(|c: char| !c.is_alphanumeric()).any(|word| word.starts_with("format"));
+    let loss_reported = reports.iter().any(|w| !unrelated.contains(w) && names_formatting(w));
+    assert!(word_is_formatted(&saved) || loss_reported, "saved as {} with reports {reports:?}", part(&saved, STRINGS));
+}
+
+/// The warning on opening comes before the edit, so it doesn't say that the numbers are old by now.
+#[test]
+fn a_what_if_data_table_stays_in_the_file_and_its_results_never_go_stale_silently() {
+    use serde_json::json;
+    use std::io::{Cursor, Read, Write};
+    use turaexcel_core::Value;
+
+    /// Result cells with the units and price each stands for.
+    type Results<'a> = &'a [(&'a str, f64, f64)];
+    const SHEET: &str = "xl/worksheets/sheet1.xml";
+    let at = |a: &str| CellRef::parse(a).unwrap();
+    let part = |package: &[u8]| {
+        let mut text = String::new();
+        zip::ZipArchive::new(Cursor::new(package)).unwrap().by_name(SHEET).unwrap().read_to_string(&mut text).unwrap();
+        text
+    };
+    // Units in B1, price in B2, and a fee in B3 that every result depends on.
+    let total = |units: f64, price: f64, fee: f64| units * price + fee;
+    // Each table's results and the attributes that define it:
+    // units down D3:D4, then units across H2:I2 by prices down G3:G4.
+    let one_variable = [("E3", 10.0, 3.0), ("E4", 20.0, 3.0)];
+    let two_variable = [("H3", 10.0, 5.0), ("I3", 20.0, 5.0), ("H4", 10.0, 7.0), ("I4", 20.0, 7.0)];
+    let one_definition = [r#"t="dataTable""#, r#"ref="E3:E4""#, r#"r1="B1""#];
+    let two_definition = [r#"t="dataTable""#, r#"ref="H3:I4""#, r#"r1="B1""#, r#"r2="B2""#];
+    let tables: [(&str, Results, &[&str]); 2] = [("one variable", &one_variable, &one_definition), ("two variables", &two_variable, &two_definition)];
+    let defined = |xml: &str, definition: &[&str]| {
+        xml.split("<f ").skip(1).filter_map(|f| f.split_once('>')).any(|(attributes, _)| definition.iter().all(|a| attributes.contains(a)))
+    };
+
+    let mut wb = Workbook::new();
+    let sheet = wb.sheet_mut(0).unwrap();
+    for (cell, n) in [("B1", 2.0), ("B2", 3.0), ("B3", 1.0), ("D3", 10.0), ("D4", 20.0), ("H2", 10.0), ("I2", 20.0), ("G3", 5.0), ("G4", 7.0)] {
+        sheet.set_value(at(cell), Value::Number(n));
+    }
+    for corner in ["E2", "G2"] {
+        let formula = Some(std::sync::Arc::new(turaexcel_model::Formula::new("B1*B2+B3")));
+        sheet.set_cell(at(corner), turaexcel_model::Cell { value: Value::Number(total(2.0, 3.0, 1.0)), formula, ..Default::default() });
+    }
+    for (cell, units, price) in one_variable.into_iter().chain(two_variable) {
+        sheet.set_value(at(cell), Value::Number(total(units, price, 1.0)));
+    }
+    // The same package with the tables' formulas, which sit in the first result cell of each.
+    let plain = turaexcel_xlsx::write_xlsx(&wb).unwrap();
+    let mut xml = part(&plain);
+    for (cell, formula) in [
+        ("E3", r#"<f t="dataTable" ref="E3:E4" dt2D="0" dtr="0" r1="B1"/>"#),
+        ("H3", r#"<f t="dataTable" ref="H3:I4" dt2D="1" dtr="1" r1="B1" r2="B2"/>"#),
+    ] {
+        let start = format!(r#"<c r="{cell}"><v>"#);
+        assert!(xml.contains(&start), "{xml}");
+        xml = xml.replace(&start, &format!(r#"<c r="{cell}">{formula}<v>"#));
+    }
+    assert!(tables.iter().all(|(_, _, definition)| defined(&xml, definition)), "{xml}");
+    let mut source = zip::ZipArchive::new(Cursor::new(&plain)).unwrap();
+    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+        let mut entry = source.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        package.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        if name == SHEET {
+            package.write_all(xml.as_bytes()).unwrap();
+        } else {
+            std::io::copy(&mut entry, &mut package).unwrap();
+        }
+    }
+    let package = package.finish().unwrap().into_inner();
+
+    let mut s = crate::Session::new();
+    s.execute("file.open", json!({"name": "what-if.xlsx", "base64": base64_encode(&package)})).unwrap();
+    s.take_ui_requests();
+    let follows = |s: &crate::Session, results: Results, fee: f64| {
+        let sheet = &s.doc().unwrap().wb.sheets[0];
+        results.iter().all(|&(cell, units, price)| sheet.value(at(cell)) == Value::Number(total(units, price, fee)))
+    };
+    assert!(tables.iter().all(|(_, results, _)| follows(&s, results, 1.0)));
+
+    let edited = s.execute("cell.set", json!({"cell": "B3", "input": "100"})).unwrap();
+    assert_eq!(s.doc().unwrap().wb.sheets[0].value(at("E2")), Value::Number(total(2.0, 3.0, 100.0)), "ordinary formulas follow");
+    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
+    // What the user is told from the edit on, when it is about the tables.
+    let reports = format!("{} {} {:?}", edited["warnings"], saved["warnings"], s.take_ui_requests()).to_lowercase();
+    let told = ["data table", "what-if"].iter().any(|name| reports.contains(name));
+    let saved_xml = part(&base64_decode(saved["base64"].as_str().unwrap()).unwrap());
+    for (what, results, definition) in tables {
+        let (kept, fresh) = (defined(&saved_xml, definition), follows(&s, results, 100.0));
+        assert!(
+            kept && (fresh || told),
+            "{what}: table kept in the saved file: {kept}; results follow the edit: {fresh}; user told they are out of date: {told}"
+        );
+    }
+}
+
+/// What TuraExcel doesn't model in a chart also refers to cells: it follows sheet renames and
+/// inserted rows, with its stored values, and a copied sheet's chart has it too.
+#[test]
+fn a_chart_from_a_file_keeps_its_settings_through_edits_of_the_workbook() {
+    use serde_json::json;
+    use std::io::{Cursor, Read, Write};
+    use turaexcel_core::Value;
+
+    let charts = |package: &[u8]| {
+        let mut zip = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+        let mut out = vec![];
+        for n in 1.. {
+            let Ok(mut part) = zip.by_name(&format!("xl/charts/chart{n}.xml")) else { break };
+            let mut text = String::new();
+            part.read_to_string(&mut text).unwrap();
+            out.push(text);
+        }
+        out
+    };
+    let mut wb = Workbook::new();
+    let sheet = wb.sheet_mut(0).unwrap();
+    sheet.name = "Data".into();
+    for (row, n) in [(1, 10.0), (2, 20.0), (3, 30.0)] {
+        sheet.set_value(CellRef::new(row, 1), Value::Number(n));
+        sheet.set_value(CellRef::new(row, 2), Value::Number(n / 10.0));
+    }
+    let series = turaexcel_model::Series { values: "Data!$B$2:$B$4".into(), ..Default::default() };
+    sheet.charts.push(turaexcel_model::Chart {
+        id: 7,
+        kind: turaexcel_model::ChartKind::ColumnClustered,
+        anchor: Default::default(),
+        title: None,
+        series: vec![series],
+        legend: turaexcel_model::LegendPos::None,
+        data_labels: false,
+        data_table: None,
+        gridlines: true,
+        style: turaexcel_model::Chart::DEFAULT_STYLE,
+        hole_size: 75,
+        first_slice_angle: 0,
+        x_title: None,
+        y_title: None,
+        source: None,
+        by_rows: false,
+        pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
+    });
+    let plain = turaexcel_xlsx::write_xlsx(&wb).unwrap();
+    // The chart as another program writes it: fixed limits, and error bars read from cells.
+    let mut xml = charts(&plain).remove(0);
+    for (after, add) in [
+        (r#"<c:axId val="2"/><c:scaling><c:orientation val="minMax"/>"#, r#"<c:max val="77"/><c:min val="5"/>"#),
+        (
+            r#"<c:invertIfNegative val="0"/>"#,
+            r#"<c:errBars><c:errBarType val="plus"/><c:errValType val="cust"/><c:noEndCap val="0"/><c:plus><c:numRef><c:f>Data!$C$2:$C$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numCache></c:numRef></c:plus></c:errBars>"#,
+        ),
+    ] {
+        assert_eq!(xml.matches(after).count(), 1, "{xml}");
+        xml = xml.replace(after, &format!("{after}{add}"));
+    }
+    let mut source = zip::ZipArchive::new(Cursor::new(&plain)).unwrap();
+    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+        let mut entry = source.by_index(index).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        package.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        if name == "xl/charts/chart1.xml" {
+            package.write_all(xml.as_bytes()).unwrap();
+        } else {
+            std::io::copy(&mut entry, &mut package).unwrap();
+        }
+    }
+    let package = package.finish().unwrap().into_inner();
+
+    let mut s = crate::Session::new();
+    s.execute("file.open", json!({"name": "chart.xlsx", "base64": base64_encode(&package)})).unwrap();
+    let save = |s: &mut crate::Session| {
+        let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
+        assert!(saved["warnings"].is_null(), "{saved}");
+        charts(&base64_decode(saved["base64"].as_str().unwrap()).unwrap())
+    };
+    assert_eq!(save(&mut s), [xml.clone()]);
+    let edits = [
+        ("sheet.rename", json!({"name": "My data"})),
+        ("home.insertRows", json!({"rows": "3:3"})),
+        ("cell.set", json!({"cell": "C3", "input": "9"})),
+        ("sheet.move", json!({"copy": true, "to": 1})),
+    ];
+    for (id, params) in &edits {
+        s.execute(id, params.clone()).unwrap();
+    }
+    let saved = save(&mut s);
+    assert_eq!(saved.len(), 2);
+    for (sheet, chart) in ["'My data'", "'My data (2)'"].into_iter().zip(&saved) {
+        assert!(chart.contains(r#"<c:max val="77"/><c:min val="5"/>"#), "{chart}");
+        for range in ["$B$2:$B$5", "$C$2:$C$5"] {
+            assert!(chart.contains(&format!("<c:f>{sheet}!{range}</c:f>")), "{chart}");
+        }
+        assert!(
+            !chart.contains("Data!") && chart.contains(r#"<c:ptCount val="4"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>9</c:v></c:pt>"#),
+            "{chart}"
+        );
+    }
+    for _ in &edits {
+        s.execute("edit.undo", json!({})).unwrap();
+    }
+    assert_eq!(save(&mut s), [xml]);
 }
 
 #[test]
@@ -1971,10 +2266,20 @@ fn html_export_spans_a_merge_over_the_rows_the_table_keeps() {
     let mut wb = book(true);
     wb.sheet_mut(0).unwrap().images.push(turaexcel_model::Image {
         id: 1,
-        anchor: turaexcel_model::Anchor { cell: CellRef::new(0, 0), dx: 0.0, dy: 0.0, width: 10.0, height: 10.0, mode: Default::default() },
+        anchor: turaexcel_model::Anchor {
+            cell: CellRef::new(0, 0),
+            dx: 0.0,
+            dy: 0.0,
+            width: 10.0,
+            height: 10.0,
+            mode: Default::default(),
+            file: Default::default(),
+        },
         data: vec![1].into(),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     let mut fixed = table_slots(&to_html(&wb, 0).unwrap());
     assert_eq!(fixed.split_off(3), after(2), "{fixed:?}");
@@ -1983,4 +2288,50 @@ fn html_export_spans_a_merge_over_the_rows_the_table_keeps() {
     let mut shown = table_slots(&to_html(&book(false), 0).unwrap());
     assert_eq!(shown.split_off(4), after(3), "{shown:?}");
     assert_eq!(shown.len(), 4, "A1:B4 as a browser lays it out: {shown:?}");
+}
+
+/// A data bar's Excel 2010 settings stay with their rule when rows are inserted above and inside
+/// it, and a bound only they hold follows the cell it names.
+#[test]
+fn data_bar_settings_follow_their_rule_when_rows_are_inserted() {
+    use serde_json::json;
+    use turaexcel_model::{BarAxis, BarBound, CfRule, CfValueKind, Color, CondFormat, DataBarExt};
+
+    let rule = |range: &str, limit: &str, axis: BarAxis, priority: u32| CondFormat {
+        ranges: vec![turaexcel_core::RangeRef::parse(range).unwrap()],
+        rule: CfRule::DataBar {
+            min: CfValueKind::Min,
+            max: CfValueKind::Max,
+            color: Color::Rgb(0x638EC6),
+            gradient: true,
+            show_value: true,
+            ext: Some(Box::new(DataBarExt {
+                max: BarBound::Own(CfValueKind::Formula(limit.into())),
+                border: true,
+                border_color: Some(Color::Rgb(0x112233)),
+                axis,
+                ..DataBarExt::default()
+            })),
+        },
+        priority,
+        stop_if_true: false,
+    };
+    let mut wb = Workbook::new();
+    let sheet = wb.sheet_mut(0).unwrap();
+    for row in 0..12 {
+        sheet.set_value(CellRef::new(row, 0), turaexcel_core::Value::Number(f64::from(row)));
+    }
+    sheet.cond_formats = vec![rule("A2:A5", "$C$4", BarAxis::Middle, 2), rule("A7:A9", "$C$1", BarAxis::None, 1)];
+    let bytes = turaexcel_xlsx::write_xlsx(&wb).unwrap();
+
+    let mut s = crate::Session::new();
+    s.execute("file.open", json!({"name": "bars.xlsx", "base64": base64_encode(&bytes)})).unwrap();
+    s.execute("home.insertRows", json!({"rows": "3:4"})).unwrap();
+    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
+    let (back, _) = turaexcel_xlsx::read_xlsx(&base64_decode(saved["base64"].as_str().unwrap()).unwrap()).unwrap();
+    let rules = &back.sheets[0].cond_formats;
+    for expected in [rule("A2:A7", "$C$6", BarAxis::Middle, 2), rule("A9:A11", "$C$1", BarAxis::None, 1)] {
+        let found = rules.iter().find(|cf| cf.ranges == expected.ranges).unwrap();
+        assert_eq!(found.rule, expected.rule);
+    }
 }

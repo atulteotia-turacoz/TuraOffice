@@ -32,11 +32,24 @@ pub(super) fn fill_dir(s: &mut Session, p: &Json, dr: i64, dc: i64) -> Result<Js
         RangeRef::new(CellRef::new(r.start.row, r.end.col), r.end)
     };
     let skip = s.doc()?.wb.sheet(sheet).map(|sh| super::filtered_rows(sh, r)).unwrap_or_default();
-    edit(s, |cx| {
+    let out = edit(s, |cx| {
         cx.entry = true;
         crate::fill::fill_except(cx, sheet, src, r, crate::fill::FillMode::Copy, &skip)?;
         Ok(Json::Null)
-    })
+    })?;
+    Ok(told_of_table_results(s, sheet, src, r, out))
+}
+
+/// Adds to the result of a fill from `src` that a data table's results were filled as values.
+fn told_of_table_results(s: &mut Session, sheet: usize, src: RangeRef, target: RangeRef, mut out: Json) -> Json {
+    let notice = s.active().and_then(|d| d.wb.sheet(sheet)).and_then(|sh| crate::cmd::whatif::pasted_as_values(sh, src));
+    if let Some((notice, whole)) = notice.filter(|_| !src.contains_range(&target)) {
+        crate::cmd::add_warnings(&mut out, std::slice::from_ref(&notice));
+        if whole {
+            s.ui_requests.push(crate::UiRequest::Message(notice));
+        }
+    }
+    out
 }
 
 pub(super) fn auto_fill(s: &mut Session, p: &Json) -> Result<Json> {
@@ -66,12 +79,13 @@ pub(super) fn auto_fill(s: &mut Session, p: &Json) -> Result<Json> {
     if !crate::fill::holds_source_in_corner(src, target) {
         return Err(bad("edit.autoFill", "the target must contain the source in one of its corners"));
     }
-    edit(s, |cx| {
+    let out = edit(s, |cx| {
         cx.entry = !matches!(mode, crate::fill::FillMode::Formats);
         crate::fill::fill(cx, sheet, src, target, mode)?;
         *cx.sel = crate::Selection { active: src.start, anchor: src.start, ranges: vec![target.union(&src)] };
         Ok(Json::Null)
-    })
+    })?;
+    Ok(if matches!(mode, crate::fill::FillMode::Formats) { out } else { told_of_table_results(s, sheet, src, target, out) })
 }
 
 pub(super) fn fill_series(s: &mut Session, p: &Json) -> Result<Json> {

@@ -1217,6 +1217,202 @@ fn header_picture_package() -> Vec<u8> {
     ])
 }
 
+/// A table with a slicer on its "Region" column ([MS-XLSX] 2.1: the slicers part hangs off the
+/// sheet, the slicer cache off the workbook, and the cache names the table and column by id).
+fn table_slicer_package() -> Vec<u8> {
+    const NS_X: &str = "http://schemas.microsoft.com/office/spreadsheetml";
+    const REL_MS: &str = "http://schemas.microsoft.com/office/2007/relationships";
+    const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    const NS_SLE: &str = "http://schemas.microsoft.com/office/drawing/2012/slicer";
+    let types = format!(
+        r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{CT_PREFIX}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{CT_PREFIX}.spreadsheetml.worksheet+xml"/><Override PartName="/xl/tables/table1.xml" ContentType="{CT_PREFIX}.spreadsheetml.table+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="{CT_PREFIX}.drawing+xml"/><Override PartName="/xl/slicers/slicer1.xml" ContentType="application/vnd.ms-excel.slicer+xml"/><Override PartName="/xl/slicerCaches/slicerCache1.xml" ContentType="application/vnd.ms-excel.slicerCache+xml"/></Types>"#
+    );
+    let workbook = format!(
+        r#"<?xml version="1.0"?><workbook xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="Slicer_Region">#N/A</definedName></definedNames><extLst><ext uri="{{46BE6895-7355-4a93-B00E-2C351335B9C9}}" xmlns:x15="{NS_X}/2010/11/main"><x15:slicerCaches xmlns:x14="{NS_X}/2009/9/main"><x14:slicerCache r:id="rId2"/></x15:slicerCaches></ext></extLst></workbook>"#
+    );
+    let sheet = format!(
+        r#"<?xml version="1.0"?><worksheet xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Region</t></is></c><c r="B1" t="inlineStr"><is><t>Amount</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>North</t></is></c><c r="B2"><v>1</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>South</t></is></c><c r="B3"><v>2</v></c></row></sheetData><drawing r:id="rId2"/><tableParts count="1"><tablePart r:id="rId1"/></tableParts><extLst><ext uri="{{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}}" xmlns:x15="{NS_X}/2010/11/main"><x14:slicerList xmlns:x14="{NS_X}/2009/9/main"><x14:slicer r:id="rId3"/></x14:slicerList></ext></extLst></worksheet>"#
+    );
+    let table = format!(
+        r#"<?xml version="1.0"?><table xmlns="{NS_MAIN}" id="1" name="Sales" displayName="Sales" ref="A1:B3" totalsRowShown="0"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="Region"/><tableColumn id="2" name="Amount"/></tableColumns></table>"#
+    );
+    let slicer = format!(
+        r#"<?xml version="1.0"?><slicers xmlns="{NS_X}/2009/9/main"><slicer name="Region" cache="Slicer_Region" caption="Region" rowHeight="241300"/></slicers>"#
+    );
+    let cache = format!(
+        r#"<?xml version="1.0"?><slicerCacheDefinition xmlns="{NS_X}/2009/9/main" xmlns:x="{NS_MAIN}" name="Slicer_Region" sourceName="Region"><extLst><x:ext uri="{{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}}" xmlns:x15="{NS_X}/2010/11/main"><x15:tableSlicerCache tableId="1" column="1"/></x:ext></extLst></slicerCacheDefinition>"#
+    );
+    let drawing = format!(
+        r#"<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="{NS_A}"><xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>14</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><mc:AlternateContent xmlns:mc="{NS_MC}" xmlns:sle15="{NS_SLE}"><mc:Choice Requires="sle15"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Region"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="{NS_SLE}"><sle15:slicer name="Region"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback/></mc:AlternateContent><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#
+    );
+    let slicer_rel = format!("{REL_MS}/slicer");
+    let cache_rel = format!("{REL_MS}/slicerCache");
+    make_zip(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", rels(&[("rId1", "officeDocument", "xl/workbook.xml")]).as_bytes()),
+        ("xl/workbook.xml", workbook.as_bytes()),
+        (
+            "xl/_rels/workbook.xml.rels",
+            rels(&[("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", &cache_rel, "slicerCaches/slicerCache1.xml")]).as_bytes(),
+        ),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            rels(&[
+                ("rId1", "table", "../tables/table1.xml"),
+                ("rId2", "drawing", "../drawings/drawing1.xml"),
+                ("rId3", &slicer_rel, "../slicers/slicer1.xml"),
+            ])
+            .as_bytes(),
+        ),
+        ("xl/tables/table1.xml", table.as_bytes()),
+        ("xl/drawings/drawing1.xml", drawing.as_bytes()),
+        ("xl/slicers/slicer1.xml", slicer.as_bytes()),
+        ("xl/slicerCaches/slicerCache1.xml", cache.as_bytes()),
+    ])
+}
+
+/// The (table, column) each slicer of sheet "Data" filters, followed through the slicer's cache to
+/// the ids in the table part; a slicer whose cache, column or frame in the drawing is missing is
+/// left out.
+fn slicer_targets(u: &Unpacked) -> Vec<(String, String)> {
+    fn find<'a>(e: &'a xml::El, name: &str) -> Option<&'a xml::El> {
+        if e.name == name { Some(e) } else { e.children.iter().find_map(|c| find(c, name)) }
+    }
+    let parts = |owner: &str, kind: &str| -> Vec<xml::El> {
+        u.rels(owner).iter().filter(|r| r.1.ends_with(kind)).map(|r| xml::parse(u.text(&r.2).as_bytes()).unwrap()).collect()
+    };
+    let sheet = sheet_part(u, "Data");
+    let tables = parts(&sheet, "/table");
+    let caches = parts("xl/workbook.xml", "/slicerCache");
+    let drawings = parts(&sheet, "/drawing");
+    let mut out = vec![];
+    for list in parts(&sheet, "/slicer") {
+        for slicer in list.kids("slicer") {
+            let source = caches.iter().find(|c| c.attr("name") == slicer.attr("cache")).and_then(|c| find(c, "tableSlicerCache"));
+            let table = source.and_then(|s| tables.iter().find(|t| t.attr("id") == s.attr("tableId")));
+            let column = table
+                .and_then(|t| t.child("tableColumns"))
+                .and_then(|c| c.kids("tableColumn").find(|c| c.attr("id") == source.and_then(|s| s.attr("column"))));
+            let shown = drawings.iter().filter_map(|d| find(d, "slicer")).any(|s| s.attr("name") == slicer.attr("name"));
+            if let (Some(t), Some(c), true) = (table, column, shown) {
+                out.push((t.attr("name").unwrap().to_string(), c.attr("name").unwrap().to_string()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_table_slicer_still_filters_its_column_after_a_save() {
+    let package = table_slicer_package();
+    let original = Unpacked::new(&package);
+    original.assert_valid();
+    let targets = slicer_targets(&original);
+    assert_eq!(targets, [("Sales".to_string(), "Region".to_string())]);
+    let (wb, rep) = read_xlsx(&package).unwrap();
+    assert_eq!(wb.sheet(0).unwrap().tables.len(), 1, "{:?}", rep.warnings);
+
+    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
+    u.assert_valid();
+    assert_eq!(slicer_targets(&u), targets, "{:?}", rep.warnings);
+}
+
+impl Unpacked {
+    /// The package with one part's text changed.
+    fn with(&self, name: &str, change: impl Fn(String) -> String) -> Vec<u8> {
+        let text = change(self.text(name));
+        let parts: Vec<(&str, &[u8])> =
+            self.parts.iter().map(|(n, data)| (n.as_str(), if n == name { text.as_bytes() } else { data.as_slice() })).collect();
+        make_zip(&parts)
+    }
+}
+
+#[test]
+fn a_slicer_follows_its_renamed_table_and_column_and_keeps_its_settings() {
+    let package = table_slicer_package();
+    let package = Unpacked::new(&package).with("xl/slicers/slicer1.xml", |x| {
+        x.replace(r#"rowHeight="241300""#, r#"columnCount="3" style="SlicerStyleDark2" lockedPosition="1" rowHeight="300000""#)
+    });
+    let package =
+        Unpacked::new(&package).with("xl/slicerCaches/slicerCache1.xml", |x| x.replace(r#"column="1""#, r#"column="1" sortOrder="descending""#));
+    let (mut wb, _) = read_xlsx(&package).unwrap();
+    let anchor = wb.sheet(0).unwrap().slicers[0].anchor;
+    let sheet = wb.sheet_mut(0).unwrap();
+    sheet.tables[0].name = "Turnover".into();
+    sheet.tables[0].columns[0].name = "Area".into();
+    sheet.tables[0].filter = vec![(0, turaexcel_model::FilterCriterion::Values { values: vec!["East".into()], blanks: false, identities: vec![] })];
+    sheet.slicers[0].table = "Turnover".into();
+    sheet.slicers[0].column = "Area".into();
+    sheet.slicers[0].selected = Some(vec!["East".into()]);
+    let mut second = sheet.slicers[0].clone();
+    second.id = 99;
+    sheet.slicers.push(second);
+
+    let saved = write_xlsx(&wb).unwrap();
+    let u = Unpacked::new(&saved);
+    u.assert_valid();
+    assert_eq!(slicer_targets(&u).first(), Some(&("Turnover".to_string(), "Area".to_string())));
+    let (back, rep) = read_xlsx(&saved).unwrap();
+    assert!(!rep.warnings.iter().any(|w| w.contains("slicer") || w.contains("extension")), "{:?}", rep.warnings);
+    assert!(back.names.is_empty(), "the caches' names are not the user's: {:?}", back.names);
+    let slicers = &back.sheet(0).unwrap().slicers;
+    assert_eq!(slicers.len(), 2);
+    for sl in slicers {
+        assert_eq!((sl.columns, sl.caption.as_str(), &sl.selected), (3, "Region", &Some(vec!["East".to_string()])));
+        assert_eq!(sl.anchor, anchor);
+        assert_eq!(back.slicer_source(sl), Some((0, 0, 0)));
+        let file = sl.file.as_ref().unwrap();
+        for setting in [("style", "SlicerStyleDark2"), ("lockedPosition", "1"), ("rowHeight", "300000")] {
+            assert!(file.attrs.iter().any(|(n, v)| (n.as_str(), v.as_str()) == setting), "{setting:?}");
+        }
+        assert_eq!(file.source_attrs, [("sortOrder".to_string(), "descending".to_string())]);
+    }
+    // Excel repairs a file in which two slicers or caches share a name, or a cache has no name of its own.
+    let (a, b) = (slicers[0].file.as_ref().unwrap(), slicers[1].file.as_ref().unwrap());
+    assert!(a.name != b.name && a.cache != b.cache);
+    let workbook = u.text("xl/workbook.xml");
+    for cache in [&a.cache, &b.cache] {
+        assert!(workbook.contains(&format!(r#"<definedName name="{cache}">#N/A</definedName>"#)), "{workbook}");
+    }
+}
+
+#[test]
+fn a_slicer_without_its_table_or_column_leaves_nothing_behind() {
+    type Break = fn(&mut turaexcel_model::Sheet);
+    let breaks: [Break; 3] = [|s| s.tables.clear(), |s| s.tables[0].columns[0].name = "Other".into(), |s| s.tables[0].header_row = false];
+    for break_it in breaks {
+        let (mut wb, _) = read_xlsx(&table_slicer_package()).unwrap();
+        break_it(wb.sheet_mut(0).unwrap());
+        let u = Unpacked::new(&write_xlsx(&wb).unwrap());
+        u.assert_valid();
+        for (name, data) in &u.parts {
+            let text = String::from_utf8_lossy(data).to_lowercase();
+            assert!(!name.to_lowercase().contains("slicer") && !text.contains("slicer"), "{name}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_slicer_on_another_sheet_than_its_table_is_kept_and_one_of_a_pivot_table_is_reported() {
+    let (mut wb, _) = read_xlsx(&table_slicer_package()).unwrap();
+    let slicers = std::mem::take(&mut wb.sheet_mut(0).unwrap().slicers);
+    let mut board = turaexcel_model::Sheet::new("Dashboard");
+    board.slicers = slicers;
+    wb.sheets.insert(0, std::sync::Arc::new(board));
+    let saved = write_xlsx(&wb).unwrap();
+    Unpacked::new(&saved).assert_valid();
+    let (back, _) = read_xlsx(&saved).unwrap();
+    let sl = &back.sheet(0).unwrap().slicers[0];
+    assert_eq!(back.slicer_source(sl), Some((1, 0, 0)));
+
+    // A cache with no table source: the slicer goes, and the user is told which.
+    let pivot = Unpacked::new(&saved).with("xl/slicerCaches/slicerCache1.xml", |x| x.replace("tableSlicerCache", "pivotThing"));
+    let (wb, rep) = read_xlsx(&pivot).unwrap();
+    assert!(wb.sheets.iter().all(|s| s.slicers.is_empty()) && wb.names.is_empty());
+    assert!(rep.warnings.iter().any(|w| w.contains("slicer \"Region\"")), "{:?}", rep.warnings);
+}
+
 #[test]
 fn header_and_footer_pictures_survive_a_save() {
     let (wb, rep) = read_xlsx(&header_picture_package()).unwrap();
@@ -2057,7 +2253,7 @@ fn a_moved_and_resized_kept_chart_keeps_its_xml() {
 }
 
 #[test]
-fn an_edited_kept_chart_is_written_from_the_model() {
+fn an_edited_kept_chart_keeps_what_the_edit_leaves_alone() {
     use turaexcel_model::{Chart, ChartKind};
     type Edit = fn(&mut Chart);
     let chart = formatted_chart_xml();
@@ -2075,8 +2271,10 @@ fn an_edited_kept_chart_is_written_from_the_model() {
         let u = Unpacked::new(&out);
         u.assert_valid();
         let written = u.text(&written_chart(&u));
-        assert!(!written.contains("prstDash") && !written.contains("Notes!"), "{what}: {written}");
-        assert!(u.find(CHART_STYLE.as_bytes()).is_empty() && u.find(CHART_SHAPES.as_bytes()).is_empty(), "{what}");
+        // A line has no outline to dash, and a title that was typed over shows no cell.
+        assert_eq!((written.contains("prstDash"), written.contains("Notes!")), (what != "kind", what != "title"), "{what}: {written}");
+        assert!(written.contains(r#"<c:max val="50"/>"#) && written.contains(r#"formatCode="0.0""#), "{what}: {written}");
+        assert!(!u.find(CHART_STYLE.as_bytes()).is_empty() && !u.find(CHART_SHAPES.as_bytes()).is_empty(), "{what}");
         let (wb2, _) = read_xlsx(&out).unwrap();
         let back = &wb2.sheet(0).unwrap().charts[0];
         assert_eq!(
@@ -2091,6 +2289,142 @@ fn an_edited_kept_chart_is_written_from_the_model() {
     let u = Unpacked::new(&write_xlsx(&wb).unwrap());
     u.assert_valid();
     assert!(u.find(chart.as_bytes()).is_empty() && u.find(CHART_STYLE.as_bytes()).is_empty());
+}
+
+/// Every kind of edit is in the saved chart, whichever prefixes its XML uses, and the axis keeps
+/// its limits and number format.
+#[test]
+fn every_edit_of_a_kept_chart_is_saved_beside_its_axis_settings() {
+    use turaexcel_model::{Chart, ChartDataTable, ChartKind, Color, LegendPos, Trendline, TrendlineKind};
+    type Edit = fn(&mut Chart);
+    let edits: [(&str, Edit); 20] = [
+        ("no title", |c| c.title = Some(String::new())),
+        ("automatic title", |c| c.title = None),
+        ("title of two lines", |c| c.title = Some("One & two\nthree".into())),
+        ("axis titles", |c| (c.x_title, c.y_title) = (Some("Quarter".into()), Some("Amount".into()))),
+        ("no gridlines", |c| c.gridlines = false),
+        ("labels", |c| c.data_labels = true),
+        ("no legend", |c| c.legend = LegendPos::None),
+        ("style", |c| c.style = 12),
+        ("data table", |c| c.data_table = Some(ChartDataTable { outline: false, ..Default::default() })),
+        ("colour", |c| c.series[0].color = Some(Color::Rgb(0x0011_2233))),
+        ("automatic colour", |c| c.series[0].color = None),
+        ("name", |c| c.series[0].name = Some("Plan \"A\"".into())),
+        ("trendline", |c| c.series[0].trendlines.push(Trendline { kind: TrendlineKind::MovingAverage(2), width: Some(1.5), ..Default::default() })),
+        ("series added before", |c| {
+            let first = c.series[0].clone();
+            c.series.insert(0, turaexcel_model::Series { values: "Data!$C$2:$C$4".into(), name: None, color: None, ..first });
+        }),
+        ("series replaced", |c| {
+            c.series[0].values = "Data!$B$3:$B$4".into();
+            c.series[0].categories = Some("Data!$A$3:$A$4".into());
+        }),
+        ("stacked", |c| c.kind = ChartKind::ColumnStacked),
+        ("bars", |c| c.kind = ChartKind::BarClustered),
+        ("lines", |c| c.kind = ChartKind::LineMarkers),
+        ("scatter", |c| c.kind = ChartKind::ScatterLines),
+        ("a line on its own axis", |c| {
+            let first = c.series[0].clone();
+            c.kind = ChartKind::Combo;
+            c.series[0].kind = Some(ChartKind::ColumnClustered);
+            c.series.push(turaexcel_model::Series { secondary: true, kind: Some(ChartKind::Line), ..first });
+        }),
+    ];
+    let prefixed = formatted_chart_xml();
+    let plain = prefixed.replace("<c:", "<").replace("</c:", "</").replace("xmlns:c=", "xmlns=");
+    for (what, edit) in edits {
+        for chart in [&prefixed, &plain] {
+            let (mut wb, _) = read_xlsx(&embedded_chart_package(chart, CHART_RELS)).unwrap();
+            edit(&mut wb.sheet_mut(0).unwrap().charts[0]);
+            // A line can't have a bar's dashed outline and point fill.
+            assert_eq!(!crate::charts_losing_formatting(&wb).is_empty(), matches!(what, "lines" | "scatter"), "{what}");
+            let edited = wb.sheet(0).unwrap().charts[0].clone();
+            let out = write_xlsx(&wb).unwrap();
+            let u = Unpacked::new(&out);
+            u.assert_valid();
+            let written = u.text(&written_chart(&u));
+            assert!(written.contains(r#"max val="50"/>"#) && written.contains(r#"formatCode="0.0""#), "{what}: {written}");
+            let (wb2, _) = read_xlsx(&out).unwrap();
+            let back = &wb2.sheet(0).unwrap().charts[0];
+            let frame = |c: &Chart| {
+                (
+                    c.title.clone(),
+                    c.x_title.clone(),
+                    c.y_title.clone(),
+                    c.legend,
+                    c.style,
+                    c.gridlines,
+                    c.data_labels,
+                    c.data_table.clone(),
+                    c.series_kinds(),
+                )
+            };
+            assert_eq!(frame(back), frame(&edited), "{what}: {written}");
+            let series = |c: &Chart| {
+                let text = |t: &Option<String>| t.as_deref().map(|t| crate::chart::literal_text(t).into_owned());
+                c.series
+                    .iter()
+                    .map(|s| (text(&s.name), s.categories.clone(), s.values.clone(), s.color, s.secondary, s.trendlines.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(series(back), series(&edited), "{what}: {written}");
+        }
+    }
+}
+
+/// The values stored in a chart are those of the cells it draws, whatever shape its ranges have.
+#[test]
+fn stored_chart_values_follow_rows_levels_hidden_cells_and_calculated_ranges() {
+    use turaexcel_core::{CellRef, Value};
+    let points = |xml: &str, path: &[&str]| -> Option<Vec<String>> {
+        let root = xml::parse(xml.as_bytes()).unwrap();
+        let cache = root.path(&["chart", "plotArea", "barChart", "ser"]).unwrap().path(path)?.clone();
+        Some(cache.kids("pt").map(|p| p.child("v").unwrap().text.clone()).collect())
+    };
+    let values = ["val", "numRef", "numCache"];
+    let set = |wb: &mut turaexcel_model::Workbook, cell: &str, v: Value| wb.sheet_mut(0).unwrap().set_value(CellRef::parse(cell).unwrap(), v);
+    let save = |wb: &turaexcel_model::Workbook| {
+        let u = Unpacked::new(&write_xlsx(wb).unwrap());
+        u.assert_valid();
+        u.text(&written_chart(&u))
+    };
+    let chart = formatted_chart_xml();
+    let read = |chart: &str| read_xlsx(&embedded_chart_package(chart, CHART_RELS)).unwrap().0;
+
+    // A row of values, with an error and a gap.
+    let mut wb = read(&chart.replace("Data!$B$2:$B$4", "Data!$B$2:$E$2"));
+    set(&mut wb, "C2", Value::Error(turaexcel_core::CellError::NA));
+    set(&mut wb, "E2", Value::Number(0.5));
+    assert_eq!(points(&save(&wb), &values).unwrap(), ["10", "#N/A", "0.5"]);
+
+    // Two levels of categories, the innermost first.
+    let levels = r#"<c:multiLvlStrRef><c:f>Data!$A$2:$B$4</c:f><c:multiLvlStrCache><c:ptCount val="3"/><c:lvl><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt><c:pt idx="2"><c:v>30</c:v></c:pt></c:lvl><c:lvl><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt><c:pt idx="2"><c:v>Q3</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:multiLvlStrRef>"#;
+    let mut wb = read(&chart.replace("<c:strRef><c:f>Data!$A$2:$A$4</c:f></c:strRef>", levels));
+    set(&mut wb, "A3", Value::text("Spring"));
+    let written = save(&wb);
+    assert_eq!(points(&written, &["cat", "multiLvlStrRef", "multiLvlStrCache", "lvl"]).unwrap(), ["10", "20", "30"]);
+    assert!(written.contains("<c:v>Spring</c:v>") && !written.contains("<c:v>Q2</c:v>"), "{written}");
+
+    // A hidden row is not drawn.
+    let mut wb = read(&chart);
+    wb.sheet_mut(0).unwrap().rows.entry(2).or_default().hidden = true;
+    assert_eq!(points(&save(&wb), &values).unwrap(), ["10", "30"]);
+
+    // A range only a calculation finds: old values are left out, and stay while nothing changes.
+    let mut wb = read(&chart.replace("Data!$B$2:$B$4", "Data!Recent"));
+    wb.names_mut().extend([turaexcel_model::DefinedName {
+        name: "Recent".into(),
+        scope: None,
+        formula: "OFFSET(Data!$B$2,0,0,COUNT(Data!$B:$B),1)".into(),
+        comment: String::new(),
+        hidden: false,
+    }]);
+    let (mut wb, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+    assert_eq!(points(&save(&wb), &values).unwrap(), ["10", "20", "30"]);
+    set(&mut wb, "B5", Value::Number(40.0));
+    let written = save(&wb);
+    assert_eq!(points(&written, &values), None);
+    assert!(written.contains("!Recent</c:f>"), "{written}");
 }
 
 #[test]
@@ -2115,6 +2449,94 @@ fn a_kept_chart_naming_a_renamed_or_deleted_sheet_is_written_from_the_model() {
     wb.sheet_mut(1).unwrap().name = "NOTES".into();
     let u = Unpacked::new(&write_xlsx(&wb).unwrap());
     assert_eq!(u.text(&written_chart(&u)), chart, "sheet names compare as Excel does, ignoring case");
+}
+
+/// Programs that read a chart's stored values, not the cells, would otherwise show old numbers.
+#[test]
+fn the_values_stored_in_an_unedited_chart_follow_an_edit_of_its_cells() {
+    use turaexcel_core::{CellRef, Value};
+    let stored = |xml: &str| -> Vec<Value> {
+        let root = xml::parse(xml.as_bytes()).unwrap();
+        let cache = root.path(&["chart", "plotArea", "barChart", "ser", "val", "numRef", "numCache"]).unwrap();
+        cache.kids("pt").map(|p| Value::Number(p.child("v").unwrap().text.parse().unwrap())).collect()
+    };
+    let cells = |wb: &turaexcel_model::Workbook| crate::chart::ref_values(wb, 0, &wb.sheet(0).unwrap().charts[0].series[0].values).unwrap();
+    let chart = formatted_chart_xml();
+    let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
+    let before = cells(&wb);
+    assert_eq!(stored(&chart), before);
+    wb.sheet_mut(0).unwrap().set_value(CellRef::parse("B2").unwrap(), Value::Number(15.0));
+    assert_ne!(cells(&wb), before);
+
+    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
+    u.assert_valid();
+    let written = u.text(&written_chart(&u));
+    assert!(written.contains("prstDash"), "the chart keeps its formatting: {written}");
+    assert_eq!(stored(&written), cells(&wb));
+}
+
+#[test]
+fn fixed_axis_limits_survive_edits_to_other_parts_of_the_chart() {
+    let limits = |xml: &str| {
+        let root = xml::parse(xml.as_bytes()).unwrap();
+        let scaling = root.path(&["chart", "plotArea", "valAx", "scaling"]).unwrap();
+        ["min", "max"].map(|tag| scaling.child_val(tag).and_then(|v| v.parse::<f64>().ok()))
+    };
+    type Edit = fn(&mut turaexcel_model::Sheet);
+    let edits: [(&str, Edit); 2] = [
+        ("new title", |sheet| sheet.charts[0].title = Some("Renamed".into())),
+        // Renaming a sheet rewrites the references to it.
+        ("renamed sheet", |sheet| {
+            sheet.name = "Renamed".into();
+            let series = &mut sheet.charts[0].series[0];
+            for reference in [&mut series.name, &mut series.categories].into_iter().flatten().chain([&mut series.values]) {
+                *reference = reference.replace("Data!", "Renamed!");
+            }
+        }),
+    ];
+    let chart = formatted_chart_xml().replace(r#"<c:min val="0"/>"#, r#"<c:min val="5"/>"#);
+    let fixed = limits(&chart);
+    assert!(fixed.iter().all(Option::is_some), "{fixed:?}");
+    let written = edits.map(|(what, edit)| {
+        let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
+        edit(wb.sheet_mut(0).unwrap());
+        let u = Unpacked::new(&write_xlsx(&wb).unwrap());
+        u.assert_valid();
+        let written = u.text(&written_chart(&u));
+        assert!(written.contains("Renamed"), "the edit is saved: {written}");
+        (what, limits(&written))
+    });
+    assert_eq!(written, edits.map(|(what, _)| (what, fixed)));
+}
+
+#[test]
+fn data_labels_stay_on_the_series_that_show_them_after_a_title_edit() {
+    // Whether each series shows its values: a series' own labels win over its group's.
+    let labelled = |xml: &str| -> Vec<bool> {
+        let root = xml::parse(xml.as_bytes()).unwrap();
+        let group = root.path(&["chart", "plotArea", "barChart"]).unwrap();
+        let shows = |e: &xml::El| e.child("dLbls").map(|d| d.child("showVal").is_some_and(|v| v.flag("val", true)));
+        group.kids("ser").map(|s| shows(s).or_else(|| shows(group)).unwrap_or(false)).collect()
+    };
+    let one = formatted_chart_xml();
+    let (head, rest) = one.split_once("<c:ser>").unwrap();
+    let (series, tail) = rest.split_once("</c:ser>").unwrap();
+    let labels = r#"<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls><c:cat>"#;
+    let first = series.replace("<c:cat>", labels);
+    let second = series.replace(r#"<c:idx val="0"/><c:order val="0"/>"#, r#"<c:idx val="1"/><c:order val="1"/>"#);
+    let chart = format!("{head}<c:ser>{first}</c:ser><c:ser>{second}</c:ser>{tail}");
+    let before = labelled(&chart);
+    assert_eq!(before, [true, false]);
+
+    let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
+    let ch = &mut wb.sheet_mut(0).unwrap().charts[0];
+    assert_eq!(ch.series.len(), before.len());
+    ch.title = Some("Renamed".into());
+    let u = Unpacked::new(&write_xlsx(&wb).unwrap());
+    u.assert_valid();
+    let written = u.text(&written_chart(&u));
+    assert!(written.contains("Renamed"), "the edit is saved: {written}");
+    assert_eq!(labelled(&written), before);
 }
 
 #[test]

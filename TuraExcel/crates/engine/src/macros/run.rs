@@ -1061,7 +1061,7 @@ struct Saved {
     journal: usize,
     recording: Option<usize>,
     ui_requests: usize,
-    format_painter: Option<(Arc<Workbook>, usize, RangeRef, bool)>,
+    format_painter: Option<crate::FormatPainter>,
     last_find: Option<Json>,
     hide_ruler: bool,
     windows: (Vec<crate::WindowState>, Option<u64>, u64, u64),
@@ -1353,7 +1353,7 @@ fn make_room(s: &mut Session, fp: &Footprint, p: &Prepared, down: bool) -> Resul
         .filter_map(|sh| sh.bounds_range.map(|block| resolve::a1(Place { sheet: sh.index, range: block }, &env)))
         .collect();
     for range in moves {
-        s.execute("home.insertCells", json!({"range": range, "shift": if down { "down" } else { "right" }}))?;
+        s.execute("home.insertCells", json!({"range": range, "shift": if down { "down" } else { "right" }, "inheritFormat": false}))?;
     }
     Ok(())
 }

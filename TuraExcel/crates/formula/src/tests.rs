@@ -239,6 +239,18 @@ fn insert_delete_cells() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn emptied_rows_leave_no_broken_reference() -> Result<(), Box<dyn std::error::Error>> {
+    // A2:B7 is data with totals in row 8; its last two rows are emptied and the totals move up.
+    let range = turaexcel_core::RangeRef::parse("A6:B7").ok_or("none")?;
+    let adj = |f: &str, end: u32| parse(f).map(|x| print(&adjust(x, "S", "S", &Edit::EmptyRows { range, end })));
+    let f = "A5+A6+$A$7+A8+A9+SUM(A2:A7)+SUM(A2:B8)+SUM(A6:A7)+SUM(A1:A20)+SUM(A:A)";
+    assert_eq!(adj(f, 7)?, "A5+A7+$A$8+A6+A9+SUM(A2:A5)+SUM(A2:B6)+SUM(A7:A8)+SUM(A1:A20)+SUM(A:A)");
+    // Without totals the emptied rows stay where they are. Other columns don't change.
+    assert_eq!(adj("A6+A7+A8+SUM(A2:A7)+C7+SUM(A2:C7)", 6)?, "A6+A7+A8+SUM(A2:A5)+C7+SUM(A2:C7)");
+    Ok(())
+}
+
+#[test]
 fn moves_and_renames() -> Result<(), Box<dyn std::error::Error>> {
     let mv = Edit::Move { from: turaexcel_core::RangeRef::parse("A1:B2").ok_or("none")?, to_row: 9, to_col: 3 };
     let e = parse("A1+B2+C3+SUM(A1:B2)")?;

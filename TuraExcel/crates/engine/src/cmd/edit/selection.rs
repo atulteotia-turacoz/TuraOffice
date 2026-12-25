@@ -123,6 +123,17 @@ pub(super) fn selection_move(s: &mut Session, p: &Json) -> Result<Json> {
         }
         t
     };
+    if !extend {
+        // Nothing shows that far on (rows can be hidden to the end of the sheet): the last line
+        // that does on the way there.
+        let back = |line: u32, by: i64| line.saturating_add_signed(if by > 0 { -1 } else { 1 });
+        while to.row != from.row && sheet.is_row_hidden(to.row) {
+            to.row = back(to.row, dr);
+        }
+        while to.col != from.col && sheet.is_col_hidden(to.col) {
+            to.col = back(to.col, dc);
+        }
+    }
     if let Some(m) = sheet.merge_at(to)
         && !extend
     {

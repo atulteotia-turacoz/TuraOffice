@@ -402,13 +402,13 @@ fn column_widths_set_by_hand() {
     let custom: Vec<bool> = (0..5).map(|c| s.cols.get(&c).is_some_and(|i| i.custom)).collect();
     assert_eq!(custom, [false, true, false, false, true]);
     assert_eq!(s.col_width(4), s.default_col_width, "E: the default width, but set by hand");
-    // Written back the way Excel writes them.
+    // Written back as they were: nobody changed them.
     let bytes = crate::write_xlsx(&wb).unwrap();
     let mut pkg = crate::package::Package::open(&bytes).unwrap();
     let sheet = pkg.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
     let flags: Vec<(bool, bool)> =
         sheet.child("cols").unwrap().kids("col").map(|c| (c.flag("customWidth", false), c.flag("bestFit", false))).collect();
-    assert_eq!(flags, [(true, true), (true, false), (true, true), (true, false)], "C and D are one run");
+    assert_eq!(flags, [(false, false), (true, false), (false, true), (true, true), (true, false)]);
 }
 
 #[test]
@@ -746,6 +746,9 @@ fn chartex_parts_as_excel_expects_them() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![std::sync::Arc::new(sheet)];
     let bytes = crate::write_xlsx(&wb).unwrap();
@@ -805,6 +808,9 @@ fn doughnut_writes_every_series_as_a_ring_with_hole_and_angle() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![std::sync::Arc::new(sheet)];
     let bytes = crate::write_xlsx(&wb).unwrap();
@@ -848,6 +854,9 @@ fn pareto_chartex_parts() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![std::sync::Arc::new(sheet)];
     let bytes = crate::write_xlsx(&wb).unwrap();
@@ -902,6 +911,9 @@ fn pareto_multi_series_keeps_one_hidden_column_per_extra_series() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![std::sync::Arc::new(sheet)];
     let bytes = crate::write_xlsx(&wb).unwrap();
@@ -957,7 +969,7 @@ fn custom_widths_equal_to_the_default_round_trip() {
     for c in 3..=6 {
         assert_eq!(s.cols.get(&c).and_then(|i| i.size), Some(64.0), "read col {c}");
     }
-    assert_eq!(s.cols.get(&7), None, "a width without customWidth equal to the default stays the default");
+    assert_eq!(s.cols.get(&7).and_then(|i| i.size), None, "a width without customWidth equal to the default stays the default");
     let bytes = crate::write_xlsx(&wb).unwrap();
     let mut pkg = crate::package::Package::open(&bytes).unwrap();
     let sheet = pkg.read_xml("xl/worksheets/sheet1.xml").unwrap().unwrap();
@@ -972,6 +984,7 @@ fn custom_widths_equal_to_the_default_round_trip() {
         (Some(4), Some(5), Some("9.08"), true, false),
         (Some(6), Some(6), Some("9.140625"), true, false),
         (Some(7), Some(7), Some("9.2"), true, false),
+        (Some(8), Some(8), Some("9.140625"), false, false),
     ];
     assert_eq!(cols, expected);
 }

@@ -1,8 +1,9 @@
-use super::draw::{Block, PdfMeasure, Xf, draw_prims, rgb_of};
+use super::draw::{Block, PdfMeasure, Xf, blend, draw_prims, rgb_of};
 use super::text::wrap_lines;
 use super::{Anchor, Baseline, CellRef, Font, Page, Point, RangeRef, Rect, ShapeKind, Sheet, TextDirection, Value, Workbook};
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
+use turaexcel_model::ObjAt;
 
 /// A decoded picture: RGBA pixels, width, height.
 type Decoded = (Vec<u8>, u32, u32);
@@ -164,7 +165,8 @@ fn decode_image(data: &[u8], max_w: u32, max_h: u32, room: u64) -> Option<Decode
     Some((rgba.into_raw(), pw, ph))
 }
 
-/// Draws charts, pictures, shapes and sparklines overlapping the body block of a page.
+/// Draws sparklines, and charts, pictures and shapes in their stacking order, overlapping the
+/// body block of a page.
 /// `pics` memoizes decoded pictures for the whole render (one page at a time draws each
 /// picture again, but the decode happens once).
 pub(super) fn draw_objects(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, b: &Block, pics: &mut PicCache) {
@@ -180,60 +182,46 @@ pub(super) fn draw_objects(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, 
     pg.save();
     pg.clip_rect(b.text_x(bx, bw), by, bw, bh);
     draw_sparklines(pg, wb, si, sh, b, block);
-    for (imi, im) in sh.images.iter().enumerate() {
-        let r = anchor_rect(sh, &im.anchor);
-        if !visible(r) {
-            continue;
-        }
-        let (x, y, w, h) = place(r);
-        // About 150 dpi is plenty for print.
-        let (mw, mh) = (((w / 72.0) * 150.0).ceil().clamp(1.0, 4000.0) as u32, ((h / 72.0) * 150.0).ceil().clamp(1.0, 4000.0) as u32);
-        let room = pg.image_room();
-        if let Some(decoded) = pics.get(PicKey::Floating(si, imi), || decode_image(&im.data, mw, mh, room)) {
-            let (px, pw, ph) = &*decoded;
-            pg.image_rgba(Rect::new(x, y, w, h), px, [*pw, *ph]);
-        }
-    }
-    for shp in &sh.shapes {
-        let r = anchor_rect(sh, &shp.anchor);
-        if !visible(r) {
-            continue;
-        }
-        let (x, y, w, h) = place(r);
-        if shp.kind == ShapeKind::Equation {
-            let ink = rgb_of(shp.line, wb).unwrap_or([0, 0, 0]);
-            match shp.math.get(&shp.text) {
-                Some(Ok(list)) => crate::cmd::equation::draw_pdf(pg, list, (x, y, w, h), crate::cmd::equation::PADDING * b.k, ink),
-                _ => {
-                    // No layout (the source does not parse, or the file was past the layout
-                    // budget): the source, one text run per line, as many as the frame holds.
-                    let line_h = 12.0 * b.scale;
-                    // A long line stays inside the frame; this clip nests in the block's.
-                    pg.save();
-                    pg.clip_rect(x, y, w, h);
-                    for (i, line) in fallback_lines(&shp.text, h, line_h).enumerate() {
-                        pg.text(x + 2.0 * b.k, y + line_h * (i + 1) as f32, 10.0 * b.scale, Font::Courier, ink, line);
-                    }
-                    pg.restore();
+    for (_, at) in sh.stacked() {
+        match at {
+            ObjAt::Image(i) => {
+                let Some((im, r)) = sh.images.get(i).map(|o| (o, anchor_rect(sh, &o.anchor))) else { continue };
+                if !visible(r) || !im.file.prints() {
+                    continue;
+                }
+                let (x, y, w, h) = place(r);
+                // About 150 dpi is plenty for print.
+                let (mw, mh) = (((w / 72.0) * 150.0).ceil().clamp(1.0, 4000.0) as u32, ((h / 72.0) * 150.0).ceil().clamp(1.0, 4000.0) as u32);
+                let room = pg.image_room();
+                if let Some(decoded) = pics.get(PicKey::Floating(si, i), || decode_image(&im.data, mw, mh, room)) {
+                    let (px, pw, ph) = &*decoded;
+                    pg.image_rgba(Rect::new(x, y, w, h), px, [*pw, *ph]);
                 }
             }
-            continue;
-        }
-        draw_shape(pg, wb, shp, b, (x, y, w, h));
-    }
-    for (chi, ch) in sh.charts.iter().enumerate() {
-        let r = anchor_rect(sh, &ch.anchor);
-        if !visible(r) {
-            continue;
-        }
-        let (x, y, _, _) = place(r);
-        // As for pictures, each page gets its own copy of the drawing commands.
-        let prims = pics.chart((si, chi), || {
-            let data = turaexcel_chart::resolve(wb, si, ch);
-            turaexcel_chart::render(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure)
-        });
-        if let Some(prims) = prims {
-            draw_prims(pg, prims, Xf { ox: x, oy: y, k: b.k });
+            ObjAt::Shape(i) => {
+                let Some((shp, r)) = sh.shapes.get(i).map(|o| (o, anchor_rect(sh, &o.anchor))) else { continue };
+                if !visible(r) || !shp.file.prints() {
+                    continue;
+                }
+                if shp.kind == ShapeKind::Equation { draw_equation(pg, wb, shp, b, place(r)) } else { draw_shape(pg, wb, shp, b, place(r)) }
+            }
+            ObjAt::Chart(i) => {
+                let Some((ch, r)) = sh.charts.get(i).map(|o| (o, anchor_rect(sh, &o.anchor))) else { continue };
+                if !visible(r) || !ch.file.prints() {
+                    continue;
+                }
+                let (x, y, _, _) = place(r);
+                // As for pictures, each page gets its own copy of the drawing commands.
+                let prims = pics.chart((si, i), || {
+                    let data = turaexcel_chart::resolve(wb, si, ch);
+                    turaexcel_chart::render(ch, &data, r.2 as f32, r.3 as f32, &PdfMeasure)
+                });
+                if let Some(prims) = prims {
+                    draw_prims(pg, prims, Xf { ox: x, oy: y, k: b.k });
+                }
+            }
+            // Not printed.
+            ObjAt::Slicer(_) | ObjAt::Control(_) | ObjAt::Kept(_) => {}
         }
     }
     pg.restore();
@@ -266,10 +254,30 @@ fn draw_sparklines(pg: &mut Page, wb: &Workbook, si: usize, sh: &Sheet, b: &Bloc
     }
 }
 
+fn draw_equation(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Block, (x, y, w, h): (f32, f32, f32, f32)) {
+    let ink = rgb_of(shp.line, wb).unwrap_or([0, 0, 0]);
+    if let Some(Ok(list)) = shp.math.get(&shp.text) {
+        crate::cmd::equation::draw_pdf(pg, list, (x, y, w, h), crate::cmd::equation::PADDING * b.k, ink);
+        return;
+    }
+    // No layout (the source does not parse, or the file was past the layout budget): the source,
+    // one text run per line, as many as the frame holds.
+    let line_h = 12.0 * b.scale;
+    // A long line stays inside the frame; this clip nests in the block's.
+    pg.save();
+    pg.clip_rect(x, y, w, h);
+    for (i, line) in fallback_lines(&shp.text, h, line_h).enumerate() {
+        pg.text(x + 2.0 * b.k, y + line_h * (i + 1) as f32, 10.0 * b.scale, Font::Courier, ink, line);
+    }
+    pg.restore();
+}
+
 fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Block, (x, y, w, h): (f32, f32, f32, f32)) {
-    let fill = rgb_of(shp.fill, wb);
+    let colors = shp.colors(&wb.theme);
+    let seen = |c: Option<turaexcel_model::Rgba>| c.filter(|[.., a]| *a > 0).map(blend);
+    let fill = seen(colors.fill);
     let line_width = shp.format.stroke_width_pt().map(|width| width as f32 * b.scale);
-    let line = rgb_of(shp.line, wb).filter(|_| !shp.format.no_line).map(|c| (c, line_width.unwrap_or(0.75 * b.k).max(0.25)));
+    let line = seen(colors.line).map(|c| (c, line_width.unwrap_or(0.75 * b.k).max(0.25)));
     let angle = if shp.rotation.is_finite() { shp.rotation.to_radians() } else { 0.0 };
     let (sn, cs) = angle.sin_cos();
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -317,7 +325,7 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Bl
     let text_box = shp.kind == ShapeKind::TextBox;
     let size = fm.font_size.unwrap_or(11.0).clamp(1.0, 4000.0) * b.scale;
     let font = Font::styled(Font::family_for(fm.font.as_deref().unwrap_or("")), fm.bold, fm.italic);
-    let color = fm.text_color.and_then(|c| rgb_of(c, wb)).unwrap_or([0, 0, 0]);
+    let color = seen(colors.text).unwrap_or([0, 0, 0]);
     let align = fm.align.unwrap_or(if text_box { ShapeTextAlign::Left } else { ShapeTextAlign::Center });
     let anchor = fm.anchor.unwrap_or(if text_box { ShapeTextAnchor::Top } else { ShapeTextAnchor::Middle });
     let lines = wrap_lines(&shp.text, font, size, (w - 4.0 * b.k).max(size), TextDirection::Auto);

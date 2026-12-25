@@ -135,8 +135,9 @@ impl SheetApp {
                 None => self.notice = Some(Notice { text: scan.into(), kind: NoticeKind::Warning, action: None }),
             }
         }
-        // Formatting that is kept but not drawn would otherwise look like it did nothing.
-        if id == "home.formatCells"
+        // Formatting that is kept but not drawn would otherwise look like it did nothing, and an
+        // insert or a table's new rows can stay unformatted.
+        if matches!(id, "home.formatCells" | "home.insertRows" | "home.insertColumns" | "home.insertCells" | "table.resize")
             && let Ok(r) = &r
             && let Some(warning) = r.get("warnings").and_then(|w| w.get(0)).and_then(Json::as_str)
         {

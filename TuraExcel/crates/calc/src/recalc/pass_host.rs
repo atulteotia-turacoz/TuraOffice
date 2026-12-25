@@ -210,6 +210,8 @@ fn spill_blocked(host: &PassHost<'_>, (sheet, anchor): Key, a: &Array) -> bool {
         || end.col >= turaexcel_core::MAX_COLS
         || sh.merges.iter().any(|m| m.intersects(&range))
         || (a.data.len() > 1 && sh.tables.iter().any(|t| t.range.contains(anchor)))
+        // A data table's results are formulas, even while blank.
+        || sh.data_tables.iter().any(|t| t.body().is_some_and(|b| b.intersects(&range)))
         || sh.cells.iter_range(range).any(|(c, cell)| c != anchor && (!cell.value.is_empty() || cell.formula.is_some()))
         || sh.spill.range(range.start..=range.end).any(|(c, _)| range.contains(*c) && spilled_over(*c))
 }

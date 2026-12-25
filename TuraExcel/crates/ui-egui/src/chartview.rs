@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use turaexcel_chart::{ChartLabels, HAlign, Prim, VAlign};
-use turaexcel_engine::model::{Anchor, ObjKind, ObjRef, ShapeKind, Sheet, Workbook};
+use turaexcel_engine::model::{Anchor, ObjAt, ObjKind, ObjRef, ShapeKind, Sheet, Slicer, Workbook};
 
 use crate::SheetApp;
 use crate::grid::Geo;
@@ -210,7 +210,7 @@ fn paint_shape_text(p: &Painter, wb: &Workbook, sp: &turaexcel_engine::model::Sh
     let align = f.align.unwrap_or(if text_box { ShapeTextAlign::Left } else { ShapeTextAlign::Center });
     let anchor = f.anchor.unwrap_or(if text_box { ShapeTextAnchor::Top } else { ShapeTextAnchor::Middle });
     let default_color = if text_box || word_art { Color32::BLACK } else { Color32::WHITE };
-    let color = f.text_color.and_then(|c| c.resolve(&wb.theme)).map(theme::color32).unwrap_or(default_color);
+    let color = sp.colors(&wb.theme).text.map_or(default_color, rgba);
     // Default 14 px (as before); a set size is in points.
     let size = f.font_size.map_or(14.0, |pt| pt * 96.0 / 72.0).clamp(1.0, 2000.0) * z;
     let family = theme::cell_family(f.font.as_deref().unwrap_or(""), f.bold, f.italic);
@@ -299,6 +299,83 @@ pub(crate) fn objects_hidden(wb: &Workbook) -> bool {
     wb.show_objects == turaexcel_engine::model::ShowObjects::None
 }
 
+/// Paints a shape in its rect; what was painted since `start` turns with it.
+fn paint_shape(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, sp: &turaexcel_engine::model::Shape, r: Rect, start: egui::layers::ShapeIdx) {
+    let mut label = true;
+    let colors = sp.colors(&wb.theme);
+    let fill = colors.fill.map_or(Color32::TRANSPARENT, rgba);
+    let no_line = if sp.format.no_line || !sp.implied_line() { Color32::TRANSPARENT } else { Color32::DARK_GRAY };
+    let line = colors.line.map_or(no_line, rgba);
+    // DrawingML zero width is a device hairline (MS-OI29500, Part 1, 20.1.2.2.24).
+    let line_width = if sp.format.stroke_width_pt() == Some(0.0) {
+        Some(p.pixels_per_point().recip())
+    } else {
+        sp.format.stroke_width_pt().map(|width| width as f32 * (4.0 / 3.0) * geo.z)
+    };
+    let outline = Stroke::new(line_width.unwrap_or(1.0), line);
+    match sp.kind {
+        // WordArt is only its text (no fill or outline of its own).
+        ShapeKind::WordArt => {}
+        ShapeKind::Rectangle | ShapeKind::TextBox => {
+            p.rect_filled(r, 0.0, fill);
+            p.rect_stroke(r, 0.0, outline, StrokeKind::Inside);
+        }
+        ShapeKind::RoundedRectangle => {
+            p.rect_filled(r, 10.0 * geo.z, fill);
+            p.rect_stroke(r, 10.0 * geo.z, outline, StrokeKind::Inside);
+        }
+        ShapeKind::Ellipse => {
+            let pts: Vec<Pos2> = (0..64)
+                .map(|i| {
+                    let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                    pos2(r.center().x + r.width() / 2.0 * a.cos(), r.center().y + r.height() / 2.0 * a.sin())
+                })
+                .collect();
+            p.add(PathShape::convex_polygon(pts, fill, outline));
+        }
+        ShapeKind::Triangle => {
+            p.add(PathShape::convex_polygon(vec![pos2(r.center().x, r.top()), r.right_bottom(), r.left_bottom()], fill, outline));
+        }
+        ShapeKind::Ink => {
+            let pt = turaexcel_engine::cmd::draw::ink_width(sp);
+            let w = pt * geo.z;
+            let pts: Vec<Pos2> =
+                turaexcel_engine::cmd::draw::ink_points(sp).iter().map(|q| pos2(r.left() + q[0] * geo.z, r.top() + q[1] * geo.z)).collect();
+            if pts.len() >= 2 {
+                let col = ink_color(line, pt);
+                p.add(PathShape::line(pts, PathStroke::new(w, col)));
+            }
+            label = false;
+        }
+        ShapeKind::Icon => {
+            if let Some(icon) = crate::icons::from_name(&sp.text) {
+                let t = Tokens::get(p.ctx());
+                crate::icons::paint_on_sheet(p, r, icon, if fill == Color32::TRANSPARENT { t.cell_text } else { fill });
+            }
+            label = false;
+        }
+        ShapeKind::Equation => {
+            crate::equation::paint_shape(p, r, sp, wb, geo.z);
+            label = false;
+        }
+        ShapeKind::Line | ShapeKind::Arrow => {
+            p.line_segment([r.left_top(), r.right_bottom()], Stroke::new(line_width.unwrap_or(2.0), line));
+            if sp.kind == ShapeKind::Arrow {
+                let d = (r.right_bottom() - r.left_top()).normalized();
+                let n = vec2(-d.y, d.x);
+                let tip = r.right_bottom();
+                p.add(PathShape::convex_polygon(vec![tip, tip - d * 10.0 + n * 5.0, tip - d * 10.0 - n * 5.0], line, Stroke::NONE));
+            }
+        }
+    }
+    if label && !sp.text.is_empty() && !app.editing_text_box(sp.id) {
+        paint_shape_text(p, wb, sp, r, geo.z);
+    }
+    if sp.rotation != 0.0 {
+        turn_painted(p, start, r.center(), sp.rotation);
+    }
+}
+
 pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Workbook>, si: usize, sh: &Sheet) -> Vec<PaintedObject> {
     let mut painted = Vec::new();
     if objects_hidden(wb) {
@@ -327,123 +404,54 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
     let mut done = |start: egui::layers::ShapeIdx, rect: Rect| painted.push(PaintedObject { shapes: start.0..p.add(egui::Shape::Noop).0, rect });
     // The grid paints the active workbook: its pictures are cached under it.
     let doc = app.session.active().map_or(0, |d| d.uid);
-    for sp in &sh.shapes {
-        let r = anchor_rect(geo, sh, &sp.anchor);
-        if !r.intersects(p.clip_rect()) {
-            continue;
-        }
-        let start = p.add(egui::Shape::Noop);
-        let mut label = true;
-        let fill = sp.fill.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::TRANSPARENT);
-        let line =
-            if sp.format.no_line { Color32::TRANSPARENT } else { sp.line.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::DARK_GRAY) };
-        // DrawingML zero width is a device hairline (MS-OI29500, Part 1, 20.1.2.2.24).
-        let line_width = if sp.format.stroke_width_pt() == Some(0.0) {
-            Some(p.pixels_per_point().recip())
-        } else {
-            sp.format.stroke_width_pt().map(|width| width as f32 * (4.0 / 3.0) * geo.z)
-        };
-        let outline = Stroke::new(line_width.unwrap_or(1.0), line);
-        match sp.kind {
-            // WordArt is only its text (no fill or outline of its own).
-            ShapeKind::WordArt => {}
-            ShapeKind::Rectangle | ShapeKind::TextBox => {
-                p.rect_filled(r, 0.0, fill);
-                p.rect_stroke(r, 0.0, outline, StrokeKind::Inside);
-            }
-            ShapeKind::RoundedRectangle => {
-                p.rect_filled(r, 10.0 * geo.z, fill);
-                p.rect_stroke(r, 10.0 * geo.z, outline, StrokeKind::Inside);
-            }
-            ShapeKind::Ellipse => {
-                let pts: Vec<Pos2> = (0..64)
-                    .map(|i| {
-                        let a = i as f32 / 64.0 * std::f32::consts::TAU;
-                        pos2(r.center().x + r.width() / 2.0 * a.cos(), r.center().y + r.height() / 2.0 * a.sin())
-                    })
-                    .collect();
-                p.add(PathShape::convex_polygon(pts, fill, outline));
-            }
-            ShapeKind::Triangle => {
-                p.add(PathShape::convex_polygon(vec![pos2(r.center().x, r.top()), r.right_bottom(), r.left_bottom()], fill, outline));
-            }
-            ShapeKind::Ink => {
-                let pt = turaexcel_engine::cmd::draw::ink_width(sp);
-                let w = pt * geo.z;
-                let pts: Vec<Pos2> =
-                    turaexcel_engine::cmd::draw::ink_points(sp).iter().map(|q| pos2(r.left() + q[0] * geo.z, r.top() + q[1] * geo.z)).collect();
-                if pts.len() >= 2 {
-                    let col = ink_color(line, pt);
-                    p.add(PathShape::line(pts, PathStroke::new(w, col)));
-                }
-                label = false;
-            }
-            ShapeKind::Icon => {
-                if let Some(icon) = crate::icons::from_name(&sp.text) {
-                    let t = Tokens::get(p.ctx());
-                    crate::icons::paint_on_sheet(p, r, icon, if fill == Color32::TRANSPARENT { t.cell_text } else { fill });
-                }
-                label = false;
-            }
-            ShapeKind::Equation => {
-                crate::equation::paint_shape(p, r, sp, wb, geo.z);
-                label = false;
-            }
-            ShapeKind::Line | ShapeKind::Arrow => {
-                p.line_segment([r.left_top(), r.right_bottom()], Stroke::new(line_width.unwrap_or(2.0), line));
-                if sp.kind == ShapeKind::Arrow {
-                    let d = (r.right_bottom() - r.left_top()).normalized();
-                    let n = vec2(-d.y, d.x);
-                    let tip = r.right_bottom();
-                    p.add(PathShape::convex_polygon(vec![tip, tip - d * 10.0 + n * 5.0, tip - d * 10.0 - n * 5.0], line, Stroke::NONE));
-                }
-            }
-        }
-        if label && !sp.text.is_empty() && !app.editing_text_box(sp.id) {
-            paint_shape_text(p, wb, sp, r, geo.z);
-        }
-        if sp.rotation != 0.0 {
-            turn_painted(p, start, r.center(), sp.rotation);
-        }
-        done(start, r);
-    }
-    for im in &sh.images {
-        let r = anchor_rect(geo, sh, &im.anchor);
-        if !r.intersects(p.clip_rect()) {
-            continue;
-        }
-        let start = p.add(egui::Shape::Noop);
-        if let Some(tex) = crate::floating_pictures::texture(p.ctx(), doc, im, r) {
-            p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        } else {
-            p.rect_filled(r, 0.0, Tokens::get(p.ctx()).sheet_track);
-        }
-        done(start, r);
-    }
-    for (ci, ch) in sh.charts.iter().enumerate() {
-        let r = anchor_rect(geo, sh, &ch.anchor);
-        if !r.intersects(p.clip_rect()) {
-            continue;
-        }
-        let start = p.add(egui::Shape::Noop);
-        // Soft shadow + white card.
-        p.rect_filled(r.translate(vec2(0.0, 1.5)), 2.0, Color32::from_black_alpha(18));
-        p.rect_filled(r, 0.0, Tokens::get(p.ctx()).grid_bg);
-        let prims = chart_prims(app, p, geo.z, wb, si, ci, ch);
-        paint_prims(&p.with_clip_rect(r.intersect(p.clip_rect())), r.min, &prims, geo.z);
-        done(start, r);
-    }
-    paint_slicers(p, geo, wb, si, sh);
-    // Form controls sit above every other object.
     let hover = p.ctx().input(|i| i.pointer.hover_pos()).map(|h| geo.mirror_pos(h)).filter(|h| geo.in_cells(*h));
-    for c in &sh.controls {
-        let r = anchor_rect(geo, sh, &c.anchor);
-        // A slider's value shows beside it while it is dragged.
-        if !r.expand(24.0).intersects(p.clip_rect()) {
-            continue;
-        }
+    for (_, at) in sh.stacked() {
+        // Where it is, and how far around that it can paint.
+        let (anchor, around) = match at {
+            ObjAt::Shape(i) => (sh.shapes.get(i).filter(|o| !o.file.hidden()).map(|o| &o.anchor), 0.0),
+            ObjAt::Image(i) => (sh.images.get(i).filter(|o| !o.file.hidden()).map(|o| &o.anchor), 0.0),
+            ObjAt::Chart(i) => (sh.charts.get(i).filter(|o| !o.file.hidden()).map(|o| &o.anchor), 0.0),
+            ObjAt::Slicer(i) => (sh.slicers.get(i).filter(|o| !o.hidden()).map(|o| &o.anchor), 0.0),
+            // A slider's value shows beside it while it is dragged.
+            ObjAt::Control(i) => (sh.controls.get(i).map(|o| &o.anchor), 24.0),
+            ObjAt::Kept(_) => (None, 0.0),
+        };
+        let Some(r) = anchor.map(|a| anchor_rect(geo, sh, a)).filter(|r| r.expand(around).intersects(p.clip_rect())) else { continue };
         let start = p.add(egui::Shape::Noop);
-        crate::form_controls::paint(p, r, c, geo.z, crate::form_controls::look(app, geo, c, r, hover));
+        match at {
+            ObjAt::Shape(i) => {
+                if let Some(sp) = sh.shapes.get(i) {
+                    paint_shape(app, p, geo, wb, sp, r, start);
+                }
+            }
+            ObjAt::Image(i) => {
+                if let Some(tex) = sh.images.get(i).and_then(|im| crate::floating_pictures::texture(p.ctx(), doc, im, r)) {
+                    p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                } else {
+                    p.rect_filled(r, 0.0, Tokens::get(p.ctx()).sheet_track);
+                }
+            }
+            ObjAt::Chart(i) => {
+                // Soft shadow + white card.
+                p.rect_filled(r.translate(vec2(0.0, 1.5)), 2.0, Color32::from_black_alpha(18));
+                p.rect_filled(r, 0.0, Tokens::get(p.ctx()).grid_bg);
+                if let Some(ch) = sh.charts.get(i) {
+                    let prims = chart_prims(app, p, geo.z, wb, si, i, ch);
+                    paint_prims(&p.with_clip_rect(r.intersect(p.clip_rect())), r.min, &prims, geo.z);
+                }
+            }
+            ObjAt::Slicer(i) => {
+                if let Some(sl) = sh.slicers.get(i) {
+                    paint_slicer(p, geo, wb, si, sl, r);
+                }
+            }
+            ObjAt::Control(i) => {
+                if let Some(c) = sh.controls.get(i) {
+                    crate::form_controls::paint(p, r, c, geo.z, crate::form_controls::look(app, geo, c, r, hover));
+                }
+            }
+            ObjAt::Kept(_) => {}
+        }
         done(start, r);
     }
     // The selected object's frame and handles go over every object, and move with it on a
@@ -493,40 +501,34 @@ pub fn slicer_layout(rect: Rect, z: f32, n: usize, columns: u32) -> SlicerLayout
     SlicerLayout { header, clear, tiles }
 }
 
-fn paint_slicers(p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sh: &Sheet) {
+fn paint_slicer(p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sl: &Slicer, r: Rect) {
     let tk = theme::Tokens::get(p.ctx());
-    for sl in &sh.slicers {
-        let r = anchor_rect(geo, sh, &sl.anchor);
-        if !r.intersects(p.clip_rect()) {
-            continue;
+    let items = turaexcel_engine::cmd::slicer::slicer_items(wb, si, sl);
+    let lay = slicer_layout(r, geo.z, items.len(), sl.columns);
+    let radius = 4.0 * geo.z;
+    // Card + soft shadow.
+    p.rect_filled(r.translate(vec2(0.0, 1.5)), radius, Color32::from_black_alpha(18));
+    p.rect_filled(r, radius, tk.window);
+    p.rect_stroke(r, radius, Stroke::new(1.0, tk.separator), StrokeKind::Inside);
+    // Header.
+    p.rect_filled(lay.header, radius, tk.accent_soft);
+    p.rect_filled(Rect::from_min_max(pos2(lay.header.left(), lay.header.bottom() - radius), lay.header.max), 0.0, tk.accent_soft);
+    let cap = if sl.caption.is_empty() { sl.column.clone() } else { sl.caption.clone() };
+    p.text(lay.header.left_center() + vec2(8.0 * geo.z, 0.0), Align2::LEFT_CENTER, cap, theme::ui_bold(12.5 * geo.z), tk.accent_dark);
+    // Clear-filter button (tinted when a filter is active).
+    let filtered = sl.selected.is_some();
+    if let Some(icon) = crate::icons::from_name("filter") {
+        crate::icons::paint(p, lay.clear, icon, if filtered { tk.accent } else { tk.text_dim });
+    }
+    // Value tiles.
+    for ((val, on), tr) in items.iter().zip(&lay.tiles) {
+        if !r.contains(tr.left_top()) {
+            continue; // overflowed the card; skip (no scroll yet)
         }
-        let items = turaexcel_engine::cmd::slicer::slicer_items(wb, si, sl);
-        let lay = slicer_layout(r, geo.z, items.len(), sl.columns);
-        let radius = 4.0 * geo.z;
-        // Card + soft shadow.
-        p.rect_filled(r.translate(vec2(0.0, 1.5)), radius, Color32::from_black_alpha(18));
-        p.rect_filled(r, radius, tk.window);
-        p.rect_stroke(r, radius, Stroke::new(1.0, tk.separator), StrokeKind::Inside);
-        // Header.
-        p.rect_filled(lay.header, radius, tk.accent_soft);
-        p.rect_filled(Rect::from_min_max(pos2(lay.header.left(), lay.header.bottom() - radius), lay.header.max), 0.0, tk.accent_soft);
-        let cap = if sl.caption.is_empty() { sl.column.clone() } else { sl.caption.clone() };
-        p.text(lay.header.left_center() + vec2(8.0 * geo.z, 0.0), Align2::LEFT_CENTER, cap, theme::ui_bold(12.5 * geo.z), tk.accent_dark);
-        // Clear-filter button (tinted when a filter is active).
-        let filtered = sl.selected.is_some();
-        if let Some(icon) = crate::icons::from_name("filter") {
-            crate::icons::paint(p, lay.clear, icon, if filtered { tk.accent } else { tk.text_dim });
-        }
-        // Value tiles.
-        for ((val, on), tr) in items.iter().zip(&lay.tiles) {
-            if !r.contains(tr.left_top()) {
-                continue; // overflowed the card; skip (no scroll yet)
-            }
-            let (fill, fg) = if *on { (tk.accent, tk.on_accent) } else { (tk.hover, tk.text_dim) };
-            p.rect_filled(*tr, 3.0 * geo.z, fill);
-            let cp = p.with_clip_rect(tr.intersect(p.clip_rect()));
-            cp.text(tr.left_center() + vec2(6.0 * geo.z, 0.0), Align2::LEFT_CENTER, val, theme::ui_font(12.0 * geo.z), fg);
-        }
+        let (fill, fg) = if *on { (tk.accent, tk.on_accent) } else { (tk.hover, tk.text_dim) };
+        p.rect_filled(*tr, 3.0 * geo.z, fill);
+        let cp = p.with_clip_rect(tr.intersect(p.clip_rect()));
+        cp.text(tr.left_center() + vec2(6.0 * geo.z, 0.0), Align2::LEFT_CENTER, val, theme::ui_font(12.0 * geo.z), fg);
     }
 }
 
@@ -542,7 +544,7 @@ pub fn slicer_click(geo: &Geo, sh: &Sheet, wb: &Workbook, si: usize, p: Pos2) ->
     if !geo.cells.contains(p) || objects_hidden(wb) {
         return None;
     }
-    for sl in sh.slicers.iter().rev() {
+    for sl in sh.slicers.iter().rev().filter(|sl| !sl.hidden()) {
         let r = anchor_rect(geo, sh, &sl.anchor);
         if !r.contains(p) {
             continue;
@@ -686,45 +688,27 @@ pub fn selected_rotate(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option
     (rotates && matches!(crate::frame::grab_at(r, deg, true, p), Some(crate::frame::Grab::Rotate))).then_some((o, r))
 }
 
-/// The topmost object under `p` and its rect: form controls paint on top, so they are hit first,
-/// then slicers, charts, pictures and shapes (equations included), each from the top of its stack.
-/// Nothing is hit outside the cell area or while objects are hidden.
+/// The topmost object under `p` and its rect, whatever its kind. Nothing is hit outside the cell
+/// area or while objects are hidden.
 pub fn hit(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(ObjRef, Rect)> {
     if !geo.cells.contains(p) || app.session.active().is_some_and(|d| objects_hidden(&d.wb)) {
         return None;
     }
-    for c in sh.controls.iter().rev() {
-        let r = anchor_rect(geo, sh, &c.anchor);
-        if r.contains(p) {
-            return Some((ObjRef::new(ObjKind::Control, c.id), r));
-        }
-    }
-    for sl in sh.slicers.iter().rev() {
-        let r = anchor_rect(geo, sh, &sl.anchor);
-        if r.contains(p) {
-            return Some((ObjRef::new(ObjKind::Slicer, sl.id), r));
-        }
-    }
-    for ch in sh.charts.iter().rev() {
-        let r = anchor_rect(geo, sh, &ch.anchor);
-        if r.expand(4.0).contains(p) {
-            return Some((ObjRef::new(ObjKind::Chart, ch.id), r));
-        }
-    }
-    for im in sh.images.iter().rev() {
-        let r = anchor_rect(geo, sh, &im.anchor);
-        if r.contains(p) {
-            return Some((ObjRef::new(ObjKind::Image, im.id), r));
-        }
-    }
-    for s in sh.shapes.iter().rev() {
-        let r = anchor_rect(geo, sh, &s.anchor);
-        if r.expand(3.0).contains(crate::frame::turn(p, r.center(), -s.rotation)) {
-            let kind = if s.kind == ShapeKind::Equation { ObjKind::Equation } else { ObjKind::Shape };
-            return Some((ObjRef::new(kind, s.id), r));
-        }
-    }
-    None
+    sh.stacked().into_iter().rev().find_map(|(id, at)| {
+        let (kind, anchor, around, turn) = match at {
+            ObjAt::Control(i) => (ObjKind::Control, sh.controls.get(i)?.anchor, 0.0, 0.0),
+            ObjAt::Slicer(i) => (ObjKind::Slicer, sh.slicers.get(i).filter(|o| !o.hidden())?.anchor, 0.0, 0.0),
+            ObjAt::Chart(i) => (ObjKind::Chart, sh.charts.get(i).filter(|o| !o.file.hidden())?.anchor, 4.0, 0.0),
+            ObjAt::Image(i) => (ObjKind::Image, sh.images.get(i).filter(|o| !o.file.hidden())?.anchor, 0.0, 0.0),
+            ObjAt::Shape(i) => {
+                let s = sh.shapes.get(i).filter(|o| !o.file.hidden())?;
+                (if s.kind == ShapeKind::Equation { ObjKind::Equation } else { ObjKind::Shape }, s.anchor, 3.0, s.rotation)
+            }
+            ObjAt::Kept(_) => return None,
+        };
+        let r = anchor_rect(geo, sh, &anchor);
+        r.expand(around).contains(crate::frame::turn(p, r.center(), -turn)).then_some((ObjRef::new(kind, id), r))
+    })
 }
 
 /// The colour ink is painted in: a highlighter (a stroke over 8 pt wide) is translucent, by its

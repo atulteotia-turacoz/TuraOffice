@@ -387,7 +387,7 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
                     },
                     None => StyleId::DEFAULT,
                 };
-                Cell { value: turaexcel_core::cap_value(p.value), formula: None, style, py: None }
+                Cell::styled(turaexcel_core::cap_value(p.value), style)
             } else {
                 Cell::value(Value::Text(Arc::from(turaexcel_core::cap_text(f))))
             };

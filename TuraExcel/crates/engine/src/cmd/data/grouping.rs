@@ -41,10 +41,15 @@ pub(super) fn group(s: &mut Session, p: &Json, on: bool) -> Result<Json> {
     edit(s, |cx| {
         let sh = cx.sheet_mut(si)?;
         let before = outline::summary_before(sh, rows);
+        // A line without an entry stays as it is shown: hidden when lines are hidden by default.
+        let blank = sh.blank_line(rows);
         let map = if rows { &mut sh.rows } else { &mut sh.cols };
         let b = b.min(a.saturating_add(1_048_575));
         for i in a..=b {
-            let e = map.entry(i).or_default();
+            if !on && blank.hidden && !map.contains_key(&i) {
+                continue;
+            }
+            let e = map.entry(i).or_insert(blank);
             e.outline = if on { (e.outline + 1).min(outline::MAX_LEVEL) } else { e.outline.saturating_sub(1) };
             if !on && e.outline == 0 {
                 e.hidden = false;
@@ -74,6 +79,7 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
         let si = cx.sheet_index();
         let sh = cx.sheet_mut(si)?;
         let before = outline::summary_before(sh, rows);
+        let blank = sh.blank_line(rows);
         let map = if rows { &mut sh.rows } else { &mut sh.cols };
         let all = outline::groups_with(map, before);
         let level_ok = |g: &outline::OutlineGroup| want.is_none_or(|l| g.level == l);
@@ -103,7 +109,7 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
                 continue;
             }
             if hide {
-                map.entry(g.summary()).or_default().collapsed = true;
+                map.entry(g.summary()).or_insert(blank).collapsed = true;
             } else if let Some(e) = map.get_mut(&g.summary()) {
                 e.collapsed = false;
             }
@@ -117,9 +123,10 @@ pub(super) fn detail(s: &mut Session, p: &Json, hide: bool) -> Result<Json> {
 /// `width="0" hidden="1"`) gets the default size back, as Unhide does; otherwise + would mark the
 /// group expanded and leave it invisible (#1714).
 fn set_hidden(e: &mut LineInfo, hidden: bool) {
-    e.hidden = hidden;
-    if !hidden && e.size == Some(0.0) {
-        e.set_size(None);
+    if hidden {
+        e.hidden = true;
+    } else {
+        e.show();
     }
 }
 
@@ -144,7 +151,8 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
         let si = cx.sheet_index();
         let sh = cx.sheet_mut(si)?;
         let before = (outline::summary_before(sh, true), outline::summary_before(sh, false));
-        for (map, n, before) in [(&mut sh.rows, rows, before.0), (&mut sh.cols, cols, before.1)] {
+        let blank = (sh.blank_line(true), sh.blank_line(false));
+        for (map, n, before, blank) in [(&mut sh.rows, rows, before.0, blank.0), (&mut sh.cols, cols, before.1, blank.1)] {
             let Some(n) = n else { continue };
             let groups = outline::groups_with(map, before);
             for e in map.values_mut().filter(|e| e.outline > 0) {
@@ -153,7 +161,7 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
             // Inner groups come first, so a summary line shared with the group around it ends up
             // as that outer group says.
             for g in groups.into_iter().filter(|g| g.has_summary()) {
-                map.entry(g.summary()).or_default().collapsed = g.level >= n;
+                map.entry(g.summary()).or_insert(blank).collapsed = g.level >= n;
             }
         }
         cx.structural = true;
@@ -164,9 +172,9 @@ pub(super) fn show_levels(s: &mut Session, p: &Json) -> Result<Json> {
 /// Data ▸ Outline ▸ Settings: whether summary rows sit below their detail and summary columns
 /// right of it. A changed direction moves each collapsed group's mark (+) to its new summary line.
 /// Moves the collapsed marks of a line axis to the summary line on its new side (`on` is the new
-/// setting, `was_before` the old one). A line that nested groups share keeps its mark on the outermost
-/// group whose detail is all hidden, or the outermost when none is.
-fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: bool, on: bool) {
+/// setting, `was_before` the old one, `blank` a line without an entry). A line that nested groups
+/// share keeps its mark on the outermost group whose detail is all hidden, or the outermost when none is.
+fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: bool, on: bool, blank: LineInfo) {
     let mut marked: Vec<outline::OutlineGroup> =
         outline::groups_with(map, was_before).into_iter().filter(|g| g.has_summary() && map.get(&g.summary()).is_some_and(|e| e.collapsed)).collect();
     // A mark on a line that nested groups share moves with the outermost of them whose
@@ -186,7 +194,7 @@ fn move_marks(map: &mut std::collections::BTreeMap<u32, LineInfo>, was_before: b
     for g in marked {
         let g = outline::OutlineGroup { summary_before: !on, ..g };
         if g.has_summary() {
-            map.entry(g.summary()).or_default().collapsed = true;
+            map.entry(g.summary()).or_insert(blank).collapsed = true;
         }
     }
 }
@@ -206,10 +214,22 @@ pub(super) fn outline_settings(s: &mut Session, p: &Json) -> Result<Json> {
             if was_before != on {
                 continue;
             }
-            move_marks(if rows { &mut sh.rows } else { &mut sh.cols }, was_before, on);
+            let blank = sh.blank_line(rows);
+            move_marks(if rows { &mut sh.rows } else { &mut sh.cols }, was_before, on, blank);
         }
         Ok(json!({"summaryBelow": sh.summary_below, "summaryRight": sh.summary_right}))
     })
+}
+
+/// Writes a subtotal into `cell` of an inserted row. The row took the formats of the row above, and
+/// a formula typed into a cell with the Text format would stay text.
+fn write_total(s: &mut Session, sheet: usize, at: CellRef, formula: &str) -> Result<()> {
+    let wb = &s.doc()?.wb;
+    if wb.sheet(sheet).is_some_and(|sh| wb.styles.get(sh.style_id(at)).num_fmt.as_str() == "@") {
+        s.execute("home.numberFormat", json!({"sheet": sheet, "range": at.a1(), "code": "General"}))?;
+    }
+    s.execute("cell.set", json!({"sheet": sheet, "cell": at.a1(), "input": formula}))?;
+    Ok(())
 }
 
 pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
@@ -280,7 +300,7 @@ pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
             s.execute("cell.set", json!({"sheet": sheet, "cell": lbl, "input": format!("{name} {label}")}))?;
             for c in &cols {
                 let range = RangeRef::new(CellRef::new(*g0, *c), CellRef::new(*g1, *c)).a1();
-                s.execute("cell.set", json!({"sheet": sheet, "cell": CellRef::new(row, *c).a1(), "input": format!("=SUBTOTAL({code},{range})")}))?;
+                write_total(s, sheet, CellRef::new(row, *c), &format!("=SUBTOTAL({code},{range})"))?;
             }
             s.execute(
                 "home.bold",
@@ -295,7 +315,7 @@ pub(super) fn subtotal(s: &mut Session, p: &Json) -> Result<Json> {
         s.execute("cell.set", json!({"sheet": sheet, "cell": lbl, "input": format!("Grand {label}")}))?;
         for c in &cols {
             let range = RangeRef::new(CellRef::new(first, *c), CellRef::new(last - 1, *c)).a1();
-            s.execute("cell.set", json!({"sheet": sheet, "cell": CellRef::new(last, *c).a1(), "input": format!("=SUBTOTAL({code},{range})")}))?;
+            write_total(s, sheet, CellRef::new(last, *c), &format!("=SUBTOTAL({code},{range})"))?;
         }
         // One outer group over every data and subtotal row, summarised by the grand total, as in
         // Excel: outline level 1 then shows only the grand total, and level 2 the subtotals.

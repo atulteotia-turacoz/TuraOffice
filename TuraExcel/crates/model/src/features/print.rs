@@ -1,5 +1,6 @@
 use super::{CellRef, RangeRef};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Orientation {
@@ -39,6 +40,14 @@ pub struct PrintSettings {
     pub footer: String,
     pub row_breaks: Vec<u32>,
     pub col_breaks: Vec<u32>,
+    /// Manual breaks that cross only part of the sheet, by break: the first and last column a row
+    /// break crosses (`brk min`/`max`), and the first and last row a column break crosses. Excel
+    /// limits a break set while there is a print area to that area. A break not listed here
+    /// crosses the whole sheet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub row_break_extents: BTreeMap<u32, (u32, u32)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub col_break_extents: BTreeMap<u32, (u32, u32)>,
     /// The sheet's XLSX `pageSetup blackAndWhite` flag. Preserve an explicit off value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub black_and_white: Option<bool>,
@@ -264,6 +273,8 @@ impl Default for PrintSettings {
             footer: String::new(),
             row_breaks: vec![],
             col_breaks: vec![],
+            row_break_extents: BTreeMap::new(),
+            col_break_extents: BTreeMap::new(),
             black_and_white: None,
             different_first: false,
             different_odd_even: false,
@@ -349,9 +360,12 @@ pub fn password_hash(pw: &str) -> u64 {
 pub struct LineInfo {
     /// Size in pixels at 96 dpi; `None` = default (rows auto-fit to content).
     pub size: Option<f32>,
-    /// An imported XLSX column width when converting it to pixels loses precision.
-    #[serde(skip)]
-    pub xlsx_width: Option<f64>,
+    /// What the XLSX file says of the size, until somebody changes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<FileSize>,
+    /// A row's marks for thick lines in the file, when they are not the ones its borders ask for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_marks: Option<FileMarks>,
     pub hidden: bool,
     pub outline: u8,
     pub collapsed: bool,
@@ -363,11 +377,55 @@ pub struct LineInfo {
 }
 
 impl LineInfo {
-    /// A size edit replaces the original file width, including edits that land on the same pixel.
+    /// A size edit replaces the file's size, including edits that land on the same pixel.
     pub fn set_size(&mut self, size: Option<f32>) {
         self.size = size;
-        self.xlsx_width = None;
+        self.file_size = None;
     }
+
+    /// Shows a hidden line. One without any size (files hide columns as `width="0" hidden="1"`)
+    /// gets the default size back, or it would stay invisible.
+    pub fn show(&mut self) {
+        self.hidden = false;
+        if self.size == Some(0.0) || self.file_size.is_some_and(|f| f.size == Some(0.0)) {
+            self.set_size(self.size.filter(|s| *s > 0.0));
+        }
+    }
+}
+
+/// A line's size as an XLSX file stores it. It is written back while nobody changes the size:
+/// pixels are coarser than a file's units, and the height TuraExcel gives an automatic row for
+/// itself is not the file's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FileSize {
+    /// `width` in characters or `ht` in points; `None` when the file leaves it out.
+    pub size: Option<f64>,
+    /// `customWidth` or `customHeight`.
+    pub custom: bool,
+    /// `bestFit` of a column.
+    pub best_fit: bool,
+}
+
+/// Marks of a row beside thick lines, as [`thickTop`, `thickBot`]: the ones in the file, and the
+/// ones its borders asked for then. The file's hold while the borders ask for the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMarks {
+    pub file: [bool; 2],
+    pub borders: [bool; 2],
+}
+
+/// What an XLSX file says of the sizes of all lines (`<sheetFormatPr>`) beyond what the sheet
+/// itself has, written back with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FileSizes {
+    /// `baseColWidth`: the default column width follows from it where the file has no other.
+    pub base_col_width: Option<u32>,
+    /// `defaultRowHeight` in points.
+    pub default_row_height: Option<f64>,
+    /// `customHeight`: the default row height was set by hand.
+    pub custom_height: bool,
+    /// `thickTop` and `thickBottom`.
+    pub thick: [bool; 2],
 }
 
 #[cfg(test)]

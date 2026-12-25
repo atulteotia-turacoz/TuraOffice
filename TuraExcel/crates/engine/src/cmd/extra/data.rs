@@ -1,6 +1,9 @@
 use super::{CellRef, EngineError, Json, RangeRef, Result, Session, TableColumn, TotalsFn, Value, bad, edit, json, ok, str_param, target_range};
 use turaexcel_model::{Cell, Workbook};
 
+/// Most cells of new rows one Resize Table fills with formulas, formats and validation.
+const MAX_RESIZE_FILL: u64 = 1_000_000;
+
 pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
     let r = str_param(p, "range").and_then(RangeRef::parse).ok_or_else(|| bad("table.resize", "missing `range`"))?;
     let d = s.doc()?;
@@ -33,6 +36,23 @@ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
         }
         if sheet.cells.iter().any(|(_, x)| x.formula.as_ref().and_then(|f| f.array).is_some_and(|a| !a.is_single() && a.intersects(&r))) {
             return Err(EngineError::Other("Multi-cell array formulas aren't allowed in tables.".into()));
+        }
+        if sheet.data_tables.iter().any(|t| t.body().is_some_and(|b| b.intersects(&r))) {
+            return Err(EngineError::Other(crate::tables::OVER_DATA_TABLE.into()));
+        }
+        // Without the rows below it, a row of data would become the total row.
+        if t.totals_row && r.end.row < t.range.end.row {
+            return Err(EngineError::Other("The table can't lose rows while it shows a total row. Turn the total row off first.".into()));
+        }
+        // A totals row moves down to the new last row, over cells that must be free.
+        let grows = r.end.row > t.range.end.row;
+        if t.totals_row && grows {
+            let below = RangeRef::new(CellRef::new(t.range.end.row + 1, r.start.col), r.end);
+            if sheet.cells.iter_range(below).any(|(_, x)| x.has_content()) || sheet.spill.keys().any(|c| below.contains(*c)) {
+                return Err(EngineError::Other(
+                    "The table's total row would move down over cells that aren't empty. Clear or move them, or turn the total row off first.".into(),
+                ));
+            }
         }
         // Header text per new column (`None`: empty). Without a header row, a column that stays
         // keeps its name.
@@ -84,6 +104,7 @@ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
                     unique_name: None,
                     query_field_id,
                     xml: None,
+                    formats: Default::default(),
                 },
             });
         }
@@ -103,9 +124,47 @@ pub(super) fn table_resize(s: &mut Session, p: &Json) -> Result<Json> {
         let t = sheet.tables.get_mut(ti).ok_or_else(|| bad("table", "gone"))?;
         t.columns = cols;
         t.range = r;
+        let totals = u32::from(t.totals_row);
+        let filtered = crate::tables::resize_filter(sheet, ti, old, r);
         cx.structural = true;
+        // Rows that left the table, or were hidden for a column that left it, are shown again.
+        if filtered && (r.end.row < old.end.row || r.start.col > old.start.col || r.end.col < old.end.col) {
+            crate::cmd::data::refilter_rows(&mut cx.wb, si, old.start.row + 1..=old.end.row);
+        }
+        let kept = (r.start.col.max(old.start.col), r.end.col.min(old.end.col));
+        if grows && totals > 0 {
+            move_totals(cx, si, RangeRef::new(CellRef::new(old.end.row, kept.0), CellRef::new(old.end.row, kept.1)), r.end.row)?;
+        }
+        // New rows are filled as when the table grows by an entry below it, in the columns it keeps.
+        let rows = (old.end.row.saturating_sub(totals), r.end.row.saturating_sub(totals));
+        if grows {
+            if u64::from(rows.1 - rows.0) * u64::from(kept.1 - kept.0 + 1) > MAX_RESIZE_FILL {
+                return Ok(
+                    json!({"warnings": ["The table has its new size, but its new rows are too many to fill with the calculated columns, formats and validation. Fill them down from the last row."]}),
+                );
+            }
+            crate::tables::fill_new_rows(cx, si, kept, old.start.row + u32::from(header_row), rows);
+        }
         Ok(Json::Null)
     })
+}
+
+/// Moves the totals row of a growing table, `from`, down to the empty row `to`, with what belongs to
+/// its cells; the formulas that read it follow.
+fn move_totals(cx: &mut crate::cmd::Ctx, si: usize, from: RangeRef, to: u32) -> Result<()> {
+    let e = turaexcel_formula::adjust::Edit::Move { from, to_row: to, to_col: from.start.col };
+    let sh = cx.sheet_mut(si)?;
+    crate::cmd::sheet::shift_cell_features(sh, &e);
+    for (c, cell) in sh.cells.take_range(from) {
+        sh.cells.set(CellRef::new(to, c.col), cell);
+    }
+    let name = sh.name.clone();
+    crate::cmd::sheet::rewrite(cx, &name, &e)?;
+    for c in from.iter() {
+        cx.touch(si, c);
+        cx.touch(si, CellRef::new(to, c.col));
+    }
+    Ok(())
 }
 
 /// Unique column names for a resized table, from each column's header text (`None` = empty), the
@@ -332,7 +391,7 @@ fn write_parsed(s: &mut Session, sheet: usize, at: CellRef, read: &Workbook, src
                     if format.as_str() != "General" {
                         style = cx.wb.styles.derive(style, |st| st.num_fmt = format.clone());
                     }
-                    cx.sheet_mut(sheet)?.set_cell(dest, Cell { value: cell.value.clone(), formula: None, style, py: None });
+                    cx.sheet_mut(sheet)?.set_cell(dest, Cell::styled(cell.value.clone(), style));
                 }
                 None => {
                     cx.sheet_mut(sheet)?.remove_cell(dest);

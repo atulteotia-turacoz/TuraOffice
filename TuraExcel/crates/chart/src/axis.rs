@@ -113,13 +113,18 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
 pub(crate) struct Fmt {
     general: bool,
     fmt: NumberFormat,
+    dates: DateSystem,
 }
 
 impl Fmt {
     pub fn new(code: &str) -> Fmt {
+        Fmt::dated(code, DateSystem::D1900)
+    }
+    /// A format for dates that count as `dates` says.
+    pub fn dated(code: &str, dates: DateSystem) -> Fmt {
         let t = code.trim();
         let general = t.is_empty() || t.eq_ignore_ascii_case("general");
-        Fmt { general, fmt: NumberFormat::parse_cached(if general { "General" } else { t }) }
+        Fmt { general, fmt: NumberFormat::parse_cached(if general { "General" } else { t }), dates }
     }
     /// Formats `v`; `step` (axis labels) fixes the decimals for General.
     pub fn format(&self, v: f64, step: Option<f64>) -> String {
@@ -133,7 +138,7 @@ impl Fmt {
         if self.general {
             return general_text(v, step);
         }
-        let mut t = format_value(&Value::Number(v), &self.fmt, DateSystem::D1900).text;
+        let mut t = format_value(&Value::Number(v), &self.fmt, self.dates).text;
         if t.chars().count() > 40 {
             t = t.chars().take(40).collect();
         }

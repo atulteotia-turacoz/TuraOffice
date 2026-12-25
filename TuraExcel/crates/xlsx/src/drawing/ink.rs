@@ -188,7 +188,9 @@ pub(super) fn read(obj: &El, anchor: Anchor) -> Option<Shape> {
         text,
         format: Default::default(),
         rotation: 0.0,
+        link: None,
         math: Default::default(),
+        file: Default::default(),
     })
 }
 

@@ -52,6 +52,7 @@ fn chart(id: u32, kind: ChartKind, trendlines: Vec<Trendline>) -> Chart {
             trendlines,
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         }],
         legend: LegendPos::Bottom,
         data_labels: false,
@@ -65,6 +66,9 @@ fn chart(id: u32, kind: ChartKind, trendlines: Vec<Trendline>) -> Chart {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     }
 }
 

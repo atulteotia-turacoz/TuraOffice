@@ -193,6 +193,7 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
     let selection = (str_param(p, "within") == Some("selection")).then(|| s.doc().map(|d| d.selection.clone())).transpose()?;
     let active = s.doc()?.selection.active;
     let mut skipped = 0usize;
+    let mut lost = super::text_format::LostFormatting::default();
     let n = edit(s, |cx| {
         let sheets: Vec<usize> = if workbook { (0..cx.wb.sheets.len()).collect() } else { vec![cx.wb.active_sheet()] };
         let mut n = 0;
@@ -244,13 +245,20 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
                     let style = sh.style_id(c);
                     sh.set_cell(
                         c,
-                        Cell { value: Value::Error(turaexcel_core::CellError::Blocked), formula: None, style, py: Some(std::sync::Arc::new(py)) },
+                        Cell {
+                            value: Value::Error(turaexcel_core::CellError::Blocked),
+                            formula: None,
+                            style,
+                            py: Some(std::sync::Arc::new(py)),
+                            rich: None,
+                        },
                     );
                     cx.touch(si, c);
                     n += 1;
                     continue;
                 }
-                let cell = input_to_cell(&new, si, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(new.as_str()))));
+                let mut cell = input_to_cell(&new, si, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(new.as_str()))));
+                lost.carry(&cx.wb, si, c, &mut cell, super::text_format::Entry::Edits);
                 let sh = cx.sheet_mut(si)?;
                 match cell {
                     Some(cell) => sh.set_cell(c, cell),
@@ -265,9 +273,9 @@ pub(super) fn replace(s: &mut Session, p: &Json) -> Result<Json> {
         Ok(n)
     })?;
     if skipped > 0 {
-        return Ok(json!({"replaced": n, "skipped": skipped}));
+        return Ok(lost.report(json!({"replaced": n, "skipped": skipped})));
     }
-    Ok(json!({"replaced": n}))
+    Ok(lost.report(json!({"replaced": n})))
 }
 
 /// Whether case-folding `s` maps every char to exactly one char of the same UTF-8 length, so

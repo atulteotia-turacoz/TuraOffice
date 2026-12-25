@@ -242,6 +242,21 @@ fn print_range_ignores_overflowing_text_in_hidden_rows_and_columns() {
 }
 
 #[test]
+fn a_hidden_last_column_adds_no_pages() {
+    let pages = |s: &mut Session| s.execute("file.printPreview", json!({})).unwrap()["pages"].as_u64().unwrap();
+    let mut s = s();
+    // Ten default columns fill the width of a Letter page; sixty rows take two pages.
+    let rows: Vec<Vec<Json>> = (0..60).map(|r| (0..10).map(|c| json!(r * 100 + c)).collect()).collect();
+    s.execute("range.setValues", json!({"range": "A1", "values": rows})).unwrap();
+    let data_only = pages(&mut s);
+    // Column K stays empty.
+    s.execute("cell.set", json!({"cell": "L1", "input": "checked"})).unwrap();
+    assert!(pages(&mut s) > data_only, "a visible note past the page's edge prints");
+    s.execute("home.hideColumns", json!({"cols": "L:L"})).unwrap();
+    assert_eq!(pages(&mut s), data_only, "the empty column before the hidden one prints as blank pages");
+}
+
+#[test]
 fn pdf_export_keeps_safe_links_on_their_printed_pages() {
     let mut s = s();
     s.execute("insert.link", json!({"cell": "A1", "target": "https://example.org/report"})).unwrap();
@@ -347,6 +362,31 @@ fn wrap_text_keeps_dates_on_one_line_in_pdf() {
     let page = pdf_pages(&mut s).remove(0);
     assert!(page.contains("(##"), "the narrow date is printed as hashes: {page}");
     assert_eq!(page.matches("(12/07/2026) Tj").count(), 1, "only the wide date is printed in full");
+}
+
+/// The column widths are the ones AutoFit stores for these Calibri texts (11.3671875 and 12.734375
+/// characters in the file, cell padding included), so nothing is too long for its cell. (A date in
+/// a column that is too narrow is covered by the wrapped dates above.)
+#[test]
+fn numbers_and_dates_print_in_full_in_columns_autofitted_to_them() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1:B1", "values": [[46096, 62345.5]]})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "A1", "code": "dd-mmm-yyyy"})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "B1", "code": "_-[$₹-4009]* #,##0.00_-"})).unwrap();
+    s.execute("home.columnWidth", json!({"cols": "A:A", "width": 80})).unwrap();
+    s.execute("home.columnWidth", json!({"cols": "B:B", "width": 89})).unwrap();
+    let wb = &s.doc().unwrap().wb;
+    let sheet = wb.active().unwrap();
+    let font = &wb.styles.get(sheet.style_id(CellRef::new(0, 0))).font;
+    assert_eq!((font.name.as_str(), font.size), ("Calibri", 11.0));
+    let shown = [(0, "15-Mar-2026"), (1, "62,345.50")];
+    for (col, text) in shown {
+        let cell = crate::display::cell_text(wb, sheet, CellRef::new(0, col));
+        assert!(cell.contains(text), "{cell}");
+    }
+    let page = pdf_pages(&mut s).remove(0);
+    let missing: Vec<&str> = shown.into_iter().map(|(_, text)| text).filter(|text| !page.contains(text)).collect();
+    assert!(missing.is_empty() && !page.contains("(##"), "not printed in full: {missing:?} in {page}");
 }
 
 #[test]
@@ -745,12 +785,14 @@ fn page_ranges(s: &mut Session) -> Vec<String> {
     list.iter().map(|p| p["range"].as_str().unwrap().to_string()).collect()
 }
 
-/// The content streams of an exported PDF's pages, in page order (pages without pictures are the
-/// file's only streams).
+/// The content streams of an exported PDF's pages, in page order.
 fn pdf_pages(s: &mut Session) -> Vec<String> {
     let (pdf, pages) = pdf_of(s, json!({}));
     let text = String::from_utf8_lossy(&pdf);
-    let streams: Vec<String> = text.split("endstream").filter(|part| part.contains("stream\n")).map(str::to_string).collect();
+    // A page names its stream; the other streams are fonts' glyphs.
+    let named: Vec<String> = text.split("/Contents ").skip(1).map(|rest| format!("\n{} 0 obj", rest.split(' ').next().unwrap_or_default())).collect();
+    let streams: Vec<String> =
+        text.split("endstream").filter(|part| part.contains("stream\n") && named.iter().any(|id| part.contains(id))).map(str::to_string).collect();
     assert_eq!(streams.len() as u64, pages);
     streams
 }
@@ -935,6 +977,73 @@ fn headers_scale_with_the_sheet_and_align_with_its_margins_unless_turned_off() {
     s.execute("edit.undo", json!({})).unwrap();
     let pr = &s.doc().unwrap().wb.sheet(0).unwrap().print;
     assert!(pr.hf_scale_with_doc && pr.hf_align_with_margins);
+}
+
+/// The standard PDF fonts have no rupee sign, and a reader need not have a font that does.
+#[test]
+fn a_currency_sign_the_standard_fonts_lack_is_drawn_by_the_pdf_itself_or_reported() {
+    // The PDF, what the export reported, and the cell's text.
+    let export = |code: &str| {
+        let mut s = s();
+        s.execute("range.setValues", json!({"range": "A1", "values": [[62345.5]]})).unwrap();
+        s.execute("home.numberFormat", json!({"range": "A1", "code": code})).unwrap();
+        s.execute("home.columnWidth", json!({"cols": "A:A", "width": 200})).unwrap();
+        s.take_ui_requests();
+        let out = s.execute("file.exportPdf", json!({})).unwrap();
+        let reported = s.take_ui_requests().len() + out["warnings"].as_array().map_or(0, Vec::len);
+        let pdf = crate::io::base64_decode(out["base64"].as_str().unwrap()).unwrap();
+        let wb = &s.doc().unwrap().wb;
+        (String::from_utf8_lossy(&pdf).into_owned(), reported, crate::display::cell_text(wb, wb.active().unwrap(), CellRef::new(0, 0)))
+    };
+    let (without, reported_without, _) = export("#,##0.00");
+    let (with, reported_with, shown) = export("\"₹\"#,##0.00");
+    assert_eq!(shown, "₹62,345.50");
+    assert!(with.contains("62,345.50") && without.contains("62,345.50"), "the amount itself prints either way");
+    // What the PDF carries to draw the sign with: an embedded font, Type3 glyphs or path segments.
+    // A font with a descriptor but no font program is only named, and left to the reader.
+    let embedded = with.matches("/FontFile").count();
+    let paths = with.lines().filter(|line| line.split(' ').any(|op| matches!(op, "l" | "c"))).count();
+    let carried = embedded + with.matches("/Subtype /Type3").count() + paths > 0;
+    let only_named = with.matches("/Type /FontDescriptor").count() > embedded;
+    // The exports differ only by the sign, so an extra report is about it.
+    assert!(
+        (carried && !only_named) || reported_with > reported_without,
+        "the sign is left to a font the PDF only names, and nothing is reported: {with}"
+    );
+}
+
+/// The PDF's font for other scripts has no Devanagari, and naming it doesn't give the reader one.
+#[test]
+fn devanagari_text_is_drawn_by_the_pdf_itself_or_reported() {
+    const WORD: &str = "परिणाम";
+    // The PDF and what the export reported.
+    let export = |text: &str| {
+        let mut s = s();
+        s.execute("range.setValues", json!({"range": "A1", "values": [[text]]})).unwrap();
+        let wb = &s.doc().unwrap().wb;
+        assert_eq!(crate::display::cell_text(wb, wb.active().unwrap(), CellRef::new(0, 0)), text);
+        s.take_ui_requests();
+        let out = s.execute("file.exportPdf", json!({})).unwrap();
+        let reported = s.take_ui_requests().len() + out["warnings"].as_array().map_or(0, Vec::len);
+        let pdf = crate::io::base64_decode(out["base64"].as_str().unwrap()).unwrap();
+        (String::from_utf8_lossy(&pdf).into_owned(), reported)
+    };
+    let (latin, reported_latin) = export("Result");
+    let (hindi, reported_hindi) = export(WORD);
+    assert!(latin.contains("(Result) Tj"));
+    // What the PDF carries to draw text with: an embedded font, Type3 glyphs or path segments. A
+    // font with a descriptor but no font program is only named, and left to the reader.
+    let embedded = |pdf: &str| pdf.matches("/FontFile").count();
+    let carried = |pdf: &str| {
+        let paths = pdf.lines().filter(|line| line.split(' ').any(|op| matches!(op, "l" | "c"))).count();
+        embedded(pdf) + pdf.matches("/Subtype /Type3").count() + paths
+    };
+    let only_named = hindi.matches("/Type /FontDescriptor").count() > embedded(&hindi);
+    // The exports differ only by the word, so what one has more of is about the word.
+    assert!(
+        (carried(&hindi) > carried(&latin) && !only_named) || reported_hindi > reported_latin,
+        "the word is left to a font the PDF only names, and nothing is reported: {hindi}"
+    );
 }
 
 #[test]
@@ -1181,6 +1290,28 @@ fn rich_sheet_renders() {
 }
 
 #[test]
+fn objects_of_every_kind_are_drawn_in_their_stacking_order() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Fruit", "Qty"], ["Apples", 3], ["Pears", 5]]})).unwrap();
+    let text = |s: &mut Session, text: &str| s.execute("insert.textBox", json!({"at": "D2", "text": text})).unwrap()["shape"].clone();
+    let lowest = text(&mut s, "Lowest");
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(2, 2).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    s.execute("insert.picture", json!({"base64": crate::io::base64_encode(&png), "at": "D2", "width": 60, "height": 60})).unwrap();
+    s.execute("insert.chart", json!({"range": "A1:B3", "type": "column", "at": "D2", "title": "Pie", "width": 160, "height": 120})).unwrap();
+    text(&mut s, "Topmost");
+    let drawn = |s: &mut Session| {
+        let pdf = String::from_utf8_lossy(&pdf_of(s, json!({})).0).into_owned();
+        let mut found = ["(Lowest) Tj", " Do", "(Pie) Tj", "(Topmost) Tj"].map(|what| (pdf.rfind(what).unwrap_or_else(|| panic!("{what}")), what));
+        found.sort_unstable();
+        found.map(|(_, what)| what)
+    };
+    assert_eq!(drawn(&mut s), ["(Lowest) Tj", " Do", "(Pie) Tj", "(Topmost) Tj"]);
+    s.execute("arrange.bringForward", json!({"id": lowest, "toFront": true})).unwrap();
+    assert_eq!(drawn(&mut s), [" Do", "(Pie) Tj", "(Topmost) Tj", "(Lowest) Tj"]);
+}
+
+#[test]
 fn charts_and_images_are_drawn() {
     let mut s = s();
     s.execute("range.setValues", json!({"range": "A1", "values": [["Fruit", "Qty"], ["Apples", 3], ["Pears", 5]]})).unwrap();
@@ -1195,10 +1326,20 @@ fn charts_and_images_are_drawn() {
     let id = wb.next_object_id();
     wb.sheet_mut(0).unwrap().images.push(Image {
         id,
-        anchor: Anchor { cell: CellRef::new(5, 5), dx: 0.0, dy: 0.0, width: 40.0, height: 40.0, mode: turaexcel_model::AnchorMode::MoveAndSize },
+        anchor: Anchor {
+            cell: CellRef::new(5, 5),
+            dx: 0.0,
+            dy: 0.0,
+            width: 40.0,
+            height: 40.0,
+            mode: turaexcel_model::AnchorMode::MoveAndSize,
+            file: Default::default(),
+        },
         data: png.into(),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     let charts = s.doc().unwrap().wb.active().unwrap().charts.len();
     let (pdf, _) = pdf_of(&mut s, json!({}));
@@ -1267,10 +1408,20 @@ fn picture_copies_across_pages_stay_within_the_image_budget() {
     // A floating picture over some 20 pages, and a cell picture in the title row on every page.
     sh.images.push(Image {
         id,
-        anchor: Anchor { cell: CellRef::new(1, 1), dx: 0.0, dy: 0.0, width: 200.0, height: 19_990.0, mode: turaexcel_model::AnchorMode::MoveAndSize },
+        anchor: Anchor {
+            cell: CellRef::new(1, 1),
+            dx: 0.0,
+            dy: 0.0,
+            width: 200.0,
+            height: 19_990.0,
+            mode: turaexcel_model::AnchorMode::MoveAndSize,
+            file: Default::default(),
+        },
         data: std::sync::Arc::new(png.clone()),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     // `set_picture` gives C1 the cell value `draw_block` needs to reach the picture at all.
     sh.set_picture(CellRef::new(0, 2), std::sync::Arc::new(CellPicture { data: png, mime: "image/png".into(), alt: String::new() }));
@@ -1322,6 +1473,8 @@ fn draft_print_omits_graphics_but_keeps_text_and_page_setup() {
         data: std::sync::Arc::new(png.clone()),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     sh.set_picture(CellRef::new(8, 2), std::sync::Arc::new(CellPicture { data: png, mime: "image/png".into(), alt: String::new() }));
     for draft in [false, true, false] {
@@ -2395,4 +2548,295 @@ fn printed_cells_are_formatted_once_with_the_same_text() {
         let shown = crate::display::value_text_as(wb, &v, code);
         assert!(contains(&pdf, &format!("({shown}) Tj")), "{code} prints as {shown}");
     }
+}
+
+/// Words formatted inside a cell print in their own font, colour and size, plain ones in the cell's.
+#[test]
+fn formatted_words_print_in_their_own_font() {
+    use turaexcel_model::{Font as CellFont, RichText, TextRun};
+    let pdf = |color: Color, size: f32| {
+        let red = CellFont { color, size, ..CellFont::default() };
+        let rich = RichText::new([("Pay ", None), ("now", Some(red))].map(|(text, font)| TextRun { text: text.into(), font })).unwrap();
+        let mut s = s();
+        let mut wb = (*s.doc().unwrap().wb).clone();
+        let cell = turaexcel_model::Cell { rich: Some(std::sync::Arc::new(rich)), ..turaexcel_model::Cell::value(Value::text("Pay now")) };
+        wb.sheet_mut(0).unwrap().set_cell(CellRef::parse("A1").unwrap(), cell);
+        s.active_mut().unwrap().wb = std::sync::Arc::new(wb);
+        pdf_of(&mut s, json!({})).0
+    };
+    let black = pdf(Color::Rgb(0), 11.0);
+    let red = pdf(Color::Rgb(0xFF0000), 11.0);
+    assert!(contains(&red, "1 0 0 rg") && !contains(&black, "1 0 0 rg"), "the word's colour is set");
+    assert!(contains(&red, "0 0 0 rg"), "the rest keeps the cell's");
+    assert_ne!(red, pdf(Color::Rgb(0xFF0000), 22.0), "the word's size is used");
+}
+
+/// A sign drawn by the PDF itself and shaped text go into the pieces of part-formatted text, and
+/// what can't be drawn is told once, as for plain text.
+#[test]
+fn formatted_words_print_rupees_and_devanagari() {
+    use turaexcel_model::{Font as CellFont, RichText, TextRun};
+    let export = |bold: bool| {
+        let font = bold.then(|| CellFont { bold: true, ..CellFont::default() });
+        let runs = [("Fee ", None), ("₹500 परिणाम", font), (" due ₹", None)].map(|(text, font)| TextRun { text: text.into(), font });
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        let cell =
+            turaexcel_model::Cell { rich: RichText::new(runs).map(std::sync::Arc::new), ..turaexcel_model::Cell::value(Value::text(text.as_str())) };
+        let mut s = s();
+        std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap().set_cell(CellRef::new(0, 0), cell);
+        s.take_ui_requests();
+        let out = s.execute("file.exportPdf", json!({})).unwrap();
+        let pdf = crate::io::base64_decode(out["base64"].as_str().unwrap()).unwrap();
+        (String::from_utf8_lossy(&pdf).into_owned(), out["warnings"].clone(), s.take_ui_requests().len())
+    };
+    let ((plain, told_plain, _), (bold, told, shown)) = (export(false), export(true));
+    assert!(bold.contains("/BaseFont /Helvetica-Bold ") && !plain.contains("/BaseFont /Helvetica-Bold "), "{bold}");
+    assert!(bold.contains("(Fee ) Tj") && bold.contains("(500 ) Tj") && bold.contains("/Name /TuraExcelDrawn "), "{bold}");
+    assert_eq!(told, told_plain);
+    assert!(!told.to_string().contains('₹'), "{told}");
+    assert_eq!((told.as_array().map_or(0, Vec::len), shown), (usize::from(!told.is_null()), usize::from(!told.is_null())));
+}
+
+/// Each text in the narrowest column that shows it in Excel and in one two pixels narrower, whatever
+/// made the number: typed, calculated by a What-If data table, or marked by a conditional format.
+#[test]
+fn numbers_print_in_the_columns_that_show_them_in_excel() {
+    let page = |number: &str, code: &str, font: &str, bold: bool, indent: u32, width: f32, mark: Option<&str>| {
+        let mut s = s();
+        s.execute("range.setValues", json!({"range": "C1", "values": [[null, format!("={number}+E9")], [1, null]]})).unwrap();
+        s.execute("data.dataTable", json!({"range": "C1:D2", "columnInput": "E9"})).unwrap();
+        s.execute("cell.set", json!({"cell": "D1", "input": number})).unwrap();
+        s.execute("home.numberFormat", json!({"range": "D1:D2", "code": code})).unwrap();
+        s.execute("home.fontName", json!({"range": "D1:D2", "name": font})).unwrap();
+        s.execute("home.bold", json!({"range": "D1:D2", "on": bold})).unwrap();
+        for _ in 0..indent {
+            s.execute("home.increaseIndent", json!({"range": "D1:D2"})).unwrap();
+        }
+        s.execute("home.columnWidth", json!({"cols": "D:D", "width": width})).unwrap();
+        if let Some(kind) = mark {
+            s.execute("home.conditionalFormat", json!({"range": "D1:D2", "rule": {"type": kind}})).unwrap();
+        }
+        pdf_pages(&mut s).concat()
+    };
+    for (number, shown, code, font, bold, indent, width) in [
+        ("46157", "15-May-2026", "dd-mmm-yyyy", "Calibri", false, 0, 80.0),
+        ("46157", "15-May-2026", "dd-mmm-yyyy", "Calibri", true, 0, 80.0),
+        ("46157", "15-May-2026", "dd-mmm-yyyy", "Calibri", false, 1, 89.0),
+        ("62345.5", "62,345.50", "\"₹\"#,##0.00", "Calibri", false, 0, 68.0),
+        ("0.96", "96%", "0%", "Calibri", false, 0, 29.0),
+        ("46157", "15-May-2026", "dd-mmm-yyyy", "Aptos Narrow", false, 0, 78.0),
+        ("46157", "15-May-2026", "dd-mmm-yyyy", "Aptos Narrow", true, 0, 78.0),
+        ("0.96", "96%", "0%", "Aptos Narrow", false, 0, 30.0),
+    ] {
+        for mark in [None, Some("dataBar"), Some("iconSet")] {
+            let what = format!("{shown} in {font}, bold {bold}, {mark:?}");
+            assert!(page(number, code, font, bold, indent, width, mark).contains(&format!("({shown}) Tj")), "{what}");
+            assert!(!page(number, code, font, bold, indent, width - 2.0, mark).contains(shown), "{what}");
+        }
+    }
+}
+
+/// One cell of a page of its own: what it holds and how, in a column and a row of these pixels.
+struct Placed<'a> {
+    input: &'a str,
+    code: &'a str,
+    font: &'a str,
+    bold: bool,
+    width: f64,
+    height: f64,
+    /// Commands run on the cell, B1, before it prints. C1 to its right is filled.
+    more: &'a [(&'a str, Json)],
+}
+
+impl Placed<'_> {
+    fn page(&self) -> String {
+        let mut s = s();
+        s.execute("cell.set", json!({"cell": "B1", "input": self.input})).unwrap();
+        s.execute("cell.set", json!({"cell": "C1", "input": "next"})).unwrap();
+        s.execute("home.numberFormat", json!({"range": "B1", "code": self.code})).unwrap();
+        s.execute("home.fontName", json!({"range": "B1", "name": self.font})).unwrap();
+        s.execute("home.bold", json!({"range": "B1", "on": self.bold})).unwrap();
+        for (command, params) in self.more {
+            s.execute(command, params.clone()).unwrap();
+        }
+        s.execute("home.columnWidth", json!({"cols": "B:B", "width": self.width})).unwrap();
+        s.execute("home.rowHeight", json!({"rows": "1:1", "height": self.height})).unwrap();
+        pdf_pages(&mut s).concat()
+    }
+}
+
+/// Whether the page draws a text narrower than its font has it.
+fn squeezed(page: &str) -> bool {
+    page.lines().any(|l| l.ends_with(" 0 cm"))
+}
+
+const PLAIN: Placed<'static> = Placed { input: "", code: "General", font: "Calibri", bold: false, width: 64.0, height: 20.0, more: &[] };
+
+/// Columns AutoFit sized for dates with the separator of the PC they were made on: as wide as Excel
+/// drew them, and as wide as the stored width makes them here (a digit of 19 pixels at 240 dpi
+/// against one of 7).
+#[test]
+fn dates_print_in_columns_sized_for_another_date_separator() {
+    let dates = [("46160", "18/May/2026"), ("46083", "02/Mar/2026"), ("46060", "07/Feb/2026"), ("46177", "04/Jun/2026"), ("46128", "16/Apr/2026")];
+    for (font, widths) in [("Aptos Narrow", [83.6, 77.0]), ("Calibri", [86.4, 80.0])] {
+        for width in widths {
+            for (input, shown) in dates {
+                let page = Placed { input, code: "dd/mmm/yyyy", font, width, ..PLAIN }.page();
+                assert!(page.contains(&format!("({shown}) Tj")), "{shown} in {font} at {width}");
+            }
+            let written_out = Placed { input: "46160", code: "dd-mmm-yyyy", font, width, ..PLAIN }.page();
+            assert!(written_out.contains("(18-May-2026) Tj"), "{font} at {width}");
+        }
+        let narrow = Placed { input: "46160", code: "dd/mmm/yyyy", font, width: 72.0, ..PLAIN }.page();
+        assert!(narrow.contains("(##") && !narrow.contains("2026"), "{font}");
+    }
+    for (font, widths) in [("Aptos Narrow", [69.2, 64.0]), ("Calibri", [68.8, 63.0])] {
+        for (width, whole) in [(widths[0], true), (widths[1], true), (widths[1] - 5.0, false)] {
+            let page = Placed { input: "2400", code: r"[$₹-4009]\ #,##0.00", font, width, ..PLAIN }.page();
+            assert_eq!((page.contains("2,400.00"), page.contains("(##")), (whole, !whole), "{font} at {width}");
+        }
+    }
+}
+
+/// B28: in a workbook set in Aptos Narrow 11, a column 10 characters wide shows 14 May 2023 in
+/// full, as Excel does; one 8 characters wide still shows `####`.
+#[test]
+fn a_date_in_aptos_narrow_fits_a_column_ten_characters_wide() {
+    let page = |input: &str, chars: f64| {
+        let mut s = s();
+        s.execute("cell.set", json!({"cell": "A1", "input": input})).unwrap();
+        s.execute("cell.set", json!({"cell": "B1", "input": "next"})).unwrap();
+        s.execute("home.numberFormat", json!({"range": "A1", "code": "dd mmm yyyy"})).unwrap();
+        s.execute("home.fontName", json!({"range": "A1:B1", "name": "Aptos Narrow"})).unwrap();
+        s.execute("home.columnWidth", json!({"cols": "A:A", "chars": chars})).unwrap();
+        pdf_pages(&mut s).concat()
+    };
+    for (input, shown) in [("45060", "14 May 2023"), ("45000", "15 Mar 2023"), ("45256", "26 Nov 2023")] {
+        assert!(page(input, 10.0).contains(&format!("({shown}) Tj")), "{shown} at 10 characters");
+        let narrow = page(input, 8.0);
+        assert!(narrow.contains("(##") && !narrow.contains("2023"), "{shown} at 8 characters");
+    }
+}
+
+#[test]
+fn turned_numbers_fit_along_the_way_they_run() {
+    let turned = |input, angle: Json, width, height| {
+        let more = [("home.orientation", json!({"range": "B1", "angle": angle}))];
+        Placed { input, code: "d mmm", width, height, more: &more, ..PLAIN }.page()
+    };
+    for angle in ["up", "down"] {
+        for (input, shown) in [("46237", "(3 Aug) Tj"), ("46244", "(10 Aug) Tj")] {
+            let page = turned(input, json!(angle), 27.2, 46.8);
+            assert!(page.contains(shown) && !page.contains("(#"), "{shown} {angle}");
+        }
+        assert!(turned("46244", json!(angle), 120.0, 24.0).contains("(##"), "a low row hides it, however wide the column");
+    }
+    // Slanted text has the length that its slope leaves in the row, and the column where C1 is filled.
+    for angle in [30, 45, -45, 60] {
+        assert!(turned("46244", json!(angle), 80.0, 60.0).contains("(10 Aug) Tj"), "{angle}");
+        assert!(turned("46244", json!(angle), 80.0, 18.0).contains("(#"), "{angle} in a low row");
+        assert!(turned("46244", json!(angle), 20.0, 60.0).contains("(#"), "{angle} beside a filled cell");
+    }
+    let leaning = [("home.orientation", json!({"range": "B1:C1", "angle": 45}))];
+    let page = Placed { input: "46244", code: "d mmm", width: 27.2, height: 60.0, more: &leaning, ..PLAIN }.page();
+    assert!(page.contains("(10 Aug) Tj"), "it leans over a neighbour slanted the same way");
+    // Stacked: one character below the other.
+    let tall = turned("46244", json!("vertical"), 20.0, 100.0);
+    assert!(["(1) Tj", "(0) Tj", "(A) Tj", "(u) Tj", "(g) Tj"].iter().all(|c| tall.contains(c)) && !tall.contains("(#"), "{tall}");
+    let low = turned("46244", json!("vertical"), 120.0, 40.0);
+    assert!(low.contains("(#) Tj") && !low.contains("(1) Tj"), "{low}");
+}
+
+#[test]
+fn texts_print_whole_where_they_fit_in_their_own_font() {
+    // As wide as Excel draws the columns, and as wide as the stored widths make them here.
+    for (input, widths) in [("PUB-001", [57.6, 53.0]), ("Client E", [52.4, 48.0]), ("Writer B", [52.8, 49.0])] {
+        let shown = format!("({input}) Tj");
+        for width in widths {
+            let page = Placed { input, font: "Aptos Narrow", width, ..PLAIN }.page();
+            // Squeezed as far as the column: the part of the page that draws the text is scaled.
+            let text = page.split("q\n").find(|part| part.contains(&shown)).unwrap_or_else(|| panic!("{input} at {width}"));
+            let natural = turaexcel_pdf::text_width(Font::Helvetica, 11.0, input);
+            let squeeze = text.lines().find_map(|l| l.strip_suffix(" 0 cm")?.split(' ').next()?.parse::<f32>().ok()).unwrap_or(1.0);
+            assert!(natural * squeeze <= width as f32 * 0.75 + 0.1 && squeeze > 0.8, "{input} at {width}: {squeeze}");
+        }
+        // Too long in Excel too: still cut, not squeezed.
+        let cut = Placed { input: &format!("{input} and more"), font: "Aptos Narrow", width: widths[0], ..PLAIN }.page();
+        assert!(!squeezed(&cut), "{input}: {cut}");
+        // With free cells beside it, longer text runs on over them as before.
+        let free = [("edit.clearContents", json!({"range": "C1"}))];
+        let page = Placed { input: &format!("{input} and more"), font: "Aptos Narrow", width: widths[0], more: &free, ..PLAIN }.page();
+        assert!(!squeezed(&page) && page.contains("and more) Tj"), "{input}");
+    }
+}
+
+#[test]
+fn wrapped_text_prints_the_lines_of_its_own_font() {
+    let wrap = [("home.wrapText", json!({"range": "B1"}))];
+    let up = [("home.wrapText", json!({"range": "B1"})), ("home.orientation", json!({"range": "B1", "angle": "up"}))];
+    for font in ["Calibri", "Aptos Narrow"] {
+        for bold in [false, true] {
+            let word = turaexcel_pdf::named_width(font, bold, "Working").unwrap() * 11.0 * 96.0 / 72.0;
+            let width = f64::from(word).ceil();
+            let lines =
+                |font, width, height, more: &[(&str, Json)]| Placed { input: "Working days", font, bold, width, height, more, ..PLAIN }.page();
+            let page = lines(font, width, 60.0, &wrap);
+            assert!(page.contains("(Working) Tj") && page.contains("(days) Tj"), "{font} {bold}: {page}");
+            let page = lines(font, 60.0, width, &up);
+            assert!(page.contains("(Working) Tj") && page.contains("(days) Tj"), "{font} {bold} upright: {page}");
+            assert!(!lines(font, width * 0.7, 80.0, &wrap).contains("(Working) Tj"), "a word too long in Excel is broken");
+            assert!(!lines("Some Other Font", width, 60.0, &wrap).contains("(Working) Tj"), "a font without known widths wraps as drawn");
+        }
+    }
+}
+
+/// Formatted words count in their own fonts, and text whose widths aren't known prints as before.
+#[test]
+fn formatted_words_fit_and_wrap_in_their_own_fonts() {
+    use turaexcel_model::{Font as CellFont, RichText, TextRun};
+    let page = |first: &str, word: &str, wrap: bool, width: f32| {
+        let bold = CellFont { bold: true, ..CellFont::default() };
+        let rich = RichText::new([(first, None), (word, Some(bold))].map(|(text, font)| TextRun { text: text.into(), font }));
+        let cell =
+            turaexcel_model::Cell { rich: rich.map(std::sync::Arc::new), ..turaexcel_model::Cell::value(Value::text(format!("{first}{word}"))) };
+        let mut s = s();
+        std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap().set_cell(CellRef::new(0, 0), cell);
+        s.execute("cell.set", json!({"cell": "B1", "input": "next"})).unwrap();
+        s.execute("home.wrapText", json!({"range": "A1", "on": wrap})).unwrap();
+        s.execute("home.columnWidth", json!({"cols": "A:A", "width": width})).unwrap();
+        s.execute("home.rowHeight", json!({"rows": "1:1", "height": 60})).unwrap();
+        pdf_pages(&mut s).concat()
+    };
+    let px = |text, bold| turaexcel_pdf::named_width("Calibri", bold, text).unwrap() * 11.0 * 96.0 / 72.0;
+    let whole = px("Client ", false) + px("Emma", true);
+    let one_line = page("Client ", "Emma", false, whole + 1.0);
+    assert!(one_line.contains("(Client ) Tj") && one_line.contains("(Emma) Tj") && squeezed(&one_line), "squeezed whole: {one_line}");
+    assert!(!squeezed(&page("Client ", "Emma", false, whole * 0.8)), "cut as in Excel");
+    let wrapped = page("Days ", "Working", true, px("Working", true).ceil());
+    assert!(wrapped.contains("(Days) Tj") && wrapped.contains("(Working) Tj"), "{wrapped}");
+    let hindi = page("परिणाम ", "Working", true, 200.0);
+    assert!(hindi.contains("Working"), "{hindi}");
+}
+
+/// On a sheet with rows hidden by default only the rows with an entry print. Values in
+/// rows 1-4, 9 (hidden itself) and 120 with a print area of A1:B120 make one page, not three.
+#[test]
+fn rows_hidden_by_default_do_not_print() {
+    let mut s = s();
+    for r in [1, 2, 3, 4, 9, 120] {
+        s.execute("range.setValues", json!({"range": format!("A{r}"), "values": [[r]]})).unwrap();
+    }
+    s.execute("pageLayout.pageSetup", json!({"printArea": "A1:B120"})).unwrap();
+    assert_eq!(pdf_of(&mut s, json!({})).1, 3);
+    {
+        let sh = std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).sheet_mut(0).unwrap();
+        sh.rows_hidden_by_default = true;
+        for r in [0, 1, 2, 3, 119] {
+            sh.rows.insert(r, turaexcel_model::LineInfo::default());
+        }
+        sh.rows.insert(8, turaexcel_model::LineInfo { hidden: true, ..Default::default() });
+    }
+    assert_eq!(pdf_of(&mut s, json!({})).1, 1);
+    let pv = s.execute("file.printPreview", json!({})).unwrap();
+    assert_eq!(pv["pages"], 1);
 }

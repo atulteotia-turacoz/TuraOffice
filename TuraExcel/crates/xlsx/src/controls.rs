@@ -11,12 +11,18 @@
 //! 0..30000 whole numbers sliders and spin buttons take. Controls of other kinds (check boxes,
 //! list boxes, drop-downs, ActiveX controls) are left to pass-through (`passthrough.rs`), which
 //! keeps them unchanged; a sheet can hold both, in one `<controls>` element and one VML drawing.
+//!
+//! What the file says of a control beside what TuraExcel knows (the format of a caption, colours,
+//! the look of a scroll bar) is kept with it (`controls/kept.rs`) and written back.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use turaexcel_core::CellRef;
-use turaexcel_model::{Anchor, AnchorMode, CONTROL_MAX, ControlAction, ControlKind, FormControl, MacroInput, Sheet};
+use turaexcel_model::{
+    Anchor, AnchorMode, CONTROL_MAX, ControlAction, ControlKind, ControlSource, FileCorner, FileSpot, FormControl, LostLink, MacroInput, Sheet,
+};
 
 use crate::package::Rel;
 use crate::read::Ctx;
@@ -24,12 +30,19 @@ use crate::tables::EMU_PER_PX;
 use crate::write::{Out, Rels};
 use crate::xml::{El, esc, esc_attr};
 
+mod kept;
+
+use kept::{Found, Now};
+
 pub const CT_CTRL_PROP: &str = "application/vnd.ms-excel.controlproperties+xml";
 /// The worksheet relationship to a control properties part (MS-XLSX), as Excel writes it.
 pub const REL_CTRL_PROP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp";
 const NS_X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const NS_XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+
+/// The extension by which a shape names the VML shape it stands for (`compatExt` in MS-ODRAWXML).
+const EXT_COMPAT: &str = "{63B3BB69-23CF-44E3-9099-C40C66FF867C}";
 
 /// The most controls read from one sheet.
 const MAX_CONTROLS: usize = 10_000;
@@ -94,11 +107,18 @@ pub fn controls_element(entries: &str) -> String {
     )
 }
 
+/// The lines of a caption.
+fn caption_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n')
+}
+
 /// Writes the properties parts and relationships of the sheet's controls. `shape_id(i)` is
 /// control `i`'s VML shape id.
 pub fn write(out: &mut Out, rels: &mut Rels, sheet: &Sheet, shape_id: impl Fn(usize) -> u64) -> Written {
     let mut xml = String::new();
     let mut vml = String::new();
+    let stacked = kept::restacked(sheet);
+    let mut named = HashSet::new();
     for (i, c) in sheet.controls.iter().enumerate() {
         // Kept properties parts of another sheet may hold the next name.
         let n = loop {
@@ -108,47 +128,93 @@ pub fn write(out: &mut Out, rels: &mut Rels, sheet: &Sheet, shape_id: impl Fn(us
             }
         };
         let part = format!("xl/ctrlProps/ctrlProp{n}.xml");
-        out.part(&part, Some(CT_CTRL_PROP), ctrl_prop(c).into_bytes());
-        let rid = rels.add_uri(REL_CTRL_PROP, &format!("../ctrlProps/ctrlProp{n}.xml"));
         let id = shape_id(i);
-        let ((from, fdx, fdy), (to, tdx, tdy)) = corners(sheet, &c.anchor);
-        let emu = |v: f64| (v.max(0.0) * EMU_PER_PX).round() as i64;
-        let marker = |tag: &str, cell: CellRef, dx: f64, dy: f64| {
-            format!(
-                "<{tag}><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></{tag}>",
-                cell.col,
-                emu(dx),
-                cell.row,
-                emu(dy)
-            )
-        };
-        let mut pr = String::from(" defaultSize=\"0\" autoPict=\"0\"");
-        if !c.print {
-            pr.push_str(" print=\"0\"");
-        }
-        if !c.locked {
-            pr.push_str(" locked=\"0\"");
-        }
-        if let Some(m) = macro_ref(c) {
-            let _ = write!(pr, " macro=\"{}\"", esc_attr(&m));
-        }
-        let (move_cells, size_cells) = match c.anchor.mode {
-            AnchorMode::MoveAndSize => (true, true),
-            AnchorMode::MoveOnly => (true, false),
-            AnchorMode::Absolute => (false, false),
-        };
-        let name = esc_attr(&c.display_name());
+        let now = Now::new(sheet, c, id);
+        let shape = now.as_ref().and_then(|now| now.shape(stacked.get(&i).copied(), &mut named));
+        let properties = now.as_ref().and_then(Now::properties).unwrap_or_else(|| match &shape {
+            Some(shape) => kept::properties_from(shape, ctrl_prop(c)),
+            None => ctrl_prop(c),
+        });
+        out.part(&part, Some(CT_CTRL_PROP), properties.into_bytes());
+        let rid = rels.add_uri(REL_CTRL_PROP, &format!("../ctrlProps/ctrlProp{n}.xml"));
+        let entry = now.as_ref().and_then(|now| now.entry(&rid)).unwrap_or_else(|| entry(sheet, c, id, &rid, shape.as_ref()));
         let _ = write!(
             xml,
-            "<mc:AlternateContent xmlns:mc=\"{NS_MC}\"><mc:Choice xmlns:x14=\"{NS_X14}\" Requires=\"x14\"><control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{name}\"><controlPr{pr}><anchor{}{} xmlns:xdr=\"{NS_XDR}\">{}{}</anchor></controlPr></control></mc:Choice><mc:Fallback><control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{name}\"/></mc:Fallback></mc:AlternateContent>",
-            if move_cells { " moveWithCells=\"1\"" } else { "" },
-            if size_cells { " sizeWithCells=\"1\"" } else { "" },
-            marker("from", from, fdx, fdy),
-            marker("to", to, tdx, tdy),
+            "<mc:AlternateContent xmlns:mc=\"{NS_MC}\"><mc:Choice xmlns:x14=\"{NS_X14}\" Requires=\"x14\">{entry}</mc:Choice><mc:Fallback><control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{}\"/></mc:Fallback></mc:AlternateContent>",
+            esc_attr(&c.display_name())
         );
-        vml.push_str(&vml_shape(sheet, c, id, i));
+        vml.push_str(&shape.map_or_else(|| vml_shape(sheet, c, id, i), |shape| shape.to_xml()));
     }
     Written { entries: xml, vml }
+}
+
+/// The `<control>` of `c` in the sheet's list, with what its VML shape `shape` says beside.
+fn entry(sheet: &Sheet, c: &FormControl, id: u64, rid: &str, shape: Option<&craft_xml::El>) -> String {
+    let ((from, fdx, fdy), (to, tdx, tdy)) = corners(sheet, &c.anchor);
+    let emu = |v: f64| (v.max(0.0) * EMU_PER_PX).round() as i64;
+    let marker = |tag: &str, cell: CellRef, dx: f64, dy: f64| {
+        format!(
+            "<{tag}><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></{tag}>",
+            cell.col,
+            emu(dx),
+            cell.row,
+            emu(dy)
+        )
+    };
+    let mut pr = String::from(" defaultSize=\"0\" autoPict=\"0\"");
+    if let Some(shape) = shape {
+        pr.push_str(&kept::entry_from(shape));
+    }
+    if !c.print {
+        pr.push_str(" print=\"0\"");
+    }
+    if !c.locked {
+        pr.push_str(" locked=\"0\"");
+    }
+    if !c.alt.is_empty() {
+        let _ = write!(pr, " altText=\"{}\"", esc_attr(&c.alt));
+    }
+    if let Some(m) = macro_ref(c) {
+        let _ = write!(pr, " macro=\"{}\"", esc_attr(&m));
+    }
+    let (move_cells, size_cells) = match c.anchor.mode {
+        AnchorMode::MoveAndSize => (true, true),
+        AnchorMode::MoveOnly => (true, false),
+        AnchorMode::Absolute => (false, false),
+    };
+    format!(
+        "<control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{}\"><controlPr{pr}><anchor{}{} xmlns:xdr=\"{NS_XDR}\">{}{}</anchor></controlPr></control>",
+        esc_attr(&c.display_name()),
+        if move_cells { " moveWithCells=\"1\"" } else { "" },
+        if size_cells { " sizeWithCells=\"1\"" } else { "" },
+        marker("from", from, fdx, fdy),
+        marker("to", to, tdx, tdy),
+    )
+}
+
+/// The anchor of the hidden shape the file has for the control in the drawing, as it is now.
+pub fn kept_twin(sheet: &Sheet, c: &FormControl, number: u64) -> Option<String> {
+    Now::new(sheet, c, number)?.twin()
+}
+
+/// The hidden shape that stands for the control in the drawing, of the size `xfrm` says.
+pub fn twin(sheet: &Sheet, c: &FormControl, number: u64, xfrm: &str) -> String {
+    let text = if c.kind == ControlKind::Button {
+        let shape = Now::new(sheet, c, number).and_then(|now| now.shape(None, &mut HashSet::new()));
+        shape.as_ref().and_then(kept::body_from).unwrap_or_else(|| {
+            let line = |l: &str| format!("<a:p><a:pPr algn=\"ctr\"/><a:r><a:rPr lang=\"en-US\"/><a:t>{}</a:t></a:r></a:p>", esc(l));
+            let lines: String = caption_lines(&c.text).map(line).collect();
+            format!("<xdr:txBody><a:bodyPr anchor=\"ctr\"/><a:lstStyle/>{lines}</xdr:txBody>")
+        })
+    } else {
+        String::new()
+    };
+    let descr = if c.alt.is_empty() { String::new() } else { format!(" descr=\"{}\"", esc_attr(&c.alt)) };
+    format!(
+        "<xdr:sp macro=\"{}\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{number}\" name=\"{}\"{descr} hidden=\"1\"><a:extLst><a:ext uri=\"{EXT_COMPAT}\"><a14:compatExt xmlns:a14=\"http://schemas.microsoft.com/office/drawing/2010/main\" spid=\"_x0000_s{number}\"/></a:ext></a:extLst></xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr bwMode=\"auto\">{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr>{text}</xdr:sp>",
+        esc_attr(&macro_ref(c).unwrap_or_default()),
+        esc_attr(&c.display_name())
+    )
 }
 
 /// The control properties part.
@@ -228,12 +294,16 @@ fn vml_shape(sheet: &Sheet, c: &FormControl, id: u64, z: usize) -> String {
     }
     data.push_str("</x:ClientData>");
     let text = if c.kind == ControlKind::Button {
-        format!("<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:center\">{}</div></v:textbox>", esc(&c.text))
+        format!(
+            "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:center\">{}</div></v:textbox>",
+            caption_lines(&c.text).map(esc).collect::<Vec<_>>().join("<br/>")
+        )
     } else {
         String::new()
     };
+    let alt = if c.alt.is_empty() { String::new() } else { format!(" alt=\"{}\"", esc_attr(&c.alt)) };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:{:.2}pt;margin-top:{:.2}pt;width:{:.2}pt;height:{:.2}pt;z-index:{}\"{} o:insetmode=\"auto\"><o:lock v:ext=\"edit\" rotation=\"t\"/>{text}{data}</v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:{:.2}pt;margin-top:{:.2}pt;width:{:.2}pt;height:{:.2}pt;z-index:{}\"{}{alt} o:insetmode=\"auto\"><o:lock v:ext=\"edit\" rotation=\"t\"/>{text}{data}</v:shape>",
         pt(x),
         pt(y),
         pt(c.anchor.width.max(0.0) as f64),
@@ -261,6 +331,7 @@ struct Props {
     horiz: Option<bool>,
     macro_: Option<String>,
     text: String,
+    alt: Option<String>,
     print: Option<bool>,
     locked: Option<bool>,
 }
@@ -278,6 +349,7 @@ fn props_from_ctrl_prop(e: &El) -> Props {
         horiz: e.attr_bool("horiz"),
         macro_: None,
         text: String::new(),
+        alt: None,
         print: None,
         locked: None,
     }
@@ -289,7 +361,6 @@ fn props_from_vml(shape: &El) -> Option<Props> {
     let text_of = |n: &str| data.child(n).map(|c| c.text.trim().to_string());
     let int = |n: &str| text_of(n).and_then(|t| t.parse::<f64>().ok()).filter(|v| v.is_finite()).map(|v| v.round() as i64);
     let truth = |n: &str| text_of(n).map(|t| !t.eq_ignore_ascii_case("false"));
-    let text = shape.child("textbox").map(|t| all_text(t, 0)).unwrap_or_default().trim().to_string();
     Some(Props {
         kind: Some(kind),
         link: text_of("FmlaLink").filter(|t| !t.is_empty()),
@@ -300,28 +371,11 @@ fn props_from_vml(shape: &El) -> Option<Props> {
         val: int("Val"),
         horiz: data.child("Horiz").map(|_| true),
         macro_: text_of("FmlaMacro"),
-        text,
+        text: String::new(),
+        alt: shape.attr("alt").map(str::to_string),
         print: truth("PrintObject"),
         locked: truth("Locked"),
     })
-}
-
-/// The text inside `e` and its descendants (a VML text box holds `<div>` and `<font>`), up to a
-/// caption's length; `<br>` is a line break.
-fn all_text(e: &El, depth: usize) -> String {
-    let mut s = e.text.clone();
-    if depth < 16 {
-        for k in &e.children {
-            if k.name == "br" {
-                s.push('\n');
-            }
-            s.push_str(&all_text(k, depth + 1));
-            if s.len() > 4_096 {
-                break;
-            }
-        }
-    }
-    s
 }
 
 /// A control from what the file says, its numbers clamped to whole numbers 0..30000 that pass
@@ -347,6 +401,7 @@ fn build(p: Props, kind: ControlKind, anchor: Anchor, name: Option<&str>, id: u3
     if let Some(n) = name {
         c.name = n.chars().take(255).collect();
     }
+    c.alt = p.alt.unwrap_or_default();
     c.print = p.print.unwrap_or(true);
     c.locked = p.locked.unwrap_or(true);
     if kind == ControlKind::Button
@@ -374,7 +429,7 @@ fn controls_of_child(k: &El) -> Vec<&El> {
 
 /// The `<control>` elements under a `<controls>` element, looking through `mc:AlternateContent`
 /// (the Choice, else the Fallback).
-fn controls_in(e: &El) -> Vec<&El> {
+pub(crate) fn controls_in(e: &El) -> Vec<&El> {
     e.children.iter().flat_map(controls_of_child).collect()
 }
 
@@ -422,12 +477,13 @@ pub struct ReadControls {
 /// has client data that is neither a note (TuraExcel writes notes) nor an embedded object's
 /// picture (`Pict`, which means nothing without its sheet entry).
 fn unlisted_kept(shape: &El) -> bool {
-    object_type_of(shape).is_some_and(|t| !t.eq_ignore_ascii_case("note") && !t.eq_ignore_ascii_case("pict"))
+    shape.child("ClientData").is_some_and(is_control_data)
 }
 
-/// A VML shape's client data `ObjectType`, trimmed (`Note`, `Button`, `Checkbox`).
-fn object_type_of(shape: &El) -> Option<&str> {
-    shape.child("ClientData").and_then(|d| d.attr("ObjectType")).map(str::trim)
+/// Whether a VML shape's client data is a form control's, not a note's or an embedded object's.
+pub(crate) fn is_control_data(data: &El) -> bool {
+    let kind = data.attr("ObjectType").map(str::trim);
+    kind.is_some_and(|t| !t.eq_ignore_ascii_case("note") && !t.eq_ignore_ascii_case("pict"))
 }
 
 /// Whether a VML shape's client data is a note's: its `ObjectType` is `Note` in any case and with
@@ -436,16 +492,77 @@ pub(crate) fn is_note_data(data: &El) -> bool {
     data.attr("ObjectType").is_some_and(|t| t.trim().eq_ignore_ascii_case("note"))
 }
 
+/// A sheet's VML drawing, with its names as they are.
+#[derive(Default)]
+struct Shapes {
+    shapes: HashMap<u64, craft_xml::El>,
+    /// The names it declares.
+    names: Vec<(String, String)>,
+    /// There is a drawing, so a control without a shape has lost one.
+    there: bool,
+}
+
+impl Shapes {
+    fn of(vml: &str) -> Shapes {
+        let Some(root) = crate::drawing::parse_kept(vml) else { return Shapes { there: true, ..Shapes::default() } };
+        let names = kept::names(&root);
+        let mut shapes = HashMap::new();
+        for node in root.children {
+            let craft_xml::Node::El(shape) = node else { continue };
+            let id = |name: &str| shape.attr_local(name).and_then(shape_number);
+            if shape.local() == "shape"
+                && let Some(n) = shape.attr("id").and_then(shape_number).or_else(|| id("spid"))
+            {
+                shapes.entry(n).or_insert(shape);
+            }
+        }
+        Shapes { shapes, names, there: true }
+    }
+}
+
+/// A control read from a file, and what the file has of it.
+struct ReadIn<'a> {
+    props: Props,
+    kind: ControlKind,
+    anchor: Anchor,
+    name: Option<&'a str>,
+    number: u64,
+    found: Found<'a>,
+}
+
+/// Puts a control into the model. Its id is the one its twin in the drawing was given.
+fn add(cx: &mut Ctx<'_>, c: ReadIn<'_>, vml: &Shapes, sheet: &mut Sheet) {
+    let (id, twin) = cx.groups.take_twin(c.number).unwrap_or_else(|| (cx.next_object_id(), None));
+    let shape = vml.shapes.get(&c.number);
+    let mut props = c.props;
+    if c.kind == ControlKind::Button {
+        props.text = kept::text_of(shape, twin.as_deref());
+    }
+    let found = Found { vml: shape.map(|s| (s, vml.names.as_slice())), twin, ..c.found };
+    let mut control = build(props, c.kind, c.anchor, c.name, id);
+    let (source, whole) = found.keep(&mut cx.controls_kept);
+    if !whole || (vml.there && shape.is_none()) {
+        cx.looks.lost.push(LostLink { object: Some(id), at: format!("\"{}\"", control.display_name()) });
+    }
+    control.file = ControlSource { read: control.clone(), ..source }.into();
+    sheet.controls.push(control);
+}
+
 /// Reads a sheet's buttons, scroll bars and spin buttons: each `<control>` with its properties
 /// part, else its VML shape, and VML shapes the sheet doesn't list (files that only have VML).
 /// The shapes come from the VML drawing with relationship id `vml_rid` (`<legacyDrawing r:id>`).
+/// `controls` is the sheet's list, and the worksheet with its names as they are.
 /// Returns the shape numbers of the controls it read, so pass-through keeps only the others.
-pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels: &[Rel], sheet: &mut Sheet) -> ReadControls {
+pub fn read(cx: &mut Ctx<'_>, controls: Option<(&El, &craft_xml::El)>, vml_rid: Option<&str>, rels: &[Rel], sheet: &mut Sheet) -> ReadControls {
     let mut read = HashSet::new();
-    let vml = match vml_rid.and_then(|id| rels.iter().find(|r| r.id == id && r.kind == "vmlDrawing")) {
-        Some(r) => cx.pkg.read_xml(&r.target).ok().flatten(),
-        None => None,
-    };
+    let vml_rel = vml_rid.and_then(|id| rels.iter().find(|r| r.id == id && r.kind == "vmlDrawing"));
+    let vml_text = vml_rel.and_then(|r| cx.pkg.read(&r.target).ok().flatten());
+    let xml = vml_text.as_deref().map(|data| kept::as_xml(&String::from_utf8_lossy(&crate::xml::to_utf8(data))));
+    let vml = xml.as_deref().and_then(|data| crate::xml::parse(data.as_bytes()).ok());
+    // The same shapes with their names as they are, once there is a control to read.
+    let whole: OnceCell<Shapes> = OnceCell::new();
+    let whole = || whole.get_or_init(|| xml.as_deref().map(Shapes::of).unwrap_or_default());
+    let entries = controls.map(|(_, root)| kept::entries(root)).unwrap_or_default();
     let shapes: Vec<&El> = vml.as_ref().map(|v| v.kids("shape").collect()).unwrap_or_default();
     // Looked up once per listed control: indexes keep a sheet of many controls linear.
     let mut by_number: HashMap<u64, &El> = HashMap::with_capacity(shapes.len());
@@ -465,13 +582,14 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
     // charged to the package's budget, so a file whose controls all point at one part would
     // otherwise spend it on that part alone. A part that fails to read, or isn't a
     // `formControlPr`, is remembered as nothing and not read again.
-    let mut props_by_part: HashMap<&str, Option<Props>> = HashMap::new();
+    let mut props_by_part: HashMap<&str, Option<(Props, kept::Properties)>> = HashMap::new();
     // Every shape the sheet lists, read here or not.
     let mut listed: HashSet<u64> = HashSet::new();
-    for ctl in controls.map(controls_in).unwrap_or_default() {
+    for ctl in controls.map(|(list, _)| controls_in(list)).unwrap_or_default() {
         let Some(n) = ctl.attr("shapeId").and_then(shape_number) else { continue };
         listed.insert(n);
-        if sheet.controls.len() >= MAX_CONTROLS {
+        // One in a group stays there, whatever its kind.
+        if sheet.controls.len() >= MAX_CONTROLS || cx.groups.controls.contains(&n) {
             continue;
         }
         let shape = shape_of(n);
@@ -480,16 +598,19 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
         let file_props = match prop_part {
             Some(t) => props_by_part
                 .entry(t)
-                .or_insert_with(|| cx.pkg.read_xml(t).ok().flatten().filter(|e| e.name == "formControlPr").map(|e| props_from_ctrl_prop(&e)))
-                .clone(),
+                .or_insert_with(|| {
+                    let (e, bytes) = cx.pkg.read_xml_with_source(t).ok().flatten().filter(|(e, _)| e.name == "formControlPr")?;
+                    Some((props_from_ctrl_prop(&e), kept::Properties::of(&bytes)))
+                })
+                .as_ref(),
             None => None,
         };
+        let (file_props, properties) = file_props.map(|(p, kept)| (p.clone(), kept)).unzip();
         let pr = ctl.child("controlPr");
         let mut p = match (file_props, vml_props) {
             (Some(mut f), v) => {
-                // The properties part has no caption; the VML text box does.
                 if let Some(v) = v {
-                    f.text = v.text;
+                    f.alt = v.alt;
                     f.print = f.print.or(v.print);
                     f.locked = f.locked.or(v.locked);
                     f.macro_ = v.macro_;
@@ -503,6 +624,7 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
             if let Some(m) = pr.attr("macro").filter(|m| !m.trim().is_empty()) {
                 p.macro_ = Some(m.to_string());
             }
+            p.alt = pr.attr("altText").map(str::to_string).or(p.alt);
             p.print = pr.attr_bool("print").or(p.print);
             p.locked = pr.attr_bool("locked").or(p.locked);
         }
@@ -511,8 +633,8 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
         let anchor =
             pr.and_then(|pr| pr.child("anchor")).and_then(|a| anchor_from_markers(a, sheet)).or_else(|| shape.and_then(|s| vml_anchor(s, sheet)));
         let Some(anchor) = anchor else { continue };
-        let id = cx.next_object_id();
-        sheet.controls.push(build(p, kind, anchor, ctl.attr("name"), id));
+        let found = Found { properties, entry: entries.get(&n).copied(), ..Found::default() };
+        add(cx, ReadIn { props: p, kind, anchor, name: ctl.attr("name"), number: n, found }, whole(), sheet);
         read.insert(n);
     }
     // Controls known only from the VML. The ones not read (a check box, or past the limit) stay
@@ -523,11 +645,10 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
         if n.is_some_and(|n| listed.contains(&n)) {
             continue;
         }
-        let modelled = n.filter(|_| sheet.controls.len() < MAX_CONTROLS).and_then(|n| {
+        let modelled = n.filter(|n| sheet.controls.len() < MAX_CONTROLS && !cx.groups.controls.contains(n)).and_then(|n| {
             let p = props_from_vml(s)?;
             let (kind, anchor) = (p.kind?, vml_anchor(s, sheet)?);
-            let id = cx.next_object_id();
-            sheet.controls.push(build(p, kind, anchor, None, id));
+            add(cx, ReadIn { props: p, kind, anchor, name: None, number: n, found: Found::default() }, whole(), sheet);
             read.insert(n);
             Some(())
         });
@@ -535,22 +656,32 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<&El>, vml_rid: Option<&str>, rels
             vml_only_unmodelled = true;
         }
     }
+    // The rest stay there too: those in a group, whatever their kind, and those after a caption
+    // that isn't well-formed XML.
+    if !vml_only_unmodelled && let Some(text) = &vml_text {
+        vml_only_unmodelled = crate::passthrough::has_other_controls(text, |n| listed.contains(&n) || read.contains(&n));
+    }
     ReadControls { modelled: read, vml_only_unmodelled }
 }
 
+/// The least and the most a control is wide and high, in pixels.
+const SIZES: (f32, f32) = (1.0, 10_000.0);
+
 fn anchor_from_markers(a: &El, sheet: &Sheet) -> Option<Anchor> {
-    let (cell, dx, dy) = crate::drawing::marker(a.child("from")?);
-    let (to, tdx, tdy) = a.child("to").map(crate::drawing::marker).unwrap_or((cell, dx + 64.0, dy + 20.0));
-    let x1 = sheet.col_left(cell.col) + dx as f64;
-    let y1 = sheet.row_top(cell.row) + dy as f64;
-    let x2 = sheet.col_left(to.col) + tdx as f64;
-    let y2 = sheet.row_top(to.row) + tdy as f64;
+    let number = |e: &El, name: &str| e.child(name).and_then(|c| c.text.trim().parse::<i64>().ok()).unwrap_or(0);
+    let corner = |e: &El| {
+        let (cell, ..) = crate::drawing::marker(e);
+        FileCorner { col: cell.col, col_off: number(e, "colOff"), row: cell.row, row_off: number(e, "rowOff") }
+    };
+    let from = corner(a.child("from")?);
+    let beside = |emu: i64, px: f64| emu.saturating_add((px * EMU_PER_PX) as i64);
+    let to = a.child("to").map_or(FileCorner { col_off: beside(from.col_off, 64.0), row_off: beside(from.row_off, 20.0), ..from }, corner);
     let mode = match (a.flag("moveWithCells", false), a.flag("sizeWithCells", false)) {
         (_, true) => AnchorMode::MoveAndSize,
         (true, false) => AnchorMode::MoveOnly,
         _ => AnchorMode::Absolute,
     };
-    Some(Anchor { cell, dx, dy, width: (x2 - x1).clamp(1.0, 10_000.0) as f32, height: (y2 - y1).clamp(1.0, 10_000.0) as f32, mode })
+    Some(Anchor::from_file(sheet, 0, FileSpot::TwoCell { from, to, stated: false }, mode).sized_within(SIZES.0, SIZES.1))
 }
 
 /// A VML `x:Anchor` (`LeftColumn, LeftOffset, TopRow, TopOffset, RightColumn, RightOffset,
@@ -561,24 +692,14 @@ fn vml_anchor(shape: &El, sheet: &Sheet) -> Option<Anchor> {
     let [c1, dx1, r1, dy1, c2, dx2, r2, dy2] = nums.as_slice() else { return None };
     let col = |c: i64| c.clamp(0, turaexcel_core::MAX_COLS as i64 - 1) as u32;
     let row = |r: i64| r.clamp(0, turaexcel_core::MAX_ROWS as i64 - 1) as u32;
-    let off = |v: i64| v.clamp(0, 10_000) as f64;
-    let cell = CellRef::new(row(*r1), col(*c1));
-    let x1 = sheet.col_left(cell.col) + off(*dx1);
-    let y1 = sheet.row_top(cell.row) + off(*dy1);
-    let x2 = sheet.col_left(col(*c2)) + off(*dx2);
-    let y2 = sheet.row_top(row(*r2)) + off(*dy2);
+    let off = |v: i64| (v.clamp(0, 10_000) as f64 * EMU_PER_PX) as i64;
+    let from = FileCorner { col: col(*c1), col_off: off(*dx1), row: row(*r1), row_off: off(*dy1) };
+    let to = FileCorner { col: col(*c2), col_off: off(*dx2), row: row(*r2), row_off: off(*dy2) };
     // The elements are there when the object does *not* move (size) with its cells.
     let mode = match (data.child("MoveWithCells").is_none(), data.child("SizeWithCells").is_none()) {
         (_, true) => AnchorMode::MoveAndSize,
         (true, false) => AnchorMode::MoveOnly,
         _ => AnchorMode::Absolute,
     };
-    Some(Anchor {
-        cell,
-        dx: off(*dx1) as f32,
-        dy: off(*dy1) as f32,
-        width: (x2 - x1).clamp(1.0, 10_000.0) as f32,
-        height: (y2 - y1).clamp(1.0, 10_000.0) as f32,
-        mode,
-    })
+    Some(Anchor::from_file(sheet, 0, FileSpot::TwoCell { from, to, stated: false }, mode).sized_within(SIZES.0, SIZES.1))
 }

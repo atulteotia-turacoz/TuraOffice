@@ -73,7 +73,7 @@ pub(super) fn row_height(s: &mut Session, p: &Json) -> Result<Json> {
         for (a, b) in lines {
             for r in a..=b.min(a.saturating_add(1_048_575)) {
                 let e = sh.rows.entry(r).or_default();
-                e.size = Some(h as f32);
+                e.set_size(Some(h as f32));
                 e.hidden = h == 0.0;
                 e.custom = true;
             }
@@ -261,9 +261,11 @@ pub(super) fn autofit_cols(s: &mut Session, p: &Json) -> Result<Json> {
         let widths: Vec<(u32, f32)> = maxes.into_iter().filter(|&(_, m)| m > 0.0).map(|(c, m)| (c, m.clamp(8.0, 1785.0))).collect();
         let sh = cx.sheet_mut(si)?;
         for (c, w) in widths {
-            let e = sh.cols.entry(c).or_default();
+            // As for rows: a column that is hidden by default stays so.
+            let listed = sh.cols.contains_key(&c);
+            let e = sh.line_entry(false, c);
             e.set_size(Some(w.ceil()));
-            e.hidden = false;
+            e.hidden &= !listed;
             e.custom = false; // AutoFit makes a width set by hand automatic again (Excel).
         }
         Ok(Json::Null)
@@ -280,6 +282,7 @@ pub(super) fn autofit_rows(s: &mut Session, p: &Json) -> Result<Json> {
                     if let Some(e) = sh.rows.get_mut(&r) {
                         e.custom = false;
                         e.hidden = false;
+                        e.file_size = None;
                     }
                 }
             }
@@ -296,7 +299,12 @@ pub(super) fn default_width(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let sheet = cx.sheet_mut(si)?;
         sheet.default_col_width = w.clamp(0.0, 1800.0) as f32;
-        sheet.xlsx_default_col_width = None;
+        sheet.xlsx_default_col_width = Some(turaexcel_xlsx::px_to_col_width(sheet.default_col_width));
+        sheet.cols_hidden_by_default = false;
+        // Columns the file has a width for that is not their own follow (Excel).
+        for e in sheet.cols.values_mut().filter(|e| e.file_size.is_some_and(|f| !f.custom)) {
+            e.set_size(None);
+        }
         Ok(Json::Null)
     })
 }
@@ -309,15 +317,28 @@ pub(super) fn hide(s: &mut Session, p: &Json, rows: bool, on: bool) -> Result<Js
             // Unhiding a single selected line also reveals hidden neighbours (Excel needs the
             // lines on both sides selected; we're forgiving).
             let (a, b) = if !on && a == b { (a.saturating_sub(1), b + 1) } else { (a, b) };
+            // Lines hidden by default: unhiding every row (column) ends that; unhiding some gives
+            // each an entry of its own, since a line without one stays hidden.
+            let (last, by_default) = if rows {
+                (turaexcel_core::MAX_ROWS - 1, &mut sh.rows_hidden_by_default)
+            } else {
+                (turaexcel_core::MAX_COLS - 1, &mut sh.cols_hidden_by_default)
+            };
+            if !on && *by_default {
+                if a == 0 && b >= last {
+                    *by_default = false;
+                } else {
+                    for i in a..=b.min(last) {
+                        sh.line_entry(rows, i);
+                    }
+                }
+            }
             for i in a..=b.min(a.saturating_add(1_048_575)) {
                 let map = if rows { &mut sh.rows } else { &mut sh.cols };
                 if on {
                     map.entry(i).or_default().hidden = true;
                 } else if let Some(e) = map.get_mut(&i) {
-                    e.hidden = false;
-                    if e.size == Some(0.0) {
-                        e.set_size(None);
-                    }
+                    e.show();
                 }
             }
         }

@@ -5,9 +5,11 @@
 
 use std::fmt::Write as _;
 
-use turaexcel_model::Theme;
+use turaexcel_model::{Theme, ThemeSource};
 
 use crate::xml::{El, esc_attr};
+
+pub(crate) mod kept;
 
 const MAX_SCRIPT_FONTS: usize = 64;
 const MAX_SCRIPT_FONT_CHARS: usize = 256;
@@ -50,6 +52,11 @@ fn typeface<'a>(fs: &'a El, font: &str, kind: &str) -> Option<&'a str> {
     fs.path(&[font, kind]).and_then(|e| e.attr("typeface")).filter(|f| !f.is_empty())
 }
 
+/// The name of the scheme `e`, unless it is the name of the theme.
+fn scheme_name(e: &El, theme: &str) -> String {
+    e.attr("name").filter(|n| *n != theme).unwrap_or_default().to_string()
+}
+
 pub fn read_theme(root: &El) -> Theme {
     let mut t = Theme::default();
     if let Some(n) = root.attr("name") {
@@ -57,6 +64,7 @@ pub fn read_theme(root: &El) -> Theme {
     }
     let Some(el) = root.child("themeElements") else { return t };
     if let Some(cs) = el.child("clrScheme") {
+        t.color_scheme = scheme_name(cs, &t.name);
         for (name, idx) in SLOTS {
             if let Some(v) = cs.child(name).and_then(scheme_rgb)
                 && let Some(slot) = t.colors.get_mut(idx)
@@ -66,6 +74,7 @@ pub fn read_theme(root: &El) -> Theme {
         }
     }
     if let Some(fs) = el.child("fontScheme") {
+        t.font_scheme = scheme_name(fs, &t.name);
         if let Some(f) = typeface(fs, "majorFont", "latin") {
             t.major_font = f.to_string();
         }
@@ -90,18 +99,14 @@ pub fn read_theme(root: &El) -> Theme {
     t
 }
 
-/// Keep the original theme's line list while reading the workbook's worksheet drawings.
-pub(crate) fn read_outline_theme(root: &El, theme: &Theme) -> Option<crate::drawing::OutlineTheme> {
+pub(crate) fn color_scheme(theme: &Theme) -> craft_drawingml::color::ColorScheme {
     use craft_drawingml::color::{ColorScheme, Rgba};
-    use craft_drawingml::{part::NoSource, read::line};
 
-    let list = root.path(&["themeElements", "fmtScheme", "lnStyleLst"])?;
     let colors = SLOTS.map(|(_, index)| {
         let [_, r, g, b] = theme.colors.get(index).copied().unwrap_or_default().to_be_bytes();
         Rgba::rgb(r, g, b)
     });
-    let lines = list.kids("ln").take(16).map(|entry| line(&mut NoSource, &crate::chart::to_craft_el(entry))).collect();
-    Some(crate::drawing::OutlineTheme { colors: ColorScheme::new(&theme.name, colors), lines })
+    ColorScheme::new(&theme.name, colors)
 }
 
 /// The `<a:font script typeface>` entries of a font collection, in file order. A hostile file is
@@ -115,12 +120,21 @@ fn script_fonts_xml(fonts: &[(String, String)]) -> String {
     fonts.iter().map(|(script, face)| format!("<a:font script=\"{}\" typeface=\"{}\"/>", esc_attr(script), esc_attr(face))).collect()
 }
 
+/// The theme part to save for `t`: the file's own with what changed, and then also what it refers
+/// to, or else a new one.
+pub(crate) fn stored(t: &Theme) -> (String, Option<&ThemeSource>) {
+    match t.file.get().and_then(|source| Some((kept::now(source, t)?, source))) {
+        Some((xml, source)) => (xml, Some(source)),
+        None => (write_theme(t), None),
+    }
+}
+
 /// A minimal, schema-complete theme part for `t`.
 pub fn write_theme(t: &Theme) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
-    let name = if t.name.is_empty() { "Craft" } else { &t.name };
-    let _ = write!(s, "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"{}\"><a:themeElements>", esc_attr(name));
-    let _ = write!(s, "<a:clrScheme name=\"{}\">", esc_attr(name));
+    let named = |name: &str| esc_attr(if name.is_empty() { "Craft" } else { name });
+    let _ = write!(s, "<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"{}\"><a:themeElements>", named(&t.name));
+    let _ = write!(s, "<a:clrScheme name=\"{}\">", named(t.color_scheme_name()));
     for (slot, idx) in SLOTS {
         let rgb = t.colors.get(idx).copied().unwrap_or(0) & 0xFFFFFF;
         let _ = write!(s, "<a:{slot}><a:srgbClr val=\"{rgb:06X}\"/></a:{slot}>");
@@ -129,7 +143,7 @@ pub fn write_theme(t: &Theme) -> String {
     let _ = write!(
         s,
         "<a:fontScheme name=\"{}\"><a:majorFont><a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/>{}</a:majorFont><a:minorFont><a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/>{}</a:minorFont></a:fontScheme>",
-        esc_attr(name),
+        named(t.font_scheme_name()),
         esc_attr(&t.major_font),
         esc_attr(&t.major_font_ea),
         esc_attr(&t.major_font_cs),
@@ -139,8 +153,19 @@ pub fn write_theme(t: &Theme) -> String {
         esc_attr(&t.minor_font_cs),
         script_fonts_xml(&t.minor_font_scripts)
     );
-    // Format scheme: three entries per list, as the schema requires.
-    s.push_str("<a:fmtScheme name=\"Craft\"><a:fillStyleLst>");
+    match &t.formats {
+        // It goes into JSON too, so what it says is checked.
+        Some(kept) if crate::drawing::is_format_scheme(kept) => s.push_str(kept),
+        _ => s.push_str(&own_formats()),
+    }
+    s.push_str("</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>");
+    s
+}
+
+/// The format scheme of a workbook that brought none: three entries per list, as the schema
+/// requires.
+pub(crate) fn own_formats() -> String {
+    let mut s = String::from("<a:fmtScheme name=\"Craft\"><a:fillStyleLst>");
     for _ in 0..3 {
         s.push_str("<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>");
     }
@@ -159,7 +184,7 @@ pub fn write_theme(t: &Theme) -> String {
     for _ in 0..3 {
         s.push_str("<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>");
     }
-    s.push_str("</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>");
+    s.push_str("</a:bgFillStyleLst></a:fmtScheme>");
     s
 }
 

@@ -1,12 +1,13 @@
 //! Writing a workbook as an XLSX package.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use sha2::Digest as _;
 use turaexcel_core::RangeRef;
 use turaexcel_formula::quote_sheet;
-use turaexcel_model::{CalcMode, CalcSettings, PhoneticString, ShowObjects, Style, Visibility, Workbook, WorkbookView};
+use turaexcel_model::{CalcMode, CalcSettings, PhoneticString, RichText, ShowObjects, Style, Visibility, Workbook, WorkbookView};
 
 use crate::package::ZipOut;
 use crate::xml::{esc, esc_attr};
@@ -34,12 +35,32 @@ pub const NS_THREADED: &str = "http://schemas.microsoft.com/office/spreadsheetml
 #[derive(Default)]
 pub struct Rels {
     items: Vec<(String, String, String, bool)>,
+    /// The number of the last id given out.
+    last: usize,
+    /// Ids that kept content brought with it.
+    kept: HashSet<String>,
 }
 
 impl Rels {
+    fn fresh_id(&mut self) -> String {
+        loop {
+            self.last = self.last.saturating_add(1);
+            let id = format!("rId{}", self.last);
+            if !self.kept.contains(&id) {
+                return id;
+            }
+        }
+    }
+    /// Adds a relationship of kept content under the id that content refers to it by. Comes
+    /// before any other relationship is added.
+    pub fn add_kept(&mut self, id: &str, ty: &str, target: &str, external: bool) {
+        if self.kept.insert(id.to_string()) {
+            self.items.push((crate::xml::esc_attr(id), crate::xml::esc_attr(ty), target.to_string(), external));
+        }
+    }
     /// Adds a relationship of type `kind` (last segment, e.g. `worksheet`); returns its id.
     pub fn add(&mut self, kind: &str, target: &str) -> String {
-        let id = format!("rId{}", self.items.len() + 1);
+        let id = self.fresh_id();
         let ty = match kind {
             "core-properties" => "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties".to_string(),
             // The VBA project relationship lives in the Microsoft-documented namespace, not the
@@ -51,19 +72,19 @@ impl Rels {
         id
     }
     pub fn add_external(&mut self, kind: &str, target: &str) -> String {
-        let id = format!("rId{}", self.items.len() + 1);
+        let id = self.fresh_id();
         self.items.push((id.clone(), format!("{NS_REL}/{kind}"), target.to_string(), true));
         id
     }
     /// Adds a Microsoft extension relationship with its complete namespace URI.
     pub fn add_uri(&mut self, ty: &str, target: &str) -> String {
-        let id = format!("rId{}", self.items.len() + 1);
+        let id = self.fresh_id();
         self.items.push((id.clone(), ty.to_string(), target.to_string(), false));
         id
     }
     /// Adds a relationship with its complete type URI, internal or external (kept content).
     pub fn add_raw(&mut self, ty: &str, target: &str, external: bool) -> String {
-        let id = format!("rId{}", self.items.len() + 1);
+        let id = self.fresh_id();
         self.items.push((id.clone(), crate::xml::esc_attr(ty), target.to_string(), external));
         id
     }
@@ -88,8 +109,11 @@ impl Rels {
 /// Shared string table being built.
 #[derive(Default)]
 pub struct Sst {
-    list: Vec<String>,
+    /// Each text, with the formatted runs it has: a text that is also used plain, or with other
+    /// formatting, is an item of its own.
+    list: Vec<(String, Option<Arc<RichText>>)>,
     map: HashMap<String, u32>,
+    rich: HashMap<Arc<RichText>, u32>,
     pub count: u64,
 }
 
@@ -100,8 +124,20 @@ impl Sst {
             return i;
         }
         let i = self.list.len() as u32;
-        self.list.push(s.to_string());
+        self.list.push((s.to_string(), None));
         self.map.insert(s.to_string(), i);
+        i
+    }
+
+    /// [`index`](Self::index) for a text with formatted runs, which describe it.
+    pub fn index_rich(&mut self, s: &str, rich: &Arc<RichText>) -> u32 {
+        self.count += 1;
+        if let Some(&i) = self.rich.get(rich) {
+            return i;
+        }
+        let i = self.list.len() as u32;
+        self.list.push((s.to_string(), Some(rich.clone())));
+        self.rich.insert(rich.clone(), i);
         i
     }
 }
@@ -121,6 +157,8 @@ pub struct Out {
     /// Media parts written so far, by extension and SHA-256 of their bytes: a picture used again
     /// is found here instead of being compared byte by byte with every earlier one.
     media: HashMap<(String, [u8; 32]), String>,
+    /// The other parts that shapes and pictures refer to, by content type and SHA-256.
+    leaves: HashMap<(String, [u8; 32]), String>,
     pub charts: u32,
     /// The workbook's file name, which a PivotChart's link to its PivotTable names in brackets.
     pub book_name: String,
@@ -129,9 +167,8 @@ pub struct Out {
     pub drawings: u32,
     pub tables: u32,
     pub comments: u32,
-    /// VML drawings written, the last VML shape-id block used, and control properties parts.
+    /// VML drawings written, and control properties parts.
     pub vmls: u32,
-    pub vml_block: u32,
     pub ctrl_props: u32,
     /// Authors of threaded comments, in first-use order; written to `xl/persons/person.xml`.
     pub persons: Vec<String>,
@@ -147,6 +184,8 @@ pub struct Out {
     pub(crate) names: crate::array_formula::NameCache,
     /// The code of the Python cells written so far, in order: script `i` of the Python part.
     pub python_scripts: Vec<String>,
+    /// The slicers to write, and the ids of their tables.
+    pub slicers: crate::slicer::SlicersOut,
 }
 
 impl Out {
@@ -174,6 +213,23 @@ impl Out {
         self.parts.push((format!("xl/media/{file}"), data.to_vec()));
         self.media.insert(key, file.clone());
         file
+    }
+    /// The name of the part with what a shape or picture refers to. Objects share it, as they do
+    /// pictures.
+    pub fn leaf_part(&mut self, leaf: &turaexcel_model::LookPart) -> String {
+        let ext = leaf.name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+        let plain = !ext.is_empty() && ext.bytes().all(|b| b.is_ascii_alphanumeric());
+        if plain && leaf.content_type.starts_with("image/") && self.default_type(&ext, &leaf.content_type) {
+            return format!("xl/media/{}", self.image_part(&ext, &leaf.data));
+        }
+        let key = (leaf.content_type.to_ascii_lowercase(), sha2::Sha256::digest(leaf.data.as_slice()).into());
+        if let Some(name) = self.leaves.get(&key) {
+            return name.clone();
+        }
+        let name = self.kept.claim(&leaf.name);
+        self.part(&name, Some(&leaf.content_type), leaf.data.to_vec());
+        self.leaves.insert(key, name.clone());
+        name
     }
     /// Replaces the bytes of a part already added.
     pub fn replace(&mut self, name: &str, data: Vec<u8>) {
@@ -321,6 +377,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
         sst: Sst::default(),
         images: 0,
         media: HashMap::new(),
+        leaves: HashMap::new(),
         charts: 0,
         book_name: book_name.filter(|n| !n.is_empty() && !n.contains(['[', ']'])).unwrap_or(DEFAULT_BOOK_NAME).to_string(),
         chart_names: vec![],
@@ -328,7 +385,6 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
         tables: 0,
         comments: 0,
         vmls: 0,
-        vml_block: 0,
         ctrl_props: 0,
         persons: vec![],
         table_id: 0,
@@ -339,6 +395,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
         functions,
         names: Default::default(),
         python_scripts: vec![],
+        slicers: crate::slicer::SlicersOut::new(wb),
     };
     crate::document_properties::prepare_write(wb, &mut out)?;
     out.kept.reserve_vml_blocks(wb);
@@ -355,9 +412,19 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
     let mut wb_rels = Rels::default();
     let (sheets_xml, kept, mut pivots) = write_sheets(wb, &mut out, active, &mut wb_rels);
 
-    let names = write_defined_names(wb, &kept, &out.chart_names);
+    let mut names = write_defined_names(wb, &kept, &out.chart_names);
+    let slicers = crate::slicer::write_caches(wb, &mut wb_rels, &mut out);
+    names.push_str(&slicers.names);
 
-    let w = write_workbook_xml(WorkbookHeader { wb, active }, &sheets_xml, &names, &kept, &mut pivots, &mut wb_rels, out.needs_calc);
+    let w = write_workbook_xml(
+        WorkbookHeader { wb, active, slicers: &slicers.ext },
+        &sheets_xml,
+        &names,
+        &kept,
+        &mut pivots,
+        &mut wb_rels,
+        out.needs_calc,
+    );
 
     // Workbook-level parts.
     let mut extra_fmts = pivots.number_formats(wb);
@@ -383,18 +450,20 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
         out.part(fpb::PART, Some(fpb::CONTENT_TYPE), fpb::checkbox_part().into_bytes());
         wb_rels.add_uri(fpb::REL, "featurePropertyBag/featurePropertyBag.xml");
     }
-    out.part(
-        "xl/theme/theme1.xml",
-        Some("application/vnd.openxmlformats-officedocument.theme+xml"),
-        crate::theme::write_theme(&wb.theme).into_bytes(),
-    );
+    crate::passthrough::write_theme_part(&mut out, &wb.theme);
     wb_rels.add("theme", "theme/theme1.xml");
     // Phonetic (furigana) data is kept per string text: the table below holds each text once, so
     // the runs of the entry with that text are written next to it (`Workbook::phonetics`).
     let phonetics: HashMap<&str, &PhoneticString> = wb.phonetics.iter().map(|p| (p.text.as_str(), p)).collect();
     let mut sst = format!("{XML_DECL}<sst xmlns=\"{NS_MAIN}\" count=\"{}\" uniqueCount=\"{}\">", out.sst.count, out.sst.list.len());
-    for t in &out.sst.list {
-        let _ = write!(sst, "<si>{}</si>", crate::xml::si_body(t, phonetics.get(t.as_str()).copied()));
+    for (t, rich) in &out.sst.list {
+        let phonetic = phonetics.get(t.as_str()).copied();
+        match rich {
+            Some(rich) => sst.push_str(&crate::rich::si_xml(t, rich, phonetic, &wb.theme.minor_font)),
+            None => {
+                let _ = write!(sst, "<si>{}</si>", crate::xml::si_body(t, phonetic));
+            }
+        }
     }
     sst.push_str("</sst>");
     out.part("xl/sharedStrings.xml", Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"), sst.into_bytes());
@@ -495,6 +564,8 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
 struct WorkbookHeader<'a> {
     wb: &'a Workbook,
     active: usize,
+    /// The `extLst` entry of the slicer caches.
+    slicers: &'a str,
 }
 
 fn write_workbook_xml(
@@ -506,7 +577,7 @@ fn write_workbook_xml(
     wb_rels: &mut Rels,
     needs_calc: bool,
 ) -> String {
-    let WorkbookHeader { wb, active } = header;
+    let WorkbookHeader { wb, active, slicers } = header;
     let mut w = format!("{XML_DECL}<workbook xmlns=\"{NS_MAIN}\" xmlns:r=\"{NS_REL}\">");
     // A workbook read from a file keeps its <fileVersion> as it was: Excel trusts the saved values
     // only when appName is "xl" (#799). One without names TuraExcel (#1699), and Excel recalculates it.
@@ -538,6 +609,7 @@ fn write_workbook_xml(
         let _ = write!(w, "<definedNames>{names}</definedNames>");
     }
     let mut exts = crate::passthrough::workbook_elements(wb, "ext");
+    exts.push_str(slicers);
     if let Some(syntax) = wb.calc.indirect_reference_syntax {
         exts.push_str(&crate::extlist::reference_syntax_extension(syntax));
     }

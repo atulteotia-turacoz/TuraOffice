@@ -27,6 +27,7 @@ fn table(range: &str, cols: &[&str]) -> Table {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             })
             .collect(),
         style: String::new(),
@@ -39,6 +40,7 @@ fn table(range: &str, cols: &[&str]) -> Table {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     }
 }
 

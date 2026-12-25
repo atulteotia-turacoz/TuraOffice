@@ -40,6 +40,7 @@ fn workbook(categories: &str, values: &str) -> Workbook {
             quartiles: Default::default(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         }],
         legend: LegendPos::Bottom,
         data_labels: false,
@@ -53,6 +54,9 @@ fn workbook(categories: &str, values: &str) -> Workbook {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     Workbook { sheets: vec![Arc::new(s)], ..Workbook::default() }
 }

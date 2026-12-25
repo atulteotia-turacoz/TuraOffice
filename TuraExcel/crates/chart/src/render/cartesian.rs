@@ -1,4 +1,4 @@
-use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, value_range};
+use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, point_label, value_range};
 use super::lines::{decimate_area, draw_markers, draw_runs};
 use super::trend::{draw_trend_labels, draw_trendlines, max_backward, max_forward, max_forward_slots, supports_trendline};
 use super::{
@@ -357,7 +357,6 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 
     let (slot_of, nslots) = column_slots(&fams, &sec);
     let bw = cw / (nslots + 1.5);
-    let labels_on = chart.data_labels && ncat <= MAX_LABELS;
     // Area labels wait until every area is filled, so a later (stacked) area can't paint over them.
     let mut area_labels = Vec::new();
 
@@ -375,6 +374,8 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
             }
             let sc = scale_of(i);
             let fmt = Fmt::new(&s.number_format);
+            let labels_on = (chart.data_labels || s.cell_labels.is_some()) && ncat <= MAX_LABELS;
+            let label = |j: usize, v: f64| s.cell_label(j).map_or_else(|| fmt.format(v, None), str::to_string);
             let row = match spans.get(i) {
                 Some(r) => r,
                 None => continue,
@@ -393,7 +394,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                             && sp.is_some()
                             && let Some(v) = s.values.get(j).copied().flatten()
                         {
-                            area_labels.push((c, vpos(t, &sc) - 5.0, fmt.format(v, None)));
+                            area_labels.push((c, vpos(t, &sc) - 5.0, label(j, v)));
                         }
                     }
                     if top.len() == 1 {
@@ -422,7 +423,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                         let len = (pb - pt).abs();
                         sink.bar(ctx, cull, c, lo, len);
                         if labels_on && let Some(v) = s.values.get(j).copied().flatten() {
-                            let t = fmt.format(v, None);
+                            let t = label(j, v);
                             let stacked = fam != Fam::Col;
                             let mid = (pb + pt) / 2.0;
                             if horizontal {
@@ -457,7 +458,9 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                     }
                     if labels_on {
                         for (j, p) in pts.iter().enumerate() {
-                            if let (Some(p), Some(v)) = (p, s.values.get(j).copied().flatten()) {
+                            if let (Some(p), Some(l)) = (p, &s.cell_labels) {
+                                point_label(ctx, area, *p, POINT_LABEL_GAP, l.position, s.cell_label(j).unwrap_or_default());
+                            } else if let (Some(p), Some(v)) = (p, s.values.get(j).copied().flatten()) {
                                 ctx.text(p[0], p[1] - 5.0, &fmt.format(v, None), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
                             }
                         }
@@ -493,6 +496,9 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 
 // ---------------------------------------------------------------- scatter & bubble
 
+/// From a point to the label beside it: past its marker.
+const POINT_LABEL_GAP: f32 = 6.0;
+
 pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
     let pts_of = |s: &SeriesData| -> Vec<Option<(f64, f64)>> {
         s.values
@@ -522,8 +528,11 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
     let Some((ylo, yhi)) = value_range(all.iter().flatten().flatten().map(|p| p.1)) else { return };
     let xs = nice_scale(xlo, xhi, false);
     let ys = nice_scale(ylo, yhi, false);
-    let fx = Fmt::new("General");
-    let fy = Fmt::new(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"));
+    let dates = data.series.first().map(|s| s.date_system).unwrap_or_default();
+    // The first series with X values of its own says how they are shown.
+    let x_format = data.series.iter().find(|s| s.x.is_some()).map_or("General", |s| s.x_number_format.as_str());
+    let fx = Fmt::dated(x_format, dates);
+    let fy = Fmt::dated(data.series.first().map(|s| s.number_format.as_str()).unwrap_or("General"), dates);
     let plot = frame(ctx, area, CatAxis::Numeric(xs, &fx), &ValAxis { scale: ys, fmt: &fy }, None, false, chart.gridlines);
     if !plot.ok() {
         return;
@@ -533,9 +542,10 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
     let rmax = plot.w.min(plot.h) * 0.12;
     for (s, pts) in data.series.iter().zip(&all) {
         let px: Vec<Option<[f32; 2]>> = pts.iter().map(|p| p.map(map)).collect();
+        let sizes = s.sizes.as_deref().unwrap_or(&[]);
+        let smax = if sizes.is_empty() { 1.0 } else { sizes.iter().flatten().fold(0.0f64, |a, b| a.max(*b)) };
+        let radius = |size: f64| ((size / smax).sqrt() as f32 * rmax).max(1.0);
         if bubble {
-            let sizes = s.sizes.as_deref().unwrap_or(&[]);
-            let smax = sizes.iter().flatten().fold(0.0f64, |a, b| a.max(*b));
             let mut bubbles: Vec<([f32; 2], f64)> = px
                 .iter()
                 .enumerate()
@@ -549,10 +559,9 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
                 .take(MAX_MARKERS)
                 .collect();
             bubbles.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let smax = if sizes.is_empty() { 1.0 } else { smax };
             let fill = [s.color[0], s.color[1], s.color[2], 0xC0];
             for (p, sz) in bubbles {
-                let r = ((sz / smax).sqrt() as f32 * rmax).max(1.0);
+                let r = radius(sz);
                 ctx.out.push(Prim::Circle { cx: p[0], cy: p[1], r, fill: Some(fill), stroke: Some((WHITE, 0.75)) });
             }
         } else {
@@ -564,7 +573,14 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
                 draw_markers(ctx, px.iter().flatten().copied(), 3.5, s.color);
             }
         }
-        if chart.data_labels && pts.len() <= MAX_LABELS {
+        if let Some(l) = s.cell_labels.as_ref().filter(|_| pts.len() <= MAX_LABELS) {
+            for (j, (p, text)) in px.iter().zip(&l.texts).enumerate() {
+                let Some(p) = p else { continue };
+                let size = if sizes.is_empty() { Some(1.0) } else { sizes.get(j).copied().flatten() };
+                let gap = size.filter(|z| bubble && *z > 0.0).map_or(POINT_LABEL_GAP, |z| radius(z) + 2.0);
+                point_label(ctx, area, *p, gap, l.position, text);
+            }
+        } else if chart.data_labels && pts.len() <= MAX_LABELS {
             for (p, raw) in px.iter().zip(pts) {
                 if let (Some(p), Some((_, y))) = (p, raw) {
                     ctx.text(p[0], p[1] - 6.0, &fy.format(*y, None), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));

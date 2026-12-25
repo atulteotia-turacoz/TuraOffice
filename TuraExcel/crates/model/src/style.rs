@@ -138,6 +138,67 @@ pub struct Theme {
     /// The body font's per-script typefaces, as (script, typeface) in file order.
     #[serde(default)]
     pub minor_font_scripts: Vec<(String, String)>,
+    /// The file's format scheme (`<a:fmtScheme>`, with the namespace declarations it needs): the
+    /// fills, lines and effects that the styles of drawn objects refer to by number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formats: Option<std::sync::Arc<str>>,
+    /// The name of the set of colours; empty when it is the theme's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color_scheme: String,
+    /// The name of the set of fonts; empty when it is the theme's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub font_scheme: String,
+    /// The theme as the file it was read from has it.
+    #[serde(default, skip_serializing_if = "FileTheme::is_none")]
+    pub file: FileTheme,
+}
+
+impl Theme {
+    pub fn color_scheme_name(&self) -> &str {
+        if self.color_scheme.is_empty() { &self.name } else { &self.color_scheme }
+    }
+
+    pub fn font_scheme_name(&self) -> &str {
+        if self.font_scheme.is_empty() { &self.name } else { &self.font_scheme }
+    }
+}
+
+/// The original theme part, if the theme was read from one. Themes are equal whatever this says,
+/// like drawn objects are ([`crate::FileLook`]).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FileTheme(Option<std::sync::Arc<ThemeSource>>);
+
+/// A theme part with what it refers to. A save writes into it what differs from it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ThemeSource {
+    pub xml: String,
+    /// The relationships the XML refers to, ids unchanged.
+    pub rels: Vec<crate::PreservedRel>,
+    /// The pictures they lead to.
+    pub parts: Vec<crate::LookPart>,
+}
+
+impl PartialEq for FileTheme {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl From<ThemeSource> for FileTheme {
+    fn from(source: ThemeSource) -> FileTheme {
+        FileTheme(Some(std::sync::Arc::new(source)))
+    }
+}
+
+impl FileTheme {
+    pub fn is_none(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub fn get(&self) -> Option<&ThemeSource> {
+        self.0.as_deref()
+    }
 }
 
 impl Default for Theme {
@@ -155,6 +216,10 @@ impl Default for Theme {
             minor_font_cs: String::new(),
             major_font_scripts: Vec::new(),
             minor_font_scripts: Vec::new(),
+            formats: None,
+            color_scheme: String::new(),
+            font_scheme: String::new(),
+            file: FileTheme::default(),
         }
     }
 }
@@ -197,6 +262,10 @@ pub struct Font {
     /// theme's minor font. Fonts derived from it (bold, a colour, a size) keep the link.
     #[serde(default = "default_minor")]
     pub minor: bool,
+    /// The font follows the theme in another way: it has the heading font
+    /// (`<scheme val="major"/>`), or the body font under a name for another script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_face: Option<ThemeFace>,
     /// Outlined (hollow) letters: an XLSX `<outline/>`. Kept and saved; TuraExcel does not
     /// draw it yet (the letters render solid). Always serialized, so a whole style sent back
     /// through `home.formatCells` (the Format Cells dialog) clears it.
@@ -214,6 +283,13 @@ pub struct Font {
     pub extend: bool,
 }
 
+/// Which of the theme's fonts a font follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ThemeFace {
+    Major,
+    Minor,
+}
+
 fn default_minor() -> bool {
     true
 }
@@ -224,7 +300,7 @@ impl Hash for Font {
         self.name.hash(h);
         self.size.to_bits().hash(h);
         (self.bold, self.italic, self.underline, self.strike, self.color, self.vert, self.charset, self.family, self.minor, self.outline).hash(h);
-        (self.shadow, self.condense, self.extend).hash(h);
+        (self.shadow, self.condense, self.extend, self.theme_face).hash(h);
     }
 }
 
@@ -242,6 +318,7 @@ impl Default for Font {
             charset: None,
             family: None,
             minor: true,
+            theme_face: None,
             outline: false,
             shadow: false,
             condense: false,
@@ -285,6 +362,11 @@ pub struct Fill {
 impl Fill {
     pub fn solid(c: Color) -> Fill {
         Fill { pattern: PatternType::Solid, fg: c, bg: Color::Auto }
+    }
+
+    /// The colour of the whole cell, apart from the lines of a pattern.
+    fn behind(&self) -> Color {
+        if self.pattern == PatternType::Solid { self.fg } else { self.bg }
     }
 }
 
@@ -428,6 +510,47 @@ pub struct Style {
     /// Differential formats only.
     #[serde(default)]
     pub dxf_stated: DxfStated,
+    /// The named style a cell's format comes from; `None` is the one of plain cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<Arc<str>>,
+    /// For each part (number format, font, fill, border, alignment, protection) what the file says
+    /// about it: in a cell's format whether the part is the cell's own, in a named style's whether
+    /// the style covers it.
+    #[serde(default, skip_serializing_if = "Style::says_nothing")]
+    pub applied: [Applied; crate::named_styles::PARTS],
+    /// The cell's text was entered with an apostrophe before it (`quotePrefix`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quote_prefix: bool,
+}
+
+/// What a file says about a part of a format with its `apply…` flag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Applied {
+    /// What follows from the format: a cell's part is its own when it is unlike the style's, and a
+    /// style covers the part.
+    #[default]
+    AsNeeded,
+    Yes,
+    No,
+    /// Nothing, although the part is unlike the style's.
+    Unsaid,
+}
+
+impl Style {
+    fn says_nothing(applied: &[Applied; crate::named_styles::PARTS]) -> bool {
+        applied.iter().all(|a| *a == Applied::AsNeeded)
+    }
+
+    /// Notes the parts that are other than in `was` as the cell's own.
+    fn note_changes(&mut self, was: &Style) {
+        let own = if self.named.is_some() { Applied::Yes } else { Applied::AsNeeded };
+        let changed = self.parts_unlike(was);
+        for (said, changed) in self.applied.iter_mut().zip(changed) {
+            if changed {
+                *said = own;
+            }
+        }
+    }
 }
 
 /// The parts a differential format states at a value its `Style` can't tell from unset: a dxf's
@@ -456,6 +579,161 @@ pub struct DxfStated {
     /// `<scheme val>`: the theme font the face follows (`major`, `minor` or `none`).
     pub scheme: Option<String>,
     pub protection: bool,
+    /// The baseline as the place of the letters.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub baseline: bool,
+    /// The font's family and character set as the file has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charset: Option<u32>,
+    /// The attributes of the alignment as the file has them, where that names more than the
+    /// alignment shows, such as `wrapText="0"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<String>,
+    /// The automatic text colour, no fill, and the number format General.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub color: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fill: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub num_fmt: bool,
+    /// The automatic colour for the lines of a pattern, and for what is behind them. Without it
+    /// the cell's own fill shows there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pattern_fg: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pattern_bg: bool,
+    /// No line on the left, right, top and bottom.
+    #[serde(default, skip_serializing_if = "DxfStated::no_sides")]
+    pub no_line: [bool; 4],
+    /// The lines between the cells of an area, vertical and horizontal, which only the formats of
+    /// tables use.
+    #[serde(default, skip_serializing_if = "DxfStated::no_inner")]
+    pub inner: [Option<BorderLine>; 2],
+}
+
+impl DxfStated {
+    fn no_sides(sides: &[bool; 4]) -> bool {
+        *sides == [false; 4]
+    }
+
+    fn no_inner(inner: &[Option<BorderLine>; 2]) -> bool {
+        inner.iter().all(Option::is_none)
+    }
+}
+
+impl Borders {
+    /// Left, right, top and bottom.
+    pub fn sides(&self) -> [BorderLine; 4] {
+        [self.left, self.right, self.top, self.bottom]
+    }
+
+    pub fn sides_mut(&mut self) -> [&mut BorderLine; 4] {
+        [&mut self.left, &mut self.right, &mut self.top, &mut self.bottom]
+    }
+}
+
+/// What a differential format names, whether with a value or as "none" or "automatic". It leaves
+/// the rest to what it is laid over.
+impl Style {
+    pub fn names_color(&self) -> bool {
+        self.font.color != Color::Auto || self.dxf_stated.color
+    }
+
+    pub fn names_fill(&self) -> bool {
+        self.fill.pattern != PatternType::None || self.dxf_stated.fill
+    }
+
+    pub fn names_num_fmt(&self) -> bool {
+        self.num_fmt.as_str() != "General" || self.dxf_stated.num_fmt
+    }
+
+    /// Whether it names the line of each side: left, right, top and bottom.
+    pub fn names_sides(&self) -> [bool; 4] {
+        let [l, r, t, b] = self.borders.sides().map(|line| !line.is_none());
+        let [nl, nr, nt, nb] = self.dxf_stated.no_line;
+        [l || nl, r || nr, t || nt, b || nb]
+    }
+
+    /// Whether it is a pattern that leaves the colour behind its lines to the fill below.
+    fn shows_below(&self) -> bool {
+        !matches!(self.fill.pattern, PatternType::None | PatternType::Solid) && self.fill.bg == Color::Auto && !self.dxf_stated.pattern_bg
+    }
+
+    /// The parts of a font that are on, off, or not named (`None`): bold, italic and struck out.
+    fn named_flags(&self) -> [Option<bool>; 3] {
+        let (f, s) = (&self.font, &self.dxf_stated);
+        [(f.bold, s.bold), (f.italic, s.italic), (f.strike, s.strike)].map(|(on, off)| if on { Some(true) } else { off.then_some(false) })
+    }
+
+    /// Lays the differential format `dxf` over this style.
+    pub fn lay_over(&mut self, dxf: &Style) {
+        for (own, named) in [&mut self.font.bold, &mut self.font.italic, &mut self.font.strike].into_iter().zip(dxf.named_flags()) {
+            *own = named.unwrap_or(*own);
+        }
+        if dxf.font.underline != Underline::None || dxf.dxf_stated.underline {
+            self.font.underline = dxf.font.underline;
+        }
+        if dxf.names_color() {
+            self.font.color = dxf.font.color;
+        }
+        if dxf.names_fill() {
+            let below = self.fill.behind();
+            self.fill = dxf.fill;
+            if dxf.shows_below() {
+                self.fill.bg = below;
+            }
+        }
+        for ((own, line), named) in self.borders.sides_mut().into_iter().zip(dxf.borders.sides()).zip(dxf.names_sides()) {
+            if named {
+                *own = line;
+            }
+        }
+        if dxf.names_num_fmt() {
+            self.num_fmt = dxf.num_fmt.clone();
+        }
+        if dxf.align.reading_order.is_some() {
+            self.align.reading_order = dxf.align.reading_order;
+        }
+    }
+
+    /// Puts the differential format `lower` under this one: the parts only that names are added.
+    pub fn lay_under(&mut self, lower: &Style) {
+        let mut both = lower.clone();
+        both.lay_over(self);
+        let (upper, under) = (self.dxf_stated.clone(), &lower.dxf_stated);
+        let flags = self.named_flags().into_iter().zip(lower.named_flags()).map(|(a, b)| a.or(b) == Some(false)).collect::<Vec<_>>();
+        both.dxf_stated = DxfStated {
+            bold: flags.first() == Some(&true),
+            italic: flags.get(1) == Some(&true),
+            strike: flags.get(2) == Some(&true),
+            underline: (upper.underline || under.underline) && both.font.underline == Underline::None,
+            color: (upper.color || under.color) && both.font.color == Color::Auto,
+            num_fmt: (upper.num_fmt || under.num_fmt) && both.num_fmt.as_str() == "General",
+            fill: (upper.fill || under.fill) && both.fill.pattern == PatternType::None,
+            pattern_fg: if self.names_fill() { upper.pattern_fg } else { under.pattern_fg },
+            pattern_bg: if self.names_fill() {
+                upper.pattern_bg || (self.shows_below() && lower.names_fill() && !lower.shows_below())
+            } else {
+                under.pattern_bg
+            },
+            no_line: std::array::from_fn(|i| {
+                let named = |s: &Style| s.names_sides().get(i) == Some(&true);
+                (named(self) || named(lower)) && both.borders.sides().get(i).is_some_and(BorderLine::is_none)
+            }),
+            ..upper
+        };
+        both.align = Alignment { reading_order: both.align.reading_order, ..self.align };
+        both.protection = self.protection;
+        both.font = Font { name: self.font.name.clone(), size: self.font.size, vert: self.font.vert, ..both.font };
+        for (own, line) in [(&mut both.borders.diag_down, self.borders.diag_down), (&mut both.borders.diag_up, self.borders.diag_up)] {
+            if !line.is_none() {
+                *own = line;
+            }
+        }
+        *self = both;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -557,11 +835,19 @@ impl StyleTable {
         self.styles.push(s);
         id
     }
-    /// The style `id` changed by `f`, interned.
+    /// The style `id` changed by `f`, interned. A cell keeps the named style it has, and what
+    /// changed is its own.
     pub fn derive(&mut self, id: StyleId, f: impl FnOnce(&mut Style)) -> StyleId {
-        let mut s = self.get(id).clone();
+        let was = self.get(id);
+        let mut s = was.clone();
         f(&mut s);
+        s.note_changes(was);
         self.intern(s)
+    }
+    /// Changes every style with `f`; cells keep their ids.
+    pub fn change_all(&mut self, f: impl FnMut(&mut Style)) {
+        self.styles.iter_mut().for_each(f);
+        self.rebuild_index();
     }
     pub fn len(&self) -> usize {
         self.styles.len()

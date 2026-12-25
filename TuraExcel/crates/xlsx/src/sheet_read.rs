@@ -1,27 +1,29 @@
 //! Reading worksheet parts.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use craft_xlsx::{
-    CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind, Row as CraftRow, SheetEntry as CraftSheetEntry,
-    SheetKind as CraftSheetKind, SheetPart as CraftSheetPart, Visibility as CraftVisibility,
+    Break as CraftBreak, CellFormula as CraftFormula, CellValue as CraftValue, FormulaKind as CraftFormulaKind, Row as CraftRow,
+    SheetEntry as CraftSheetEntry, SheetKind as CraftSheetKind, SheetPart as CraftSheetPart, Visibility as CraftVisibility,
 };
 use turaexcel_core::date::{serial_from_ymd, time_fraction};
 use turaexcel_core::{CellError, CellRef, DateSystem, MAX_COLS, MAX_ROWS, RangeRef, Value};
 use turaexcel_formula::Expr;
 use turaexcel_model::{
-    AutoFilter, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, EditRange, ErrorStyle, FilterCriterion, Formula, Hyperlink, LineInfo,
-    NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet, SheetProtection, Sparkline, SparklineAxis, SparklineEmpty,
-    SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation, ValidationKind, XmlColumnPr,
+    AutoFilter, BarAxis, BarBound, BarDirection, Cell, CfOperator, CfRule, CfValueKind, Comment, CondFormat, DataBarExt, EditRange, ErrorStyle,
+    FileSize, FilterCriterion, Formula, Hyperlink, LineInfo, NoteBox, NoteCorner, NotePrintMode, Orientation, PageOrder, PasswordHash, Sheet,
+    SheetProtection, Sparkline, SparklineAxis, SparklineEmpty, SparklineGroup, SparklineKind, Style, Table, TableColumn, TotalsFn, Validation,
+    ValidationKind, XmlColumnPr,
 };
 
 use crate::IoError;
 use crate::fmla::{from_file, mentions_dummy_function, unwrap_google_sheets};
 use crate::package::{Rel, craft_error};
 use crate::read::Ctx;
+use crate::sizes;
 use crate::styles::read_color;
-use crate::tables::{col_width_to_px, paper_name, pt_to_px, px_to_col_width};
+use crate::tables::{col_width_to_px, paper_name, pt_to_px};
 use crate::xml::{self, El};
 
 mod parts;
@@ -78,6 +80,10 @@ struct RowState {
     seen_words: usize,
     /// Cell texts longer than Excel allows, counted as they are read (see `read_craft_cell`).
     long: u64,
+    /// The marks beside thick lines, by row.
+    marks: BTreeMap<u32, [bool; 2]>,
+    /// What-If data tables, from the formula on their first result cell.
+    data_tables: Vec<turaexcel_model::DataTable>,
 }
 
 /// The known dynamic range `pos` lies in, when it isn't the range's anchor: the cell's cached
@@ -269,6 +275,12 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     if too_many_merges {
         cx.warn(format!("sheet \"{name}\" is damaged: more than {} merge cells", crate::xml::MAX_XML_NODES));
     }
+    // Rows and columns hidden by default: set before them, so a listed one with nothing to say
+    // still gets an entry and shows.
+    if let Some(f) = &sheet_part.features.format {
+        sheet.rows_hidden_by_default = f.zero_height.unwrap_or(false);
+        sheet.cols_hidden_by_default = f.default_col_width.is_some_and(|w| col_width_to_px(w) <= 0.0);
+    }
     for row in &rows {
         read_craft_row(cx, &mut sheet, &mut st, row).map_err(craft_error)?;
     }
@@ -279,10 +291,12 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
     }
     settle_python_spills_past_budget(&st, &mut sheet);
     warn_row_state(cx, name, &st);
+    sheet.data_tables = std::mem::take(&mut st.data_tables);
+    sizes::keep_marks(&cx.styles, &mut sheet, &st.marks);
 
     apply_craft_sheet_part(cx, &sheet_part, &rels, name, too_many_merges, &mut sheet)?;
     let root = from_craft_el(&sheet_part.root);
-    let read_controls = read_form_controls(cx, &root, &rels, &mut sheet);
+    let read_controls = read_form_controls(cx, &root, &sheet_part.root, &rels, &mut sheet);
     read_sheet_notes_and_tables(cx, &sheet_part, &rels, &mut sheet)?;
     if st.may_keep_google_sheets_fallbacks
         && let Some(known) = cx.known_function
@@ -311,19 +325,17 @@ fn apply_craft_sheet_part(
                 sheet.default_row_height = px;
             }
         }
-        if let Some(w) = fmt.default_col_width {
+        if let Some(w) = fmt.default_col_width.filter(|_| !sheet.cols_hidden_by_default) {
             let px = col_width_to_px(w);
             if px > 0.0 {
                 sheet.default_col_width = px;
-                if (0.0..65_536.0).contains(&w) && (px == turaexcel_model::DEFAULT_COL_WIDTH || px_to_col_width(px) != w) {
-                    sheet.xlsx_default_col_width = Some(w);
-                }
+                sheet.xlsx_default_col_width = Some(sizes::file_width(w));
             }
         } else if let Some(b) = fmt.base_col_width {
-            let px = ((f64::from(b.min(255)) * 7.0 + 5.0) / 8.0).ceil() * 8.0;
-            sheet.default_col_width = px as f32;
+            sheet.default_col_width = sizes::base_width_px(b);
         }
     }
+    sheet.file_sizes = Some(sizes::file_sizes(sp.features.format.as_ref()));
     let cols_blocks = sp.root.children.iter().filter(|n| matches!(n, craft_xml::Node::El(e) if e.name == "cols")).count();
     if cols_blocks > 1 {
         apply_xml_cols(cx, sp, sheet)?;
@@ -431,7 +443,9 @@ fn read_sheet_notes_and_tables(cx: &mut Ctx<'_>, sp: &CraftSheetPart, rels: &[Re
     for (part, t) in tables {
         let mut model = parts::from_craft_table(cx, &t);
         parts::read_query_table(cx, &part, &t, &mut model);
+        let file_id = model.id;
         model.id = cx.next_object_id();
+        cx.slicers.table(file_id, model.id, t.columns.iter().map(|c| c.id).collect());
         sheet.tables.push(model);
     }
     if let Some(comments) = cx.pkg.craft_mut().comments(sp).map_err(craft_error)? {
@@ -477,10 +491,6 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
         info.custom = c.custom_width && !c.best_fit;
         if c.custom_width || px != sheet.default_col_width {
             info.size = Some(px);
-            // Canonical widths need no extra metadata: the existing conversion already retains them.
-            if (0.0..=255.0).contains(&w) && px_to_col_width(px) != w {
-                info.xlsx_width = Some(w);
-            }
         }
     }
     info.hidden = c.hidden;
@@ -492,12 +502,19 @@ fn apply_col_entry(cx: &Ctx<'_>, c: RawCol, remaining: &mut u64, sheet: &mut She
             info.style = Some(id);
         }
     }
-    if info == LineInfo::default() {
+    let plain = info == LineInfo::default() && !sheet.cols_hidden_by_default;
+    if plain && c.width.is_none() {
         return Ok(());
     }
-    *remaining = remaining
-        .checked_sub(u64::from(max - min + 1))
-        .ok_or_else(|| IoError::TooLarge(format!("sheet \"{}\": more than {MAX_COLUMN_ASSIGNMENTS} expanded column assignments", sheet.name)))?;
+    sizes::keep_column_size(&mut info, FileSize { size: c.width.map(sizes::file_width), custom: c.custom_width, best_fit: c.best_fit }, sheet);
+    match remaining.checked_sub(u64::from(max - min + 1)) {
+        Some(left) => *remaining = left,
+        // Without these the columns look the same.
+        None if plain => return Ok(()),
+        None => {
+            return Err(IoError::TooLarge(format!("sheet \"{}\": more than {MAX_COLUMN_ASSIGNMENTS} expanded column assignments", sheet.name)));
+        }
+    }
     for col in (min - 1)..max {
         sheet.cols.insert(col, info);
     }
@@ -674,8 +691,26 @@ fn apply_craft_print(print: &craft_xlsx::Print, fit_to_page: bool, sheet: &mut S
         pr.hf_scale_with_doc = hf.scale_with_doc.unwrap_or(true);
         pr.hf_align_with_margins = hf.align_with_margins.unwrap_or(true);
     }
-    sheet.print.row_breaks = print.row_breaks.iter().filter_map(|b| b.id).filter(|&r| r > 0 && r < MAX_ROWS).collect();
-    sheet.print.col_breaks = print.col_breaks.iter().filter_map(|b| b.id).filter(|&c| c > 0 && c < MAX_COLS).collect();
+    (sheet.print.row_breaks, sheet.print.row_break_extents) = read_breaks(&print.row_breaks, MAX_ROWS, MAX_COLS);
+    (sheet.print.col_breaks, sheet.print.col_break_extents) = read_breaks(&print.col_breaks, MAX_COLS, MAX_ROWS);
+}
+
+/// The manual breaks of one axis (of `lines` lines), and the part of the other axis (of `across`
+/// lines) that each break crosses when it isn't the whole sheet. Without a `max`, or with one
+/// before its `min`, a break crosses the whole sheet.
+fn read_breaks(list: &[CraftBreak], lines: u32, across: u32) -> (Vec<u32>, BTreeMap<u32, (u32, u32)>) {
+    let mut ids = vec![];
+    let mut extents = BTreeMap::new();
+    for b in list {
+        let Some(id) = b.id.filter(|id| (1..lines).contains(id)) else { continue };
+        ids.push(id);
+        let Some(max) = b.max.map(|m| m.min(across - 1)) else { continue };
+        let min = b.min.unwrap_or(0);
+        if min <= max && (min, max) != (0, across - 1) {
+            extents.insert(id, (min, max));
+        }
+    }
+    (ids, extents)
 }
 
 struct RawHyperlink<'a> {
@@ -747,11 +782,12 @@ fn read_craft_hyperlinks(
 /// Buttons, scroll bars and spin buttons: the `<controls>` list (also inside
 /// `mc:AlternateContent`) with its properties parts, else the shapes of the VML drawing that
 /// `<legacyDrawing r:id>` names (not the header and footer drawing of `<legacyDrawingHF>`).
+/// `source` is the worksheet with its names as they are, for what is kept of them.
 /// Returns the VML shape numbers read, so pass-through keeps only the others.
-fn read_form_controls(cx: &mut Ctx<'_>, root: &El, rels: &[Rel], sheet: &mut Sheet) -> crate::controls::ReadControls {
+fn read_form_controls(cx: &mut Ctx<'_>, root: &El, source: &craft_xml::El, rels: &[Rel], sheet: &mut Sheet) -> crate::controls::ReadControls {
     let controls = root.children.iter().filter_map(crate::controls::controls_of).next_back();
     let vml = root.child("legacyDrawing").and_then(|e| e.attr("id"));
-    if controls.is_some() || vml.is_some() { crate::controls::read(cx, controls, vml, rels, sheet) } else { Default::default() }
+    if controls.is_some() || vml.is_some() { crate::controls::read(cx, controls.map(|c| (c, source)), vml, rels, sheet) } else { Default::default() }
 }
 
 /// A protection password hash: the iterated attributes (`algorithmName`, `hashValue`,
@@ -842,6 +878,11 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
             info.size = Some(pt_to_px(ht));
         }
     }
+    sizes::keep_row_size(&mut info, row);
+    let marks = sizes::marks_of(row);
+    if marks != [false; 2] {
+        st.marks.insert(r, marks);
+    }
     info.hidden = row.hidden;
     info.outline = row.outline_level.min(7);
     info.collapsed = row.collapsed;
@@ -851,8 +892,12 @@ fn read_craft_row(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, row: &
     // A row whose properties are read again over ones already read is counted, the later ones
     // kept. A repeated row without properties leaves the earlier ones, as on main, and isn't
     // counted.
-    if info != LineInfo::default() && sheet.rows.insert(r, info).is_some() {
-        st.repeated = st.repeated.saturating_add(1);
+    if info != LineInfo::default() {
+        if sheet.rows.insert(r, info).is_some_and(|old| old != LineInfo::default()) {
+            st.repeated = st.repeated.saturating_add(1);
+        }
+    } else if sheet.rows_hidden_by_default {
+        sheet.rows.entry(r).or_default();
     }
     // The rightmost column of the cells this row element has held so far: a cell not to its right
     // is out of column order.
@@ -920,12 +965,14 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
     // Text longer than Excel allows is kept whole, since cutting it would lose the user's data at
     // the next save; it is counted for the warning as the cell is read (see below).
     let mut long = false;
+    let mut rich = None;
     let value = match &c.value {
         CraftValue::Empty => Value::Empty,
         CraftValue::Shared(i) => match cx.sst.get(*i as usize).and_then(Option::as_ref) {
             Some(s) => {
                 // A text within the limit in bytes is within it in units; only longer ones are looked up.
                 long = s.len() > turaexcel_core::MAX_CELL_CHARS as usize && cx.long_strings.contains(&(*i as usize));
+                rich = cx.sst_rich.get(&(*i as usize)).cloned();
                 Value::Text(s.clone())
             }
             // Past the table, or a string that lost text at the element cap and kept none.
@@ -940,6 +987,10 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
         }
         CraftValue::Inline(s) => {
             long = xml::exceeds_cell_text(&s.text);
+            match crate::rich::inline_runs(s, &cx.palette, &mut cx.rich_runs) {
+                Ok(runs) => rich = runs.map(Arc::new),
+                Err(crate::rich::NotKept) => cx.warn(crate::rich::NOT_KEPT),
+            }
             Value::Text(s.text.as_ref().into())
         }
         CraftValue::Bool(b) => Value::Bool(*b),
@@ -1028,7 +1079,8 @@ fn read_craft_cell(cx: &mut Ctx<'_>, sheet: &mut Sheet, st: &mut RowState, c: &c
     if long && formula.as_ref().is_none_or(|f| f.expr.is_none()) && matches!(value, Value::Text(_)) {
         st.long = st.long.saturating_add(1);
     }
-    sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py });
+    let rich = rich.map(|r| crate::rich::for_cell(&r, &cx.styles.get(style).font));
+    sheet.cells.set(pos, Cell { value, formula: formula.map(Arc::new), style, py, rich });
 }
 
 fn read_craft_formula(cx: &mut Ctx<'_>, st: &mut RowState, f: &CraftFormula, pos: CellRef, dynamic: bool) -> Option<Formula> {
@@ -1112,7 +1164,9 @@ fn read_craft_formula_text(
             Some(fm)
         }
         CraftFormulaKind::DataTable => {
-            cx.warn("what-if data tables are not supported; kept their values");
+            if let Err(warning) = crate::data_table::read(f, f.range.map(to_range_ref), pos, &mut st.data_tables) {
+                cx.warn(warning);
+            }
             None
         }
         CraftFormulaKind::Normal => {
@@ -1421,11 +1475,14 @@ mod tests {
             report: Default::default(),
             sst: vec![],
             long_strings: Default::default(),
+            sst_rich: Default::default(),
+            rich_runs: 0,
             phonetics: vec![],
             xf_map: vec![],
             dxfs: vec![],
             palette: vec![],
-            shape_outline_theme: None,
+            drawing_theme: None,
+            theme: None,
             date_system: DateSystem::D1900,
             styles: Default::default(),
             persons: Default::default(),
@@ -1439,7 +1496,14 @@ mod tests {
             google_sheets_fallbacks: Default::default(),
             python: Default::default(),
             chart_parts: vec![],
+            keep_groups: false,
+            lost_links: vec![],
+            looks: Default::default(),
+            frames: Default::default(),
+            groups: Default::default(),
+            controls_kept: 0,
             cells: 0,
+            slicers: Default::default(),
             shared_formula_bytes: 0,
             legacy_formulas: vec![],
             pivot_charts: vec![],

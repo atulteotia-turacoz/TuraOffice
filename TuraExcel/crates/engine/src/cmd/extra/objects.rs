@@ -1,4 +1,4 @@
-use turaexcel_model::ObjKind;
+use turaexcel_model::{ObjAt, ObjKind, ObjRef};
 
 use super::chart::format_series;
 use super::{
@@ -27,7 +27,11 @@ fn shape_is(kind: ObjKind, sh: &Shape) -> bool {
 pub(super) fn shape_fill(s: &mut Session, p: &Json) -> Result<Json> {
     if str_param(p, "kind") == Some("shape") {
         let color = str_param(p, "color").and_then(Color::from_hex).unwrap_or_default();
-        return with_shape(s, p, |sh| sh.fill = color);
+        return with_shape(s, p, |sh| {
+            sh.fill = color;
+            // A shape from a file could have one from its style.
+            sh.format.no_fill = color == Color::Auto && !sh.file.is_none();
+        });
     }
     format_series(s, p)
 }
@@ -37,7 +41,7 @@ pub(super) fn shape_outline(s: &mut Session, p: &Json) -> Result<Json> {
     with_shape(s, p, |sh| {
         sh.line = color;
         // Choosing an outline makes it visible, also on a shape imported as having none.
-        sh.format.no_line = false;
+        sh.format.no_line = color == Color::Auto && !sh.file.is_none();
     })
 }
 
@@ -62,33 +66,12 @@ pub(super) fn arrange(s: &mut Session, p: &Json, forward: bool) -> Result<Json> 
     let extreme = bool_param(p, "toFront").or(bool_param(p, "toBack")).unwrap_or(false);
     let si = s.doc()?.wb.active_sheet();
     crate::cmd::controls::check_objects_unlocked(s, si, kind, &[id])?;
-    fn reorder<T>(v: &mut Vec<T>, i: usize, forward: bool, extreme: bool) {
-        if i >= v.len() {
-            return;
-        }
-        let item = v.remove(i);
-        let j = match (forward, extreme) {
-            (true, true) => v.len(),
-            (false, true) => 0,
-            (true, false) => (i + 1).min(v.len()),
-            (false, false) => i.saturating_sub(1),
-        };
-        v.insert(j, item);
-    }
     edit(s, |cx| {
-        let sh = cx.sheet_mut(si)?;
         // An id that is not an object of this kind is an error, so a stale id, or a shape's id
         // given as an equation, never reorders something else or succeeds silently.
-        let found = match kind {
-            ObjKind::Chart => sh.charts.iter().position(|c| c.id == id).map(|i| reorder(&mut sh.charts, i, forward, extreme)),
-            ObjKind::Image => sh.images.iter().position(|c| c.id == id).map(|i| reorder(&mut sh.images, i, forward, extreme)),
-            ObjKind::Slicer => sh.slicers.iter().position(|c| c.id == id).map(|i| reorder(&mut sh.slicers, i, forward, extreme)),
-            ObjKind::Shape | ObjKind::Equation => {
-                sh.shapes.iter().position(|c| c.id == id && shape_is(kind, c)).map(|i| reorder(&mut sh.shapes, i, forward, extreme))
-            }
-            ObjKind::Control => sh.controls.iter().position(|c| c.id == id).map(|i| reorder(&mut sh.controls, i, forward, extreme)),
-        };
-        found.ok_or_else(|| bad("arrange", "no such object"))?;
+        if !cx.sheet_mut(si)?.arrange(ObjRef::new(kind, id), forward, extreme) {
+            return Err(bad("arrange", "no such object"));
+        }
         Ok(Json::Null)
     })
 }
@@ -96,27 +79,41 @@ pub(super) fn arrange(s: &mut Session, p: &Json, forward: bool) -> Result<Json> 
 pub(super) fn selection_pane(s: &mut Session, _: &Json) -> Result<Json> {
     let d = s.doc()?;
     let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
+    let named = |name: Option<&str>, kind: &str, id: u32| name.map_or_else(|| format!("{kind} {id}"), str::to_string);
     let mut v = Vec::new();
-    for c in &sh.shapes {
-        let kind = if c.kind == ShapeKind::Equation { "equation" } else { "shape" };
-        v.push(json!({"kind": kind, "id": c.id, "name": format!("{:?} {}", c.kind, c.id), "at": c.anchor.cell.a1(), "anchorMode": anchor_mode_name(c.anchor.mode)}));
-    }
-    for c in &sh.images {
-        v.push(json!({"kind": "image", "id": c.id, "name": format!("Picture {}", c.id), "at": c.anchor.cell.a1(), "anchorMode": anchor_mode_name(c.anchor.mode)}));
-    }
-    for c in &sh.charts {
-        v.push(json!({"kind": "chart", "id": c.id, "name": format!("Chart {}", c.id), "title": c.title, "at": c.anchor.cell.a1(), "anchorMode": anchor_mode_name(c.anchor.mode)}));
-    }
-    // Slicers paint above the other objects.
-    for c in &sh.slicers {
-        let name = if c.caption.is_empty() { &c.column } else { &c.caption };
-        v.push(json!({"kind": "slicer", "id": c.id, "name": name, "at": c.anchor.cell.a1(), "anchorMode": anchor_mode_name(c.anchor.mode)}));
-    }
-    // Form controls paint above everything else.
-    for c in &sh.controls {
-        v.push(
-            json!({"kind": "control", "id": c.id, "name": c.display_name(), "at": c.anchor.cell.a1(), "anchorMode": anchor_mode_name(c.anchor.mode)}),
-        );
+    for (id, at) in sh.stacked() {
+        let mut title = None;
+        let (kind, name, anchor) = match at {
+            ObjAt::Shape(i) => {
+                let Some(c) = sh.shapes.get(i) else { continue };
+                let kind = if c.kind == ShapeKind::Equation { "equation" } else { "shape" };
+                (kind, named(c.file.name(), &format!("{:?}", c.kind), id), &c.anchor)
+            }
+            ObjAt::Image(i) => {
+                let Some(c) = sh.images.get(i) else { continue };
+                ("image", named(c.file.name(), "Picture", id), &c.anchor)
+            }
+            ObjAt::Chart(i) => {
+                let Some(c) = sh.charts.get(i) else { continue };
+                title = Some(&c.title);
+                ("chart", named(c.file.name(), "Chart", id), &c.anchor)
+            }
+            ObjAt::Slicer(i) => {
+                let Some(c) = sh.slicers.get(i) else { continue };
+                ("slicer", if c.caption.is_empty() { c.column.clone() } else { c.caption.clone() }, &c.anchor)
+            }
+            ObjAt::Control(i) => {
+                let Some(c) = sh.controls.get(i) else { continue };
+                ("control", c.display_name(), &c.anchor)
+            }
+            // Not shown, so there is nothing to select.
+            ObjAt::Kept(_) => continue,
+        };
+        let mut item = json!({"kind": kind, "id": id, "name": name, "at": anchor.cell.a1(), "anchorMode": anchor_mode_name(anchor.mode)});
+        if let Some((title, item)) = title.zip(item.as_object_mut()) {
+            item.insert("title".into(), json!(title));
+        }
+        v.push(item);
     }
     Ok(Json::Array(v))
 }

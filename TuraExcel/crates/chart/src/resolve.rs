@@ -2,10 +2,12 @@
 
 use turaexcel_calc::evaluate;
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, category_levels, number_to_text};
-use turaexcel_model::{Chart, ChartKind, Theme, Workbook, style::apply_tint};
+use turaexcel_model::{CellLabels, Chart, ChartKind, Series, Theme, Workbook, style::apply_tint};
 use turaexcel_numfmt::{NumberFormat, format_value};
 
-use crate::{ChartData, Rgba, SeriesData, TrendlineData};
+use crate::axis::Fmt;
+use crate::render::MAX_LABELS;
+use crate::{CellLabelData, ChartData, Rgba, SeriesData, TrendlineData};
 
 /// Cap on points per series (keeps whole-column references from exploding).
 pub(crate) const MAX_POINTS: usize = 100_000;
@@ -205,7 +207,8 @@ pub fn has_volatile_series(wb: &Workbook, sheet: usize, ch: &Chart) -> bool {
 pub fn has_volatile_series_with(wb: &Workbook, sheet: usize, ch: &Chart, names: &mut dyn FnMut() -> bool) -> bool {
     let mut scan = Scan::new(true, names);
     ch.series.iter().any(|s| {
-        [s.name.as_deref(), s.categories.as_deref(), Some(s.values.as_str()), s.bubble_sizes.as_deref()]
+        let labels = s.cell_labels.as_ref().map(|l| l.cells.as_str());
+        [s.name.as_deref(), s.categories.as_deref(), Some(s.values.as_str()), s.bubble_sizes.as_deref(), labels]
             .into_iter()
             .flatten()
             .any(|f| formula_volatile(wb, sheet, f, 0, &mut scan))
@@ -592,6 +595,40 @@ fn series_name(wb: &Workbook, sheet: usize, name: &str) -> String {
     t.to_string()
 }
 
+/// The first `n` values of `f` as text, each in its cell's number format.
+fn cell_texts(wb: &Workbook, sheet: usize, f: &str, n: usize) -> Vec<String> {
+    let src = parse_ref(wb, sheet, f).and_then(|(sh, r)| wb.sheet(sh).map(|s| (s, r)));
+    let mut room = MAX_CATEGORY_BYTES;
+    let mut text = |(i, v): (usize, &Value)| {
+        let t = category_label(wb, src, i, v, room);
+        room = room.saturating_sub(t.len());
+        t
+    };
+    eval_list_in(wb, sheet, f, n, 0).iter().enumerate().map(&mut text).collect()
+}
+
+/// The labels `l` of series `s`, named `name`, for its `values` in number format `format`.
+fn cell_labels(wb: &Workbook, sheet: usize, s: &Series, l: &CellLabels, (name, values, format): (&str, &[Option<f64>], &str)) -> CellLabelData {
+    // A longer series shows no labels.
+    let n = if values.len() <= MAX_LABELS { values.len() } else { 0 };
+    let texts = cell_texts(wb, sheet, &l.cells, n);
+    let across = s.categories.as_deref().filter(|_| l.category).map(|f| cell_texts(wb, sheet, f, n)).unwrap_or_default();
+    let fmt = Fmt::dated(format, wb.date_system);
+    let label = |(j, v): (usize, &Option<f64>)| {
+        if l.without.iter().any(|p| *p as usize == j) {
+            return String::new();
+        }
+        let parts = [
+            texts.get(j).cloned(),
+            l.series_name.then(|| name.to_string()),
+            across.get(j).cloned(),
+            v.filter(|_| l.value).map(|v| fmt.format(v, None)),
+        ];
+        parts.into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(&l.separator)
+    };
+    CellLabelData { texts: values.iter().take(n).enumerate().map(label).collect(), position: l.position }
+}
+
 /// Evaluates a chart's series formulas: names, values, categories (default "1", "2", …), X
 /// values (scatter/bubble), bubble sizes, number formats and colours (explicit, else the
 /// default palette derived from the workbook theme accents).
@@ -640,7 +677,17 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
             })
             .collect::<Vec<_>>();
         trend_left = trend_left.saturating_sub(trendlines.len());
+        let number_format = match &s.number_format {
+            Some(code) if s.values.trim_start().starts_with('{') => code.clone(),
+            _ => ref_format(wb, sheet, &s.values),
+        };
+        let x_number_format = match (&x, &chart.x_number_format, &s.categories) {
+            // Points numbered 1..n have no cells to take a format from.
+            (Some(_), None, Some(f)) => ref_format(wb, sheet, f),
+            (_, own, _) => own.clone().unwrap_or_else(|| "General".into()),
+        };
         series.push(SeriesData {
+            cell_labels: s.cell_labels.as_ref().map(|l| cell_labels(wb, sheet, s, l, (&name, &values, &number_format))),
             name,
             values,
             x,
@@ -650,10 +697,9 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
             secondary: s.secondary,
             smooth: s.smooth,
             trendlines,
-            number_format: match &s.number_format {
-                Some(code) if s.values.trim_start().starts_with('{') => code.clone(),
-                _ => ref_format(wb, sheet, &s.values),
-            },
+            number_format,
+            x_number_format,
+            date_system: wb.date_system,
         });
     }
     let n = series.iter().map(|s| s.values.len()).max().unwrap_or(0);

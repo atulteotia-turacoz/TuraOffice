@@ -6,30 +6,43 @@
 //! text. Both carry the source in `descr="gridcraft:latex:…"`, which wins on reading; without it,
 //! Office Math in the subset `omml` reads is converted back to LaTeX.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use craft_xlsx::{Anchor as CraftAnchor, Drawing as CraftDrawing, Item as CraftItem, Marker as CraftMarker, Placement as CraftPlacement};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS};
-use turaexcel_model::{Anchor, AnchorMode, Color, Image, Shape, ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Theme};
+use turaexcel_model::{
+    Anchor, AnchorMode, Color, FileCorner, FileFrame, FileSpot, FormControl, Image, Look, LookRead, LostLink, ObjectLink, Shape, ShapeFormat,
+    ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Slicer, Theme,
+};
 
 use crate::IoError;
+use crate::package::Rel;
 use crate::read::Ctx;
 use crate::tables::EMU_PER_PX;
+use crate::write::{Out, Rels};
 use crate::xml::{El, esc, esc_attr};
 
+mod frame;
 mod ink;
+mod links;
+mod look;
 mod outline;
 
+pub use frame::FramesIn;
+pub(crate) use links::note as note_lost_links;
+pub use look::{refresh_look_colors, shapes_losing_look};
+
+pub(crate) use look::{
+    LookIn, LooksIn, cell_from_file, cut_links, declared, each as each_element, each_relation, format_scheme, is_format_scheme, parse as parse_kept,
+    retype,
+};
 pub(crate) use outline::OutlineTheme;
 
 // ---------------------------------------------------------------- reading
 
 fn emu_px(v: Option<i64>) -> f32 {
     v.map(|e| (e as f64 / EMU_PER_PX).clamp(-1e7, 1e7) as f32).unwrap_or(0.0)
-}
-
-fn emu_to_px(v: i64) -> f32 {
-    (v as f64 / EMU_PER_PX).clamp(-1e7, 1e7) as f32
 }
 
 pub(crate) fn marker(e: &El) -> (CellRef, f32, f32) {
@@ -39,50 +52,24 @@ pub(crate) fn marker(e: &El) -> (CellRef, f32, f32) {
     (CellRef::new(row, col), emu_px(num("colOff")).max(0.0), emu_px(num("rowOff")).max(0.0))
 }
 
-fn craft_marker(m: CraftMarker) -> (CellRef, f32, f32) {
-    let col = m.col.min(MAX_COLS - 1);
-    let row = m.row.min(MAX_ROWS - 1);
-    (CellRef::new(row, col), emu_to_px(m.col_off).max(0.0), emu_to_px(m.row_off).max(0.0))
-}
-
-fn placement_to_anchor(p: &CraftPlacement, sheet: &Sheet) -> Anchor {
-    match p {
+fn placement_to_anchor(p: &CraftPlacement, id: u32, sheet: &Sheet) -> Anchor {
+    let corner = |m: &CraftMarker| FileCorner { col: m.col.min(MAX_COLS - 1), col_off: m.col_off, row: m.row.min(MAX_ROWS - 1), row_off: m.row_off };
+    let (spot, mode) = match p {
         CraftPlacement::TwoCell { from, to, edit_as } => {
-            let (cell, dx, dy) = craft_marker(*from);
-            let (to, tdx, tdy) = craft_marker(*to);
-            let x1 = sheet.col_left(cell.col) + dx as f64;
-            let y1 = sheet.row_top(cell.row) + dy as f64;
-            let x2 = sheet.col_left(to.col) + tdx as f64;
-            let y2 = sheet.row_top(to.row) + tdy as f64;
             let mode = match edit_as.as_deref() {
                 Some("absolute") => AnchorMode::Absolute,
                 Some("oneCell") => AnchorMode::MoveOnly,
                 _ => AnchorMode::MoveAndSize,
             };
-            Anchor { cell, dx, dy, width: (x2 - x1).max(0.0) as f32, height: (y2 - y1).max(0.0) as f32, mode }
+            (FileSpot::TwoCell { from: corner(from), to: corner(to), stated: edit_as.as_deref() == Some("twoCell") }, mode)
         }
-        CraftPlacement::OneCell { from, cx, cy } => {
-            let (cell, dx, dy) = craft_marker(*from);
-            Anchor { cell, dx, dy, width: emu_to_px(*cx).max(0.0), height: emu_to_px(*cy).max(0.0), mode: AnchorMode::MoveOnly }
-        }
-        CraftPlacement::Absolute { x, y, cx, cy } => {
-            let x = emu_to_px(*x).max(0.0) as f64;
-            let y = emu_to_px(*y).max(0.0) as f64;
-            let col = sheet.col_at(x);
-            let row = sheet.row_at(y);
-            Anchor {
-                cell: CellRef::new(row, col),
-                dx: (x - sheet.col_left(col)).max(0.0) as f32,
-                dy: (y - sheet.row_top(row)).max(0.0) as f32,
-                width: emu_to_px(*cx).max(0.0),
-                height: emu_to_px(*cy).max(0.0),
-                mode: AnchorMode::Absolute,
-            }
-        }
-    }
+        CraftPlacement::OneCell { from, cx, cy } => (FileSpot::OneCell { from: corner(from), size: [*cx, *cy] }, AnchorMode::MoveOnly),
+        CraftPlacement::Absolute { x, y, cx, cy } => (FileSpot::Absolute { at: [*x, *y], size: [*cx, *cy] }, AnchorMode::Absolute),
+    };
+    Anchor::from_file(sheet, id, spot, mode)
 }
 
-fn from_craft_el(e: &craft_xml::El) -> El {
+pub(crate) fn from_craft_el(e: &craft_xml::El) -> El {
     let name = e.name.split_once(':').map_or(e.name.as_str(), |(_, local)| local).to_string();
     let attrs = e.attrs.iter().map(|(k, v)| (k.split_once(':').map_or(k.as_str(), |(_, local)| local).to_string(), v.clone())).collect();
     let mut children = Vec::new();
@@ -163,105 +150,238 @@ pub fn read_drawing(cx: &mut Ctx<'_>, part: &str, sheet: &mut Sheet) -> Result<(
     };
     let dr = CraftDrawing::read(&root);
     let rels = cx.pkg.rels(part)?;
-    let mut anchors: Vec<&CraftAnchor> = Vec::new();
-    let mut alt_anchors: Vec<CraftAnchor> = Vec::new();
-    for item in &dr.items {
+    // Groups are kept whole, as the file has them, and so are the twins of controls that are kept.
+    let [mut groups, twins] = if cx.keep_groups { crate::passthrough::groups_in(&bytes, dr.items.len()) } else { Default::default() };
+    let mut anchors: Vec<(usize, &CraftAnchor)> = Vec::new();
+    let mut alt_anchors: Vec<(usize, CraftAnchor)> = Vec::new();
+    for (i, item) in dr.items.iter().enumerate() {
         match item {
-            CraftItem::Anchor(a) => anchors.push(a),
+            CraftItem::Anchor(a) => anchors.push((i, a)),
             CraftItem::Other(e) if e.name == "mc:AlternateContent" => {
-                alt_anchors.extend(CraftDrawing::alternate_anchors(e));
+                alt_anchors.extend(CraftDrawing::alternate_anchors(e).into_iter().map(|a| (i, a)));
+                if !groups.contains_key(&i) && !alt_anchors.iter().any(|(at, _)| *at == i) {
+                    links::unread(cx, &from_craft_el(e));
+                }
             }
-            CraftItem::Other(_) => {}
+            CraftItem::Other(e) => links::unread(cx, &from_craft_el(e)),
         }
     }
-    for (n, craft_a) in anchors.into_iter().chain(alt_anchors.iter()).enumerate() {
-        let anchor = placement_to_anchor(&craft_a.placement, sheet);
-        let n = n + 1;
+    let grouped: HashSet<usize> = groups.keys().copied().collect();
+    let originals = look::Originals::read(&bytes);
+    cx.looks.part = part.to_string();
+    let mut links = links::LinksIn::new(part);
+    let mut nth = 0;
+    let mut last = None;
+    // The objects by their place in the drawing.
+    let mut stack: Vec<((usize, usize), u32)> = vec![];
+    for (n, (item, craft_a)) in anchors.into_iter().chain(alt_anchors.iter().map(|(i, a)| (*i, a))).enumerate() {
+        nth = if last.replace(item) == Some(item) { nth + 1 } else { 0 };
+        if grouped.contains(&item) {
+            if let Some(xml) = groups.remove(&item) {
+                let id = cx.next_object_id();
+                stack.push(((item, nth), id));
+                cx.groups.add(id, part, xml);
+            }
+            continue;
+        }
         let obj_el = from_craft_el(&craft_a.object);
+        let anchor = placement_to_anchor(&craft_a.placement, file_id(&obj_el).unwrap_or(0), sheet);
+        let n = n + 1;
         let objs: Vec<&El> = match obj_el.name.as_str() {
-            "AlternateContent" => obj_el
-                .child("Choice")
-                .filter(|c| {
-                    c.child("graphicFrame").is_some()
-                        || c.child("sp").and_then(|sp| sp.child("txBody")).and_then(crate::omml::equation_source).is_some()
-                })
-                .or_else(|| obj_el.child("Fallback"))
-                .map(|c| c.children.iter().collect())
-                .unwrap_or_default(),
+            "AlternateContent" => {
+                let choice = obj_el.child("Choice").filter(|c| !c.children.is_empty());
+                choice
+                    .filter(|c| {
+                        c.child("graphicFrame").is_some()
+                            || c.child("sp").and_then(|sp| sp.child("txBody")).and_then(crate::omml::equation_source).is_some()
+                    })
+                    .or_else(|| obj_el.child("Fallback").filter(|c| !c.children.is_empty()))
+                    .or(choice)
+                    .map(|c| c.children.iter().collect())
+                    .unwrap_or_default()
+            }
             _ => vec![&obj_el],
         };
+        if objs.is_empty() {
+            links::unread(cx, &obj_el);
+        }
+        let one = objs.len() == 1;
         for obj in objs {
-            match obj.name.as_str() {
-                "pic" => {
-                    let Some(rid) = obj.path(&["blipFill", "blip"]).and_then(|b| b.attr("embed")) else { continue };
-                    let Some(rel) = rels.iter().find(|r| r.id == rid && !r.external) else {
-                        cx.warn("a linked (not embedded) picture was skipped");
-                        continue;
-                    };
-                    let target = rel.target.clone();
-                    let Some(data) = cx.pkg.read(&target)? else {
-                        cx.warn(format!("missing picture {target}"));
-                        continue;
-                    };
-                    let alt = obj.path(&["nvPicPr", "cNvPr"]).and_then(|c| c.attr("descr")).unwrap_or("").to_string();
-                    let id = cx.next_object_id();
-                    sheet.images.push(Image { id, anchor, data: data.into(), mime: mime_for(&target).to_string(), alt });
+            let found = links.of(cx, obj, &obj_el);
+            let first = cx.peek_object_id();
+            let whole = twins.get(&item).map(String::as_str);
+            let (original, more) = originals.object(item, nth);
+            let frame = original.as_ref().filter(|_| obj.name == "graphicFrame").map(|o| cx.frames.read(&o.object, &o.client));
+            let (frame, all) = frame.map_or((FileFrame::default(), true), |(frame, whole)| (frame, whole && !more));
+            let id = read_object(cx, sheet, &Drawn { obj, anchor, link: found.link.clone(), part, n, whole, frame }, &rels)?;
+            if !all && cx.peek_object_id() > first {
+                cx.looks.lost.push(LostLink { object: Some(first), at: found.name.clone() });
+            }
+            stack.extend((first..cx.peek_object_id()).map(|id| ((item, nth), id)));
+            let at = found.name.clone();
+            let has_look = id.is_some() && matches!(obj.name.as_str(), "sp" | "cxnSp" | "pic");
+            let original = original.filter(|o| has_look && one && look::is_object(&o.object));
+            found.settle(cx, id, original.is_some());
+            if let Some(id) = id.filter(|_| has_look) {
+                let mut seen = LookIn { id, original, at, more, ..look_of(obj, cx.drawing_theme.as_ref()) };
+                if seen.name.is_empty() {
+                    // A picture for programs that don't know ink has no name of its own.
+                    seen.name = file_name(&obj_el).unwrap_or_default();
                 }
-                "graphicFrame" => {
-                    let Some(gd) = obj.path(&["graphic", "graphicData"]) else { continue };
-                    let uri = gd.attr("uri").unwrap_or("");
-                    if let Some(rid) = gd.child("chart").and_then(|c| c.attr("id")) {
-                        let Some(rel) = rels.iter().find(|r| r.id == rid) else {
-                            cx.warn(format!("a chart without its chart part was skipped ({part}, object {n})"));
-                            continue;
-                        };
-                        let target = rel.target.clone();
-                        if let Some(cx_xml) = cx.optional_xml(&target)? {
-                            let chartex = uri.contains("chartex");
-                            let was_exceeded = cx.chart_budget.exceeded;
-                            let read = if chartex {
-                                crate::chartex::read_chartex(&cx_xml).map(|c| (c, Vec::new()))
-                            } else {
-                                crate::chart::read_chart_with_budget(&cx_xml, &mut cx.chart_budget)
-                            };
-                            match read {
-                                Some((mut ch, caches)) => {
-                                    ch.id = cx.next_object_id();
-                                    ch.anchor = anchor;
-                                    if !was_exceeded && cx.chart_budget.exceeded {
-                                        cx.warn("cached chart points were dropped after the workbook's chart import budget was exceeded");
-                                    }
-                                    if !caches.is_empty() {
-                                        cx.pivot_charts.push((ch.id, caches));
-                                    }
-                                    if !chartex {
-                                        cx.chart_parts.push((ch.id, target.clone()));
-                                    }
-                                    sheet.charts.push(ch);
-                                }
-                                None => cx.warn(format!("chart {target} has no supported plot and was skipped")),
-                            }
-                        } else {
-                            cx.warn(format!("chart {target} is missing from the package and was skipped ({part}, object {n})"));
-                        }
-                    } else if uri.contains("chartex") || uri.contains("chartEx") {
-                        cx.warn(format!("a histogram, waterfall, treemap… chart without its chart part was skipped ({part}, object {n})"));
-                    } else {
-                        cx.warn(format!("an embedded object (SmartArt, OLE…) was skipped ({part}, object {n})"));
-                    }
-                }
-                "sp" | "cxnSp" => {
-                    if let Some(s) = read_shape(obj, anchor, cx.shape_outline_theme.as_ref()) {
-                        let id = cx.next_object_id();
-                        sheet.shapes.push(Shape { id, ..s });
-                    }
-                }
-                "grpSp" => cx.warn(format!("grouped shapes are not supported and were skipped ({part}, object {n})")),
-                _ => {}
+                cx.looks.items.push(seen);
             }
         }
     }
+    stack.sort_by_key(|(place, _)| *place);
+    if !stack.is_sorted_by_key(|(_, id)| *id) {
+        sheet.restack(stack.into_iter().map(|(_, id)| id).collect());
+    }
     Ok(())
+}
+
+/// The id the file gives an object.
+fn file_id(e: &El) -> Option<u32> {
+    if e.name == "cNvPr" { e.attr_u32("id").filter(|id| *id != 0) } else { e.children.iter().find_map(file_id) }
+}
+
+/// The first name in an object, in whichever of its forms.
+fn file_name(e: &El) -> Option<String> {
+    let own = e.attr("name").filter(|n| e.name == "cNvPr" && !n.is_empty());
+    own.map(str::to_string).or_else(|| e.children.iter().find_map(file_name))
+}
+
+/// What the file says of a shape or picture beside what the model holds.
+fn look_of(obj: &El, theme: Option<&OutlineTheme>) -> LookIn {
+    let own = links::properties(obj);
+    let text = |name: &str| own.and_then(|p| p.attr(name)).unwrap_or("").to_string();
+    LookIn {
+        id: 0,
+        original: None,
+        name: text("name"),
+        title: text("title"),
+        descr: text("descr"),
+        hidden: own.is_some_and(|p| p.flag("hidden", false)),
+        picture: obj.path(&["blipFill", "blip"]).and_then(|b| b.attr("embed")).map(str::to_string),
+        cell: obj.attr("textlink").map(str::to_string),
+        colors: theme.map(|t| look::colors(&crate::chart::to_craft_el(obj), t)).unwrap_or_default(),
+        at: String::new(),
+        more: false,
+    }
+}
+
+/// An object of a drawing: its XML, where it is, its link, and which of the objects in which part.
+struct Drawn<'a> {
+    obj: &'a El,
+    anchor: Anchor,
+    link: Option<ObjectLink>,
+    part: &'a str,
+    n: usize,
+    /// The whole anchor as the file has it, of the twin of a control.
+    whole: Option<&'a str>,
+    /// What the file says of the frame of a chart or slicer.
+    frame: FileFrame,
+}
+
+/// Adds an object of the drawing to `sheet`; its id there, if the model has such objects.
+fn read_object(cx: &mut Ctx<'_>, sheet: &mut Sheet, drawn: &Drawn<'_>, rels: &[Rel]) -> Result<Option<u32>, IoError> {
+    let Drawn { obj, anchor, part, n, whole, .. } = *drawn;
+    let link = drawn.link.clone();
+    match obj.name.as_str() {
+        "pic" => {
+            let embedded = obj.path(&["blipFill", "blip"]).and_then(|b| b.attr("embed"));
+            let Some(rel) = embedded.and_then(|id| rels.iter().find(|r| r.id == id && !r.external)) else {
+                let name = links::name_of(links::properties(obj));
+                cx.warn(format!("a linked (not embedded) picture was skipped: {name}"));
+                cx.looks.dropped.push(format!("the linked picture {name}"));
+                return Ok(None);
+            };
+            let target = rel.target.clone();
+            let Some(data) = cx.pkg.read(&target)? else {
+                cx.warn(format!("missing picture {target}"));
+                cx.looks.dropped.push(format!("the picture {}", links::name_of(links::properties(obj))));
+                return Ok(None);
+            };
+            let alt = obj.path(&["nvPicPr", "cNvPr"]).and_then(|c| c.attr("descr")).unwrap_or("").to_string();
+            let id = cx.next_object_id();
+            sheet.images.push(Image { id, anchor, data: data.into(), mime: mime_for(&target).to_string(), alt, link, file: Default::default() });
+            return Ok(Some(id));
+        }
+        "graphicFrame" => {
+            let Some(gd) = obj.path(&["graphic", "graphicData"]) else { return Ok(None) };
+            let uri = gd.attr("uri").unwrap_or("");
+            if let Some(rid) = gd.child("chart").and_then(|c| c.attr("id")) {
+                let Some(rel) = rels.iter().find(|r| r.id == rid) else {
+                    cx.warn(format!("a chart without its chart part was skipped ({part}, object {n})"));
+                    return Ok(None);
+                };
+                let target = rel.target.clone();
+                if let Some(cx_xml) = cx.optional_xml(&target)? {
+                    let chartex = uri.contains("chartex");
+                    let was_exceeded = cx.chart_budget.exceeded;
+                    let read = if chartex {
+                        crate::chartex::read_chartex(&cx_xml).map(|c| (c, Vec::new()))
+                    } else {
+                        crate::chart::read_chart_with_budget(&cx_xml, &mut cx.chart_budget)
+                    };
+                    match read {
+                        Some((mut ch, caches)) => {
+                            ch.id = cx.next_object_id();
+                            ch.anchor = anchor;
+                            ch.link = link;
+                            ch.file = drawn.frame.clone();
+                            if !was_exceeded && cx.chart_budget.exceeded {
+                                cx.warn("cached chart points were dropped after the workbook's chart import budget was exceeded");
+                            }
+                            if !caches.is_empty() {
+                                cx.pivot_charts.push((ch.id, caches));
+                            }
+                            if !chartex {
+                                cx.chart_parts.push((ch.id, target.clone()));
+                            }
+                            let id = ch.id;
+                            sheet.charts.push(ch);
+                            return Ok(Some(id));
+                        }
+                        None => cx.warn(format!("chart {target} has no supported plot and was skipped")),
+                    }
+                } else {
+                    cx.warn(format!("chart {target} is missing from the package and was skipped ({part}, object {n})"));
+                }
+            } else if let Some(name) = gd.child("slicer").and_then(|s| s.attr("name")) {
+                // Its part says what it filters (see `slicer`).
+                let id = cx.next_object_id();
+                cx.slicers.frame(name, id, anchor, drawn.frame.clone());
+            } else if uri.contains("chartex") || uri.contains("chartEx") {
+                cx.warn(format!("a histogram, waterfall, treemap… chart without its chart part was skipped ({part}, object {n})"));
+            } else {
+                cx.warn(format!("an embedded object (SmartArt, OLE…) was skipped ({part}, object {n})"));
+                cx.looks.dropped.push(format!("the embedded object {}", links::name_of(links::properties(obj))));
+            }
+        }
+        "sp" | "cxnSp" => {
+            // The control itself is in the sheet and its VML drawing.
+            if let Some(number) = twin_of(obj) {
+                let id = cx.next_object_id();
+                cx.groups.add_twin(number, id, part, whole);
+            } else if let Some(s) = read_shape(obj, anchor, cx.drawing_theme.as_ref()) {
+                let id = cx.next_object_id();
+                sheet.shapes.push(Shape { id, link, ..s });
+                return Ok(Some(id));
+            }
+        }
+        "grpSp" => cx.groups.lost += 1,
+        _ => {}
+    }
+    Ok(None)
+}
+
+/// The VML shape a shape stands for, if it is the hidden twin that Excel stores in the drawing for
+/// a form control or an embedded object: 0 for a name without a number. It has the place of the
+/// control among the other objects.
+fn twin_of(obj: &El) -> Option<u64> {
+    let pr = obj.path(&["nvSpPr", "cNvPr"]).filter(|pr| pr.flag("hidden", false))?;
+    let spid = pr.child("extLst")?.kids("ext").find_map(|e| e.child("compatExt")?.attr("spid"))?;
+    Some(crate::controls::shape_number(spid).unwrap_or(0))
 }
 
 fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<Shape> {
@@ -290,6 +410,9 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
         "line" | "straightConnector1" if arrow => ShapeKind::Arrow,
         "line" | "straightConnector1" => ShapeKind::Line,
         "rightArrow" => ShapeKind::Arrow,
+        // A connector with corners or curves is drawn as a straight one.
+        _ if obj.name == "cxnSp" && arrow => ShapeKind::Arrow,
+        _ if obj.name == "cxnSp" => ShapeKind::Line,
         _ => ShapeKind::Rectangle,
     };
     // An equation: TuraExcel's own source while the marker in the description still matches the
@@ -323,7 +446,9 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
             text,
             format: Default::default(),
             rotation: 0.0,
+            link: None,
             math: Default::default(),
+            file: Default::default(),
         });
     }
     let fill = sp.child("solidFill").and_then(dml_color).unwrap_or_default();
@@ -339,7 +464,19 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
         .and_then(|r| r.parse::<f64>().ok())
         .filter(|r| r.is_finite())
         .map_or(0.0, |r| ((r / 60000.0).rem_euclid(360.0)) as f32);
-    Some(Shape { id: 0, kind, anchor, fill, line: outline.color, text, format, rotation, math: Default::default() })
+    Some(Shape {
+        id: 0,
+        kind,
+        anchor,
+        fill,
+        line: outline.color,
+        text,
+        format,
+        rotation,
+        link: None,
+        math: Default::default(),
+        file: Default::default(),
+    })
 }
 
 /// A shape's text formatting: vertical anchor (`a:bodyPr anchor`), the first paragraph's
@@ -360,7 +497,7 @@ fn read_text_format(body: Option<&El>) -> ShapeFormat {
         _ => ShapeTextAlign::Left,
     });
     f.rtl = ppr.is_some_and(|p| p.flag("rtl", false));
-    let rpr = body.kids("p").flat_map(|p| p.kids("r")).find_map(|r| r.child("rPr"));
+    let rpr = body.kids("p").flat_map(|p| &p.children).filter(|r| matches!(r.name.as_str(), "r" | "fld")).find_map(|r| r.child("rPr"));
     if let Some(r) = rpr {
         // `sz` is in hundredths of a point (100..=400000 in the schema).
         f.font_size = r.attr_f64("sz").filter(|v| v.is_finite()).map(|v| (v / 100.0).clamp(1.0, 4000.0) as f32);
@@ -531,9 +668,15 @@ fn plain_paragraphs(text: &str, rpr: &str) -> String {
     text.split('\n').map(|line| format!("<a:p><a:pPr algn=\"ctr\"/><a:r>{rpr}<a:t>{}</a:t></a:r></a:p>", esc(line))).collect()
 }
 
-/// The text of a text body: the runs of each paragraph, paragraphs joined with newlines.
+/// The text of a text body: the runs, fields and line breaks of each paragraph, paragraphs
+/// joined with newlines.
 fn body_text(tb: &El) -> String {
-    tb.kids("p").map(|p| p.kids("r").filter_map(|r| r.child("t")).map(|t| t.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    let text = |r: &El| match r.name.as_str() {
+        "r" | "fld" => r.child("t").map(|t| t.text.clone()),
+        "br" => Some("\n".to_string()),
+        _ => None,
+    };
+    tb.kids("p").map(|p| p.children.iter().filter_map(text).collect::<String>()).collect::<Vec<_>>().join("\n")
 }
 
 /// A rejected Office Math box still needs its visible run text. Do not reinterpret
@@ -594,24 +737,18 @@ fn holds_written_text(tb: &El, src: &str) -> bool {
 }
 
 fn to_placement(sheet: &Sheet, a: &Anchor) -> CraftPlacement {
-    let px = |v: f64| ((v.max(0.0)) * EMU_PER_PX).round() as i64;
-    let x1 = sheet.col_left(a.cell.col) + a.dx as f64;
-    let y1 = sheet.row_top(a.cell.row) + a.dy as f64;
-    let x2 = x1 + a.width.max(0.0) as f64;
-    let y2 = y1 + a.height.max(0.0) as f64;
-    let tc = sheet.col_at(x2);
-    let tr = sheet.row_at(y2);
-    let tdx = x2 - sheet.col_left(tc);
-    let tdy = y2 - sheet.row_top(tr);
-    let edit_as = match a.mode {
-        AnchorMode::MoveAndSize => None,
-        AnchorMode::MoveOnly => Some("oneCell".to_string()),
-        AnchorMode::Absolute => Some("absolute".to_string()),
-    };
-    CraftPlacement::TwoCell {
-        from: CraftMarker { col: a.cell.col, col_off: px(a.dx as f64), row: a.cell.row, row_off: px(a.dy as f64) },
-        to: CraftMarker { col: tc, col_off: px(tdx), row: tr, row_off: px(tdy) },
-        edit_as,
+    let marker = |c: FileCorner| CraftMarker { col: c.col, col_off: c.col_off, row: c.row, row_off: c.row_off };
+    match a.spot(sheet) {
+        FileSpot::TwoCell { from, to, stated } => {
+            let edit_as = match a.mode {
+                AnchorMode::MoveAndSize => stated.then_some("twoCell"),
+                AnchorMode::MoveOnly => Some("oneCell"),
+                AnchorMode::Absolute => Some("absolute"),
+            };
+            CraftPlacement::TwoCell { from: marker(from), to: marker(to), edit_as: edit_as.map(str::to_string) }
+        }
+        FileSpot::OneCell { from, size: [cx, cy] } => CraftPlacement::OneCell { from: marker(from), cx, cy },
+        FileSpot::Absolute { at: [x, y], size: [cx, cy] } => CraftPlacement::Absolute { x, y, cx, cy },
     }
 }
 
@@ -647,13 +784,174 @@ pub enum Obj<'a> {
     Image(&'a Image, String),
     Chart(&'a turaexcel_model::Chart, String),
     Shape(&'a Shape),
+    /// A slicer by the name its part gives it.
+    Slicer(String, &'a Slicer),
+    /// The twin of a form control, with the number of the control's VML shape.
+    Control(&'a FormControl, u64),
 }
 
-/// The drawing part for a sheet's objects (relationship ids already assigned).
-pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
-    let mut items = Vec::with_capacity(objs.len());
-    for (i, o) in objs.iter().enumerate() {
-        let id = i + 2;
+impl Obj<'_> {
+    fn id(&self) -> u32 {
+        match self {
+            Obj::Image(o, _) => o.id,
+            Obj::Chart(o, _) => o.id,
+            Obj::Shape(o) => o.id,
+            Obj::Slicer(_, o) => o.id,
+            Obj::Control(o, _) => o.id,
+        }
+    }
+
+    fn link(&self) -> Option<&ObjectLink> {
+        match self {
+            Obj::Image(o, _) => o.link.as_ref(),
+            Obj::Chart(o, _) => o.link.as_ref(),
+            Obj::Shape(o) => o.link.as_ref(),
+            Obj::Slicer(..) | Obj::Control(..) => None,
+        }
+    }
+
+    fn anchor(&self) -> &Anchor {
+        match self {
+            Obj::Image(o, _) => &o.anchor,
+            Obj::Chart(o, _) => &o.anchor,
+            Obj::Shape(o) => &o.anchor,
+            Obj::Slicer(_, o) => &o.anchor,
+            Obj::Control(o, _) => &o.anchor,
+        }
+    }
+
+    fn look(&self) -> Option<&Look> {
+        match self {
+            Obj::Image(o, _) => o.file.get(),
+            Obj::Shape(o) => o.file.get(),
+            Obj::Chart(..) | Obj::Slicer(..) | Obj::Control(..) => None,
+        }
+    }
+
+    fn frame(&self) -> Option<&FileFrame> {
+        match self {
+            Obj::Chart(o, _) => Some(&o.file),
+            Obj::Slicer(_, o) => o.file.as_ref().map(|f| &f.frame),
+            Obj::Image(..) | Obj::Shape(_) | Obj::Control(..) => None,
+        }
+    }
+
+    /// The object's original XML with what was edited since, and the relationships it needs;
+    /// `None` for one to write from the model.
+    fn kept(&self, sheet: &Sheet, theme: &Theme, rels: &mut Rels, out: &mut Out) -> Option<craft_xml::El> {
+        let look = self.look()?;
+        let (shape, read, picture) = match self {
+            Obj::Image(o, rid) => (None, LookRead::of_image(o), Some(rid)),
+            Obj::Shape(o) => (Some(*o), LookRead::of_shape(o), None),
+            Obj::Chart(..) | Obj::Slicer(..) | Obj::Control(..) => return None,
+        };
+        let source = &look.source;
+        let relinked = read.link != source.read.link;
+        let mut object = look::Now { look, anchor: self.anchor(), sheet, theme, shape, read }.written()?;
+        if relinked {
+            look::relink(&mut object, None, rels);
+        }
+        // A file TuraExcel wrote as JSON could say anything: what isn't there can't be referred to.
+        let find = |id: &str| source.rels.iter().find(|r| r.id == id);
+        let part = |r: &turaexcel_model::PreservedRel| source.parts.iter().find(|p| crate::passthrough::same_part(&p.name, &r.target));
+        let mut whole = true;
+        look::each_relation(&mut object, &mut |id| {
+            let own = picture.is_some() && source.picture.as_ref() == Some(&*id);
+            whole &= own || find(id).is_some_and(|r| r.external || r.target.starts_with('#') || part(r).is_some());
+        });
+        if !whole {
+            return None;
+        }
+        let mut given: HashMap<String, String> = HashMap::new();
+        look::each_relation(&mut object, &mut |id| {
+            let new = given.entry(id.clone()).or_insert_with(|| match (picture, find(id)) {
+                (Some(rid), _) if source.picture.as_ref() == Some(&*id) => rid.clone(),
+                (_, Some(r)) => match part(r).filter(|_| !r.external) {
+                    Some(p) => {
+                        let target = format!("/{}", out.leaf_part(p));
+                        rels.add_raw(&r.rel_type, &target, false)
+                    }
+                    None => rels.add_raw(&r.rel_type, &r.target, r.external),
+                },
+                _ => String::new(),
+            });
+            id.clone_from(new);
+        });
+        if relinked {
+            look::relink(&mut object, self.link(), rels);
+        }
+        Some(object)
+    }
+}
+
+/// The ids of the objects in the drawing: those the file had, as far as no other object has them,
+/// so that what refers to them stays right; and a place to look up what became of the file's. The
+/// twin of a control has the number of its VML shape.
+fn ids_of(objs: &[Obj<'_>], groups: &[crate::passthrough::KeptGroup]) -> (Vec<usize>, HashMap<u32, usize>) {
+    let [mut used, attached] = crate::passthrough::object_ids(groups);
+    let mut now: HashMap<u32, usize> = used.iter().filter_map(|id| Some((u32::try_from(*id).ok()?, *id))).collect();
+    let number = |o: &Obj<'_>| if let Obj::Control(_, number) = o { usize::try_from(*number).ok() } else { None };
+    used.extend(objs.iter().filter_map(number));
+    let had: Vec<Option<u32>> = objs.iter().map(|o| o.anchor().file_id()).collect();
+    let keeps: Vec<bool> = had.iter().map(|id| id.is_some_and(|id| used.insert(id as usize))).collect();
+    used.extend(attached);
+    used.extend(had.iter().flatten().map(|id| *id as usize));
+    let mut free = (2usize..).filter(|id| !used.contains(id));
+    let own = objs.iter().map(number).zip(had.iter().zip(keeps));
+    let own = own.map(|(number, (had, keeps))| number.or_else(|| had.filter(|_| keeps).map(|id| id as usize)));
+    let ids: Vec<usize> = own.map(|id| id.or_else(|| free.next()).unwrap_or(usize::MAX)).collect();
+    for (had, id) in had.iter().zip(&ids) {
+        if let Some(had) = had {
+            now.entry(*had).or_insert(*id);
+        }
+    }
+    (ids, now)
+}
+
+/// The drawing part for a sheet's objects (relationship ids already assigned, but for those of
+/// their links, which are added to `rels`), in the order they are stacked in: later ones cover
+/// earlier ones.
+pub fn write_drawing(
+    sheet: &Sheet,
+    theme: &Theme,
+    mut objs: Vec<Obj<'_>>,
+    mut groups: Vec<crate::passthrough::KeptGroup>,
+    rels: &mut Rels,
+    out: &mut Out,
+) -> String {
+    use crate::passthrough::mark;
+
+    let places: HashMap<u32, usize> = sheet.stacked().into_iter().enumerate().map(|(place, (id, _))| (id, place)).collect();
+    let place = |id: u32| places.get(&id).copied().unwrap_or(usize::MAX);
+    objs.sort_by_key(|o| place(o.id()));
+    groups.sort_by_key(|g| place(g.id));
+    let mut items = Vec::with_capacity(objs.len() + groups.len());
+    let (ids, now) = ids_of(&objs, &groups);
+    let mut kept: Vec<String> = groups.iter().map(|g| g.xml.clone()).collect();
+    let mut marks = groups.iter().enumerate().map(|(i, g)| (place(g.id), CraftItem::Other(mark(i)))).peekable();
+    for (id, o) in ids.into_iter().zip(&objs) {
+        while let Some((_, mark)) = marks.next_if(|(at, _)| *at < place(o.id())) {
+            items.push(mark);
+        }
+        if let Some(mut object) = o.kept(sheet, theme, rels, out) {
+            look::renumber(&mut object, id, &now);
+            let source = o.look().map(|l| &l.source);
+            let client_data = source.and_then(|s| frame::client_data(&s.client));
+            let anchor = CraftAnchor { placement: to_placement(sheet, o.anchor()), object, client_data };
+            let at = mark(kept.len());
+            match source.and_then(|s| s.choice.as_ref()) {
+                Some(choice) => {
+                    kept.push(look::in_choice(&anchor, choice));
+                    items.push(CraftItem::Other(at));
+                }
+                None => {
+                    kept.push(anchor.object.to_xml());
+                    items.push(CraftItem::Anchor(CraftAnchor { object: at, ..anchor }));
+                }
+            }
+            continue;
+        }
+        let before = items.len();
         match o {
             Obj::Image(img, rid) => {
                 let placement = to_placement(sheet, &img.anchor);
@@ -669,8 +967,8 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
                 let placement = to_placement(sheet, &ch.anchor);
                 let (prefix, ns) = crate::chartex::requires(ch.kind);
                 let xml = format!(
-                    "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{prefix}=\"{ns}\" Requires=\"{prefix}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"Chart {}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2014/chartex\"><cx:chart xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" r:id=\"{rid}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>This chart type can't be shown by this application.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
-                    id - 1,
+                    "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{prefix}=\"{ns}\" Requires=\"{prefix}\"><xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"{}\"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2014/chartex\"><cx:chart xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" r:id=\"{rid}\"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>This chart type can't be shown by this application.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
+                    esc_attr(&chart_name(ch, id)),
                     xfrm(&ch.anchor, "xdr:xfrm"),
                     xfrm(&ch.anchor, "a:xfrm")
                 );
@@ -680,13 +978,25 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
             }
             Obj::Chart(ch, rid) => {
                 let placement = to_placement(sheet, &ch.anchor);
-                let mut anchor = CraftAnchor::chart(placement, id as u32, &format!("Chart {}", id - 1), rid);
+                let mut anchor = CraftAnchor::chart(placement, id as u32, &chart_name(ch, id), rid);
                 if let Some(ext) = anchor.object.child_mut("xdr:xfrm").and_then(|x| x.child_mut("a:ext")) {
                     let e = |v: f32| ((v.max(0.0) as f64) * EMU_PER_PX).round() as i64;
                     ext.set_attr("cx", e(ch.anchor.width));
                     ext.set_attr("cy", e(ch.anchor.height));
                 }
                 items.push(CraftItem::Anchor(anchor));
+            }
+            Obj::Slicer(name, sl) => {
+                let xml = crate::slicer::frame(name, id, &xfrm(&sl.anchor, "a:xfrm"));
+                if let Some(object) = parse_craft_fragment(&xml) {
+                    items.push(CraftItem::Anchor(CraftAnchor { placement: to_placement(sheet, &sl.anchor), object, client_data: None }));
+                }
+            }
+            Obj::Control(c, number) => {
+                if let Some(twin) = control_twin(sheet, c, *number) {
+                    items.push(CraftItem::Other(mark(kept.len())));
+                    kept.push(twin);
+                }
             }
             Obj::Shape(sh) if sh.kind == ShapeKind::Equation => {
                 let placement = to_placement(sheet, &sh.anchor);
@@ -710,9 +1020,43 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
                 }
             }
         }
+        if let Some(CraftItem::Anchor(anchor)) = items.get_mut(before) {
+            if let Some(look) = o.look() {
+                look::describe(&mut anchor.object, look, matches!(o, Obj::Shape(_)));
+                anchor.client_data = frame::client_data(&look.source.client);
+            }
+            if let Some(file) = o.frame() {
+                // A slicer's frame goes by the name of the slicer, unless the file has another.
+                let named = matches!(o, Obj::Slicer(name, sl) if sl.file.as_ref().is_some_and(|f| f.name == *name));
+                frame::write(anchor, file, file.name().filter(|_| named));
+            }
+            if let Some(link) = o.link() {
+                links::write(&mut anchor.object, link, rels);
+            }
+        }
     }
-    let dr = CraftDrawing { items, attrs: Vec::new() };
-    String::from_utf8_lossy(&dr.to_xml()).into_owned()
+    items.extend(marks.map(|(_, mark)| mark));
+    let text = String::from_utf8_lossy(&CraftDrawing { items, attrs: Vec::new() }.to_xml()).into_owned();
+    crate::passthrough::place_kept(&text, &kept.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The name of a chart: the file's, or one by its `id` in the drawing.
+fn chart_name(ch: &turaexcel_model::Chart, id: usize) -> String {
+    ch.file.name().map_or_else(|| format!("Chart {}", id.saturating_sub(1)), str::to_string)
+}
+
+/// The anchor of the hidden shape that stands for the form control `c` in the drawing, the way
+/// Excel writes it (see [`twin_of`]).
+fn control_twin(sheet: &Sheet, c: &FormControl, number: u64) -> Option<String> {
+    if let Some(kept) = crate::controls::kept_twin(sheet, c, number) {
+        return Some(kept);
+    }
+    let object = parse_craft_fragment(&crate::controls::twin(sheet, c, number, &xfrm(&c.anchor, "a:xfrm")))?;
+    let off = |on: bool, name: &str| (!on).then(|| (name.to_string(), "0".to_string()));
+    let client_data = frame::client_data(&off(c.locked, "fLocksWithSheet").into_iter().chain(off(c.print, "fPrintsWithSheet")).collect());
+    let a14 = ("xmlns:a14".to_string(), "http://schemas.microsoft.com/office/drawing/2010/main".to_string());
+    let anchor = CraftAnchor { placement: to_placement(sheet, &c.anchor), object, client_data };
+    Some(look::in_choice(&anchor, &[a14, ("Requires".to_string(), "a14".to_string())]))
 }
 
 fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
@@ -763,44 +1107,51 @@ fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
     s.push_str("</xdr:spPr>");
     // A WordArt with no text still writes its body, which carries the WordArt marker.
     if !sh.text.is_empty() || sh.kind == ShapeKind::WordArt {
-        let f = &sh.format;
-        let anchor = match f.anchor {
-            Some(ShapeTextAnchor::Top) => " anchor=\"t\"",
-            Some(ShapeTextAnchor::Middle) => " anchor=\"ctr\"",
-            Some(ShapeTextAnchor::Bottom) => " anchor=\"b\"",
-            None if sh.kind == ShapeKind::TextBox => " anchor=\"t\"",
-            None => "",
-        };
-        if sh.kind == ShapeKind::WordArt {
-            // Our WordArt marker: a (non-warping) text warp, which the reader maps back to WordArt.
-            let _ = write!(
-                s,
-                "<xdr:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\"{anchor}><a:prstTxWarp prst=\"textNoShape\"><a:avLst/></a:prstTxWarp></a:bodyPr><a:lstStyle/>"
-            );
-        } else {
-            let _ = write!(s, "<xdr:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\"{anchor}/><a:lstStyle/>");
-        }
-        let algn = match f.align {
-            None => "",
-            Some(ShapeTextAlign::Left) => " algn=\"l\"",
-            Some(ShapeTextAlign::Center) => " algn=\"ctr\"",
-            Some(ShapeTextAlign::Right) => " algn=\"r\"",
-        };
-        let rtl = if f.rtl { " rtl=\"1\"" } else { "" };
-        let ppr = if algn.is_empty() && rtl.is_empty() { String::new() } else { format!("<a:pPr{algn}{rtl}/>") };
-        let (rpr_attrs, rpr_body) = run_props(f, theme);
-        for line in sh.text.split('\n') {
-            if line.is_empty() {
-                let _ = write!(s, "<a:p>{ppr}<a:endParaRPr lang=\"en-US\"{rpr_attrs}/></a:p>");
-            } else if rpr_body.is_empty() {
-                let _ = write!(s, "<a:p>{ppr}<a:r><a:rPr lang=\"en-US\"{rpr_attrs}/><a:t>{}</a:t></a:r></a:p>", esc(line));
-            } else {
-                let _ = write!(s, "<a:p>{ppr}<a:r><a:rPr lang=\"en-US\"{rpr_attrs}>{rpr_body}</a:rPr><a:t>{}</a:t></a:r></a:p>", esc(line));
-            }
-        }
-        s.push_str("</xdr:txBody>");
+        s.push_str(&text_body(sh, theme));
     }
     s.push_str("</xdr:sp>");
+}
+
+/// The text body of a shape written from the model.
+fn text_body(sh: &Shape, theme: &Theme) -> String {
+    let mut s = String::new();
+    let f = &sh.format;
+    let anchor = match f.anchor {
+        Some(ShapeTextAnchor::Top) => " anchor=\"t\"",
+        Some(ShapeTextAnchor::Middle) => " anchor=\"ctr\"",
+        Some(ShapeTextAnchor::Bottom) => " anchor=\"b\"",
+        None if sh.kind == ShapeKind::TextBox => " anchor=\"t\"",
+        None => "",
+    };
+    if sh.kind == ShapeKind::WordArt {
+        // Our WordArt marker: a (non-warping) text warp, which the reader maps back to WordArt.
+        let _ = write!(
+            s,
+            "<xdr:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\"{anchor}><a:prstTxWarp prst=\"textNoShape\"><a:avLst/></a:prstTxWarp></a:bodyPr><a:lstStyle/>"
+        );
+    } else {
+        let _ = write!(s, "<xdr:txBody><a:bodyPr wrap=\"square\" rtlCol=\"0\"{anchor}/><a:lstStyle/>");
+    }
+    let algn = match f.align {
+        None => "",
+        Some(ShapeTextAlign::Left) => " algn=\"l\"",
+        Some(ShapeTextAlign::Center) => " algn=\"ctr\"",
+        Some(ShapeTextAlign::Right) => " algn=\"r\"",
+    };
+    let rtl = if f.rtl { " rtl=\"1\"" } else { "" };
+    let ppr = if algn.is_empty() && rtl.is_empty() { String::new() } else { format!("<a:pPr{algn}{rtl}/>") };
+    let (rpr_attrs, rpr_body) = run_props(f, theme);
+    for line in sh.text.split('\n') {
+        if line.is_empty() {
+            let _ = write!(s, "<a:p>{ppr}<a:endParaRPr lang=\"en-US\"{rpr_attrs}/></a:p>");
+        } else if rpr_body.is_empty() {
+            let _ = write!(s, "<a:p>{ppr}<a:r><a:rPr lang=\"en-US\"{rpr_attrs}/><a:t>{}</a:t></a:r></a:p>", esc(line));
+        } else {
+            let _ = write!(s, "<a:p>{ppr}<a:r><a:rPr lang=\"en-US\"{rpr_attrs}>{rpr_body}</a:rPr><a:t>{}</a:t></a:r></a:p>", esc(line));
+        }
+    }
+    s.push_str("</xdr:txBody>");
+    s
 }
 
 /// A text run's `a:rPr` attributes (size, bold, italic) and children in schema order (outline,

@@ -53,7 +53,11 @@ impl CellStore {
         Arc::make_mut(band).rows.get_mut(&c.row)?.get_mut(&c.col)
     }
     /// Stores a cell; a default (empty, unstyled) cell is removed instead.
-    pub fn set(&mut self, c: CellRef, cell: Cell) {
+    pub fn set(&mut self, c: CellRef, mut cell: Cell) {
+        // Runs of a text the cell no longer holds would otherwise come back with that text.
+        if cell.rich.is_some() && cell.rich_text().is_none() {
+            cell.rich = None;
+        }
         if cell.is_blank() {
             self.remove(c);
             return;

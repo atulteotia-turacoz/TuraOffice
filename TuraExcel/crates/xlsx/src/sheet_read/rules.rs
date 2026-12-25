@@ -1,6 +1,6 @@
 use super::{
-    CfOperator, CfRule, CfValueKind, CondFormat, Ctx, El, ErrorStyle, MAX_COND_CELLS, RangeRef, Sheet, Style, Validation, ValidationKind, from_file,
-    parse_sqref, read_color,
+    BarAxis, BarBound, BarDirection, CfOperator, CfRule, CfValueKind, CondFormat, Ctx, DataBarExt, El, ErrorStyle, MAX_COND_CELLS, RangeRef, Sheet,
+    Style, Validation, ValidationKind, from_file, parse_sqref, read_color,
 };
 
 fn cf_op(s: Option<&str>) -> CfOperator {
@@ -26,6 +26,45 @@ fn cfvo(e: &El) -> CfValueKind {
         "percentile" => n.map(CfValueKind::Percentile).unwrap_or_else(|| CfValueKind::Formula(from_file(val))),
         "formula" => CfValueKind::Formula(from_file(val)),
         _ => n.map(CfValueKind::Number).unwrap_or_else(|| CfValueKind::Formula(from_file(val))),
+    }
+}
+
+/// The Excel 2010 settings of a data bar whose main-section rule has the bounds `min` and `max`.
+fn data_bar_ext(db: &El, min: &CfValueKind, max: &CfValueKind, palette: &[u32]) -> DataBarExt {
+    let def = DataBarExt::default();
+    let kinds: Vec<&str> = db.kids("cfvo").map(|c| c.attr("type").unwrap_or("")).collect();
+    let own = cfvos(db);
+    let bound = |i: usize, auto: &str, main: &CfValueKind| match (kinds.get(i), own.get(i)) {
+        (Some(t), _) if *t == auto => BarBound::Auto,
+        (_, Some(k)) if k != main => BarBound::Own(k.clone()),
+        _ => BarBound::Same,
+    };
+    let length = |name: &str, default: u8| db.attr_u32(name).map_or(default, |v| v.min(100) as u8);
+    let color = |name: &str| db.child(name).map(|c| read_color(c, palette));
+    let max_length = length("maxLength", def.max_length);
+    DataBarExt {
+        min: bound(0, "autoMin", min),
+        max: bound(1, "autoMax", max),
+        min_length: length("minLength", def.min_length).min(max_length),
+        max_length,
+        border: db.flag("border", def.border),
+        direction: match db.attr("direction") {
+            Some("leftToRight") => BarDirection::LeftToRight,
+            Some("rightToLeft") => BarDirection::RightToLeft,
+            _ => BarDirection::Context,
+        },
+        negative_fill_same: db.flag("negativeBarColorSameAsPositive", def.negative_fill_same),
+        negative_border_same: db.flag("negativeBarBorderColorSameAsPositive", def.negative_border_same),
+        axis: match db.attr("axisPosition") {
+            Some("middle") => BarAxis::Middle,
+            Some("none") => BarAxis::None,
+            _ => BarAxis::Automatic,
+        },
+        fill_color: color("fillColor"),
+        border_color: color("borderColor"),
+        negative_fill_color: color("negativeFillColor"),
+        negative_border_color: color("negativeBorderColor"),
+        axis_color: color("axisColor"),
     }
 }
 
@@ -135,6 +174,7 @@ fn cf_rule(cx: &Ctx<'_>, r: &El, ty: &str, formulas: Vec<String>, style: Box<Sty
                 color: db.child("color").map(|c| read_color(c, &cx.palette)).unwrap_or_default(),
                 gradient: true,
                 show_value: db.flag("showValue", true),
+                ext: None,
             }
         }
         "iconSet" => {
@@ -155,8 +195,9 @@ fn cf_rule(cx: &Ctx<'_>, r: &El, ty: &str, formulas: Vec<String>, style: Box<Sty
 /// `xm:f` formulas, an inline `x14:dxf` and priorities shared with the main-section rules.
 /// Read: cellIs, expression, (not)containsBlanks, (not)containsErrors, duplicate/unique values,
 /// top10, aboveAverage and timePeriod. The x14 extension a main-section data bar links to by
-/// `x14:id` adds no rule, only that bar's solid fill (its other settings are skipped with a
-/// warning). Skipped with a warning (and so lost on save): other data bars, icon sets, colour
+/// `x14:id` adds no rule, only that bar's settings (its fill is drawn; the others are kept for
+/// the save, with a warning that they don't show). Skipped with a warning (and so lost on save):
+/// data bars with no main-section rule, icon sets, colour
 /// scales and the text rules containsText, notContainsText, beginsWith and endsWith.
 pub(super) fn read_x14_cf(cx: &mut Ctx<'_>, e: &El, sheet: &mut Sheet, kept_cells: &mut u64) {
     for cf in e.kids("conditionalFormatting") {
@@ -167,17 +208,15 @@ pub(super) fn read_x14_cf(cx: &mut Ctx<'_>, e: &El, sheet: &mut Sheet, kept_cell
             let linked = r.attr("id").and_then(|id| cx.cf_ext_ids.iter().find(|(i, _)| i == id.trim())).map(|(_, n)| *n);
             if let Some(n) = linked {
                 match (sheet.cond_formats.get_mut(n), r.child("dataBar")) {
-                    (Some(CondFormat { rule: CfRule::DataBar { gradient, .. }, .. }), Some(db)) => {
+                    (Some(CondFormat { rule: CfRule::DataBar { min, max, gradient, show_value, ext, .. }, .. }), Some(db)) => {
                         *gradient = db.flag("gradient", true);
-                        // Only the fill style is modelled, with negatives in the bar's colour and no axis;
-                        // borders, lengths, other axis positions or negative colours are lost.
-                        let modelled = |k: &str, v: &str| {
-                            k == "gradient"
-                                || (k == "axisPosition" && v == "none")
-                                || (k == "negativeBarColorSameAsPositive" && matches!(v, "1" | "true"))
-                        };
-                        if db.attrs.iter().any(|(k, v)| !modelled(k, v)) || db.children.iter().any(|k| k.name != "cfvo") {
-                            cx.warn(format!("Excel 2010 conditional format extension \"{ty}\" was partly skipped (only its solid fill is kept)"));
+                        *show_value &= db.flag("showValue", true);
+                        let read = data_bar_ext(db, min, max, &cx.palette);
+                        if *gradient || read != DataBarExt::as_drawn() {
+                            *ext = Some(Box::new(read));
+                            cx.warn(format!(
+                                "Excel 2010 conditional format extension \"{ty}\": its borders, bar lengths, axis and negative colours are kept on save but not shown"
+                            ));
                         }
                     }
                     _ => cx.warn(format!("Excel 2010 conditional format extension \"{ty}\" was skipped")),

@@ -4,15 +4,20 @@ use craft_drawingml::color::ColorScheme;
 use craft_drawingml::part::NoSource;
 use craft_drawingml::read as dml;
 use craft_drawingml::style::{Compound, Dash, Fill, Line};
-use turaexcel_model::Color;
+use craft_xml::Local;
+use turaexcel_model::{Color, Theme};
 
 use super::dml_color;
+use super::look::parse;
 use crate::chart::to_craft_el;
 use crate::xml::El;
 
+/// The colours of a theme, and the fills and lines of its format scheme.
 pub(crate) struct OutlineTheme {
-    pub(crate) colors: ColorScheme,
-    pub(crate) lines: Vec<Line>,
+    pub(super) colors: ColorScheme,
+    fills: Vec<Fill>,
+    backgrounds: Vec<Fill>,
+    lines: Vec<Line>,
 }
 
 pub(super) struct Outline {
@@ -59,10 +64,35 @@ pub(super) fn read(line: Option<&El>, reference: Option<&El>, theme: Option<&Out
 }
 
 impl OutlineTheme {
+    /// Most entries taken from one list of the format scheme.
+    const MAX: usize = 16;
+
+    pub(crate) fn new(theme: &Theme) -> OutlineTheme {
+        let formats = theme.formats.as_deref().and_then(parse).or_else(|| parse(&crate::theme::own_formats())).unwrap_or_default();
+        let list = |name| formats.child(Local(name)).into_iter().flat_map(craft_xml::El::elements).take(Self::MAX);
+        let fills = |name| list(name).map(|f| dml::fill_el(&mut NoSource, f).unwrap_or(Fill::None)).collect();
+        OutlineTheme {
+            colors: crate::theme::color_scheme(theme),
+            fills: fills("fillStyleLst"),
+            backgrounds: fills("bgFillStyleLst"),
+            lines: list("lnStyleLst").map(|l| dml::line(&mut NoSource, l)).collect(),
+        }
+    }
+
+    /// The fill an object's style refers to by `idx`: one of the fills, or of the backgrounds
+    /// from 1001 on.
+    pub(super) fn fill(&self, idx: u32) -> Option<&Fill> {
+        let (list, first) = if idx > 1000 { (&self.backgrounds, 1001) } else { (&self.fills, 1) };
+        list.get(idx.checked_sub(first)? as usize)
+    }
+
+    pub(super) fn line(&self, idx: u32) -> Option<&Line> {
+        self.lines.get(idx.checked_sub(1)? as usize)
+    }
+
     fn resolve(&self, line: Option<&El>, reference: &El) -> Option<Outline> {
         // The theme style matrix uses one-based line indices.
-        let index = reference.attr_u32("idx")?.checked_sub(1)? as usize;
-        let inherited = self.lines.get(index)?;
+        let inherited = self.line(reference.attr_u32("idx")?)?;
         let mut line = line.map(|line| dml::line(&mut NoSource, &to_craft_el(line))).unwrap_or_default();
         line.inherit(inherited);
         let width_pt = stored_width(line.width);

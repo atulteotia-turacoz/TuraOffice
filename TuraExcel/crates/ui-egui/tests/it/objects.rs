@@ -5,7 +5,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
-use turaexcel_engine::model::{ObjKind, ObjRef};
+use turaexcel_engine::model::{Frame, ObjKind, ObjRef};
 use turaexcel_ui_egui::objects::{Handle, OpenAction, open_action};
 use turaexcel_ui_egui::{SheetApp, chartview, grid::Geo};
 
@@ -17,7 +17,7 @@ struct Objects {
     shape: ObjRef,
     text_box: ObjRef,
     equation: ObjRef,
-    /// A slicer lying over the chart's right edge: slicers paint on top and take the click.
+    /// A slicer lying over the chart's right edge: it is in front and takes the click.
     slicer: ObjRef,
 }
 
@@ -44,6 +44,7 @@ fn fixture() -> (Harness, Objects) {
     let text_box = id(&s.execute("insert.textBox", json!({"at": "H20", "width": 140, "height": 60, "text": "Note"})).unwrap(), "shape");
     let equation = id(&s.execute("insert.equation", json!({"latex": "a^2+b^2=c^2", "cell": "C26", "size": 16})).unwrap(), "equation");
     let image = id(&s.execute("insert.picture", json!({"base64": tiny_png(), "at": "M8", "width": 60, "height": 60})).unwrap(), "image");
+    s.execute("arrange.bringForward", json!({"kind": "slicer", "id": slicer, "toFront": true})).unwrap();
     let objs = Objects {
         chart: ObjRef::new(ObjKind::Chart, chart),
         image: ObjRef::new(ObjKind::Image, image),
@@ -505,4 +506,78 @@ fn a_handle_drag_on_an_oversized_imported_object_resizes_by_the_drag_only() {
     assert!((after.left() - before.left() - 10.0).abs() < 1.0 && (after.top() - before.top()).abs() < 0.5, "{before:?} {after:?}");
     let a = anchor(&h, pic);
     assert!(a.width > 11_900.0 && a.width < 12_000.0 && a.height.round() == 60.0, "no jump to the 10,000 limit: {a:?}");
+}
+
+/// Objects of any kind lie over each other as they are stacked: on screen, and for the pointer.
+#[test]
+fn the_object_on_top_is_painted_last_and_takes_the_click() {
+    const FILL: egui::Color32 = egui::Color32::from_rgb(0x12, 0x34, 0x56);
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Region", "Qty"], ["East", 3], ["West", 5]]})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:B3", "name": "Sales"})).unwrap();
+    let place = |more: serde_json::Value| {
+        let mut p = json!({"at": "D8", "width": 220, "height": 140});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    let control = id(&s.execute("insert.button", place(json!({"text": "Go"}))).unwrap(), "control");
+    let slicer = id(&s.execute("insert.slicer", place(json!({"table": "Sales", "column": "Region"}))).unwrap(), "slicer");
+    let chart = id(&s.execute("insert.chart", place(json!({"range": "B1:B3", "type": "column"}))).unwrap(), "chart");
+    let image = id(&s.execute("insert.picture", place(json!({"base64": tiny_png()}))).unwrap(), "image");
+    let shape = id(&s.execute("insert.shape", place(json!({"kind": "rectangle", "fill": "123456"}))).unwrap(), "shape");
+    let all = [(ObjKind::Control, control), (ObjKind::Slicer, slicer), (ObjKind::Chart, chart), (ObjKind::Image, image), (ObjKind::Shape, shape)];
+    let mut h = crate::support::harness(s, 4);
+    let top = |h: &Harness| {
+        let app = h.state();
+        let sh = app.session.doc().unwrap().wb.active().unwrap();
+        let p = rect(h, ObjRef::new(ObjKind::Shape, shape)).center();
+        chartview::hit(app, &Geo::new(sh, app.grid.rect.unwrap(), app.view().scroll), sh, p).unwrap().0
+    };
+    // What covers the whole shape after it was painted.
+    let covered = |h: &Harness| {
+        let r = rect(h, ObjRef::new(ObjKind::Shape, shape));
+        let shapes = &h.output().shapes;
+        let at = shapes.iter().position(|c| matches!(&c.shape, egui::Shape::Rect(x) if x.fill == FILL)).unwrap();
+        shapes[at + 1..].iter().any(|c| match &c.shape {
+            egui::Shape::Rect(x) => (x.fill.a() == 255 || x.brush.is_some()) && x.rect.expand(1.0).contains_rect(r),
+            egui::Shape::Mesh(m) => m.calc_bounds().expand(1.0).contains_rect(r),
+            _ => false,
+        })
+    };
+    assert_eq!(top(&h), ObjRef::new(ObjKind::Shape, shape), "the newest object");
+    assert!(!covered(&h));
+    for (kind, id) in all {
+        h.state_mut().session.execute("arrange.bringForward", json!({"kind": kind.name(), "id": id, "toFront": true})).unwrap();
+        h.state_mut().selected_object = None;
+        h.run_steps(2);
+        assert_eq!(top(&h), ObjRef::new(kind, id));
+        assert_eq!(covered(&h), kind != ObjKind::Shape, "{kind:?}");
+    }
+}
+
+/// A chart the file hides isn't there for the eye or the pointer; one that only doesn't print is.
+#[test]
+fn a_chart_that_is_hidden_is_neither_drawn_nor_hit() {
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Qty"], [3], [5]]})).unwrap();
+    let chart = id(&s.execute("insert.chart", json!({"range": "A1:A3", "type": "column", "at": "D8", "title": "Unusual"})).unwrap(), "chart");
+    let mut h = crate::support::harness(s, 4);
+    let mut shown = |frame: Frame| {
+        let wb = std::sync::Arc::make_mut(&mut h.state_mut().session.doc_mut().unwrap().wb);
+        wb.sheet_mut(0).unwrap().charts[0].file = frame.into();
+        h.state_mut().selected_object = None;
+        h.run_steps(2);
+        let app = h.state();
+        let sh = app.session.doc().unwrap().wb.active().unwrap();
+        let p = rect(&h, ObjRef::new(ObjKind::Chart, chart)).center();
+        let hit = chartview::hit(app, &Geo::new(sh, app.grid.rect.unwrap(), app.view().scroll), sh, p).is_some();
+        let title = |c: &egui::epaint::ClippedShape| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == "Unusual");
+        (h.output().shapes.iter().any(title), hit)
+    };
+    let no_print = vec![("fPrintsWithSheet".to_string(), "0".to_string())];
+    assert_eq!(shown(Frame::default()), (true, true));
+    assert_eq!(shown(Frame { client: no_print, ..Default::default() }), (true, true));
+    assert_eq!(shown(Frame { hidden: true, ..Default::default() }), (false, false));
 }

@@ -2,8 +2,8 @@ use super::layout::{DENSE_BLOCK, SheetLayout};
 use super::objects::{PicCache, draw_cell_picture};
 use super::text::{TextPlacement, draw_text};
 use super::{
-    BorderLine, BorderStyle, Borders, CellRef, Color, Font, Page, PatternType, Point, RangeRef, Rgb, Sheet, Style, StyleId, Underline, Value,
-    Workbook, split_sheet,
+    BorderLine, BorderStyle, Borders, CellRef, Color, Font, Page, PatternType, Point, RangeRef, Rgb, Sheet, Style, StyleId, Value, Workbook,
+    split_sheet,
 };
 
 // ---------------------------------------------------------------- drawing
@@ -12,7 +12,8 @@ pub(super) fn rgb_of(c: Color, wb: &Workbook) -> Option<Rgb> {
     c.resolve(&wb.theme)
 }
 
-fn blend(fg: [u8; 4]) -> Rgb {
+/// A colour as it looks on white paper.
+pub(super) fn blend(fg: [u8; 4]) -> Rgb {
     let a = fg[3] as u16;
     let mix = |c: u8| ((c as u16 * a + 255 * (255 - a)) / 255) as u8;
     [mix(fg[0]), mix(fg[1]), mix(fg[2])]
@@ -26,42 +27,7 @@ pub(super) struct Look {
 }
 
 pub(super) fn cell_look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut crate::cf::CfCache) -> Look {
-    let mut style = match sh.table_at(c) {
-        Some(t) => crate::tables::table_cell_shown_style(wb, si, t, cf.table_edges(sh, t), c),
-        None => wb.styles.get(sh.style_id(c)).clone(),
-    };
-    let cfl = cf.look(wb, si, c);
-    if let Some(st) = cfl.as_ref().and_then(|l| l.style.as_ref()) {
-        if st.align.reading_order.is_some() {
-            style.align.reading_order = st.align.reading_order;
-        }
-        if st.fill.pattern != PatternType::None {
-            style.fill = st.fill;
-        }
-        if st.font.color != Color::Auto {
-            style.font.color = st.font.color;
-        }
-        style.font.bold |= st.font.bold;
-        style.font.italic |= st.font.italic;
-        style.font.strike |= st.font.strike;
-        if st.font.underline != Underline::None {
-            style.font.underline = st.font.underline;
-        }
-        // In a differential style General means "not set" (#1163).
-        if st.num_fmt.as_str() != "General" {
-            style.num_fmt = st.num_fmt.clone();
-        }
-        for (dst, src) in [
-            (&mut style.borders.left, st.borders.left),
-            (&mut style.borders.right, st.borders.right),
-            (&mut style.borders.top, st.borders.top),
-            (&mut style.borders.bottom, st.borders.bottom),
-        ] {
-            if !src.is_none() {
-                *dst = src;
-            }
-        }
-    }
+    let (style, cfl) = crate::cf::shown_style(wb, si, sh, c, cf);
     let mut fill = match style.fill.pattern {
         PatternType::None => None,
         PatternType::Solid => rgb_of(style.fill.fg, wb),

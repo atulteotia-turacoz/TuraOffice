@@ -3,6 +3,7 @@ use super::{
     BorderLine, BorderStyle, CellRef, CfCache, CfLook, Color, Color32, FontId, HAlign, MAX_COLS, Painter, PatternType, Pos2, RangeRef, Rect, Sheet,
     Stroke, Style, Underline, VAlign, Value, Workbook, pos2, theme, vec2,
 };
+use turaexcel_engine::number_fit::{NumberWidth, fitted_width};
 
 /// Resolved look of a cell for painting.
 pub(super) struct Look {
@@ -29,50 +30,7 @@ pub(super) fn center_across_end(start: u32, limit: u32, continues: impl Fn(u32) 
 }
 
 pub(super) fn look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut CfCache) -> (Look, Option<CfLook>) {
-    let mut style = wb.styles.get(sh.style_id(c)).clone();
-    if let Some(t) = sh.table_at(c) {
-        style = turaexcel_engine::tables::table_cell_shown_style(wb, si, t, cf.table_edges(sh, t), c);
-    }
-    let cfl = cf.look(wb, si, c);
-    if let Some(l) = &cfl
-        && let Some(st) = &l.style
-    {
-        if st.fill.pattern != PatternType::None {
-            style.fill = st.fill;
-        }
-        if st.font.color != Color::Auto {
-            style.font.color = st.font.color;
-        }
-        if st.font.bold {
-            style.font.bold = true;
-        }
-        if st.font.italic {
-            style.font.italic = true;
-        }
-        if st.font.underline != Underline::None {
-            style.font.underline = st.font.underline;
-        }
-        if st.font.strike {
-            style.font.strike = true;
-        }
-        // In a differential style General means "not set" (#1163).
-        if st.num_fmt.as_str() != "General" {
-            style.num_fmt = st.num_fmt.clone();
-        }
-        if st.align.reading_order.is_some() {
-            style.align.reading_order = st.align.reading_order;
-        }
-        for (dst, src) in [
-            (&mut style.borders.left, st.borders.left),
-            (&mut style.borders.right, st.borders.right),
-            (&mut style.borders.top, st.borders.top),
-            (&mut style.borders.bottom, st.borders.bottom),
-        ] {
-            if !src.is_none() {
-                *dst = src;
-            }
-        }
-    }
+    let (style, cfl) = turaexcel_engine::cf::shown_style(wb, si, sh, c, cf);
     let mut fill = match style.fill.pattern {
         PatternType::None => None,
         PatternType::Solid => style.fill.fg.resolve(&wb.theme).map(theme::color32),
@@ -103,13 +61,18 @@ pub(super) fn display_text(
     c: CellRef,
     v: &Value,
     st: &Style,
-    width_px: f32,
-    char_w: f32,
+    general_chars: impl FnOnce() -> usize,
 ) -> (String, Option<Color32>, bool, Option<(char, usize)>) {
     if sh.show_formulas
         && let Some(f) = sh.cell(c).and_then(|x| x.formula.as_ref())
     {
         return (format!("={}", f.text), None, false, None);
+    }
+    if sh.show_formulas
+        && let Some(t) = sh.data_table_at(c)
+        && !turaexcel_engine::display::formula_hidden(wb, sh, c)
+    {
+        return (format!("={}", t.formula_text()), None, false, None);
     }
     if !sh.show_zeros && v.as_f64() == Some(0.0) {
         return (String::new(), None, false, None);
@@ -122,11 +85,9 @@ pub(super) fn display_text(
     if code == "General"
         && let Value::Number(n) = v
     {
-        let max_chars = ((width_px - 4.0) / char_w).floor().max(1.0) as usize;
-        return match turaexcel_engine::numfmt::format_general_fit_in(*n, max_chars.min(11), wb.region) {
-            Some(t) => (t, None, true, None),
-            None => ("#".repeat(max_chars.max(1)), None, true, None),
-        };
+        let max_chars = general_chars();
+        let text = turaexcel_engine::numfmt::format_general_fit_in(*n, max_chars, wb.region);
+        return (text.unwrap_or_else(|| "#".repeat(max_chars)), None, true, None);
     }
     let f = turaexcel_engine::display::format(v, code, wb);
     (f.text, f.color.map(numfmt_color), f.numeric, f.fill)
@@ -240,6 +201,62 @@ pub(super) fn cell_job(text: String, font: FontId, color: Color32, wrap: f32, sl
     job
 }
 
+/// How the formatted words of a cell's text are drawn next to the rest of it.
+pub(super) struct RunLook<'a> {
+    pub(super) wb: &'a Workbook,
+    /// The cell's font, its text colour and whether its italic is imitated: what a run without a
+    /// font of its own takes.
+    pub(super) cell: &'a turaexcel_engine::model::Font,
+    pub(super) color: Color32,
+    pub(super) slant: bool,
+    /// A conditional format colours the whole cell, over the runs' own colours.
+    pub(super) one_color: bool,
+}
+
+/// Size of raised and lowered text next to the text around it.
+const SCRIPT_SCALE: f32 = 0.66;
+
+/// [`cell_job`] for a text with formatted runs: each in its own font, size, colour, underline and
+/// strikethrough, superscripts raised and subscripts lowered. `font` is the cell's font as drawn,
+/// which carries the zoom (and Shrink to fit) the runs' sizes take too. `one_line` leaves out the
+/// line breaks, as a cell without Wrap Text does.
+pub(super) fn rich_job(
+    rich: &turaexcel_engine::model::RichText,
+    look: &RunLook<'_>,
+    font: &FontId,
+    one_line: bool,
+    wrap: f32,
+) -> egui::text::LayoutJob {
+    use turaexcel_engine::model::VertAlign;
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap;
+    let scale = font.size / look.cell.size.clamp(1.0, 409.0);
+    for run in &rich.runs {
+        let text = if one_line { run.text.replace(['\n', '\r'], "") } else { run.text.clone() };
+        let own = run.font.as_ref();
+        let f = own.unwrap_or(look.cell);
+        let color = own.filter(|_| !look.one_color).map_or(look.color, |f| col32(f.color, look.wb, Color32::BLACK));
+        let mut format = egui::TextFormat { font_id: font.clone(), color, italics: look.slant, ..Default::default() };
+        if let Some(f) = own {
+            let size = if f.size.is_finite() { f.size.clamp(1.0, 409.0) * scale } else { font.size };
+            format.font_id = FontId::new(size, theme::cell_family(&f.name, f.bold, f.italic));
+            format.italics = f.italic && crate::fonts::is_slanted(&f.name, f.bold);
+            if f.vert != VertAlign::Baseline {
+                format.font_id.size *= SCRIPT_SCALE;
+                format.valign = if f.vert == VertAlign::Superscript { egui::Align::TOP } else { egui::Align::BOTTOM };
+            }
+        }
+        if f.underline != Underline::None {
+            format.underline = Stroke::new(1.0, color);
+        }
+        if f.strike {
+            format.strikethrough = Stroke::new(1.0, color);
+        }
+        job.append(&text, 0.0, format);
+    }
+    job
+}
+
 /// Paints one cell's text; `bold_dx` > 0 paints it again that far right, to thicken a bold cell
 /// whose font has no bold face (see [`crate::fonts::is_emboldened`]).
 pub(super) fn paint_cell_galley(p: &Painter, pos: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32, bold_dx: f32) {
@@ -247,6 +264,74 @@ pub(super) fn paint_cell_galley(p: &Painter, pos: Pos2, galley: std::sync::Arc<e
         p.galley(pos + egui::vec2(bold_dx, 0.0), galley.clone(), color);
     }
     p.galley(pos, galley, color);
+}
+
+/// The most letters are drawn closer together to squeeze a number, in ems; past it the font shrinks.
+const MAX_TIGHTENING: f32 = 0.08;
+
+/// A line that is squeezed from its natural width `drawn` to `width`.
+pub(super) struct Squeezed {
+    pub(super) chars: usize,
+    pub(super) drawn: f32,
+    pub(super) width: f32,
+}
+
+/// Lays out text squeezed as far as the one of its `lines` that needs it most: the letters close up
+/// and, where that would set them on top of each other, get smaller too. `layout` lays the text out
+/// in a font with extra letter spacing.
+pub(super) fn squeezed_galley(
+    lines: &[Squeezed],
+    font: &FontId,
+    layout: impl Fn(FontId, f32) -> std::sync::Arc<egui::Galley>,
+) -> std::sync::Arc<egui::Galley> {
+    let gaps = |line: &Squeezed| line.chars.saturating_sub(1).max(1) as f32;
+    let tightest = MAX_TIGHTENING * font.size;
+    let needed = lines.iter().map(|l| (l.drawn - l.width) / gaps(l)).fold(0.0, f32::max);
+    if needed <= tightest {
+        return layout(font.clone(), -needed);
+    }
+    // Spacing and advances both scale with the size.
+    let scale = lines.iter().map(|l| l.width / (l.drawn - tightest * gaps(l)).max(1.0)).fold(1.0, f32::min).max(0.05);
+    layout(FontId::new(font.size * scale, font.family.clone()), -tightest * scale)
+}
+
+/// The room a number has across its cell, or along it when it is upright.
+pub(super) struct NumberRoom {
+    /// The number's width in the font the cell names, where that is known.
+    pub(super) named: Option<NumberWidth>,
+    /// Between the paddings, and with them.
+    pub(super) inner: f32,
+    pub(super) full: f32,
+}
+
+/// What to paint for the number `text` by the rule of `number_fit`, and the space left beside it:
+/// squeezed where the font that draws it is wider than the one its column was sized for, or
+/// `####`. `None` when `galley`, its plain layout, fits between the paddings.
+pub(super) fn fitted_number(
+    text: &str,
+    font: &FontId,
+    galley: &std::sync::Arc<egui::Galley>,
+    room: &NumberRoom,
+    layout: impl Fn(String, FontId, f32) -> std::sync::Arc<egui::Galley>,
+) -> Option<(std::sync::Arc<egui::Galley>, f32)> {
+    let w = galley.size().x;
+    let pad = (room.full - room.inner) / 2.0;
+    let Some(width) = fitted_width(room.named, w, room.inner, room.full) else {
+        // Measured on `#` itself: it is wider than `0` in some fonts, and #### must fit its cell.
+        let hash_w = layout("#".to_string(), font.clone(), 0.0).size().x.max(1.0);
+        let n = (room.inner / hash_w).floor().max(1.0) as usize;
+        return Some((layout("#".repeat(n), font.clone(), 0.0), pad));
+    };
+    if w <= room.inner {
+        return None;
+    }
+    let galley = if w > width {
+        squeezed_galley(&[Squeezed { chars: text.chars().count(), drawn: w, width }], font, |font, spacing| layout(text.to_string(), font, spacing))
+    } else {
+        galley.clone()
+    };
+    let inset = pad.min((room.full - galley.size().x).max(0.0) / 2.0);
+    Some((galley, inset))
 }
 
 /// The smaller font that makes `text` fit in `room` points of width (Shrink to fit), or `None`

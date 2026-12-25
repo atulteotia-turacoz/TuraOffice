@@ -1,18 +1,28 @@
-use super::read::{first_free_block, merge_vml};
+use super::blocks::Moved;
+use super::follow::Follow;
+use super::read::merge_vml;
 use super::write::{NameMap, attach, part_rels_xml, remap, write_parts};
 use super::*;
 
 /// A sheet's kept content being written.
 pub struct SheetKept<'a> {
-    p: Option<&'a Preserved>,
-    names: NameMap,
+    pub(super) p: Option<&'a Preserved>,
+    /// The kept VML drawing as it is written.
+    vml: Option<Cow<'a, PreservedPart>>,
+    /// The new numbers of the shapes in it.
+    moved: Option<Moved>,
+    pub(super) follow: Follow<'a>,
+    pub(super) names: NameMap,
     ids: HashMap<String, String>,
 }
 
 impl<'a> SheetKept<'a> {
     /// Writes the sheet's kept parts and adds their relationships to the sheet's.
-    pub fn write(sheet: &'a Sheet, rels: &mut Rels, out: &mut Out) -> SheetKept<'a> {
-        let Some(p) = sheet.preserved.as_deref() else { return SheetKept { p: None, names: NameMap::new(), ids: HashMap::new() } };
+    pub fn write(wb: &Workbook, si: usize, sheet: &'a Sheet, rels: &mut Rels, out: &mut Out) -> SheetKept<'a> {
+        let Some(p) = sheet.preserved.as_deref() else {
+            return SheetKept { p: None, vml: None, moved: None, follow: Follow::default(), names: NameMap::new(), ids: HashMap::new() };
+        };
+        let follow = Follow::new(wb, si, p);
         // A kept PivotTable whose cache wasn't kept with the workbook is left out.
         let (wb_names, cache_ids) = (&out.kept.wb_names, &out.kept.cache_ids);
         let orphan: HashSet<String> = p
@@ -38,13 +48,18 @@ impl<'a> SheetKept<'a> {
                 p.rels.iter().filter(|r| r.external || !orphan.contains(&normalize(&r.target))).cloned().collect(),
             )
         };
+        let parts: Vec<Cow<'_, PreservedPart>> =
+            parts.iter().map(|q| follow.part(q).map_or(Cow::Borrowed(q), Cow::Owned)).map(|q| out.kept.numbered(Some(si), q)).collect();
         let names = write_parts(out, &parts);
         let ids = attach(rels, &sheet_rels, &names);
-        SheetKept { p: Some(p), names, ids }
+        let vml = p.vml.as_ref().map(|v| follow.vml(v).map_or(Cow::Borrowed(v), Cow::Owned));
+        let vml = vml.map(|v| out.kept.numbered(Some(si), v));
+        let moved = p.vml.as_ref().and_then(|v| out.kept.vml_blocks.kept(Some(si), v)).cloned();
+        SheetKept { p: Some(p), vml, moved, follow, names, ids }
     }
 
-    fn vml(&self) -> Option<&'a PreservedPart> {
-        self.p?.vml.as_ref()
+    fn vml(&self) -> Option<&PreservedPart> {
+        self.vml.as_deref()
     }
 
     fn write_vml_rels(&self, vml: &PreservedPart, name: &str, out: &mut Out) {
@@ -53,11 +68,12 @@ impl<'a> SheetKept<'a> {
         }
     }
 
-    /// The number TuraExcel's own VML shapes start after when they join the kept drawing
-    /// ([`SheetKept::notes_vml`] numbers them `base + 1`, `base + 2`…); `None` without one.
-    pub fn shape_base(&self) -> Option<u64> {
-        let vml = self.vml()?;
-        Some(first_free_block(&String::from_utf8_lossy(&vml.data)).saturating_mul(1024))
+    /// A kept element or group with the numbers the shapes it names have in the written drawing.
+    pub(super) fn renumbered(&self, x: String, twin: bool) -> String {
+        match &self.moved {
+            Some(moved) => moved.element(x, twin),
+            None => x,
+        }
     }
 
     /// TuraExcel's notes and form controls VML for part `name`, merged with the kept control and
@@ -91,7 +107,8 @@ impl<'a> SheetKept<'a> {
         if let Some(p) = self.p {
             for slot in SHEET_SLOTS {
                 for e in p.elements.iter().filter(|e| e.slot == *slot) {
-                    if let Some(mut x) = remap(&e.xml, &self.ids) {
+                    if let Some(x) = remap(&self.follow.element(&e.xml), &self.ids) {
+                        let mut x = self.renumbered(x, false);
                         if *slot == "controls"
                             && !placed
                             && let Some(i) = controls_insert_at(&x)

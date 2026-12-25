@@ -106,19 +106,18 @@ fn theme_outline_shade_and_width_survive_xlsx_save() {
     let root = saved_drawing(&bytes);
     let properties: Vec<_> = root.children.iter().filter_map(|anchor| anchor.path(&["sp", "spPr"])).collect();
     assert_eq!(properties.len(), 5);
-    for (shape, (width, color)) in properties.into_iter().zip([
-        (Some(12700), Some("172C51")),
-        (Some(19050), Some("B04020")),
-        (None, None),
-        (Some(31750), Some("226644")),
-        (Some(25400), Some("172C51")),
-    ]) {
+    // An outline nobody edited stays as it was: what comes from the style is not written out.
+    for (shape, explicit) in
+        properties.into_iter().zip([None, Some((Some(19050), Some("B04020"))), Some((None, None)), None, Some((Some(25400), None))])
+    {
         assert!(shape.child("noFill").is_some(), "shape fill is explicit");
         assert!(shape.child("solidFill").is_none(), "outline color must not become the shape fill");
+        assert_eq!(shape.child("ln").is_some(), explicit.is_some());
+        let Some((width, color)) = explicit else { continue };
         let outline = shape.child("ln").unwrap();
         assert_eq!(outline.attr_u32("w"), width);
         assert_eq!(outline.path(&["solidFill", "srgbClr"]).and_then(|c| c.attr("val")), color);
-        assert_eq!(outline.child("noFill").is_some(), color.is_none());
+        assert_eq!(outline.child("noFill").is_some(), width.is_none());
     }
     let (reopened, _) = read_xlsx(&bytes).unwrap();
     assert_shapes(&reopened);
@@ -154,8 +153,9 @@ fn zero_line_reference_suppresses_only_the_inherited_outline() {
     }
 
     let root = saved_drawing(&saved);
-    let outline = root.children[0].path(&["sp", "spPr", "ln"]).unwrap();
-    assert!(outline.child("noFill").is_some());
+    let shape = root.children[0].child("sp").unwrap();
+    assert!(shape.path(&["spPr", "ln"]).is_none(), "nothing is written out that the file leaves to the style");
+    assert_eq!(shape.path(&["style", "lnRef"]).unwrap().attr("idx"), Some("0"));
 }
 
 #[test]
@@ -182,7 +182,8 @@ fn width_only_outline_survives_xlsx_save_with_automatic_color() {
         assert_eq!(line.attr_u32("w"), Some(width));
         assert!(line.children.is_empty(), "width-only outline must keep automatic color");
     }
-    assert!(properties[2].child("ln").is_none(), "unsupported gradient must not become a solid outline");
+    let gradient = properties[2].child("ln").unwrap();
+    assert!(gradient.child("gradFill").is_some() && gradient.child("solidFill").is_none(), "a gradient must not become a solid outline");
 
     let (reopened, _) = read_xlsx(&saved).unwrap();
     for workbook in [&wb, &reopened] {

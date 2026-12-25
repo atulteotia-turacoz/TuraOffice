@@ -161,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cell Styles",
             ["Home", "Styles"],
             None,
-            "{range?, name: \"Good\"|\"Bad\"|\"Neutral\"|\"Heading 1\"|\"Title\"|\"Total\"|\"Accent1\"…|\"Normal\"}",
+            "{range?, name: \"Good\"|\"Bad\"|\"Neutral\"|\"Heading 1\"|\"Title\"|\"Total\"|\"Accent1\"…|\"Normal\"} (a style changes only the parts it covers, such as the number format; Normal clears all formats)",
             has_doc,
             cell_style
         ),
@@ -275,6 +275,17 @@ fn with(p: &Json, key: &str, v: Json) -> Json {
 
 /// Applies `f` to the style of every targeted cell (whole rows/columns set the line format too).
 pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) -> Result<Json> {
+    apply_styles(s, p, |wb, id| wb.styles.derive(id, &f), |_, _, _| Ok(()))
+}
+
+/// Gives every targeted cell the style `restyled` makes of its own (whole rows/columns set the line
+/// format too), and then does `after` with the sheet and the ranges.
+fn apply_styles(
+    s: &mut Session,
+    p: &Json,
+    restyled: impl Fn(&mut turaexcel_model::Workbook, StyleId) -> StyleId,
+    after: impl Fn(&mut super::Ctx, usize, &[RangeRef]) -> Result<()>,
+) -> Result<Json> {
     let sheet = target_sheet(s, p)?;
     let ranges = target_ranges(s, p)?;
     let guarded = s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.protection.is_some());
@@ -307,19 +318,18 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) -> 
                         let info = if full_rows && !full_cols { sh.and_then(|s| s.rows.get(&line)) } else { sh.and_then(|s| s.cols.get(&line)) };
                         info.and_then(|i| i.style).unwrap_or_default()
                     };
-                    let new = *cache.entry(cur).or_insert_with(|| cx.wb.styles.derive(cur, &f));
+                    let new = *cache.entry(cur).or_insert_with(|| restyled(&mut cx.wb, cur));
                     guard_flags!(cur, new);
                     let sh = cx.sheet_mut(sheet)?;
-                    let map = if full_rows && !full_cols { &mut sh.rows } else { &mut sh.cols };
-                    map.entry(line).or_default().style = Some(new);
+                    sh.line_entry(full_rows && !full_cols, line).style = Some(new);
                 }
                 // Existing cells in those lines.
                 let cells: Vec<(CellRef, StyleId)> =
                     cx.wb.sheet(sheet).map(|sh| sh.cells.iter_range(*r).map(|(c, x)| (c, x.style)).collect()).unwrap_or_default();
                 for (c, st) in &cells {
-                    let new = *cache.entry(*st).or_insert_with(|| cx.wb.styles.derive(*st, &f));
+                    let new = *cache.entry(*st).or_insert_with(|| restyled(&mut cx.wb, *st));
                     guard_flags!(*st, new);
-                    cx.sheet_mut(sheet)?.set_style(*c, new);
+                    restyle(cx, sheet, *c, new)?;
                 }
                 // Formatting touched these cells: re-fit their rows (Excel auto-fits).
                 cx.fit_rows.extend(cells.iter().map(|(c, _)| (sheet, c.row)));
@@ -333,15 +343,29 @@ pub(crate) fn apply_style(s: &mut Session, p: &Json, f: impl Fn(&mut Style)) -> 
             }
             for c in r.iter() {
                 let st = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
-                let new = *cache.entry(st).or_insert_with(|| cx.wb.styles.derive(st, &f));
+                let new = *cache.entry(st).or_insert_with(|| restyled(&mut cx.wb, st));
                 if new != st {
                     guard_flags!(st, new);
-                    cx.sheet_mut(sheet)?.set_style(c, new);
+                    restyle(cx, sheet, c, new)?;
                 }
             }
         }
+        after(cx, sheet, &ranges)?;
         Ok(Json::Null)
     })
+}
+
+/// Gives a cell a style. What that changes about the font is changed in the formatted words of the
+/// cell's text too.
+pub(crate) fn restyle(cx: &mut super::Ctx, sheet: usize, c: CellRef, new: StyleId) -> Result<()> {
+    let mut cell = cx.wb.sheet(sheet).and_then(|sh| sh.cell(c)).cloned().unwrap_or_default();
+    if let Some(rich) = &cell.rich {
+        let (old, new) = (&cx.wb.styles.get(cell.style).font, &cx.wb.styles.get(new).font);
+        cell.rich = rich.restyled(old, new).map(std::sync::Arc::new);
+    }
+    cell.style = new;
+    cx.sheet_mut(sheet)?.cells.set(c, cell);
+    Ok(())
 }
 
 /// The style of the active cell (what toggles read).
@@ -377,11 +401,8 @@ fn underline(s: &mut Session, p: &Json) -> Result<Json> {
 
 fn font_name(s: &mut Session, p: &Json) -> Result<Json> {
     let Some(name) = str_param(p, "name").map(str::to_string) else { return Err(bad("home.fontName", "missing `name`")) };
-    apply_style(s, p, |st| {
-        st.font.name = name.clone();
-        st.font.charset = None;
-        st.font.family = None;
-    })
+    let body = s.doc()?.wb.theme.minor_font.clone();
+    apply_style(s, p, |st| st.font.choose_face(&name, &body))
 }
 
 fn font_size(s: &mut Session, p: &Json) -> Result<Json> {
@@ -643,6 +664,13 @@ fn format_cells(s: &mut Session, p: &Json) -> Result<Json> {
             fields.entry("xlsx_builtin_num_fmt").or_insert(Json::Null);
         }
     }
+    // A cell's named style is chosen with home.cellStyle, and the mark comes from typing: the whole
+    // format of another cell doesn't bring them along.
+    if let Some(fields) = patch.as_object_mut() {
+        fields.retain(|key, _| !matches!(key.as_str(), "named" | "applied" | "quote_prefix"));
+    }
+    let theme = s.doc()?.wb.theme.clone();
+    let face = patch.get("font").map(|f| (f.get("theme_face").is_some(), f.get("minor").is_some())).unwrap_or_default();
     // Validate by merging into the active style once.
     let base = serde_json::to_value(active_style(s)?).map_err(|e| EngineError::Other(e.to_string()))?;
     let merged = merge_json(base, &patch);
@@ -651,8 +679,17 @@ fn format_cells(s: &mut Session, p: &Json) -> Result<Json> {
     let turned_on = std::cell::Cell::new(false);
     apply_style(s, p, |st| {
         if let Ok(cur) = serde_json::to_value(&*st)
-            && let Ok(new) = serde_json::from_value::<Style>(merge_json(cur, &patch))
+            && let Ok(mut new) = serde_json::from_value::<Style>(merge_json(cur, &patch))
         {
+            if new.font.name != st.font.name {
+                // Another face follows the theme only when it was taken from a font that does.
+                if !face.0 || new.font.theme_face != Some(turaexcel_model::ThemeFace::Major) || new.font.name != theme.major_font {
+                    new.font.theme_face = None;
+                }
+                if !face.1 {
+                    new.font.minor = new.font.name != theme.minor_font;
+                }
+            }
             let (old, now) = (&st.font, &new.font);
             if (now.outline && !old.outline) || (now.shadow && !old.shadow) || (now.condense && !old.condense) || (now.extend && !old.extend) {
                 turned_on.set(true);
@@ -919,7 +956,8 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
                 }
                 budget -= 1;
                 if !matches!(sh.value_ref(c), Some(turaexcel_core::Value::Number(_)))
-                    || sh.cols.get(&c.col).is_some_and(|i| i.custom || i.hidden)
+                    || sh.is_col_hidden(c.col)
+                    || sh.cols.get(&c.col).is_some_and(|i| i.custom)
                     || in_merge(c)
                 {
                     continue;
@@ -1030,6 +1068,7 @@ mod cell_styles;
 mod sizes;
 
 use cell_styles::cell_style;
+pub(crate) use cell_styles::name_table_columns;
 pub use cell_styles::{CELL_STYLE_NAMES, builtin_cell_style};
 use sizes::{EXACT_TEXT_WIDTHS, autofit_cols, autofit_rows, col_width, default_width, hide, row_height};
 pub use sizes::{approx_text_width, chars_to_points};

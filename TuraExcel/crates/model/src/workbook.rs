@@ -469,6 +469,12 @@ pub struct Workbook {
     pub custom_lists: Vec<Vec<String>>,
     /// Named cell styles (Cell Styles gallery): name → style.
     pub cell_styles: Vec<(String, crate::style::Style)>,
+    /// What the file says about those styles beside their formats, by name.
+    #[serde(default, skip_serializing_if = "crate::named_styles::CellStyleInfos::is_empty")]
+    pub cell_style_info: crate::named_styles::CellStyleInfos,
+    /// The style of plain cells as the file has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_style: Option<crate::named_styles::NormalStyle>,
     /// Imported XLSX table-style definitions carried through an ordinary XLSX save.
     #[serde(skip)]
     pub preserved_table_styles: Option<Arc<crate::preserved::PreservedTableStyles>>,
@@ -641,6 +647,9 @@ pub struct RefHost<'a> {
     /// scope sheet, where they are read), or [`NAME_HOST`] for a workbook-level defined name
     /// (read on whichever sheet uses it).
     pub name: &'a str,
+    /// The cell it is written for: its own, the top-left one of a conditional format's or
+    /// validation's ranges, or the first one a table column's formula fills.
+    pub cell: Option<turaexcel_core::CellRef>,
 }
 
 /// [`RefHost::name`] for a workbook-level defined name: `[` and `]` can't be in a sheet's name, so
@@ -665,6 +674,27 @@ fn rewrite_text(t: &mut String, f: &dyn Fn(Expr) -> Expr) -> bool {
     rewrite_with(t, f, turaexcel_formula::parse)
 }
 
+/// The reference to the cell whose text a shape shows, with `f` applied, when that changes it. One
+/// to a deleted cell still names its sheet (`Data!#REF!`), as long as that is one of `sheets`.
+fn moved_text_cell(t: &str, f: &dyn Fn(Expr) -> Expr, sheets: &[String]) -> Option<String> {
+    const GONE: &str = "#REF!";
+    let gone = t.strip_suffix(GONE).filter(|s| s.ends_with('!'));
+    let e = turaexcel_formula::parse(&gone.map_or_else(|| t.to_string(), |s| format!("{s}$A$1"))).ok()?;
+    let named = |e: &Expr| match e {
+        Expr::Ref(r) => r.sheet_name().map(|s| format!("{}!{GONE}", turaexcel_formula::quote_sheet(s))),
+        _ => None,
+    };
+    let there = matches!(&e, Expr::Ref(r) if r.sheet_name().is_some_and(|s| sheets.iter().any(|n| n.eq_ignore_ascii_case(s))));
+    let (was, before) = (named(&e).filter(|_| there), turaexcel_formula::print(&e));
+    let now = f(e);
+    let after = match &now {
+        Expr::Error(turaexcel_core::CellError::Ref) => was.unwrap_or_else(|| GONE.to_string()),
+        _ if gone.is_some() => named(&now)?,
+        _ => Some(turaexcel_formula::print(&now)).filter(|after| *after != before)?,
+    };
+    (after != t).then_some(after)
+}
+
 /// A parsed name reference, allowing parentheses but excluding quoted labels.
 fn reference_name(formula: &str) -> Option<String> {
     let mut expr = turaexcel_formula::parse(formula.trim()).ok()?;
@@ -681,12 +711,14 @@ impl Workbook {
     /// Rewrites every reference the workbook holds with `f`, given where each is held, in one
     /// place: cell formulas (keeping their array and spill kind), defined names, conditional
     /// formats and data validation (written for their range's top-left cell, so they move as
-    /// a cell formula there does), chart series (a chart's source block
+    /// a cell formula there does), the formulas tables keep for calculated columns and total
+    /// rows, chart series (a chart's source block
     /// the edit breaks is dropped; one already broken is kept), sparklines, PivotTable sources
     /// (not one that is a table's name alone, which reads the table first) and form controls'
-    /// linked cells. The engine's reference-moving edits (renaming sheets and names, deleting sheets,
+    /// linked cells, also those of the controls and groups kept as the file has them, and the cells
+    /// whose text shapes show. The engine's reference-moving edits (renaming sheets and names, deleting sheets,
     /// renaming tables, inserting and deleting lines and cells, cut-moves) go through it. Not
-    /// visited: table calculated-column and totals formulas, a PivotChart's link to its
+    /// visited: a PivotChart's link to its
     /// PivotTable, a slicer's table, and Python cells' `xl()` references (the engine rewrites
     /// the last itself, and a PivotChart's link on a sheet rename). A legacy array's own range is the
     /// caller's to move. Internal
@@ -696,8 +728,17 @@ impl Workbook {
         let sheet_names: Vec<String> = self.sheets.iter().map(|s| s.name.clone()).collect();
         for n in self.names_mut().iter_mut() {
             let name = n.scope.and_then(|i| sheet_names.get(i)).map_or(NAME_HOST, String::as_str);
-            let host = RefHost { sheet: n.scope, name };
+            let host = RefHost { sheet: n.scope, name, cell: None };
             rewrite_with(&mut n.formula, &|e| f(host, e), turaexcel_formula::parse_name);
+        }
+        // The charts of kept chart sheets, which are on no sheet of the model.
+        let on_none = |e| f(RefHost { sheet: None, name: NAME_HOST, cell: None }, e);
+        let sources =
+            |p: &crate::preserved::Preserved| p.charts.iter().flat_map(|k| &k.sources).any(|s| rewrite_text(&mut s.formula.clone(), &on_none));
+        if let Some(p) = self.preserved.as_mut().filter(|p| sources(p)) {
+            Arc::make_mut(p).charts.iter_mut().flat_map(|k| &mut k.sources).for_each(|s| {
+                rewrite_text(&mut s.formula, &on_none);
+            });
         }
         // A series name is read by the chart as a reference when it starts with `=`, names a
         // sheet (`!`) or is a defined name (possibly parenthesized) its sheet sees; anything else (a word, a table's
@@ -721,8 +762,9 @@ impl Workbook {
             // Worked out on the shared sheet; a list is copied only when something in it
             // changes, and a sheet nothing changes on stays shared with undo snapshots.
             let sh: &Sheet = shared;
-            let host = RefHost { sheet: Some(si), name: &sh.name };
-            let f = |e: Expr| f(host, e);
+            let host = RefHost { sheet: Some(si), name: &sh.name, cell: None };
+            let at = |cell: Option<turaexcel_core::CellRef>| move |e: Expr| f(RefHost { cell, ..host }, e);
+            let f = at(None);
             let changes = |t: &str| rewrite_with(&mut t.to_string(), &f, turaexcel_formula::parse);
             let cells: Vec<(turaexcel_core::CellRef, Formula)> = sh
                 .cells
@@ -731,24 +773,50 @@ impl Workbook {
                     // Trees are compared, not printed text: a formula the edit leaves alone keeps
                     // its stored text, even text that isn't canonical, and isn't printed.
                     let old = cell.formula.as_ref()?;
-                    let new = old.with_expr(|e| Some(f(e.clone())).filter(|n| n != e))??;
+                    let new = old.with_expr(|e| Some(at(Some(c))(e.clone())).filter(|n| n != e))??;
                     Some((c, Formula { array: old.array, dynamic: old.dynamic, ..Formula::from_expr(new) }))
                 })
                 .collect();
-            let cond_formats = sh.cond_formats.iter().any(|cf| cf.rule.formulas().into_iter().any(|t| changes(t))).then(|| {
-                let mut v = sh.cond_formats.clone();
-                v.iter_mut().flat_map(|cf| cf.rule.formulas_mut()).for_each(|t| {
-                    rewrite_text(t, &f);
+            let changes_at = |cell, t: &str| rewrite_text(&mut t.to_string(), &at(cell));
+            let top_left = |ranges: &[RangeRef]| RangeRef::top_left(ranges);
+            let cond_formats =
+                sh.cond_formats.iter().any(|cf| cf.rule.formulas().into_iter().any(|t| changes_at(top_left(&cf.ranges), t))).then(|| {
+                    let mut v = sh.cond_formats.clone();
+                    for cf in &mut v {
+                        let f = at(top_left(&cf.ranges));
+                        cf.rule.formulas_mut().into_iter().for_each(|t| {
+                            rewrite_text(t, &f);
+                        });
+                    }
+                    v
                 });
-                v
-            });
-            let validations = sh.validations.iter().any(|dv| dv.formulas().into_iter().any(|t| changes(t))).then(|| {
+            let validations = sh.validations.iter().any(|dv| dv.formulas().into_iter().any(|t| changes_at(top_left(&dv.ranges), t))).then(|| {
                 let mut v = sh.validations.clone();
-                v.iter_mut().flat_map(|dv| dv.formulas_mut()).for_each(|t| {
-                    rewrite_text(t, &f);
-                });
+                for dv in &mut v {
+                    let f = at(top_left(&dv.ranges));
+                    dv.formulas_mut().into_iter().for_each(|t| {
+                        rewrite_text(t, &f);
+                    });
+                }
                 v
             });
+            // The formulas a table keeps for its columns and its total row.
+            let tables = sh.tables.iter().any(|t| t.columns.iter().any(|c| c.formulas().next().is_some())).then(|| {
+                let mut v = sh.tables.clone();
+                let mut changed = false;
+                for t in &mut v {
+                    for ((first, total), col) in t.formula_cells().into_iter().zip(&mut t.columns) {
+                        if let Some(text) = &mut col.formula {
+                            changed |= rewrite_text(text, &at(first));
+                        }
+                        if let Some(text) = col.totals_formula_mut() {
+                            changed |= rewrite_text(text, &at(total));
+                        }
+                    }
+                }
+                changed.then_some(v)
+            });
+            let tables = tables.flatten();
             // A chart's source block that no longer exists is dropped.
             // (Read from the tree: a sheet may be named `#REF!`.)
             let dead = |src: Option<&str>| {
@@ -758,41 +826,64 @@ impl Workbook {
                     hit
                 })
             };
-            let charts = sh
-                .charts
-                .iter()
-                .any(|ch| {
-                    ch.source.as_deref().is_some_and(changes)
-                        || ch.series.iter().any(|se| {
-                            changes(&se.values)
-                                || [&se.categories, &se.bubble_sizes].into_iter().flatten().any(|t| changes(t))
-                                || se.name.as_deref().is_some_and(|t| !label(t, si) && changes(t))
-                        })
+            let series_change = |ch: &crate::Chart| {
+                ch.series.iter().any(|se| {
+                    changes(&se.values)
+                        || [&se.categories, &se.bubble_sizes].into_iter().flatten().any(|t| changes(t))
+                        || se.cell_labels.as_ref().is_some_and(|l| changes(&l.cells))
+                        || se.name.as_deref().is_some_and(|t| !label(t, si) && changes(t))
                 })
-                .then(|| {
-                    let mut v = sh.charts.clone();
-                    for ch in &mut v {
-                        for se in &mut ch.series {
-                            rewrite_text(&mut se.values, &f);
-                            for t in [&mut se.categories, &mut se.bubble_sizes].into_iter().flatten() {
-                                rewrite_text(t, &f);
-                            }
-                            if let Some(t) = se.name.as_mut().filter(|t| !label(t, si)) {
-                                rewrite_text(t, &f);
-                            }
-                        }
-                        // A source this edit breaks is dropped; one already broken before it
-                        // (from a file, or an earlier edit) is kept as it was.
-                        let was_dead = dead(ch.source.as_deref());
-                        if let Some(src) = &mut ch.source {
-                            rewrite_text(src, &f);
-                        }
-                        if !was_dead && dead(ch.source.as_deref()) {
-                            ch.source = None;
-                        }
+            };
+            let rewrite_series = |ch: &mut crate::Chart| {
+                for se in &mut ch.series {
+                    rewrite_text(&mut se.values, &f);
+                    for t in [&mut se.categories, &mut se.bubble_sizes].into_iter().flatten() {
+                        rewrite_text(t, &f);
                     }
-                    v
+                    if let Some(l) = &mut se.cell_labels {
+                        rewrite_text(&mut l.cells, &f);
+                    }
+                    if let Some(t) = se.name.as_mut().filter(|t| !label(t, si)) {
+                        rewrite_text(t, &f);
+                    }
+                }
+            };
+            let charts = sh.charts.iter().any(|ch| ch.source.as_deref().is_some_and(changes) || series_change(ch)).then(|| {
+                let mut v = sh.charts.clone();
+                for ch in &mut v {
+                    rewrite_series(ch);
+                    // A source this edit breaks is dropped; one already broken before it
+                    // (from a file, or an earlier edit) is kept as it was.
+                    let was_dead = dead(ch.source.as_deref());
+                    if let Some(src) = &mut ch.source {
+                        rewrite_text(src, &f);
+                    }
+                    if !was_dead && dead(ch.source.as_deref()) {
+                        ch.source = None;
+                    }
+                }
+                v
+            });
+            // The original of a chart read from a file follows too: a save tells what the user
+            // changed in the chart from what the workbook's edits did.
+            // So do the cells kept form controls are linked to.
+            let kept = sh.preserved.as_ref().filter(|p| {
+                p.charts.iter().any(|k| series_change(&k.chart) || k.sources.iter().any(|s| changes(&s.formula)))
+                    || p.refs.iter().any(|r| changes(&r.now))
+            });
+            let preserved = kept.map(|p| {
+                let mut p = (**p).clone();
+                for k in &mut p.charts {
+                    rewrite_series(&mut k.chart);
+                    k.sources.iter_mut().for_each(|s| {
+                        rewrite_text(&mut s.formula, &f);
+                    });
+                }
+                p.refs.iter_mut().for_each(|r| {
+                    rewrite_text(&mut r.now, &f);
                 });
+                Arc::new(p)
+            });
             let sparklines = sh.sparklines.iter().any(|sp| changes(&sp.source)).then(|| {
                 let mut v = sh.sparklines.clone();
                 v.iter_mut().for_each(|sp| {
@@ -815,13 +906,25 @@ impl Workbook {
                 });
                 v
             });
+            // The cell whose text a shape shows.
+            let moved = |c: &crate::TextCell| moved_text_cell(&c.formula, &f, &sheet_names);
+            let shapes = sh.shapes.iter().any(|s| s.file.get().and_then(|l| l.cell.as_ref()).and_then(moved).is_some()).then(|| {
+                let mut v = sh.shapes.clone();
+                for c in v.iter_mut().filter_map(|s| s.file.get_mut()?.cell.as_mut()) {
+                    c.formula = moved(c).unwrap_or_else(|| std::mem::take(&mut c.formula));
+                }
+                v
+            });
             if cells.is_empty()
                 && cond_formats.is_none()
                 && validations.is_none()
+                && tables.is_none()
                 && charts.is_none()
+                && preserved.is_none()
                 && sparklines.is_none()
                 && pivots.is_none()
                 && controls.is_none()
+                && shapes.is_none()
             {
                 continue;
             }
@@ -837,8 +940,14 @@ impl Workbook {
             if let Some(v) = validations {
                 sh.validations = v;
             }
+            if let Some(v) = tables {
+                sh.tables = v;
+            }
             if let Some(v) = charts {
                 sh.charts = v;
+            }
+            if preserved.is_some() {
+                sh.preserved = preserved;
             }
             if let Some(v) = sparklines {
                 sh.sparklines = v;
@@ -848,6 +957,9 @@ impl Workbook {
             }
             if let Some(v) = controls {
                 sh.controls = v;
+            }
+            if let Some(v) = shapes {
+                sh.shapes = v;
             }
         }
     }
@@ -871,6 +983,8 @@ impl Workbook {
             write_reservation: None,
             custom_lists: vec![],
             cell_styles: vec![],
+            cell_style_info: Default::default(),
+            normal_style: None,
             preserved_table_styles: None,
             phonetics: vec![],
             vba_project: None,
@@ -922,7 +1036,13 @@ impl Workbook {
     }
     /// A fresh sheet name `SheetN` not in use.
     pub fn next_sheet_name(&self) -> String {
-        (1..).map(|n| format!("Sheet{n}")).find(|n| self.sheet_index(n).is_none()).unwrap_or_else(|| "Sheet".into())
+        let free = |n: &String| self.sheet_index(n).is_none() && !self.is_chart_sheet(n);
+        (1..).map(|n| format!("Sheet{n}")).find(free).unwrap_or_else(|| "Sheet".into())
+    }
+    /// Whether a chart sheet kept from the file has this name: a save would lose it to a worksheet
+    /// of the same name.
+    pub fn is_chart_sheet(&self, name: &str) -> bool {
+        self.preserved.as_ref().is_some_and(|p| p.sheets.iter().any(|s| s.name.eq_ignore_ascii_case(name)))
     }
     /// Validates a sheet name like Excel: 1–31 chars, none of `: \ / ? * [ ]`, not starting or
     /// ending with `'`, unique (case-insensitive) unless it is `except`'s own name.
@@ -947,6 +1067,9 @@ impl Workbook {
             && Some(i) != except
         {
             return Err("That name is already taken. Try a different one.".into());
+        }
+        if self.is_chart_sheet(name) {
+            return Err("That name is already taken by a chart sheet, which TuraExcel keeps without showing it. Try a different one.".into());
         }
         Ok(())
     }
@@ -1086,6 +1209,15 @@ impl Workbook {
         }
         None
     }
+    /// The table and column a slicer filters, as indexes of the sheet, of its table and of the
+    /// table's column, on whichever sheet the table is. `None` when one of them is gone, or when the
+    /// table shows no header row and so can't be filtered: there is nothing to save the slicer for.
+    pub fn slicer_source(&self, slicer: &crate::Slicer) -> Option<(usize, usize, usize)> {
+        let (si, ti) = self.table(&slicer.table)?;
+        let t = self.sheets.get(si)?.tables.get(ti)?;
+        let column = t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(&slicer.column))?;
+        (t.header_row && t.range.height() > t.totals_row as u32 && (column as u32) < t.range.width()).then_some((si, ti, column))
+    }
     /// Rebuilds the cached layout of every equation whose source changed (or was never laid
     /// out, as after loading a file). One call lays out at most [`MAX_EQUATION_LAYOUT_BYTES`] of
     /// source: one equation can take a tenth of a second to lay out, so a file with thousands of
@@ -1132,6 +1264,11 @@ impl Workbook {
                     .chain(s.tables.iter().map(|o| o.id))
                     .chain(s.slicers.iter().map(|o| o.id))
                     .chain(s.controls.iter().map(|o| o.id))
+                    .chain(s.preserved.iter().flat_map(|p| &p.groups).map(|o| o.id))
+                    // A new object must not pass for the one, deleted since, that had the link.
+                    .chain(s.preserved.iter().flat_map(|p| p.lost_links.iter().chain(&p.lost_looks)).filter_map(|l| l.object))
+                    // Nor for one whose place in the stack it would take.
+                    .chain(s.stack.iter().copied())
             })
             .collect();
         used.sort_unstable();
@@ -1306,7 +1443,15 @@ mod tests {
     #[test]
     fn object_ids_never_overflow_or_repeat() {
         let mut wb = Workbook::new();
-        let image = |id| crate::Image { id, anchor: Default::default(), data: Default::default(), mime: String::new(), alt: String::new() };
+        let image = |id| crate::Image {
+            id,
+            anchor: Default::default(),
+            data: Default::default(),
+            mime: String::new(),
+            alt: String::new(),
+            link: None,
+            file: Default::default(),
+        };
         assert_eq!(wb.next_object_id(), 1);
         if let Some(sh) = wb.sheet_mut(0) {
             sh.images.push(image(7));
@@ -1353,7 +1498,15 @@ mod tests {
     #[test]
     fn free_object_ids_come_from_below_when_nothing_is_free_above() {
         let mut wb = Workbook::new();
-        let image = |id| crate::Image { id, anchor: Default::default(), data: Default::default(), mime: String::new(), alt: String::new() };
+        let image = |id| crate::Image {
+            id,
+            anchor: Default::default(),
+            data: Default::default(),
+            mime: String::new(),
+            alt: String::new(),
+            link: None,
+            file: Default::default(),
+        };
         if let Some(sh) = wb.sheet_mut(0) {
             sh.images.push(image(u32::MAX));
             sh.images.push(image(u32::MAX - 1));

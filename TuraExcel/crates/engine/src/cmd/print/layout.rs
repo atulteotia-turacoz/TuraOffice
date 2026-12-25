@@ -5,6 +5,7 @@ use super::{
     Anchor, CellRef, HAlign, Json, MAX_COLS, MAX_PAGES, MAX_ROWS, Orientation, PX_TO_PT, PageOrder, PrintSettings, RangeRef, Result, Sheet, Value,
     Visibility, Workbook, bad, bool_param, split_sheet, str_param,
 };
+use crate::text_fit::NamedText;
 
 /// Cells in a page block above which only stored cells are visited (not every grid position).
 pub(super) const DENSE_BLOCK: u64 = 60_000;
@@ -153,7 +154,11 @@ pub fn print_range(sh: &Sheet) -> Option<RangeRef> {
     if let Some(a) = sh.print.print_area {
         return Some(trim_full(sh, a));
     }
-    let mut r = sh.used_range();
+    with_printed_objects(sh, sh.used_range())
+}
+
+/// `r` grown to cover the drawing objects that print.
+fn with_printed_objects(sh: &Sheet, mut r: Option<RangeRef>) -> Option<RangeRef> {
     if sh.print.draft {
         return r;
     }
@@ -164,18 +169,39 @@ pub fn print_range(sh: &Sheet) -> Option<RangeRef> {
         let ar = RangeRef::new(a.cell, end);
         r = Some(r.map_or(ar, |u| u.union(&ar)));
     };
-    for c in &sh.charts {
+    for c in sh.charts.iter().filter(|c| c.file.prints()) {
         grow(&c.anchor);
     }
-    for i in &sh.images {
+    for i in sh.images.iter().filter(|i| i.file.prints()) {
         grow(&i.anchor);
     }
-    for s in &sh.shapes {
+    for s in sh.shapes.iter().filter(|s| s.file.prints()) {
         grow(&s.anchor);
     }
     // Printing starts at A1 like Excel when the data starts nearby? Excel prints from the first
     // used cell; keep the used range as is.
     r
+}
+
+/// The used range without hidden rows and columns at its end, nor the empty ones before those.
+fn shown_used_range(sh: &Sheet) -> Option<RangeRef> {
+    let used = sh.used_range()?;
+    let shown_col = |col: u32| sh.col_width(col) > 0.0;
+    let shown_row = |row: u32| sh.row_height(row) > 0.0;
+    if shown_col(used.end.col) && shown_row(used.end.row) {
+        return Some(used);
+    }
+    let (mut row, mut col) = (None, None);
+    for (c, _) in sh.cells.iter_range(used) {
+        row = row.max(Some(c.row).filter(|r| row < Some(*r) && shown_row(*r)));
+        col = col.max(Some(c.col).filter(|n| col < Some(*n) && shown_col(*n)));
+    }
+    for spill in sh.spill_ranges.values() {
+        row = row.max((spill.start.row..=spill.end.row).rev().find(|r| shown_row(*r)));
+        col = col.max((spill.start.col..=spill.end.col).rev().find(|n| shown_col(*n)));
+    }
+    // With every used line hidden there is nothing better to go by.
+    Some(RangeRef::new(used.start, CellRef::new(row.unwrap_or(used.end.row), col.unwrap_or(used.end.col))))
 }
 
 /// Widens the used range to the right so that plain text overflowing past its last column is not clipped (#2333).
@@ -211,6 +237,10 @@ fn grow_for_overflow(wb: &Workbook, si: usize, sh: &Sheet, r: RangeRef) -> Range
             continue;
         }
         let text = text.replace(['\n', '\r'], " ");
+        let rich = sh.cell(c).and_then(turaexcel_model::Cell::rich_text);
+        if NamedText::of(&st.font, rich, &text).is_some_and(|n| n.width() + f32::from(a.indent) * 9.0 <= sh.col_width(c.col)) {
+            continue; // `draw_text` squeezes it into the last column rather than cutting it.
+        }
         let tw = turaexcel_pdf::text_width(font_for(st), st.font.size.clamp(1.0, 409.0), &text) / PX_TO_PT;
         let mut need = tw + 2.0 * PAD_PX + f32::from(a.indent) * 9.0 - sh.col_width(c.col);
         let general_centered = a.h == HAlign::General && matches!(v, Value::Bool(_) | Value::Error(_));
@@ -316,6 +346,13 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
         CellRef::new(area.start.row.min(MAX_ROWS - 1), area.start.col.min(MAX_COLS - 1)),
         CellRef::new(area.end.row.min(MAX_ROWS - 1), area.end.col.min(MAX_COLS - 1)),
     );
+    // Where the sheet's own range stops showing anything: hidden rows and columns at its end, and
+    // the empty ones before them, share the last page but add no pages.
+    let shown_end = if range_override.is_none() && sh.print.print_area.is_none() {
+        with_printed_objects(sh, shown_used_range(sh)).map_or(area.end, |r| grow_for_overflow(wb, si, sh, r).end)
+    } else {
+        area.end
+    };
     let title_rows = title_span(st.title_rows, MAX_ROWS);
     let title_cols = title_span(st.title_cols, MAX_COLS);
     let digits = format!("{}", area.end.row + 1).len() as f32;
@@ -345,15 +382,24 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
     let paginate = |lay: &mut SheetLayout, manual: bool| {
         lay.manual_breaks = manual;
         (lay.row_bands, lay.col_bands) = split_bands(sh, lay, MAX_PAGES);
+        for (bands, end, shown) in
+            [(&mut lay.row_bands, &mut lay.area.end.row, shown_end.row), (&mut lay.col_bands, &mut lay.area.end.col, shown_end.col)]
+        {
+            let last = bands.partition_point(|band| band.0 <= shown).max(1);
+            if last < bands.len() {
+                bands.truncate(last);
+                *end = bands.last().map_or(*end, |band| band.1);
+            }
+        }
         lay.pages = page_sequence(lay.row_bands.len(), lay.col_bands.len(), lay.settings.page_order, MAX_PAGES);
     };
     match fit {
         Some((fw, fh)) => {
-            let total_w: f32 = (area.start.col..=area.end.col).map(|c| sh.col_width(c)).sum::<f32>() + heading_w;
+            let total_w: f32 = (area.start.col..=area.end.col.min(shown_end.col)).map(|c| sh.col_width(c)).sum::<f32>() + heading_w;
             let total_h: f32 = if area.height() > 200_000 {
                 f32::INFINITY
             } else {
-                (area.start.row..=area.end.row).map(|r| sh.row_height(r)).sum::<f32>() + heading_h
+                (area.start.row..=area.end.row.min(shown_end.row)).map(|r| sh.row_height(r)).sum::<f32>() + heading_h
             };
             let (aw, ah) = lay.avail();
             let sw = if fw > 0 { aw * fw as f32 / (total_w * PX_TO_PT).max(1.0) } else { f32::INFINITY };

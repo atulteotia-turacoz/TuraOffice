@@ -87,7 +87,7 @@ fn sample() -> Workbook {
     };
 
     let mut s = Sheet::new("Data & Stuff");
-    let set = |s: &mut Sheet, a: &str, v: Value, style: StyleId| s.cells.set(at(a), Cell { value: v, formula: None, style, py: None });
+    let set = |s: &mut Sheet, a: &str, v: Value, style: StyleId| s.cells.set(at(a), Cell::styled(v, style));
     set(&mut s, "A1", Value::text("Region"), bold);
     set(&mut s, "B1", Value::text("Amount"), bold);
     set(&mut s, "C1", Value::text("  spaced\nline _x0041_ \u{1} "), StyleId::DEFAULT);
@@ -176,6 +176,7 @@ fn sample() -> Workbook {
             color: Color::Rgb(0x638EC6),
             gradient: true,
             show_value: false,
+            ext: None,
         },
         CfRule::IconSet {
             set: "3Arrows".into(),
@@ -334,6 +335,8 @@ fn sample() -> Workbook {
         footer: "&C&F".into(),
         row_breaks: vec![15, 30],
         col_breaks: vec![4],
+        row_break_extents: [(15, (0, 7))].into(),
+        col_break_extents: Default::default(),
         black_and_white: Some(true),
         different_first: true,
         different_odd_even: true,
@@ -371,6 +374,7 @@ fn sample() -> Workbook {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Amount".into(),
@@ -380,6 +384,7 @@ fn sample() -> Workbook {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Tax".into(),
@@ -389,6 +394,7 @@ fn sample() -> Workbook {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: "TableStyleLight9".into(),
@@ -404,26 +410,31 @@ fn sample() -> Workbook {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     let png = b"\x89PNG\r\n\x1a\n0000IHDRfake".to_vec();
     s.images.push(Image {
         id: 10,
         // A non-default anchor mode, to prove it survives an xlsx round-trip.
-        anchor: Anchor { cell: at("C10"), dx: 5.0, dy: 4.0, width: 120.0, height: 80.0, mode: AnchorMode::MoveOnly },
+        anchor: Anchor { cell: at("C10"), dx: 5.0, dy: 4.0, width: 120.0, height: 80.0, mode: AnchorMode::MoveOnly, file: Default::default() },
         data: png.into(),
         mime: "image/png".into(),
         alt: "Logo \"x\"".into(),
+        link: None,
+        file: Default::default(),
     });
     s.shapes.push(Shape {
         math: Default::default(),
         id: 11,
         kind: ShapeKind::Ellipse,
-        anchor: Anchor { cell: at("E10"), dx: 0.0, dy: 0.0, width: 64.0, height: 40.0, mode: AnchorMode::Absolute },
+        anchor: Anchor { cell: at("E10"), dx: 0.0, dy: 0.0, width: 64.0, height: 40.0, mode: AnchorMode::Absolute, file: Default::default() },
         fill: Color::Rgb(0x4472C4),
         line: Color::Rgb(0x000000),
         text: "Hi\nthere".into(),
         format: ShapeFormat { line_width_pt: Some(0.75), ..Default::default() },
         rotation: 30.0,
+        link: None,
+        file: Default::default(),
     });
     s.shapes.push(Shape {
         math: Default::default(),
@@ -435,6 +446,8 @@ fn sample() -> Workbook {
         text: String::new(),
         format: ShapeFormat { line_width_pt: Some(0.75), ..Default::default() },
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     });
     s.shapes.push(Shape {
         math: Default::default(),
@@ -459,6 +472,8 @@ fn sample() -> Workbook {
             ..Default::default()
         },
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     });
     let base_chart = Chart {
         id: 20,
@@ -478,6 +493,7 @@ fn sample() -> Workbook {
             trendlines: Vec::new(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         }],
         legend: LegendPos::Bottom,
         data_labels: true,
@@ -491,6 +507,9 @@ fn sample() -> Workbook {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     };
     for kind in [
         ChartKind::ColumnClustered,
@@ -934,7 +953,7 @@ fn outlined_font_survives_xlsx_roundtrip() {
         s.font.strike = true;
     });
     let sheet = wb.sheet_mut(0).unwrap();
-    sheet.cells.set(at("A1"), Cell { value: Value::text("hollow"), formula: None, style: outlined, py: None });
+    sheet.cells.set(at("A1"), Cell::styled(Value::text("hollow"), outlined));
     sheet.set_value(at("A2"), Value::text("solid"));
 
     let bytes = write_xlsx(&wb).unwrap();
@@ -1018,6 +1037,7 @@ fn writing_repairs_invalid_models() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "x".into(),
@@ -1027,6 +1047,7 @@ fn writing_repairs_invalid_models() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: String::new(),
@@ -1039,8 +1060,9 @@ fn writing_repairs_invalid_models() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
-    s.cells.set(at("B2"), Cell { value: Value::Number(1.0), formula: None, style: StyleId(9999), py: None });
+    s.cells.set(at("B2"), Cell::styled(Value::Number(1.0), StyleId(9999)));
     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
     let s = back.sheet(0).unwrap();
     assert_eq!(s.visibility, Visibility::Visible, "at least one sheet stays visible");
@@ -1192,8 +1214,8 @@ const X14_CF_SHEET: &str = r#"<sheetData/>
 
 /// Rules in the `x14:conditionalFormattings` extension (such as those referring to other sheets)
 /// carry `xm:f` formulas and an inline `x14:dxf`; their priorities interleave with the main
-/// section's. A data bar's linked extension adds no rule, only the bar's solid fill (its other
-/// settings are skipped with a warning); x14 icon sets are skipped with a warning.
+/// section's. A data bar's linked extension adds no rule, only the bar's settings (those that
+/// aren't drawn, with a warning); x14 icon sets are skipped with a warning.
 #[test]
 fn x14_conditional_formats_are_read() {
     let (wb, rep) = read_xlsx(&super::minimal(X14_CF_SHEET, &[], "", "")).unwrap();
@@ -1840,6 +1862,7 @@ fn table_newline_column_and_backslash_name_survive() {
         unique_name: None,
         query_field_id: None,
         xml: None,
+        formats: Default::default(),
     };
     s.tables.push(Table {
         id: 1,
@@ -1858,6 +1881,7 @@ fn table_newline_column_and_backslash_name_survive() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     s.cells.set(at("D1"), Cell::formula(Formula::new("COUNTA(\\_Prime.1[Name])")));
     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
@@ -1881,6 +1905,7 @@ fn hidden_total_row_keeps_its_calculations() {
         unique_name: None,
         query_field_id: None,
         xml: None,
+        formats: Default::default(),
     };
     let mut wb = Workbook::new();
     let s = wb.sheet_mut(0).unwrap();
@@ -1905,6 +1930,7 @@ fn hidden_total_row_keeps_its_calculations() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     let bytes = write_xlsx(&wb).unwrap();
     let mut xml = String::new();
@@ -1962,6 +1988,7 @@ fn header_and_totals_table_without_data_row_survives() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
             TableColumn {
                 name: "Amount".into(),
@@ -1971,6 +1998,7 @@ fn header_and_totals_table_without_data_row_survives() {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             },
         ],
         style: "TableStyleMedium2".into(),
@@ -1983,6 +2011,7 @@ fn header_and_totals_table_without_data_row_survives() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     let (back, report) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
@@ -2159,8 +2188,14 @@ fn solid_data_bar_survives_with_sparklines_and_gradient_neighbours() {
     let mut wb = Workbook::new();
     let s = wb.sheet_mut(0).unwrap();
     s.set_value(at("A1"), Value::Number(1.0));
-    let bar =
-        |gradient: bool, max: CfValueKind| CfRule::DataBar { min: CfValueKind::Min, max, color: Color::Rgb(0x638EC6), gradient, show_value: true };
+    let bar = |gradient: bool, max: CfValueKind| CfRule::DataBar {
+        min: CfValueKind::Min,
+        max,
+        color: Color::Rgb(0x638EC6),
+        gradient,
+        show_value: true,
+        ext: None,
+    };
     let rules = [(true, "A1", CfValueKind::Max), (false, "B1", CfValueKind::Formula("$C$1".into())), (false, "D1:D3", CfValueKind::Number(9.0))];
     for (i, (gradient, range, max)) in rules.into_iter().enumerate() {
         s.cond_formats.push(CondFormat { ranges: vec![rr(range)], rule: bar(gradient, max), priority: i as u32 + 1, stop_if_true: false });
@@ -2284,6 +2319,7 @@ fn a_table_filter_criteria_survive_a_round_trip() {
             unique_name: None,
             query_field_id: None,
             xml: None,
+            formats: Default::default(),
         }],
         style: "TableStyleMedium2".into(),
         banded_rows: true,
@@ -2295,6 +2331,7 @@ fn a_table_filter_criteria_survive_a_round_trip() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     // The dropdown of a table's header cell installs the sheet AutoFilter over the table's
     // range, and `data.filterBy` stores its criteria there.
@@ -2332,6 +2369,7 @@ fn a_partial_sheet_filter_is_not_folded_into_a_table() {
         unique_name: None,
         query_field_id: None,
         xml: None,
+        formats: Default::default(),
     };
     s.tables.push(Table {
         id: 1,
@@ -2350,6 +2388,7 @@ fn a_partial_sheet_filter_is_not_folded_into_a_table() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     s.autofilter = Some(AutoFilter {
         range: rr("B1:B3"),
@@ -2703,8 +2742,8 @@ fn cell_padding_is_dropped_by_xlsx_and_nothing_else_is() {
     });
     let only_padding = wb.styles.derive(StyleId::DEFAULT, |s| s.align.padding = [Some(50); 4]);
     let mut s = Sheet::new("Padded");
-    s.cells.set(at("A1"), Cell { value: Value::text("full"), formula: None, style: full, py: None });
-    s.cells.set(at("B2"), Cell { value: Value::Number(7.0), formula: None, style: only_padding, py: None });
+    s.cells.set(at("A1"), Cell::styled(Value::text("full"), full));
+    s.cells.set(at("B2"), Cell::styled(Value::Number(7.0), only_padding));
     wb.sheets = vec![Arc::new(s)];
 
     let bytes = write_xlsx(&wb).unwrap();
@@ -2730,10 +2769,10 @@ fn cell_padding_is_dropped_by_xlsx_and_nothing_else_is() {
 fn issue_778_xlsx_xml_import_save_reopen_roundtrip() {
     let mut wb = Workbook::new();
     let mut s = Sheet::new("Delegated");
-    s.cells.set(at("A1"), Cell { value: Value::text("Item"), formula: None, style: StyleId::DEFAULT, py: None });
-    s.cells.set(at("B1"), Cell { value: Value::text("Amount"), formula: None, style: StyleId::DEFAULT, py: None });
-    s.cells.set(at("A2"), Cell { value: Value::text("Alpha"), formula: None, style: StyleId::DEFAULT, py: None });
-    s.cells.set(at("B2"), Cell { value: Value::Number(42.5), formula: None, style: StyleId::DEFAULT, py: None });
+    s.cells.set(at("A1"), Cell::styled(Value::text("Item"), StyleId::DEFAULT));
+    s.cells.set(at("B1"), Cell::styled(Value::text("Amount"), StyleId::DEFAULT));
+    s.cells.set(at("A2"), Cell::styled(Value::text("Alpha"), StyleId::DEFAULT));
+    s.cells.set(at("B2"), Cell::styled(Value::Number(42.5), StyleId::DEFAULT));
     let mut f = Cell::formula(Formula::new("=B2*2"));
     f.value = Value::Number(85.0);
     s.cells.set(at("B3"), f);
@@ -2759,18 +2798,20 @@ fn issue_778_xlsx_xml_import_save_reopen_roundtrip() {
     s.shapes.push(Shape {
         id: 1,
         kind: ShapeKind::Rectangle,
-        anchor: Anchor { cell: at("D2"), dx: 4.0, dy: 4.0, width: 120.0, height: 60.0, mode: AnchorMode::MoveAndSize },
+        anchor: Anchor { cell: at("D2"), dx: 4.0, dy: 4.0, width: 120.0, height: 60.0, mode: AnchorMode::MoveAndSize, file: Default::default() },
         fill: Color::Rgb(0x336699),
         line: Color::Rgb(0x112233),
         text: "Box".into(),
         format: Default::default(),
         rotation: 0.0,
         math: Default::default(),
+        link: None,
+        file: Default::default(),
     });
     s.charts.push(Chart {
         id: 2,
         kind: ChartKind::ColumnClustered,
-        anchor: Anchor { cell: at("D6"), dx: 0.0, dy: 0.0, width: 320.0, height: 200.0, mode: AnchorMode::MoveAndSize },
+        anchor: Anchor { cell: at("D6"), dx: 0.0, dy: 0.0, width: 320.0, height: 200.0, mode: AnchorMode::MoveAndSize, file: Default::default() },
         title: Some("Sales".into()),
         series: vec![Series {
             name: Some("Delegated!$B$1".into()),
@@ -2790,6 +2831,9 @@ fn issue_778_xlsx_xml_import_save_reopen_roundtrip() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets[0] = Arc::new(s);
 
@@ -2917,4 +2961,67 @@ fn issue_778_full_workbook_import_save_reopen_roundtrip() {
     assert!(out_ext_rels.contains("file:///C:/never/opened/Book2.xlsx") && out_ext_rels.contains("TargetMode=\"External\""), "{out_ext_rels}");
     let out_chart = read_part("xl/charts/chart1.xml");
     assert!(out_chart.contains("<c:numCache>") && out_chart.contains("<c:v>42.5</c:v>"), "{out_chart}");
+}
+
+/// `sheetFormatPr zeroHeight="1"` (rows hidden by default) survives open and save. Rows
+/// with an element show (even one with nothing on it), a row element marked hidden stays hidden,
+/// and every row without an element stays hidden, through to the last row of the sheet.
+#[test]
+fn rows_hidden_by_default_survive_a_round_trip() {
+    use turaexcel_core::{CellRef, MAX_ROWS};
+    let row = |r: u32, extra: &str| format!(r#"<row r="{r}"{extra}><c r="A{r}"><v>{r}</v></c></row>"#);
+    let body = format!(
+        r#"<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData>{}{}{}{}<row r="5"/>{}{}</sheetData>"#,
+        row(1, ""),
+        row(2, ""),
+        row(3, ""),
+        row(4, r#" ht="30" customHeight="1""#),
+        row(9, r#" hidden="1""#),
+        row(120, "")
+    );
+    let check = |wb: &turaexcel_model::Workbook, what: &str| {
+        let s = wb.sheet(0).unwrap();
+        assert!(s.rows_hidden_by_default, "{what}");
+        for r in [0, 1, 2, 3, 4, 119] {
+            assert!(!s.is_row_hidden(r), "{what}: row {}", r + 1);
+        }
+        for r in [5, 8, 118, 120, MAX_ROWS - 1] {
+            assert!(s.is_row_hidden(r), "{what}: row {}", r + 1);
+        }
+        assert_eq!(s.value(CellRef::new(8, 0)), turaexcel_core::Value::Number(9.0), "{what}");
+        assert!((s.row_height(3) - crate::tables::pt_to_px(30.0)).abs() < 0.01, "{what}");
+    };
+    let (wb, _) = read_xlsx(&super::minimal(&body, &[], "", "")).unwrap();
+    check(&wb, "opened");
+    let saved = write_xlsx(&wb).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"zeroHeight="1""#), "{xml}");
+    // The bare row 5 is written so it still shows.
+    assert!(xml.contains(r#"<row r="5"/>"#), "{xml}");
+    let (back, _) = read_xlsx(&saved).unwrap();
+    check(&back, "saved and reopened");
+}
+
+/// A row that has cells but no entry on a sheet with rows hidden by default is written hidden,
+/// so the saved file hides it as the sheet did; without the setting no attribute is added.
+#[test]
+fn rows_without_an_entry_are_written_hidden_when_rows_are_hidden_by_default() {
+    use turaexcel_core::{CellRef, Value};
+    let mut wb = turaexcel_model::Workbook::new();
+    let s = wb.sheet_mut(0).unwrap();
+    s.set_value(CellRef::new(6, 0), Value::Number(7.0));
+    let plain = part_text(&write_xlsx(&wb).unwrap(), "xl/worksheets/sheet1.xml");
+    assert!(!plain.contains("zeroHeight") && !plain.contains("hidden=\"1\""), "{plain}");
+    wb.sheet_mut(0).unwrap().rows_hidden_by_default = true;
+    let xml = part_text(&write_xlsx(&wb).unwrap(), "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<row r="7" hidden="1">"#), "{xml}");
+    let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+    assert!(back.sheet(0).unwrap().is_row_hidden(6));
+}
+
+fn part_text(bytes: &[u8], name: &str) -> String {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut t = String::new();
+    z.by_name(name).unwrap().read_to_string(&mut t).unwrap();
+    t
 }

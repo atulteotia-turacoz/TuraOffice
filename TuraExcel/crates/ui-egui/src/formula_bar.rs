@@ -313,6 +313,14 @@ fn active_input(app: &SheetApp) -> String {
         }
         return py.code.clone();
     }
+    // A data table's results show its formula in braces, `{=TABLE(,B2)}`.
+    if let Some(t) = sh.data_table_at(a) {
+        if turaexcel_engine::display::formula_hidden(&d.wb, sh, a) {
+            return String::new();
+        }
+        let text = format!("={}", t.formula_text());
+        return format!("{{{}}}", crate::formula_locale::display(&text, app.ui.language.formula_locale(), &d.wb, d.wb.active_sheet()));
+    }
     if let Some(anchor) = sh.spill_anchor(a) {
         if turaexcel_engine::display::formula_hidden(&d.wb, sh, anchor) {
             return String::new();

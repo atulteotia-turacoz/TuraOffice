@@ -171,6 +171,7 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
         if order.iter().enumerate().all(|(i, &o)| i as u32 == o) {
             return Ok(Json::Null);
         }
+        crate::cmd::whatif::refuse_rearranging(sh, body)?;
         // Move whole lines (cells with formulas adjusted for relative references).
         let lanes: Vec<u32> = if by_cols { (body.start.row..=body.end.row).collect() } else { (body.start.col..=body.end.col).collect() };
         // Notes and hyperlinks hang off a cell, not a row, so they travel with the row they
@@ -263,11 +264,11 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
             let row = body.start.row + i as u32;
             match h {
                 Some(info) => {
-                    shm.rows.insert(row, LineInfo { hidden: shm.rows.get(&row).is_some_and(|x| x.hidden), ..info });
+                    shm.rows.insert(row, LineInfo { hidden: shm.is_row_hidden(row), ..info });
                 }
                 None => {
                     if let Some(e) = shm.rows.get_mut(&row) {
-                        e.size = None;
+                        e.set_size(None);
                     }
                 }
             }
@@ -333,7 +334,15 @@ fn sorted_anchor(sh: &Sheet, a: Anchor, bottom: (u32, u32, f32, f32), by_cols: b
         // An extent that is not positive means the sort put the bottom-right line before the
         // top-left one on that axis: the object keeps its old size there.
         let fit = |extent: f64, old: f32| if extent > 0.0 { extent as f32 } else { old.max(0.0) };
-        Anchor { cell: CellRef::new(nr, nc), dx: a.dx, dy: a.dy, width: fit(x2 - x1, a.width), height: fit(y2 - y1, a.height), mode: a.mode }
+        Anchor {
+            cell: CellRef::new(nr, nc),
+            dx: a.dx,
+            dy: a.dy,
+            width: fit(x2 - x1, a.width),
+            height: fit(y2 - y1, a.height),
+            mode: a.mode,
+            file: a.file,
+        }
     } else {
         Anchor { cell: CellRef::new(nr, nc), ..a }
     }

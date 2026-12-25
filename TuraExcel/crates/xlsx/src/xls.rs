@@ -216,7 +216,7 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
             parsed.array = f.array.map(range);
             Some(Arc::new(parsed))
         });
-        sheet.cells.set(cell_ref(*at), Cell { value: value(&c.value), formula, style: style(c.format), py: None });
+        sheet.cells.set(cell_ref(*at), Cell { value: value(&c.value), formula, style: style(c.format), py: None, rich: None });
     }
     sheet.merges = s.merges.iter().map(|r| range(*r)).collect();
     if let Some(h) = s.default_row_height {
@@ -233,7 +233,8 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
             outline: c.outline,
             collapsed: c.collapsed,
             style: c.format.map(|f| style(Some(f))).filter(|&id| id != StyleId::DEFAULT),
-            xlsx_width: None,
+            file_size: None,
+            file_marks: None,
         };
         if info != LineInfo::default() {
             sheet.cols.insert(u32::from(col), info);
@@ -248,7 +249,8 @@ fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
             outline: row.outline,
             collapsed: row.collapsed,
             style: row.format.map(|f| style(Some(f))).filter(|&id| id != StyleId::DEFAULT),
-            xlsx_width: None,
+            file_size: None,
+            file_marks: None,
         };
         if info != LineInfo::default() {
             sheet.rows.insert(r, info);

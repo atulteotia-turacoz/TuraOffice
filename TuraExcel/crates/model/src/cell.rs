@@ -7,6 +7,7 @@ use turaexcel_core::{RangeRef, Value};
 use turaexcel_formula::Expr;
 
 use crate::python::PyCode;
+use crate::rich::RichText;
 use crate::style::StyleId;
 
 /// A parsed formula. `text` is the canonical formula text without the leading `=`.
@@ -98,18 +99,22 @@ pub struct Cell {
     /// Python code, for a Python cell (which has no formula).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub py: Option<Arc<PyCode>>,
+    /// Formatting of parts of a text constant, read through [`Cell::rich_text`]. It goes with the
+    /// cell wherever the cell goes; a store drops it once the text is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich: Option<Arc<RichText>>,
 }
 
 impl Cell {
     pub fn value(v: Value) -> Cell {
-        Cell { value: v, formula: None, style: StyleId::DEFAULT, py: None }
+        Cell { value: v, formula: None, style: StyleId::DEFAULT, py: None, rich: None }
     }
     pub fn formula(f: Formula) -> Cell {
-        Cell { value: Value::Empty, formula: Some(Arc::new(f)), style: StyleId::DEFAULT, py: None }
+        Cell { value: Value::Empty, formula: Some(Arc::new(f)), style: StyleId::DEFAULT, py: None, rich: None }
     }
     /// A value cell with this style.
     pub fn styled(v: Value, style: StyleId) -> Cell {
-        Cell { value: v, formula: None, style, py: None }
+        Cell { value: v, formula: None, style, py: None, rich: None }
     }
     /// No value, no formula, no Python code and the default style: storing it is pointless.
     pub fn is_blank(&self) -> bool {
@@ -124,6 +129,7 @@ impl Cell {
         self.value = Value::Empty;
         self.formula = None;
         self.py = None;
+        self.rich = None;
     }
     /// What the formula bar shows: a formula, a Python cell's code, or the value.
     pub fn input_text(&self) -> String {

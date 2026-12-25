@@ -52,7 +52,7 @@ fn workbook() -> Workbook {
         let r = r as u32 + 1;
         data.cells.set(CellRef::new(r, 0), Cell::value(Value::text(*a)));
         data.cells.set(CellRef::new(r, 1), Cell::value(Value::text(*b)));
-        data.cells.set(CellRef::new(r, 2), Cell { value: Value::number(*d), formula: None, style: date_style, py: None });
+        data.cells.set(CellRef::new(r, 2), Cell::styled(Value::number(*d), date_style));
         data.cells.set(CellRef::new(r, 3), Cell::value(Value::number(*u)));
         data.cells.set(CellRef::new(r, 4), Cell::value(Value::number(*s)));
         data.cells.set(CellRef::new(r, 5), Cell::value(Value::text(*ch)));
@@ -73,6 +73,7 @@ fn workbook() -> Workbook {
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             })
             .collect(),
         style: "TableStyleMedium2".into(),
@@ -85,6 +86,7 @@ fn workbook() -> Workbook {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     wb.names_mut().push(DefinedName {
         name: "SalesData".into(),
@@ -223,7 +225,7 @@ fn workbook() -> Workbook {
         id: 3,
         name: "PivotTable3".into(),
         source: "SalesData".into(),
-        anchor: at("AB1"),
+        anchor: at("AB3"),
         rows: vec![field("Product")],
         values: vec![PivotValue { source_col: "Units".into(), func: PivotFunc::Product, name: "Product of Units".into(), ..PivotValue::default() }],
         filters: vec![PivotFilter { source_col: "Channel".into(), selected: None }],
@@ -424,6 +426,32 @@ fn pivot_xml_details() {
     // The custom value format is registered in the styles part.
     let styles = String::from_utf8(parts.get("xl/styles.xml").unwrap().clone()).unwrap();
     assert!(styles.contains("formatCode=\"0.0&quot; u&quot;\""));
+}
+
+/// Excel refuses a file whose PivotTable has filters above it and no room for them: they are in
+/// its first rows then, and the table below them and a blank row.
+#[test]
+fn a_table_is_written_with_room_for_its_filters_above_it() {
+    for (anchor, range, written) in [
+        ("A4", "A2:H12", "A4:H12"),
+        ("A3", "A1:H11", "A3:H11"),
+        ("A2", "A2:H10", "A4:H10"),
+        ("A2", "A1:H9", "A4:H9"),
+        ("A1", "A1:H9", "A3:H9"),
+        ("B1", "B1:B1", "B3"),
+    ] {
+        let mut wb = workbook();
+        let sheet = wb.sheets.iter().position(|s| !s.pivots.is_empty()).unwrap();
+        let pt = &mut wb.sheet_mut(sheet).unwrap().pivots[0];
+        (pt.anchor, pt.last_range) = (at(anchor), Some(rr(range)));
+        let bytes = write_xlsx(&wb).unwrap();
+        let table = String::from_utf8(unzip(&bytes)["xl/pivotTables/pivotTable1.xml"].clone()).unwrap();
+        assert!(table.contains(&format!("<location ref=\"{written}\"")), "{anchor} {range}: {table}");
+        assert!(table.contains(" rowPageCount=\"1\""), "{table}");
+        let (back, _) = read_xlsx(&bytes).unwrap();
+        let pt = &back.sheet(sheet).unwrap().pivots[0];
+        assert_eq!((pt.anchor, pt.filters.len()), (rr(written).start, 1));
+    }
 }
 
 #[test]
@@ -833,7 +861,7 @@ fn early_dates_in_caches_count_real_days() {
     // 1900 calendar's 1900-01-01, which it reads as serial 2.
     let mut wb = workbook();
     let date_style = wb.sheet(0).unwrap().cells.get(at("C2")).unwrap().style;
-    wb.sheet_mut(0).unwrap().cells.set(at("C2"), Cell { value: Value::number(1.5), formula: None, style: date_style, py: None });
+    wb.sheet_mut(0).unwrap().cells.set(at("C2"), Cell::styled(Value::number(1.5), date_style));
     let parts = unzip(&write_xlsx(&wb).unwrap());
     let caches: String =
         parts.iter().filter(|(k, _)| k.contains("pivotCacheDefinition")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).collect();

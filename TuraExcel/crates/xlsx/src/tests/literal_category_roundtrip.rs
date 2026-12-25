@@ -33,6 +33,7 @@ fn literal_category_with_separators_survives_save() {
             trendlines: Vec::new(),
             number_format: None,
             innermost_categories: false,
+            cell_labels: None,
         })
         .collect();
     s.charts.push(Chart {
@@ -53,6 +54,9 @@ fn literal_category_with_separators_survives_save() {
         source: None,
         by_rows: false,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets = vec![Arc::new(s)];
     let bytes = write_xlsx(&wb).unwrap();

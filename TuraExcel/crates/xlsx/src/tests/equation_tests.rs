@@ -21,6 +21,8 @@ fn equation(id: u32, cell: &str, latex: &str, ink: Color) -> Shape {
         format: Default::default(),
         math: Default::default(),
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     }
 }
 
@@ -213,7 +215,8 @@ fn office_math_with_nonbreaking_spaces_stays_editable() {
             for structure in structures {
                 assert!(drawing.contains(structure), "{src} lost {structure}");
             }
-            assert!(drawing.contains(&format!("<m:t>{operator}</m:t>")), "{src} lost {operator}");
+            // An equation nobody edited is saved as it was read.
+            assert!(drawing.contains(&spaced), "{src} lost {operator}");
             let (reopened, _) = read_xlsx(&bytes).unwrap();
             let reopened = shapes(&reopened);
             assert_eq!(reopened[0].kind, ShapeKind::Equation);
@@ -237,6 +240,8 @@ fn a_text_box_stays_a_text_box_and_hostile_sources_survive() {
         format: Default::default(),
         math: Default::default(),
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     });
     wb.sheets[0] = Arc::new(sh);
     let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();

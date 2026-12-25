@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use turaexcel_core::{CellRef, RangeRef};
-use turaexcel_model::{CalcSettings, LineIndex, Sheet, Workbook};
+use turaexcel_model::{CalcSettings, Sheet, Workbook};
 
 use crate::{EngineError, Result};
 
@@ -119,12 +119,20 @@ fn fit_imported_rows(wb: &mut Workbook) {
         for row in rows {
             let before = wb.sheet(si).and_then(|sh| sh.rows.get(&row)).and_then(|i| i.size);
             crate::cmd::fit_row_height(wb, si, row, &mut sweep);
-            let Some(before) = before else { continue };
             let after = wb.sheet(si).and_then(|sh| sh.rows.get(&row)).and_then(|i| i.size);
-            if after.is_none_or(|a| before > a + 0.5)
+            if let Some(before) = before
+                && after.is_none_or(|a| before > a + 0.5)
                 && let Some(sh) = wb.sheet_mut(si)
             {
-                sh.rows.entry(row).or_default().size = Some(before);
+                sh.line_entry(true, row).size = Some(before);
+            } else if after != before
+                && let Some(sh) = wb.sheet_mut(si)
+                && sh.file_sizes.is_some()
+                && let Some(e) = sh.rows.get_mut(&row)
+                && e.file_size.is_none()
+            {
+                // The height is TuraExcel's own, for its own screen: the XLSX file keeps the one it has.
+                e.file_size = Some(turaexcel_model::FileSize { size: before.map(turaexcel_xlsx::px_to_pt), ..Default::default() });
             }
         }
         left = sweep.left();
@@ -1043,8 +1051,8 @@ pub fn to_html(wb: &Workbook, sheet: usize) -> Result<String> {
     if fixed {
         // Sheet units are CSS pixels; the table starts at the used range, not at A1.
         // Indexed positions: each anchor would otherwise sum every custom row and column before it.
-        let ri = LineIndex::new(&sh.rows, sh.default_row_height, turaexcel_core::MAX_ROWS);
-        let ci = LineIndex::new(&sh.cols, sh.default_col_width, turaexcel_core::MAX_COLS);
+        let ri = sh.row_index();
+        let ci = sh.col_index();
         let (left, top) = used.map_or((0.0, 0.0), |r| (ci.start(r.start.col), ri.start(r.start.row)));
         let place = |a: &turaexcel_model::Anchor| {
             format!(
@@ -1055,7 +1063,7 @@ pub fn to_html(wb: &Workbook, sheet: usize) -> Result<String> {
                 a.height.max(0.0)
             )
         };
-        for im in &sh.images {
+        for im in sh.images.iter().filter(|im| !im.file.hidden()) {
             // The base64 text is a third longer than the picture: refused before it is built.
             if out.len().saturating_add(im.data.len().div_ceil(3).saturating_mul(4)) > HTML_EXPORT_MAX_BYTES {
                 return Err(html_too_big());
@@ -1069,7 +1077,7 @@ pub fn to_html(wb: &Workbook, sheet: usize) -> Result<String> {
             }
         }
         let mut svg_budget = crate::chart_svg::MAX_PAGE_SVG_BYTES;
-        for ch in &sh.charts {
+        for ch in sh.charts.iter().filter(|ch| !ch.file.hidden()) {
             if let Some(svg) = crate::chart_svg::chart_svg(wb, sheet, ch, &place(&ch.anchor), svg_budget)? {
                 svg_budget -= svg.len();
                 out.push_str(&svg);

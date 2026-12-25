@@ -1,3 +1,6 @@
+use turaexcel_model::style::DxfStated;
+use turaexcel_model::{PatternType, Underline};
+
 use super::{
     Anchor, BorderLine, BorderStyle, Borders, CfOperator, CfRule, CfValueKind, Color, CondFormat, EngineError, Fill, Json, Result, Session, Shape,
     ShapeKind, Style, anchor_mode_param, bad, bool_param, cell_param, edit, f64_param, json, ok, str_param, target_ranges, target_sheet, u32_param,
@@ -143,13 +146,39 @@ fn check_cf_rule(cmd: &str, rule: &CfRule) -> Result<()> {
     Ok(())
 }
 
+/// Notes which parts of `style` the JSON `st` names as none, off or automatic: a rule takes those
+/// away from the cell, and leaves alone what it doesn't name.
+fn with_named(mut style: Style, st: &Json) -> Style {
+    let given = |part: &str, key: &str| st.get(part).and_then(|p| p.get(key)).is_some();
+    let font = |key: &str| given("font", key);
+    let solid = matches!(style.fill.pattern, PatternType::None | PatternType::Solid);
+    style.dxf_stated = DxfStated {
+        bold: font("bold") && !style.font.bold,
+        italic: font("italic") && !style.font.italic,
+        strike: font("strike") && !style.font.strike,
+        underline: font("underline") && style.font.underline == Underline::None,
+        color: font("color") && style.font.color == Color::Auto,
+        num_fmt: st.get("num_fmt").is_some() && style.num_fmt.as_str() == "General",
+        fill: st.get("fill").is_some() && style.fill.pattern == PatternType::None,
+        pattern_fg: !solid && given("fill", "fg") && style.fill.fg == Color::Auto,
+        pattern_bg: !solid && given("fill", "bg") && style.fill.bg == Color::Auto,
+        ..DxfStated::default()
+    };
+    let sides = ["left", "right", "top", "bottom"].into_iter().zip(style.borders.sides());
+    for (none, (side, line)) in style.dxf_stated.no_line.iter_mut().zip(sides) {
+        *none = given("borders", side) && line.is_none();
+    }
+    style
+}
+
 fn cf_style(rule: &Json, cmd: &str) -> Result<Style> {
     let g = |k: &str| rule.get(k).and_then(Json::as_str).map(str::to_string);
     match rule.get("style") {
         Some(st) if !st.is_null() => {
             let st = cf_style_json(st, cmd)?;
             let base = serde_json::to_value(Style::default()).map_err(|e| EngineError::Other(e.to_string()))?;
-            Ok(serde_json::from_value(crate::cmd::format::merge_json(base, &st)).map_err(|e| bad(cmd, e.to_string()))?)
+            let style = serde_json::from_value(crate::cmd::format::merge_json(base, &st)).map_err(|e| bad(cmd, e.to_string()))?;
+            Ok(with_named(style, &st))
         }
         _ => Ok(preset_style(g("preset").as_deref().unwrap_or("lightRedFillDarkRedText"))),
     }
@@ -275,6 +304,7 @@ fn cf_rule(rule: &Json, cmd: &str) -> Result<CfRule> {
             color: crate::cmd::format::color_param(rule.get("color")).unwrap_or(Color::rgb(0x63, 0x8E, 0xC6)),
             gradient: rule.get("gradient").and_then(Json::as_bool).unwrap_or(true),
             show_value: true,
+            ext: None,
         }),
         "iconSet" => Ok(CfRule::IconSet {
             set: g("set").unwrap_or_else(|| "3TrafficLights1".into()),
@@ -395,13 +425,23 @@ pub(super) fn insert_icon(s: &mut Session, p: &Json) -> Result<Json> {
     let shape = Shape {
         id,
         kind: ShapeKind::Icon,
-        anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width: size, height: size, mode: anchor_mode_param(p).unwrap_or_default() },
+        anchor: Anchor {
+            cell: at,
+            dx: 4.0,
+            dy: 4.0,
+            width: size,
+            height: size,
+            mode: anchor_mode_param(p).unwrap_or_default(),
+            file: Default::default(),
+        },
         fill: color,
         line: Color::Auto,
         text: name,
         format: Default::default(),
         rotation: 0.0,
         math: Default::default(),
+        link: None,
+        file: Default::default(),
     };
     let sheet = d.wb.active_sheet();
     edit(s, |cx| {

@@ -236,10 +236,20 @@ impl SheetApp {
         } else if fill_selection {
             self.session.run("range.fill", json!({"input": text}))
         } else {
-            self.session.run("cell.set", json!({"cell": ed.cell.a1(), "input": text, "array": array}))
+            let mut params = json!({"cell": ed.cell.a1(), "input": text, "array": array});
+            // Formatted words the edit left alone keep their formatting; typing over the cell replaces them.
+            let formatted =
+                self.session.active().and_then(|d| d.wb.sheet(ed.sheet)).and_then(|sh| sh.cell(ed.cell)).is_some_and(|c| c.rich.is_some());
+            if formatted && ed.original.is_some() {
+                params["inPlace"] = json!(true);
+            }
+            self.session.run("cell.set", params)
         };
         match r {
-            Ok(_) => {
+            Ok(result) => {
+                if let Some(lost) = result["warnings"][0].as_str() {
+                    self.toast = Some((lost.to_string(), now_ms()));
+                }
                 if dr != 0 || dc != 0 {
                     self.move_after_enter(dr, dc);
                 }

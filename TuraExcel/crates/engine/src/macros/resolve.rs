@@ -616,7 +616,7 @@ mod tests {
         let formula = Some(std::sync::Arc::new(turaexcel_model::Formula::new("\"Amo\"&\"unt\"")));
         sh.set_cell(
             CellRef::new(1, 2),
-            turaexcel_model::Cell { value: turaexcel_core::Value::text("Amount"), formula, style: Default::default(), py: None },
+            turaexcel_model::Cell { value: turaexcel_core::Value::text("Amount"), formula, style: Default::default(), py: None, rich: None },
         );
         sh.show_formulas = true;
         let inputs = vec![("Input".to_string(), place("B2:D11"), true)];
@@ -905,6 +905,7 @@ mod tests {
             table_type: None,
             connection_id: None,
             query_table: None,
+            formats: Default::default(),
         });
         let inputs = vec![("Input".to_string(), place("B2:D2"), true), ("Plain".to_string(), place("B2:D2"), false)];
         let env = Env { wb: &wb, active_sheet: 0, inputs: &inputs, output: None, item: None };

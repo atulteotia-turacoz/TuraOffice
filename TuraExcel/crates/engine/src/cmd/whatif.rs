@@ -18,12 +18,17 @@ use super::{CommandSpec, DocState, EngineError, Result, Session, bad, bool_param
 
 mod advanced_filter;
 mod consolidate;
+mod data_tables;
 mod scenarios;
 
 use advanced_filter::advanced_filter;
 #[cfg(test)]
 pub(crate) use advanced_filter::criterion_matches;
 use consolidate::consolidate;
+use data_tables::data_table;
+pub(crate) use data_tables::{
+    adjust_data_tables, check_data_tables, newly_out_of_date, out_of_date, pasted_as_values, refuse_rearranging, shifts_part,
+};
 #[cfg(test)]
 pub(crate) use scenarios::{SCENARIO_NAME, load_scenarios};
 use scenarios::{scenario_add, scenario_delete, scenario_list, scenario_show, scenario_summary};
@@ -73,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Data Table…",
             ["Data", "Forecast", "What-If Analysis"],
             None,
-            "{range: \"D2:E10\", rowInput?: \"B1\", columnInput?: \"B2\"} one-variable (values down the first column with columnInput, or across the top row with rowInput; formulas in the other edge) or two-variable (formula in the top-left corner). Computes every result by substitution and writes static values (a snapshot, not a live {=TABLE()}); ≤100,000 cells.",
+            "{range: \"D2:E10\", rowInput?: \"B1\", columnInput?: \"B2\", static?: bool} → {range, cells, mode, formula, static}. Makes a live data table {=TABLE(rowInput,columnInput)} over the results: one-variable (values down the first column with columnInput, or across the top row with rowInput; formulas in the other edge) or two-variable (formula in the top-left corner). The input cells are on the table's sheet, outside it. The results recalculate with the workbook (on F9 in Automatic Except for Data Tables mode); changing part of them is refused, clearing all of them removes the table. `static: true` writes the results once as values instead, with input cells on any sheet. ≤100,000 cells.",
             has_doc,
             data_table
         ),
@@ -218,7 +223,7 @@ impl Trial {
         for (si, c, v) in sets {
             if let Some(sh) = wb.sheet_mut(*si) {
                 let style = sh.style_id(*c);
-                sh.set_cell(*c, Cell { value: v.clone(), formula: None, style, py: None });
+                sh.set_cell(*c, Cell::styled(v.clone(), style));
                 keys.push((*si, *c));
             }
         }
@@ -355,7 +360,7 @@ fn goal_seek(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let sh = cx.sheet_mut(csi)?;
         let style = sh.style_id(chg);
-        sh.set_cell(chg, Cell { value: Value::number(x), formula: None, style, py: None });
+        sh.set_cell(chg, Cell::styled(Value::number(x), style));
         cx.touch(csi, chg);
         Ok(())
     })?;
@@ -367,7 +372,9 @@ fn goal_seek(s: &mut Session, p: &Json) -> Result<Json> {
 
 const MAX_TABLE_CELLS: u64 = 100_000;
 
-fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
+/// The static form: every result is computed once and written as a value (a snapshot). Input cells may
+/// be on any sheet.
+fn data_table_static(s: &mut Session, p: &Json) -> Result<Json> {
     const CMD: &str = "data.dataTable";
     let (si, r) = range_arg(s, p, "range", CMD)?;
     let row_in = if p.get("rowInput").and_then(Json::as_str).is_some_and(|t| !t.is_empty()) { Some(cell_arg(s, p, "rowInput", CMD)?) } else { None };
@@ -435,10 +442,12 @@ fn data_table(s: &mut Session, p: &Json) -> Result<Json> {
     };
     let n = out.len();
     edit(s, |cx| {
+        // A snapshot over a live table's range replaces the table.
+        cx.sheet_mut(si)?.data_tables.retain(|t| t.range != r);
         for (c, v) in out {
             let sh = cx.sheet_mut(si)?;
             let style = sh.style_id(c);
-            sh.set_cell(c, Cell { value: v, formula: None, style, py: None });
+            sh.set_cell(c, Cell::styled(v, style));
             cx.touch(si, c);
         }
         Ok(())

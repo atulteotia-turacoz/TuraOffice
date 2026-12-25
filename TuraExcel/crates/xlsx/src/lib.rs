@@ -17,6 +17,7 @@ mod chartex;
 mod controls;
 mod crypto;
 mod csv;
+mod data_table;
 mod document_properties;
 mod drawing;
 mod extlist;
@@ -30,9 +31,12 @@ mod pivot;
 mod pivot_model;
 mod python_part;
 mod read;
+mod rich;
 mod richdata;
 mod sheet_read;
 mod sheet_write;
+mod sizes;
+mod slicer;
 mod styles;
 mod table_styles;
 mod tables;
@@ -52,15 +56,17 @@ use turaexcel_model::{CalcSettings, Workbook};
 
 pub use crypto::{DecryptError, check_encryption, decrypt};
 pub use csv::{MAX_CSV_BYTES, decode_text, read_csv, read_csv_with_report, write_csv, write_csv_limited, write_csv_with_min_columns, write_tsv};
+pub use drawing::{refresh_look_colors, shapes_losing_look};
 pub use fmla::GOOGLE_SHEETS_ADVISORY_PREFIX;
 pub use ods::read_ods;
 pub use package::MAX_PART;
-pub use passthrough::{native_chart_sheet_omissions, native_workbook, rebase_links};
+pub use passthrough::{OptionCells, native_chart_sheet_omissions, native_workbook, rebase_links};
 pub use pivot_model::{
     ModelPivotColumn, ModelPivotDataType, ModelPivotFieldRef, ModelPivotFilter, ModelPivotLayout, ModelPivotMeasure, ModelPivotPartInfo,
     ModelPivotRelationship, ModelPivotScalar, ModelPivotSpec, ModelPivotTable, ModelPivotValue, attach_model_pivot, read_kept_model_pivots,
     read_model_pivots, write_model_pivot,
 };
+pub use tables::{px_to_col_width, px_to_pt};
 pub use xls::{read_xls, read_xls_with};
 pub use xlsb::read_xlsb;
 
@@ -166,6 +172,24 @@ impl Default for FunctionInfo {
 /// [`FunctionInfo`].
 pub fn read_xlsx(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     read::read_xlsx(bytes, ReadOptions::default())
+}
+
+/// The charts read from a file (sheet and chart id) whose formatting a save as .xlsx would not
+/// keep in full, because an edit didn't fit the original.
+pub fn charts_losing_formatting(wb: &Workbook) -> Vec<(usize, u32)> {
+    let charts = wb.sheets.iter().enumerate().flat_map(|(si, sh)| sh.charts.iter().map(move |ch| (si, ch)));
+    charts.filter(|(si, ch)| !chart::kept::keeps_formatting(wb, *si, ch)).map(|(si, ch)| (si, ch.id)).collect()
+}
+
+/// The chart sheets of the file that a save as .xlsx leaves out.
+pub fn chart_sheets_lost(wb: &Workbook) -> Vec<String> {
+    passthrough::chart_sheets_lost(wb)
+}
+
+/// The cells linked to option buttons kept from a file that Excel changes when it opens the
+/// workbook saved as .xlsx.
+pub fn cells_option_buttons_change(wb: &Workbook) -> OptionCells {
+    passthrough::cells_changing(wb)
 }
 
 /// Caller-supplied function facts for [`read_xlsx_with`]: both legacy-formula [`FunctionInfo`]

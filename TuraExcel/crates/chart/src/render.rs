@@ -44,7 +44,7 @@ pub(crate) const MAX_LINE_PTS: usize = 2000;
 /// Most markers per series (after de-duplicating by pixel).
 pub(crate) const MAX_MARKERS: usize = 5000;
 /// Data labels are skipped when a series has more points than this.
-const MAX_LABELS: usize = 200;
+pub(crate) const MAX_LABELS: usize = 200;
 /// Columns and bars narrower than this (in pixels) are merged per pixel column into one rectangle.
 pub(crate) const MIN_BAR_PX: f32 = 0.25;
 /// Most wedges a doughnut draws for the whole chart. The per-series point budget does not bound
@@ -160,6 +160,9 @@ pub(crate) fn sanitize(d: &ChartData) -> ChartData {
                 smooth: s.smooth,
                 trendlines: s.trendlines.iter().take(MAX_TRENDLINES).cloned().collect(),
                 number_format: s.number_format.clone(),
+                cell_labels: s.cell_labels.clone(),
+                x_number_format: s.x_number_format.clone(),
+                date_system: s.date_system,
             })
             .collect(),
     }

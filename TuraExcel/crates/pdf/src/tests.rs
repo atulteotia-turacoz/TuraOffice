@@ -1269,7 +1269,10 @@ fn arabic_explicit_base_changes_visual_order_and_preserves_logical_text() {
             .into_iter()
             .map(|item| match item {
                 arabic::Item::Glyph { source, .. } => source,
-                arabic::Item::Latin { text, .. } | arabic::Item::Ext { text, .. } | arabic::Item::Cid { text, .. } => text,
+                arabic::Item::Latin { text, .. }
+                | arabic::Item::Ext { text, .. }
+                | arabic::Item::Cid { text, .. }
+                | arabic::Item::Drawn { text, .. } => text,
             })
             .collect::<String>()
     };
@@ -1438,5 +1441,66 @@ fn latin_extended_letters_use_each_faces_own_resource() {
         assert!(find(&pdf, dict.as_bytes()).is_some(), "{name}: no Latin Extended-A encoding");
         assert!(find(&pdf, format!("/F{ext} ").as_bytes()).is_some(), "{name}: resource missing");
         assert!(find(&pdf, CID_BASE_FONT.as_bytes()).is_none(), "{name}: CJK font used");
+    }
+}
+
+#[test]
+fn rupee_and_lira_signs_are_drawn_from_glyphs_in_the_pdf() {
+    for font in Font::ALL.into_iter().filter(|font| *font != Font::Symbol) {
+        let mut doc = PdfDoc::new();
+        doc.add_page(300.0, 100.0).text(10.0, 50.0, 12.0, font, [0, 0, 0], "₹ 62,345.50 ₺");
+        assert_eq!(doc.undrawn_characters(), "");
+        let pdf = doc.finish().unwrap();
+        assert!(find(&pdf, b"/Name /TuraExcelDrawn").is_some(), "{font:?}");
+        assert!(find(&pdf, b"/FontDescriptor").is_none(), "{font:?}: no font is left for the reader to find");
+        for c in ['₹', '₺'] {
+            let (path, [left, bottom, right, top]) = drawn::outline(c, font);
+            let width = f32::from(font.char_width(c));
+            assert!(path.lines().count() > 20 && left >= 0.0 && bottom > -5.0, "{font:?} {c}");
+            assert!(right <= width * 1.2 && top > 600.0 && right - left > width * 0.6, "{font:?} {c}: {left} {right} in {width}");
+        }
+    }
+}
+
+#[test]
+fn characters_left_to_fonts_that_lack_them_are_named() {
+    let mut doc = PdfDoc::new();
+    doc.add_page(300.0, 100.0).text(10.0, 50.0, 12.0, Font::Helvetica, [0, 0, 0], "Sum € ₹ žluťoučký 数量 ＡＢ のカ → ③ Σ Иван");
+    assert_eq!(doc.undrawn_characters(), "");
+    doc.add_page(300.0, 100.0).text(10.0, 50.0, 12.0, Font::Helvetica, [0, 0, 0], "ก 数 😀 ก");
+    assert_eq!(doc.undrawn_characters(), "ก😀");
+}
+
+#[test]
+fn devanagari_is_shaped_and_preserved_or_named_without_a_font() {
+    // Hindi for "test results": a vowel sign that stands before its letter, a conjunct, a mark above.
+    let word = "परीक्षण के परिणाम";
+    let text = "परिणाम 12 कर्म";
+    let mut doc = PdfDoc::new();
+    doc.add_page(400.0, 100.0).text(10.0, 50.0, 12.0, Font::Helvetica, [0, 0, 0], word);
+    let Ok(layout) = arabic::layout(Font::Helvetica, text, TextDirection::Auto) else {
+        assert!(arabic::DEVANAGARI_FONTS.is_empty());
+        assert!(word.chars().filter(|c| *c != ' ').all(|c| doc.undrawn_characters().contains(c)));
+        return;
+    };
+    assert_eq!(doc.undrawn_characters(), "");
+    let pdf = doc.finish().unwrap();
+    assert!(find(&pdf, b"/FontDescriptor").is_none() && find(&pdf, b"/Subtype /Type3").is_some());
+    assert_eq!(utf16_entry(&pdf, "/ActualText").unwrap(), word);
+    // The amount between the words stays in the standard font.
+    assert!(layout.items.iter().any(|item| matches!(item, arabic::Item::Latin { text, .. } if text.contains("12"))));
+    let glyphs = |text: &str| {
+        let items = arabic::layout(Font::Helvetica, text, TextDirection::Auto).unwrap().items;
+        items.into_iter().filter_map(|item| if let arabic::Item::Glyph { id, .. } = item { Some(id) } else { None }).collect::<Vec<_>>()
+    };
+    let (ka, vowel) = (glyphs("क"), glyphs("कि"));
+    assert!(vowel.len() > 1 && vowel.last() == ka.last(), "the short i is drawn before its letter: {vowel:?} {ka:?}");
+    assert!(glyphs("क्ष").len() < 3, "the letters join in one shape");
+}
+
+#[test]
+fn fonts_that_forbid_embedding_are_passed_over() {
+    for (bits, allowed) in [(0x0000, true), (0x0004, true), (0x0008, true), (0x0002, false), (0x0108, false), (0x0200, false)] {
+        assert_eq!(arabic::embeddable_bits(bits), allowed, "{bits:#06x}");
     }
 }

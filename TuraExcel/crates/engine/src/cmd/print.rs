@@ -29,6 +29,7 @@ mod draw;
 mod header_footer;
 mod layout;
 mod objects;
+mod rich;
 mod text;
 
 use draw::{Block, PrintedBlock, draw_block, draw_block_links, draw_headings, make_block, printed_target};
@@ -87,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export as PDF",
             ["File", "Export"],
             None,
-            "{path?, sheets?: active|all, range?: \"A1:F40\" or several areas \"A1:B5,D1:E5\", one run of pages each (active sheet), fitToPage?: bool, from?: page (1-based, counted over the whole job in sheet order), to?: page} → {pages, bytes, path} or {pages, bytes, base64} when no path. Honours each sheet's Page Setup. A page range prints only its pages, and their headers and footers keep the whole job's &P and &N; `from` after the last page is an error, `to` past it stops at the last page, and `from` greater than `to` prints the pages between them.",
+            "{path?, sheets?: active|all, range?: \"A1:F40\" or several areas \"A1:B5,D1:E5\", one run of pages each (active sheet), fitToPage?: bool, from?: page (1-based, counted over the whole job in sheet order), to?: page} → {pages, bytes, path} or {pages, bytes, base64} when no path, with warnings: [text] when some text may not show. Honours each sheet's Page Setup. A page range prints only its pages, and their headers and footers keep the whole job's &P and &N; `from` after the last page is an error, `to` past it stops at the last page, and `from` greater than `to` prints the pages between them.",
             has_doc,
             export_pdf
         ),
@@ -121,12 +122,38 @@ pub(crate) const PX_TO_PT: f32 = 0.75;
 /// Most pages one export produces.
 pub const MAX_PAGES: usize = 2000;
 
-/// A rendered PDF and whether some of its Arabic text was set without an Arabic face.
+/// A rendered PDF and what of its text a reader may not be able to show.
 pub struct RenderedPdf {
     pub bytes: Vec<u8>,
     pub pages: usize,
+    /// Some Arabic text was set without an Arabic face.
     pub missing_arabic_font: bool,
+    /// Characters no font in the PDF has, each once.
+    pub undrawn: String,
 }
+
+impl RenderedPdf {
+    /// What to tell the user, one message for each kind of loss.
+    fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.missing_arabic_font {
+            out.push(MISSING_ARABIC_FONT.to_string());
+        }
+        if !self.undrawn.is_empty() {
+            let shown: Vec<String> = self.undrawn.chars().take(MAX_NAMED_CHARS).map(String::from).collect();
+            let more = if self.undrawn.chars().nth(MAX_NAMED_CHARS).is_some() { " …" } else { "" };
+            out.push(UNDRAWN_CHARACTERS.replace("{characters}", &format!("{}{more}", shown.join(" "))));
+        }
+        out
+    }
+}
+
+/// Characters a warning spells out.
+const MAX_NAMED_CHARS: usize = 20;
+
+/// The interface translates this template; `{characters}` is the list.
+pub const UNDRAWN_CHARACTERS: &str =
+    "Some characters may be missing when this PDF is viewed or printed, because no font that has them was found for it: {characters}";
 
 const MISSING_ARABIC_FONT: &str = "Some Arabic text could not be drawn in this PDF because no Noto Sans Arabic face was found for it.";
 
@@ -242,39 +269,45 @@ fn render_pdf_with_image_budget(
     }
     let pages = doc.page_count();
     let missing_arabic_font = doc.missing_arabic_font();
+    let undrawn = doc.undrawn_characters();
     let bytes = doc.finish().map_err(|error| EngineError::Other(error.to_string()))?;
-    Ok(RenderedPdf { bytes, pages, missing_arabic_font })
+    Ok(RenderedPdf { bytes, pages, missing_arabic_font, undrawn })
 }
 
 // ---------------------------------------------------------------- commands
 
-fn build_pdf(s: &mut Session, p: &Json, cmd: &str) -> Result<(Vec<u8>, usize)> {
+/// The PDF, its page count and what the export has to warn about, which the app is also asked to show.
+fn build_pdf(s: &mut Session, p: &Json, cmd: &str) -> Result<(Vec<u8>, usize, Vec<String>)> {
     let opts = PrintOptions::from_params(p, cmd)?;
     let d = s.doc()?;
     let lays = layouts(&d.wb, &opts);
     let (first, last) = opts.page_span(lays.iter().map(|l| l.pages.len()).sum(), cmd)?;
     let path = d.path.clone().unwrap_or_default();
     let pdf = render_pdf_with_image_budget(&d.wb, &lays, &d.display_title(), &path, turaexcel_pdf::MAX_DOC_IMAGE_BYTES, first..=last)?;
-    if pdf.missing_arabic_font {
-        s.ui_requests.push(crate::UiRequest::Message(MISSING_ARABIC_FONT.into()));
+    let warnings = pdf.warnings();
+    if !warnings.is_empty() {
+        s.ui_requests.push(crate::UiRequest::Message(warnings.join("\n\n")));
     }
-    Ok((pdf.bytes, pdf.pages))
+    Ok((pdf.bytes, pdf.pages, warnings))
 }
 
 pub(crate) fn export_pdf(s: &mut Session, p: &Json) -> Result<Json> {
-    let (bytes, pages) = build_pdf(s, p, "file.exportPdf")?;
-    match str_param(p, "path").filter(|x| !x.is_empty()) {
+    let (bytes, pages, warnings) = build_pdf(s, p, "file.exportPdf")?;
+    let mut out = match str_param(p, "path").filter(|x| !x.is_empty()) {
         Some(path) => {
             crate::io::write_file(path, &bytes)?;
-            Ok(json!({"pages": pages, "bytes": bytes.len(), "path": path}))
+            json!({"pages": pages, "bytes": bytes.len(), "path": path})
         }
-        None => Ok(json!({"pages": pages, "bytes": bytes.len(), "base64": crate::io::base64_encode(&bytes)})),
-    }
+        None => json!({"pages": pages, "bytes": bytes.len(), "base64": crate::io::base64_encode(&bytes)}),
+    };
+    super::add_warnings(&mut out, &warnings);
+    Ok(out)
 }
 
 fn print(s: &mut Session, p: &Json) -> Result<Json> {
-    let (bytes, pages) = build_pdf(s, p, "file.print")?;
+    let (bytes, pages, warnings) = build_pdf(s, p, "file.print")?;
     let mut out = json!({"pages": pages, "bytes": bytes.len(), "base64": crate::io::base64_encode(&bytes)});
+    super::add_warnings(&mut out, &warnings);
     if let Some(path) = str_param(p, "path").filter(|x| !x.is_empty()) {
         crate::io::write_file(path, &bytes)?;
         out["path"] = json!(path);
@@ -491,11 +524,14 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
         if let Some(t) = title_cols {
             pr.title_cols = t;
         }
+        // A break kept from the list keeps the part of the sheet it crosses; a removed one loses it.
         if let Some(b) = &row_breaks {
             pr.row_breaks = b.clone();
+            pr.row_break_extents.retain(|r, _| b.contains(r));
         }
         if let Some(b) = &col_breaks {
             pr.col_breaks = b.clone();
+            pr.col_break_extents.retain(|c, _| b.contains(c));
         }
         if let Some(o) = page_order {
             pr.page_order = o;

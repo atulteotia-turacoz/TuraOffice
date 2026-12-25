@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use turaexcel_model::LabelPosition;
+
 use super::legend::cat_label;
 use super::{AXIS, AXIS_TITLE_SIZE, Chart, ChartData, Ctx, DARK_TEXT, Fmt, GRID, HAlign, LABEL_SIZE, PI, Prim, Rgba, Scale, TEXT, VAlign, WHITE};
 
@@ -139,6 +141,27 @@ pub(super) struct ValAxis<'a> {
 impl ValAxis<'_> {
     fn labels(&self) -> Vec<(f64, String)> {
         self.scale.ticks().into_iter().map(|v| (v, self.fmt.format(v, Some(self.scale.step)))).collect()
+    }
+}
+
+/// Draws a point's label `gap` away from `p`, moved back into `area` where it would stick out.
+pub(super) fn point_label(ctx: &mut Ctx, area: Bx, p: [f32; 2], gap: f32, at: LabelPosition, text: &str) {
+    let lines: Vec<String> = text.lines().map(|l| ctx.fit(l, LABEL_SIZE, area.w)).collect();
+    let w = lines.iter().map(|l| ctx.tw(l, LABEL_SIZE)).fold(0.0f32, f32::max);
+    let lh = LABEL_SIZE * 1.2;
+    let h = lh * lines.len() as f32;
+    let (dx, dy) = match at {
+        LabelPosition::Auto | LabelPosition::Right => (gap + w / 2.0, 0.0),
+        LabelPosition::Left => (-gap - w / 2.0, 0.0),
+        LabelPosition::Above => (0.0, -gap - h / 2.0),
+        LabelPosition::Below => (0.0, gap + h / 2.0),
+        LabelPosition::Center => (0.0, 0.0),
+    };
+    // A label larger than the area starts at its edge.
+    let x = (p[0] + dx).min(area.right() - w / 2.0).max(area.x + w / 2.0);
+    let top = (p[1] + dy - h / 2.0).min(area.bottom() - h).max(area.y);
+    for (i, line) in lines.iter().enumerate() {
+        ctx.text(x, top + lh * (i as f32 + 0.5), line, LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Middle));
     }
 }
 

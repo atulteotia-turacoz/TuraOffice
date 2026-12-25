@@ -68,6 +68,44 @@ fn resize_keeps_a_renamed_column_query_field() {
 }
 
 #[test]
+fn resize_over_a_new_row_fills_the_calculated_column_as_typing_below_does() {
+    let grown = |command: &str, params: serde_json::Value| {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("range.setValues", json!({"range":"A1", "values":[["Item", "Qty", "Double"], ["x", 7, "=B2*2"], ["y", 8, "=B3*2"]]})).unwrap();
+        s.execute("insert.table", json!({"range":"A1:C3", "header":true, "name":"T"})).unwrap();
+        s.execute(command, params).unwrap();
+        let formula = s.execute("cell.get", json!({"cell":"C4"})).unwrap()["formula"].clone();
+        (table_range(&s), formula)
+    };
+    let typed = grown("cell.set", json!({"cell":"A4", "input":"z"}));
+    assert_eq!(typed, ("A1:C4".to_string(), json!("=B4*2")));
+    assert_eq!(grown("table.resize", json!({"table":"T", "range":"A1:C4"})), typed);
+}
+
+#[test]
+fn resize_over_several_rows_continues_formulas_formats_and_lists_but_keeps_entries() {
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range":"A1", "values":[["Item", "Qty", "Double"], ["x", 7, "=B2*2"], ["y", 8, "=B3*2"]]})).unwrap();
+    s.execute("insert.table", json!({"range":"A1:C3", "header":true, "name":"T"})).unwrap();
+    s.execute("home.numberFormat", json!({"range":"B2:B3", "code":"0.00"})).unwrap();
+    s.execute("data.validation", json!({"range":"A2:A3", "type":"list", "formula1":"x,y"})).unwrap();
+    // Something already stands two rows below the table, out of reach of its growth by typing.
+    s.execute("cell.set", json!({"cell":"C5", "input":"kept"})).unwrap();
+    s.execute("table.resize", json!({"table":"T", "range":"A1:C6"})).unwrap();
+    let mut input = |cell: &str| s.execute("cell.get", json!({"cell":cell})).unwrap()["input"].as_str().unwrap_or_default().to_string();
+    assert_eq!([input("C4"), input("C5"), input("C6")], ["=B4*2", "kept", "=B6*2"]);
+    let sh = sheet(&s);
+    let at = |a: &str| turaexcel_core::CellRef::parse(a).unwrap();
+    assert_eq!(sh.style_id(at("B6")), sh.style_id(at("B3")));
+    assert_eq!(sh.validations[0].ranges, [turaexcel_core::RangeRef::parse("A2:A6").unwrap()]);
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(table_range(&s), "A1:C3");
+    assert_eq!(sheet(&s).validations[0].ranges, [turaexcel_core::RangeRef::parse("A2:A3").unwrap()]);
+}
+
+#[test]
 fn resize_preserves_query_fields_only_for_surviving_addresses() {
     let mut s = table();
     let d = s.doc_mut().unwrap();
@@ -246,4 +284,117 @@ fn resized_picture_header_is_replaced_and_its_picture_removed() {
     s.execute("table.resize", json!({"table": "T", "range": "A1:C3"})).unwrap();
     assert!(!sheet(&s).cell_pictures.contains_key(&turaexcel_core::CellRef::new(0, 2)));
     assert_eq!(headers(&s, 0), names(&s, 0));
+}
+
+fn cf_ranges(s: &Session) -> Vec<String> {
+    let all: Vec<_> = sheet(s).cond_formats.iter().map(|cf| cf.ranges.iter().map(|r| r.a1()).collect::<Vec<_>>().join(" ")).collect();
+    all
+}
+
+#[test]
+fn new_rows_take_the_conditional_formats_of_whole_columns() {
+    let over = |v: i32| json!({"type": "cellIs", "operator": "greater", "value": v, "style": {"fill": "#FFFF00"}});
+    let table = |rules: &[&str]| {
+        let mut s = with_headers("A1:B3", &["a", "b"]);
+        for (i, range) in rules.iter().rev().enumerate() {
+            s.execute("home.conditionalFormat", json!({"range": range, "rule": over(i as i32)})).unwrap();
+        }
+        assert_eq!(cf_ranges(&s), rules);
+        s
+    };
+    for (command, params, last) in
+        [("table.resize", json!({"table": "T", "range": "A1:B6"}), 6), ("cell.set", json!({"cell": "A4", "input": "3"}), 4)]
+    {
+        // All the data of a column, a part of it, and more columns than the table has.
+        let before = ["A2:A3", "B3", "B2:D3"];
+        let mut s = table(&before);
+        s.execute(command, params.clone()).unwrap();
+        let added = turaexcel_core::RangeRef::parse(&format!("B4:B{last}")).unwrap().a1();
+        assert_eq!(cf_ranges(&s), [format!("A2:A{last}"), "B3".into(), format!("B2:D3 {added}")], "{command}");
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(cf_ranges(&s), before);
+        // Cells that have a rule already keep to that one.
+        let mut s = table(&["A2:A3", "A4:A9"]);
+        s.execute(command, params).unwrap();
+        assert_eq!(cf_ranges(&s), ["A2:A3", "A4:A9"], "{command}");
+    }
+}
+
+#[test]
+fn a_totals_row_moves_below_the_new_rows() {
+    let mut s = Session::new();
+    s.new_workbook();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Item", "Qty", "Double"], ["x", 7, "=B2*2"], ["y", 8, "=B3*2"]]})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:C3", "header": true, "name": "T"})).unwrap();
+    s.execute("table.totalRow", json!({"table": "T", "on": true})).unwrap();
+    s.execute("cell.set", json!({"cell": "B4", "input": "=SUBTOTAL(109,T[Qty])"})).unwrap();
+    s.execute("cell.set", json!({"cell": "E1", "input": "=B4"})).unwrap();
+    s.execute(
+        "home.conditionalFormat",
+        json!({"range": "B2:B3", "rule": {"type": "cellIs", "operator": "greater", "value": 7, "style": {"fill": "#FFFF00"}}}),
+    )
+    .unwrap();
+    s.execute("insert.slicer", json!({"table": "T", "column": "Item", "at": "J1"})).unwrap();
+    let before = s.doc().unwrap().wb.clone();
+    let input = |s: &mut Session, cell: &str| s.execute("cell.get", json!({"cell": cell})).unwrap()["input"].as_str().unwrap_or_default().to_string();
+
+    // Over something below it, the table stays as it was and the user is told why.
+    s.execute("cell.set", json!({"cell": "B6", "input": "note"})).unwrap();
+    let e = s.execute("table.resize", json!({"table": "T", "range": "A1:C6"})).unwrap_err().to_string();
+    assert!(e.contains("total row") && table_range(&s) == "A1:C4", "{e}");
+    assert_eq!(input(&mut s, "B4"), "=SUBTOTAL(109,T[Qty])");
+    s.execute("edit.undo", json!({})).unwrap();
+    // Nor does a row of data become the total row.
+    let e = s.execute("table.resize", json!({"table": "T", "range": "A1:C3"})).unwrap_err().to_string();
+    assert!(e.contains("total row") && table_range(&s) == "A1:C4", "{e}");
+
+    s.execute("table.resize", json!({"table": "T", "range": "A1:C6"})).unwrap();
+    assert_eq!(table_range(&s), "A1:C6");
+    assert_eq!(["B4", "C4", "C5", "B6", "E1"].map(|c| input(&mut s, c)), ["", "=B4*2", "=B5*2", "=SUBTOTAL(109,T[Qty])", "=B6"]);
+    assert_eq!(cf_ranges(&s), ["B2:B5"]);
+    s.execute("cell.set", json!({"cell": "B5", "input": "5"})).unwrap();
+    let value = |s: &Session, c: &str| sheet(s).value(turaexcel_core::CellRef::parse(c).unwrap()).display();
+    assert_eq!([value(&s, "E1"), value(&s, "C5")], ["20", "10"]);
+    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
+    assert!(saved["warnings"].is_null(), "the slicer keeps its table: {}", saved["warnings"]);
+    for _ in 0..2 {
+        s.execute("edit.undo", json!({})).unwrap();
+    }
+    assert_eq!(sheet(&s).cells, before.active().unwrap().cells);
+    assert_eq!(sheet(&s).tables, before.active().unwrap().tables);
+}
+
+#[test]
+fn a_filter_covers_the_resized_table() {
+    let mut s = with_headers("A1:B3", &["a", "b"]);
+    s.execute("selection.set", json!({"range": "A2"})).unwrap();
+    s.execute("data.filter", json!({})).unwrap();
+    s.execute("data.filterBy", json!({"column": "B", "values": ["1"]})).unwrap();
+    let hidden = |s: &Session| (1..8).filter(|r| sheet(s).is_row_hidden(*r)).map(|r| r + 1).collect::<Vec<u32>>();
+    assert_eq!(hidden(&s), [3]);
+    s.execute("table.resize", json!({"table": "T", "range": "B1:C5"})).unwrap();
+    s.execute("range.setValues", json!({"range": "B4", "values": [[1], [2]]})).unwrap();
+    s.execute("data.reapply", json!({})).unwrap();
+    assert_eq!(hidden(&s), [3, 5], "the criterion stays on its column and takes in the new rows");
+    s.execute("table.resize", json!({"table": "T", "range": "C1:C5"})).unwrap();
+    assert_eq!(hidden(&s), [] as [u32; 0], "no row stays hidden for a column that left");
+}
+
+#[test]
+fn a_table_cannot_take_in_the_results_of_a_data_table() {
+    let mut s = with_headers("A1:B3", &["a", "b"]);
+    s.execute("range.setValues", json!({"range": "B5", "values": [["=E1*2"], [1], [2]]})).unwrap();
+    s.execute("range.setValues", json!({"range": "A6", "values": [[1], [2]]})).unwrap();
+    s.execute("cell.set", json!({"cell": "B5", "input": "=E1*2"})).unwrap();
+    s.execute("edit.clearContents", json!({"range": "B6:B7"})).unwrap();
+    s.execute("data.dataTable", json!({"range": "A5:B7", "columnInput": "E1"})).unwrap();
+    let e = s.execute("table.resize", json!({"table": "T", "range": "A1:B6"})).unwrap_err().to_string();
+    assert!(e.contains("What-If data table") && table_range(&s) == "A1:B3", "{e}");
+    let e = s.execute("insert.table", json!({"range": "A5:B7", "header": true, "name": "U"})).unwrap_err().to_string();
+    assert!(e.contains("What-If data table"), "{e}");
+    // Nor does it grow over them by typing below it.
+    s.execute("cell.set", json!({"cell": "A4", "input": "9"})).unwrap();
+    s.execute("cell.set", json!({"cell": "A5", "input": "9"})).unwrap();
+    assert_eq!(table_range(&s), "A1:B4");
+    assert_eq!(sheet(&s).data_tables.len(), 1);
 }

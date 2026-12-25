@@ -1296,8 +1296,8 @@ fn shown(s: &Session, label: &str) -> Value {
     val(s, &CellRef::new(row, r.end.col).a1())
 }
 
-/// Inserting or deleting rows or columns inside a report keeps GETPIVOTDATA on the requested
-/// item's cell (the stored offsets move with the cells), and undo restores the old positions.
+/// Inserting or deleting rows or columns inside a report is refused and leaves GETPIVOTDATA on the
+/// requested item's cell; lines inserted around the report move it with its stored offsets.
 #[test]
 fn getpivotdata_follows_rows_and_columns_edited_inside_the_report() {
     let mut s = two_column_pivot(["Region", "Sales"], json!([["East", 10], ["North", 30], ["West", 20]]), None);
@@ -1305,29 +1305,21 @@ fn getpivotdata_follows_rows_and_columns_edited_inside_the_report() {
     s.execute("cell.set", json!({"cell": "K1", "input": r#"=GETPIVOTDATA("Sales",A3,"Region","West")"#})).unwrap();
     s.execute("cell.set", json!({"cell": "K2", "input": r#"=GETPIVOTDATA("Sales",A3,"Region","North")"#})).unwrap();
     assert_eq!(val(&s, "K1"), Value::Number(20.0));
-    // Row 4 splits the header from the items; column B splits the labels from the values (and
-    // moves the formulas from K to L).
-    for (cmd, lines, west, north) in
-        [("home.insertRows", json!({"rows": "4:4"}), "K1", "K2"), ("home.insertColumns", json!({"cols": "B:B"}), "L1", "L2")]
-    {
-        s.execute(cmd, lines).unwrap();
-        assert_eq!(shown(&s, "West"), Value::Number(20.0), "{cmd}");
-        assert_eq!(val(&s, west), shown(&s, "West"), "{cmd}");
-        assert_eq!(val(&s, north), shown(&s, "North"), "{cmd}");
-    }
-    s.execute("edit.undo", json!({})).unwrap();
-    s.execute("edit.undo", json!({})).unwrap();
-    assert_eq!(pt(&s).last_range.unwrap().start.a1(), "A3");
-    s.execute("cell.set", json!({"cell": "K3", "input": r#"=GETPIVOTDATA("Sales",A3,"Region","West")"#})).unwrap();
-    assert_eq!(val(&s, "K3"), Value::Number(20.0), "undo restores the report and its offsets");
-    // Deleting North's row moves West up; North itself is gone from the report.
+    // Lines inserted or deleted inside the report are refused, as Excel refuses them (B19 of the
+    // Turacoz pilot: such a file could no longer be opened); the report, its offsets and the
+    // formulas reading it stay as they were.
     let north = find_row(&s, "North").unwrap() + 1;
-    s.execute("home.deleteRows", json!({"rows": format!("{north}:{north}")})).unwrap();
-    s.execute("cell.set", json!({"cell": "K1", "input": r#"=GETPIVOTDATA("Sales",A3,"Region","West")"#})).unwrap();
-    s.execute("cell.set", json!({"cell": "K2", "input": r#"=GETPIVOTDATA("Sales",A3,"Region","North")"#})).unwrap();
-    assert_eq!(val(&s, "K1"), Value::Number(20.0));
-    assert_eq!(val(&s, "K1"), shown(&s, "West"));
-    assert_eq!(val(&s, "K2"), Value::Error(CellError::Ref), "a deleted value cell is not read from its old place");
+    for (cmd, lines) in [
+        ("home.insertRows", json!({"rows": "4:4"})),
+        ("home.insertColumns", json!({"cols": "B:B"})),
+        ("home.deleteRows", json!({"rows": format!("{north}:{north}")})),
+    ] {
+        assert!(s.execute(cmd, lines).is_err(), "{cmd}");
+        assert_eq!(pt(&s).last_range.unwrap().start.a1(), "A3", "{cmd}");
+        assert_eq!(val(&s, "K1"), shown(&s, "West"), "{cmd}");
+        assert_eq!(val(&s, "K2"), shown(&s, "North"), "{cmd}");
+        assert_eq!(val(&s, "K2"), Value::Number(30.0), "{cmd}");
+    }
     // Lines inserted at the report's first line move the whole report, and lines right after it
     // leave it alone; either way the offsets stay what they were.
     for rows in ["3:3", "9:9"] {
@@ -1896,6 +1888,25 @@ fn manual_order_of_time_items_from_an_excel_cache() {
     assert_eq!(shifts(&back), order);
     // Saving writes that order back.
     assert_eq!(shifts(&reopen_wb(&back)), order);
+}
+
+/// A report that isn't drawn has no cells to cut through: its first cell moves with the lines.
+#[test]
+fn a_report_that_is_not_drawn_moves_with_the_lines_above_it() {
+    use turaexcel_formula::adjust::{Axis, Edit};
+    let mut s = sales();
+    s.execute("insert.pivotTable", json!({"source": "Sheet1!A1:E13", "destination": "Sheet1!H10", "rows": ["Region"], "values": ["Sales"]})).unwrap();
+    let mut wb = (*s.doc().unwrap().wb).clone();
+    wb.sheet_mut(0).unwrap().pivots[0].last_range = None;
+    for (edit, to) in [
+        (Edit::Insert { axis: Axis::Rows, at: 2, count: 3 }, "H13"),
+        (Edit::Delete { axis: Axis::Cols, at: 0, count: 1 }, "G13"),
+        (Edit::Delete { axis: Axis::Rows, at: 20, count: 1 }, "G13"),
+    ] {
+        super::adjust_pivots(&mut wb, "Sheet1", &edit).unwrap();
+        let pt = &wb.sheet(0).unwrap().pivots[0];
+        assert_eq!((pt.anchor.a1().as_str(), pt.last_range), (to, None));
+    }
 }
 
 #[test]

@@ -1328,6 +1328,18 @@ mod tests {
     }
 
     #[test]
+    fn remove_duplicates_inside_a_table_prefills_the_whole_table() {
+        let mut session = turaexcel_engine::Session::default();
+        session.new_workbook();
+        session.execute("range.setValues", json!({"range": "B2:C4", "values": [["Key", "Qty"], ["a", 1], ["b", 2]]})).unwrap();
+        session.execute("insert.table", json!({"range": "B2:C4", "header": true})).unwrap();
+        session.execute("selection.set", json!({"range": "B3:B4"})).unwrap();
+        let mut app = SheetApp::new(session, Default::default());
+        let dialog = Dialog::open(&mut app, "removeDuplicates", json!({})).unwrap();
+        assert_eq!(dialog.values.get("range"), Some(&json!("B2:C4")));
+    }
+
+    #[test]
     fn create_names_dialog_prefills_the_label_edge_and_commits_one_undoable_batch() {
         let mut session = turaexcel_engine::Session::default();
         session.new_workbook();

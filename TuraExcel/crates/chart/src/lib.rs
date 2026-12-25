@@ -21,6 +21,8 @@ mod trend;
 mod tests;
 
 use serde::{Deserialize, Serialize};
+use turaexcel_core::DateSystem;
+use turaexcel_model::LabelPosition;
 pub use turaexcel_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
 
 pub use axis::{Scale, format_number, nice_scale};
@@ -170,6 +172,20 @@ pub struct SeriesData {
     pub trendlines: Vec<TrendlineData>,
     /// Number format code of the source values ("General" by default).
     pub number_format: String,
+    /// Labels with the text of cells, drawn instead of the values.
+    pub cell_labels: Option<CellLabelData>,
+    /// Number format code of the axis of the X values (scatter, bubble).
+    pub x_number_format: String,
+    /// What the workbook's dates count from.
+    pub date_system: DateSystem,
+}
+
+/// The labels a series takes from cells.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CellLabelData {
+    /// What each point's label shows; empty for a point without a label.
+    pub texts: Vec<String>,
+    pub position: LabelPosition,
 }
 
 /// A trendline to draw: the model settings with the line colour resolved against the theme.
@@ -177,6 +193,13 @@ pub struct SeriesData {
 pub struct TrendlineData {
     pub spec: Trendline,
     pub color: Rgba,
+}
+
+impl SeriesData {
+    /// The label of point `j` when the series takes its labels from cells (empty: no label).
+    pub(crate) fn cell_label(&self, j: usize) -> Option<&str> {
+        self.cell_labels.as_ref().map(|l| l.texts.get(j).map_or("", String::as_str))
+    }
 }
 
 impl Default for SeriesData {
@@ -192,6 +215,9 @@ impl Default for SeriesData {
             smooth: false,
             trendlines: vec![],
             number_format: "General".into(),
+            cell_labels: None,
+            x_number_format: "General".into(),
+            date_system: DateSystem::default(),
         }
     }
 }

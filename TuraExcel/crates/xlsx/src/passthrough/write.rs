@@ -1,5 +1,9 @@
-use super::read::{map_rel_ids, vml_block_max};
+use super::blocks::VmlBlocks;
+use super::groups::chart_now;
+use super::read::{chart_sheet_called, map_rel_ids};
 use super::*;
+
+use std::borrow::Borrow;
 
 // ---------------------------------------------------------------- writing
 
@@ -8,8 +12,8 @@ use super::*;
 pub struct KeptOut {
     used: HashSet<String>,
     n: u32,
-    /// The highest VML shape block a kept header and footer drawing uses: notes go after it.
-    vml_blocks: u32,
+    /// Where the numbers of VML shapes go.
+    pub(super) vml_blocks: VmlBlocks,
     /// Package-root relationships (type, target, external), added when `_rels/.rels` is written.
     root: Vec<(String, String, bool)>,
     /// Names of the workbook's kept parts, which sheets' kept parts can refer to (the cache of a
@@ -19,7 +23,7 @@ pub struct KeptOut {
     /// only by id is written only when its cache is among them.
     pub(super) cache_ids: HashSet<u32>,
     patches: StylePatches,
-    /// One point budget for rechecking kept PivotChart caches throughout this save.
+    /// One point budget for reading back the kept charts this save changes.
     chart_cache_budget: Option<crate::chart::ChartReadBudget>,
 }
 
@@ -30,18 +34,23 @@ impl KeptOut {
         self.used.insert(name.to_ascii_lowercase())
     }
 
-    /// Reserves the VML shape blocks the kept header and footer drawings of `wb` use, so that the
-    /// notes drawings TuraExcel writes don't reuse their shape ids.
+    /// Gives every VML drawing of `wb` blocks of shape numbers of its own.
     pub fn reserve_vml_blocks(&mut self, wb: &Workbook) {
-        let vmls =
-            wb.sheets.iter().filter_map(|s| s.preserved.as_deref()).flat_map(|p| &p.parts).filter(|q| q.content_type.eq_ignore_ascii_case(CT_VML));
-        let max = vmls.map(|q| vml_block_max(&String::from_utf8_lossy(&q.data))).max().unwrap_or(0);
-        self.vml_blocks = u32::try_from(max).unwrap_or(u32::MAX);
+        self.vml_blocks = VmlBlocks::of(wb);
     }
 
-    /// The shape block of the `n`th notes drawing.
-    pub fn notes_block(&self, n: u32) -> u32 {
-        n.saturating_add(self.vml_blocks)
+    /// The blocks for the notes and form controls of sheet `si`.
+    pub fn own_blocks(&self, si: usize) -> std::ops::Range<u64> {
+        self.vml_blocks.own(si)
+    }
+
+    /// The part `q` of sheet `si`, or of the workbook, with the shape numbers it gets if it is a
+    /// VML drawing.
+    pub(super) fn numbered<'a>(&self, si: Option<usize>, q: Cow<'a, PreservedPart>) -> Cow<'a, PreservedPart> {
+        match self.vml_blocks.kept(si, &q).and_then(|moved| moved.vml(&q)) {
+            Some(now) => Cow::Owned(now),
+            None => q,
+        }
     }
 
     /// A part name for a kept part: its original name when that can't collide with anything
@@ -145,8 +154,8 @@ pub fn finish_style_ids(out: &mut Out, fmt_id: &dyn Fn(&str) -> Option<u32>) {
 /// Original part name (normalized) → written part name.
 pub(super) type NameMap = HashMap<String, String>;
 
-fn rel_target(r: &PreservedRel, names: &NameMap) -> Option<String> {
-    if r.external { Some(r.target.clone()) } else { names.get(&normalize(&r.target)).map(|n| format!("/{n}")) }
+pub(super) fn rel_target(r: &PreservedRel, names: &NameMap) -> Option<String> {
+    if r.external || in_place(r) { Some(r.target.clone()) } else { names.get(&normalize(&r.target)).map(|n| format!("/{n}")) }
 }
 
 /// A kept part's relationships, ids unchanged, targets renamed.
@@ -167,13 +176,13 @@ pub(super) fn part_rels_xml(rels: &[PreservedRel], names: &NameMap) -> String {
     s
 }
 
-pub(super) fn write_parts(out: &mut Out, parts: &[PreservedPart]) -> NameMap {
+pub(super) fn write_parts<P: Borrow<PreservedPart>>(out: &mut Out, parts: &[P]) -> NameMap {
     write_parts_named(out, parts, NameMap::new())
 }
 
 /// [`write_parts`] with some parts' new names already chosen in `names`.
-fn write_parts_named(out: &mut Out, parts: &[PreservedPart], mut names: NameMap) -> NameMap {
-    for p in parts {
+fn write_parts_named<P: Borrow<PreservedPart>>(out: &mut Out, parts: &[P], mut names: NameMap) -> NameMap {
+    for p in parts.iter().map(Borrow::borrow) {
         names.entry(normalize(&p.name)).or_insert_with(|| out.kept.claim(&p.name));
     }
     let own: HashSet<String> = names.values().cloned().collect();
@@ -181,7 +190,7 @@ fn write_parts_named(out: &mut Out, parts: &[PreservedPart], mut names: NameMap)
         names.entry(k.clone()).or_insert_with(|| v.clone());
     }
     let mut written = HashSet::new();
-    for p in parts {
+    for p in parts.iter().map(Borrow::borrow) {
         let Some(new) = names.get(&normalize(&p.name)).cloned() else { continue };
         if !own.contains(&new) || !written.insert(new.clone()) {
             continue;
@@ -326,20 +335,8 @@ fn reachable(p: &Preserved, root: &PreservedRel) -> HashSet<String> {
     seen
 }
 
-/// The sheet names the formulas of a kept chart-kind part refer to; `None` when its XML doesn't
-/// parse. Parts without formulas (styles, colours) give none.
-fn plotted_sheets(q: &PreservedPart) -> Option<Vec<String>> {
-    if !q.content_type.contains("chart") {
-        return Some(vec![]);
-    }
-    let x = xml::parse(&q.data).ok()?;
-    let mut formulas = vec![];
-    chart_formulas(&x, &mut formulas);
-    Some(formulas.iter().flat_map(|f| sheet_names_in(f)).collect())
-}
-
 /// Sheet names as Excel compares them: the first 31 characters, ignoring ASCII case.
-fn same_sheet(a: &str, b: &str) -> bool {
+pub(crate) fn same_sheet(a: &str, b: &str) -> bool {
     a.chars().take(31).collect::<String>().eq_ignore_ascii_case(&b.chars().take(31).collect::<String>())
 }
 
@@ -398,7 +395,8 @@ fn qualifiers_in(formula: &str) -> Vec<String> {
             }
         }
         if at(i) == Some('!') {
-            if !name.is_empty() {
+            // `#REF!`, not a sheet: one of that name has quotes.
+            if !name.is_empty() && (c == '\'' || name != "#REF") {
                 names.push(name);
             }
             i += 1;
@@ -409,23 +407,30 @@ fn qualifiers_in(formula: &str) -> Vec<String> {
     names
 }
 
-/// Whether a kept chart sheet can be written back: its chart's series must still refer to sheets
-/// that exist under the same names (the chart is kept as it was, so a series on a deleted or
-/// renamed sheet would be left pointing at nothing), and no worksheet may have taken its name.
+/// The chart sheets a save leaves out, as messages call them: those the reader couldn't keep and
+/// those that can't be written back.
+pub fn chart_sheets_lost(wb: &Workbook) -> Vec<String> {
+    let Some(p) = wb.preserved.as_deref() else { return vec![] };
+    let mut usable = HashMap::new();
+    let dropped = p.sheets.iter().filter(|s| !chart_sheet_usable(wb, p, s, &mut usable)).map(|s| chart_sheet_called(&s.name));
+    p.lost.iter().cloned().chain(dropped).collect()
+}
+
+/// Whether a kept chart sheet can be written back: the sheets its chart's formulas name, as edits
+/// of the workbook left them, must exist, and no worksheet may have taken its name.
 ///
 /// `usable` caches, by the normalized target of the chart sheet's relationship, whether its graph
 /// refers only to sheets that exist (`false` when the relationship is missing): entries sharing one
 /// graph, under the same or different relationship ids, are analysed once, and only the verdict is
 /// kept, not the references it came from.
 fn chart_sheet_usable(wb: &Workbook, p: &Preserved, s: &PreservedSheet, usable: &mut HashMap<String, bool>) -> bool {
-    let same = |a: &str, b: &str| a.chars().take(31).collect::<String>().eq_ignore_ascii_case(&b.chars().take(31).collect::<String>());
-    if wb.sheets.iter().any(|w| same(&w.name, &s.name)) {
+    if wb.sheets.iter().any(|w| same_sheet(&w.name, &s.name)) {
         return false;
     }
     let Some(root) = p.rels.iter().find(|r| r.id == s.rel_id) else { return false };
-    *usable
-        .entry(normalize(&root.target))
-        .or_insert_with(|| chart_sheet_formulas(p, root).iter().flat_map(|f| sheet_names_in(f)).all(|n| wb.sheets.iter().any(|w| same(&w.name, &n))))
+    *usable.entry(normalize(&root.target)).or_insert_with(|| {
+        chart_sheet_formulas(p, root).iter().flat_map(|f| sheet_names_in(f)).all(|n| wb.sheets.iter().any(|w| same_sheet(&w.name, &n)))
+    })
 }
 
 /// The formulas of the chart parts a chart sheet's relationship reaches.
@@ -433,7 +438,9 @@ fn chart_sheet_formulas(p: &Preserved, root: &PreservedRel) -> Vec<String> {
     let parts = reachable(p, root);
     let mut formulas = vec![];
     for q in p.parts.iter().filter(|q| parts.contains(&normalize(&q.name)) && q.content_type.contains("chart")) {
-        if let Ok(x) = xml::parse(&q.data) {
+        if let Some(k) = p.charts.iter().find(|k| same_part(&k.part, &q.name)) {
+            formulas.extend(k.sources.iter().map(|s| s.formula.clone()));
+        } else if let Ok(x) = xml::parse(&q.data) {
             chart_formulas(&x, &mut formulas);
         }
     }
@@ -471,51 +478,41 @@ pub fn native_workbook(wb: &Workbook) -> Option<Workbook> {
     Some(out)
 }
 
-/// The kept original of the embedded chart `ch` of `sheet`, when it can be written in place of
-/// TuraExcel's chart part: the chart is unchanged since it was read (moving or resizing it only
-/// changes the drawing, which TuraExcel writes), every sheet the kept formulas name still exists
-/// under the same name (a rename or delete would leave them pointing at nothing), and the kept
-/// XML still parses. When its caches can be fully compared within the cache budget, a
-/// PivotChart's caches must also still match its live source cells: reopening stale caches
-/// would replace the edited data with literals. `None` means: write the chart from the model,
-/// with fresh caches. An incomplete comparison keeps the original XML.
-pub fn kept_chart<'a>(wb: &Workbook, si: usize, sheet: &'a Sheet, ch: &Chart, out: &mut KeptOut) -> Option<&'a PreservedChart> {
+/// The kept original of the embedded chart `ch` of `sheet`, and its chart part when that has to
+/// say something else now: the chart was edited (moving or resizing it only changes the drawing,
+/// which TuraExcel writes), its cells hold other values, or its sheets have other names. `None`
+/// means: write the chart from the model. The original can't be kept then: part of it no longer
+/// parses, or the edit doesn't fit it.
+pub fn kept_chart<'a>(wb: &Workbook, si: usize, sheet: &'a Sheet, ch: &Chart, out: &mut Out) -> Option<(&'a PreservedChart, Option<Vec<u8>>)> {
+    use crate::chart::kept::{Update, update};
     let k = sheet.preserved.as_deref()?.charts.iter().find(|k| k.id == ch.id)?;
-    if unplaced(ch) != k.chart || !k.parts.iter().any(|q| normalize(&q.name) == normalize(&k.part)) {
+    if !k.parts.iter().all(|q| !q.content_type.contains("chart") || xml::parse(&q.data).is_ok()) {
         return None;
     }
-    let names: Vec<Vec<String>> = k.parts.iter().map(plotted_sheets).collect::<Option<_>>()?;
-    if !names.iter().flatten().all(|n| wb.sheets.iter().any(|w| same_sheet(&w.name, n))) {
-        return None;
+    let budget = out.kept.chart_cache_budget.get_or_insert_with(crate::chart::ChartReadBudget::new);
+    match update(wb, si, k, ch, &out.book_name, budget)? {
+        Update::Same => Some((k, None)),
+        Update::Changed { xml, .. } => Some((k, Some(xml))),
     }
-    if ch.pivot.is_some() {
-        let budget = out.chart_cache_budget.get_or_insert_with(crate::chart::ChartReadBudget::new);
-        if budget.exceeded {
-            return Some(k);
-        }
-        let part = k.parts.iter().find(|q| normalize(&q.name) == normalize(&k.part))?;
-        let root = xml::parse(&part.data).ok()?;
-        let (_, caches) = crate::chart::read_chart_with_budget(&root, budget)?;
-        // A shortened cache can appear stale only because it no longer covers its range.
-        // Keep the original when the bounded comparison could not read every cached point.
-        if budget.exceeded {
-            return Some(k);
-        }
-        let mut plotted = ch.clone();
-        crate::chart::plot_cached(wb, si, &mut plotted, &caches);
-        if plotted != *ch {
-            return None;
-        }
-    }
-    Some(k)
 }
 
-/// Writes a kept chart (see [`kept_chart`]): the chart part as `name` (the name TuraExcel's writer
-/// gives that chart), the parts behind it under fresh names. Returns the id of the drawing's new
-/// relationship to it.
-pub fn write_kept_chart(k: &PreservedChart, name: &str, drawing_rels: &mut Rels, out: &mut Out) -> String {
-    write_parts_named(out, &k.parts, NameMap::from([(normalize(&k.part), name.to_string())]));
+/// Writes a kept chart (see [`kept_chart`]): the chart part, `changed` if given, as `name` (the
+/// name TuraExcel's writer gives that chart), the parts behind it under fresh names. Returns the
+/// id of the drawing's new relationship to it.
+pub fn write_kept_chart(k: &PreservedChart, changed: Option<Vec<u8>>, name: &str, drawing_rels: &mut Rels, out: &mut Out) -> String {
+    write_chart_parts(k, changed, name, out);
     drawing_rels.add("chart", &format!("/{name}"))
+}
+
+/// The parts of [`write_kept_chart`], without a relationship to them.
+pub(super) fn write_chart_parts(k: &PreservedChart, changed: Option<Vec<u8>>, name: &str, out: &mut Out) {
+    let names = NameMap::from([(normalize(&k.part), name.to_string())]);
+    if let Some(data) = changed.map(std::sync::Arc::<[u8]>::from) {
+        let with = |q: &PreservedPart| PreservedPart { data: if same_part(&q.name, &k.part) { data.clone() } else { q.data.clone() }, ..q.clone() };
+        write_parts_named(out, &k.parts.iter().map(with).collect::<Vec<_>>(), names);
+    } else {
+        write_parts_named(out, &k.parts, names);
+    }
 }
 
 /// Writes the workbook's kept parts and relationships. Chart sheets that can't be written back
@@ -587,8 +584,15 @@ pub fn write_workbook(wb: &Workbook, wb_rels: &mut Rels, out: &mut Out) -> Workb
             gone.remove(&n);
         }
     }
-    let parts: Vec<PreservedPart> = p.parts.iter().filter(|q| !gone.contains(&normalize(&q.name))).cloned().collect();
+    let mut parts: Vec<PreservedPart> = p.parts.iter().filter(|q| !gone.contains(&normalize(&q.name))).cloned().collect();
+    let charts: HashMap<String, &PreservedChart> = p.charts.iter().map(|k| (normalize(&k.part), k)).collect();
+    for q in &mut parts {
+        if let Some(data) = charts.get(&normalize(&q.name)).and_then(|k| chart_now(wb, 0, k, out)) {
+            q.data = data.into();
+        }
+    }
     let rels: Vec<PreservedRel> = p.rels.iter().filter(|r| !dropped_ids.contains(r.id.as_str())).cloned().collect();
+    let parts: Vec<Cow<'_, PreservedPart>> = parts.iter().map(|q| out.kept.numbered(None, Cow::Borrowed(q))).collect();
     let names = write_parts(out, &parts);
     let ids = attach(wb_rels, &rels, &names);
     for r in &p.package_rels {

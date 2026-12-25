@@ -189,7 +189,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Themes",
             ["Page Layout", "Themes"],
             None,
-            "{name: Craft|Slate|Meadow|Ember|Ocean|Orchid|Graphite, colors?: [12 hex], majorFont?, minorFont?}",
+            "{name?: Craft|Slate|Meadow|Ember|Ocean|Orchid|Graphite, colors?: [12 hex], majorFont?, minorFont?} (without `name`, only the colors and fonts given change)",
             has_doc,
             theme
         ),
@@ -572,6 +572,8 @@ fn breaks(s: &mut Session, p: &Json) -> Result<Json> {
         if reset {
             pr.row_breaks.clear();
             pr.col_breaks.clear();
+            pr.row_break_extents.clear();
+            pr.col_break_extents.clear();
         } else if insert || !remove {
             if at.row > 0 && !pr.row_breaks.contains(&at.row) {
                 pr.row_breaks.push(at.row);
@@ -584,6 +586,9 @@ fn breaks(s: &mut Session, p: &Json) -> Result<Json> {
         } else {
             pr.row_breaks.retain(|r| *r != at.row);
             pr.col_breaks.retain(|c| *c != at.col);
+            // A break set here again crosses the whole sheet.
+            pr.row_break_extents.remove(&at.row);
+            pr.col_break_extents.remove(&at.col);
         }
         Ok(Json::Null)
     })
@@ -685,27 +690,56 @@ pub fn themes() -> Vec<(&'static str, [u32; 12])> {
 }
 
 fn theme(s: &mut Session, p: &Json) -> Result<Json> {
-    let name = str_param(p, "name").unwrap_or("Craft").to_string();
-    let colors = p
-        .get("colors")
-        .and_then(Json::as_array)
-        .and_then(|a| {
-            let v: Vec<u32> = a.iter().filter_map(|c| c.as_str().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok())).collect();
-            <[u32; 12]>::try_from(v).ok()
-        })
-        .or_else(|| themes().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)).map(|(_, c)| c))
-        .ok_or_else(|| bad("pageLayout.theme", format!("unknown theme `{name}`")))?;
-    let major = str_param(p, "majorFont").map(str::to_string);
-    let minor = str_param(p, "minorFont").map(str::to_string);
+    let (major, minor) = (str_param(p, "majorFont"), str_param(p, "minorFont"));
+    let some = p.get("colors").is_some() || major.is_some() || minor.is_some();
+    let name = str_param(p, "name").or((!some).then_some("Craft"));
+    let colors = colors_param("pageLayout.theme", p, name)?;
     edit(s, |cx| {
-        cx.wb.theme.name = name.clone();
-        cx.wb.theme.colors = colors;
-        if let Some(m) = &major {
-            cx.wb.theme.major_font = m.clone();
+        let theme = &mut cx.wb.theme;
+        if let Some(name) = name {
+            // TuraExcel's themes have no fonts of their own: those stay, under their name.
+            theme.font_scheme = theme.font_scheme_name().to_string();
+            (theme.name, theme.color_scheme) = (name.to_string(), String::new());
+            if theme.font_scheme == theme.name {
+                theme.font_scheme.clear();
+            }
         }
-        if let Some(m) = &minor {
-            cx.wb.theme.minor_font = m.clone();
+        theme.colors = colors.unwrap_or(theme.colors);
+        cx.wb.set_theme_fonts(major, minor);
+        turaexcel_xlsx::refresh_look_colors(&mut cx.wb);
+        Ok(Json::Null)
+    })
+}
+
+/// The `colors` of `p`, or else those of TuraExcel's theme `name`; `None` when neither is given.
+fn colors_param(cmd: &str, p: &Json, name: Option<&str>) -> Result<Option<[u32; 12]>> {
+    let given = p.get("colors").and_then(Json::as_array).and_then(|a| {
+        let v: Vec<u32> = a.iter().filter_map(|c| c.as_str().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok())).collect();
+        <[u32; 12]>::try_from(v).ok()
+    });
+    match (given, name) {
+        (Some(colors), _) => Ok(Some(colors)),
+        (None, Some(name)) => {
+            let known = themes().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, c)| c);
+            known.map(Some).ok_or_else(|| bad(cmd, format!("unknown theme `{name}`")))
         }
+        (None, None) if p.get("colors").is_some() => Err(bad(cmd, "`colors` must be 12 colors like #1F78B4")),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Changes the colours of the theme: to `colors`, or to the set of TuraExcel's theme `name`.
+pub(super) fn theme_colors(s: &mut Session, p: &Json) -> Result<Json> {
+    let again = s.doc()?.wb.theme.color_scheme_name().to_string();
+    let name = str_param(p, "name").or(p.get("colors").is_none().then_some(again.as_str()));
+    let colors = colors_param("pageLayout.themeColors", p, name)?;
+    edit(s, |cx| {
+        let theme = &mut cx.wb.theme;
+        if let Some(name) = name {
+            theme.color_scheme = if name == theme.name { String::new() } else { name.to_string() };
+        }
+        theme.colors = colors.unwrap_or(theme.colors);
+        turaexcel_xlsx::refresh_look_colors(&mut cx.wb);
         Ok(Json::Null)
     })
 }

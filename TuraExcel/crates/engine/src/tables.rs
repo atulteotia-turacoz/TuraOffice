@@ -1,7 +1,10 @@
 //! Table styles: how a cell inside a table looks (our own palettes, keyed by the familiar
 //! `TableStyleLight1…21 / Medium1…28 / Dark1…11` names so files round-trip).
 
-use turaexcel_core::{CellRef, RangeRef};
+use std::collections::{HashMap, HashSet};
+
+use turaexcel_core::{CellError, CellRef, RangeRef};
+use turaexcel_formula::Expr;
 use turaexcel_model::{
     BorderLine, BorderStyle, Borders, Cell, Color, Fill, Formula, PatternType, Sheet, Style, StyleId, Table, TableColumn, TotalsFn, Workbook,
 };
@@ -325,9 +328,9 @@ pub fn gallery() -> Vec<String> {
 
 /// Editing a table's header row renames the column, as in Excel: an empty or repeated header
 /// gets a unique name written back into the cell, and structured references follow the rename.
-pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
+pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) -> crate::Result<()> {
     if cx.wb.sheets.iter().all(|s| s.tables.is_empty()) {
-        return;
+        return Ok(());
     }
     // (sheet, table name, table range, old column name, new column name)
     let mut renames: Vec<(usize, String, RangeRef, String, String)> = Vec::new();
@@ -392,38 +395,88 @@ pub(crate) fn sync_headers(cx: &mut crate::cmd::Ctx) {
         }
     }
     if renames.is_empty() {
-        return;
+        return Ok(());
     }
-    // Structured references follow the new names.
+    // Slicers and structured references follow the new names.
     for i in 0..cx.wb.sheets.len() {
-        let formulas: Vec<(CellRef, std::sync::Arc<Formula>)> =
-            cx.wb.sheets.get(i).map(|s| s.cells.iter().filter_map(|(c, x)| x.formula.clone().map(|f| (c, f))).collect()).unwrap_or_default();
-        for (c, f) in formulas {
-            let Some(e) = f.expr() else { continue };
-            let mut hit = false;
-            let ne = e.map(&mut |x| match x {
-                turaexcel_formula::Expr::Struct(mut st) => {
-                    for (si, table, range, old, name) in &renames {
-                        let this = if st.table.is_empty() { i == *si && range.contains(c) } else { st.table.eq_ignore_ascii_case(table) };
-                        if this {
-                            for end in [&mut st.col_start, &mut st.col_end].into_iter().flatten() {
-                                if end.eq_ignore_ascii_case(old) {
-                                    *end = name.clone();
-                                    hit = true;
-                                }
-                            }
-                        }
-                    }
-                    turaexcel_formula::Expr::Struct(st)
-                }
-                o => o,
-            });
-            if hit && let Some(cell) = cx.wb.sheet_mut(i).and_then(|s| s.cells.get_mut(c)) {
-                cell.formula = Some(std::sync::Arc::new(Formula::from_expr(ne)));
+        let renamed = |sl: &turaexcel_model::Slicer| {
+            renames
+                .iter()
+                .find(|(_, table, _, old, _)| sl.table.eq_ignore_ascii_case(table) && sl.column.eq_ignore_ascii_case(old))
+                .map(|r| r.4.clone())
+        };
+        if cx.wb.sheet(i).is_some_and(|sh| sh.slicers.iter().any(|sl| renamed(sl).is_some()))
+            && let Some(sh) = cx.wb.sheet_mut(i)
+        {
+            for sl in &mut sh.slicers {
+                sl.column = renamed(sl).unwrap_or(std::mem::take(&mut sl.column));
             }
         }
     }
+    let rename = |sheet: Option<usize>, cell: Option<CellRef>, e: Expr| {
+        e.map(&mut |x| match x {
+            Expr::Struct(mut st) => {
+                for (si, table, range, old, name) in &renames {
+                    let this = if st.table.is_empty() {
+                        sheet == Some(*si) && cell.is_some_and(|c| range.contains(c))
+                    } else {
+                        st.table.eq_ignore_ascii_case(table)
+                    };
+                    for end in [&mut st.col_start, &mut st.col_end].into_iter().flatten().filter(|_| this) {
+                        if end.eq_ignore_ascii_case(old) {
+                            *end = name.clone();
+                        }
+                    }
+                }
+                Expr::Struct(st)
+            }
+            o => o,
+        })
+    };
+    cx.wb.rewrite_references(&|host, e| rename(host.sheet, host.cell, e));
+    crate::cmd::edit::rewrite_python_refs(&mut cx.wb, &|_, e| rename(None, None, e))?;
     cx.structural = true;
+    Ok(())
+}
+
+/// References to a table or a table column that the edit took away become `#REF!`, as those to
+/// deleted cells do: a file that names one that isn't there can't be opened in Excel.
+pub(crate) fn drop_lost_references(before: &Workbook, wb: &mut Workbook) -> crate::Result<()> {
+    let names = |t: &Table| t.columns.iter().map(|c| c.name.to_lowercase()).collect::<HashSet<_>>();
+    let same = |a: &Table, b: &Table| a.name == b.name && a.columns.iter().map(|c| &c.name).eq(b.columns.iter().map(|c| &c.name));
+    // Table → the columns it lost, or `None` when it is gone itself.
+    let mut lost: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for (i, t) in before.sheets.iter().enumerate().flat_map(|(i, sh)| sh.tables.iter().enumerate().map(move |(k, t)| ((i, k), t))) {
+        if wb.sheet(i.0).and_then(|sh| sh.tables.get(i.1)).is_some_and(|now| same(t, now)) {
+            continue;
+        }
+        let now = wb.table(&t.name).and_then(|(si, ti)| wb.sheet(si)?.tables.get(ti));
+        let gone = now.map(|now| names(t).difference(&names(now)).cloned().collect::<HashSet<_>>());
+        if gone.as_ref().is_none_or(|g| !g.is_empty()) {
+            lost.insert(t.name.to_lowercase(), gone);
+        }
+    }
+    if lost.is_empty() {
+        return Ok(());
+    }
+    // The table a reference without a name is in.
+    let homes: Vec<Vec<(RangeRef, String)>> =
+        wb.sheets.iter().map(|sh| sh.tables.iter().map(|t| (t.range, t.name.to_lowercase())).collect()).collect();
+    let drop = |sheet: Option<usize>, cell: Option<CellRef>, e: Expr| {
+        e.map(&mut |x| match x {
+            Expr::Struct(st) => {
+                let home = || homes.get(sheet?)?.iter().find(|(r, _)| cell.is_some_and(|c| r.contains(c))).map(|(_, name)| name.clone());
+                let table = if st.table.is_empty() { home() } else { Some(st.table.to_lowercase()) };
+                let dead = table.and_then(|t| lost.get(&t)).is_some_and(|gone| {
+                    gone.as_ref().is_none_or(|g| [&st.col_start, &st.col_end].into_iter().flatten().any(|c| g.contains(&c.to_lowercase())))
+                });
+                if dead { Expr::Error(CellError::Ref) } else { Expr::Struct(st) }
+            }
+            o => o,
+        })
+    };
+    wb.rewrite_references(&|host, e| drop(host.sheet, host.cell, e));
+    crate::cmd::edit::rewrite_python_refs(wb, &|_, e| drop(None, None, e))
 }
 
 /// Grows a table over an entry made right next to it, as Excel's "Include new rows and columns in
@@ -520,17 +573,53 @@ fn grow_down(
     }
     let old_end_row = t_range.end.row;
     let new_end_row = c.row;
-    // Below a table with no data rows the row above is the header: the new row takes
-    // neither its format nor anything else from it.
     let first_data_row = t_range.start.row.saturating_add(u32::from(t_header));
+    if let Some(sh) = cx.wb.sheet_mut(si) {
+        if let Some(tab) = sh.tables.get_mut(ti) {
+            tab.range = new_range;
+        }
+        resize_filter(sh, ti, t_range, new_range);
+    }
+    let last_col = t_range.start.col.saturating_add((num_columns as u32).saturating_sub(1));
+    fill_new_rows(cx, si, (t_range.start.col, last_col), first_data_row, (old_end_row, new_end_row));
+}
+
+/// Makes the filter of table `ti` cover what the table covers now that it went from `old` to `new`:
+/// the table's own, and the sheet's AutoFilter when that is on the table's cells. Each column keeps
+/// its criterion; those of columns that left are dropped. Whether the table was filtered.
+pub(crate) fn resize_filter(sh: &mut turaexcel_model::Sheet, ti: usize, old: RangeRef, new: RangeRef) -> bool {
+    let follow = |criteria: &mut Vec<(u32, turaexcel_model::FilterCriterion)>| {
+        let filtered = !criteria.is_empty();
+        criteria.retain_mut(|(offset, _)| {
+            let col = old.start.col.saturating_add(*offset);
+            *offset = col.saturating_sub(new.start.col);
+            (new.start.col..=new.end.col).contains(&col)
+        });
+        filtered
+    };
+    let mut filtered = sh.tables.get_mut(ti).is_some_and(|t| follow(&mut t.filter));
+    if let Some(af) = sh.autofilter.as_mut()
+        && (af.range.start, af.range.end.col) == (old.start, old.end.col)
+        && let Some(totals) = old.end.row.checked_sub(af.range.end.row).filter(|n| *n <= 1)
+    {
+        filtered |= follow(&mut af.criteria);
+        af.range = RangeRef::new(new.start, CellRef::new(new.end.row.saturating_sub(totals).max(new.start.row), new.end.col));
+    }
+    filtered
+}
+
+/// Fills the rows a table grew by, `old_end_row + 1..=new_end_row`, in columns `c0..=c1`: the
+/// validation of the last data row, its formats, the conditional formats of whole columns and the
+/// calculated columns' formulas follow into them. Cells that already hold something keep it.
+pub(crate) fn fill_new_rows(cx: &mut crate::cmd::Ctx, si: usize, (c0, c1): (u32, u32), first_data_row: u32, (old_end_row, new_end_row): (u32, u32)) {
     // The cells this growth gives a calculated column's formula.
     let mut filled: std::collections::HashSet<CellRef> = std::collections::HashSet::new();
+    // Below a table with no data rows the row above is the header: the new row takes
+    // neither its format nor anything else from it.
     let new_cells: Vec<CellRef> = if old_end_row < first_data_row {
         Vec::new()
     } else {
-        (old_end_row.saturating_add(1)..=new_end_row)
-            .flat_map(|r| (0..num_columns).map(move |i| CellRef::new(r, t_range.start.col.saturating_add(i as u32))))
-            .collect()
+        (old_end_row.saturating_add(1)..=new_end_row).flat_map(|r| (c0..=c1).map(move |c| CellRef::new(r, c))).collect()
     };
     // Cells whose own style is at most a number format (one typing a date or a percentage
     // gives): an entry there takes the column's format; anything more was pasted on purpose.
@@ -538,15 +627,19 @@ fn grow_down(
         Some(sh) => new_cells
             .iter()
             .copied()
-            .filter(|&tc| Style { num_fmt: Default::default(), ..cx.wb.styles.get(sh.style_id(tc)).clone() } == Style::default())
+            .filter(|&tc| Style { num_fmt: Default::default(), quote_prefix: false, ..cx.wb.styles.get(sh.style_id(tc)).clone() } == Style::default())
             .collect(),
         None => return,
     };
+    // Those entered with an apostrophe keep its mark in the column's format.
+    let marked: std::collections::HashMap<CellRef, StyleId> = {
+        let of = |wb: &turaexcel_model::Workbook, c: CellRef| wb.sheet(si).map(|sh| sh.style_id(c)).unwrap_or_default();
+        let with_mark: Vec<CellRef> = plain.iter().copied().filter(|&c| cx.wb.styles.get(of(&cx.wb, c)).quote_prefix).collect();
+        let column = |wb: &turaexcel_model::Workbook, c: CellRef| of(wb, CellRef::new(old_end_row, c.col));
+        let columns: Vec<(CellRef, StyleId)> = with_mark.into_iter().map(|c| (c, column(&cx.wb, c))).collect();
+        columns.into_iter().map(|(c, id)| (c, cx.wb.styles.derive(id, |s| s.quote_prefix = true))).collect()
+    };
     if let Some(sh_mut) = cx.wb.sheet_mut(si) {
-        if let Some(tab_mut) = sh_mut.tables.get_mut(ti) {
-            tab_mut.range = new_range;
-        }
-
         // A column's validation covers the new row too, except cells that already have a
         // rule of their own (pasted with the entry, or set before): rules never overlap,
         // and the first one that covers a cell is the one that applies.
@@ -555,7 +648,7 @@ fn grow_down(
         for val in &mut sh_mut.validations {
             let mut pieces = Vec::new();
             for vr in &mut val.ranges {
-                if old_end_row < first_data_row || vr.end.row != old_end_row || vr.start.col < t_range.start.col || vr.end.col > t_range.end.col {
+                if old_end_row < first_data_row || vr.end.row != old_end_row || vr.start.col < c0 || vr.end.col > c1 {
                     continue;
                 }
                 let free = |col: u32| (old_end_row.saturating_add(1)..=new_end_row).all(|r| !ruled.contains(&CellRef::new(r, col)));
@@ -581,9 +674,31 @@ fn grow_down(
             }
             val.ranges.extend(pieces);
         }
+        // So does a conditional format over all the data of a column, likewise leaving out cells
+        // that have one of their own.
+        if old_end_row >= first_data_row {
+            let new_rows = RangeRef::new(CellRef::new(old_end_row.saturating_add(1), c0), CellRef::new(new_end_row, c1));
+            let ruled: Vec<RangeRef> = sh_mut.cond_formats.iter().flat_map(|cf| &cf.ranges).filter_map(|r| r.intersection(&new_rows)).collect();
+            for cf in &mut sh_mut.cond_formats {
+                let mut pieces = Vec::new();
+                for r in &mut cf.ranges {
+                    if r.end.row != old_end_row || r.start.row > first_data_row || r.start.col > c1 || r.end.col < c0 {
+                        continue;
+                    }
+                    let added = RangeRef::new(CellRef::new(new_rows.start.row, r.start.col.max(c0)), CellRef::new(new_end_row, r.end.col.min(c1)));
+                    let free = crate::cmd::data::subtract_ranges(added, &ruled);
+                    if free == [added] && added.width() == r.width() {
+                        r.end.row = new_end_row;
+                    } else {
+                        pieces.extend(free);
+                    }
+                }
+                cf.ranges.extend(pieces);
+            }
+        }
 
         for &target_cell in &new_cells {
-            let prev_cell = CellRef::new(target_cell.row.saturating_sub(1), target_cell.col);
+            let prev_cell = CellRef::new(old_end_row, target_cell.col);
             let prev_style = sh_mut.style_id(prev_cell);
             let own_style = sh_mut.style_id(target_cell);
             // An entry made in the new row (by this command or before) keeps its value and
@@ -593,15 +708,15 @@ fn grow_down(
                     && plain.contains(&target_cell)
                     && let Some(cell) = sh_mut.cells.get_mut(target_cell)
                 {
-                    cell.style = prev_style;
+                    cell.style = marked.get(&target_cell).copied().unwrap_or(prev_style);
                 }
                 continue;
             }
             // An empty cell takes the calculated column's formula, and the format of the
-            // cell above unless it was formatted already.
+            // last data row unless it was formatted already.
             let style = if own_style != StyleId::DEFAULT { own_style } else { prev_style };
             // A column is calculated when its first data row holds the same formula as the
-            // row above, moved: a formula typed into one cell only isn't filled down, as
+            // last one, moved: a formula typed into one cell only isn't filled down, as
             // in Excel. The copy keeps the dynamic-array mark (so a file saves it as Excel
             // wrote it) and a one-cell array stays an array.
             let first_cell = CellRef::new(first_data_row, target_cell.col);
@@ -612,15 +727,15 @@ fn grow_down(
                 (moved == expr).then(|| Formula {
                     dynamic: f.dynamic,
                     array: f.array.filter(|a| a.is_single()).map(|_| RangeRef::new(target_cell, target_cell)),
-                    ..Formula::from_expr(turaexcel_formula::adjust::shift_relative(expr, 1, 0))
+                    ..Formula::from_expr(turaexcel_formula::adjust::shift_relative(expr, i64::from(target_cell.row) - i64::from(old_end_row), 0))
                 })
             });
             if let Some(shifted) = shifted {
                 let formula = Some(std::sync::Arc::new(shifted));
-                sh_mut.set_cell(target_cell, Cell { value: turaexcel_core::Value::Empty, formula, style, py: None });
+                sh_mut.set_cell(target_cell, Cell { value: turaexcel_core::Value::Empty, formula, style, py: None, rich: None });
                 filled.insert(target_cell);
             } else if style != own_style {
-                sh_mut.set_cell(target_cell, Cell { value: turaexcel_core::Value::Empty, formula: None, style, py: None });
+                sh_mut.set_cell(target_cell, Cell::styled(turaexcel_core::Value::Empty, style));
             }
         }
     }
@@ -630,7 +745,7 @@ fn grow_down(
     // formula the row already held is not.
     cx.rebuild_deps = true;
     for r in old_end_row.saturating_add(1)..=new_end_row {
-        for col in t_range.start.col..=t_range.end.col {
+        for col in c0..=c1 {
             let cell = CellRef::new(r, col);
             if filled.contains(&cell) {
                 cx.touch(si, cell);
@@ -704,6 +819,7 @@ fn grow_right(
                 unique_name: None,
                 query_field_id: None,
                 xml: None,
+                formats: Default::default(),
             });
             cx.rebuild_deps = true;
         }
@@ -734,9 +850,14 @@ fn unique_column_name(columns: &[TableColumn], wanted: &str) -> String {
     (2..=columns.len().saturating_add(2)).map(|n| format!("{wanted}{n}")).find(|n| free(n)).unwrap_or_default()
 }
 
-/// The ranges of the sheet's multi-cell legacy array formulas.
+/// Why a table can't take in the results of a What-If data table, which work like a multi-cell
+/// array formula.
+pub(crate) const OVER_DATA_TABLE: &str = "A table can't overlap the results of a What-If data table.";
+
+/// The ranges of the sheet's multi-cell legacy array formulas, and of its What-If data tables.
 fn multi_cell_arrays(sh: &turaexcel_model::Sheet) -> Vec<RangeRef> {
-    sh.cells.iter().filter_map(|(_, x)| x.formula.as_ref().and_then(|f| f.array)).filter(|a| !a.is_single()).collect()
+    let arrays = sh.cells.iter().filter_map(|(_, x)| x.formula.as_ref().and_then(|f| f.array)).filter(|a| !a.is_single());
+    arrays.chain(sh.data_tables.iter().map(|t| t.range)).collect()
 }
 
 #[cfg(test)]

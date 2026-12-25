@@ -376,15 +376,22 @@ pub fn compare_numbers(a: f64, b: f64) -> Ordering {
     round15(a).partial_cmp(&round15(b)).unwrap_or(Ordering::Equal)
 }
 
-/// Case-insensitive text order in three levels, as Excel's collation sorts: first by letters and
-/// digits alone (Arabic marks, tatweel and invisible format characters skipped, Arabic-Indic digits
-/// read as digits); then, letter by letter, by the marks on each letter (none first, then in
-/// Excel's mark order) and the digit script (ASCII, Arabic-Indic, Extended Arabic-Indic); then, to
-/// break a remaining tie, by every character (Unicode lowercase). Only text that is equal at the
-/// last level compares equal.
+/// Case-insensitive text order in levels, as Excel's collation sorts, for Sort, the operators and
+/// lookups alike. Each level only breaks the ties the one before leaves:
+/// 1. punctuation before digits before letters (an accented letter counts as its base letter;
+///    hyphens, apostrophes, Arabic marks, tatweel and invisible format characters skipped,
+///    Arabic-Indic digits read as digits);
+/// 2. letter by letter, the Arabic marks on each letter (none first, then in Excel's mark order) and
+///    the digit script (ASCII, Arabic-Indic, Extended Arabic-Indic);
+/// 3. the characters themselves (Unicode lowercase), which puts a plain letter before its accented
+///    forms;
+/// 4. the hyphens and apostrophes: text without them first, then by where they stand.
+///
+/// Only text that is equal at every level compares equal: `Étude` sorts with `Etude` and `co-op`
+/// with `coop`, but they are not the same text.
 pub fn compare_text(a: &str, b: &str) -> Ordering {
     if !(a.is_ascii() && b.is_ascii()) {
-        let primary = primary_chars(a).cmp(primary_chars(b));
+        let primary = primary_ranks(a).cmp(primary_ranks(b));
         if primary != Ordering::Equal {
             return primary;
         }
@@ -392,8 +399,24 @@ pub fn compare_text(a: &str, b: &str) -> Ordering {
         if secondary != Ordering::Equal {
             return secondary;
         }
+        let spelled = words(a).cmp(words(b));
+        if spelled != Ordering::Equal {
+            return spelled;
+        }
+    } else {
+        // Levels 1 to 3 in one: ASCII has neither marks nor accents.
+        let spelled = words(a).map(crate::fold::sort_rank).cmp(words(b).map(crate::fold::sort_rank));
+        if spelled != Ordering::Equal {
+            return spelled;
+        }
     }
-    lowercase_chars(a).cmp(lowercase_chars(b))
+    let marks = |s: &str| s.chars().filter(|&c| crate::fold::word_mark(c)).count();
+    marks(a).cmp(&marks(b)).then_with(|| lowercase_chars(a).cmp(lowercase_chars(b)))
+}
+
+/// The lowercase characters without hyphens and apostrophes.
+fn words(s: &str) -> impl Iterator<Item = char> + '_ {
+    lowercase_chars(s).filter(|&c| !crate::fold::word_mark(c))
 }
 
 fn lowercase_chars(s: &str) -> impl Iterator<Item = char> + '_ {
@@ -444,17 +467,27 @@ fn digit(c: char) -> Option<(u16, char)> {
     char::from_u32(u32::from(c) - zero + u32::from('0')).map(|d| (script, d))
 }
 
-/// The characters that decide text order before any tie-break.
-fn primary_chars(s: &str) -> impl Iterator<Item = char> + '_ {
-    lowercase_chars(s).filter_map(|c| if ignorable(c) || arabic_mark_rank(c).is_some() { None } else { Some(digit(c).map_or(c, |(_, d)| d)) })
+/// The lowercase characters with accented letters spelled by their base letters.
+fn base_chars(s: &str) -> impl Iterator<Item = char> + '_ {
+    lowercase_chars(s).flat_map(|c| {
+        let base = crate::fold::sort_base(c);
+        base.is_none().then_some(c).into_iter().chain(base.unwrap_or_default().chars())
+    })
+}
+
+/// The characters that decide text order before any tie-break, by their place in it.
+fn primary_ranks(s: &str) -> impl Iterator<Item = (u8, u32)> + '_ {
+    base_chars(s)
+        .filter(|&c| !ignorable(c) && !crate::fold::word_mark(c) && arabic_mark_rank(c).is_none())
+        .map(|c| crate::fold::sort_rank(digit(c).map_or(c, |(_, d)| d)))
 }
 
 /// The second level, for text whose primary characters are equal: per letter, its digit script and
 /// then its marks, the letters' lists closed by 0 so that an unmarked letter sorts first. Marks
 /// before the first letter form a list of their own.
 fn secondary_weights(s: &str) -> impl Iterator<Item = u16> + '_ {
-    lowercase_chars(s)
-        .filter(|&c| !ignorable(c))
+    base_chars(s)
+        .filter(|&c| !ignorable(c) && !crate::fold::word_mark(c))
         .flat_map(|c| match arabic_mark_rank(c) {
             Some(rank) => [Some(rank.saturating_add(1)), None],
             None => [Some(0), Some(digit(c).map_or(0, |(script, _)| script))],
@@ -691,6 +724,83 @@ mod tests {
     }
 
     #[test]
+    fn accented_letters_sort_with_their_base_letter_and_stay_different_text() {
+        assert_sorts_to(&["eclair", "éclair", "Efficacy", "etude", "Étude", "Ęzz", "Safety", "Straße", "stray", "Šuma", "Zoë", "Ωmega"]);
+        // The accents only break a tie, whichever way the accent is typed.
+        assert_sorts_to(&["cote", "côte", "coter", "e\u{301}a", "éb"]);
+        assert_sorts_to(&["άλφα", "αμα", "βήτα"]);
+        for (a, b) in [("etude", "étude"), ("strasse", "straße"), ("e\u{301}", "é"), ("o", "ø")] {
+            assert_ne!(compare_text(a, b), Ordering::Equal, "{a} {b}");
+        }
+        assert_eq!(compare_text("ÉTUDE", "étude"), Ordering::Equal);
+    }
+
+    /// The pairs and lists observed in Excel with Sort, SORT and the operators alike.
+    #[test]
+    fn punctuation_sorts_first_and_hyphens_only_break_ties() {
+        assert_sorts_to(&[
+            "(x)",
+            "_a",
+            "10",
+            "A 1",
+            "a1",
+            "Ångström",
+            "Coat",
+            "coop",
+            "co-op",
+            "cot",
+            "email",
+            "e-mail",
+            "Emil",
+            "emile",
+            "émile",
+            "emu",
+            "Eric",
+            "its",
+            "it's",
+            "Zebra",
+        ]);
+        assert_sorts_to(&["coop", "co-op", "coos"]);
+        assert_sorts_to(&["its", "it's", "itt"]);
+        assert_sorts_to(&["a", "-b", "c"]);
+        assert_sorts_to(&["ab", "a-c"]);
+        assert_sorts_to(&["e", "é", "f"]);
+        for mark in [' ', '.', '_', '(', '/', ']', '~', '=', '–', '\u{a0}', '°', '€'] {
+            assert_sorts_to(&[&format!("a{mark}b"), "a1", "ab"]);
+        }
+        let title = |n: u32| format!("Dose–response at 5 µg/mL [{n}]");
+        assert_sorts_to(&[&title(6), &title(66)]);
+        assert_sorts_to(&["[10]", "[100]"]);
+        // Marks that belong to a script's letters don't go before its letters.
+        assert_sorts_to(&["पतन", "पत्र"]);
+        assert_sorts_to(&["กา", "กิน"]);
+    }
+
+    /// Every pair of mixed texts has one order that holds both ways round and along every chain,
+    /// and only texts that differ in case alone are equal.
+    #[test]
+    fn text_order_is_total() {
+        let mut texts = vec![String::new()];
+        let parts = ["a", "B", "é", "e\u{301}", "ß", "1", "٢", "²", " ", "-", "'", "_", "]", "–", "ب", "ब", "\u{94d}", "\u{64e}", "\u{200f}", "😀"];
+        for a in parts {
+            texts.push(a.to_string());
+            texts.extend(parts.iter().map(|b| format!("{a}{b}")));
+            texts.extend(["a", "-", "1"].iter().flat_map(|b| ["'", "é", "b-"].map(|c| format!("{a}{b}{c}"))));
+        }
+        let lowered = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<String>();
+        texts.sort_by(|a, b| compare_text(a, b));
+        // In a list sorted by an order that isn't transitive, some later text is below an earlier one.
+        for (i, a) in texts.iter().enumerate() {
+            for (j, b) in texts.iter().enumerate() {
+                let order = compare_text(a, b);
+                assert_eq!(order.is_eq(), lowered(a) == lowered(b), "{a:?} vs {b:?}");
+                assert_eq!(order, compare_text(b, a).reverse(), "{a:?} vs {b:?}");
+                assert!(order.is_eq() || order == i.cmp(&j), "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
     fn arabic_diacritics_sort_with_their_base_letter() {
         assert_eq!(compare_text("بَاب", "بيت"), Ordering::Less);
         assert_eq!(compare_text("بيت", "بَاب"), Ordering::Greater);
@@ -750,6 +860,13 @@ mod tests {
             "σας",
             "İ",
             "i̇",
+            "é",
+            "e\u{301}",
+            "e",
+            "ez",
+            "ø",
+            "1é",
+            "١e",
         ];
         let lowered = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<String>();
         for a in samples {

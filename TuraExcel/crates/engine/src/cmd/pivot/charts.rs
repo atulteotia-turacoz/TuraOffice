@@ -64,6 +64,7 @@ pub(super) fn insert_pivot_chart(s: &mut Session, p: &Json) -> Result<Json> {
             width: f64_param(p, "width").unwrap_or(480.0).clamp(10.0, 10_000.0) as f32,
             height: f64_param(p, "height").unwrap_or(288.0).clamp(10.0, 10_000.0) as f32,
             mode: anchor_mode_param(p).unwrap_or_default(),
+            file: Default::default(),
         },
         title,
         series,
@@ -79,6 +80,9 @@ pub(super) fn insert_pivot_chart(s: &mut Session, p: &Json) -> Result<Json> {
         source: None,
         by_rows: false,
         pivot: Some(link),
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     };
     edit(s, |cx| {
         cx.sheet_mut(si)?.charts.push(chart);

@@ -5,22 +5,23 @@ use std::fmt::Write as _;
 
 use craft_xlsx::{
     Break as CraftBreak, Cell as CraftCell, CellError as CraftCellError, CellFormula as CraftFormula, CellRef as CraftCellRef,
-    CellValue as CraftValue, Column as CraftColumn, ConditionalFormatting as CraftCf, DataValidations as CraftDvs, Features as CraftFeatures,
+    CellValue as CraftValue, ConditionalFormatting as CraftCf, DataValidations as CraftDvs, Features as CraftFeatures,
     FormulaKind as CraftFormulaKind, HeaderFooter as CraftHf, Hyperlink as CraftHyperlink, PageMargins as CraftMargins, PageSetup as CraftPageSetup,
     Pane as CraftPane, Print as CraftPrint, PrintOptions as CraftPrintOptions, Range as CraftRange, Row as CraftRow, Selection as CraftSelection,
-    SheetFormat as CraftSheetFormat, SheetPart as CraftSheetPart, SheetView as CraftSheetView,
+    SheetPart as CraftSheetPart, SheetView as CraftSheetView,
 };
 use turaexcel_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
 use turaexcel_model::{
-    Cell, CfOperator, CfRule, CfValueKind, Color, CondFormat, ErrorStyle, FilterCriterion, Formula, LineInfo, NoteBox, NoteCorner, Orientation,
-    PageOrder, Sheet, Sparkline, SparklineAxis, SparklineEmpty, SparklineKind, Style, Table, TotalsFn, Validation, ValidationKind, Workbook,
-    default_icon_thresholds, icon_count,
+    BarAxis, BarBound, BarDirection, Cell, CfOperator, CfRule, CfValueKind, Color, CondFormat, DataBarExt, ErrorStyle, FilterCriterion, Formula,
+    LineInfo, NoteBox, NoteCorner, Orientation, PageOrder, Sheet, Sparkline, SparklineAxis, SparklineEmpty, SparklineKind, Style, Table, TotalsFn,
+    Validation, ValidationKind, Workbook, default_icon_thresholds, icon_count,
 };
 
 use crate::drawing::{Obj, image_content_type, image_ext};
 use crate::fmla::text_to_file;
+use crate::sizes;
 use crate::styles::{color_attrs, dxf_id, dxf_xml};
-use crate::tables::{col_width_to_px, paper_id, px_to_col_width, px_to_pt};
+use crate::tables::paper_id;
 use crate::write::{
     CT_CHART, CT_COMMENTS, CT_DRAWING, CT_QUERY_TABLE, CT_TABLE, CT_THREADED_COMMENTS, NS_MAIN, NS_REL, NS_THREADED, Out, REL_THREADED_COMMENT, Rels,
     XML_DECL, x14_cf_rule_guid,
@@ -38,7 +39,7 @@ use parts::{
     autofilter_xml, comments_xml, protected_ranges_xml, remap_query_fields, table_columns, table_filter, table_name, table_xml, thread_ids,
     threaded_xml, vml_xml,
 };
-use rules::{cf_rule_xml, solid_bar_x14, validation_xml, x14_cf_rule_xml};
+use rules::{cf_rule_xml, data_bar_x14, validation_xml, x14_cf_rule_xml};
 
 fn sqref(ranges: &[RangeRef]) -> String {
     ranges.iter().map(|r| r.a1()).collect::<Vec<_>>().join(" ")
@@ -48,7 +49,7 @@ fn to_craft_cell_ref(c: CellRef) -> CraftCellRef {
     CraftCellRef::new(c.row, c.col)
 }
 
-fn to_craft_range(r: RangeRef) -> CraftRange {
+pub(crate) fn to_craft_range(r: RangeRef) -> CraftRange {
     CraftRange::new(to_craft_cell_ref(r.start), to_craft_cell_ref(r.end))
 }
 
@@ -174,21 +175,10 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
         part.root.push(pr);
     }
 
-    let max_row_outline = sheet.rows.values().map(|r| r.outline).max().unwrap_or(0);
-    let max_col_outline = sheet.cols.values().map(|r| r.outline).max().unwrap_or(0);
-    part.features.format = Some(CraftSheetFormat {
-        default_col_width: sheet.xlsx_default_col_width.filter(|&width| col_width_to_px(width) == sheet.default_col_width).or_else(|| {
-            ((sheet.default_col_width - turaexcel_model::DEFAULT_COL_WIDTH).abs() > 0.01).then(|| px_to_col_width(sheet.default_col_width))
-        }),
-        default_row_height: Some(px_to_pt(sheet.default_row_height)),
-        custom_height: ((sheet.default_row_height - turaexcel_model::DEFAULT_ROW_HEIGHT).abs() > 0.01).then_some(true),
-        outline_level_row: (max_row_outline > 0).then_some(u32::from(max_row_outline)),
-        outline_level_col: (max_col_outline > 0).then_some(u32::from(max_col_outline)),
-        ..Default::default()
-    });
+    part.features.format = sizes::sheet_format(sheet);
 
     part.features.views = vec![build_craft_view(sheet, selected)];
-    part.columns = build_craft_cols(sheet, &sid);
+    part.columns = sizes::columns(sheet, &sid);
     part.merges = sheet.merges.iter().filter(|m| !m.is_single()).copied().map(to_craft_range).collect();
 
     let rows = build_craft_rows(SheetCellData { workbook: wb, index: si, sheet, overrides: &overrides, extra: &extra, dynamic: &dynamic }, &sid, out);
@@ -196,8 +186,8 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     let (rules_frag, x14_cf) = build_sheet_rules(sheet, &mut part.features, &mut rels, out);
     push_fragment_kids(&mut part.root, &rules_frag);
 
-    let kept = build_sheet_printing(sheet, &mut part.features.print, &mut rels, out);
-    part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &mut rels, out);
+    let kept = build_sheet_printing(wb, si, sheet, &mut part.features.print, &mut rels, out);
+    part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &kept, &mut rels, out);
     let (legacy_rid, notes_frag) = write_sheet_notes_frag(sheet, si, &kept, &mut rels, out);
     part.features.legacy_drawing = legacy_rid;
 
@@ -208,8 +198,9 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
             out.table_id += 1;
             let n = out.tables;
             let name = table_name(&t.name, &mut used_names, out.table_id);
+            out.slicers.table_written(&t.name, out.table_id);
             let filter = table_filter(sheet, t);
-            let xml = table_xml(t, cols, &name, out.table_id, &filter, out);
+            let xml = table_xml(wb, t, cols, &name, out.table_id, &filter, out);
             out.part(&format!("xl/tables/table{n}.xml"), Some(CT_TABLE), xml.into_bytes());
             if let Some(query) = &t.query_table {
                 let path = out.kept.claim(&format!("xl/queryTables/queryTable{n}.xml"));
@@ -223,7 +214,8 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
     }
 
     let mut ext_xml = String::new();
-    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf);
+    let slicers = crate::slicer::write_sheet(wb, si, &mut rels, out);
+    write_sheet_extensions(&mut ext_xml, sheet, &x14_cf, &slicers);
     push_fragment_kids(&mut part.root, &ext_xml);
 
     let mut xml = String::from_utf8(part.to_xml(&rows)).unwrap_or_default();
@@ -241,47 +233,6 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
         xml.insert_str(pos, &notes_frag);
     }
     (xml, rels)
-}
-
-fn build_craft_cols(sheet: &Sheet, sid: &dyn Fn(turaexcel_model::StyleId) -> u32) -> Vec<CraftColumn> {
-    let mut cols = Vec::new();
-    let mut run: Option<(u32, u32, LineInfo)> = None;
-    let push_run = |cols: &mut Vec<CraftColumn>, (a, b, i): (u32, u32, LineInfo)| {
-        let width = i
-            .xlsx_width
-            .filter(|&width| i.size == Some(col_width_to_px(width)))
-            .unwrap_or_else(|| px_to_col_width(i.size.unwrap_or(sheet.default_col_width)));
-        cols.push(CraftColumn {
-            first: a,
-            last: b,
-            width: Some(width),
-            // As Excel writes them: a width that AutoFit or a number format sized is bestFit too, so
-            // it keeps widening when the file is opened again; one set by hand is customWidth only.
-            custom_width: i.size.is_some(),
-            best_fit: i.size.is_some() && !i.custom,
-            hidden: i.hidden,
-            outline_level: i.outline.min(7),
-            collapsed: i.collapsed,
-            style: i.style.map(sid),
-        });
-    };
-    for (&c, info) in &sheet.cols {
-        if c >= turaexcel_core::MAX_COLS {
-            continue;
-        }
-        run = match run {
-            Some((a, b, i)) if b + 1 == c && i == *info => Some((a, c, i)),
-            Some(r) => {
-                push_run(&mut cols, r);
-                Some((c, c, *info))
-            }
-            None => Some((c, c, *info)),
-        };
-    }
-    if let Some(r) = run {
-        push_run(&mut cols, r);
-    }
-    cols
 }
 
 fn build_craft_view(sheet: &Sheet, selected: bool) -> CraftSheetView {
@@ -434,10 +385,10 @@ fn write_sparkline_group(s: &mut String, sheet: &Sheet, first: &Sparkline, membe
     s.push_str("</x14:sparklines></x14:sparklineGroup>");
 }
 
-fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
-    // Excel 2010 extensions: conditional formats, then sparklines.
+fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str, slicers: &str) {
+    // Excel 2010 extensions: conditional formats, then sparklines, then slicers.
     let has_kept_exts = !crate::extlist::sheet_exts(sheet, "").is_empty();
-    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || has_kept_exts;
+    let has_exts = !x14_cf.is_empty() || !sheet.sparklines.is_empty() || !slicers.is_empty() || has_kept_exts;
     if has_exts {
         s.push_str("<extLst>");
     }
@@ -450,6 +401,7 @@ fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
         write_sparkline_groups(s, sheet);
         s.push_str("</x14:sparklineGroups></ext>");
     }
+    s.push_str(slicers);
     if has_exts {
         // Only a sheet with kept extensions scans what was just written for their URIs.
         if has_kept_exts {
@@ -458,6 +410,16 @@ fn write_sheet_extensions(s: &mut String, sheet: &Sheet, x14_cf: &str) {
         }
         s.push_str("</extLst>");
     }
+}
+
+/// The number the VML shapes of the notes and controls of sheet `si` start after.
+fn shape_base(si: usize, out: &Out) -> u64 {
+    out.kept.own_blocks(si).start.saturating_mul(1024)
+}
+
+/// The number of the VML shape of the sheet's first form control. They come after the notes.
+fn first_control_shape(sheet: &Sheet, si: usize, out: &Out) -> u64 {
+    shape_base(si, out).saturating_add(1).saturating_add(sheet.comments.len() as u64)
 }
 
 fn write_sheet_notes_frag(
@@ -469,16 +431,11 @@ fn write_sheet_notes_frag(
 ) -> (Option<String>, String) {
     let mut controls = String::new();
     let legacy_rid = if !sheet.comments.is_empty() || !sheet.controls.is_empty() {
-        let shapes = (sheet.comments.len() as u64).saturating_add(sheet.controls.len() as u64);
-        let blocks = u32::try_from(shapes.saturating_add(1).div_ceil(1024)).unwrap_or(u32::MAX).max(1);
-        let first = out.kept.notes_block(out.vml_block.saturating_add(1));
-        out.vml_block = out.vml_block.saturating_add(blocks);
-        let idmap = (first..first.saturating_add(blocks)).map(|b| b.to_string()).collect::<Vec<_>>().join(",");
-        let base = kept.shape_base().unwrap_or(u64::from(first) * 1024);
-        let notes = sheet.comments.len() as u64;
+        let (base, first_control) = (shape_base(si, out), first_control_shape(sheet, si, out));
+        let idmap = out.kept.own_blocks(si).map(|b| b.to_string()).collect::<Vec<_>>().join(",");
         let mut control_shapes = String::new();
         if !sheet.controls.is_empty() {
-            let w = crate::controls::write(out, rels, sheet, |i| base + 1 + notes + i as u64);
+            let w = crate::controls::write(out, rels, sheet, |i| first_control.saturating_add(i as u64));
             controls = w.entries;
             control_shapes = format!("{}{}", crate::controls::SHAPETYPE, w.vml);
         }
@@ -507,13 +464,23 @@ fn write_sheet_notes_frag(
     (legacy_rid, kept.elements(&controls))
 }
 
-fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut Rels, out: &mut Out) -> Option<String> {
-    if sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() {
+fn write_sheet_drawing_rel(
+    wb: &Workbook,
+    si: usize,
+    sheet: &Sheet,
+    kept: &crate::passthrough::SheetKept<'_>,
+    rels: &mut Rels,
+    out: &mut Out,
+) -> Option<String> {
+    let slicers = out.slicers.of_sheet(wb, si);
+    let objects = !(sheet.images.is_empty() && sheet.charts.is_empty() && sheet.shapes.is_empty() && slicers.is_empty());
+    if !objects && !kept.has_groups() && sheet.controls.iter().all(|c| c.file.is_none()) {
         return None;
     }
     out.drawings += 1;
     let dn = out.drawings;
     let mut drels = Rels::default();
+    let groups = kept.groups(wb, si, &mut drels, out);
     let mut objs: Vec<Obj<'_>> = vec![];
     for img in &sheet.images {
         if img.data.is_empty() {
@@ -540,9 +507,9 @@ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut R
             drels.add_uri(crate::chartex::REL_CHARTEX, &format!("../charts/chartEx{n}.xml"))
         } else {
             let name = format!("xl/charts/chart{}.xml", out.charts);
-            match crate::passthrough::kept_chart(wb, si, sheet, ch, &mut out.kept) {
-                // Unchanged since it was read: the original part, with what the model doesn't hold.
-                Some(k) => crate::passthrough::write_kept_chart(k, &name, &mut drels, out),
+            match crate::passthrough::kept_chart(wb, si, sheet, ch, out) {
+                // Read from a file: the original part, with what the model doesn't hold.
+                Some((k, changed)) => crate::passthrough::write_kept_chart(k, changed, &name, &mut drels, out),
                 None => {
                     out.part(&name, Some(CT_CHART), crate::chart::write_chart(wb, si, ch, &out.book_name).into_bytes());
                     drels.add("chart", &format!("../charts/chart{}.xml", out.charts))
@@ -554,14 +521,26 @@ fn write_sheet_drawing_rel(wb: &Workbook, si: usize, sheet: &Sheet, rels: &mut R
     for sh in &sheet.shapes {
         objs.push(Obj::Shape(sh));
     }
-    out.part(&format!("xl/drawings/drawing{dn}.xml"), Some(CT_DRAWING), crate::drawing::write_drawing(sheet, &wb.theme, &objs).into_bytes());
+    objs.extend(slicers.into_iter().map(|(name, sl)| Obj::Slicer(name, sl)));
+    // A control has its place among the other objects from its twin in the drawing.
+    let first = first_control_shape(sheet, si, out);
+    objs.extend(sheet.controls.iter().zip(first..).map(|(c, number)| Obj::Control(c, number)));
+    let drawing = crate::drawing::write_drawing(sheet, &wb.theme, objs, groups, &mut drels, out);
+    out.part(&format!("xl/drawings/drawing{dn}.xml"), Some(CT_DRAWING), drawing.into_bytes());
     if !drels.is_empty() {
         out.part(&format!("xl/drawings/_rels/drawing{dn}.xml.rels"), None, drels.xml().into_bytes());
     }
     Some(rels.add("drawing", &format!("../drawings/drawing{dn}.xml")))
 }
 
-fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut Rels, out: &mut Out) -> crate::passthrough::SheetKept<'a> {
+fn build_sheet_printing<'a>(
+    wb: &Workbook,
+    si: usize,
+    sheet: &'a Sheet,
+    print: &mut CraftPrint,
+    rels: &mut Rels,
+    out: &mut Out,
+) -> crate::passthrough::SheetKept<'a> {
     let p = &sheet.print;
     if p.gridlines || p.headings || p.center_h || p.center_v {
         print.options = Some(CraftPrintOptions {
@@ -573,7 +552,7 @@ fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut
             ..Default::default()
         });
     }
-    let kept = crate::passthrough::SheetKept::write(sheet, rels, out);
+    let kept = crate::passthrough::SheetKept::write(wb, si, sheet, rels, out);
     let m = |i: usize| {
         let inches = p.margins.get(i).copied().unwrap_or(0.75);
         inches.to_string().parse::<f64>().unwrap_or(f64::from(inches))
@@ -621,11 +600,16 @@ fn build_sheet_printing<'a>(sheet: &'a Sheet, print: &mut CraftPrint, rels: &mut
             ..Default::default()
         });
     }
-    let to_breaks = |list: &[u32], max: u32| {
-        list.iter().copied().filter(|&b| b > 0).map(|id| CraftBreak { id: Some(id), max: Some(max), man: Some(true), ..Default::default() }).collect()
+    // A break crosses the whole sheet unless it has an extent of its own.
+    let to_breaks = |list: &[u32], extents: &BTreeMap<u32, (u32, u32)>, last: u32| {
+        let of = |id: u32| {
+            let (min, max) = extents.get(&id).copied().filter(|&(min, max)| min <= max && max <= last).unwrap_or((0, last));
+            CraftBreak { id: Some(id), min: (min > 0).then_some(min), max: Some(max), man: Some(true), ..Default::default() }
+        };
+        list.iter().copied().filter(|&b| b > 0).map(of).collect()
     };
-    print.row_breaks = to_breaks(&p.row_breaks, 16383);
-    print.col_breaks = to_breaks(&p.col_breaks, 1048575);
+    print.row_breaks = to_breaks(&p.row_breaks, &p.row_break_extents, 16383);
+    print.col_breaks = to_breaks(&p.col_breaks, &p.col_break_extents, 1048575);
     kept
 }
 
@@ -670,7 +654,9 @@ fn build_sheet_rules(sheet: &Sheet, features: &mut CraftFeatures, rels: &mut Rel
     if let Some(af) = &sheet.autofilter
         && !sheet.tables.iter().any(|t| t.range.intersects(&af.range))
     {
-        frag.push_str(&autofilter_xml(af.range, &af.criteria, out));
+        // A slicer of a table beside the range filters through it too; that is saved with the table.
+        let own: Vec<_> = af.criteria.iter().filter(|(col, _)| *col < af.range.width()).cloned().collect();
+        frag.push_str(&autofilter_xml(af.range, &own, out));
     }
 
     let mut order: Vec<usize> = (0..sheet.cond_formats.len()).collect();
@@ -695,7 +681,7 @@ fn build_sheet_rules(sheet: &Sheet, features: &mut CraftFeatures, rels: &mut Rel
                 if let Some(el) = parse_craft_fragment(&xml) {
                     features.conditional_formats.push(CraftCf::read(&el));
                 }
-                solid_bar_x14(cf, priority)
+                data_bar_x14(cf, priority)
             }
         };
         if let Some(rule) = x14 {
@@ -758,35 +744,47 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(turaexcel_model::Style
     let SheetCellData { workbook, index, sheet, overrides, extra, dynamic } = data;
     let mut keys: Vec<(CellRef, Option<&Cell>)> = Vec::with_capacity(sheet.cells.len());
     keys.extend(sheet.cells.iter().map(|(c, cell)| (c, Some(cell))));
-    if !sheet.cell_pictures.is_empty() || !extra.is_empty() || !overrides.is_empty() || !keys.is_sorted_by_key(|(c, _)| *c) {
+    // Each data table's formula is on its first result cell, also one that holds nothing.
+    let table_starts: BTreeSet<CellRef> = sheet.data_tables.iter().filter_map(|t| t.body()).map(|b| b.start).collect();
+    out.needs_calc |= sheet.data_tables.iter().any(|t| t.stale.is_some());
+    if !sheet.cell_pictures.is_empty()
+        || !extra.is_empty()
+        || !overrides.is_empty()
+        || !table_starts.is_empty()
+        || !keys.is_sorted_by_key(|(c, _)| *c)
+    {
         let mut all: BTreeSet<CellRef> = keys.iter().map(|(c, _)| *c).collect();
         all.extend(sheet.cell_pictures.keys().copied());
         all.extend(extra.keys().copied());
         all.extend(overrides.keys().copied());
+        all.extend(&table_starts);
         keys = all.into_iter().map(|c| (c, sheet.cells.get(c))).collect();
     }
     let mut rows = Vec::new();
     let mut row_infos = sheet.rows.iter().peekable();
+    // A row beside a thick line has a mark, also when it has nothing else.
+    let borders = sizes::border_marks(&workbook.styles, sheet);
+    let mut marked = borders.iter().peekable();
     let mut next = 0;
     loop {
         let cell_row = keys.get(next).map(|(cell, _)| cell.row);
         let info_row = row_infos.peek().map(|(row, _)| **row);
-        let row = match (cell_row, info_row) {
-            (Some(a), Some(b)) => a.min(b),
-            (Some(a), None) => a,
-            (None, Some(b)) => b,
-            (None, None) => break,
+        let marked_row = marked.peek().map(|(row, _)| **row);
+        let Some(row) = [cell_row, info_row, marked_row].into_iter().flatten().min() else { break };
+        // With rows hidden by default, a row without an entry is hidden and one with an entry is
+        // written even when it has nothing else on it, so it still shows on reopening.
+        let (info, listed) = match row_infos.next_if(|(entry_row, _)| **entry_row == row) {
+            Some((_, info)) => (*info, true),
+            None => (sheet.blank_line(true), false),
         };
-        let info = match row_infos.next_if(|(entry_row, _)| **entry_row == row) {
-            Some((_, info)) => *info,
-            None => LineInfo::default(),
-        };
+        let marks = sizes::marks_now(&info, marked.next_if(|(marked_row, _)| **marked_row == row).map(|(_, marks)| *marks).unwrap_or_default());
         let first = next;
         while keys.get(next).is_some_and(|(cell, _)| cell.row == row) {
             next += 1;
         }
         let cells = keys.get(first..next).unwrap_or_default();
-        if cells.is_empty() && info == LineInfo::default() {
+        let blank = LineInfo { file_marks: info.file_marks, ..LineInfo::default() };
+        if cells.is_empty() && marks == [false; 2] && info == blank && !(listed && sheet.rows_hidden_by_default) {
             continue;
         }
         let mut craft_cells = Vec::with_capacity(cells.len());
@@ -811,7 +809,7 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(turaexcel_model::Style
             if legacy_cell.is_some() {
                 cell = legacy_cell.as_ref();
             }
-            craft_cells.push(build_craft_cell(
+            let mut craft_cell = build_craft_cell(
                 CellWriteInput {
                     reference: cell_ref,
                     cell,
@@ -822,18 +820,25 @@ fn build_craft_rows(data: SheetCellData<'_>, sid: &dyn Fn(turaexcel_model::Style
                 },
                 sid,
                 out,
-            ));
+            );
+            if table_starts.contains(&cell_ref)
+                && let Some(table) = crate::data_table::starting_at(sheet, cell_ref)
+            {
+                crate::data_table::write(table, &sheet.value(cell_ref), &mut craft_cell);
+            }
+            craft_cells.push(craft_cell);
         }
+        let size = sizes::row_size(&info);
         rows.push(CraftRow {
             index: row,
-            height: info.size.map(px_to_pt),
-            custom_height: info.size.is_some() && info.custom,
+            height: size.size,
+            custom_height: size.custom,
             hidden: info.hidden,
             outline_level: info.outline.min(7),
             collapsed: info.collapsed,
             style: info.style.map(sid),
             cells: craft_cells,
-            attrs: Vec::new(),
+            attrs: sizes::mark_attrs(marks),
         });
     }
     rows
@@ -911,7 +916,10 @@ fn build_craft_cell(input: CellWriteInput<'_>, sid: &dyn Fn(turaexcel_model::Sty
         Value::Empty | Value::Array(_) => CraftValue::Empty,
         Value::Number(n) => CraftValue::Number(*n),
         Value::Text(t) if extra.is_some() => CraftValue::Text(t.as_ref().into()),
-        Value::Text(t) => CraftValue::Shared(out.sst.index(t)),
+        Value::Text(t) => CraftValue::Shared(match cell.and_then(|x| x.rich.as_ref()).filter(|r| r.describes(t)) {
+            Some(rich) => out.sst.index_rich(t, rich),
+            None => out.sst.index(t),
+        }),
         Value::Bool(b) => CraftValue::Bool(*b),
         Value::Error(e) => CraftValue::Error(to_craft_error(*e)),
     };

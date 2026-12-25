@@ -3,6 +3,7 @@ use turaexcel_model::{Cell, Formula, Workbook};
 
 use crate::Calc;
 
+mod data_tables;
 mod iterative_names;
 mod name_forms;
 mod names;
@@ -872,6 +873,7 @@ fn arrays_do_not_spill_in_tables() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     t.set("C4", "=SEQUENCE(2)");
     t.set("E1", "=SEQUENCE(4)");
@@ -902,6 +904,7 @@ fn one_value_array_in_a_table_is_not_a_spill() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     };
     let mut t = T::new();
     t.wb.sheet_mut(0).unwrap().tables.push(table("B3:C6"));
@@ -1760,6 +1763,7 @@ fn subtotal_skips_filtered_rows() {
             unique_name: None,
             query_field_id: None,
             xml: None,
+            formats: Default::default(),
         }],
         style: String::new(),
         banded_rows: false,
@@ -1771,6 +1775,7 @@ fn subtotal_skips_filtered_rows() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     });
     sh.autofilter = Some(AutoFilter { range: turaexcel_core::RangeRef::parse("C1:C7").unwrap(), criteria: crit() });
     // Rows 3 and 5 are filtered out; row 9 (outside both filters) is hidden by hand.
@@ -3840,7 +3845,7 @@ fn plant_python(t: &mut T, at: &str, cached: Value, result: Value) -> (usize, Ce
     use turaexcel_model::python::{PyCode, PyOutput};
     let output = PyOutput { value: result, type_name: "list".into(), preview: String::new(), convertible: true };
     let py = PyCode { output: Some(output), ..PyCode::new("[5, 6]") };
-    let cell = Cell { value: cached, formula: None, style: turaexcel_model::StyleId::default(), py: Some(std::sync::Arc::new(py)) };
+    let cell = Cell { value: cached, formula: None, style: turaexcel_model::StyleId::default(), py: Some(std::sync::Arc::new(py)), rich: None };
     t.wb.sheet_mut(0).unwrap().cells.set(c(at), cell);
     (0, c(at))
 }
@@ -4162,4 +4167,57 @@ fn opt_in_keeps_only_the_unavailable_error_that_reaches_the_result() {
     assert_eq!(t.num("C1"), 8.0);
     t.set("A1", "FALSE");
     assert_eq!(t.num("C1"), 22.0);
+}
+
+/// A deleted range is the result of a conditional sum or count, as in Excel, and not a range in
+/// which nothing matches. An error as the criterion matches nothing, and one in a cell of the range
+/// is a value like the others there.
+#[test]
+fn a_deleted_range_in_conditional_sums_and_counts_is_the_result() {
+    let mut t = T::new();
+    for (at, input) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("B1", "x"), ("B2", "y"), ("B3", "x"), ("D1", "=#REF!"), ("D2", "=1/0")] {
+        t.set(at, input);
+    }
+    for f in [
+        r##"=SUMIF(#REF!,"x",A1:A3)"##,
+        r##"=COUNTIF(#REF!,"x")"##,
+        r##"=COUNTIFS(#REF!,"x")"##,
+        r##"=AVERAGEIF(#REF!,"x",A1:A3)"##,
+        r##"=SUMIFS(A1:A3,#REF!,"x")"##,
+        r##"=SUMIFS(#REF!,B1:B3,"x")"##,
+        r##"=SUMIFS(A1:A3,B1:B3,"x",#REF!,"x")"##,
+        r##"=AVERAGEIFS(A1:A3,#REF!,"x")"##,
+        r##"=AVERAGEIFS(#REF!,B1:B3,"x")"##,
+        r##"=MAXIFS(A1:A3,#REF!,"x")"##,
+        r##"=MINIFS(#REF!,B1:B3,"x")"##,
+        r##"=SUMPRODUCT(#REF!,A1:A3)"##,
+        r##"=SUMIF(B1:B3,"x",#REF!)"##,
+        // The rest of the family reads its ranges the same way.
+        r##"=AVERAGEIF(B1:B3,"x",#REF!)"##,
+        r##"=COUNTIFS(B1:B3,"x",#REF!,"x")"##,
+        r##"=MAXIFS(#REF!,B1:B3,"x")"##,
+        r##"=MINIFS(A1:A3,#REF!,"x")"##,
+        r##"=SUMPRODUCT(A1:A3,#REF!)"##,
+    ] {
+        t.set("F1", f);
+        assert_eq!(t.get("F1"), Value::Error(CellError::Ref), "{f}");
+    }
+    for (f, want) in [
+        ("=SUMIFS(A1:A3,B1:B3,#REF!)", 0.0),
+        ("=SUMIF(B1:B3,#REF!,A1:A3)", 0.0),
+        ("=SUMIF(B1:B3,D2,A1:A3)", 0.0),
+        ("=COUNTIF(B1:B3,#REF!)", 0.0),
+        ("=SUMIFS(A1:A3,B1:B3,D1)", 0.0),
+        ("=COUNT(#REF!)", 0.0),
+        ("=COUNTA(#REF!)", 1.0),
+        ("=COUNT(D1)", 0.0),
+        ("=COUNTA(D1)", 1.0),
+        // A range of one cell that holds an error.
+        (r#"=COUNTIF(D1,"x")"#, 0.0),
+        (r#"=SUMIF(D1,"x",A1)"#, 0.0),
+        (r#"=SUMIF(B1:B3,"x",A1:A3)"#, 4.0),
+    ] {
+        t.set("F1", f);
+        assert_eq!(t.get("F1"), Value::Number(want), "{f}");
+    }
 }

@@ -1,6 +1,7 @@
 //! Sheet features beyond cells: tables, conditional formatting, data validation, comments,
 //! hyperlinks, charts, images, autofilter, print settings.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,9 @@ pub use pivot::{
     PIVOT_INDEXER, PivotCalcField, PivotDataCell, PivotDateGroup, PivotField, PivotFilter, PivotFunc, PivotIndexer, PivotItemRef, PivotLayout,
     PivotLookup, PivotScopeItem, PivotShowAs, PivotSort, PivotTable, PivotValue, pivot_key,
 };
-pub use print::{EditRange, HfPage, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection, password_hash};
+pub use print::{
+    EditRange, FileMarks, FileSize, FileSizes, HfPage, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection, password_hash,
+};
 
 // ---------------------------------------------------------------- tables
 
@@ -72,6 +75,53 @@ pub struct TableColumn {
     /// deleted; inserted columns are unmapped.
     #[serde(default)]
     pub xml: Option<XmlColumnPr>,
+    /// The formats the column gives its cells when the table grows. They move with the column.
+    #[serde(default, skip_serializing_if = "TableFormats::is_empty")]
+    pub formats: TableFormats,
+}
+
+/// The formats and cell styles a table or one of its columns has for its header, its data and its
+/// totals, beside those of the cells. Kept for the saved file.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TableFormats {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<Arc<Style>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Arc<Style>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totals: Option<Arc<Style>>,
+    /// The borders of the header, the whole table and the totals; columns have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_border: Option<Arc<Style>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_border: Option<Arc<Style>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totals_border: Option<Arc<Style>>,
+    /// Names of cell styles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub totals_style: Option<String>,
+}
+
+impl TableFormats {
+    fn is_empty(&self) -> bool {
+        *self == TableFormats::default()
+    }
+}
+
+impl TableColumn {
+    /// The formulas the column keeps: the one its cells are filled with, and that of its total.
+    pub fn formulas(&self) -> impl Iterator<Item = &String> {
+        self.formula.iter().chain(self.totals_label.iter().filter(|_| self.totals == TotalsFn::Custom))
+    }
+    /// The total's own formula, when it isn't one of the listed functions.
+    pub fn totals_formula_mut(&mut self) -> Option<&mut String> {
+        self.totals_label.as_mut().filter(|_| self.totals == TotalsFn::Custom)
+    }
 }
 
 /// A table column's binding to an XML map (`<xmlColumnPr>`).
@@ -114,6 +164,8 @@ pub struct Table {
     /// stays attached to its data connection. Never refreshed.
     #[serde(default)]
     pub query_table: Option<String>,
+    #[serde(default, skip_serializing_if = "TableFormats::is_empty")]
+    pub formats: TableFormats,
 }
 
 impl Table {
@@ -130,6 +182,14 @@ impl Table {
     }
     pub fn totals_range(&self) -> Option<RangeRef> {
         self.totals_row.then(|| RangeRef::new(CellRef::new(self.range.end.row, self.range.start.col), self.range.end))
+    }
+    /// For each column, the cells its own formula and its total's are written for: its first data
+    /// cell and its total (the cell below the table while the total row is off).
+    pub fn formula_cells(&self) -> Vec<(Option<CellRef>, Option<CellRef>)> {
+        let total = self.range.end.row.saturating_add(u32::from(!self.totals_row));
+        let first = self.data_range().map(|d| d.start.row);
+        let cols = (0..).map(|i| self.range.start.col.saturating_add(i));
+        self.columns.iter().zip(cols).map(|(_, col)| (first.map(|row| CellRef::new(row, col)), Some(CellRef::new(total, col)))).collect()
     }
     pub fn column_index(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|c| c.name.eq_ignore_ascii_case(name))
@@ -158,6 +218,95 @@ pub enum CfValueKind {
     Percent(f64),
     Percentile(f64),
     Formula(String),
+}
+
+/// One end of a data bar as its Excel 2010 settings give it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum BarBound {
+    /// The bound the rule itself has.
+    #[default]
+    Same,
+    /// Excel's automatic bound (the lowest or highest value, or zero when all lie on one side).
+    Auto,
+    /// A bound other than the one the rule has for older versions.
+    Own(CfValueKind),
+}
+
+/// Where a data bar's axis sits between its negative and positive values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BarAxis {
+    #[default]
+    Automatic,
+    Middle,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BarDirection {
+    #[default]
+    Context,
+    LeftToRight,
+    RightToLeft,
+}
+
+/// The settings Excel 2010 added to data bars (MS-XLSX 2.6.21, `x14:dataBar`), apart from the
+/// solid or gradient fill. They are kept with the rule through edits and saves; the grid draws
+/// the bar without them. `Default` is what the format gives a setting the file leaves out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DataBarExt {
+    pub min: BarBound,
+    pub max: BarBound,
+    /// Shortest and longest bar, as percentages of the cell's width.
+    pub min_length: u8,
+    pub max_length: u8,
+    pub border: bool,
+    pub direction: BarDirection,
+    pub negative_fill_same: bool,
+    pub negative_border_same: bool,
+    pub axis: BarAxis,
+    pub fill_color: Option<Color>,
+    pub border_color: Option<Color>,
+    pub negative_fill_color: Option<Color>,
+    pub negative_border_color: Option<Color>,
+    pub axis_color: Option<Color>,
+}
+
+impl Default for DataBarExt {
+    fn default() -> Self {
+        DataBarExt {
+            min: BarBound::Same,
+            max: BarBound::Same,
+            min_length: 10,
+            max_length: 90,
+            border: false,
+            direction: BarDirection::Context,
+            negative_fill_same: false,
+            negative_border_same: true,
+            axis: BarAxis::Automatic,
+            fill_color: None,
+            border_color: None,
+            negative_fill_color: None,
+            negative_border_color: None,
+            axis_color: None,
+        }
+    }
+}
+
+impl DataBarExt {
+    /// The settings of a bar as TuraExcel draws it: negative values in the bar's own colour from
+    /// the low end, and no axis.
+    pub fn as_drawn() -> Self {
+        DataBarExt { negative_fill_same: true, axis: BarAxis::None, ..Default::default() }
+    }
+
+    fn own_bounds(&self) -> impl Iterator<Item = &CfValueKind> {
+        [&self.min, &self.max].into_iter().filter_map(|b| if let BarBound::Own(k) = b { Some(k) } else { None })
+    }
+
+    fn own_bounds_mut(&mut self) -> impl Iterator<Item = &mut CfValueKind> {
+        [&mut self.min, &mut self.max].into_iter().filter_map(|b| if let BarBound::Own(k) = b { Some(k) } else { None })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -235,6 +384,9 @@ pub enum CfRule {
         color: Color,
         gradient: bool,
         show_value: bool,
+        /// The bar's Excel 2010 settings, when it has any TuraExcel doesn't draw.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ext: Option<Box<DataBarExt>>,
     },
     /// Icon set name (`3Arrows`, `3TrafficLights1`, `4Rating`, `5Quarters`…).
     IconSet {
@@ -263,7 +415,7 @@ impl CfRule {
             CfRule::CellIs { a, b, .. } => return std::iter::once(a).chain(b.as_ref()).collect(),
             CfRule::Expression { formula, .. } => return vec![formula],
             CfRule::ColorScale { stops } => stops.iter().map(|(k, _)| k).collect(),
-            CfRule::DataBar { min, max, .. } => vec![min, max],
+            CfRule::DataBar { min, max, ext, .. } => [min, max].into_iter().chain(ext.iter().flat_map(|e| e.own_bounds())).collect(),
             CfRule::IconSet { thresholds, .. } => thresholds.iter().collect(),
             _ => Vec::new(),
         };
@@ -283,7 +435,7 @@ impl CfRule {
             CfRule::CellIs { a, b, .. } => return std::iter::once(a).chain(b.as_mut()).collect(),
             CfRule::Expression { formula, .. } => return vec![formula],
             CfRule::ColorScale { stops } => stops.iter_mut().map(|(k, _)| k).collect(),
-            CfRule::DataBar { min, max, .. } => vec![min, max],
+            CfRule::DataBar { min, max, ext, .. } => [min, max].into_iter().chain(ext.iter_mut().flat_map(|e| e.own_bounds_mut())).collect(),
             CfRule::IconSet { thresholds, .. } => thresholds.iter_mut().collect(),
             _ => Vec::new(),
         };
@@ -525,6 +677,22 @@ pub struct Hyperlink {
 
 // ---------------------------------------------------------------- drawing objects
 
+/// The link of a drawn object (a shape, picture or chart), as its file has it. Unlike a cell's
+/// [`Hyperlink`] it never follows edits of the workbook, and nothing opens it. The target comes
+/// from the file, so it is untrusted text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObjectLink {
+    /// `#'Site data'!B4` or `#Name` for a place in this workbook, else a web or e-mail address or
+    /// a file name.
+    pub target: String,
+    /// The target is outside this workbook.
+    #[serde(default)]
+    pub external: bool,
+    /// The screen tip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+}
+
 /// How a floating object is pinned to the grid when its cells move or resize. Mirrors Excel's
 /// Format ▸ Size and Properties ▸ Properties, stored in the file as the anchor's `editAs`:
 /// `twoCell` (absent `editAs`), `oneCell` and `absolute`.
@@ -550,6 +718,9 @@ pub struct Anchor {
     /// How the object follows its anchor cell when rows/columns move (sort, insert, delete).
     #[serde(default)]
     pub mode: AnchorMode,
+    /// The same place as the file the object was read from has it.
+    #[serde(default, skip_serializing_if = "crate::drawn::FilePlace::is_none")]
+    pub file: crate::drawn::FilePlace,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -604,6 +775,35 @@ pub enum QuartileMethod {
     Inclusive,
 }
 
+/// Where a point's data label stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LabelPosition {
+    /// The chart type's own place: right of a point of a line or scatter chart.
+    #[default]
+    Auto,
+    Above,
+    Below,
+    Left,
+    Right,
+    Center,
+}
+
+/// Data labels that show the text of cells (Format Data Labels ▸ Value From Cells).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CellLabels {
+    /// The cells (`Sheet1!$C$2:$C$9`), one for each point.
+    pub cells: String,
+    /// What else the labels show, after the cell's text and in this order.
+    pub series_name: bool,
+    pub category: bool,
+    pub value: bool,
+    /// Between the parts of a label.
+    pub separator: String,
+    pub position: LabelPosition,
+    /// Points without such a label: it was deleted, or another text was typed into it.
+    pub without: Vec<u32>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Series {
     /// Formula text for the series name (`Sheet1!$B$1`) or a literal.
@@ -635,6 +835,9 @@ pub struct Series {
     /// cache of every level; a PivotChart reads that back with this flag set again.
     #[serde(default)]
     pub innermost_categories: bool,
+    /// Labels with the text of cells, shown whether or not the chart's other series have labels.
+    #[serde(default)]
+    pub cell_labels: Option<CellLabels>,
 }
 
 /// Regression a trendline fits (`c:trendlineType`).
@@ -756,6 +959,15 @@ pub struct Chart {
     /// whenever the PivotTable is refreshed or its layout changes.
     #[serde(default)]
     pub pivot: Option<String>,
+    /// Number format of the horizontal axis of a scatter or bubble chart, when it isn't the one
+    /// of the cells with the X values.
+    #[serde(default)]
+    pub x_number_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ObjectLink>,
+    /// What the file it was read from says of its frame: its name, description, flags…
+    #[serde(default, skip_serializing_if = "crate::drawn::FileFrame::is_none")]
+    pub file: crate::drawn::FileFrame,
 }
 
 /// Whether a series of kind `b` can be drawn in a chart of kind `a` without making it a combo:
@@ -846,6 +1058,19 @@ fn regroup(k: ChartKind, first: ChartKind) -> ChartKind {
 }
 
 impl Chart {
+    /// Whether the chart shows data labels: values, or the text of cells.
+    pub fn shows_labels(&self) -> bool {
+        self.data_labels || self.series.iter().any(|s| s.cell_labels.is_some())
+    }
+
+    /// Turns the data labels on (those with the text of cells stay as they are) or all of them off.
+    pub fn set_labels(&mut self, on: bool) {
+        self.data_labels = on;
+        if !on {
+            self.series.iter_mut().for_each(|s| s.cell_labels = None);
+        }
+    }
+
     /// The theme-based style for new charts and imports without a valid explicit style.
     pub const DEFAULT_STYLE: u32 = 2;
 
@@ -966,6 +1191,11 @@ pub struct Image {
     pub data: std::sync::Arc<Vec<u8>>,
     pub mime: String,
     pub alt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ObjectLink>,
+    /// The frame, crop, effects… and the name the picture has in the file it was read from.
+    #[serde(default, skip_serializing_if = "crate::drawn::FileLook::is_none")]
+    pub file: crate::drawn::FileLook,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1005,9 +1235,15 @@ pub struct Shape {
     /// Degrees clockwise about the anchor rect's centre, in `[0, 360)`.
     #[serde(default)]
     pub rotation: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ObjectLink>,
     /// An equation's layout, rebuilt from `text` and never saved.
     #[serde(skip)]
     pub math: EquationCache,
+    /// The form, effects, formats of single words… and the name the shape has in the file it was
+    /// read from.
+    #[serde(default, skip_serializing_if = "crate::drawn::FileLook::is_none")]
+    pub file: crate::drawn::FileLook,
 }
 
 /// The laid-out form of an equation's LaTeX source. It is derived data: rebuilt by
@@ -1163,6 +1399,9 @@ pub struct FormControl {
     pub anchor: Anchor,
     /// The name shown in the Selection Pane (`Button 3`); empty means the kind and id.
     pub name: String,
+    /// The description for people who can't see it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub alt: String,
     /// The caption of a button.
     pub text: String,
     /// The linked cell as reference text: `$B$2` on the control's own sheet, or `Sheet2!$B$2`.
@@ -1184,6 +1423,9 @@ pub struct FormControl {
     pub print: bool,
     /// Locked when the sheet is protected.
     pub locked: bool,
+    /// The control in the file it was read from.
+    #[serde(skip_serializing_if = "crate::drawn::FileControl::is_none")]
+    pub file: crate::drawn::FileControl,
 }
 
 impl Default for FormControl {
@@ -1193,6 +1435,7 @@ impl Default for FormControl {
             kind: ControlKind::default(),
             anchor: Anchor::default(),
             name: String::new(),
+            alt: String::new(),
             text: String::new(),
             link: None,
             value: 0,
@@ -1204,6 +1447,7 @@ impl Default for FormControl {
             action: None,
             print: true,
             locked: true,
+            file: Default::default(),
         }
     }
 }
@@ -1474,6 +1718,31 @@ pub struct Slicer {
     pub selected: Option<Vec<String>>,
     /// Number of button columns in the layout (Excel default 1).
     pub columns: u32,
+    /// What a workbook file said about the slicer beyond the fields above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<Box<SlicerFile>>,
+}
+
+/// The parts of a slicer read from a workbook file that TuraExcel doesn't use, kept for saving.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlicerFile {
+    /// The slicer's name, and the name of its cache (what formulas and macros call it).
+    pub name: String,
+    pub cache: String,
+    /// Settings of the slicer (style, button height, locked position…) as attribute and value.
+    pub attrs: Vec<(String, String)>,
+    /// Settings of its cache (sort order, items without data) as attribute and value.
+    pub source_attrs: Vec<(String, String)>,
+    /// What the drawing says of its frame.
+    #[serde(default, skip_serializing_if = "crate::drawn::FileFrame::is_none")]
+    pub frame: crate::drawn::FileFrame,
+}
+
+impl Slicer {
+    /// The file it was read from says not to show it.
+    pub fn hidden(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| f.frame.hidden())
+    }
 }
 
 /// Work counters for growth tests here and in other crates (`test-support`; never in a shipped
@@ -1518,6 +1787,9 @@ mod series_kind_tests {
             source: None,
             by_rows: false,
             pivot: None,
+            x_number_format: None,
+            link: None,
+            file: Default::default(),
         }
     }
 
@@ -1681,6 +1953,9 @@ mod tests {
             source: None,
             by_rows: false,
             pivot: None,
+            x_number_format: None,
+            link: None,
+            file: Default::default(),
         };
         let mut json = serde_json::to_value(&chart).expect("serialize chart");
         json.as_object_mut().expect("chart object").remove("hole_size");

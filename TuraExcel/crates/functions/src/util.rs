@@ -114,6 +114,15 @@ pub(crate) fn as_array(v: &Value) -> Cow<'_, Array> {
     }
 }
 
+/// The cells of a range argument. One that is an error itself, as a deleted range is, makes the
+/// call that error; an error in a cell of the range is a value like any other there.
+pub(crate) fn range_of(a: &Arg) -> R<Cow<'_, Array>> {
+    match &a.value {
+        Value::Error(e) if !a.from_ref => Err(*e),
+        v => Ok(as_array(v)),
+    }
+}
+
 /// Wraps an array result. Rejects empty and oversized arrays.
 pub(crate) fn array_val(rows: usize, cols: usize, data: Vec<Value>) -> R<Value> {
     if rows.checked_mul(cols).is_none_or(|n| n > MAX_CELLS) {

@@ -4,14 +4,12 @@
 use std::collections::{HashMap, HashSet};
 
 use turaexcel_core::{CellRef, RangeRef, Value, compare};
-use turaexcel_model::{
-    CfOperator, CfRule, CfValueKind, Color, CondFormat, PatternType, Sheet, Style, Table, Underline, Workbook, default_icon_thresholds,
-};
+use turaexcel_model::{CfOperator, CfRule, CfValueKind, CondFormat, Sheet, Style, Table, Workbook, default_icon_thresholds};
 
 /// The conditional look of one cell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CfLook {
-    /// Differential style (only non-default parts apply).
+    /// Differential style (only the parts it names apply).
     pub style: Option<Style>,
     /// Fill from a colour scale (RGB).
     pub scale_fill: Option<[u8; 3]>,
@@ -356,7 +354,7 @@ impl CfCache {
                     }
                     None
                 }
-                CfRule::DataBar { min, max, color, gradient, show_value } => {
+                CfRule::DataBar { min, max, color, gradient, show_value, .. } => {
                     if let Some(n) = v.as_f64() {
                         let lo = threshold(wb, sheet, c, st, min);
                         let hi = threshold(wb, sheet, c, st, max);
@@ -409,7 +407,7 @@ impl CfCache {
                 // higher priority (seen first) wins.
                 match &mut out.style {
                     None => out.style = Some(st.clone()),
-                    Some(prev) => layer_under(prev, st),
+                    Some(prev) => prev.lay_under(st),
                 }
                 if cf.stop_if_true {
                     break;
@@ -420,40 +418,18 @@ impl CfCache {
     }
 }
 
-/// Adds the parts `lower` sets that `style` leaves unset (differential styles: default parts
-/// are unset).
-fn layer_under(style: &mut Style, lower: &Style) {
-    if style.align.reading_order.is_none() {
-        style.align.reading_order = lower.align.reading_order;
+/// The format a cell is shown with: its own, what its table gives it and what conditional rules
+/// change, and what else the rules do.
+pub fn shown_style(wb: &Workbook, sheet: usize, sh: &Sheet, c: CellRef, cf: &mut CfCache) -> (Style, Option<CfLook>) {
+    let mut style = match sh.table_at(c) {
+        Some(t) => crate::tables::table_cell_shown_style(wb, sheet, t, cf.table_edges(sh, t), c),
+        None => wb.styles.get(sh.style_id(c)).clone(),
+    };
+    let look = cf.look(wb, sheet, c);
+    if let Some(dxf) = look.as_ref().and_then(|l| l.style.as_ref()) {
+        style.lay_over(dxf);
     }
-    if style.fill.pattern == PatternType::None {
-        style.fill = lower.fill;
-    }
-    if style.font.color == Color::Auto {
-        style.font.color = lower.font.color;
-    }
-    style.font.bold |= lower.font.bold;
-    style.font.italic |= lower.font.italic;
-    style.font.strike |= lower.font.strike;
-    if style.font.underline == Underline::None {
-        style.font.underline = lower.font.underline;
-    }
-    let b = &mut style.borders;
-    for (dst, src) in [
-        (&mut b.left, lower.borders.left),
-        (&mut b.right, lower.borders.right),
-        (&mut b.top, lower.borders.top),
-        (&mut b.bottom, lower.borders.bottom),
-        (&mut b.diag_down, lower.borders.diag_down),
-        (&mut b.diag_up, lower.borders.diag_up),
-    ] {
-        if dst.is_none() {
-            *dst = src;
-        }
-    }
-    if style.num_fmt.as_str() == "General" {
-        style.num_fmt = lower.num_fmt.clone();
-    }
+    (style, look)
 }
 
 /// Shifts a rule formula written for the top-left cell of the range to `c`.
@@ -472,6 +448,7 @@ fn relative(f: &str, first: CellRef, c: CellRef) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use turaexcel_model::{Color, PatternType};
 
     use super::*;
 

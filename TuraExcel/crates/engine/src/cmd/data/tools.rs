@@ -1,12 +1,51 @@
 use super::{
-    Cell, CellRef, EngineError, Json, RangeRef, Result, Session, bad, bool_param, cell_param_on, col_param, data_target, edit, guess_header, json,
-    ok, str_param, target_range, target_sheet,
+    Arc, Cell, CellRef, EngineError, Formula, Json, RangeRef, Result, Session, bad, bool_param, cell_param_on, col_param, data_target, edit,
+    guess_header, json, ok, refilter_rows, str_param, target_range, target_sheet,
 };
+use crate::cmd::Ctx;
+use crate::cmd::sheet::{rewrite, shift_cell_features};
+use turaexcel_core::MAX_ROWS;
+use turaexcel_formula::adjust::{Axis, Edit, shift_relative};
+use turaexcel_model::Anchor;
 
 // ---------------------------------------------------------------- tools
 
 /// Most cells (rows times compared columns) one Remove Duplicates call reads.
 const MAX_COMPARED_CELLS: u64 = 50_000_000;
+
+/// Takes the empty rows `freed` at the end of the data of the table `id` out of the table, as
+/// deleting table rows does: its totals row moves up, and the rules, filters and references that
+/// covered those rows get shorter. What is below the table stays where it is, so the cells there
+/// move back down by the same number of rows.
+fn shorten_table(cx: &mut Ctx, sheet: usize, id: u32, freed: RangeRef) -> Result<()> {
+    let sh = cx.sheet_mut(sheet)?;
+    let Some(old) = sh.tables.iter().find(|t| t.id == id).map(|t| t.range) else { return Ok(()) };
+    let (c0, c1, n) = (old.start.col, old.end.col, freed.height());
+    // Rows below the table, and so the objects on them, end up where they were.
+    let anchors: Vec<Anchor> = sh.object_anchors().copied().collect();
+    sh.take_cells(freed);
+    sh.cells.shift_rows_in_cols(c0, c1, freed.end.row.saturating_add(1), -i64::from(n));
+    let delete = Edit::DeleteCells { axis: Axis::Rows, range: freed };
+    shift_cell_features(sh, &delete);
+    let below = old.end.row.saturating_add(1).saturating_sub(n);
+    sh.cells.shift_rows_in_cols(c0, c1, below, i64::from(n));
+    let insert = Edit::InsertCells {
+        axis: Axis::Rows,
+        range: RangeRef::new(CellRef::new(below, c0), CellRef::new(below.saturating_add(n.saturating_sub(1)).min(MAX_ROWS - 1), c1)),
+    };
+    shift_cell_features(sh, &insert);
+    for (anchor, was) in sh.object_anchors_mut().zip(anchors) {
+        *anchor = was;
+    }
+    // A formula that reads a freed row goes on reading an empty one, below the table.
+    let name = sh.name.clone();
+    rewrite(cx, &name, &Edit::EmptyRows { range: freed, end: old.end.row })?;
+    for c in RangeRef::new(freed.start, old.end).iter() {
+        cx.changed.push((sheet, c));
+    }
+    cx.structural = true;
+    Ok(())
+}
 
 pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
     let (sheet, r) = data_target(s, p, "data.removeDuplicates")?;
@@ -14,7 +53,18 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
     let sh = d.wb.sheet(sheet).ok_or(EngineError::NoDocument)?;
     // Rows and columns past the data are blank: only the part with data is compared (whole
     // columns compared a million blank rows and reported them as removed duplicates).
-    let r = sh.used_range().and_then(|u| r.intersection(&u)).unwrap_or(RangeRef::cell(r.start));
+    let used = sh.used_range().and_then(|u| r.intersection(&u)).unwrap_or(RangeRef::cell(r.start));
+    // In a table, whose blank rows are rows too, the totals row isn't data and the table gets
+    // shorter by the rows removed.
+    let table = [r, used].into_iter().find_map(|r| {
+        let t = sh
+            .tables
+            .iter()
+            .find(|t| (t.range.start.col, t.range.end.col) == (r.start.col, r.end.col) && t.range.contains(r.start) && t.range.contains(r.end))?;
+        let data = t.data_range()?;
+        Some((t.id, RangeRef::new(r.start, CellRef::new(r.end.row.min(data.end.row), r.end.col))))
+    });
+    let r = table.map_or(used, |(_, r)| r);
     let header = bool_param(p, "header").unwrap_or_else(|| guess_header(&d.wb, sh, r));
     let cols: Vec<u32> = p
         .get("columns")
@@ -35,6 +85,7 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
     let mut removed = 0;
     edit(s, |cx| {
         let Some(sh) = cx.wb.sheet(sheet) else { return Ok(()) };
+        let filtered = sh.filter_row_spans().iter().any(|&(first, last)| first <= r.end.row && last >= start);
         let mut seen = std::collections::HashSet::new();
         let mut keep: Vec<u32> = Vec::new();
         // Cells are compared by the text they show, as in Excel: the same date in two formats
@@ -47,6 +98,9 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
             } else {
                 removed += 1;
             }
+        }
+        if removed > 0 {
+            crate::cmd::whatif::refuse_rearranging(sh, RangeRef::new(CellRef::new(start, r.start.col), r.end))?;
         }
         let pictures: Vec<_> = keep
             .iter()
@@ -74,8 +128,24 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
                     .filter_map(move |col| sh.hyperlinks.get(&CellRef::new(*row, col)).map(|h| (CellRef::new(start + i as u32, col), h.clone())))
             })
             .collect();
-        let rows: Vec<Vec<Option<Cell>>> =
-            keep.iter().map(|row| (r.start.col..=r.end.col).map(|c| sh.cell(CellRef::new(*row, c)).cloned()).collect()).collect();
+        // A formula that moves up goes on reading its own row, as it does when rows are sorted.
+        let moved = |at: CellRef, to: u32| {
+            let mut cell = sh.cell(at).cloned()?;
+            if to != at.row
+                && let Some(f) = &cell.formula
+                && let Some(e) = f.expr()
+            {
+                let array = f.array.filter(|a| a.is_single()).map(|_| RangeRef::cell(CellRef::new(to, at.col)));
+                let e = shift_relative(e, i64::from(to) - i64::from(at.row), 0);
+                cell.formula = Some(Arc::new(Formula { array, dynamic: f.dynamic, ..Formula::from_expr(e) }));
+            }
+            Some(cell)
+        };
+        let rows: Vec<Vec<Option<Cell>>> = keep
+            .iter()
+            .enumerate()
+            .map(|(i, row)| (r.start.col..=r.end.col).map(|c| moved(CellRef::new(*row, c), start + i as u32)).collect())
+            .collect();
         let shm = cx.sheet_mut(sheet)?;
         for row in start..=r.end.row {
             for c in r.start.col..=r.end.col {
@@ -106,9 +176,19 @@ pub(super) fn remove_duplicates(s: &mut Session, p: &Json) -> Result<Json> {
         for c in RangeRef::new(CellRef::new(start, r.start.col), r.end).iter() {
             cx.changed.push((sheet, c));
         }
+        if let Some((id, _)) = table
+            && removed > 0
+        {
+            let freed = RangeRef::new(CellRef::new((r.end.row + 1).saturating_sub(removed as u32), r.start.col), r.end);
+            shorten_table(cx, sheet, id, freed)?;
+            // The rows left take the places of others, so the table's filter hides other rows now.
+            if filtered {
+                refilter_rows(&mut cx.wb, sheet, start..=r.end.row);
+            }
+        }
         Ok(())
     })?;
-    let remaining = (r.end.row + 1 - start) as usize - removed;
+    let remaining = (r.end.row + 1).saturating_sub(start) as usize - removed;
     Ok(json!({"removed": removed, "remaining": remaining}))
 }
 
@@ -159,7 +239,7 @@ pub(super) fn text_to_columns(s: &mut Session, p: &Json) -> Result<Json> {
                 // as text rather than lost.
                 Err(_) if turaexcel_model::python::is_py_formula(&t) => {
                     let style = cx.wb.sheet(sheet).map(|sh| sh.style_id(c)).unwrap_or_default();
-                    Some(Cell { value: turaexcel_core::Value::text(t.as_str()), formula: None, style, py: None })
+                    Some(Cell::styled(turaexcel_core::Value::text(t.as_str()), style))
                 }
                 Err(_) => None,
             };

@@ -40,10 +40,17 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// The sheet a slicer's table is on: the slicer's own, or another one a workbook file put the
+/// slicer apart from.
+fn table_sheet(wb: &Workbook, sheet: usize, table: &str) -> Option<usize> {
+    let here = wb.sheet(sheet)?.tables.iter().any(|t| t.name.eq_ignore_ascii_case(table));
+    if here { Some(sheet) } else { wb.table(table).map(|(si, _)| si) }
+}
+
 /// Distinct, non-blank display values of a table column, in first-seen order. Used to populate a
 /// slicer's tiles and to detect "everything selected".
 pub fn column_values(wb: &Workbook, sheet: usize, table: &str, column: &str) -> Vec<String> {
-    let Some(sh) = wb.sheet(sheet) else { return vec![] };
+    let Some(sh) = table_sheet(wb, sheet, table).and_then(|si| wb.sheet(si)) else { return vec![] };
     let Some(t) = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(table)) else { return vec![] };
     let Some(ci) = t.column_index(column) else { return vec![] };
     let Some(dr) = t.data_range() else { return vec![] };
@@ -76,26 +83,55 @@ pub fn slicer_items(wb: &Workbook, sheet: usize, sl: &Slicer) -> Vec<(String, bo
         .collect()
 }
 
-/// Writes the slicer's current selection into the sheet filter and re-applies it.
-fn reapply_slicer(wb: &mut Workbook, sheet: usize, id: u32) {
-    let info = wb.sheet(sheet).and_then(|sh| {
-        let sl = sh.slicers.iter().find(|s| s.id == id)?;
-        let t = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&sl.table))?;
-        let ci = t.column_index(&sl.column)?;
-        Some((t.range, t.range.start.col + ci as u32, sl.selected.clone()))
+/// Filters a slicer's column by `selected` (`None` shows everything) in its table's filter, and
+/// hides the rows. The filter is the sheet AutoFilter while that one is free or on the table's rows,
+/// as for the filter buttons; with the AutoFilter on other rows, it is the table's own.
+fn filter_column(wb: &mut Workbook, sheet: usize, table: &str, column: &str, selected: Option<Vec<String>>) {
+    let Some(sheet) = table_sheet(wb, sheet, table) else { return };
+    let Some(sh) = wb.sheet_mut(sheet) else { return };
+    let Some(t) = sh.tables.iter_mut().find(|t| t.name.eq_ignore_ascii_case(table)) else { return };
+    let Some(ci) = t.column_index(column).map(|c| c as u32) else { return };
+    let range = t.range;
+    let criterion = selected.map(|values| {
+        let identities = values.iter().map(|v| super::data::slicer_identity_token(v)).collect();
+        FilterCriterion::Values { values, blanks: false, identities }
     });
-    let Some((table_range, abs_col, selected)) = info else { return };
-    {
-        let Some(sh) = wb.sheet_mut(sheet) else { return };
-        let af = sh.autofilter.get_or_insert_with(|| AutoFilter { range: table_range, criteria: vec![] });
-        let off = abs_col.saturating_sub(af.range.start.col);
-        af.criteria.retain(|(o, _)| *o != off);
-        if let Some(values) = selected {
-            let identities = values.iter().map(|v| super::data::slicer_identity_token(v)).collect();
-            af.criteria.push((off, FilterCriterion::Values { values, blanks: false, identities }));
-        }
+    if criterion.is_some() {
+        // The criteria are saved with the table only while its filter buttons are on.
+        t.filter_button = true;
     }
-    super::data::apply_filter(wb, sheet);
+    if criterion.is_none() && sh.autofilter.is_none() && t.filter.iter().all(|(o, _)| *o != ci) {
+        return;
+    }
+    t.filter.retain(|(o, _)| *o != ci);
+    let end = t.data_range().map_or(range.end.row, |d| d.end.row);
+    let hosted = sh
+        .autofilter
+        .as_ref()
+        .is_none_or(|af| af.range.start.row == range.start.row && af.range.start.col <= range.start.col && af.range.end.row >= end);
+    if hosted {
+        let own = if sh.autofilter.is_none() { std::mem::take(&mut t.filter) } else { vec![] };
+        // The totals row is no data to filter.
+        let rows = turaexcel_core::RangeRef::new(range.start, turaexcel_core::CellRef::new(end, range.end.col));
+        let af = sh.autofilter.get_or_insert(AutoFilter { range: rows, criteria: own });
+        let off = (range.start.col + ci).saturating_sub(af.range.start.col);
+        af.criteria.retain(|(o, _)| *o != off);
+        af.criteria.extend(criterion.map(|c| (off, c)));
+        super::data::apply_filter(wb, sheet);
+    } else {
+        t.filter.extend(criterion.map(|c| (ci, c)));
+        let criteria = t.filter.clone();
+        let range = t.data_range().map_or(range, |d| turaexcel_core::RangeRef::new(range.start, d.end));
+        super::data::apply_criteria_range(wb, sheet, range, &criteria);
+    }
+}
+
+/// Writes the slicer's current selection into its table's filter and re-applies it.
+fn reapply_slicer(wb: &mut Workbook, sheet: usize, id: u32) {
+    let slicer = wb.sheet(sheet).and_then(|sh| sh.slicers.iter().find(|s| s.id == id)).cloned();
+    if let Some(sl) = slicer {
+        filter_column(wb, sheet, &sl.table, &sl.column, sl.selected);
+    }
 }
 
 fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
@@ -142,9 +178,10 @@ fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
         table,
         column: column.clone(),
         caption: column,
-        anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width, height, mode: AnchorMode::MoveOnly },
+        anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width, height, mode: AnchorMode::MoveOnly, file: Default::default() },
         selected: None,
         columns,
+        file: None,
     };
     edit(s, |cx| {
         cx.sheet_mut(sheet)?.slicers.push(slicer);
@@ -234,24 +271,15 @@ fn slicer_select_all(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 fn slicer_delete(s: &mut Session, p: &Json) -> Result<Json> {
-    let (idx, id) = find_slicer(s, p)?;
+    let (idx, _) = find_slicer(s, p)?;
     let sheet = s.doc()?.wb.active_sheet();
-    // Absolute column of the slicer, so its filter criterion can be removed too.
-    let abs_col = s.doc().ok().and_then(|d| {
-        let sh = d.wb.active()?;
-        let sl = sh.slicers.get(idx)?;
-        let t = sh.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&sl.table))?;
-        let ci = t.column_index(&sl.column)?;
-        Some(t.range.start.col + ci as u32)
-    });
     edit(s, |cx| {
         let sh = cx.sheet_mut(sheet)?;
-        sh.slicers.retain(|x| x.id != id);
-        if let (Some(abs), Some(af)) = (abs_col, sh.autofilter.as_mut()) {
-            let off = abs.saturating_sub(af.range.start.col);
-            af.criteria.retain(|(o, _)| *o != off);
+        if idx < sh.slicers.len() {
+            let gone = sh.slicers.remove(idx);
+            // Its filter goes with it.
+            filter_column(&mut cx.wb, sheet, &gone.table, &gone.column, None);
         }
-        super::data::apply_filter(&mut cx.wb, sheet);
         cx.structural = true;
         Ok(Json::Null)
     })

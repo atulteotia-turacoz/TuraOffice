@@ -245,6 +245,15 @@ impl Language {
 
     pub(crate) fn tr_error(self, message: &str) -> String {
         let message = if message.starts_with("command `") { crate::clean_error(message) } else { message.to_owned() };
+        // A PDF export joins its warnings with a blank line; one of them lists characters.
+        if let Some((first, rest)) = message.split_once("\n\n")
+            && unfill(turaexcel_engine::cmd::print::UNDRAWN_CHARACTERS, rest).is_some()
+        {
+            return format!("{}\n\n{}", self.tr_error(first), self.tr_error(rest));
+        }
+        if let Some(values) = unfill(turaexcel_engine::cmd::print::UNDRAWN_CHARACTERS, &message) {
+            return self.tr_fill(turaexcel_engine::cmd::print::UNDRAWN_CHARACTERS, &values);
+        }
 
         let translated = self.tr(&message);
         let fallback = message.rsplit_once('|').map_or(message.as_str(), |(_, label)| label);

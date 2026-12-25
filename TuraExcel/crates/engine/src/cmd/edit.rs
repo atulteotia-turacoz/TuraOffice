@@ -4,6 +4,7 @@ use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, MAX_ROWS, RangeRef, Value};
 use turaexcel_model::{Cell, Formula, StyleId};
 
+use super::data::{Spread, spread_rules};
 use super::{
     CommandSpec, EngineError, Result, bad, bool_param, can_redo, can_undo, cell_param_on, cmd, edit, f64_param, has_clipboard, has_doc,
     locked_cell_error, ok, split_sheet, str_param, target_range, target_ranges, target_sheet, u32_param,
@@ -18,6 +19,7 @@ mod find;
 mod go_to;
 mod paste_special;
 mod selection;
+mod text_format;
 
 use cell::{cell_set, range_fill, range_set_values};
 pub(crate) use cell::{check_arg_counts, input_to_cell, is_formula_input, json_to_input, parse_typed_formula};
@@ -35,18 +37,26 @@ use go_to::go_to_special;
 #[cfg(test)]
 use go_to::{GO_TO_MAX_AREAS, GO_TO_RECENT, reference_parts};
 use paste_special::paste_special;
-pub(crate) use paste_special::{place_moved_rules, rewrite_all_formulas_many, rewrite_python_refs};
+pub(crate) use paste_special::{place_moved_rules, rewrite_all_formulas_many, rewrite_python_refs, without_rows};
 use selection::{select_all, select_col, select_region, select_row, selection_move, selection_next, selection_next_corner, selection_set};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("cell.set", "Enter Cell", [], None, "{cell?: \"B2\", input: \"text, number or =formula\", sheet?, array?: bool}", has_doc, cell_set),
+        cmd!(
+            "cell.set",
+            "Enter Cell",
+            [],
+            None,
+            "{cell?: \"B2\", input: \"text, number or =formula\", sheet?, array?: bool, inPlace?: bool (the input is the cell's text edited: formatted words it leaves alone keep their formatting)} → {cell, value, warnings?: formatting of parts of the old text that was lost}",
+            has_doc,
+            cell_set
+        ),
         cmd!(
             "range.setValues",
             "Set Values",
             [],
             None,
-            "{range?: \"A1\", values: [[...]] (rows of numbers/strings/bools/null; strings starting with = are formulas), parse?: bool (default true: a string goes through typed input, so \"05.04.2026\" becomes a date and \"2.500\" a number, by en-US rules; false stores every other string as the text it is, so a dd.mm.yyyy date or a thousands separator survives, a leading ' is kept and an empty string clears the cell)} → {cells, convertedCount, converted: [{cell, input, stored}] (up to 20 of the strings typed input read as a number, date, time, boolean or error, so a script can notice)}",
+            "{range?: \"A1\", values: [[...]] (rows of numbers/strings/bools/null; strings starting with = are formulas), parse?: bool (default true: a string goes through typed input, so \"05.04.2026\" becomes a date and \"2.500\" a number, by en-US rules; false stores every other string as the text it is, so a dd.mm.yyyy date or a thousands separator survives, a leading ' is kept and an empty string clears the cell)} → {cells, convertedCount, converted: [{cell, input, stored}] (up to 20 of the strings typed input read as a number, date, time, boolean or error, so a script can notice), warnings?: formatting of parts of the old text that was lost}",
             has_doc,
             range_set_values
         ),
@@ -360,6 +370,7 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
                     }
                     "formats" => {
                         cell.style = StyleId::DEFAULT;
+                        cell.rich = None;
                         sh.cells.set(c, cell);
                     }
                     _ => {}
@@ -394,6 +405,9 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
                 }
             }
         }
+        if matches!(what, "all" | "formats") {
+            super::format::name_table_columns(cx, sheet, &ranges, None)?;
+        }
         Ok(Json::Null)
     })
 }
@@ -403,9 +417,12 @@ fn clear(s: &mut Session, p: &Json, what: &str) -> Result<Json> {
 fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
     if let Some(dest) = str_param(p, "apply").and_then(RangeRef::parse) {
         let exact = bool_param(p, "exact").unwrap_or(false);
-        let Some((wb, sheet, src, sticky)) = s.format_painter.clone() else { return Err(EngineError::Other("Pick up a format first.".into())) };
+        let Some(painter) = s.format_painter.clone() else { return Err(EngineError::Other("Pick up a format first.".into())) };
+        let crate::FormatPainter { wb, sheet, src, sticky, doc_uid, trust } = painter;
         let dest_sheet = s.doc()?.wb.active_sheet();
         let same = std::sync::Arc::ptr_eq(&wb, &s.doc()?.wb) || s.doc()?.wb.styles == wb.styles;
+        let same_doc = s.doc()?.uid == doc_uid;
+        let no_rows = std::collections::BTreeSet::new();
         edit(s, |cx| {
             let Some(src_sheet) = wb.sheet(sheet) else { return Ok(()) };
             let (h, w) = (src.height(), src.width());
@@ -430,7 +447,7 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
                     } else {
                         Some(src_sheet.style_id(at(0)))
                     };
-                    let line_style = line_style.map(|st| if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) });
+                    let line_style = line_style.map(|st| if same { st } else { cx.wb.adopt_style(&wb, st) });
                     let (dest_line, src_line) = if rows {
                         (RangeRef::rows(line, line), RangeRef::rows(sl, sl))
                     } else {
@@ -457,27 +474,43 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
                         );
                     }
                     let sh = cx.sheet_mut(dest_sheet)?;
-                    (if rows { &mut sh.rows } else { &mut sh.cols }).entry(line).or_default().style = line_style;
+                    sh.line_entry(rows, line).style = line_style;
                     for c in cells {
                         let st = src_sheet.style_id(at(if rows { c.col } else { c.row }));
-                        let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
-                        cx.sheet_mut(dest_sheet)?.set_style(c, st);
+                        let st = if same { st } else { cx.wb.adopt_style(&wb, st) };
+                        super::format::restyle(cx, dest_sheet, c, st)?;
                         cx.touch(dest_sheet, c);
                     }
                 }
+                // Conditional formats follow the line format: the first cells of the pattern give
+                // the whole line theirs, unless the pattern is whole lines itself.
+                let src = match (src_full, rows) {
+                    (true, _) => src,
+                    (false, true) => RangeRef::new(src.start, CellRef::new(src.end.row, src.start.col)),
+                    (false, false) => RangeRef::new(src.start, CellRef::new(src.start.row, src.end.col)),
+                };
+                let spread = Spread::over(src, dest, &no_rows, same_doc && sheet == dest_sheet);
+                spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
                 *cx.sel = crate::Selection::range(dest);
                 return Ok(());
             }
             for c in dest.iter().take(2_000_000) {
                 let sc = CellRef::new(src.start.row + (c.row - dest.start.row) % h, src.start.col + (c.col - dest.start.col) % w);
                 let st = src_sheet.style_id(sc);
-                let st = if same { st } else { cx.wb.styles.intern(wb.styles.get(st).clone()) };
-                cx.sheet_mut(dest_sheet)?.set_style(c, st);
+                let st = if same { st } else { cx.wb.adopt_style(&wb, st) };
+                super::format::restyle(cx, dest_sheet, c, st)?;
                 cx.touch(dest_sheet, c);
             }
+            let spread = Spread::over(src, dest, &no_rows, same_doc && sheet == dest_sheet);
+            spread_cond_formats(cx, src_sheet, dest_sheet, &spread)?;
             *cx.sel = crate::Selection::range(dest);
             Ok(())
         })?;
+        // A rule's formula from an untrusted file leaves the destination untrusted, as pasting it does.
+        if !same_doc && wb.sheet(sheet).is_some_and(|sh| super::data::rules_calculate(&sh.cond_formats, src)) {
+            let d = s.doc_mut()?;
+            d.trust = d.trust.receive(trust);
+        }
         if !sticky {
             s.format_painter = None;
         }
@@ -485,8 +518,25 @@ fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let sticky = bool_param(p, "sticky").unwrap_or(false);
     let d = s.doc()?;
-    s.format_painter = Some((d.wb.clone(), d.wb.active_sheet(), d.selection.current(), sticky));
+    s.format_painter = Some(crate::FormatPainter {
+        wb: d.wb.clone(),
+        sheet: d.wb.active_sheet(),
+        src: d.selection.current(),
+        sticky,
+        doc_uid: d.uid,
+        trust: d.trust,
+    });
     ok()
+}
+
+/// Gives the cells a paste, fill or the Format Painter writes the conditional formats of the cells
+/// they come from, on `source`, in place of their own.
+pub(crate) fn spread_cond_formats(cx: &mut super::Ctx, source: &turaexcel_model::Sheet, dest_sheet: usize, spread: &Spread<'_>) -> Result<()> {
+    let has_rules = !source.cond_formats.is_empty() || cx.wb.sheet(dest_sheet).is_some_and(|sh| !sh.cond_formats.is_empty());
+    if has_rules {
+        spread_rules(&source.cond_formats, &mut cx.sheet_mut(dest_sheet)?.cond_formats, spread)?;
+    }
+    Ok(())
 }
 
 fn begin_edit(s: &mut Session, _: &Json) -> Result<Json> {

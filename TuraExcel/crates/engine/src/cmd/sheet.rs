@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value as Json, json};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use turaexcel_formula::adjust::{Axis, Edit};
-use turaexcel_model::{Anchor, AnchorMode, PivotDataCell, PivotLookup, Sheet, Visibility};
+use turaexcel_model::{Anchor, AnchorMode, Sheet, StyleId, StyleTable, Visibility, Workbook};
 
 use super::{
     CommandSpec, Ctx, EngineError, PROTECTED, Result, Session, bad, bool_param, cell_param_on, cmd, edit, has_clipboard, has_doc, ok, parse_lines,
@@ -23,15 +23,19 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Sheet Rows",
             ["Home", "Cells", "Insert"],
             Some("Ctrl+Shift+="),
-            "{rows?: \"3:5\", count?}",
+            "{rows?: \"3:5\", count?, inheritFormat?: default true} → the new rows take the cell formats of the row above; {warnings} when that is too many cells to store",
             has_doc,
             |s, p| insert_lines(s, p, Axis::Rows)
         ),
-        cmd!("home.insertColumns", "Insert Sheet Columns", ["Home", "Cells", "Insert"], None, "{cols?: \"B:C\"}", has_doc, |s, p| insert_lines(
-            s,
-            p,
-            Axis::Cols
-        )),
+        cmd!(
+            "home.insertColumns",
+            "Insert Sheet Columns",
+            ["Home", "Cells", "Insert"],
+            None,
+            "{cols?: \"B:C\", inheritFormat?: default true} → the new columns take the cell formats of the column to the left; {warnings} when that is too many cells to store",
+            has_doc,
+            |s, p| insert_lines(s, p, Axis::Cols)
+        ),
         cmd!("home.deleteRows", "Delete Sheet Rows", ["Home", "Cells", "Delete"], Some("Cmd+-"), "{rows?}", has_doc, |s, p| delete_lines(
             s,
             p,
@@ -43,7 +47,15 @@ pub fn specs() -> Vec<CommandSpec> {
             Axis::Cols
         )),
         cmd!("sheet.moveColumns", "Move Columns", [], None, "{cols?: \"B:C\", before: zero-based column index}", has_doc, move_columns),
-        cmd!("home.insertCells", "Insert Cells…", ["Home", "Cells", "Insert"], None, "{range?, shift: right|down|row|column}", has_doc, insert_cells),
+        cmd!(
+            "home.insertCells",
+            "Insert Cells…",
+            ["Home", "Cells", "Insert"],
+            None,
+            "{range?, shift: right|down|row|column, inheritFormat?: default true} → the new cells take the formats of the cells above (right: to the left); {warnings} when that is too many cells to store",
+            has_doc,
+            insert_cells
+        ),
         cmd!(
             "home.insertCopiedCells",
             "Insert Copied Cells",
@@ -95,6 +107,10 @@ fn anchor_corner(sh: &Sheet, a: &Anchor) -> (u32, u32, f32, f32) {
 /// out from under an edge collapses that edge onto `at`. `sh` is the post-edit grid, used to
 /// measure the re-fitted size.
 fn shift_anchor(sh: &Sheet, a: Anchor, corner: (u32, u32, f32, f32), axis: Axis, at: u32, map_line: &impl Fn(u32) -> Option<u32>) -> Anchor {
+    // One that a file placed has its corners' lines and offsets from there.
+    if let Some(placed) = a.move_lines(sh, axis == Axis::Rows, at, map_line) {
+        return placed;
+    }
     if a.mode == AnchorMode::Absolute {
         return a;
     }
@@ -115,7 +131,15 @@ fn shift_anchor(sh: &Sheet, a: Anchor, corner: (u32, u32, f32, f32), axis: Axis,
     let y1 = sh.row_top(nr) + a.dy as f64;
     let xn = sh.col_left(nbc) + tdx as f64;
     let yn = sh.row_top(nbr) + tdy as f64;
-    Anchor { cell: CellRef::new(nr, nc), dx: a.dx, dy: a.dy, width: (xn - x1).max(0.0) as f32, height: (yn - y1).max(0.0) as f32, mode: a.mode }
+    Anchor {
+        cell: CellRef::new(nr, nc),
+        dx: a.dx,
+        dy: a.dy,
+        width: (xn - x1).max(0.0) as f32,
+        height: (yn - y1).max(0.0) as f32,
+        mode: a.mode,
+        file: a.file,
+    }
 }
 
 /// Shifts everything that has a position on the sheet for an insert/delete.
@@ -172,6 +196,7 @@ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert:
     }
     sh.validations.retain(|dv| !dv.ranges.is_empty());
     for t in sh.tables.iter_mut() {
+        rehost_table_formulas(t, &e);
         if let Some(r) = map_range(t.range) {
             if axis == Axis::Cols {
                 shift_table_columns(t, at, count, insert);
@@ -200,6 +225,10 @@ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert:
     for (a, n) in sh.object_anchors_mut().zip(new_anchors) {
         *a = n;
     }
+    // So do the objects kept as the file has them.
+    if let Some(p) = sh.preserved.as_mut().filter(|p| !p.rows.is_empty() || !p.cols.is_empty()) {
+        std::sync::Arc::make_mut(p).move_lines(axis == Axis::Rows, at, map_line);
+    }
     sh.sparklines.retain_mut(|sp| match map_cell(sp.cell) {
         Some(c) => {
             sp.cell = c;
@@ -210,43 +239,55 @@ fn shift_sheet_features(sh: &mut Sheet, axis: Axis, at: u32, count: u32, insert:
     if let Some(pa) = sh.print.print_area {
         sh.print.print_area = map_range(pa);
     }
-    // PivotTables follow their report cells. A deleted anchor line collapses onto the line that
-    // takes its place; a report deleted entirely has no last area until the next refresh.
-    for pt in sh.pivots.iter_mut() {
-        pt.anchor = map_cell(pt.anchor).unwrap_or_else(|| match axis {
-            Axis::Rows => CellRef::new(at, pt.anchor.col),
-            Axis::Cols => CellRef::new(pt.anchor.row, at),
-        });
-        let old = pt.last_range;
-        pt.last_range = old.and_then(map_range);
-        // GETPIVOTDATA's value cells are stored as offsets from the report's top-left cell, so
-        // lines inserted or deleted inside the report move them as well. The moved cells go into
-        // a new index (the shared one stays with the undo snapshots); a value cell deleted with
-        // its line drops out, so it is #REF! rather than read from whatever took its place.
-        let index = pt.data_index.clone();
-        if let (Some(o), Some(n), Some(cells)) = (old, pt.last_range, index.cells()) {
-            let (lo, hi) = if axis == Axis::Rows { (o.start.row, o.end.row) } else { (o.start.col, o.end.col) };
-            let inside = at <= hi && if insert { at > lo } else { at.saturating_add(count) > lo };
-            if inside {
-                let moved: Vec<PivotDataCell> = cells
-                    .iter()
-                    .filter_map(|c| {
-                        let to = map_cell(CellRef::new(o.start.row.checked_add(c.row)?, o.start.col.checked_add(c.col)?))?;
-                        Some(PivotDataCell { row: to.row.checked_sub(n.start.row)?, col: to.col.checked_sub(n.start.col)?, ..c.clone() })
-                    })
-                    .collect();
-                let lookup = PivotLookup::default();
-                if !moved.is_empty() {
-                    lookup.set_cells(moved);
-                }
-                pt.data_index = lookup;
-            }
+    shift_page_breaks(sh, axis, &map_line, &map_range);
+}
+
+/// Manual page breaks stay before the row or column they stand before, and go with it. One that
+/// crosses a part of the sheet keeps to the cells it crossed, as a print area does.
+fn shift_page_breaks(sh: &mut Sheet, axis: Axis, map_line: &dyn Fn(u32) -> Option<u32>, map_range: &dyn Fn(RangeRef) -> Option<RangeRef>) {
+    let p = &mut sh.print;
+    let rows = (&mut p.row_breaks, &mut p.row_break_extents);
+    let cols = (&mut p.col_breaks, &mut p.col_break_extents);
+    let (along, across, limit) = if axis == Axis::Rows { (rows, cols, MAX_ROWS) } else { (cols, rows, MAX_COLS) };
+    // No page ends before the first line of the sheet.
+    let moved = |line: u32| map_line(line).filter(|l| (1..limit).contains(l));
+    *along.0 = along.0.iter().filter_map(|b| moved(*b)).collect();
+    *along.1 = along.1.iter().filter_map(|(b, part)| Some((moved(*b)?, *part))).collect();
+    let crossed = |(first, last): (u32, u32)| {
+        if axis == Axis::Rows {
+            map_range(RangeRef::new(CellRef::new(first, 0), CellRef::new(last, 0))).map(|r| (r.start.row, r.end.row))
+        } else {
+            map_range(RangeRef::new(CellRef::new(0, first), CellRef::new(0, last))).map(|r| (r.start.col, r.end.col))
         }
+    };
+    across.1.retain(|b, part| match crossed(*part) {
+        Some(now) => {
+            *part = now;
+            true
+        }
+        None => {
+            across.0.retain(|x| x != b);
+            false
+        }
+    });
+}
+
+/// Chart sheets of the file keep their place among the tabs (B31) when the worksheet `removed`
+/// goes and one comes in as the model's sheet `inserted`.
+pub(crate) fn chart_sheets_follow(wb: &mut turaexcel_model::Workbook, removed: Option<usize>, inserted: Option<usize>) {
+    let touched = |p: &turaexcel_model::Preserved| removed.into_iter().chain(inserted).any(|i| p.has_chart_sheets_after(i));
+    let Some(p) = wb.preserved.as_mut().filter(|p| touched(p)) else { return };
+    let p = Arc::make_mut(p);
+    if let Some(i) = removed {
+        p.worksheet_removed(i);
+    }
+    if let Some(at) = inserted {
+        p.worksheet_inserted(at);
     }
 }
 
 /// Rewrites every reference the workbook holds for a structural edit on `target`.
-pub(super) fn rewrite(cx: &mut Ctx, target: &str, e: &Edit) -> Result<()> {
+pub(crate) fn rewrite(cx: &mut Ctx, target: &str, e: &Edit) -> Result<()> {
     rewrite_many(cx, target, std::slice::from_ref(e))
 }
 
@@ -266,16 +307,144 @@ fn cancel_copy_mode(s: &mut Session) {
 }
 
 fn inherit_line_format(sh: &mut Sheet, axis: Axis, at: u32, count: u32) {
+    let rows = axis == Axis::Rows;
     if at == 0 {
+        // Before a first line that shows, the new ones show too, when lines are hidden by default.
+        let next_hidden = if rows { sh.is_row_hidden(count) } else { sh.is_col_hidden(count) };
+        if sh.blank_line(rows).hidden && !next_hidden {
+            (0..count).for_each(|i| sh.line_entry(rows, i).hidden = false);
+        }
         return;
     }
     let prev = if axis == Axis::Rows { sh.rows.get(&(at - 1)).copied() } else { sh.cols.get(&(at - 1)).copied() };
-    if let Some(info) = prev {
+    if let Some(mut info) = prev {
+        if rows {
+            // The marks of a row are its own, and so is the height its text gave it.
+            info.file_marks = None;
+            if !info.custom {
+                info.set_size(None);
+            }
+        }
         for i in at..at + count {
             let map = if axis == Axis::Rows { &mut sh.rows } else { &mut sh.cols };
             map.insert(i, turaexcel_model::LineInfo { hidden: false, outline: 0, collapsed: false, ..info });
         }
     }
+}
+
+/// Most cells one insert formats like the line before. Past it (a thousand rows under a row
+/// formatted cell by cell across the sheet) the new cells stay unformatted and the command says so;
+/// whole rows and columns still take the line's own format.
+const MAX_INHERITED_FORMATS: u64 = 1_000_000;
+
+/// Gives the cells inserted at lines `at..at + count`, over `k0..=k1` across, the formats of the
+/// cells in the line before (Excel's "Format Same As Above"): formats only, no values, notes or
+/// merges. In a table, the cells inserted right under the header row take the formats of the first
+/// data row instead. The first line of the sheet has none before it, so cells inserted there stay
+/// unformatted. `whole_lines` says that the new lines already have the line before's own format.
+/// `false` when the formats are too many to store; nothing is formatted then.
+fn format_same_as_before(wb: &mut Workbook, sheet: usize, axis: Axis, at: u32, count: u32, (k0, k1): (u32, u32), whole_lines: bool) -> bool {
+    let Workbook { sheets, styles, .. } = wb;
+    let Some(sh) = sheets.get_mut(sheet).map(Arc::make_mut) else { return true };
+    let Some(prev) = at.checked_sub(1) else { return true };
+    let rows = axis == Axis::Rows;
+    let limit = if rows { MAX_ROWS } else { MAX_COLS };
+    let end = at.saturating_add(count).min(limit);
+    let cell = |line: u32, k: u32| if rows { CellRef::new(line, k) } else { CellRef::new(k, line) };
+    let line_style = |sh: &Sheet, line: u32| if rows { &sh.rows } else { &sh.cols }.get(&line).and_then(|l| l.style);
+    let under_header: Vec<(u32, u32)> = sh
+        .tables
+        .iter()
+        .filter(|t| rows && t.header_row && t.range.start.row == prev && t.data_range().is_some_and(|d| d.end.row >= end))
+        .map(|t| (t.range.start.col, t.range.end.col))
+        .collect();
+    let has_borders = |styles: &StyleTable, id: Option<StyleId>| id.is_some_and(|id| styles.get(id).borders != Default::default());
+    // Where a new cell's format can differ from the one its row and column give it: where the line
+    // before (or a table's first data row) stores a cell, and where a row or column format reaches
+    // only one of the two cells or has borders to adapt.
+    let prev_style = line_style(sh, prev);
+    let every = if whole_lines { has_borders(styles, prev_style) } else { prev_style.is_some() || (at..end).any(|l| line_style(sh, l).is_some()) };
+    let across: Vec<u32> = if every {
+        (k0..=k1).collect()
+    } else {
+        let stored = |line: u32, a: u32, b: u32| {
+            let key = move |c: CellRef| if rows { c.col } else { c.row };
+            sh.cells.iter_range(RangeRef::new(cell(line, a), cell(line, b))).map(move |(c, _)| key(c))
+        };
+        let mut v: Vec<u32> = stored(prev, k0, k1).collect();
+        for &(a, b) in &under_header {
+            v.extend(stored(end, a, b).filter(|k| (k0..=k1).contains(k)));
+        }
+        let cross = if rows { &sh.cols } else { &sh.rows };
+        v.extend(cross.range(k0..=k1).filter(|(_, l)| l.style.is_some() && (!whole_lines || has_borders(styles, l.style))).map(|(k, _)| *k));
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    // Each distinct pair of neighbours is worked out once: a formatted column has a million cells.
+    let mut derived = std::collections::HashMap::new();
+    let wanted: Vec<(u32, StyleId)> = across
+        .into_iter()
+        .map(|k| {
+            let far = if end < limit { sh.style_id(cell(end, k)) } else { StyleId::DEFAULT };
+            if under_header.iter().any(|&(a, b)| (a..=b).contains(&k)) {
+                return (k, far);
+            }
+            let source = sh.style_id(cell(prev, k));
+            (k, *derived.entry((source, far)).or_insert_with(|| inserted_style(styles, source, far)))
+        })
+        .collect();
+    // Lines with the same own format need the same cells; those that get the format anyway are skipped.
+    let mut groups: std::collections::BTreeMap<Option<StyleId>, Vec<u32>> = std::collections::BTreeMap::new();
+    for line in at..end {
+        groups.entry(line_style(sh, line)).or_default().push(line);
+    }
+    let mut work = Vec::new();
+    let mut cells = 0_u64;
+    for lines in groups.into_values() {
+        let Some(&first) = lines.first() else { continue };
+        let needed: Vec<(u32, StyleId)> = wanted.iter().copied().filter(|&(k, st)| sh.inherited_style_id(cell(first, k)) != st).collect();
+        cells = cells.saturating_add((needed.len() as u64).saturating_mul(lines.len() as u64));
+        if cells > MAX_INHERITED_FORMATS {
+            return false;
+        }
+        work.push((lines, needed));
+    }
+    for (lines, needed) in work {
+        for line in lines {
+            for &(k, st) in &needed {
+                sh.set_style(cell(line, k), st);
+            }
+        }
+    }
+    true
+}
+
+/// The format a cell inserted after `source` takes, with `far` the cell across the gap: the format
+/// of `source`, with each edge only where `far` has that edge too. So lines that every row has go
+/// on through the new one, and the end of a box or the line under a heading isn't drawn twice (the
+/// line between `source` and `far` stays with the cell that has it).
+fn inserted_style(styles: &mut StyleTable, source: StyleId, far: StyleId) -> StyleId {
+    let far = styles.get(far).borders;
+    if styles.get(source).borders == Default::default() {
+        return source;
+    }
+    styles.derive(source, |style| {
+        let b = &mut style.borders;
+        for (edge, other) in [(&mut b.top, far.top), (&mut b.bottom, far.bottom), (&mut b.left, far.left), (&mut b.right, far.right)] {
+            if other.is_none() {
+                *edge = Default::default();
+            }
+        }
+    })
+}
+
+/// The result of an insert: nothing to say, or that the formats were too many to copy.
+fn insert_result(formatted: bool) -> Json {
+    if formatted {
+        return Json::Null;
+    }
+    json!({"warnings": ["The inserted cells have no cell formats, because too many cells would need them. Insert fewer rows or columns at a time, or format the new cells yourself."]})
 }
 
 fn check_push_off_sheet(s: &Session, sheet: usize, axis: Axis, at: u32, count: u32, limit: u32) -> Result<()> {
@@ -298,6 +467,7 @@ fn insert_lines(s: &mut Session, p: &Json, axis: Axis) -> Result<Json> {
     check_lines_protection(s, p, axis, at, count, true)?;
     let sheet = target_sheet(s, p)?;
     check_push_off_sheet(s, sheet, axis, at, count, limit)?;
+    let inherit = bool_param(p, "inheritFormat").unwrap_or(true);
     let out = edit(s, |cx| {
         let name = cx.wb.sheet(sheet).map(|s| s.name.clone()).unwrap_or_default();
         cx.protection_checked = true;
@@ -316,9 +486,11 @@ fn insert_lines(s: &mut Session, p: &Json, axis: Axis) -> Result<Json> {
             // New lines take the format of the line before (Excel's "Format Same As Above").
             inherit_line_format(sh, axis, at, count);
         }
+        let across = if axis == Axis::Rows { MAX_COLS } else { MAX_ROWS };
+        let formatted = !inherit || format_same_as_before(&mut cx.wb, sheet, axis, at, count, (0, across - 1), true);
         rewrite(cx, &name, &Edit::Insert { axis, at, count })?;
         cx.structural = true;
-        Ok(Json::Null)
+        Ok(insert_result(formatted))
     })?;
     cancel_copy_mode(s);
     Ok(out)
@@ -507,6 +679,9 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
             let sh = cx.sheet_mut(sheet)?;
             sh.cells.shift_cols(before, count as i64);
             shift_sheet_features(sh, Axis::Cols, before, count, true);
+            for t in &mut sh.tables {
+                carry_table_columns(t, moved_from, destination, count);
+            }
         }
         rewrite(cx, &name, &insert)?;
 
@@ -541,6 +716,12 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
                 let dest = CellRef::new(cell.row, destination + (cell.col - moved_from));
                 sh.cell_pictures.insert(dest, picture);
             }
+            if sh.cols_hidden_by_default {
+                // A moved column without an entry is a hidden one, not one like its new neighbour.
+                (0..count).for_each(|offset| {
+                    sh.cols.remove(&(destination + offset));
+                });
+            }
             for (offset, info) in moved_lines {
                 sh.cols.insert(destination + offset, info);
             }
@@ -571,9 +752,14 @@ fn move_columns(s: &mut Session, p: &Json) -> Result<Json> {
 fn insert_cells(s: &mut Session, p: &Json) -> Result<Json> {
     let shift = str_param(p, "shift").unwrap_or("down");
     let r = target_range(s, p)?;
+    let inherit = bool_param(p, "inheritFormat").unwrap_or(true);
     match shift {
-        "row" | "entireRow" => return insert_lines(s, &json!({"rows": format!("{}:{}", r.start.row + 1, r.end.row + 1)}), Axis::Rows),
-        "column" | "entireColumn" => return insert_lines(s, &json!({"cols": RangeRef::cols(r.start.col, r.end.col).a1()}), Axis::Cols),
+        "row" | "entireRow" => {
+            return insert_lines(s, &json!({"rows": format!("{}:{}", r.start.row + 1, r.end.row + 1), "inheritFormat": inherit}), Axis::Rows);
+        }
+        "column" | "entireColumn" => {
+            return insert_lines(s, &json!({"cols": RangeRef::cols(r.start.col, r.end.col).a1(), "inheritFormat": inherit}), Axis::Cols);
+        }
         _ => {}
     }
     let e = Edit::InsertCells { axis: if shift == "right" { Axis::Cols } else { Axis::Rows }, range: r };
@@ -599,10 +785,16 @@ fn insert_cells(s: &mut Session, p: &Json) -> Result<Json> {
             sh.cells.shift_rows_in_cols(r.start.col, r.end.col, r.start.row, r.height() as i64);
         }
         shift_cell_features(sh, &e);
+        let formatted = !inherit
+            || if right {
+                format_same_as_before(&mut cx.wb, sheet, Axis::Cols, r.start.col, r.width(), (r.start.row, r.end.row), false)
+            } else {
+                format_same_as_before(&mut cx.wb, sheet, Axis::Rows, r.start.row, r.height(), (r.start.col, r.end.col), false)
+            };
         let name = cx.wb.sheet(sheet).map(|s| s.name.clone()).unwrap_or_default();
         rewrite(cx, &name, &e)?;
         cx.structural = true;
-        Ok(Json::Null)
+        Ok(insert_result(formatted))
     })?;
     cancel_copy_mode(s);
     Ok(out)
@@ -709,6 +901,8 @@ fn insert_copied_cells(s: &mut Session, p: &Json) -> Result<Json> {
     }
 }
 
+/// The steps of [`insert_copied_cells`]. The cells take the copied formats, not those of their new
+/// neighbours, so room is made without the inherited ones.
 fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, at: CellRef, shift: &str, cut: bool) -> Result<(RangeRef, Json)> {
     let sel = clip.selected;
     let rows = sel.is_full_rows();
@@ -718,14 +912,14 @@ fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, a
         let h = sel.height();
         let start = at.row;
         let r = format!("{}:{}", start as u64 + 1, start as u64 + h as u64);
-        s.execute("home.insertRows", json!({"rows": r, "sheet": sheet}))?;
+        s.execute("home.insertRows", json!({"rows": r, "sheet": sheet, "inheritFormat": false}))?;
         let dr = clip.range.start.row.saturating_sub(sel.start.row);
         (RangeRef::rows(start, start.saturating_add(h - 1).min(MAX_ROWS - 1)), CellRef::new(start.saturating_add(dr), clip.range.start.col))
     } else if cols {
         let w = sel.width();
         let start = at.col;
         let end = start.saturating_add(w - 1).min(MAX_COLS - 1);
-        s.execute("home.insertColumns", json!({"cols": RangeRef::cols(start, end).a1(), "sheet": sheet}))?;
+        s.execute("home.insertColumns", json!({"cols": RangeRef::cols(start, end).a1(), "sheet": sheet, "inheritFormat": false}))?;
         let dc = clip.range.start.col.saturating_sub(sel.start.col);
         (RangeRef::cols(start, end), CellRef::new(clip.range.start.row, start.saturating_add(dc)))
     } else {
@@ -733,7 +927,7 @@ fn insert_copied_steps(s: &mut Session, clip: &crate::Clipboard, sheet: usize, a
             .offset(clip.range.height() as i64 - 1, clip.range.width() as i64 - 1)
             .ok_or_else(|| EngineError::Other("The copied cells don't fit on the sheet at this position.".into()))?;
         let block = RangeRef::new(at, end);
-        s.execute("home.insertCells", json!({"range": block.a1(), "shift": shift, "sheet": sheet}))?;
+        s.execute("home.insertCells", json!({"range": block.a1(), "shift": shift, "sheet": sheet, "inheritFormat": false}))?;
         (block, at)
     };
     // Inserting ended copy mode; bring the clipboard back for the paste. A cut reads the live
@@ -933,6 +1127,30 @@ fn rehost_rule(formulas: Vec<&mut String>, before: &[RangeRef], moves: &[(RangeR
     }
 }
 
+/// The formulas a table keeps for its columns are written for its first data row. When an edit
+/// puts another row there, they are re-hosted at it, as [`rehost_rule`] does; a new row stood
+/// nowhere before, so a formula that reads cells by their distance is no longer kept for it (the
+/// cells have their own).
+fn rehost_table_formulas(t: &mut turaexcel_model::Table, e: &Edit) {
+    let rows = matches!(
+        e,
+        Edit::Insert { axis: Axis::Rows, .. }
+            | Edit::Delete { axis: Axis::Rows, .. }
+            | Edit::InsertCells { axis: Axis::Rows, .. }
+            | Edit::DeleteCells { axis: Axis::Rows, .. }
+    );
+    let Some((data, moved)) = t.data_range().filter(|_| rows).and_then(|d| Some((d, map_range(d, e)?))) else { return };
+    let header = t.header_range().and_then(|h| map_range(h, e));
+    if header.is_some_and(|h| h.end.row + 1 < moved.start.row) {
+        let below = data.start.offset_clamped(1, 0);
+        for c in &mut t.columns {
+            c.formula.take_if(|f| crate::cmd::data::move_rule_formula(f, data.start, below) != *f);
+        }
+        return;
+    }
+    rehost_rule(t.columns.iter_mut().filter_map(|c| c.formula.as_mut()).collect(), &[data], &[(data, moved)], e);
+}
+
 /// Where the cell that `e` puts at `c` stood before it (`c` itself when nothing moved it).
 fn pre_image(e: &Edit, c: CellRef) -> CellRef {
     let (axis, count) = match *e {
@@ -941,7 +1159,7 @@ fn pre_image(e: &Edit, c: CellRef) -> CellRef {
             (axis, if axis == Axis::Rows { range.height() } else { range.width() })
         }
         // A move takes ranges whole, which `rehost_rule` handles by their offset.
-        Edit::Move { .. } | Edit::MoveToSheet { .. } => return c,
+        Edit::Move { .. } | Edit::MoveToSheet { .. } | Edit::EmptyRows { .. } => return c,
     };
     let along = |d: i64| match axis {
         Axis::Rows => c.offset(d, 0),
@@ -956,7 +1174,7 @@ fn pre_image(e: &Edit, c: CellRef) -> CellRef {
 
 /// Shifts what Insert/Delete Cells moves along with the cells: merged areas, conditional
 /// format, validation, table, filter and print-area ranges, notes, links and sparklines.
-pub(super) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
+pub(crate) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
     let map_cell = |c: CellRef| map_range(RangeRef::cell(c), e).map(|r| r.start);
     sh.merges = sh.merges.iter().filter_map(|m| map_range(*m, e)).filter(|m| !m.is_single()).collect();
     for cf in sh.cond_formats.iter_mut() {
@@ -978,6 +1196,7 @@ pub(super) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
     }
     sh.validations.retain(|dv| !dv.ranges.is_empty());
     for t in sh.tables.iter_mut() {
+        rehost_table_formulas(t, e);
         // Cells inserted or deleted across a table's full height add or remove table columns.
         if let Edit::InsertCells { axis: Axis::Cols, range } | Edit::DeleteCells { axis: Axis::Cols, range } = *e
             && range.start.row <= t.range.start.row
@@ -1008,6 +1227,20 @@ pub(super) fn shift_cell_features(sh: &mut Sheet, e: &Edit) {
     }
 }
 
+/// Columns moved inside a table keep what the table holds for them (totals, formulas, the field
+/// they show): the new columns at `to` take it over from the ones at `from`. They get the moved
+/// names once those are free.
+fn carry_table_columns(t: &mut turaexcel_model::Table, from: u32, to: u32, count: u32) {
+    let at = |col: u32| col.checked_sub(t.range.start.col).map(|i| i as usize);
+    for k in 0..count {
+        let (Some(from), Some(to)) = (at(from + k), at(to + k)) else { continue };
+        let Some(old) = t.columns.get(from).cloned() else { continue };
+        if let Some(new) = t.columns.get_mut(to) {
+            *new = turaexcel_model::TableColumn { name: std::mem::take(&mut new.name), ..old };
+        }
+    }
+}
+
 /// Columns inserted inside a table become new table columns (with names no other column has);
 /// deleted ones leave it.
 fn shift_table_columns(t: &mut turaexcel_model::Table, at: u32, count: u32, insert: bool) {
@@ -1031,6 +1264,7 @@ fn shift_table_columns(t: &mut turaexcel_model::Table, at: u32, count: u32, inse
                     unique_name: None,
                     query_field_id: None,
                     xml: None,
+                    formats: Default::default(),
                 };
                 t.columns.insert((idx + k).min(t.columns.len()), col);
             }

@@ -75,16 +75,18 @@ pub(super) fn validation_defaults(app: &SheetApp) -> Json {
     v
 }
 
-/// The range Remove Duplicates starts with. A block selection is used as given; with only the
-/// cursor placed, the table's data rows or the current region, as the command picks when it gets
-/// no range (a single-cell range would remove nothing).
+/// The range Remove Duplicates starts with. A block selection is used as given; inside a table, the
+/// whole table, whose rows stay whole; with only the cursor placed, the current region, as the
+/// command picks when it gets no range (a single-cell range would remove nothing).
 pub(super) fn remove_duplicates_range(app: &SheetApp, sel: &str) -> String {
     let Some(d) = app.session.active() else { return sel.to_string() };
     let Some(sh) = d.wb.active() else { return sel.to_string() };
-    if !d.selection.current().is_single() {
+    let selected = d.selection.current();
+    let table = sh.table_at(d.selection.active).filter(|t| t.range.contains_range(&selected));
+    if !selected.is_single() && table.is_none() {
         return sel.to_string();
     }
-    let range = match sh.table_at(d.selection.active) {
+    let range = match table {
         Some(t) => t.data_range().map(|dr| turaexcel_engine::core::RangeRef::new(t.range.start, dr.end)).unwrap_or(t.range),
         None => turaexcel_engine::selection::current_region(sh, d.selection.active),
     };

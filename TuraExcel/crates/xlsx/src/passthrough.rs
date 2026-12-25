@@ -14,9 +14,10 @@
 //! workbook and its `<pivotCache>` entry, its `cacheId` unchanged; a cache on a connection only
 //! when the connections are kept, and on the Data Model only when the model is kept. The workbook
 //! also keeps its `<fileVersion>` and the calcFeatures extension, which Excel needs to trust the
-//! saved values. Chart sheets are kept whole, and each embedded chart TuraExcel reads keeps its
+//! saved values. Chart sheets are kept whole, their charts following the workbook as those in
+//! groups do, and each embedded chart TuraExcel reads keeps its
 //! original chart part with the style, colour and shape parts behind it, together with the chart
-//! as it was read.
+//! as it was read. Groups of drawn objects are kept whole in the same way (`groups.rs`).
 //!
 //! Table-linked query parts are held by the table model because the table part is rewritten.
 //!
@@ -33,11 +34,14 @@
 //!   workbook is saved into another folder ([`rebase_links`]), so it still names the same file.
 //! - Sheet content lives on the sheet: deleting the sheet drops it, Copy Sheet doesn't copy it.
 //!   A kept pivot cache no kept PivotTable uses any more is dropped with it.
-//!   Cell references inside kept parts (a control's linked cell, a query table's range, a cell
-//!   mapped to an XML element) are kept as they were, not adjusted to inserted or deleted rows.
-//! - An embedded chart's original XML is written back only while the model's chart still equals
-//!   what was read from it (its position aside) and every sheet its formulas name still exists;
-//!   otherwise TuraExcel writes the chart from the model, as it does for charts it created.
+//!   The cells kept form controls and groups refer to and the rows and columns they are on follow
+//!   the workbook's edits, and the option button stored as chosen follows its linked cell
+//!   (`follow.rs`). Other cell references inside kept
+//!   parts (a query table's range, a cell mapped to an XML element) are kept as they were, not
+//!   adjusted to inserted or deleted rows.
+//! - An embedded chart's original XML is written back with what was edited in the chart, in the
+//!   cells it plots and in its sheets' names written into it (`chart::kept`); an edit that doesn't
+//!   fit it makes TuraExcel write the chart from the model, as it does for charts it created.
 //! - Strict Open XML files are not passed through (their namespaces differ from what we write).
 //! - Sizes are bounded: per part and per workbook.
 
@@ -62,18 +66,34 @@ use crate::read::Ctx;
 use crate::write::{NS_REL, Out, Rels, XML_DECL};
 use crate::xml::{self, esc_attr};
 
+mod blocks;
+mod follow;
+mod groups;
+mod looks;
 mod read;
 mod rebase;
+mod theme;
 mod write;
 
+pub(crate) use follow::has_other_controls;
+pub use follow::{OptionCells, cells_changing, settle_options};
+pub use groups::{GroupsIn, KeptGroup, groups_in, object_ids, resolve_kept_charts};
+pub(crate) use groups::{mark, place_kept, undeclared};
 pub use read::KeptReader;
+pub(crate) use read::raw_rels;
 pub use rebase::{SheetKept, rebase_links};
-#[cfg(test)]
-pub(crate) use write::sheet_names_in;
+pub use theme::{ThemeIn, write_theme_part};
+pub(crate) use theme::{leads_outside, part_key};
 pub use write::{
-    KeptOut, SheetIds, WorkbookKept, finish_style_ids, kept_chart, native_chart_sheet_omissions, native_workbook, workbook_elements,
-    write_kept_chart, write_package_rels, write_workbook,
+    KeptOut, SheetIds, WorkbookKept, chart_sheets_lost, finish_style_ids, kept_chart, native_chart_sheet_omissions, native_workbook,
+    workbook_elements, write_kept_chart, write_package_rels, write_workbook,
 };
+pub(crate) use write::{same_sheet, sheet_names_in};
+
+/// Whether a relationship leads to a place in this workbook (`#Sheet2!A1`), not to a part.
+fn in_place(r: &PreservedRel) -> bool {
+    r.target.starts_with('#')
+}
 
 /// Most bytes kept for one workbook.
 pub const MAX_KEPT_TOTAL: usize = turaexcel_model::preserved::MAX_PRESERVED_BYTES;
@@ -192,13 +212,23 @@ pub(crate) fn is_kind(r: &PreservedRel, kinds: &[&str]) -> bool {
     kinds.iter().any(|x| x.eq_ignore_ascii_case(k))
 }
 
+/// Whether `ns` is the namespace of relationship ids in XML.
+pub(crate) fn is_relationships(ns: &str) -> bool {
+    ns == NS_REL || ns == NS_REL_STRICT
+}
+
 fn rewritten(r: &PreservedRel) -> bool {
     !r.external && REWRITTEN.contains(&kind(&r.rel_type).to_ascii_lowercase().as_str())
 }
 
-/// A chart without its id and position: what a kept chart is compared on.
-fn unplaced(ch: &Chart) -> Chart {
-    Chart { id: 0, anchor: Anchor::default(), ..ch.clone() }
+/// Whether two names are one part's.
+pub(crate) fn same_part(a: &str, b: &str) -> bool {
+    normalize(a) == normalize(b)
+}
+
+/// A chart without what its drawing says of it (id, position and link): what a kept chart is compared on.
+pub(crate) fn unplaced(ch: &Chart) -> Chart {
+    Chart { id: 0, anchor: Anchor::default(), link: None, ..ch.clone() }
 }
 
 /// The relationships part of `part` (`xl/worksheets/sheet1.xml` → `xl/worksheets/_rels/sheet1.xml.rels`).

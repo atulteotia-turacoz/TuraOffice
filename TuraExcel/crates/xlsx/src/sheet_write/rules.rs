@@ -28,14 +28,14 @@ fn quote(t: &str) -> String {
     format!("\"{}\"", t.replace('"', "\"\""))
 }
 
-/// The id linking a solid data bar's `cfRule` to its x14 extension; unique per sheet because priorities are.
-pub(super) fn solid_bar_id(priority: u32) -> String {
+/// The id linking a data bar's `cfRule` to its x14 extension; unique per sheet because priorities are.
+pub(super) fn bar_id(priority: u32) -> String {
     format!("{{00000000-0000-0000-0000-{priority:012}}}")
 }
 
-/// The `cfRule` extension that points a solid data bar at its x14 rule.
-fn solid_bar_ext(priority: u32) -> String {
-    let id = solid_bar_id(priority);
+/// The `cfRule` extension that points a data bar at its x14 rule.
+fn bar_ext(priority: u32) -> String {
+    let id = bar_id(priority);
     format!("<extLst><ext uri=\"{{B025F937-C7B1-47D3-B67F-A62EFF666E3E}}\" xmlns:x14=\"{X14_NS}\"><x14:id>{id}</x14:id></ext></extLst>")
 }
 
@@ -60,7 +60,9 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
     let mut dxf = |st: &Style| dxf_id(&mut out.dxfs, st);
     let f = |x: &str| format!("<formula>{}</formula>", esc(&text_to_file(x)));
     let simple = |ty: &str, st: &Style, extra: &str, body: String, dxf: &mut dyn FnMut(&Style) -> u32| {
-        format!("<cfRule type=\"{ty}\" dxfId=\"{}\" priority=\"{priority}\"{stop}{extra}>{body}</cfRule>", dxf(st))
+        // A rule can have no format, such as one that only stops those below it.
+        let format = if *st == Style::default() { String::new() } else { format!(" dxfId=\"{}\"", dxf(st)) };
+        format!("<cfRule type=\"{ty}\"{format} priority=\"{priority}\"{stop}{extra}>{body}</cfRule>")
     };
     match &cf.rule {
         CfRule::CellIs { op, a, b, style } => {
@@ -149,13 +151,13 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
             b.push_str("</colorScale>");
             format!("<cfRule type=\"colorScale\" priority=\"{priority}\"{stop}>{b}</cfRule>")
         }
-        CfRule::DataBar { min, max, color, show_value, gradient } => format!(
+        CfRule::DataBar { min, max, color, show_value, gradient, ext } => format!(
             "<cfRule type=\"dataBar\" priority=\"{priority}\"{stop}><dataBar{}>{}{}<color {}/></dataBar>{}</cfRule>",
             if *show_value { "" } else { " showValue=\"0\"" },
             cfvo_xml(min),
             cfvo_xml(max),
             if *color == Color::Auto { "rgb=\"FF638EC6\"".to_string() } else { color_attrs(color) },
-            if *gradient { String::new() } else { solid_bar_ext(priority) }
+            if *gradient && ext.is_none() { String::new() } else { bar_ext(priority) }
         ),
         CfRule::IconSet { set, thresholds, reverse, show_value } => {
             let mut b = format!("<iconSet iconSet=\"{}\"", esc_attr(set));
@@ -183,15 +185,71 @@ pub(super) fn cf_rule_xml(cf: &CondFormat, priority: u32, out: &mut Out) -> Stri
     }
 }
 
-/// The x14 rule a solid data bar's `cfRule` links to (it holds the fill); `None` for other rules.
-/// TuraExcel draws negative values in the bar's colour from the low end, with no axis; the x14
-/// defaults are an automatic axis and a separate negative colour, so both are written out.
-pub(super) fn solid_bar_x14(cf: &CondFormat, priority: u32) -> Option<String> {
-    let CfRule::DataBar { min, max, gradient: false, .. } = &cf.rule else { return None };
-    let (id, lo, hi) = (solid_bar_id(priority), x14_cfvo(min), x14_cfvo(max));
-    Some(format!(
-        "<x14:cfRule type=\"dataBar\" id=\"{id}\"><x14:dataBar gradient=\"0\" negativeBarColorSameAsPositive=\"1\" axisPosition=\"none\">{lo}{hi}</x14:dataBar></x14:cfRule>"
-    ))
+/// The x14 rule a data bar's `cfRule` links to: its solid fill and Excel 2010 settings. `None` for
+/// other rules, and for a gradient bar with none of those settings. A bar without settings of its
+/// own is written as TuraExcel draws it ([`DataBarExt::as_drawn`]), which the x14 defaults
+/// (an automatic axis and a separate negative colour) are not.
+pub(super) fn data_bar_x14(cf: &CondFormat, priority: u32) -> Option<String> {
+    let CfRule::DataBar { min, max, gradient, show_value, ext, .. } = &cf.rule else { return None };
+    if *gradient && ext.is_none() {
+        return None;
+    }
+    let drawn = DataBarExt::as_drawn();
+    let (x, def) = (ext.as_deref().unwrap_or(&drawn), DataBarExt::default());
+    let mut s = format!("<x14:cfRule type=\"dataBar\" id=\"{}\"><x14:dataBar", bar_id(priority));
+    let max_length = x.max_length.min(100);
+    let min_length = x.min_length.min(max_length);
+    if (min_length, max_length) != (def.min_length, def.max_length) {
+        let _ = write!(s, " minLength=\"{min_length}\" maxLength=\"{max_length}\"");
+    }
+    if !*show_value {
+        s.push_str(" showValue=\"0\"");
+    }
+    if x.border {
+        s.push_str(" border=\"1\"");
+    }
+    if !*gradient {
+        s.push_str(" gradient=\"0\"");
+    }
+    match x.direction {
+        BarDirection::Context => {}
+        BarDirection::LeftToRight => s.push_str(" direction=\"leftToRight\""),
+        BarDirection::RightToLeft => s.push_str(" direction=\"rightToLeft\""),
+    }
+    if x.negative_fill_same {
+        s.push_str(" negativeBarColorSameAsPositive=\"1\"");
+    }
+    if !x.negative_border_same {
+        s.push_str(" negativeBarBorderColorSameAsPositive=\"0\"");
+    }
+    match x.axis {
+        BarAxis::Automatic => {}
+        BarAxis::Middle => s.push_str(" axisPosition=\"middle\""),
+        BarAxis::None => s.push_str(" axisPosition=\"none\""),
+    }
+    s.push('>');
+    for (bound, auto, main) in [(&x.min, "autoMin", min), (&x.max, "autoMax", max)] {
+        match bound {
+            BarBound::Same => s.push_str(&x14_cfvo(main)),
+            BarBound::Auto => {
+                let _ = write!(s, "<x14:cfvo type=\"{auto}\"/>");
+            }
+            BarBound::Own(k) => s.push_str(&x14_cfvo(k)),
+        }
+    }
+    for (name, color) in [
+        ("fillColor", &x.fill_color),
+        ("borderColor", &x.border_color),
+        ("negativeFillColor", &x.negative_fill_color),
+        ("negativeBorderColor", &x.negative_border_color),
+        ("axisColor", &x.axis_color),
+    ] {
+        if let Some(c) = color {
+            let _ = write!(s, "<x14:{name} {}/>", color_attrs(c));
+        }
+    }
+    s.push_str("</x14:dataBar></x14:cfRule>");
+    Some(s)
 }
 
 /// Whether formula `f` refers to a sheet other than `own`, and whether it refers to a 3-D span of
@@ -232,7 +290,9 @@ pub(super) fn x14_cf_rule_xml(cf: &CondFormat, own: &str, priority: u32, out: &m
     for f in formulas {
         let _ = write!(s, "<xm:f>{}</xm:f>", esc(&text_to_file(f)));
     }
-    s.push_str(&dxf_xml("x14:dxf", style, &mut out.num_fmts));
+    if *style != Style::default() {
+        s.push_str(&dxf_xml("x14:dxf", style, &mut out.num_fmts));
+    }
     s.push_str("</x14:cfRule>");
     Some(s)
 }

@@ -267,7 +267,7 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
         });
     });
     ui.collapsing("Elements", |ui| {
-        let mut dl = chart.data_labels;
+        let mut dl = chart.shows_labels();
         if ui.checkbox(&mut dl, "Data Labels").changed() {
             app.run_or_alert("chart.set", json!({"chart": id, "dataLabels": dl}));
         }

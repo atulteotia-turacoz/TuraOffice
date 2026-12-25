@@ -42,7 +42,7 @@ Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crate
 | Drag the source-data outline to change the chart's data | corner handles on the outline resize the plotted range | the values outline's four corners show resize cursors; a drag previews the block and the release runs `chart.setValuesRange` as one undo step: series keep their formatting, a wider block adds series and a narrower one drops them, aligned names and category labels follow; Esc cancels (#4389). Moving the block by its edge and dragging the name or category outlines are not done |
 | Chart title, axis titles | text, linked to cells, full formatting | text only |
 | Legend | position, overlay, formatting, per-entry delete | position only |
-| Data labels | value, category, series, percentage, from cells, callouts, position | one on/off flag |
+| Data labels | value, category, series, percentage, from cells, callouts, position | one on/off flag for the values; labels from cells are read, drawn beside their points with their cells' current text, and saved, but can't be set up in the app |
 | Gridlines | major/minor per axis, formatting | one on/off flag |
 | Axis options | min/max/units, log scale, reverse order, crossing point, display units, date axis, number format | **missing** (auto only) |
 | Multi-level category axis (a category range two or more columns wide beside the values: year beside month) | the outer levels grouped under the labels with separators | read (`multiLvlStrRef`), drawn (rows under the labels; columns beside them in bar charts; up to three outer levels), written back with Excel's level caches |
@@ -80,18 +80,19 @@ Format reference: [Microsoft's DrawingML data table documentation](https://learn
 
 ## XLSX round-trip
 
-Charts are read from and written to DrawingML chart parts. A chart that was not edited keeps its
-original chart part on save, with its style, colour and user-shape parts (#1668): everything the
-model doesn't hold (axis scaling, label options, error bars, per-point formats, text boxes in the
-chart) survives. Moving or resizing a chart is not an edit. The original part is not used, and
-the chart is written from the model as before, when the chart was edited (title, series, kind,
-legend…), when a sheet its formulas name was renamed or deleted (including references the model
-doesn't hold, such as a title taken from a cell), or after a row or column insert that moved its
-series. Then only the fields the model holds survive. Not kept: histogram, waterfall and other
-chartex charts (their data goes through `_xlchart` defined names TuraExcel renumbers on save),
-and charts TuraExcel can't read. The kept part's cached series values (`c:numCache`) are not
-refreshed when cells change (#1677). That is the main reason charts are **~30% ready**: a user who
-edits a chart from an Excel workbook still gets a simpler chart back (#1675).
+Charts are read from and written to DrawingML chart parts. A chart read from a file keeps its
+original chart part on save, with its style, colour and user-shape parts (#1668), and only what
+changed is written into it (#1675): everything the model doesn't hold (axis scaling, label options,
+error bars, per-point formats, text boxes in the chart) survives edits of the chart. References,
+also those the model doesn't hold, such as a title taken from a cell, follow sheet renames and
+inserted or deleted rows and columns (#1676), and the stored series values (`c:numCache`…) are
+refreshed when their cells change (#1677). Values of a range that only a calculation finds
+(`OFFSET` in a defined name) are left out instead once its sheets change. Another chart type keeps
+the axes of the same kind and the formatting that fits it. The chart is written from the model when
+an edit doesn't fit the original; a save warns when formatting is lost. Not kept: histogram,
+waterfall and other chartex charts (their data goes through `_xlchart` defined names TuraExcel
+renumbers on save), and charts TuraExcel can't read. Axis limits a file sets are kept, but not yet
+shown in TuraExcel.
 
 Series data, categories and names may refer to defined names, as dynamic (OFFSET) ranges do:
 Excel writes a workbook-scoped name as `[0]!Name` in `<c:f>`. TuraExcel keeps that qualifier
@@ -133,7 +134,7 @@ column chart draws and saves its forecast series as columns, not lines.
 
 ## Work (40–60 h)
 
-1. Preserve unmodelled chart XML on round-trip: the original part is kept for unedited charts (#1668); patch only edited fields (#1675) and move references the model doesn't hold (#1676): 4–8 h.
+1. Preserve unmodelled chart XML on round-trip: done for charts (#1668, #1675, #1676, #1677); chartex charts remain: 4–8 h.
 2. Axis options, label options, gridlines per axis, legend formatting: 10–15 h.
 3. Error bars; Format Trendline pane (trendlines landed): 4–6 h.
 4. Per-element Format pane parity, smoothed lines, exploded pie, pie/bar of pie, 100% variants: 8–12 h.
@@ -154,6 +155,7 @@ column chart draws and saves its forecast series as columns, not lines.
 | 2026-10-28 | minor | New charts, PivotCharts and Forecast Sheet charts default to Excel style 2 instead of grey style 1; styles set with chart.set (1–16) and styles in loaded XLSX files are preserved (#2763) |
 | 2026-10-25 | minor | 100% Stacked Line and 100% Stacked Line with Markers: inserted from the ribbon and All Charts, drawn as shares of each category's total, read and written as `percentStacked` |
 | 2026-10-24 | minor | 100% Stacked Area: inserted from the ribbon and All Charts, drawn as shares of each category's total, read and written as `percentStacked` |
+| 2026-12-18 | minor | Edited charts keep their original chart part with only the edits written into it; references the model doesn't hold and stored values follow edits of the workbook (#1675, #1676, #1677) |
 | 2026-10-24 | minor | An unedited embedded chart keeps its original chart part, with its style, colour and user-shape parts, on save (#1668) |
 | 2026-10-18 | trivial | Stale notes: stock/combo, treemap/sunburst, box and waterfall kinds survive XLSX round-trip (PRs #158, #161) |
 | 2026-10-17 | minor | Pareto charts: sorted columns, cumulative percentage line on a fixed 0–100% axis, chartex read/write (#1819) |

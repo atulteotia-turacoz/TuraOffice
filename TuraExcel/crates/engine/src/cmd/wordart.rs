@@ -188,13 +188,23 @@ fn insert_word_art(s: &mut Session, p: &Json) -> Result<Json> {
     let mut shape = Shape {
         id,
         kind: ShapeKind::WordArt,
-        anchor: Anchor { cell: at, dx: 0.0, dy: 0.0, width: 0.0, height: 0.0, mode: anchor_mode_param(p).unwrap_or_default() },
+        anchor: Anchor {
+            cell: at,
+            dx: 0.0,
+            dy: 0.0,
+            width: 0.0,
+            height: 0.0,
+            mode: anchor_mode_param(p).unwrap_or_default(),
+            file: Default::default(),
+        },
         fill: Color::Auto,
         line: Color::Auto,
         text: text.clone(),
         format: ShapeFormat { no_line: true, align: Some(ShapeTextAlign::Center), anchor: Some(ShapeTextAnchor::Middle), ..Default::default() },
         math: Default::default(),
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     };
     apply("insert.wordArt", &mut shape, Some(style), p)?;
     // Default box: the longest line at the font size (about 0.62 em per character) plus padding.

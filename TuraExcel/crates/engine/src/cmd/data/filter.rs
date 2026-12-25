@@ -758,13 +758,18 @@ pub(crate) fn filter_dropdown_blank(v: &Value) -> bool {
 }
 
 /// Excel grows an AutoFilter range when a value is entered in the row right below it, in one of its columns (#2342).
-/// A table's own filter is left to the table, and a row typed after a blank row does not count.
+/// A table's own filter is left to the table (what is entered below it there is its totals row), and
+/// a row typed after a blank row does not count.
 /// A formula counts before it is calculated: this runs inside the edit, ahead of the recalc.
 pub(crate) fn grow_autofilter(sh: &mut Sheet, at: CellRef) {
     // The AutoFilter checks come first: they are cheap, and most sheets have none.
     let Some(af) = sh.autofilter.as_ref() else { return };
     let r = af.range;
-    if r.end.row.checked_add(1) != Some(at.row) || at.col < r.start.col || at.col > r.end.col || sh.tables.iter().any(|t| t.range == r) {
+    if r.end.row.checked_add(1) != Some(at.row)
+        || at.col < r.start.col
+        || at.col > r.end.col
+        || sh.tables.iter().any(|t| t.range == r || t.range.contains(at))
+    {
         return;
     }
     if !sh.cells.get(at).is_some_and(|c| !filter_blank(&c.value) || c.formula.is_some()) {
@@ -783,7 +788,7 @@ pub(crate) fn apply_filter(wb: &mut Workbook, sheet: usize) {
 }
 
 /// Evaluates `criteria` over `af_range` on `sheet` and updates row visibility.
-fn apply_criteria_range(wb: &mut Workbook, sheet: usize, af_range: RangeRef, criteria: &[(u32, FilterCriterion)]) {
+pub(crate) fn apply_criteria_range(wb: &mut Workbook, sheet: usize, af_range: RangeRef, criteria: &[(u32, FilterCriterion)]) {
     let hide: Vec<(u32, bool)> = if let Some(sh) = wb.sheet(sheet) {
         let prepared = PreparedFilter::new(wb, sh, af_range, criteria);
         (prepared.range.start.row.saturating_add(1)..=prepared.range.end.row).map(|row| (row, !prepared.row_passes(wb, sh, row, false))).collect()
@@ -926,6 +931,24 @@ pub(crate) fn reapply_after_sort(wb: &mut Workbook, sheet: usize, body: RangeRef
             shm.rows.entry(row).or_default().hidden = true;
         } else if let Some(e) = shm.rows.get_mut(&row) {
             e.hidden = false;
+        }
+    }
+}
+
+/// Hides and shows the rows of `rows` again by every filter that has criteria on the sheet, after a
+/// command moved rows under a filter. Rows no filter covers any more are shown.
+pub(crate) fn refilter_rows(wb: &mut Workbook, sheet: usize, rows: std::ops::RangeInclusive<u32>) {
+    let Some(sh) = wb.sheet(sheet) else { return };
+    let filters = collect_sheet_filters(sh);
+    let prepared: Vec<PreparedFilter> = filters.iter().map(|(range, criteria)| PreparedFilter::new(wb, sh, *range, criteria)).collect();
+    let excluded = |row: u32| prepared.iter().any(|f| !f.row_passes(wb, sh, row, false));
+    let hidden: Vec<(u32, bool)> = rows.map(|row| (row, excluded(row))).collect();
+    let Some(sh) = wb.sheet_mut(sheet) else { return };
+    for (row, hide) in hidden {
+        if hide {
+            sh.rows.entry(row).or_default().hidden = true;
+        } else if let Some(info) = sh.rows.get_mut(&row) {
+            info.hidden = false;
         }
     }
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use turaexcel_model::CommentThread;
+use turaexcel_model::features::TableFormats;
 use turaexcel_model::preserved::PreservedNoteText;
 
 use super::{
@@ -15,6 +16,19 @@ use crate::write::NS_MAIN;
 /// `rels` maps relationship ids to relationships (the first of duplicate ids). `budget` counts the
 /// cells and bytes this sheet's hyperlinks have copied so far, across `<hyperlinks>` blocks.
 pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table {
+    let dxfs = &cx.dxfs;
+    let format = |id: Option<u32>| dxfs.get(id? as usize).cloned().map(Arc::new);
+    let formats = TableFormats {
+        header: format(t.header_row_dxf_id),
+        data: format(t.data_dxf_id),
+        totals: format(t.totals_row_dxf_id),
+        header_border: format(t.header_row_border_dxf_id),
+        table_border: format(t.table_border_dxf_id),
+        totals_border: format(t.totals_row_border_dxf_id),
+        header_style: t.header_row_cell_style.clone(),
+        data_style: t.data_cell_style.clone(),
+        totals_style: t.totals_row_cell_style.clone(),
+    };
     let columns = t
         .columns
         .iter()
@@ -49,6 +63,15 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
                 unique_name: c.unique_name.clone(),
                 query_field_id: c.query_table_field_id,
                 xml,
+                formats: TableFormats {
+                    header: format(c.header_row_dxf_id),
+                    data: format(c.data_dxf_id),
+                    totals: format(c.totals_row_dxf_id),
+                    header_style: c.header_row_cell_style.clone(),
+                    data_style: c.data_cell_style.clone(),
+                    totals_style: c.totals_row_cell_style.clone(),
+                    ..Default::default()
+                },
             }
         })
         .collect();
@@ -67,12 +90,22 @@ pub(super) fn from_craft_table(cx: &mut Ctx<'_>, t: &craft_xlsx::Table) -> Table
         banded_cols: si.is_some_and(|s| s.show_column_stripes.unwrap_or(false)),
         first_col: si.is_some_and(|s| s.show_first_column.unwrap_or(false)),
         last_col: si.is_some_and(|s| s.show_last_column.unwrap_or(false)),
-        filter_button: t.auto_filter.is_some(),
+        filter_button: t.auto_filter.is_some() && !(filter.is_empty() && buttons_hidden(t)),
         filter,
         table_type: xml_table.then(|| "xml".to_string()),
         connection_id: t.connection_id.filter(|_| xml_table),
         query_table: None,
+        formats,
     }
+}
+
+/// Does the table's filter hide the button of every column? That is how a file keeps a table with
+/// slicers and no filter buttons.
+fn buttons_hidden(t: &craft_xlsx::Table) -> bool {
+    let hidden = |e: &craft_xml::El| matches!(e.attr("hiddenButton"), Some("1" | "true"));
+    let columns =
+        t.auto_filter.iter().flat_map(|af| &af.children).filter(|n| matches!(n, craft_xml::Node::El(e) if e.name == "filterColumn" && hidden(e)));
+    !t.columns.is_empty() && columns.count() >= t.columns.len()
 }
 
 pub(super) fn apply_craft_comments(comments: &craft_xlsx::Comments, sheet: &mut Sheet) {

@@ -111,6 +111,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series> 
                 trendlines: Vec::new(),
                 number_format: None,
                 innermost_categories: false,
+                cell_labels: None,
             });
         }
     } else {
@@ -129,6 +130,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series> 
                 trendlines: Vec::new(),
                 number_format: None,
                 innermost_categories: false,
+                cell_labels: None,
             });
         }
     }
@@ -283,6 +285,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
             width: f64_param(p, "width").unwrap_or(480.0) as f32,
             height: f64_param(p, "height").unwrap_or(288.0) as f32,
             mode: anchor_mode_param(p).unwrap_or_default(),
+            file: Default::default(),
         },
         title,
         series,
@@ -302,6 +305,9 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
         source: (areas.len() == 1).then(|| format!("{}!{}", turaexcel_formula::quote_sheet(&sh.name), bounds.a1())),
         by_rows,
         pivot: None,
+        x_number_format: None,
+        link: None,
+        file: Default::default(),
     };
     Ok((sheet, chart))
 }
@@ -373,7 +379,7 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
             };
         }
         if let Some(v) = bool_param(p, "dataLabels") {
-            c.data_labels = v;
+            c.set_labels(v);
         }
         if let Some(v) = bool_param(p, "gridlines") {
             c.gridlines = v;

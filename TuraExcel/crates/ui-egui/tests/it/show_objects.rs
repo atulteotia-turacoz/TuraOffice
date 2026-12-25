@@ -4,7 +4,7 @@ use egui::{Color32, Event, Key, Modifiers, PointerButton, epaint::Shape, vec2};
 use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::CellRef;
-use turaexcel_engine::model::ShowObjects;
+use turaexcel_engine::model::{Color, Look, LookColors, LookRead, LookSource, ShowObjects};
 use turaexcel_ui_egui::{SheetApp, grid::Geo};
 
 type Harness = egui_kittest::Harness<'static, SheetApp>;
@@ -93,6 +93,27 @@ fn hidden_objects_do_not_take_clicks() {
     click(&mut h, at);
     assert_eq!(h.state().selected_object, None);
     assert_eq!(active_cell(&h), CellRef::parse("E4").unwrap(), "the click selects the cell under the hidden rectangle");
+}
+
+/// The fill of a shape can come from its style in the file, and the file can say not to show it.
+#[test]
+fn a_shape_is_drawn_and_hit_as_its_file_says() {
+    for hidden in [false, true] {
+        let (mut h, id) = fixture();
+        let doc = h.state_mut().session.doc_mut().unwrap();
+        let sheet = std::sync::Arc::make_mut(&mut doc.wb).sheet_mut(0).unwrap();
+        let shape = &mut sheet.shapes[0];
+        shape.fill = Color::Auto;
+        let source = LookSource { hidden, read: LookRead::of_shape(shape), ..Default::default() };
+        let [r, g, b, a] = FILL.to_array();
+        let colors = LookColors { fill: Some([r, g, b, a]), ..Default::default() };
+        shape.file = Look { source: source.into(), colors, ..Default::default() }.into();
+        h.run_steps(3);
+        assert_eq!(painted(&h), !hidden);
+        let at = inside(&h);
+        click(&mut h, at);
+        assert_eq!(h.state().selected_object.map(|o| o.id), (!hidden).then_some(id));
+    }
 }
 
 #[test]

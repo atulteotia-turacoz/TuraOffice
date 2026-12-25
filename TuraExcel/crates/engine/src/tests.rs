@@ -1814,6 +1814,24 @@ fn insert_delete_rows_adjust() {
 }
 
 #[test]
+fn a_row_inserted_below_a_cell_takes_the_number_format_set_on_that_cell() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [[46096], [46097]]})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "A1", "code": "dd-mmm-yyyy"})).unwrap();
+    let format = |s: &Session, a: &str| {
+        let wb = &s.doc().unwrap().wb;
+        wb.styles.get(wb.active().unwrap().style_id(CellRef::parse(a).unwrap())).num_fmt.clone()
+    };
+    let above = format(&s, "A1");
+    let plain = format(&s, "A2");
+    assert_ne!(above, plain);
+    assert_eq!(format(&s, "B1"), plain, "the format is the cell's own, not its row's");
+    s.execute("home.insertRows", json!({"rows": "2:2"})).unwrap();
+    assert_eq!((v(&s, "A2"), v(&s, "A3")), (Value::Empty, Value::Number(46097.0)));
+    assert_eq!(format(&s, "A2"), above, "the new cell takes the format of the cell above it");
+}
+
+#[test]
 fn deleting_a_multi_area_row_selection_removes_every_area_and_undoes_once() {
     let mut s = s();
     s.execute("range.setValues", json!({"range": "A1", "values": [[1], [2], [3], [4], [5], [6]]})).unwrap();
@@ -2365,6 +2383,82 @@ fn only_a_number_in_a_date_format_offers_the_date_fills() {
     assert!(!dates(&s, "A4"), "a formula is not offered");
     assert!(!dates(&s, "A5"), "a time is not a date");
     assert!(!dates(&s, "A6"), "an empty cell is not a date");
+}
+
+#[test]
+fn inserted_lines_and_cells_take_the_formats_before_them_and_nothing_else() {
+    let style = |s: &Session, a: &str| s.doc().unwrap().wb.active().unwrap().style_id(CellRef::parse(a).unwrap());
+    let same = |s: &Session, a: &str, b: &str| assert_eq!(style(s, a), style(s, b), "{a} like {b}");
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Step", "Due"], [1, 45000], [2, 45001], [3, 45002]]})).unwrap();
+    s.execute("home.bold", json!({"range": "A1:B1"})).unwrap();
+    s.execute("home.fillColor", json!({"range": "A2:A4", "color": "#FFF2CC"})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "B2:B4", "code": "dd-mmm-yyyy"})).unwrap();
+    let before = s.doc().unwrap().wb.clone();
+
+    // Several rows at once, as one undo step that leaves nothing behind.
+    s.execute("home.insertRows", json!({"rows": "3:4"})).unwrap();
+    for a in ["A3", "A4"] {
+        same(&s, a, "A2");
+        assert_eq!(v(&s, a), Value::Empty);
+    }
+    same(&s, "B4", "B2");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().wb.active().unwrap().cells, before.active().unwrap().cells);
+
+    // A column takes the header's format too, and cells shifted down or right take their neighbour's.
+    s.execute("home.insertColumns", json!({"cols": "B:B"})).unwrap();
+    same(&s, "B1", "A1");
+    same(&s, "B3", "A3");
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("home.insertCells", json!({"range": "B4", "shift": "down"})).unwrap();
+    same(&s, "B4", "B3");
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("home.insertCells", json!({"range": "B3", "shift": "right"})).unwrap();
+    same(&s, "B3", "A3");
+    s.execute("edit.undo", json!({})).unwrap();
+
+    // Nothing stands before the first line, and copied cells bring their own formats.
+    s.execute("home.insertRows", json!({"rows": "1:1"})).unwrap();
+    assert_eq!(style(&s, "A1"), Default::default());
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("edit.copy", json!({"range": "D8:D9"})).unwrap();
+    s.execute("home.insertCopiedCells", json!({"at": "A3", "shift": "down"})).unwrap();
+    assert_eq!(style(&s, "A3"), Default::default());
+}
+
+#[test]
+fn a_row_inserted_under_a_table_header_takes_the_data_rows_formats() {
+    let style = |s: &Session, a: &str| s.doc().unwrap().wb.active().unwrap().style_id(CellRef::parse(a).unwrap());
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Key", "Due"], ["a", 45000], ["b", 45001]]})).unwrap();
+    s.execute("home.bold", json!({"range": "A1:B1"})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "B2:B3", "code": "dd-mmm-yyyy"})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:B3", "header": true})).unwrap();
+    s.execute("home.insertRows", json!({"rows": "2:2"})).unwrap();
+    assert_eq!([style(&s, "A2"), style(&s, "B2")], [style(&s, "A3"), style(&s, "B3")]);
+    assert_ne!(style(&s, "B2"), style(&s, "B1"));
+}
+
+#[test]
+fn beside_a_table_a_row_inserted_under_headers_takes_the_format_above() {
+    let style = |s: &Session, a: &str| s.doc().unwrap().wb.active().unwrap().style_id(CellRef::parse(a).unwrap());
+    let mut s = s();
+    let rows = json!([["Key", "Due", null, "Note"], ["a", 45000, null, "x"], ["b", 45001, null, "y"]]);
+    s.execute("range.setValues", json!({"range": "A1", "values": rows})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:B3", "header": true})).unwrap();
+    for (command, p) in [
+        ("home.bold", json!({"range": "A1:D1"})),
+        ("home.fillColor", json!({"range": "D1", "color": "#FFFF00"})),
+        ("home.numberFormat", json!({"range": "B2:B3", "code": "dd-mmm-yyyy"})),
+        ("home.italic", json!({"range": "D2:D3"})),
+        ("home.insertRows", json!({"rows": "2:2"})),
+    ] {
+        s.execute(command, p).unwrap();
+    }
+    assert_eq!([style(&s, "A2"), style(&s, "B2")], [style(&s, "A3"), style(&s, "B3")], "in the table: its data rows");
+    assert_eq!(style(&s, "D2"), style(&s, "D1"), "beside it: the cell above");
+    assert_ne!(style(&s, "D2"), style(&s, "D3"));
 }
 
 #[test]
@@ -3248,6 +3342,15 @@ fn data_sort_orders_marks_and_digit_scripts_like_excel() {
 }
 
 #[test]
+fn data_sort_puts_accented_letters_with_their_base_letter() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Safety"], ["Étude"], ["Efficacy"]]})).unwrap();
+    s.execute("data.sort", json!({"range": "A1:A3", "header": false, "keys": [{"column": "A"}]})).unwrap();
+    let col: Vec<Value> = (1..=3).map(|r| v(&s, &format!("A{r}"))).collect();
+    assert_eq!(col, ["Efficacy", "Étude", "Safety"].map(Value::from));
+}
+
+#[test]
 fn sort_with_a_sheet_prefix_sorts_the_named_sheet() {
     let col = |s: &Session, sheet: &str| -> Vec<Value> {
         let wb = &s.doc().unwrap().wb;
@@ -3282,6 +3385,25 @@ fn remove_duplicates_compares_shown_text() {
     assert_eq!(r["removed"], 0);
     let r = s.execute("data.removeDuplicates", json!({"range": "B1:B3", "header": true})).unwrap();
     assert_eq!(r["removed"], 1);
+}
+
+#[test]
+fn remove_duplicates_in_a_table_shortens_the_table_by_the_rows_removed() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A1", "values": [["Key", "Qty"], ["a", 1], ["b", 2], ["a", 3], ["c", 4], ["b", 5]]})).unwrap();
+    s.execute("insert.table", json!({"range": "A1:B6", "header": true, "name": "T"})).unwrap();
+    s.execute("cell.set", json!({"cell": "E1", "input": "=ROWS(UNIQUE(T[Key]))"})).unwrap();
+    let rows = |s: &Session| u64::from(s.doc().unwrap().wb.active().unwrap().tables[0].range.height());
+    let (rows_before, distinct) = (rows(&s), v(&s, "E1"));
+    assert_eq!(distinct, Value::Number(3.0));
+    s.execute("selection.set", json!({"range": "A2"})).unwrap();
+    let removed = s.execute("table.removeDuplicates", json!({"columns": ["A"]})).unwrap()["removed"].as_u64().unwrap();
+    assert!(removed > 0);
+    assert_eq!(
+        (rows(&s), v(&s, "E1")),
+        (rows_before - removed, distinct),
+        "the table's rows and its distinct keys after {removed} of {rows_before} rows are removed"
+    );
 }
 
 #[test]
@@ -6179,10 +6301,20 @@ fn add_image(s: &mut Session, cell: &str, mode: turaexcel_model::AnchorMode) -> 
     let id = wb.next_object_id();
     wb.sheet_mut(0).unwrap().images.push(turaexcel_model::Image {
         id,
-        anchor: turaexcel_model::Anchor { cell: CellRef::parse(cell).unwrap(), dx: 0.0, dy: 0.0, width: 40.0, height: 40.0, mode },
+        anchor: turaexcel_model::Anchor {
+            cell: CellRef::parse(cell).unwrap(),
+            dx: 0.0,
+            dy: 0.0,
+            width: 40.0,
+            height: 40.0,
+            mode,
+            file: Default::default(),
+        },
         data: tiny_png().into(),
         mime: "image/png".into(),
         alt: String::new(),
+        link: None,
+        file: Default::default(),
     });
     id
 }
@@ -8525,8 +8657,11 @@ fn a_multi_level_pivot_chart_draws_one_label_per_point_after_saves() {
         source: None,
         by_rows: false,
         pivot: Some("Graph!PivotTable1".into()),
+        x_number_format: None,
         first_slice_angle: 0,
         hole_size: 50,
+        link: None,
+        file: Default::default(),
     });
     let labels = ["Ottawa", "Toronto", "Boston", "NYC"];
     for _ in 0..2 {
@@ -8852,6 +8987,32 @@ fn paste_validation_covers_the_pasted_area_as_ranges() {
     s.execute("selection.set", json!({"range": "G1:G4"})).unwrap();
     s.execute("edit.paste", json!({})).unwrap();
     assert!(validation_areas(&s).contains(&"G1:G4".to_string()));
+}
+
+/// Only a rule that reads the pasted row's own key colours the new row: the copied row's is too low.
+#[test]
+fn a_pasted_row_takes_the_conditional_format_of_the_copied_one() {
+    let mut s = s();
+    s.execute("range.setValues", json!({"range": "A2", "values": [[20, "w"], [5, "x"], [5, "y"], [5, "z"]]})).unwrap();
+    s.execute(
+        "home.conditionalFormat",
+        json!({"range": "A2:B5", "rule": {"type": "expression", "formula": "=$A2>10", "style": {"fill": "#FF0000"}}}),
+    )
+    .unwrap();
+    let row_looks = |s: &Session, row: u32| {
+        let wb = &s.doc().unwrap().wb;
+        let mut cache = crate::cf::CfCache::new();
+        [0, 1].map(|col| cache.look(wb, 0, CellRef::new(row - 1, col)).and_then(|look| look.style))
+    };
+    let met = row_looks(&s, 2);
+    assert!(met.iter().all(Option::is_some));
+    assert_eq!(row_looks(&s, 5), [None, None]);
+    s.execute("edit.copy", json!({"range": "A5:B5"})).unwrap();
+    s.execute("edit.paste", json!({"at": "A6"})).unwrap();
+    assert_eq!(v(&s, "B6"), Value::from("z"));
+    s.execute("cell.set", json!({"cell": "A6", "input": "20"})).unwrap();
+    assert_eq!(row_looks(&s, 5), [None, None]);
+    assert_eq!(row_looks(&s, 6), met, "the pasted row meets the rule of the row it was copied from");
 }
 
 /// Paste Special > Validation, checked against Excel 16.0: A1 has a list rule, A2 is blank with a

@@ -770,7 +770,13 @@ fn table_xml(pt: &PivotTable, idx: usize, cache_id: u32, c: &Cache, fmt_id: &dyn
     s.push('>');
 
     // Location: the body (report filters sit above it).
-    let a = pt.anchor;
+    let mut a = pt.anchor;
+    // Above it is room for each filter and a blank row: Excel refuses a file that says otherwise.
+    // Where there was none, the report was drawn from its first cell on, filters first.
+    let above = if layout.page_fields.is_empty() { 0 } else { layout.page_fields.len() as u32 + 1 };
+    if a.row < above {
+        a.row = a.row.saturating_add(above);
+    }
     let end = pt.last_range.map(|r| r.end).unwrap_or(a);
     let loc = RangeRef::new(a, CellRef::new(end.row.max(a.row), end.col.max(a.col)));
     let k = layout.values.len();

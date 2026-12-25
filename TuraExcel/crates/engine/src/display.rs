@@ -66,9 +66,12 @@ pub fn edit_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
     let Some(cell) = sheet.cell(c) else { return raw };
     if let Value::Text(t) = &cell.value
         && cell.formula.is_none()
-        && wb.styles.get(cell.style).num_fmt.as_str() != "@"
-        && (text_needs_quote_prefix(t, wb.date_system)
-            || turaexcel_core::parse::canonical_typed_input(t, wb.date_system, wb.region).is_some_and(|c| !c.starts_with('\'')))
+        && if wb.styles.get(cell.style).num_fmt.as_str() == "@" {
+            t.starts_with('\'')
+        } else {
+            text_needs_quote_prefix(t, wb.date_system)
+                || turaexcel_core::parse::canonical_typed_input(t, wb.date_system, wb.region).is_some_and(|c| !c.starts_with('\''))
+        }
     {
         return format!("'{raw}");
     }
@@ -117,6 +120,7 @@ pub fn formula_hidden(wb: &Workbook, sheet: &Sheet, c: CellRef) -> bool {
     }
     let at = match sheet.cell(c) {
         Some(x) if x.formula.is_some() || x.py.is_some() => c,
+        _ if sheet.data_table_at(c).is_some() => c,
         _ => match sheet.spill_ranges.iter().find(|(_, r)| r.contains(c)) {
             Some((anchor, _)) => *anchor,
             None => return false,
@@ -146,6 +150,12 @@ pub fn cell_text_in(wb: &Workbook, sheet: &Sheet, c: CellRef, region: &Region) -
     {
         return format!("={}", f.text);
     }
+    if sheet.show_formulas
+        && let Some(t) = sheet.data_table_at(c)
+        && !formula_hidden(wb, sheet, c)
+    {
+        return format!("={}", t.formula_text());
+    }
     shown_text_in(wb, sheet, c, region)
 }
 
@@ -165,6 +175,11 @@ pub fn value_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
 pub(crate) fn value_text_of(wb: &Workbook, sheet: &Sheet, c: CellRef, v: &Value) -> String {
     let style = wb.styles.get(sheet.style_id(c));
     with_fill_space(format_value_full(v, &parsed(style.num_fmt.as_str()), wb.date_system))
+}
+
+/// A cell's value through its number format, General at the 11-character cell width.
+pub(crate) fn shown_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
+    shown_text_in(wb, sheet, c, wb.region)
 }
 
 /// A cell's value through its number format in `region`, General at the 11-character cell width.

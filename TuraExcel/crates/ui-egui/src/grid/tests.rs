@@ -145,11 +145,33 @@ fn conditional_number_format_reaches_the_cell_text() {
     let text = |row: u32, cf: &mut CfCache| {
         let c = CellRef::new(row, 0);
         let (lk, _) = look(&wb, 0, sh, c, cf);
-        display_text(&wb, sh, c, &sh.value(c), &lk.style, 200.0, 7.0).0
+        display_text(&wb, sh, c, &sh.value(c), &lk.style, || 11).0
     };
     assert_eq!(text(0, &mut cf), "1");
     assert_eq!(text(1, &mut cf), "3.00");
     assert_eq!(text(2, &mut cf), "4.00");
+}
+
+#[test]
+fn a_rule_takes_away_what_it_names_as_none_and_leaves_the_rest() {
+    let mut session = turaexcel_engine::Session::new();
+    session.new_workbook();
+    session.execute("cell.set", json!({"cell": "B2", "input": "1"})).unwrap();
+    session.execute("home.borders", json!({"range": "B2", "preset": "all"})).unwrap();
+    session.execute("home.fillColor", json!({"range": "B2", "color": "#FFFF00"})).unwrap();
+    session.execute("home.fontColor", json!({"range": "B2", "color": "#FF0000"})).unwrap();
+    session.execute("home.bold", json!({"range": "B2"})).unwrap();
+    let shown = |session: &turaexcel_engine::Session| {
+        let wb = session.active().unwrap().wb.clone();
+        look(&wb, 0, wb.sheet(0).unwrap(), CellRef::new(1, 1), &mut CfCache::new()).0
+    };
+    let own = shown(&session);
+    assert!(own.fill.is_some() && own.text_color != Color32::BLACK && own.style.font.bold && !own.style.borders.left.is_none());
+    let style = json!({"font": {"color": "auto", "bold": false}, "fill": "none", "borders": {"left": {"style": "None"}}});
+    session.execute("home.conditionalFormat", json!({"range": "B2", "rule": {"type": "noBlanks", "style": style}})).unwrap();
+    let now = shown(&session);
+    assert!(now.fill.is_none() && now.text_color == Color32::BLACK && !now.style.font.bold && now.style.borders.left.is_none());
+    assert_eq!([now.style.borders.right, now.style.borders.top], [own.style.borders.right, own.style.borders.top]);
 }
 
 #[test]
@@ -172,6 +194,7 @@ fn filter_menu_uses_the_table_whose_header_was_clicked() {
         table_type: None,
         connection_id: None,
         query_table: None,
+        formats: Default::default(),
     };
     let mut sh = Sheet::new("S");
     sh.tables.push(table(1, 0, 2));

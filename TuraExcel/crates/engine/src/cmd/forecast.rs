@@ -344,7 +344,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
         let vstyle = cx.wb.styles.derive(StyleId::DEFAULT, |st| st.num_fmt = vfmt.clone());
         let mut sheet = Sheet::new(sheet_name.clone());
         let put = |sheet: &mut Sheet, row: u32, col: u32, v: Value, style: StyleId| {
-            sheet.set_cell(CellRef::new(row, col), Cell { value: v, formula: None, style, py: None });
+            sheet.set_cell(CellRef::new(row, col), Cell::styled(v, style));
         };
         let formula = |sheet: &mut Sheet, row: u32, col: u32, text: String, style: StyleId| {
             let mut cell = Cell::formula(Formula::new(&text));
@@ -425,6 +425,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                     unique_name: None,
                     query_field_id: None,
                     xml: None,
+                    formats: Default::default(),
                 })
                 .collect(),
             style: "TableStyleMedium2".into(),
@@ -437,6 +438,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             table_type: None,
             connection_id: None,
             query_table: None,
+            formats: Default::default(),
         });
         let q = turaexcel_formula::quote_sheet(&sheet_name);
         let col_ref = |c: u32| format!("{q}!${0}$2:${0}${end_row}", col_letters(c));
@@ -454,12 +456,21 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                 trendlines: Vec::new(),
                 number_format: None,
                 innermost_categories: false,
+                cell_labels: None,
             })
             .collect();
         sheet.charts.push(Chart {
             id: chart_id,
             kind: if opts.column_chart { ChartKind::ColumnClustered } else { ChartKind::Line },
-            anchor: Anchor { cell: CellRef::new(1, chart_col), dx: 0.0, dy: 0.0, width: 480.0, height: 288.0, mode: Default::default() },
+            anchor: Anchor {
+                cell: CellRef::new(1, chart_col),
+                dx: 0.0,
+                dy: 0.0,
+                width: 480.0,
+                height: 288.0,
+                mode: Default::default(),
+                file: Default::default(),
+            },
             title: None,
             series,
             legend: LegendPos::Bottom,
@@ -474,8 +485,12 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
             source: None,
             by_rows: false,
             pivot: None,
+            x_number_format: None,
+            link: None,
+            file: Default::default(),
         });
         cx.wb.sheets.insert(at, Arc::new(sheet));
+        crate::cmd::sheet::chart_sheets_follow(&mut cx.wb, None, Some(at));
         for nm in cx.wb.names_mut().iter_mut() {
             if let Some(sc) = nm.scope.as_mut()
                 && *sc >= at

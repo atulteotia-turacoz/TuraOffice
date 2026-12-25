@@ -162,6 +162,32 @@ mod old {
                     if matches!(edit, Edit::InsertCells { .. }) { Edit::Insert { axis, at, count } } else { Edit::Delete { axis, at, count } };
                 adjust_ref(r, &lines)
             }
+            // Newer than the others: written from what it should do, row by row.
+            Edit::EmptyRows { range, end } => {
+                let (span, h) = (r.range(), range.height());
+                if range.contains_range(&span) {
+                    return adjust_ref(r, &Edit::Move { from: *range, to_row: end + 1 - h, to_col: range.start.col });
+                }
+                if span.start.col < range.start.col || span.end.col > range.end.col {
+                    return Some(r.clone());
+                }
+                let row = |x: u32, last: bool| match x {
+                    _ if x < range.start.row || x > *end => x,
+                    _ if x > range.end.row => x - h,
+                    _ if last => range.start.row - 1,
+                    _ if range.end.row == *end => end + 1,
+                    _ => range.start.row,
+                };
+                let kind = match &r.kind {
+                    RefKind::Cell(a) => RefKind::Cell(Anchor { row: row(a.row, false), ..*a }),
+                    RefKind::Range(a, b) => {
+                        RefKind::Range(Anchor { row: row(a.row.min(b.row), false), ..*a }, Anchor { row: row(a.row.max(b.row), true), ..*b })
+                    }
+                    RefKind::Rows(a, aa, b, ba) => RefKind::Rows(row(*a.min(b), false), *aa, row(*a.max(b), true), *ba),
+                    k => k.clone(),
+                };
+                Some(Reference { sheet: r.sheet.clone(), kind })
+            }
             Edit::Move { from, to_row, to_col } => {
                 let dr = *to_row as i64 - from.start.row as i64;
                 let dc = *to_col as i64 - from.start.col as i64;
@@ -291,6 +317,16 @@ fn edits() -> Vec<Edit> {
             v.push(Edit::InsertCells { axis, range: r });
             v.push(Edit::DeleteCells { axis, range: r });
         }
+    }
+    for (r, end) in [
+        (range(1, 1, 2, 2), 2),
+        (range(1, 1, 2, 2), 8),
+        (range(2, 0, 2, 3), 3),
+        (range(4, 1, 5, 2), 6),
+        (range(0, 0, 1, MAX_COLS - 1), 5),
+        (range(MAX_ROWS - 3, 0, MAX_ROWS - 2, MAX_COLS - 1), MAX_ROWS - 1),
+    ] {
+        v.push(Edit::EmptyRows { range: r, end });
     }
     let blocks = [
         range(1, 1, 2, 2),

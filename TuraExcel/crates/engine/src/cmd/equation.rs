@@ -89,13 +89,15 @@ fn insert_equation(s: &mut Session, p: &Json) -> Result<Json> {
     let mut shape = Shape {
         id,
         kind: ShapeKind::Equation,
-        anchor: Anchor { cell: at, dx: 0.0, dy: 0.0, width, height, mode: AnchorMode::MoveOnly },
+        anchor: Anchor { cell: at, dx: 0.0, dy: 0.0, width, height, mode: AnchorMode::MoveOnly, file: Default::default() },
         fill: Color::Auto,
         line: color,
         text: latex.to_string(),
         format: Default::default(),
         math: Default::default(),
         rotation: 0.0,
+        link: None,
+        file: Default::default(),
     };
     shape.math.refresh(latex);
     let sheet = d.wb.active_sheet();

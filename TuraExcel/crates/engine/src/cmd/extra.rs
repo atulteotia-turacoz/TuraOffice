@@ -21,7 +21,7 @@ mod scripts;
 mod window;
 
 pub(crate) use cells::is_checkbox_cell;
-use cells::{background, checkbox, draw_border, new_cell_style, recently_used, theme_colors, theme_fonts, toggle_checkbox, use_in_formula};
+use cells::{background, checkbox, draw_border, new_cell_style, recently_used, theme_fonts, toggle_checkbox, use_in_formula};
 use chart::{add_element, change_colors, format_series, move_chart, quick_layout, select_data, set_scatter_series_x, set_values_range};
 use data::{from_csv, from_table_range, queries, table_resize};
 use objects::{align, arrange, rotate, selection_pane, shape_fill, shape_outline};
@@ -207,7 +207,15 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "view.ruler", "Ruler", ["View", "Show"], None, "{on?} → {on}: rulers in Page Layout view (an application option)", has_doc, ruler),
         cmd!(query "view.macros", "Macros", ["View", "Macros"], None, "{} → scripts", has_doc, all_scripts),
         // Table tools
-        cmd!("table.resize", "Resize Table", ["Table Design", "Properties"], None, "{table?, range: \"A1:F20\"}", has_doc, table_resize),
+        cmd!(
+            "table.resize",
+            "Resize Table",
+            ["Table Design", "Properties"],
+            None,
+            "{table?, range: \"A1:F20\"} → new rows take the formats, validation and calculated columns of the last data row; {warnings} when they are too many to fill",
+            has_doc,
+            table_resize
+        ),
         cmd!("table.removeDuplicates", "Remove Duplicates", ["Table Design", "Tools"], None, "{table?, columns?}", has_doc, |s, p| s
             .execute("data.removeDuplicates", p.clone())),
         // Get & Transform
@@ -295,8 +303,16 @@ pub fn specs() -> Vec<CommandSpec> {
             checkbox
         ),
         cmd!("cell.toggleCheckbox", "Toggle Checkbox", [], Some("Space"), "{cell?}", has_doc, toggle_checkbox),
-        cmd!("pageLayout.themeColors", "Colors", ["Page Layout", "Themes"], None, "{name: theme name | colors: [12 hex]}", has_doc, theme_colors),
-        cmd!("pageLayout.themeFonts", "Fonts", ["Page Layout", "Themes"], None, "{major, minor}", has_doc, theme_fonts),
+        cmd!(
+            "pageLayout.themeColors",
+            "Colors",
+            ["Page Layout", "Themes"],
+            None,
+            "{name: theme name | colors: [12 hex]}",
+            has_doc,
+            super::view::theme_colors
+        ),
+        cmd!("pageLayout.themeFonts", "Fonts", ["Page Layout", "Themes"], None, "{major?, minor?}", has_doc, theme_fonts),
         cmd!(
             "pageLayout.themeEffects",
             "Effects",
@@ -329,7 +345,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New Cell Style…",
             ["Home", "Styles"],
             None,
-            "{name, fromCell?: \"A1\" (default: active cell)}",
+            "{name, fromCell?: \"A1\" (default: active cell)} → a style that has the name already is replaced, and its cells follow in the parts that aren't their own",
             has_doc,
             new_cell_style
         ),

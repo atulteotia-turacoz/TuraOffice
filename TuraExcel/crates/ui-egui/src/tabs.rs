@@ -499,7 +499,8 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
                         ui.add_space(12.0);
                         text(ui, egui::RichText::new("Macros preserved (not executed)").font(theme::ui_font(12.5)).color(t.danger));
                     }
-                    if d.wb.calc.mode == turaexcel_engine::model::CalcMode::Manual {
+                    let waits = |t: &turaexcel_engine::model::DataTable| t.stale == Some(turaexcel_engine::model::TableStale::Waiting);
+                    if d.wb.calc.mode == turaexcel_engine::model::CalcMode::Manual || d.wb.sheets.iter().any(|sh| sh.data_tables.iter().any(waits)) {
                         ui.add_space(12.0);
                         text(ui, egui::RichText::new(app.ui.language.tr("Calculate")).font(theme::ui_font(12.5)).color(t.text_dim));
                     }

@@ -1,3 +1,4 @@
+use super::groups::chart_part;
 use super::*;
 
 use crate::document_properties::{CONTENT_TYPE as CUSTOM_PROPERTIES_CONTENT_TYPE, PropertyRoots, SourceProperties};
@@ -29,7 +30,7 @@ fn incomplete_roots(has_custom_root: bool) -> RawRelationships {
 
 /// A part's relationships with full type URIs. `Ok(vec![])` when it has none; an error when the
 /// rels part is damaged or too large (its part then can't be kept faithfully).
-fn raw_rels(cx: &mut Ctx<'_>, part: &str) -> Result<Vec<PreservedRel>, String> {
+pub(crate) fn raw_rels(cx: &mut Ctx<'_>, part: &str) -> Result<Vec<PreservedRel>, String> {
     raw_rels_with_intent(cx, part, false).map(|source| source.rels)
 }
 
@@ -80,7 +81,7 @@ fn raw_rels_with_intent(cx: &mut Ctx<'_>, part: &str, certify_leaf: bool) -> Res
         out.push(PreservedRel {
             id: id.to_string(),
             rel_type: r.attr("Type").unwrap_or("").to_string(),
-            target: if external { target.to_string() } else { package::resolve(dir, target) },
+            target: if external || target.starts_with('#') { target.to_string() } else { package::resolve(dir, target) },
             external,
         });
     }
@@ -111,6 +112,11 @@ fn chart_sheet_entries<'a>(wb_xml: &'a xml::El, wb_rels: &[PreservedRel], file_t
     out
 }
 
+/// What a chart sheet is called in messages.
+pub(super) fn chart_sheet_called(name: &str) -> String {
+    format!("chart sheet \"{name}\"")
+}
+
 /// Collects kept content while a package is read.
 pub struct KeptReader {
     on: bool,
@@ -119,7 +125,7 @@ pub struct KeptReader {
     package_rels: Result<RawRelationships, String>,
     defaults: HashMap<String, String>,
     overrides: HashMap<String, String>,
-    budget: usize,
+    pub(super) budget: usize,
     parts_left: usize,
     /// Whether the workbook's model database was dropped by the keep budget, whatever the part's
     /// name (`xl/model/item.data`, or another name a producer used): a cache sourced from a model
@@ -132,6 +138,8 @@ pub struct KeptReader {
     /// Cache definition parts of the PivotTables kept with their sheets (source in another
     /// workbook, a data connection or the Data Model), kept with the workbook.
     pivot_caches: Vec<(String, KeptSource)>,
+    /// Parts that shapes and pictures refer to, by name; `None` for one that can't be kept.
+    pub(super) leaves: HashMap<String, Option<turaexcel_model::LookPart>>,
 }
 
 impl KeptReader {
@@ -152,6 +160,7 @@ impl KeptReader {
             model_dropped: false,
             dropped_model: None,
             pivot_caches: vec![],
+            leaves: HashMap::new(),
         };
         if let Ok(root) = &k.package_rels
             && root.rels.iter().any(|r| r.rel_type.starts_with("http://purl.oclc.org/"))
@@ -197,8 +206,14 @@ impl KeptReader {
 
     /// The parts reachable from `root` that aren't in `seen` yet. Fails (and keeps nothing) when the
     /// graph reaches rewritten content, a missing or damaged part, or a size limit.
-    fn closure(&mut self, cx: &mut Ctx<'_>, root: &PreservedRel, seen: &HashSet<String>, through: &[&str]) -> Result<Vec<PreservedPart>, String> {
-        if root.external {
+    pub(super) fn closure(
+        &mut self,
+        cx: &mut Ctx<'_>,
+        root: &PreservedRel,
+        seen: &HashSet<String>,
+        through: &[&str],
+    ) -> Result<Vec<PreservedPart>, String> {
+        if root.external || in_place(root) {
             return Ok(vec![]);
         }
         let blocked = |r: &PreservedRel| rewritten(r) && !through.iter().any(|k| k.eq_ignore_ascii_case(kind(&r.rel_type)));
@@ -231,7 +246,7 @@ impl KeptReader {
                 return Err(format!("it is too large: {name} needs {bytes} bytes and only {} are left", self.budget));
             }
             let rels = raw_rels(cx, &name)?;
-            for r in rels.iter().filter(|r| !r.external) {
+            for r in rels.iter().filter(|r| !r.external && !in_place(r)) {
                 if blocked(r) {
                     return Err(format!("it refers to {}", kind(&r.rel_type)));
                 }
@@ -305,13 +320,16 @@ impl KeptReader {
         }
         if !self.on {
             let wb_rels = raw_rels(cx, wb_part).unwrap_or_default();
+            let mut p = Preserved::default();
             for (_, se) in chart_sheet_entries(wb_xml, &wb_rels, file_to_model) {
-                cx.warn(format!("chart sheet \"{}\" was skipped and is not kept on save", se.attr("name").unwrap_or("")));
+                let what = chart_sheet_called(se.attr("name").unwrap_or(""));
+                cx.warn(format!("{what} was skipped and is not kept on save"));
+                p.lost.push(what);
             }
             if self.strict {
                 cx.warn("unmodelled content of a Strict Open XML workbook (custom XML, links, controls…) is not kept on save");
             }
-            return (None, custom_properties);
+            return ((!p.is_empty()).then(|| Arc::new(p)), custom_properties);
         }
         let mut p = Preserved::default();
         let mut seen = HashSet::new();
@@ -374,7 +392,20 @@ impl KeptReader {
                     before: worksheets,
                     sheet_id: se.attr_u32("sheetId").unwrap_or(0),
                 }),
-                Err(why) => cx.warn(format!("chart sheet \"{name}\" was dropped: {why}")),
+                Err(why) => {
+                    let what = chart_sheet_called(&name);
+                    cx.warn(format!("{what} was dropped: {why}"));
+                    p.lost.push(what);
+                }
+            }
+        }
+        if !p.sheets.is_empty() {
+            let mut budget = crate::chart::ChartReadBudget::new();
+            for q in &p.parts {
+                let newer = q.content_type.eq_ignore_ascii_case(crate::chartex::CT_CHARTEX);
+                if newer || q.content_type.eq_ignore_ascii_case(crate::write::CT_CHART) {
+                    p.charts.extend(chart_part(&q.name, vec![q.clone()], newer, &mut budget));
+                }
             }
         }
         // Links to external workbooks: `[1]` in formulas is the position in <externalReferences>,
@@ -432,7 +463,7 @@ impl KeptReader {
             let Some(ch) = sheet.charts.iter().find(|c| c.id == id) else { continue };
             let root = PreservedRel { id: String::new(), rel_type: format!("{NS_REL}/chart"), target: part.clone(), external: false };
             if let Ok(parts) = self.closure(cx, &root, &HashSet::new(), CHART_GRAPH) {
-                kept.push(PreservedChart { id, chart: unplaced(ch), part, parts });
+                kept.push(PreservedChart { id, chart: unplaced(ch), sources: vec![], part, parts });
             }
         }
         if !kept.is_empty() {
@@ -648,6 +679,8 @@ impl KeptReader {
         } else {
             p.vml = None;
         }
+        let drawing = rels.iter().find(|r| !r.external && is_kind(r, &["drawing"])).map(|r| r.target.as_str());
+        super::follow::note(cx, p, drawing);
     }
 
     /// The sheet's VML drawing without its notes and the form controls read into the model
@@ -767,10 +800,8 @@ fn scan_sheet(bytes: &[u8]) -> Option<SheetScan> {
             Event::Start(e) if !in_root => {
                 in_root = true;
                 for a in e.attributes().with_checks(false).flatten() {
-                    if let Some(p) = a.key.as_ref().strip_prefix("xmlns:")
-                        && !a.value.contains('"')
-                    {
-                        decls.push((p.to_string(), a.value.to_string()));
+                    if a.key.as_ref().starts_with("xmlns:") && !a.value.contains('"') {
+                        decls.push((a.key.as_ref().to_string(), a.value.to_string()));
                     }
                 }
             }
@@ -834,23 +865,23 @@ fn push_fragment(out: &mut SheetScan, frag: &str, local: &str, decls: &[(String,
     }
 }
 
-/// Adds the root's namespace declarations a fragment doesn't declare itself.
-fn with_decls(frag: &str, decls: &[(String, String)]) -> String {
+/// Adds the root's namespace declarations (attributes) a fragment doesn't have itself.
+pub(super) fn with_decls(frag: &str, decls: &[(String, String)]) -> String {
     let Some(name_end) = frag.char_indices().skip(1).find(|(_, c)| c.is_whitespace() || *c == '/' || *c == '>').map(|(i, _)| i) else {
         return frag.to_string();
     };
     let head = frag.get(..frag.find('>').unwrap_or(frag.len())).unwrap_or("");
     let mut add = String::new();
     for (p, v) in decls {
-        if !head.contains(&format!("xmlns:{p}=")) {
-            let _ = write!(add, " xmlns:{p}=\"{v}\"");
+        if !head.contains(&format!("{p}=")) {
+            let _ = write!(add, " {p}=\"{v}\"");
         }
     }
     format!("{}{add}{}", frag.get(..name_end).unwrap_or(""), frag.get(name_end..).unwrap_or(""))
 }
 
 /// Byte ranges of the `<v:shape …>…</v:shape>` (or self-closed) elements in VML text.
-fn shape_spans(vml: &str) -> Vec<(usize, usize)> {
+pub(super) fn shape_spans(vml: &str) -> Vec<(usize, usize)> {
     let mut spans = vec![];
     let mut from = 0;
     while let Some(i) = vml.get(from..).and_then(|s| s.find("<v:shape")).map(|i| i + from) {
@@ -897,40 +928,16 @@ fn strip_shapes(vml: &str, drop: &HashSet<u64>) -> String {
     out
 }
 
-/// Shape numbers (`_x0000_s1025` → 1025) used in VML text.
-fn shape_numbers(vml: &str) -> Vec<u64> {
-    vml.match_indices("_x0000_s")
-        .filter_map(|(i, m)| {
-            let digits: String = vml.get(i + m.len()..)?.chars().take_while(char::is_ascii_digit).take(18).collect();
-            digits.parse().ok()
-        })
-        .collect()
-}
+/// The names TuraExcel's own VML shapes use.
+const VML_NAMES: [(&str, &str); 3] = [
+    ("xmlns:v", "urn:schemas-microsoft-com:vml"),
+    ("xmlns:o", "urn:schemas-microsoft-com:office:office"),
+    ("xmlns:x", "urn:schemas-microsoft-com:office:excel"),
+];
 
-/// The highest shape block VML text claims in `<o:idmap data>` or uses in a shape id.
-pub(super) fn vml_block_max(vml: &str) -> u64 {
-    let used = shape_numbers(vml).into_iter().max().unwrap_or(0) / 1024;
-    let claimed = vml
-        .find("<o:idmap")
-        .and_then(|i| vml.get(i..)?.find("data=\"").map(|d| i + d + "data=\"".len()))
-        .and_then(|d| Some((d, d + vml.get(d..)?.find('"')?)))
-        .and_then(|(d, e)| vml.get(d..e))
-        .map(|list| list.split(',').filter_map(|b| b.trim().parse::<u64>().ok()).max().unwrap_or(0))
-        .unwrap_or(0);
-    used.max(claimed)
-}
-
-/// The first shape block free in kept VML: TuraExcel's own shapes (notes, then form controls) are
-/// numbered from `block * 1024 + 1` when they join it ([`merge_vml`]).
-pub(super) fn first_free_block(kept: &str) -> u64 {
-    shape_numbers(kept).into_iter().max().unwrap_or(0) / 1024 + 1
-}
-
-/// Kept VML (controls, OLE objects) plus TuraExcel's note and form control shapes: ours get ids
-/// in fresh shape blocks so they can't collide with the kept shapes the sheet XML refers to.
+/// Kept VML (controls, OLE objects) plus TuraExcel's note and form control shapes.
 pub(super) fn merge_vml(kept: &str, ours: &str) -> String {
     let Some(close) = kept.rfind("</xml>") else { return ours.to_string() };
-    let block = first_free_block(kept);
     let mut add = String::new();
     // Our shape types (notes, form controls) that the kept drawing doesn't define.
     let mut from = 0;
@@ -943,26 +950,21 @@ pub(super) fn merge_vml(kept: &str, ours: &str) -> String {
         }
         from = j;
     }
-    let spans = shape_spans(ours);
-    let blocks = (spans.len() as u64 + 1).div_ceil(1024).max(1);
-    for (k, (a, b)) in spans.into_iter().enumerate() {
-        let shape = ours.get(a..b).unwrap_or("");
-        let id = block.saturating_mul(1024).saturating_add(1 + k as u64);
-        match (shape.find("id=\"_x0000_s"), shape.find("id=\"_x0000_s").and_then(|i| shape.get(i + 4..)?.find('"').map(|j| i + 4 + j))) {
-            (Some(i), Some(j)) => {
-                let _ = write!(add, "{}id=\"_x0000_s{id}\"{}", shape.get(..i).unwrap_or(""), shape.get(j + 1..).unwrap_or(""));
-            }
-            _ => add.push_str(shape),
-        }
+    for (a, b) in shape_spans(ours) {
+        add.push_str(ours.get(a..b).unwrap_or(""));
     }
     let mut head = kept.get(..close).unwrap_or("").to_string();
-    // Claim the blocks in the drawing's id map.
-    if let Some(i) = head.find("<o:idmap")
-        && let Some(d) = head.get(i..).and_then(|s| s.find("data=\"")).map(|d| i + d + "data=\"".len())
-        && let Some(e) = head.get(d..).and_then(|s| s.find('"')).map(|e| d + e)
-    {
-        let claimed: String = (block..block.saturating_add(blocks)).map(|b| format!(",{b}")).collect();
-        head.insert_str(e, &claimed);
+    // Ours use the names every such drawing has, unless this one is of another mind.
+    let mut missing = String::new();
+    let root = head.find("<xml").map(|i| i + "<xml".len());
+    for (name, ns) in VML_NAMES {
+        let declared = root.and_then(|i| head.get(i..)?.split('>').next()).is_some_and(|tag| tag.contains(&format!("{name}=")));
+        if !declared && add.contains(&format!("{}:", name.trim_start_matches("xmlns:"))) {
+            let _ = write!(missing, " {name}=\"{ns}\"");
+        }
+    }
+    if let Some(i) = root {
+        head.insert_str(i, &missing);
     }
     format!("{head}{add}{}", kept.get(close..).unwrap_or(""))
 }
@@ -1120,7 +1122,7 @@ fn map_start(e: &BytesStart<'_>, prefixes: &mut HashSet<String>, map: &mut dyn F
     for a in e.attributes().with_checks(false) {
         let a = a.ok()?;
         if let Some(p) = a.key.as_ref().strip_prefix("xmlns:")
-            && (a.value == NS_REL || a.value == NS_REL_STRICT)
+            && is_relationships(&a.value)
         {
             prefixes.insert(p.to_string());
         }

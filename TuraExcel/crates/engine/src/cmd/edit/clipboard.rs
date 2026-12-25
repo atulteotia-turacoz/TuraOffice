@@ -95,7 +95,7 @@ fn pack_validations(src: &turaexcel_model::Sheet, sorted: &[RangeRef], shifts: &
     let key = |c: CellRef| if across { c.col } else { c.row };
     let mut packed_rules = Vec::new();
     for dv in &src.validations {
-        let Some(from) = dv.ranges.first().map(|r| r.start) else { continue };
+        let Some(from) = RangeRef::top_left(&dv.ranges) else { continue };
         // The areas each of the rule's ranges touches lie side by side in the sorted list.
         let end_key = |a: &RangeRef| if across { a.end.col } else { a.end.row };
         let mut by_area: std::collections::BTreeMap<usize, Vec<RangeRef>> = Default::default();
@@ -108,7 +108,7 @@ fn pack_validations(src: &turaexcel_model::Sheet, sorted: &[RangeRef], shifts: &
             }
         }
         for ranges in by_area.into_values() {
-            let Some(to) = ranges.first().map(|r| r.start) else { continue };
+            let Some(to) = RangeRef::top_left(&ranges) else { continue };
             let mut rule = dv.clone();
             rule.f1 = super::super::data::move_rule_formula(&dv.f1, from, to);
             rule.f2 = dv.f2.as_ref().map(|f| super::super::data::move_rule_formula(f, from, to));
@@ -117,6 +117,34 @@ fn pack_validations(src: &turaexcel_model::Sheet, sorted: &[RangeRef], shifts: &
         }
     }
     packed_rules
+}
+
+/// The conditional formats of `src` cut into the areas of a packed block, each rule once over all
+/// its parts: every cell keeps its place relative to the cells its formulas read, as when cells
+/// are copied one by one.
+fn pack_cond_formats(src: &turaexcel_model::Sheet, sorted: &[RangeRef], shifts: &[(i64, i64)], across: bool) -> Vec<turaexcel_model::CondFormat> {
+    let (start_key, end_key) =
+        (|a: &RangeRef| if across { a.start.col } else { a.start.row }, |a: &RangeRef| if across { a.end.col } else { a.end.row });
+    let mut packed = Vec::new();
+    for cf in &src.cond_formats {
+        let Some(from) = RangeRef::top_left(&cf.ranges) else { continue };
+        let mut ranges = Vec::new();
+        for r in &cf.ranges {
+            let first = sorted.partition_point(|a| end_key(a) < start_key(r));
+            for (a, &(dr, dc)) in sorted.iter().zip(shifts).skip(first).take_while(|(a, _)| start_key(a) <= end_key(r)) {
+                ranges.extend(r.intersection(a).and_then(|x| Some(RangeRef::new(x.start.offset(dr, dc)?, x.end.offset(dr, dc)?))));
+            }
+        }
+        super::super::data::coalesce(&mut ranges);
+        let Some(to) = RangeRef::top_left(&ranges) else { continue };
+        let mut rule = cf.clone();
+        rule.ranges = ranges;
+        for f in rule.rule.relative_formulas_mut() {
+            *f = super::super::data::move_rule_formula(f, from, to);
+        }
+        packed.push(rule);
+    }
+    packed
 }
 
 /// Excel copies a multi-area selection only when the areas line up: all cover the same rows (they
@@ -183,8 +211,8 @@ fn slide_together(wb: &turaexcel_model::Workbook, sheet: usize, areas: &[RangeRe
     for (a, &(dr, dc)) in sorted.iter().zip(&shifts) {
         for (c, _) in src.cells.iter_range(*a) {
             let Some(to) = c.offset(dr, dc) else { continue };
-            let style = src.cell(c).map(|x| x.style).unwrap_or_default();
-            dst.set_cell(to, Cell { value: src.value(c), formula: None, style, py: None });
+            let (style, rich) = src.cell(c).map(|x| (x.style, x.rich.clone())).unwrap_or_default();
+            dst.set_cell(to, Cell { rich, ..Cell::styled(src.value(c), style) });
             if let Some(picture) = src.cell_pictures.get(&c) {
                 dst.cell_pictures.insert(to, picture.clone());
             }
@@ -193,7 +221,7 @@ fn slide_together(wb: &turaexcel_model::Workbook, sheet: usize, areas: &[RangeRe
     for c in src.spill.keys().copied() {
         let Some(to) = moved(c) else { continue };
         let style = src.cell(c).map(|x| x.style).unwrap_or_default();
-        dst.set_cell(to, Cell { value: src.value(c), formula: None, style, py: None });
+        dst.set_cell(to, Cell::styled(src.value(c), style));
         if let Some(picture) = src.cell_pictures.get(&c) {
             dst.cell_pictures.insert(to, picture.clone());
         }
@@ -233,6 +261,7 @@ fn slide_together(wb: &turaexcel_model::Workbook, sheet: usize, areas: &[RangeRe
         next = next.saturating_add(if across { a.width() } else { a.height() });
     }
     dst.validations.extend(packed_rules);
+    dst.cond_formats = pack_cond_formats(src, &sorted, &shifts, across);
     Some((out, block))
 }
 
