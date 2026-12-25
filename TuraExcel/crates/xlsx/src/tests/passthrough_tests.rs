@@ -114,7 +114,7 @@ fn rich_package_with(content_types: &str, twin: bool) -> Vec<u8> {
 }
 
 /// An unpacked package: parts by name, content types, resolved relationships.
-struct Unpacked {
+pub(super) struct Unpacked {
     parts: HashMap<String, Vec<u8>>,
 }
 
@@ -122,7 +122,7 @@ struct Unpacked {
 type RelList = Vec<(String, String, String, bool)>;
 
 impl Unpacked {
-    fn new(bytes: &[u8]) -> Unpacked {
+    pub(super) fn new(bytes: &[u8]) -> Unpacked {
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut parts = HashMap::new();
         for i in 0..z.len() {
@@ -133,7 +133,7 @@ impl Unpacked {
         }
         Unpacked { parts }
     }
-    fn text(&self, name: &str) -> String {
+    pub(super) fn text(&self, name: &str) -> String {
         String::from_utf8(self.parts.get(name).unwrap_or_else(|| panic!("no part {name}")).clone()).unwrap()
     }
     fn rels(&self, part: &str) -> RelList {
@@ -155,7 +155,7 @@ impl Unpacked {
     }
     /// Every part has a content type, every internal relationship target exists, rel ids are
     /// unique per part.
-    fn assert_valid(&self) {
+    pub(super) fn assert_valid(&self) {
         let types = xml::parse(self.parts.get("[Content_Types].xml").unwrap()).unwrap();
         let defaults: Vec<String> = types.kids("Default").map(|d| d.attr("Extension").unwrap().to_ascii_lowercase()).collect();
         let overrides: Vec<String> = types.kids("Override").map(|d| normalize(d.attr("PartName").unwrap())).collect();
@@ -2271,8 +2271,9 @@ fn an_edited_kept_chart_keeps_what_the_edit_leaves_alone() {
         let u = Unpacked::new(&out);
         u.assert_valid();
         let written = u.text(&written_chart(&u));
-        // A line has no outline to dash, and a title that was typed over shows no cell.
-        assert_eq!((written.contains("prstDash"), written.contains("Notes!")), (what != "kind", what != "title"), "{what}: {written}");
+        // The series' dashed outline is its own formatting, which the model keeps (a line takes it
+        // as its line, as Excel does), and a title that was typed over shows no cell.
+        assert_eq!((written.contains("prstDash"), written.contains("Notes!")), (true, what != "title"), "{what}: {written}");
         assert!(written.contains(r#"<c:max val="50"/>"#) && written.contains(r#"formatCode="0.0""#), "{what}: {written}");
         assert!(!u.find(CHART_STYLE.as_bytes()).is_empty() && !u.find(CHART_SHAPES.as_bytes()).is_empty(), "{what}");
         let (wb2, _) = read_xlsx(&out).unwrap();
@@ -2546,7 +2547,9 @@ fn damaged_or_oversized_kept_charts_fall_back_to_the_model() {
         let u = Unpacked::new(&write_xlsx(wb).unwrap());
         u.assert_valid();
         let written = u.text(&written_chart(&u));
-        assert!(!written.contains("prstDash"), "{what}: {written}");
+        // The model writes the chart: the series' dashed outline and its red point are formatting
+        // the model keeps; the chart style part is not.
+        assert!(written.contains("prstDash") && written.contains("C00000"), "{what}: {written}");
         assert!(u.find(CHART_STYLE.as_bytes()).is_empty(), "{what}");
     };
     let kept = |wb: &turaexcel_model::Workbook| wb.sheet(0).unwrap().preserved.as_ref().is_some_and(|p| !p.charts.is_empty());
@@ -2972,5 +2975,49 @@ fn nonstandard_custom_properties_remain_xlsx_only() {
         assert_eq!(wb.props.custom_properties, Some(turaexcel_model::CustomProperties::XlsxOnly), "{owner}");
         assert!(wb.preserved.as_deref().unwrap().parts.iter().any(|p| p.name == "docProps/custom.xml"));
         assert!(craft_gridcraft_format::write(&wb).is_err());
+    }
+}
+
+/// Format Data Series, Format Data Point and Format Axis edits of a kept chart are written into
+/// its own XML, which keeps its style part and everything the edits leave alone.
+#[test]
+fn format_edits_of_a_kept_chart_are_written_into_its_xml() {
+    use turaexcel_model::{AxisCross, Chart, Color, DataLabelOptions, ErrorBarKind, ErrorBars, LabelPosition, LineDash, PointFormat};
+    type Edit = fn(&mut Chart);
+    let edits: [(&str, Edit); 7] = [
+        ("outline", |c| {
+            let f = &mut c.series[0].format.shape;
+            (f.line, f.line_width, f.line_dash) = (Some(Color::Rgb(0x00_B050)), Some(2.0), Some(LineDash::LgDash));
+        }),
+        ("point", |c| {
+            c.series[0].format.points = vec![PointFormat {
+                index: 2,
+                shape: turaexcel_model::ChartShapeFormat { fill: Some(Color::Rgb(0x70_30A0)), ..Default::default() },
+                marker: None,
+            }]
+        }),
+        ("labels", |c| {
+            c.series[0].format.labels = Some(DataLabelOptions { category: true, position: LabelPosition::InsideEnd, ..Default::default() })
+        }),
+        ("error bars", |c| c.series[0].format.error_bars = vec![ErrorBars { kind: ErrorBarKind::StdErr, ..Default::default() }]),
+        ("logarithmic", |c| c.axes.value.log_base = Some(10.0)),
+        ("reversed", |c| (c.axes.value.reverse, c.axes.category_reverse) = (true, true)),
+        ("crossing", |c| c.axes.value.cross = Some(AxisCross::At(25.0))),
+    ];
+    let chart = formatted_chart_xml();
+    for (what, edit) in edits {
+        let (mut wb, _) = read_xlsx(&embedded_chart_package(&chart, CHART_RELS)).unwrap();
+        edit(&mut wb.sheet_mut(0).unwrap().charts[0]);
+        assert!(crate::charts_losing_formatting(&wb).is_empty(), "{what}");
+        let edited = wb.sheet(0).unwrap().charts[0].clone();
+        let out = write_xlsx(&wb).unwrap();
+        let u = Unpacked::new(&out);
+        u.assert_valid();
+        let written = u.text(&written_chart(&u));
+        assert!(!u.find(CHART_STYLE.as_bytes()).is_empty(), "{what}: the chart was kept");
+        assert!(written.contains(r#"<c:max val="50"/>"#) && written.contains("Notes!$A$1"), "{what}: {written}");
+        let (back, _) = read_xlsx(&out).unwrap();
+        let back = &back.sheet(0).unwrap().charts[0];
+        assert_eq!((&back.series[0].format, &back.axes), (&edited.series[0].format, &edited.axes), "{what}: {written}");
     }
 }

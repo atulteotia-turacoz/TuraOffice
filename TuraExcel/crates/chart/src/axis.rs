@@ -6,17 +6,54 @@ use turaexcel_numfmt::{NumberFormat, format_value};
 /// Largest magnitude we plot; bigger values are clamped so ranges stay finite.
 pub(crate) const MAX_ABS: f64 = 1e300;
 
-/// A linear axis scale: `min..=max` with gridlines every `step`.
+/// An axis scale: `min..=max` with gridlines every `step` (linear), or at every power of `log`
+/// (a logarithmic axis, whose `step` is the base); `reverse` runs it from `max` to `min`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
     pub min: f64,
     pub max: f64,
     pub step: f64,
+    /// The base of a logarithmic axis.
+    pub log: Option<f64>,
+    /// Values in reverse order (from the top, or from the right).
+    pub reverse: bool,
+    /// Where the other axis crosses this one; `None` = at zero (or the end nearest zero).
+    pub cross: Option<f64>,
+}
+
+impl Default for Scale {
+    fn default() -> Self {
+        Scale { min: 0.0, max: 1.0, step: 0.2, log: None, reverse: false, cross: None }
+    }
 }
 
 impl Scale {
+    /// A linear scale.
+    pub fn linear(min: f64, max: f64, step: f64) -> Scale {
+        Scale { min, max, step, ..Scale::default() }
+    }
+    /// Where the other axis crosses: the fixed value within the bounds, else zero or the bound
+    /// nearest it (the lower bound of a logarithmic axis).
+    pub fn base(&self) -> f64 {
+        if let Some(c) = self.cross.filter(|c| c.is_finite()) {
+            return c.clamp(self.min, self.max);
+        }
+        if self.log.is_some() {
+            return self.min;
+        }
+        0.0f64.clamp(self.min.min(self.max), self.max.max(self.min))
+    }
     /// Tick values from `min` to `max` (at most 51).
     pub fn ticks(&self) -> Vec<f64> {
+        if let Some(b) = self.log {
+            let mut out = vec![];
+            let mut v = self.min;
+            while v <= self.max * (1.0 + 1e-9) && out.len() <= 50 && v.is_finite() && v > 0.0 {
+                out.push(v);
+                v *= b;
+            }
+            return if out.is_empty() { vec![self.min] } else { out };
+        }
         let span = self.max - self.min;
         if !(span.is_finite() && self.step.is_finite() && self.step > 0.0 && span > 0.0) {
             return vec![self.min];
@@ -37,11 +74,30 @@ impl Scale {
     }
     /// Position of `v` along the axis, 0 at `min`, 1 at `max` (clamped to a sane band).
     pub fn frac(&self, v: f64) -> f32 {
-        let span = self.max - self.min;
-        if !(span.is_finite() && span > 0.0 && v.is_finite()) {
-            return 0.0;
-        }
-        (((v - self.min) / span).clamp(-0.5, 1.5)) as f32
+        self.frac_unclamped(v).clamp(-0.5, 1.5) as f32
+    }
+    /// [`Scale::frac`] without the band: far beyond the axis for a value far beyond it (and
+    /// below the start of a logarithmic axis for zero and less).
+    pub fn frac_unclamped(&self, v: f64) -> f64 {
+        let f = match self.log {
+            Some(_) if v <= 0.0 => -1.0,
+            Some(_) => {
+                let (lo, hi) = (self.min.max(f64::MIN_POSITIVE).ln(), self.max.max(f64::MIN_POSITIVE).ln());
+                let span = hi - lo;
+                if !(span.is_finite() && span > 0.0 && v.is_finite()) {
+                    return 0.0;
+                }
+                (v.ln() - lo) / span
+            }
+            None => {
+                let span = self.max - self.min;
+                if !(span.is_finite() && span > 0.0 && v.is_finite()) {
+                    return 0.0;
+                }
+                (v - self.min) / span
+            }
+        };
+        if self.reverse { 1.0 - f } else { f }
     }
 }
 
@@ -67,7 +123,7 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
     }
     if lo == hi {
         // Both zero.
-        return Scale { min: 0.0, max: 1.0, step: 0.2 };
+        return Scale::linear(0.0, 1.0, 0.2);
     }
     let range = hi - lo;
     if hi > 0.0 {
@@ -78,7 +134,7 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
     }
     let range = hi - lo;
     if !range.is_finite() || range <= 0.0 {
-        return Scale { min: 0.0, max: 1.0, step: 0.2 };
+        return Scale::linear(0.0, 1.0, 0.2);
     }
     let e = (range / 8.0).log10().floor();
     let mut chosen = None;
@@ -106,9 +162,9 @@ pub fn nice_scale(lo: f64, hi: f64, force_zero: bool) -> Scale {
         max = 0.0;
     }
     if !(min.is_finite() && max.is_finite()) || max <= min {
-        return Scale { min: lo, max: hi, step: range };
+        return Scale::linear(lo, hi, range);
     }
-    Scale { min, max, step }
+    Scale::linear(min, max, step)
 }
 
 /// A step of 1, 2 or 5 × 10ⁿ giving at most 8 intervals over `range`.
@@ -133,8 +189,20 @@ fn nice_step(range: f64) -> f64 {
 /// or else a nice step for the new span. A fixed bound beyond the other, automatic one still gets
 /// a span of five steps; at most 50 intervals are drawn.
 pub fn fixed_scale(auto: Scale, fixed: &turaexcel_model::AxisScale) -> Scale {
-    if fixed.is_auto() {
-        return auto;
+    let orient = |s: Scale| Scale {
+        reverse: fixed.reverse,
+        cross: match fixed.cross {
+            Some(turaexcel_model::AxisCross::At(v)) if v.is_finite() => Some(clean(v)),
+            Some(turaexcel_model::AxisCross::Max) => Some(if s.reverse { s.min } else { s.max }),
+            _ => None,
+        },
+        ..s
+    };
+    if let Some(base) = fixed.log_base.filter(|b| b.is_finite() && *b >= 2.0) {
+        return orient(log_scale(auto.min, auto.max, fixed, base.min(1000.0)));
+    }
+    if !fixed.has_bounds() {
+        return orient(auto);
     }
     let finite = |v: Option<f64>| v.filter(|v| v.is_finite()).map(clean);
     let major = fixed.major.filter(|s| s.is_finite() && *s > 0.0);
@@ -149,11 +217,46 @@ pub fn fixed_scale(auto: Scale, fixed: &turaexcel_model::AxisScale) -> Scale {
         }
     }
     if !(max > min && (max - min).is_finite()) {
-        return auto;
+        return orient(auto);
     }
     let span = max - min;
     let step = major.unwrap_or_else(|| nice_step(span));
-    Scale { min, max, step: if span / step > 50.0 { span / 50.0 } else { step } }
+    orient(Scale::linear(min, max, if span / step > 50.0 { span / 50.0 } else { step }))
+}
+
+/// The scale of a value axis over data from `lo` to `hi`: [`nice_scale`] with the axis' Format
+/// Axis settings, or a logarithmic scale fitted to the data.
+pub(crate) fn value_scale(lo: f64, hi: f64, force_zero: bool, fixed: &turaexcel_model::AxisScale) -> Scale {
+    match fixed.log_base.filter(|b| b.is_finite() && *b >= 2.0) {
+        Some(_) => fixed_scale(Scale::linear(lo, hi, 1.0), fixed),
+        None => fixed_scale(nice_scale(lo, hi, force_zero), fixed),
+    }
+}
+
+/// A logarithmic scale over data from `data_lo` to `data_hi`: from the power of `base` at or below the
+/// smallest positive value to the power at or above the largest, unless fixed. Excel's automatic
+/// logarithmic bounds are whole powers of the base; a fixed bound of 0 or less is ignored.
+fn log_scale(data_lo: f64, data_hi: f64, fixed: &turaexcel_model::AxisScale, base: f64) -> Scale {
+    let lb = base.ln();
+    let pow_below = |v: f64| base.powf((v.ln() / lb + 1e-9).floor());
+    let pow_above = |v: f64| base.powf((v.ln() / lb - 1e-9).ceil());
+    let positive = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0);
+    let hi = positive(Some(data_hi)).unwrap_or(base);
+    let lo = positive(Some(data_lo)).filter(|v| *v < hi).unwrap_or(hi / base);
+    let mut min = positive(fixed.min).unwrap_or_else(|| pow_below(lo));
+    let mut max = positive(fixed.max).unwrap_or_else(|| pow_above(hi));
+    if max <= min {
+        if positive(fixed.max).is_some() && positive(fixed.min).is_none() {
+            min = max / base;
+        } else {
+            max = min * base;
+        }
+    }
+    // At most 50 decades.
+    if (max / min).ln() / lb > 50.0 {
+        min = max / base.powi(50);
+    }
+    Scale { min, max, step: base, log: Some(base), reverse: false, cross: None }
 }
 
 /// A number format prepared once and reused for many labels.

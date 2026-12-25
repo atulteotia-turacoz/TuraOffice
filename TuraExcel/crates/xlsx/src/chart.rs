@@ -2,6 +2,7 @@
 //! model, and writing model charts (with cached series values) from scratch.
 
 mod cell_labels;
+pub(crate) mod format;
 pub(crate) mod kept;
 
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use craft_drawingml::style::{ColorBase, ColorRef as DmlColor, Fill as DmlFill};
 use turaexcel_core::{CellError, CellRef, RangeRef, Value, category_levels};
 use turaexcel_formula::Expr;
 use turaexcel_model::{
-    AxisScale, Chart, ChartAxes, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook,
+    AxisCross, AxisScale, Chart, ChartAxes, ChartDataTable, ChartKind, Color, LegendPos, LineDash, Series, Trendline, TrendlineKind, Workbook,
 };
 
 use crate::drawing::{dml_color, srgb};
@@ -369,7 +370,7 @@ pub(crate) fn chart_ref_from_file(text: &str) -> String {
     text.strip_prefix('=').unwrap_or(text).to_string()
 }
 
-const DASHES: [(LineDash, &str); 11] = [
+pub(super) const DASHES: [(LineDash, &str); 11] = [
     (LineDash::Solid, "solid"),
     (LineDash::Dot, "dot"),
     (LineDash::Dash, "dash"),
@@ -383,7 +384,7 @@ const DASHES: [(LineDash, &str); 11] = [
     (LineDash::SysDashDotDot, "sysDashDotDot"),
 ];
 
-const EMU_PER_PT: f64 = 12_700.0;
+pub(super) const EMU_PER_PT: f64 = 12_700.0;
 
 /// Parses a legacy OOXML `<c:style val="..."/>` index (`1..=48`), trimming surrounding spaces.
 fn parse_chart_style(val: &str) -> Option<u32> {
@@ -573,7 +574,28 @@ fn axis_scale(a: Option<&El>) -> AxisScale {
     let (min, max) = (number(scaling.and_then(|s| s.child_val("min"))), number(scaling.and_then(|s| s.child_val("max"))));
     // Bounds the wrong way round are not a scale Excel draws; leave them automatic.
     let (min, max) = if min.zip(max).is_some_and(|(lo, hi)| lo >= hi) { (None, None) } else { (min, max) };
-    AxisScale { min, max, major: number(a.child_val("majorUnit")).filter(|v| *v > 0.0) }
+    AxisScale {
+        min,
+        max,
+        major: number(a.child_val("majorUnit")).filter(|v| *v > 0.0),
+        log_base: number(scaling.and_then(|s| s.child_val("logBase"))).filter(|b| (2.0..=1000.0).contains(b)),
+        reverse: reversed(Some(a)),
+        cross: None,
+    }
+}
+
+/// Whether an axis runs the other way (`c:orientation val="maxMin"`).
+fn reversed(a: Option<&El>) -> bool {
+    a.and_then(|a| a.child("scaling")).and_then(|s| s.child_val("orientation")) == Some("maxMin")
+}
+
+/// Where axis `a` crosses the other one, when it says so (`c:crossesAt`, `c:crosses val="max"`).
+fn crossing(a: Option<&El>) -> Option<AxisCross> {
+    let a = a?;
+    if let Some(v) = a.child_val("crossesAt").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        return Some(AxisCross::At(v));
+    }
+    (a.child_val("crosses") == Some("max")).then_some(AxisCross::Max)
 }
 
 pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut ChartReadBudget) -> (Chart, Vec<PivotSeriesCache>) {
@@ -595,7 +617,11 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
         .collect();
     let cell_labels: Vec<_> = (0..dc.series.len()).map(|i| ser_els.get(i).and_then(|(e, ..)| cell_labels::read(e))).collect();
     // Labels with the text of cells are their series' own: they ask for no values beside the others.
-    let series_labels = dc.series.iter().zip(&cell_labels).any(|(s, own)| s.data_labels == Some(true) && own.is_none());
+    // So are labels with options of their own (a category name, a place, a number format).
+    let custom_labels = |i: usize| ser_els.get(i).and_then(|(e, ..)| e.child("dLbls")).and_then(|l| format::labels(l, false)).is_some();
+    let series_labels =
+        dc.series.iter().zip(&cell_labels).enumerate().any(|(i, (s, own))| s.data_labels == Some(true) && own.is_none() && !custom_labels(i));
+    let chart_labels = dc.data_labels || series_labels;
     // The axis's own number format, unless it goes by the cells'.
     let x_number_format = x_ax
         .filter(|a| a.name == "valAx")
@@ -613,8 +639,10 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
             .and_then(|f| f.attr("formatCode"))
             .filter(|c| !c.trim().is_empty())
             .map(str::to_string),
-        x: axis_scale(x_ax),
+        x: AxisScale { cross: if x_ax.is_some_and(|a| a.name == "valAx") { crossing(y_ax) } else { None }, ..axis_scale(x_ax) },
+        category_reverse: x_ax.is_some_and(|a| a.name != "valAx") && reversed(x_ax),
     };
+    let axes = ChartAxes { value: AxisScale { cross: crossing(x_ax), ..axes.value }, ..axes };
     let pivot = dc.pivot_source.as_deref().map(strip_book).filter(|n| !n.is_empty()).map(str::to_string);
     let series = dc
         .series
@@ -633,7 +661,19 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
                     DmlFill::Solid { color } => map_dml_color(color),
                     _ => None,
                 })
+                // A line's colour is its outline's; a column's outline is formatting of its own,
+                // unless it has no fill: then the outline is all that shows of its colour.
                 .or_else(|| {
+                    let outlined = sel.and_then(|e| e.child("spPr")).is_some_and(|p| p.child("ln").is_some() && p.child("noFill").is_none());
+                    let own_outline = outlined
+                        && !format::is_line_kind(drawn)
+                        && drawn != ChartKind::Scatter
+                        && sel.is_some_and(|e| {
+                            e.path(&["spPr", "ln", "prstDash"]).is_some() || e.path(&["spPr", "ln"]).and_then(|l| l.attr("w")).is_some()
+                        });
+                    if own_outline {
+                        return None;
+                    }
                     s.line.as_ref().and_then(|l| l.fill.as_ref()).and_then(|f| match f {
                         DmlFill::Solid { color } => map_dml_color(color),
                         _ => None,
@@ -673,6 +713,7 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
                     .filter(|c| !c.is_empty() && !c.eq_ignore_ascii_case("General"))
                     .map(str::to_string),
                 innermost_categories: false,
+                format: sel.map(|e| format::read(e, drawn, color.as_ref(), chart_labels, cell_labels.is_some())).unwrap_or_default(),
                 cell_labels,
             };
             // A PivotChart's series keep their cached points, sorted with them below.
@@ -1106,15 +1147,19 @@ fn series_xml(s: &Series, idx: usize, g: G, own: ChartKind, wb: &Workbook, si: u
     }
     let color = s.color.as_ref().and_then(|c: &Color| srgb(c, &wb.theme));
     let line_like = matches!(g, G::Line { .. } | G::Radar | G::Scatter { lines: true });
+    let own_marker = s.format.marker.as_ref().filter(|_| format::takes_markers(g));
+    let own_shape = !s.format.shape.is_default() && g != (G::Scatter { lines: false }) && g != G::Stock;
     match (&color, line_like) {
+        _ if own_shape => x.push_str(&format::series_props(&s.format.shape, s.color.as_ref(), line_like, wb)),
         (Some(c), true) => {
             let _ = write!(x, "<c:spPr><a:ln w=\"28575\" cap=\"rnd\"><a:solidFill>{c}</a:solidFill><a:round/></a:ln></c:spPr>");
         }
         (Some(c), false) if g == (G::Scatter { lines: false }) => {
-            let _ = write!(
-                x,
-                "<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr><a:solidFill>{c}</a:solidFill></c:spPr></c:marker>"
-            );
+            x.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>");
+            if own_marker.is_none() {
+                let _ =
+                    write!(x, "<c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/><c:spPr><a:solidFill>{c}</a:solidFill></c:spPr></c:marker>");
+            }
         }
         (Some(c), false) => {
             let _ = write!(x, "<c:spPr><a:solidFill>{c}</a:solidFill></c:spPr>");
@@ -1124,10 +1169,15 @@ fn series_xml(s: &Series, idx: usize, g: G, own: ChartKind, wb: &Workbook, si: u
     }
     match g {
         G::Bar { .. } => x.push_str("<c:invertIfNegative val=\"0\"/>"),
+        _ if own_marker.is_some() => {}
         G::Line { markers: false, .. } | G::Scatter { lines: true } | G::Stock => x.push_str("<c:marker><c:symbol val=\"none\"/></c:marker>"),
         G::Bubble => x.push_str("<c:invertIfNegative val=\"0\"/>"),
         _ => {}
     }
+    if let Some(m) = own_marker {
+        x.push_str(&format::marker_xml(m, s.color.as_ref(), wb));
+    }
+    x.push_str(&format::points_and_labels_xml(s, g, wb));
     if let Some(l) = &s.cell_labels {
         x.push_str(&cell_labels::labels_xml(l, ref_values(wb, si, &s.values).map_or(0, |v| v.len()), g));
     }
@@ -1137,6 +1187,10 @@ fn series_xml(s: &Series, idx: usize, g: G, own: ChartKind, wb: &Workbook, si: u
         for t in &s.trendlines {
             x.push_str(&trendline_xml(t, wb));
         }
+    }
+    // Error bars follow: two (X and Y) in a scatter or bubble series, one elsewhere.
+    for e in format::written_error_bars(&s.format.error_bars, g) {
+        x.push_str(&format::error_bars_xml(e, g, wb, si));
     }
     match g {
         G::Scatter { .. } | G::Bubble => {
@@ -1291,19 +1345,25 @@ struct Ax<'a> {
     /// A number format of its own; without one it has the cells'.
     format: Option<&'a str>,
     crosses_max: bool,
-    /// Fixed bounds and major unit (value axes only).
+    /// Fixed bounds, major unit and logarithmic base (value axes only).
     scale: AxisScale,
+    /// Values or categories in reverse order.
+    reverse: bool,
+    /// Where this axis crosses the other one, when not automatic.
+    crosses: Option<AxisCross>,
 }
 
 fn axis_xml(a: &Ax<'_>) -> String {
     let mut s = format!(
-        "<c:{0}><c:axId val=\"{1}\"/><c:scaling><c:orientation val=\"minMax\"/>{4}{5}</c:scaling><c:delete val=\"{2}\"/><c:axPos val=\"{3}\"/>",
+        "<c:{0}><c:axId val=\"{1}\"/><c:scaling>{6}<c:orientation val=\"{7}\"/>{4}{5}</c:scaling><c:delete val=\"{2}\"/><c:axPos val=\"{3}\"/>",
         if a.cat { "catAx" } else { "valAx" },
         a.id,
         a.delete as u8,
         a.pos,
         a.scale.max.filter(|_| !a.cat).map(|v| format!("<c:max val=\"{}\"/>", num(v))).unwrap_or_default(),
         a.scale.min.filter(|_| !a.cat).map(|v| format!("<c:min val=\"{}\"/>", num(v))).unwrap_or_default(),
+        a.scale.log_base.filter(|_| !a.cat).map(|v| format!("<c:logBase val=\"{}\"/>", num(v.clamp(2.0, 1000.0)))).unwrap_or_default(),
+        if a.reverse { "maxMin" } else { "minMax" },
     );
     if a.grid {
         s.push_str("<c:majorGridlines/>");
@@ -1313,12 +1373,17 @@ fn axis_xml(a: &Ax<'_>) -> String {
     }
     let _ = write!(
         s,
-        "<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{}\"/><c:crosses val=\"{}\"/>",
+        "<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{}\"/>{}",
         // An attribute: a quoted literal in the code (`0" leads"`) must be escaped too.
         esc_attr(a.format.unwrap_or("General")),
         u8::from(a.format.is_none()),
         a.cross,
-        if a.crosses_max { "max" } else { "autoZero" }
+        match a.crosses {
+            Some(AxisCross::At(v)) if v.is_finite() => format!("<c:crossesAt val=\"{}\"/>", num(v)),
+            Some(AxisCross::Max) => "<c:crosses val=\"max\"/>".to_string(),
+            _ if a.crosses_max => "<c:crosses val=\"max\"/>".to_string(),
+            _ => "<c:crosses val=\"autoZero\"/>".to_string(),
+        }
     );
     if a.cat {
         s.push_str("<c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>");
@@ -1456,6 +1521,9 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             format: ch.x_number_format.as_deref().filter(|_| !cat),
             crosses_max: false,
             scale: if cat { AxisScale::default() } else { ch.axes.x },
+            reverse: if cat { ch.axes.category_reverse } else { ch.axes.x.reverse },
+            // Where the horizontal axis crosses the vertical one, a value of the vertical axis.
+            crosses: ch.axes.value.cross,
         }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
@@ -1468,6 +1536,8 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             format: ch.axes.value_format.as_deref(),
             crosses_max: false,
             scale: ch.axes.value,
+            reverse: ch.axes.value.reverse,
+            crosses: if cat { None } else { ch.axes.x.cross },
         }));
     }
     // The secondary axes: their categories (or x values) hidden, their values on the far side.
@@ -1489,6 +1559,8 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             format: None,
             crosses_max: false,
             scale: AxisScale::default(),
+            reverse: false,
+            crosses: None,
         }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
@@ -1501,6 +1573,8 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             format: None,
             crosses_max: true,
             scale: AxisScale::default(),
+            reverse: false,
+            crosses: None,
         }));
     }
     if let Some(t) = &ch.data_table {

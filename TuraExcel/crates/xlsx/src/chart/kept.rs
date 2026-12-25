@@ -10,7 +10,7 @@ mod stored;
 mod tree;
 
 use craft_xml::{El, Local, Node};
-use turaexcel_model::{AxisScale, CellLabels, Chart, ChartKind, Color, LegendPos, PreservedChart, Trendline, Workbook};
+use turaexcel_model::{AxisCross, AxisScale, CellLabels, Chart, ChartKind, Color, LegendPos, PreservedChart, Trendline, Workbook};
 
 pub(crate) use stored::{remember, unchanged};
 pub(crate) use tree::{kid, named, place, put, take};
@@ -53,13 +53,33 @@ fn title_axes(root: &El, kind: ChartKind) -> (Option<usize>, Option<usize>) {
     (at(axes.across), at(axes.up))
 }
 
-/// Writes a value axis' fixed bounds and major unit, taking away those that became automatic.
-fn set_scale(axis: &mut El, scale: &AxisScale, names: &Names) -> Option<()> {
+/// Writes an axis' order (`c:orientation`).
+fn set_orientation(axis: &mut El, reverse: bool, names: &Names) -> Option<()> {
     if axis.child_mut(Local("scaling")).is_none() {
         place(axis, names.element("<c:scaling><c:orientation val=\"minMax\"/></c:scaling>")?, AXIS);
     }
     let scaling = axis.child_mut(Local("scaling"))?;
-    for (name, v) in [("max", scale.max), ("min", scale.min)] {
+    set_val(scaling, "orientation", if reverse { "maxMin" } else { "minMax" }, SCALING);
+    Some(())
+}
+
+/// Writes where an axis crosses the other one; `None` is automatic (at zero).
+fn set_crossing(axis: &mut El, cross: Option<AxisCross>) {
+    take(axis, "crosses");
+    take(axis, "crossesAt");
+    match cross {
+        Some(AxisCross::At(v)) if v.is_finite() => set_val(axis, "crossesAt", &crate::xml::num(v), AXIS),
+        Some(AxisCross::Max) => set_val(axis, "crosses", "max", AXIS),
+        _ => set_val(axis, "crosses", "autoZero", AXIS),
+    }
+}
+
+/// Writes a value axis' fixed bounds, major unit, logarithmic base and order, taking away those
+/// that became automatic.
+fn set_scale(axis: &mut El, scale: &AxisScale, names: &Names) -> Option<()> {
+    set_orientation(axis, scale.reverse, names)?;
+    let scaling = axis.child_mut(Local("scaling"))?;
+    for (name, v) in [("max", scale.max), ("min", scale.min), ("logBase", scale.log_base)] {
         match v {
             Some(v) => set_val(scaling, name, &crate::xml::num(v), SCALING),
             None => {
@@ -83,21 +103,37 @@ fn set_axis_format(axis: &mut El, code: Option<&str>, names: &Names) -> Option<(
     Some(())
 }
 
-/// Writes a changed Format Axis setup into the value axis (`up`) and a scatter's X axis (`across`).
+/// Writes a changed Format Axis setup into the value axis (`up`) and the other axis (`across`):
+/// a scatter's X axis, or the category axis, whose order and crossing are set there.
 fn set_axes(root: &mut El, old: &Chart, new: &Chart, (across, up): (Option<usize>, Option<usize>), names: &Names) -> Option<()> {
+    let (o, n) = (&old.axes, &new.axes);
     if let Some(up) = up {
         let axis = plot_mut(root)?.elements_mut().nth(up)?;
         if axis.local() == "valAx" {
-            set_scale(axis, &new.axes.value, names)?;
-            if old.axes.value_format != new.axes.value_format {
-                set_axis_format(axis, new.axes.value_format.as_deref(), names)?;
+            let scale = AxisScale { cross: None, ..n.value };
+            if (AxisScale { cross: None, ..o.value }) != scale {
+                set_scale(axis, &scale, names)?;
+            }
+            if o.value_format != n.value_format {
+                set_axis_format(axis, n.value_format.as_deref(), names)?;
+            }
+            if o.x.cross != n.x.cross {
+                set_crossing(axis, n.x.cross);
             }
         }
     }
-    if let Some(across) = across.filter(|_| old.axes.x != new.axes.x) {
+    if let Some(across) = across {
         let axis = plot_mut(root)?.elements_mut().nth(across)?;
         if axis.local() == "valAx" {
-            set_scale(axis, &new.axes.x, names)?;
+            let scale = AxisScale { cross: None, ..n.x };
+            if (AxisScale { cross: None, ..o.x }) != scale {
+                set_scale(axis, &scale, names)?;
+            }
+        } else if o.category_reverse != n.category_reverse {
+            set_orientation(axis, n.category_reverse, names)?;
+        }
+        if o.value.cross != n.value.cross {
+            set_crossing(axis, n.value.cross);
         }
     }
     Some(())
@@ -281,6 +317,7 @@ fn says(root: &El, raw: &Chart, old: &Chart, new: &Chart, wb: &Workbook, si: usi
         back.gridlines == *pick(&raw.gridlines, &old.gridlines, &new.gridlines)
             && back.axes.value == pick(&raw.axes, &old.axes, &new.axes).value
             && back.axes.value_format == pick(&raw.axes, &old.axes, &new.axes).value_format
+            && back.axes.category_reverse == pick(&raw.axes, &old.axes, &new.axes).category_reverse
             && (!group(&["scatterChart", "bubbleChart"]) || back.axes.x == pick(&raw.axes, &old.axes, &new.axes).x)
             && (!group(&["scatterChart", "bubbleChart"])
                 || back.x_number_format == *pick(&raw.x_number_format, &old.x_number_format, &new.x_number_format))
@@ -325,7 +362,11 @@ fn says(root: &El, raw: &Chart, old: &Chart, new: &Chart, wb: &Workbook, si: usi
         let past = from.get(j).copied().flatten().and_then(|i| Some((raw.series.get(i)?, old.series.get(i)?)));
         let (r, o) = past.unwrap_or((n, n));
         let trendlines = pick(&r.trendlines, &o.trendlines, &n.trendlines);
-        name(&b.name) == name(pick(&r.name, &o.name, &n.name))
+        // An edited format reads back as the model has it (colours as the theme resolves them).
+        let format = |f: &turaexcel_model::SeriesFormat| crate::chart::format::comparable(f, &wb.theme, &reference);
+        let formatted = o.format == n.format || format(&b.format) == format(&n.format);
+        formatted
+            && name(&b.name) == name(pick(&r.name, &o.name, &n.name))
             && data(&b.categories) == data(pick(&r.categories, &o.categories, &n.categories))
             && reference(&b.values) == reference(pick(&r.values, &o.values, &n.values))
             && rgb(&b.color) == rgb(pick(&r.color, &o.color, &n.color))

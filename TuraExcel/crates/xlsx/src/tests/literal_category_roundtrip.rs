@@ -34,6 +34,7 @@ fn literal_category_with_separators_survives_save() {
             number_format: None,
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         })
         .collect();
     s.charts.push(Chart {

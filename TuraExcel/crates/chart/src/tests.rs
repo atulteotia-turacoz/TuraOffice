@@ -756,6 +756,7 @@ fn resolve_from_workbook() {
             number_format: Some("0%".into()),
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         },
         Series {
             name: None,
@@ -771,6 +772,7 @@ fn resolve_from_workbook() {
             number_format: None,
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         },
         Series {
             name: Some("Literal".into()),
@@ -786,6 +788,7 @@ fn resolve_from_workbook() {
             number_format: Some("0.0%".into()),
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         },
     ];
     let d = resolve(&wb, 0, &c);
@@ -829,6 +832,7 @@ fn resolve_from_workbook() {
             number_format: None,
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         },
         Series {
             name: None,
@@ -844,6 +848,7 @@ fn resolve_from_workbook() {
             number_format: None,
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
         },
     ];
     let d = resolve(&wb, 0, &c);
@@ -864,6 +869,7 @@ fn resolve_from_workbook() {
         number_format: None,
         innermost_categories: false,
         cell_labels: None,
+        format: Default::default(),
     }];
     let d = resolve(&wb, 0, &c);
     assert_eq!(d.series[0].x.as_ref().map(|x| x.len()), Some(3));
@@ -885,6 +891,7 @@ fn resolve_from_workbook() {
         number_format: None,
         innermost_categories: false,
         cell_labels: None,
+        format: Default::default(),
     }];
     let d = resolve(&wb, 7, &c);
     assert_eq!(d.series.len(), 1);
@@ -1822,6 +1829,7 @@ fn pie_points_follow_workbook_theme() {
         number_format: None,
         innermost_categories: false,
         cell_labels: None,
+        format: Default::default(),
     }];
     let d = resolve(&wb, 0, &c);
     let expected = vec![series_color(&wb.theme, 0), series_color(&wb.theme, 1)];
@@ -1944,10 +1952,10 @@ fn drawing_and_resolving_agree_on_the_combo_plot_kind() {
 
 #[test]
 fn ticks_of_a_scale_off_the_step_grid_start_at_its_min() {
-    let s = Scale { min: 3.0, max: 7.0, step: 4.0 };
+    let s = Scale::linear(3.0, 7.0, 4.0);
     assert_eq!(s.ticks(), vec![3.0, 7.0]);
     // Aligned scales still snap float error away.
-    let s = Scale { min: 0.0, max: 1.0, step: 0.1 };
+    let s = Scale::linear(0.0, 1.0, 0.1);
     assert!((s.ticks()[3] - 0.3).abs() < 1e-12 && s.ticks()[0] == 0.0);
 }
 
@@ -2307,6 +2315,7 @@ fn volatile_series_formulas_are_detected() {
             trendlines: vec![],
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
             number_format: None,
         });
         c
@@ -2340,6 +2349,7 @@ fn volatile_defined_names_are_followed() {
             trendlines: vec![],
             innermost_categories: false,
             cell_labels: None,
+            format: Default::default(),
             number_format: None,
         });
         c
@@ -2682,18 +2692,18 @@ fn fixed_axis_bounds_and_major_unit() {
     use turaexcel_model::AxisScale;
     let auto = nice_scale(0.0, 61870.0, true);
     assert_eq!(fixed_scale(auto, &AxisScale::default()), auto);
-    let s = fixed_scale(auto, &AxisScale { min: Some(20000.0), max: Some(65000.0), major: None });
+    let s = fixed_scale(auto, &AxisScale { min: Some(20000.0), max: Some(65000.0), major: None, ..Default::default() });
     assert_eq!((s.min, s.max), (20000.0, 65000.0));
     assert_eq!(s.ticks().first(), Some(&20000.0));
     assert!(s.ticks().iter().all(|t| *t <= 65000.0));
-    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(25000.0) });
+    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(25000.0), ..Default::default() });
     assert_eq!((s.min, s.max, s.step), (0.0, 70000.0, 25000.0));
     assert_eq!(s.ticks(), vec![0.0, 25000.0, 50000.0]);
     // A fixed minimum above the automatic maximum still gets a span.
-    let s = fixed_scale(auto, &AxisScale { min: Some(90000.0), max: None, major: None });
+    let s = fixed_scale(auto, &AxisScale { min: Some(90000.0), max: None, major: None, ..Default::default() });
     assert!(s.max > 90000.0, "{s:?}");
     // A tiny unit on a wide span draws at most 50 intervals.
-    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(1.0) });
+    let s = fixed_scale(auto, &AxisScale { min: None, max: None, major: Some(1.0), ..Default::default() });
     assert!(s.ticks().len() <= 51);
 }
 
@@ -2703,7 +2713,7 @@ fn fixed_axis_bounds_and_major_unit() {
 fn fixed_axis_labels_and_format_are_drawn() {
     let mut c = chart(ChartKind::Line);
     c.data_labels = false;
-    c.axes.value = turaexcel_model::AxisScale { min: Some(30.0), max: Some(80.0), major: Some(10.0) };
+    c.axes.value = turaexcel_model::AxisScale { min: Some(30.0), max: Some(80.0), major: Some(10.0), ..Default::default() };
     c.axes.value_format = Some("0\" leads\"".into());
     let d = ChartData {
         categories: vec!["Jan".into(), "Feb".into(), "Mar".into()],
@@ -2716,4 +2726,207 @@ fn fixed_axis_labels_and_format_are_drawn() {
         assert!(t.contains(&label), "{label} in {t:?}");
     }
     assert!(!t.contains(&"90 leads") && !t.contains(&"0 leads"), "{t:?}");
+}
+
+// ---------------------------------------------------------------- Format Axis and Format Data Series
+
+fn text_x(prims: &[Prim], t: &str) -> Option<f32> {
+    prims.iter().find_map(|p| match p {
+        Prim::Text { text, x, .. } if text == t => Some(*x),
+        _ => None,
+    })
+}
+
+/// The lines of `color` in the plot area (the legend below it left out).
+fn plot_lines(prims: &[Prim], color: Rgba) -> Vec<&Vec<[f32; 2]>> {
+    lines_of(prims, color).into_iter().filter(|l| l.iter().all(|p| p[1] < 370.0)).collect()
+}
+
+fn line_chart(values: &[f64], max: Option<f64>) -> (Chart, ChartData) {
+    let mut c = chart(ChartKind::Line);
+    c.data_labels = false;
+    c.axes.value = turaexcel_model::AxisScale { min: Some(0.0), max, ..Default::default() };
+    let cats = ["Jan", "Feb", "Mar", "Apr"];
+    let d = ChartData {
+        categories: cats.iter().take(values.len()).map(ToString::to_string).collect(),
+        series: vec![series("Leads", values, [20, 96, 130, 255], ChartKind::Line)],
+        ..ChartData::default()
+    };
+    (c, d)
+}
+
+/// A line through a point beyond a fixed maximum stops where it leaves the plot area and comes
+/// back where it re-enters, instead of running along the bound to the point's category.
+#[test]
+fn a_line_beyond_a_fixed_bound_is_cut_at_the_plot_edge() {
+    let (c, d) = line_chart(&[40.0, 55.0, 95.0], Some(80.0));
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    let lines = plot_lines(&prims, [20, 96, 130, 255]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let run = lines[0];
+    let (jan, feb, edge) = (run[0], run[1], run[run.len() - 1]);
+    let mar_x = jan[0] + 2.0 * (feb[0] - jan[0]);
+    // 55 → 95 crosses 80 at (80 − 55) / 40 of the way from Feb to Mar.
+    let expect = feb[0] + (mar_x - feb[0]) * 25.0 / 40.0;
+    assert!((edge[0] - expect).abs() < 1.0, "the line ends at {edge:?}, expected x {expect}");
+    assert!(edge[1] < feb[1], "{edge:?}");
+
+    // Out and back in: two runs, the second starting at the edge.
+    let (c, d) = line_chart(&[40.0, 95.0, 50.0], Some(80.0));
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    let lines = plot_lines(&prims, [20, 96, 130, 255]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!((lines[0].last().unwrap()[1] - lines[1][0][1]).abs() < 0.01, "both cut at the top edge: {lines:?}");
+}
+
+#[test]
+fn a_logarithmic_axis_ticks_at_powers_of_its_base() {
+    use crate::axis::{fixed_scale, value_scale};
+    use turaexcel_model::AxisScale;
+    let log = AxisScale { log_base: Some(10.0), ..Default::default() };
+    let s = value_scale(3.0, 4200.0, true, &log);
+    assert_eq!((s.min, s.max), (1.0, 10000.0));
+    assert_eq!(s.ticks(), vec![1.0, 10.0, 100.0, 1000.0, 10000.0]);
+    assert!((s.frac(100.0) - 0.5).abs() < 1e-6);
+    // Zero has no place on it, and a fixed bound of zero is ignored.
+    assert!(s.frac(0.0) < 0.0);
+    let s = fixed_scale(Scale::linear(2.0, 50.0, 1.0), &AxisScale { log_base: Some(2.0), min: Some(0.0), ..Default::default() });
+    assert_eq!((s.min, s.max), (2.0, 64.0));
+    // Columns on a logarithmic axis grow from its start.
+    assert_eq!(s.base(), 2.0);
+}
+
+#[test]
+fn reversed_axes_and_crossings() {
+    use crate::axis::fixed_scale;
+    use turaexcel_model::{AxisCross, AxisScale};
+    let auto = Scale::linear(0.0, 100.0, 20.0);
+    let s = fixed_scale(auto, &AxisScale { reverse: true, ..Default::default() });
+    assert_eq!((s.frac(0.0), s.frac(100.0)), (1.0, 0.0));
+    let s = fixed_scale(auto, &AxisScale { cross: Some(AxisCross::At(40.0)), ..Default::default() });
+    assert_eq!(s.base(), 40.0);
+    let s = fixed_scale(auto, &AxisScale { cross: Some(AxisCross::Max), ..Default::default() });
+    assert_eq!(s.base(), 100.0);
+    // A crossing beyond the bounds sits at the nearest one.
+    let s = fixed_scale(auto, &AxisScale { cross: Some(AxisCross::At(500.0)), ..Default::default() });
+    assert_eq!(s.base(), 100.0);
+
+    // Columns grow from the crossing: the 10 column hangs below it, the 30 column stands on it.
+    let mut c = chart(ChartKind::ColumnClustered);
+    c.data_labels = false;
+    c.axes.value = AxisScale { min: Some(0.0), max: Some(40.0), cross: Some(AxisCross::At(20.0)), ..Default::default() };
+    let d = ChartData {
+        categories: vec!["A".into(), "B".into()],
+        series: vec![series("S", &[10.0, 30.0], [1, 2, 3, 255], ChartKind::ColumnClustered)],
+        ..ChartData::default()
+    };
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    let bars: Vec<(f32, f32)> = prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Rect { y, h, fill: Some([1, 2, 3, 255]), .. } if *y < 370.0 => Some((*y, *h)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bars.len(), 2, "{bars:?}");
+    assert!((bars[0].0 - (bars[1].0 + bars[1].1)).abs() < 0.01, "the low column starts where the high one ends: {bars:?}");
+
+    // Categories in reverse order run from the right.
+    c.axes = Default::default();
+    c.axes.category_reverse = true;
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    assert!(text_x(&prims, "A").unwrap() > text_x(&prims, "B").unwrap());
+}
+
+#[test]
+fn error_bar_amounts_follow_excel_equations() {
+    use turaexcel_model::{ErrorBarKind, ErrorBarSides, ErrorBars};
+    let v = [Some(1.0), Some(2.0), None, Some(3.0)];
+    let none = |_: &str| vec![];
+    let bars = |kind, value, sides| crate::style::error_bar_amounts(&ErrorBars { kind, value, sides, ..Default::default() }, &v, &none);
+    // One standard deviation around the mean, for every point.
+    let (lo, hi) = bars(ErrorBarKind::StdDev, 1.0, ErrorBarSides::Both);
+    assert_eq!((lo[0], hi[0], lo[3], hi[3], lo[2]), (Some(1.0), Some(3.0), Some(1.0), Some(3.0), None));
+    // The standard error around each value: sqrt(Σy² / (n(n−1))).
+    let (lo, hi) = bars(ErrorBarKind::StdErr, 0.0, ErrorBarSides::Plus);
+    let se = (14.0f64 / 6.0).sqrt();
+    assert_eq!(lo[1], Some(2.0));
+    assert!((hi[1].unwrap() - (2.0 + se)).abs() < 1e-12);
+    let (lo, hi) = bars(ErrorBarKind::Percentage, 10.0, ErrorBarSides::Minus);
+    assert_eq!((lo[1], hi[1]), (Some(1.8), Some(2.0)));
+    let (lo, hi) = bars(ErrorBarKind::Fixed, 0.5, ErrorBarSides::Both);
+    assert_eq!((lo[3], hi[3]), (Some(2.5), Some(3.5)));
+    // Custom amounts from a list; one amount applies to every point.
+    let custom = |f: &str| if f == "{1}" { vec![Some(1.0)] } else { vec![Some(0.25), Some(0.5), None, Some(1.0)] };
+    let e = ErrorBars { kind: ErrorBarKind::Custom, plus: Some("{1}".into()), minus: Some("list".into()), ..Default::default() };
+    let (lo, hi) = crate::style::error_bar_amounts(&e, &v, &custom);
+    assert_eq!((lo[1], hi[1], lo[3], hi[3]), (Some(1.5), Some(3.0), Some(2.0), Some(4.0)));
+}
+
+#[test]
+fn series_and_point_formats_are_drawn() {
+    use turaexcel_model::{DataLabelOptions, LabelPosition, MarkerSymbol};
+    // Square markers of a given colour, no line.
+    let (mut c, mut d) = line_chart(&[10.0, 20.0, 30.0], None);
+    c.axes = Default::default();
+    d.series[0].style = SeriesStyle {
+        no_line: true,
+        marker: Some(MarkerStyle { symbol: MarkerSymbol::Square, size: 8.0, fill: Some([9, 9, 9, 255]), line: None }),
+        error_bars: vec![ErrorBarData { x: false, low: vec![Some(5.0); 3], high: vec![Some(15.0); 3], cap: true, color: [7, 7, 7, 255] }],
+        labels: Some(DataLabelOptions { category: true, position: LabelPosition::Above, ..Default::default() }),
+        ..Default::default()
+    };
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    assert!(plot_lines(&prims, [20, 96, 130, 255]).is_empty(), "no line");
+    let squares = prims.iter().filter(|p| matches!(p, Prim::Rect { w, fill: Some([9, 9, 9, 255]), .. } if (*w - 8.0).abs() < 0.01)).count();
+    assert_eq!(squares, 3);
+    // Each error bar is a line and two caps.
+    assert_eq!(lines_of(&prims, [7, 7, 7, 255]).len(), 9);
+    let t = texts(&prims);
+    assert!(t.contains(&"Feb, $20"), "{t:?}");
+
+    // A column with a point of its own colour and an outline.
+    let mut c = chart(ChartKind::ColumnClustered);
+    c.data_labels = false;
+    let mut d = ChartData {
+        categories: vec!["A".into(), "B".into()],
+        series: vec![series("S", &[10.0, 30.0], [1, 2, 3, 255], ChartKind::ColumnClustered)],
+        ..ChartData::default()
+    };
+    d.series[0].style = SeriesStyle {
+        line: Some([4, 4, 4, 255]),
+        points: vec![PointStyle { index: 1, fill: Some([200, 0, 0, 255]), ..Default::default() }],
+        ..Default::default()
+    };
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    let fills: Vec<_> = prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Rect { fill, y, stroke: Some(([4, 4, 4, 255], _)), .. } if *y < 370.0 => Some(*fill),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fills, vec![Some([1, 2, 3, 255]), Some([200, 0, 0, 255])]);
+}
+
+/// A pie slice formatted apart has its own fill, and the labels show what the series asks for.
+#[test]
+fn a_pie_slice_of_its_own_colour_and_percentage_labels() {
+    use turaexcel_model::DataLabelOptions;
+    let mut c = chart(ChartKind::Pie);
+    c.data_labels = false;
+    let mut d = ChartData {
+        categories: vec!["North".into(), "South".into()],
+        series: vec![series("Sales", &[30.0, 10.0], [1, 2, 3, 255], ChartKind::Pie)],
+        ..ChartData::default()
+    };
+    d.series[0].style = SeriesStyle {
+        points: vec![PointStyle { index: 1, fill: Some([200, 0, 0, 255]), ..Default::default() }],
+        labels: Some(DataLabelOptions { value: false, category: true, percentage: true, ..Default::default() }),
+        ..Default::default()
+    };
+    let prims = render(&c, &d, 640.0, 400.0, &ApproxMeasure);
+    assert!(prims.iter().any(|p| matches!(p, Prim::Wedge { fill: [200, 0, 0, 255], .. })));
+    let t = texts(&prims);
+    assert!(t.contains(&"North, 75%") && t.contains(&"South, 25%"), "{t:?}");
 }

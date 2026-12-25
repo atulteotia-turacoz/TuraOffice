@@ -8,13 +8,14 @@ use turaexcel_model::{Chart, ChartKind, LineDash, QuartileMethod, Theme, Trendli
 use crate::axis::{Fmt, Scale, clean, nice_scale};
 use crate::resolve::{MAX_POINTS, MAX_SERIES, MAX_TRENDLINES, points_per_series, series_color};
 use crate::trend::{auto_name, fit_trendline, moving_average};
-use crate::{ChartData, HAlign, Measure, Prim, Rgba, SeriesData, VAlign};
+use crate::{ChartData, ErrorBarData, HAlign, Measure, Prim, Rgba, SeriesData, SeriesStyle, VAlign};
 
 mod cartesian;
 mod frame;
 mod kinds;
 mod legend;
 mod lines;
+mod series_style;
 mod table;
 mod trend;
 
@@ -163,6 +164,17 @@ pub(crate) fn sanitize(d: &ChartData) -> ChartData {
                 cell_labels: s.cell_labels.clone(),
                 x_number_format: s.x_number_format.clone(),
                 date_system: s.date_system,
+                style: SeriesStyle {
+                    points: s.style.points.iter().filter(|p| p.index < MAX_POINTS).take(MAX_POINTS).cloned().collect(),
+                    error_bars: s
+                        .style
+                        .error_bars
+                        .iter()
+                        .take(2)
+                        .map(|e| ErrorBarData { low: sanitize_vals(&e.low), high: sanitize_vals(&e.high), ..e.clone() })
+                        .collect(),
+                    ..s.style.clone()
+                },
             })
             .collect(),
     }
@@ -191,6 +203,9 @@ fn needs_sanitizing(d: &ChartData) -> bool {
                 || s.x.as_ref().is_some_and(|x| long(x.len()) || !x.iter().all(is_clean))
                 || s.sizes.as_ref().is_some_and(|x| long(x.len()) || !x.iter().all(is_clean))
                 || s.trendlines.len() > MAX_TRENDLINES
+                || s.style.error_bars.len() > 2
+                || s.style.points.len() > MAX_POINTS
+                || s.style.error_bars.iter().any(|e| long(e.low.len()) || long(e.high.len()) || !e.low.iter().chain(&e.high).all(is_clean))
         })
         || trendlines > MAX_TRENDLINES
 }
@@ -209,6 +224,10 @@ fn apply_budget(mut d: ChartData) -> ChartData {
         }
         s.trendlines.truncate(trendlines);
         trendlines = trendlines.saturating_sub(s.trendlines.len());
+        for e in &mut s.style.error_bars {
+            e.low.truncate(cap);
+            e.high.truncate(cap);
+        }
     }
     d
 }

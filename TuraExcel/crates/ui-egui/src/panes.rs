@@ -247,7 +247,253 @@ fn axis_options(app: &mut SheetApp, ui: &mut Ui, chart: &turaexcel_engine::model
             app.run_or_alert("chart.set", json!({"chart": id, "axisFormat": if code.is_empty() { Json::Null } else { json!(code) }}));
         }
         ui.end_row();
+        ui.label(lang.tr("Logarithmic scale base:"));
+        let field = egui::Id::unique(("turaexcel.chart_axis_log", id));
+        if let Some(text) = crate::widgets::committed_text(ui, field, &axis_text(chart.axes.value.log_base), None) {
+            app.run_or_alert("chart.set", json!({"chart": id, "logBase": axis_param(&text)}));
+        }
+        ui.end_row();
+        ui.label(lang.tr("Horizontal axis crosses at:"));
+        let cross = match chart.axes.value.cross {
+            Some(turaexcel_engine::model::AxisCross::At(v)) => v.to_string(),
+            Some(turaexcel_engine::model::AxisCross::Max) => "max".to_string(),
+            None => String::new(),
+        };
+        let field = egui::Id::unique(("turaexcel.chart_axis_cross", id));
+        if let Some(text) = crate::widgets::committed_text(ui, field, &cross, None) {
+            app.run_or_alert("chart.set", json!({"chart": id, "horizontalAxisCrosses": axis_param(&text)}));
+        }
+        ui.end_row();
     });
+    let mut reverse = chart.axes.value.reverse;
+    if ui.checkbox(&mut reverse, lang.tr("Values in reverse order")).changed() {
+        app.run_or_alert("chart.set", json!({"chart": id, "axisReverse": reverse}));
+    }
+    if scatter {
+        let mut reverse = chart.axes.x.reverse;
+        if ui.checkbox(&mut reverse, lang.tr("Horizontal values in reverse order")).changed() {
+            app.run_or_alert("chart.set", json!({"chart": id, "xAxisReverse": reverse}));
+        }
+    } else {
+        let mut reverse = chart.axes.category_reverse;
+        if ui.checkbox(&mut reverse, lang.tr("Categories in reverse order")).changed() {
+            app.run_or_alert("chart.set", json!({"chart": id, "categoryReverse": reverse}));
+        }
+    }
+}
+
+/// Format Data Series: a series' line or outline, markers, data labels and error bars, and the
+/// fill of one point.
+fn series_options(app: &mut SheetApp, ui: &mut Ui, chart: &turaexcel_engine::model::Chart, i: usize, theme: &turaexcel_engine::model::Theme) {
+    use turaexcel_engine::model::{ErrorBarKind, LabelPosition, LineDash, MarkerSymbol};
+    let lang = crate::i18n::current(ui.ctx());
+    let id = chart.id;
+    let Some(s) = chart.series.get(i) else { return };
+    let f = &s.format;
+    let run = |app: &mut SheetApp, p: Json| {
+        let mut p = p;
+        p["chart"] = json!(id);
+        p["series"] = json!(i);
+        app.run_or_alert("chart.formatSeries", p);
+    };
+    egui::Grid::new(("turaexcel.series_format", id, i)).num_columns(2).show(ui, |ui| {
+        ui.label(lang.tr("Line width (pt):"));
+        let field = egui::Id::unique(("turaexcel.series_width", id, i));
+        if let Some(text) = crate::widgets::committed_text(ui, field, &axis_text(f.shape.line_width.map(f64::from)), None) {
+            run(app, json!({"lineWidth": axis_param(&text)}));
+        }
+        ui.end_row();
+        ui.label(lang.tr("Dash:"));
+        let dashes = [
+            ("Automatic", None),
+            ("Solid", Some("solid")),
+            ("Round dot", Some("roundDot")),
+            ("Square dot", Some("squareDot")),
+            ("Dash", Some("dash")),
+            ("Dash dot", Some("dashDot")),
+            ("Long dash", Some("longDash")),
+            ("Long dash dot", Some("longDashDot")),
+            ("Long dash dot dot", Some("longDashDotDot")),
+        ];
+        let current = match f.shape.line_dash {
+            None => 0,
+            Some(LineDash::Solid) => 1,
+            Some(LineDash::SysDot | LineDash::Dot) => 2,
+            Some(LineDash::SysDash) => 3,
+            Some(LineDash::Dash) => 4,
+            Some(LineDash::DashDot | LineDash::SysDashDot) => 5,
+            Some(LineDash::LgDash) => 6,
+            Some(LineDash::LgDashDot) => 7,
+            Some(LineDash::LgDashDotDot | LineDash::SysDashDotDot) => 8,
+        };
+        egui::ComboBox::from_id_salt(("turaexcel.series_dash", id, i)).selected_text(lang.tr(dashes[current].0)).show_ui(ui, |ui| {
+            for (n, (label, v)) in dashes.iter().enumerate() {
+                if ui.selectable_label(n == current, lang.tr(label)).clicked() {
+                    run(app, json!({"dash": v}));
+                }
+            }
+        });
+        ui.end_row();
+        ui.label(lang.tr("Outline or line:"));
+        ui.horizontal(|ui| {
+            ui.menu_button(lang.tr("Colour…"), |ui| {
+                if let Some(c) = crate::widgets::color_palette_fixed(ui, &theme.colors, lang.tr("Automatic")) {
+                    run(app, json!({"line": if c == "none" { json!("auto") } else { json!(c) }}));
+                    ui.close();
+                }
+            });
+            let mut none = f.shape.no_line;
+            if ui.checkbox(&mut none, lang.tr("No line")).changed() {
+                run(app, json!({"noLine": none}));
+            }
+            let mut hollow = f.shape.no_fill;
+            if ui.checkbox(&mut hollow, lang.tr("No fill")).changed() {
+                run(app, json!({"noFill": hollow}));
+            }
+        });
+        ui.end_row();
+        ui.label(lang.tr("Marker:"));
+        let symbol = f.marker.as_ref().map(|m| m.symbol);
+        let text = symbol.map_or_else(|| lang.tr("Automatic"), |m| lang.tr(m.as_str()));
+        egui::ComboBox::from_id_salt(("turaexcel.series_marker", id, i)).selected_text(text).show_ui(ui, |ui| {
+            if ui.selectable_label(symbol.is_none(), lang.tr("Automatic")).clicked() {
+                run(app, json!({"marker": Json::Null}));
+            }
+            for m in MarkerSymbol::ALL.iter().filter(|m| **m != MarkerSymbol::Auto) {
+                if ui.selectable_label(symbol == Some(*m), lang.tr(m.as_str())).clicked() {
+                    run(app, json!({"marker": m.as_str()}));
+                }
+            }
+        });
+        ui.end_row();
+        ui.label(lang.tr("Marker size (pt):"));
+        let field = egui::Id::unique(("turaexcel.series_marker_size", id, i));
+        let size = f.marker.as_ref().and_then(|m| m.size).map(|s| s.to_string()).unwrap_or_default();
+        if let Some(text) = crate::widgets::committed_text(ui, field, &size, None) {
+            let t = text.trim();
+            run(app, json!({"markerSize": t.parse::<u64>().map_or_else(|_| if t.is_empty() { Json::Null } else { json!(t) }, |v| json!(v))}));
+        }
+        ui.end_row();
+    });
+    ui.separator();
+    ui.label(lang.tr("Data labels"));
+    let labels = f.labels.clone();
+    let mut o = labels.clone().unwrap_or_default();
+    let mut on = labels.is_some();
+    let mut changed = ui.checkbox(&mut on, lang.tr("Labels of their own")).changed();
+    if on {
+        ui.horizontal_wrapped(|ui| {
+            for (label, v) in
+                [("Value", &mut o.value), ("Category name", &mut o.category), ("Series name", &mut o.series_name), ("Percentage", &mut o.percentage)]
+            {
+                changed |= ui.checkbox(v, lang.tr(label)).changed();
+            }
+        });
+        let places = [
+            ("Automatic", LabelPosition::Auto, "auto"),
+            ("Center", LabelPosition::Center, "center"),
+            ("Inside end", LabelPosition::InsideEnd, "insideEnd"),
+            ("Inside base", LabelPosition::InsideBase, "insideBase"),
+            ("Outside end", LabelPosition::OutsideEnd, "outsideEnd"),
+            ("Above", LabelPosition::Above, "above"),
+            ("Below", LabelPosition::Below, "below"),
+            ("Left", LabelPosition::Left, "left"),
+            ("Right", LabelPosition::Right, "right"),
+            ("Best fit", LabelPosition::BestFit, "bestFit"),
+        ];
+        let current = places.iter().position(|p| p.1 == o.position).unwrap_or(0);
+        ui.horizontal(|ui| {
+            ui.label(lang.tr("Label position:"));
+            egui::ComboBox::from_id_salt(("turaexcel.series_label_pos", id, i)).selected_text(lang.tr(places[current].0)).show_ui(ui, |ui| {
+                for (n, p) in places.iter().enumerate() {
+                    if ui.selectable_label(n == current, lang.tr(p.0)).clicked() {
+                        o.position = p.1;
+                        changed = true;
+                    }
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.label(lang.tr("Label number format:"));
+            let field = egui::Id::unique(("turaexcel.series_label_format", id, i));
+            if let Some(code) = crate::widgets::committed_text(ui, field, o.number_format.as_deref().unwrap_or(""), None) {
+                o.number_format = Some(code.trim().to_string()).filter(|c| !c.is_empty());
+                changed = true;
+            }
+        });
+    }
+    if changed {
+        let position = places_key(o.position);
+        let labels = if on {
+            json!({"value": o.value, "category": o.category, "seriesName": o.series_name, "percentage": o.percentage, "position": position, "numberFormat": o.number_format})
+        } else {
+            json!(false)
+        };
+        run(app, json!({"labels": labels}));
+    }
+    ui.separator();
+    let bars = f.error_bars.iter().find(|e| e.direction == turaexcel_engine::model::ErrorBarDirection::Y);
+    let kinds = [
+        ("None", None),
+        ("Fixed value", Some((ErrorBarKind::Fixed, "fixed"))),
+        ("Percentage", Some((ErrorBarKind::Percentage, "percentage"))),
+        ("Standard deviation", Some((ErrorBarKind::StdDev, "stdDev"))),
+        ("Standard error", Some((ErrorBarKind::StdErr, "stdErr"))),
+    ];
+    let current = bars.and_then(|e| kinds.iter().position(|k| k.1.is_some_and(|(kind, _)| kind == e.kind))).unwrap_or(0);
+    ui.horizontal(|ui| {
+        ui.label(lang.tr("Error bars:"));
+        egui::ComboBox::from_id_salt(("turaexcel.series_error_bars", id, i)).selected_text(lang.tr(kinds[current].0)).show_ui(ui, |ui| {
+            for (n, (label, k)) in kinds.iter().enumerate() {
+                if ui.selectable_label(n == current, lang.tr(label)).clicked() {
+                    match k {
+                        Some((_, key)) => run(app, json!({"errorBars": {"kind": key}})),
+                        None => run(app, json!({"removeErrorBars": "y"})),
+                    }
+                }
+            }
+        });
+        if let Some(e) = bars.filter(|e| !matches!(e.kind, ErrorBarKind::StdErr | ErrorBarKind::Custom)) {
+            let field = egui::Id::unique(("turaexcel.series_error_amount", id, i));
+            if let Some(text) = crate::widgets::committed_text(ui, field, &e.value.to_string(), Some(60.0)) {
+                let kind = kinds.get(current).and_then(|k| k.1).map_or("fixed", |k| k.1);
+                run(app, json!({"errorBars": {"kind": kind, "value": axis_param(&text)}}));
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(lang.tr("Point:"));
+        let draft = egui::Id::unique(("turaexcel.series_point", id, i));
+        let mut point = ui.data_mut(|d| d.get_temp::<u32>(draft)).unwrap_or(1);
+        if ui.add(egui::DragValue::new(&mut point).range(1..=100_000)).changed() {
+            ui.data_mut(|d| d.insert_temp(draft, point));
+        }
+        ui.menu_button(lang.tr("Point fill…"), |ui| {
+            if let Some(c) = crate::widgets::color_palette_fixed(ui, &theme.colors, lang.tr("Automatic")) {
+                let p = point.saturating_sub(1);
+                let params = if c == "none" { json!({"point": p, "clear": true}) } else { json!({"point": p, "fill": c}) };
+                run(app, params);
+                ui.close();
+            }
+        });
+    });
+}
+
+/// The `chart.formatSeries` name of a label position.
+fn places_key(p: turaexcel_engine::model::LabelPosition) -> &'static str {
+    use turaexcel_engine::model::LabelPosition as P;
+    match p {
+        P::Auto => "auto",
+        P::Above => "above",
+        P::Below => "below",
+        P::Left => "left",
+        P::Right => "right",
+        P::Center => "center",
+        P::InsideEnd => "insideEnd",
+        P::InsideBase => "insideBase",
+        P::OutsideEnd => "outsideEnd",
+        P::BestFit => "bestFit",
+    }
 }
 
 /// Draws the chart format pane: title, type, legend, elements/axis titles, series colors, palettes/layouts and size.
@@ -390,6 +636,9 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
                         ui.close();
                     }
                 });
+            });
+            egui::CollapsingHeader::new(lang.tr("Format Data Series")).id_salt(("turaexcel.series_format_header", id, i)).show(ui, |ui| {
+                series_options(app, ui, &chart, i, &theme);
             });
         }
     });

@@ -108,3 +108,46 @@ fn typing_axis_bounds_in_format_chart_fixes_the_value_axis() {
     h.run_steps(2);
     assert_eq!(axes(&h).value.max, None, "an emptied box is automatic");
 }
+
+#[test]
+/// Format Chart › Axis Options: a logarithmic base, reverse order and the crossing; Series ›
+/// Format Data Series: the line width.
+fn axis_scale_and_series_format_fields_in_format_chart() {
+    let mut session = session();
+    session.execute("selection.set", json!({"range": "A1:B3"})).unwrap();
+    let chart = session.execute("insert.chart", json!({"type": "line", "at": "D3"})).unwrap();
+    let id = chart["chart"].as_u64().unwrap() as u32;
+    let mut h = harness(session);
+    h.state_mut().select_object_id(Some(id));
+    h.state_mut().grid.pane = Some("formatChart".into());
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Axis Options").click();
+    h.run_steps(2);
+    let field_beside = |h: &Harness, label: &str| {
+        let l = h.get_by_label(label).rect();
+        h.get_all_by_role(Role::TextInput).map(|n| n.rect()).find(|r| r.left() > l.left() && (r.center().y - l.center().y).abs() < 8.0).unwrap()
+    };
+    let chart = |h: &Harness| h.state().session.active().unwrap().wb.active().unwrap().charts.iter().find(|c| c.id == id).unwrap().clone();
+    let field = field_beside(&h, "Logarithmic scale base:");
+    retype(&mut h, field, "10");
+    let field = field_beside(&h, "Horizontal axis crosses at:");
+    retype(&mut h, field, "2");
+    h.get_by_label("Values in reverse order").click();
+    h.run_steps(2);
+    h.get_by_label("Categories in reverse order").click();
+    h.run_steps(2);
+    let a = chart(&h).axes;
+    assert_eq!(
+        (a.value.log_base, a.value.cross, a.value.reverse, a.category_reverse),
+        (Some(10.0), Some(turaexcel_engine::model::AxisCross::At(2.0)), true, true)
+    );
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Axis Options").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Series").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Format Data Series").click();
+    h.run_steps(2);
+    let field = field_beside(&h, "Line width (pt):");
+    retype(&mut h, field, "3");
+    assert_eq!(chart(&h).series[0].format.shape.line_width, Some(3.0));
+}

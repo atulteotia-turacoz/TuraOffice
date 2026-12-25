@@ -20,6 +20,7 @@ mod chart;
 mod cond_format;
 pub(super) mod links;
 mod objects;
+mod series_format;
 mod table;
 pub(crate) use table::plain_table_refs;
 
@@ -112,9 +113,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Properties",
             ["Chart Design"],
             None,
-            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit? (scatter and bubble), at?, width?, height?, dx?, dy?}",
+            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit?, xLogBase?, xAxisReverse? (scatter and bubble), logBase?: 2..1000 | null, axisReverse?, categoryReverse?: bool, horizontalAxisCrosses?, verticalAxisCrosses?: auto | max | number, at?, width?, height?, dx?, dy?}",
             has_doc,
             chart_set
+        ),
+        cmd!(
+            "chart.formatSeries",
+            "Format Data Series",
+            ["Format", "Current Selection"],
+            None,
+            "{chart?, series: n (from 0), point?: n (one point), clear?: bool, fill?, line?: color | auto, noFill?, noLine?: bool, lineWidth?: pt | null, dash?: solid|roundDot|squareDot|dash|dashDot|longDash|longDashDot|longDashDotDot | null, marker?: auto|none|circle|square|diamond|triangle|x|star|dash|dot|plus | null, markerSize?: 2..72, markerFill?, markerLine?, labels?: {value, category, seriesName, percentage: bool, position: auto|above|below|left|right|center|insideEnd|insideBase|outsideEnd|bestFit, numberFormat, separator} | false, errorBars?: {direction: y|x, sides: both|plus|minus, kind: fixed|percentage|stdDev|stdErr|custom, value, plus, minus: reference | {list}, endCap: bool, color} | false, removeErrorBars?: y|x}",
+            has_doc,
+            series_format::format_series
         ),
         cmd!("chart.switchRowColumn", "Switch Row/Column", ["Chart Design", "Data"], None, "{chart?}", has_doc, chart_switch),
         cmd!("chart.delete", "Delete Chart", [], None, "{chart?}", has_doc, chart_delete),
@@ -524,7 +534,10 @@ mod tests {
         s.execute("chart.set", json!({"type": "scatter", "xAxisMin": 1, "xAxisMax": 3})).unwrap();
         let bytes = turaexcel_xlsx::write_xlsx(&s.active().unwrap().wb).unwrap();
         let (reopened, _) = turaexcel_xlsx::read_xlsx(&bytes).unwrap();
-        assert_eq!(reopened.active().unwrap().charts[0].axes.x, turaexcel_model::AxisScale { min: Some(1.0), max: Some(3.0), major: None });
+        assert_eq!(
+            reopened.active().unwrap().charts[0].axes.x,
+            turaexcel_model::AxisScale { min: Some(1.0), max: Some(3.0), major: None, ..Default::default() }
+        );
     }
 
     #[test]

@@ -84,6 +84,7 @@ pub fn chart_series(sheet: &str, origin: CellRef, out: &Output) -> Vec<Series> {
                 number_format: None,
                 innermost_categories: false,
                 cell_labels: None,
+                format: Default::default(),
             })
         })
         .collect()

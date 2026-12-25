@@ -1,11 +1,12 @@
 use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, point_label, value_range};
-use super::lines::{decimate_area, draw_markers, draw_runs};
+use super::lines::decimate_area;
+use super::series_style::{clip_segment, error_bar, label_text, series_line, series_markers};
 use super::trend::{draw_trend_labels, draw_trendlines, max_backward, max_forward, max_forward_slots, supports_trendline};
 use super::{
     Chart, ChartData, ChartKind, Ctx, Fmt, HAlign, LABEL_SIZE, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_POINTS, MIN_BAR_PX, Prim, Rgba, Scale,
     SeriesData, TEXT, VAlign, WHITE, clean, nice_scale,
 };
-use crate::axis::fixed_scale;
+use crate::axis::{fixed_scale, value_scale};
 
 // ---------------------------------------------------------------- cartesian (column/bar/line/area/combo)
 
@@ -270,14 +271,14 @@ fn axis_scales(chart: &Chart, data: &ChartData, fams: &[Fam], sec: &[bool], span
         }));
         let (lo, hi) = range.unwrap_or((0.0, 0.0));
         let (scale, fmt) = if all100 {
-            (Scale { min: if lo < -1e-9 { -1.0 } else { 0.0 }, max: if hi > 1e-9 || lo >= -1e-9 { 1.0 } else { 0.0 }, step: 0.2 }, Fmt::new("0%"))
+            let s = Scale::linear(if lo < -1e-9 { -1.0 } else { 0.0 }, if hi > 1e-9 || lo >= -1e-9 { 1.0 } else { 0.0 }, 0.2);
+            (if axis { s } else { fixed_scale(s, &chart.axes.value) }, Fmt::new("0%"))
         } else {
             let code = members.first().and_then(|i| data.series.get(*i)).map(|s| s.number_format.as_str()).unwrap_or("General");
-            (nice_scale(lo, hi, force_zero), Fmt::new(code))
+            // The primary value axis' own bounds, major unit, scale and order (Format Axis).
+            (if axis { nice_scale(lo, hi, force_zero) } else { value_scale(lo, hi, force_zero, &chart.axes.value) }, Fmt::new(code))
         };
-        // The primary value axis' own bounds, major unit and number format (Format Axis).
-        let (scale, fmt) =
-            if axis { (scale, fmt) } else { (fixed_scale(scale, &chart.axes.value), chart.axes.value_format.as_deref().map_or(fmt, Fmt::new)) };
+        let fmt = if axis { fmt } else { chart.axes.value_format.as_deref().map_or(fmt, Fmt::new) };
         axes.push((scale, fmt));
         if !axis && sec.iter().all(|s| !s) {
             break;
@@ -322,6 +323,14 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
     if ncat == 0 {
         return;
     }
+    // Categories in reverse order (Format Axis): the last category comes first.
+    let reversed;
+    let data = if chart.axes.category_reverse {
+        reversed = reverse_categories(data, ncat);
+        &reversed
+    } else {
+        data
+    };
     let kinds: Vec<ChartKind> = data.series.iter().map(|s| if horizontal { chart.kind } else { s.kind }).collect();
     let fams: Vec<Fam> = kinds.iter().map(|k| family(*k)).collect();
     let any_primary = data.series.iter().any(|s| !s.secondary);
@@ -357,12 +366,18 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
     let cat_len = if horizontal { plot.h } else { plot.w };
     let cw = cat_len / ncat_slots as f32;
     let center = |j: usize| if horizontal { plot.bottom() - (j as f32 + 0.5) * cw } else { plot.x + (j as f32 + 0.5) * cw };
-    // With fixed bounds, values beyond them stop at the plot area's edge, as Excel clips them.
+    // With fixed bounds, columns and areas beyond them stop at the plot area's edge, and lines
+    // are cut there, as Excel clips them.
     let clip = !chart.axes.value.is_auto();
+    let vpos_raw = |v: f64, sc: &Scale| {
+        let f = sc.frac(v);
+        if horizontal { plot.x + f * plot.w } else { plot.bottom() - f * plot.h }
+    };
     let vpos = |v: f64, sc: &Scale| {
         let f = if clip { sc.frac(v).clamp(0.0, 1.0) } else { sc.frac(v) };
         if horizontal { plot.x + f * plot.w } else { plot.bottom() - f * plot.h }
     };
+    let cat_names: Vec<String> = (0..ncat).map(|j| super::legend::cat_label(data, j).into_owned()).collect();
 
     let (slot_of, nslots) = column_slots(&fams, &sec);
     let bw = cw / (nslots + 1.5);
@@ -383,8 +398,14 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
             }
             let sc = scale_of(i);
             let fmt = Fmt::new(&s.number_format);
-            let labels_on = (chart.data_labels || s.cell_labels.is_some()) && ncat <= MAX_LABELS;
-            let label = |j: usize, v: f64| s.cell_label(j).map_or_else(|| fmt.format(v, None), str::to_string);
+            let own_labels = s.style.labels.as_ref();
+            let labels_on = (chart.data_labels || s.cell_labels.is_some() || own_labels.is_some()) && ncat <= MAX_LABELS;
+            let total: f64 = s.values.iter().flatten().sum();
+            let label = |j: usize, v: f64| match (s.cell_label(j), own_labels) {
+                (Some(t), _) => t.to_string(),
+                (None, Some(o)) => label_text(o, v, cat_names.get(j).map_or("", String::as_str), &s.name, total, &fmt),
+                (None, None) => fmt.format(v, None),
+            };
             let row = match spans.get(i) {
                 Some(r) => r,
                 None => continue,
@@ -424,13 +445,24 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                     let cull = merge_hairlines(bw, labels_on);
                     let stroke = (chart.style == 9).then_some((WHITE, 1.0));
                     let mut sink = BarSink::new(bw, horizontal, s.color, stroke, nslots, k);
+                    let st = &s.style;
+                    let styled = st.no_fill || st.line.is_some() || st.no_line || st.line_width.is_some() || !st.points.is_empty();
                     for (j, sp) in row.iter().enumerate() {
                         let Some((b, t)) = sp else { continue };
-                        let (pb, pt) = (vpos(*b, &sc), vpos(*t, &sc));
+                        // A column grows from where the category axis crosses (Format Axis),
+                        // the start of a logarithmic axis, or zero.
+                        let b = if *b == 0.0 && (fam == Fam::Col || sc.log.is_some()) { sc.base() } else { *b };
+                        let (pb, pt) = (vpos(b, &sc), vpos(*t, &sc));
                         let c = center(j);
                         let lo = pb.min(pt);
                         let len = (pb - pt).abs();
-                        sink.bar(ctx, cull, c, lo, len);
+                        if styled && !cull {
+                            let pos = sink.pos(c);
+                            let rect = if horizontal { [lo, pos, len, bw] } else { [pos, lo, bw, len] };
+                            styled_bar(ctx, s, j, rect, stroke);
+                        } else {
+                            sink.bar(ctx, cull, c, lo, len);
+                        }
                         if labels_on && let Some(v) = s.values.get(j).copied().flatten() {
                             let t = label(j, v);
                             let stacked = fam != Fam::Col;
@@ -456,23 +488,24 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                             }
                         }
                     }
+                    // Error bars (if any) across each column's middle.
+                    let mids: Vec<Option<f32>> =
+                        s.style.error_bars.first().map_or_else(Vec::new, |_| (0..row.len()).map(|j| Some(sink.pos(center(j)) + bw / 2.0)).collect());
+                    value_error_bars(ctx, s, &mids, &|v| vpos(v, &sc), horizontal);
                     sink.finish(ctx);
                 }
                 _ => {
-                    let pts: Vec<Option<[f32; 2]>> = row.iter().enumerate().map(|(j, sp)| sp.map(|(_, t)| [center(j), vpos(t, &sc)])).collect();
-                    draw_runs(ctx, &pts, s.color, line_style_width(chart.style), s.smooth.then_some(plot));
+                    // Values a logarithmic axis can't show (zero and below) leave a gap.
+                    let shown = |t: f64| sc.log.is_none() || t > 0.0;
+                    let pts: Vec<Option<[f32; 2]>> =
+                        row.iter().enumerate().map(|(j, sp)| sp.filter(|(_, t)| shown(*t)).map(|(_, t)| [center(j), vpos_raw(t, &sc)])).collect();
+                    series_line(ctx, &pts, s, line_style_width(chart.style), s.smooth.then_some(plot), clip.then_some(plot));
+                    let mids: Vec<Option<f32>> = pts.iter().map(|p| p.map(|p| if horizontal { p[1] } else { p[0] })).collect();
+                    value_error_bars(ctx, s, &mids, &|v| vpos(v, &sc), horizontal);
                     let k = kinds.get(i).copied().unwrap_or(ChartKind::Line);
-                    if has_markers(k) && cw >= 3.0 {
-                        draw_markers(ctx, pts.iter().flatten().copied(), 3.5, s.color);
-                    }
+                    series_markers(ctx, &pts, s, has_markers(k) && cw >= 3.0, plot);
                     if labels_on {
-                        for (j, p) in pts.iter().enumerate() {
-                            if let (Some(p), Some(l)) = (p, &s.cell_labels) {
-                                point_label(ctx, area, *p, POINT_LABEL_GAP, l.position, s.cell_label(j).unwrap_or_default());
-                            } else if let (Some(p), Some(v)) = (p, s.values.get(j).copied().flatten()) {
-                                ctx.text(p[0], p[1] - 5.0, &fmt.format(v, None), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom));
-                            }
-                        }
+                        line_labels(ctx, s, &pts, (area, plot), &label);
                     }
                 }
             }
@@ -489,7 +522,7 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
         }
         let sc = scale_of(i);
         let pts: Vec<(f64, f64)> = s.values.iter().take(ncat).enumerate().filter_map(|(j, v)| v.map(|v| ((j + 1) as f64, v))).collect();
-        let frac = |x: f64, y: f64| ((x - 0.5) / ncat_slots as f64, (y - sc.min) / (sc.max - sc.min));
+        let frac = |x: f64, y: f64| ((x - 0.5) / ncat_slots as f64, sc.frac_unclamped(y));
         let px = |(fx, fy): (f64, f64)| {
             if horizontal {
                 [plot.x + fy as f32 * plot.w, plot.bottom() - fx as f32 * plot.h]
@@ -504,6 +537,90 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 }
 
 // ---------------------------------------------------------------- scatter & bubble
+
+/// A column or bar of series `s` at point `j` over `rect` (x, y, w, h), with the series' and
+/// the point's own fill and outline.
+fn styled_bar(ctx: &mut Ctx, s: &SeriesData, j: usize, rect: [f32; 4], stroke: Option<(Rgba, f32)>) {
+    let [x, y, w, h] = rect;
+    let st = &s.style;
+    let own = st.point(j);
+    let fill = if own.is_some_and(|p| p.no_fill) || (st.no_fill && own.and_then(|p| p.fill).is_none()) {
+        None
+    } else {
+        Some(own.and_then(|p| p.fill).unwrap_or(s.color))
+    };
+    let outline = own.and_then(|p| p.line).or(st.line).filter(|_| !st.no_line);
+    let stroke = outline.map(|c| (c, st.line_width.unwrap_or(0.75))).or(stroke);
+    ctx.out.push(Prim::Rect { x, y, w, h, fill, stroke, radius: 0.0 });
+}
+
+/// The value-axis error bars of series `s`: point `j`'s at `mids[j]` along the category axis,
+/// `vpos` placing values.
+fn value_error_bars(ctx: &mut Ctx, s: &SeriesData, mids: &[Option<f32>], vpos: &dyn Fn(f64) -> f32, horizontal: bool) {
+    for e in s.style.error_bars.iter().filter(|e| !e.x) {
+        for (j, m) in mids.iter().enumerate() {
+            let (Some(m), Some(Some(lo)), Some(Some(hi))) = (m, e.low.get(j), e.high.get(j)) else { continue };
+            let (a, b) = (vpos(*lo), vpos(*hi));
+            if horizontal {
+                error_bar(ctx, [a, *m], [b, *m], e.cap, e.color);
+            } else {
+                error_bar(ctx, [*m, a], [*m, b], e.cap, e.color);
+            }
+        }
+    }
+}
+
+/// The data labels of a line series at `pts` that are inside the plot: its cells' text, its own
+/// options' text where it has some, else the value above the point.
+fn line_labels(ctx: &mut Ctx, s: &SeriesData, pts: &[Option<[f32; 2]>], (area, plot): (Bx, Bx), label: &dyn Fn(usize, f64) -> String) {
+    let inside = |p: &[f32; 2]| p[1] >= plot.y - 0.5 && p[1] <= plot.bottom() + 0.5 && p[0] >= plot.x - 0.5 && p[0] <= plot.right() + 0.5;
+    for (j, p) in pts.iter().enumerate() {
+        let Some(p) = p.filter(inside) else { continue };
+        if let Some(l) = &s.cell_labels {
+            point_label(ctx, area, p, POINT_LABEL_GAP, l.position, s.cell_label(j).unwrap_or_default());
+        } else if let Some(v) = s.values.get(j).copied().flatten() {
+            match &s.style.labels {
+                Some(o) => point_label(ctx, area, p, POINT_LABEL_GAP, o.position, &label(j, v)),
+                None => ctx.text(p[0], p[1] - 5.0, &label(j, v), LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Bottom)),
+            }
+        }
+    }
+}
+
+/// `data` with its categories in reverse order: values, labels, outer levels (each group's label
+/// moved to its new first category), point formats and error bars.
+fn reverse_categories(data: &ChartData, ncat: usize) -> ChartData {
+    let flip = |v: &[Option<f64>]| -> Vec<Option<f64>> { (0..ncat).rev().map(|j| v.get(j).copied().flatten()).collect() };
+    let mut d = data.clone();
+    d.categories = (0..ncat).rev().map(|j| super::legend::cat_label(data, j).into_owned()).collect();
+    d.category_levels = data
+        .category_levels
+        .iter()
+        .map(|level| {
+            let mut out = vec![String::new(); ncat];
+            for (a, b) in super::frame::level_groups(level, ncat) {
+                if let (Some(slot), Some(name)) = (out.get_mut(ncat - b), level.get(a)) {
+                    slot.clone_from(name);
+                }
+            }
+            out
+        })
+        .collect();
+    for s in &mut d.series {
+        s.values = flip(&s.values);
+        if let Some(l) = &mut s.cell_labels {
+            l.texts = (0..ncat).rev().map(|j| l.texts.get(j).cloned().unwrap_or_default()).collect();
+        }
+        for p in &mut s.style.points {
+            p.index = ncat.saturating_sub(1).saturating_sub(p.index);
+        }
+        for e in &mut s.style.error_bars {
+            e.low = flip(&e.low);
+            e.high = flip(&e.high);
+        }
+    }
+    d
+}
 
 /// From a point to the label beside it: past its marker.
 const POINT_LABEL_GAP: f32 = 6.0;
@@ -535,8 +652,8 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
         }
     }
     let Some((ylo, yhi)) = value_range(all.iter().flatten().flatten().map(|p| p.1)) else { return };
-    let xs = fixed_scale(nice_scale(xlo, xhi, false), &chart.axes.x);
-    let ys = fixed_scale(nice_scale(ylo, yhi, false), &chart.axes.value);
+    let xs = value_scale(xlo, xhi, false, &chart.axes.x);
+    let ys = value_scale(ylo, yhi, false, &chart.axes.value);
     let dates = data.series.first().map(|s| s.date_system).unwrap_or_default();
     // The first series with X values of its own says how they are shown.
     let x_format = data.series.iter().find(|s| s.x.is_some()).map_or("General", |s| s.x_number_format.as_str());
@@ -554,6 +671,9 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
     let rmax = plot.w.min(plot.h) * 0.12;
     for (s, pts) in data.series.iter().zip(&all) {
         let px: Vec<Option<[f32; 2]>> = pts.iter().map(|p| p.filter(|p| inside(*p)).map(map)).collect();
+        // A line runs through every point a logarithmic axis can show, cut at the plot area.
+        let shown = |(x, y): (f64, f64)| (xs.log.is_none() || x > 0.0) && (ys.log.is_none() || y > 0.0);
+        let line_pts: Vec<Option<[f32; 2]>> = pts.iter().map(|p| p.filter(|p| shown(*p)).map(map)).collect();
         let sizes = s.sizes.as_deref().unwrap_or(&[]);
         let smax = if sizes.is_empty() { 1.0 } else { sizes.iter().flatten().fold(0.0f64, |a, b| a.max(*b)) };
         let radius = |size: f64| ((size / smax).sqrt() as f32 * rmax).max(1.0);
@@ -579,11 +699,18 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
         } else {
             let lines = s.kind == ChartKind::ScatterLines;
             if lines {
-                draw_runs(ctx, &px, s.color, 2.0, s.smooth.then_some(plot));
+                series_line(ctx, &line_pts, s, 2.0, s.smooth.then_some(plot), Some(plot));
             }
-            if !lines || px.len() <= 500 {
-                draw_markers(ctx, px.iter().flatten().copied(), 3.5, s.color);
+            for e in &s.style.error_bars {
+                for (j, p) in pts.iter().enumerate() {
+                    let (Some((x, y)), Some(Some(lo)), Some(Some(hi))) = (p, e.low.get(j), e.high.get(j)) else { continue };
+                    let (a, b) = if e.x { (map((*lo, *y)), map((*hi, *y))) } else { (map((*x, *lo)), map((*x, *hi))) };
+                    if let Some((a, b)) = clip_segment(a, b, plot) {
+                        error_bar(ctx, a, b, e.cap, e.color);
+                    }
+                }
             }
+            series_markers(ctx, &px, s, !lines || px.len() <= 500, plot);
         }
         if let Some(l) = s.cell_labels.as_ref().filter(|_| pts.len() <= MAX_LABELS) {
             for (j, (p, text)) in px.iter().zip(&l.texts).enumerate() {
@@ -591,6 +718,14 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
                 let size = if sizes.is_empty() { Some(1.0) } else { sizes.get(j).copied().flatten() };
                 let gap = size.filter(|z| bubble && *z > 0.0).map_or(POINT_LABEL_GAP, |z| radius(z) + 2.0);
                 point_label(ctx, area, *p, gap, l.position, text);
+            }
+        } else if let Some(o) = s.style.labels.as_ref().filter(|_| pts.len() <= MAX_LABELS) {
+            let total: f64 = pts.iter().flatten().map(|p| p.1).sum();
+            for (p, raw) in px.iter().zip(pts) {
+                if let (Some(p), Some((x, y))) = (p, raw) {
+                    // A scatter chart's category is the X value.
+                    point_label(ctx, area, *p, POINT_LABEL_GAP, o.position, &label_text(o, *y, &fx.format(*x, None), &s.name, total, &fy));
+                }
             }
         } else if chart.data_labels && pts.len() <= MAX_LABELS {
             for (p, raw) in px.iter().zip(pts) {
@@ -606,7 +741,7 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
             continue;
         }
         let pts: Vec<(f64, f64)> = pts.iter().flatten().copied().collect();
-        let frac = |x: f64, y: f64| ((x - xs.min) / (xs.max - xs.min), (y - ys.min) / (ys.max - ys.min));
+        let frac = |x: f64, y: f64| (xs.frac_unclamped(x), ys.frac_unclamped(y));
         let px = |(fx, fy): (f64, f64)| [plot.x + fx as f32 * plot.w, plot.bottom() - fy as f32 * plot.h];
         draw_trendlines(ctx, s, &pts, &frac, &px, &mut trend_labels, (xs.min, xs.max));
     }

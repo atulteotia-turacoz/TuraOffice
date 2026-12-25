@@ -23,6 +23,7 @@ fn smooth_line_setting_round_trips() {
         number_format: None,
         innermost_categories: false,
         cell_labels: None,
+        format: Default::default(),
     };
     s.charts.push(Chart {
         id: 1,

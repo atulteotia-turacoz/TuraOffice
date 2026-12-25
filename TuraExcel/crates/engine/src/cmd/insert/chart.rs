@@ -112,6 +112,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series> 
                 number_format: None,
                 innermost_categories: false,
                 cell_labels: None,
+                format: Default::default(),
             });
         }
     } else {
@@ -131,6 +132,7 @@ pub fn series_from_range(sh: &Sheet, r: RangeRef, by_rows: bool) -> Vec<Series> 
                 number_format: None,
                 innermost_categories: false,
                 cell_labels: None,
+                format: Default::default(),
             });
         }
     }
@@ -322,7 +324,7 @@ pub(super) fn insert_chart(s: &mut Session, p: &Json) -> Result<Json> {
     })
 }
 
-fn find_chart(s: &Session, p: &Json) -> Result<(usize, usize)> {
+pub(super) fn find_chart(s: &Session, p: &Json) -> Result<(usize, usize)> {
     let d = s.doc()?;
     let sheet = d.wb.active_sheet();
     let sh = d.wb.sheet(sheet).ok_or(EngineError::NoDocument)?;
@@ -375,6 +377,7 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
     let mut axes = s.doc()?.wb.sheet(si).and_then(|sh| sh.charts.get(ci)).map(|c| c.axes.clone()).unwrap_or_default();
     apply_axis(&mut axes.value, p, ["axisMin", "axisMax", "majorUnit"])?;
     apply_axis(&mut axes.x, p, ["xAxisMin", "xAxisMax", "xMajorUnit"])?;
+    super::series_format::apply_axis_options(&mut axes, p)?;
     match p.get("axisFormat") {
         None => {}
         Some(Json::Null) => axes.value_format = None,

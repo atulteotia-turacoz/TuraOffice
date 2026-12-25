@@ -151,10 +151,11 @@ pub(super) fn point_label(ctx: &mut Ctx, area: Bx, p: [f32; 2], gap: f32, at: La
     let lh = LABEL_SIZE * 1.2;
     let h = lh * lines.len() as f32;
     let (dx, dy) = match at {
-        LabelPosition::Auto | LabelPosition::Right => (gap + w / 2.0, 0.0),
+        LabelPosition::Auto | LabelPosition::Right | LabelPosition::BestFit => (gap + w / 2.0, 0.0),
         LabelPosition::Left => (-gap - w / 2.0, 0.0),
-        LabelPosition::Above => (0.0, -gap - h / 2.0),
-        LabelPosition::Below => (0.0, gap + h / 2.0),
+        // A point has no inside: the ends of a column are above and below it.
+        LabelPosition::Above | LabelPosition::OutsideEnd | LabelPosition::InsideEnd => (0.0, -gap - h / 2.0),
+        LabelPosition::Below | LabelPosition::InsideBase => (0.0, gap + h / 2.0),
         LabelPosition::Center => (0.0, 0.0),
     };
     // A label larger than the area starts at its edge.
@@ -204,7 +205,8 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
                 ctx.text(plot.right() + 4.0, yy, t, ls, TEXT, (HAlign::Left, VAlign::Middle));
             }
         }
-        let zero = if y.scale.min <= 0.0 && y.scale.max >= 0.0 { 0.0 } else { y.scale.min };
+        // Where the category axis crosses the value axis (Format Axis), else at zero.
+        let zero = y.scale.base();
         let y0 = plot.bottom() - y.scale.frac(zero) * plot.h;
         ctx.hline(plot.x, plot.right(), y0, AXIS, 0.75);
         match cat {
@@ -281,7 +283,8 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
                 ctx.text(xx, plot.bottom() + 3.0, t, ls, TEXT, (HAlign::Center, VAlign::Top));
             }
         }
-        let zero = if y.scale.min <= 0.0 && y.scale.max >= 0.0 { 0.0 } else { y.scale.min };
+        // Where the category axis crosses the value axis (Format Axis), else at zero.
+        let zero = y.scale.base();
         let x0 = plot.x + y.scale.frac(zero) * plot.w;
         ctx.vline(x0, plot.y, plot.bottom(), AXIS, 0.75);
         let n = labels.len().max(1);

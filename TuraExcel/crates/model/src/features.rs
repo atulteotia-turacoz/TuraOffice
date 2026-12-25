@@ -9,8 +9,14 @@ use turaexcel_core::{CellRef, RangeRef};
 
 use crate::style::{Color, Style};
 
+mod chart_format;
 mod pivot;
 mod print;
+
+pub use chart_format::{
+    AxisCross, ChartShapeFormat, DataLabelOptions, ErrorBarDirection, ErrorBarKind, ErrorBarSides, ErrorBars, MarkerFormat, MarkerSymbol,
+    PointFormat, SeriesFormat,
+};
 
 pub use print::ErrorPrintMode;
 
@@ -786,6 +792,14 @@ pub enum LabelPosition {
     Left,
     Right,
     Center,
+    /// Inside a column's or slice's outer end.
+    InsideEnd,
+    /// Inside a column's base.
+    InsideBase,
+    /// Past a column's or slice's outer end.
+    OutsideEnd,
+    /// A pie's own choice (drawn as outside end).
+    BestFit,
 }
 
 /// Data labels that show the text of cells (Format Data Labels ▸ Value From Cells).
@@ -838,6 +852,9 @@ pub struct Series {
     /// Labels with the text of cells, shown whether or not the chart's other series have labels.
     #[serde(default)]
     pub cell_labels: Option<CellLabels>,
+    /// Line, marker, point, data label and error bar formatting of its own.
+    #[serde(default, skip_serializing_if = "SeriesFormat::is_default")]
+    pub format: SeriesFormat,
 }
 
 /// Regression a trendline fits (`c:trendlineType`).
@@ -985,11 +1002,24 @@ pub struct AxisScale {
     /// Distance between gridlines and labels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub major: Option<f64>,
+    /// Logarithmic scale with this base (2–1000); `None` = linear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_base: Option<f64>,
+    /// Values in reverse order (maximum at the bottom, or at the left).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reverse: bool,
+    /// Where the other axis crosses this one; `None` = automatic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cross: Option<AxisCross>,
 }
 
 impl AxisScale {
     pub fn is_auto(&self) -> bool {
-        self.min.is_none() && self.max.is_none() && self.major.is_none()
+        !self.has_bounds() && self.log_base.is_none() && !self.reverse && self.cross.is_none()
+    }
+    /// A fixed minimum, maximum or major unit.
+    pub fn has_bounds(&self) -> bool {
+        self.min.is_some() || self.max.is_some() || self.major.is_some()
     }
 }
 
@@ -1006,11 +1036,14 @@ pub struct ChartAxes {
     /// The horizontal axis of a scatter or bubble chart (its X values).
     #[serde(skip_serializing_if = "AxisScale::is_auto")]
     pub x: AxisScale,
+    /// Categories in reverse order (right to left; top to bottom in a bar chart).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub category_reverse: bool,
 }
 
 impl ChartAxes {
     pub fn is_auto(&self) -> bool {
-        self.value.is_auto() && self.value_format.is_none() && self.x.is_auto()
+        self.value.is_auto() && self.value_format.is_none() && self.x.is_auto() && !self.category_reverse
     }
 }
 

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, value_range};
 use super::legend::{cat_label, pareto_line_color, point_color};
 use super::lines::decimate;
+use super::series_style::label_text;
 use super::{
     AXIS, Chart, ChartData, Ctx, DOWN, Fmt, GRID, HAlign, LABEL_SIZE, MAX_LABELS, MAX_LINE_PTS, MAX_MARKERS, MAX_SERIES, MAX_WEDGES, Prim,
     QuartileMethod, Rgba, STOCK, Scale, SeriesData, TAU, TEXT, UP, VAlign, WHITE, clean, nice_scale,
@@ -241,7 +242,7 @@ pub(super) fn pareto(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) {
     let value_fmt = if binned { Fmt::new("General") } else { Fmt::new(&s.number_format) };
     // A cumulative percentage axis is fixed at 0–100%: Excel shows it that way, and the line
     // below maps each cumulative share straight onto the plot height.
-    let ys2 = Scale { min: 0.0, max: 1.0, step: 0.2 };
+    let ys2 = Scale::linear(0.0, 1.0, 0.2);
     let plot = frame(
         ctx,
         area,
@@ -489,6 +490,9 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
     let mut a = f64::from(chart.first_slice_angle % 360) * tau / 360.0;
     let min_sweep = f64::from(MIN_SLICE_SWEEP);
     let mut labels = Vec::new();
+    // A slice formatted apart has its own fill.
+    let slice_color = |j: usize| s.style.point(j).and_then(|p| p.fill).unwrap_or_else(|| point_color(data, j));
+    let own = s.style.labels.as_ref();
     // Slices too thin to draw alone (1e-4 radians or less) are drawn together, up to a pixel of
     // arc at a time, in the colour of the largest one: start angle, sweep, largest slice, its value.
     // Such a group gets no separator: a white outline wider than the group would hide its fill.
@@ -499,7 +503,7 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
         if let Some((a0, sweep, j, _)) = t
             && (sweep > min_sweep || sweep * f64::from(r) >= 1.0)
         {
-            wedge(ctx, &thin_ring, a0 as f32, sweep as f32, point_color(data, j));
+            wedge(ctx, &thin_ring, a0 as f32, sweep as f32, slice_color(j));
         }
     };
     for (j, v) in vals.iter().enumerate() {
@@ -517,11 +521,13 @@ pub(super) fn pie(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx, inne
             }
         } else {
             draw_thin(ctx, thin.take());
-            let fill = point_color(data, j);
+            let fill = slice_color(j);
             wedge(ctx, &ring, a as f32, sweep as f32, fill);
-            if (chart.data_labels || names || s.cell_labels.is_some()) && vals.len() <= MAX_LABELS {
+            if (chart.data_labels || names || s.cell_labels.is_some() || own.is_some()) && vals.len() <= MAX_LABELS {
                 let t = if let Some(t) = s.cell_label(j) {
                     t.to_string()
+                } else if let Some(o) = own {
+                    label_text(o, s.values.get(j).copied().flatten().unwrap_or(0.0), &cat_label(data, j), &s.name, total, &f)
                 } else if names {
                     cat_label(data, j).into_owned()
                 } else {

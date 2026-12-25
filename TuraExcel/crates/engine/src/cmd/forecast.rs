@@ -457,6 +457,7 @@ fn forecast_sheet(s: &mut Session, p: &Json) -> Result<Json> {
                 number_format: None,
                 innermost_categories: false,
                 cell_labels: None,
+                format: Default::default(),
             })
             .collect();
         sheet.charts.push(Chart {

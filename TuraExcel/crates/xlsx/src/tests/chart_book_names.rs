@@ -49,6 +49,7 @@ fn series(name: &str, values: &str) -> Series {
         number_format: None,
         innermost_categories: false,
         cell_labels: None,
+        format: Default::default(),
     }
 }
 

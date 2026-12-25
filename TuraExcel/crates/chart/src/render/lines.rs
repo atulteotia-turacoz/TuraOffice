@@ -1,6 +1,5 @@
 use super::frame::Bx;
-use super::{Ctx, MAX_LINE_PTS, MAX_MARKERS, Prim, Rgba, WHITE};
-use std::collections::HashSet;
+use super::{Ctx, MAX_LINE_PTS, Rgba};
 
 // ---------------------------------------------------------------- helpers
 
@@ -209,21 +208,10 @@ fn catmull(p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2], t: f32) -> [f
     o
 }
 
-pub(super) fn draw_markers(ctx: &mut Ctx, pts: impl Iterator<Item = [f32; 2]>, r: f32, color: Rgba) {
-    let mut seen = HashSet::new();
-    for p in pts {
-        if seen.len() >= MAX_MARKERS {
-            break;
-        }
-        if seen.insert(((p[0] * 0.5) as i32, (p[1] * 0.5) as i32)) {
-            ctx.out.push(Prim::Circle { cx: p[0], cy: p[1], r, fill: Some(color), stroke: Some((WHITE, 0.75)) });
-        }
-    }
-}
-
 #[cfg(test)]
 mod smooth_tests {
     use super::*;
+    use crate::render::{Prim, WHITE};
 
     #[test]
     fn long_runs_are_smoothed_uniformly_within_the_cap() {

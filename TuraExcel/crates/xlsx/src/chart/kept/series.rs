@@ -10,7 +10,9 @@ use super::tree::{
     AXIS, GROUP, Names, SERIES, TRENDLINE, axis_ids, base, has, is_axis, is_group, kid, named, place, plot_mut, plot_of, put, series_at,
     series_at_mut, series_places, set_text, set_val, take, val,
 };
-use crate::chart::{G, cat_data, cell_labels, group_for, name_xml, num_data, plot_axes, ref_values, series_xml, trendline_xml, write_chart, x_data};
+use crate::chart::{
+    G, cat_data, cell_labels, format, group_for, name_xml, num_data, plot_axes, ref_values, series_xml, trendline_xml, write_chart, x_data,
+};
 use crate::drawing::{from_craft_el, srgb};
 
 const FILLS: &[&str] = &["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"];
@@ -218,8 +220,64 @@ fn set_cell_labels(ser: &mut El, group: &str, old: Option<&CellLabels>, new: &Se
     Some(())
 }
 
-/// Writes what differs between `old`, what `ser` holds, and `new` into a series of group `group`.
-fn update_series(ser: &mut El, group: &str, old: &Series, new: &Series, cx: &Cx<'_>) -> Option<()> {
+/// Replaces the outline (`a:ln`) among a shape's properties, keeping its other properties.
+fn set_outline(props: &mut El, ln: Option<El>) {
+    take(props, "ln");
+    if let Some(ln) = ln {
+        place(props, ln, SHAPE);
+    }
+}
+
+/// Writes a changed series format into `ser`, drawn in group `g`: the line or outline, the
+/// markers, the points formatted apart, the label options and the error bars that changed.
+fn set_format(ser: &mut El, g: G, old: &Series, new: &Series, cx: &Cx<'_>) -> Option<()> {
+    let (o, n) = (&old.format, &new.format);
+    let line_like = matches!(g, G::Line { .. } | G::Radar | G::Scatter { lines: true });
+    if o.shape != n.shape && g != (G::Scatter { lines: false }) && g != G::Stock {
+        let fresh = cx.names.element(&format::series_props(&n.shape, new.color.as_ref(), line_like, cx.wb))?;
+        if !has(ser, "spPr") {
+            place(ser, El::new(named(ser, "spPr")), SERIES);
+        }
+        let props = ser.child_mut(Local("spPr"))?;
+        set_outline(props, kid(&fresh, "ln").cloned());
+        if !line_like && o.shape.no_fill != n.shape.no_fill {
+            let fill = fresh.elements().find(|e| FILLS.contains(&e.local())).cloned();
+            set_fill(props, fill.as_ref());
+        }
+    }
+    if o.marker != n.marker && format::takes_markers(g) {
+        take(ser, "marker");
+        if let Some(m) = &n.marker {
+            place(ser, cx.names.element(&format::marker_xml(m, new.color.as_ref(), cx.wb))?, SERIES);
+        }
+    }
+    if o.points != n.points && g != G::Stock {
+        let changed: Vec<u32> = o.points.iter().chain(&n.points).map(|p| p.index).filter(|i| o.point(*i) != n.point(*i)).collect();
+        ser.children.retain(|c| {
+            !matches!(c, Node::El(x) if x.local() == "dPt" && kid(x, "idx").and_then(|i| i.attr("val")).and_then(|v| v.trim().parse::<u32>().ok()).is_some_and(|i| changed.contains(&i)))
+        });
+        for p in n.points.iter().filter(|p| changed.contains(&p.index)) {
+            place(ser, cx.names.element(&format::point_xml(p, g, cx.wb))?, SERIES);
+        }
+    }
+    if o.labels != n.labels && new.cell_labels.is_none() {
+        take(ser, "dLbls");
+        if let Some(l) = &n.labels {
+            place(ser, cx.names.element(&format::labels_xml(l, g))?, SERIES);
+        }
+    }
+    if o.error_bars != n.error_bars && format::takes_error_bars(g) {
+        take(ser, "errBars");
+        for e in format::written_error_bars(&n.error_bars, g) {
+            place(ser, cx.names.element(&format::error_bars_xml(e, g, cx.wb, cx.si))?, SERIES);
+        }
+    }
+    Some(())
+}
+
+/// Writes what differs between `old`, what `ser` holds, and `new` into a series of group `group`
+/// (drawn as `g`).
+fn update_series(ser: &mut El, group: &str, g: G, old: &Series, new: &Series, cx: &Cx<'_>) -> Option<()> {
     if old.name != new.name {
         take(ser, "tx");
         if let Some(n) = &new.name {
@@ -247,6 +305,9 @@ fn update_series(ser: &mut El, group: &str, old: &Series, new: &Series, cx: &Cx<
     if old.trendlines != new.trendlines && has_trendlines(group) {
         set_trendlines(ser, &old.trendlines, &new.trendlines, cx)?;
     }
+    if old.format != new.format {
+        set_format(ser, g, old, new, cx)?;
+    }
     Some(())
 }
 
@@ -264,12 +325,14 @@ pub(super) fn update_list(root: &mut El, old: &Chart, new: &Chart, from: &[Optio
         return None;
     }
     let renumber = from.len() != old.series.len() || from.iter().enumerate().any(|(j, i)| *i != Some(j));
+    let new_kinds = new.series_kinds();
     for (j, (n, i)) in new.series.iter().zip(from).enumerate() {
         let Some(i) = *i else { continue };
         let (o, at) = (old.series.get(i)?, *places.get(i)?);
         let group = base(series_at(root, at)?.0.local());
+        let g = group_for(*new_kinds.get(j)?);
         let ser = series_at_mut(root, at)?;
-        update_series(ser, &group, o, n, cx)?;
+        update_series(ser, &group, g, o, n, cx)?;
         if renumber {
             set_val(ser, "order", &j.to_string(), SERIES);
         }
@@ -440,7 +503,7 @@ pub(super) fn regroup(root: &mut El, old: &Chart, new: &Chart, from: &[Option<us
             let old_name = base(old_group.local());
             if old_name == name && (kinds.0 == kinds.1 || !matches!(name.as_str(), "lineChart" | "scatterChart")) {
                 let mut mine = old_ser.clone();
-                update_series(&mut mine, &name, o, n, cx)?;
+                update_series(&mut mine, &name, group_for(kinds.1), o, n, cx)?;
                 if kinds.0 != kinds.1 {
                     unplace_labels(&mut mine);
                 }

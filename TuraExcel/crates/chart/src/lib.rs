@@ -15,6 +15,7 @@ mod raster;
 mod render;
 mod resolve;
 mod sparkline;
+mod style;
 mod trend;
 
 #[cfg(test)]
@@ -22,8 +23,8 @@ mod tests;
 
 use serde::{Deserialize, Serialize};
 use turaexcel_core::DateSystem;
-use turaexcel_model::LabelPosition;
 pub use turaexcel_model::{Chart, ChartKind, LegendPos, SparklineKind, Trendline, TrendlineKind};
+use turaexcel_model::{DataLabelOptions, LabelPosition, MarkerSymbol};
 
 pub use axis::{Scale, format_number, nice_scale};
 pub use raster::rasterize;
@@ -178,6 +179,67 @@ pub struct SeriesData {
     pub x_number_format: String,
     /// What the workbook's dates count from.
     pub date_system: DateSystem,
+    /// The series' own formatting (Format Data Series), colours resolved.
+    #[serde(default)]
+    pub style: SeriesStyle,
+}
+
+/// A series' own line, markers, points, data labels and error bars, ready to draw.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SeriesStyle {
+    /// The line (lines, scatter) or outline (columns, bars, areas) colour; `None` = automatic.
+    pub line: Option<Rgba>,
+    pub no_line: bool,
+    /// Columns, bars and areas without fill.
+    pub no_fill: bool,
+    /// Line width in points.
+    pub line_width: Option<f32>,
+    pub dashed: bool,
+    /// Markers of their own; `None` = the chart type's.
+    pub marker: Option<MarkerStyle>,
+    /// Points formatted apart.
+    pub points: Vec<PointStyle>,
+    /// Data label options of this series; `None` = the chart's labels switch.
+    pub labels: Option<DataLabelOptions>,
+    pub error_bars: Vec<ErrorBarData>,
+}
+
+/// A marker's symbol, size (points) and colours.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarkerStyle {
+    pub symbol: MarkerSymbol,
+    pub size: f32,
+    pub fill: Option<Rgba>,
+    pub line: Option<Rgba>,
+}
+
+/// One point formatted apart from its series.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointStyle {
+    pub index: usize,
+    pub fill: Option<Rgba>,
+    pub no_fill: bool,
+    pub line: Option<Rgba>,
+    pub marker: Option<MarkerStyle>,
+}
+
+/// Error bars of a series in one direction, with each point's amounts worked out: the bar of
+/// point `j` runs from `low[j]` to `high[j]` (values on the bar's axis).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ErrorBarData {
+    /// Along the X axis (scatter, bubble); else along the value axis.
+    pub x: bool,
+    pub low: Vec<Option<f64>>,
+    pub high: Vec<Option<f64>>,
+    pub cap: bool,
+    pub color: Rgba,
+}
+
+impl SeriesStyle {
+    /// The style of point `j`, if it has one of its own.
+    pub(crate) fn point(&self, j: usize) -> Option<&PointStyle> {
+        self.points.iter().find(|p| p.index == j)
+    }
 }
 
 /// The labels a series takes from cells.
@@ -218,6 +280,7 @@ impl Default for SeriesData {
             cell_labels: None,
             x_number_format: "General".into(),
             date_system: DateSystem::default(),
+            style: SeriesStyle::default(),
         }
     }
 }

@@ -686,7 +686,9 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
             (Some(_), None, Some(f)) => ref_format(wb, sheet, f),
             (_, own, _) => own.clone().unwrap_or_else(|| "General".into()),
         };
+        let style = crate::style::resolve_style(wb, s, &values, x.as_deref(), &|f| nums(wb, sheet, f, limit));
         series.push(SeriesData {
+            style,
             cell_labels: s.cell_labels.as_ref().map(|l| cell_labels(wb, sheet, s, l, (&name, &values, &number_format))),
             name,
             values,
