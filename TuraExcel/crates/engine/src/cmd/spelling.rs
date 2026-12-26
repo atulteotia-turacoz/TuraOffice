@@ -1,7 +1,10 @@
-//! Spelling: checks text cells against the system word list (`/usr/share/dict/words` on macOS
-//! and Linux), a bundled medical word list (drug names, anatomy, diseases and clinical terms;
-//! `assets/dictionaries/medical-en.txt`, see `ATTRIBUTION.md`) and a user dictionary kept in the
-//! engine preferences.
+//! Spelling: checks text cells against a bundled general English word list (SCOWL size 60 with
+//! American and British spellings, both `-ise` and `-ize`; `assets/dictionaries/english-en.txt`),
+//! a short list of Indian English words (`en-in-extra.txt`), a bundled medical word list (drug
+//! names, anatomy, diseases and clinical terms; `medical-en.txt`; see `ATTRIBUTION.md`), the
+//! system word list where there is one (`/usr/share/dict/words` on macOS and Linux) and a user
+//! dictionary kept in the engine preferences. The bundled lists make spell check work in the
+//! browser version and on systems without a word list.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -45,15 +48,25 @@ fn dictionary() -> &'static HashSet<String> {
 
 /// The bundled medical word list: lower-case words, one per line.
 const MEDICAL_WORDS: &str = include_str!("../../../../assets/dictionaries/medical-en.txt");
+/// The bundled general English word list (SCOWL): lower-case words, one per line.
+const ENGLISH_WORDS: &str = include_str!("../../../../assets/dictionaries/english-en.txt");
+/// Indian English words the general list lacks (lakh, crore, …).
+const INDIAN_WORDS: &str = include_str!("../../../../assets/dictionaries/en-in-extra.txt");
 
 fn medical() -> &'static HashSet<&'static str> {
     static WORDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
     WORDS.get_or_init(|| MEDICAL_WORDS.lines().map(str::trim).filter(|w| !w.is_empty()).collect())
 }
 
-/// Whether the system word list or the medical word list has `l` (lower case).
+/// The bundled general English and Indian English words.
+fn english() -> &'static HashSet<&'static str> {
+    static WORDS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    WORDS.get_or_init(|| ENGLISH_WORDS.lines().chain(INDIAN_WORDS.lines()).map(str::trim).filter(|w| !w.is_empty()).collect())
+}
+
+/// Whether a bundled word list or the system word list has `l` (lower case).
 fn listed(l: &str) -> bool {
-    dictionary().contains(l) || medical().contains(l)
+    english().contains(l) || medical().contains(l) || dictionary().contains(l)
 }
 
 fn known(s: &Session, w: &str) -> bool {
@@ -135,9 +148,6 @@ fn suggestions(w: &str) -> Vec<String> {
 }
 
 fn spelling(s: &mut Session, p: &Json) -> Result<Json> {
-    if dictionary().is_empty() {
-        return Err(EngineError::Other("No dictionary is available on this system (TuraExcel uses the system word list).".into()));
-    }
     let si = target_sheet(s, p)?;
     let d = s.doc()?;
     let sh = d.wb.sheet(si).ok_or(EngineError::NoDocument)?;
@@ -192,8 +202,10 @@ fn thesaurus(_: &mut Session, p: &Json) -> Result<Json> {
         return Ok(json!([]));
     }
     let stem: String = w.chars().take(w.chars().count().saturating_sub(2).max(3)).collect();
-    let mut related: Vec<&String> = dictionary().iter().filter(|d| d.starts_with(&stem) && **d != w && d.len() <= w.len() + 4).collect();
-    related.sort();
+    let words = english().iter().copied().chain(dictionary().iter().map(String::as_str));
+    let mut related: Vec<&str> = words.filter(|d| d.starts_with(&stem) && *d != w && d.len() <= w.len() + 4).collect();
+    related.sort_unstable();
+    related.dedup();
     related.truncate(20);
     Ok(json!(related))
 }
@@ -230,5 +242,50 @@ mod medical_tests {
         assert!(suggestions("metformni").contains(&"metformin".to_string()), "{:?}", suggestions("metformni"));
         assert!(suggestions("Tachycardai").contains(&"Tachycardia".to_string()));
         assert!(medical().len() > 15_000 && medical().iter().all(|w| w.chars().all(|c| c.is_ascii_lowercase())));
+    }
+}
+
+#[cfg(test)]
+mod english_tests {
+    use super::*;
+
+    /// The bundled list knows everyday words in American and British (and Indian) spelling
+    /// without any system word list, so spell check also works in the browser version.
+    #[test]
+    fn the_bundled_english_list_knows_us_gb_and_indian_spellings() {
+        let s = Session::new();
+        for w in [
+            "colour",
+            "color",
+            "organise",
+            "organize",
+            "centre",
+            "programme",
+            "analyse",
+            "behaviour",
+            "travelling",
+            "traveling",
+            "lakh",
+            "crores",
+            "don't",
+        ] {
+            assert!(known(&s, w), "{w}");
+        }
+        assert!(english().len() > 80_000);
+        assert!(!english().contains("recieve") && !known(&s, "recieve"));
+        assert!(suggestions("recieve").contains(&"receive".to_string()), "{:?}", suggestions("recieve"));
+        assert!(suggestions("Colur").contains(&"Colour".to_string()));
+    }
+
+    /// Spelling on a sheet finds a misspelling even with no system word list (the old code
+    /// refused to run without one).
+    #[test]
+    fn spelling_runs_on_a_sheet_and_reports_misspellings() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "The colour of the recieve form"})).unwrap();
+        let r = s.execute("review.spelling", json!({})).unwrap();
+        let words: Vec<&str> = r["issues"].as_array().unwrap().iter().filter_map(|i| i["word"].as_str()).collect();
+        assert_eq!(words, ["recieve"]);
     }
 }
