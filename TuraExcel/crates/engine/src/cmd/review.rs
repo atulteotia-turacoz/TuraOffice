@@ -49,6 +49,24 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "review.nextComment", "Next Comment", ["Review", "Comments"], None, "{} → {sheet, cell}", has_comments, |s, _| step_comment(
             s, true
         )),
+        cmd!(
+            "review.editComment",
+            "Edit Comment",
+            [],
+            None,
+            "{cell?, text, reply?: n (1-based; without it the comment or note itself)} → {cell} (changes the text; who wrote it stays)",
+            has_doc,
+            crate::cmd::insert::links::edit_comment
+        ),
+        cmd!(
+            "review.deleteReply",
+            "Delete Reply",
+            [],
+            None,
+            "{cell?, reply: n (1-based)} → {cell, replies} (deletes one reply of the cell's thread)",
+            has_doc,
+            crate::cmd::insert::links::delete_reply
+        ),
         cmd!(query "review.showComments", "Show Comments", ["Review", "Comments"], None, "{on?: bool} (toggles the Comments pane)", has_doc, |s, p| {
             s.comments_pane = bool_param(p, "on").unwrap_or(!s.comments_pane);
             Ok(json!({"on": s.comments_pane}))
@@ -416,6 +434,72 @@ mod tests {
             s.execute("review.previousComment", json!({})).unwrap();
             assert_eq!(at(&s), (sheet, cell.to_string()));
         }
+    }
+
+    fn comment(s: &Session, sheet: usize, cell: &str) -> turaexcel_model::Comment {
+        s.doc().unwrap().wb.sheets[sheet].comments[&CellRef::parse(cell).unwrap()].clone()
+    }
+
+    /// New Comment on someone else's comment used to rewrite their text under their name.
+    #[test]
+    fn new_comment_on_someone_elses_thread_replies_instead_of_rewriting_it() {
+        let mut s = book();
+        s.execute("account.author", json!({"name": "Grace Hopper"})).unwrap();
+        let r = s.execute("review.newComment", json!({"cell": "C1", "text": "Looks right"})).unwrap();
+        assert_eq!(r["reply"], 1);
+        let c = comment(&s, 0, "C1");
+        assert_eq!((c.author.as_str(), c.text.as_str()), ("Ann", "c"));
+        assert_eq!(c.replies, vec![("Grace Hopper".to_string(), "Looks right".to_string())]);
+        assert!(c.other_threads.is_empty(), "never a second thread");
+        // Your own comment is edited, as before.
+        s.execute("review.newComment", json!({"cell": "E5", "text": "mine"})).unwrap();
+        s.execute("review.newComment", json!({"cell": "E5", "text": "mine, edited"})).unwrap();
+        let c = comment(&s, 0, "E5");
+        assert_eq!((c.author.as_str(), c.text.as_str(), c.replies.len()), ("Grace Hopper", "mine, edited", 0));
+    }
+
+    /// One reply command adds one reply to the thread, signed with the account's name.
+    #[test]
+    fn replies_join_the_thread_once_each_and_can_be_edited_and_deleted() {
+        let mut s = book();
+        s.execute("account.author", json!({"name": "Grace Hopper"})).unwrap();
+        assert_eq!(s.execute("review.replyComment", json!({"cell": "C1", "text": "one"})).unwrap()["reply"], 1);
+        assert_eq!(s.execute("review.replyComment", json!({"cell": "C1", "text": "two"})).unwrap()["reply"], 2);
+        let c = comment(&s, 0, "C1");
+        assert_eq!(c.replies.len(), 2);
+        assert!(c.replies.iter().all(|(who, _)| who == "Grace Hopper"));
+        assert_eq!(s.doc().unwrap().wb.sheets[0].comments.len(), 3, "no new comment");
+
+        s.execute("review.editComment", json!({"cell": "C1", "reply": 2, "text": "two, edited"})).unwrap();
+        s.execute("review.editComment", json!({"cell": "C1", "text": "root, edited"})).unwrap();
+        let c = comment(&s, 0, "C1");
+        assert_eq!((c.author.as_str(), c.text.as_str()), ("Ann", "root, edited"), "who wrote it stays");
+        assert_eq!(c.replies[1], ("Grace Hopper".to_string(), "two, edited".to_string()));
+        assert!(s.execute("review.editComment", json!({"cell": "C1", "reply": 3, "text": "x"})).is_err());
+        assert!(s.execute("review.editComment", json!({"cell": "C1", "reply": 1, "text": ""})).is_err());
+
+        s.execute("review.deleteReply", json!({"cell": "C1", "reply": 1})).unwrap();
+        assert_eq!(comment(&s, 0, "C1").replies, vec![("Grace Hopper".to_string(), "two, edited".to_string())]);
+        assert!(s.execute("review.deleteReply", json!({"cell": "C1"})).is_err());
+        assert!(s.execute("review.deleteReply", json!({"cell": "A2", "reply": 1})).is_err());
+        // Each change is one undo step.
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(comment(&s, 0, "C1").replies.len(), 2);
+    }
+
+    /// Deleting a reply keeps the dates read from the file with the replies they belong to.
+    #[test]
+    fn deleting_a_reply_keeps_the_other_dates_in_step() {
+        let mut s = book();
+        s.execute("review.replyComment", json!({"cell": "C1", "text": "one"})).unwrap();
+        s.execute("review.replyComment", json!({"cell": "C1", "text": "two"})).unwrap();
+        let d = s.doc_mut().unwrap();
+        let mut wb = (*d.wb).clone();
+        std::sync::Arc::make_mut(&mut wb.sheets[0]).comments.get_mut(&CellRef::parse("C1").unwrap()).unwrap().dates =
+            vec!["2026-01-01T00:00:00".into(), "2026-01-02T00:00:00".into(), "2026-01-03T00:00:00".into()];
+        d.wb = std::sync::Arc::new(wb);
+        s.execute("review.deleteReply", json!({"cell": "C1", "reply": 1})).unwrap();
+        assert_eq!(comment(&s, 0, "C1").dates, ["2026-01-01T00:00:00", "2026-01-03T00:00:00"]);
     }
 
     #[test]

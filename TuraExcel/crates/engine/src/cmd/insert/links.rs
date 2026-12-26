@@ -139,6 +139,12 @@ pub(super) fn comment(s: &mut Session, p: &Json, threaded: bool) -> Result<Json>
         // Writing a note on a cell that has one edits it, as Excel's Edit Note does: the box, the
         // replies, the dates and who wrote it stay. A note replaces a comment and vice versa.
         if let Some(c) = comments.get_mut(&at).filter(|c| c.threaded == threaded) {
+            // Someone else's thread is answered, never rewritten under their name: New Comment on
+            // a cell with a comment continues its conversation, as in Excel.
+            if threaded && named.is_none() && c.author != author {
+                c.replies.push((author.clone(), text.clone()));
+                return Ok(json!({"cell": at.a1(), "reply": c.replies.len()}));
+            }
             if c.text != text || named.as_ref().is_some_and(|author| author != &c.author) {
                 c.preserved_note_text = None;
             }
@@ -168,6 +174,20 @@ pub(super) fn comment(s: &mut Session, p: &Json, threaded: bool) -> Result<Json>
     })
 }
 
+/// A note has no replies in Excel (one written into a note is folded into its text when the
+/// workbook is saved), so the Comments pane never offers one; `review.replyComment` still takes it.
+const NOTE_HAS_NO_REPLIES: &str = "A note has no replies. Convert it to a comment first (Review › Notes › Convert to Comments).";
+
+/// The threaded comment at `at`, or why there is none.
+fn thread_at(sheet: &mut turaexcel_model::Sheet, at: turaexcel_core::CellRef) -> Result<&mut Comment> {
+    match sheet.comments.get_mut(&at) {
+        Some(c) if c.threaded => Ok(c),
+        Some(_) => Err(EngineError::Other(NOTE_HAS_NO_REPLIES.into())),
+        None => Err(EngineError::Other("There's no comment in this cell.".into())),
+    }
+}
+
+/// Adds a reply to the cell's thread, signed with the comment author (`account.author`).
 pub(super) fn reply_comment(s: &mut Session, p: &Json) -> Result<Json> {
     let sheet = target_sheet(s, p)?;
     let at = cell_param_on(s, p, "cell", sheet)?.unwrap_or(s.doc()?.selection.active);
@@ -178,7 +198,64 @@ pub(super) fn reply_comment(s: &mut Session, p: &Json) -> Result<Json> {
         let c = cx.sheet_mut(sheet)?.comments.get_mut(&at).ok_or_else(|| EngineError::Other("There's no comment in this cell.".into()))?;
         c.replies.push((author.clone(), text.clone()));
         c.preserved_note_text = None;
-        Ok(Json::Null)
+        Ok(json!({"cell": at.a1(), "reply": c.replies.len()}))
+    })
+}
+
+/// The 1-based `reply` parameter, checked against the thread's replies; `None` for the comment
+/// itself.
+fn reply_index(cmd: &str, p: &Json, replies: usize) -> Result<Option<usize>> {
+    match p.get("reply") {
+        None | Some(Json::Null) => Ok(None),
+        Some(v) => match v.as_u64().and_then(|n| usize::try_from(n).ok()) {
+            Some(n @ 1..) if n <= replies => Ok(Some(n - 1)),
+            _ => Err(bad(cmd, format!("`reply` must be a reply's number, 1 to {replies}"))),
+        },
+    }
+}
+
+/// Changes the text of the cell's comment or note, or of one reply (`reply`, 1-based). Who wrote
+/// it and when stay.
+pub(in crate::cmd) fn edit_comment(s: &mut Session, p: &Json) -> Result<Json> {
+    const CMD: &str = "review.editComment";
+    let sheet = target_sheet(s, p)?;
+    let at = cell_param_on(s, p, "cell", sheet)?.unwrap_or(s.doc()?.selection.active);
+    let Some(text) = str_param(p, "text").map(str::to_string) else {
+        return Err(bad(CMD, "`text` is required"));
+    };
+    check_notes_unlocked(s, sheet)?;
+    edit(s, |cx| {
+        let c = cx.sheet_mut(sheet)?.comments.get_mut(&at).ok_or_else(|| EngineError::Other("There's no comment in this cell.".into()))?;
+        let reply = reply_index(CMD, p, c.replies.len())?;
+        if reply.is_some() && text.trim().is_empty() {
+            return Err(bad(CMD, "a reply can't be empty; delete it instead"));
+        }
+        match reply.and_then(|i| c.replies.get_mut(i)) {
+            Some((_, t)) => *t = text.clone(),
+            None => c.text = text.clone(),
+        }
+        c.preserved_note_text = None;
+        Ok(json!({"cell": at.a1()}))
+    })
+}
+
+/// Deletes one reply (`reply`, 1-based) of the cell's thread; the comment and the other replies stay.
+pub(in crate::cmd) fn delete_reply(s: &mut Session, p: &Json) -> Result<Json> {
+    const CMD: &str = "review.deleteReply";
+    let sheet = target_sheet(s, p)?;
+    let at = cell_param_on(s, p, "cell", sheet)?.unwrap_or(s.doc()?.selection.active);
+    check_notes_unlocked(s, sheet)?;
+    edit(s, |cx| {
+        let c = thread_at(cx.sheet_mut(sheet)?, at)?;
+        let Some(i) = reply_index(CMD, p, c.replies.len())? else {
+            return Err(bad(CMD, "`reply` (the reply's number, from 1) is required"));
+        };
+        c.replies.remove(i);
+        // `dates[0]` is the comment's, `dates[i + 1]` reply i's.
+        if c.dates.len() > i + 1 {
+            c.dates.remove(i + 1);
+        }
+        Ok(json!({"cell": at.a1(), "replies": c.replies.len()}))
     })
 }
 

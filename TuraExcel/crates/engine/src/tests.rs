@@ -6899,6 +6899,8 @@ fn editing_a_note_or_a_comment_keeps_its_thread() {
     s.execute("review.newComment", json!({"cell": "B2", "text": "first", "author": "Ada"})).unwrap();
     s.execute("review.replyComment", json!({"cell": "B2", "text": "reply", "author": "Bob"})).unwrap();
     s.execute("review.resolveComment", json!({"cell": "B2", "resolved": true})).unwrap();
+    // Ada edits her own comment (someone else's New Comment there is a reply).
+    s.execute("account.author", json!({"name": "Ada"})).unwrap();
     s.execute("review.newComment", json!({"cell": "B2", "text": "edited"})).unwrap();
     s.execute("review.newNote", json!({"cell": "A1", "text": "note", "author": "Ada"})).unwrap();
     s.execute("review.showNote", json!({"cell": "A1"})).unwrap();

@@ -411,6 +411,7 @@ impl Dialog {
             .and_then(|d| d.wb.active())
             .map(|s| (s.print.margins, s.print.page_order, s.print.orientation, s.print.draft, s.print.first_page_number))
             .unwrap_or(([0.7, 0.7, 0.75, 0.75, 0.3, 0.3], Default::default(), Orientation::Portrait, false, None));
+        let comments = app.session.active().and_then(|d| d.wb.active()).and_then(|s| s.print.note_print_mode).map_or("none", |m| m.id());
         // The First page number box shows Auto (Automatic) or the number.
         let first_page = first_page.map_or_else(|| app.ui.language.tr("Auto").to_string(), |n| n.to_string());
         let orientation = match orientation {
@@ -438,9 +439,15 @@ impl Dialog {
                 },
                 Field::Check { key: "draft", label: "Draft quality" },
                 Field::Text { key: "firstPageNumber", label: "First page number:" },
+                Choice {
+                    key: "comments",
+                    label: "Comments and notes",
+                    options: vec![("none", "(None)"), ("atEnd", "At end of sheet"), ("asDisplayed", "As displayed on sheet")],
+                },
             ],
             json!({"left": left, "right": right, "top": top, "bottom": bottom, "header": header, "footer": footer,
-                "orientation": orientation, "pageOrder": order.id(), "draft": draft, "firstPageNumber": first_page, "firstPageAuto": app.ui.language.tr("Auto")}),
+                "orientation": orientation, "pageOrder": order.id(), "draft": draft, "firstPageNumber": first_page, "firstPageAuto": app.ui.language.tr("Auto"),
+                "comments": comments}),
         );
         dialog.page_setup_target = app.sheet_key();
         dialog
@@ -748,18 +755,21 @@ impl Dialog {
             ),
             "comment" => {
                 let threaded = p("threaded").as_bool().unwrap_or(true);
-                let existing = app
-                    .session
-                    .active()
-                    .and_then(|d| d.wb.active().and_then(|s| s.comments.get(&d.selection.active).map(|c| c.text.clone())))
-                    .unwrap_or_default();
-                Dialog::form(
-                    if threaded { "comment" } else { "note" },
-                    if threaded { "New Comment" } else { "New Note" },
-                    if threaded { "review.newComment" } else { "review.newNote" },
-                    vec![Text { key: "text", label: if threaded { "Start a conversation:" } else { "Note:" } }],
-                    json!({"text": existing}),
-                )
+                let here = app.session.active().and_then(|d| d.wb.active().and_then(|s| s.comments.get(&d.selection.active).cloned()));
+                // New Comment on a cell with a comment continues its conversation, as in Excel:
+                // it never rewrites the comment (perhaps someone else's) in place.
+                if threaded && here.as_ref().is_some_and(|c| c.threaded) {
+                    Dialog::form("comment", "Reply", "review.replyComment", vec![Text { key: "text", label: "Reply:" }], json!({"text": ""}))
+                } else {
+                    let existing = here.map(|c| c.text).unwrap_or_default();
+                    Dialog::form(
+                        if threaded { "comment" } else { "note" },
+                        if threaded { "New Comment" } else { "New Note" },
+                        if threaded { "review.newComment" } else { "review.newNote" },
+                        vec![Text { key: "text", label: if threaded { "Start a conversation:" } else { "Note:" } }],
+                        json!({"text": existing}),
+                    )
+                }
             }
             // Asks before a web or e-mail link leaves the workbook. OK opens it through
             // `Session::open_confirmed_link` (which refuses anything but http, https and mailto),

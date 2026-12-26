@@ -319,3 +319,58 @@ fn review_has_a_single_show_comments_button() {
     assert_eq!(buttons_with_tip(&mut h, "New Comment"), 1);
     assert_eq!(buttons_with_tip(&mut h, "Comments pane"), 1);
 }
+
+fn pane_buttons(h: &Harness, label: &'static str) -> usize {
+    comments_pane(h).query_all_by(move |node| node.role() == Role::Button && node.label().as_deref() == Some(label)).count()
+}
+
+/// The signed-in person edits and deletes their own replies; someone else's comment offers
+/// neither, and notes stay out of the pane.
+#[test]
+fn own_replies_are_edited_and_deleted_and_notes_stay_out_of_the_pane() {
+    const THREAD: &str = "Ann's thread";
+    let mut h = harness();
+    let b2 = CellRef::parse("B2").unwrap();
+    h.state_mut().run("account.author", json!({"name": "Grace Hopper"})).unwrap();
+    h.state_mut().run("review.newComment", json!({"cell": "B2", "text": THREAD, "author": "Ann"})).unwrap();
+    h.state_mut().run("review.newNote", json!({"cell": "C3", "text": "A plain note", "author": "Ann"})).unwrap();
+    h.state_mut().run("review.showComments", json!({"on": true})).unwrap();
+    h.run_steps(3);
+    assert_pane_label(&h, THREAD, 1);
+    assert_pane_label(&h, "A plain note", 0);
+    assert_eq!(pane_buttons(&h, "Edit"), 0, "someone else's comment can't be edited");
+
+    // Enter sends the reply once; Send with nothing typed sends nothing.
+    type_reply(&mut h, THREAD, "First reply");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    comment_button(&h, THREAD, "Send").click();
+    h.run_steps(3);
+    assert_eq!(comment_at(&h, b2).replies, vec![("Grace Hopper".to_string(), "First reply".to_string())]);
+    assert_eq!(pane_buttons(&h, "Edit reply"), 1);
+
+    comment_button(&h, THREAD, "Edit reply").click();
+    h.run_steps(2);
+    let field = comment_card(&h, THREAD)
+        .get_by(|node| node.role() == Role::MultilineTextInput || (node.role() == Role::TextInput && node.value().as_deref() == Some("First reply")));
+    field.focus();
+    h.step();
+    h.input_mut().events.push(Event::Text(" (edited)".into()));
+    h.step();
+    comment_button(&h, THREAD, "Save").click();
+    h.run_steps(3);
+    let edited = &comment_at(&h, b2).replies[0];
+    assert!(edited.0 == "Grace Hopper" && edited.1.contains("First reply") && edited.1.contains("(edited)"), "{edited:?}");
+    assert_eq!(pane_buttons(&h, "Save"), 0, "the edit is over");
+
+    comment_button(&h, THREAD, "Delete reply").click();
+    h.run_steps(3);
+    assert!(comment_at(&h, b2).replies.is_empty());
+    assert_eq!(comment_at(&h, b2).text, THREAD, "the comment stays");
+
+    // New Comment on a cell with a comment asks for a reply.
+    h.state_mut().run("selection.set", json!({"cell": "B2"})).unwrap();
+    h.state_mut().open_dialog("comment", json!({"threaded": true}));
+    let d = h.state().dialog.as_ref().unwrap();
+    assert_eq!((d.title.as_str(), d.command), ("Reply", Some("review.replyComment")));
+}

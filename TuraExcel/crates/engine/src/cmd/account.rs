@@ -77,8 +77,21 @@ fn author(s: &mut Session, v: &Value) -> Result<Value> {
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return Err(bad("account.author", "`name` must be 1 to 100 characters without control characters"));
     }
-    s.prefs.user_name = name.to_string();
-    Ok(json!({"name": name}))
+    let before = std::mem::replace(&mut s.prefs.user_name, name.to_string());
+    // A blank workbook made before the account's name arrived (the desktop's Book1 at start)
+    // takes the name as its Author too, while nothing in it has changed.
+    let mut renamed = Vec::new();
+    for d in &mut s.docs {
+        let pristine = !d.is_dirty() && d.path.is_none() && d.undo.is_empty() && d.wb.props.author == before;
+        if pristine && before != name && s.cloud.doc(d.uid).is_none() {
+            let mut wb = (*d.wb).clone();
+            wb.props.author = name.to_string();
+            d.wb = std::sync::Arc::new(wb);
+            d.saved = d.wb.clone();
+            renamed.push(d.uid);
+        }
+    }
+    Ok(json!({"name": name, "workbooks": renamed.len()}))
 }
 
 /// Accounts need an HTTP client and a keychain: not in the browser.
@@ -735,5 +748,23 @@ mod author_tests {
         assert!(s.execute("account.author", json!({"name": "  "})).is_err());
         assert!(s.execute("account.author", json!({"name": "a\nb"})).is_err());
         assert_eq!(s.prefs.user_name, "Ada Lovelace");
+    }
+
+    /// The desktop makes Book1 before the saved sign-in is read: its Author was the placeholder.
+    #[test]
+    fn a_blank_workbook_made_before_the_name_arrived_takes_it_as_author() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "kept"})).unwrap();
+        let r = s.execute("account.author", json!({"name": "Ada Lovelace"})).unwrap();
+        assert_eq!(r["workbooks"], 1);
+        let docs = s.documents();
+        assert_eq!(docs[0].wb.props.author, "Ada Lovelace");
+        assert!(!docs[0].is_dirty(), "only who it is by changed, not the workbook");
+        // A workbook with changes keeps what it had; it is saved under the name it was made with.
+        assert_eq!(docs[1].wb.props.author, "TuraExcel User");
+        s.new_workbook();
+        assert_eq!(s.active().unwrap().wb.props.author, "Ada Lovelace");
     }
 }

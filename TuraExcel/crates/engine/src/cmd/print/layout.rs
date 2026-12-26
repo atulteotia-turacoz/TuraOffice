@@ -42,9 +42,15 @@ pub struct SheetLayout {
     pub heading_h: f32,
     /// Manual page breaks apply (they don't when the sheet is fitted to pages).
     pub manual_breaks: bool,
+    /// Page Setup's Comments and notes At end of sheet: the pages listing them, after `pages`.
+    pub(crate) comment_pages: Vec<Vec<super::comments::CommentLine>>,
 }
 
 impl SheetLayout {
+    /// Every page this layout prints: the sheet's, then those of its comments and notes.
+    pub fn page_count(&self) -> usize {
+        self.pages.len().saturating_add(self.comment_pages.len())
+    }
     pub(super) fn k(&self) -> f32 {
         PX_TO_PT * self.scale
     }
@@ -177,6 +183,10 @@ fn with_printed_objects(sh: &Sheet, mut r: Option<RangeRef>) -> Option<RangeRef>
     }
     for s in sh.shapes.iter().filter(|s| s.file.prints()) {
         grow(&s.anchor);
+    }
+    // Notes printed as displayed print in their boxes, beside their cells.
+    for extent in super::comments::shown_note_extents(sh) {
+        r = Some(r.map_or(extent, |u| u.union(&extent)));
     }
     // Printing starts at A1 like Excel when the data starts nearby? Excel prints from the first
     // used cell; keep the used range as is.
@@ -378,6 +388,7 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
         heading_w,
         heading_h,
         manual_breaks: fit.is_none(),
+        comment_pages: vec![],
     };
     let paginate = |lay: &mut SheetLayout, manual: bool| {
         lay.manual_breaks = manual;
@@ -417,6 +428,10 @@ pub fn layout_sheet(wb: &Workbook, si: usize, opts: &PrintOptions, range_overrid
         }
         None => paginate(&mut lay, true),
     }
+    // At end of sheet lists the comments of a print area or of the range asked for; without one,
+    // all of the sheet's (a comment's cell need hold nothing).
+    let chosen = range_override.or(st.print_area).map(|_| lay.area);
+    lay.comment_pages = super::comments::end_pages(sh, st.note_print_mode, chosen, lay.avail(), MAX_PAGES);
     Some(lay)
 }
 
@@ -526,7 +541,8 @@ pub fn layouts(wb: &Workbook, opts: &PrintOptions) -> Vec<SheetLayout> {
             }
             if let Some(mut l) = layout_sheet(wb, si, opts, ovr) {
                 l.pages.truncate(MAX_PAGES - pages);
-                pages += l.pages.len();
+                l.comment_pages.truncate(MAX_PAGES - pages - l.pages.len());
+                pages += l.page_count();
                 out.push(l);
             }
         }

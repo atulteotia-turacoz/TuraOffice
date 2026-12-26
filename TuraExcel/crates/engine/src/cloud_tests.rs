@@ -473,3 +473,64 @@ fn a_read_only_workbook_refuses_edits_and_keeps_its_contents() {
     assert!(!dirty(&s));
     assert!(s.active().unwrap().undo.is_empty());
 }
+
+/// A comment as the active sheet has it: (cell, author, text, replies).
+type Thread = (String, String, String, Vec<(String, String)>);
+
+fn threads(s: &Session) -> Vec<Thread> {
+    let sheet = s.active().unwrap().wb.active().unwrap().clone();
+    sheet.comments.iter().map(|(at, c)| (at.a1(), c.author.clone(), c.text.clone(), c.replies.clone())).collect()
+}
+
+#[test]
+fn comments_by_two_accounts_keep_their_authors_through_server_saves() {
+    let server = server();
+    let mut ada = session_of(&server, ADA);
+    ada.execute("account.author", json!({"name": "Ada Lovelace"})).unwrap();
+    ada.execute("review.newComment", json!({"cell": "B2", "text": "Please check the totals"})).unwrap();
+    ada.execute("review.newNote", json!({"cell": "C3", "text": "Source: Q3 report"})).unwrap();
+    let id = upload(&mut ada);
+    s_share_with_grace(&mut ada);
+    ada.execute("file.close", json!({})).unwrap();
+
+    let mut grace = session_of(&server, GRACE);
+    grace.execute("account.author", json!({"name": "Grace Hopper"})).unwrap();
+    grace.execute("share.open", json!({"id": id})).unwrap();
+    assert_eq!(server.lock_holder(&id).as_deref(), Some(GRACE));
+    grace.execute("review.replyComment", json!({"cell": "B2", "text": "Checked, they add up"})).unwrap();
+    // New Comment on Ada's comment answers it rather than rewriting it under her name.
+    grace.execute("review.newComment", json!({"cell": "B2", "text": "One more thing"})).unwrap();
+    grace.execute("review.newComment", json!({"cell": "D4", "text": "New row needed?"})).unwrap();
+    grace.execute("share.save", json!({})).unwrap();
+    grace.execute("file.close", json!({})).unwrap();
+
+    let mut ada = session_of(&server, ADA);
+    ada.execute("account.author", json!({"name": "Ada Lovelace"})).unwrap();
+    ada.execute("share.open", json!({"id": id})).unwrap();
+    let grace_said = |t: &str| ("Grace Hopper".to_string(), t.to_string());
+    assert_eq!(
+        threads(&ada),
+        vec![
+            (
+                "B2".into(),
+                "Ada Lovelace".into(),
+                "Please check the totals".into(),
+                vec![grace_said("Checked, they add up"), grace_said("One more thing")]
+            ),
+            ("C3".into(), "Ada Lovelace".into(), "Source: Q3 report".into(), vec![]),
+            ("D4".into(), "Grace Hopper".into(), "New row needed?".into(), vec![]),
+        ],
+        "each comment, reply and note once, under the name of who wrote it"
+    );
+    let sheet = ada.active().unwrap().wb.active().unwrap().clone();
+    assert!(!sheet.comments[&turaexcel_core::CellRef::parse("C3").unwrap()].threaded, "the note stays a note");
+    ada.execute("review.replyComment", json!({"cell": "D4", "text": "Yes"})).unwrap();
+    ada.execute("share.save", json!({})).unwrap();
+    let (latest, _) = turaexcel_xlsx::read_xlsx(&server.bytes(&id, server.versions(&id)).unwrap()).unwrap();
+    let d4 = &latest.sheets[0].comments[&turaexcel_core::CellRef::parse("D4").unwrap()];
+    assert_eq!((d4.author.as_str(), d4.replies.clone()), ("Grace Hopper", vec![("Ada Lovelace".to_string(), "Yes".to_string())]));
+}
+
+fn s_share_with_grace(s: &mut Session) {
+    s.execute("share.add", json!({"email": GRACE, "role": "editor"})).unwrap();
+}

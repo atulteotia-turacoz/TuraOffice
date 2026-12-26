@@ -16,8 +16,8 @@ use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value};
 #[cfg(test)]
 use turaexcel_model::{Alignment, CellPicture, Image, SheetViewMode};
 use turaexcel_model::{
-    Anchor, BorderLine, BorderStyle, Borders, Color, HAlign, Orientation, PageOrder, PatternType, PrintSettings, ReadingOrder, ShapeKind, Sheet,
-    Style, StyleId, StyleTable, Underline, VAlign, Visibility, Workbook,
+    Anchor, BorderLine, BorderStyle, Borders, Color, HAlign, NotePrintMode, Orientation, PageOrder, PatternType, PrintSettings, ReadingOrder,
+    ShapeKind, Sheet, Style, StyleId, StyleTable, Underline, VAlign, Visibility, Workbook,
 };
 use turaexcel_pdf::{Baseline, Font, Page, PdfDoc, Point, Rect, Rgb, TextDirection};
 
@@ -25,6 +25,7 @@ use super::{
     CommandSpec, EngineError, Result, Session, bad, bool_param, cmd, edit, f64_param, has_doc, split_sheet, str_param, target_sheet, u32_param,
 };
 
+mod comments;
 mod draw;
 mod header_footer;
 mod layout;
@@ -76,7 +77,7 @@ pub(super) static PAPER_COMMAND_PARAMS: std::sync::LazyLock<PaperCommandParams> 
     PaperCommandParams {
         size: format!("{{paper: {papers} (B4/B5/B6 are the JIS sizes)}}"),
         setup: format!(
-            "{{sheet?, orientation?: portrait|landscape, paper?: {papers} (B4/B5/B6 are the JIS sizes), margins?: {{left,right,top,bottom,header,footer}} (inches; also accepted as top-level keys), scale?: 10..400, fitWidth?, fitHeight? (pages; 0 = automatic), fitToPage?: bool, centerH?, centerV?, gridlines?, headings?, draft?: bool (omit worksheet graphics and gridlines), header?: \"&L&A&RPage &P of &N\", footer?, printArea?: \"A1:F50\" (\"\" clears), titleRows?: \"1:2\", titleCols?: \"A:A\", rowBreaks?: [46, 91], colBreaks?: [\"K\"], pageOrder?: downThenOver|overThenDown, firstPageNumber?: 1..32767 | \"auto\" | null (the number the first printed page takes; Automatic carries on from the sheet before), excluded?: bool (left out when the whole workbook prints, unless every visible sheet is)}} → the sheet's print settings"
+            "{{sheet?, orientation?: portrait|landscape, paper?: {papers} (B4/B5/B6 are the JIS sizes), margins?: {{left,right,top,bottom,header,footer}} (inches; also accepted as top-level keys), scale?: 10..400, fitWidth?, fitHeight? (pages; 0 = automatic), fitToPage?: bool, centerH?, centerV?, gridlines?, headings?, draft?: bool (omit worksheet graphics and gridlines), header?: \"&L&A&RPage &P of &N\", footer?, printArea?: \"A1:F50\" (\"\" clears), titleRows?: \"1:2\", titleCols?: \"A:A\", rowBreaks?: [46, 91], colBreaks?: [\"K\"], pageOrder?: downThenOver|overThenDown, firstPageNumber?: 1..32767 | \"auto\" | null (the number the first printed page takes; Automatic carries on from the sheet before), comments?: none|atEnd|asDisplayed (notes and threaded comments listed on pages after the sheet, or the notes shown on the sheet printed in their boxes; threaded comments print only at the end), excluded?: bool (left out when the whole workbook prints, unless every visible sheet is)}} → the sheet's print settings"
         ),
     }
 });
@@ -178,7 +179,7 @@ fn render_pdf_with_image_budget(
     doc.set_image_budget(image_bytes);
     doc.info.title = if wb.props.title.is_empty() { file.to_string() } else { wb.props.title.clone() };
     doc.info.author = wb.props.author.clone();
-    let total: usize = layouts.iter().map(|l| l.pages.len()).sum();
+    let total: usize = layouts.iter().map(SheetLayout::page_count).sum();
     let (date, time) = hf_date_time(wb);
     let mut page_no = 0usize;
     // The number `&P` prints, and odd/even pages go by: Page Setup's First page number starts a
@@ -247,6 +248,7 @@ fn render_pdf_with_image_budget(
                 && let Some(b) = &body
             {
                 draw_objects(pg, wb, lay.sheet, sh, b, &mut pics);
+                comments::draw_shown_notes(pg, sh, b);
             }
             if lay.settings.headings {
                 let fill = [0xF2, 0xF2, 0xF2];
@@ -264,6 +266,26 @@ fn render_pdf_with_image_budget(
                 time: time.clone(),
             };
             draw_header_footer(pg, lay, lay.settings.hf_page(pi == 0, shown), &cx);
+        }
+        // At end of sheet: the comments and notes, on pages numbered on from the sheet's.
+        for lines in &lay.comment_pages {
+            page_no += 1;
+            shown += 1;
+            if !pages.contains(&page_no) {
+                continue;
+            }
+            let pg = doc.add_page(lay.page_w, lay.page_h);
+            comments::draw_end_page(pg, lines, lay.margins[0], lay.margins[2]);
+            let cx = HfContext {
+                page: shown,
+                pages: total,
+                sheet: sh.name.clone(),
+                file: file.to_string(),
+                path: path.to_string(),
+                date: date.clone(),
+                time: time.clone(),
+            };
+            draw_header_footer(pg, lay, lay.settings.hf_page(false, shown), &cx);
         }
     }
     for link in pending_links {
@@ -288,7 +310,7 @@ fn build_pdf(s: &mut Session, p: &Json, cmd: &str) -> Result<(Vec<u8>, usize, Ve
     let opts = PrintOptions::from_params(p, cmd)?;
     let d = s.doc()?;
     let lays = layouts(&d.wb, &opts);
-    let (first, last) = opts.page_span(lays.iter().map(|l| l.pages.len()).sum(), cmd)?;
+    let (first, last) = opts.page_span(lays.iter().map(SheetLayout::page_count).sum(), cmd)?;
     let path = d.path.clone().unwrap_or_default();
     let pdf = render_pdf_with_image_budget(&d.wb, &lays, &d.display_title(), &path, turaexcel_pdf::MAX_DOC_IMAGE_BYTES, first..=last)?;
     let warnings = pdf.warnings();
@@ -329,7 +351,7 @@ fn print_preview(s: &mut Session, p: &Json) -> Result<Json> {
     let opts = PrintOptions::from_params(p, CMD)?;
     let d = s.doc()?;
     let lays = layouts(&d.wb, &opts);
-    let total: usize = lays.iter().map(|l| l.pages.len()).sum();
+    let total: usize = lays.iter().map(SheetLayout::page_count).sum();
     let (first, last) = opts.page_span(total, CMD)?;
     let mut list = Vec::new();
     let mut n = 0usize;
@@ -355,6 +377,22 @@ fn print_preview(s: &mut Session, p: &Json) -> Result<Json> {
                 "width": lay.page_w,
                 "height": lay.page_h,
             }));
+        }
+        for _ in &lay.comment_pages {
+            n += 1;
+            if (first..=last).contains(&n) {
+                list.push(json!({
+                    "page": n,
+                    "sheet": name,
+                    "comments": true,
+                    "scale": 100.0,
+                    "paper": lay.settings.paper,
+                    "orientation": if lay.settings.orientation == Orientation::Landscape { "landscape" } else { "portrait" },
+                    "pageOrder": lay.settings.page_order.id(),
+                    "width": lay.page_w,
+                    "height": lay.page_h,
+                }));
+            }
         }
     }
     if let Some(page) = u32_param(p, "page") {
@@ -403,6 +441,14 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
                 _ => return Err(bad(CMD, format!("firstPageNumber must be a whole number from 1 to 32767 or auto, not `{v}`"))),
             }
         }
+    };
+    // Comments and notes: none, at the end of the sheet, or as shown on the sheet.
+    let comments = match p.get("comments") {
+        None | Some(Json::Null) => None,
+        Some(v) => match v.as_str().and_then(NotePrintMode::parse) {
+            Some(mode) => Some(mode),
+            None => return Err(bad(CMD, format!("comments must be none, atEnd or asDisplayed, not `{v}`"))),
+        },
     };
     let paper = match str_param(p, "paper") {
         None => None,
@@ -558,6 +604,12 @@ fn page_setup(s: &mut Session, p: &Json) -> Result<Json> {
         }
         if let Some(n) = first_page_number {
             pr.first_page_number = n;
+        }
+        // None stays unset unless the file said so, so a workbook isn't changed by choosing it.
+        match comments {
+            Some(NotePrintMode::None) if pr.note_print_mode.is_none() => {}
+            Some(mode) => pr.note_print_mode = Some(mode),
+            None => {}
         }
         Ok(())
     })?;
