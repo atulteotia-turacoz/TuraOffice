@@ -1,6 +1,7 @@
 use super::printing;
 
-type PickSave = Box<dyn Fn(&str) -> Option<String>>;
+/// Asks where to save: the suggested file name, and the types to offer (the first is shown first).
+type PickSave = Box<dyn Fn(&str, &[crate::save_types::SaveType]) -> Option<String>>;
 type OpenUrl = Box<dyn Fn(&str)>;
 type CopyHtml = Box<dyn FnMut(&str, &str) -> Result<(), String>>;
 type Download = Box<dyn Fn(&str, &[u8])>;

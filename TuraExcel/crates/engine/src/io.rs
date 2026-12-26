@@ -629,7 +629,9 @@ pub fn save_bytes(wb: &Workbook, path: &str) -> Result<Vec<u8>> {
     // a typo like `.cvs` would otherwise produce a file no other app recognises.
     let Some(kind) = FileKind::from_path(path) else {
         let name = std::path::Path::new(path).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or(path);
-        return Err(EngineError::Other(format!("{name}: unknown file format. Save as .xlsx, .csv, .tsv, .json or .html.")));
+        return Err(EngineError::Other(format!(
+            "{name}: unknown file format. Save as .xlsx, .xlsm, .xltx, .xltm, .ods, .csv, .txt, .json or .html."
+        )));
     };
     save_bytes_as(wb, path, kind)
 }
@@ -655,7 +657,7 @@ pub fn save_bytes_as(wb: &Workbook, path: &str, kind: FileKind) -> Result<Vec<u8
             Err(EngineError::Other("Excel 97-2003 (.xls) is supported for import only. Save as .xlsx or another supported export format.".into()))
         }
         FileKind::Xlsb => Err(EngineError::Other("XLSB is supported for data import only. Save as .xlsx or another supported export format.".into())),
-        FileKind::Ods => Err(EngineError::Other("ODS is supported for data import only. Save as .xlsx or another supported export format.".into())),
+        FileKind::Ods => save_ods(wb).map(|(bytes, _)| bytes),
         FileKind::Sylk => {
             Err(EngineError::Other("SYLK (.slk) is supported for import only. Save as .xlsx or another supported export format.".into()))
         }
@@ -665,6 +667,38 @@ pub fn save_bytes_as(wb: &Workbook, path: &str, kind: FileKind) -> Result<Vec<u8
         FileKind::Json => crate::macros::json_bytes(wb),
         FileKind::Html => to_html(wb, sheet).map(String::into_bytes),
     }
+}
+
+/// The workbook as an OpenDocument spreadsheet (`.ods`), with what the format could not keep.
+pub fn save_ods(wb: &Workbook) -> Result<(Vec<u8>, Vec<String>)> {
+    turaexcel_xlsx::write_ods(wb).map_err(|e| EngineError::Other(e.to_string()))
+}
+
+/// Text in Windows-1252, the code page Excel's "CSV (Comma delimited)" writes on Western
+/// systems: a character the code page has no place for becomes `?`, as Excel writes it. Returns
+/// the bytes and whether any character was replaced.
+pub fn windows_1252(text: &str) -> (Vec<u8>, bool) {
+    // 0x80..=0x9F, in order; `\0` marks the five unassigned positions.
+    const HIGH: [char; 32] = [
+        '€', '\0', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\0', 'Ž', '\0', '\0', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š',
+        '›', 'œ', '\0', 'ž', 'Ÿ',
+    ];
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut replaced = false;
+    let bytes = text
+        .chars()
+        .map(|c| match u32::from(c) {
+            n @ (0..=0x7F | 0xA0..=0xFF) => n as u8,
+            _ => match HIGH.iter().position(|h| *h == c && c != '\0') {
+                Some(i) => 0x80 + i as u8,
+                None => {
+                    replaced = true;
+                    b'?'
+                }
+            },
+        })
+        .collect();
+    (bytes, replaced)
 }
 
 /// [`save_bytes`] for the file at `path`: relative paths to linked workbooks are rewritten for

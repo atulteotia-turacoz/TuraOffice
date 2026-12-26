@@ -678,7 +678,7 @@ fn save_in_the_question_saves_the_macro_then_the_workbook_asks_about_itself() {
     let path = std::env::temp_dir().join(format!("turaexcel-macro-draft-{}.xlsx", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let target = path.to_string_lossy().to_string();
-    let mut h = harness_with(Services { pick_save: Some(Box::new(move |_| Some(target.clone()))), ..Default::default() });
+    let mut h = harness_with(Services { pick_save: Some(Box::new(move |_, _| Some(target.clone()))), ..Default::default() });
     edited_new_macro(&mut h);
     let book = h.state().session.active().unwrap().uid;
     h.state_mut().run("file.close", json!({})).unwrap();

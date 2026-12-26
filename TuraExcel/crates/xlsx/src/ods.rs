@@ -1,5 +1,10 @@
-//! Data-only OpenDocument Spreadsheet import backed by `craft-ods`.
-//! Formula caches become constants; styles and other ODF features are deliberately not translated.
+//! OpenDocument Spreadsheet (OASIS ODF 1.3) import and export. Cells, merges and sheets are read
+//! by `craft-ods`; formulas (OpenFormula), cell and number formats, column widths and row heights
+//! are read here from `content.xml` and `styles.xml`. [`write::write_ods`] saves a workbook.
+
+mod formula;
+mod styles;
+pub mod write;
 
 use std::io::{Cursor, Read};
 use std::sync::Arc;
@@ -29,9 +34,9 @@ pub(crate) fn has_mimetype(bytes: &[u8]) -> bool {
     (&mut file).take(MIME.len() as u64 + 1).read_to_end(&mut value).is_ok() && value == MIME
 }
 
-/// Imports ODS sheets, typed values, displayed text and merges. Cached formula results are
-/// imported as constants, so editing their inputs does not recalculate the original formula.
-/// Always inspect the returned warnings. Saving to ODS is not supported.
+/// Imports ODS sheets, typed values, formulas (with their cached results), cell and number formats,
+/// merges, column widths and row heights. Charts, images, comments, conditional formats and
+/// validation are not imported. Always inspect the returned warnings.
 pub fn read_ods(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     // The exact mimetype, as `sniff` requires: craft-ods alone accepts some near misses.
     if !has_mimetype(bytes) {
@@ -50,12 +55,15 @@ pub fn read_ods(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     wb.sheets.clear();
     let mut names = SheetNames::default();
     let mut report = ReadReport::default();
-    report.warn("ODS data-only import: formulas become their saved results and will not recalculate. Source formatting, charts, images and other features are not imported. Save a new .xlsx file; ODS saving is not supported.");
+    report.warn("ODS import: charts, images, comments, conditional formats and data validation are not imported.");
+    let (ods_styles, lines) = read_styles(bytes, &mut report);
+    let mut style_ids: std::collections::HashMap<String, StyleId> = std::collections::HashMap::new();
 
     let mut warned_rename = false;
     let mut warned_unavailable = false;
+    let mut warned_formula = false;
 
-    for src_sheet in book.sheets {
+    for (si, src_sheet) in book.sheets.into_iter().enumerate() {
         let mut name = names.unique(src_sheet.name.trim_matches('\''), wb.sheets.len());
         if wb.check_sheet_name(&name, None).is_err() {
             name = wb.next_sheet_name();
@@ -84,10 +92,21 @@ pub fn read_ods(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
                 } else {
                     "[Unsupported ODS value]"
                 };
-                sheet.set_cell(CellRef::new(coord.row, coord.col), Cell::styled(Value::Text(Arc::from(text)), StyleId::DEFAULT));
+                let mut cell = Cell::styled(Value::Text(Arc::from(text)), StyleId::DEFAULT);
+                cell.formula = src_cell.formula.as_deref().and_then(formula::from_ods).map(|f| Arc::new(turaexcel_model::Formula::new(&f)));
+                sheet.set_cell(CellRef::new(coord.row, coord.col), cell);
                 continue;
             };
 
+            let named = src_cell.style.as_deref().and_then(|n| ods_styles.cells.get(n).map(|st| (n, st)));
+            let formula = src_cell.formula.as_deref().and_then(|f| {
+                let a1 = formula::from_ods(f);
+                if a1.is_none() && !warned_formula {
+                    warned_formula = true;
+                    report.warn("Some ODS formulas could not be read and were replaced by their saved results.");
+                }
+                a1
+            });
             let format = match src_cell.value_type {
                 Some(craft_ods::ValueType::Date) => {
                     let with_time = src_cell.raw.as_deref().and_then(craft_ods::date_serial).is_some_and(|(_, time)| time);
@@ -98,10 +117,24 @@ pub fn read_ods(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
                 Some(craft_ods::ValueType::Currency) => Some("#,##0.00"),
                 _ => None,
             };
-            let style_id = format.map_or(StyleId::DEFAULT, |code| wb.styles.derive(StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new(code)));
+            let style_id = match named {
+                Some((name, st)) => {
+                    let base = *style_ids.entry(name.to_string()).or_insert_with(|| wb.styles.intern(st.clone()));
+                    match format.filter(|_| st.num_fmt.is_general()) {
+                        Some(code) => wb.styles.derive(base, |s| s.num_fmt = NumFmt::new(code)),
+                        None => base,
+                    }
+                }
+                None => format.map_or(StyleId::DEFAULT, |code| wb.styles.derive(StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new(code))),
+            };
 
             let target_coord = CellRef::new(coord.row, coord.col);
-            sheet.set_cell(target_coord, Cell::styled(value, style_id));
+            let mut cell = Cell::styled(value, style_id);
+            cell.formula = formula.map(|f| Arc::new(turaexcel_model::Formula::new(&f)));
+            sheet.set_cell(target_coord, cell);
+        }
+        if let Some(l) = lines.get(si) {
+            apply_lines(&mut sheet, l, &ods_styles, &mut style_ids, &mut wb);
         }
 
         for m in src_sheet.merges {
@@ -112,6 +145,73 @@ pub fn read_ods(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     }
 
     Ok((wb, report))
+}
+
+/// Most bytes of `content.xml` or `styles.xml` read for formats (the cells themselves are read
+/// by `craft-ods` within its own limits).
+const MAX_STYLE_PART: u64 = 256 << 20;
+
+fn part_el(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<crate::xml::El> {
+    let file = zip.by_name(name).ok()?;
+    if file.size() > MAX_STYLE_PART {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_STYLE_PART).read_to_end(&mut bytes).ok()?;
+    crate::xml::parse(&bytes).ok()
+}
+
+/// The cell styles and each sheet's columns and rows; none, with a warning, when the parts
+/// can't be read (too large for a whole-part read, say).
+fn read_styles(bytes: &[u8], report: &mut ReadReport) -> (styles::OdsStyles, Vec<styles::Lines>) {
+    let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(bytes)) else { return Default::default() };
+    let Some(content) = part_el(&mut zip, "content.xml") else {
+        report.warn("The formats, column widths and row heights of this ODS file could not be read; its values were.");
+        return Default::default();
+    };
+    let common = part_el(&mut zip, "styles.xml");
+    let st = styles::OdsStyles::read(common.as_ref(), &content);
+    let lines = st.lines(&content);
+    (st, lines)
+}
+
+fn apply_lines(
+    sheet: &mut Sheet,
+    l: &styles::Lines,
+    st: &styles::OdsStyles,
+    ids: &mut std::collections::HashMap<String, StyleId>,
+    wb: &mut Workbook,
+) {
+    for (first, count, width, style) in &l.columns {
+        let style = style.as_deref().and_then(|n| {
+            let s = st.cells.get(n)?;
+            Some(*ids.entry(n.to_string()).or_insert_with(|| wb.styles.intern(s.clone())))
+        });
+        // A run of thousands of identical columns is the rest of the sheet, which keeps Excel's
+        // default width.
+        if *count > 1000 {
+            continue;
+        }
+        for col in *first..first.saturating_add(*count) {
+            let info = sheet.line_entry(false, col);
+            if let Some(w) = width {
+                info.size = Some(*w);
+                info.custom = true;
+            }
+            info.style = style.filter(|s| *s != StyleId::DEFAULT);
+        }
+    }
+    for (first, count, height) in &l.rows {
+        // Likewise a run of thousands of rows: Excel's default height there.
+        if *count > 1000 {
+            continue;
+        }
+        for row in *first..first.saturating_add(*count) {
+            let info = sheet.line_entry(true, row);
+            info.size = Some(*height);
+            info.custom = true;
+        }
+    }
 }
 
 fn map_error(e: craft_ods::Error) -> IoError {

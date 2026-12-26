@@ -40,7 +40,7 @@ fn ods_namespace_declaration_bomb_is_rejected() {
 }
 
 #[test]
-fn ods_typed_values_and_formula_caches_are_constants_and_survive_xlsx() {
+fn ods_typed_values_formulas_and_their_caches_survive_xlsx() {
     let bytes = row(r#"
         <table:table-cell office:value-type="float" office:value="42.5"/>
         <table:table-cell office:value-type="boolean" office:boolean-value="true"/>
@@ -54,7 +54,7 @@ fn ods_typed_values_and_formula_caches_are_constants_and_survive_xlsx() {
         <table:table-cell office:value-type="boolean" office:boolean-value="0"/>
     "#);
     let (wb, report) = read_ods(&bytes).unwrap();
-    assert!(report.warnings.iter().any(|w| w.contains("data-only") && w.contains("will not recalculate")));
+    assert!(report.warnings.iter().any(|w| w.contains("ODS import:")));
     assert!(report.warnings.iter().any(|w| w.contains("unsupported or missing")));
     let expected = [
         Value::Number(42.5),
@@ -68,9 +68,12 @@ fn ods_typed_values_and_formula_caches_are_constants_and_survive_xlsx() {
         text("unavailable"),
         Value::Bool(false),
     ];
+    // OpenFormula formulas are read as formulas, with their saved results as values.
+    let formulas = [None, None, None, None, None, Some("A1*2"), Some("1/0"), Some("UNKNOWN()"), None, None];
     for (c, value) in expected.iter().enumerate() {
         assert_eq!(&wb.sheets[0].value(CellRef::new(0, c as u32)), value);
-        assert!(wb.sheets[0].cell(CellRef::new(0, c as u32)).unwrap().formula.is_none());
+        let f = wb.sheets[0].cell(CellRef::new(0, c as u32)).unwrap().formula.as_ref().map(|f| f.text.clone());
+        assert_eq!(f.as_deref(), formulas[c], "column {c}");
     }
     let (reopened, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
     for (c, value) in expected.iter().enumerate() {
@@ -276,4 +279,106 @@ fn ods_blank_repeats_past_the_sheet_edge_are_clipped() {
         r#"<table:table table:name="Data"><table:table-row table:number-rows-repeated="1048576"><table:table-cell/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row></table:table>"#,
     );
     assert!(matches!(read_ods(&late), Err(IoError::TooLarge(_))));
+}
+
+/// Cells styled in `content.xml`: a common style in `styles.xml` with a data style, and automatic
+/// column, row and cell styles.
+#[test]
+fn ods_cell_formats_widths_heights_and_formulas_are_read() {
+    let ns = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2""#;
+    let styles = format!(
+        r##"<office:document-styles {ns}><office:styles><number:number-style style:name="N4"><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:number-style><style:style style:name="Money" style:family="table-cell" style:data-style-name="N4"><style:text-properties fo:color="#c00000"/></style:style></office:styles></office:document-styles>"##
+    );
+    let content = format!(
+        r##"<office:document-content {ns}><office:automatic-styles><style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="5.08cm"/></style:style><style:style style:name="ro1" style:family="table-row"><style:table-row-properties style:row-height="1.27cm" style:use-optimal-row-height="false"/></style:style><style:style style:name="ce1" style:family="table-cell" style:parent-style-name="Money"><style:table-cell-properties fo:background-color="#ffff00" fo:border="0.74pt solid #000000" fo:wrap-option="wrap"/><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-weight="bold" fo:font-size="14pt" style:font-name="Arial"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Data"><table:table-column table:style-name="co1"/><table:table-column/><table:table-row table:style-name="ro1"><table:table-cell table:style-name="ce1" office:value-type="float" office:value="1234.5"><text:p>1,234.50</text:p></table:table-cell><table:table-cell table:formula="of:=[.A1]*2" office:value-type="float" office:value="2469"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"##
+    );
+    let bytes =
+        make_zip(&[("mimetype", MIME), ("META-INF/manifest.xml", MANIFEST), ("content.xml", content.as_bytes()), ("styles.xml", styles.as_bytes())]);
+    let (wb, _) = read_ods(&bytes).unwrap();
+    let sh = &wb.sheets[0];
+    let st = wb.styles.get(sh.cell(CellRef::new(0, 0)).unwrap().style);
+    assert_eq!(st.num_fmt.as_str(), "#,##0.00", "the parent's data style");
+    assert_eq!(st.font.color, turaexcel_model::Color::Rgb(0xc00000), "the parent's text colour");
+    assert!(st.font.bold && st.font.size == 14.0 && st.font.name == "Arial");
+    assert_eq!(st.fill, turaexcel_model::Fill::solid(turaexcel_model::Color::Rgb(0xffff00)));
+    assert_eq!(st.borders.top.style, turaexcel_model::BorderStyle::Thin);
+    assert!(st.align.wrap);
+    assert_eq!(st.align.h, turaexcel_model::HAlign::Center);
+    assert!((sh.col_width(0) - 192.0).abs() < 0.5, "5.08 cm is 192 px: {}", sh.col_width(0));
+    assert!((sh.row_height(0) - 48.0).abs() < 0.5, "1.27 cm is 48 px");
+    assert_eq!(sh.cell(CellRef::new(0, 1)).unwrap().formula.as_ref().map(|f| f.text.as_str()), Some("A1*2"));
+}
+
+#[test]
+fn a_workbook_saved_as_ods_reads_back_the_same() {
+    use turaexcel_model::{BorderLine, Color, DefinedName, Fill, HAlign, NumFmt, Sheet, Visibility, Workbook};
+    let mut wb = Workbook::new();
+    let bold = wb.styles.derive(turaexcel_model::StyleId::DEFAULT, |s| {
+        s.font.bold = true;
+        s.font.color = Color::Rgb(0x1f4e79);
+        s.fill = Fill::solid(Color::Rgb(0xddebf7));
+        s.borders.bottom = BorderLine::thin();
+        s.align.h = HAlign::Center;
+    });
+    let money = wb.styles.derive(turaexcel_model::StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new("#,##0.00"));
+    let pct = wb.styles.derive(turaexcel_model::StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new("0.0%"));
+    let date = wb.styles.derive(turaexcel_model::StyleId::DEFAULT, |s| s.num_fmt = NumFmt::new("dd/mm/yyyy"));
+    {
+        let sh = std::sync::Arc::make_mut(&mut wb.sheets[0]);
+        sh.name = "Sales".into();
+        sh.set_cell(CellRef::new(0, 0), turaexcel_model::Cell::styled(text("Region"), bold));
+        sh.set_cell(CellRef::new(0, 1), turaexcel_model::Cell::styled(text("Amount"), bold));
+        sh.set_cell(CellRef::new(1, 0), turaexcel_model::Cell::styled(text("East"), turaexcel_model::StyleId::DEFAULT));
+        sh.set_cell(CellRef::new(1, 1), turaexcel_model::Cell::styled(Value::Number(1234.5), money));
+        sh.set_cell(CellRef::new(2, 1), turaexcel_model::Cell::styled(Value::Number(0.125), pct));
+        sh.set_cell(CellRef::new(3, 1), turaexcel_model::Cell::styled(Value::Number(46037.0), date));
+        let mut f = turaexcel_model::Cell::styled(Value::Number(2469.0), money);
+        f.formula = Some(std::sync::Arc::new(turaexcel_model::Formula::new("B2*2")));
+        sh.set_cell(CellRef::new(4, 1), f);
+        let mut g = turaexcel_model::Cell::styled(text("big"), turaexcel_model::StyleId::DEFAULT);
+        g.formula = Some(std::sync::Arc::new(turaexcel_model::Formula::new("IF(Other!A1>1,\"big\",\"small\")")));
+        sh.set_cell(CellRef::new(5, 1), g);
+        sh.merges.push(RangeRef::new(CellRef::new(7, 0), CellRef::new(8, 2)));
+        sh.set_cell(CellRef::new(7, 0), turaexcel_model::Cell::styled(text("Merged"), turaexcel_model::StyleId::DEFAULT));
+        sh.line_entry(false, 0).size = Some(150.0);
+        sh.line_entry(true, 0).size = Some(30.0);
+        sh.line_entry(false, 3).hidden = true;
+    }
+    let mut other = Sheet::new("Other");
+    other.set_cell(CellRef::new(0, 0), turaexcel_model::Cell::styled(Value::Number(5.0), turaexcel_model::StyleId::DEFAULT));
+    other.visibility = Visibility::Hidden;
+    wb.sheets.push(std::sync::Arc::new(other));
+    wb.names.push(DefinedName { name: "Amounts".into(), scope: None, formula: "Sales!$B$2:$B$5".into(), comment: String::new(), hidden: false });
+
+    let (bytes, warnings) = crate::write_ods(&wb).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(sniff(&bytes), Format::Ods);
+    let (back, _) = read_ods(&bytes).unwrap();
+    assert_eq!(back.sheets.len(), 2);
+    let sh = &back.sheets[0];
+    assert_eq!(sh.name, "Sales");
+    for (at, v) in [
+        ((0, 0), text("Region")),
+        ((1, 1), Value::Number(1234.5)),
+        ((2, 1), Value::Number(0.125)),
+        ((3, 1), Value::Number(46037.0)),
+        ((4, 1), Value::Number(2469.0)),
+        ((7, 0), text("Merged")),
+    ] {
+        assert_eq!(sh.value(CellRef::new(at.0, at.1)), v, "{at:?}");
+    }
+    let style = |r, c| back.styles.get(sh.cell(CellRef::new(r, c)).unwrap().style).clone();
+    let h = style(0, 0);
+    assert!(h.font.bold && h.font.color == Color::Rgb(0x1f4e79) && h.fill == Fill::solid(Color::Rgb(0xddebf7)));
+    assert_eq!(h.borders.bottom.style, turaexcel_model::BorderStyle::Thin);
+    assert_eq!(h.align.h, HAlign::Center);
+    assert_eq!(style(1, 1).num_fmt.as_str(), "#,##0.00");
+    assert_eq!(style(2, 1).num_fmt.as_str(), "0.0%");
+    assert_eq!(style(3, 1).num_fmt.as_str(), "dd/mm/yyyy");
+    let formula = |r, c| sh.cell(CellRef::new(r, c)).and_then(|c| c.formula.as_ref()).map(|f| f.text.clone());
+    assert_eq!(formula(4, 1).as_deref(), Some("B2*2"));
+    assert_eq!(formula(5, 1).as_deref(), Some("IF(Other!A1>1,\"big\",\"small\")"));
+    assert_eq!(sh.merges, vec![RangeRef::new(CellRef::new(7, 0), CellRef::new(8, 2))]);
+    assert!((sh.col_width(0) - 150.0).abs() < 0.5, "{}", sh.col_width(0));
+    assert!((sh.row_height(0) - 30.0).abs() < 0.5);
 }

@@ -6,18 +6,21 @@ use super::{CommandSpec, Result, Session, always, bad, bool_param, cmd, edit, ha
 use crate::{DocState, EngineError};
 
 mod losses;
+#[cfg(test)]
+mod tests;
 pub use losses::{SaveLosses, save_losses, xlsx_save_losses};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"} | {template: path} | {template: name, base64} (a new, unsaved workbook from a template: .xltx, .xltm or any workbook; titled after it, as Budget1 from Budget.xltx), plus {password} for a password-protected template", always, new_workbook),
         cmd!(noundo "file.encrypt", "Encrypt with Password", ["File", "Info"], None, "{password, confirmPassword?} (an empty password removes it) → {encrypted}: the password to open the workbook; saving as .xlsx encrypts the file with it (agile encryption, AES-256, SHA-512), as Excel does. Without `password` asks for it", has_doc, encrypt),
-        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import (Excel 97-2003, also password-protected, and Excel 5.0/95), xlsb and ods data import, csv, tsv, txt, json)", always, open),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
-        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
-        cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|csv|tsv|json|html} → {base64, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported_bytes(s, p, save_bytes)),
+        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm; an .xltx or .xltm template opens as a new untitled workbook made from it; xls import (Excel 97-2003, also password-protected, and Excel 5.0/95), xlsb and ods data import, csv, tsv, txt, json)", always, open),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .xlsm/.xltx/.xltm/.ods/.csv/.txt/.tsv/.json/.html/.pdf by extension; .ods, .csv, .txt, .html and .pdf are copies that leave the workbook's own file alone) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
+        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .xlsm (keeps the workbook's macros, never runs them), .xltx, .xltm, .ods, .csv, .txt, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
+        cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|xlsm|xltx|xltm|ods|csv|txt|tsv|json|html, encoding?: \"utf-8\"|\"windows-1252\" (csv and txt)} → {name, base64, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported_bytes(s, p, save_bytes)),
         cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{force?: bool, document?: bool} (closes the active window, or with `document` the workbook and all its windows; the workbook closes with its last window)", has_doc, close),
-        cmd!(noundo "file.exportCsv", "Export as CSV", ["File", "Export"], None, "{path, sheet?, values?: bool} → {path, bytes}: writes the cells as displayed, like Excel's Save As CSV; `values: true` writes raw values instead (full-precision numbers, ISO 8601 dates and times, TRUE/FALSE)", has_doc, |s, p| export(s, p, "csv")),
+        cmd!(noundo "file.exportCsv", "Export as CSV", ["File", "Export"], None, "{path, sheet?, values?: bool, encoding?: \"utf-8\"|\"windows-1252\"} → {path, bytes, warnings?}: writes the cells as displayed, like Excel's Save As CSV; `values: true` writes raw values instead (full-precision numbers, ISO 8601 dates and times, TRUE/FALSE). UTF-8 by default (CSV UTF-8); `windows-1252` is CSV (Comma delimited), where a character the code page lacks becomes ?", has_doc, |s, p| export(s, p, "csv")),
+        cmd!(noundo "file.exportText", "Export as Text (Tab delimited)", ["File", "Export"], None, "{path, sheet?, encoding?: \"utf-8\"|\"windows-1252\"} → {path, bytes, warnings?}: the active sheet as tab-delimited text (.txt), cells as displayed; UTF-8 by default", has_doc, |s, p| export(s, p, "txt")),
         cmd!(noundo "file.exportHtml", "Save as Web Page", ["File", "Export"], None, "{path}", has_doc, |s, p| export(s, p, "html")),
         cmd!("file.properties", "Properties", ["File"], None, "{title?, subject?, author?, company?, keywords?, description?}", has_doc, properties),
         cmd!(
@@ -78,6 +81,14 @@ fn from_template(s: &mut Session, p: &Json, template: &str) -> Result<Json> {
     Ok(json!({"index": i, "title": s.doc()?.display_title(), "warnings": warnings}))
 }
 
+/// Whether `file` is an Excel template (`.xltx`, `.xltm`) by its extension.
+fn is_template(file: &str) -> bool {
+    std::path::Path::new(file)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xltx") || ext.eq_ignore_ascii_case("xltm"))
+}
+
 /// File › Info › Protect Workbook › Encrypt with Password: sets (or with an empty password
 /// removes) the password an `.xlsx` save encrypts the workbook with.
 fn encrypt(s: &mut Session, p: &Json) -> Result<Json> {
@@ -110,6 +121,11 @@ fn protected(d: &DocState, bytes: Vec<u8>) -> Result<Vec<u8>> {
 
 /// Open a file or supplied bytes, then attach its document under the current session region.
 fn open(s: &mut Session, p: &Json) -> Result<Json> {
+    // Opening a template makes a new, untitled workbook from it (Budget1 from Budget.xltx), so
+    // Save asks where to put it and never writes over the template.
+    if let Some(template) = str_param(p, "path").or_else(|| str_param(p, "name")).filter(|f| is_template(f)) {
+        return from_template(s, p, template);
+    }
     let (name, bytes, empty_placeholder) = if let Some(b) = str_param(p, "base64") {
         (
             str_param(p, "name").unwrap_or("Book.xlsx").to_string(),
@@ -247,9 +263,10 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
     let kind = save_kind(d, &path);
     let rebased = crate::io::source_dir(&path).and_then(|f| turaexcel_xlsx::rebase_links(&d.wb, &f));
     let wb = rebased.as_ref().unwrap_or(&d.wb);
-    let bytes = match kind {
-        Some(kind) => crate::io::save_bytes_as(wb, &path, kind)?,
-        None => crate::io::save_bytes(wb, &path)?,
+    let (bytes, format_warnings) = match kind {
+        Some(crate::io::FileKind::Ods) => crate::io::save_ods(wb)?,
+        Some(kind) => (crate::io::save_bytes_as(wb, &path, kind)?, Vec::new()),
+        None => (crate::io::save_bytes(wb, &path)?, Vec::new()),
     };
     let xlsx = kind.or_else(|| crate::io::FileKind::from_path(&path)) == Some(crate::io::FileKind::Xlsx);
     let bytes = if xlsx { protected(d, bytes)? } else { bytes };
@@ -281,7 +298,11 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
     if let Some(uid) = server_doc.filter(|_| matches!(kind, Some(crate::io::FileKind::Xlsx | crate::io::FileKind::Json))) {
         crate::cloud::detach(s, uid)?;
     }
-    Ok(json!({"path": path, "bytes": bytes.len()}))
+    let mut r = json!({"path": path, "bytes": bytes.len()});
+    if !format_warnings.is_empty() {
+        r["warnings"] = json!(format_warnings);
+    }
+    Ok(r)
 }
 
 /// The format saving `d` at `path` writes: the document's own file keeps the format its content
@@ -322,12 +343,20 @@ fn save_bytes(s: &mut Session, p: &Json) -> Result<Json> {
     let d = s.doc()?;
     let name = format!("{}.{fmt}", std::path::Path::new(&d.display_title()).file_stem().and_then(|x| x.to_str()).unwrap_or("Book"));
     // The file name goes into a PivotChart's link to its PivotTable.
-    let bytes = crate::io::save_bytes(&d.wb, &name)?;
-    let bytes = if fmt == "xlsx" { protected(d, bytes)? } else { bytes };
+    let (bytes, warnings) = match fmt {
+        "ods" => crate::io::save_ods(&d.wb)?,
+        "xlsx" | "xlsm" | "xltx" | "xltm" => (protected(d, crate::io::save_bytes(&d.wb, &name)?)?, Vec::new()),
+        "csv" | "txt" | "tsv" => encoded(p, "file.saveBytes", crate::io::save_bytes(&d.wb, &name)?)?,
+        _ => (crate::io::save_bytes(&d.wb, &name)?, Vec::new()),
+    };
     if fmt == "xlsx" && !distinct_count_fields(&d.wb).is_empty() {
         s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));
     }
-    Ok(json!({"name": name, "base64": crate::io::base64_encode(&bytes), "bytes": bytes.len()}))
+    let mut r = json!({"name": name, "base64": crate::io::base64_encode(&bytes), "bytes": bytes.len()});
+    if !warnings.is_empty() {
+        r["warnings"] = json!(warnings);
+    }
+    Ok(r)
 }
 
 /// File › Close closes the active window; the workbook closes with its last window.
@@ -364,8 +393,29 @@ fn export(s: &mut Session, p: &Json, ext: &str) -> Result<Json> {
     } else {
         crate::io::save_bytes(&wb, &target)?
     };
+    let (bytes, warnings) = encoded(p, "file.export", bytes)?;
     crate::io::write_file(&target, &bytes)?;
-    Ok(json!({"path": target, "bytes": bytes.len()}))
+    let mut r = json!({"path": target, "bytes": bytes.len()});
+    if !warnings.is_empty() {
+        r["warnings"] = json!(warnings);
+    }
+    Ok(r)
+}
+
+/// Says what writing text in Windows-1252 lost.
+const CODE_PAGE_LOSS: &str =
+    "Some characters can't be written in Windows-1252 (CSV (Comma delimited)) and were saved as ?. Save as CSV UTF-8 to keep them.";
+
+/// Text `bytes` (UTF-8) in the encoding `p` asks for, with what that lost.
+fn encoded(p: &Json, id: &str, bytes: Vec<u8>) -> Result<(Vec<u8>, Vec<String>)> {
+    match str_param(p, "encoding").map(str::to_ascii_lowercase).as_deref() {
+        None | Some("utf-8" | "utf8") => Ok((bytes, Vec::new())),
+        Some("windows-1252" | "cp1252" | "ansi") => {
+            let (bytes, lost) = crate::io::windows_1252(&String::from_utf8_lossy(&bytes));
+            Ok((bytes, if lost { vec![CODE_PAGE_LOSS.to_string()] } else { Vec::new() }))
+        }
+        Some(other) => Err(bad(id, format!("unknown encoding '{other}' (utf-8 or windows-1252)"))),
+    }
 }
 
 fn properties(s: &mut Session, p: &Json) -> Result<Json> {

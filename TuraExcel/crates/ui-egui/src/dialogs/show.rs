@@ -383,8 +383,9 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                     }
                 }
                 "saveCopy" => {
-                    let fmt = d.values.get("format").and_then(Json::as_str).unwrap_or("xlsx").to_string();
-                    ui.label(format!("Save a copy as .{fmt}"));
+                    let ty = d.values.get("format").and_then(Json::as_str).and_then(crate::save_types::SaveType::find).unwrap_or(crate::save_types::SAVE_TYPES[0]);
+                    let fmt = ty.ext.to_string();
+                    ui.label(format!("{} {}", app.ui.language.tr("Save a copy as"), app.ui.language.tr(ty.label)));
                     let mut path = d.values.get("path").and_then(Json::as_str).unwrap_or("").to_string();
                     ui.text_edit_singleline(&mut path);
                     d.values.insert("path".into(), json!(path.clone()));
@@ -394,20 +395,18 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                         // process's working directory (`/` from the Finder, the install folder on
                         // Windows), never where the user looks. The picker chooses the folder.
                         let pick = app.services.pick_save.as_ref();
+                        let types = crate::save_types::picker_types(app.ui.language);
                         let target = if path.is_empty() {
-                            pick.and_then(|f| f(&format!("Copy.{fmt}")))
+                            pick.and_then(|f| f(&format!("Copy.{fmt}"), &types))
                         } else if let Some(f) = pick.filter(|_| std::path::Path::new(&path).is_relative()) {
-                            f(&if path.ends_with(&format!(".{fmt}")) { path } else { format!("{path}.{fmt}") })
+                            f(&if path.ends_with(&format!(".{fmt}")) { path } else { format!("{path}.{fmt}") }, &types)
                         } else {
                             Some(path)
                         };
                         if let Some(t) = target {
-                            let id = match fmt.as_str() {
-                                "csv" => "file.exportCsv",
-                                "html" => "file.exportHtml",
-                                _ => "file.saveAs",
-                            };
-                            app.run_or_alert(id, json!({"path": t}));
+                            let (id, mut params) = ty.export().unwrap_or(("file.saveAs", json!({})));
+                            params["path"] = json!(t);
+                            app.run_or_alert(id, params);
                         }
                     }
                 }

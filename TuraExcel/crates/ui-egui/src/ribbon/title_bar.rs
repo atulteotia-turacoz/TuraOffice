@@ -134,13 +134,15 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
                     if ui.button("Export as PDF…").clicked() {
                         app.run_or_alert("file.exportPdf", json!({}));
                     }
-                    for (label, fmt) in
-                        [("Save a Copy as Excel Workbook (.xlsx)…", "xlsx"), ("Export as CSV…", "csv"), ("Export as Web Page (.html)…", "html")]
-                    {
-                        if ui.button(label).clicked() {
-                            app.open_dialog("saveCopy", json!({"format": fmt}));
+                    // Every Save As type, as on the Save As page.
+                    let lang = app.ui.language;
+                    ui.menu_button(lang.tr("Save a Copy As"), |ui| {
+                        for ty in crate::save_types::SAVE_TYPES {
+                            if ui.button(format!("{}…", lang.tr(ty.label))).clicked() {
+                                app.open_dialog("saveCopy", json!({"format": ty.id}));
+                            }
                         }
-                    }
+                    });
                 });
                 let __k = icon_button(ui, Icon::Comment, t.text_dim, "Comments", vec2(28.0, ch));
                 control_keytip(app, ui, &__k, "comments");

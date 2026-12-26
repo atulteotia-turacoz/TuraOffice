@@ -277,7 +277,12 @@ pub(super) fn reported_bytes(s: &mut Session, p: &Json, save: fn(&mut Session, &
 
 fn with_warnings(mut r: Json, losses: SaveLosses) -> Result<Json> {
     if let Some(o) = r.as_object_mut().filter(|_| !losses.is_empty()) {
-        o.insert("warnings".into(), json!(losses.messages()));
+        // Ahead of what the format itself reported (an .ods save's lost features).
+        let mut warnings = losses.messages();
+        if let Some(Json::Array(theirs)) = o.remove("warnings") {
+            warnings.extend(theirs.into_iter().filter_map(|w| w.as_str().map(str::to_string)));
+        }
+        o.insert("warnings".into(), json!(warnings));
     }
     Ok(r)
 }

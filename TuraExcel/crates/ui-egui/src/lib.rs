@@ -64,6 +64,7 @@ pub mod pivot_pane;
 pub mod printing;
 pub mod quick_analysis;
 pub mod ribbon;
+pub mod save_types;
 pub mod selection_glide;
 mod sparkcache;
 pub mod tabs;

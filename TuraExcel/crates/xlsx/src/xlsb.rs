@@ -1,6 +1,7 @@
 //! XLSB import, delegated to `craft_xlsx::Package`.
-//! Cell values, formulas, defined names, and merged cells are imported; formatting, charts,
-//! images, macros and other workbook features are not imported.
+//! Cell values, formulas, defined names, merged cells, cell formats (number formats, fonts, fills,
+//! borders, alignment), column widths and row heights are imported; charts, images, macros and
+//! other workbook features are not imported.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -155,7 +156,9 @@ pub fn read_xlsb(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     wb.sheets.clear();
     wb.date_system = if book.date_1904 { DateSystem::D1904 } else { DateSystem::D1900 };
     let mut report = ReadReport::default();
-    report.warn("XLSB import: formatting, charts, images, macros and other features are not imported; dates, currency and percentages may display as numbers. Save a new .xlsx file; XLSB saving is not supported.");
+    report.warn("XLSB import: charts, images, macros, conditional formats and other features are not imported. Save a new .xlsx file; XLSB saving is not supported.");
+    let xf_map = import_styles(&mut package, &mut wb).map_err(map_error)?;
+    let style_of = |xf: u32| xf_map.get(xf as usize).copied().unwrap_or(StyleId::DEFAULT);
     let mut file_to_model = Vec::with_capacity(book.sheets.len());
     for entry in &book.sheets {
         if entry.kind != craft_xlsx::SheetKind::Worksheet {
@@ -176,19 +179,21 @@ pub fn read_xlsb(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
         sheet.visibility = map_visibility(entry.visibility);
         let part = package
             .sheet(entry, |row| {
+                apply_row(&row, &mut sheet, &style_of);
                 for cell in row.cells {
                     let value = map_value(cell.value.resolve(&strings, book.date_1904));
                     let formula = cell.formula.as_ref().and_then(|f| map_formula(f, cell.at, &mut report));
-                    if !value.is_empty() || formula.is_some() {
-                        sheet.cells.set(
-                            CellRef::new(cell.at.row, cell.at.col),
-                            Cell { value, formula: formula.map(Arc::new), style: StyleId::DEFAULT, py: None, rich: None },
-                        );
+                    let style = style_of(cell.style);
+                    if !value.is_empty() || formula.is_some() || style != StyleId::DEFAULT {
+                        sheet
+                            .cells
+                            .set(CellRef::new(cell.at.row, cell.at.col), Cell { value, formula: formula.map(Arc::new), style, py: None, rich: None });
                     }
                 }
                 Ok(())
             })
             .map_err(map_error)?;
+        apply_columns(&part.columns, &mut sheet, &style_of);
         sheet.merges =
             part.merges.into_iter().map(|r| RangeRef::new(CellRef::new(r.first.row, r.first.col), CellRef::new(r.last.row, r.last.col))).collect();
         file_to_model.push(Some(wb.sheets.len()));
@@ -211,6 +216,65 @@ pub fn read_xlsb(bytes: &[u8]) -> Result<(Workbook, ReadReport), IoError> {
     }
     wb.set_active_sheet(wb.sheets.iter().position(|s| s.visibility == Visibility::Visible).unwrap_or(0));
     Ok((wb, report))
+}
+
+/// The workbook's cell formats as model styles, by `cellXfs` index (format 0 is the default style
+/// of every cell). The binary styles part is read by `craft_xlsx` and handed over as the XML
+/// stylesheet it corresponds to, so the same reader as for `.xlsx` turns it into styles.
+fn import_styles(package: &mut craft_xlsx::Package<'_>, wb: &mut Workbook) -> Result<Vec<StyleId>, craft_xlsx::Error> {
+    let Some(styles) = package.styles()? else { return Ok(vec![]) };
+    let Ok(root) = crate::xml::parse(&styles.to_xml()) else {
+        package.warn("XLSB: the cell formats could not be read; cells keep the default format");
+        return Ok(vec![]);
+    };
+    let read = crate::styles::read_styles(&root, &[], &wb.theme.minor_font);
+    if let Some(normal) = read.xfs.first() {
+        wb.styles = turaexcel_model::StyleTable::with_default(normal.clone());
+    }
+    (wb.cell_styles, wb.cell_style_info, wb.normal_style) = (read.named, read.info, read.normal);
+    Ok(read.xfs.into_iter().enumerate().map(|(i, st)| if i == 0 { StyleId::DEFAULT } else { wb.styles.intern(st) }).collect())
+}
+
+/// A row's height, hidden state, outline and format.
+fn apply_row(row: &craft_xlsx::Row, sheet: &mut Sheet, style_of: &dyn Fn(u32) -> StyleId) {
+    let style = row.style.map(style_of).filter(|s| *s != StyleId::DEFAULT);
+    let height = row.height.filter(|_| row.custom_height).filter(|h| h.is_finite() && *h >= 0.0 && *h <= 409.5);
+    if height.is_none() && !row.hidden && row.outline_level == 0 && style.is_none() {
+        return;
+    }
+    let info = sheet.line_entry(true, row.index);
+    info.size = height.map(|h| (h * 96.0 / 72.0) as f32);
+    info.custom = height.is_some();
+    info.hidden = row.hidden;
+    info.outline = row.outline_level.min(7);
+    info.collapsed = row.collapsed;
+    info.style = style;
+}
+
+/// Column widths, hidden columns, outline levels and column formats.
+fn apply_columns(cols: &[craft_xlsx::Column], sheet: &mut Sheet, style_of: &dyn Fn(u32) -> StyleId) {
+    // As many column entries as the grid has columns: a damaged part can't make more.
+    let mut left = u64::from(turaexcel_core::MAX_COLS);
+    for c in cols {
+        let (min, max) = (c.first, c.last.min(turaexcel_core::MAX_COLS - 1));
+        let Some(n) = max.checked_sub(min).map(|n| u64::from(n) + 1) else { continue };
+        let Some(rest) = left.checked_sub(n) else { break };
+        left = rest;
+        let width = c.width.filter(|w| w.is_finite() && *w >= 0.0 && *w <= 255.0).map(crate::tables::col_width_to_px);
+        let style = c.style.map(style_of).filter(|s| *s != StyleId::DEFAULT);
+        if width.is_none() && !c.hidden && c.outline_level == 0 && style.is_none() {
+            continue;
+        }
+        for col in min..=max {
+            let info = sheet.line_entry(false, col);
+            info.size = width;
+            info.custom = c.custom_width && !c.best_fit;
+            info.hidden = c.hidden;
+            info.outline = c.outline_level.min(7);
+            info.collapsed = c.collapsed;
+            info.style = style;
+        }
+    }
 }
 
 pub(crate) fn is_xlsb(bytes: &[u8]) -> bool {

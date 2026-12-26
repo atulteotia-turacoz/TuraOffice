@@ -181,7 +181,7 @@ impl SheetApp {
                 let title = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
                 let name = std::path::Path::new(&title).with_extension("json").to_string_lossy().into_owned();
                 if let Some(pick) = &self.services.pick_save {
-                    let Some(path) = pick(&name) else { return false };
+                    let Some(path) = pick(&name, &crate::save_types::picker_types(self.ui.language)) else { return false };
                     // The picked name is kept (the picker asked about replacing that file): another
                     // type goes by its extension, and asks again if it loses something.
                     let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.json") } else { path };

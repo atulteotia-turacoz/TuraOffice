@@ -13,7 +13,8 @@ pub fn values(wb: &Workbook, sheet: usize, sl: &Slicer) -> Vec<String> {
     let Some(pt) = wb.sheet(si).and_then(|s| s.pivots.get(pi)) else { return vec![] };
     let Ok(src) = pv::read_pivot_source(wb, pt, si) else { return vec![] };
     let Some(col) = src.col(&sl.column) else { return vec![] };
-    let grouping = pt.rows.iter().chain(pt.columns.iter()).find(|f| f.source_col.eq_ignore_ascii_case(&sl.column)).map(pv::Grouping::of).unwrap_or_default();
+    let grouping =
+        pt.rows.iter().chain(pt.columns.iter()).find(|f| f.source_col.eq_ignore_ascii_case(&sl.column)).map(pv::Grouping::of).unwrap_or_default();
     pv::distinct_labels(wb, &src, col, grouping, 100_000)
 }
 

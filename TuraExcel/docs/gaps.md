@@ -1,6 +1,6 @@
 # Gaps
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-12-20 · **Change:** minor (§14: page ranges in File › Print and Export › Create PDF; earlier: §2: defined names are static precedents; earlier: §14: page breaks in Normal view; earlier: `cargo xtask bench`: measured recalc baselines; earlier: File › Print › Settings: Print Selection; earlier: §5: Arabic PDF output preserves cell direction, joined glyphs and RTL sheet geometry; earlier: §17: equations; earlier: §13: Solver Sensitivity report; earlier: §4: chart resizing is no longer a gap; earlier: §13: Analysis ToolPak has all 19 tools; earlier: §4: chart data tables implemented with XLSX round-trip and print/PDF; earlier: §13: Solver Options; earlier: §13: Solver Load/Save Model and Reset All) · **Target:** Microsoft Excel (Microsoft 365)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-12-20 · **Change:** minor (§19: ODS read and write with formulas and formats, XLSB formats, every Excel Save As type, templates open as untitled workbooks; earlier: §14: page ranges in File › Print and Export › Create PDF; earlier: §2: defined names are static precedents; earlier: §14: page breaks in Normal view; earlier: `cargo xtask bench`: measured recalc baselines; earlier: File › Print › Settings: Print Selection; earlier: §5: Arabic PDF output preserves cell direction, joined glyphs and RTL sheet geometry; earlier: §17: equations; earlier: §13: Solver Sensitivity report; earlier: §4: chart resizing is no longer a gap; earlier: §13: Analysis ToolPak has all 19 tools; earlier: §4: chart data tables implemented with XLSX round-trip and print/PDF; earlier: §13: Solver Options; earlier: §13: Solver Load/Save Model and Reset All) · **Target:** Microsoft Excel (Microsoft 365)
 
 
 Every known shortfall against Excel, one entry each, ranked by user impact (what blocks someone
@@ -92,7 +92,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
 
 ### 4. Charts lose options on round trip; shallow chart model (F, FF)
-- **Missing:** chart sheets editing (see chart-parity.md), formats of up/down bars and drop/high-low lines, a date axis' minor tick marks. Axis scaling, display units, minor units, tick marks, date axes, label options, error bars, per-point formatting, up/down bars, drop lines and high-low lines landed in Excel-parity rounds 1–3.
+- **Missing:** chart sheets with other objects on them, or with a chart of the newer kinds, are kept but not shown (see chart-parity.md); formats of up/down bars and drop/high-low lines, a date axis' minor tick marks. Axis scaling, display units, minor units, tick marks, date axes, label options, error bars, per-point formatting, up/down bars, drop lines and high-low lines landed in Excel-parity rounds 1–3.
 - **Added:** data tables beneath supported charts with live source values, legend keys, border controls, XLSX round-trip and print/PDF.
 - **Evidence:** `Chart` has a data-label flag, gridline flag, axis titles and no axis bounds; `Series` supports colour, smoothing and trendlines. All 2-D kinds survive XLSX round trip, charts resize from handles (#190), and smooth lines, Switch Row/Column, trendlines and multi-level category axes are in.
 - **Impact:** charts are in most business workbooks.
@@ -205,8 +205,8 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   [ui-parity.md](ui-parity.md#accessibility)
 
 ### 19. XLSB/ODS beyond values; minor formats (FF)
-- XLSB and ODS import values only, no write; no `.prn`, `.dif` or XML Spreadsheet 2003; `.slk` imports values, formulas, number formats and widths. CSV writes displayed values. `.xltx`/`.xltm` save with their template content types, but “new from template” is missing.
-  **Estimate:** 15–23 h.
+- ODS is read and written with formulas, cell formats, merges and sizes, but not its charts, comments, conditional formats or validation (names and hidden sheets are written, not read); XLSB is read with formulas, names, formats and sizes but not written; no `.prn`, `.dif` or XML Spreadsheet 2003; `.slk` imports values, formulas, number formats and widths. CSV writes displayed values; Text (Tab delimited) is UTF-8, not the system code page.
+  **Estimate:** 8–12 h.
 
 ### 20. Multiple windows; pen pressure (H)
 - Desktop windows done: a native window per workbook window, New Window on the same workbook,

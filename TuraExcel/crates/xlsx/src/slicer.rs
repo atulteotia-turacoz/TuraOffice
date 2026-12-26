@@ -241,7 +241,11 @@ fn pivot_source(x: &El, wb: &Workbook) -> Option<PivotSource> {
     let (tab, name) = (pt.attr_u32("tabId")?, pt.attr("name")?);
     let sheet = wb.sheets.iter().position(|s| s.file_id == tab)?;
     let pivot = wb.sheet(sheet)?.pivots.iter().find(|p| p.name.eq_ignore_ascii_case(name))?.name.clone();
-    let attrs = x.child("data").and_then(|d| d.child("tabular")).map(|t| kept_attrs(t, &["sortOrder", "customListSort", "crossFilter", "showMissing"])).unwrap_or_default();
+    let attrs = x
+        .child("data")
+        .and_then(|d| d.child("tabular"))
+        .map(|t| kept_attrs(t, &["sortOrder", "customListSort", "crossFilter", "showMissing"]))
+        .unwrap_or_default();
     Some(PivotSource { sheet, pivot, field: field.to_string(), attrs })
 }
 
@@ -250,7 +254,15 @@ fn attach_pivot(wb: &mut Workbook, l: Listed, p: &PivotSource, (id, anchor, fram
     let field = wb
         .sheet(p.sheet)
         .and_then(|s| s.pivots.iter().find(|pt| pt.name == p.pivot))
-        .and_then(|pt| pt.rows.iter().chain(&pt.columns).map(|f| &f.source_col).chain(pt.filters.iter().map(|f| &f.source_col)).find(|c| c.eq_ignore_ascii_case(&p.field)).cloned())
+        .and_then(|pt| {
+            pt.rows
+                .iter()
+                .chain(&pt.columns)
+                .map(|f| &f.source_col)
+                .chain(pt.filters.iter().map(|f| &f.source_col))
+                .find(|c| c.eq_ignore_ascii_case(&p.field))
+                .cloned()
+        })
         .unwrap_or_else(|| p.field.clone());
     let slicer = Slicer {
         id,

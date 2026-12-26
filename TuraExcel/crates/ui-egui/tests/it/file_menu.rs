@@ -641,7 +641,7 @@ fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let (capture, target) = (asked.clone(), dir.clone());
     let mut h = harness(Services {
-        pick_save: Some(Box::new(move |suggested| {
+        pick_save: Some(Box::new(move |suggested, _| {
             capture.lock().unwrap().push(suggested.to_string());
             Some(target.join("Report").to_string_lossy().into_owned())
         })),
@@ -657,6 +657,74 @@ fn save_as_offers_pdf_and_leaves_the_workbook_file_alone() {
     let d = h.state().session.active().unwrap();
     assert!(d.path.is_none() && d.is_dirty(), "a PDF is a copy, not the workbook's file");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Save of a workbook with no file (Ctrl+S, `file.save`, File › Save) asks with the same file
+/// types as Save As (the command, and Browse… on the Save As page): every Save As type, .xlsx
+/// first, and no Excel 97-2003 (.xls).
+#[test]
+fn untitled_save_offers_the_same_types_as_save_as() {
+    let offered = Arc::new(Mutex::new(Vec::<(String, Vec<String>)>::new()));
+    let capture = offered.clone();
+    let mut h = harness(Services {
+        pick_save: Some(Box::new(move |suggested, types| {
+            capture.lock().unwrap().push((suggested.to_string(), types.iter().map(|t| format!("{} {}", t.ext, t.label)).collect()));
+            None
+        })),
+        ..Default::default()
+    });
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "1"})).unwrap();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    crate::support::frames(&mut h, 3);
+    h.state_mut().run_or_alert("file.save", serde_json::json!({}));
+    h.run_steps(3);
+    choose(&mut h, "Save");
+    assert_eq!(page(&h), Some("saveAs"), "a workbook without a file saves through Save As");
+    click(&mut h, "Browse…");
+    h.state_mut().run_or_alert("file.saveAs", serde_json::json!({}));
+    h.run_steps(3);
+    choose(&mut h, "Save As");
+    click(&mut h, "Browse…");
+    let offered = offered.lock().unwrap();
+    assert_eq!(offered.len(), 5, "{offered:?}");
+    let save_as = &offered[4].1;
+    for (suggested, types) in offered.iter() {
+        assert_eq!(types, save_as, "Save offers what Save As offers");
+        assert!(suggested.ends_with(".xlsx") || std::path::Path::new(suggested).extension().is_none(), "{suggested}");
+    }
+    for t in turaexcel_ui_egui::save_types::SAVE_TYPES {
+        assert!(save_as.contains(&format!("{} {}", t.ext, t.label)), "{} is offered: {save_as:?}", t.label);
+    }
+    assert!(save_as[0].starts_with("xlsx "), "the default type comes first");
+    assert!(!save_as.iter().any(|t| t.starts_with("xls ")), "no .xls type");
+}
+
+/// In the browser the Save As page downloads each type it lists, in its own format.
+#[test]
+fn the_web_save_as_page_downloads_every_type() {
+    let downloads = Arc::new(Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+    let capture = downloads.clone();
+    let mut h = harness(Services {
+        download: Some(Box::new(move |name, bytes| capture.lock().unwrap().push((name.to_string(), bytes.to_vec())))),
+        ..Default::default()
+    });
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "café"})).unwrap();
+    for t in turaexcel_ui_egui::save_types::SAVE_TYPES {
+        choose(&mut h, "Save As");
+        h.state_mut().backstage.as_mut().unwrap().save_format = t.id;
+        h.run_steps(2);
+        click(&mut h, &format!("Download (.{})", t.ext));
+        let (name, bytes) = downloads.lock().unwrap().pop().unwrap_or_else(|| panic!("{} downloads", t.label));
+        assert!(name.ends_with(&format!(".{}", t.ext)), "{name}");
+        match t.id {
+            "xlsx" | "xlsm" | "xltx" | "xltm" => assert_eq!(turaexcel_xlsx::sniff(&bytes), turaexcel_xlsx::Format::Xlsx, "{name}"),
+            "ods" => assert_eq!(turaexcel_xlsx::sniff(&bytes), turaexcel_xlsx::Format::Ods),
+            "csv" | "txt" => assert_eq!(bytes, "café\r\n".as_bytes(), "{name}"),
+            "csvAnsi" => assert_eq!(bytes, b"caf\xe9\r\n", "CSV (Comma delimited) is Windows-1252"),
+            "pdf" => assert!(bytes.starts_with(b"%PDF-")),
+            _ => assert!(String::from_utf8_lossy(&bytes).contains("caf")),
+        }
+    }
 }
 
 /// The window's close button (or Alt+F4, or the OS quitting the app): steps until the request
@@ -857,7 +925,7 @@ fn pdf_picker_harness(dir: &std::path::Path) -> (Arc<Mutex<Vec<String>>>, egui_k
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let (capture, target) = (asked.clone(), dir.to_path_buf());
     let h = harness(Services {
-        pick_save: Some(Box::new(move |suggested| {
+        pick_save: Some(Box::new(move |suggested, _| {
             capture.lock().unwrap().push(suggested.to_string());
             Some(target.join("Report.xlsx").to_string_lossy().into_owned())
         })),
@@ -893,7 +961,7 @@ fn the_palette_export_as_pdf_asks_where_to_save() {
 
 #[test]
 fn a_cancelled_export_pdf_picker_writes_nothing() {
-    let mut h = harness(Services { pick_save: Some(Box::new(|_| None)), ..Default::default() });
+    let mut h = harness(Services { pick_save: Some(Box::new(|_, _| None)), ..Default::default() });
     h.state_mut().run_or_alert("file.exportPdf", serde_json::json!({}));
     assert!(h.state().message.is_none());
     assert!(h.state_mut().session.take_ui_requests().is_empty());
@@ -1020,7 +1088,7 @@ fn save_a_copy_with_a_bare_name_asks_where_to_save_it() {
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let (capture, target) = (asked.clone(), dir.clone());
     let mut h = harness(Services {
-        pick_save: Some(Box::new(move |suggested| {
+        pick_save: Some(Box::new(move |suggested, _| {
             capture.lock().unwrap().push(suggested.to_string());
             Some(target.join("Chosen.html").to_string_lossy().into_owned())
         })),
@@ -1134,7 +1202,7 @@ fn saving_asks_before_it_drops_a_print_exclusion() {
     std::fs::create_dir_all(&dir).unwrap();
     let (path, kept) = (dir.join("Book.xlsx").to_string_lossy().into_owned(), dir.join("Kept.json").to_string_lossy().into_owned());
     let target = kept.clone();
-    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_| Some(target.clone()))), ..Default::default() }, &path);
+    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_, _| Some(target.clone()))), ..Default::default() }, &path);
     let before = std::fs::read(&path).unwrap();
 
     // Cancel: nothing is written and the workbook stays unsaved.
@@ -1272,7 +1340,7 @@ fn save_as_asks_about_the_picked_file_and_keeps_the_first_one() {
     let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
     let (path, other) = (at("Book.xlsx"), at("Other.xlsx"));
     let target = other.clone();
-    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_| Some(target.clone()))), ..Default::default() }, &path);
+    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_, _| Some(target.clone()))), ..Default::default() }, &path);
     let before = std::fs::read(&path).unwrap();
     h.state_mut().run_or_alert("file.saveAs", serde_json::json!({}));
     h.run_steps(3);
@@ -1354,7 +1422,7 @@ fn closing_goes_on_after_a_second_save_loss_question() {
     std::fs::create_dir_all(&dir).unwrap();
     let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
     let target = at("Other.xlsx");
-    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_| Some(target.clone()))), ..Default::default() }, &at("Book.xlsx"));
+    let mut h = marked_after_saving(Services { pick_save: Some(Box::new(move |_, _| Some(target.clone()))), ..Default::default() }, &at("Book.xlsx"));
     request_window_close(&mut h);
     click_commands(&mut h, "Save");
     let sent = click_commands(&mut h, "Save as TuraExcel Workbook…");
@@ -1373,7 +1441,7 @@ fn closing_a_new_workbook_goes_on_after_save_as_asks() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("New.xlsx").to_string_lossy().into_owned();
     let target = path.clone();
-    let mut h = harness(Services { pick_save: Some(Box::new(move |_| Some(target.clone()))), ..Default::default() });
+    let mut h = harness(Services { pick_save: Some(Box::new(move |_, _| Some(target.clone()))), ..Default::default() });
     h.state_mut().run("pageLayout.pageSetup", serde_json::json!({"excluded": true})).unwrap();
     h.run_steps(2);
     request_window_close(&mut h);

@@ -2,6 +2,7 @@ use super::{
     INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, Json, Notice, NoticeKind, SaveRequest, SheetApp, UiRequest, backstage, clamp_interface_scale,
     clean_error, dialogs, formula_locale, i18n, json, now_ms, printing,
 };
+use crate::save_types::{SAVE_TYPES, SaveType};
 
 impl SheetApp {
     /// Runs an engine command (or a UI command) and handles UI requests it makes.
@@ -552,17 +553,24 @@ impl SheetApp {
                     self.open_dialog("open", json!({}));
                 }
             }
+            // Save As, and Save of a workbook with no file: the system dialog offers every Save
+            // As type. `format` (from the Backstage page) is the type chosen there.
             "saveAs" => {
-                let suggested = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
+                let title = self.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
+                let format = params.get("format").and_then(Json::as_str).and_then(SaveType::find).unwrap_or(SAVE_TYPES[0]);
                 if let Some(pick) = &self.services.pick_save {
-                    if let Some(path) = pick(&suggested) {
-                        let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.xlsx") } else { path };
+                    let suggested = match params.get("format") {
+                        Some(_) => std::path::Path::new(&title).with_extension(format.ext).to_string_lossy().into_owned(),
+                        None => title,
+                    };
+                    if let Some(path) = pick(&suggested, &crate::save_types::picker_types(self.ui.language)) {
+                        let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.{}", format.ext) } else { path };
                         self.run_or_alert("file.save", json!({"path": path}));
                     }
                 } else if self.services.download.is_some() {
                     let save_as = params.get("saveAs").and_then(Json::as_bool).unwrap_or(true);
                     if !self.hold_save(SaveRequest::Download { save_as }) {
-                        self.download_workbook("xlsx", save_as);
+                        self.download_workbook(format.ext, save_as);
                     }
                 }
             }

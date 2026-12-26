@@ -170,7 +170,7 @@ pub struct Backstage {
     /// Export: the page range of Create PDF, and its fields as typed.
     pdf_pages: PageRange,
     pdf_drafts: [String; 2],
-    /// Save As: the chosen file type (an extension from [`SAVE_TYPES`]).
+    /// Save As: the chosen file type (an id from [`SAVE_TYPES`]).
     pub save_format: &'static str,
     /// Save can open this same page as a fallback without requesting a new host file.
     save_as_explicit: bool,
@@ -178,10 +178,8 @@ pub struct Backstage {
     recent: RecentFiles,
 }
 
-/// Save As file types: (extension, label). The first is the workbook itself; the others are
-/// exports that leave the workbook's own file and unsaved state alone.
-pub const SAVE_TYPES: [(&str, &str); 4] =
-    [("xlsx", "Excel Workbook (*.xlsx)"), ("csv", "CSV UTF-8 (Comma delimited) (*.csv)"), ("html", "Web Page (*.html)"), ("pdf", "PDF (*.pdf)")];
+pub use crate::save_types::SAVE_TYPES;
+use crate::save_types::SaveType;
 
 impl Backstage {
     pub(crate) fn clear_recent_metadata(&mut self) {
@@ -797,17 +795,18 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
     let lang = app.ui.language;
     dim(ui, lang.tr("Save the workbook under another name or in another folder."));
     ui.add_space(14.0);
-    let fmt = bs.save_format;
-    let current = SAVE_TYPES.iter().find(|(ext, _)| *ext == fmt).map_or("Excel Workbook (*.xlsx)", |(_, label)| *label);
+    let ty = SaveType::find(bs.save_format).unwrap_or(SAVE_TYPES[0]);
+    let fmt = ty.id;
+    let current = ty.label;
     ui.horizontal(|ui| {
         let label = ui.label(lang.tr("Save as type"));
         egui::ComboBox::from_id_salt("backstage_save_type")
             .width(280.0)
             .selected_text(lang.tr(current))
             .show_ui(ui, |ui| {
-                for (ext, label) in SAVE_TYPES {
-                    if ui.selectable_label(fmt == ext, lang.tr(label)).clicked() {
-                        bs.save_format = ext;
+                for t in SAVE_TYPES {
+                    if ui.selectable_label(fmt == t.id, lang.tr(t.label)).clicked() {
+                        bs.save_format = t.id;
                     }
                 }
             })
@@ -817,11 +816,13 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
     ui.add_space(14.0);
     // Desktop: the system Save dialog. Web: the file downloads.
     let web = app.services.pick_save.is_none() && app.services.download.is_some();
-    let label = if web { format!("{} (.{fmt})", lang.tr("Download")) } else { lang.tr("Browse…").to_string() };
+    let label = if web { format!("{} (.{})", lang.tr("Download"), ty.ext) } else { lang.tr("Browse…").to_string() };
     if square_button(ui, Icon::OpenFolder, &label).clicked() && app.commit_edit(0, 0, false, false) {
-        if fmt == "xlsx" {
+        // Workbooks and .ods go through Save (with what they would lose asked first); the text,
+        // web page and PDF types are exports.
+        if ty.export().is_none() {
             let before = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
-            app.open_dialog("saveAs", json!({"saveAs": bs.save_as_explicit}));
+            app.open_dialog("saveAs", json!({"saveAs": bs.save_as_explicit, "format": ty.id}));
             let after = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
             // A question about what the save would lose shows over the sheet.
             let asking = app.dialog.as_ref().is_some_and(|d| d.name() == "saveLoss");
@@ -833,7 +834,7 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
         }
     }
     ui.add_space(18.0);
-    dim(ui, lang.tr("A CSV file, web page or PDF is a copy: the workbook keeps its own file."));
+    dim(ui, lang.tr("An OpenDocument, CSV or text file, web page or PDF is a copy: the workbook keeps its own file."));
 }
 
 fn export(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) {
@@ -857,7 +858,14 @@ fn export(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome
     ui.add_space(14.0);
     section(ui, lang, "Change File Type");
     for (fmt, icon, title, detail) in [
-        ("csv", Icon::TextColumns, "CSV (Comma delimited)", "Save the active sheet as comma-separated text."),
+        ("csvAnsi", Icon::TextColumns, "CSV (Comma delimited)", "Save the active sheet as comma-separated text."),
+        (
+            "csv",
+            Icon::TextColumns,
+            "CSV UTF-8 (Comma delimited)",
+            "Save the active sheet as comma-separated text in UTF-8, which keeps every character.",
+        ),
+        ("txt", Icon::TextColumns, "Text (Tab delimited)", "Save the active sheet as tab-separated text."),
         ("html", Icon::Link, "Web Page (.html)", "Save the workbook as a web page."),
     ] {
         if action_row(ui, icon, lang.tr(title), lang.tr(detail)).clicked() && export_as(app, fmt, json!({})) {
@@ -866,24 +874,24 @@ fn export(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome
     }
 }
 
-/// Exports the active workbook as `pdf`, `csv` or `html`: through the save picker on the desktop,
-/// as a browser download on the web. `params` go to the export command with the path (a PDF's
-/// page range). Returns whether a file was written or handed over.
+/// Exports the active workbook as one of the copy types of [`SAVE_TYPES`] (`pdf`, `csv`,
+/// `csvAnsi`, `txt`, `html`): through the save picker on the desktop, as a browser download on
+/// the web. `params` go to the export command with the path (a PDF's page range). Returns whether
+/// a file was written or handed over.
 pub fn export_as(app: &mut SheetApp, fmt: &str, params: Json) -> bool {
     if !app.commit_edit(0, 0, false, false) {
         return false;
     }
-    let id = match fmt {
-        "pdf" => "file.exportPdf",
-        "csv" => "file.exportCsv",
-        "html" => "file.exportHtml",
-        _ => return false,
-    };
+    let Some((ty, (id, extra))) = SaveType::find(fmt).and_then(|t| Some((t, t.export()?))) else { return false };
     let mut params = if params.is_object() { params } else { json!({}) };
+    if let (Some(map), Json::Object(extra)) = (params.as_object_mut(), extra) {
+        map.extend(extra);
+    }
+    let fmt = ty.ext;
     let title = app.session.active().map(|d| d.display_title()).unwrap_or_else(|| "Book1".into());
     let stem = std::path::Path::new(&title).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book1").to_string();
     if let Some(pick) = &app.services.pick_save {
-        let Some(path) = pick(&format!("{stem}.{fmt}")) else { return false };
+        let Some(path) = pick(&format!("{stem}.{fmt}"), &crate::save_types::picker_types(app.ui.language)) else { return false };
         // The picker may suggest a workbook extension; the export writes the chosen format.
         let path = std::path::Path::new(&path).with_extension(fmt).to_string_lossy().into_owned();
         params["path"] = json!(path);
@@ -910,7 +918,11 @@ pub fn export_as(app: &mut SheetApp, fmt: &str, params: Json) -> bool {
         };
     }
     app.store_view_state();
-    match app.session.run("file.saveBytes", json!({"format": fmt})) {
+    let mut encode = json!({"format": fmt});
+    if let Some(encoding) = params.get("encoding") {
+        encode["encoding"] = encoding.clone();
+    }
+    match app.session.run("file.saveBytes", encode) {
         Ok(r) => {
             let bytes = r.get("base64").and_then(Json::as_str).and_then(turaexcel_engine::io::base64_decode);
             let name = r.get("name").and_then(Json::as_str).map_or_else(|| format!("{stem}.{fmt}"), str::to_string);

@@ -172,7 +172,7 @@ fn xlsb_scalar_caches_rk_unicode_visibility_and_epochs_survive_xlsx_save() {
         assert_eq!(wb.sheets[1].visibility, Visibility::Hidden);
         assert_eq!(wb.sheets[0].cells.len(), 14);
         assert_eq!(wb.sheets[0].merges, vec![RangeRef::new(CellRef::new(5, 0), CellRef::new(6, 1))]);
-        assert!(report.warnings.iter().any(|w| w.contains("may display as numbers") && w.contains("XLSB saving is not supported")));
+        assert!(report.warnings.iter().any(|w| w.contains("XLSB import:") && w.contains("XLSB saving is not supported")));
         for (col, expected) in expected.iter().enumerate() {
             assert_eq!(&wb.sheets[0].value(CellRef::new(2, col as u32)), expected);
         }
@@ -732,4 +732,103 @@ fn xlsb_external_link_ordinals_preserve_missing_slots_on_xlsx_save() {
         link_rels.contains("externalLinkPath") && link_rels.contains("Target=\"SecondBook.xlsx\"") && link_rels.contains("TargetMode=\"External\""),
         "{link_rels}"
     );
+}
+
+/// `BrtFont`: size in twentieths of a point, weight, an automatic colour, the name.
+fn font_record(twips: u16, bold: bool, name: &str) -> Vec<u8> {
+    let mut f = twips.to_le_bytes().to_vec();
+    f.extend(0u16.to_le_bytes());
+    f.extend(if bold { 700u16 } else { 400 }.to_le_bytes());
+    f.extend([0, 0, 0, 0, 0, 0]); // sss, uls, family, charset, reserved
+    f.extend([0; 8]); // automatic colour
+    f.push(0); // no scheme
+    f.extend(wide(name));
+    record(43, &f)
+}
+/// `BrtXF` with a number format, a font and the `apply` bits; locked, as Excel writes them.
+fn xf_record(num_fmt: u16, font: u16, apply: u8, wrap: bool) -> Vec<u8> {
+    let mut x = 0xffffu16.to_le_bytes().to_vec();
+    for v in [num_fmt, font, 0, 0] {
+        x.extend(v.to_le_bytes());
+    }
+    x.extend([0, 0]);
+    x.extend((0x1000u16 | if wrap { 0x40 } else { 0 }).to_le_bytes());
+    x.extend([apply, 0]);
+    record(47, &x)
+}
+
+#[test]
+fn xlsb_cell_formats_column_widths_and_row_heights_are_imported() {
+    // styles.bin ([MS-XLSB] 2.1.7.50): one custom number format, two fonts, two cell formats.
+    let mut styles = record(278, &[]);
+    let mut fmt = 164u16.to_le_bytes().to_vec();
+    fmt.extend(wide("#,##0.0"));
+    styles.extend(record(44, &fmt));
+    styles.extend(font_record(220, false, "Calibri"));
+    styles.extend(font_record(280, true, "Arial"));
+    styles.extend(record(617, &[]));
+    styles.extend(xf_record(0, 0, 0, false));
+    styles.extend(xf_record(164, 1, 0x07, true));
+    styles.extend(record(618, &[]));
+    styles.extend(record(279, &[]));
+
+    // A worksheet with column B 20 characters wide and hidden column D, a 30 pt row 2, and a cell
+    // B2 in the second format.
+    let mut sheet = record(129, &[]);
+    for (first, last, width, flags) in [(1u32, 1u32, 20 * 256u32, 2u16), (3, 3, 9 * 256, 1)] {
+        let mut c = first.to_le_bytes().to_vec();
+        c.extend(last.to_le_bytes());
+        c.extend(width.to_le_bytes());
+        c.extend(0u32.to_le_bytes());
+        c.extend(flags.to_le_bytes());
+        sheet.extend(record(60, &c));
+    }
+    sheet.extend(record(145, &[]));
+    let mut r = 1u32.to_le_bytes().to_vec();
+    r.extend(0u32.to_le_bytes());
+    r.extend(600u16.to_le_bytes());
+    r.extend([0, 0x20, 0]);
+    r.extend([0; 4]);
+    sheet.extend(record(0, &r));
+    let mut c = 1u32.to_le_bytes().to_vec();
+    c.extend(1u32.to_le_bytes()); // style index 1
+    c.extend(1234.56f64.to_le_bytes());
+    sheet.extend(record(5, &c));
+    sheet.extend(record(146, &[]));
+    sheet.extend(record(130, &[]));
+
+    let rels = RELS.replace(
+        "</Relationships>",
+        r#"<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="../text/styles.bin"/></Relationships>"#,
+    );
+    let types = TYPES.replace("</Types>", r#"<Override PartName="/text/styles.bin" ContentType="application/vnd.ms-excel.styles"/></Types>"#);
+    let bytes = make_zip(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", ROOT.as_bytes()),
+        ("records/book.bin", &book(false)),
+        ("records/_rels/book.bin.rels", rels.as_bytes()),
+        ("data/one.bin", &sheet),
+        ("data/two.bin", &worksheet(&[], &[])),
+        ("text/strings.bin", &sst()),
+        ("text/styles.bin", &styles),
+    ]);
+    let (wb, report) = read_xlsb(&bytes).unwrap();
+    assert!(!report.warnings.iter().any(|w| w.contains("formatting")), "{:?}", report.warnings);
+    let sh = &wb.sheets[0];
+    let b2 = CellRef::new(1, 1);
+    let style = wb.styles.get(sh.cell(b2).unwrap().style);
+    assert_eq!(style.num_fmt.as_str(), "#,##0.0");
+    assert!(style.font.bold);
+    assert_eq!(style.font.name, "Arial");
+    assert_eq!(style.font.size, 14.0);
+    assert!(style.align.wrap);
+    assert_eq!(sh.value(b2), Value::Number(1234.56));
+    assert_eq!(sh.col_width(1), crate::tables::col_width_to_px(20.0));
+    assert!(sh.cols.get(&3).is_some_and(|c| c.hidden));
+    assert_eq!(sh.row_height(1), 40.0, "30 pt");
+    // Saved as .xlsx, the formats stay.
+    let (back, _) = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+    let style = back.styles.get(back.sheets[0].cell(b2).unwrap().style);
+    assert_eq!(style.num_fmt.as_str(), "#,##0.0");
+    assert!(style.font.bold);
 }

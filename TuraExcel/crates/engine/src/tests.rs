@@ -4661,7 +4661,7 @@ fn ods_fixture() -> Vec<u8> {
         ),
         (
             "content.xml",
-            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" office:version="1.3"><office:body><office:spreadsheet><table:table table:name="Data"><table:table-row><table:table-cell office:value-type="float" office:value="42" table:formula="of:=SUM([.B1:.B2])"/><table:table-cell office:value-type="string"><text:p>Original data</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#,
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" office:version="1.3"><office:body><office:spreadsheet><table:table table:name="Data"><table:table-row><table:table-cell office:value-type="float" office:value="42" table:formula="of:=SUM([.C1:.C2])*2+42"/><table:table-cell office:value-type="string"><text:p>Original data</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#,
         ),
     ] {
         zip.start_file(name, options).unwrap();
@@ -4671,7 +4671,7 @@ fn ods_fixture() -> Vec<u8> {
 }
 
 #[test]
-fn ods_import_keeps_cached_values_and_reports_limits() {
+fn ods_import_keeps_formulas_and_cached_values_and_reports_limits() {
     let bytes = ods_fixture();
     assert_eq!(turaexcel_xlsx::sniff(&bytes), turaexcel_xlsx::Format::Ods);
     for name in ["source.ods", "source.xlsx"] {
@@ -4683,7 +4683,9 @@ fn ods_import_keeps_cached_values_and_reports_limits() {
         assert!(s.doc().unwrap().display_title().ends_with(".xlsx"));
         assert_eq!(v(&s, "A1"), Value::Number(42.0));
         assert_eq!(v(&s, "B1"), Value::from("Original data"));
-        assert!(s.doc().unwrap().wb.active().unwrap().cell(CellRef::parse("A1").unwrap()).unwrap().formula.is_none());
+        // The OpenFormula formula is read as a formula (C1:C2 are empty, so it still gives 42).
+        let f = s.doc().unwrap().wb.active().unwrap().cell(CellRef::parse("A1").unwrap()).unwrap().formula.clone();
+        assert_eq!(f.map(|f| f.text.clone()).as_deref(), Some("SUM(C1:C2)*2+42"));
         let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
         s.execute("file.open", json!({"name": "imported.xlsx", "base64": saved["base64"]})).unwrap();
         assert_eq!(v(&s, "A1"), Value::Number(42.0));
@@ -4707,8 +4709,12 @@ fn ods_import_never_reuses_source_as_save_target() {
         s.execute("file.save", json!({})).unwrap();
         assert!(s.take_ui_requests().iter().any(|r| matches!(r, crate::UiRequest::Dialog(name, _) if name == "saveAs")));
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert!(s.execute("file.saveAs", json!({"path": dir.join("source.ods")})).is_err());
-        assert!(s.execute("file.saveBytes", json!({"format": "ods"})).is_err());
+        // .ods is a Save As type now; an .ods written elsewhere is a copy and never becomes the
+        // workbook's save target either.
+        s.execute("file.saveAs", json!({"path": dir.join("copy.ods")})).unwrap();
+        assert_eq!(s.doc().unwrap().path, None);
+        assert!(s.doc().unwrap().is_dirty());
+        assert!(s.execute("file.saveBytes", json!({"format": "ods"})).is_ok());
         let output = dir.join("converted.xlsx");
         s.execute("file.saveAs", json!({"path": output})).unwrap();
         assert!(!s.doc().unwrap().is_dirty());

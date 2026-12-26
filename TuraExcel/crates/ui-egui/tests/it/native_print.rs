@@ -347,7 +347,7 @@ fn create_pdf_exports_the_page_range_under_it() {
     std::fs::create_dir_all(&dir).unwrap();
     let target = dir.join("Range.pdf");
     let path = target.to_string_lossy().into_owned();
-    let services = Services { pick_save: Some(Box::new(move |_| Some(path.clone()))), ..Default::default() };
+    let services = Services { pick_save: Some(Box::new(move |_, _| Some(path.clone()))), ..Default::default() };
     let mut app = crate::common::prepare(SheetApp::new(five_pages(), services));
     app.run("ui.backstage", json!({"page": "export"})).unwrap();
     let mut h = crate::common::builder().with_size(egui::vec2(1200.0, 900.0)).build_ui_state(
