@@ -5,6 +5,7 @@ use turaexcel_model::{PivotLayout, PivotSort};
 use crate::Session;
 
 mod field_filters;
+mod grouping;
 mod index_readers;
 
 /// Region, Product, Date, Units, Sales — 12 records over 2026.

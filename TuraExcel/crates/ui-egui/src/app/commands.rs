@@ -321,6 +321,10 @@ impl SheetApp {
                 self.ui.autocomplete = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.autocomplete);
                 Ok(json!({"on": self.ui.autocomplete}))
             }
+            "options.generateGetPivotData" => {
+                self.ui.generate_getpivotdata = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.generate_getpivotdata);
+                Ok(json!({"on": self.ui.generate_getpivotdata}))
+            }
             "options.editDirectlyInCells" => {
                 self.ui.edit_directly_in_cells = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.edit_directly_in_cells);
                 Ok(json!({"on": self.ui.edit_directly_in_cells}))

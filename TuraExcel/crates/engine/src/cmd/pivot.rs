@@ -23,6 +23,7 @@ use crate::selection::current_region;
 mod charts;
 mod create;
 mod fields;
+mod grouping;
 mod guard;
 mod layout;
 mod params;
@@ -30,8 +31,9 @@ mod params;
 use charts::{insert_pivot_chart, recommended};
 use create::{insert_pivot, options, show_details, summarize_table};
 use fields::{add_field, calculated_field, fields, list, move_field, remove_field, value_settings};
+use grouping::{calculated_item, getpivotdata_formula, group, item_at, ungroup};
 pub(crate) use guard::{adjust_pivots, check_pivots, refuse_rearranging};
-use layout::{change_source, collapse, delete, field_filter, filter, grand_totals, group, layout, refresh, refresh_all, sort};
+use layout::{change_source, collapse, delete, field_filter, filter, grand_totals, layout, refresh, refresh_all, sort};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -143,9 +145,45 @@ pub fn specs() -> Vec<CommandSpec> {
             "Group Field",
             ["PivotTable Analyze", "Group"],
             None,
-            "{pivot?, field, by: years|quarters|months|days|none, replace?}",
+            "{pivot?, field, by: years|quarters|months|days|range|none, start?, end? (range; default the smallest and largest value), interval? (range size, default 10), items?: [labels] (group these items into a new group of a new field, Group Selection), name? (the group's name, default Group1, Group2, ...), replace?} → for items: {field, group}",
             has_doc,
             group
+        ),
+        cmd!(
+            "pivot.ungroup",
+            "Ungroup",
+            ["PivotTable Analyze", "Group"],
+            None,
+            "{pivot?, field, items?: [group names] (of a field grouped by hand; default every group, which removes the field), replace?} removes date, range or hand-made grouping",
+            has_doc,
+            ungroup
+        ),
+        cmd!(
+            "pivot.calculatedItem",
+            "Calculated Item",
+            ["PivotTable Analyze", "Calculations"],
+            None,
+            "{pivot?, field (a row or column field), name, formula?: \"='East'+'West'\" (items bare or 'quoted'; evaluated on each report cell's values), delete?: bool, replace?} adds, changes or deletes a calculated item → {calculatedItems}",
+            has_doc,
+            calculated_item
+        ),
+        cmd!(
+            query "pivot.itemAt",
+            "PivotTable Item",
+            [],
+            None,
+            "{cell?} → {pivot, field, item, numeric, date, grouped, groupField}: the row or column item a report label cell shows",
+            has_doc,
+            item_at
+        ),
+        cmd!(
+            query "pivot.getPivotDataFormula",
+            "GETPIVOTDATA Formula",
+            [],
+            None,
+            "{cell?: \"Sheet2!B5\" (default the active cell), from?: sheet the formula goes on} → {formula}: the GETPIVOTDATA formula returning that report value cell",
+            has_doc,
+            getpivotdata_formula
         ),
         cmd!(
             "pivot.collapse",

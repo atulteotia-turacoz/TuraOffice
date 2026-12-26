@@ -61,6 +61,16 @@ struct Group {
     end: f64,
     /// Group item captions, including the `<start` and `>end` items.
     items: Vec<String>,
+    /// Grouping by number ranges (`by` is then `None`).
+    range: Option<PivotRangeGroup>,
+    /// Grouping by hand: the group item of each base shared item (`discretePr`).
+    discrete: Option<Vec<u32>>,
+}
+
+impl Group {
+    fn is_date(&self) -> bool {
+        self.range.is_none() && self.discrete.is_none()
+    }
 }
 
 struct CField {
@@ -75,6 +85,24 @@ struct CField {
     group: Option<Group>,
     /// A calculated field's formula (without `=`); such fields aren't database fields.
     formula: Option<String>,
+    /// The field grouping this one by hand (`fieldGroup par`).
+    group_par: Option<usize>,
+}
+
+impl CField {
+    fn new(name: String, col: Option<u32>) -> CField {
+        CField {
+            name,
+            col,
+            stats: Stats::default(),
+            items: vec![],
+            index: HashMap::new(),
+            itemized: false,
+            group: None,
+            formula: None,
+            group_par: None,
+        }
+    }
 }
 
 impl CField {
@@ -94,6 +122,8 @@ struct Cache {
     axis_map: Vec<Option<usize>>,
     source_xml: String,
     records: Option<(u64, String)>,
+    /// Calculated items: (cache field, shared item index, formula without `=`).
+    calc_items: Vec<(usize, usize, String)>,
 }
 
 /// PivotTables being written; the tables themselves are finished after the styles part (their
@@ -322,16 +352,7 @@ fn cache_fields(sh: &turaexcel_model::Sheet, r: RangeRef) -> Vec<CField> {
         }
         next_suffix.insert(h.to_lowercase(), i);
         taken.insert(n.to_lowercase());
-        fields.push(CField {
-            name: n,
-            col: Some(k as u32),
-            stats: Stats::default(),
-            items: vec![],
-            index: HashMap::new(),
-            itemized: false,
-            group: None,
-            formula: None,
-        });
+        fields.push(CField::new(n, Some(k as u32)));
     }
     fields
 }
@@ -374,7 +395,16 @@ fn group_cache_fields(fields: &mut Vec<CField>, axis: &[&PivotField], date_syste
         list.sort_by_key(fineness);
         let (min, max) = fields.get(*b).map(|f| (f.stats.min, f.stats.max)).unwrap_or((0.0, 0.0));
         let (start, end) = (min.floor(), max.floor() + 1.0);
-        let make = |by: PivotDateGroup| Group { by, base: *b, par: None, start, end, items: group_items(date_system, by, start, end) };
+        let make = |by: PivotDateGroup| Group {
+            by,
+            base: *b,
+            par: None,
+            start,
+            end,
+            items: group_items(date_system, by, start, end),
+            range: None,
+            discrete: None,
+        };
         let mut prev = *b;
         for (k, by) in list.iter().enumerate() {
             if k == 0 {
@@ -394,17 +424,65 @@ fn group_cache_fields(fields: &mut Vec<CField>, axis: &[&PivotField], date_syste
             if let Some(g) = fields.get_mut(prev).and_then(|f| f.group.as_mut()) {
                 g.par = Some(new);
             }
-            fields.push(CField {
-                name: n,
-                col: None,
-                stats: Stats::default(),
-                items: vec![],
-                index: HashMap::new(),
-                itemized: false,
-                group: Some(make(*by)),
-                formula: None,
-            });
+            let mut f = CField::new(n, None);
+            f.group = Some(make(*by));
+            fields.push(f);
             prev = new;
+        }
+    }
+    // Number ranges: the base field itself is grouped.
+    for pf in axis {
+        let (Some(g), PivotDateGroup::None) = (pf.range_group, pf.date_group) else { continue };
+        let Some(b) = find(fields, &pf.source_col) else { continue };
+        if let Some(f) = fields.get_mut(b)
+            && f.group.is_none()
+            && f.stats.number
+            && !f.stats.strings()
+        {
+            f.group = Some(Group {
+                by: PivotDateGroup::None,
+                base: b,
+                par: None,
+                start: g.start,
+                end: g.end,
+                items: g.all_labels(),
+                range: Some(g),
+                discrete: None,
+            });
+        }
+    }
+}
+
+/// Fields grouped by hand: a non-database field per group field, mapping each shared item of its
+/// base field to a group item (the groups, then the base items in no group under their own name).
+fn add_group_fields(fields: &mut Vec<CField>, pt: &PivotTable, axis: &[&PivotField], axis_map: &mut [Option<usize>]) {
+    for gf in &pt.group_fields {
+        let Some(b) = find_db_field(fields, &gf.base) else { continue };
+        let Some(base) = fields.get(b).filter(|f| f.itemized && f.group.is_none() && f.group_par.is_none()) else { continue };
+        if fields.iter().any(|f| same(&f.name, &gf.name)) {
+            continue;
+        }
+        let mut items: Vec<String> = gf.groups.iter().map(|g| g.name.clone()).collect();
+        let mut map = Vec::with_capacity(base.items.len());
+        for v in &base.items {
+            let l = label(v);
+            let at = gf.groups.iter().position(|g| g.items.iter().any(|i| same(i, &l))).unwrap_or_else(|| {
+                items.push(l.clone());
+                items.len() - 1
+            });
+            map.push(at as u32);
+        }
+        let new = fields.len();
+        if let Some(f) = fields.get_mut(b) {
+            f.group_par = Some(new);
+        }
+        let mut f = CField::new(gf.name.clone(), None);
+        f.group = Some(Group { by: PivotDateGroup::None, base: b, par: None, start: 0.0, end: 0.0, items, range: None, discrete: Some(map) });
+        fields.push(f);
+        for (slot, pf) in axis_map.iter_mut().zip(axis) {
+            if same(&pf.source_col, &gf.name) {
+                *slot = Some(new);
+            }
         }
     }
 }
@@ -459,6 +537,15 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
             }
         }
     }
+    // The base fields of hand-made groups and calculated items list their items.
+    for name in pt.group_fields.iter().map(|g| &g.base).chain(pt.calculated_items.iter().map(|c| &c.field)) {
+        if let Some(i) = find(&fields, name)
+            && let Some(cf) = fields.get_mut(i)
+            && cf.group.is_none()
+        {
+            cf.itemized = true;
+        }
+    }
     // Page fields (filters not on an axis) need items too.
     for f in &pt.filters {
         let on_axis = axis.iter().any(|a| same(&a.source_col, &f.source_col));
@@ -505,7 +592,7 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
                         None => s.push_str(&item_xml(&v, wb.date_system, false)),
                     }
                 } else {
-                    s.push_str(&item_xml(&v, wb.date_system, f.group.is_some()));
+                    s.push_str(&item_xml(&v, wb.date_system, f.group.as_ref().is_some_and(Group::is_date)));
                 }
             }
             s.push_str("</r>");
@@ -514,6 +601,15 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
     } else {
         None
     };
+    let calc_items = add_calculated(&mut fields, pt, &axis, &mut axis_map);
+    Some(Cache { fields, axis_map, source_xml, records, calc_items })
+}
+
+/// Calculated fields (after the database and grouping fields), fields grouped by hand, and
+/// calculated items (shared items of their field, after the source items); returns the
+/// calculated items as (cache field, item index, formula).
+fn add_calculated(fields: &mut Vec<CField>, pt: &PivotTable, axis: &[&PivotField], axis_map: &mut [Option<usize>]) -> Vec<(usize, usize, String)> {
+    let find = find_db_field;
     // Calculated fields come after the database and grouping fields.
     for cf in &pt.calculated_fields {
         let f = cf.formula.trim();
@@ -521,18 +617,24 @@ fn build_cache(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Option<Cac
         if cf.name.trim().is_empty() || f.is_empty() || fields.iter().any(|x| same(&x.name, &cf.name)) {
             continue;
         }
-        fields.push(CField {
-            name: cf.name.clone(),
-            col: None,
-            stats: Stats::default(),
-            items: vec![],
-            index: HashMap::new(),
-            itemized: false,
-            group: None,
-            formula: Some(f.to_string()),
-        });
+        let mut field = CField::new(cf.name.clone(), None);
+        field.formula = Some(f.to_string());
+        fields.push(field);
     }
-    Some(Cache { fields, axis_map, source_xml, records })
+    add_group_fields(fields, pt, axis, axis_map);
+    // Calculated items are shared items of their field, after the source items.
+    let mut calc_items = Vec::new();
+    for ci in &pt.calculated_items {
+        let Some(i) = find(fields, &ci.field) else { continue };
+        let Some(f) = fields.get_mut(i).filter(|f| f.itemized && f.group.is_none()) else { continue };
+        let formula = ci.formula.trim().trim_start_matches('=').trim().to_string();
+        if ci.name.trim().is_empty() || formula.is_empty() || f.items.iter().any(|v| same(&label(v), &ci.name)) {
+            continue;
+        }
+        f.items.push(Value::text(ci.name.as_str()));
+        calc_items.push((i, f.items.len() - 1, formula));
+    }
+    calc_items
 }
 
 fn group_items(sys: DateSystem, by: PivotDateGroup, start: f64, end: f64) -> Vec<String> {
@@ -592,7 +694,8 @@ fn cache_xml(c: &Cache, records_rid: Option<&str>, sys: DateSystem, refresh_on_l
     let _ = write!(s, "<cacheSource type=\"worksheet\">{}</cacheSource>", c.source_xml);
     let _ = write!(s, "<cacheFields count=\"{}\">", c.fields.len());
     for f in &c.fields {
-        let fmt = if f.group.is_some() { 14 } else { 0 };
+        let date_group = f.group.as_ref().filter(|g| g.is_date());
+        let fmt = if date_group.is_some() { 14 } else { 0 };
         let _ = write!(s, "<cacheField name=\"{}\" numFmtId=\"{fmt}\"", esc_attr(&f.name));
         if let Some(formula) = &f.formula {
             let _ = write!(s, " formula=\"{}\"", esc_attr(formula));
@@ -604,7 +707,7 @@ fn cache_xml(c: &Cache, records_rid: Option<&str>, sys: DateSystem, refresh_on_l
         let st = &f.stats;
         if f.col.is_some() {
             s.push_str("<sharedItems");
-            if let Some(g) = &f.group {
+            if let Some(g) = date_group {
                 s.push_str(" containsSemiMixedTypes=\"0\" containsNonDate=\"0\" containsDate=\"1\" containsString=\"0\"");
                 if st.blank {
                     s.push_str(" containsBlank=\"1\"");
@@ -647,26 +750,70 @@ fn cache_xml(c: &Cache, records_rid: Option<&str>, sys: DateSystem, refresh_on_l
                 s.push_str("/>");
             }
         }
-        if let Some(g) = &f.group {
-            s.push_str("<fieldGroup");
-            if let Some(p) = g.par {
-                let _ = write!(s, " par=\"{p}\"");
+        field_group_xml(&mut s, f, sys);
+        s.push_str("</cacheField>");
+    }
+    s.push_str("</cacheFields>");
+    if !c.calc_items.is_empty() {
+        let _ = write!(s, "<calculatedItems count=\"{}\">", c.calc_items.len());
+        for (field, x, formula) in &c.calc_items {
+            let _ = write!(
+                s,
+                "<calculatedItem formula=\"{}\"><pivotArea cacheIndex=\"1\" outline=\"0\" fieldPosition=\"0\"><references count=\"1\"><reference field=\"{field}\" count=\"1\" selected=\"0\"><x v=\"{x}\"/></reference></references></pivotArea></calculatedItem>",
+                esc_attr(formula)
+            );
+        }
+        s.push_str("</calculatedItems>");
+    }
+    s.push_str("</pivotCacheDefinition>");
+    s
+}
+
+/// A cache field's `<fieldGroup>`: date, range or hand-made grouping, or only the `par` of a
+/// field another groups by hand.
+fn field_group_xml(s: &mut String, f: &CField, sys: DateSystem) {
+    if let Some(g) = &f.group {
+        s.push_str("<fieldGroup");
+        if let Some(p) = g.par.or(f.group_par) {
+            let _ = write!(s, " par=\"{p}\"");
+        }
+        let _ = write!(s, " base=\"{}\">", g.base);
+        if let Some(map) = &g.discrete {
+            let _ = write!(s, "<discretePr count=\"{}\">", map.len());
+            for x in map {
+                let _ = write!(s, "<x v=\"{x}\"/>");
             }
-            let _ = write!(s, " base=\"{}\">", g.base);
+            s.push_str("</discretePr>");
+        } else if let Some(r) = &g.range {
+            s.push_str("<rangePr");
+            if !r.auto_start {
+                s.push_str(" autoStart=\"0\"");
+            }
+            if !r.auto_end {
+                s.push_str(" autoEnd=\"0\"");
+            }
+            let _ = write!(
+                s,
+                " startNum=\"{}\" endNum=\"{}\" groupInterval=\"{}\"/>",
+                crate::xml::num(r.start),
+                crate::xml::num(r.end),
+                crate::xml::num(r.by)
+            );
+        } else {
             let _ = write!(s, "<rangePr groupBy=\"{}\"", group_by_name(g.by));
             if let (Some(a), Some(b)) = (iso(sys, g.start), iso(sys, g.end)) {
                 let _ = write!(s, " startDate=\"{a}\" endDate=\"{b}\"");
             }
-            let _ = write!(s, "/><groupItems count=\"{}\">", g.items.len());
-            for it in &g.items {
-                let _ = write!(s, "<s v=\"{}\"/>", esc_attr(it));
-            }
-            s.push_str("</groupItems></fieldGroup>");
+            s.push_str("/>");
         }
-        s.push_str("</cacheField>");
+        let _ = write!(s, "<groupItems count=\"{}\">", g.items.len());
+        for it in &g.items {
+            let _ = write!(s, "<s v=\"{}\"/>", esc_attr(it));
+        }
+        s.push_str("</groupItems></fieldGroup>");
+    } else if let Some(p) = f.group_par {
+        let _ = write!(s, "<fieldGroup par=\"{p}\"/>");
     }
-    s.push_str("</cacheFields></pivotCacheDefinition>");
-    s
 }
 
 /// A field's `<items>` order (cache item indexes): its manual order when it isn't auto-sorted
@@ -884,7 +1031,7 @@ fn write_pivot_fields(s: &mut String, pt: &PivotTable, c: &Cache, layout: &Pivot
             PivotLayout::Outline => s.push_str(" compact=\"0\""),
             PivotLayout::Tabular => s.push_str(" compact=\"0\" outline=\"0\""),
         }
-        if f.group.is_some() {
+        if f.group.as_ref().is_some_and(Group::is_date) {
             s.push_str(" numFmtId=\"14\"");
         } else if let Some(id) = axis_field(pt, c, i).and_then(|f| f.number_format.as_deref()).and_then(fmt_id) {
             let _ = write!(s, " numFmtId=\"{id}\"");
@@ -936,6 +1083,9 @@ fn write_pivot_fields(s: &mut String, pt: &PivotTable, c: &Cache, layout: &Pivot
                     let _ = write!(s, " n=\"{}\"", esc_attr(n));
                 }
                 let _ = write!(s, " x=\"{x}\"");
+                if c.calc_items.iter().any(|(fi, ci, _)| *fi == i && *ci == x) {
+                    s.push_str(" f=\"1\"");
+                }
                 if hide.get(x).copied().unwrap_or(false) {
                     s.push_str(" h=\"1\"");
                 }

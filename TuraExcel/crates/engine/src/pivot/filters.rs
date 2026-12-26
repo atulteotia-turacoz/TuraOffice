@@ -62,7 +62,7 @@ pub(super) fn apply(input: &FilterInput<'_>, keep: &mut [bool]) {
 
 fn label_of(input: &FilterInput<'_>, af: &AxisField<'_>, ri: usize, rec: &[Value]) -> String {
     let v = rec.get(af.column).unwrap_or(&Value::Empty);
-    record_label(input.wb, v, af.field.date_group, af.format, af.dates.get(ri).copied().unwrap_or(false))
+    record_label(input.wb, v, super::items::Grouping::of(af.field), af.format, af.dates.get(ri).copied().unwrap_or(false))
 }
 
 /// The label a label filter tests: the item's custom name, else its label.

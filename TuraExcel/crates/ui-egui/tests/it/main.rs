@@ -97,6 +97,7 @@ mod paste_names;
 mod paste_special_dialog;
 mod pivot_field_dragging;
 mod pivot_field_filters;
+mod pivot_grouping;
 mod pivot_pane;
 mod pivot_show_details;
 mod pivot_show_details_menu;

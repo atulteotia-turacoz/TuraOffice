@@ -141,6 +141,9 @@ pub struct UiState {
     /// AutoSave (the title-bar switch): save saved-to-file .xlsx workbooks shortly after every
     /// change. A preference like the rest of this struct — it stays on across restarts (#1901).
     pub autosave: bool,
+    /// Generate GetPivotData: clicking a PivotTable value cell while typing a formula inserts a
+    /// GETPIVOTDATA formula instead of a cell reference (on by default, as in Excel).
+    pub generate_getpivotdata: bool,
     pub recent: Vec<String>,
     /// One-shot keytip request for a ribbon control: set when a keytip action resolves to
     /// [`keytips::Action::Control`], consumed (and cleared) by the control's render site.
@@ -192,6 +195,7 @@ impl Default for UiState {
             edit_directly_in_cells: true,
             highlight_active_row: false,
             autosave: false,
+            generate_getpivotdata: true,
             recent: vec![],
             keytip_invoke: None,
             keytip_invoke_next: None,

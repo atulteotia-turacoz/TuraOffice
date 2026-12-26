@@ -92,6 +92,93 @@ pub struct PivotField {
     pub label_filter: Option<PivotItemFilter>,
     /// Value Filters (comparisons and Top 10) on this field's items (`None` = no such filter).
     pub value_filter: Option<PivotItemFilter>,
+    /// Grouping of a number field into equal ranges (`None` = not grouped by ranges).
+    pub range_group: Option<PivotRangeGroup>,
+}
+
+/// Grouping of a number field's items into ranges of equal size (Group › Starting at, Ending at,
+/// By): `0-9`, `10-19`, … with `<start` and `>end` items for values outside.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotRangeGroup {
+    pub start: f64,
+    pub end: f64,
+    /// Size of each range (greater than zero).
+    pub by: f64,
+    /// The start was taken from the smallest value (Starting at ticked).
+    pub auto_start: bool,
+    /// The end was taken from the largest value (Ending at ticked).
+    pub auto_end: bool,
+}
+
+impl Default for PivotRangeGroup {
+    fn default() -> Self {
+        Self { start: 0.0, end: 0.0, by: 1.0, auto_start: true, auto_end: true }
+    }
+}
+
+impl PivotRangeGroup {
+    /// The group a number falls in: its label and a sort key (the range's start; `<start` sorts
+    /// first and `>end` last). Ranges of whole numbers read `0-9`; other ranges `0-2.5`.
+    pub fn label(&self, n: f64) -> (String, f64) {
+        let by = if self.by > 0.0 && self.by.is_finite() { self.by } else { 1.0 };
+        if n < self.start {
+            return (format!("<{}", turaexcel_core::number_to_text(self.start)), f64::MIN);
+        }
+        if n > self.end {
+            return (format!(">{}", turaexcel_core::number_to_text(self.end)), f64::MAX);
+        }
+        let i = ((n - self.start) / by).floor();
+        let lo = self.start + i * by;
+        let whole = self.start.fract() == 0.0 && by.fract() == 0.0;
+        let hi = if whole { lo + by - 1.0 } else { lo + by };
+        (format!("{}-{}", turaexcel_core::number_to_text(lo), turaexcel_core::number_to_text(hi)), lo)
+    }
+
+    /// Every group label from the start to the end, with the `<start` and `>end` items first and
+    /// last (the file format's group items).
+    pub fn all_labels(&self) -> Vec<String> {
+        let by = if self.by > 0.0 && self.by.is_finite() { self.by } else { 1.0 };
+        let mut v = vec![format!("<{}", turaexcel_core::number_to_text(self.start))];
+        let n = (((self.end - self.start) / by).floor().max(0.0) as usize).min(100_000);
+        for i in 0..=n {
+            v.push(self.label(self.start + i as f64 * by).0);
+        }
+        v.push(format!(">{}", turaexcel_core::number_to_text(self.end)));
+        v
+    }
+}
+
+/// A field made by grouping another field's items by hand (Group Selection): each group lists
+/// the base items it holds; base items in no group are items of this field under their own name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotGroupField {
+    /// The new field's name (`Region2`).
+    pub name: String,
+    /// The source column whose items it groups.
+    pub base: String,
+    pub groups: Vec<PivotItemGroup>,
+}
+
+/// One group of a [`PivotGroupField`]: its name (`Group1`) and the base item labels in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotItemGroup {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
+/// A calculated item: an item of a row or column field whose values are a formula over the
+/// field's other items (`='East'+'West'`, `=North*1.1`), evaluated on each report cell's values.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotCalcItem {
+    /// The field's source column (or group field name).
+    pub field: String,
+    pub name: String,
+    /// Formula text, starting with `=`.
+    pub formula: String,
 }
 
 macro_rules! filter_ops {
@@ -365,6 +452,10 @@ pub struct PivotTable {
     /// Position of Σ Values among the row fields (`None` = after the last). Only used with
     /// `values_on_rows`: in Columns Σ Values always comes after the last column field.
     pub values_position: Option<usize>,
+    /// Fields made by grouping items by hand; usable in Rows, Columns and Filters by name.
+    pub group_fields: Vec<PivotGroupField>,
+    /// Calculated items of the row and column fields.
+    pub calculated_items: Vec<PivotCalcItem>,
 }
 
 /// A calculated field: a formula over other fields (`=Sales*0.1`, `='Unit Price'*Units`). As in
@@ -545,7 +636,28 @@ impl Default for PivotTable {
             data_index: PivotLookup::default(),
             values_on_rows: false,
             values_position: None,
+            group_fields: vec![],
+            calculated_items: vec![],
         }
+    }
+}
+
+#[cfg(test)]
+mod range_group_tests {
+    use super::*;
+
+    #[test]
+    fn labels_follow_excel_ranges() {
+        let g = PivotRangeGroup { start: 0.0, end: 100.0, by: 10.0, auto_start: false, auto_end: false };
+        assert_eq!(g.label(0.0).0, "0-9");
+        assert_eq!(g.label(19.0).0, "10-19");
+        assert_eq!(g.label(100.0).0, "100-109");
+        assert_eq!(g.label(-1.0).0, "<0");
+        assert_eq!(g.label(101.0).0, ">100");
+        let h = PivotRangeGroup { start: 0.0, end: 10.0, by: 2.5, ..PivotRangeGroup::default() };
+        assert_eq!(h.label(3.0).0, "2.5-5");
+        assert_eq!(g.all_labels().len(), 13);
+        assert_eq!(g.all_labels().first().map(String::as_str), Some("<0"));
     }
 }
 

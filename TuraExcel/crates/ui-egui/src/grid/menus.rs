@@ -1,3 +1,5 @@
+use serde_json::Value as Json;
+
 use super::editor::popup_dismissed;
 use super::geo::Geo;
 use super::tables::filter_table_range;
@@ -210,6 +212,14 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
                 items.insert(i + 1, ("-", ""));
                 items.insert(i + 2, ("Show Details", "pivot.showDetails"));
             }
+            if pivot_item_at_cursor(app).is_some()
+                && let Some(i) = items.iter().position(|(_, id)| *id == "data.sortDescending")
+            {
+                items.splice(
+                    i + 1..i + 1,
+                    [("-", ""), ("Group…", "ui:pivotGroup"), ("Ungroup", "ui:pivotUngroup"), ("Calculated Item…", "ui:pivotCalculatedItem")],
+                );
+            }
             let lang = crate::i18n::current(ui.ctx());
             for (label, id) in items {
                 if label == "-" {
@@ -239,6 +249,21 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
                             }
                         }
                         "ui:pickList" => app.open_dialog("pickList", json!({})),
+                        "ui:pivotGroup" => pivot_group_selection(app),
+                        "ui:pivotUngroup" => {
+                            if let Some(info) = pivot_item_at_cursor(app) {
+                                let mut p = json!({"pivot": info["pivot"], "field": info["field"]});
+                                if info["groupField"] == json!(true) {
+                                    p["items"] = json!([info["item"]]);
+                                }
+                                app.run_or_alert("pivot.ungroup", p);
+                            }
+                        }
+                        "ui:pivotCalculatedItem" => {
+                            if let Some(info) = pivot_item_at_cursor(app) {
+                                app.open_dialog("pivotCalculatedItem", json!({"pivot": info["pivot"], "field": info["field"]}));
+                            }
+                        }
                         "ui:filterValue" => {
                             if let Some(d) = app.session.active() {
                                 let a = d.selection.active;
@@ -277,6 +302,46 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
             && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !resp.response.rect.contains(p)))
     {
         app.grid.context_menu = None;
+    }
+}
+
+/// The PivotTable item the active cell shows (`pivot.itemAt`), if it is a row or column label.
+fn pivot_item_at_cursor(app: &mut SheetApp) -> Option<Json> {
+    let on_pivot = app.session.active().is_some_and(|d| {
+        let at = d.selection.active;
+        d.wb.active().is_some_and(|sh| sh.pivots.iter().any(|pt| pt.last_range.is_some_and(|r| r.contains(at))))
+    });
+    if !on_pivot {
+        return None;
+    }
+    app.session.run("pivot.itemAt", json!({})).ok()
+}
+
+/// Group (right-click on PivotTable labels): several selected items of a field become a group;
+/// one item of a number field opens the Grouping dialog, of a date field groups by months.
+fn pivot_group_selection(app: &mut SheetApp) {
+    let Some(info) = pivot_item_at_cursor(app) else { return };
+    let cells: Vec<String> = app
+        .session
+        .active()
+        .map(|d| d.selection.ranges.iter().flat_map(|r| r.iter().take(10_000)).take(10_000).map(|c| c.a1()).collect())
+        .unwrap_or_default();
+    let mut items: Vec<Json> = Vec::new();
+    for cell in cells {
+        if let Ok(it) = app.session.run("pivot.itemAt", json!({"cell": cell}))
+            && it["field"] == info["field"]
+            && !items.contains(&it["item"])
+        {
+            items.push(it["item"].clone());
+        }
+    }
+    let (pivot, field) = (info["pivot"].clone(), info["field"].clone());
+    if items.len() > 1 || info["groupField"] == json!(true) || info["numeric"] != json!(true) {
+        app.run_or_alert("pivot.group", json!({"pivot": pivot, "field": field, "items": items}));
+    } else if info["date"] == json!(true) {
+        app.run_or_alert("pivot.group", json!({"pivot": pivot, "field": field, "by": "months"}));
+    } else {
+        app.open_dialog("pivotGroupRange", json!({"pivot": pivot, "field": field}));
     }
 }
 

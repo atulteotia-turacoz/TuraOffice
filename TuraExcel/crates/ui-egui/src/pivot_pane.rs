@@ -341,15 +341,20 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                                             app.run_or_alert("pivot.fieldFilter", json!({"pivot": name, "field": f.source, "clear": true}));
                                         }
                                         ui.separator();
-                                        for (g, l) in [
-                                            ("years", "Group by Years"),
-                                            ("quarters", "Group by Quarters"),
-                                            ("months", "Group by Months"),
-                                            ("none", "Ungroup"),
-                                        ] {
+                                        for (g, l) in [("years", "Group by Years"), ("quarters", "Group by Quarters"), ("months", "Group by Months")]
+                                        {
                                             if ui.button(lang.tr(l)).clicked() {
                                                 app.run_or_alert("pivot.group", json!({"pivot": name, "field": f.name, "by": g}));
                                             }
+                                        }
+                                        if ui.button(lang.tr("Group by Ranges…")).clicked() {
+                                            app.open_dialog("pivotGroupRange", json!({"pivot": name, "field": f.name}));
+                                        }
+                                        if ui.button(lang.tr("Ungroup")).clicked() {
+                                            app.run_or_alert("pivot.ungroup", json!({"pivot": name, "field": f.name}));
+                                        }
+                                        if ui.button(lang.tr("Calculated Item…")).clicked() {
+                                            app.open_dialog("pivotCalculatedItem", json!({"pivot": name, "field": f.name}));
                                         }
                                     }
                                     ui.separator();

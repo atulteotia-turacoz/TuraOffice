@@ -13,22 +13,25 @@ pub use turaexcel_core::quote_sheet;
 use turaexcel_core::{CellError, CellRef, MAX_COLS, MAX_ROWS, RangeRef, Value, number_to_text, split_sheet};
 use turaexcel_model::{
     BorderLine, BorderStyle, Cell, Chart, Color, DefinedName, Fill, HAlign, NumFmt, PivotDataCell, PivotDateGroup, PivotField, PivotFilter,
-    PivotFunc, PivotItemRef, PivotLayout, PivotLookup, PivotShowAs, PivotSort, PivotTable, PivotValue, Series, Style, StyleId, Workbook,
+    PivotFunc, PivotItemRef, PivotLayout, PivotLookup, PivotRangeGroup, PivotShowAs, PivotSort, PivotTable, PivotValue, Series, Style, StyleId,
+    Workbook,
 };
 
 use crate::pivot_calc::CalcSet;
 
+mod calc_items;
 mod charts;
 mod compute;
 mod filters;
 mod items;
 mod output;
 
+pub use calc_items::compile_item_formula;
 use charts::rebind_charts;
 pub use charts::{chart_link, chart_series, clear_output, links_to, parse_chart_link};
 use compute::compute_from;
 pub use compute::{NOT_A_VALUE_CELL, detail_cells, detail_records};
-pub use items::{distinct_labels, func_caption, item_label};
+pub use items::{Grouping, distinct_labels, func_caption, item_label};
 #[cfg(test)]
 use output::data_cols_exceed_sheet;
 pub use output::{CellKind, OutCell, Output, RowKind};
@@ -257,9 +260,50 @@ pub fn read_source(wb: &Workbook, text: &str, default_sheet: usize) -> Result<So
     Ok(Source { sheet: si, range: r, headers, formats, numeric, dates, rows, record_rows })
 }
 
+/// Reads a PivotTable's source list with its fields grouped by hand added as columns: a record's
+/// group field value is the name of the group holding its base item, else the base value itself.
+pub fn read_pivot_source(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Result<Source, String> {
+    let mut src = read_source(wb, &pt.source, pivot_sheet)?;
+    add_group_fields(wb, pt, &mut src);
+    Ok(src)
+}
+
+/// Appends a column per [`PivotTable::group_fields`] entry whose base is in the source.
+pub fn add_group_fields(wb: &Workbook, pt: &PivotTable, src: &mut Source) {
+    for gf in &pt.group_fields {
+        let Some(base) = src.col(&gf.base) else { continue };
+        if gf.name.trim().is_empty() || src.col(&gf.name).is_some() {
+            continue;
+        }
+        let grouping =
+            pt.rows.iter().chain(pt.columns.iter()).find(|f| f.source_col.eq_ignore_ascii_case(&gf.base)).map(Grouping::of).unwrap_or_default();
+        let fmt = src.formats.get(base).cloned().unwrap_or_else(|| "General".into());
+        let mut of_label: HashMap<String, &str> = HashMap::new();
+        for g in &gf.groups {
+            for it in &g.items {
+                of_label.entry(it.to_lowercase()).or_insert(g.name.as_str());
+            }
+        }
+        for rec in &mut src.rows {
+            let v = rec.get(base).cloned().unwrap_or(Value::Empty);
+            let label = item_label(wb, &v, grouping, &fmt);
+            let out = match of_label.get(&label.to_lowercase()) {
+                Some(g) => Value::text(*g),
+                None if grouping.is_none() => v,
+                None => Value::text(label.as_str()),
+            };
+            rec.push(out);
+        }
+        src.headers.push(gf.name.clone());
+        src.formats.push(fmt);
+        src.numeric.push(false);
+        src.dates.push(false);
+    }
+}
+
 /// Computes a PivotTable report from the workbook.
 pub fn compute(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Result<Output, String> {
-    let src = read_source(wb, &pt.source, pivot_sheet)?;
+    let src = read_pivot_source(wb, pt, pivot_sheet)?;
     compute_from(wb, pt, &src, None)
 }
 
@@ -416,6 +460,79 @@ pub fn index_cells(wb: &Workbook, sheet: usize, pt: &PivotTable) -> Result<Vec<P
         }
     }
     Ok(out.data)
+}
+
+/// The value cells of a PivotTable's report: the refresh's index, else built from the stored report.
+fn report_cells(wb: &Workbook, sheet: usize, pt: &PivotTable) -> Option<Vec<PivotDataCell>> {
+    match pt.data_index.cells() {
+        Some(c) => Some(c.to_vec()),
+        None => index_cells(wb, sheet, pt).ok(),
+    }
+}
+
+/// A GETPIVOTDATA argument for an item value: text quoted, numbers as they are, Booleans.
+fn item_arg(v: &Value, label: &str) -> String {
+    match v {
+        Value::Number(n) => number_to_text(*n),
+        Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+        _ => format!("\"{}\"", label.replace('"', "\"\"")),
+    }
+}
+
+/// The GETPIVOTDATA formula (with `=`) returning the value cell at `at` on `sheet`, as Generate
+/// GetPivotData writes it when that cell is clicked while typing a formula: the value field (its
+/// source field when the caption is the default one), the report's top-left cell and each
+/// field/item pair. `from` is the sheet the formula is typed on (`None` = the same sheet).
+pub fn getpivotdata_formula(wb: &Workbook, sheet: usize, at: CellRef, from: Option<&str>) -> Option<String> {
+    let sh = wb.sheet(sheet)?;
+    let pt = sh.pivots.iter().find(|pt| pt.last_range.is_some_and(|r| r.contains(at)))?;
+    let report = pt.last_range?;
+    let cells = report_cells(wb, sheet, pt)?;
+    let (row, col) = (at.row.checked_sub(report.start.row)?, at.col.checked_sub(report.start.col)?);
+    let cell = cells.iter().find(|c| c.row == row && c.col == col)?;
+    let value = pt.values.iter().find(|v| v.name == cell.data_field);
+    let default = value.is_some_and(|v| v.name.eq_ignore_ascii_case(&format!("{} of {}", func_caption(v.func), v.source_col)));
+    let field = if default { cell.source_col.as_str() } else { cell.data_field.as_str() };
+    let mut f = format!("=GETPIVOTDATA(\"{}\",", field.replace('"', "\"\""));
+    let corner = format!("${}${}", turaexcel_core::col_to_letters(report.start.col), report.start.row + 1);
+    if from.is_some_and(|n| !n.eq_ignore_ascii_case(&sh.name)) {
+        f.push_str(&quote_sheet(&sh.name));
+        f.push('!');
+    }
+    f.push_str(&corner);
+    for it in &cell.items {
+        f.push_str(&format!(",\"{}\",{}", it.field.replace('"', "\"\""), item_arg(&it.value, &it.label)));
+    }
+    f.push(')');
+    Some(f)
+}
+
+/// The row or column item a report label cell shows: (PivotTable name, field, item label). Found
+/// through the value cells on the same row (row labels) or column (column labels): the item of
+/// theirs whose label the cell shows, innermost field first.
+pub fn item_at(wb: &Workbook, sheet: usize, at: CellRef) -> Option<(String, String, String)> {
+    let sh = wb.sheet(sheet)?;
+    let pt = sh.pivots.iter().find(|pt| pt.last_range.is_some_and(|r| r.contains(at)))?;
+    let report = pt.last_range?;
+    let shown = sh.value(at).display();
+    if shown.is_empty() {
+        return None;
+    }
+    let cells = report_cells(wb, sheet, pt)?;
+    let (row, col) = (at.row.checked_sub(report.start.row)?, at.col.checked_sub(report.start.col)?);
+    let is_row = |f: &str| pt.rows.iter().any(|x| x.source_col.eq_ignore_ascii_case(f));
+    let is_col = |f: &str| pt.columns.iter().any(|x| x.source_col.eq_ignore_ascii_case(f));
+    let find = |on_row: bool| {
+        cells.iter().filter(|c| if on_row { c.row == row } else { c.col == col }).find_map(|c| {
+            c.items
+                .iter()
+                .rev()
+                .find(|it| (if on_row { is_row(&it.field) } else { is_col(&it.field) }) && it.label == shown)
+                .map(|it| it.field.clone())
+        })
+    };
+    let field = find(true).or_else(|| find(false))?;
+    Some((pt.name.clone(), field, shown))
 }
 
 #[cfg(test)]

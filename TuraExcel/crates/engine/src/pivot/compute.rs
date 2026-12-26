@@ -1,11 +1,12 @@
+use super::calc_items;
 use super::filters;
-use super::items::{Acc, ByValue, FieldItems, build_tree, collect_siblings, date_flags, is_collapsed, item_label};
+use super::items::{Acc, ByValue, FieldItems, Grouping, build_tree, collect_siblings, date_flags, is_collapsed, item_label};
 use super::output::{
     AggMap, CellKind, ColKind, ColSpec, Ctx, Grid, Line, LineKind, Output, RowKind, ValSrc, caption, data_cols_exceed_sheet, flatten_cols,
 };
 use super::{
-    CalcSet, CellError, CellRef, HashMap, HashSet, MAX_AXIS_FIELDS, MAX_COLS, MAX_INDEXED_CELLS, MAX_VALUE_FIELDS, PivotDataCell, PivotDateGroup,
-    PivotField, PivotFilter, PivotFunc, PivotItemRef, PivotLayout, PivotShowAs, PivotTable, PivotValue, Source, Value, Workbook, read_source,
+    CalcSet, CellError, CellRef, HashMap, HashSet, MAX_AXIS_FIELDS, MAX_COLS, MAX_INDEXED_CELLS, MAX_VALUE_FIELDS, PivotDataCell, PivotField,
+    PivotFilter, PivotFunc, PivotItemRef, PivotLayout, PivotShowAs, PivotTable, PivotValue, Source, Value, Workbook,
 };
 
 /// Why Show Details turns a cell down when it isn't a value cell of a PivotTable (the front end
@@ -17,7 +18,7 @@ pub const NOT_A_VALUE_CELL: &str = "select a value cell in a PivotTable";
 /// that cell holds no value (a label, a header, a blank). An error, for any cell, when the report
 /// on the sheet is no longer what the source computes: the cell's records would be another cell's.
 pub fn detail_records(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize, row: u32, col: u32) -> Result<Option<(Source, Vec<usize>)>, String> {
-    let src = read_source(wb, &pt.source, pivot_sheet)?;
+    let src = super::read_pivot_source(wb, pt, pivot_sheet)?;
     let mut probe = Probe { at: Some((row as usize, col as usize)), hit: None, paths: Some(Vec::new()), cells: None };
     let out = compute_from(wb, pt, &src, Some(&mut probe))?;
     // Checked first: in a stale report even a cell that computes as a label may show a value.
@@ -32,7 +33,7 @@ pub fn detail_records(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize, row: u
 /// records: its value, subtotal and grand total cells, from one computation of the report. The
 /// same errors as [`detail_records`].
 pub fn detail_cells(wb: &Workbook, pt: &PivotTable, pivot_sheet: usize) -> Result<HashSet<(u32, u32)>, String> {
-    let src = read_source(wb, &pt.source, pivot_sheet)?;
+    let src = super::read_pivot_source(wb, pt, pivot_sheet)?;
     let mut probe = Probe { at: None, hit: None, paths: None, cells: Some(HashSet::new()) };
     let out = compute_from(wb, pt, &src, Some(&mut probe))?;
     check_current(wb, pt, pivot_sheet, &out)?;
@@ -78,7 +79,7 @@ struct AggregateInput<'a> {
     cols: &'a [(usize, &'a PivotField)],
     vals: &'a [(ValSrc, &'a PivotValue)],
     extra: &'a [usize],
-    filters: &'a [(usize, &'a PivotFilter, PivotDateGroup, bool)],
+    filters: &'a [(usize, &'a PivotFilter, Grouping, bool)],
     filter_fmts: &'a [String],
     /// Each filter's selected labels, ASCII-lowercased, so a record's test is one probe.
     filter_sets: &'a [Option<HashSet<String>>],
@@ -129,12 +130,12 @@ fn aggregate_record(
     let mut row_path = Vec::with_capacity(input.rows.len());
     for ((((column, field), items), fmt), dates) in input.rows.iter().zip(data.row_items.iter_mut()).zip(input.row_fmts).zip(input.row_dates) {
         let date = dates.get(ri).copied().unwrap_or(false);
-        row_path.push(items.intern(input.wb, rec.get(*column).unwrap_or(&Value::Empty), field.date_group, fmt, date, ri));
+        row_path.push(items.intern(input.wb, rec.get(*column).unwrap_or(&Value::Empty), Grouping::of(field), fmt, date, ri));
     }
     let mut col_path = Vec::with_capacity(input.cols.len());
     for ((((column, field), items), fmt), dates) in input.cols.iter().zip(data.col_items.iter_mut()).zip(input.col_fmts).zip(input.col_dates) {
         let date = dates.get(ri).copied().unwrap_or(false);
-        col_path.push(items.intern(input.wb, rec.get(*column).unwrap_or(&Value::Empty), field.date_group, fmt, date, ri));
+        col_path.push(items.intern(input.wb, rec.get(*column).unwrap_or(&Value::Empty), Grouping::of(field), fmt, date, ri));
     }
     for row_depth in 0..=row_path.len() {
         for col_depth in 0..=col_path.len() {
@@ -501,11 +502,10 @@ fn show_value(definition: &PivotValue, raw: Value, lookup: &ValueLookup<'_>, con
     }
 }
 
-type ReportFilter<'a> = (usize, &'a PivotFilter, PivotDateGroup, bool);
+type ReportFilter<'a> = (usize, &'a PivotFilter, Grouping, bool);
 
 fn report_filters<'a>(pt: &'a PivotTable, src: &Source) -> (Vec<ReportFilter<'a>>, Vec<ReportFilter<'a>>) {
-    let axis_group =
-        |name: &str| pt.rows.iter().chain(pt.columns.iter()).find(|field| field.source_col.eq_ignore_ascii_case(name)).map(|field| field.date_group);
+    let axis_group = |name: &str| pt.rows.iter().chain(pt.columns.iter()).find(|field| field.source_col.eq_ignore_ascii_case(name)).map(Grouping::of);
     let filters: Vec<_> = pt
         .filters
         .iter()
@@ -600,8 +600,8 @@ pub(super) fn compute_from(wb: &Workbook, pt: &PivotTable, src: &Source, mut pro
     let field_fmt = |c: usize, f: &PivotField| f.number_format.clone().unwrap_or_else(|| fmt_of(c));
     let row_fmts: Vec<String> = rows.iter().map(|(c, f)| field_fmt(*c, f)).collect();
     let col_fmts: Vec<String> = cols.iter().map(|(c, f)| field_fmt(*c, f)).collect();
-    let row_dates: Vec<Vec<bool>> = rows.iter().map(|(c, f)| date_flags(wb, src, *c, f.date_group)).collect();
-    let col_dates: Vec<Vec<bool>> = cols.iter().map(|(c, f)| date_flags(wb, src, *c, f.date_group)).collect();
+    let row_dates: Vec<Vec<bool>> = rows.iter().map(|(c, f)| date_flags(wb, src, *c, Grouping::of(f))).collect();
+    let col_dates: Vec<Vec<bool>> = cols.iter().map(|(c, f)| date_flags(wb, src, *c, Grouping::of(f))).collect();
     let keep = if filters::any(&rows, &cols) {
         let mut keep: Vec<bool> = src.rows.iter().map(|rec| passes_item_filters(wb, rec, &filters, &filter_fmts, &filter_sets)).collect();
         let row_axis: Vec<filters::AxisField<'_>> = rows
@@ -643,7 +643,15 @@ pub(super) fn compute_from(wb: &Workbook, pt: &PivotTable, src: &Source, mut pro
         },
         &mut probe,
     )?;
-    let AggregateData { mut row_items, mut col_items, aggs, row_set, col_set, col_leaves: _ } = aggregate;
+    let AggregateData { mut row_items, mut col_items, mut aggs, mut row_set, mut col_set, col_leaves: _ } = aggregate;
+    let value_defs: Vec<&PivotValue> = vals.iter().map(|(_, v)| *v).collect();
+    let funcs = calc_items::entry_funcs(&value_defs, extra.len());
+    let row_defs: Vec<&PivotField> = rows.iter().map(|(_, f)| *f).collect();
+    let col_defs: Vec<&PivotField> = cols.iter().map(|(_, f)| *f).collect();
+    let calc_rows = calc_items::CalcInput { wb, pt, axis: calc_items::Axis::Rows, fields: &row_defs, funcs: &funcs };
+    calc_items::apply(&calc_rows, &mut row_items, &mut aggs, &mut row_set);
+    let calc_cols = calc_items::CalcInput { wb, pt, axis: calc_items::Axis::Cols, fields: &col_defs, funcs: &funcs };
+    calc_items::apply(&calc_cols, &mut col_items, &mut aggs, &mut col_set);
 
     for (fi, (_, f)) in row_items.iter_mut().zip(rows.iter()) {
         fi.apply(f);

@@ -132,10 +132,10 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   routine in business.
 - **Estimate:** 14–21 h (`.xls` objects 10–15, encryption 4–6). [file-format-parity.md](file-format-parity.md)
 
-### 8. PivotTables: no slicers, calculated items, PivotCharts; unverified in Excel (F)
-- **Evidence:** `parity-checklist.md` missing `insert.slicer`, `insert.timeline`,
-  `insert.pivotChart`, `table.insertSlicer`; calculated items and Generate GetPivotData missing (calculated fields,
-  values on rows and GETPIVOTDATA done). Show Details (double-click a value, subtotal or grand total cell) lists
+### 8. PivotTables: no timelines; unverified in Excel (F)
+- **Evidence:** `parity-checklist.md` missing `insert.timeline`. Number grouping by ranges, groups
+  made by hand, calculated items and Generate GetPivotData are done and kept in `.xlsx` (round 3;
+  calculated fields, values on rows and GETPIVOTDATA were done before). Show Details (double-click a value, subtotal or grand total cell) lists
   its source records on a new sheet. The "Enable show details" option (`pivot.options`
   `enableShowDetails`, saved as `enableDrill`) turns it off; it has no PivotTable Options dialog
   yet (command only). Refreshing a file's pivot keeps its sort-by-value, captions, item order and layout settings; Excel's order among items with equal sort values is not reproduced.

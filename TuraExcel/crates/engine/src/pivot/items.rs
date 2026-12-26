@@ -1,11 +1,33 @@
 use std::collections::HashSet;
 
 use super::{
-    CellError, HashMap, MONTHS, Ordering, PivotDateGroup, PivotField, PivotFunc, PivotSort, Source, Value, Workbook, datetime_from_serial,
-    number_to_text,
+    CellError, HashMap, MONTHS, Ordering, PivotDateGroup, PivotField, PivotFunc, PivotRangeGroup, PivotSort, Source, Value, Workbook,
+    datetime_from_serial, number_to_text,
 };
 
 // ---------------------------------------------------------------- items
+
+/// How a field's values become items: by a date grouping, by number ranges, or one item per value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Grouping {
+    pub date: PivotDateGroup,
+    pub range: Option<PivotRangeGroup>,
+}
+
+impl Grouping {
+    /// One item per value.
+    pub const NONE: Grouping = Grouping { date: PivotDateGroup::None, range: None };
+
+    /// The grouping of an axis field.
+    pub fn of(f: &PivotField) -> Grouping {
+        Grouping { date: f.date_group, range: if f.date_group == PivotDateGroup::None { f.range_group } else { None } }
+    }
+
+    /// No date or range grouping.
+    pub fn is_none(&self) -> bool {
+        self.date == PivotDateGroup::None && self.range.is_none()
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct Item {
@@ -47,7 +69,7 @@ fn cmp_items(a: &Item, b: &Item) -> Ordering {
 
 /// (identity key, item) for a source value under a field's date grouping; `date` marks a number
 /// whose cell has a date format.
-fn make_item(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: bool, first: usize) -> (String, Item) {
+fn make_item(wb: &Workbook, v: &Value, group: Grouping, fmt: &str, date: bool, first: usize) -> (String, Item) {
     let it = |value: Value, label: String, class: u8, num: f64, formatted: bool| Item {
         text: label.to_lowercase(),
         value,
@@ -62,11 +84,15 @@ fn make_item(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: b
     match v {
         Value::Empty => ("b".into(), it(Value::text("(blank)"), "(blank)".into(), 5, 0.0, false)),
         Value::Number(n) => {
-            if group != PivotDateGroup::None
+            if let Some(r) = group.range {
+                let (label, key) = r.label(*n);
+                return (format!("r{}", key.to_bits()), it(Value::text(label.as_str()), label, 0, key, false));
+            }
+            if group.date != PivotDateGroup::None
                 && let Some(dt) = datetime_from_serial(wb.date_system, *n)
             {
                 let mon = MONTHS.get(dt.month.saturating_sub(1) as usize).copied().unwrap_or("Jan");
-                let (label, key) = match group {
+                let (label, key) = match group.date {
                     PivotDateGroup::Years => (dt.year.to_string(), dt.year as f64),
                     PivotDateGroup::Quarters => {
                         let q = (dt.month.saturating_sub(1)) / 3 + 1;
@@ -92,7 +118,7 @@ fn make_item(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: b
 }
 
 impl FieldItems {
-    pub(super) fn intern(&mut self, wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: bool, first: usize) -> u32 {
+    pub(super) fn intern(&mut self, wb: &Workbook, v: &Value, group: Grouping, fmt: &str, date: bool, first: usize) -> u32 {
         let (key, item) = make_item(wb, v, group, fmt, date, first);
         if let Some(i) = self.index.get(&key) {
             return *i;
@@ -101,6 +127,31 @@ impl FieldItems {
         self.items.push(item);
         self.index.insert(key, i);
         i
+    }
+    /// Adds a calculated item (after the source items in source order) and returns its index.
+    pub(super) fn intern_calc(&mut self, name: &str) -> u32 {
+        let key = format!("c{}", name.to_lowercase());
+        if let Some(i) = self.index.get(&key) {
+            return *i;
+        }
+        let i = self.items.len() as u32;
+        self.items.push(Item {
+            value: Value::text(name),
+            label: name.to_string(),
+            class: 1,
+            num: 0.0,
+            text: name.to_lowercase(),
+            first: usize::MAX,
+            formatted: false,
+            caption: None,
+            rank: None,
+        });
+        self.index.insert(key, i);
+        i
+    }
+    /// Every item's label.
+    pub(super) fn labels(&self) -> Vec<String> {
+        self.items.iter().map(|it| it.label.clone()).collect()
     }
     pub(super) fn get(&self, i: u32) -> Option<&Item> {
         self.items.get(i as usize)
@@ -140,17 +191,17 @@ impl FieldItems {
 }
 
 /// The label of a record's value as an axis field shows it (`date`: the cell has a date format).
-pub(super) fn record_label(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str, date: bool) -> String {
+pub(super) fn record_label(wb: &Workbook, v: &Value, group: Grouping, fmt: &str, date: bool) -> String {
     make_item(wb, v, group, fmt, date, 0).1.label
 }
 
 /// The label of a source value under a date grouping (for filters and field lists).
-pub fn item_label(wb: &Workbook, v: &Value, group: PivotDateGroup, fmt: &str) -> String {
+pub fn item_label(wb: &Workbook, v: &Value, group: Grouping, fmt: &str) -> String {
     make_item(wb, v, group, fmt, false, 0).1.label
 }
 
 /// Distinct item labels of a source column, sorted like the field list shows them.
-pub fn distinct_labels(wb: &Workbook, src: &Source, col: usize, group: PivotDateGroup, limit: usize) -> Vec<String> {
+pub fn distinct_labels(wb: &Workbook, src: &Source, col: usize, group: Grouping, limit: usize) -> Vec<String> {
     let mut fi = FieldItems::default();
     let fmt = src.formats.get(col).map(String::as_str).unwrap_or("General");
     let dates = date_flags(wb, src, col, group);
@@ -168,8 +219,8 @@ pub fn distinct_labels(wb: &Workbook, src: &Source, col: usize, group: PivotDate
 }
 
 /// [`Source::date_cells`] for an ungrouped field; a date-grouped field doesn't use them.
-pub(super) fn date_flags(wb: &Workbook, src: &Source, col: usize, group: PivotDateGroup) -> Vec<bool> {
-    if group == PivotDateGroup::None { src.date_cells(wb, col) } else { Vec::new() }
+pub(super) fn date_flags(wb: &Workbook, src: &Source, col: usize, group: Grouping) -> Vec<bool> {
+    if group.is_none() { src.date_cells(wb, col) } else { Vec::new() }
 }
 
 // ---------------------------------------------------------------- aggregation
@@ -187,6 +238,8 @@ pub(super) struct Acc {
     err: Option<CellError>,
     /// The values seen so far, kept only for a Distinct Count accumulator.
     distinct: Option<HashSet<String>>,
+    /// A computed value (a calculated item's), returned whatever the function.
+    fixed: Option<Value>,
 }
 
 /// What makes two values the same for a Distinct Count: text ignores case, like item labels do.
@@ -243,7 +296,15 @@ impl Acc {
             _ => self.count += 1,
         }
     }
+    /// An accumulator holding a computed value.
+    pub(super) fn fixed(v: Value) -> Self {
+        Self { fixed: Some(v), ..Self::default() }
+    }
+
     pub(super) fn result(&self, f: PivotFunc) -> Value {
+        if let Some(v) = &self.fixed {
+            return v.clone();
+        }
         let n = self.nums as f64;
         match f {
             PivotFunc::Count => return Value::number(self.count as f64),
@@ -353,7 +414,7 @@ pub(super) fn build_tree(paths: &[&[u32]], depth: usize, fields: &[&PivotField],
             PivotSort::Desc => cmp_items(y, x),
             PivotSort::None => x.rank.unwrap_or(usize::MAX).cmp(&y.rank.unwrap_or(usize::MAX)).then_with(|| {
                 // Date groups are in date order, like the groups Excel's cache lists.
-                if field.date_group == PivotDateGroup::None { x.first.cmp(&y.first) } else { cmp_items(x, y) }
+                if Grouping::of(field).is_none() { x.first.cmp(&y.first) } else { cmp_items(x, y) }
             }),
         },
         _ => Ordering::Equal,

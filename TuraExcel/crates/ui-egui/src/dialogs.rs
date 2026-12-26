@@ -1125,6 +1125,29 @@ impl Dialog {
                 vec![Text { key: "name", label: "Name:" }, Text { key: "formula", label: "Formula:" }],
                 json!({"pivot": p("pivot"), "name": p("name"), "formula": p("formula")}),
             ),
+            "pivotGroupRange" => Dialog::form(
+                "pivotGroupRange",
+                "Grouping",
+                "pivot.group",
+                vec![
+                    Text { key: "start", label: "Starting at:" },
+                    Text { key: "end", label: "Ending at:" },
+                    Text { key: "interval", label: "By:" },
+                    Note("Leave Starting at or Ending at empty to use the smallest or largest value.".into()),
+                ],
+                json!({"pivot": p("pivot"), "field": p("field"), "by": "range", "start": "", "end": "", "interval": "10"}),
+            ),
+            "pivotCalculatedItem" => Dialog::form(
+                "pivotCalculatedItem",
+                "Insert Calculated Item",
+                "pivot.calculatedItem",
+                vec![
+                    Text { key: "name", label: "Name:" },
+                    Text { key: "formula", label: "Formula:" },
+                    Note("Write the field's items by name, in single quotes when they contain spaces: ='East'+'West'.".into()),
+                ],
+                json!({"pivot": p("pivot"), "field": p("field"), "name": p("name"), "formula": p("formula")}),
+            ),
             "pivotLabelFilter" => Dialog::form(
                 "pivotLabelFilter",
                 "Label Filter",

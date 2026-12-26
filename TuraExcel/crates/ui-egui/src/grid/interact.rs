@@ -515,7 +515,9 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
     if app.editor.is_some() && app.function_arguments_open() {
         return;
     }
-    // Point mode while editing a formula: clicking inserts a reference.
+    // Point mode while editing a formula: clicking inserts a reference (a GETPIVOTDATA formula
+    // for a PivotTable value cell when Generate GetPivotData is on).
+    let pivot_formula = getpivotdata_text(app, wb, sh, c, mods);
     if let Some(ed) = app.editor.as_mut()
         && ed.can_point()
     {
@@ -527,9 +529,10 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
         let range = RangeRef::new(anchor, c);
         let text = if range.is_single() { c.a1() } else { range.a1() };
         let sheet_name = (ed.sheet != wb.active_sheet()).then(|| sh.name.clone());
-        let r = match sheet_name {
-            Some(n) => format!("{}!{text}", turaexcel_engine::formula::quote_sheet(&n)),
-            None => text,
+        let r = match (pivot_formula, sheet_name) {
+            (Some(f), _) => f,
+            (None, Some(n)) => format!("{}!{text}", turaexcel_engine::formula::quote_sheet(&n)),
+            (None, None) => text,
         };
         if mods.command && !mods.shift {
             ed.append_ref(&r);
@@ -975,6 +978,18 @@ fn handle_release(app: &mut SheetApp, input: &InteractionInput<'_>) {
         }
         app.grid.drag_select = false;
     }
+}
+
+/// The GETPIVOTDATA formula (without `=`) a click on `c` inserts while pointing in a formula:
+/// only for a plain click on a PivotTable value cell with Generate GetPivotData on.
+fn getpivotdata_text(app: &SheetApp, wb: &Workbook, sh: &Sheet, c: CellRef, mods: egui::Modifiers) -> Option<String> {
+    let ed = app.editor.as_ref().filter(|ed| ed.can_point())?;
+    if !app.ui.generate_getpivotdata || mods.shift || mods.command || !sh.pivots.iter().any(|p| p.last_range.is_some_and(|r| r.contains(c))) {
+        return None;
+    }
+    let from = wb.sheet(ed.sheet).map(|s| s.name.as_str());
+    let f = turaexcel_engine::pivot::getpivotdata_formula(wb, wb.active_sheet(), c, from)?;
+    Some(f.trim_start_matches('=').to_string())
 }
 
 /// An armed Format Painter pastes onto the cells just clicked or dragged over (not while
