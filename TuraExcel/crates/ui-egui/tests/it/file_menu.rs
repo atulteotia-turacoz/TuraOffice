@@ -468,8 +468,11 @@ fn hosted_save_as_keeps_its_intent_after_loss_confirmation() {
         ..Default::default()
     });
     h.state_mut().run("pageLayout.pageSetup", json!({"excluded": true})).unwrap();
+    // A workbook from no file chooses its type on the Save As page first.
     h.state_mut().run_or_alert("file.saveAs", json!({}));
     h.run_steps(3);
+    assert_eq!(page(&h), Some("saveAs"));
+    click(&mut h, "Download (.xlsx)");
     assert_eq!(dialog(&h).as_deref(), Some("saveLoss"));
     assert!(files.lock().unwrap().is_empty());
     click(&mut h, "Cancel");
@@ -478,6 +481,8 @@ fn hosted_save_as_keeps_its_intent_after_loss_confirmation() {
 
     h.state_mut().run_or_alert("file.saveAs", json!({}));
     h.run_steps(3);
+    assert_eq!(page(&h), Some("saveAs"));
+    click(&mut h, "Download (.xlsx)");
     assert_eq!(dialog(&h).as_deref(), Some("saveLoss"));
     click(&mut h, "Save Anyway");
     assert_eq!(files.lock().unwrap().as_slice(), &[true]);
@@ -697,6 +702,37 @@ fn untitled_save_offers_the_same_types_as_save_as() {
     }
     assert!(save_as[0].starts_with("xlsx "), "the default type comes first");
     assert!(!save_as.iter().any(|t| t.starts_with("xls ")), "no .xls type");
+}
+
+/// In the browser, Save (Ctrl+S) of a workbook from no file opens the Save As page with every
+/// type, Excel Workbook chosen, instead of downloading an .xlsx at once; one opened from a file
+/// downloads under its own name again.
+#[test]
+fn web_ctrl_s_on_a_new_workbook_asks_for_the_type() {
+    let downloads = Arc::new(Mutex::new(Vec::<String>::new()));
+    let capture = downloads.clone();
+    let mut h = harness(Services { download: Some(Box::new(move |name, _| capture.lock().unwrap().push(name.to_string()))), ..Default::default() });
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "5"})).unwrap();
+    h.state_mut().backstage = None;
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    crate::support::frames(&mut h, 3);
+    assert_eq!(page(&h), Some("saveAs"), "Ctrl+S asks for the type");
+    assert!(downloads.lock().unwrap().is_empty(), "nothing is downloaded before a type is chosen");
+    assert_eq!(h.state().backstage.as_ref().unwrap().save_format, "xlsx", "Excel Workbook is chosen");
+    assert!(h.query_by_label("Download (.xlsx)").is_some(), "the page downloads an Excel Workbook unless another type is chosen");
+    click(&mut h, "Download (.xlsx)");
+    assert_eq!(downloads.lock().unwrap().pop().as_deref(), Some("Book1.xlsx"));
+
+    let mut other = Session::new();
+    other.new_workbook();
+    let bytes = turaexcel_engine::io::save_bytes(&other.active().unwrap().wb, "Named.xlsx").unwrap();
+    h.state_mut().run("file.open", serde_json::json!({"name": "Named.xlsx", "base64": turaexcel_engine::io::base64_encode(&bytes)})).unwrap();
+    h.run_steps(3);
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "6"})).unwrap();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    crate::support::frames(&mut h, 3);
+    assert_eq!(page(&h), None);
+    assert_eq!(downloads.lock().unwrap().pop().as_deref(), Some("Named.xlsx"), "a workbook from a file downloads under its name");
 }
 
 /// In the browser the Save As page downloads each type it lists, in its own format.
@@ -1460,8 +1496,11 @@ fn a_download_asks_before_it_drops_a_print_exclusion() {
     let mut h = harness(Services { download: Some(Box::new(move |name, _| sink.lock().unwrap().push(name.to_string()))), ..Default::default() });
     h.state_mut().run("pageLayout.pageSetup", serde_json::json!({"excluded": true})).unwrap();
     for (answer, kind) in [("Cancel", None), ("Save as TuraExcel Workbook…", Some(".json")), ("Save Anyway", Some(".xlsx"))] {
+        // A workbook from no file chooses its type on the Save As page first.
         h.state_mut().run_or_alert("file.save", serde_json::json!({}));
         h.run_steps(3);
+        assert_eq!(page(&h), Some("saveAs"));
+        click(&mut h, "Download (.xlsx)");
         assert_eq!(dialog(&h).as_deref(), Some("saveLoss"));
         assert!(got.lock().unwrap().is_empty());
         click(&mut h, answer);

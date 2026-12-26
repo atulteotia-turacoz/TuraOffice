@@ -1,6 +1,7 @@
 //! Text-box editing through real pointer and keyboard input, including document boundaries.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 use turaexcel_engine::Session;
 use turaexcel_engine::core::{CellRef, Value};
@@ -186,7 +187,8 @@ fn saving_and_switching_context_commit_to_the_original_text_box() {
     assert_eq!(shape_text(&reopened, 0, id), "Saved draft\nSecond paragraph");
     assert_eq!(reopened.sheet(0).unwrap().value(at("B2")), Value::text("cell stays"));
 
-    // Save and Save As must work while the editor still owns keyboard focus.
+    // Save and Save As must work while the editor still owns keyboard focus. In the browser a
+    // workbook from no file chooses its type on the Save As page first (Excel Workbook chosen).
     let downloaded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = downloaded.clone();
     h.state_mut().services.download = Some(Box::new(move |_, bytes| *sink.lock().unwrap() = bytes.to_vec()));
@@ -194,6 +196,8 @@ fn saving_and_switching_context_commit_to_the_original_text_box() {
         edit_box(&mut h, id);
         replace(&mut h, "Saved from the text editor");
         key(&mut h, Key::S, modifiers);
+        h.get_by_label("Download (.xlsx)").click();
+        h.run_steps(3);
         let (saved, _) = turaexcel_engine::io::open_bytes("shortcut.xlsx", &downloaded.lock().unwrap()).unwrap();
         assert_eq!(shape_text(&saved, 0, id), "Saved from the text editor");
         downloaded.lock().unwrap().clear();

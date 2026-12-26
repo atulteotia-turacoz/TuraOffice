@@ -569,7 +569,13 @@ impl SheetApp {
                     }
                 } else if self.services.download.is_some() {
                     let save_as = params.get("saveAs").and_then(Json::as_bool).unwrap_or(true);
-                    if !self.hold_save(SaveRequest::Download { save_as }) {
+                    // In the browser the Save As page is the type choice: a workbook that came
+                    // from no file goes there first (Excel Workbook chosen), as on the desktop the
+                    // system dialog asks. One opened from a file downloads under its name again.
+                    let untitled = self.session.active().is_some_and(|d| d.wb.source_path.is_none());
+                    if params.get("format").is_none() && untitled && self.chrome.file_tab {
+                        self.open_save_as_page(save_as);
+                    } else if !self.hold_save(SaveRequest::Download { save_as }) {
                         self.download_workbook(format.ext, save_as);
                     }
                 }
@@ -605,6 +611,16 @@ impl SheetApp {
             let _ = old.end_pick(self);
         }
         self.dialog = make(self);
+    }
+
+    /// Opens the Save As page with Excel Workbook chosen, for a save that must ask for its type.
+    /// `save_as` is whether Save As was asked for (rather than an ordinary Save).
+    fn open_save_as_page(&mut self, save_as: bool) {
+        self.open_backstage(backstage::Page::SaveAs);
+        if let Some(b) = &mut self.backstage {
+            b.select_page(backstage::Page::SaveAs, save_as);
+            b.save_format = crate::save_types::SAVE_TYPES[0].id;
+        }
     }
 
     /// Opens the File tab's Backstage view on `page`, committing a cell still being edited first
