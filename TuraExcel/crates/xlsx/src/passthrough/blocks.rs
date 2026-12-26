@@ -31,6 +31,8 @@ pub(super) struct VmlBlocks {
     kept: HashMap<Drawing, Moved>,
     /// The first block and the number of blocks for what TuraExcel draws itself on a sheet.
     own: HashMap<usize, (u64, u64)>,
+    /// The block of the header and footer pictures TuraExcel writes on a sheet.
+    hf: HashMap<usize, u64>,
 }
 
 /// The blocks that are in use.
@@ -120,7 +122,15 @@ impl VmlBlocks {
                 moved.listed.extend(new);
             }
         }
+        for (si, _) in wb.sheets.iter().enumerate().filter(|(_, s)| !s.print.hf_pictures.is_empty()) {
+            out.hf.insert(si, taken.take(1));
+        }
         out
+    }
+
+    /// The block for the header and footer pictures of sheet `si`, a drawing of their own.
+    pub fn hf(&self, si: usize) -> u64 {
+        self.hf.get(&si).copied().unwrap_or(1)
     }
 
     /// The blocks for the notes and form controls of sheet `si`, which go into one drawing.

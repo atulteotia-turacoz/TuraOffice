@@ -281,26 +281,54 @@ pub(crate) fn paint_headers_footers(app: &SheetApp, ui: &egui::Ui, p: &Painter, 
             let secs = print::expand_header_footer(spec, &cx);
             let (_, py, _, h) = pg.page_rect(i, j);
             let [_, _, _, _, hm, fm] = pg.margins;
+            let edge = if footer { screen(geo, 0.0, py + h - fm).y } else { screen(geo, 0.0, py + hm).y };
             for (k, sec) in secs.iter().enumerate() {
-                if sec.text.trim().is_empty() {
-                    continue;
-                }
-                let font = hf_font(geo, &pg, sec.size, sec.bold);
-                let r = rects[k];
-                let (anchor, x) = match k {
-                    0 => (Align2::LEFT_TOP, r.left()),
-                    1 => (Align2::CENTER_TOP, r.center().x),
-                    _ => (Align2::RIGHT_TOP, r.right()),
-                };
-                let lines: Vec<&str> = sec.text.split('\n').take(20).collect();
-                let line_h = font.size * 1.2;
-                let block = line_h * lines.len() as f32;
-                let top = if footer { screen(geo, 0.0, py + h - fm).y - block } else { screen(geo, 0.0, py + hm).y };
-                for (li, line) in lines.iter().enumerate() {
-                    p.text(pos2(x, top + li as f32 * line_h), anchor, *line, font.clone(), Color32::BLACK);
-                }
+                let picture = if sec.picture { sh.print.hf_picture(kind, footer, k) } else { None };
+                paint_section(ui.ctx(), &p, (geo, &pg), sec, picture, (rects[k], k, footer, edge));
             }
         }
+    }
+}
+
+/// One section of a header or footer on a page, as it prints: its picture (`&G`) next to the
+/// margin, then its text. `edge` is the screen y of the header or footer margin.
+fn paint_section(
+    ctx: &egui::Context,
+    p: &Painter,
+    (geo, pg): (&Geo, &PageGrid),
+    sec: &print::HfSection,
+    picture: Option<&turaexcel_engine::model::HfPicture>,
+    (r, k, footer, edge): (Rect, usize, bool, f32),
+) {
+    let x_at = |w: f32| match k {
+        0 => r.left(),
+        1 => r.center().x - w / 2.0,
+        _ => r.right() - w,
+    };
+    let mut room = 0.0;
+    if let Some(pic) = picture {
+        // Points to screen pixels, scaled with the document as the text is.
+        let k_px = 96.0 / 72.0 * pg.hf_text_k * geo.z;
+        let size = vec2(pic.width * k_px, pic.height * k_px);
+        let top = if footer { edge - size.y } else { edge };
+        crate::hf_picture_view::paint(ctx, p, pic, Rect::from_min_size(pos2(x_at(size.x), top), size));
+        room = size.y;
+    }
+    if sec.text.trim().is_empty() {
+        return;
+    }
+    let font = hf_font(geo, pg, sec.size, sec.bold);
+    let (anchor, x) = match k {
+        0 => (Align2::LEFT_TOP, r.left()),
+        1 => (Align2::CENTER_TOP, r.center().x),
+        _ => (Align2::RIGHT_TOP, r.right()),
+    };
+    let lines: Vec<&str> = sec.text.split('\n').take(20).collect();
+    let line_h = font.size * 1.2;
+    let block = line_h * lines.len() as f32;
+    let top = if footer { edge - room - block } else { edge + room };
+    for (li, line) in lines.iter().enumerate() {
+        p.text(pos2(x, top + li as f32 * line_h), anchor, *line, font.clone(), Color32::BLACK);
     }
 }
 
@@ -445,6 +473,19 @@ pub fn cancel(app: &mut SheetApp) {
     {
         app.ui.ribbon_tab = e.prev_tab;
     }
+}
+
+/// Header & Footer › Picture: ends the edit (keeping what was typed) and asks for a picture for
+/// the section being edited, to go in at the caret.
+fn insert_picture(app: &mut SheetApp) {
+    let Some(e) = app.grid.hf_edit.as_ref() else { return };
+    let (sheet, kind, footer, section) = (e.sheet, e.kind, e.footer, e.section);
+    let before: String = e.texts.get(section).map(|t| t.chars().take(e.caret).collect()).unwrap_or_default();
+    let at = print::fields_to_codes(&before).chars().count();
+    commit(app);
+    let section = ["left", "center", "right"][section.min(2)];
+    let part = if footer { "footer" } else { "header" };
+    app.open_dialog("headerPicture", json!({"sheet": sheet, "page": kind.id(), "part": part, "section": section, "at": at}));
 }
 
 /// Inserts a field (`&[Page]`…) at the caret of the section being edited.
@@ -919,6 +960,9 @@ pub fn ribbon_tab(app: &mut SheetApp, ui: &mut egui::Ui) {
         if big_button(ui, icon, label, tip, false).clicked() {
             insert_field(app, field);
         }
+    }
+    if big_button(ui, Icon::Picture, "Picture", "Picture", false).clicked() {
+        insert_picture(app);
     }
     sep(ui);
     if big_button(ui, Icon::Header, "Go to\nHeader", "Go to Header", false).clicked() && footer {

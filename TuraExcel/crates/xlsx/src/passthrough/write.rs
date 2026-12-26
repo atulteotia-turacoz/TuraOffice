@@ -39,6 +39,11 @@ impl KeptOut {
         self.vml_blocks = VmlBlocks::of(wb);
     }
 
+    /// The block for the header and footer pictures of sheet `si`.
+    pub fn hf_block(&self, si: usize) -> u64 {
+        self.vml_blocks.hf(si)
+    }
+
     /// The blocks for the notes and form controls of sheet `si`.
     pub fn own_blocks(&self, si: usize) -> std::ops::Range<u64> {
         self.vml_blocks.own(si)

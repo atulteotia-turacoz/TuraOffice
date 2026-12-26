@@ -1,5 +1,5 @@
 use super::layout::SheetLayout;
-use super::{Font, Page, Value, Workbook};
+use super::{Font, Page, Rect, Value, Workbook};
 
 /// Side margin of headers and footers, in points, when Align with Page Margins is off.
 pub(super) const HF_FIXED_SIDE_MARGIN: f32 = 0.7 * 72.0;
@@ -144,6 +144,38 @@ pub fn fields_to_codes(text: &str) -> String {
     out
 }
 
+/// Whether a raw section (codes kept) has a picture code, `&G` (an escaped `&&G` is text).
+pub fn has_picture_code(raw: &str) -> bool {
+    let mut it = raw.chars();
+    while let Some(c) = it.next() {
+        if c == '&' && matches!(it.next(), Some('G' | 'g')) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A raw section without its picture codes.
+pub fn without_picture_code(raw: &str) -> String {
+    let mut out = String::new();
+    let mut it = raw.chars();
+    while let Some(c) = it.next() {
+        if c != '&' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('G' | 'g') => {}
+            Some(n) => {
+                out.push('&');
+                out.push(n);
+            }
+            None => out.push('&'),
+        }
+    }
+    out
+}
+
 /// One header/footer section: its text and whether `&B` made it bold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HfSection {
@@ -151,6 +183,8 @@ pub struct HfSection {
     pub bold: bool,
     pub italic: bool,
     pub size: Option<f32>,
+    /// The section shows its picture (`&G`).
+    pub picture: bool,
 }
 
 /// Most bytes one section's expanded text may hold. A code like `&A` adds the whole sheet name
@@ -228,7 +262,8 @@ pub fn expand_header_footer(spec: &str, cx: &HfContext) -> [HfSection; 3] {
                     sec.size = Some(v.clamp(1.0, 409.0));
                 }
             }
-            // Underline, strike, super/subscript, colour, picture: not rendered.
+            'G' | 'g' => sec.picture = true,
+            // Underline, strike, super/subscript, colour: not rendered.
             'K' | 'k' => {
                 i = (i + 6).min(chars.len());
             }
@@ -239,34 +274,80 @@ pub fn expand_header_footer(spec: &str, cx: &HfContext) -> [HfSection; 3] {
 }
 
 pub(super) fn draw_header_footer(pg: &mut Page, lay: &SheetLayout, which: turaexcel_model::HfPage, cx: &HfContext) {
-    let [_, _, _, _, hm, fm] = lay.margins;
-    let (l, r) = lay.hf_sides();
-    let text_scale = lay.hf_text_scale();
-    let pw = lay.page_w;
-    let ph = lay.page_h;
     for (spec, header) in [(lay.settings.hf(which, false), true), (lay.settings.hf(which, true), false)] {
         if spec.is_empty() {
             continue;
         }
         let secs = expand_header_footer(spec, cx);
         for (i, sec) in secs.iter().enumerate() {
-            if sec.text.trim().is_empty() {
-                continue;
-            }
-            let size = sec.size.unwrap_or(10.0).clamp(1.0, 72.0) * text_scale;
-            let font = Font::styled(turaexcel_pdf::Family::Sans, sec.bold, sec.italic);
-            let lines: Vec<&str> = sec.text.split('\n').take(20).collect();
-            let n = lines.len() as f32;
-            for (j, line) in lines.iter().enumerate() {
-                let lw = turaexcel_pdf::text_width(font, size, line);
-                let x = match i {
-                    0 => l,
-                    1 => (pw - lw) / 2.0,
-                    _ => pw - r - lw,
-                };
-                let y = if header { hm + size * 0.8 + j as f32 * size * 1.2 } else { ph - fm - size * 0.22 - (n - 1.0 - j as f32) * size * 1.2 };
-                pg.text(x, y, size, font, [0, 0, 0], line);
-            }
+            let picture = if sec.picture { lay.settings.hf_picture(which, !header, i) } else { None };
+            draw_section(pg, lay, sec, picture, (i, header));
         }
     }
+}
+
+/// One section of a header (`header`) or footer: its picture (`&G`) next to the margin, then its
+/// lines of text. Left sections line up on the left side margin, centre ones on the page's
+/// centre, right ones on the right side margin.
+fn draw_section(pg: &mut Page, lay: &SheetLayout, sec: &HfSection, picture: Option<&turaexcel_model::HfPicture>, (i, header): (usize, bool)) {
+    let [_, _, _, _, hm, fm] = lay.margins;
+    let (l, r) = lay.hf_sides();
+    let text_scale = lay.hf_text_scale();
+    let (pw, ph) = (lay.page_w, lay.page_h);
+    let x_of = |w: f32| match i {
+        0 => l,
+        1 => (pw - w) / 2.0,
+        _ => pw - r - w,
+    };
+    // The picture takes the room next to the margin; the text goes on past it.
+    let mut room = 0.0;
+    if let Some(p) = picture {
+        let (w, h) = (p.width * text_scale, p.height * text_scale);
+        let y = if header { hm } else { ph - fm - h };
+        draw_hf_picture(pg, p, Rect::new(x_of(w), y, w, h));
+        room = h;
+    }
+    if sec.text.trim().is_empty() {
+        return;
+    }
+    let size = sec.size.unwrap_or(10.0).clamp(1.0, 72.0) * text_scale;
+    let font = Font::styled(turaexcel_pdf::Family::Sans, sec.bold, sec.italic);
+    let lines: Vec<&str> = sec.text.split('\n').take(20).collect();
+    let n = lines.len() as f32;
+    for (j, line) in lines.iter().enumerate() {
+        let x = x_of(turaexcel_pdf::text_width(font, size, line));
+        let y =
+            if header { room + hm + size * 0.8 + j as f32 * size * 1.2 } else { ph - fm - room - size * 0.22 - (n - 1.0 - j as f32) * size * 1.2 };
+        pg.text(x, y, size, font, [0, 0, 0], line);
+    }
+}
+
+/// Largest side, in pixels, a header or footer picture is decoded at (150 to the inch at most).
+const MAX_HF_PIXELS: u32 = 3300;
+
+/// Draws a header or footer picture into `rect`, decoded at 150 pixels to the inch of its size
+/// on the page; a picture that doesn't decode, or that the PDF has no room left for, is left out.
+fn draw_hf_picture(pg: &mut Page, p: &turaexcel_model::HfPicture, rect: Rect) {
+    if !(rect.width > 0.0 && rect.height > 0.0) || p.data.len() > 16 * 1024 * 1024 {
+        return;
+    }
+    let tw = ((rect.width / 72.0) * 150.0).ceil().clamp(1.0, MAX_HF_PIXELS as f32) as u32;
+    let th = ((rect.height / 72.0) * 150.0).ceil().clamp(1.0, MAX_HF_PIXELS as f32) as u32;
+    if u64::from(tw).saturating_mul(u64::from(th)).saturating_mul(4) > pg.image_room() {
+        return;
+    }
+    let Some(image) = decode(&p.data, tw, th) else { return };
+    let (w, h) = (image.width(), image.height());
+    pg.image_rgba(rect, image.as_raw(), [w, h]);
+}
+
+/// The picture decoded and scaled to `tw`×`th` pixels, within decoding limits.
+fn decode(data: &[u8], tw: u32, th: u32) -> Option<image::RgbaImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    Some(reader.decode().ok()?.resize_exact(tw, th, image::imageops::FilterType::Triangle).to_rgba8())
 }

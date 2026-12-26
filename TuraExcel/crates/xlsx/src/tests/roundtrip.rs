@@ -350,6 +350,7 @@ fn sample() -> Workbook {
         excluded: false,
         first_page_number: Some(7),
         note_print_mode: None,
+        hf_pictures: vec![],
     };
     s.sparklines.push(Sparkline {
         cell: at("J2"),

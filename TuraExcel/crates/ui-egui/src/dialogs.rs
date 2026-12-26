@@ -453,6 +453,20 @@ impl Dialog {
         dialog
     }
 
+    /// The picture dialog for a header or footer section: it runs `pageLayout.headerPicture` with
+    /// the section's place.
+    fn header_picture(app: &SheetApp, params: &Json) -> Dialog {
+        let mut values = json!({"path": ""});
+        for key in ["sheet", "page", "part", "section", "at"] {
+            if let Some(v) = params.get(key) {
+                values[key] = v.clone();
+            }
+        }
+        let mut dialog = Dialog::form("insertPicture", "Insert Picture", "pageLayout.headerPicture", vec![], values);
+        dialog.view_target = app.view_key();
+        dialog
+    }
+
     pub fn open(app: &mut SheetApp, name: &str, params: Json) -> Option<Dialog> {
         let sel = app.session.active().map(|d| d.selection.current().a1()).unwrap_or_default();
         let active = app.session.active().map(|d| d.selection.active.a1()).unwrap_or_default();
@@ -1416,6 +1430,8 @@ impl Dialog {
                 dialog.view_target = app.view_key();
                 dialog
             }
+            // The picture dialog, for a header or footer section (`pageLayout.headerPicture`).
+            "headerPicture" => Dialog::header_picture(app, &params),
             "pickList" => Dialog::custom("pickList", "Pick From List", json!({})),
             "assignAction" => return crate::control_ui::open_assign(app, &params),
             "formatControl" => return crate::control_ui::open_format(app, &params),

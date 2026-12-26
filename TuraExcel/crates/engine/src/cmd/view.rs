@@ -185,6 +185,15 @@ pub fn specs() -> Vec<CommandSpec> {
             header_footer
         ),
         cmd!(
+            "pageLayout.headerPicture",
+            "Picture",
+            ["Header & Footer", "Header & Footer Elements"],
+            None,
+            "{sheet?, page?: odd|even|first, part?: header|footer, section?: left|center|right, path? | base64?, width?: points, height?: points, title?, at?: character in the section's text for &G} puts a picture in a header or footer section, adding &G to its text when it has none; {…, remove: true} takes it out with its &G → {page, part, section, width, height}",
+            has_doc,
+            header_picture
+        ),
+        cmd!(
             "pageLayout.theme",
             "Themes",
             ["Page Layout", "Themes"],
@@ -604,22 +613,8 @@ fn header_footer(s: &mut Session, p: &Json) -> Result<Json> {
     // One section edited in place (Page Layout view).
     let section = match (str_param(p, "part"), str_param(p, "section")) {
         (None, None) => None,
-        (part, sec) => {
-            let footer = match part.unwrap_or("header") {
-                "header" => false,
-                "footer" => true,
-                other => return Err(bad(CMD, format!("`part` must be header or footer, not `{other}`"))),
-            };
-            let idx = match sec.unwrap_or("center") {
-                "left" => 0usize,
-                "center" | "centre" => 1,
-                "right" => 2,
-                other => return Err(bad(CMD, format!("`section` must be left, center or right, not `{other}`"))),
-            };
-            let page = match str_param(p, "page") {
-                None => turaexcel_model::HfPage::Odd,
-                Some(id) => turaexcel_model::HfPage::parse(id).ok_or_else(|| bad(CMD, format!("`page` must be odd, even or first, not `{id}`")))?,
-            };
+        _ => {
+            let (page, footer, idx) = hf_section(CMD, p)?;
             Some((page, footer, idx, super::print::fields_to_codes(str_param(p, "text").unwrap_or(""))))
         }
     };
@@ -661,6 +656,7 @@ fn header_footer(s: &mut Session, p: &Json) -> Result<Json> {
             }
             *spec = cap(&super::print::join_header_footer(&parts));
         }
+        drop_unshown_pictures(pr);
         Ok(json!({
             "header": pr.header,
             "footer": pr.footer,
@@ -673,6 +669,145 @@ fn header_footer(s: &mut Session, p: &Json) -> Result<Json> {
             "evenHeader": pr.even_header,
             "evenFooter": pr.even_footer,
         }))
+    })
+}
+
+/// The header or footer section a command names: `page` (odd, even, first), `part` (header,
+/// footer) and `section` (left, center, right), each with its default.
+fn hf_section(cmd: &str, p: &Json) -> Result<(turaexcel_model::HfPage, bool, usize)> {
+    let footer = match str_param(p, "part").unwrap_or("header") {
+        "header" => false,
+        "footer" => true,
+        other => return Err(bad(cmd, format!("`part` must be header or footer, not `{other}`"))),
+    };
+    let idx = match str_param(p, "section").unwrap_or("center") {
+        "left" => 0usize,
+        "center" | "centre" => 1,
+        "right" => 2,
+        other => return Err(bad(cmd, format!("`section` must be left, center or right, not `{other}`"))),
+    };
+    let page = match str_param(p, "page") {
+        None => turaexcel_model::HfPage::Odd,
+        Some(id) => turaexcel_model::HfPage::parse(id).ok_or_else(|| bad(cmd, format!("`page` must be odd, even or first, not `{id}`")))?,
+    };
+    Ok((page, footer, idx))
+}
+
+/// A picture shows only where its section's text has `&G`: one whose code was edited out goes,
+/// as in Excel.
+fn drop_unshown_pictures(pr: &mut turaexcel_model::PrintSettings) {
+    let shown: Vec<bool> = pr
+        .hf_pictures
+        .iter()
+        .map(|q| {
+            super::print::split_header_footer(pr.hf(q.page, q.footer)).get(usize::from(q.section)).is_some_and(|t| super::print::has_picture_code(t))
+        })
+        .collect();
+    let mut keep = shown.into_iter();
+    pr.hf_pictures.retain(|_| keep.next().unwrap_or(false));
+}
+
+/// Most bytes of a header or footer picture.
+const MAX_HF_PICTURE: usize = 16 * 1024 * 1024;
+/// Largest side of a header or footer picture, in points (22 inches, Excel's largest page).
+const MAX_HF_PICTURE_SIDE: f32 = 22.0 * 72.0;
+
+/// The picture a `pageLayout.headerPicture` call gives, sized as asked or at its own size (96
+/// pixels to the inch); `None` when it asks for none (a dialog then opens).
+fn hf_picture_param(
+    cmd: &str,
+    p: &Json,
+    (page, footer, section): (turaexcel_model::HfPage, bool, usize),
+) -> Result<Option<turaexcel_model::HfPicture>> {
+    let data = if let Some(b) = str_param(p, "base64") {
+        crate::io::base64_decode(b).ok_or_else(|| bad(cmd, "invalid base64"))?
+    } else if let Some(path) = str_param(p, "path").filter(|p| !p.is_empty()) {
+        crate::io::read_file(path)?
+    } else {
+        return Ok(None);
+    };
+    if data.len() > MAX_HF_PICTURE {
+        return Err(bad(cmd, "header and footer pictures must be at most 16 MiB"));
+    }
+    let mime = match image::guess_format(&data) {
+        Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::Jpeg) => "image/jpeg",
+        Ok(image::ImageFormat::Gif) => "image/gif",
+        Ok(image::ImageFormat::Bmp) => "image/bmp",
+        _ => return Err(bad(cmd, "choose a PNG, JPEG, GIF or BMP picture")),
+    };
+    let (w, h) = crate::io::image_size(&data).filter(|(w, h)| *w > 0 && *h > 0).ok_or_else(|| bad(cmd, "the picture could not be read"))?;
+    let (nat_w, nat_h) = (w as f32 * 0.75, h as f32 * 0.75);
+    let side = |key: &str| -> Result<Option<f32>> {
+        match f64_param(p, key) {
+            None => Ok(None),
+            Some(v) if v.is_finite() && v > 0.0 => Ok(Some((v as f32).min(MAX_HF_PICTURE_SIDE))),
+            Some(_) => Err(bad(cmd, format!("`{key}` must be a positive number of points"))),
+        }
+    };
+    let (width, height) = match (side("width")?, side("height")?) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * nat_h / nat_w),
+        (None, Some(h)) => (h * nat_w / nat_h, h),
+        (None, None) => (nat_w, nat_h),
+    };
+    let title = str_param(p, "title").or_else(|| str_param(p, "alt")).unwrap_or("").chars().take(255).collect();
+    Ok(Some(turaexcel_model::HfPicture {
+        page,
+        footer,
+        section: section as u8,
+        data: data.into(),
+        mime: mime.into(),
+        width: width.clamp(0.75, MAX_HF_PICTURE_SIDE),
+        height: height.clamp(0.75, MAX_HF_PICTURE_SIDE),
+        title,
+    }))
+}
+
+/// Header & Footer › Picture: a picture in one section of a header or footer, or none.
+fn header_picture(s: &mut Session, p: &Json) -> Result<Json> {
+    const CMD: &str = "pageLayout.headerPicture";
+    let si = target_sheet(s, p)?;
+    let (page, footer, idx) = hf_section(CMD, p)?;
+    let remove = bool_param(p, "remove").unwrap_or(false);
+    let picture = if remove { None } else { hf_picture_param(CMD, p, (page, footer, idx))? };
+    if !remove && picture.is_none() {
+        let mut params = p.clone();
+        if let Some(o) = params.as_object_mut() {
+            o.insert("sheet".into(), json!(si));
+        }
+        s.ui_requests.push(crate::UiRequest::Dialog("headerPicture".into(), params));
+        return Ok(Json::Null);
+    }
+    let kept = s.doc()?.wb.sheet(si).and_then(|sh| sh.preserved.as_deref()).is_some_and(|k| k.elements.iter().any(|e| e.slot == "legacyDrawingHF"));
+    if kept {
+        return Err(EngineError::Other(
+            "This sheet's header and footer pictures came from its file in a form TuraExcel keeps unchanged but can't edit, so no picture can be added or removed here.".into(),
+        ));
+    }
+    let at = u32_param(p, "at").map(|n| n as usize);
+    edit(s, |cx| {
+        let pr = &mut cx.sheet_mut(si)?.print;
+        pr.hf_pictures.retain(|q| !(q.page == page && q.footer == footer && usize::from(q.section) == idx));
+        let spec = pr.hf_mut(page, footer);
+        let mut parts = super::print::split_header_footer(spec);
+        if let Some(text) = parts.get_mut(idx) {
+            if remove {
+                *text = super::print::without_picture_code(text);
+            } else if !super::print::has_picture_code(text) {
+                let at = text.char_indices().nth(at.unwrap_or(0)).map_or(text.len(), |(b, _)| b);
+                text.insert_str(at, "&G");
+            }
+        }
+        *spec = super::print::join_header_footer(&parts).chars().take(MAX_HEADER_FOOTER).collect();
+        let size = picture.as_ref().map(|q| (q.width, q.height));
+        if let Some(pic) = picture.clone() {
+            pr.hf_pictures.push(pic);
+        }
+        drop_unshown_pictures(pr);
+        let (width, height) = size.unwrap_or_default();
+        let section = ["left", "center", "right"][idx.min(2)];
+        Ok(json!({"page": page.id(), "part": if footer { "footer" } else { "header" }, "section": section, "width": width, "height": height}))
     })
 }
 

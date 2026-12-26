@@ -36,7 +36,8 @@ mod text;
 use draw::{Block, PrintedBlock, draw_block, draw_block_links, draw_headings, make_block, printed_target};
 use header_footer::draw_header_footer;
 pub use header_footer::{
-    HF_FIELDS, HfContext, HfSection, codes_to_fields, expand_header_footer, fields_to_codes, hf_date_time, join_header_footer, split_header_footer,
+    HF_FIELDS, HfContext, HfSection, codes_to_fields, expand_header_footer, fields_to_codes, has_picture_code, hf_date_time, join_header_footer,
+    split_header_footer, without_picture_code,
 };
 
 /// What a chart's drawing costs in the PDF: one unit per primitive plus one per path point (a

@@ -2865,3 +2865,75 @@ fn rows_hidden_by_default_do_not_print() {
     let pv = s.execute("file.printPreview", json!({})).unwrap();
     assert_eq!(pv["pages"], 1);
 }
+
+/// A PNG `w`×`h` pixels of one colour.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(vec![]);
+    image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn a_header_picture_goes_into_its_section_with_its_code_and_prints() {
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "x"})).unwrap();
+    s.execute("pageLayout.headerFooter", json!({"header": "&CTitle"})).unwrap();
+    let logo = crate::io::base64_encode(&png(40, 20));
+    let r = s.execute("pageLayout.headerPicture", json!({"part": "header", "section": "left", "base64": logo, "title": "logo.png"})).unwrap();
+    // At its own size: 96 pixels to the inch.
+    assert_eq!((r["width"].as_f64(), r["height"].as_f64()), (Some(30.0), Some(15.0)));
+    let print = s.doc().unwrap().wb.sheet(0).unwrap().print.clone();
+    assert_eq!(print.header, "&L&G&CTitle");
+    let pic = print.hf_picture(turaexcel_model::HfPage::Odd, false, 0).unwrap();
+    assert_eq!((pic.mime.as_str(), pic.title.as_str()), ("image/png", "logo.png"));
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    assert!(contains(&pdf, "/Subtype /Image"), "the picture prints");
+    assert!(contains(&pdf, "(Title) Tj"));
+
+    // A width alone keeps the picture's proportions; the code is not added twice.
+    s.execute("pageLayout.headerPicture", json!({"part": "header", "section": "left", "base64": logo, "width": 60})).unwrap();
+    let print = s.doc().unwrap().wb.sheet(0).unwrap().print.clone();
+    assert_eq!((print.header.as_str(), print.hf_pictures.len()), ("&L&G&CTitle", 1));
+    assert_eq!(print.hf_pictures[0].height, 30.0);
+    // Undone, it is back as it was; removed, its code goes with it and nothing prints.
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().wb.sheet(0).unwrap().print.hf_pictures[0].width, 30.0);
+    s.execute("pageLayout.headerPicture", json!({"part": "header", "section": "left", "remove": true})).unwrap();
+    let print = s.doc().unwrap().wb.sheet(0).unwrap().print.clone();
+    assert_eq!((print.header.as_str(), print.hf_pictures.len()), ("&CTitle", 0));
+    assert!(!contains(&pdf_of(&mut s, json!({})).0, "/Subtype /Image"));
+}
+
+#[test]
+fn a_footer_picture_follows_its_code_and_bad_pictures_are_refused() {
+    let mut s = s();
+    let logo = crate::io::base64_encode(&png(8, 8));
+    s.execute("pageLayout.headerFooter", json!({"footer": "&RPage &P"})).unwrap();
+    s.execute("pageLayout.headerPicture", json!({"part": "footer", "section": "right", "page": "first", "base64": logo, "at": 0})).unwrap();
+    let print = &s.doc().unwrap().wb.sheet(0).unwrap().print;
+    assert_eq!(print.first_footer, "&R&G");
+    assert_eq!(print.hf_pictures[0].page, turaexcel_model::HfPage::First);
+    // Editing the code out of the section drops the picture, as in Excel.
+    s.execute("pageLayout.headerFooter", json!({"page": "first", "part": "footer", "section": "right", "text": "Signed"})).unwrap();
+    assert!(s.doc().unwrap().wb.sheet(0).unwrap().print.hf_pictures.is_empty());
+    for bad in [
+        json!({"base64": "%%"}),
+        json!({"base64": crate::io::base64_encode(b"not a picture")}),
+        json!({"base64": logo, "section": "top"}),
+        json!({"base64": logo, "width": -3}),
+    ] {
+        assert!(s.execute("pageLayout.headerPicture", bad.clone()).is_err(), "{bad}");
+    }
+    // Without a picture, the dialog opens for the section.
+    s.ui_requests.clear();
+    s.execute("pageLayout.headerPicture", json!({"part": "footer", "section": "center"})).unwrap();
+    assert!(matches!(s.ui_requests.last(), Some(crate::UiRequest::Dialog(id, p)) if id == "headerPicture" && p["section"] == "center"));
+}
+
+#[test]
+fn picture_codes_are_found_and_taken_out_but_not_escaped_ones() {
+    assert!(has_picture_code("&G") && has_picture_code("a&gb") && !has_picture_code("&&G") && !has_picture_code("G&"));
+    assert_eq!(without_picture_code("x&Gy&&G&P"), "xy&&G&P");
+    assert!(expand_header_footer("&L&G&CText", &HfContext::default())[0].picture);
+    assert!(!expand_header_footer("&L&&G", &HfContext::default())[0].picture);
+}

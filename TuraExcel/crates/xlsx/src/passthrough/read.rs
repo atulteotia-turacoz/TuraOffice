@@ -621,9 +621,10 @@ impl KeptReader {
                 Err(why) => cx.warn(format!("sheet \"{name}\": printer settings were dropped: {why}")),
             }
         }
-        // Header and footer pictures (`&G`): a VML drawing of their own and the images it shows,
-        // kept byte for byte (TuraExcel writes the header text, not the pictures).
+        // Header and footer pictures (`&G`) TuraExcel couldn't read (`hf_pictures.rs`): a VML
+        // drawing of their own and the images it shows, kept byte for byte.
         if let Some(id) = scan.legacy_drawing_hf.as_deref()
+            && !controls.hf_pictures
             && scan.legacy_drawing.as_deref() != Some(id)
             && let Some(r) = rels.iter().find(|r| r.id == id && is_kind(r, &["vmlDrawing"]))
         {
@@ -631,7 +632,7 @@ impl KeptReader {
                 Ok(()) => {
                     let xml = format!("<legacyDrawingHF xmlns:r=\"{NS_REL}\" r:id=\"{}\"/>", esc_attr(&r.id));
                     p.elements.push(PreservedXml { slot: "legacyDrawingHF".into(), xml });
-                    cx.warn(format!("sheet \"{name}\": pictures in the header and footer are not shown; they are kept for saving"));
+                    cx.warn(format!("sheet \"{name}\": some pictures in the header and footer could not be read; they are not shown or printed, and are kept for saving"));
                 }
                 Err(why) => cx.warn(format!("sheet \"{name}\": header and footer pictures were dropped: {why}")),
             }

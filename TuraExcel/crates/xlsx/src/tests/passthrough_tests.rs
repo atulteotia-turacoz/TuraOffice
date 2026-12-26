@@ -115,11 +115,11 @@ fn rich_package_with(content_types: &str, twin: bool) -> Vec<u8> {
 
 /// An unpacked package: parts by name, content types, resolved relationships.
 pub(super) struct Unpacked {
-    parts: HashMap<String, Vec<u8>>,
+    pub(super) parts: HashMap<String, Vec<u8>>,
 }
 
 /// (id, type, resolved target, external)
-type RelList = Vec<(String, String, String, bool)>;
+pub(super) type RelList = Vec<(String, String, String, bool)>;
 
 impl Unpacked {
     pub(super) fn new(bytes: &[u8]) -> Unpacked {
@@ -136,7 +136,7 @@ impl Unpacked {
     pub(super) fn text(&self, name: &str) -> String {
         String::from_utf8(self.parts.get(name).unwrap_or_else(|| panic!("no part {name}")).clone()).unwrap()
     }
-    fn rels(&self, part: &str) -> RelList {
+    pub(super) fn rels(&self, part: &str) -> RelList {
         let (dir, file) = split_dir(part);
         let name = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
         let Some(b) = self.parts.get(&name) else { return vec![] };
@@ -149,7 +149,7 @@ impl Unpacked {
             })
             .collect()
     }
-    fn target(&self, part: &str, id: &str) -> (String, String) {
+    pub(super) fn target(&self, part: &str, id: &str) -> (String, String) {
         let r = self.rels(part).into_iter().find(|r| r.0 == id).unwrap_or_else(|| panic!("{part}: no relationship {id}"));
         (r.1, r.2)
     }
@@ -187,14 +187,14 @@ impl Unpacked {
 }
 
 /// The value of attribute `attr` of the first `<tag …>` in `x` (`r:id` of `<pageSetup`).
-fn attr_of(x: &str, tag: &str, attr: &str) -> String {
+pub(super) fn attr_of(x: &str, tag: &str, attr: &str) -> String {
     let i = x.find(&format!("<{tag} ")).unwrap_or_else(|| panic!("no <{tag}> in {x}"));
     let head = &x[i..i + x[i..].find('>').unwrap()];
     let j = head.find(&format!(" {attr}=\"")).unwrap_or_else(|| panic!("no {attr} in {head}")) + attr.len() + 3;
     head[j..j + head[j..].find('"').unwrap()].to_string()
 }
 
-fn sheet_part(u: &Unpacked, sheet: &str) -> String {
+pub(super) fn sheet_part(u: &Unpacked, sheet: &str) -> String {
     let wb = u.text("xl/workbook.xml");
     let i = wb.find(&format!("<sheet name=\"{sheet}\"")).unwrap();
     let id = attr_of(&wb[i..], "sheet", "r:id");
@@ -1175,17 +1175,29 @@ fn file_version_and_calc_features_survive_a_save() {
     }
 }
 
-const LOGO: &[u8] = b"\x89PNG\r\n\x1a\n letterhead logo";
-const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n footer signature";
-const HF_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"/><v:shape id="LH" o:spid="_x0000_s1025" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:120pt;height:40pt;z-index:1"><v:imagedata o:relid="rId1" o:title="logo"/><o:lock v:ext="edit" rotation="t"/></v:shape><v:shape id="CF" o:spid="_x0000_s1026" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:80pt;height:20pt;z-index:2"><v:imagedata o:relid="rId2" o:title="signature"/><o:lock v:ext="edit" rotation="t"/></v:shape></xml>"##;
+pub(super) const LOGO: &[u8] = b"\x89PNG\r\n\x1a\n letterhead logo";
+pub(super) const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n footer signature";
+pub(super) const HF_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"/><v:shape id="LH" o:spid="_x0000_s1025" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:120pt;height:40pt;z-index:1"><v:imagedata o:relid="rId1" o:title="logo"/><o:lock v:ext="edit" rotation="t"/></v:shape><v:shape id="CF" o:spid="_x0000_s1026" type="#_x0000_t75" style="position:absolute;margin-left:0;margin-top:0;width:80pt;height:20pt;z-index:2"><v:imagedata o:relid="rId2" o:title="signature"/><o:lock v:ext="edit" rotation="t"/></v:shape></xml>"##;
 
 /// The VML drawing of one note and nothing else. [`VML`] also holds a check box that only the
 /// drawing lists, which is kept with the drawing (and its source shape block).
 const NOTE_VML: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shape id="_x0000_s1027" type="#_x0000_t202" style="position:absolute"><v:textbox><div>old note<br></div></v:textbox><x:ClientData ObjectType="Note"><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape></xml>"##;
 
+/// [`HF_VML`] with a line drawn in it too, which header and footer pictures can't stand for: the
+/// drawing is kept whole.
+fn hf_kept_vml() -> String {
+    HF_VML.replace("</xml>", r#"<v:line id="divider" from="0,0" to="100pt,0"/></xml>"#)
+}
+
 /// #1257: a letterhead in the header and a picture in the footer (`&G`), drawn from a VML part
-/// that `<legacyDrawingHF>` names, next to a note whose VML drawing TuraExcel rewrites.
+/// that `<legacyDrawingHF>` names, next to a note whose VML drawing TuraExcel rewrites. The
+/// drawing is one TuraExcel keeps without reading it.
 fn header_picture_package() -> Vec<u8> {
+    header_picture_package_with(&hf_kept_vml())
+}
+
+/// The same package with `hf_vml` for the header and footer drawing.
+pub(super) fn header_picture_package_with(hf_vml: &str) -> Vec<u8> {
     let types = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/></Types>"#;
     let workbook = format!(
         r#"<?xml version="1.0"?><workbook xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheets><sheet name="Invoice" sheetId="1" r:id="rId1"/></sheets></workbook>"#
@@ -1210,7 +1222,7 @@ fn header_picture_package() -> Vec<u8> {
         ("xl/worksheets/_rels/sheet1.xml.rels", sheet_rels.as_bytes()),
         ("xl/comments1.xml", COMMENTS.as_bytes()),
         ("xl/drawings/vmlDrawing1.vml", NOTE_VML.as_bytes()),
-        ("xl/drawings/vmlDrawing2.vml", HF_VML.as_bytes()),
+        ("xl/drawings/vmlDrawing2.vml", hf_vml.as_bytes()),
         ("xl/drawings/_rels/vmlDrawing2.vml.rels", hf_rels.as_bytes()),
         ("xl/media/image1.png", LOGO),
         ("xl/media/image2.png", SIGNATURE),
@@ -1428,7 +1440,7 @@ fn header_and_footer_pictures_survive_a_save() {
         assert!(sx.contains("<oddHeader>&amp;L&amp;G&amp;CInvoice</oddHeader>"), "{sx}");
         let (ty, vml) = u.target(&sheet, &attr_of(&sx, "legacyDrawingHF", "r:id"));
         assert!(ty.ends_with("/vmlDrawing"), "{ty}");
-        assert_eq!(u.text(&vml), HF_VML);
+        assert_eq!(u.text(&vml), hf_kept_vml());
         let pictures: Vec<(String, Vec<u8>)> = u.rels(&vml).into_iter().map(|r| (r.0, u.parts.get(&r.2).unwrap().clone())).collect();
         assert_eq!(pictures, [("rId1".to_string(), LOGO.to_vec()), ("rId2".to_string(), SIGNATURE.to_vec())]);
         // The notes keep their own drawing; CT_Worksheet puts legacyDrawingHF right after it.

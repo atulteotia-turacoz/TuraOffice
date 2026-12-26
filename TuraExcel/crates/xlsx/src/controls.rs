@@ -471,6 +471,14 @@ pub struct ReadControls {
     /// hold (a check box only the drawing has): the drawing is kept for it even when no
     /// `<controls>` element is left to keep.
     pub vml_only_unmodelled: bool,
+    /// The header and footer pictures were read into the model (`hf_pictures`): TuraExcel writes
+    /// their drawing, so it is not kept.
+    pub hf_pictures: bool,
+}
+
+/// VML text as XML (HTML line breaks closed, named spaces numbered), for parsing.
+pub(crate) fn vml_as_xml(vml: &str) -> String {
+    kept::as_xml(vml)
 }
 
 /// Whether a VML shape the sheet doesn't list is a control that only pass-through can keep: it
@@ -661,7 +669,7 @@ pub fn read(cx: &mut Ctx<'_>, controls: Option<(&El, &craft_xml::El)>, vml_rid: 
     if !vml_only_unmodelled && let Some(text) = &vml_text {
         vml_only_unmodelled = crate::passthrough::has_other_controls(text, |n| listed.contains(&n) || read.contains(&n));
     }
-    ReadControls { modelled: read, vml_only_unmodelled }
+    ReadControls { modelled: read, vml_only_unmodelled, hf_pictures: false }
 }
 
 /// The least and the most a control is wide and high, in pixels.

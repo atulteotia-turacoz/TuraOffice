@@ -28,7 +28,8 @@ pub use pivot::{
     PivotTable, PivotValue, pivot_key,
 };
 pub use print::{
-    EditRange, FileMarks, FileSize, FileSizes, HfPage, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection, password_hash,
+    EditRange, FileMarks, FileSize, FileSizes, HfPage, HfPicture, LineInfo, NotePrintMode, Orientation, PageOrder, PrintSettings, SheetProtection,
+    password_hash,
 };
 
 // ---------------------------------------------------------------- tables

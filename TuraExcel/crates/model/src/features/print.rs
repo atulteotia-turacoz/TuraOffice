@@ -86,6 +86,69 @@ pub struct PrintSettings {
     /// Imported XLSX `pageSetup cellComments` for legacy notes. An absent setting stays absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_print_mode: Option<NotePrintMode>,
+    /// The pictures of the headers and footers, each shown where its section's text has `&G`
+    /// (XLSX: a VML drawing of their own, `<legacyDrawingHF>`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hf_pictures: Vec<HfPicture>,
+}
+
+/// A picture in one section of a header or footer (Header & Footer › Picture).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HfPicture {
+    /// The header/footer pair it belongs to.
+    pub page: HfPage,
+    pub footer: bool,
+    /// 0 left, 1 centre, 2 right.
+    pub section: u8,
+    /// Encoded bytes (PNG, JPEG…), base64 in JSON; shared between undo steps.
+    #[serde(with = "crate::b64::shared")]
+    pub data: std::sync::Arc<Vec<u8>>,
+    pub mime: String,
+    /// Size on the page, in points.
+    pub width: f32,
+    pub height: f32,
+    /// Its name (the file it came from), kept as the file's picture title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+}
+
+impl HfPicture {
+    /// The VML shape name Excel gives the picture of this section: `LH`, `CH`, `RH` (header) or
+    /// `LF`, `CF`, `RF` (footer), with `FIRST` or `EVEN` after for those pairs.
+    pub fn shape_name(&self) -> String {
+        let side = ["L", "C", "R"].get(usize::from(self.section)).copied().unwrap_or("C");
+        let part = if self.footer { "F" } else { "H" };
+        let pair = match self.page {
+            HfPage::Odd => "",
+            HfPage::Even => "EVEN",
+            HfPage::First => "FIRST",
+        };
+        format!("{side}{part}{pair}")
+    }
+
+    /// The section a VML shape name stands for (the inverse of [`HfPicture::shape_name`]):
+    /// (page, footer, section).
+    pub fn parse_shape_name(name: &str) -> Option<(HfPage, bool, u8)> {
+        let name = name.trim().to_ascii_uppercase();
+        let (head, pair) = match (name.strip_suffix("FIRST"), name.strip_suffix("EVEN")) {
+            (Some(h), _) => (h, HfPage::First),
+            (_, Some(h)) => (h, HfPage::Even),
+            _ => (name.as_str(), HfPage::Odd),
+        };
+        let mut chars = head.chars();
+        let section = match chars.next()? {
+            'L' => 0,
+            'C' => 1,
+            'R' => 2,
+            _ => return None,
+        };
+        let footer = match chars.next()? {
+            'H' => false,
+            'F' => true,
+            _ => return None,
+        };
+        chars.next().is_none().then_some((pair, footer, section))
+    }
 }
 
 /// SpreadsheetML cell-error display for print (ISO/IEC 29500-1, ST_PrintError).
@@ -189,7 +252,8 @@ impl NotePrintMode {
 }
 
 /// Which header/footer pair a printed page uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum HfPage {
     Odd,
     Even,
@@ -251,6 +315,10 @@ impl PrintSettings {
             (HfPage::First, true) => &mut self.first_footer,
         }
     }
+    /// The picture of a section (0 left, 1 centre, 2 right) of a header or footer.
+    pub fn hf_picture(&self, page: HfPage, footer: bool, section: usize) -> Option<&HfPicture> {
+        self.hf_pictures.iter().find(|p| p.page == page && p.footer == footer && usize::from(p.section) == section)
+    }
     /// Any header or footer text at all (on any kind of page).
     pub fn has_header_footer(&self) -> bool {
         [&self.header, &self.footer, &self.first_header, &self.first_footer, &self.even_header, &self.even_footer].iter().any(|t| !t.is_empty())
@@ -293,6 +361,7 @@ impl Default for PrintSettings {
             excluded: false,
             first_page_number: None,
             note_print_mode: None,
+            hf_pictures: vec![],
         }
     }
 }
@@ -436,6 +505,37 @@ pub struct FileSizes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_footer_pictures_are_named_for_their_section_as_excel_names_them() {
+        let pic = |page, footer, section| HfPicture {
+            page,
+            footer,
+            section,
+            data: Default::default(),
+            mime: "image/png".into(),
+            width: 10.0,
+            height: 10.0,
+            title: String::new(),
+        };
+        for (p, name) in [
+            (pic(HfPage::Odd, false, 0), "LH"),
+            (pic(HfPage::Odd, false, 1), "CH"),
+            (pic(HfPage::Odd, true, 2), "RF"),
+            (pic(HfPage::First, false, 1), "CHFIRST"),
+            (pic(HfPage::Even, true, 0), "LFEVEN"),
+        ] {
+            assert_eq!(p.shape_name(), name);
+            assert_eq!(HfPicture::parse_shape_name(name), Some((p.page, p.footer, p.section)));
+        }
+        for bad in ["", "C", "XH", "CHX", "CHFIRSTEVEN", "_x0000_s1025"] {
+            assert_eq!(HfPicture::parse_shape_name(bad), None, "{bad}");
+        }
+        // Saved with the sheet and read back.
+        let settings = PrintSettings { hf_pictures: vec![pic(HfPage::First, true, 1)], ..Default::default() };
+        let back: PrintSettings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(back, settings);
+    }
 
     #[test]
     fn page_order_numbers_pages_and_old_settings_load_down_then_over() {

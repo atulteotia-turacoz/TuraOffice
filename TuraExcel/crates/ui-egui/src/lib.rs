@@ -49,6 +49,7 @@ pub mod frame;
 pub mod framework;
 pub mod function_library;
 pub mod grid;
+mod hf_picture_view;
 pub mod i18n;
 pub mod icons;
 pub mod keymap;

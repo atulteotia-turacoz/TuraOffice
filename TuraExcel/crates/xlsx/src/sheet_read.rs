@@ -317,7 +317,8 @@ pub fn read_sheet(cx: &mut Ctx<'_>, part: &str, name: &str) -> Result<(Sheet, cr
 
     apply_craft_sheet_part(cx, &sheet_part, &rels, name, too_many_merges, &mut sheet)?;
     let root = from_craft_el(&sheet_part.root);
-    let read_controls = read_form_controls(cx, &root, &sheet_part.root, &rels, &mut sheet);
+    let mut read_controls = read_form_controls(cx, &root, &sheet_part.root, &rels, &mut sheet);
+    read_controls.hf_pictures = crate::hf_pictures::read(cx, &root, &rels, &mut sheet);
     read_sheet_notes_and_tables(cx, &sheet_part, &rels, &mut sheet)?;
     if st.may_keep_google_sheets_fallbacks
         && let Some(known) = cx.known_function

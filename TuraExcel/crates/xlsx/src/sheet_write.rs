@@ -188,7 +188,11 @@ pub fn write_sheet(wb: &Workbook, si: usize, selected: bool, out: &mut Out) -> (
 
     let kept = build_sheet_printing(wb, si, sheet, &mut part.features.print, &mut rels, out);
     part.features.drawing = write_sheet_drawing_rel(wb, si, sheet, &kept, &mut rels, out);
-    let (legacy_rid, notes_frag) = write_sheet_notes_frag(sheet, si, &kept, &mut rels, out);
+    let (legacy_rid, mut notes_frag) = write_sheet_notes_frag(sheet, si, &kept, &mut rels, out);
+    // Header and footer pictures: kept ones stand in their place (`legacyDrawingHF` comes first).
+    if !notes_frag.contains("<legacyDrawingHF") {
+        notes_frag.insert_str(0, &crate::hf_pictures::write(sheet, out.kept.hf_block(si), &mut rels, out));
+    }
     part.features.legacy_drawing = legacy_rid;
 
     if !tables.is_empty() {
