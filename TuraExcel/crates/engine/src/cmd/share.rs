@@ -4,7 +4,7 @@
 //! upload or save again. In the window and the browser the requests run in the background
 //! (`{started: true}`) and `share.tick` reports how they ended; elsewhere they finish first.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use turaexcel_account::docs::DocRole;
 
 use super::{CommandSpec, always, bad, bool_param, cmd, has_doc, str_param};
@@ -55,6 +55,9 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "share.restore", "Restore Version", ["File", "Info"], None,
             "{version, discard?: bool (throw away unsaved changes)} → {restored, version} (editors: the server stores that version's contents as a new version, which the workbook then shows)",
             on_server, restore),
+        cmd!(query "review.showChanges", "Show Changes", ["Review", "Changes"], None,
+            "{refresh?: bool, sheet?: name, range?: \"A1:D20\"} → {versions: [{version, author: {name, email}, createdAt, first, changes: [{sheet, cell, old, new}], more, sheetsAdded, sheetsRemoved}]} ({versions: [], shared: false, note} for a workbook not on the server) (what each of the newest versions of the active server workbook changed, newest first, found by comparing each version with the one before it; a cell shows its formula or its value as shown; only cells on `sheet` and in `range` are listed. The versions are downloaded the first time and with `refresh`; in the app that runs in the background ({started: true}) and share.tick reports `changes` when it is done)",
+            has_doc, show_changes),
         cmd!(query "share.release", "Release Edit Locks", [], None,
             "{wait?: bool (the desktop waits for the server)} → {released} (gives back every edit lock this session holds; the app does this when it quits)",
             always, release),
@@ -167,6 +170,27 @@ fn restore(s: &mut Session, p: &Value) -> Result<Value> {
     let uid = cloud::target(s, p)?;
     let n = version_param("share.restore", p)?;
     cloud::restore(s, uid, n, bool_or(p, "discard", false))
+}
+
+fn show_changes(s: &mut Session, p: &Value) -> Result<Value> {
+    let uid = cloud::target(s, p)?;
+    let range = match str_param(p, "range") {
+        Some(r) => Some(turaexcel_core::RangeRef::parse(r).ok_or_else(|| bad("review.showChanges", format!("'{r}' is not a range")))?),
+        None => None,
+    };
+    // A workbook that isn't on the server has no versions: an empty list says why (the key tip
+    // and the pane ask without checking first).
+    let Some(id) = s.cloud.doc(uid).map(|d| d.document.id.clone()) else {
+        return Ok(json!({"versions": [], "shared": false, "note": "this workbook isn't on the TuraOffice server: share it first"}));
+    };
+    if bool_or(p, "refresh", false) || s.cloud.changes(&id).is_none() {
+        let started = cloud::fetch_changes(s, uid)?;
+        if started.get("started").is_some() {
+            return Ok(started);
+        }
+    }
+    let list = s.cloud.changes(&id).unwrap_or_default();
+    Ok(cloud::changes::json(list, str_param(p, "sheet"), range))
 }
 
 fn release(s: &mut Session, p: &Value) -> Result<Value> {

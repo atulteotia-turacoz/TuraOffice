@@ -30,6 +30,8 @@ use crate::{DocState, EngineError, Result, Session};
 
 pub use turaexcel_account::docs::{check_name, default_name};
 
+pub mod changes;
+
 /// The most events kept between two `share.tick`s.
 const MAX_EVENTS: usize = 100;
 
@@ -194,7 +196,8 @@ impl ServerDoc {
     }
 }
 
-/// A request to the server, with what it needs.
+/// A request to the server, with what it needs. `Changes` downloads the newest versions with
+/// their contents, for Show Changes.
 enum Job {
     Upload { uid: u64, name: String, bytes: Vec<u8>, snapshot: Arc<Workbook>, replaces: Option<(String, Option<Token>)> },
     Save { uid: u64, id: String, bytes: Vec<u8>, base: i64, lock: Token, snapshot: Arc<Workbook> },
@@ -204,6 +207,7 @@ enum Job {
     Share { id: String, email: String, role: DocRole },
     Unshare { id: String, user: i64 },
     Versions { id: String },
+    Changes { id: String, name: String },
     Restore { uid: u64, id: String, n: i64, lock: Option<Token> },
     Renew { uid: u64, id: String, lock: Token },
     Release { id: String, lock: Token },
@@ -222,6 +226,7 @@ impl Job {
             Job::Share { .. } => "add",
             Job::Unshare { .. } => "remove",
             Job::Versions { .. } => "versions",
+            Job::Changes { .. } => "changes",
             Job::Restore { .. } => "restore",
             Job::Renew { .. } => "renew",
             Job::Release { .. } => "release",
@@ -243,6 +248,9 @@ type UploadResult = std::result::Result<(Document, Option<LockGrant>, Option<Vec
 /// A restore's outcome: the document, its contents, the version restored and the versions.
 type RestoreResult = std::result::Result<(Document, Vec<u8>, i64, Option<Vec<DocVersion>>), DocError>;
 
+/// Show Changes' download: the newest versions, newest first, with their bytes.
+type ChangesResult = std::result::Result<Vec<(DocVersion, Vec<u8>)>, DocError>;
+
 /// What a request found.
 enum Done {
     Uploaded { uid: u64, snapshot: Arc<Workbook>, copy: bool, result: UploadResult },
@@ -251,6 +259,7 @@ enum Done {
     Listed(std::result::Result<DocList, DocError>),
     People { id: String, op: &'static str, result: std::result::Result<Vec<SharePerson>, DocError> },
     Versions { id: String, result: std::result::Result<Vec<DocVersion>, DocError> },
+    Changes { id: String, name: String, result: ChangesResult },
     Restored { uid: u64, result: RestoreResult },
     Renewed { uid: u64, result: std::result::Result<i64, DocError> },
     Released,
@@ -321,6 +330,20 @@ async fn perform(docs: Docs, job: Job) -> Done {
             let result = docs.versions(&id).await;
             Done::Versions { id, result }
         }
+        Job::Changes { id, name } => {
+            let result = async {
+                let versions = docs.versions(&id).await?;
+                let mut out = Vec::new();
+                // One more than are listed: the oldest listed is compared with the one before it.
+                for v in versions.into_iter().take(changes::MAX_VERSIONS + 1) {
+                    let bytes = docs.content(&id, Some(v.version)).await?.bytes;
+                    out.push((v, bytes));
+                }
+                Ok(out)
+            }
+            .await;
+            Done::Changes { id, name, result }
+        }
         Job::Restore { uid, id, n, lock } => {
             let result = async {
                 let document = docs.restore(&id, n, lock.as_ref()).await?;
@@ -350,6 +373,8 @@ pub struct Cloud {
     list: Option<DocList>,
     people: HashMap<String, Vec<SharePerson>>,
     versions: HashMap<String, Vec<DocVersion>>,
+    /// What each version changed (Show Changes), newest first, by document id.
+    changes: HashMap<String, Vec<changes::VersionChanges>>,
     /// The requests running now, by name.
     busy: Vec<&'static str>,
     /// The last failure of a request other than Save: (its name, why).
@@ -404,6 +429,11 @@ impl Cloud {
     /// Document `id`'s versions, as last fetched.
     pub fn versions(&self, id: &str) -> Option<&[DocVersion]> {
         self.versions.get(id).map(Vec::as_slice)
+    }
+
+    /// What the newest versions of document `id` changed, as last compared (Show Changes).
+    pub fn changes(&self, id: &str) -> Option<&[changes::VersionChanges]> {
+        self.changes.get(id).map(Vec::as_slice)
     }
 
     /// Whether request `name` (or any, for `None`) is running.
@@ -668,6 +698,7 @@ fn apply(s: &mut Session, done: Done) -> Result<Value> {
                     let version = sd.base;
                     let id = sd.document.id.clone();
                     s.cloud.versions.remove(&id);
+                    s.cloud.changes.remove(&id);
                     mark_saved(s, uid, &snapshot);
                     event(s, "saved", Some(uid), json!({"version": version}));
                     Ok(json!({"saved": true, "version": version}))
@@ -773,6 +804,13 @@ fn apply(s: &mut Session, done: Done) -> Result<Value> {
                 Err(e) => fail(s, "versions", e),
             }
         }
+        Done::Changes { id, name, result } => {
+            settle(s, "changes");
+            match result {
+                Ok(found) => compared(s, id, &name, found),
+                Err(e) => fail(s, "changes", e),
+            }
+        }
         Done::Restored { uid, result } => {
             settle(s, "restore");
             match result {
@@ -785,6 +823,7 @@ fn apply(s: &mut Session, done: Done) -> Result<Value> {
                     if let Some(v) = versions {
                         s.cloud.versions.insert(id.clone(), v);
                     }
+                    s.cloud.changes.remove(&id);
                     let title = document.name.clone();
                     replace_contents(s, uid, workbook, title);
                     if let Some(sd) = s.cloud.docs.get_mut(&uid) {
@@ -971,6 +1010,32 @@ pub(crate) fn people(s: &mut Session, uid: u64, change: Option<std::result::Resu
 pub(crate) fn versions(s: &mut Session, uid: u64) -> Result<Value> {
     let id = server_doc(s, uid)?.document.id.clone();
     start(s, Job::Versions { id })
+}
+
+/// Show Changes: downloads the newest versions of workbook `uid` and compares each with the one
+/// before it (`review.showChanges`).
+pub(crate) fn fetch_changes(s: &mut Session, uid: u64) -> Result<Value> {
+    let sd = server_doc(s, uid)?;
+    let (id, name) = (sd.document.id.clone(), sd.document.name.clone());
+    start(s, Job::Changes { id, name })
+}
+
+/// Reads the downloaded versions, compares them and keeps what each changed.
+fn compared(s: &mut Session, id: String, name: &str, found: Vec<(DocVersion, Vec<u8>)>) -> Result<Value> {
+    let mut versions = Vec::new();
+    let mut books = Vec::new();
+    for (v, bytes) in found {
+        match read_workbook(s, name, &bytes) {
+            Ok(wb) => books.push(wb),
+            Err(e) => return fail(s, "changes", DocError::Rejected(format!("Version {} couldn't be read: {e}", v.version))),
+        }
+        versions.push(v);
+    }
+    let list = changes::of_versions(&versions, &books);
+    let v = changes::json(&list, None, None);
+    s.cloud.changes.insert(id, list);
+    event(s, "changes", None, json!({}));
+    Ok(v)
 }
 
 /// Opens version `n` of workbook `uid` to view, beside it (`share.versions.open`).

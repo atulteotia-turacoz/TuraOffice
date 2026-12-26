@@ -1,4 +1,4 @@
-//! Right-hand task panes: Comments, Watch Window, Selection Pane, Format Chart.
+//! Right-hand task panes: Comments, Show Changes, Watch Window, Selection Pane, Format Chart.
 
 use egui::{Color32, Ui, vec2};
 use serde_json::{Value as Json, json};
@@ -9,6 +9,7 @@ use crate::SheetApp;
 use crate::theme::{self, Tokens};
 
 mod axis_more;
+mod changes;
 mod comments;
 
 pub fn show(app: &mut SheetApp, ui: &mut Ui) {
@@ -29,6 +30,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let title = match pane.as_str() {
                 "comments" => "Comments",
+                "changes" => "Changes",
                 "watch" => "Watch Window",
                 "selection" => "Selection",
                 "formatChart" => "Format Chart Area",
@@ -47,6 +49,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| match pane.as_str() {
             "comments" => comments::comments(app, ui),
+            "changes" => changes::changes(app, ui),
             "watch" => watch(app, ui),
             "selection" => selection(app, ui),
             "formatChart" => format_chart(app, ui),

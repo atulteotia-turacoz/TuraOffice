@@ -40,7 +40,6 @@ data.relationships|no|engine-gap|data-model relationships could be commands
 data.analyzeData|no|os|online analysis service
 review.smartLookup|no|os|online search service
 review.translate|no|os|online translation service
-review.showChanges|no|os|co-authoring change history service
 ";
 
 /// A row's RFC-0052 `headless:` value, and for `no`/`partial` its `reach:` and reason.

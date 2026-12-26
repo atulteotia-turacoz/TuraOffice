@@ -4,9 +4,9 @@
 
 Each entry is an Excel ribbon or menu command (feature names only). It counts as implemented when TuraExcel registers a command with the same id. This measures breadth only; the overall assessment (depth, fidelity, effort) is in [target-app-parity.md](target-app-parity.md).
 
-**Overall: 282 / 296 commands implemented (95.3%).**
+**Overall: 283 / 296 commands implemented (95.6%).**
 
-**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 282 yes, 14 no (window 0, os 10, engine-gap 4), 0 partial, 0 unknown.** An implemented command is `headless: yes`: it is in the engine registry that `turaexcel-cli` and the MCP server load. A missing one carries its hand mark from `HEADLESS` in `xtask/src/parity.rs`, or `unknown`.
+**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 283 yes, 13 no (window 0, os 9, engine-gap 4), 0 partial, 0 unknown.** An implemented command is `headless: yes`: it is in the engine registry that `turaexcel-cli` and the MCP server load. A missing one carries its hand mark from `HEADLESS` in `xtask/src/parity.rs`, or `unknown`.
 
 | Tab | Implemented | Total | Parity |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Each entry is an Excel ribbon or menu command (feature names only). It counts as
 | Page Layout | 23 | 23 | 100% |
 | Formulas | 23 | 23 | 100% |
 | Data | 23 | 28 | 82% |
-| Review | 15 | 18 | 83% |
+| Review | 16 | 18 | 89% |
 | View | 21 | 21 | 100% |
 | Automate | 4 | 4 | 100% |
 | Developer | 4 | 4 | 100% |
@@ -276,7 +276,7 @@ Missing:
 - `data.relationships` Relationships (Data Tools): headless: no, reach: engine-gap (data-model relationships could be commands)
 - `data.analyzeData` Analyze Data (Analysis): headless: no, reach: os (online analysis service)
 
-## Review (15 / 18, 83%)
+## Review (16 / 18, 89%)
 
 Implemented:
 
@@ -295,12 +295,12 @@ Implemented:
 - `review.unprotectSheet` Unprotect Sheet (Protect)
 - `review.protectWorkbook` Protect Workbook (Protect)
 - `review.allowEditRanges` Allow Edit Ranges (Protect)
+- `review.showChanges` Show Changes (Changes)
 
 Missing:
 
 - `review.smartLookup` Smart Lookup (Insights): headless: no, reach: os (online search service)
 - `review.translate` Translate (Language): headless: no, reach: os (online translation service)
-- `review.showChanges` Show Changes (Changes): headless: no, reach: os (co-authoring change history service)
 
 ## View (21 / 21, 100%)
 

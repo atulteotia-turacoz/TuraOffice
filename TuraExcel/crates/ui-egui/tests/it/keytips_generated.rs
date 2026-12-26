@@ -2415,10 +2415,7 @@ fn keytip_rd_() {
 fn keytip_rg_() {
     let mut h = harness(blank());
     sequence(&mut h, "RG", false);
-    assert!(h.state().dialog.is_none(), "RG must not open a dialog");
-    assert!(h.state().message.is_none(), "RG must not open a message box");
-    assert!(h.state().toast.is_none(), "RG must not raise a toast");
-    assert!(h.state().session.journal.is_empty(), "RG must not journal");
+    assert!(h.state().message.is_none() && h.state().toast.is_none(), "RG must run review.showChanges cleanly");
 }
 
 #[test]

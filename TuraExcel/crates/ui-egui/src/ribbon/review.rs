@@ -49,6 +49,15 @@ pub(super) fn review(app: &mut SheetApp, ui: &mut Ui) {
             app.grid.pane = None;
         }
     }
+    // Show Changes: who changed which cells in each saved version of a server workbook.
+    let changes_shown = app.grid.pane.as_deref() == Some("changes");
+    let r = big_button(ui, Icon::Clock, "Show\nChanges", "Show Changes", false);
+    if changes_shown {
+        ui.painter().rect_stroke(r.rect, 5.0, Stroke::new(2.0, Tokens::get(ui.ctx()).accent), StrokeKind::Inside);
+    }
+    if r.clicked() {
+        app.grid.pane = if changes_shown { None } else { Some("changes".into()) };
+    }
     let notes = big_button(ui, Icon::Note, "Notes", "Notes", true);
     anchor_keytip(app, ui, &notes, &["review.nextComment"]);
     egui::Popup::menu(&notes).show(|ui| {
