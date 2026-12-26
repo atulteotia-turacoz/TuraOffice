@@ -11,9 +11,11 @@ use crate::trend::{auto_name, fit_trendline, moving_average};
 use crate::{ChartData, ErrorBarData, HAlign, Measure, Prim, Rgba, SeriesData, SeriesStyle, VAlign};
 
 mod cartesian;
+mod date_axis;
 mod frame;
 mod kinds;
 mod legend;
+mod line_extras;
 mod lines;
 mod series_style;
 mod table;
@@ -139,6 +141,7 @@ pub(crate) fn sanitize(d: &ChartData) -> ChartData {
         palette: d.palette.iter().take(MAX_POINTS).copied().collect(),
         categories: d.categories.iter().take(MAX_POINTS).cloned().collect(),
         category_levels: d.category_levels.iter().take(3).map(|l| l.iter().take(MAX_POINTS).cloned().collect()).collect(),
+        category_dates: d.category_dates.as_ref().map(|v| sanitize_vals(v)),
         series: d
             .series
             .iter()
@@ -192,6 +195,7 @@ fn needs_sanitizing(d: &ChartData) -> bool {
     let mut trendlines = 0usize;
     d.palette.len() > MAX_POINTS
         || long(d.categories.len())
+        || d.category_dates.as_ref().is_some_and(|v| long(v.len()) || !v.iter().all(is_clean))
         || d.category_levels.len() > 3
         || d.category_levels.iter().any(|l| l.len() > MAX_POINTS)
         || d.series.len() > MAX_SERIES
@@ -216,6 +220,9 @@ fn needs_sanitizing(d: &ChartData) -> bool {
 fn apply_budget(mut d: ChartData) -> ChartData {
     let cap = points_per_series(d.series.len());
     d.categories.truncate(cap);
+    if let Some(dates) = &mut d.category_dates {
+        dates.truncate(cap);
+    }
     let mut trendlines = MAX_TRENDLINES;
     for s in &mut d.series {
         s.values.truncate(cap);

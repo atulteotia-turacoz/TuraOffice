@@ -159,6 +159,20 @@ impl SheetApp {
         self.selected_object.filter(|o| o.kind == ObjKind::Chart).map(|o| o.id)
     }
 
+    /// Whether the selected chart draws a series as a line on its primary axes (Add Chart
+    /// Element then offers drop lines, high-low lines and up/down bars).
+    pub fn selected_chart_has_lines(&self) -> bool {
+        use turaexcel_engine::model::ChartKind as K;
+        let Some(id) = self.selected_chart() else { return false };
+        let chart = self.session.active().and_then(|d| d.wb.active()).and_then(|sh| sh.charts.iter().find(|c| c.id == id));
+        chart.is_some_and(|c| {
+            c.series_kinds()
+                .iter()
+                .zip(&c.series)
+                .any(|(k, s)| !s.secondary && matches!(k, K::Line | K::LineMarkers | K::LineStacked | K::LineStacked100 | K::LineStacked100Markers))
+        })
+    }
+
     /// Selects the object with id `id` on the active sheet, whatever its kind; `None` (or an id
     /// that is not there) clears the selection.
     pub fn select_object_id(&mut self, id: Option<u32>) {

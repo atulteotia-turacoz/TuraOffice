@@ -16,6 +16,7 @@ use super::{
     f64_param, has_doc, locked_cell_error, ok, split_sheet, str_param, target_range, target_ranges, target_sheet, u32_param,
 };
 use crate::selection::current_region;
+mod axis_options;
 mod chart;
 mod cond_format;
 pub(super) mod links;
@@ -113,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Properties",
             ["Chart Design"],
             None,
-            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit?, xLogBase?, xAxisReverse? (scatter and bubble), logBase?: 2..1000 | null, axisReverse?, categoryReverse?: bool, horizontalAxisCrosses?, verticalAxisCrosses?: auto | max | number, at?, width?, height?, dx?, dy?}",
+            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit?, xLogBase?, xAxisReverse? (scatter and bubble), logBase?: 2..1000 | null, axisReverse?, categoryReverse?: bool, horizontalAxisCrosses?, verticalAxisCrosses?: auto | max | number, minorUnit?, xMinorUnit?: number | null (automatic), displayUnits?: none|hundreds|thousands|tenThousands|hundredThousands|millions|tenMillions|hundredMillions|billions|trillions|number, showDisplayUnitsLabel?, minorGridlines?: bool, majorTickMark?, minorTickMark?, categoryMajorTickMark?, categoryMinorTickMark?: none|inside|outside|cross, categoryType?: automatic|text|date, baseUnit?: days|months|years|null, dateMajorUnit?, dateMinorUnit?: number | null, dateMajorUnitScale?, dateMinorUnitScale?: days|months|years, upDownBars?: bool | gap width 0..500, dropLines?, highLowLines?: bool (line charts), at?, width?, height?, dx?, dy?}",
             has_doc,
             chart_set
         ),

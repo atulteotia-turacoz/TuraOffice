@@ -378,6 +378,11 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
     apply_axis(&mut axes.value, p, ["axisMin", "axisMax", "majorUnit"])?;
     apply_axis(&mut axes.x, p, ["xAxisMin", "xAxisMax", "xMajorUnit"])?;
     super::series_format::apply_axis_options(&mut axes, p)?;
+    if let Some(c) = s.doc()?.wb.sheet(si).and_then(|sh| sh.charts.get(ci)) {
+        // The new type, when the edit sets one, says which options fit.
+        let typed = str_param(p, "type").map(|t| Chart { kind: chart_kind(t, str_param(p, "subtype").unwrap_or("")), ..c.clone() });
+        super::axis_options::apply(&mut axes, typed.as_ref().unwrap_or(c), p)?;
+    }
     match p.get("axisFormat") {
         None => {}
         Some(Json::Null) => axes.value_format = None,

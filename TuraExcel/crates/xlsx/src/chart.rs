@@ -1,6 +1,7 @@
 //! DrawingML charts (`xl/charts/chartN.xml`): reading the common 2-D/3-D chart groups into the
 //! model, and writing model charts (with cached series values) from scratch.
 
+mod axis_options;
 mod cell_labels;
 pub(crate) mod format;
 pub(crate) mod kept;
@@ -641,8 +642,10 @@ pub(crate) fn from_dml_chart(dc: DmlChart, root: Option<&El>, budget: &mut Chart
             .map(str::to_string),
         x: AxisScale { cross: if x_ax.is_some_and(|a| a.name == "valAx") { crossing(y_ax) } else { None }, ..axis_scale(x_ax) },
         category_reverse: x_ax.is_some_and(|a| a.name != "valAx") && reversed(x_ax),
+        ..ChartAxes::default()
     };
     let axes = ChartAxes { value: AxisScale { cross: crossing(x_ax), ..axes.value }, ..axes };
+    let axes = axis_options::read(axes, plot, x_ax, y_ax);
     let pivot = dc.pivot_source.as_deref().map(strip_book).filter(|n| !n.is_empty()).map(str::to_string);
     let series = dc
         .series
@@ -1302,7 +1305,9 @@ fn group_xml(g: G, series: &[(usize, &Series)], kinds: &[ChartKind], ch: &Chart,
         }
         // Each series states its own markers; an empty group's say whether the chart has them.
         G::Line { grouping, markers } => format!(
-            "<c:lineChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}{dl}<c:marker val=\"{}\"/>{ax}</c:lineChart>",
+            "<c:lineChart><c:grouping val=\"{grouping}\"/><c:varyColors val=\"0\"/>{sers}{dl}{}<c:marker val=\"{}\"/>{ax}</c:lineChart>",
+            // The lines and bars between series belong to the primary line group.
+            if axes.0 == 1 { axis_options::line_extras_xml(&ch.axes.lines) } else { String::new() },
             u8::from(markers || !series.is_empty())
         ),
         G::Pie => format!("<c:pieChart><c:varyColors val=\"1\"/>{sers}{dl}<c:firstSliceAng val=\"{}\"/></c:pieChart>", ch.first_slice_angle % 360),
@@ -1351,12 +1356,33 @@ struct Ax<'a> {
     reverse: bool,
     /// Where this axis crosses the other one, when not automatic.
     crosses: Option<AxisCross>,
+    /// Minor unit, display units, tick marks, minor gridlines, date axis (the primary axes').
+    opts: AxOpts,
+}
+
+/// The options of [`Ax`] beyond its scale.
+#[derive(Default)]
+struct AxOpts {
+    minor: Option<f64>,
+    units: Option<turaexcel_model::DisplayUnits>,
+    hide_units_label: bool,
+    minor_grid: bool,
+    ticks: turaexcel_model::AxisTicks,
+    /// A category axis written as a date axis (`c:dateAx`): automatic or not, and its units.
+    date: Option<(bool, turaexcel_model::DateUnits)>,
+    /// A category axis whose type is text (`c:auto val="0"`).
+    text: bool,
 }
 
 fn axis_xml(a: &Ax<'_>) -> String {
+    let tag = match (a.cat, a.opts.date.is_some()) {
+        (true, true) => "dateAx",
+        (true, false) => "catAx",
+        _ => "valAx",
+    };
     let mut s = format!(
         "<c:{0}><c:axId val=\"{1}\"/><c:scaling>{6}<c:orientation val=\"{7}\"/>{4}{5}</c:scaling><c:delete val=\"{2}\"/><c:axPos val=\"{3}\"/>",
-        if a.cat { "catAx" } else { "valAx" },
+        tag,
         a.id,
         a.delete as u8,
         a.pos,
@@ -1368,15 +1394,19 @@ fn axis_xml(a: &Ax<'_>) -> String {
     if a.grid {
         s.push_str("<c:majorGridlines/>");
     }
+    if a.opts.minor_grid {
+        s.push_str("<c:minorGridlines/>");
+    }
     if let Some(t) = a.title {
         s.push_str(&title_xml(t));
     }
     let _ = write!(
         s,
-        "<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{}\"/>{}",
+        "<c:numFmt formatCode=\"{}\" sourceLinked=\"{}\"/>{}<c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{}\"/>{}",
         // An attribute: a quoted literal in the code (`0" leads"`) must be escaped too.
         esc_attr(a.format.unwrap_or("General")),
         u8::from(a.format.is_none()),
+        axis_options::ticks_xml(a.opts.ticks),
         a.cross,
         match a.crosses {
             Some(AxisCross::At(v)) if v.is_finite() => format!("<c:crossesAt val=\"{}\"/>", num(v)),
@@ -1385,16 +1415,42 @@ fn axis_xml(a: &Ax<'_>) -> String {
             _ => "<c:crosses val=\"autoZero\"/>".to_string(),
         }
     );
-    if a.cat {
-        s.push_str("<c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>");
+    if let (true, Some((auto, units))) = (a.cat, &a.opts.date) {
+        s.push_str(&axis_options::date_tail(*auto, units));
+        s.push_str("</c:dateAx>");
+    } else if a.cat {
+        let _ = write!(
+            s,
+            "<c:auto val=\"{}\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>",
+            u8::from(!a.opts.text)
+        );
     } else {
         s.push_str("<c:crossBetween val=\"between\"/>");
         if let Some(u) = a.scale.major {
             let _ = write!(s, "<c:majorUnit val=\"{}\"/>", num(u));
         }
+        s.push_str(&axis_options::value_tail(a.opts.minor, a.opts.units, a.opts.hide_units_label));
         s.push_str("</c:valAx>");
     }
     s
+}
+
+/// The options of a chart's primary horizontal axis: a category (or date) axis when `cat`, else
+/// a scatter chart's X axis.
+fn across_opts(ch: &Chart, cat: bool) -> AxOpts {
+    use turaexcel_model::CategoryAxisType as T;
+    let date = match ch.axes.category_type {
+        T::Date => Some((false, ch.axes.date_units)),
+        T::Automatic if !ch.axes.date_units.is_auto() => Some((true, ch.axes.date_units)),
+        _ => None,
+    };
+    AxOpts {
+        minor: ch.axes.x_minor.filter(|_| !cat),
+        ticks: ch.axes.category_ticks,
+        date: date.filter(|_| cat),
+        text: cat && ch.axes.category_type == T::Text,
+        ..AxOpts::default()
+    }
 }
 
 /// A PivotChart link without the workbook in brackets: `[Book.xlsx]Sheet2!PT` → `Sheet2!PT`.
@@ -1524,6 +1580,7 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             reverse: if cat { ch.axes.category_reverse } else { ch.axes.x.reverse },
             // Where the horizontal axis crosses the vertical one, a value of the vertical axis.
             crosses: ch.axes.value.cross,
+            opts: across_opts(ch, cat),
         }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
@@ -1538,6 +1595,14 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             scale: ch.axes.value,
             reverse: ch.axes.value.reverse,
             crosses: if cat { None } else { ch.axes.x.cross },
+            opts: AxOpts {
+                minor: ch.axes.value_minor,
+                units: ch.axes.display_units,
+                hide_units_label: ch.axes.hide_units_label,
+                minor_grid: ch.axes.minor_gridlines,
+                ticks: ch.axes.value_ticks,
+                ..AxOpts::default()
+            },
         }));
     }
     // The secondary axes: their categories (or x values) hidden, their values on the far side.
@@ -1561,6 +1626,7 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             scale: AxisScale::default(),
             reverse: false,
             crosses: None,
+            opts: AxOpts::default(),
         }));
         s.push_str(&axis_xml(&Ax {
             cat: false,
@@ -1575,6 +1641,7 @@ pub fn write_chart(wb: &Workbook, si: usize, ch: &Chart, book_name: &str) -> Str
             scale: AxisScale::default(),
             reverse: false,
             crosses: None,
+            opts: AxOpts::default(),
         }));
     }
     if let Some(t) = &ch.data_table {

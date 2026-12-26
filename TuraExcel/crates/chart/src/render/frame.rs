@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use turaexcel_model::LabelPosition;
+use turaexcel_model::{AxisTicks, DisplayUnits, LabelPosition, TickMark};
 
 use super::legend::cat_label;
 use super::{AXIS, AXIS_TITLE_SIZE, Chart, ChartData, Ctx, DARK_TEXT, Fmt, GRID, HAlign, LABEL_SIZE, PI, Prim, Rgba, Scale, TEXT, VAlign, WHITE};
@@ -84,6 +84,9 @@ pub(super) enum Labels<'a> {
     /// `slots` slots: `data`'s category labels for the first `cats`, then `tail` (empty after a
     /// trendline forecast, "Total" for a waterfall's added total column).
     Cats { data: &'a ChartData, cats: usize, slots: usize, tail: &'a str },
+    /// A date axis' slots (the list, then empty slots up to the count): only the non-empty
+    /// labels are drawn, each where it doesn't overlap the one before.
+    Sparse(&'a [String], usize),
 }
 
 impl<'a> Labels<'a> {
@@ -95,12 +98,13 @@ impl<'a> Labels<'a> {
         match self {
             Labels::List(l) => l.len(),
             Labels::Cats { slots, .. } => *slots,
+            Labels::Sparse(l, slots) => l.len().max(*slots),
         }
     }
     /// Label of slot `j`.
     pub(super) fn get(&self, j: usize) -> Cow<'a, str> {
         match *self {
-            Labels::List(l) => Cow::Borrowed(l.get(j).map_or("", String::as_str)),
+            Labels::List(l) | Labels::Sparse(l, _) => Cow::Borrowed(l.get(j).map_or("", String::as_str)),
             Labels::Cats { data, cats, tail, .. } => {
                 if j < cats {
                     cat_label(data, j)
@@ -111,6 +115,9 @@ impl<'a> Labels<'a> {
         }
     }
     /// Widest of the first 2,000 labels at `size`.
+    fn is_sparse(&self) -> bool {
+        matches!(self, Labels::Sparse(..))
+    }
     fn widest(&self, ctx: &Ctx, size: f32) -> f32 {
         (0..self.len().min(2000)).map(|j| ctx.tw(&self.get(j), size)).fold(0.0f32, f32::max)
     }
@@ -139,9 +146,129 @@ pub(super) struct ValAxis<'a> {
 }
 
 impl ValAxis<'_> {
-    fn labels(&self) -> Vec<(f64, String)> {
-        self.scale.ticks().into_iter().map(|v| (v, self.fmt.format(v, Some(self.scale.step)))).collect()
+    /// Tick values with their labels, the values divided by `div` (display units).
+    fn labels(&self, div: f64) -> Vec<(f64, String)> {
+        let div = if div.is_finite() && div > 0.0 { div } else { 1.0 };
+        self.scale.ticks().into_iter().map(|v| (v, self.fmt.format(v / div, Some(self.scale.step / div)))).collect()
     }
+}
+
+/// Gridlines, tick marks and display units of a chart's axes (Format Axis).
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Grid {
+    /// Major gridlines across the value axis.
+    pub(super) major: bool,
+    /// Minor gridlines across the value axis.
+    pub(super) minor: bool,
+    /// The value axis' minor unit; `None` = a fifth of the major unit.
+    pub(super) minor_step: Option<f64>,
+    pub(super) value_ticks: AxisTicks,
+    pub(super) cat_ticks: AxisTicks,
+    /// The primary value axis' display units and whether their label shows.
+    pub(super) units: Option<DisplayUnits>,
+    pub(super) units_label: bool,
+}
+
+impl Grid {
+    pub(super) fn of(chart: &Chart) -> Grid {
+        let a = &chart.axes;
+        Grid {
+            major: chart.gridlines,
+            minor: a.minor_gridlines,
+            minor_step: a.value_minor,
+            value_ticks: a.value_ticks,
+            cat_ticks: a.category_ticks,
+            units: a.display_units.filter(|u| u.divisor().is_finite() && u.divisor() > 0.0),
+            units_label: !a.hide_units_label,
+        }
+    }
+    fn divisor(&self) -> f64 {
+        self.units.map_or(1.0, DisplayUnits::divisor)
+    }
+    /// Minor values of `scale` between its major ticks (none on a logarithmic axis; at most 500).
+    fn minor_values(&self, scale: &Scale) -> Vec<f64> {
+        let step = self.minor_step.filter(|m| m.is_finite() && *m > 0.0).unwrap_or(scale.step / 5.0);
+        let span = scale.max - scale.min;
+        if scale.log.is_some() || !(step > 0.0 && span.is_finite() && span > 0.0) || span / step > 500.0 {
+            return Vec::new();
+        }
+        let n = (span / step + 1e-9).floor() as usize;
+        let on_major = |v: f64| {
+            let k = (v - scale.min) / scale.step;
+            (k - k.round()).abs() < 1e-6
+        };
+        (1..=n).map(|i| scale.min + i as f64 * step).filter(|v| *v <= scale.max + step * 1e-9 && !on_major(*v)).collect()
+    }
+}
+
+/// A tick mark across an axis line at `at` (along the axis), the axis line at `line`; `outward`
+/// is the direction away from the plot (+1 or -1), `vertical` that the axis runs up and down.
+fn tick(ctx: &mut Ctx, mark: Option<TickMark>, at: f32, line: f32, outward: f32, vertical: bool, len: f32) {
+    let (a, b) = match mark {
+        Some(TickMark::Outside) => (0.0, len),
+        Some(TickMark::Inside) => (-len, 0.0),
+        Some(TickMark::Cross) => (-len, len),
+        _ => return,
+    };
+    let (p, q) = (line + a * outward, line + b * outward);
+    if vertical {
+        ctx.hline(p.min(q), p.max(q), at, AXIS, 0.75);
+    } else {
+        ctx.vline(at, p.min(q), p.max(q), AXIS, 0.75);
+    }
+}
+
+const MAJOR_TICK: f32 = 4.0;
+const MINOR_TICK: f32 = 2.0;
+/// Minor gridlines: lighter than the major ones.
+const MINOR_GRID: Rgba = [0xED, 0xED, 0xED, 0xFF];
+
+/// The value axis' minor gridlines and its major and minor tick marks; `pos` places a value along
+/// the axis, `line` is where the axis line stands and `outward` points away from the plot.
+fn value_marks(ctx: &mut Ctx, g: &Grid, y: &ValAxis, plot: Bx, vertical: bool, ylabels: &[(f64, String)]) {
+    let pos = |v: f64| if vertical { plot.bottom() - y.scale.frac(v) * plot.h } else { plot.x + y.scale.frac(v) * plot.w };
+    let minors = if g.minor || g.value_ticks.minor.is_some() { g.minor_values(&y.scale) } else { Vec::new() };
+    let (line, outward) = if vertical { (plot.x, -1.0) } else { (plot.bottom(), 1.0) };
+    for v in &minors {
+        let p = pos(*v);
+        if g.minor {
+            if vertical {
+                ctx.hline(plot.x, plot.right(), p, MINOR_GRID, 0.5);
+            } else {
+                ctx.vline(p, plot.y, plot.bottom(), MINOR_GRID, 0.5);
+            }
+        }
+        tick(ctx, g.value_ticks.minor, p, line, outward, vertical, MINOR_TICK);
+    }
+    for (v, _) in ylabels {
+        tick(ctx, g.value_ticks.major, pos(*v), line, outward, vertical, MAJOR_TICK);
+    }
+}
+
+/// A bar chart's units label below its value labels, and the value axis' marks.
+fn horizontal_marks(ctx: &mut Ctx, g: &Grid, y: &ValAxis, plot: Bx, ylabels: &[(f64, String)], units: Option<&str>) {
+    if let Some(u) = units {
+        ctx.text(plot.right(), plot.bottom() + LABEL_SIZE * 1.4 + 4.0, u, LABEL_SIZE, TEXT, (HAlign::Right, VAlign::Top));
+    }
+    value_marks(ctx, g, y, plot, false, ylabels);
+}
+
+/// The units label ("Thousands") beside a vertical value axis, rotated, at the top of `area`;
+/// returns the width it takes.
+fn units_label(ctx: &mut Ctx, g: &Grid, area: Bx) -> f32 {
+    let Some(u) = g.units.filter(|_| g.units_label) else { return 0.0 };
+    ctx.out.push(Prim::Text {
+        x: area.x,
+        y: area.y + ctx.tw(&u.label(), LABEL_SIZE) / 2.0 + 2.0,
+        text: u.label(),
+        size: LABEL_SIZE,
+        color: TEXT,
+        bold: false,
+        align: HAlign::Center,
+        valign: VAlign::Top,
+        rotation: -PI / 2.0,
+    });
+    LABEL_SIZE * 1.4
 }
 
 /// Draws a point's label `gap` away from `p`, moved back into `area` where it would stick out.
@@ -166,19 +293,52 @@ pub(super) fn point_label(ctx: &mut Ctx, area: Bx, p: [f32; 2], gap: f32, at: La
     }
 }
 
+/// The category labels below a vertical chart's plot: every `k`th, or a date axis' labels.
+fn category_labels(ctx: &mut Ctx, l: &Labels, plot: Bx, cw: f32, k: usize) {
+    if l.is_sparse() {
+        return sparse_labels(ctx, l, plot, cw);
+    }
+    for j in (0..l.len()).step_by(k.max(1)) {
+        let t = ctx.fit(&l.get(j), LABEL_SIZE, cw * k as f32 - 2.0);
+        ctx.text(plot.x + (j as f32 + 0.5) * cw, plot.bottom() + 3.0, &t, LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Top));
+    }
+}
+
+/// A date axis' labels below the plot: each non-empty one centred on its slot, left out where it
+/// would overlap the label before.
+fn sparse_labels(ctx: &mut Ctx, l: &Labels, plot: Bx, cw: f32) {
+    let mut right = f32::NEG_INFINITY;
+    for j in 0..l.len() {
+        let t = l.get(j);
+        if t.is_empty() {
+            continue;
+        }
+        let w = ctx.tw(&t, LABEL_SIZE);
+        let x = plot.x + (j as f32 + 0.5) * cw;
+        if x - w / 2.0 < right + 4.0 {
+            continue;
+        }
+        ctx.text(x, plot.bottom() + 3.0, &t, LABEL_SIZE, TEXT, (HAlign::Center, VAlign::Top));
+        right = x + w / 2.0;
+    }
+}
+
 /// Draws gridlines, axis labels and the category axis line; returns the plot rectangle.
-pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Option<&ValAxis>, horizontal: bool, grid: bool) -> Bx {
+pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Option<&ValAxis>, horizontal: bool, g: Grid) -> Bx {
+    let grid = g.major;
     let ls = LABEL_SIZE;
     let lh = ls * 1.4;
-    let ylabels = y.labels();
+    let ylabels = y.labels(g.divisor());
     let stub = match &cat {
         CatAxis::Table(_, width) => *width,
         _ => 0.0,
     };
     let maxw = |ctx: &Ctx, l: &[(f64, String)]| l.iter().map(|(_, t)| ctx.tw(t, ls)).fold(0.0f32, f32::max);
     if !horizontal {
+        let units_w = units_label(ctx, &g, area);
+        let area = Bx { x: area.x + units_w, w: area.w - units_w, ..area };
         let left = (maxw(ctx, &ylabels) + 6.0).min(area.w * 0.4).max(stub);
-        let y2labels = y2.map(ValAxis::labels);
+        let y2labels = y2.map(|a| a.labels(1.0));
         let right = match (&y2labels, &cat) {
             (Some(l), _) => (maxw(ctx, l) + 6.0).min(area.w * 0.3),
             (None, CatAxis::Numeric(s, f)) => (ctx.tw(&f.format(s.max, Some(s.step)), ls) / 2.0).min(area.w * 0.2),
@@ -192,6 +352,7 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
         if !plot.ok() {
             return plot;
         }
+        value_marks(ctx, &g, y, plot, true, &ylabels);
         for (v, t) in &ylabels {
             let yy = plot.bottom() - y.scale.frac(*v) * plot.h;
             if grid {
@@ -216,10 +377,11 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
                 let cw = plot.w / n as f32;
                 let lw = l.widest(ctx, ls);
                 let k = (((lw + 6.0) / cw.max(1e-3)).ceil() as usize).clamp(1, n);
-                for j in (0..l.len()).step_by(k) {
-                    let t = ctx.fit(&l.get(j), ls, cw * k as f32 - 2.0);
-                    ctx.text(plot.x + (j as f32 + 0.5) * cw, plot.bottom() + 3.0, &t, ls, TEXT, (HAlign::Center, VAlign::Top));
+                // Category tick marks stand between categories.
+                for j in 0..=n.min(2000) {
+                    tick(ctx, g.cat_ticks.major, plot.x + j as f32 * cw, y0, 1.0, false, MAJOR_TICK);
                 }
+                category_labels(ctx, &l, plot, cw, k);
                 // Outer levels, one row each below the labels: a group's name centred under its
                 // categories, and a separator at each group boundary down through the rows.
                 for (i, level) in outer.iter().enumerate() {
@@ -243,6 +405,9 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
                 let lw = labels.iter().map(|t| ctx.tw(t, ls)).fold(0.0f32, f32::max);
                 let slot = plot.w / ticks.len().max(1) as f32;
                 let k = (((lw + 6.0) / slot.max(1e-3)).ceil() as usize).max(1);
+                for v in &ticks {
+                    tick(ctx, g.cat_ticks.major, plot.x + s.frac(*v) * plot.w, y0, 1.0, false, MAJOR_TICK);
+                }
                 for (v, t) in ticks.iter().zip(&labels).step_by(k) {
                     let xx = plot.x + s.frac(*v) * plot.w;
                     ctx.text(xx, plot.bottom() + 3.0, t, ls, TEXT, (HAlign::Center, VAlign::Top));
@@ -267,10 +432,13 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
         let levels_w: f32 = level_w.iter().sum();
         let right = ylabels.last().map(|(_, t)| ctx.tw(t, ls) / 2.0).unwrap_or(0.0).min(area.w * 0.2) + 2.0;
         let left = (lw + levels_w).max(stub);
-        let plot = Bx { x: area.x + left, y: area.y + 2.0, w: area.w - left - right, h: area.h - lh - 6.0 };
+        let units = g.units.filter(|_| g.units_label).map(|u| u.label());
+        let units_h = if units.is_some() { lh } else { 0.0 };
+        let plot = Bx { x: area.x + left, y: area.y + 2.0, w: area.w - left - right, h: area.h - lh - 6.0 - units_h };
         if !plot.ok() {
             return plot;
         }
+        horizontal_marks(ctx, &g, y, plot, &ylabels, units.as_deref());
         let vw = maxw(ctx, &ylabels);
         let slot = plot.w / ylabels.len().max(1) as f32;
         let k = (((vw + 6.0) / slot.max(1e-3)).ceil() as usize).max(1);
@@ -289,6 +457,9 @@ pub(super) fn frame(ctx: &mut Ctx, area: Bx, cat: CatAxis, y: &ValAxis, y2: Opti
         ctx.vline(x0, plot.y, plot.bottom(), AXIS, 0.75);
         let n = labels.len().max(1);
         let ch = plot.h / n as f32;
+        for j in 0..=n.min(2000) {
+            tick(ctx, g.cat_ticks.major, plot.bottom() - j as f32 * ch, x0, -1.0, true, MAJOR_TICK);
+        }
         let k = ((lh / ch.max(1e-3)).ceil() as usize).clamp(1, n);
         for j in (0..labels.len()).step_by(k) {
             let t = ctx.fit(&labels.get(j), ls, lw - 6.0);

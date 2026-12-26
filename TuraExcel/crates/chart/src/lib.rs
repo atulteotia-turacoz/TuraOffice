@@ -146,6 +146,10 @@ pub struct ChartData {
     /// non-empty where a group starts: `["2023", "", "", "2024", "", ""]`.
     #[serde(default)]
     pub category_levels: Vec<Vec<String>>,
+    /// The categories as date serial numbers, when they are dates (cells with a date format) and
+    /// the chart's category axis can be a date axis; `None` otherwise.
+    #[serde(default)]
+    pub category_dates: Option<Vec<Option<f64>>>,
     pub series: Vec<SeriesData>,
     /// Workbook-theme colours for the points of pie-like charts, repeating (point `j` uses entry `j % len`); empty uses the default theme.
     #[serde(default)]

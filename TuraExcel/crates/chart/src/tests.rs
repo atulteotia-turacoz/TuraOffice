@@ -6,6 +6,7 @@ use turaexcel_model::{Anchor, Chart, ChartKind, Color, LegendPos, Series, Sparkl
 use crate::render::{DOWN, MAX_MARKERS};
 use crate::*;
 
+mod axis_options;
 mod budget;
 mod data_table;
 mod long_series;
@@ -92,6 +93,7 @@ fn sample(kind: ChartKind) -> ChartData {
     b.secondary = kind == ChartKind::Combo;
     ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: cats.iter().map(ToString::to_string).collect(),
         series: vec![
@@ -174,6 +176,7 @@ fn pareto_sorts_categories_and_draws_the_cumulative_line() {
     let vals = [10.0, 40.0, 5.0, 20.0];
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: cats.iter().map(|s| s.to_string()).collect(),
         series: vec![series("Count", &vals, [20, 96, 130, 255], ChartKind::Pareto)],
@@ -205,6 +208,7 @@ fn pareto_secondary_axis_is_fixed_at_100_percent() {
     let vals = [50.0, 20.0, 10.0, 5.0, 15.0];
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: cats.iter().map(|s| s.to_string()).collect(),
         series: vec![series("Count", &vals, [20, 96, 130, 255], ChartKind::Pareto)],
@@ -253,6 +257,7 @@ fn pareto_bins_numbers_when_there_is_no_category_range() {
     c.series.push(Series { name: Some("Values".into()), values: "Data!$A$1:$A$6".into(), ..Default::default() });
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec![],
         series: vec![series("Values", &[1.0, 1.0, 1.0, 2.0, 2.0, 3.0], [20, 96, 130, 255], ChartKind::Pareto)],
@@ -273,6 +278,7 @@ fn pareto_skips_cumulative_line_for_signed_categories() {
     c.gridlines = false;
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec!["A".into(), "B".into()],
         series: vec![series("Count", &[10.0, -5.0], [20, 96, 130, 255], ChartKind::Pareto)],
@@ -300,6 +306,7 @@ fn pareto_caps_cumulative_line_and_markers() {
     let vals: Vec<f64> = (0..n).map(|i| (i % 7 + 1) as f64).collect();
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: cats,
         series: vec![series("Count", &vals, [20, 96, 130, 255], ChartKind::Pareto)],
@@ -333,6 +340,7 @@ fn pareto_line_falls_back_to_the_second_theme_accent() {
     // apart from the bars instead of reusing the first series colour.
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B", "C", "D"].iter().map(|s| s.to_string()).collect(),
         series: vec![series("Count", &[4.0, 3.0, 2.0, 1.0], [20, 96, 130, 255], ChartKind::Pareto)],
@@ -364,6 +372,7 @@ fn doughnut_draws_each_series_as_a_ring() {
     c.first_slice_angle = 0;
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B", "C"].iter().map(|s| s.to_string()).collect(),
         series: vec![
@@ -397,12 +406,14 @@ fn doughnut_with_many_series_still_draws_the_outer_rings() {
     // ring is thinner than 1 px. The chart used to draw nothing at all.
     let many = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         series: (0..255).map(|i| series(&format!("S{i}"), &[1.0, 1.0], [20, 96, 130, 255], ChartKind::Doughnut)).collect(),
     };
     let single = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         // Two series, so the title fallback (a lone series names the chart) does not shrink the plot.
@@ -445,6 +456,7 @@ fn doughnut_one_pixel_rings_skip_the_separator_stroke() {
     // 1.5-pixel white separator, which would otherwise paint over both neighbouring rings.
     let thin = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         series: (0..255).map(|i| series(&format!("S{i}"), &[1.0, 1.0], [20, 96, 130, 255], ChartKind::Doughnut)).collect(),
@@ -462,6 +474,7 @@ fn doughnut_one_pixel_rings_skip_the_separator_stroke() {
     // A ring with room for the separator keeps it.
     let thick = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         series: vec![
@@ -494,6 +507,7 @@ fn doughnut_wedge_budget_bounds_many_series_and_categories() {
     let values: Vec<f64> = (0..cats).map(|j| if j < 10 { 1000.0 } else { 1.0 }).collect();
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: (0..cats).map(|j| format!("C{j}")).collect(),
         series: (0..80)
@@ -532,6 +546,7 @@ fn doughnut_first_slice_angle_rotates_the_start() {
     c.first_slice_angle = 90;
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         series: vec![series("Only", &[1.0, 1.0], [20, 96, 130, 255], ChartKind::Doughnut)],
@@ -558,6 +573,7 @@ fn rotated_wedges_cover_each_slice_once_without_overlap() {
             c.first_slice_angle = angle;
             let d = ChartData {
                 category_levels: vec![],
+                category_dates: None,
                 palette: vec![[230, 126, 34, 255], [39, 174, 96, 255], [142, 68, 173, 255]],
                 categories: ["A", "B", "C", "D"].iter().map(|s| s.to_string()).collect(),
                 series: vec![series("Only", &[1.0; 4], [20, 96, 130, 255], kind)],
@@ -600,6 +616,7 @@ fn slice_crossing_twelve_has_no_internal_seam() {
     let b = [39, 174, 96, 255];
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![a, b],
         categories: ["A", "B"].iter().map(|s| s.to_string()).collect(),
         series: vec![series("Only", &[1.0, 1.0], a, ChartKind::Pie)],
@@ -640,6 +657,7 @@ fn doughnut_legend_names_categories_and_matches_every_ring() {
     c.first_slice_angle = 180;
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![[230, 126, 34, 255], [39, 174, 96, 255], [142, 68, 173, 255]],
         categories: ["A", "B", "C", "D"].iter().map(|s| s.to_string()).collect(),
         series: vec![
@@ -922,8 +940,13 @@ fn scatter_with_text_x_values_numbers_the_points() {
         let d = resolve(&wb, 0, &c);
         assert_eq!(d.series[0].x, None, "{kind:?}");
         let prims = render(&c, &d, 400.0, 300.0, &ApproxMeasure);
-        let empty =
-            render(&c, &ChartData { category_levels: vec![], palette: vec![], categories: vec![], series: vec![] }, 400.0, 300.0, &ApproxMeasure);
+        let empty = render(
+            &c,
+            &ChartData { category_levels: vec![], category_dates: None, palette: vec![], categories: vec![], series: vec![] },
+            400.0,
+            300.0,
+            &ApproxMeasure,
+        );
         assert!(prims.len() > empty.len() + 2, "{kind:?} draws its points");
         // Numeric X values are kept.
         c.series[0].categories = Some("Sheet1!$C$1:$C$3".into());
@@ -1022,6 +1045,7 @@ fn negative_values_put_axis_below_zero() {
     let c = chart(ChartKind::ColumnClustered);
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec![],
         series: vec![series("N", &[-5.0, 3.0, -2.0], [1, 2, 3, 255], ChartKind::ColumnClustered)],
@@ -1038,12 +1062,14 @@ fn edge_cases_never_panic() {
     let empty = ChartData::default();
     let zeros = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec!["a".into(), "b".into()],
         series: vec![series("z", &[0.0, 0.0], [0, 0, 0, 255], ChartKind::Line)],
     };
     let weird = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec![String::new(); 3],
         series: vec![SeriesData {
@@ -1077,6 +1103,7 @@ fn thousands_of_points_are_decimated() {
     c.data_labels = true;
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec![],
         series: vec![series("big", &vals, [9, 9, 9, 255], ChartKind::Line)],
@@ -1105,7 +1132,7 @@ fn smooth_line_adds_interpolated_points_and_keeps_endpoints() {
     let line_pts = |smooth: bool, m: &ApproxMeasure| -> usize {
         let mut s = series("L", &[1.0, 5.0, 2.0, 6.0], [10, 20, 30, 255], ChartKind::Line);
         s.smooth = smooth;
-        let d = ChartData { category_levels: vec![], palette: vec![], categories: cats.clone(), series: vec![s] };
+        let d = ChartData { category_levels: vec![], category_dates: None, palette: vec![], categories: cats.clone(), series: vec![s] };
         render(&chart(ChartKind::Line), &d, 600.0, 400.0, m)
             .iter()
             .filter_map(|p| match p {
@@ -1122,7 +1149,7 @@ fn smooth_line_adds_interpolated_points_and_keeps_endpoints() {
     // Rendering either way must stay finite and inside the canvas.
     let mut s = series("L", &[1.0, 5.0, 2.0, 6.0], [10, 20, 30, 255], ChartKind::Line);
     s.smooth = true;
-    let d = ChartData { category_levels: vec![], palette: vec![], categories: cats, series: vec![s] };
+    let d = ChartData { category_levels: vec![], category_dates: None, palette: vec![], categories: cats, series: vec![s] };
     assert_sane(&render(&chart(ChartKind::Line), &d, 600.0, 400.0, &m), 600.0, 400.0);
 }
 
@@ -1132,7 +1159,13 @@ fn smooth_line_splits_at_gaps() {
     let mut s = series("L", &[1.0, 5.0, 2.0, 6.0], [10, 20, 30, 255], ChartKind::Line);
     s.smooth = true;
     s.values[1] = None; // gap between two data points
-    let d = ChartData { category_levels: vec![], palette: vec![], categories: vec!["a".into(), "b".into(), "c".into(), "d".into()], series: vec![s] };
+    let d = ChartData {
+        category_levels: vec![],
+        category_dates: None,
+        palette: vec![],
+        categories: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+        series: vec![s],
+    };
     let prims = render(&chart(ChartKind::Line), &d, 600.0, 400.0, &m);
     // Two separate runs (before/after the gap) → at least two line primitives.
     let lines = prims.iter().filter(|p| matches!(p, Prim::Line { .. })).count();
@@ -1212,6 +1245,7 @@ fn fuzz_random_data_and_sizes() {
         let ncat = (r.next() % 50) as usize;
         let d = ChartData {
             category_levels: vec![],
+            category_dates: None,
             palette: vec![],
             categories: (0..ncat).map(|i| "c".repeat(i % 7) + &i.to_string()).collect(),
             series,
@@ -1568,8 +1602,13 @@ fn line_chart_draws_trendline_forecast_and_labels() {
     let mut s = series("Sales", &[9.0, 7.0, 5.0, 3.0], [10, 20, 30, 255], ChartKind::Line);
     s.trendlines =
         vec![TrendlineData { spec: Trendline { forward: 1.0, display_equation: true, display_r_squared: true, ..Trendline::default() }, color: tc }];
-    let d =
-        ChartData { category_levels: vec![], palette: vec![], categories: ["a", "b", "c", "d"].map(String::from).to_vec(), series: vec![s.clone()] };
+    let d = ChartData {
+        category_levels: vec![],
+        category_dates: None,
+        palette: vec![],
+        categories: ["a", "b", "c", "d"].map(String::from).to_vec(),
+        series: vec![s.clone()],
+    };
     let mut c = chart(ChartKind::Line);
     c.legend = LegendPos::None; // keeps legend swatches out of the line counts
     let prims = render(&c, &d, 600.0, 400.0, &m);
@@ -1593,7 +1632,7 @@ fn line_chart_draws_trendline_forecast_and_labels() {
     assert!(lines_of(&pie, tc).is_empty());
     // One point: nothing to fit, nothing drawn.
     s.values.truncate(1);
-    let one = ChartData { category_levels: vec![], palette: vec![], categories: vec!["a".into()], series: vec![s] };
+    let one = ChartData { category_levels: vec![], category_dates: None, palette: vec![], categories: vec!["a".into()], series: vec![s] };
     assert!(lines_of(&render(&c, &one, 600.0, 400.0, &m), tc).is_empty());
 }
 
@@ -1613,7 +1652,7 @@ fn scatter_trendlines_use_x_values_and_stay_in_the_plot() {
         TrendlineData { spec: Trendline { kind: TrendlineKind::Exponential, forward: 30.0, ..Trendline::default() }, color: colors[1] },
         TrendlineData { spec: Trendline { kind: TrendlineKind::MovingAverage(2), ..Trendline::default() }, color: colors[2] },
     ];
-    let d = ChartData { category_levels: vec![], palette: vec![], categories: vec![], series: vec![s] };
+    let d = ChartData { category_levels: vec![], category_dates: None, palette: vec![], categories: vec![], series: vec![s] };
     let mut c = chart(ChartKind::Scatter);
     c.legend = LegendPos::None;
     let prims = render(&c, &d, 600.0, 400.0, &m);
@@ -1629,6 +1668,7 @@ fn scatter_trendlines_use_x_values_and_stay_in_the_plot() {
 fn treemap_and_histogram_shapes() {
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec!["a".into(), "b".into(), "c".into(), "d".into()],
         series: vec![series("t", &[6.0, 6.0, 4.0, 3.0], [10, 20, 30, 255], ChartKind::Treemap)],
@@ -1652,6 +1692,7 @@ fn treemap_and_histogram_shapes() {
     let vals: Vec<f64> = (0..100).map(|i| i as f64).collect();
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec![],
         series: vec![series("h", &vals, [10, 20, 30, 255], ChartKind::Histogram)],
@@ -1666,6 +1707,7 @@ fn histogram_boundary_values_match_interval_labels() {
     let heights = |vals: &[f64]| -> Vec<f32> {
         let d = ChartData {
             category_levels: vec![],
+            category_dates: None,
             palette: vec![],
             categories: vec![],
             series: vec![series("h", vals, [10, 20, 30, 255], ChartKind::Histogram)],
@@ -1789,6 +1831,7 @@ fn box_and_stock_charts_honour_the_gridlines_flag() {
 fn funnel_value_labels_follow_the_data_labels_flag() {
     let data = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: vec!["a".into(), "b".into(), "c".into()],
         series: vec![series("S", &[11111.0, 22222.0, 33333.0], [20, 96, 130, 255], ChartKind::Funnel)],
@@ -1963,6 +2006,7 @@ fn ticks_of_a_scale_off_the_step_grid_start_at_its_min() {
 fn hundred_percent_stacked_areas_fill_each_category_to_its_total() {
     let d = ChartData {
         category_levels: vec![],
+        category_dates: None,
         palette: vec![],
         categories: ["Q1", "Q2", "Q3", "Q4"].iter().map(|s| s.to_string()).collect(),
         series: vec![
@@ -2004,6 +2048,7 @@ fn hundred_percent_stacked_lines_end_each_category_at_its_total() {
     for kind in [ChartKind::LineStacked100, ChartKind::LineStacked100Markers] {
         let d = ChartData {
             category_levels: vec![],
+            category_dates: None,
             palette: vec![],
             categories: ["Q1", "Q2", "Q3", "Q4"].iter().map(|s| s.to_string()).collect(),
             series: vec![series("North", &[10.0, 30.0, 0.0, 5.0], north_color, kind), series("South", &[30.0, 10.0, 0.0, 15.0], south_color, kind)],
@@ -2151,7 +2196,13 @@ fn a_huge_trendline_forecast_does_not_collapse_the_columns() {
     let col: Rgba = [10, 20, 30, 255];
     let mut s = series("Sales", &[1.0, 3.0, 2.0, 5.0, 4.0], col, ChartKind::ColumnClustered);
     s.trendlines = vec![TrendlineData { spec: Trendline { forward: 1e6, backward: 1e6, ..Trendline::default() }, color: tc }];
-    let d = ChartData { palette: vec![], category_levels: vec![], categories: ["a", "b", "c", "d", "e"].map(String::from).to_vec(), series: vec![s] };
+    let d = ChartData {
+        palette: vec![],
+        category_levels: vec![],
+        category_dates: None,
+        categories: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
+        series: vec![s],
+    };
     let mut c = chart(ChartKind::ColumnClustered);
     c.legend = LegendPos::None;
     let prims = render(&c, &d, 600.0, 400.0, &m);
@@ -2620,6 +2671,7 @@ fn explicit_excel_styles_set_line_stroke_width() {
         let data = ChartData {
             categories: ["Jan", "Feb", "Mar", "Apr"].map(String::from).to_vec(),
             category_levels: vec![],
+            category_dates: None,
             palette: vec![],
             series: vec![series("North", &[12.0, 19.0, 25.0, 30.0], color, kind)],
         };
@@ -2660,6 +2712,7 @@ fn narrow_style_9_bars_retain_visible_fill() {
         let data = ChartData {
             categories: categories.clone(),
             category_levels: vec![],
+            category_dates: None,
             palette: vec![],
             series: vec![series("S1", &values, fill_color, kind)],
         };

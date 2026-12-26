@@ -8,6 +8,9 @@ use turaexcel_engine::model::{ObjKind, ObjRef};
 use crate::SheetApp;
 use crate::theme::{self, Tokens};
 
+mod axis_more;
+mod comments;
+
 pub fn show(app: &mut SheetApp, ui: &mut Ui) {
     // The Comments pane is engine state (`review.showComments`, so agents can drive it); the other
     // panes are UI state. One pane shows at a time: opening another one closes Comments.
@@ -43,98 +46,13 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
         });
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| match pane.as_str() {
-            "comments" => comments(app, ui),
+            "comments" => comments::comments(app, ui),
             "watch" => watch(app, ui),
             "selection" => selection(app, ui),
             "formatChart" => format_chart(app, ui),
             _ => {}
         });
     });
-}
-
-/// Lists comments and replies, links each to its cell, and runs delete/resolve/reopen/reply commands.
-fn comments(app: &mut SheetApp, ui: &mut Ui) {
-    let Some(d) = app.session.active() else { return };
-    let Some(sh) = d.wb.active() else { return };
-    let sheet_key = (d.uid, sh.uid.get());
-    let list: Vec<(String, turaexcel_engine::model::Comment)> = sh.comments.iter().map(|(c, m)| (c.a1(), m.clone())).collect();
-    if list.is_empty() {
-        ui.label(egui::RichText::new("No comments on this sheet yet. Select a cell and choose New Comment.").italics());
-    }
-    let t = crate::theme::Tokens::get(ui.ctx());
-    for (cell, c) in list {
-        egui::Frame::NONE
-            .fill(if c.resolved { t.window } else { t.menu_bg })
-            .corner_radius(6.0)
-            .inner_margin(8.0)
-            .stroke(egui::Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let mut show_thread = |ui: &mut Ui, author: &str, text: &str, replies: &[(String, String)], resolved: bool| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.link(egui::RichText::new(&cell).strong()).clicked() {
-                            let _ = app.run("selection.set", json!({"cell": cell}));
-                            app.grid.ensure_visible = true;
-                        }
-                        ui.label(egui::RichText::new(author).color(t.text_dim));
-                        if resolved {
-                            ui.label(egui::RichText::new("Resolved").small().color(t.accent));
-                        }
-                    });
-                    ui.label(text);
-                    for (a, txt) in replies {
-                        ui.label(egui::RichText::new(format!("↳ {a}: {txt}")).color(t.text));
-                    }
-                };
-                for thread in &c.other_threads {
-                    show_thread(ui, &thread.author, &thread.text, &thread.replies, thread.resolved);
-                    ui.separator();
-                }
-                show_thread(ui, &c.author, &c.text, &c.replies, c.resolved);
-                let key = egui::Id::unique(("comment_reply", sheet_key, &cell));
-                let uid = c.uid.get();
-                let mut draft = ui
-                    .ctx()
-                    .data(|m| m.get_temp::<(u64, String)>(key))
-                    .filter(|(thread, _)| *thread == uid)
-                    .map(|(_, text)| text)
-                    .unwrap_or_default();
-                // Buttons first, right to left, so the reply field gets exactly the width they leave:
-                // a field sized by a guess wider than the row pushes the resizable pane wider every frame.
-                ui.horizontal(|ui| {
-                    // Promoting a thread changes the number of widgets above this row. Keep
-                    // focus on the same controls when the card stays at the same cell.
-                    let id = ui.make_persistent_id(("thread-controls", sheet_key, &cell));
-                    let row = egui::UiBuilder::new().scope_id(id).layout(egui::Layout::right_to_left(egui::Align::Center));
-                    ui.scope_builder(row, |ui| {
-                        let delete = ui.small_button("Delete").clicked();
-                        if ui.small_button(if c.resolved { "Reopen" } else { "Resolve" }).clicked() {
-                            app.run_or_alert("review.resolveComment", json!({"cell": cell, "resolved": !c.resolved}));
-                        }
-                        let send = ui.small_button("Send").clicked();
-                        let r = ui.add(egui::TextEdit::singleline(&mut draft).hint_text("Reply…").desired_width(ui.available_width()));
-                        if delete {
-                            match app.run("review.deleteComment", json!({"cell": cell, "primaryOnly": true})) {
-                                // An earlier thread may now be primary at the same cell.
-                                Ok(_) => draft.clear(),
-                                Err(error) => app.alert(error),
-                            }
-                        } else if (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) || send) && !draft.is_empty() {
-                            app.run_or_alert("review.replyComment", json!({"cell": cell, "text": draft}));
-                            draft.clear();
-                        }
-                    });
-                });
-                ui.ctx().data_mut(|m| {
-                    if draft.is_empty() {
-                        m.remove::<(u64, String)>(key);
-                    } else {
-                        m.insert_temp(key, (uid, draft));
-                    }
-                });
-            });
-        ui.add_space(6.0);
-    }
 }
 
 /// Adds the active cell, lists watch values and formulas, and removes watched entries.
@@ -592,7 +510,12 @@ fn format_chart(app: &mut SheetApp, ui: &mut Ui) {
         });
     });
     if !matches!(chart.kind, turaexcel_chart::ChartKind::Pie | turaexcel_chart::ChartKind::Doughnut) {
-        ui.collapsing(lang.tr("Axis Options"), |ui| axis_options(app, ui, &chart));
+        ui.collapsing(lang.tr("Axis Options"), |ui| {
+            axis_options(app, ui, &chart);
+            axis_more::value_axis(app, ui, &chart);
+            axis_more::category_axis(app, ui, &chart);
+        });
+        axis_more::line_extras_section(app, ui, &chart);
     }
     ui.collapsing("Data Table", |ui| {
         let supported = chart.supports_data_table();

@@ -705,13 +705,61 @@ pub fn resolve(wb: &Workbook, sheet: usize, chart: &Chart) -> ChartData {
         });
     }
     let n = series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    let category_dates = chart.series.iter().find_map(|s| s.categories.as_deref()).and_then(|f| date_categories(wb, sheet, chart, f, limit));
+    let category_dates = category_dates.filter(|_| category_levels.is_empty());
+    // A date axis' labels show the dates in the categories' format.
+    if category_dates.is_some()
+        && let (Some(first), Some(f)) = (series.first_mut(), chart.series.iter().find_map(|s| s.categories.as_deref()))
+        && first.x.is_none()
+    {
+        first.x_number_format = ref_format(wb, sheet, f);
+    }
     let categories = categories.unwrap_or_else(|| (1..=n).map(|i| i.to_string()).collect());
     let palette = if matches!(chart.style, 1 | 9) {
         (0..n.min(PALETTE_CYCLE)).map(|i| chart_style_series_color(&wb.theme, chart.style, i, n)).collect()
     } else {
         default_palette(&wb.theme, n.min(PALETTE_CYCLE))
     };
-    ChartData { categories, category_levels, series, palette }
+    ChartData { categories, category_levels, category_dates, series, palette }
+}
+
+/// The categories as date serial numbers when the chart's category axis is a date axis: chosen
+/// (Format Axis › Axis Type › Date) over numbers, or automatic over cells with a date format, as
+/// Excel picks one. Only charts with a category axis (columns, bars, lines, areas, stock, combo)
+/// have one.
+fn date_categories(wb: &Workbook, sheet: usize, chart: &Chart, formula: &str, limit: usize) -> Option<Vec<Option<f64>>> {
+    use turaexcel_model::CategoryAxisType as T;
+    let category_axis = !matches!(
+        chart.kind,
+        ChartKind::Scatter
+            | ChartKind::ScatterLines
+            | ChartKind::Bubble
+            | ChartKind::Pie
+            | ChartKind::Doughnut
+            | ChartKind::Radar
+            | ChartKind::Histogram
+            | ChartKind::Pareto
+            | ChartKind::Waterfall
+            | ChartKind::Funnel
+            | ChartKind::Treemap
+            | ChartKind::Sunburst
+            | ChartKind::BoxWhisker
+    );
+    if !category_axis || chart.axes.category_type == T::Text {
+        return None;
+    }
+    let values = eval_list_in(wb, sheet, formula, limit, 0);
+    let numbers: Option<Vec<Option<f64>>> = values
+        .iter()
+        .map(|v| match v {
+            Value::Number(n) if n.is_finite() && *n >= 0.0 => Some(Some(*n)),
+            Value::Empty => Some(None),
+            _ => None,
+        })
+        .collect();
+    let numbers = numbers.filter(|n| n.iter().any(Option::is_some))?;
+    let dated = chart.axes.category_type == T::Date || turaexcel_numfmt::NumberFormat::parse_cached(&ref_format(wb, sheet, formula)).is_date();
+    dated.then_some(numbers)
 }
 
 #[cfg(test)]

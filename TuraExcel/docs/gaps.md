@@ -90,7 +90,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
 
 ### 4. Charts lose options on round trip; shallow chart model (F, FF)
-- **Missing:** axis scaling, label options, error bars, per-point formatting.
+- **Missing:** chart sheets editing (see chart-parity.md), formats of up/down bars and drop/high-low lines, a date axis' minor tick marks. Axis scaling, display units, minor units, tick marks, date axes, label options, error bars, per-point formatting, up/down bars, drop lines and high-low lines landed in Excel-parity rounds 1–3.
 - **Added:** data tables beneath supported charts with live source values, legend keys, border controls, XLSX round-trip and print/PDF.
 - **Evidence:** `Chart` has a data-label flag, gridline flag, axis titles and no axis bounds; `Series` supports colour, smoothing and trendlines. All 2-D kinds survive XLSX round trip, charts resize from handles (#190), and smooth lines, Switch Row/Column, trendlines and multi-level category axes are in.
 - **Impact:** charts are in most business workbooks.

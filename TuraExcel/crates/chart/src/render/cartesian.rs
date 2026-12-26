@@ -1,4 +1,4 @@
-use super::frame::{Bx, CatAxis, Labels, ValAxis, frame, on, point_label, value_range};
+use super::frame::{Bx, CatAxis, Grid, Labels, ValAxis, frame, on, point_label, value_range};
 use super::lines::decimate_area;
 use super::series_style::{clip_segment, error_bar, label_text, series_line, series_markers};
 use super::trend::{draw_trend_labels, draw_trendlines, max_backward, max_forward, max_forward_slots, supports_trendline};
@@ -323,14 +323,8 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
     if ncat == 0 {
         return;
     }
-    // Categories in reverse order (Format Axis): the last category comes first.
-    let reversed;
-    let data = if chart.axes.category_reverse {
-        reversed = reverse_categories(data, ncat);
-        &reversed
-    } else {
-        data
-    };
+    let (data, ncat, dated) = laid_out(chart, data, ncat);
+    let data = data.as_ref();
     let kinds: Vec<ChartKind> = data.series.iter().map(|s| if horizontal { chart.kind } else { s.kind }).collect();
     let fams: Vec<Fam> = kinds.iter().map(|k| family(*k)).collect();
     let any_primary = data.series.iter().any(|s| !s.secondary);
@@ -352,13 +346,13 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
         .fold(0.0, f64::max);
     let ncat_slots = ncat.saturating_add(fwd.min(max_forward_slots(ncat)).ceil() as usize).min(MAX_POINTS.max(ncat));
     // Forecast slots have no label; only the labels the axis draws are built.
-    let labels = Labels::Cats { data, cats: ncat, slots: ncat_slots, tail: "" };
+    let labels = axis_labels(data, ncat, ncat_slots, dated);
     // Outer levels cut to the slots (forecast slots stay in the last group: a missing entry
     // starts no group).
     let outer: Vec<&[String]> = data.category_levels.iter().map(|l| l.get(..ncat_slots).unwrap_or(l)).collect();
     let (area, table) = super::table::reserve(ctx, chart, data, area, ncat_slots);
     let category_axis = super::table::category_axis(&table, labels, &outer);
-    let plot = frame(ctx, area, category_axis, &y1, y2.as_ref(), horizontal, chart.gridlines);
+    let plot = frame(ctx, area, category_axis, &y1, y2.as_ref(), horizontal, Grid::of(chart));
     if !plot.ok() {
         return;
     }
@@ -386,6 +380,10 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 
     // Areas first, then columns, then lines on top.
     for pass in 0..3 {
+        if pass == 2 {
+            // A line chart's up/down bars, drop lines and high-low lines, under the lines.
+            line_extras(ctx, chart, (&fams, &sec, &spans), (*s1, ncat, cw, horizontal), plot, &center, &vpos);
+        }
         for (i, s) in data.series.iter().enumerate() {
             let fam = fams.get(i).copied().unwrap_or(Fam::Col);
             let want = match pass {
@@ -499,7 +497,8 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
                     let shown = |t: f64| sc.log.is_none() || t > 0.0;
                     let pts: Vec<Option<[f32; 2]>> =
                         row.iter().enumerate().map(|(j, sp)| sp.filter(|(_, t)| shown(*t)).map(|(_, t)| [center(j), vpos_raw(t, &sc)])).collect();
-                    series_line(ctx, &pts, s, line_style_width(chart.style), s.smooth.then_some(plot), clip.then_some(plot));
+                    let through = joined(&pts, dated);
+                    series_line(ctx, &through, s, line_style_width(chart.style), s.smooth.then_some(plot), clip.then_some(plot));
                     let mids: Vec<Option<f32>> = pts.iter().map(|p| p.map(|p| if horizontal { p[1] } else { p[0] })).collect();
                     value_error_bars(ctx, s, &mids, &|v| vpos(v, &sc), horizontal);
                     let k = kinds.get(i).copied().unwrap_or(ChartKind::Line);
@@ -537,6 +536,53 @@ pub(super) fn cartesian(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx
 }
 
 // ---------------------------------------------------------------- scatter & bubble
+
+/// The categories as the axis lays them out: spread over date slots on a date axis (one per day,
+/// month or year), then in reverse order when Format Axis says so (the last category first).
+/// Gives the data, its number of categories and whether the axis is a date axis.
+fn laid_out<'a>(chart: &Chart, data: &'a ChartData, ncat: usize) -> (std::borrow::Cow<'a, ChartData>, usize, bool) {
+    use std::borrow::Cow;
+    let (data, ncat, dated) = match super::date_axis::regrid(chart, data, ncat) {
+        Some(g) => {
+            let n = g.data.categories.len();
+            (Cow::Owned(g.data), n, true)
+        }
+        None => (Cow::Borrowed(data), ncat, false),
+    };
+    if chart.axes.category_reverse { (Cow::Owned(reverse_categories(&data, ncat)), ncat, dated) } else { (data, ncat, dated) }
+}
+
+/// The category axis' labels: a date axis' (one per major unit), else every category's.
+fn axis_labels(data: &ChartData, ncat: usize, slots: usize, dated: bool) -> Labels<'_> {
+    if dated { Labels::Sparse(&data.categories, slots) } else { Labels::Cats { data, cats: ncat, slots, tail: "" } }
+}
+
+/// The points a line runs through: on a date axis (`dated`) it runs on past dates without data.
+fn joined(pts: &[Option<[f32; 2]>], dated: bool) -> Vec<Option<[f32; 2]>> {
+    if dated { pts.iter().flatten().copied().map(Some).collect() } else { pts.to_vec() }
+}
+
+type SpanRow = Vec<Option<(f64, f64)>>;
+type Placer<'a> = &'a dyn Fn(usize) -> f32;
+type ValuePlacer<'a> = &'a dyn Fn(f64, &Scale) -> f32;
+
+/// Up/down bars, drop lines and high-low lines over the primary axes' line series.
+fn line_extras(
+    ctx: &mut Ctx,
+    chart: &Chart,
+    (fams, sec, spans): (&[Fam], &[bool], &[SpanRow]),
+    (scale, ncat, cw, horizontal): (Scale, usize, f32, bool),
+    plot: Bx,
+    center: Placer,
+    vpos: ValuePlacer,
+) {
+    if chart.axes.lines.is_none() || horizontal {
+        return;
+    }
+    let members = (0..spans.len()).filter(|i| fams.get(*i).is_some_and(|f| is_line(*f)) && !sec.get(*i).copied().unwrap_or(false));
+    let lines = super::line_extras::Lines { tops: members.filter_map(|i| spans.get(i).map(Vec::as_slice)).collect(), scale, ncat, cw };
+    super::line_extras::draw(ctx, &chart.axes.lines, &lines, plot, center, vpos);
+}
 
 /// A column or bar of series `s` at point `j` over `rect` (x, y, w, h), with the series' and
 /// the point's own fill and outline.
@@ -659,7 +705,7 @@ pub(super) fn scatter(ctx: &mut Ctx, chart: &Chart, data: &ChartData, area: Bx) 
     let x_format = data.series.iter().find(|s| s.x.is_some()).map_or("General", |s| s.x_number_format.as_str());
     let fx = Fmt::dated(x_format, dates);
     let fy = Fmt::dated(chart.axes.value_format.as_deref().or(data.series.first().map(|s| s.number_format.as_str())).unwrap_or("General"), dates);
-    let plot = frame(ctx, area, CatAxis::Numeric(xs, &fx), &ValAxis { scale: ys, fmt: &fy }, None, false, chart.gridlines);
+    let plot = frame(ctx, area, CatAxis::Numeric(xs, &fx), &ValAxis { scale: ys, fmt: &fy }, None, false, Grid::of(chart));
     if !plot.ok() {
         return;
     }

@@ -5,6 +5,7 @@
 //! A changed part is read back before it is used: one that doesn't say what the model says is
 //! given up, and the model writes the chart ([`keeps_formatting`] tells the user).
 
+mod options;
 mod series;
 mod stored;
 mod tree;
@@ -267,6 +268,7 @@ fn patch(root: &mut El, old: &Chart, new: &Chart, wb: &Workbook, si: usize, book
     }
     if old.axes != new.axes {
         set_axes(root, old, new, (across, up), names)?;
+        options::set_options(root, &old.axes, &new.axes, (across, up), names)?;
     }
     if let Some(up) = up.filter(|_| old.gridlines != new.gridlines) {
         let axis = plot_mut(root)?.elements_mut().nth(up)?;
@@ -313,6 +315,7 @@ fn says(root: &El, raw: &Chart, old: &Chart, new: &Chart, wb: &Workbook, si: usi
         if old == new { raw } else { new }
     }
     let clean = |t: &Option<String>| t.as_ref().map(|t| t.chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>());
+    let (lines, scatter) = (group(&["lineChart"]), group(&["scatterChart", "bubbleChart"]));
     let on_axes = || {
         back.gridlines == *pick(&raw.gridlines, &old.gridlines, &new.gridlines)
             && back.axes.value == pick(&raw.axes, &old.axes, &new.axes).value
@@ -321,6 +324,7 @@ fn says(root: &El, raw: &Chart, old: &Chart, new: &Chart, wb: &Workbook, si: usi
             && (!group(&["scatterChart", "bubbleChart"]) || back.axes.x == pick(&raw.axes, &old.axes, &new.axes).x)
             && (!group(&["scatterChart", "bubbleChart"])
                 || back.x_number_format == *pick(&raw.x_number_format, &old.x_number_format, &new.x_number_format))
+            && options::comparable(&back.axes, lines, scatter) == options::comparable(pick(&raw.axes, &old.axes, &new.axes), lines, scatter)
             && clean(&back.x_title) == clean(pick(&raw.x_title, &old.x_title, &new.x_title))
             && clean(&back.y_title) == clean(pick(&raw.y_title, &old.y_title, &new.y_title))
     };

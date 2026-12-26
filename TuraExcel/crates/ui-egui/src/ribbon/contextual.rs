@@ -131,8 +131,24 @@ pub(super) fn chart_design(app: &mut SheetApp, ui: &mut Ui) {
                 ("Data Table: None", "chart.addElement", json!({"chart": id, "element": "dataTable", "on": false})),
                 ("Gridlines: Show", "chart.set", json!({"chart": id, "gridlines": true})),
                 ("Gridlines: None", "chart.set", json!({"chart": id, "gridlines": false})),
+                ("Gridlines: Primary Minor Horizontal", "chart.set", json!({"chart": id, "minorGridlines": true})),
+                ("Gridlines: No Minor", "chart.set", json!({"chart": id, "minorGridlines": false})),
             ],
         );
+        if app.selected_chart_has_lines() {
+            ui.separator();
+            menu_items(
+                app,
+                ui,
+                &[
+                    ("Lines: Drop Lines", "chart.set", json!({"chart": id, "dropLines": true})),
+                    ("Lines: High-Low Lines", "chart.set", json!({"chart": id, "highLowLines": true})),
+                    ("Lines: None", "chart.set", json!({"chart": id, "dropLines": false, "highLowLines": false})),
+                    ("Up/Down Bars: Up/Down Bars", "chart.set", json!({"chart": id, "upDownBars": true})),
+                    ("Up/Down Bars: None", "chart.set", json!({"chart": id, "upDownBars": false})),
+                ],
+            );
+        }
     });
     let __k = big_button(ui, Icon::Redo, "Switch\nRow/Column", "Switch Row/Column", false);
     control_keytip(app, ui, &__k, "chart.switchRowColumn");

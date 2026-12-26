@@ -9,6 +9,7 @@ use turaexcel_core::{CellRef, RangeRef};
 
 use crate::style::{Color, Style};
 
+mod chart_axis;
 mod chart_format;
 mod pivot;
 mod print;
@@ -18,6 +19,7 @@ pub use chart_format::{
     PointFormat, SeriesFormat,
 };
 
+pub use chart_axis::{AxisTicks, CategoryAxisType, DateUnits, DisplayUnits, LineExtras, TickMark, TimeUnit};
 pub use print::ErrorPrintMode;
 
 pub use pivot::{
@@ -1040,11 +1042,58 @@ pub struct ChartAxes {
     /// Categories in reverse order (right to left; top to bottom in a bar chart).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub category_reverse: bool,
+    /// Minor unit of the value axis (minor gridlines and tick marks); `None` = automatic (a fifth
+    /// of the major unit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_minor: Option<f64>,
+    /// Minor unit of a scatter or bubble chart's horizontal axis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x_minor: Option<f64>,
+    /// Display units of the value axis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_units: Option<DisplayUnits>,
+    /// The units label ("Thousands") is not shown beside the axis.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_units_label: bool,
+    /// Minor gridlines across the value axis.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub minor_gridlines: bool,
+    /// Tick marks of the value axis.
+    #[serde(skip_serializing_if = "AxisTicks::is_default")]
+    pub value_ticks: AxisTicks,
+    /// Tick marks of the category axis (a scatter or bubble chart's horizontal axis).
+    #[serde(skip_serializing_if = "AxisTicks::is_default")]
+    pub category_ticks: AxisTicks,
+    /// Text, date or automatic category axis.
+    #[serde(skip_serializing_if = "CategoryAxisType::is_automatic")]
+    pub category_type: CategoryAxisType,
+    /// A date axis' base, major and minor units.
+    #[serde(skip_serializing_if = "DateUnits::is_auto")]
+    pub date_units: DateUnits,
+    /// A line chart's up/down bars, drop lines and high-low lines (kept here with the other
+    /// plot-area options).
+    #[serde(skip_serializing_if = "LineExtras::is_none")]
+    pub lines: LineExtras,
 }
 
 impl ChartAxes {
     pub fn is_auto(&self) -> bool {
-        self.value.is_auto() && self.value_format.is_none() && self.x.is_auto() && !self.category_reverse
+        self.value.is_auto() && self.value_format.is_none() && self.x.is_auto() && !self.category_reverse && self.is_scale_only()
+    }
+
+    /// None of the options that leave the scale itself alone (minor units, display units, tick
+    /// marks, minor gridlines, axis type, line extras) is set.
+    pub fn is_scale_only(&self) -> bool {
+        self.value_minor.is_none()
+            && self.x_minor.is_none()
+            && self.display_units.is_none()
+            && !self.hide_units_label
+            && !self.minor_gridlines
+            && self.value_ticks.is_default()
+            && self.category_ticks.is_default()
+            && self.category_type.is_automatic()
+            && self.date_units.is_auto()
+            && self.lines.is_none()
     }
 }
 
