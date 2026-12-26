@@ -422,6 +422,37 @@ impl EditState {
     /// Ctrl+Shift+A, as in Excel: right after a function name, or after its `(`, inserts the
     /// argument names (optional ones without their brackets) and the closing parenthesis, and
     /// the `(` too when missing. Anywhere else nothing changes and it returns false.
+    /// Ctrl+A after a function's name (`=SUMIF` or `=SUMIF(`): adds the `(` when it is missing,
+    /// so Function Arguments opens on that call. False, with nothing changed, when the caret isn't
+    /// right after a known function's name.
+    pub fn open_call_at_caret(&mut self, language: crate::i18n::Language) -> bool {
+        if !self.is_formula() {
+            return false;
+        }
+        let caret_b = self.byte_caret();
+        let Some(before) = self.text.get(..caret_b) else { return false };
+        if before.matches('"').count() % 2 == 1 {
+            return false;
+        }
+        let open = before.ends_with('(');
+        let head = before.strip_suffix('(').unwrap_or(before);
+        let name: String =
+            head.chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_').collect::<String>().chars().rev().collect();
+        if name.is_empty()
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || crate::formula_locale::signature(&name, self.locale, language).is_none()
+        {
+            return false;
+        }
+        if !open {
+            self.text.insert(caret_b, '(');
+            self.caret += 1;
+        }
+        self.autocomplete.clear();
+        self.completion = None;
+        true
+    }
+
     pub fn insert_argument_names(&mut self, language: crate::i18n::Language) -> bool {
         if !self.is_formula() {
             return false;

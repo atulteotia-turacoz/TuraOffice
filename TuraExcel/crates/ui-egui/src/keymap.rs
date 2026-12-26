@@ -43,6 +43,15 @@ pub enum Shortcut {
     PythonMode,
     /// Excel for Mac Control+Q: Quick Analysis (Windows Ctrl+Q is in `ribbon::shortcut`).
     QuickAnalysis,
+    /// Ctrl+F6 / Ctrl+Shift+F6: the next / previous workbook window.
+    NextWindow(bool),
+    /// Ctrl+F9 / Ctrl+F10 (Windows): minimize the window / maximize or restore it.
+    Minimize,
+    Maximize,
+}
+
+fn go_to_special(kind: &str) -> Shortcut {
+    Shortcut::Run("edit.goToSpecial", json!({"kind": kind}))
 }
 
 fn run(id: &'static str) -> Shortcut {
@@ -124,6 +133,8 @@ pub fn lookup(key: Key, physical: Option<Key>, m: Modifiers, mac: bool) -> Optio
         .or_else(|| lookup_control_alt_shortcuts(ctx))
         .or_else(|| lookup_alt_shortcuts(ctx))
         .or_else(|| lookup_function_shortcuts(ctx))
+        .or_else(|| lookup_more_function_shortcuts(ctx))
+        .or_else(|| lookup_selection_specials(ctx))
 }
 
 #[derive(Clone, Copy)]
@@ -332,6 +343,50 @@ fn lookup_function_shortcuts(ctx: LookupContext) -> Option<Shortcut> {
     })
 }
 
+/// Function keys with Ctrl, Alt or Shift that #110 left for their features: PivotTable refresh,
+/// the macro editor, file keys and window keys.
+fn lookup_more_function_shortcuts(ctx: LookupContext) -> Option<Shortcut> {
+    use Key::*;
+    let LookupContext { key: k, ctrl, alt, ctrl_alt, plain, shift: s, mac, .. } = ctx;
+    Some(match k {
+        // Alt+F5 / Ctrl+Alt+F5: refresh the PivotTable / every PivotTable.
+        F5 if alt && !s => run("pivot.refresh"),
+        F5 if ctrl_alt && !s => run("data.refreshAll"),
+        // Alt+F11 (Option+F11): the macro editor, TuraExcel's code window.
+        F11 if alt && !s => Shortcut::Dialog("macroEditor", json!({})),
+        // Windows file keys: Ctrl+F2 print preview, Shift+F12 save, Ctrl+F12 open, Ctrl+Shift+F12 print.
+        F2 if ctrl && !s && !mac => run("file.print"),
+        F12 if plain && s && !mac => run("file.save"),
+        F12 if ctrl && !s && !mac => run("file.open"),
+        F12 if ctrl && s && !mac => run("file.print"),
+        // Ctrl+F6 / Ctrl+Shift+F6: the next / previous workbook window.
+        F6 if ctrl => Shortcut::NextWindow(!s),
+        F9 if ctrl && !s && !mac => Shortcut::Minimize,
+        F10 if ctrl && !s && !mac => Shortcut::Maximize,
+        _ => return None,
+    })
+}
+
+/// Go To Special selections and outline symbols: Ctrl+Shift+O cells with comments and notes,
+/// Ctrl+/ the current array, Alt+; the visible cells, Ctrl+8 outline symbols, plus the Excel for
+/// Mac strikethrough, indent and Python output keys the commands list.
+fn lookup_selection_specials(ctx: LookupContext) -> Option<Shortcut> {
+    use Key::*;
+    let LookupContext { key: k, ctrl, cmd, alt, ctrl_alt, shift: s, mac, .. } = ctx;
+    let control = if mac { ctrl && !ctx.modifiers.mac_cmd } else { ctrl };
+    Some(match k {
+        O if control && s => go_to_special("comments"),
+        Slash if control && !s => go_to_special("currentArray"),
+        Semicolon if alt && !s && !mac => go_to_special("visible"),
+        Num8 if control && !s => run("view.showOutlineSymbols"),
+        X if mac && cmd && s => run("home.strikethrough"),
+        Tab if ctrl_alt && !s => run("home.increaseIndent"),
+        Tab if ctrl_alt && s => run("home.decreaseIndent"),
+        M if ctrl_alt && s => run("python.output"),
+        _ => return None,
+    })
+}
+
 /// AltGr arrives as Ctrl+Alt on Windows: a key that also typed a character (AltGr+= is `~` on a German
 /// layout; a user-defined Ctrl+Alt+A hotkey may type `ä`) is text, not a shortcut.
 pub(crate) fn altgr_text(ctx: &egui::Context, m: Modifiers, mac: bool) -> bool {
@@ -404,12 +459,32 @@ pub(crate) fn dispatch(app: &mut SheetApp, ctx: &egui::Context, key: Key, physic
                 app.grid.filter_menu = Some((active.col, active.row, at));
             }
         }
+        Shortcut::NextWindow(forward) => next_window(app, forward),
+        Shortcut::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+        Shortcut::Maximize => {
+            let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+        }
         Shortcut::Zoom(step) => {
             let percent = (i32::from(sh.zoom).saturating_add(step)).clamp(10, 400);
             app.run_or_alert("view.zoom", json!({"percent": percent}));
         }
     }
     true
+}
+
+/// Brings the next (or previous) open workbook window forward, as View › Switch Windows does.
+fn next_window(app: &mut SheetApp, forward: bool) {
+    let windows = app.open_windows();
+    let n = windows.len();
+    let Some(at) = windows.iter().position(|w| w.active) else { return };
+    if n < 2 {
+        return;
+    }
+    let to = if forward { (at + 1) % n } else { (at + n - 1) % n };
+    if let Some(w) = windows.get(to) {
+        app.run_or_alert("view.switchWindows", json!({"window": w.window}));
+    }
 }
 
 /// Starts editing the active cell with `text` and the caret at its end.

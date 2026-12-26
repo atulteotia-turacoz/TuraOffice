@@ -180,15 +180,23 @@ A character egui has no key for (`č`, `ö`, `<`) falls back to the key's positi
 | Ctrl+Alt+Shift+P | Cmd+Option+Shift+P | Python mode on or off | **added** |
 | F3 | not checked | Paste Name dialog, only when the workbook has names: OK puts the name at the caret of the formula being edited (or starts `=Name`), Paste List writes each name and what it refers to from the active cell (`formulas.pasteName`) | **added** |
 | F8, Shift+F8 | same | Extend Selection (arrows, Page keys, Ctrl+arrows, Home and clicks extend from the anchor) and Add or Remove Selection (arrows move the active cell and keep the areas, Shift+arrows grow a new area, a click adds or removes an area); the status bar names the mode; the key again, Esc or editing a cell ends it (`ui.selectionMode`) | **added** |
-| F1, F4 (repeat), F6 / Shift+F6, F11, End mode | same | help, Repeat, pane cycling, chart sheet | missing (no such feature yet) |
-| F1, F3, F4 (repeat), F6 / Shift+F6, F11, End mode | same | help, Paste Name, Repeat, pane cycling, chart sheet | missing (no such feature yet) |
+| F11 | same | chart sheet of the selected data (`insert.chartSheet`) | **added** (round 3) |
+| F1, F4 (repeat), F6 / Shift+F6, End mode | same | help, Repeat, pane cycling | missing (no such feature yet) |
 | Ctrl+Q | Control+Q (Cmd+Q stays Quit) | Quick Analysis | **added** (#791) |
-| Ctrl+A after a function name, Ctrl+Alt+P | same | Function Arguments, tooltips | missing |
+| Ctrl+A after a function name | — (Control+A goes to the line start) | Function Arguments on that call, the `(` added when missing | **added** (round 3) |
+| Ctrl+Shift+O, Ctrl+/, Alt+; | Control+Shift+O, Control+/ | Go To Special: comments and notes, current array, visible cells only | **added** (round 3) |
+| Ctrl+8 | Control+8 | show or hide outline symbols | **added** (round 3) |
+| Alt+F5, Ctrl+Alt+F5 | Option+F5 | refresh the PivotTable / all PivotTables | **added** (round 3) |
+| Alt+F11 | Option+F11 | the macro editor (TuraExcel's code window) | **added** (round 3) |
+| Ctrl+F2, Shift+F12, Ctrl+F12, Ctrl+Shift+F12, Ctrl+F6 / Ctrl+Shift+F6, Ctrl+F9, Ctrl+F10 | — | print preview, save, open, print, next / previous workbook window, minimize, maximize or restore | **added** (round 3) |
+| Ctrl+Alt+Tab / Ctrl+Alt+Shift+Tab, Ctrl+Alt+Shift+M | Cmd+Shift+X | indent, Python output; strikethrough (Mac) | **added** (round 3) |
+| Ctrl+Alt+P | same | tooltips | missing |
 | Ctrl+Shift+A after a function name | Control+Shift+A | argument names: `=SUMIF(` becomes `=SUMIF(range,criteria,sum_range)`, the `(` added when missing; one Undo takes them back | **added** |
 | Ctrl+Shift+U | Control+Shift+U | expand or collapse the formula bar (`view.expandFormulaBar`), on the grid and while editing; on Windows and Linux it no longer underlines | **added** |
 | Alt+F8, Ctrl+Shift+letter | Option+F8, Cmd+Shift+letter | Macros dialog, a macro's own shortcut (letters TuraExcel uses keep their meaning) | **added** |
-| Ctrl+Shift+Page Up / Down, Ctrl+Alt+5, Ctrl+Shift+F1, Ctrl+F5–F10, Alt+F11 / F12 | same | group sheets, shape cycling, full screen, window keys, VBA, Power Query | missing |
-| — | Cmd+= (calculate), Cmd+T (references while editing; F4 works), Shift+F7, Cmd+Shift+L | Mac-only extras | missing (Cmd+= is egui's zoom key; no thesaurus or Modify Cell Style) |
+| Ctrl+Shift+Page Up / Down, Ctrl+Alt+5, Ctrl+Shift+F1, Ctrl+F5, Ctrl+F7, Ctrl+F8, Alt+F12, Shift+F7, Ctrl+Shift+V, Ctrl+\\ / Ctrl+Shift+\| | same | group sheets, shape cycling, full screen, keyboard window moving and sizing, Power Query, thesaurus pane, paste values, row / column differences | missing (no such feature yet) |
+| — | Cmd+T while editing | reference anchors, as F4 | **added** (round 3) |
+| — | Cmd+= (calculate), Cmd+Shift+L, Cmd+Shift+Z (visible cells) | Mac-only extras | missing (Cmd+= is egui's zoom key, Cmd+Shift+Z is Redo here; no Modify Cell Style) |
 
 On Windows, AltGr arrives as Ctrl+Alt: a Ctrl+Alt key that also types a character is treated as
 text, so AltGr symbols (e.g. `~` on a German layout) and user-defined Ctrl+Alt+letter hotkeys that type
@@ -303,6 +311,7 @@ scrollbar bugs 2–4 · pixel/feel pass against observed Excel 7–12.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-26 | minor | Shortcut audit round 3: the documented keys of features that exist are bound (Ctrl+Shift+O, Ctrl+/, Alt+;, Ctrl+8, F11, Alt+F11, Alt+F5, Ctrl+Alt+F5, Ctrl+F2, Shift+F12, Ctrl+F12, Ctrl+Shift+F12, Ctrl+F6, Ctrl+F9, Ctrl+F10, Cmd+Shift+X on a Mac, Ctrl+Alt+Tab, Ctrl+Alt+Shift+M, Ctrl+A after a function name, Cmd+T while editing on a Mac); Ctrl+Shift+O selects the cells with comments instead of opening a file |
 | 2026-10-24 | minor | Show page breaks (`view.showPageBreaks`, File › Options): Normal view draws a dashed line after each page's last column and last row, from the print pagination (paper, orientation, margins, scaling, print area, manual breaks). Page Break Preview turns it on for its sheet, and Normal view keeps the lines, as in Excel; a display option, not an edit (undo and redo leave it as it is) and not saved with the file. Lines are cut to the visible cells. Page Setup and Size take A2, A1 and A0 (A2 is `paperSize` 66 in XLSX; A1 and A0 have no id there) (#2474) |
 | 2026-11-27 | minor | Data › Get Data (Text/CSV) is a split button: the button still opens a text or CSV file, and its menu adds From Clipboard…, which asks for the separator (comma, semicolon, tab, space or another character; the one the text uses is chosen first) and imports the text on the clipboard into a new sheet as a table, as From Text/CSV imports a file (`data.fromClipboard {delimiter?}`); Alt, A, P, N, C reaches it, and Up or Down in a menu key tips opened (Get Data, Paste) moves focus onto its items. The cell menu's Paste Data… uses the same dialog to put the columns at the cell (`at`) |
 | 2026-11-19 | minor | Typing a leading `+` or `-` starts a formula whenever the entry isn't a number on its own, as in Excel: `+5+4` enters `=+5+4` and `-5+4` enters `=-5+4` (they stayed text; only a letter or `(` after the sign started one). `+5`, `-5` and `-$5` stay numbers, and a lone `+` or `-` and an entry that doesn't read as a formula (`--`, `+49 170 1234567`) stay text, as observed in Excel for the web; only `=` entries are refused (#2023) |

@@ -990,8 +990,25 @@ fn editor_arrow_keys(
 }
 
 fn editor_other_shortcuts(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, ed: &mut crate::editor::EditState) {
-    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F4)) {
+    let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+    // F4, and Cmd+T in Excel for Mac: cycle the reference's anchors.
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F4) || (mac && i.consume_key(egui::Modifiers::COMMAND, Key::T))) {
         cycle_anchor(ed);
+    }
+    // Ctrl+A right after a function's name: Function Arguments for that call (Windows; on a Mac
+    // Ctrl+A goes to the start of the line).
+    let ctrl_a = |i: &egui::InputState| {
+        i.events
+            .iter()
+            .any(|e| matches!(e, egui::Event::Key { key: Key::A, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND)))
+    };
+    if !mac && ui.input(ctrl_a) && ed.open_call_at_caret(app.ui.language) {
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::A));
+        app.editor = Some(ed.clone());
+        app.open_dialog("functionArguments", json!({}));
+        if let Some(back) = app.editor.take() {
+            *ed = back;
+        }
     }
     if ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::F3)) {
         app.editor = Some(ed.clone());

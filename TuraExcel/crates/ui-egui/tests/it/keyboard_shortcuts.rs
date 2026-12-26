@@ -685,3 +685,98 @@ fn mac_control_q_toggles_quick_analysis_and_command_q_does_not() {
     assert!(h.state().grid.quick_analysis.open.is_none());
     assert!(h.state().message.is_none() && h.state().toast.is_none(), "no alert for a single cell");
 }
+
+/// Round 3 of the audit against Microsoft's Windows and Mac lists: the keys of features that
+/// exist, each mapping to one action, and the letters they share with `ribbon::shortcut` going
+/// to Excel's meaning.
+#[test]
+fn shortcuts_added_for_existing_features() {
+    let mac_cmd = Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE };
+    let control = Modifiers::CTRL;
+    let alt = Modifiers::ALT;
+    let ctrl_alt = Modifiers { alt: true, ..CTRL };
+    let run = |id: &'static str| Some(Shortcut::Run(id, json!({})));
+    let special = |kind: &str| Some(Shortcut::Run("edit.goToSpecial", json!({"kind": kind})));
+    let at = |k: Key, m: Modifiers, mac: bool| lookup(k, Some(k), m, mac);
+    // Go To Special keys: comments (Ctrl+Shift+O, not Open), current array, visible cells.
+    assert_eq!(at(Key::O, CTRL_SHIFT, false), special("comments"));
+    assert_eq!(at(Key::O, Modifiers { shift: true, ..control }, true), special("comments"));
+    assert_eq!(at(Key::O, Modifiers { shift: true, ..mac_cmd }, true), None, "Cmd+Shift+O stays Open");
+    assert_eq!(at(Key::Slash, CTRL, false), special("currentArray"));
+    assert_eq!(at(Key::Semicolon, alt, false), special("visible"));
+    assert_eq!(at(Key::Semicolon, alt, true), None, "Option+; types a character on a Mac");
+    // Ctrl+8 (Control+8): outline symbols; Ctrl+Shift+8 stays the current region.
+    assert_eq!(at(Key::Num8, CTRL, false), run("view.showOutlineSymbols"));
+    assert_eq!(at(Key::Num8, control, true), run("view.showOutlineSymbols"));
+    assert_eq!(at(Key::Num8, CTRL_SHIFT, false), run("selection.currentRegion"));
+    assert_eq!(at(Key::Num8, mac_cmd, true), None);
+    // Keys the commands list: PivotTable refresh, Refresh All, the Mac strikethrough, indents, Python output.
+    assert_eq!(at(Key::F5, alt, false), run("pivot.refresh"));
+    assert_eq!(at(Key::F5, ctrl_alt, false), run("data.refreshAll"));
+    assert_eq!(at(Key::X, Modifiers { shift: true, ..mac_cmd }, true), run("home.strikethrough"));
+    assert_eq!(at(Key::Tab, ctrl_alt, false), run("home.increaseIndent"));
+    assert_eq!(at(Key::Tab, Modifiers { shift: true, ..ctrl_alt }, false), run("home.decreaseIndent"));
+    assert_eq!(at(Key::M, Modifiers { shift: true, ..ctrl_alt }, false), run("python.output"));
+}
+
+/// Round 3: function keys for the macro editor, files and windows, next to the ones they share a
+/// key with.
+#[test]
+fn function_keys_added_for_existing_features() {
+    let alt = Modifiers::ALT;
+    let ctrl_alt = Modifiers { alt: true, ..CTRL };
+    let run = |id: &'static str| Some(Shortcut::Run(id, json!({})));
+    let at = |k: Key, m: Modifiers, mac: bool| lookup(k, Some(k), m, mac);
+    // The macro editor, file keys and window keys.
+    assert_eq!(at(Key::F11, alt, false), Some(Shortcut::Dialog("macroEditor", json!({}))));
+    assert_eq!(at(Key::F11, alt, true), Some(Shortcut::Dialog("macroEditor", json!({}))));
+    assert_eq!(at(Key::F11, Modifiers::NONE, false), run("insert.chartSheet"));
+    assert_eq!(at(Key::F11, Modifiers::SHIFT, false), run("home.insertSheet"));
+    assert_eq!(at(Key::F2, CTRL, false), run("file.print"));
+    assert_eq!(at(Key::F12, Modifiers::SHIFT, false), run("file.save"));
+    assert_eq!(at(Key::F12, CTRL, false), run("file.open"));
+    assert_eq!(at(Key::F12, CTRL_SHIFT, false), run("file.print"));
+    assert_eq!(at(Key::F12, Modifiers::NONE, false), run("file.saveAs"));
+    assert_eq!(at(Key::F6, CTRL, false), Some(Shortcut::NextWindow(true)));
+    assert_eq!(at(Key::F6, CTRL_SHIFT, false), Some(Shortcut::NextWindow(false)));
+    assert_eq!(at(Key::F9, CTRL, false), Some(Shortcut::Minimize));
+    assert_eq!(at(Key::F10, CTRL, false), Some(Shortcut::Maximize));
+    // Ctrl+Alt+F9 and Shift+F9 keep their meaning.
+    assert_eq!(at(Key::F9, ctrl_alt, false), run("formulas.calculateNow"));
+    assert_eq!(at(Key::F9, Modifiers::SHIFT, false), run("formulas.calculateSheet"));
+}
+
+#[test]
+fn ctrl_shift_o_selects_the_noted_cells_and_ctrl_8_hides_outline_symbols() {
+    let mut s = book("A1");
+    s.execute("review.newNote", json!({"cell": "B2", "text": "check"})).unwrap();
+    s.execute("review.newNote", json!({"cell": "C3", "text": "again"})).unwrap();
+    let mut h = harness(s);
+    key(&mut h, Key::O, CTRL_SHIFT);
+    let sel = h.state().session.active().unwrap().selection.ranges.iter().map(|r| r.a1()).collect::<Vec<_>>();
+    assert_eq!(sel, ["B2", "C3"]);
+    assert!(h.state().session.active().unwrap().wb.active().unwrap().show_outline_symbols);
+    key(&mut h, Key::Num8, CTRL);
+    assert!(!h.state().session.active().unwrap().wb.active().unwrap().show_outline_symbols);
+    key(&mut h, Key::F11, Modifiers::ALT);
+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("macroEditor"));
+}
+
+#[test]
+fn ctrl_a_after_a_function_name_opens_function_arguments() {
+    let mut h = harness(book("E1"));
+    h.input_mut().events.push(Event::Text("=SUM".into()));
+    h.run_steps(3);
+    key(&mut h, Key::A, CTRL);
+    let d = h.state().dialog.as_ref().expect("Function Arguments opens");
+    assert_eq!((d.name.as_str(), d.values["function"].as_str()), ("functionArguments", Some("SUM")));
+}
+
+#[test]
+fn cmd_t_cycles_a_reference_while_editing_in_excel_for_mac() {
+    let mut h = crate::common::os_harness(book("E1"), egui::os::OperatingSystem::Mac);
+    h.input_mut().events.push(Event::Text("=A1".into()));
+    h.run_steps(3);
+    key(&mut h, Key::T, Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE });
+    assert_eq!(h.state().editor.as_ref().map(|e| e.text.as_str()), Some("=$A$1"));
+}
