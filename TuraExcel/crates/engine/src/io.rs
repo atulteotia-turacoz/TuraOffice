@@ -20,7 +20,7 @@ pub const XLSX_FUNCTIONS: turaexcel_xlsx::FunctionInfo = turaexcel_xlsx::Functio
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Xlsx,
-    /// Excel 97-2003 workbook (import only).
+    /// Excel 97-2003 workbook, and Excel 5.0/95 (import only).
     Xls,
     Xlsb,
     Ods,
@@ -81,6 +81,9 @@ pub fn open_bytes_with_password(name: &str, bytes: &[u8], password: Option<&str>
 /// the text it holds, with no number, date or boolean conversion (identifiers such as GTINs, SKUs
 /// and ZIP codes survive). It does not apply to other formats.
 pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
+    if turaexcel_xlsx::sniff(bytes) == turaexcel_xlsx::Format::Xls && turaexcel_xlsx::is_encrypted_xls(bytes) {
+        return open_encrypted_xls(name, bytes, password, csv_as_text);
+    }
     if turaexcel_xlsx::sniff(bytes) != turaexcel_xlsx::Format::Encrypted {
         let (mut wb, warnings) = open_plain(name, bytes, csv_as_text)?;
         fit_imported_rows(&mut wb);
@@ -99,6 +102,24 @@ pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_
     let (mut wb, mut warnings) = open_plain(name, &plain, csv_as_text)?;
     fit_imported_rows(&mut wb);
     warnings.insert(0, DECRYPTED_NOTICE.into());
+    Ok((wb, warnings))
+}
+
+/// An `.xls` workbook encrypted with a password (RC4, RC4 CryptoAPI or XOR obfuscation). One
+/// encrypted with Excel's default password (protected against changes only) opens without one.
+fn open_encrypted_xls(name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
+    let plain = match turaexcel_xlsx::decrypt_xls(bytes, password).or_else(|e| turaexcel_xlsx::decrypt_xls(bytes, None).map_err(|_| e)) {
+        Ok(plain) => plain,
+        Err(turaexcel_xlsx::DecryptError::WrongPassword) if password.is_none() => {
+            return Err(EngineError::Other(format!("'{name}' {PASSWORD_REQUIRED}")));
+        }
+        Err(e) => return Err(EngineError::Other(decrypt_message(name, e))),
+    };
+    let (mut wb, mut warnings) = open_plain(name, &plain, csv_as_text)?;
+    fit_imported_rows(&mut wb);
+    if password.is_some() {
+        warnings.insert(0, DECRYPTED_NOTICE.into());
+    }
     Ok((wb, warnings))
 }
 

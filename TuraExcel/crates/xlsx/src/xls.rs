@@ -1,8 +1,12 @@
 //! Legacy Excel 97-2003 `.xls` (BIFF8) import. `craft-xls` reads the file (the compound file,
-//! the Workbook stream, cells, formulas as text, formats, layout and names); this module maps
-//! its workbook onto TuraExcel's model: formulas parsed, Excel's implicit `@` for legacy
-//! formulas, widths and heights in pixels, formats interned as styles, sheet-name rules, the
-//! sheet the workbook opens on, print areas and titles, and the warnings worded for TuraExcel.
+//! the Workbook stream, cells, formulas as text, formats, layout, names, data validation,
+//! comments, conditional formats and pictures); this module maps its workbook onto TuraExcel's
+//! model: formulas parsed, Excel's implicit `@` for legacy formulas, widths and heights in
+//! pixels, formats interned as styles, sheet-name rules, the sheet the workbook opens on, print
+//! areas and titles, and the warnings worded for TuraExcel. The sheet records `craft-xls` does
+//! not read (panes, hyperlinks, page setup, protection…) are read by [`extras`]; encrypted
+//! workbooks are decrypted by [`crypt`] first, and Excel 5.0/95 (BIFF5/BIFF7) workbooks are
+//! read by [`biff5`].
 //!
 //! Every formula in the file is a legacy (pre-dynamic-array) one, so it is read with Excel's
 //! implicit `@` (see `array_formula.rs`), like an `.xlsx` formula saved without `cm`.
@@ -13,21 +17,28 @@ use craft_xls as x;
 use turaexcel_core::{CellError, CellRef, DateSystem, RangeRef, Value};
 use turaexcel_model::style::Protection;
 use turaexcel_model::{
-    Alignment, BorderLine, BorderStyle, Borders, CalcMode, CalcSettings, Cell, CfOperator, Color, DefinedName, ErrorStyle, Fill, Font, Formula,
-    HAlign, LineInfo, NumFmt, PatternType, Sheet, Style, StyleId, StyleTable, Underline, VAlign, Validation, ValidationKind, VertAlign, Visibility,
-    Workbook,
+    Alignment, BorderLine, BorderStyle, Borders, CalcMode, CalcSettings, Cell, Color, DefinedName, ErrorStyle, Fill, Font, Formula, HAlign, LineInfo,
+    NumFmt, PatternType, Sheet, Style, StyleId, StyleTable, Underline, VAlign, Validation, ValidationKind, VertAlign, Visibility, Workbook,
 };
 
 use crate::tables::{col_width_to_px, pt_to_px};
 use crate::{FunctionInfo, IoError, ReadReport};
+
+mod biff;
+mod biff5;
+mod crypt;
+mod extras;
+mod hlink;
+mod objects;
+
+pub use crypt::{decrypt_xls, is_encrypted_xls};
 
 pub(crate) fn invalid(msg: impl Into<String>) -> IoError {
     IoError::Format(format!("XLS: {}", msg.into()))
 }
 
 /// The message for an encrypted workbook (a FilePass record).
-const ENCRYPTED: &str =
-    "this .xls workbook is password-protected (encrypted). TuraExcel can't open encrypted .xls files; remove the password in Excel and try again.";
+const ENCRYPTED: &str = "this .xls workbook is password-protected (encrypted). Open it with its password.";
 
 /// Whether the bytes are a compound file holding an Excel workbook stream (BIFF8 `Workbook`
 /// or BIFF5 `Book`).
@@ -72,10 +83,11 @@ fn warning(w: &x::Warning) -> String {
         W::DamagedObjects => "Some comments or drawing objects in .xls files could not be read and were skipped.".into(),
         W::Charts => "Charts in .xls files are not imported yet.".into(),
         W::PicturesSkipped => "Some pictures in .xls files were skipped.".into(),
-        W::ConditionalFormattingSkipped | W::ConditionalFormatting12 => "Some conditional formatting in .xls files was not imported.".into(),
+        W::ConditionalFormattingSkipped => "Some conditional formatting rules in .xls files could not be read and were skipped.".into(),
+        W::ConditionalFormatting12 => "Data bars, colour scales and icon sets in .xls files were not imported.".into(),
         W::DataValidationSkipped => "Some data validation rules in .xls files could not be read and were skipped.".into(),
         W::DataValidationIgnored => "Some data validation records in .xls files were ignored, as Excel ignores them: they have no DVal record before them, or come after the number of rules it gives.".into(),
-        W::Hyperlinks => "Hyperlinks in .xls files are not imported yet.".into(),
+        W::Hyperlinks => "Some hyperlinks in .xls files could not be read and were skipped.".into(),
         W::PivotTables => "PivotTables in .xls files are not imported yet; their values were kept.".into(),
         W::CellsOutsideGrid(n) => format!("{n} cells outside the grid were skipped."),
         W::FormulaKept(why) => format!("Some formulas use {why}; their saved results were kept as values."),
@@ -87,10 +99,32 @@ fn warning(w: &x::Warning) -> String {
 
 /// [`read_xls_with`] with explicit limits.
 pub(crate) fn read_xls_budgeted(bytes: &[u8], limits: x::Limits, functions: FunctionInfo) -> Result<(Workbook, ReadReport), IoError> {
-    let read = x::read_with(bytes, limits).map_err(error)?;
+    let stream = crypt::workbook_stream(bytes);
+    // Encrypted with Excel's default password (protected against changes only): read as it opens.
+    if stream.as_deref().is_some_and(crypt::has_filepass) {
+        let plain = decrypt_xls(bytes, None).map_err(|e| match e {
+            crate::DecryptError::WrongPassword => invalid(ENCRYPTED),
+            crate::DecryptError::Unsupported(s) => invalid(format!("this .xls workbook uses {s} encryption, which TuraExcel can't open.")),
+            crate::DecryptError::Malformed(d) => invalid(format!("the encryption record is damaged: {d}")),
+        })?;
+        return read_xls_budgeted(&plain, limits, functions);
+    }
+    if let Some(stream) = stream.as_deref().filter(|s| biff::version(s) == Some(biff::BIFF5)) {
+        return biff5::read(stream);
+    }
+    let read = match x::read_with(bytes, limits) {
+        // A BIFF8 workbook in a stream named as Excel 5.0/95 named it: read as what it holds.
+        Err(x::Error::Biff5) if stream.is_some() => {
+            let s = stream.as_deref().unwrap_or_default();
+            let renamed = craft_cfb::write_streams(craft_cfb::Version::V3, &[("Workbook", s)]).map_err(|e| invalid(e.to_string()))?;
+            return read_xls_budgeted(&renamed, limits, functions);
+        }
+        r => r.map_err(error)?,
+    };
+    let extras = stream.as_deref().map(extras::read).unwrap_or_default();
     let book = read.workbook;
     let mut report = ReadReport::default();
-    for w in &read.warnings {
+    for w in read.warnings.iter().filter(|w| !matches!(w, x::Warning::Hyperlinks)) {
         report.warn(warning(w));
     }
 
@@ -113,20 +147,26 @@ pub(crate) fn read_xls_budgeted(bytes: &[u8], limits: x::Limits, functions: Func
         names.push(&s.name);
     }
     let mut unparsed = false;
+    let mut next_picture = 1u32;
+    let mut links_left = extras::MAX_LINK_CELLS;
     for s in &book.sheets {
         // Report rules craft-xls kept that the adapter cannot represent. craft-xls already warns
         // about records it could not decode.
-        for (dropped, skipped) in [
-            (!s.conditional_formats.is_empty(), x::Warning::ConditionalFormattingSkipped),
-            (s.validations.iter().any(|v| validation_of(v).is_none()), x::Warning::DataValidationSkipped),
-        ] {
-            if dropped {
-                report.warn(warning(&skipped));
-            }
+        if s.validations.iter().any(|v| validation_of(v).is_none()) {
+            report.warn(warning(&x::Warning::DataValidationSkipped));
         }
-        let sheet = sheet_of(s, &styles, &mut unparsed);
+        let more = extras.sheets.get(&s.name);
+        let mut sheet = sheet_of(s, &styles, more.and_then(extras::SheetExtras::default_col_width), &mut unparsed);
+        objects::notes(s, &mut sheet);
+        objects::pictures(s, &mut sheet, &mut next_picture);
+        objects::conditional_formats(s, &mut sheet);
+        objects::autofilter(s, &mut sheet);
+        if let Some(more) = more {
+            more.apply(&mut sheet, extras.palette(), &mut links_left, &mut report);
+        }
         wb.sheets.push(Arc::new(sheet));
     }
+    extras.apply_workbook(&mut wb);
     if unparsed {
         report.warn("Some formulas use syntax TuraExcel can't parse yet; their saved results were kept as values.");
     }
@@ -148,12 +188,12 @@ pub(crate) fn read_xls_budgeted(bytes: &[u8], limits: x::Limits, functions: Func
     let saved = book.active_sheet.filter(|&i| wb.sheets.get(i).is_some_and(|s| s.visibility == Visibility::Visible));
     wb.set_active_sheet(saved.or_else(|| wb.sheets.iter().position(|s| s.visibility == Visibility::Visible)).unwrap_or(0));
     // The overview comes first.
-    report.warnings.insert(
-        0,
-        "Imported from an Excel 97-2003 (.xls) workbook: values, formulas, cell formatting, merged cells, column widths, row heights, defined names and data validation were read. Charts, pictures, comments and other features are not imported yet. Save as .xlsx; saving .xls is not supported.".into(),
-    );
+    report.warnings.insert(0, OVERVIEW.into());
     Ok((wb, report))
 }
+
+/// The first warning of an `.xls` import: what was read, and what saving does.
+pub(crate) const OVERVIEW: &str = "Imported from an Excel 97-2003 (.xls) workbook: values, formulas, cell formatting, merged cells, sizes, hidden rows, columns and sheets, frozen panes, names, links, comments, pictures, conditional formats, page setup, protection and data validation were read. Charts are not imported. Saving keeps your changes in a new .xlsx file.";
 
 /// The cells holding a formula that is not a Ctrl+Shift+Enter array.
 fn legacy_cells(sheet: &Sheet) -> Vec<CellRef> {
@@ -194,11 +234,15 @@ fn calc_of(c: &x::Calc, report: &mut ReadReport) -> CalcSettings {
     calc
 }
 
-/// One worksheet. `unparsed` is set when a formula's text is one TuraExcel can't parse: the cell
+/// One worksheet, its columns measured against `default_col_width` (pixels) when the sheet sets
+/// one. `unparsed` is set when a formula's text is one TuraExcel can't parse: the cell
 /// keeps its saved result.
-fn sheet_of(s: &x::Sheet, styles: &[StyleId], unparsed: &mut bool) -> Sheet {
+fn sheet_of(s: &x::Sheet, styles: &[StyleId], default_col_width: Option<f32>, unparsed: &mut bool) -> Sheet {
     let style = |f: Option<u16>| f.and_then(|i| styles.get(usize::from(i)).copied()).unwrap_or(StyleId::DEFAULT);
     let mut sheet = Sheet::new(&s.name);
+    if let Some(px) = default_col_width.filter(|&px| px > 0.0) {
+        sheet.default_col_width = px;
+    }
     sheet.visibility = match s.visibility {
         x::Visibility::Hidden => Visibility::Hidden,
         x::Visibility::VeryHidden => Visibility::VeryHidden,
@@ -300,16 +344,7 @@ fn validation_of(v: &x::DataValidation) -> Option<Validation> {
     Some(Validation {
         ranges,
         kind,
-        op: match v.operator {
-            x::Operator::NotBetween => CfOperator::NotBetween,
-            x::Operator::Equal => CfOperator::Equal,
-            x::Operator::NotEqual => CfOperator::NotEqual,
-            x::Operator::Greater => CfOperator::Greater,
-            x::Operator::Less => CfOperator::Less,
-            x::Operator::GreaterOrEqual => CfOperator::GreaterOrEqual,
-            x::Operator::LessOrEqual => CfOperator::LessOrEqual,
-            _ => CfOperator::Between,
-        },
+        op: objects::operator_of(v.operator),
         f1,
         f2: v.formula2.clone(),
         allow_blank: v.allow_blank,
@@ -346,13 +381,7 @@ fn font_of(f: &x::Font) -> Font {
     font.bold = f.bold;
     font.italic = f.italic;
     font.strike = f.strike;
-    font.underline = match f.underline {
-        x::Underline::Single => Underline::Single,
-        x::Underline::Double => Underline::Double,
-        x::Underline::SingleAccounting => Underline::SingleAccounting,
-        x::Underline::DoubleAccounting => Underline::DoubleAccounting,
-        _ => Underline::None,
-    };
+    font.underline = underline(f.underline);
     font.vert = match f.script {
         x::Script::Superscript => VertAlign::Superscript,
         x::Script::Subscript => VertAlign::Subscript,
@@ -362,6 +391,16 @@ fn font_of(f: &x::Font) -> Font {
     font.family = f.family;
     font.charset = f.charset;
     font
+}
+
+fn underline(u: x::Underline) -> Underline {
+    match u {
+        x::Underline::Single => Underline::Single,
+        x::Underline::Double => Underline::Double,
+        x::Underline::SingleAccounting => Underline::SingleAccounting,
+        x::Underline::DoubleAccounting => Underline::DoubleAccounting,
+        _ => Underline::None,
+    }
 }
 
 fn border_style(s: x::BorderStyle) -> BorderStyle {

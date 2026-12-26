@@ -6204,6 +6204,42 @@ fn xls_import_keeps_formulas_and_never_saves_back_to_xls() {
     assert!(s.execute("file.saveBytes", json!({"format": "xlsx"})).is_ok());
 }
 
+/// A password-protected `.xls` asks for its password like an encrypted `.xlsx`, opens with it
+/// as an import, and its `.xlsx` is encrypted with the same password.
+#[test]
+fn encrypted_xls_opens_with_its_password_and_saves_as_encrypted_xlsx() {
+    let bytes = turaexcel_xlsx::testing::encrypt_xls(&xls_fixture(), "secret");
+    let open = |s: &mut Session, password: Option<&str>| {
+        let mut p = json!({"name": "locked.xls", "base64": crate::io::base64_encode(&bytes)});
+        if let Some(pw) = password {
+            p["password"] = json!(pw);
+        }
+        s.execute("file.open", p)
+    };
+    let mut s = s();
+    let e = open(&mut s, None).unwrap_err().to_string();
+    assert!(e.contains(crate::io::PASSWORD_REQUIRED), "{e}");
+    let e = open(&mut s, Some("wrong")).unwrap_err().to_string();
+    assert!(e.contains(crate::io::WRONG_PASSWORD), "{e}");
+    let r = open(&mut s, Some("secret")).unwrap();
+    assert_eq!(r["sheets"], json!(["Old"]));
+    assert_eq!(v(&s, "A2"), Value::Number(84.0));
+    let d = s.doc().unwrap();
+    assert!(d.path.is_none(), "an import: Save asks for a new .xlsx");
+    assert!(d.open_password.is_some(), "the .xlsx keeps the password");
+    let saved = s.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap();
+    let saved = crate::io::base64_decode(saved["base64"].as_str().unwrap()).unwrap();
+    assert_eq!(turaexcel_xlsx::sniff(&saved), turaexcel_xlsx::Format::Encrypted);
+    // Excel's default password (a workbook protected only against changes) opens without asking
+    // and keeps no password.
+    let default = turaexcel_xlsx::testing::encrypt_xls(&xls_fixture(), "VelvetSweatshop");
+    let mut s2 = Session::new();
+    s2.new_workbook();
+    s2.execute("file.open", json!({"name": "shared.xls", "base64": crate::io::base64_encode(&default)})).unwrap();
+    assert_eq!(v(&s2, "A2"), Value::Number(84.0));
+    assert!(s2.doc().unwrap().open_password.is_none());
+}
+
 #[test]
 fn xls_formulas_calculate_with_legacy_implicit_intersection() {
     // Data!A1 = 11, B1:G1 = 1, A2 = 5, A3 = 7. Report!B1:G1 are filled, so a formula in Report!A1

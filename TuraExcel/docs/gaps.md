@@ -121,16 +121,16 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   oracle suite of §15 can say the category is clear rather than only these five reports being so.
 - **Estimate:** — [function-parity.md](function-parity.md#formula-language)
 
-### 7. Legacy `.xls` only partly read; encrypted workbooks can't be saved with a password (FF)
-- **Evidence:** #121: Excel 97-2003 (BIFF8) `.xls` files now open (values, formulas, number
-  formats, merges, sizes, names, and cell formatting: fonts, fills, borders, alignment); exact theme colours (XFExt), charts, pictures, comments, conditional
-  formats, validation and BIFF5 files are not read, and `.xls` is never written. Password-encrypted
-  `.xlsx` workbooks (Agile and Standard encryption) open with their password since #11, but are
-  saved without it: TuraExcel can't write an encrypted file yet. Encrypted `.xls` (FILEPASS) and
-  RC4-encrypted files are still refused with a message.
-- **Impact:** common in finance, government and anything older than 2007; encrypted files are
-  routine in business.
-- **Estimate:** 14–21 h (`.xls` objects 10–15, encryption 4–6). [file-format-parity.md](file-format-parity.md)
+### 7. Legacy `.xls`: charts not read; unverified on files Excel saved (F)
+- **Evidence:** `.xls` files (Excel 97-2003, and Excel 5.0/95) open with values, formulas,
+  formatting, sizes, merges, names, panes, hyperlinks, comments, pictures, validation,
+  conditional formatting, page setup and protection; password-protected ones (RC4, RC4
+  CryptoAPI, XOR) open with their password. Charts (embedded and chart sheets), data bars, colour
+  scales and icon sets, and exact theme colours (XFExt) are not read; Excel 5.0/95 formulas keep
+  their results as values. `.xls` is never written (Save As `.xlsx`, by decision). Every test
+  file is assembled from the specifications: no file saved by Excel has been opened.
+- **Impact:** older files open with what matters; their charts are lost on the way to `.xlsx`.
+- **Estimate:** 10–16 h (charts 8–12, a corpus run 2–4). [file-format-parity.md](file-format-parity.md)
 
 ### 8. PivotTables: no timelines; unverified in Excel (F)
 - **Evidence:** `parity-checklist.md` missing `insert.timeline`. Number grouping by ranges, groups

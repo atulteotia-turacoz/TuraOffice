@@ -398,10 +398,11 @@ fn refuses_encrypted_old_and_foreign_files() {
     stream.extend(eof());
     let err = read_xls(&compound("Workbook", &stream)).unwrap_err().to_string();
     assert!(err.contains("encryption record is damaged"), "{err}");
-    // A BIFF5 (Excel 5.0/95) workbook keeps its data in a `Book` stream.
+    // A BIFF5 (Excel 5.0/95) workbook keeps its data in a `Book` stream: one is read
+    // (`reader_more::reads_excel_5_workbooks`), and this one has the same damaged encryption.
     let book = compound("Book", &stream);
     assert_eq!(sniff(&book), Format::Xls);
-    assert!(read_xls(&book).unwrap_err().to_string().contains("BIFF5"));
+    assert!(read_xls(&book).unwrap_err().to_string().contains("encryption record is damaged"));
     // Another compound file (a word processor document): not a workbook.
     let doc = compound("WordDocument", &[0u8; 100]);
     assert_eq!(sniff(&doc), Format::LegacyBinary);
@@ -926,3 +927,5 @@ fn xls_duplicate_sheet_names_are_refused() {
     assert!(err.contains("already taken"), "{err}");
     assert!(crate::xls::read_xls_budgeted(&file("One", "Two"), Default::default(), Default::default()).is_ok());
 }
+
+mod reader_more;

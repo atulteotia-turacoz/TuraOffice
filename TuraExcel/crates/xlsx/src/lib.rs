@@ -68,7 +68,7 @@ pub use pivot_model::{
     read_model_pivots, write_model_pivot,
 };
 pub use tables::{px_to_col_width, px_to_pt};
-pub use xls::{read_xls, read_xls_with};
+pub use xls::{decrypt_xls, is_encrypted_xls, read_xls, read_xls_with};
 pub use xlsb::read_xlsb;
 
 /// Errors from reading or writing files.

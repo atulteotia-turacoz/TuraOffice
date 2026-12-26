@@ -23,3 +23,11 @@ pub fn encrypt_workbook_standard(package: &[u8], password: &str) -> Vec<u8> {
 pub fn compound_file(streams: &[(&str, &[u8])]) -> Vec<u8> {
     craft_cfb::write_streams(craft_cfb::Version::V3, streams).unwrap()
 }
+
+/// An `.xls` workbook (`xls`, a compound file with a BIFF8 Workbook stream) encrypted with RC4
+/// and `password`, by `craft-xls`'s encoder.
+pub fn encrypt_xls(xls: &[u8], password: &str) -> Vec<u8> {
+    let cf = craft_cfb::CompoundFile::open(xls).unwrap();
+    let stream = cf.read_path("Workbook").unwrap();
+    compound_file(&[("Workbook", &craft_xls::testing::encrypt_rc4(&stream, password).unwrap())])
+}

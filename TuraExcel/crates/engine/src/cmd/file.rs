@@ -12,7 +12,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"} | {template: path} | {template: name, base64} (a new, unsaved workbook from a template: .xltx, .xltm or any workbook; titled after it, as Budget1 from Budget.xltx), plus {password} for a password-protected template", always, new_workbook),
         cmd!(noundo "file.encrypt", "Encrypt with Password", ["File", "Info"], None, "{password, confirmPassword?} (an empty password removes it) → {encrypted}: the password to open the workbook; saving as .xlsx encrypts the file with it (agile encryption, AES-256, SHA-512), as Excel does. Without `password` asks for it", has_doc, encrypt),
-        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)", always, open),
+        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import (Excel 97-2003, also password-protected, and Excel 5.0/95), xlsb and ods data import, csv, tsv, txt, json)", always, open),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
         cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|csv|tsv|json|html} → {base64, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported_bytes(s, p, save_bytes)),
@@ -132,6 +132,8 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         return ok();
     };
     let encrypted = turaexcel_xlsx::sniff(&bytes) == turaexcel_xlsx::Format::Encrypted;
+    // An encrypted .xls opens as an import; its .xlsx is encrypted with the same password.
+    let encrypted_xls = turaexcel_xlsx::sniff(&bytes) == turaexcel_xlsx::Format::Xls && turaexcel_xlsx::is_encrypted_xls(&bytes);
     let (mut wb, mut warnings) = if empty_placeholder {
         (turaexcel_model::Workbook::new(), Vec::new())
     } else {
@@ -181,6 +183,9 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     let mut doc = DocState::new(wb, path, title, crate::Trust::FromFile);
     if encrypted && !imported {
         doc.open_password = str_param(p, "password").map(crate::OpenPassword::new);
+    } else if encrypted_xls {
+        // Not when Excel's default password opened it: that workbook had no password to open.
+        doc.open_password = str_param(p, "password").filter(|pw| turaexcel_xlsx::decrypt_xls(&bytes, Some(pw)).is_ok()).map(crate::OpenPassword::new);
     }
     if read_only {
         doc.read_only_source = str_param(p, "path").map(str::to_string);
