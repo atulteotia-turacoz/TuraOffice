@@ -243,3 +243,23 @@ fn a_chart_sheets_name_is_taken() {
     let file = saved(&mut s);
     assert_eq!((file.tabs.len(), file.chart), (3, chart()));
 }
+
+/// A chart sheet of one chart opens as a tab of its own holding that chart, which the chart
+/// commands edit; the save writes the edit into the file's own chart XML.
+#[test]
+fn a_chart_sheet_opens_as_a_tab_with_its_chart_and_is_edited_like_one() {
+    let (mut s, told) = open(&package(&chart(), None));
+    assert_eq!(told, "");
+    let wb = &s.doc().unwrap().wb;
+    assert_eq!(wb.sheets.iter().map(|sh| sh.name.as_str()).collect::<Vec<_>>(), ["Data", "Summary", "Notes"]);
+    let sheet = wb.sheet(1).unwrap();
+    assert!(sheet.chart_sheet && sheet.charts.len() == 1 && sheet.cells.is_empty());
+    assert_eq!(sheet.charts[0].series[0].values, "Data!$B$5:$B$7");
+    run(&mut s, "sheet.activate", json!({"sheet": 1}));
+    run(&mut s, "chart.set", json!({"legend": "right"}));
+    let file = saved(&mut s);
+    assert!(file.chart.contains(r#"<c:legendPos val="r"/>"#), "{}", file.chart);
+    // What the model doesn't hold stays as the file had it.
+    assert!(file.chart.contains(r#"<c:max val="77"/>"#) && file.chart.contains("FFC000"), "{}", file.chart);
+    assert!(file.book.contains(r#"<sheet name="Summary""#), "{}", file.book);
+}

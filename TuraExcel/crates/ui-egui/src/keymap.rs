@@ -326,6 +326,7 @@ fn lookup_function_shortcuts(ctx: LookupContext) -> Option<Shortcut> {
         F9 if plain && s => run("formulas.calculateSheet"),
         F10 if plain && s => Shortcut::ContextMenu,
         F11 if plain && s => run("home.insertSheet"),
+        F11 if plain => run("insert.chartSheet"),
         F12 if plain && !s => run("file.saveAs"),
         _ => return None,
     })

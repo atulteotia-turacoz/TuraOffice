@@ -186,6 +186,7 @@ pub(super) fn chart_design(app: &mut SheetApp, ui: &mut Ui) {
             }
         }
     });
+    move_chart_menu(app, ui, id);
     if big_button(ui, Icon::Settings, "Format\nPane", "Format Chart pane", false).clicked() {
         app.grid.pane = Some("formatChart".into());
     }
@@ -194,10 +195,47 @@ pub(super) fn chart_design(app: &mut SheetApp, ui: &mut Ui) {
     if __k.clicked() {
         app.open_dialog("chartTitle", json!({"chart": id}));
     }
-    let __k = big_button(ui, Icon::Delete, "Delete\nChart", "Delete chart", false);
-    control_keytip(app, ui, &__k, "chart.delete");
-    if __k.clicked() {
-        act(app, "chart.delete", json!({"chart": id}));
-        app.selected_object = None;
+    // A chart sheet's chart goes with its sheet (Home › Delete › Delete Sheet).
+    if !on_chart_sheet(app) {
+        let __k = big_button(ui, Icon::Delete, "Delete\nChart", "Delete chart", false);
+        control_keytip(app, ui, &__k, "chart.delete");
+        if __k.clicked() {
+            act(app, "chart.delete", json!({"chart": id}));
+            app.selected_object = None;
+        }
     }
+}
+
+fn on_chart_sheet(app: &SheetApp) -> bool {
+    app.session.active().and_then(|d| d.wb.active()).is_some_and(|sh| sh.chart_sheet)
+}
+
+/// Chart Design › Move Chart: onto a new chart sheet, or onto a worksheet as an object.
+fn move_chart_menu(app: &mut SheetApp, ui: &mut Ui, id: u32) {
+    let mc = big_button(ui, Icon::Chart, "Move\nChart", "Move Chart", true);
+    control_keytip(app, ui, &mc, "chart.move");
+    let worksheets: Vec<String> = app
+        .session
+        .active()
+        .map(|d| {
+            let active = d.wb.active_sheet();
+            d.wb.sheets.iter().enumerate().filter(|(i, sh)| *i != active && !sh.chart_sheet).map(|(_, sh)| sh.name.clone()).collect()
+        })
+        .unwrap_or_default();
+    let chart_sheet = on_chart_sheet(app);
+    egui::Popup::menu(&mc).show(|ui| {
+        if !chart_sheet {
+            menu_items(app, ui, &[("New Sheet", "chart.move", json!({"chart": id, "newSheet": true}))]);
+        }
+        let lang = app.ui.language;
+        if !worksheets.is_empty() {
+            ui.label(lang.tr("Object in:"));
+        }
+        for name in worksheets {
+            if ui.add(egui::Button::new(name.as_str()).frame_when_inactive(false).min_size(egui::vec2(220.0, 22.0))).clicked() {
+                ui.close();
+                act(app, "chart.move", json!({"chart": id, "sheet": name}));
+            }
+        }
+    });
 }

@@ -485,6 +485,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     if !protection_checked {
         check_protection(&d.wb, &wb, &d.unlocked_ranges)?;
     }
+    check_chart_sheets(&d.wb, &wb)?;
     if !structural {
         check_arrays(&d.wb, &wb)?;
     }
@@ -711,6 +712,25 @@ fn check_protection(old: &Workbook, new: &Workbook, unlocked: &[(String, String)
             {
                 return Err(EngineError::Other(m));
             }
+        }
+    }
+    Ok(())
+}
+
+/// The message for a cell edit or a new object on a chart sheet.
+pub(crate) const ON_CHART_SHEET: &str = "A chart sheet holds only its chart. Select a worksheet to change cells or add objects.";
+
+/// Refuses an edit that gave a chart sheet cells or objects, or took its chart away (a chart
+/// sheet goes with its chart: delete the sheet instead).
+fn check_chart_sheets(old: &Workbook, new: &Workbook) -> Result<()> {
+    for sh in new.sheets.iter().filter(|s| s.chart_sheet && !old.sheets.iter().any(|o| std::sync::Arc::ptr_eq(o, s))) {
+        if sh.charts.len() != 1 {
+            return Err(EngineError::Other("A chart sheet holds one chart. To remove the chart, delete the sheet.".into()));
+        }
+        let objects = !(sh.images.is_empty() && sh.shapes.is_empty() && sh.slicers.is_empty() && sh.controls.is_empty() && sh.sparklines.is_empty());
+        let content = !(sh.cells.is_empty() && sh.tables.is_empty() && sh.comments.is_empty() && sh.pivots.is_empty() && sh.merges.is_empty());
+        if objects || content {
+            return Err(EngineError::Other(ON_CHART_SHEET.into()));
         }
     }
     Ok(())

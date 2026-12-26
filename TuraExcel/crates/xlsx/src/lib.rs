@@ -14,6 +14,7 @@
 
 mod array_formula;
 mod chart;
+mod chart_sheet;
 mod chartex;
 mod controls;
 mod crypto;
@@ -55,6 +56,7 @@ mod tests;
 use turaexcel_core::DateSystem;
 use turaexcel_model::{CalcSettings, Workbook};
 
+pub use chart_sheet::PAGE_CHART;
 pub use crypto::{DecryptError, check_encryption, decrypt, encrypt};
 pub use csv::{MAX_CSV_BYTES, decode_text, read_csv, read_csv_with_report, write_csv, write_csv_limited, write_csv_with_min_columns, write_tsv};
 pub use drawing::{refresh_look_colors, shapes_losing_look};

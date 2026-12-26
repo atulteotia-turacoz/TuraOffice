@@ -54,7 +54,7 @@ Sources: `crates/model/src/features.rs` (`ChartKind`, `Chart`, `Series`), `crate
 | Data table under the chart | yes | yes for column, bar, line, area and compatible combo charts: live formatted values, blank cells, grouped category headers, optional legend keys, horizontal/vertical borders and outline; native `c:dTable` XLSX round-trip; shared UI/print/PDF rendering |
 | Per-series / per-point fill, line, marker, effects | Format pane for every element | series colour only; Format Chart pane covers chart-level options |
 | Chart styles and colour palettes | ~16 styles × colour sets | new charts use Excel style 2; chart.set preserves requested legacy style IDs 1–48 and loaded XLSX styles are preserved; TuraExcel does not offer or render the full Excel style catalogue, and uses its own palettes |
-| Chart sheets | yes | **kept, not editable**: not shown, and written back unchanged in their place on save (#727); left out when a sheet they plot is deleted or renamed. No F11 / Move Chart > New sheet |
+| Chart sheets | yes | **done** (round 3): shown as their own tab with the chart filling it, edited with the chart tools, F11 and Move Chart (new sheet / object in), renamed, moved and deleted like sheets, read and written as chart sheet parts. One with other objects on it or a chart of the newer kinds is still kept unchanged without being shown (#727). Printed at the chart's size |
 | Chart templates (`.crtx`) | yes | **missing** |
 | Recommended Charts | yes | dialog with recommendations from the data's shape (own heuristic) and an All Charts list, live previews (#215) |
 | Switch Row/Column, Select Data | yes | yes (Switch on charts read from files landed in #116) |

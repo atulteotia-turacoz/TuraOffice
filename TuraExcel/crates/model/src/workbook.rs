@@ -1066,6 +1066,9 @@ impl Workbook {
         if let Some(i) = self.sheet_index(name)
             && Some(i) != except
         {
+            if self.sheets.get(i).is_some_and(|s| s.chart_sheet) {
+                return Err("That name is already taken by a chart sheet. Try a different one.".into());
+            }
             return Err("That name is already taken. Try a different one.".into());
         }
         if self.is_chart_sheet(name) {

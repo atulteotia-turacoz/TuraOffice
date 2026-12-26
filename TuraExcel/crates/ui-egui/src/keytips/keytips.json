@@ -2540,6 +2540,13 @@
    "note": "containment(Change Chart Type)"
   },
   {
+   "seq": "JCM",
+   "kind": "control",
+   "target": "chart.move",
+   "excel": "Chart: Move Chart",
+   "note": "New Sheet, or Object in a worksheet"
+  },
+  {
    "seq": "JTS",
    "kind": "command",
    "target": "table.style",

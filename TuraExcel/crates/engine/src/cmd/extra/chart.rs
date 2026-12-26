@@ -1,5 +1,3 @@
-use turaexcel_model::{ObjKind, ObjRef};
-
 use super::{
     CellRef, Chart, Color, EngineError, Json, LegendPos, RangeRef, Result, Session, Trendline, TrendlineKind, bad, bool_param, cell_param_on, edit,
     f64_param, json, split_sheet, str_param, u32_param,
@@ -315,6 +313,9 @@ pub(super) fn set_values_range(s: &mut Session, p: &Json) -> Result<Json> {
 
 pub(super) fn move_chart(s: &mut Session, p: &Json) -> Result<Json> {
     let (si, ci) = find_chart(s, p)?;
+    if p.get("newSheet").is_some_and(|v| !v.is_null()) {
+        return crate::cmd::insert::chart_sheet::move_to_new_sheet(s, si, ci, &json!({"newSheet": p["newSheet"].as_str()}));
+    }
     let target = match p.get("sheet").and_then(Json::as_str) {
         Some(n) => Some(s.doc()?.wb.sheet_index(n).ok_or_else(|| bad("chart.move", "no such sheet"))?),
         None => None,
@@ -328,30 +329,15 @@ pub(super) fn move_chart(s: &mut Session, p: &Json) -> Result<Json> {
             Ok(Json::Null)
         });
     };
+    if s.doc()?.wb.sheet(si).is_some_and(|sh| sh.chart_sheet) {
+        return crate::cmd::insert::chart_sheet::move_off_chart_sheet(s, si, dest, at);
+    }
     edit(s, |cx| {
-        let from = cx.sheet_mut(si)?;
-        let mut chart = from.charts.remove(ci);
-        // What the file had for the chart goes along.
-        let kept = from.preserved.as_ref().and_then(|p| p.charts.iter().find(|k| k.id == chart.id)).cloned();
-        let mut lost_links = vec![];
-        if let Some(p) = from.preserved.as_mut().filter(|p| p.lost_links.iter().any(|l| l.object == Some(chart.id))) {
-            let links = &mut std::sync::Arc::make_mut(p).lost_links;
-            lost_links = links.extract_if(.., |l| l.object == Some(chart.id)).collect();
-        }
+        let mut t = crate::cmd::insert::chart_sheet::take(cx, si, ci)?;
         if let Some(a) = at {
-            chart.anchor.cell = a;
+            t.chart.anchor.cell = a;
         }
-        chart.anchor.forget_file_id();
-        let to = cx.sheet_mut(dest)?;
-        let o = ObjRef::new(ObjKind::Chart, chart.id);
-        to.charts.push(chart);
-        to.arrange(o, true, true);
-        if kept.is_some() || !lost_links.is_empty() {
-            let mut p = to.preserved.as_deref().cloned().unwrap_or_default();
-            p.charts.extend(kept);
-            p.lost_links.extend(lost_links);
-            to.preserved = Some(std::sync::Arc::new(p));
-        }
+        crate::cmd::insert::chart_sheet::put(cx.sheet_mut(dest)?, t);
         Ok(Json::Null)
     })
 }

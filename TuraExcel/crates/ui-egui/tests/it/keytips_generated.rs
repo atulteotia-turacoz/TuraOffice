@@ -2713,6 +2713,14 @@ fn keytip_jcc_() {
 }
 
 #[test]
+fn keytip_jcm_() {
+    let mut h = harness(blank());
+    sequence(&mut h, "JCM", false);
+    assert!(h.state().message.is_none() && h.state().toast.is_none(), "JCM must route to its control without an error box");
+    assert_eq!(h.state().keytips.prefix(), None);
+}
+
+#[test]
 fn keytip_jts_() {
     let mut h = harness(blank());
     sequence(&mut h, "JTS", false);
@@ -3096,7 +3104,7 @@ fn keytip_q_() {
 
 #[test]
 fn generated_test_count_matches_the_table() {
-    const EXPECTED: usize = 414;
+    const EXPECTED: usize = 415;
     assert_eq!(turaexcel_ui_egui::keytips::keytip_table::SEQUENCES.len(), EXPECTED);
 }
 

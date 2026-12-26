@@ -18,6 +18,7 @@ use super::{
 use crate::selection::current_region;
 mod axis_options;
 mod chart;
+pub(crate) mod chart_sheet;
 mod cond_format;
 pub(super) mod links;
 mod objects;
@@ -90,6 +91,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{range?, type?: column|bar|line|pie|doughnut|area|scatter|bubble|radar|combo|histogram|pareto|waterfall|funnel|treemap|sunburst|boxWhisker|stock, subtype?: clustered|stacked|stacked100|markers|stacked100Markers, title?, at?: \"H2\", width?, height?}",
             has_doc,
             insert_chart
+        ),
+        cmd!(
+            "insert.chartSheet",
+            "Chart Sheet",
+            ["Insert", "Charts"],
+            Some("F11"),
+            "{range?, type?, subtype?, title?, name?: sheet name (default ChartN)} — a chart of the selected data on a new chart sheet before the active sheet",
+            has_doc,
+            chart_sheet::insert_chart_sheet
         ),
         cmd!(
             "insert.recommendedCharts",

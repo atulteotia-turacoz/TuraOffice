@@ -11,6 +11,7 @@ use super::{
     keytips, macro_ui, panes, pivot_pane, printing, ribbon, tabs, text_box, theme, widgets,
 };
 
+mod chart_sheet_view;
 mod clipboard;
 mod commands;
 mod editing;
@@ -279,7 +280,11 @@ impl SheetApp {
             panes::show(self, ui);
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.grid_bg)).show(ui, |ui| {
                 let g0 = now_ms();
-                grid::show(self, ui);
+                if chart_sheet_view::active(self) {
+                    chart_sheet_view::show(self, ui);
+                } else {
+                    grid::show(self, ui);
+                }
                 self.perf.grid_ms = now_ms() - g0;
             });
         }

@@ -10,7 +10,7 @@ use turaexcel_model::{
 
 use crate::{read_xlsx, write_xlsx};
 
-fn line_chart(axes: ChartAxes) -> Chart {
+pub(super) fn line_chart(axes: ChartAxes) -> Chart {
     let series = |v: &str| Series { categories: Some("Data!$A$2:$A$5".into()), values: v.into(), ..Default::default() };
     Chart {
         id: 1,

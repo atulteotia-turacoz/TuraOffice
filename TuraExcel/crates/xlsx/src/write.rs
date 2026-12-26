@@ -664,16 +664,18 @@ fn write_sheets(
     let mut sheets_xml = String::new();
     let any_visible = wb.sheets.iter().any(|s| s.visibility == Visibility::Visible);
     let mut ids = crate::passthrough::SheetIds::new(wb, &kept);
+    // Worksheets and chart sheets are numbered apart, as Excel names their parts.
+    let (mut worksheets, mut chart_sheets) = (0, 0);
     for (i, sheet) in wb.sheets.iter().enumerate() {
         sheets_xml.push_str(&kept.sheet_entries(i, false, &mut ids));
-        let (xml, mut rels) = crate::sheet_write::write_sheet(wb, i, i == active && kept.active_chart_tab.is_none(), out);
-        pivots.add_sheet(wb, i, out, &mut rels);
-        let name = format!("xl/worksheets/sheet{}.xml", i + 1);
-        out.part(&name, Some(CT_WORKSHEET), xml.into_bytes());
-        if !rels.is_empty() {
-            out.part(&format!("xl/worksheets/_rels/sheet{}.xml.rels", i + 1), None, rels.xml().into_bytes());
-        }
-        let rid = wb_rels.add("worksheet", &format!("worksheets/sheet{}.xml", i + 1));
+        let selected = i == active && kept.active_chart_tab.is_none();
+        let rid = if sheet.chart_sheet {
+            chart_sheets += 1;
+            crate::chart_sheet::write(wb, i, selected, chart_sheets, wb_rels, out)
+        } else {
+            worksheets += 1;
+            write_worksheet(wb, i, selected, worksheets, (wb_rels, &mut pivots), out)
+        };
         let state = match sheet.visibility {
             Visibility::Visible => "",
             _ if !any_visible && i == active => "",
@@ -688,6 +690,25 @@ fn write_sheets(
     sheets_xml.push_str(&kept.sheet_entries(wb.sheets.len(), true, &mut ids));
 
     (sheets_xml, kept, pivots)
+}
+
+/// Writes worksheet `i` as the `n`th worksheet part and adds the workbook's relationship to it.
+/// Returns the relationship's id.
+fn write_worksheet(
+    wb: &Workbook,
+    i: usize,
+    selected: bool,
+    n: usize,
+    (wb_rels, pivots): (&mut Rels, &mut crate::pivot::PivotWriter),
+    out: &mut Out,
+) -> String {
+    let (xml, mut rels) = crate::sheet_write::write_sheet(wb, i, selected, out);
+    pivots.add_sheet(wb, i, out, &mut rels);
+    out.part(&format!("xl/worksheets/sheet{n}.xml"), Some(CT_WORKSHEET), xml.into_bytes());
+    if !rels.is_empty() {
+        out.part(&format!("xl/worksheets/_rels/sheet{n}.xml.rels"), None, rels.xml().into_bytes());
+    }
+    wb_rels.add("worksheet", &format!("worksheets/sheet{n}.xml"))
 }
 
 fn write_defined_names(wb: &Workbook, kept: &crate::passthrough::WorkbookKept, chart_names: &[String]) -> String {

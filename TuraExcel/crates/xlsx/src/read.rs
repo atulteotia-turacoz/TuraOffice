@@ -624,8 +624,21 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
             continue;
         };
         if rel.kind == "chartsheet" {
-            // Kept as it is and written back in place (see `passthrough`); nothing to model.
-            file_to_model.push(None);
+            // One chart TuraExcel reads: a chart sheet of the model. Any other is kept as it is
+            // and written back in place (see `passthrough`).
+            let read = crate::chart_sheet::read(&mut cx, &rel.target, &name)?;
+            file_to_model.push(read.is_some().then_some(wb.sheets.len()));
+            if let Some(mut sheet) = read {
+                sheet.name = names.unique(&name, i);
+                sheet.file_id = se.attr_u32("sheetId").unwrap_or(0);
+                sheet.visibility = visibility(se);
+                kept.charts(&mut cx, &mut sheet);
+                kept.groups(&mut cx, &mut sheet);
+                kept.looks(&mut cx, &mut sheet);
+                crate::drawing::note_lost_links(&mut cx, &mut sheet);
+                legacy_formulas.push((wb.sheets.len(), vec![]));
+                wb.sheets.push(Arc::new(sheet));
+            }
             continue;
         }
         if rel.kind != "worksheet" {
@@ -663,11 +676,7 @@ pub fn read_xlsx<'a>(bytes: &'a [u8], opts: crate::ReadOptions<'a>) -> Result<(W
         crate::drawing::note_lost_links(&mut cx, &mut sheet);
         // The controls are listed in an order of their own.
         sheet.sort_objects();
-        sheet.visibility = match se.attr("state") {
-            Some("hidden") => Visibility::Hidden,
-            Some("veryHidden") => Visibility::VeryHidden,
-            _ => Visibility::Visible,
-        };
+        sheet.visibility = visibility(se);
         crate::slicer::read_sheet(&mut cx, &rel.target, wb.sheets.len())?;
         file_to_model.push(Some(wb.sheets.len()));
         wb.sheets.push(Arc::new(sheet));
@@ -842,4 +851,13 @@ pub fn parse_print_titles(text: &str) -> (TitleSpan, TitleSpan) {
         }
     }
     (rows, cols)
+}
+
+/// A `<sheet>` entry's `state`.
+fn visibility(se: &El) -> Visibility {
+    match se.attr("state") {
+        Some("hidden") => Visibility::Hidden,
+        Some("veryHidden") => Visibility::VeryHidden,
+        _ => Visibility::Visible,
+    }
 }

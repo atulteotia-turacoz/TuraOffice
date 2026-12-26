@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Chart…",
             ["Chart Design", "Location"],
             None,
-            "{chart?, sheet?: name (moves to that sheet), at?: \"B2\"}",
+            "{chart?, sheet?: name (moves to that sheet as an object; from a chart sheet, the chart sheet goes), newSheet?: name or true (a new chart sheet before the chart's sheet, named ChartN when true), at?: \"B2\"}",
             has_doc,
             move_chart
         ),

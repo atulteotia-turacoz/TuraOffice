@@ -493,29 +493,7 @@ fn write_sheet_drawing_rel(
         objs.push(Obj::Image(img, rid));
     }
     for ch in &sheet.charts {
-        out.charts += 1;
-        let rid = if crate::chartex::is_chartex(ch.kind) {
-            let n = out.charts;
-            let xml = crate::chartex::write_chartex(wb, si, ch, &mut out.chart_names);
-            out.part(&format!("xl/charts/chartEx{n}.xml"), Some(crate::chartex::CT_CHARTEX), xml.into_bytes());
-            out.part(&format!("xl/charts/style{n}.xml"), Some(crate::chartex::CT_STYLE), crate::chartex::style_xml().into_bytes());
-            out.part(&format!("xl/charts/colors{n}.xml"), Some(crate::chartex::CT_COLORS), crate::chartex::colors_xml().into_bytes());
-            let mut crels = Rels::default();
-            crels.add_uri(crate::chartex::REL_STYLE, &format!("style{n}.xml"));
-            crels.add_uri(crate::chartex::REL_COLORS, &format!("colors{n}.xml"));
-            out.part(&format!("xl/charts/_rels/chartEx{n}.xml.rels"), None, crels.xml().into_bytes());
-            drels.add_uri(crate::chartex::REL_CHARTEX, &format!("../charts/chartEx{n}.xml"))
-        } else {
-            let name = format!("xl/charts/chart{}.xml", out.charts);
-            match crate::passthrough::kept_chart(wb, si, sheet, ch, out) {
-                // Read from a file: the original part, with what the model doesn't hold.
-                Some((k, changed)) => crate::passthrough::write_kept_chart(k, changed, &name, &mut drels, out),
-                None => {
-                    out.part(&name, Some(CT_CHART), crate::chart::write_chart(wb, si, ch, &out.book_name).into_bytes());
-                    drels.add("chart", &format!("../charts/chart{}.xml", out.charts))
-                }
-            }
-        };
+        let rid = write_chart_part(wb, si, sheet, ch, &mut drels, out);
         objs.push(Obj::Chart(ch, rid));
     }
     for sh in &sheet.shapes {
@@ -531,6 +509,34 @@ fn write_sheet_drawing_rel(
         out.part(&format!("xl/drawings/_rels/drawing{dn}.xml.rels"), None, drels.xml().into_bytes());
     }
     Some(rels.add("drawing", &format!("../drawings/drawing{dn}.xml")))
+}
+
+/// Writes chart `ch` of sheet `si` (the original part, with what changed, for a chart read from a
+/// file) and adds the drawing's relationship to it. Returns the relationship's id.
+pub(crate) fn write_chart_part(wb: &Workbook, si: usize, sheet: &Sheet, ch: &turaexcel_model::Chart, drels: &mut Rels, out: &mut Out) -> String {
+    out.charts += 1;
+    if crate::chartex::is_chartex(ch.kind) {
+        let n = out.charts;
+        let xml = crate::chartex::write_chartex(wb, si, ch, &mut out.chart_names);
+        out.part(&format!("xl/charts/chartEx{n}.xml"), Some(crate::chartex::CT_CHARTEX), xml.into_bytes());
+        out.part(&format!("xl/charts/style{n}.xml"), Some(crate::chartex::CT_STYLE), crate::chartex::style_xml().into_bytes());
+        out.part(&format!("xl/charts/colors{n}.xml"), Some(crate::chartex::CT_COLORS), crate::chartex::colors_xml().into_bytes());
+        let mut crels = Rels::default();
+        crels.add_uri(crate::chartex::REL_STYLE, &format!("style{n}.xml"));
+        crels.add_uri(crate::chartex::REL_COLORS, &format!("colors{n}.xml"));
+        out.part(&format!("xl/charts/_rels/chartEx{n}.xml.rels"), None, crels.xml().into_bytes());
+        drels.add_uri(crate::chartex::REL_CHARTEX, &format!("../charts/chartEx{n}.xml"))
+    } else {
+        let name = format!("xl/charts/chart{}.xml", out.charts);
+        match crate::passthrough::kept_chart(wb, si, sheet, ch, out) {
+            // Read from a file: the original part, with what the model doesn't hold.
+            Some((k, changed)) => crate::passthrough::write_kept_chart(k, changed, &name, drels, out),
+            None => {
+                out.part(&name, Some(CT_CHART), crate::chart::write_chart(wb, si, ch, &out.book_name).into_bytes());
+                drels.add("chart", &format!("../charts/chart{}.xml", out.charts))
+            }
+        }
+    }
 }
 
 fn build_sheet_printing<'a>(

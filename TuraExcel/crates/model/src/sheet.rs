@@ -247,6 +247,10 @@ pub struct Sheet {
     /// tables). Goes away with the sheet; not in JSON.
     #[serde(skip)]
     pub preserved: Option<Arc<crate::preserved::Preserved>>,
+    /// A chart sheet: a tab that holds one chart (`charts[0]`) filling it, and no cells. Saved as
+    /// a chart sheet part (`xl/chartsheets/`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chart_sheet: bool,
 }
 
 fn yes() -> bool {
@@ -320,7 +324,21 @@ impl Sheet {
             view: SheetViewMode::Normal,
             view_zooms: SheetViewZooms::default(),
             preserved: None,
+            chart_sheet: false,
         }
+    }
+
+    /// A chart sheet named `name` holding `chart`, which fills it.
+    /// Excel prints it across a landscape page.
+    pub fn new_chart_sheet(name: impl Into<String>, chart: crate::Chart) -> Sheet {
+        let mut sheet = Sheet { chart_sheet: true, charts: vec![chart], ..Sheet::new(name) };
+        sheet.print.orientation = crate::Orientation::Landscape;
+        sheet
+    }
+
+    /// The chart of a chart sheet; `None` on a worksheet.
+    pub fn sheet_chart(&self) -> Option<&crate::Chart> {
+        self.charts.first().filter(|_| self.chart_sheet)
     }
 
     /// The data table whose results area contains `c`.
