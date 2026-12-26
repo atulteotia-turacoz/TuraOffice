@@ -11,6 +11,12 @@ pub(super) fn in_axes(pt: &PivotTable, field: &str) -> bool {
     pt.rows.iter().chain(pt.columns.iter()).any(|f| f.source_col.eq_ignore_ascii_case(field))
 }
 
+/// Whether the filter on `field` is a report filter (Filters area): not on an axis and not only a
+/// slicer's.
+pub(super) fn is_report_filter(pt: &PivotTable, field: &str) -> bool {
+    !in_axes(pt, field) && !pt.slicer_filters.iter().any(|s| s.eq_ignore_ascii_case(field))
+}
+
 /// The name `field` has in the PivotTable (a field keeps the spaces of its source header, `Region `):
 /// the stored name equal to it ignoring case, else the one equal to it without its outer spaces
 /// when exactly one is; `field` itself when none is. Only the names in `area` count (`rows`,
@@ -198,6 +204,7 @@ pub(super) fn add_to_area(pt: &mut PivotTable, src: &pv::Source, placement: Area
         }
         _ => {
             take_from_axes(pt, &field);
+            pt.slicer_filters.retain(|s| !s.eq_ignore_ascii_case(&field));
             let existing = pt.filters.iter().position(|f| f.source_col.eq_ignore_ascii_case(&field));
             let entry = match existing {
                 Some(i) => pt.filters.remove(i),
@@ -238,7 +245,7 @@ fn remove_from_area(cmd: &str, pt: &mut PivotTable, field: &str, area: &str) -> 
             let i = pt
                 .filters
                 .iter()
-                .position(|f| f.source_col.eq_ignore_ascii_case(field) && !in_axes(pt, &f.source_col))
+                .position(|f| f.source_col.eq_ignore_ascii_case(field) && is_report_filter(pt, &f.source_col))
                 .ok_or_else(|| bad(cmd, format!("`{field}` isn't in the filters area")))?;
             Ok(pt.filters.remove(i).source_col)
         }
@@ -301,7 +308,7 @@ pub(super) fn fields(s: &mut Session, p: &Json) -> Result<Json> {
                 if pt.values.iter().any(|f| f.source_col.eq_ignore_ascii_case(h)) {
                     areas.push("values");
                 }
-                if pt.filters.iter().any(|f| f.source_col.eq_ignore_ascii_case(h)) && !in_axes(pt, h) {
+                if pt.filters.iter().any(|f| f.source_col.eq_ignore_ascii_case(h)) && is_report_filter(pt, h) {
                     areas.push("filters");
                 }
                 json!({

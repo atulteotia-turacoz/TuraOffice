@@ -157,6 +157,7 @@ fn workbook() -> Workbook {
         values_position: None,
         group_fields: vec![],
         calculated_items: vec![],
+        slicer_filters: vec![],
     };
     // Pivot 2: table source, date grouping on two levels, show-values-as, multi-select page
     // filter and a hidden-items filter on a column field.

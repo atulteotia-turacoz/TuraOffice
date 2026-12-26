@@ -512,7 +512,8 @@ fn report_filters<'a>(pt: &'a PivotTable, src: &Source) -> (Vec<ReportFilter<'a>
         .filter_map(|filter| {
             let column = src.col(&filter.source_col)?;
             let group = axis_group(&filter.source_col);
-            Some((column, filter, group.unwrap_or_default(), group.is_none()))
+            let slicer_only = pt.slicer_filters.iter().any(|s| s.eq_ignore_ascii_case(&filter.source_col));
+            Some((column, filter, group.unwrap_or_default(), group.is_none() && !slicer_only))
         })
         .collect();
     let shown = filters.iter().copied().filter(|filter| filter.3).collect();

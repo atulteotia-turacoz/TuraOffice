@@ -100,6 +100,7 @@ mod pivot_field_dragging;
 mod pivot_field_filters;
 mod pivot_grouping;
 mod pivot_pane;
+mod pivot_slicer;
 mod pivot_show_details;
 mod pivot_show_details_menu;
 mod popup_dismissal;

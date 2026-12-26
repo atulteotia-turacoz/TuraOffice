@@ -246,7 +246,13 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                         }
                         let samples: Vec<String> =
                             f["samples"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-                        r.on_hover_text(samples.join(", "));
+                        let r = r.on_hover_text(samples.join(", "));
+                        r.context_menu(|ui| {
+                            if ui.button(lang.tr("Add as Slicer")).clicked() {
+                                app.run_or_alert("insert.slicer", json!({"pivot": name, "column": fname}));
+                                ui.close();
+                            }
+                        });
                     }
                 },
             );
@@ -355,6 +361,9 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                                         }
                                         if ui.button(lang.tr("Calculated Item…")).clicked() {
                                             app.open_dialog("pivotCalculatedItem", json!({"pivot": name, "field": f.name}));
+                                        }
+                                        if ui.button(lang.tr("Add as Slicer")).clicked() {
+                                            app.run_or_alert("insert.slicer", json!({"pivot": name, "column": f.source}));
                                         }
                                     }
                                     ui.separator();

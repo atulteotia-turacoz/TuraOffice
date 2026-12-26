@@ -1,10 +1,11 @@
-//! Table slicers ([MS-XLSX] 2.1.26 and 2.1.27). One is spread over several parts:
+//! Table and PivotTable slicers ([MS-XLSX] 2.1.26 and 2.1.27). One is spread over several parts:
 //! - the slicer part of a sheet lists its slicers; the sheet's `extLst` points at the part;
 //! - a slicer cache part, which the workbook's `extLst` points at, names the table and column;
 //! - a frame in the sheet's drawing places it;
 //! - a workbook name for each cache, `#N/A`, which Excel needs to open the file without a repair.
 //!
-//! What is selected is not stored with the slicer: it is the filter of the table's column.
+//! What is selected is not stored with the slicer: it is the filter of the table's column, or the
+//! hidden items of the PivotTable's field (the cache lists them too, for Excel).
 //! Everything is written anew from the model, so slicers follow renamed tables and columns. One
 //! whose table or column is gone is left out with all its parts.
 
@@ -15,6 +16,7 @@ use turaexcel_model::{Anchor, FileFrame, FilterCriterion, Slicer, SlicerFile, Wo
 
 use crate::IoError;
 use crate::package::Rel;
+use crate::pivot::{PivotWriter, SlicerPivot};
 use crate::read::Ctx;
 use crate::write::{NS_MAIN, Out, Rels, XML_DECL};
 use crate::xml::{El, esc_attr};
@@ -30,6 +32,10 @@ const NS_MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006
 const EXT_WORKBOOK_CACHES: &str = "{46BE6895-7355-4a93-B00E-2C351335B9C9}";
 /// `x14:slicerList` of a sheet, for table slicers.
 const EXT_SHEET_SLICERS: &str = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}";
+/// `x14:slicerCaches` of the workbook: the caches of PivotTable slicers.
+const EXT_WORKBOOK_PIVOT_CACHES: &str = "{BBE1A952-AA13-448e-AADC-164F8A28A991}";
+/// `x14:slicerList` of a sheet, for PivotTable slicers.
+const EXT_SHEET_PIVOT_SLICERS: &str = "{A8765BA9-456A-4dab-B4F3-ACF838C121DE}";
 /// `x15:tableSlicerCache` of a cache.
 const EXT_TABLE_CACHE: &str = "{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}";
 /// A slicer's button height when the file states none, in EMU.
@@ -41,6 +47,7 @@ const MAX_NAME: usize = 200;
 
 // ---------------------------------------------------------------- reading
 
+#[derive(Default)]
 struct Listed {
     sheet: usize,
     name: String,
@@ -96,7 +103,10 @@ pub fn reads(ext: &El) -> bool {
     let holds = |uri: &str, child: &str| {
         ext.attr("uri").is_some_and(|u| u.trim().eq_ignore_ascii_case(uri)) && ext.children.len() == 1 && ext.child(child).is_some()
     };
-    holds(EXT_SHEET_SLICERS, "slicerList") || holds(EXT_WORKBOOK_CACHES, "slicerCaches")
+    holds(EXT_SHEET_SLICERS, "slicerList")
+        || holds(EXT_WORKBOOK_CACHES, "slicerCaches")
+        || holds(EXT_SHEET_PIVOT_SLICERS, "slicerList")
+        || holds(EXT_WORKBOOK_PIVOT_CACHES, "slicerCaches")
 }
 
 /// Reads the slicers a sheet lists, with the places its drawing gave them.
@@ -139,10 +149,15 @@ pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<Ha
     }
     let mut names = HashSet::new();
     let mut sources: HashMap<String, Source> = HashMap::new();
+    let mut pivots: HashMap<String, PivotSource> = HashMap::new();
     for rel in wb_rels.iter().filter(|r| r.kind == "slicerCache" && !r.external) {
         let Some(x) = cx.optional_xml(&rel.target)? else { continue };
         let Some(name) = x.attr("name") else { continue };
         names.insert(name.to_ascii_lowercase());
+        if let Some(p) = pivot_source(&x, wb) {
+            pivots.entry(name.to_ascii_lowercase()).or_insert(p);
+            continue;
+        }
         let table = x.child("extLst").and_then(|l| l.kids("ext").find_map(|e| e.child("tableSlicerCache")));
         if let Some(t) = table
             && let (Some(table), Some(column)) = (t.attr_u32("tableId"), t.attr_u32("column"))
@@ -151,11 +166,19 @@ pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<Ha
             sources.entry(name.to_ascii_lowercase()).or_insert(Source { table, column, attrs });
         }
     }
-    let read = std::mem::take(&mut cx.slicers);
+    let mut read = std::mem::take(&mut cx.slicers);
+    let mut sheets = HashSet::new();
+    read.listed.retain_mut(|l| {
+        let Some(p) = pivots.get(&l.cache.to_ascii_lowercase()) else { return true };
+        if let Some(frame) = l.frame.take() {
+            attach_pivot(wb, std::mem::take(l), p, frame);
+            sheets.insert(l.sheet);
+        }
+        false
+    });
     let by_id: HashMap<u32, (usize, usize)> =
         wb.sheets.iter().enumerate().flat_map(|(si, s)| s.tables.iter().enumerate().map(move |(ti, t)| (t.id, (si, ti)))).collect();
     let mut dropped = Vec::new();
-    let mut sheets = HashSet::new();
     for l in read.listed {
         let found = sources.get(&l.cache.to_ascii_lowercase()).zip(l.frame).and_then(|(source, frame)| {
             let (id, columns) = read.tables.get(&source.table)?;
@@ -182,6 +205,7 @@ pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<Ha
             selected,
             columns: l.columns,
             file: Some(Box::new(file)),
+            pivot: None,
         };
         if let Some(sheet) = wb.sheet_mut(l.sheet) {
             sheet.slicers.push(slicer);
@@ -196,9 +220,52 @@ pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<Ha
     }
     if let Some(first) = dropped.first() {
         let more = if dropped.len() > 1 { format!(" and {} more", dropped.len() - 1) } else { String::new() };
-        cx.warn(format!("slicer \"{first}\"{more}: only complete slicers of tables are supported; dropped"));
+        cx.warn(format!("slicer \"{first}\"{more}: only complete slicers of tables and PivotTables are supported; dropped"));
     }
     Ok(names)
+}
+
+/// A PivotTable slicer cache's PivotTable (its sheet and name) and field.
+struct PivotSource {
+    sheet: usize,
+    pivot: String,
+    field: String,
+    attrs: Vec<(String, String)>,
+}
+
+/// The PivotTable a slicer cache names (`<pivotTables><pivotTable tabId name/>`), when the
+/// workbook has it.
+fn pivot_source(x: &El, wb: &Workbook) -> Option<PivotSource> {
+    let field = x.attr("sourceName")?;
+    let pt = x.child("pivotTables")?.kids("pivotTable").next()?;
+    let (tab, name) = (pt.attr_u32("tabId")?, pt.attr("name")?);
+    let sheet = wb.sheets.iter().position(|s| s.file_id == tab)?;
+    let pivot = wb.sheet(sheet)?.pivots.iter().find(|p| p.name.eq_ignore_ascii_case(name))?.name.clone();
+    let attrs = x.child("data").and_then(|d| d.child("tabular")).map(|t| kept_attrs(t, &["sortOrder", "customListSort", "crossFilter", "showMissing"])).unwrap_or_default();
+    Some(PivotSource { sheet, pivot, field: field.to_string(), attrs })
+}
+
+fn attach_pivot(wb: &mut Workbook, l: Listed, p: &PivotSource, (id, anchor, frame): (u32, Anchor, FileFrame)) {
+    let file = SlicerFile { name: l.name, cache: l.cache, attrs: l.attrs, source_attrs: p.attrs.clone(), frame };
+    let field = wb
+        .sheet(p.sheet)
+        .and_then(|s| s.pivots.iter().find(|pt| pt.name == p.pivot))
+        .and_then(|pt| pt.rows.iter().chain(&pt.columns).map(|f| &f.source_col).chain(pt.filters.iter().map(|f| &f.source_col)).find(|c| c.eq_ignore_ascii_case(&p.field)).cloned())
+        .unwrap_or_else(|| p.field.clone());
+    let slicer = Slicer {
+        id,
+        caption: l.caption.unwrap_or_else(|| field.clone()),
+        table: String::new(),
+        column: field,
+        anchor,
+        selected: None,
+        columns: l.columns,
+        file: Some(Box::new(file)),
+        pivot: Some(p.pivot.clone()),
+    };
+    if let Some(sheet) = wb.sheet_mut(l.sheet) {
+        sheet.slicers.push(slicer);
+    }
 }
 
 // ---------------------------------------------------------------- writing
@@ -207,6 +274,8 @@ pub fn attach(cx: &mut Ctx<'_>, wb: &mut Workbook, wb_rels: &[Rel]) -> Result<Ha
 struct Planned {
     name: String,
     cache: String,
+    /// The PivotTable it filters (sheet, index), for a PivotTable slicer.
+    pivot: Option<(usize, usize)>,
 }
 
 /// The slicers a save writes and the ids of the tables they filter.
@@ -238,17 +307,20 @@ impl SlicersOut {
         // A cache's name is a workbook name too.
         let mut caches: HashSet<String> = wb.names.iter().map(|n| n.name.to_lowercase()).collect();
         caches.extend(wb.sheets.iter().flat_map(|s| &s.tables).map(|t| t.name.to_lowercase()));
-        for sheet in &wb.sheets {
+        for (si, sheet) in wb.sheets.iter().enumerate() {
             let plan = sheet.slicers.iter().map(|sl| {
-                wb.slicer_source(sl)?;
-                out.tables.insert(sl.table.to_lowercase(), 0);
+                let pivot = if sl.pivot.is_some() { Some(wb.slicer_pivot(sl, si)?) } else { None };
+                if pivot.is_none() {
+                    wb.slicer_source(sl)?;
+                    out.tables.insert(sl.table.to_lowercase(), 0);
+                }
                 let file = sl.file.as_deref();
                 let name = file.map(|f| f.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&sl.column);
                 let cache = match file.map(|f| f.cache.as_str()) {
                     Some(c) if c.starts_with(|c: char| c.is_alphabetic() || c == '_') && identifier(c) == c => c.to_string(),
                     _ => format!("Slicer_{}", identifier(&sl.column)),
                 };
-                Some(Planned { name: free(name, " ", &mut names), cache: free(&cache, "", &mut caches) })
+                Some(Planned { name: free(name, " ", &mut names), cache: free(&cache, "", &mut caches), pivot })
             });
             let plan = plan.collect();
             out.plan.push(plan);
@@ -289,10 +361,25 @@ fn attrs(list: &[(String, String)]) -> String {
     })
 }
 
-/// Writes the slicer part of a sheet and returns the `extLst` entry that points at it.
+/// Writes the slicer parts of a sheet (PivotTable slicers and table slicers each have their own)
+/// and returns the `extLst` entries that point at them.
 pub fn write_sheet(wb: &Workbook, si: usize, rels: &mut Rels, out: &mut Out) -> String {
+    let pivot = slicer_part(wb, si, true, rels, out).map(|rid| {
+        format!("<ext uri=\"{EXT_SHEET_PIVOT_SLICERS}\" xmlns:x14=\"{NS_X14}\"><x14:slicerList><x14:slicer r:id=\"{rid}\"/></x14:slicerList></ext>")
+    });
+    let table = slicer_part(wb, si, false, rels, out).map(|rid| {
+        format!(
+            "<ext uri=\"{EXT_SHEET_SLICERS}\" xmlns:x15=\"{NS_X15}\"><x14:slicerList xmlns:x14=\"{NS_X14}\"><x14:slicer r:id=\"{rid}\"/></x14:slicerList></ext>"
+        )
+    });
+    pivot.unwrap_or_default() + &table.unwrap_or_default()
+}
+
+/// Writes a slicer part with the sheet's PivotTable slicers (`pivots`) or table slicers; returns
+/// its relationship id.
+fn slicer_part(wb: &Workbook, si: usize, pivots: bool, rels: &mut Rels, out: &mut Out) -> Option<String> {
     let mut list = String::new();
-    for (p, sl) in out.slicers.planned(wb, si) {
+    for (p, sl) in out.slicers.planned(wb, si).filter(|(p, _)| p.pivot.is_some() == pivots) {
         let kept = sl.file.as_deref().map(|f| f.attrs.as_slice()).unwrap_or_default();
         let _ = write!(list, "<slicer name=\"{}\" cache=\"{}\" caption=\"{}\"", esc_attr(&p.name), esc_attr(&p.cache), esc_attr(&sl.caption));
         if sl.columns > 1 {
@@ -305,16 +392,13 @@ pub fn write_sheet(wb: &Workbook, si: usize, rels: &mut Rels, out: &mut Out) -> 
         list.push_str("/>");
     }
     if list.is_empty() {
-        return String::new();
+        return None;
     }
     out.slicers.parts += 1;
     let n = out.slicers.parts;
     let xml = format!("{XML_DECL}<slicers xmlns=\"{NS_X14}\" xmlns:mc=\"{NS_MC}\" mc:Ignorable=\"x\" xmlns:x=\"{NS_MAIN}\">{list}</slicers>");
     out.part(&format!("xl/slicers/slicer{n}.xml"), Some(CT_SLICER), xml.into_bytes());
-    let rid = rels.add_uri(REL_SLICER, &format!("../slicers/slicer{n}.xml"));
-    format!(
-        "<ext uri=\"{EXT_SHEET_SLICERS}\" xmlns:x15=\"{NS_X15}\"><x14:slicerList xmlns:x14=\"{NS_X14}\"><x14:slicer r:id=\"{rid}\"/></x14:slicerList></ext>"
-    )
+    Some(rels.add_uri(REL_SLICER, &format!("../slicers/slicer{n}.xml")))
 }
 
 /// The workbook's share: the `extLst` entry naming the caches, and the caches' defined names.
@@ -325,11 +409,22 @@ pub struct WorkbookSlicers {
 }
 
 /// Writes the slicer caches, once every table has its id.
-pub fn write_caches(wb: &Workbook, rels: &mut Rels, out: &mut Out) -> WorkbookSlicers {
+pub fn write_caches(wb: &Workbook, pivots: &PivotWriter, rels: &mut Rels, out: &mut Out) -> WorkbookSlicers {
     let mut parts = Vec::new();
+    let mut pivot_parts = Vec::new();
     let mut names = String::new();
     for si in 0..wb.sheets.len() {
         for (p, sl) in out.slicers.planned(wb, si) {
+            if let Some((ps, pi)) = p.pivot {
+                let cache = esc_attr(&p.cache);
+                let kept = sl.file.as_deref().map(|f| f.source_attrs.as_slice()).unwrap_or_default();
+                // A PivotTable that wasn't written (its source is gone) leaves the cache without
+                // the items Excel needs: the slicer then lists none, and Excel rebuilds them.
+                let xml = pivot_cache_xml(&cache, sl, pivots.slicer_pivot(wb, ps, pi, &sl.column), kept);
+                pivot_parts.push(xml);
+                let _ = write!(names, "<definedName name=\"{cache}\">#N/A</definedName>");
+                continue;
+            }
             let Some((ts, ti, ci)) = wb.slicer_source(sl) else { continue };
             let Some(t) = wb.sheet(ts).and_then(|s| s.tables.get(ti)) else { continue };
             let id = out.slicers.tables.get(&t.name.to_lowercase()).copied().unwrap_or(0);
@@ -345,18 +440,54 @@ pub fn write_caches(wb: &Workbook, rels: &mut Rels, out: &mut Out) -> WorkbookSl
             let _ = write!(names, "<definedName name=\"{cache}\">#N/A</definedName>");
         }
     }
-    if parts.is_empty() {
-        return WorkbookSlicers::default();
-    }
-    let mut ext = format!("<ext uri=\"{EXT_WORKBOOK_CACHES}\" xmlns:x15=\"{NS_X15}\"><x15:slicerCaches xmlns:x14=\"{NS_X14}\">");
-    for (i, xml) in parts.into_iter().enumerate() {
-        let n = i + 1;
+    let mut ext = String::new();
+    let mut n = 0;
+    let mut add = |xml: String, rels: &mut Rels, out: &mut Out, ext: &mut String| {
+        n += 1;
         out.part(&format!("xl/slicerCaches/slicerCache{n}.xml"), Some(CT_SLICER_CACHE), xml.into_bytes());
         let rid = rels.add_uri(REL_SLICER_CACHE, &format!("slicerCaches/slicerCache{n}.xml"));
         let _ = write!(ext, "<x14:slicerCache r:id=\"{rid}\"/>");
+    };
+    if !pivot_parts.is_empty() {
+        let _ = write!(ext, "<ext uri=\"{EXT_WORKBOOK_PIVOT_CACHES}\" xmlns:x14=\"{NS_X14}\"><x14:slicerCaches>");
+        for xml in pivot_parts {
+            add(xml, rels, out, &mut ext);
+        }
+        ext.push_str("</x14:slicerCaches></ext>");
     }
-    ext.push_str("</x15:slicerCaches></ext>");
+    if !parts.is_empty() {
+        let _ = write!(ext, "<ext uri=\"{EXT_WORKBOOK_CACHES}\" xmlns:x15=\"{NS_X15}\"><x15:slicerCaches xmlns:x14=\"{NS_X14}\">");
+        for xml in parts {
+            add(xml, rels, out, &mut ext);
+        }
+        ext.push_str("</x15:slicerCaches></ext>");
+    }
     WorkbookSlicers { ext, names }
+}
+
+/// A PivotTable slicer's cache part: its PivotTable and the field's items, those shown selected.
+fn pivot_cache_xml(cache: &str, sl: &Slicer, pivot: Option<SlicerPivot>, kept: &[(String, String)]) -> String {
+    let mut s = format!(
+        "{XML_DECL}<slicerCacheDefinition xmlns=\"{NS_X14}\" xmlns:mc=\"{NS_MC}\" mc:Ignorable=\"x\" xmlns:x=\"{NS_MAIN}\" name=\"{cache}\" sourceName=\"{}\">",
+        esc_attr(&sl.column)
+    );
+    if let Some(p) = pivot {
+        let _ = write!(
+            s,
+            "<pivotTables><pivotTable tabId=\"{}\" name=\"{}\"/></pivotTables><data><tabular pivotCacheId=\"{}\"{}><items count=\"{}\">",
+            p.tab_id,
+            esc_attr(&p.name),
+            p.cache_id,
+            attrs(kept),
+            p.items.len()
+        );
+        for (x, shown) in &p.items {
+            let _ = write!(s, "<i x=\"{x}\"{}/>", if *shown { " s=\"1\"" } else { "" });
+        }
+        s.push_str("</items></tabular></data>");
+    }
+    s.push_str("</slicerCacheDefinition>");
+    s
 }
 
 /// A slicer's frame in the drawing, with a plain box for programs without slicers.

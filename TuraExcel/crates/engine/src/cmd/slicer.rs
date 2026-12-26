@@ -9,6 +9,8 @@ use serde_json::{Value as Json, json};
 use turaexcel_core::CellRef;
 use turaexcel_model::{Anchor, AnchorMode, AutoFilter, FilterCriterion, Slicer, Workbook};
 
+mod pivot_slicer;
+
 use super::{
     CommandSpec, EngineError, Result, Session, bad, bool_param, cell_param_on, cmd, edit, f64_param, has_doc, str_param, target_sheet, u32_param,
 };
@@ -20,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slicer",
             ["Insert", "Filters"],
             None,
-            "{table?, column?: \"Region\", columns?: 1, at?: \"H2\", width?, height?}",
+            "{table?, pivot?: name (a PivotTable's slicer; default when the active cell is in a PivotTable report and not in a table), column?: \"Region\" (a table column or PivotTable field), columns?: 1, at?: \"H2\", width?, height?}",
             has_doc,
             insert_slicer
         ),
@@ -71,16 +73,22 @@ pub fn column_values(wb: &Workbook, sheet: usize, table: &str, column: &str) -> 
 /// A slicer's tiles as `(value, selected)`, for the UI. `selected` is true for every tile when the
 /// slicer has no filter (`selected == None`).
 pub fn slicer_items(wb: &Workbook, sheet: usize, sl: &Slicer) -> Vec<(String, bool)> {
-    column_values(wb, sheet, &sl.table, &sl.column)
+    let selected = if sl.pivot.is_some() { pivot_slicer::selected(wb, sheet, sl) } else { sl.selected.clone() };
+    slicer_values(wb, sheet, sl)
         .into_iter()
         .map(|v| {
-            let on = match &sl.selected {
+            let on = match &selected {
                 None => true,
                 Some(set) => set.iter().any(|x| x.trim().to_lowercase() == v.trim().to_lowercase()),
             };
             (v, on)
         })
         .collect()
+}
+
+/// A slicer's tiles: its table column's values, or its PivotTable field's items.
+pub fn slicer_values(wb: &Workbook, sheet: usize, sl: &Slicer) -> Vec<String> {
+    if sl.pivot.is_some() { pivot_slicer::values(wb, sheet, sl) } else { column_values(wb, sheet, &sl.table, &sl.column) }
 }
 
 /// Filters a slicer's column by `selected` (`None` shows everything) in its table's filter, and
@@ -130,11 +138,80 @@ fn filter_column(wb: &mut Workbook, sheet: usize, table: &str, column: &str, sel
 fn reapply_slicer(wb: &mut Workbook, sheet: usize, id: u32) {
     let slicer = wb.sheet(sheet).and_then(|sh| sh.slicers.iter().find(|s| s.id == id)).cloned();
     if let Some(sl) = slicer {
-        filter_column(wb, sheet, &sl.table, &sl.column, sl.selected);
+        if sl.pivot.is_some() {
+            let selected = sl.selected.clone();
+            // The slicer's PivotTable may be gone: then there is nothing left to filter.
+            let _ = pivot_slicer::apply(wb, sheet, &sl, selected);
+        } else {
+            filter_column(wb, sheet, &sl.table, &sl.column, sl.selected);
+        }
     }
 }
 
+/// The PivotTable a new slicer filters: `pivot` names it, else the active cell is in its report
+/// (and in no table).
+fn pivot_target(s: &Session, p: &Json) -> Result<Option<(usize, String)>> {
+    let d = s.doc()?;
+    if let Some(name) = str_param(p, "pivot") {
+        let found = d.wb.sheets.iter().enumerate().find_map(|(si, sh)| {
+            sh.pivots.iter().find(|pt| pt.name.eq_ignore_ascii_case(name) || pt.id.to_string() == name).map(|pt| (si, pt.name.clone()))
+        });
+        return found.map(Some).ok_or_else(|| bad("insert.slicer", format!("no PivotTable named `{name}`")));
+    }
+    if str_param(p, "table").is_some() {
+        return Ok(None);
+    }
+    let at = d.selection.active;
+    let si = d.wb.active_sheet();
+    let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
+    if sh.table_at(at).is_some() {
+        return Ok(None);
+    }
+    Ok(sh.pivots.iter().find(|pt| pt.last_range.is_some_and(|r| r.contains(at))).map(|pt| (si, pt.name.clone())))
+}
+
+fn insert_pivot_slicer(s: &mut Session, p: &Json, sheet: usize, pivot: String) -> Result<Json> {
+    const C: &str = "insert.slicer";
+    let d = s.doc()?;
+    let pt = d.wb.sheet(sheet).and_then(|sh| sh.pivots.iter().find(|x| x.name == pivot)).ok_or_else(|| bad(C, "no such PivotTable"))?;
+    let src = crate::pivot::read_pivot_source(&d.wb, pt, sheet).map_err(EngineError::Other)?;
+    let column = match str_param(p, "column") {
+        Some(c) => src.col(c).and_then(|i| src.headers.get(i).cloned()).ok_or_else(|| bad(C, format!("the PivotTable has no field `{c}`")))?,
+        None => crate::pivot::item_at(&d.wb, sheet, d.selection.active)
+            .map(|(_, f, _)| f)
+            .or_else(|| pt.rows.first().or(pt.columns.first()).map(|f| f.source_col.clone()))
+            .or_else(|| src.headers.first().cloned())
+            .ok_or_else(|| bad(C, "the PivotTable has no fields"))?,
+    };
+    let selected = pt.filters.iter().find(|f| f.source_col.eq_ignore_ascii_case(&column)).and_then(|f| f.selected.clone());
+    let report = pt.last_range.unwrap_or_else(|| turaexcel_core::RangeRef::cell(pt.anchor));
+    let id = d.wb.next_object_id();
+    let at = cell_param_on(s, p, "at", sheet)?
+        .unwrap_or_else(|| CellRef::new(report.start.row, report.end.col.saturating_add(2).min(turaexcel_core::MAX_COLS - 1)));
+    let columns = u32_param(p, "columns").unwrap_or(1).clamp(1, 10);
+    let width = f64_param(p, "width").unwrap_or(168.0).clamp(60.0, 10000.0) as f32;
+    let height = f64_param(p, "height").unwrap_or(200.0).clamp(60.0, 10000.0) as f32;
+    let slicer = Slicer {
+        id,
+        table: String::new(),
+        column: column.clone(),
+        caption: column,
+        anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width, height, mode: AnchorMode::MoveOnly, file: Default::default() },
+        selected,
+        columns,
+        file: None,
+        pivot: Some(pivot),
+    };
+    edit(s, |cx| {
+        cx.sheet_mut(sheet)?.slicers.push(slicer);
+        Ok(json!({"slicer": id}))
+    })
+}
+
 fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
+    if let Some((sheet, pivot)) = pivot_target(s, p)? {
+        return insert_pivot_slicer(s, p, sheet, pivot);
+    }
     // A table named by `table` is found on any sheet, as the other table commands find it, and the slicer goes on that
     // table's sheet. Looked up on the active sheet only, a named table on another sheet gave "Select a cell inside a
     // table first, or pass `table`" although `table` was passed.
@@ -182,6 +259,7 @@ fn insert_slicer(s: &mut Session, p: &Json) -> Result<Json> {
         selected: None,
         columns,
         file: None,
+        pivot: None,
     };
     edit(s, |cx| {
         cx.sheet_mut(sheet)?.slicers.push(slicer);
@@ -205,12 +283,12 @@ fn slicer_toggle(s: &mut Session, p: &Json) -> Result<Json> {
     let value = str_param(p, "value").ok_or_else(|| bad("slicer.toggle", "missing `value`"))?.to_string();
     let multi = bool_param(p, "multi").unwrap_or(false);
     let sheet = s.doc()?.wb.active_sheet();
-    let (table, column, current) = {
+    let (all, current, pivot) = {
         let d = s.doc()?;
         let sl = d.wb.active().and_then(|sh| sh.slicers.get(idx)).ok_or_else(|| bad("slicer.toggle", "no slicer"))?;
-        (sl.table.clone(), sl.column.clone(), sl.selected.clone())
+        let current = if sl.pivot.is_some() { pivot_slicer::selected(&d.wb, sheet, sl) } else { sl.selected.clone() };
+        (slicer_values(&d.wb, sheet, sl), current, sl.pivot.is_some())
     };
-    let all = column_values(&s.doc()?.wb, sheet, &table, &column);
     let trimmed_val = value.trim();
     if !all.iter().any(|v| v.trim().to_lowercase() == trimmed_val.to_lowercase()) {
         return Err(bad("slicer.toggle", "value is not in the column"));
@@ -248,6 +326,7 @@ fn slicer_toggle(s: &mut Session, p: &Json) -> Result<Json> {
         }
     };
     edit(s, |cx| {
+        cx.in_pivot = pivot;
         if let Some(sl) = cx.sheet_mut(sheet)?.slicers.get_mut(idx) {
             sl.selected = new_selected;
         }
@@ -260,7 +339,9 @@ fn slicer_toggle(s: &mut Session, p: &Json) -> Result<Json> {
 fn slicer_select_all(s: &mut Session, p: &Json) -> Result<Json> {
     let (idx, id) = find_slicer(s, p)?;
     let sheet = s.doc()?.wb.active_sheet();
+    let pivot = s.doc()?.wb.active().and_then(|sh| sh.slicers.get(idx)).is_some_and(|sl| sl.pivot.is_some());
     edit(s, |cx| {
+        cx.in_pivot = pivot;
         if let Some(sl) = cx.sheet_mut(sheet)?.slicers.get_mut(idx) {
             sl.selected = None;
         }
@@ -274,11 +355,16 @@ fn slicer_delete(s: &mut Session, p: &Json) -> Result<Json> {
     let (idx, _) = find_slicer(s, p)?;
     let sheet = s.doc()?.wb.active_sheet();
     edit(s, |cx| {
+        cx.in_pivot = true;
         let sh = cx.sheet_mut(sheet)?;
         if idx < sh.slicers.len() {
             let gone = sh.slicers.remove(idx);
             // Its filter goes with it.
-            filter_column(&mut cx.wb, sheet, &gone.table, &gone.column, None);
+            if gone.pivot.is_some() {
+                let _ = pivot_slicer::apply(&mut cx.wb, sheet, &gone, None);
+            } else {
+                filter_column(&mut cx.wb, sheet, &gone.table, &gone.column, None);
+            }
         }
         cx.structural = true;
         Ok(Json::Null)

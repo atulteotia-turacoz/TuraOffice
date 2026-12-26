@@ -1209,6 +1209,14 @@ impl Workbook {
         }
         None
     }
+    /// The PivotTable a PivotTable slicer filters, as (sheet, PivotTable index): the first of that
+    /// name on sheet `near` (the slicer's), else on any sheet.
+    pub fn slicer_pivot(&self, slicer: &crate::Slicer, near: usize) -> Option<(usize, usize)> {
+        let name = slicer.pivot.as_deref()?;
+        let on = |si: usize| self.sheets.get(si)?.pivots.iter().position(|p| p.name.eq_ignore_ascii_case(name)).map(|pi| (si, pi));
+        on(near).or_else(|| (0..self.sheets.len()).find_map(on))
+    }
+
     /// The table and column a slicer filters, as indexes of the sheet, of its table and of the
     /// table's column, on whichever sheet the table is. `None` when one of them is gone, or when the
     /// table shows no header row and so can't be filtered: there is nothing to save the slicer for.

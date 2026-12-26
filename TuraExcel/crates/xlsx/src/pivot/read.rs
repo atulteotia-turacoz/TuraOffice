@@ -436,6 +436,28 @@ fn field_ref(cx: &mut Ctx<'_>, cache: &CacheIn, i: usize) -> Option<(String, Piv
     }
 }
 
+/// Fields in no area whose items are hidden: a slicer filters them (Excel keeps such a filter only
+/// on the field's items). They become filters that are not report filters.
+fn read_slicer_filters(cx: &mut Ctx<'_>, cache: &CacheIn, pfs: &[&El], pt: &mut PivotTable) {
+    for (i, e) in pfs.iter().enumerate() {
+        if e.attr("axis").is_some() {
+            continue;
+        }
+        let items = items_of(e);
+        if !items.iter().any(|it| it.flag("h", false)) {
+            continue;
+        }
+        let Some((name, _)) = field_ref(cx, cache, i) else { continue };
+        if pt.filters.iter().any(|f| f.source_col.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        let labels: &[String] = cache.fields.get(i).map(|f| f.labels()).unwrap_or(&[]);
+        let shown = items.iter().filter(|it| !it.flag("h", false)).filter_map(|it| it.attr_u32("x").and_then(|k| labels.get(k as usize)).cloned());
+        pt.filters.push(PivotFilter { source_col: name.clone(), selected: Some(shown.collect()) });
+        pt.slicer_filters.push(name);
+    }
+}
+
 /// The label, date and value filters (`<filters>`) on the axis fields. `axis_ix` is each axis
 /// field's cache field (rows then columns), `data_value` each data field's value index.
 fn read_field_filters(cx: &mut Ctx<'_>, x: &El, pt: &mut PivotTable, axis_ix: &[usize], data_value: &[Option<usize>]) {
@@ -655,6 +677,7 @@ fn read_table(cx: &mut Ctx<'_>, x: &El, cache: &CacheIn, id: u32) -> Option<Pivo
     filters.extend(page_filters);
     filters.extend(axis_filters);
     pt.filters = filters;
+    read_slicer_filters(cx, cache, &pfs, &mut pt);
 
     // Values.
     // dataFields position -> value index.

@@ -7,6 +7,7 @@ use crate::Session;
 mod field_filters;
 mod grouping;
 mod index_readers;
+mod slicers;
 
 /// Region, Product, Date, Units, Sales — 12 records over 2026.
 fn sales() -> Session {

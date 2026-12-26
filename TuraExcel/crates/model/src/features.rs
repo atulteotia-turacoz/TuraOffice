@@ -1848,6 +1848,10 @@ pub struct Slicer {
     /// What a workbook file said about the slicer beyond the fields above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<Box<SlicerFile>>,
+    /// The PivotTable this slicer filters (its name) instead of a table; `column` is then the
+    /// PivotTable's field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot: Option<String>,
 }
 
 /// The parts of a slicer read from a workbook file that TuraExcel doesn't use, kept for saving.

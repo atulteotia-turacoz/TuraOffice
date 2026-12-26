@@ -413,7 +413,7 @@ pub fn write_xlsx_named_with(wb: &Workbook, kind: XlsxKind, book_name: Option<&s
     let (sheets_xml, kept, mut pivots) = write_sheets(wb, &mut out, active, &mut wb_rels);
 
     let mut names = write_defined_names(wb, &kept, &out.chart_names);
-    let slicers = crate::slicer::write_caches(wb, &mut wb_rels, &mut out);
+    let slicers = crate::slicer::write_caches(wb, &pivots, &mut wb_rels, &mut out);
     names.push_str(&slicers.names);
 
     let w = write_workbook_xml(
@@ -682,6 +682,7 @@ fn write_sheets(
         };
         let name: String = sheet.name.chars().take(31).collect();
         let sheet_id = ids.take(sheet.file_id);
+        pivots.set_sheet_id(i, sheet_id);
         let _ = write!(sheets_xml, "<sheet name=\"{}\" sheetId=\"{sheet_id}\"{state} r:id=\"{rid}\"/>", esc_attr(&name));
     }
     sheets_xml.push_str(&kept.sheet_entries(wb.sheets.len(), true, &mut ids));

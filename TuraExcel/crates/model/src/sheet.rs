@@ -1208,6 +1208,7 @@ mod tests {
                 selected: None,
                 columns: 1,
                 file: None,
+                pivot: None,
             }),
             ObjKind::Control => s.controls.push(FormControl { id, anchor, ..Default::default() }),
         }

@@ -456,6 +456,9 @@ pub struct PivotTable {
     pub group_fields: Vec<PivotGroupField>,
     /// Calculated items of the row and column fields.
     pub calculated_items: Vec<PivotCalcItem>,
+    /// Fields filtered only by a slicer: their filter (in `filters`) isn't a report filter shown
+    /// above the report.
+    pub slicer_filters: Vec<String>,
 }
 
 /// A calculated field: a formula over other fields (`=Sales*0.1`, `='Unit Price'*Units`). As in
@@ -638,6 +641,7 @@ impl Default for PivotTable {
             values_position: None,
             group_fields: vec![],
             calculated_items: vec![],
+            slicer_filters: vec![],
         }
     }
 }

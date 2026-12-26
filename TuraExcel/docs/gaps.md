@@ -73,7 +73,7 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
 - **Estimate:** 25–40 h. [target-app-parity.md](target-app-parity.md#performance), [hardware-parity.md](hardware-parity.md)
 
 ### 3. Some unmodelled XLSX content is dropped on save (FF)
-- **Missing:** slicers of PivotTables and their caches (those of tables are kept), timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
+- **Missing:** timelines, unmodelled `extLst` entries (among them x14 data bars with no main-section rule,
   icon sets, colour scales and the text rules containsText, notContainsText, beginsWith and
   endsWith), chart details. Pass-through (#330) keeps custom XML, external links, connections,
   sheet query tables and supported table-linked query parts, printer settings, form and ActiveX controls, OLE objects and sheet
@@ -86,7 +86,9 @@ No alpha blockers: every core workflow passes the [alpha gate](roadmap.md#alpha-
   text yet; a double underline on part of a text shows as a single one in the grid, and rotated and
   right-to-left text prints in the cell's own font.
 - **Evidence:** `crates/xlsx/src/passthrough.rs` (what is kept, and why the rest isn't).
-- **Impact:** open-edit-save still simplifies workbooks with PivotTable slicers, timelines or Power Pivot.
+- **Impact:** open-edit-save still simplifies workbooks with timelines or Power Pivot. Slicers of tables and
+  of worksheet PivotTables are kept (a slicer connected to several PivotTables keeps only the first; slicers
+  of Data Model PivotTables are dropped with a warning).
 - **Estimate:** 6–10 h. [file-format-parity.md](file-format-parity.md)
 
 ### 4. Charts lose options on round trip; shallow chart model (F, FF)
