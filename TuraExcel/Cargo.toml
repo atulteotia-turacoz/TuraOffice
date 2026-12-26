@@ -5,7 +5,7 @@ exclude = ["third_party"]
 default-members = ["crates/*", "apps/turaexcel", "apps/turaexcel-cli", "xtask"]
 
 [workspace.package]
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
