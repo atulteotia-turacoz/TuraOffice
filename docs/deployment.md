@@ -240,7 +240,7 @@ One repository, `atulteotia-turacoz/TuraOffice`, holds every app, so **each app 
 |---|---|---|
 | TuraWord | `turaword-v<version>`, e.g. `turaword-v0.21.0` | `turaword-…` installers, `turaword-cli-…zip`, `turaword-web-<version>.zip` (older releases: `wordcraft-web-<version>.zip`), `SHA256SUMS.txt` |
 | TuraPPT | `turappt-v<version>`, e.g. `turappt-v0.20.0` | `turappt-…` installers, `turappt-web-<version>.zip`, `SHA256SUMS.txt` |
-| TuraExcel | `turaexcel-v<version>`, e.g. `turaexcel-v0.21.0` | `turaexcel-…` installers, `turaexcel-cli-…zip`, `turaexcel-web-<version>.zip`, `SHA256SUMS.txt` |
+| TuraExcel | `turaexcel-v<version>`, e.g. `turaexcel-v0.22.0` | `turaexcel-…` installers, `turaexcel-cli-…zip`, `turaexcel-web-<version>.zip`, `SHA256SUMS.txt` |
 
 Never use a bare `v<version>` tag. Mark app releases as not "latest" (`--latest=false`): the
 update script looks up each app's newest release by its tag prefix, not GitHub's "latest".
@@ -364,6 +364,50 @@ Then in a browser:
 | Restore | `sudo systemctl stop turaoffice-server`, then `sudo runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=ROLE -d TuraWord /var/backups/turaoffice/turaoffice-….dump` (ROLE and the database: those in the database URL, `turaoffice` and `TuraWord` on a new install); for the shared documents, the archive of the same night: `sudo rm -rf /var/lib/turaoffice/documents && sudo tar -xf /var/backups/turaoffice/turaoffice-documents-….tar -C /var/lib/turaoffice && sudo chown -R turaoffice:turaoffice /var/lib/turaoffice/documents`; then start it again |
 | Logs | `journalctl -u turaoffice-server`, `journalctl -u turaoffice-update`, nginx's logs in CloudPanel or `/var/log/caddy/turaoffice-access.log` |
 | Sign-up mode | `TURAOFFICE_SIGNUP` in `/etc/turaoffice/server.env`, then restart the service |
+
+### Upgrading the live server to the December 2026 releases
+
+TuraWord 0.21.0, TuraPPT 0.21.0 and TuraExcel 0.22.0 need a newer server: shared documents
+(migration 5), TuraExcel workbooks as shared documents (migration 6), grammar checks, and the
+TuraExcel card. On the CloudPanel server, in this order:
+
+1. Get the new code and rebuild the server; `--languagetool` also installs the grammar server
+   (leave it out to skip grammar checks). Use the same other options as the first install.
+
+   ```sh
+   cd ~/TuraOffice && git pull
+   sudo accounts/deploy/install.sh --cloudpanel --domain turaoffice.turacoz.com \
+     --admin-email you@turacoz.com --languagetool --build
+   ```
+
+   This creates `/var/lib/turaoffice/documents` (the shared documents' files, mode 700),
+   restarts `turaoffice-server` (migrations 5 and 6 run at start) and adds the new settings to
+   `/etc/turaoffice/server.env`. Check it: `systemctl status turaoffice-server languagetool`.
+2. Replace the site's nginx block in CloudPanel (**Sites › turaoffice.turacoz.com › Vhost**)
+   with the newly printed `/etc/turaoffice/nginx-cloudpanel.conf`. It adds a `/v1/documents`
+   block that accepts uploads up to 210 MB; without it shared documents over 1 MB are refused.
+3. Publish the browser versions and installers of all three apps:
+
+   ```sh
+   sudo turaoffice-update --app turaword
+   sudo turaoffice-update --app turappt
+   sudo turaoffice-update --app turaexcel
+   ```
+
+4. Accounts created before migration 4 keep only the apps they had, so give them TuraExcel
+   (repeat per account, or use **Admin** on the website):
+
+   ```sh
+   sudo turaoffice-admin user list
+   sudo turaoffice-admin user apps --email someone@turacoz.com --apps turaword,turappt,turaexcel
+   ```
+
+5. Purge Cloudflare's cache for `turaoffice.turacoz.com`.
+6. Check: sign in, the three cards list installers, `/app/turaexcel/` opens, File › Share
+   uploads a document, and a grammar mistake gets underlined in TuraWord.
+
+`install.sh --languagetool` had not yet been run on a Linux server when this was written; if it
+fails, the rest still works without grammar checks.
 
 ## 9. Building a Linux binary elsewhere
 
