@@ -45,8 +45,8 @@ pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
-    APPS, ASSIST_PROVIDERS, Account, AssistKey, AssistRecord, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite, NewUser, Role, Store,
-    StoreError, User, all_apps, normalize_apps,
+    APPS, ASSIST_PROVIDERS, Account, AssistKey, AssistOrg, AssistRecord, Consent, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite,
+    NewUser, Role, Store, StoreError, User, all_apps, normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.

@@ -10,8 +10,8 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Account, AssistKey, AssistRecord, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite, NewUser, NewVersion,
-    Person, Role, Saved, Store, StoreError, User,
+    Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite,
+    NewUser, NewVersion, Person, Role, Saved, Store, StoreError, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -23,6 +23,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (5, include_str!("../migrations/0005_documents.sql")),
     (6, include_str!("../migrations/0006_turaexcel_documents.sql")),
     (7, include_str!("../migrations/0007_assist.sql")),
+    (8, include_str!("../migrations/0008_assist_consent.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -127,7 +128,7 @@ pub async fn migrate(client: &mut Client) -> Result<Vec<i32>, tokio_postgres::Er
 const USER_COLS: &str = "id, email, display_name, role, apps";
 /// The columns [`account`] reads, from `users`.
 const ACCOUNT_COLS: &str = "id, email, display_name, role, apps, disabled_at IS NOT NULL, extract(epoch FROM created_at)::bigint, \
-     extract(epoch FROM last_login_at)::bigint, assist_disabled";
+     extract(epoch FROM last_login_at)::bigint, assist_disabled, assist_consent_version, extract(epoch FROM assist_consent_at)::bigint";
 /// The columns [`invite`] reads, from `invites`.
 const INVITE_COLS: &str = "id, label, created_by, extract(epoch FROM created_at)::bigint, extract(epoch FROM expires_at)::bigint, \
      max_uses, uses, revoked_at IS NOT NULL, (expires_at IS NOT NULL AND expires_at <= now()), apps";
@@ -141,7 +142,19 @@ fn user(row: &tokio_postgres::Row) -> User {
 }
 
 fn account(row: &tokio_postgres::Row) -> Account {
-    Account { user: user(row), disabled: row.get(5), created_at: row.get(6), last_login_at: row.get(7), assist_disabled: row.get(8) }
+    Account {
+        user: user(row),
+        disabled: row.get(5),
+        created_at: row.get(6),
+        last_login_at: row.get(7),
+        assist_disabled: row.get(8),
+        assist_consent: consent(row.get(9), row.get(10)),
+    }
+}
+
+/// A consent from its two columns (both set while it stands).
+fn consent(version: Option<i32>, at: Option<i64>) -> Option<Consent> {
+    Some(Consent { version: version?, at: at? })
 }
 
 fn invite(row: &tokio_postgres::Row) -> Invite {
@@ -708,7 +721,13 @@ impl Store for PgStore {
 
     async fn assist_of(&self, user_id: i64) -> Result<AssistRecord, StoreError> {
         let c = self.client().await?;
-        let Some(row) = c.query_opt("SELECT assist_provider, assist_disabled FROM users WHERE id = $1", &[&user_id]).await.map_err(unavailable)?
+        let Some(row) = c
+            .query_opt(
+                "SELECT assist_provider, assist_disabled, assist_consent_version, extract(epoch FROM assist_consent_at)::bigint FROM users WHERE id = $1",
+                &[&user_id],
+            )
+            .await
+            .map_err(unavailable)?
         else {
             return Ok(AssistRecord::default());
         };
@@ -717,7 +736,7 @@ impl Store for PgStore {
             .await
             .map_err(unavailable)?;
         let keys = rows.iter().map(|r| AssistKey { provider: r.get(0), sealed: r.get(1), last4: r.get(2) }).collect();
-        Ok(AssistRecord { keys, preferred: row.get(0), disabled: row.get(1) })
+        Ok(AssistRecord { keys, preferred: row.get(0), disabled: row.get(1), consent: consent(row.get(2), row.get(3)) })
     }
 
     async fn set_assist_key(&self, user_id: i64, provider: &str, sealed: &[u8], last4: &str) -> Result<(), StoreError> {
@@ -754,6 +773,39 @@ impl Store for PgStore {
             .await
             .map_err(unavailable)?;
         Ok(row.as_ref().map(account))
+    }
+
+    async fn set_assist_consent(&self, user_id: i64, version: Option<i32>) -> Result<Option<Consent>, StoreError> {
+        let c = self.client().await?;
+        let sql = if version.is_some() {
+            "UPDATE users SET assist_consent_version = $2, assist_consent_at = now(), updated_at = now() WHERE id = $1 \
+             RETURNING assist_consent_version, extract(epoch FROM assist_consent_at)::bigint"
+        } else {
+            "UPDATE users SET assist_consent_version = $2, assist_consent_at = NULL, \
+             assist_consent_withdrawn_at = CASE WHEN assist_consent_at IS NULL THEN assist_consent_withdrawn_at ELSE now() END, \
+             updated_at = now() WHERE id = $1 RETURNING assist_consent_version, extract(epoch FROM assist_consent_at)::bigint"
+        };
+        let row = c.query_opt(sql, &[&user_id, &version]).await.map_err(unavailable)?;
+        Ok(row.and_then(|r| consent(r.get(0), r.get(1))))
+    }
+
+    async fn assist_org(&self) -> Result<AssistOrg, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt("SELECT enabled, chatgpt_signin, api_key FROM assist_settings WHERE id = 1", &[]).await.map_err(unavailable)?;
+        Ok(row.map_or_else(AssistOrg::default, |r| AssistOrg { enabled: r.get(0), chatgpt_signin: r.get(1), api_key: r.get(2) }))
+    }
+
+    async fn set_assist_org(&self, org: AssistOrg, by: Option<i64>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO assist_settings (id, enabled, chatgpt_signin, api_key, updated_at, updated_by) \
+             VALUES (1, $1, $2, $3, now(), (SELECT id FROM users WHERE id = $4)) \
+             ON CONFLICT (id) DO UPDATE SET enabled = $1, chatgpt_signin = $2, api_key = $3, updated_at = now(), updated_by = excluded.updated_by",
+            &[&org.enabled, &org.chatgpt_signin, &org.api_key, &by],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }
 

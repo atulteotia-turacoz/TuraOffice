@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use turaoffice_server::pg::PgStore;
 use turaoffice_server::{
-    Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_configured, start_in_background,
+    AssistOrg, Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_configured,
+    start_in_background,
 };
 use turaword_account::{Api, Error, HttpApi, SignupMode, Token};
 
@@ -191,8 +192,44 @@ async fn command_line_apps<S: Store>(store: &S) {
     run(store, "user assist --email third@example.com --enabled yes").await.unwrap();
     assert!(!store.find_account("third@example.com").await.unwrap().unwrap().assist_disabled);
     assert!(run(store, "user assist --email third@example.com --enabled maybe").await.is_err());
+    command_line_assist(store).await;
     run(store, "user delete --email third@example.com").await.unwrap();
     assert!(store.find_account("third@example.com").await.unwrap().is_none());
+}
+
+/// The AI assistant's consent in the store and the organisation-wide switch (migration 8).
+async fn command_line_assist<S: Store>(store: &S) {
+    // Consent: recorded with the notice version and its time, withdrawn, and on the account.
+    let third = store.find_account("third@example.com").await.unwrap().unwrap().user.id;
+    assert!(store.assist_of(third).await.unwrap().consent.is_none());
+    let c = store.set_assist_consent(third, Some(7)).await.unwrap().unwrap();
+    assert_eq!(c.version, 7);
+    assert!(c.at > 1_700_000_000, "{c:?}");
+    assert_eq!(store.assist_of(third).await.unwrap().consent, Some(c));
+    assert_eq!(store.find_account("third@example.com").await.unwrap().unwrap().assist_consent, Some(c));
+    assert_eq!(store.set_assist_consent(third, None).await.unwrap(), None);
+    assert!(store.assist_of(third).await.unwrap().consent.is_none());
+    assert!(store.find_account("third@example.com").await.unwrap().unwrap().assist_consent.is_none());
+    assert_eq!(store.set_assist_consent(-1, Some(1)).await.unwrap(), None);
+    command_line_assist_switch(store).await;
+}
+
+/// The organisation-wide switch in the store and `assist` on the command line.
+async fn command_line_assist_switch<S: Store>(store: &S) {
+    // The organisation-wide switch: ChatGPT sign-in only by default; set and shown by `assist`.
+    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: true, chatgpt_signin: true, api_key: false });
+    assert!(run(store, "assist").await.unwrap().contains("on for everyone; allowed modes: chatgpt_signin."));
+    let out = run(store, "assist --enabled no --modes chatgpt_signin,api_key").await.unwrap();
+    assert!(out.contains("off for everyone; allowed modes: chatgpt_signin,api_key."), "{out}");
+    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: false, chatgpt_signin: true, api_key: true });
+    run(store, "assist --enabled yes").await.unwrap();
+    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: true, chatgpt_signin: true, api_key: true });
+    assert!(run(store, "assist --modes none").await.unwrap().contains("allowed modes: none."));
+    assert!(run(store, "assist --enabled maybe").await.is_err());
+    assert!(run(store, "assist --modes gemini").await.is_err());
+    assert!(run(store, "assist --frobnicate").await.is_err());
+    run(store, "assist --modes chatgpt_signin").await.unwrap();
+    assert_eq!(store.assist_org().await.unwrap(), AssistOrg::default());
 }
 
 async fn command_line_invites<S: Store>(store: &S) {

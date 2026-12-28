@@ -603,6 +603,9 @@ fn done_text(key: &str) -> Option<&'static str> {
         "assist_preferred" => "Your preferred AI provider is saved.",
         "assist_on" => "The AI assistant is turned on for the account.",
         "assist_off" => "The AI assistant is turned off for the account.",
+        "assist_consent" => "Thank you: your consent is recorded. You can withdraw it here at any time.",
+        "assist_withdrawn" => "Your consent is withdrawn. The AI assistant won't send anything for you until you agree again.",
+        "assist_org" => "The AI assistant settings for everyone are saved.",
         _ => return None,
     })
 }
@@ -763,7 +766,12 @@ fn user_row(me: &User, a: &Account, csrf: &str) -> String {
     } else {
         String::new()
     };
-    let apps = format!("{apps}<br>{ai}");
+    let consent = match a.assist_consent {
+        Some(c) if c.version == crate::assist::NOTICE_VERSION => format!("<span class=\"hint\">AI consent: {}</span>", esc(&when(c.at))),
+        Some(c) => format!("<span class=\"hint\">AI consent: {} (to an earlier notice)</span>", esc(&when(c.at))),
+        None => "<span class=\"hint\">AI consent: not given</span>".to_string(),
+    };
+    let apps = format!("{apps}<br>{ai}<br>{consent}");
     let role = if me.is_superadmin() && u.id != me.id {
         let mut opts = String::new();
         for r in Role::ALL {
@@ -838,6 +846,7 @@ fn invite_row(i: &Invite, csrf: &str) -> String {
 }
 
 async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>) -> Result<String, Early> {
+    let ai = crate::assist::admin_section(app, v).await?;
     let accounts = app.store.list_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
     let invites = app.store.list_invites().await.map_err(|e| Box::new(unavailable(e)))?;
     let mut counts = BTreeMap::new();
@@ -866,7 +875,7 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
          <p class=\"stats\"><span>Accounts: {}</span><span>Superadmins: {}</span><span>Administrators: {}</span><span>Sign-up: {}</span></p>\
          <h2>Accounts</h2><div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Account</th><th scope=\"col\">Role</th><th scope=\"col\">Apps</th>\
          <th scope=\"col\">Status</th><th scope=\"col\">Last sign-in</th><th scope=\"col\">Actions</th></tr></thead><tbody>{users}</tbody></table></div>\
-         <h2>Invites</h2>\
+         {ai}<h2>Invites</h2>\
          <form method=\"post\" action=\"/admin/invites\" class=\"row-form\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
          <label>Uses <input name=\"uses\" type=\"number\" min=\"1\" max=\"1000\" value=\"1\"></label>\
          <label>Expires in days <input name=\"expires_days\" type=\"number\" min=\"0\" max=\"365\" value=\"7\"></label>\
@@ -912,7 +921,7 @@ async fn admin_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap
 }
 
 /// The administration page again with an error.
-async fn admin_error<S: Store>(app: &App<S>, v: &Visitor, status: StatusCode, m: &str) -> Response {
+pub(crate) async fn admin_error<S: Store>(app: &App<S>, v: &Visitor, status: StatusCode, m: &str) -> Response {
     match admin_body(app, v, Some(notice("error", m))).await {
         Ok(body) => html(status, page("Administration", Some((&v.user, &v.csrf)), &body)),
         Err(r) => *r,

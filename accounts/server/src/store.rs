@@ -146,6 +146,34 @@ pub struct Account {
     pub last_login_at: Option<i64>,
     /// An administrator turned the AI writing assistant off for this account.
     pub assist_disabled: bool,
+    /// The person's consent to send text to an AI provider, while it stands.
+    pub assist_consent: Option<Consent>,
+}
+
+/// A person's consent to the AI assistant's notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Consent {
+    /// The version of the notice they agreed to ([`crate::assist::NOTICE_VERSION`] when current).
+    pub version: i32,
+    /// When, in seconds since 1970 (UTC).
+    pub at: i64,
+}
+
+/// The organisation-wide AI assistant switch (the Admin page, `turaoffice-admin assist`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AssistOrg {
+    /// On for everyone (still subject to `TURAOFFICE_ASSIST` and each account's own switch).
+    pub enabled: bool,
+    /// People may sign in with their own ChatGPT account in the desktop apps.
+    pub chatgpt_signin: bool,
+    /// People may use their own API keys saved on the website.
+    pub api_key: bool,
+}
+
+impl Default for AssistOrg {
+    fn default() -> Self {
+        AssistOrg { enabled: true, chatgpt_signin: true, api_key: false }
+    }
 }
 
 /// The AI providers a person may keep an API key for: (id, name).
@@ -168,6 +196,8 @@ pub struct AssistRecord {
     pub preferred: Option<String>,
     /// An administrator turned the assistant off for the account.
     pub disabled: bool,
+    /// Their consent, while it stands.
+    pub consent: Option<Consent>,
 }
 
 /// An invite as administrators see it. The code itself is never stored.
@@ -480,6 +510,13 @@ pub trait Store: Send + Sync + 'static {
     fn set_assist_preferred(&self, user_id: i64, provider: Option<&str>) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// Turns the AI assistant off (or on again) for an account; `None` when there is none.
     fn set_assist_disabled(&self, user_id: i64, disabled: bool) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+    /// Records `user_id`'s consent to notice `version` now (`Some`), or its withdrawal (`None`).
+    /// The consent as it now stands; `None` also when there is no such account.
+    fn set_assist_consent(&self, user_id: i64, version: Option<i32>) -> impl Future<Output = Result<Option<Consent>, StoreError>> + Send;
+    /// The organisation-wide switch.
+    fn assist_org(&self) -> impl Future<Output = Result<AssistOrg, StoreError>> + Send;
+    /// Sets the organisation-wide switch; `by` is the administrator (`None`: the command line).
+    fn set_assist_org(&self, org: AssistOrg, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -569,6 +606,7 @@ struct Mem {
     invites: Vec<MemInvite>,
     docs: Vec<MemDoc>,
     touch: u64,
+    assist_org: AssistOrg,
 }
 
 impl Mem {
@@ -704,7 +742,14 @@ impl Store for MemoryStore {
         };
         m.next_id += 1;
         let user = User { id: m.next_id, email: new.email, display_name: new.display_name, role: new.role, apps };
-        let account = Account { user: user.clone(), disabled: false, created_at: unix_now(), last_login_at: None, assist_disabled: false };
+        let account = Account {
+            user: user.clone(),
+            disabled: false,
+            created_at: unix_now(),
+            last_login_at: None,
+            assist_disabled: false,
+            assist_consent: None,
+        };
         m.users.push(MemUser { account, hash: new.password_hash, assist_keys: Vec::new(), assist_preferred: None });
         Ok(user)
     }
@@ -1074,7 +1119,7 @@ impl Store for MemoryStore {
         Ok(self.lock().users.iter().find(|u| u.account.user.id == user_id).map_or_else(AssistRecord::default, |u| {
             let mut keys = u.assist_keys.clone();
             keys.sort_by(|a, b| a.provider.cmp(&b.provider));
-            AssistRecord { keys, preferred: u.assist_preferred.clone(), disabled: u.account.assist_disabled }
+            AssistRecord { keys, preferred: u.assist_preferred.clone(), disabled: u.account.assist_disabled, consent: u.account.assist_consent }
         }))
     }
 
@@ -1105,5 +1150,21 @@ impl Store for MemoryStore {
             u.account.assist_disabled = disabled;
             u.account.clone()
         }))
+    }
+
+    async fn set_assist_consent(&self, user_id: i64, version: Option<i32>) -> Result<Option<Consent>, StoreError> {
+        Ok(self.lock().users.iter_mut().find(|u| u.account.user.id == user_id).and_then(|u| {
+            u.account.assist_consent = version.map(|version| Consent { version, at: unix_now() });
+            u.account.assist_consent
+        }))
+    }
+
+    async fn assist_org(&self) -> Result<AssistOrg, StoreError> {
+        Ok(self.lock().assist_org)
+    }
+
+    async fn set_assist_org(&self, org: AssistOrg, _by: Option<i64>) -> Result<(), StoreError> {
+        self.lock().assist_org = org;
+        Ok(())
     }
 }

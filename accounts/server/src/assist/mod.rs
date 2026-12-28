@@ -1,12 +1,23 @@
-//! The AI writing assistant (`docs/ai-assistant.md`): TuraWord, TuraPPT and TuraExcel (desktop and
-//! browser) ask the server, the server asks Claude (Anthropic) or ChatGPT (OpenAI) with the
-//! person's own API key, or the organisation's when the server allows it.
+//! The AI writing assistant (`docs/ai-assistant.md`) for TuraWord, TuraPPT and TuraExcel.
 //!
-//! `GET /v1/assist` says whether the assistant can be used and with which providers;
-//! `POST /v1/assist` runs one action. Keys are saved on the website's account page, sealed with the
-//! server's secret ([`secret`]); a key is never shown again (only its last four characters), never
-//! logged and never returned by any API. The text and the answers never reach the log: only the
-//! account, app, action, provider, sizes, time taken and outcome.
+//! Company policy: a person's text goes to an AI provider only after they agreed to the notice
+//! ([`NOTICE`], version [`NOTICE_VERSION`]); every AI request is refused with 428
+//! `consent_required` until then, and again when the notice changes. Who may use it: the server's
+//! hard limit (`TURAOFFICE_ASSIST`), the organisation-wide switch in the database (the Admin page,
+//! `turaoffice-admin assist`) with the ways allowed ([`MODE_CHATGPT`], [`MODE_API_KEY`]), and each
+//! account's own switch.
+//!
+//! - `GET /v1/assist`: whether it can be used, how, and the person's consent.
+//! - `POST /v1/assist/consent`: agree to the current notice, or withdraw.
+//! - `POST /v1/assist/prepare`: the checks and the prompt, for a desktop app that sends it to OpenAI
+//!   itself with the person's own ChatGPT sign-in; the server never sees that sign-in or the answer.
+//! - `POST /v1/assist`: the server asks Claude (Anthropic) or OpenAI with the person's own API key
+//!   (when API keys are allowed) or the organisation's (`TURAOFFICE_ASSIST=all`).
+//!
+//! Keys are saved on the website's account page, sealed with the server's secret ([`secret`]); a
+//! key is never shown again (only its last four characters), never logged and never returned by any
+//! API. The text and the answers never reach the log: only the account, app, action, provider,
+//! sizes, time taken and outcome.
 
 pub mod prompts;
 pub mod providers;
@@ -27,7 +38,7 @@ use serde_json::json;
 
 use crate::limiter::Limiter;
 use crate::site::{self, Fields, Visitor, esc, field};
-use crate::store::{APPS, ASSIST_PROVIDERS, AssistRecord, Store, User};
+use crate::store::{APPS, ASSIST_PROVIDERS, AssistOrg, AssistRecord, Store, User};
 use crate::{App, documents};
 use prompts::Action;
 use providers::{Failure, Prompt, Speaker};
@@ -52,19 +63,53 @@ pub const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-5-6";
 pub const DEFAULT_CLAUDE_EFFORT: &str = "medium";
 pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6.3-astra";
 
-/// What `GET /v1/assist` tells the apps to show near the assistant.
-pub const NOTICE: &str = "Your text goes from TuraOffice to the AI provider you choose (Anthropic for Claude, OpenAI for ChatGPT), \
-under your own API account or your organisation's. Check that sending it is allowed: leave out patient-identifiable data unless your \
-organisation permits it, and check every answer before you use it.";
+/// The version of [`NOTICE`]. Raise it whenever the notice's meaning changes: everyone is then
+/// asked to agree again before the assistant works for them.
+pub const NOTICE_VERSION: i32 = 1;
 
-/// Who may use the assistant.
+/// What a person agrees to before their text goes to an AI provider (plain text, paragraphs
+/// separated by blank lines). `GET /v1/assist` returns it; the apps and the website show it.
+pub const NOTICE: &str = "Before you use the AI assistant in TuraWord, TuraPPT or TuraExcel, please read this. Your organisation \
+allows medical document text to go to an AI provider only with your explicit consent.
+
+What is sent: only what you ask the assistant to work on, each time you ask: the text you selected (or the transcript \
+you chose), your instruction, and the earlier turns of that conversation. Nothing is sent in the background, and \
+nothing is sent before you agree.
+
+To whom, under whose account: to the AI provider you connect. With \"Continue with ChatGPT\" in a desktop app, the text \
+goes from your computer straight to OpenAI and is processed under your own ChatGPT plan and OpenAI's terms; your \
+ChatGPT sign-in stays on your computer and never reaches the TuraOffice server. If your administrator allows API keys, \
+the TuraOffice server sends the text to Anthropic (Claude) or OpenAI (ChatGPT) with your own API key, or with your \
+organisation's key where one is set up, under that account's terms. These providers are outside TuraOffice.
+
+What TuraOffice keeps: the TuraOffice server does not store your text or the answers. It records only that a request \
+was made (your account, the app, the action, the sizes and the time) and when you agreed to this notice or withdrew.
+
+Your responsibility: medical documents can contain patient data and confidential sponsor or study information. Do not \
+send patient-identifiable information or confidential data unless your organisation and the study's agreements allow \
+it; remove or anonymise it first. AI answers can be wrong or incomplete: check every answer against the source before \
+you use it.
+
+Your choice: using the assistant is voluntary. You can withdraw your consent at any time on the TuraOffice website \
+(Your account > AI assistant) or in the app; the assistant then stops working for you until you agree again. \
+Withdrawing does not recall text that was already sent to a provider.";
+
+/// Signing in with one's own ChatGPT account in the desktop apps (`POST /v1/assist/prepare`).
+pub const MODE_CHATGPT: &str = "chatgpt_signin";
+/// One's own API keys saved on the website (`POST /v1/assist`).
+pub const MODE_API_KEY: &str = "api_key";
+/// The ways of using the assistant an administrator can allow, with their names.
+pub const MODES: [(&str, &str); 2] = [(MODE_CHATGPT, "ChatGPT sign-in in the desktop apps"), (MODE_API_KEY, "Own API keys (Claude or OpenAI)")];
+
+/// The server's hard limit on the assistant (`TURAOFFICE_ASSIST`); within it, the organisation's
+/// switch in the database decides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Nobody.
+    /// Nobody, whatever the database says.
     Off,
-    /// People with their own key (the default).
+    /// As the organisation's switch allows (the default; the name is from before the switch).
     OwnKeys,
-    /// Also everyone else, with the organisation's key.
+    /// Also the organisation's API keys, for everyone without their own.
     All,
 }
 
@@ -210,28 +255,97 @@ fn known_provider(s: &str) -> Option<&'static str> {
     ASSIST_PROVIDERS.iter().map(|(p, _)| *p).find(|p| *p == s.trim().to_ascii_lowercase())
 }
 
+/// Why the assistant can't be used by an account, if it can't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Off {
+    /// `TURAOFFICE_ASSIST=off`.
+    Server,
+    /// The organisation-wide switch.
+    Organisation,
+    /// An administrator turned it off for the account.
+    Account,
+    /// The account may use no app.
+    NoApps,
+}
+
+impl Off {
+    fn code(self) -> &'static str {
+        match self {
+            Off::Server => "server",
+            Off::Organisation => "organisation",
+            Off::Account => "account",
+            Off::NoApps => "no_apps",
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Off::Server => "The AI assistant is turned off on this TuraOffice server.",
+            Off::Organisation => "The AI assistant is turned off for everyone in your organisation. Ask your TuraOffice administrator.",
+            Off::Account => "The AI assistant is turned off for your account. Ask your TuraOffice administrator.",
+            Off::NoApps => "Your account may not use any TuraOffice app.",
+        }
+    }
+}
+
 /// What one account may use.
 struct View {
-    enabled: bool,
+    off: Option<Off>,
+    /// The ways allowed ([`MODES`]), none when the assistant is off.
+    modes: Vec<&'static str>,
+    /// The providers `POST /v1/assist` can use now.
     providers: Vec<&'static str>,
     preferred: Option<String>,
     own: [bool; 2],
     org_key: bool,
+    /// Consent to the current notice.
+    consented: bool,
 }
 
-fn view(settings: &Settings, me: &User, rec: &AssistRecord) -> View {
-    let enabled = settings.mode != Mode::Off && !rec.disabled && !me.usable_apps().is_empty();
+impl View {
+    fn enabled(&self) -> bool {
+        self.off.is_none()
+    }
+
+    /// Whether `POST /v1/assist` (the server asks the provider) is allowed at all.
+    fn server_calls(&self) -> bool {
+        self.modes.contains(&MODE_API_KEY) || (self.enabled() && self.org_key)
+    }
+}
+
+fn view(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> View {
+    let off = if settings.mode == Mode::Off {
+        Some(Off::Server)
+    } else if !org.enabled {
+        Some(Off::Organisation)
+    } else if rec.disabled {
+        Some(Off::Account)
+    } else if me.usable_apps().is_empty() {
+        Some(Off::NoApps)
+    } else {
+        None
+    };
+    let mut modes = Vec::new();
+    if off.is_none() {
+        if org.chatgpt_signin {
+            modes.push(MODE_CHATGPT);
+        }
+        if org.api_key {
+            modes.push(MODE_API_KEY);
+        }
+    }
     let has_own = |p: &str| rec.keys.iter().any(|k| k.provider == p);
     let mut providers = Vec::new();
-    if enabled {
+    if off.is_none() {
         for (p, _) in ASSIST_PROVIDERS {
-            if (has_own(p) && settings.secret.is_some()) || settings.org_key(p).is_some() {
+            if (org.api_key && has_own(p) && settings.secret.is_some()) || settings.org_key(p).is_some() {
                 providers.push(*p);
             }
         }
     }
     let org_key = settings.org_key("claude").is_some() || settings.org_key("openai").is_some();
-    View { enabled, providers, preferred: rec.preferred.clone(), own: [has_own("claude"), has_own("openai")], org_key }
+    let consented = rec.consent.is_some_and(|c| c.version == NOTICE_VERSION);
+    View { off, modes, providers, preferred: rec.preferred.clone(), own: [has_own("claude"), has_own("openai")], org_key, consented }
 }
 
 /// An error answer: `{"error": code, "code": code, "message": …}`.
@@ -250,25 +364,100 @@ async fn caller<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap) ->
     })
 }
 
+/// The person's assistant settings and the organisation's switch.
+async fn records<S: Store>(app: &App<S>, me: &User) -> Result<(AssistRecord, AssistOrg), crate::Early> {
+    let rec = app.store.assist_of(me.id).await.map_err(|e| Box::new(crate::store_error(e)))?;
+    let org = app.store.assist_org().await.map_err(|e| Box::new(crate::store_error(e)))?;
+    Ok((rec, org))
+}
+
+/// What `GET /v1/assist` (and `POST /v1/assist/consent`) answer.
+fn status_json(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> serde_json::Value {
+    let v = view(settings, org, me, rec);
+    json!({
+        "enabled": v.enabled(),
+        "disabled_reason": v.off.map(Off::code),
+        "modes": v.modes,
+        "providers": v.providers,
+        "preferred": v.preferred,
+        "own_keys": { "claude": v.own[0], "openai": v.own[1] },
+        "org_key": v.org_key,
+        "consent": {
+            "given": v.consented,
+            "version": rec.consent.map(|c| c.version),
+            "at": rec.consent.map(|c| c.at),
+        },
+        "notice_version": NOTICE_VERSION,
+        "notice": NOTICE,
+    })
+}
+
 async fn status<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap) -> Response {
     let me = match caller(&app, &method, &headers).await {
         Ok(me) => me,
         Err(r) => return *r,
     };
-    let rec = match app.store.assist_of(me.id).await {
-        Ok(r) => r,
-        Err(e) => return crate::store_error(e),
+    match records(&app, &me).await {
+        Ok((rec, org)) => Json(status_json(&app.assist.settings, &org, &me, &rec)).into_response(),
+        Err(r) => *r,
+    }
+}
+
+#[derive(Deserialize)]
+struct ConsentReq {
+    accept: bool,
+    #[serde(default)]
+    version: Option<i32>,
+}
+
+/// `POST /v1/assist/consent`: agree to the notice (the version shown must be the current one) or
+/// withdraw. Answers like `GET /v1/assist`.
+async fn consent<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    method: Method,
+    headers: HeaderMap,
+    body: Result<Json<ConsentReq>, JsonRejection>,
+) -> Response {
+    let me = match caller(&app, &method, &headers).await {
+        Ok(me) => me,
+        Err(r) => return *r,
     };
-    let v = view(&app.assist.settings, &me, &rec);
-    Json(json!({
-        "enabled": v.enabled,
-        "providers": v.providers,
-        "preferred": v.preferred,
-        "own_keys": { "claude": v.own[0], "openai": v.own[1] },
-        "org_key": v.org_key,
-        "notice": NOTICE,
-    }))
-    .into_response()
+    let Ok(Json(req)) = body else {
+        return *bad("Send {\"accept\": true, \"version\": <notice_version>} to agree, or {\"accept\": false} to withdraw.");
+    };
+    let version = if req.accept {
+        match req.version {
+            Some(NOTICE_VERSION) => Some(NOTICE_VERSION),
+            Some(_) => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": "notice_changed", "code": "notice_changed", "notice_version": NOTICE_VERSION,
+                        "message": "The notice has changed since it was shown. Read the current notice and agree again." })),
+                )
+                    .into_response();
+            }
+            None => return *bad("`version` must be the notice_version that was shown."),
+        }
+    } else {
+        None
+    };
+    if let Err(e) = record_consent(&app, me.id, version).await {
+        return crate::store_error(e);
+    }
+    match records(&app, &me).await {
+        Ok((rec, org)) => Json(status_json(&app.assist.settings, &org, &me, &rec)).into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// Records a consent or a withdrawal, and logs it (that is all the log says).
+async fn record_consent<S: Store>(app: &App<S>, user_id: i64, version: Option<i32>) -> Result<(), crate::store::StoreError> {
+    app.store.set_assist_consent(user_id, version).await?;
+    match version {
+        Some(v) => log::info!("assist: account {user_id} agreed to notice version {v}"),
+        None => log::info!("assist: account {user_id} withdrew consent"),
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -373,8 +562,14 @@ fn check_request(req: AskReq) -> Result<Checked, crate::Early> {
 
 /// The provider and key to use: the one asked for (or preferred, or the first usable), with the
 /// person's own key, or the organisation's when allowed.
-fn choose(settings: &Settings, me: &User, rec: &AssistRecord, asked: Option<&'static str>) -> Result<(&'static str, String, bool), crate::Early> {
-    let v = view(settings, me, rec);
+fn choose(
+    settings: &Settings,
+    org: &AssistOrg,
+    me: &User,
+    rec: &AssistRecord,
+    asked: Option<&'static str>,
+) -> Result<(&'static str, String, bool), crate::Early> {
+    let v = view(settings, org, me, rec);
     let no_key = |m: &str| Box::new(err(StatusCode::PRECONDITION_FAILED, "no_key", m));
     let provider = match asked {
         Some(p) if v.providers.contains(&p) => p,
@@ -396,7 +591,7 @@ fn choose(settings: &Settings, me: &User, rec: &AssistRecord, asked: Option<&'st
             }
         }
     };
-    if let (Some(k), Some(secret)) = (rec.keys.iter().find(|k| k.provider == provider), settings.secret.as_ref()) {
+    if let (true, Some(k), Some(secret)) = (org.api_key, rec.keys.iter().find(|k| k.provider == provider), settings.secret.as_ref()) {
         match secret.open(me.id, provider, &k.sealed) {
             Some(key) => return Ok((provider, key, true)),
             None => {
@@ -416,46 +611,129 @@ fn choose(settings: &Settings, me: &User, rec: &AssistRecord, asked: Option<&'st
     }
 }
 
+/// The body of an AI request: the checked request, or the answer to give instead.
+fn parse_body(body: Result<Json<AskReq>, JsonRejection>) -> Result<Checked, crate::Early> {
+    let req = match body {
+        Ok(Json(req)) => req,
+        Err(r) if r.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(too_large()),
+        Err(_) => return Err(bad("The request is not valid JSON of the expected shape.")),
+    };
+    check_request(req)
+}
+
+/// The checks every AI request passes, in order: the app, the assistant on for the account, the
+/// way of using it (`allowed` on the account's view, else `mode_not_allowed` with `refusal`),
+/// consent to the current notice, and the rate limit. The person's records on success.
+async fn gate<S: Store>(
+    app: &App<S>,
+    me: &User,
+    c: &Checked,
+    allowed: fn(&View) -> bool,
+    refusal: &str,
+) -> Result<(AssistRecord, AssistOrg), crate::Early> {
+    if !me.may_use(c.app) {
+        return Err(Box::new(err(StatusCode::FORBIDDEN, crate::NO_APP_ACCESS_CODE, "This account may not use that app.")));
+    }
+    let (rec, org) = records(app, me).await?;
+    let v = view(&app.assist.settings, &org, me, &rec);
+    if let Some(off) = v.off {
+        return Err(Box::new(err(StatusCode::FORBIDDEN, "assist_disabled", off.message())));
+    }
+    if !allowed(&v) {
+        return Err(Box::new(err(StatusCode::FORBIDDEN, "mode_not_allowed", refusal)));
+    }
+    if !v.consented {
+        let message = if rec.consent.is_some() {
+            "The AI assistant's notice has changed. Read it and agree again before using the assistant."
+        } else {
+            "Read the AI assistant's notice and agree to it before using the assistant."
+        };
+        return Err(Box::new(
+            (
+                StatusCode::PRECONDITION_REQUIRED,
+                Json(json!({ "error": "consent_required", "code": "consent_required", "notice_version": NOTICE_VERSION, "message": message })),
+            )
+                .into_response(),
+        ));
+    }
+    if app.assist.limiter.blocked(&format!("a:{}", me.id), Instant::now()) {
+        return Err(Box::new(err(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many assistant requests. Wait a minute and try again.")));
+    }
+    Ok((rec, org))
+}
+
+/// Counts one request against the account's limit.
+fn count<S: Store>(app: &App<S>, me: &User) {
+    app.assist.limiter.failed(&format!("a:{}", me.id), Instant::now());
+}
+
+/// The size of a request's text, for the log.
+fn size_in(c: &Checked) -> usize {
+    c.text.len() + c.instruction.len() + c.turns.iter().map(|(_, t)| t.len()).sum::<usize>()
+}
+
+/// `POST /v1/assist/prepare`: the checks of an AI request, then the prompt for a desktop app to
+/// send to OpenAI's Responses API itself with the person's own ChatGPT sign-in.
+async fn prepare<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    method: Method,
+    headers: HeaderMap,
+    body: Result<Json<AskReq>, JsonRejection>,
+) -> Response {
+    let me = match caller(&app, &method, &headers).await {
+        Ok(me) => me,
+        Err(r) => return *r,
+    };
+    let c = match parse_body(body) {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let refusal = "Signing in with ChatGPT is turned off by your TuraOffice administrator.";
+    if let Err(r) = gate(&app, &me, &c, |v| v.modes.contains(&MODE_CHATGPT), refusal).await {
+        return *r;
+    }
+    count(&app, &me);
+    let history: Vec<serde_json::Value> = c
+        .turns
+        .iter()
+        .map(|(who, content)| json!({ "role": if *who == Speaker::User { "user" } else { "assistant" }, "content": content }))
+        .collect();
+    let instructions = prompts::system(c.action, c.app, c.language.as_deref());
+    let input = prompts::user_message(c.action, &c.instruction, &c.text);
+    log::info!("assist: account {} app {} action {} prepare (chatgpt sign-in) in {} B", me.id, c.app, c.action.name(), size_in(&c));
+    Json(json!({
+        "instructions": instructions,
+        "input": input,
+        "history": history,
+        "notice_version": NOTICE_VERSION,
+        "max_chars": MAX_TEXT_BYTES,
+    }))
+    .into_response()
+}
+
+/// `POST /v1/assist`: the server asks the provider with the person's own API key (when API keys are
+/// allowed) or the organisation's.
 async fn ask<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap, body: Result<Json<AskReq>, JsonRejection>) -> Response {
     let me = match caller(&app, &method, &headers).await {
         Ok(me) => me,
         Err(r) => return *r,
     };
-    let req = match body {
-        Ok(Json(req)) => req,
-        Err(r) if r.status() == StatusCode::PAYLOAD_TOO_LARGE => return *too_large(),
-        Err(_) => return *bad("The request is not valid JSON of the expected shape."),
-    };
-    let c = match check_request(req) {
+    let c = match parse_body(body) {
         Ok(c) => c,
         Err(r) => return *r,
     };
-    if !me.may_use(c.app) {
-        return err(StatusCode::FORBIDDEN, crate::NO_APP_ACCESS_CODE, "This account may not use that app.");
-    }
-    let rec = match app.store.assist_of(me.id).await {
-        Ok(r) => r,
-        Err(e) => return crate::store_error(e),
-    };
-    let settings = &app.assist.settings;
-    if !view(settings, &me, &rec).enabled {
-        let m = if settings.mode == Mode::Off {
-            "The AI assistant is turned off on this TuraOffice server."
-        } else {
-            "The AI assistant is turned off for your account. Ask your TuraOffice administrator."
-        };
-        return err(StatusCode::FORBIDDEN, "assist_disabled", m);
-    }
-    let (key_id, now) = (format!("a:{}", me.id), Instant::now());
-    if app.assist.limiter.blocked(&key_id, now) {
-        return err(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many assistant requests. Wait a minute and try again.");
-    }
-    let (provider, key, own) = match choose(settings, &me, &rec, c.provider) {
+    let refusal = "Using API keys is turned off by your TuraOffice administrator. In a desktop app, sign in with ChatGPT instead.";
+    let (rec, org) = match gate(&app, &me, &c, View::server_calls, refusal).await {
         Ok(x) => x,
         Err(r) => return *r,
     };
-    app.assist.limiter.failed(&key_id, now);
-    let size_in = c.text.len() + c.instruction.len() + c.turns.iter().map(|(_, t)| t.len()).sum::<usize>();
+    let settings = &app.assist.settings;
+    let (provider, key, own) = match choose(settings, &org, &me, &rec, c.provider) {
+        Ok(x) => x,
+        Err(r) => return *r,
+    };
+    count(&app, &me);
+    let size_in = size_in(&c);
     let mut turns = c.turns;
     turns.push((Speaker::User, prompts::user_message(c.action, &c.instruction, &c.text)));
     let system = prompts::system(c.action, c.app, c.language.as_deref());
@@ -502,33 +780,105 @@ async fn ask<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: 
 pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
     Router::new()
         .route("/v1/assist", get(status::<S>).post(ask::<S>).layer(DefaultBodyLimit::max(MAX_BODY)))
+        .route("/v1/assist/prepare", post(prepare::<S>).layer(DefaultBodyLimit::max(MAX_BODY)))
+        .route("/v1/assist/consent", post(consent::<S>))
         .route("/account/assist/{action}", post(account_action::<S>))
+        .route("/admin/assist", post(admin_action::<S>))
 }
 
 // The website: the "AI assistant" section of the account page and its forms.
 
+/// [`NOTICE`] as HTML paragraphs.
+fn notice_html() -> String {
+    let mut s = String::from("<div class=\"notice-text\">");
+    for p in NOTICE.split("\n\n") {
+        let _ = write!(s, "<p>{}</p>", esc(&p.replace('\n', " ")));
+    }
+    s.push_str("</div>");
+    s
+}
+
 /// The "AI assistant" section of `v`'s account page.
 pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Result<String, crate::Early> {
     let rec = app.store.assist_of(v.user.id).await.map_err(|e| Box::new(site::unavailable(e)))?;
+    let org = app.store.assist_org().await.map_err(|e| Box::new(site::unavailable(e)))?;
     let settings = &app.assist.settings;
+    let view = view(settings, &org, &v.user, &rec);
     let csrf = esc(&v.csrf);
     let mut s = String::from(
-        "<h2 id=\"ai\">AI assistant</h2><p>TuraWord, TuraPPT and TuraExcel can rewrite, summarise, translate and answer questions with \
-         Claude (Anthropic) or ChatGPT (OpenAI), using your own API key. A key is stored encrypted, is never shown again (only its last \
-         four characters) and is used only for your own requests. A claude.ai or ChatGPT chat subscription alone is not an API key: \
-         create a key in the Anthropic Console (platform.claude.com) or on platform.openai.com.</p>",
+        "<h2 id=\"ai\">AI assistant</h2><p>TuraWord, TuraPPT and TuraExcel can rewrite, summarise, translate, write minutes of \
+         meetings and answer questions with an AI model. It works only after you agree to the notice below, and you connect with \
+         your own account.</p>",
     );
-    let _ = write!(s, "<p class=\"hint\">{}</p>", esc(NOTICE));
-    if settings.mode == Mode::Off {
-        s.push_str(&site::notice("error", "The AI assistant is turned off on this server."));
-    } else if rec.disabled {
-        s.push_str(&site::notice("error", "An administrator turned the AI assistant off for your account."));
+    if let Some(off) = view.off {
+        s.push_str(&site::notice("error", off.message()));
     }
-    let org = settings.org_key("claude").is_some() || settings.org_key("openai").is_some();
-    if org {
-        s.push_str("<p>Your organisation provides a key for people who have none of their own; your own key is used first when you add one.</p>");
+
+    // Consent.
+    s.push_str("<h3>Your consent</h3>");
+    s.push_str(&notice_html());
+    let consent_form = |accept: bool, label: &str, class: &str| {
+        format!(
+            "<form method=\"post\" action=\"/account/assist/consent\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+             <input type=\"hidden\" name=\"accept\" value=\"{}\"><input type=\"hidden\" name=\"version\" value=\"{NOTICE_VERSION}\">\
+             <button class=\"button {class}\" type=\"submit\">{label}</button></form>",
+            if accept { "yes" } else { "no" }
+        )
+    };
+    match rec.consent {
+        Some(c) if c.version == NOTICE_VERSION => {
+            let _ = write!(
+                s,
+                "<p class=\"hint\">You agreed on {} (notice version {NOTICE_VERSION}).</p>{}",
+                esc(&crate::cli::when(c.at)),
+                consent_form(false, "Withdraw consent", "small danger")
+            );
+        }
+        Some(c) => {
+            let _ = write!(
+                s,
+                "<p class=\"hint\">The notice has changed since you agreed on {}. Read it and agree again to keep using the assistant.</p>{}{}",
+                esc(&crate::cli::when(c.at)),
+                consent_form(true, "I agree", "primary"),
+                consent_form(false, "Withdraw consent", "small danger")
+            );
+        }
+        None => {
+            let _ =
+                write!(s, "<p class=\"hint\">You have not agreed (notice version {NOTICE_VERSION}).</p>{}", consent_form(true, "I agree", "primary"));
+        }
     }
-    if settings.secret.is_none() {
+
+    // How to connect.
+    s.push_str("<h3>How you connect</h3>");
+    if org.chatgpt_signin {
+        s.push_str(
+            "<p><strong>ChatGPT sign-in.</strong> In the TuraWord, TuraPPT or TuraExcel desktop app, open the AI assistant and choose \
+             Continue with ChatGPT, then sign in with your own ChatGPT account (a ChatGPT Go, Plus, Pro or Business plan; on Business \
+             your workspace must allow using the plan in other apps). Requests then count against your ChatGPT plan. Your sign-in is \
+             kept on your computer only and the text goes straight from your computer to OpenAI. This is not available in the browser \
+             versions.</p>",
+        );
+    } else {
+        s.push_str("<p class=\"hint\">ChatGPT sign-in is turned off by your administrator.</p>");
+    }
+    s.push_str(
+        "<p class=\"hint\">Claude offers no sign-in that lets other apps use a Claude subscription; Claude can be used only with an \
+         Anthropic API key, where your administrator allows API keys.</p>",
+    );
+    if view.org_key && view.enabled() {
+        s.push_str(
+            "<p>Your organisation provides an API key for people who have none of their own; your own key is used first when you add one.</p>",
+        );
+    }
+    let saved_any = !rec.keys.is_empty();
+    if !org.api_key && !saved_any {
+        return Ok(s);
+    }
+    s.push_str("<p><strong>Your own API keys.</strong> A key is stored encrypted, is never shown again (only its last four characters) and is used only for your own requests. A claude.ai or ChatGPT chat subscription is not an API key: create a key in the Anthropic Console (platform.claude.com) or on platform.openai.com.</p>");
+    if !org.api_key {
+        s.push_str(&site::notice("error", "Using your own API keys is turned off by your administrator. You can still remove the keys you saved."));
+    } else if settings.secret.is_none() {
         s.push_str(&site::notice(
             "error",
             "Saving your own API keys isn't set up on this server yet (its administrator needs to set TURAOFFICE_SECRET_KEY).",
@@ -544,9 +894,9 @@ pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Resu
         let _ = write!(s, "<li class=\"{}\">{}<span class=\"tag\">{state}</span></li>", if saved.is_some() { "yes" } else { "no" }, esc(name));
     }
     s.push_str("</ul>");
-    if settings.secret.is_some() {
-        for (p, name) in ASSIST_PROVIDERS {
-            let saved = rec.keys.iter().any(|k| k.provider == *p);
+    for (p, name) in ASSIST_PROVIDERS {
+        let saved = rec.keys.iter().any(|k| k.provider == *p);
+        if org.api_key && settings.secret.is_some() {
             let placeholder = if *p == "claude" { "sk-ant-…" } else { "sk-…" };
             let _ = write!(
                 s,
@@ -558,27 +908,130 @@ pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Resu
                 esc(name),
                 if saved { "Replace" } else { "Save" }
             );
-            if saved {
-                let _ = write!(
-                    s,
-                    "<form method=\"post\" action=\"/account/assist/remove\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
-                     <input type=\"hidden\" name=\"provider\" value=\"{p}\"><button class=\"button small danger\" type=\"submit\">Remove the {} key</button></form>",
-                    esc(name)
-                );
-            }
+        }
+        if saved {
+            let _ = write!(
+                s,
+                "<form method=\"post\" action=\"/account/assist/remove\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+                 <input type=\"hidden\" name=\"provider\" value=\"{p}\"><button class=\"button small danger\" type=\"submit\">Remove the {} key</button></form>",
+                esc(name)
+            );
         }
     }
-    let mut opts = format!("<option value=\"\"{}>No preference</option>", if rec.preferred.is_none() { " selected" } else { "" });
-    for (p, name) in ASSIST_PROVIDERS {
-        let _ = write!(opts, "<option value=\"{p}\"{}>{}</option>", if rec.preferred.as_deref() == Some(*p) { " selected" } else { "" }, esc(name));
+    if org.api_key {
+        let mut opts = format!("<option value=\"\"{}>No preference</option>", if rec.preferred.is_none() { " selected" } else { "" });
+        for (p, name) in ASSIST_PROVIDERS {
+            let _ =
+                write!(opts, "<option value=\"{p}\"{}>{}</option>", if rec.preferred.as_deref() == Some(*p) { " selected" } else { "" }, esc(name));
+        }
+        let _ = write!(
+            s,
+            "<form method=\"post\" action=\"/account/assist/preferred\" class=\"stack\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+             <label for=\"preferred\">Preferred provider</label><select id=\"preferred\" name=\"preferred\">{opts}</select>\
+             <button class=\"button\" type=\"submit\">Save preference</button></form>"
+        );
+    }
+    Ok(s)
+}
+
+/// The organisation-wide switch on the Admin page: a form for superadmins, the state for other
+/// administrators.
+pub(crate) async fn admin_section<S: Store>(app: &App<S>, v: &Visitor) -> Result<String, crate::Early> {
+    let org = app.store.assist_org().await.map_err(|e| Box::new(site::unavailable(e)))?;
+    let mut s = String::from(
+        "<h2 id=\"ai\">AI assistant</h2><p>Whether people may use the AI assistant in TuraWord, TuraPPT and TuraExcel, and how. \
+         Each person must also agree to the notice on their account page, and you can turn it off for one account in the list below.</p>",
+    );
+    if app.assist.settings.mode == Mode::Off {
+        s.push_str(&site::notice(
+            "error",
+            "TURAOFFICE_ASSIST=off in the server's settings: the assistant is off for everyone, whatever is chosen here.",
+        ));
+    }
+    let allowed: Vec<&str> = MODES.iter().filter(|(m, _)| org_allows(&org, m)).map(|(_, n)| *n).collect();
+    let state = if org.enabled {
+        format!("On for everyone; allowed: {}.", if allowed.is_empty() { "nothing".to_string() } else { allowed.join(", ") })
+    } else {
+        "Off for everyone.".to_string()
+    };
+    if !v.user.is_superadmin() {
+        let _ = write!(s, "<p><strong>{}</strong></p><p class=\"hint\">A superadmin can change this.</p>", esc(&state));
+        return Ok(s);
+    }
+    let csrf = esc(&v.csrf);
+    let checked = |on: bool| if on { " checked" } else { "" };
+    let mut modes = String::new();
+    for (m, name) in MODES {
+        let _ = write!(
+            modes,
+            "<label class=\"check\"><input type=\"checkbox\" name=\"modes\" value=\"{m}\"{}> {}</label>",
+            checked(org_allows(&org, m)),
+            esc(name)
+        );
     }
     let _ = write!(
         s,
-        "<form method=\"post\" action=\"/account/assist/preferred\" class=\"stack\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
-         <label for=\"preferred\">Preferred provider</label><select id=\"preferred\" name=\"preferred\">{opts}</select>\
-         <button class=\"button\" type=\"submit\">Save preference</button></form>"
+        "<p><strong>{}</strong></p><form method=\"post\" action=\"/admin/assist\" class=\"row-form\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <fieldset><legend>For everyone</legend><label class=\"check\"><input type=\"radio\" name=\"enabled\" value=\"yes\"{}> On</label>\
+         <label class=\"check\"><input type=\"radio\" name=\"enabled\" value=\"no\"{}> Off</label></fieldset>\
+         <fieldset><legend>Allowed</legend>{modes}</fieldset>\
+         <button class=\"button primary\" type=\"submit\">Save</button></form>",
+        esc(&state),
+        checked(org.enabled),
+        checked(!org.enabled)
     );
     Ok(s)
+}
+
+/// Whether the organisation's switch allows `mode`.
+pub fn org_allows(org: &AssistOrg, mode: &str) -> bool {
+    match mode {
+        MODE_CHATGPT => org.chatgpt_signin,
+        MODE_API_KEY => org.api_key,
+        _ => false,
+    }
+}
+
+/// Reads a list of modes (`chatgpt_signin,api_key`, or `none`) into `org`.
+pub fn set_modes(org: &mut AssistOrg, list: &[&str]) -> Result<(), String> {
+    let (mut chatgpt, mut api_key) = (false, false);
+    for m in list.iter().flat_map(|m| m.split(',')).map(str::trim).filter(|m| !m.is_empty()) {
+        match m.to_ascii_lowercase().replace('-', "_").as_str() {
+            MODE_CHATGPT => chatgpt = true,
+            MODE_API_KEY => api_key = true,
+            "none" => {}
+            other => return Err(format!("`{other}` is not a mode: use chatgpt_signin, api_key or none")),
+        }
+    }
+    org.chatgpt_signin = chatgpt;
+    org.api_key = api_key;
+    Ok(())
+}
+
+/// `POST /admin/assist`: a superadmin sets the organisation-wide switch.
+async fn admin_action<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match site::posted(&app, &headers, &f, "/admin").await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    if !v.user.is_superadmin() {
+        return site::admin_error(&app, &v, StatusCode::FORBIDDEN, "Only a superadmin can change the AI assistant for everyone.").await;
+    }
+    let enabled = match field(&f, "enabled") {
+        "yes" => true,
+        "no" => false,
+        _ => return site::admin_error(&app, &v, StatusCode::BAD_REQUEST, "Choose on or off.").await,
+    };
+    let mut org = AssistOrg { enabled, ..AssistOrg::default() };
+    let modes: Vec<&str> = f.iter().filter(|(k, _)| k == "modes").map(|(_, v)| v.as_str()).collect();
+    if let Err(m) = set_modes(&mut org, &modes) {
+        return site::admin_error(&app, &v, StatusCode::BAD_REQUEST, &m).await;
+    }
+    if let Err(e) = app.store.set_assist_org(org, Some(v.user.id)).await {
+        return site::unavailable(e);
+    }
+    log::info!("assist: organisation switch {org:?} set by account {}", v.user.id);
+    site::redirect("/admin?done=assist_org#ai")
 }
 
 /// Whether `key` looks like an API key of `provider`: its prefix, no spaces, a sensible length.
@@ -607,8 +1060,25 @@ async fn account_action<S: Store>(State(app): State<Arc<App<S>>>, headers: Heade
     };
     let provider = known_provider(field(&f, "provider"));
     let done = match action.as_str() {
+        "consent" => {
+            let version = match field(&f, "accept") {
+                "yes" if field(&f, "version") == NOTICE_VERSION.to_string() => Some(NOTICE_VERSION),
+                "yes" => return refuse(&app, &v, "The notice has changed since this page was shown. Read it again and agree.").await,
+                "no" => None,
+                _ => return refuse(&app, &v, "Choose to agree or to withdraw.").await,
+            };
+            if let Err(e) = record_consent(&app, v.user.id, version).await {
+                return site::unavailable(e);
+            }
+            if version.is_some() { "assist_consent" } else { "assist_withdrawn" }
+        }
         "key" => {
             let Some(p) = provider else { return refuse(&app, &v, "Choose Claude or OpenAI.").await };
+            match app.store.assist_org().await {
+                Ok(org) if org.api_key => {}
+                Ok(_) => return refuse(&app, &v, "Using your own API keys is turned off by your administrator.").await,
+                Err(e) => return site::unavailable(e),
+            }
             let Some(secret) = &app.assist.settings.secret else {
                 return refuse(&app, &v, "Saving your own API keys isn't set up on this server yet.").await;
             };
@@ -720,32 +1190,81 @@ mod tests {
     fn providers_and_keys_are_chosen_in_order() {
         let secret = SecretKey::from_setting(&"s".repeat(40)).unwrap();
         let mut settings = Settings { secret: Some(secret.clone()), ..Settings::default() };
+        let org = AssistOrg { api_key: true, ..AssistOrg::default() };
         let me = user();
         let mut rec = AssistRecord::default();
         // Nothing saved: no key.
-        assert_eq!(choose(&settings, &me, &rec, None).err().map(|r| r.status()), Some(StatusCode::PRECONDITION_FAILED));
+        assert_eq!(choose(&settings, &org, &me, &rec, None).err().map(|r| r.status()), Some(StatusCode::PRECONDITION_FAILED));
         let sealed = secret.seal(me.id, "openai", "sk-own-openai-key-123456").unwrap();
         rec.keys.push(AssistKey { provider: "openai".into(), sealed, last4: "3456".into() });
-        let (p, k, own) = choose(&settings, &me, &rec, None).ok().unwrap();
+        let (p, k, own) = choose(&settings, &org, &me, &rec, None).ok().unwrap();
         assert_eq!((p, k.as_str(), own), ("openai", "sk-own-openai-key-123456", true));
-        assert_eq!(choose(&settings, &me, &rec, Some("claude")).err().map(|r| r.status()), Some(StatusCode::PRECONDITION_FAILED));
+        assert_eq!(choose(&settings, &org, &me, &rec, Some("claude")).err().map(|r| r.status()), Some(StatusCode::PRECONDITION_FAILED));
+        // Own keys only while the organisation allows them.
+        let no_keys = AssistOrg::default();
+        assert!(choose(&settings, &no_keys, &me, &rec, None).is_err());
+        assert!(!view(&settings, &no_keys, &me, &rec).server_calls());
         // The organisation's key only when the mode allows it.
         settings.claude_org_key = Some("sk-ant-org-key-000000000".into());
-        assert!(choose(&settings, &me, &rec, Some("claude")).is_err());
+        assert!(choose(&settings, &org, &me, &rec, Some("claude")).is_err());
         settings.mode = Mode::All;
-        let (p, _, own) = choose(&settings, &me, &rec, Some("claude")).ok().unwrap();
+        let (p, _, own) = choose(&settings, &org, &me, &rec, Some("claude")).ok().unwrap();
         assert_eq!((p, own), ("claude", false));
+        assert!(view(&settings, &no_keys, &me, &rec).server_calls());
+        assert_eq!(view(&settings, &no_keys, &me, &rec).providers, vec!["claude"]);
         // Preference, when usable; otherwise the first usable.
         rec.preferred = Some("openai".into());
-        assert_eq!(choose(&settings, &me, &rec, None).ok().unwrap().0, "openai");
+        assert_eq!(choose(&settings, &org, &me, &rec, None).ok().unwrap().0, "openai");
         rec.preferred = None;
-        assert_eq!(choose(&settings, &me, &rec, None).ok().unwrap().0, "claude");
-        // Disabled for the account or the server: nothing is usable.
+        assert_eq!(choose(&settings, &org, &me, &rec, None).ok().unwrap().0, "claude");
+        // Disabled for the account, the organisation or the server: nothing is usable.
         rec.disabled = true;
-        assert!(view(&settings, &me, &rec).providers.is_empty());
+        let v = view(&settings, &org, &me, &rec);
+        assert!(v.providers.is_empty() && v.modes.is_empty() && v.off == Some(Off::Account));
         rec.disabled = false;
+        let org_off = AssistOrg { enabled: false, ..org };
+        assert_eq!(view(&settings, &org_off, &me, &rec).off, Some(Off::Organisation));
+        assert!(!view(&settings, &org_off, &me, &rec).server_calls());
         settings.mode = Mode::Off;
-        assert!(!view(&settings, &me, &rec).enabled);
+        assert_eq!(view(&settings, &org, &me, &rec).off, Some(Off::Server));
+    }
+
+    #[test]
+    fn modes_and_consent() {
+        let settings = Settings::default();
+        let me = user();
+        let mut rec = AssistRecord::default();
+        // By default: ChatGPT sign-in only.
+        let v = view(&settings, &AssistOrg::default(), &me, &rec);
+        assert_eq!((v.modes.clone(), v.consented), (vec![MODE_CHATGPT], false));
+        let both = AssistOrg { api_key: true, ..AssistOrg::default() };
+        assert_eq!(view(&settings, &both, &me, &rec).modes, vec![MODE_CHATGPT, MODE_API_KEY]);
+        // Consent counts for the current notice only.
+        rec.consent = Some(crate::store::Consent { version: NOTICE_VERSION - 1, at: 1 });
+        assert!(!view(&settings, &both, &me, &rec).consented);
+        rec.consent = Some(crate::store::Consent { version: NOTICE_VERSION, at: 1 });
+        assert!(view(&settings, &both, &me, &rec).consented);
+        let j = status_json(&settings, &both, &me, &rec);
+        assert_eq!(j["consent"], json!({"given": true, "version": NOTICE_VERSION, "at": 1}));
+        assert_eq!(j["notice_version"], NOTICE_VERSION);
+        assert_eq!(j["disabled_reason"], serde_json::Value::Null);
+        // Mode lists.
+        let mut org = AssistOrg::default();
+        set_modes(&mut org, &["api_key"]).unwrap();
+        assert_eq!((org.chatgpt_signin, org.api_key), (false, true));
+        set_modes(&mut org, &["chatgpt_signin, api-key"]).unwrap();
+        assert_eq!((org.chatgpt_signin, org.api_key), (true, true));
+        set_modes(&mut org, &["none"]).unwrap();
+        assert_eq!((org.chatgpt_signin, org.api_key), (false, false));
+        assert!(set_modes(&mut org, &["gemini"]).is_err());
+    }
+
+    #[test]
+    fn the_notice_says_what_goes_where() {
+        for needle in ["What is sent", "OpenAI", "Anthropic", "patient-identifiable", "withdraw your consent at any time", "own ChatGPT plan"] {
+            assert!(NOTICE.contains(needle), "{needle}");
+        }
+        assert!(notice_html().matches("<p>").count() >= 5);
     }
 
     #[test]

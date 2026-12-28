@@ -165,7 +165,7 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_DOCUMENTS_DIR` | The shared documents' versions, `/var/lib/turaoffice/documents` (owner `turaoffice`, mode 700; the service may write only there) |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted, default `200` (CloudPanel's nginx block allows 210 MB on `/v1/documents`) |
 | `TURAOFFICE_LANGUAGETOOL_URL` | Grammar checks: the LanguageTool server, `http://127.0.0.1:8010` (`install.sh --languagetool` adds it). Not set: grammar checking is off |
-| `TURAOFFICE_ASSIST` | The AI writing assistant ([ai-assistant.md](ai-assistant.md)): `own-keys` (default: only people's own Claude/OpenAI API keys), `all` (also the organisation's keys below for people without one) or `off` |
+| `TURAOFFICE_ASSIST` | The AI writing assistant ([ai-assistant.md](ai-assistant.md)), the server's hard limit: `own-keys` (default: as **Admin › AI assistant** or `turaoffice-admin assist` allows), `all` (also the organisation's keys below for people without their own) or `off` (off for everyone, whatever the Admin page says) |
 | `TURAOFFICE_SECRET_KEY` | Encrypts the API keys people save on the website (at least 32 characters). `install.sh` makes one (`openssl rand -base64 48`) when it is missing and never prints it. Not set: nobody can save a key. Keep it with the backups: if it changes, the saved keys can't be read and people must save them again |
 | `TURAOFFICE_ANTHROPIC_API_KEY` | Optional. The organisation's Anthropic key, used only with `TURAOFFICE_ASSIST=all` |
 | `TURAOFFICE_OPENAI_API_KEY` | Optional. The organisation's OpenAI key, used only with `TURAOFFICE_ASSIST=all` |
@@ -319,6 +319,17 @@ sudo turaoffice-admin user apps --email someone@turacoz.com --apps turaword,tura
 sudo turaoffice-admin user list
 ```
 
+The AI assistant ([ai-assistant.md](ai-assistant.md)) is on for everyone by default, with ChatGPT
+sign-in in the desktop apps as the only way to connect, and each person must agree to its notice
+first. Change it under **Admin › AI assistant** (superadmins) or on the server:
+
+```sh
+sudo turaoffice-admin assist                                    # show the switch
+sudo turaoffice-admin assist --enabled no                       # off for everyone
+sudo turaoffice-admin assist --enabled yes --modes chatgpt_signin,api_key   # also own API keys
+sudo turaoffice-admin user assist --email someone@turacoz.com --enabled no  # off for one account
+```
+
 An account sees a card for every app: **Open in the browser** and the installers for apps it may
 use, and "Your account can't use … Ask an administrator" for the others. An app with nothing
 published yet says "No installer is on this server yet", and its `/app/<app id>/` page says the
@@ -376,8 +387,11 @@ Then in a browser:
 
 TuraWord 0.21.0, TuraPPT 0.21.0 and TuraExcel 0.22.0 need a newer server: shared documents
 (migration 5), TuraExcel workbooks as shared documents (migration 6), grammar checks, and the
-TuraExcel card. The same server also brings the AI writing assistant (migration 7, the
-`assist_keys` table; [ai-assistant.md](ai-assistant.md)) for the app versions that use it. On the CloudPanel server, in this order:
+TuraExcel card. The same server also brings the AI writing assistant ([ai-assistant.md](ai-assistant.md))
+for the app versions that use it: migration 7 (the `assist_keys` table for API keys) and
+migration 8 (each person's consent to the AI notice in `users`, and the switch for everyone in
+`assist_settings`: on, ChatGPT sign-in allowed, own API keys not allowed). On the CloudPanel
+server, in this order:
 
 1. Get the new code and rebuild the server; `--languagetool` also installs the grammar server
    (leave it out to skip grammar checks). Use the same other options as the first install.
@@ -389,11 +403,14 @@ TuraExcel card. The same server also brings the AI writing assistant (migration 
    ```
 
    This creates `/var/lib/turaoffice/documents` (the shared documents' files, mode 700),
-   restarts `turaoffice-server` (migrations 5, 6 and 7 run at start) and adds the new settings to
+   restarts `turaoffice-server` (migrations 5 to 8 run at start) and adds the new settings to
    `/etc/turaoffice/server.env`, among them `TURAOFFICE_ASSIST=own-keys` and a newly generated
    `TURAOFFICE_SECRET_KEY` (only when the file has none; it is never printed). Copy
    `/etc/turaoffice/server.env` somewhere safe with the backups: the secret key in it is needed to
-   read the API keys people save. To offer the organisation's own key to everyone, add
+   read the API keys people save. Nobody's text goes to an AI provider until they agree to the
+   notice on their account page or in the app. To allow people's own API keys as well as ChatGPT
+   sign-in, use **Admin › AI assistant** or
+   `sudo turaoffice-admin assist --modes chatgpt_signin,api_key`. To offer the organisation's own key to everyone, add
    `TURAOFFICE_ASSIST=all` and `TURAOFFICE_ANTHROPIC_API_KEY=…` (and/or
    `TURAOFFICE_OPENAI_API_KEY=…`) to that file and `sudo systemctl restart turaoffice-server`. Check it: `systemctl status turaoffice-server languagetool`.
 2. Replace the site's nginx block in CloudPanel (**Sites › turaoffice.turacoz.com › Vhost**)
@@ -418,9 +435,11 @@ TuraExcel card. The same server also brings the AI writing assistant (migration 
 5. Purge Cloudflare's cache for `turaoffice.turacoz.com`.
 6. Check: sign in, the three cards list installers, `/app/turaexcel/` opens, File › Share
    uploads a document, and a grammar mistake gets underlined in TuraWord. For the AI assistant:
-   **Your account › AI assistant** shows the key forms (not the "isn't set up" notice), and
-   `journalctl -u turaoffice-server | grep "AI assistant"` shows the mode at start. The existing
-   nginx block already allows what `/v1/assist` needs (bodies under 1 MB, 300 s to answer).
+   **Your account › AI assistant** shows the notice with **I agree**, **Admin › AI assistant**
+   shows "On for everyone; allowed: ChatGPT sign-in in the desktop apps", `sudo turaoffice-admin
+   assist` says the same, and `journalctl -u turaoffice-server | grep "AI assistant"` shows the
+   server's mode at start. The existing nginx block already allows what `/v1/assist` and
+   `/v1/assist/prepare` need (bodies under 1 MB, 300 s to answer).
 
 `install.sh --languagetool` had not yet been run on a Linux server when this was written; if it
 fails, the rest still works without grammar checks.

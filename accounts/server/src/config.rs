@@ -40,8 +40,9 @@ pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR
 TURAOFFICE_MAX_DOCUMENT_MB (200 by default) is the largest shared document accepted, in MB.
 TURAOFFICE_LANGUAGETOOL_URL is the organisation's LanguageTool server for grammar checks, plain
 HTTP on this machine (http://127.0.0.1:8010); without it grammar checking is off.
-The AI writing assistant (docs/ai-assistant.md): TURAOFFICE_ASSIST is off, own-keys (the default:
-people's own API keys only) or all (also the organisation's keys); TURAOFFICE_SECRET_KEY (32
+The AI writing assistant (docs/ai-assistant.md): TURAOFFICE_ASSIST is the server's hard limit: off
+(nobody, whatever the Admin page says), own-keys (the default: as the Admin page or `assist` allows)
+or all (also the organisation's API keys); TURAOFFICE_SECRET_KEY (32
 characters or more) encrypts the keys people save; TURAOFFICE_ANTHROPIC_API_KEY and
 TURAOFFICE_OPENAI_API_KEY are the organisation's keys; TURAOFFICE_CLAUDE_MODEL (claude-opus-5-6),
 TURAOFFICE_CLAUDE_EFFORT (medium) and TURAOFFICE_OPENAI_MODEL (gpt-6.3-astra) choose the models.
@@ -73,6 +74,9 @@ change the database and exit; passwords are read from standard input, never from
   user delete --email E               delete an account and its sessions
   user assist --email E --enabled yes|no
                                       turn the AI assistant on or off for an account
+  assist [--enabled yes|no] [--modes chatgpt_signin,api_key|none]
+                                      show or set the AI assistant for everyone and the
+                                      ways allowed (ChatGPT sign-in, own API keys)
 
 TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 

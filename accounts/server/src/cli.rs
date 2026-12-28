@@ -233,6 +233,11 @@ async fn roles_and_access<S: Store>(
 /// Runs the command `args` (`["invite", "create", ...]`) against `store`, writing what it did to
 /// `out`. `Err` is the message to print.
 pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>, out: &mut dyn Write) -> Result<(), String> {
+    if let [first, rest @ ..] = args
+        && first == "assist"
+    {
+        return assist(store, rest, out).await;
+    }
     let (group, action, rest) = match args {
         [g, a, rest @ ..] => (g.as_str(), a.as_str(), rest),
         _ => return Err(format!("expected a command\n\n{}", crate::config::USAGE)),
@@ -317,6 +322,35 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
         }
         _ => Err(format!("unknown command `{group} {action}`\n\n{}", crate::config::USAGE)),
     }
+}
+
+/// `assist [--enabled yes|no] [--modes chatgpt_signin,api_key|none]`: shows the organisation-wide AI
+/// assistant switch, or changes it (a flag left out keeps its setting).
+async fn assist<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Result<(), String> {
+    only(rest, &["--enabled", "--modes"], 0)?;
+    let mut org = store.assist_org().await.map_err(store_error)?;
+    let enabled = flag(rest, "--enabled")?;
+    let modes = flag(rest, "--modes")?;
+    match enabled {
+        Some("yes") => org.enabled = true,
+        Some("no") => org.enabled = false,
+        Some(other) => return Err(format!("--enabled must be yes or no, not `{other}`")),
+        None => {}
+    }
+    if let Some(list) = modes {
+        crate::assist::set_modes(&mut org, &[list])?;
+    }
+    if enabled.is_some() || modes.is_some() {
+        store.set_assist_org(org, None).await.map_err(store_error)?;
+    }
+    let allowed: Vec<&str> = crate::assist::MODES.iter().map(|(m, _)| *m).filter(|m| crate::assist::org_allows(&org, m)).collect();
+    writeln!(
+        out,
+        "The AI assistant is {} for everyone; allowed modes: {}.",
+        if org.enabled { "on" } else { "off" },
+        if allowed.is_empty() { "none".to_string() } else { allowed.join(",") }
+    )
+    .map_err(out_err)
 }
 
 /// Reads a password from standard input: on a terminal without echo (asking twice when
