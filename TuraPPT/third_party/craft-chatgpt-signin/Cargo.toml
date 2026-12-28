@@ -1,0 +1,36 @@
+# Our own crate (TuraOffice). Identical copies live in TuraWord/libs/craft-chatgpt-signin,
+# TuraPPT/third_party/craft-chatgpt-signin and TuraExcel/third_party/craft-chatgpt-signin:
+# change all three together (see README.md).
+[package]
+name = "craft-chatgpt-signin"
+description = "Sign in with ChatGPT (plan usage, open-source/local app flow) and streaming Responses API calls from the user's computer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+publish = false
+
+[features]
+default = []
+# An in-memory `Plan` for tests in the apps' crates.
+fake = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The suite's HTTP client, as the apps' account crates use it.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Random values, SHA-256 (PKCE) and RS256 signature checks of the ID token; already in the build through rustls.
+ring = "0.17"
+base64 = "0.22"
+percent-encoding = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"

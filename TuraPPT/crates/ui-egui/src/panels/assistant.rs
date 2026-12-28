@@ -1,19 +1,24 @@
-//! The AI assistant pane (`docs/ai-assistant.md`): ask a question, quick actions on the selected
-//! text (Improve, Paraphrase, Summarize, Translate), slide actions (draft a slide, speaker notes,
-//! summaries), the answer with Replace / Insert / Copy / Retry, follow-up chat, the provider and
-//! progress with Cancel. Every change to the presentation goes through engine commands
-//! (`assist.*`, `slide.notes`, `mom.slides`).
+//! The AI assistant pane (`docs/ai-assistant.md`): the server's data notice to agree to first
+//! (and Withdraw consent), the provider (the person's own ChatGPT plan, or an API key on the
+//! account page when the administrator allows it), "Continue with ChatGPT" with the connected
+//! account, its model and "Using ChatGPT plan · Manage usage", ask a question, quick actions on the
+//! selected text (Improve, Paraphrase, Summarize, Translate), slide actions (draft a slide, speaker
+//! notes, summaries), the answer with Replace / Insert / Copy / Retry, follow-up chat and progress
+//! with Cancel. Every change goes through engine commands (`assist.*`, `slide.notes`, `mom.slides`).
 
 use std::sync::Arc;
 
 use craft::i18n::Word;
 use craft::ui::buttons::Button;
+use craft::ui::buttons::Link;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Divider, Progress, Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::pickers::Select;
+use craft::ui::style::Variant;
 use craft::ui::text::TextField;
 use serde_json::{Value, json};
+use turappt_account::assist::{CHATGPT, MANAGE_USAGE_URL, USAGE_LIMIT};
 
 use super::{SlideApp, Ui, run};
 
@@ -57,12 +62,16 @@ pub struct AssistUi {
     pub(crate) kind: Kind,
     /// The last request's parameters, for Retry.
     last: Option<Value>,
-    /// A request waiting for the data notice to be confirmed.
+    /// A request waiting for the server's status and the person's consent to the notice.
     pub(crate) pending: Option<Value>,
     /// Why the last request didn't start or failed, in English (translated when shown).
     pub error: Option<String>,
+    /// The error's code when the answer gave one (`subscription_sharing_usage_limit_exceeded`…).
+    pub error_kind: Option<String>,
     background: bool,
     asked: bool,
+    /// The ChatGPT models were asked for once for this sign-in.
+    models_asked: bool,
 }
 
 /// The languages Translate offers: (BCP-47 code, English name).
@@ -85,16 +94,18 @@ const LANGUAGES: [(&str, &str); 12] = [
 pub(crate) const PARAPHRASE: [(&str, &str); 6] =
     [("paraphrase", "Standard"), ("fluent", "Fluent"), ("formal", "Formal"), ("simple", "Simple"), ("shorten", "Shorten"), ("expand", "Expand")];
 
-/// Opens the pane and starts `params` (`assist.run`'s), after the data notice when it hasn't
-/// been confirmed yet. The ribbon, the context menu and the pane's buttons all come here.
+/// Opens the pane and starts `params` (`assist.run`'s) once the server's status is known and the
+/// person agreed to its data notice. The ribbon, the context menu and the pane's buttons all come
+/// here.
 pub(crate) fn start(app: &mut SlideApp, params: Value) {
     app.ui.pane = Some("assistant".into());
     app.assist_ui.error = None;
-    if !app.session.prefs.assist_notice_accepted {
+    app.assist_ui.error_kind = None;
+    if app.session.assist.status().is_some_and(|st| st.consented()) {
+        run_now(app, params);
+    } else {
         app.assist_ui.pending = Some(params);
-        return;
     }
-    run_now(app, params);
 }
 
 fn run_now(app: &mut SlideApp, mut params: Value) {
@@ -105,6 +116,7 @@ fn run_now(app: &mut SlideApp, mut params: Value) {
     app.assist_ui.kind = Kind::of(&params);
     app.assist_ui.last = Some(params.clone());
     app.assist_ui.error = None;
+    app.assist_ui.error_kind = None;
     match app.session.execute("assist.run", &params) {
         Ok(v) => take_answer(app, &v),
         Err(e) => app.assist_ui.error = Some(e.to_string()),
@@ -121,14 +133,26 @@ fn take_answer(app: &mut SlideApp, result: &Value) {
     if result["ok"].as_bool() == Some(true) {
         app.assist_ui.answer = result["text"].as_str().unwrap_or_default().to_string();
         app.assist_ui.error = None;
+        app.assist_ui.error_kind = None;
     } else {
         app.assist_ui.answer.clear();
+        let kind = result["error"]["kind"].as_str().unwrap_or_default().to_string();
+        if kind == "consent_required" {
+            // The notice shows again; the request goes once the person agrees.
+            app.assist_ui.pending = app.assist_ui.last.clone();
+        }
+        if matches!(kind.as_str(), "assist_disabled" | "no_key" | "mode_not_allowed") {
+            // The account's settings changed on the website: ask what is allowed now.
+            let _ = app.session.execute("assist.status", &json!({"refresh": true}));
+        }
         app.assist_ui.error = Some(result["error"]["message"].as_str().unwrap_or_default().to_string());
+        app.assist_ui.error_kind = Some(kind);
     }
 }
 
 /// Once per frame: requests run off the UI thread; their answers are taken here. The server is
-/// asked once whether the assistant may be used, when the pane first shows.
+/// asked once whether the assistant may be used, when the pane first shows; a request waiting for
+/// consent starts once the person agreed.
 pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
     if !app.assist_ui.background {
         app.assist_ui.background = true;
@@ -139,11 +163,24 @@ pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
         app.assist_ui.asked = true;
         let _ = app.session.execute("assist.status", &json!({"refresh": true}));
     }
-    if !app.session.assist.wants_poll() {
-        return;
-    }
-    if let Ok(v) = app.session.execute("assist.poll", &json!({})) {
+    if app.session.assist.wants_poll()
+        && let Ok(v) = app.session.execute("assist.poll", &json!({}))
+    {
         take_answer(app, &v["result"]);
+    }
+    let consented = app.session.assist.status().is_some_and(|st| st.consented());
+    if consented
+        && app.session.assist.running().is_none()
+        && let Some(p) = app.assist_ui.pending.take()
+    {
+        run_now(app, p);
+    }
+    let plan = &app.session.assist.plan;
+    if !plan.signed_in() {
+        app.assist_ui.models_asked = false;
+    } else if plan.plan_usage() && !app.assist_ui.models_asked && app.ui.pane.as_deref() == Some("assistant") {
+        app.assist_ui.models_asked = true;
+        let _ = app.session.execute("assist.models", &json!({"refresh": true}));
     }
 }
 
@@ -152,13 +189,37 @@ fn error_text(message: &str) -> String {
     tl!(message).to_string()
 }
 
+/// The provider requests go with now (`chatgpt`, `claude`, `openai`), if known.
+fn choice(app: &SlideApp) -> Option<String> {
+    app.session.assist.choice(&app.session.prefs.assist_provider)
+}
+
 pub(super) fn assistant(app: &mut SlideApp, ui: &mut Ui) {
-    status_lines(app, ui);
-    if app.assist_ui.pending.is_some() {
-        notice(app, ui);
+    if !status_lines(app, ui) {
+        return;
+    }
+    if app.session.assist.status().is_some_and(|st| !st.consented()) {
+        consent_screen(app, ui);
+        return;
+    }
+    if app.session.assist.status().is_none() {
+        if let Some(e) = app.assist_ui.error.clone() {
+            Text::new(error_text(&e)).shade(Shade::Muted).show(ui);
+            retry_button(app, ui);
+        } else if app.assist_ui.pending.is_some() {
+            Text::new(Word::plain(tl!("Checking with the TuraOffice server…"))).shade(Shade::Muted).show(ui);
+        }
+        return;
+    }
+    if welcome(app, ui) {
         return;
     }
     provider_picker(app, ui);
+    if choice(app).as_deref() == Some(CHATGPT) && !chatgpt_account(app, ui) {
+        Divider::horizontal().show(ui);
+        withdraw(app, ui);
+        return;
+    }
     ask_box(app, ui);
     Divider::horizontal().show(ui);
     quick_actions(app, ui);
@@ -167,18 +228,37 @@ pub(super) fn assistant(app: &mut SlideApp, ui: &mut Ui) {
     Divider::horizontal().show(ui);
     answer(app, ui);
     chat(app, ui);
+    Divider::horizontal().show(ui);
+    withdraw(app, ui);
 }
 
-/// What the server said: turned off, no key, not reachable.
-fn status_lines(app: &SlideApp, ui: &mut Ui) {
-    if app.assist_ui.error.is_some() {
-        // The request's own error says it below.
-        return;
+/// What the server said: turned off, no key, not reachable. `false` when nothing else can be done.
+fn status_lines(app: &SlideApp, ui: &mut Ui) -> bool {
+    if app.session.assist.notice_changed() {
+        Text::new(Word::plain(tl!("The notice has changed since it was shown. Read it again before agreeing."))).show(ui);
     }
     let st = app.session.assist.status();
+    if let Some(st) = st.filter(|st| !st.enabled) {
+        Text::new(Word::plain(tl!("The AI assistant is turned off by your administrator."))).show(ui);
+        let why = match st.disabled_reason.as_deref() {
+            Some("account") => Some(tl!("It is turned off for your account.")),
+            Some("organisation") => Some(tl!("It is turned off for your organisation.")),
+            Some("server") => Some(tl!("It is turned off on this TuraOffice server.")),
+            Some("no_apps") => Some(tl!("Your account may not use the TuraOffice apps.")),
+            _ => None,
+        };
+        if let Some(why) = why {
+            Text::new(Word::plain(why)).shade(Shade::Muted).show(ui);
+        }
+        return false;
+    }
+    if app.assist_ui.error.is_some() {
+        // The request's own error says it below.
+        return true;
+    }
+    let key_choice = choice(app).is_some_and(|c| c != CHATGPT);
     let line = match (st, app.session.assist.status_error()) {
-        (Some(st), _) if !st.enabled => Some(tl!("The AI assistant is turned off for your account. Ask your administrator.").to_string()),
-        (Some(st), _) if !st.has_key() => Some(
+        (Some(st), _) if key_choice && !st.has_key() => Some(
             tl!(
                 "Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant) to use the AI assistant. TuraPPT never stores keys."
             )
@@ -190,46 +270,195 @@ fn status_lines(app: &SlideApp, ui: &mut Ui) {
     if let Some(line) = line {
         Text::new(line).shade(Shade::Muted).show(ui);
     }
+    true
 }
 
-/// The data notice, confirmed once before the first request.
-fn notice(app: &mut SlideApp, ui: &mut Ui) {
-    let server_notice = app.session.assist.status().map(|s| s.notice.clone()).filter(|n| !n.trim().is_empty());
+/// The server's data notice: nothing is sent until the person agrees.
+fn consent_screen(app: &mut SlideApp, ui: &mut Ui) {
+    let Some(st) = app.session.assist.status().cloned() else { return };
     Text::new(Word::plain(tl!("Before you use the AI assistant"))).show(ui);
+    for para in st.notice_paragraphs() {
+        Text::new(para.to_string()).shade(Shade::Muted).show(ui);
+    }
+    Text::new(tl!("Notice version {n}").replace("{n}", &st.notice_version.to_string())).shade(Shade::Muted).show(ui);
+    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+        let agree = Button::new(Word::plain(tl!("I agree"))).variant(Variant::PRIMARY).show(ui).clicked();
+        let later = Button::new(Word::plain(tl!("Not now"))).show(ui).clicked();
+        (agree, later)
+    });
+    let (agree, later) = row.settle(|_, v| *v).unwrap_or_default();
+    if agree {
+        if let Err(e) = app.session.execute("assist.consent", &json!({"accept": true})) {
+            app.assist_ui.error = Some(e.to_string());
+        }
+    } else if later {
+        app.assist_ui.pending = None;
+        app.ui.pane = None;
+    }
+    if let Some(e) = app.assist_ui.error.clone() {
+        Text::new(error_text(&e)).shade(Shade::Muted).show(ui);
+    }
+}
+
+/// "Withdraw consent": the assistant stops until the person agrees again.
+fn withdraw(app: &mut SlideApp, ui: &mut Ui) {
+    let clicked = Button::new(Word::plain(tl!("Withdraw consent")))
+        .variant(Variant::GHOST)
+        .tooltip(craft::ui::contract::TooltipSpec::new(tl!(
+            "The AI assistant stops until you agree to the notice again. Text already sent isn't recalled."
+        )))
+        .show(ui)
+        .clicked();
+    if clicked {
+        app.assist_ui.answer.clear();
+        if let Err(e) = app.session.execute("assist.consent", &json!({"accept": false})) {
+            app.assist_ui.error = Some(e.to_string());
+        }
+    }
+}
+
+/// The one-time "You're using your ChatGPT plan" message after the first sign-in: it covers the
+/// pane until dismissed. `true` while it shows.
+fn welcome(app: &mut SlideApp, ui: &mut Ui) -> bool {
+    let plan = &app.session.assist.plan;
+    if app.session.prefs.assist_chatgpt_welcomed || !plan.plan_usage() || choice(app).as_deref() != Some(CHATGPT) {
+        return false;
+    }
+    Text::new(Word::plain(tl!("You're using your ChatGPT plan"))).show(ui);
     Text::new(Word::plain(tl!(
-        "The text you choose is sent through the TuraOffice server to the AI provider you picked (Claude or OpenAI), with the key you saved on the TuraOffice website. Check your organisation's rules before sending confidential or patient data."
+        "AI requests you make in TuraPPT now use your ChatGPT plan. You can review and manage your usage in ChatGPT settings."
     )))
     .shade(Shade::Muted)
     .show(ui);
-    if let Some(n) = server_notice {
-        Text::new(n).shade(Shade::Muted).show(ui);
+    if Button::new(Word::plain(tl!("Got it"))).variant(Variant::PRIMARY).show(ui).clicked() {
+        run(app, "assist.dismissWelcome", json!({}));
     }
-    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
-        let ok = Button::new(Word::plain(tl!("Continue"))).show(ui).clicked();
-        let cancel = Button::new(Word::plain(tl!("Cancel"))).show(ui).clicked();
-        (ok, cancel)
-    });
-    let (ok, cancel) = row.settle(|_, v| *v).unwrap_or_default();
-    if ok {
-        run(app, "assist.acceptNotice", json!({}));
-        if let Some(p) = app.assist_ui.pending.take() {
-            run_now(app, p);
-        }
-    } else if cancel {
-        app.assist_ui.pending = None;
-    }
+    true
 }
 
 fn provider_picker(app: &mut SlideApp, ui: &mut Ui) {
-    let entries = vec![
-        Entry::new(String::new(), Word::plain(tl!("As chosen on the website"))),
-        Entry::new("claude".to_string(), Word::plain("Claude")),
-        Entry::new("openai".to_string(), Word::plain("ChatGPT (OpenAI)")),
-    ];
-    let current = app.session.prefs.assist_provider.clone();
+    let Some(st) = app.session.assist.status() else { return };
+    let mut entries = Vec::new();
+    if st.chatgpt_allowed() {
+        entries.push(Entry::new(CHATGPT.to_string(), Word::plain(tl!("ChatGPT (your ChatGPT plan)"))));
+    }
+    for p in st.key_providers() {
+        let label = match p.as_str() {
+            "claude" => tl!("Claude (API key on your account page)"),
+            _ => tl!("OpenAI (API key on your account page)"),
+        };
+        entries.push(Entry::new(p, Word::plain(label)));
+    }
+    if entries.is_empty() {
+        Text::new(Word::plain(tl!("Your administrator allows no way of using the AI assistant yet."))).shade(Shade::Muted).show(ui);
+        return;
+    }
+    let current = choice(app).or_else(|| st.preferred.clone().filter(|p| st.key_providers().contains(p))).unwrap_or_default();
     let picked = Select::new(Word::plain(tl!("AI provider")), Bind::given(current), &entries).show(ui).events.committed().cloned();
     if let Some(value) = picked {
         run(app, "assist.provider", json!({"value": value}));
+    }
+}
+
+/// The ChatGPT sign-in: "Continue with ChatGPT", or the connected account with Disconnect and the
+/// model. `true` when requests can go.
+fn chatgpt_account(app: &mut SlideApp, ui: &mut Ui) -> bool {
+    let plan = &app.session.assist.plan;
+    if plan.signed_in() && plan.plan_usage() {
+        connected(app, ui);
+        return true;
+    }
+    Text::new(Word::plain(tl!("Use your ChatGPT plan"))).show(ui);
+    Text::new(Word::plain(tl!(
+        "Complete AI requests in TuraPPT with the usage included in your ChatGPT plan (Go, Plus, Pro or Business). This is separate from your TuraOffice account, and your ChatGPT sign-in stays on this computer."
+    )))
+    .shade(Shade::Muted)
+    .show(ui);
+    let available = plan.available();
+    let waiting = plan.signing_in();
+    let continue_clicked =
+        Button::new(Word::plain(tl!("Continue with ChatGPT"))).variant(Variant::PRIMARY).enabled(available && !waiting).show(ui).clicked();
+    if !available {
+        let why = if cfg!(target_arch = "wasm32") {
+            tl!("Signing in with ChatGPT works only in the TuraPPT desktop app: OpenAI requires partner approval for web apps.")
+        } else {
+            tl!("Signing in with ChatGPT works only in the TuraPPT desktop app.")
+        };
+        Text::new(Word::plain(why)).shade(Shade::Muted).show(ui);
+    }
+    if waiting {
+        Text::new(Word::plain(tl!("Waiting for the browser…"))).show(ui);
+        if Button::new(Word::plain(tl!("Cancel"))).show(ui).clicked() {
+            run(app, "assist.signInCancel", json!({}));
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    let plan = &app.session.assist.plan;
+    let (signed_in, unconfirmed) = (plan.signed_in(), plan.signed_out_revoked() == Some(false));
+    let plan_error = plan.error().map(ToString::to_string);
+    let mut disconnect = false;
+    if signed_in {
+        // Signed in, but the grant doesn't include plan usage.
+        Text::new(Word::plain(tl!(
+            "You're signed in, but using your ChatGPT plan in this app wasn't allowed. Continue with ChatGPT again and allow it."
+        )))
+        .shade(Shade::Muted)
+        .show(ui);
+        disconnect = Button::new(Word::plain(tl!("Disconnect"))).show(ui).clicked();
+    } else if let Some(e) = plan_error {
+        Text::new(error_text(&e)).shade(Shade::Muted).show(ui);
+    }
+    if unconfirmed {
+        Text::new(Word::plain(tl!(
+            "Disconnected on this computer, but ChatGPT didn't confirm the sign-out. You can disconnect TuraPPT in ChatGPT's settings."
+        )))
+        .shade(Shade::Muted)
+        .show(ui);
+    }
+    if disconnect {
+        run(app, "assist.signOut", json!({}));
+    }
+    if continue_clicked {
+        run(app, "assist.signIn", json!({}));
+    }
+    false
+}
+
+/// "Connected to ChatGPT as …", Disconnect and the model picker.
+fn connected(app: &mut SlideApp, ui: &mut Ui) {
+    let plan = &app.session.assist.plan;
+    let email = plan.email().filter(|e| !e.is_empty()).unwrap_or_else(|| tl!("your account").to_string());
+    let line = tl!("Connected to ChatGPT as {email}").replace("{email}", &email);
+    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+        Text::new(line.clone()).show(ui);
+        Button::new(Word::plain(tl!("Disconnect"))).variant(Variant::GHOST).show(ui).clicked()
+    });
+    if row.settle(|_, v| *v).unwrap_or_default() {
+        run(app, "assist.signOut", json!({}));
+        return;
+    }
+    let models = app.session.assist.plan.model_entries();
+    if models.is_empty() {
+        return;
+    }
+    let entries: Vec<_> = models.iter().map(|(slug, name)| Entry::new(slug.clone(), name.clone())).collect();
+    let current = app.session.assist.plan.model(&app.session.prefs.assist_model).unwrap_or_default();
+    if let Some(m) = Select::new(Word::plain(tl!("Model")), Bind::given(current), &entries).show(ui).events.committed().cloned() {
+        run(app, "assist.setModel", json!({"model": m}));
+    }
+}
+
+/// "Using ChatGPT plan · Manage usage", near the prompt box while the plan is in use.
+fn using_plan(app: &mut SlideApp, ui: &mut Ui) {
+    if choice(app).as_deref() != Some(CHATGPT) || !app.session.assist.plan.plan_usage() {
+        return;
+    }
+    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+        Text::new(Word::plain(tl!("Using ChatGPT plan"))).shade(Shade::Muted).show(ui);
+        Link::new(Word::plain(tl!("Manage usage"))).show(ui).clicked()
+    });
+    if row.settle(|_, v| *v).unwrap_or_default() {
+        app.open_url(MANAGE_USAGE_URL);
     }
 }
 
@@ -240,6 +469,7 @@ fn busy(app: &SlideApp) -> bool {
 fn ask_box(app: &mut SlideApp, ui: &mut Ui) {
     let hint = Word::plain(tl!("Ask a question, or describe a slide to draft"));
     TextField::new(hint, Bind::bound(&mut app.assist_ui.ask)).placeholder(hint).lines(3).sizing(Sizing::FillWidth).show(ui);
+    using_plan(app, ui);
     let idle = !busy(app);
     let has_text = !app.assist_ui.ask.trim().is_empty();
     let mut row = Row::new().wrap(true).show(ui, |ui, _| {
@@ -332,6 +562,10 @@ fn answer(app: &mut SlideApp, ui: &mut Ui) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         return;
     }
+    if app.assist_ui.error_kind.as_deref() == Some(USAGE_LIMIT) {
+        usage_limit(app, ui);
+        return;
+    }
     if let Some(e) = app.assist_ui.error.clone() {
         Text::new(error_text(&e)).shade(Shade::Muted).show(ui);
         retry_button(app, ui);
@@ -343,6 +577,24 @@ fn answer(app: &mut SlideApp, ui: &mut Ui) {
     let label = Word::plain(tl!("Answer"));
     TextField::new(label, Bind::bound(&mut app.assist_ui.answer)).lines(8).wraps().sizing(Sizing::FillWidth).show(ui);
     answer_buttons(app, ui);
+}
+
+/// ChatGPT's usage limit: "Manage usage" first, then Retry.
+fn usage_limit(app: &mut SlideApp, ui: &mut Ui) {
+    Text::new(Word::plain(tl!("ChatGPT: Usage limit reached"))).show(ui);
+    Text::new(Word::plain(tl!("Review your ChatGPT plan or this app's limit in ChatGPT settings."))).shade(Shade::Muted).show(ui);
+    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+        let manage = Button::new(Word::plain(tl!("Manage usage"))).variant(Variant::PRIMARY).show(ui).clicked();
+        let retry = Button::new(Word::plain(tl!("Retry"))).show(ui).clicked();
+        (manage, retry)
+    });
+    let (manage, retry) = row.settle(|_, v| *v).unwrap_or_default();
+    if manage {
+        app.open_url(MANAGE_USAGE_URL);
+    }
+    if retry && let Some(last) = app.assist_ui.last.clone() {
+        run_now(app, last);
+    }
 }
 
 fn retry_button(app: &mut SlideApp, ui: &mut Ui) {

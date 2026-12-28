@@ -1257,3 +1257,62 @@
 	Unlink Citations	Desvincular citas
 	You	Usted
 	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	Su biblioteca de EndNote está vacía: importe referencias (EndNote XML, RIS, PubMed o BibTeX).
+	Checking with the TuraOffice server…	Comprobando con el servidor de TuraOffice…
+	The notice has changed since it was shown. Read it again before agreeing.	El aviso ha cambiado desde que se mostró. Léalo de nuevo antes de aceptar.
+	The AI assistant is turned off by your administrator.	Su administrador ha desactivado el asistente de IA.
+	It is turned off for your account.	Está desactivado para su cuenta.
+	It is turned off for your organisation.	Está desactivado para su organización.
+	It is turned off on this TuraOffice server.	Está desactivado en este servidor de TuraOffice.
+	Your account may not use the TuraOffice apps.	Su cuenta no puede usar las aplicaciones de TuraOffice.
+	Notice version {n}	Versión del aviso {n}
+	I agree	Acepto
+	Not now	Ahora no
+	Withdraw consent	Retirar el consentimiento
+	The AI assistant stops until you agree to the notice again. Text already sent isn't recalled.	El asistente de IA se detiene hasta que vuelva a aceptar el aviso. El texto ya enviado no se recupera.
+	You're using your ChatGPT plan	Está usando su plan de ChatGPT
+	AI requests you make in TuraPPT now use your ChatGPT plan. You can review and manage your usage in ChatGPT settings.	Las solicitudes de IA que haga en TuraPPT ahora usan su plan de ChatGPT. Puede revisar y gestionar su uso en la configuración de ChatGPT.
+	Got it	Entendido
+	ChatGPT (your ChatGPT plan)	ChatGPT (su plan de ChatGPT)
+	Claude (API key on your account page)	Claude (clave de API en la página de su cuenta)
+	OpenAI (API key on your account page)	OpenAI (clave de API en la página de su cuenta)
+	Your administrator allows no way of using the AI assistant yet.	Su administrador aún no permite ninguna forma de usar el asistente de IA.
+	Use your ChatGPT plan	Use su plan de ChatGPT
+	Complete AI requests in TuraPPT with the usage included in your ChatGPT plan (Go, Plus, Pro or Business). This is separate from your TuraOffice account, and your ChatGPT sign-in stays on this computer.	Complete solicitudes de IA en TuraPPT con el uso incluido en su plan de ChatGPT (Go, Plus, Pro o Business). Es independiente de su cuenta de TuraOffice y su inicio de sesión de ChatGPT permanece en este equipo.
+	Continue with ChatGPT	Continuar con ChatGPT
+	Signing in with ChatGPT works only in the TuraPPT desktop app: OpenAI requires partner approval for web apps.	Iniciar sesión con ChatGPT solo funciona en la aplicación de escritorio de TuraPPT: OpenAI exige aprobación de socio para aplicaciones web.
+	Signing in with ChatGPT works only in the TuraPPT desktop app.	Iniciar sesión con ChatGPT solo funciona en la aplicación de escritorio de TuraPPT.
+	Waiting for the browser…	Esperando al navegador…
+	You're signed in, but using your ChatGPT plan in this app wasn't allowed. Continue with ChatGPT again and allow it.	Ha iniciado sesión, pero no se permitió usar su plan de ChatGPT en esta aplicación. Vuelva a continuar con ChatGPT y permítalo.
+	Disconnected on this computer, but ChatGPT didn't confirm the sign-out. You can disconnect TuraPPT in ChatGPT's settings.	Desconectado en este equipo, pero ChatGPT no confirmó el cierre de sesión. Puede desconectar TuraPPT en la configuración de ChatGPT.
+	your account	su cuenta
+	Connected to ChatGPT as {email}	Conectado a ChatGPT como {email}
+	Disconnect	Desconectar
+	Model	Modelo
+	Cancel	Cancelar
+	Using ChatGPT plan	Usando el plan de ChatGPT
+	Manage usage	Gestionar uso
+	ChatGPT: Usage limit reached	ChatGPT: se alcanzó el límite de uso
+	Review your ChatGPT plan or this app's limit in ChatGPT settings.	Revise su plan de ChatGPT o el límite de esta aplicación en la configuración de ChatGPT.
+	Read the AI assistant's notice and agree to it before using the assistant.	Lea el aviso del asistente de IA y acéptelo antes de usar el asistente.
+	The AI assistant is still checking with the TuraOffice server. Try again in a moment.	El asistente de IA aún está comprobando con el servidor de TuraOffice. Inténtelo de nuevo en un momento.
+	The browser is already open to sign in with ChatGPT.	El navegador ya está abierto para iniciar sesión con ChatGPT.
+	ChatGPT lists no models for this account.	ChatGPT no muestra modelos para esta cuenta.
+	Your administrator doesn't allow this way of using the AI assistant.	Su administrador no permite esta forma de usar el asistente de IA.
+	Sign-in was cancelled.	Se canceló el inicio de sesión.
+	The browser didn't finish signing in. Try again.	El navegador no terminó de iniciar sesión. Inténtelo de nuevo.
+	Access was declined in the browser, so ChatGPT isn't connected.	Se rechazó el acceso en el navegador, así que ChatGPT no está conectado.
+	The sign-in answer didn't match this attempt and was ignored. Try again.	La respuesta de inicio de sesión no coincidía con este intento y se ignoró. Inténtelo de nuevo.
+	ChatGPT didn't finish registering this app. Try again.	ChatGPT no terminó de registrar esta aplicación. Inténtelo de nuevo.
+	The sign-in answer was for another registration and was ignored. Try again.	La respuesta de inicio de sesión era de otro registro y se ignoró. Inténtelo de nuevo.
+	Continue with ChatGPT to use your ChatGPT plan.	Continúe con ChatGPT para usar su plan de ChatGPT.
+	Your ChatGPT session has ended. Continue with ChatGPT to sign in again.	Su sesión de ChatGPT ha terminado. Continúe con ChatGPT para volver a iniciar sesión.
+	ChatGPT refused this app's registration. Sign out and continue with ChatGPT again.	ChatGPT rechazó el registro de esta aplicación. Cierre sesión y continúe con ChatGPT de nuevo.
+	Usage limit reached. Review your ChatGPT plan or this app's limit in ChatGPT settings.	Se alcanzó el límite de uso. Revise su plan de ChatGPT o el límite de esta aplicación en la configuración de ChatGPT.
+	Your ChatGPT plan can't be used in this app. It needs ChatGPT Go, Plus, Pro or Business (a Business workspace admin must allow it).	Su plan de ChatGPT no se puede usar en esta aplicación. Requiere ChatGPT Go, Plus, Pro o Business (un administrador del espacio de trabajo Business debe permitirlo).
+	ChatGPT plan usage doesn't support this request.	El uso del plan de ChatGPT no admite esta solicitud.
+	ChatGPT plan usage doesn't support part of this request.	El uso del plan de ChatGPT no admite parte de esta solicitud.
+	ChatGPT refused the request for this account.	ChatGPT rechazó la solicitud para esta cuenta.
+	ChatGPT plan usage is unavailable right now. Try again later.	El uso del plan de ChatGPT no está disponible ahora. Inténtelo más tarde.
+	ChatGPT stopped before the answer was complete.	ChatGPT se detuvo antes de completar la respuesta.
+	The answer from ChatGPT ended before it was complete. Try again.	La respuesta de ChatGPT terminó antes de completarse. Inténtelo de nuevo.
+	Can't reach ChatGPT. Check the connection and try again.	No se puede conectar con ChatGPT. Compruebe la conexión e inténtelo de nuevo.

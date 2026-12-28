@@ -9,6 +9,10 @@
 
 pub mod account;
 pub mod assist;
+#[cfg_attr(target_arch = "wasm32", path = "assist_plan_web.rs")]
+pub mod assist_plan;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chatgpt;
 pub mod cite;
 pub mod cloud;
 pub mod cmd;
@@ -397,12 +401,16 @@ pub struct Prefs {
     /// (Preferences › Proofing; policy key `grammarServer`). Checks run only while the server says
     /// it is set up ([`grammar`]).
     pub grammar_server: bool,
-    /// The person confirmed the AI assistant's data notice (text goes to the provider they chose,
-    /// with their own key): asked once before the first request.
-    pub assist_notice_accepted: bool,
-    /// The AI provider picked in the assistant pane (`claude` or `openai`); empty: the one the
-    /// person chose on the TuraOffice website.
+    /// The AI provider picked in the assistant pane: `chatgpt` (the person's own ChatGPT sign-in),
+    /// `claude` or `openai` (an API key saved on the website); empty: ChatGPT when the administrator
+    /// allows it, else the one chosen on the website. (Consent to the data notice is kept by the
+    /// TuraOffice server, not here.)
     pub assist_provider: String,
+    /// The ChatGPT model picked in the pane (a slug from the account's list); empty: the first one
+    /// OpenAI lists.
+    pub assist_model: String,
+    /// The one-time "You're using your ChatGPT plan" message was dismissed.
+    pub assist_chatgpt_welcomed: bool,
     /// The citation provider shown in Insert › Citations: `zotero` (the default) or `endnote`
     /// (`cite.provider`; TuraWord's `ui.citations.provider`).
     pub citation_provider: String,
@@ -434,8 +442,9 @@ impl Default for Prefs {
             units: turappt_geom::Unit::Inches,
             account_server: String::new(),
             grammar_server: true,
-            assist_notice_accepted: false,
             assist_provider: String::new(),
+            assist_model: String::new(),
+            assist_chatgpt_welcomed: false,
             citation_provider: "zotero".into(),
         }
     }
@@ -453,8 +462,11 @@ impl Prefs {
             if self.grid_spacing.is_finite() && self.grid_spacing > 0.0 { self.grid_spacing.clamp(0.5, 1000.0) } else { d.grid_spacing };
         self.duplicate_offset = within(self.duplicate_offset, -1000.0, 1000.0, d.duplicate_offset);
         self.undo_limit = self.undo_limit.min(MAX_UNDO_LIMIT);
-        if !self.assist_provider.is_empty() && !turappt_account::assist::known_provider(&self.assist_provider) {
+        if !self.assist_provider.is_empty() && !turappt_account::assist::known_choice(&self.assist_provider) {
             self.assist_provider.clear();
+        }
+        if self.assist_model.len() > 200 || self.assist_model.chars().any(char::is_control) {
+            self.assist_model.clear();
         }
         self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
         // The placeholder earlier versions signed comments with (or no name at all) is not a

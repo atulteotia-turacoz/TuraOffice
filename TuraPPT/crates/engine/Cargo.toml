@@ -43,7 +43,7 @@ unicode-properties = { workspace = true }
 [features]
 default = []
 # Per-thread account state (`account::isolate_this_thread`) for the window's tests.
-test-support = ["turappt-account/test-support", "turappt-zotero/test-support"]
+test-support = ["turappt-account/test-support", "turappt-zotero/test-support", "craft-chatgpt-signin/fake"]
 
 [dev-dependencies]
 turappt-zotero = { workspace = true, features = ["test-support"] }
@@ -62,3 +62,13 @@ js-sys = "0.3"
 # spooler), without the host-job queue that would bring in a UI toolkit.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft-print = { workspace = true }
+# "Continue with ChatGPT" (plan usage) and the Responses API from this computer (`assist.signIn`);
+# our own crate, vendored identically in each app (third_party/craft-chatgpt-signin/README.md). It
+# lives here, not in the standalone account crate, which depends on no other workspace crate.
+craft-chatgpt-signin = { path = "../../third_party/craft-chatgpt-signin" }
+# Opens the system browser for the ChatGPT sign-in.
+open = "5"
+
+# The in-memory ChatGPT for the engine's own tests.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+craft-chatgpt-signin = { path = "../../third_party/craft-chatgpt-signin", features = ["fake"] }

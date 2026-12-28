@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::accesskit::Role;
 use egui::{Event, Modifiers, Pos2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use serde_json::json;
 use turappt_account::fake_assist::FakeAssist;
 use turappt_engine::Session;
@@ -47,22 +47,33 @@ fn wait_for_answer(h: &mut Harness<'_, SlideApp>) {
     h.run_steps(2);
 }
 
+/// Steps while background work (status, consent, sign-in) finishes.
+fn settle(h: &mut Harness<'_, SlideApp>) {
+    for _ in 0..40 {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(2);
+}
+
 #[test]
 fn improve_from_the_review_tab_asks_once_then_replaces_the_selection() {
     let fake = FakeAssist::new();
     fake.reply_with("improve", "The data were robust.");
+    fake.set_consent(false);
     let (mut h, id) = editing(&fake, "the data was robust", (0, 19));
     h.state_mut().ui.tab = "Review".into();
     h.run_steps(3);
     h.get_by_label("Improve").click();
     h.run_steps(3);
     assert_eq!(h.state().ui.pane.as_deref(), Some("assistant"));
-    // The data notice comes first; nothing is sent before it is confirmed.
+    // The server's data notice comes first; nothing is sent before the person agrees.
+    settle(&mut h);
     assert!(h.query_by_label_contains("Before you use the AI assistant").is_some());
     assert!(fake.bodies().is_empty());
-    h.get_by_label("Continue").click();
+    h.get_by_label("I agree").click();
     wait_for_answer(&mut h);
-    assert!(h.state().session.prefs.assist_notice_accepted);
+    assert_eq!(fake.bodies_to("/v1/assist/consent")[0], json!({"accept": true, "version": 1}));
     assert_eq!(fake.bodies()[0]["text"], "the data was robust");
     assert_eq!(h.state().assist_ui.answer, "The data were robust.");
     h.get_by_label("Replace").click();
@@ -75,7 +86,6 @@ fn a_missing_key_is_explained_in_the_pane() {
     let fake = FakeAssist::new();
     fake.set_keys(false, false);
     let (mut h, _) = editing(&fake, "some text", (0, 4));
-    h.state_mut().session.prefs.assist_notice_accepted = true;
     let _ = h.state_mut().run("app.assist", json!({"action": "summarize"}));
     for _ in 0..200 {
         h.run_steps(1);
@@ -104,7 +114,6 @@ fn right_clicking_selected_text_offers_the_ai_rewrites() {
     let fake = FakeAssist::new();
     fake.reply_with("formal", "Formal words.");
     let (mut h, _) = editing(&fake, "some casual words here", (0, 11));
-    h.state_mut().session.prefs.assist_notice_accepted = true;
     let at = h.state().canvas_view.to_screen(Point::new(140.0, 120.0));
     right_click(&mut h, at);
     assert!(h.query_by_role_and_label(Role::MenuItem, "AI Improve").is_some());
@@ -149,4 +158,146 @@ fn the_citations_pane_cites_a_reference_from_the_endnote_library() {
     assert!(text.starts_with("Efficacy shown ") && text.len() > "Efficacy shown ".len(), "{text}");
     let list = h.state_mut().session.execute("cite.list", &json!({})).unwrap();
     assert_eq!(list["citations"].as_array().unwrap().len(), 1);
+}
+
+mod chatgpt {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use turappt_engine::chatgpt::signin::fake::FakePlan;
+    use turappt_engine::chatgpt::{Account, Answer, Error, Model, Plan, ResponseRequest, SignInKind, SignedOut};
+
+    use super::*;
+
+    /// A pane open on a deck whose server allows only the ChatGPT sign-in, with `plan`.
+    fn pane(fake: &FakeAssist, plan: Arc<dyn Plan>) -> Harness<'static, SlideApp> {
+        fake.set_modes(&["chatgpt_signin"]);
+        let mut s = Session::with_new();
+        let f = fake.clone();
+        s.assist.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+        s.assist.set_plan(Some(plan));
+        let mut h = crate::test_harness::harness(s, Services::default());
+        let _ = h.state_mut().run("view.pane", json!({"pane": "assistant"}));
+        settle(&mut h);
+        h
+    }
+
+    fn disabled(h: &Harness<'_, SlideApp>, label: &str) -> bool {
+        h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled()
+    }
+
+    /// A browser sign-in nobody finishes: waits until cancelled.
+    struct NeverSignedIn;
+
+    impl Plan for NeverSignedIn {
+        fn account(&self) -> Option<Account> {
+            None
+        }
+        fn sign_in(&self, _: SignInKind, cancel: &AtomicBool) -> Result<Account, Error> {
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(Error::Cancelled)
+        }
+        fn sign_out(&self) -> Result<SignedOut, Error> {
+            Ok(SignedOut { revoked: true })
+        }
+        fn models(&self) -> Result<Vec<Model>, Error> {
+            Err(Error::NotSignedIn)
+        }
+        fn respond(&self, _: &ResponseRequest, _: &AtomicBool, _: &mut dyn FnMut(&str)) -> Result<Answer, Error> {
+            Err(Error::NotSignedIn)
+        }
+    }
+
+    #[test]
+    fn the_consent_screen_shows_the_servers_notice_and_not_now_sends_nothing() {
+        let fake = FakeAssist::new();
+        fake.set_consent(false);
+        let plan = FakePlan::new().signed_in();
+        let mut h = pane(&fake, Arc::new(plan.clone()));
+        let paragraphs = h.state().session.assist.status().unwrap().notice_paragraphs().iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        assert!(paragraphs.len() >= 2);
+        for p in &paragraphs {
+            assert!(h.query_by_label(p).is_some(), "paragraph shown: {p}");
+        }
+        assert!(h.query_by_label("Notice version 1").is_some());
+        assert!(h.query_by_label("Continue with ChatGPT").is_none(), "nothing else before consent");
+        h.get_by_label("Not now").click();
+        settle(&mut h);
+        assert!(fake.bodies_to("/v1/assist/consent").is_empty());
+        assert!(plan.requests().is_empty());
+        assert_ne!(h.state().ui.pane.as_deref(), Some("assistant"));
+    }
+
+    #[test]
+    fn continue_with_chatgpt_waits_for_the_browser_and_can_be_cancelled() {
+        let fake = FakeAssist::new();
+        let mut h = pane(&fake, Arc::new(NeverSignedIn));
+        assert_eq!(h.state().session.assist.choice("").as_deref(), Some("chatgpt"), "the plan is the default");
+        assert!(!disabled(&h, "Continue with ChatGPT"));
+        h.get_by_role_and_label(Role::Button, "Continue with ChatGPT").click();
+        h.run_steps(3);
+        assert!(disabled(&h, "Continue with ChatGPT"), "disabled while the browser is open");
+        assert!(h.query_by_label("Waiting for the browser…").is_some());
+        h.get_by_role_and_label(Role::Button, "Cancel").click();
+        settle(&mut h);
+        assert!(h.query_by_label("Waiting for the browser…").is_none());
+        assert!(!disabled(&h, "Continue with ChatGPT"));
+    }
+
+    #[test]
+    fn after_signing_in_the_account_model_and_plan_usage_show() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new();
+        let mut h = pane(&fake, Arc::new(plan.clone()));
+        h.get_by_role_and_label(Role::Button, "Continue with ChatGPT").click();
+        settle(&mut h);
+        // The one-time message, then the connected account.
+        assert!(h.query_by_label("You're using your ChatGPT plan").is_some());
+        h.get_by_label("Got it").click();
+        settle(&mut h);
+        assert!(h.state().session.prefs.assist_chatgpt_welcomed);
+        assert!(h.query_by_label("Connected to ChatGPT as writer@example.com").is_some());
+        assert!(h.query_by_label("Using ChatGPT plan").is_some());
+        assert!(h.query_by_label("Manage usage").is_some());
+        assert!(h.query_by_label("Model").is_some());
+        h.get_by_label("Disconnect").click();
+        settle(&mut h);
+        assert_eq!(plan.counts(), (1, 1));
+        assert!(h.query_by_label("Continue with ChatGPT").is_some());
+    }
+
+    #[test]
+    fn a_usage_limit_offers_manage_usage_first() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().signed_in();
+        plan.set_fail(Some(Error::UsageLimit));
+        let mut h = pane(&fake, Arc::new(plan.clone()));
+        h.state_mut().session.prefs.assist_chatgpt_welcomed = true;
+        h.state_mut().assist_ui.ask = "Shorten this".into();
+        h.run_steps(2);
+        crate::panels::assistant::start(h.state_mut(), json!({"action": "ask", "instruction": "Shorten this"}));
+        for _ in 0..200 {
+            h.run_steps(1);
+            if h.state().assist_ui.error.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        h.run_steps(3);
+        assert!(h.query_by_label("ChatGPT: Usage limit reached").is_some());
+        h.get_by_role_and_label(Role::Button, "Manage usage").click();
+        let mut opened = false;
+        for _ in 0..4 {
+            h.step();
+            opened |= h
+                .output()
+                .platform_output
+                .commands
+                .iter()
+                .any(|c| matches!(c, egui::OutputCommand::OpenUrl(open) if open.url == turappt_account::assist::MANAGE_USAGE_URL));
+        }
+        assert!(opened, "Manage usage opens ChatGPT's usage settings");
+        assert!(h.query_by_label("Retry").is_some());
+    }
 }

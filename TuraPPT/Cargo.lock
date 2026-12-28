@@ -1515,6 +1515,18 @@ name = "craft-cfb"
 version = "0.1.0"
 
 [[package]]
+name = "craft-chatgpt-signin"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "percent-encoding",
+ "ring",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "craft-cloud-ui"
 version = "0.1.0"
 dependencies = [
@@ -8850,6 +8862,7 @@ name = "turappt-engine"
 version = "0.21.0"
 dependencies = [
  "chrono",
+ "craft-chatgpt-signin",
  "craft-metafile",
  "craft-mime",
  "craft-print",
@@ -8858,6 +8871,7 @@ dependencies = [
  "js-sys",
  "log",
  "memory-stats",
+ "open",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -15,8 +15,9 @@
 //!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
 //! * [`grammar`]: grammar and style checks through the organisation's LanguageTool behind the
 //!   TuraOffice server, over the same transports.
-//! * [`assist`]: the AI assistant (Claude or ChatGPT with the key the user saved on the
-//!   TuraOffice website), over the same transports.
+//! * [`assist`]: the AI assistant through the TuraOffice server (consent, the administrator's
+//!   switches, the prompt), over the same transports. The person's own ChatGPT sign-in is the
+//!   engine's (`turappt_engine::chatgpt`): this crate depends on no other workspace crate.
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.

@@ -1,13 +1,15 @@
 //! The AI assistant (`crate::assist`, `docs/ai-assistant.md`): ask, improve, paraphrase,
-//! summarize and translate text; draft a slide, speaker notes or minutes of meeting. Requests go to
-//! the TuraOffice server with the provider key the person saved on the website.
+//! summarize and translate text; draft a slide, speaker notes or minutes of meeting. Requests go
+//! with the person's own ChatGPT sign-in (prepared by the TuraOffice server, sent from this
+//! computer) or, when the administrator allows it, through the server with an API key saved on the
+//! website. Nothing is sent before the person agreed to the server's data notice (`assist.consent`).
 //!
 //! Running a request changes nothing in the presentation; its answer is put in with the commands
 //! that apply it (`assist.replace`, `assist.insert`, `assist.draftSlide`, `slide.notes`,
 //! `mom.slides`), each one undo step.
 
 use serde_json::{Value, json};
-use turappt_account::assist::{AssistRequest, known_action, known_provider};
+use turappt_account::assist::{AssistRequest, known_action, known_choice};
 use turappt_model::LayoutType;
 
 use super::{CommandSpec, always, bad, bool_param, cmd, has_doc, has_slide, str_param, usize_param};
@@ -30,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "AI Assistant Status",
             [],
             None,
-            "{refresh?: bool} → {known, enabled?, providers?, preferred?, ownKeys?, orgKey?, hasKey?, notice?, error?: {kind, message}, noticeAccepted, provider, running?: {job, action}, result?} (refresh asks the server again; in the window the answer comes with assist.poll)",
+            "{refresh?: bool} → {known, enabled?, disabledReason?, modes?: [chatgpt_signin|api_key], providers?, preferred?, ownKeys?, orgKey?, hasKey?, consent?: {given, version, at}, noticeVersion?, notice?, noticeChanged, error?: {kind, message, detail?}, provider, choice, chatgpt: {available, signedIn, email, planUsage, models: [{slug, displayName}], model, welcomePending, signingIn, signedOutRevoked?, error?}, running?: {job, action}, result?} (refresh asks the server again; in the window the answer comes with assist.poll)",
             always,
             status
         ),
@@ -39,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run AI Assistant",
             [],
             None,
-            "{action?: ask|improve|paraphrase|shorten|expand|formal|simple|fluent|summarize|translate|continue|mom|explain, task?: draftSlide|speakerNotes|summarizeSlide|summarizeDeck|mom, text?, source?: selection|slide|deck|none, slide?, instruction?, provider?: claude|openai, language?, followUp?: bool} → {job, action, ok, text, provider, model, truncated} | {started: job} in the window (assist.poll gives the answer) (text defaults to the source: the selected text, else the selected shapes' text)",
+            "{action?: ask|improve|paraphrase|shorten|expand|formal|simple|fluent|summarize|translate|continue|mom|explain, task?: draftSlide|speakerNotes|summarizeSlide|summarizeDeck|mom, text?, source?: selection|slide|deck|none, slide?, instruction?, provider?: chatgpt|claude|openai, language?, followUp?: bool} → {job, action, ok, text, provider, model, truncated} | {started: job} in the window (assist.poll gives the answer) (text defaults to the source: the selected text, else the selected shapes' text)",
             always,
             run
         ),
@@ -56,15 +58,47 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "assist.chat", "AI Chat", [], None, "{} → [{role: user|assistant, content}]", always, chat),
         cmd!(noundo "assist.clearChat", "New AI Chat", [], None, "{} → {cleared}", always, clear_chat),
         cmd!(
-            noundo "assist.acceptNotice",
-            "Accept AI Data Notice",
+            noundo "assist.consent",
+            "AI Data Notice Consent",
             [],
             None,
-            "{accept?: bool (default true)} → {noticeAccepted} (asked once before the first request)",
+            "{accept?: bool (default true; false withdraws)} → status (agrees to the notice version the server showed; the server keeps it. In the window {started: true} and the status comes with assist.poll)",
             always,
-            accept_notice
+            consent
         ),
-        cmd!(noundo "assist.provider", "AI Provider", [], None, "{value: claude|openai|\"\"} → {provider} (\"\": the one chosen on the website)", always, provider),
+        cmd!(noundo "assist.acceptNotice", "Accept AI Data Notice", [], None, "{accept?: bool} → like assist.consent (older name)", always, consent),
+        cmd!(
+            noundo "assist.provider",
+            "AI Provider",
+            [],
+            None,
+            "{value: chatgpt|claude|openai|\"\"} → {provider} (chatgpt: your own ChatGPT sign-in; claude/openai: an API key on your account page; \"\": ChatGPT when allowed, else the website's choice)",
+            always,
+            provider
+        ),
+        cmd!(noundo "assist.setProvider", "Set AI Provider", [], None, "{value} → like assist.provider", always, provider),
+        cmd!(
+            noundo "assist.signIn",
+            "Continue with ChatGPT",
+            [],
+            None,
+            "{newAccount?: bool} → {started} | status (opens the system browser to sign in with your ChatGPT account; desktop only. The tokens stay on this computer)",
+            always,
+            sign_in
+        ),
+        cmd!(noundo "assist.signInCancel", "Cancel ChatGPT Sign-in", [], None, "{} → {cancelled}", always, sign_in_cancel),
+        cmd!(
+            noundo "assist.signOut",
+            "Disconnect ChatGPT",
+            [],
+            None,
+            "{} → {started} | status (ends the session at OpenAI and clears the tokens on this computer; chatgpt.signedOutRevoked says whether OpenAI confirmed it)",
+            always,
+            sign_out
+        ),
+        cmd!(query "assist.models", "ChatGPT Models", [], None, "{refresh?: bool} → {models: [{slug, displayName}], model}", always, models),
+        cmd!(noundo "assist.setModel", "Set ChatGPT Model", [], None, "{model: slug (\"\": the first one listed)} → {model}", always, set_model),
+        cmd!(noundo "assist.dismissWelcome", "Dismiss ChatGPT Plan Message", [], None, "{} → {dismissed} (the one-time \"You're using your ChatGPT plan\")", always, dismiss_welcome),
         cmd!(
             "assist.replace",
             "Replace with AI Text",
@@ -118,16 +152,22 @@ fn status_json(s: &Session) -> Value {
     let a = &s.assist;
     let mut v = json!({
         "known": a.status().is_some(),
-        "noticeAccepted": s.prefs.assist_notice_accepted,
         "provider": s.prefs.assist_provider,
+        "choice": a.choice(&s.prefs.assist_provider),
+        "noticeChanged": a.notice_changed(),
+        "chatgpt": a.plan.json(&s.prefs.assist_model, s.prefs.assist_chatgpt_welcomed),
     });
     if let Some(st) = a.status() {
         v["enabled"] = json!(st.enabled);
+        v["disabledReason"] = json!(st.disabled_reason);
+        v["modes"] = json!(st.modes);
         v["providers"] = json!(st.providers);
         v["preferred"] = json!(st.preferred);
         v["ownKeys"] = json!(st.own_keys);
         v["orgKey"] = json!(st.org_key);
         v["hasKey"] = json!(st.has_key());
+        v["consent"] = json!(st.consent);
+        v["noticeVersion"] = json!(st.notice_version);
         v["notice"] = json!(st.notice);
     }
     if let Some(e) = a.status_error() {
@@ -178,18 +218,78 @@ fn clear_chat(s: &mut Session, _: &Value) -> Result<Value> {
     Ok(json!({"cleared": true}))
 }
 
-fn accept_notice(s: &mut Session, p: &Value) -> Result<Value> {
-    s.prefs.assist_notice_accepted = bool_param(p, "accept").unwrap_or(true);
-    Ok(json!({"noticeAccepted": s.prefs.assist_notice_accepted}))
+fn failed(e: &turappt_account::assist::AssistError) -> EngineError {
+    EngineError::Other(e.to_string())
+}
+
+/// `{started: true}` in the window (the answer comes with assist.poll), else the status now.
+fn started_or_status(s: &Session) -> Value {
+    if s.assist.running_in_background() { json!({"started": true}) } else { status_json(s) }
+}
+
+fn consent(s: &mut Session, p: &Value) -> Result<Value> {
+    let accept = bool_param(p, "accept").unwrap_or(true);
+    crate::assist::consent(s, accept).map_err(|e| failed(&e))?;
+    Ok(started_or_status(s))
 }
 
 fn provider(s: &mut Session, p: &Value) -> Result<Value> {
     let v = str_param(p, "value").ok_or_else(|| bad("assist.provider", "missing `value`"))?;
-    if !v.is_empty() && !known_provider(v) {
-        return Err(bad("assist.provider", "the provider is claude or openai"));
+    if !v.is_empty() && !known_choice(v) {
+        return Err(bad("assist.provider", "the provider is chatgpt, claude or openai"));
     }
     s.prefs.assist_provider = v.to_string();
     Ok(json!({"provider": v}))
+}
+
+fn sign_in(s: &mut Session, p: &Value) -> Result<Value> {
+    s.assist.take_inbox();
+    crate::assist_plan::sign_in(s, bool_param(p, "newAccount").unwrap_or(false)).map_err(|e| failed(&e))?;
+    if let Some(e) = s.assist.plan.error().filter(|_| !s.assist.running_in_background()) {
+        return Err(failed(e));
+    }
+    Ok(started_or_status(s))
+}
+
+fn sign_in_cancel(s: &mut Session, _: &Value) -> Result<Value> {
+    Ok(json!({"cancelled": crate::assist_plan::cancel_sign_in(s)}))
+}
+
+fn sign_out(s: &mut Session, _: &Value) -> Result<Value> {
+    s.assist.take_inbox();
+    crate::assist_plan::sign_out(s).map_err(|e| failed(&e))?;
+    Ok(started_or_status(s))
+}
+
+fn models_json(s: &Session) -> Value {
+    let models: Vec<Value> = s.assist.plan.model_entries().into_iter().map(|(slug, name)| json!({"slug": slug, "displayName": name})).collect();
+    json!({"models": models, "model": s.assist.plan.model(&s.prefs.assist_model)})
+}
+
+fn models(s: &mut Session, p: &Value) -> Result<Value> {
+    s.assist.take_inbox();
+    if bool_param(p, "refresh") == Some(true) {
+        crate::assist_plan::refresh_models(s).map_err(|e| failed(&e))?;
+        if let Some(e) = s.assist.plan.error().filter(|_| !s.assist.running_in_background()) {
+            return Err(failed(e));
+        }
+    }
+    Ok(models_json(s))
+}
+
+fn set_model(s: &mut Session, p: &Value) -> Result<Value> {
+    let m = str_param(p, "model").ok_or_else(|| bad("assist.setModel", "missing `model`"))?.trim();
+    let listed = s.assist.plan.model_entries();
+    if !m.is_empty() && !listed.is_empty() && !listed.iter().any(|(slug, _)| slug == m) {
+        return Err(bad("assist.setModel", "that model isn't in this ChatGPT account's list (assist.models)"));
+    }
+    s.prefs.assist_model = m.to_string();
+    Ok(json!({"model": s.assist.plan.model(m)}))
+}
+
+fn dismiss_welcome(s: &mut Session, _: &Value) -> Result<Value> {
+    s.prefs.assist_chatgpt_welcomed = true;
+    Ok(json!({"dismissed": true}))
 }
 
 /// The action, instruction and source a task stands for.
@@ -256,8 +356,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut request = AssistRequest::new(action, &cut(&text, MAX_CONTEXT_CHARS * 2));
     request.instruction = instruction;
-    let chosen = str_param(p, "provider").filter(|v| known_provider(v)).map(str::to_string);
-    request.provider = chosen.or_else(|| (!s.prefs.assist_provider.is_empty()).then(|| s.prefs.assist_provider.clone()));
+    let chosen = str_param(p, "provider").filter(|v| known_choice(v)).unwrap_or(&s.prefs.assist_provider);
+    // Empty: decided once the server's status is known (ChatGPT when allowed).
+    request.provider = known_choice(chosen).then(|| chosen.to_string());
     request.language = str_param(p, "language").filter(|l| turappt_account::grammar::check_language(l) && *l != "auto").map(str::to_string);
     let follow_up = bool_param(p, "followUp").unwrap_or(false);
     let started = crate::assist::start(s, request, follow_up).map_err(|e| EngineError::Other(e.to_string()))?;

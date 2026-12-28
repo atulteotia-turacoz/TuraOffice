@@ -526,6 +526,10 @@ fn main() -> eframe::Result {
                     }
                 });
             }
+            // "Continue with ChatGPT": its tokens stay in this folder, readable only by this user.
+            if let Some(dir) = app_dirs::chatgpt_dir() {
+                app.session.assist.use_chatgpt_folder(dir);
+            }
             if let Some(dictionary) = app_dirs::user_dictionary() {
                 turappt_engine::spell::set_user_dictionary_path(dictionary);
             }

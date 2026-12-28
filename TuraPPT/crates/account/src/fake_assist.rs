@@ -1,8 +1,13 @@
 //! The AI assistant API in memory, for tests in this crate, the engine and the window (feature
-//! `test-support`). It follows the server contract: `GET /v1/assist` and `POST /v1/assist`. Its
-//! "provider" answers each action with the reply a test set with [`FakeAssist::reply_with`], or
-//! echoes `<action>: <text>`; [`FakeAssist::fail_with`] makes every request fail with a status and
-//! error code (`412 no_key`, `403 assist_disabled`…).
+//! `test-support`). It follows the server contract: `GET /v1/assist`, `POST /v1/assist/consent`,
+//! `POST /v1/assist/prepare` and `POST /v1/assist`, with the same checks in the same order (on,
+//! mode allowed, consent to notice version 1). Its "provider" answers each action with the reply a
+//! test set with [`FakeAssist::reply_with`], or echoes `<action>: <text>`;
+//! [`FakeAssist::fail_with`] makes every request fail with a status and error code (`412 no_key`,
+//! `403 assist_disabled`…).
+//!
+//! It starts with the person's consent given and only the `api_key` mode, as earlier servers
+//! behaved; [`FakeAssist::set_consent`] and [`FakeAssist::set_modes`] change that.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +26,12 @@ struct State {
     enabled: bool,
     own_claude: bool,
     own_openai: bool,
+    consent: bool,
+    modes: Vec<String>,
 }
+
+/// The fake's notice version.
+pub const NOTICE_VERSION: i64 = 1;
 
 /// An in-memory assistant server. Clones share it.
 #[derive(Clone)]
@@ -39,7 +49,7 @@ impl Default for FakeAssist {
 impl FakeAssist {
     /// A server where the assistant is on and the user saved a Claude key.
     pub fn new() -> FakeAssist {
-        let state = State { enabled: true, own_claude: true, ..State::default() };
+        let state = State { enabled: true, own_claude: true, consent: true, modes: vec!["api_key".into()], ..State::default() };
         FakeAssist { state: Arc::new(Mutex::new(state)), down: Arc::default() }
     }
 
@@ -69,6 +79,26 @@ impl FakeAssist {
         s.own_openai = openai;
     }
 
+    /// Whether the person agreed to the current notice.
+    pub fn set_consent(&self, given: bool) {
+        self.lock().consent = given;
+    }
+
+    /// The modes the administrator allows (`chatgpt_signin`, `api_key`).
+    pub fn set_modes(&self, modes: &[&str]) {
+        self.lock().modes = modes.iter().map(|m| (*m).to_string()).collect();
+    }
+
+    /// The JSON bodies of the requests to `path` so far.
+    pub fn bodies_to(&self, path: &str) -> Vec<Value> {
+        self.lock()
+            .log
+            .iter()
+            .filter(|r| r.method == Method::Post && r.path == path)
+            .filter_map(|r| serde_json::from_slice(r.body.as_deref()?).ok())
+            .collect()
+    }
+
     /// While down, every request fails as if the server couldn't be reached.
     pub fn set_down(&self, down: bool) {
         self.down.store(down, Ordering::SeqCst);
@@ -81,7 +111,45 @@ impl FakeAssist {
 
     /// The JSON bodies of the `POST /v1/assist` requests so far.
     pub fn bodies(&self) -> Vec<Value> {
-        self.lock().log.iter().filter(|r| r.method == Method::Post).filter_map(|r| serde_json::from_slice(r.body.as_deref()?).ok()).collect()
+        self.bodies_to("/v1/assist")
+    }
+
+    fn status(s: &State) -> Value {
+        let modes: Vec<&String> = if s.enabled { s.modes.iter().collect() } else { Vec::new() };
+        let key_mode = s.modes.iter().any(|m| m == "api_key");
+        let providers: Vec<&str> = if s.enabled && key_mode { vec!["claude", "openai"] } else { Vec::new() };
+        json!({
+            "enabled": s.enabled, "disabled_reason": if s.enabled { Value::Null } else { json!("organisation") },
+            "modes": modes, "providers": providers, "preferred": "claude",
+            "own_keys": {"claude": s.own_claude, "openai": s.own_openai}, "org_key": false,
+            "consent": {"given": s.consent, "version": if s.consent { json!(NOTICE_VERSION) } else { Value::Null },
+                        "at": if s.consent { json!(1_767_000_000) } else { Value::Null }},
+            "notice_version": NOTICE_VERSION,
+            "notice": "The selected text is sent to the AI provider you connect.\n\nCheck your organisation's rules first."
+        })
+    }
+
+    /// The checks every AI request passes, in the server's order.
+    fn gate(s: &State, mode: &str) -> Option<Response> {
+        if !s.enabled {
+            return Some(Response::json(
+                403,
+                &json!({"error": "assist_disabled", "code": "assist_disabled", "message": "The AI assistant is turned off for your organisation."}),
+            ));
+        }
+        if !s.modes.iter().any(|m| m == mode) {
+            return Some(Response::json(
+                403,
+                &json!({"error": "mode_not_allowed", "code": "mode_not_allowed", "message": "Not allowed by your administrator."}),
+            ));
+        }
+        if !s.consent {
+            return Some(Response::json(
+                428,
+                &json!({"error": "consent_required", "code": "consent_required", "notice_version": NOTICE_VERSION, "message": "Agree first."}),
+            ));
+        }
+        None
     }
 
     fn answer(&self, request: &Request) -> Response {
@@ -90,23 +158,45 @@ impl FakeAssist {
         if let Some((status, code)) = &s.failure {
             return Response::json(*status, &json!({"error": code, "code": code, "message": format!("fake {code}")}));
         }
+        let body: Value = request.body.as_deref().and_then(|b| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
         match (request.method, request.path.as_str()) {
-            (Method::Get, "/v1/assist") => Response::json(
-                200,
-                &json!({
-                    "enabled": s.enabled, "providers": ["claude", "openai"], "preferred": "claude",
-                    "own_keys": {"claude": s.own_claude, "openai": s.own_openai}, "org_key": false,
-                    "notice": "The selected text is sent to the AI provider you chose, with your key."
-                }),
-            ),
+            (Method::Get, "/v1/assist") => Response::json(200, &Self::status(&s)),
+            (Method::Post, "/v1/assist/consent") => {
+                match (body["accept"].as_bool(), body["version"].as_i64()) {
+                    (Some(true), Some(NOTICE_VERSION)) => s.consent = true,
+                    (Some(true), Some(_)) => {
+                        return Response::json(
+                            409,
+                            &json!({"error": "notice_changed", "code": "notice_changed", "notice_version": NOTICE_VERSION, "message": "changed"}),
+                        );
+                    }
+                    (Some(false), _) => s.consent = false,
+                    _ => return Response::json(400, &json!({"error": "bad_request", "code": "bad_request", "message": "bad"})),
+                }
+                Response::json(200, &Self::status(&s))
+            }
+            (Method::Post, "/v1/assist/prepare") => {
+                if let Some(refused) = Self::gate(&s, "chatgpt_signin") {
+                    return refused;
+                }
+                let action = body["action"].as_str().unwrap_or_default();
+                let text = body["text"].as_str().unwrap_or_default();
+                let instruction = body["instruction"].as_str().unwrap_or_default();
+                Response::json(
+                    200,
+                    &json!({"instructions": format!("You are TuraPPT's assistant: {action}."),
+                            "input": format!("{instruction}\n\n<document_text>\n{text}\n</document_text>"),
+                            "history": body.get("history").cloned().unwrap_or_else(|| json!([])),
+                            "notice_version": NOTICE_VERSION, "max_chars": 400_000}),
+                )
+            }
             (Method::Post, "/v1/assist") => {
-                if !s.enabled {
-                    return Response::json(403, &json!({"error": "assist_disabled", "message": "off"}));
+                if let Some(refused) = Self::gate(&s, "api_key") {
+                    return refused;
                 }
                 if !s.own_claude && !s.own_openai {
                     return Response::json(412, &json!({"error": "no_key", "message": "no key"}));
                 }
-                let body: Value = request.body.as_deref().and_then(|b| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
                 let action = body["action"].as_str().unwrap_or_default();
                 let text = body["text"].as_str().unwrap_or_default();
                 let provider = body["provider"].as_str().unwrap_or("claude");

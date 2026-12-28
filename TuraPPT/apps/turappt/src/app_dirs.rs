@@ -56,6 +56,20 @@ fn recovery_dir_for(current: &DataDir) -> Option<PathBuf> {
     }
 }
 
+/// Where "Continue with ChatGPT" keeps its tokens (`chatgpt-signin.json`, owner-only): inside the
+/// profile for Nightly; on Windows the machine's own `%LOCALAPPDATA%\TuraPPT\chatgpt` (not the
+/// roaming profile, so each computer keeps its own sign-in and host id); else the settings folder.
+pub fn chatgpt_dir() -> Option<PathBuf> {
+    let current = current();
+    if current.mode == Mode::Platform
+        && cfg!(windows)
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+    {
+        return Some(PathBuf::from(local).join("TuraPPT").join("chatgpt"));
+    }
+    current.dir.as_ref().map(|d| d.join("chatgpt"))
+}
+
 /// [`recovery_dir_for`] for this process.
 pub fn recovery_dir() -> Option<PathBuf> {
     recovery_dir_for(current())

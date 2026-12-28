@@ -1,11 +1,57 @@
 # AI assistant
 
-TuraPPT can ask Claude or ChatGPT (OpenAI) to improve, paraphrase, summarize or translate text,
-answer questions, draft slides and speaker notes, and write minutes of meeting. It uses the
-provider key **you** saved on the TuraOffice website (Account › AI assistant), or one your
-organisation set up. TuraPPT never stores, shows or sends a provider key: every request goes to
-the TuraOffice server with your sign-in (`GET`/`POST /v1/assist`), and the server calls the
-provider.
+TuraPPT can improve, paraphrase, summarize or translate text, answer questions, draft slides and
+speaker notes, and write minutes of meeting with an AI model. Two ways, as your administrator
+allows on the TuraOffice server:
+
+- **Your ChatGPT plan** (desktop app only): **Continue with ChatGPT** signs in with your own
+  ChatGPT account (Go, Plus, Pro or Business; a Business workspace admin must allow it) in your
+  browser. The TuraOffice server checks that you may use the assistant and prepares the request
+  (`POST /v1/assist/prepare`); TuraPPT then sends it from your computer to OpenAI and the usage
+  counts against your ChatGPT plan. This is separate from your TuraOffice account.
+- **An API key on your account page** (Claude or OpenAI): the key **you** saved on the TuraOffice
+  website (Account › AI assistant), or one your organisation set up. TuraPPT never stores, shows
+  or sends a provider key: the request goes to the TuraOffice server (`POST /v1/assist`), which
+  calls the provider.
+
+Claude (Anthropic) offers no sign-in that uses a person's Claude plan in other apps, so Claude is
+only available with an API key.
+
+### Consent first
+
+Nothing is sent until you agree to the server's data notice. The pane shows the notice (its
+paragraphs and "Notice version N") with **I agree** and **Not now**; agreeing is recorded on the
+TuraOffice server for your account (`POST /v1/assist/consent`), not on this computer, and the
+server refuses requests without it. **Withdraw consent** at the bottom of the pane stops the
+assistant until you agree again. When the notice changes the server asks again (409
+`notice_changed` / 428 `consent_required`) and the pane shows the new one.
+
+Administrators can turn the assistant off for everyone, for an organisation or for one account,
+and choose which ways (ChatGPT sign-in, API keys) are allowed; the pane then says "The AI
+assistant is turned off by your administrator." with the reason.
+
+### The ChatGPT sign-in
+
+- Desktop only. The browser version shows **Continue with ChatGPT** disabled: OpenAI requires
+  partner approval before a hosted web app may use it.
+- While the browser is open the button is disabled and the pane says "Waiting for the browser…"
+  with **Cancel**.
+- The sign-in tokens stay **only on this computer**, never on the TuraOffice server and never in
+  logs: `chatgpt-signin.json` in the `chatgpt` folder of TuraPPT's settings folder (macOS
+  `~/Library/Application Support/TuraPPT/chatgpt`, Linux `~/.config/turappt/chatgpt`), an
+  owner-only file (0600) in an owner-only folder (0700); on Windows
+  `%LOCALAPPDATA%\TuraPPT\chatgpt`, inside your user profile. A Nightly profile keeps its own.
+- After signing in the pane shows "Connected to ChatGPT as (email)", **Disconnect**, the model
+  (the first one ChatGPT lists unless you pick another; the choice is kept in the preferences)
+  and "Using ChatGPT plan · Manage usage" by the Ask box. A one-time message "You're using your
+  ChatGPT plan" explains it the first time.
+- **Disconnect** ends the session at OpenAI and deletes the file; when OpenAI doesn't confirm, the
+  pane says so (you can disconnect TuraPPT in ChatGPT's settings).
+- "Usage limit reached" shows **Manage usage** (https://chatgpt.com/settings/usage) first, then
+  Retry. Other messages: plan not eligible, request not supported by plan usage, session ended
+  (sign in again), and signed in without allowing plan usage.
+- **Untested here**: the real sign-in against OpenAI was never run while building this (tests use
+  an in-memory ChatGPT). Try it on a desktop build with a real account before relying on it.
 
 ## Where it is
 
@@ -14,7 +60,9 @@ provider.
   Expand) and Summarize. **Review › Language › Translate** translates the selected text.
 - **Right-click selected text**: AI Improve, AI Paraphrase › (modes), AI Summarize.
 - **The AI Assistant pane**:
-  - the AI provider: Claude, ChatGPT (OpenAI), or the one chosen on the website;
+  - the data notice to agree to first, and Withdraw consent;
+  - the AI provider: ChatGPT (your ChatGPT plan), Claude or OpenAI (API key on your account
+    page), as the server allows; with ChatGPT, Continue with ChatGPT, the account and the model;
   - an Ask box with chat follow-ups (New chat starts over);
   - quick actions on the selected text (or the selected shapes' text): Improve, Summarize,
     Translate (with the target language), Paraphrase modes;
@@ -29,20 +77,24 @@ provider.
 Grammar marks (LanguageTool through the TuraOffice server) are unchanged; the AI rewrites sit
 next to them in Review and in the right-click menu of selected text.
 
-Before the first request the pane shows a data notice (the text goes to the provider you picked,
-with your key) and asks you to confirm it once; the confirmation is kept in the preferences.
-
 ## Messages
 
 | Server answer | What the pane says |
 |---|---|
 | 401 | Sign in to TuraOffice to use the AI assistant. |
-| 403 `assist_disabled` | The AI assistant is turned off for your account. Ask your administrator. |
+| 403 `assist_disabled` | The AI assistant is turned off by your administrator. (and the server's reason) |
+| 403 `mode_not_allowed` | The server's message (that way of using the assistant isn't allowed) |
+| 428 `consent_required`, 409 `notice_changed` | The notice again, to agree to |
 | 412 `no_key` | Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant)… |
 | 413 | The text is too long for the AI assistant. Select less text and try again. |
 | 429 | Too many AI requests. Wait a minute and try again. |
 | 502 `provider_error` | The AI provider didn't answer: (its message) |
 | no connection | The AI assistant can't reach the TuraOffice server… |
+| ChatGPT `subscription_sharing_usage_limit_exceeded` | Usage limit reached, with Manage usage |
+| ChatGPT `subscription_sharing_user_not_eligible` | Your ChatGPT plan can't be used in this app (Go, Plus, Pro or Business)… |
+| ChatGPT `subscription_sharing_route_not_supported` | ChatGPT plan usage doesn't support this request. |
+| ChatGPT `invalid_grant` | Your ChatGPT session has ended. Continue with ChatGPT to sign in again. |
+| ChatGPT `plan_not_allowed` | You're signed in, but using your ChatGPT plan in this app wasn't allowed… |
 
 ## Commands
 
@@ -50,13 +102,17 @@ Every change goes through engine commands, so the CLI and MCP can do what the pa
 
 | Command | What it does |
 |---|---|
-| `assist.status {refresh?}` | What the server said (enabled, providers, keys, notice), the running request and the last answer |
+| `assist.status {refresh?}` | What the server said (enabled, disabledReason, modes, providers, keys, consent, notice and its version), the ChatGPT sign-in (`chatgpt`: available, signedIn, email, planUsage, models, model, welcomePending, signingIn), the running request and the last answer |
 | `assist.run {action?, task?, text?, source?, slide?, instruction?, provider?, language?, followUp?}` | Runs one request. `action` is the server's (ask, improve, paraphrase, fluent, formal, simple, shorten, expand, summarize, translate, continue, mom, explain); `task` is draftSlide, speakerNotes, summarizeSlide, summarizeDeck or mom. Without `text` the source is used: the selected text, else the selected shapes' text (`source`: selection, slide, deck, none). Headless it waits and returns `{text, provider, model, truncated}`; in the window it returns `{started}` and `assist.poll` gives the answer |
 | `assist.poll` | Takes a finished answer: `{running?, result?}` |
-| `assist.cancel` | Forgets the running request (its answer is dropped when it comes) |
+| `assist.cancel` | Forgets the running request (its answer is dropped when it comes; a ChatGPT answer's stream is closed) |
 | `assist.chat`, `assist.clearChat` | The follow-up conversation |
-| `assist.acceptNotice {accept?}` | Confirms the data notice |
-| `assist.provider {value}` | `claude`, `openai` or `""` (the website's choice) |
+| `assist.consent {accept?}` | Agrees to the server's notice (`accept: false` withdraws); `assist.acceptNotice` is the older name |
+| `assist.provider {value}`, `assist.setProvider` | `chatgpt`, `claude`, `openai` or `""` (ChatGPT when allowed and available, else the website's choice) |
+| `assist.signIn {newAccount?}`, `assist.signInCancel` | Continue with ChatGPT (opens the browser; desktop only), stop waiting |
+| `assist.signOut` | Disconnect ChatGPT (ends the session at OpenAI, deletes the tokens on this computer) |
+| `assist.models {refresh?}`, `assist.setModel {model}` | The ChatGPT models of the account, the chosen one |
+| `assist.dismissWelcome` | Dismisses "You're using your ChatGPT plan" |
 | `assist.replace {text}` | Replaces the selected text, or the whole text of the shape being edited or selected; one undo step |
 | `assist.insert {text}` | A new paragraph after the selection's, else appended to the selected shape, else a new text box; one undo step |
 | `assist.draftSlide {text, newSlide?}` | A reply's title and bullets (markdown headings, `Title:` lines, `-`/`*`/`1.` bullets, indented sub-points) into a slide; one undo step |
@@ -72,7 +128,10 @@ The requests need the window's signed-in account, so from a terminal drive a run
 
 ## Limits
 
-- One request at a time; Cancel can't stop the provider half way, it only drops the answer.
+- One request at a time; with an API key Cancel can't stop the provider half way, it only drops
+  the answer. With ChatGPT it closes the stream.
+- The ChatGPT sign-in is not available from `turappt-cli` or MCP without a window; the API-key
+  way is.
 - Up to 100,000 characters of slide or presentation text are sent; the server refuses requests
   above about 400 KB.
 - Nothing is cached or written to disk; the chat lasts for the session.

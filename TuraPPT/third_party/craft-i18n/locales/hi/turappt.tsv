@@ -1263,3 +1263,62 @@
 	Unlink Citations	उद्धरण अलग करें
 	You	आप
 	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	आपकी EndNote लाइब्रेरी खाली है: संदर्भ आयात करें (EndNote XML, RIS, PubMed या BibTeX)।
+	Checking with the TuraOffice server…	TuraOffice सर्वर से जाँच हो रही है…
+	The notice has changed since it was shown. Read it again before agreeing.	दिखाए जाने के बाद सूचना बदल गई है। सहमत होने से पहले इसे फिर से पढ़ें।
+	The AI assistant is turned off by your administrator.	आपके व्यवस्थापक ने AI सहायक बंद कर दिया है।
+	It is turned off for your account.	यह आपके खाते के लिए बंद है।
+	It is turned off for your organisation.	यह आपके संगठन के लिए बंद है।
+	It is turned off on this TuraOffice server.	यह इस TuraOffice सर्वर पर बंद है।
+	Your account may not use the TuraOffice apps.	आपका खाता TuraOffice ऐप्स का उपयोग नहीं कर सकता।
+	Notice version {n}	सूचना संस्करण {n}
+	I agree	मैं सहमत हूँ
+	Not now	अभी नहीं
+	Withdraw consent	सहमति वापस लें
+	The AI assistant stops until you agree to the notice again. Text already sent isn't recalled.	जब तक आप सूचना से फिर से सहमत नहीं होते, AI सहायक रुका रहेगा। पहले भेजा गया टेक्स्ट वापस नहीं आता।
+	You're using your ChatGPT plan	आप अपने ChatGPT प्लान का उपयोग कर रहे हैं
+	AI requests you make in TuraPPT now use your ChatGPT plan. You can review and manage your usage in ChatGPT settings.	TuraPPT में आपके AI अनुरोध अब आपके ChatGPT प्लान का उपयोग करते हैं। आप ChatGPT सेटिंग्स में अपना उपयोग देख और प्रबंधित कर सकते हैं।
+	Got it	समझ गया
+	ChatGPT (your ChatGPT plan)	ChatGPT (आपका ChatGPT प्लान)
+	Claude (API key on your account page)	Claude (आपके खाता पेज पर API कुंजी)
+	OpenAI (API key on your account page)	OpenAI (आपके खाता पेज पर API कुंजी)
+	Your administrator allows no way of using the AI assistant yet.	आपके व्यवस्थापक ने अभी AI सहायक के उपयोग का कोई तरीका अनुमत नहीं किया है।
+	Use your ChatGPT plan	अपने ChatGPT प्लान का उपयोग करें
+	Complete AI requests in TuraPPT with the usage included in your ChatGPT plan (Go, Plus, Pro or Business). This is separate from your TuraOffice account, and your ChatGPT sign-in stays on this computer.	अपने ChatGPT प्लान (Go, Plus, Pro या Business) में शामिल उपयोग से TuraPPT में AI अनुरोध पूरे करें। यह आपके TuraOffice खाते से अलग है, और आपका ChatGPT साइन-इन इसी कंप्यूटर पर रहता है।
+	Continue with ChatGPT	ChatGPT के साथ जारी रखें
+	Signing in with ChatGPT works only in the TuraPPT desktop app: OpenAI requires partner approval for web apps.	ChatGPT से साइन इन केवल TuraPPT डेस्कटॉप ऐप में काम करता है: वेब ऐप्स के लिए OpenAI को पार्टनर स्वीकृति चाहिए।
+	Signing in with ChatGPT works only in the TuraPPT desktop app.	ChatGPT से साइन इन केवल TuraPPT डेस्कटॉप ऐप में काम करता है।
+	Waiting for the browser…	ब्राउज़र की प्रतीक्षा हो रही है…
+	You're signed in, but using your ChatGPT plan in this app wasn't allowed. Continue with ChatGPT again and allow it.	आप साइन इन हैं, लेकिन इस ऐप में आपके ChatGPT प्लान के उपयोग की अनुमति नहीं दी गई। फिर से ChatGPT के साथ जारी रखें और अनुमति दें।
+	Disconnected on this computer, but ChatGPT didn't confirm the sign-out. You can disconnect TuraPPT in ChatGPT's settings.	इस कंप्यूटर पर डिस्कनेक्ट हो गया, लेकिन ChatGPT ने साइन-आउट की पुष्टि नहीं की। आप ChatGPT की सेटिंग्स में TuraPPT को डिस्कनेक्ट कर सकते हैं।
+	your account	आपका खाता
+	Connected to ChatGPT as {email}	{email} के रूप में ChatGPT से जुड़ा
+	Disconnect	डिस्कनेक्ट करें
+	Model	मॉडल
+	Cancel	रद्द करें
+	Using ChatGPT plan	ChatGPT प्लान का उपयोग हो रहा है
+	Manage usage	उपयोग प्रबंधित करें
+	ChatGPT: Usage limit reached	ChatGPT: उपयोग सीमा पूरी हो गई
+	Review your ChatGPT plan or this app's limit in ChatGPT settings.	ChatGPT सेटिंग्स में अपना ChatGPT प्लान या इस ऐप की सीमा देखें।
+	Read the AI assistant's notice and agree to it before using the assistant.	सहायक का उपयोग करने से पहले AI सहायक की सूचना पढ़ें और उससे सहमत हों।
+	The AI assistant is still checking with the TuraOffice server. Try again in a moment.	AI सहायक अभी TuraOffice सर्वर से जाँच कर रहा है। थोड़ी देर में फिर से प्रयास करें।
+	The browser is already open to sign in with ChatGPT.	ChatGPT से साइन इन के लिए ब्राउज़र पहले से खुला है।
+	ChatGPT lists no models for this account.	ChatGPT इस खाते के लिए कोई मॉडल नहीं दिखाता।
+	Your administrator doesn't allow this way of using the AI assistant.	आपका व्यवस्थापक AI सहायक के उपयोग के इस तरीके की अनुमति नहीं देता।
+	Sign-in was cancelled.	साइन-इन रद्द कर दिया गया।
+	The browser didn't finish signing in. Try again.	ब्राउज़र ने साइन-इन पूरा नहीं किया। फिर से प्रयास करें।
+	Access was declined in the browser, so ChatGPT isn't connected.	ब्राउज़र में पहुँच अस्वीकार की गई, इसलिए ChatGPT जुड़ा नहीं है।
+	The sign-in answer didn't match this attempt and was ignored. Try again.	साइन-इन का उत्तर इस प्रयास से मेल नहीं खाता था और अनदेखा किया गया। फिर से प्रयास करें।
+	ChatGPT didn't finish registering this app. Try again.	ChatGPT ने इस ऐप का पंजीकरण पूरा नहीं किया। फिर से प्रयास करें।
+	The sign-in answer was for another registration and was ignored. Try again.	साइन-इन का उत्तर किसी अन्य पंजीकरण के लिए था और अनदेखा किया गया। फिर से प्रयास करें।
+	Continue with ChatGPT to use your ChatGPT plan.	अपने ChatGPT प्लान का उपयोग करने के लिए ChatGPT के साथ जारी रखें।
+	Your ChatGPT session has ended. Continue with ChatGPT to sign in again.	आपका ChatGPT सत्र समाप्त हो गया है। फिर से साइन इन करने के लिए ChatGPT के साथ जारी रखें।
+	ChatGPT refused this app's registration. Sign out and continue with ChatGPT again.	ChatGPT ने इस ऐप का पंजीकरण अस्वीकार कर दिया। साइन आउट करें और फिर से ChatGPT के साथ जारी रखें।
+	Usage limit reached. Review your ChatGPT plan or this app's limit in ChatGPT settings.	उपयोग सीमा पूरी हो गई। ChatGPT सेटिंग्स में अपना ChatGPT प्लान या इस ऐप की सीमा देखें।
+	Your ChatGPT plan can't be used in this app. It needs ChatGPT Go, Plus, Pro or Business (a Business workspace admin must allow it).	आपका ChatGPT प्लान इस ऐप में उपयोग नहीं हो सकता। इसके लिए ChatGPT Go, Plus, Pro या Business चाहिए (Business वर्कस्पेस के व्यवस्थापक को अनुमति देनी होगी)।
+	ChatGPT plan usage doesn't support this request.	ChatGPT प्लान उपयोग इस अनुरोध का समर्थन नहीं करता।
+	ChatGPT plan usage doesn't support part of this request.	ChatGPT प्लान उपयोग इस अनुरोध के एक हिस्से का समर्थन नहीं करता।
+	ChatGPT refused the request for this account.	ChatGPT ने इस खाते के लिए अनुरोध अस्वीकार कर दिया।
+	ChatGPT plan usage is unavailable right now. Try again later.	ChatGPT प्लान उपयोग अभी उपलब्ध नहीं है। बाद में फिर से प्रयास करें।
+	ChatGPT stopped before the answer was complete.	उत्तर पूरा होने से पहले ChatGPT रुक गया।
+	The answer from ChatGPT ended before it was complete. Try again.	ChatGPT का उत्तर पूरा होने से पहले समाप्त हो गया। फिर से प्रयास करें।
+	Can't reach ChatGPT. Check the connection and try again.	ChatGPT तक नहीं पहुँच पा रहे। कनेक्शन जाँचें और फिर से प्रयास करें।

@@ -1,20 +1,25 @@
 //! The AI assistant through the TuraOffice server (`turappt_account::assist`), for the `assist.*`
 //! commands (`cmd::assist`).
 //!
+//! Two ways, as the administrator allows: the person's own ChatGPT sign-in on the desktop
+//! ([`crate::assist_plan`]: the server prepares the request, this computer sends it to OpenAI), or
+//! an API key saved on the website (the server asks the provider). Nothing is sent before the
+//! person agreed to the server's data notice (`assist.consent`); the server refuses too.
+//!
 //! One request runs at a time. In the window and the browser it runs off the UI thread and its
 //! answer waits in an inbox until `assist.poll`; elsewhere (CLI, MCP, tests) it finishes before
-//! `assist.run` returns. Cancel forgets the running request: its answer is dropped when it comes
-//! (the server call itself can't be stopped half way). The last answer and the chat (for
-//! follow-up questions) are kept for the session; nothing is written to disk and text is never
-//! logged.
+//! `assist.run` returns. Cancel forgets the running request: its answer is dropped when it comes,
+//! and a ChatGPT answer's stream is closed. The last answer and the chat (for follow-up
+//! questions) are kept for the session; nothing is written to disk and text is never logged.
 //!
 //! The reply parsers for slide drafts ([`outline`]) live here; the minutes-of-meeting parser is in
 //! [`crate::minutes`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use turappt_account::assist::{Assist as Api, AssistError, AssistReply, AssistRequest, AssistStatus, Turn};
+use turappt_account::assist::{Assist as Api, AssistError, AssistReply, AssistRequest, AssistStatus, CHATGPT, Turn};
 use turappt_account::docs;
 use turappt_model::ShapeKind;
 
@@ -24,10 +29,16 @@ use crate::{DocState, Session};
 /// The most characters of slide or deck text sent at once (the server takes about 400 KB).
 pub const MAX_CONTEXT_CHARS: usize = 100_000;
 
-enum Done {
+pub(crate) enum Done {
     Status(Result<AssistStatus, AssistError>),
     Reply(u64, Result<AssistReply, AssistError>),
+    /// Agreeing found the notice changed since it was shown; the new status follows.
+    NoticeChanged,
+    Plan(crate::assist_plan::PlanDone),
 }
+
+/// Where answers made off the UI thread wait for `assist.poll`.
+pub(crate) type Inbox = Arc<Mutex<Vec<Done>>>;
 
 /// The request running now.
 #[derive(Clone, Debug)]
@@ -36,6 +47,8 @@ pub struct Running {
     pub action: String,
     /// The chat turn to record when it succeeds (follow-up questions).
     chat: Option<Turn>,
+    /// Set to stop it (a ChatGPT answer's stream is closed).
+    cancel: Arc<AtomicBool>,
 }
 
 /// A finished request: its answer or why there is none.
@@ -59,9 +72,13 @@ impl Finished {
     }
 }
 
-/// `{kind, message}` for an assistant error.
+/// `{kind, message, detail?}` for an assistant error.
 pub fn error_json(e: &AssistError) -> Value {
-    json!({"kind": e.kind(), "message": e.to_string()})
+    let mut v = json!({"kind": e.kind(), "message": e.to_string()});
+    if let Some(d) = e.detail() {
+        v["detail"] = json!(d);
+    }
+    v
 }
 
 /// The session's assistant: what the server said, the running request, the last answer and the
@@ -77,7 +94,11 @@ pub struct Assist {
     next_job: u64,
     last: Option<Finished>,
     chat: Vec<Turn>,
-    inbox: Arc<Mutex<Vec<Done>>>,
+    inbox: Inbox,
+    /// The notice changed while it was shown: agree to the new one.
+    notice_changed: bool,
+    /// The person's own ChatGPT sign-in (desktop).
+    pub plan: crate::assist_plan::Hub,
 }
 
 impl Assist {
@@ -95,6 +116,36 @@ impl Assist {
 
     fn background_mode(&self) -> bool {
         self.background.is_some() || cfg!(target_arch = "wasm32")
+    }
+
+    /// Whether requests run off the UI thread (the window, the browser).
+    pub fn running_in_background(&self) -> bool {
+        self.background_mode()
+    }
+
+    pub(crate) fn background(&self) -> Option<Notify> {
+        self.background.clone()
+    }
+
+    pub(crate) fn inbox(&self) -> Inbox {
+        self.inbox.clone()
+    }
+
+    /// ChatGPT sign-in through `plan` (the desktop app gives the real one; tests a fake).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_plan(&mut self, plan: Option<Arc<dyn crate::chatgpt::Plan>>) {
+        self.plan.set(plan);
+    }
+
+    /// The real ChatGPT sign-in, keeping its tokens in `dir` (the desktop app's own folder).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn use_chatgpt_folder(&mut self, dir: std::path::PathBuf) {
+        self.plan.set(Some(crate::chatgpt::plan(dir)));
+    }
+
+    /// Whether the notice changed while it was shown (agree to the new one).
+    pub fn notice_changed(&self) -> bool {
+        self.notice_changed
     }
 
     /// What the server last said about the assistant.
@@ -131,9 +182,29 @@ impl Assist {
         self.chat.clear();
     }
 
-    /// Forgets the running request; its answer is dropped when it comes. Whether one was running.
+    /// Forgets the running request; its answer is dropped when it comes (a ChatGPT stream is
+    /// closed). Whether one was running.
     pub(crate) fn cancel(&mut self) -> bool {
-        self.running.take().is_some()
+        match self.running.take() {
+            Some(r) => {
+                r.cancel.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The choice requests go with: `chosen` (the pane's or a script's) when known, else ChatGPT
+    /// when the administrator allows it and this program can sign in (or it is the only way
+    /// allowed), else the website's choice (`None`).
+    pub fn choice(&self, chosen: &str) -> Option<String> {
+        if turappt_account::assist::known_choice(chosen) {
+            return Some(chosen.to_string());
+        }
+        // Where this program can't sign in (the browser, scripts) ChatGPT is still the choice when it
+        // is the only way allowed, so the pane and scripts say why it can't be used here.
+        let chatgpt = self.status.as_ref().is_some_and(|st| st.chatgpt_allowed() && (self.plan.available() || st.key_providers().is_empty()));
+        chatgpt.then(|| CHATGPT.to_string())
     }
 
     fn apply(&mut self, done: Done) {
@@ -142,12 +213,18 @@ impl Assist {
                 self.asking = false;
                 match r {
                     Ok(st) => {
+                        if st.consented() {
+                            self.notice_changed = false;
+                        }
                         self.status = Some(st);
                         self.status_error = None;
                     }
                     Err(e) => self.status_error = Some(e),
                 }
+                self.plan.reload_account();
             }
+            Done::NoticeChanged => self.notice_changed = true,
+            Done::Plan(p) => self.plan.apply(p),
             Done::Reply(job, result) => {
                 // A cancelled or replaced request's answer is dropped.
                 let Some(running) = self.running.take_if(|r| r.job == job) else { return };
@@ -155,9 +232,18 @@ impl Assist {
                     self.chat.push(question);
                     self.chat.push(Turn { role: "assistant".into(), content: reply.text.clone() });
                 }
-                if let Err(AssistError::Disabled | AssistError::NoKey) = &result {
-                    // The account's settings changed on the website: ask again next time.
-                    self.status = None;
+                match &result {
+                    Err(AssistError::Disabled(_) | AssistError::NoKey | AssistError::ModeNotAllowed(_)) => {
+                        // The account's settings changed on the website: ask again next time.
+                        self.status = None;
+                    }
+                    Err(AssistError::ConsentRequired(_)) => {
+                        if let Some(st) = self.status.as_mut() {
+                            st.consent.given = false;
+                        }
+                    }
+                    Err(AssistError::Plan { .. }) => self.plan.reload_account(),
+                    _ => {}
                 }
                 self.last = Some(Finished { job, action: running.action, result });
             }
@@ -214,12 +300,78 @@ pub fn refresh_status(s: &mut Session) {
     s.assist.apply(Done::Status(r));
 }
 
+/// The status, asked for now when it isn't known (headless). In the window an unknown status is
+/// asked for and the request refused until it comes.
+fn known_status(s: &mut Session) -> Result<AssistStatus, AssistError> {
+    if s.assist.status.is_none() {
+        refresh_status(s);
+    }
+    match (&s.assist.status, &s.assist.status_error) {
+        (Some(st), _) => Ok(st.clone()),
+        (None, Some(e)) if !s.assist.asking => Err(e.clone()),
+        _ => Err(AssistError::Server("The AI assistant is still checking with the TuraOffice server. Try again in a moment.".into())),
+    }
+}
+
+async fn consent_work(transport: Arc<dyn docs::Transport>, accept: bool, version: i64) -> Vec<Done> {
+    let api = Api::new(transport);
+    match api.consent(accept, version).await {
+        Err(AssistError::ConsentRequired(_)) => vec![Done::NoticeChanged, Done::Status(api.status().await)],
+        r => vec![Done::Status(r)],
+    }
+}
+
+/// `assist.consent`: agrees to the notice the server showed (`accept`), or withdraws. In the window
+/// the new status comes with the next `assist.poll`.
+pub fn consent(s: &mut Session, accept: bool) -> Result<(), AssistError> {
+    let transport = transport(s)?;
+    let version = known_status(s)?.notice_version;
+    s.assist.asking = true;
+    if s.assist.background_mode() {
+        let inbox = s.assist.inbox.clone();
+        let notify = s.assist.background.clone();
+        let spawned = docs::spawn(move || {
+            Box::pin(async move {
+                let done = consent_work(transport, accept, version).await;
+                inbox.lock().unwrap_or_else(PoisonError::into_inner).extend(done);
+                if let Some(n) = notify {
+                    n();
+                }
+            })
+        });
+        if let Err(e) = spawned {
+            s.assist.asking = false;
+            return Err(AssistError::Server(format!("Couldn't start the request: {e}")));
+        }
+        return Ok(());
+    }
+    let done = docs::block_on(consent_work(transport, accept, version));
+    for d in done {
+        s.assist.apply(d);
+    }
+    match &s.assist.status_error {
+        Some(e) => Err(e.clone()),
+        None => Ok(()),
+    }
+}
+
 /// Starts `request` (replacing a running one). In the window it runs off the UI thread and
 /// `Ok(None)` comes back; elsewhere its finished result. `follow_up` keeps the question and answer
-/// in the chat.
+/// in the chat. Refused before anything is sent while the person hasn't agreed to the notice.
 pub fn start(s: &mut Session, mut request: AssistRequest, follow_up: bool) -> Result<Option<Finished>, AssistError> {
     let transport = transport(s)?;
     s.assist.take_inbox();
+    let status = known_status(s)?;
+    if !status.consented() {
+        return Err(AssistError::ConsentRequired(status.notice_version));
+    }
+    if request.provider.is_none() {
+        request.provider = s.assist.choice("");
+    }
+    let chatgpt = request.provider.as_deref() == Some(CHATGPT);
+    if chatgpt {
+        request.provider = None;
+    }
     s.assist.next_job += 1;
     let job = s.assist.next_job;
     let chat = follow_up.then(|| {
@@ -233,7 +385,19 @@ pub fn start(s: &mut Session, mut request: AssistRequest, follow_up: bool) -> Re
     if follow_up {
         request.history = s.assist.chat.clone();
     }
-    s.assist.running = Some(Running { job, action: request.action.clone(), chat });
+    let cancel = Arc::new(AtomicBool::new(false));
+    s.assist.running = Some(Running { job, action: request.action.clone(), chat, cancel: cancel.clone() });
+    if chatgpt {
+        if let Err(e) = crate::assist_plan::start_job(s, job, request, transport, cancel) {
+            s.assist.running = None;
+            return Err(e);
+        }
+        if s.assist.background_mode() {
+            return Ok(None);
+        }
+        s.assist.take_inbox();
+        return Ok(s.assist.last.clone());
+    }
     if s.assist.background_mode() {
         let inbox = s.assist.inbox.clone();
         let notify = s.assist.background.clone();
