@@ -12,6 +12,8 @@ pub mod tools;
 pub use backend::Backend;
 #[cfg(not(target_arch = "wasm32"))]
 pub use backend::Remote;
+#[cfg(not(target_arch = "wasm32"))]
+pub use backend::Window;
 pub use server::Server;
 
 use std::sync::Arc;

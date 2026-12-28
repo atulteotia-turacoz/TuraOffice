@@ -270,6 +270,8 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
     }
     app.assistant.welcomed = welcome;
     body(app, ui, first, &mut asks);
+    #[cfg(not(target_arch = "wasm32"))]
+    claude_desktop(app, ui, &mut asks);
     if app.assistant.focus_pane && focus::request(&ctx, FocusTarget::Id(first)) {
         app.assistant.focus_pane = false;
     }
@@ -319,6 +321,9 @@ fn state(app: &WordApp, ui: &mut Ui, first: egui::Id, asks: &mut Vec<Ask>) -> bo
         "ready" | "consent_required" | "chatgpt_sign_in" => return true,
         "chatgpt_desktop_only" => tl!(turaword_engine::assist::plan::DESKTOP_ONLY).to_string(),
         "mode_not_allowed" => tl!("Your administrator hasn't allowed any way of using the AI assistant.").to_string(),
+        "claude_desktop_only" => {
+            tl!("Your administrator allows the AI assistant only through Claude Desktop: see Use with Claude Desktop below.").to_string()
+        }
         "starting" => tl!("Checking the AI assistant on the TuraOffice server…").to_string(),
         "no_key" => {
             tl!("No AI key is saved for your account. Add your Claude or OpenAI key on your TuraOffice account page, in the AI assistant section.")
@@ -343,6 +348,10 @@ fn state(app: &WordApp, ui: &mut Ui, first: egui::Id, asks: &mut Vec<Ask>) -> bo
 
 fn body(app: &WordApp, ui: &mut Ui, first: egui::Id, asks: &mut Vec<Ask>) {
     if !state(app, ui, first, asks) {
+        // Only Claude Desktop is allowed: the consent it needs can still be withdrawn here.
+        if assist::state_code(&app.session) == "claude_desktop_only" {
+            withdraw(app, ui, asks);
+        }
         return;
     }
     let s = &app.session;
@@ -375,6 +384,102 @@ fn body(app: &WordApp, ui: &mut Ui, first: egui::Id, asks: &mut Vec<Ask>) {
     result(app, ui, busy, asks);
     conversation(app, ui);
     withdraw(app, ui, asks);
+}
+
+/// Use with Claude Desktop: the entry's state, Connect (after a confirmation that shows exactly what changes) and
+/// Disconnect, Stop and Allow again while Claude Desktop is connected, and the entry to paste by hand with Copy.
+#[cfg(not(target_arch = "wasm32"))]
+fn claude_desktop(app: &WordApp, ui: &mut Ui, asks: &mut Vec<Ask>) {
+    use crate::claude_desktop as cd;
+    use turaword_account::claude_desktop::Status;
+    let c = &app.claude;
+    Section::fixed(tl!("Use with Claude Desktop")).show(ui, |ui, _| {
+        Text::new(label(tl!(
+            "Work on this document from Claude Desktop, signed in with your own Claude plan. Claude gets only what it asks TuraWord for, and opens or saves files only in Documents/TuraOffice/Claude/TuraWord."
+        )))
+        .show(ui);
+        Text::new(label(&crate::i18n::fmt(tl!("Status: {status}"), &[("status", &cd::status_text(app))]))).show(ui);
+        if app.ui.claude_desktop
+            && let Err(e) = cd::gate(assist::status(&app.session), c.stopped)
+        {
+            Notice::new(Tone::Neutral, label(&crate::i18n::fmt(tl!("Claude Desktop can't work on documents now: {reason}"), &[("reason", &e)])))
+                .layout(NoticeLayout::Inline)
+                .show(ui);
+        }
+        match c.confirm.map(|change| (change, cd::preview(app, change))) {
+            Some((change, Ok(preview))) => claude_confirm(ui, change, &preview, asks),
+            Some((_, Err(e))) => {
+                Notice::new(Tone::Neutral, label(&e)).layout(NoticeLayout::Inline).show(ui);
+                if Button::new(label(tl!("Cancel"))).show(ui).clicked() {
+                    asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "cancel"})));
+                }
+            }
+            None => {
+                let status = c.status();
+                let can_connect = c.setup.cli.is_some() && c.setup.folder.is_some() && !matches!(status, Status::NoClaude | Status::Unreadable(_));
+                if c.setup.cli.is_none() && c.setup.config_path.is_some() {
+                    Text::new(label(tl!("TuraWord's command-line tool isn't installed beside the app, so Claude Desktop can't start it."))).show(ui);
+                }
+                Row::new().wrap(true).show(ui, |ui, _| {
+                    if Button::new(label(tl!("Connect to Claude Desktop"))).enabled(can_connect).show(ui).clicked() {
+                        asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "connect"})));
+                    }
+                    let connected = matches!(status, Status::Connected { .. }) || app.ui.claude_desktop;
+                    if Button::new(label(tl!("Disconnect from Claude Desktop"))).enabled(connected).show(ui).clicked() {
+                        asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "disconnect"})));
+                    }
+                });
+            }
+        }
+        if c.port().is_some() {
+            Row::new().wrap(true).show(ui, |ui, _| {
+                if c.stopped {
+                    if Button::new(label(tl!("Allow Claude Desktop again"))).show(ui).clicked() {
+                        asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "allow"})));
+                    }
+                } else if Button::new(label(tl!("Stop Claude Desktop"))).show(ui).clicked() {
+                    asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "stop"})));
+                }
+            });
+        }
+        Text::new(label(tl!("To add it by hand, paste this into Claude Desktop's configuration file (Settings › Developer › Edit Config), then restart Claude Desktop:"))).show(ui);
+        let snippet = c.snippet();
+        Text::new(label(&snippet)).show(ui);
+        if Button::new(label(tl!("Copy the configuration"))).show(ui).clicked() {
+            asks.push(Ask::Copy(snippet));
+        }
+        Text::new(label(tl!("Claude on the web can't reach apps on your computer; it uses the TuraOffice connector instead, where your administrator offers it."))).show(ui);
+    });
+}
+
+/// The confirmation for Connect or Disconnect: the file, exactly what changes in it, the backup, and Confirm / Cancel.
+#[cfg(not(target_arch = "wasm32"))]
+fn claude_confirm(ui: &mut Ui, change: crate::claude_desktop::Confirm, preview: &Value, asks: &mut Vec<Ask>) {
+    let text = |key: &str| preview.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let path = text("configPath");
+    let connect = change == crate::claude_desktop::Confirm::Connect;
+    let heading = if connect {
+        crate::i18n::fmt(tl!("Connecting adds or replaces the entry \"turaword\" under mcpServers in {path}:"), &[("path", &path)])
+    } else {
+        crate::i18n::fmt(tl!("Disconnecting removes only the entry \"turaword\" under mcpServers from {path}."), &[("path", &path)])
+    };
+    Notice::new(Tone::Accent, label(&heading)).layout(NoticeLayout::Inline).show(ui);
+    if let Some(entry) = preview.get("entry").filter(|e| !e.is_null()) {
+        Text::new(label(&serde_json::to_string_pretty(entry).unwrap_or_default())).show(ui);
+    }
+    Text::new(label(tl!("Other servers and settings in the file stay as they are."))).show(ui);
+    Text::new(label(&crate::i18n::fmt(tl!("The file as it is now is kept as {backup}."), &[("backup", &text("backup"))]))).show(ui);
+    Text::new(label(tl!("Restart Claude Desktop afterwards: it reads the file when it starts."))).show(ui);
+    Row::new().wrap(true).show(ui, |ui, _| {
+        let confirm = if connect { tl!("Confirm and connect") } else { tl!("Confirm and disconnect") };
+        if Button::new(label(confirm)).variant(Variant::PRIMARY).show(ui).clicked() {
+            let action = if connect { "connect" } else { "disconnect" };
+            asks.push(Ask::Run("ui.claudeDesktop", json!({"action": action, "confirm": true})));
+        }
+        if Button::new(label(tl!("Cancel"))).show(ui).clicked() {
+            asks.push(Ask::Run("ui.claudeDesktop", json!({"action": "cancel"})));
+        }
+    });
 }
 
 /// The server's notice, its version, and "I agree" / "Not now". Nothing is offered or sent before.

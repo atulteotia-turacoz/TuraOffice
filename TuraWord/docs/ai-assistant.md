@@ -10,7 +10,7 @@ transcribe recordings.
 Company policy allows medical document text to go to an AI provider only with each person's explicit consent.
 
 - Opening the pane (Review › AI assistant) shows the TuraOffice server's notice, in paragraphs, with its version
-  ("Notice version 1"), and **I agree** / **Not now**. Nothing else is offered, and nothing is sent anywhere, until
+  ("Notice version 2"), and **I agree** / **Not now**. Nothing else is offered, and nothing is sent anywhere, until
   you agree. **Not now** closes the pane.
 - The server keeps your consent (with its version and time); it refuses every AI request with 428
   `consent_required` until you agree, and again when the notice changes. If the notice changed while it was
@@ -32,8 +32,68 @@ and which ways are allowed. The pane's **Provider** list offers:
   administrator allows API keys (off by default). The key is saved on the TuraOffice website; the server asks the
   provider (`POST /v1/assist`). TuraWord never sees the key.
 
-There is no "sign in with Claude" option: Anthropic offers sign-in for identity only, not use of a Claude
-subscription in other apps, so Claude can only be used through an API key.
+There is no "sign in with Claude" option in the pane: Anthropic offers sign-in for identity only, not use of a
+Claude subscription in other apps. To use your own Claude plan, work from Claude Desktop instead (next section).
+
+## Claude Desktop
+
+With **Use with Claude Desktop** (at the end of the AI assistant pane) Claude Desktop, signed in with your own
+Claude plan, works on the document open in TuraWord: it reads the text or the selection, replaces the selection,
+types at the caret and adds comments, through TuraWord's MCP server (`turaword-cli mcp --claude-desktop`). Every
+change is an ordinary TuraWord command, so **Undo** takes it back.
+
+Requirements:
+
+- Claude Desktop installed on this computer (macOS, Windows or Linux) and signed in with your own Claude account
+  and plan. Requests count against that plan, under Anthropic's terms.
+- The TuraWord desktop app, signed in to TuraOffice. The browser version can't do this.
+- Your administrator allows the assistant and the way `claude_desktop` (Admin › AI assistant; on by default where
+  the server offers it). The administrator can turn it off for everyone or for one account at any time.
+- You agreed to the AI data notice (the pane's consent screen). Withdrawing consent stops Claude Desktop too.
+
+What goes to Claude: only what Claude asks TuraWord for while you work with it in Claude Desktop, for example the
+document's text, the selection, or a page picture. It goes from your computer to Anthropic under your Claude
+account; the TuraOffice server sees none of it. Remove patient-identifiable or confidential data first, as the
+notice asks.
+
+How to connect and disconnect:
+
+1. In the AI assistant pane, **Connect to Claude Desktop**. TuraWord shows exactly what will change: Claude
+   Desktop's configuration file (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
+   `%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/.config/Claude/claude_desktop_config.json` on
+   Linux) gets one entry, `turaword`, under `mcpServers`, running the `turaword-cli` installed beside the app with
+   `mcp --claude-desktop` and the Claude folder as both automation roots. Other servers and settings stay as they
+   are, the old file is kept as `claude_desktop_config.json.bak`, and a file that isn't valid JSON is refused,
+   never overwritten.
+2. **Confirm and connect**, then restart Claude Desktop (it reads the file when it starts).
+3. **Disconnect from Claude Desktop** removes only the `turaword` entry (again after a confirmation) and turns the
+   link off.
+
+The pane also shows the entry as JSON with **Copy the configuration**, to add it by hand (Claude Desktop ›
+Settings › Developer › Edit Config). Its state reads Connected, Not connected, Claude Desktop not found, Restart
+Claude Desktop to apply the change, or that the entry points to another program (connect again to update it).
+
+While connected:
+
+- TuraWord serves Claude Desktop on `127.0.0.1` only, with a token in its settings folder that never crosses the
+  wire (the window and the client prove they hold it). The choice is kept between runs (`claudeDesktop` in the
+  preferences); the link is off in Nightly and while preferences are off.
+- Every request is checked first: signed in to TuraOffice, the assistant and `claude_desktop` allowed, the current
+  notice agreed to, and not stopped. Otherwise Claude gets a sentence saying what to do (sign in, agree in the
+  pane, ask your administrator). TuraWord asks the server again at most every minute, and at once when you agree or
+  withdraw.
+- Claude opens and saves files only in `Documents/TuraOffice/Claude/TuraWord`; saving the open document to its own
+  place elsewhere is yours to do. Claude can't type keys, click, take screenshots of the window or change this
+  setting.
+- The status bar says **Claude Desktop connected**, and **Claude Desktop is working…** while it acts. Its menu (or
+  the pane) has **Stop Claude Desktop**, which refuses every further request in this session, and **Allow Claude
+  Desktop again**.
+- Script: `ui.claudeDesktop {"action": "status"|"connect"|"disconnect"|"cancel"|"stop"|"allow", "confirm"?: true}`.
+  Connect and Disconnect change the file only with `"confirm": true`; without it they return what would change.
+  Claude's own requests can't run it.
+
+Claude on the web (claude.ai) can't reach apps on your computer. It works with TuraOffice through the TuraOffice
+server's connector instead, where the administrator offers it: see [the connector](../../docs/claude-connector.md).
 
 ## Continue with ChatGPT (desktop)
 
@@ -125,6 +185,9 @@ table.
 - Script: `assist.mom {"transcript"?, "useAi"?, "newDocument"?, "title"?, "date"?}`.
 
 ## Known limits
+
+- Use with Claude Desktop has been tested with a stand-in configuration file and in-process requests, not with a
+  real Claude Desktop.
 
 - Cancel can't stop an API-key request the server has already passed to the provider.
 - One ChatGPT account at a time: **Continue with ChatGPT** signs in again with the account registered on this

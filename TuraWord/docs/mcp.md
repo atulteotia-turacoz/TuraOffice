@@ -29,6 +29,24 @@ isn't open yet: tool calls return "not reachable … will retry on each call" an
 app's port opens (#4078), so a client that starts before TuraWord doesn't lose the server for
 its whole session.
 
+## Claude Desktop (`--claude-desktop`)
+
+`turaword-cli mcp --claude-desktop --automation-read-root DIR --automation-write-root DIR` is the server the AI
+assistant pane's **Connect to Claude Desktop** adds to Claude Desktop (see [AI assistant › Claude
+Desktop](ai-assistant.md#claude-desktop)). Every tool call goes to the open TuraWord window, never to a headless
+session: while **Use with Claude Desktop** is on, the window serves its control channel on loopback and publishes
+the port in `agent-connection.json` in its settings folder, with the token in `agent-control.token` beside it. The
+client reads that file before each call, checks that the process is running, and authenticates with the challenge
+handshake (`auth.challenge`: the window proves it holds the token, then the client does). Without a window it
+answers "TuraWord isn't open (or isn't connected to Claude Desktop) …".
+
+The window checks every request (signed in to TuraOffice, the assistant and its `claude_desktop` way allowed by the
+administrator, consent to the current notice, not stopped), confines what it opens and saves to the Claude folder
+(`Documents/TuraOffice/Claude/TuraWord`, the folder Connect gives as both roots), and takes only
+`engine.execute`, `engine.commands`, `document.inspect`, `ui.inspect`, `ui.render` and `ui.parity`: no synthetic
+input and no window screenshots. `--author` is refused with `--claude-desktop` (the window's author name is used).
+`--connect` stays refused.
+
 ## Delivery failures
 
 The connected bridge retries a request once if no write was attempted (for example, a failed
@@ -196,6 +214,9 @@ test source in File › Options › Language and on the bar's Install.
 | `list_documents` | the open documents: `id`, `title`, `path`, `dirty`, `active` |
 | `type_text` | type at the caret (`paragraphs: true` splits lines into paragraphs: one undo step; each break is the Enter it stands for, so AutoFormat and AutoCorrect run and a one-line control refuses; at most 10,000 lines — the cap is `text.insert`'s own, so a control-channel or CLI call is held to it too) |
 | `select_text` | select the n-th occurrence of some text |
+| `get_selection` | the selected text, where it is and its formatting (`document.selection`) |
+| `replace_selection` | replace the selection with `text`, or insert it at the caret (one undo step; tracked under Track Changes) |
+| `add_comment` | a comment with `text` on the selection, or on the word at the caret (`review.newComment`) |
 | `get_text` / `inspect_document` | read the document back (verify without screenshots); a header or footer's `fields` mark those with `perPage` (PAGE, NUMPAGES, STYLEREF…), whose stored result isn't what every page shows (`render_page` shows that); `fieldsTruncated` means a part has more than the 200 listed; a field kept as a range (a TOC, a bibliography) gives at most 2000 characters of its result, with `resultTruncated` when it has more |
 | `render_page` | a page as PNG |
 | `parity` | feature coverage |

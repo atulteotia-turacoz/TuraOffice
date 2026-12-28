@@ -177,6 +177,9 @@ pub struct Prefs {
     /// How far a touchpad swipe the system reports in points (Wayland, macOS) scrolls (#6146).
     #[serde(default, alias = "touchpadScrollSpeed")]
     pub touchpad_scroll_speed: ScrollSpeed,
+    /// Use with Claude Desktop is on (AI assistant pane: Connect sets it, Disconnect clears it): the window
+    /// serves Claude Desktop's requests through TuraOffice's gate ([`crate::claude_desktop`]).
+    pub claude_desktop: bool,
 }
 
 impl Default for Prefs {
@@ -241,6 +244,7 @@ impl Default for Prefs {
             font_download_notice: true,
             scroll_speed: ScrollSpeed::default(),
             touchpad_scroll_speed: ScrollSpeed::default(),
+            claude_desktop: false,
         }
     }
 }

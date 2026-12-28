@@ -137,6 +137,8 @@ impl WordApp {
             zotero: zotero::ZoteroLink::default(),
             dictation: Default::default(),
             assistant: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            claude: Default::default(),
             ctx: None,
             ime_origin: false,
             user_origin: false,
@@ -209,6 +211,14 @@ impl WordApp {
     /// version leaves the website's session).
     pub fn take_browser_sign_out(&mut self) -> bool {
         std::mem::take(&mut self.browser_sign_out)
+    }
+
+    /// Use with Claude Desktop with these paths (the desktop app gives
+    /// [`crate::claude_desktop::Setup::installed`]; without a call nothing is read or written).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_claude_desktop(mut self, setup: crate::claude_desktop::Setup) -> Self {
+        crate::claude_desktop::install(&mut self, setup);
+        self
     }
 
     /// The app with `host` as its services: files, jobs, settings sections and the language.
@@ -413,6 +423,8 @@ impl WordApp {
         }
         self.pump_close_prompt();
         self.control_logic(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::claude_desktop::logic(self, ctx);
         self.watch_fonts(ctx);
         // A script, an agent or a later result may have made another document the active one.
         self.sync_document();

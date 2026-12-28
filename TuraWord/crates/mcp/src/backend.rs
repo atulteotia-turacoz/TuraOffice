@@ -6,6 +6,10 @@ use serde_json::Value;
 mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 pub use remote::Remote;
+#[cfg(not(target_arch = "wasm32"))]
+mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub use window::{NOT_OPEN, Window};
 
 /// Something that answers control-channel methods (`engine.execute`, `document.inspect`,
 /// `ui.pointer`, `ui.render`, …). See `turaword_ui_egui::control` for the full list.

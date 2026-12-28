@@ -884,6 +884,12 @@ fn main() -> eframe::Result {
                 log::warn!("local recovery unavailable: {e}");
             }
         }
+        // Use with Claude Desktop (AI assistant pane): Claude Desktop's file, the CLI beside the app and the Claude
+        // folder; the link it serves keeps its token and connection file in the settings folder. Not in Nightly, and
+        // not while preferences are off (the choice could not be kept).
+        if !nightly && prefs::enabled() {
+            app = app.with_claude_desktop(turaword_ui_egui::claude_desktop::Setup::installed(turaword_control_key::settings_dir()));
+        }
         let mut control_server = None;
         if !nightly
             && let Some(port) = control.port

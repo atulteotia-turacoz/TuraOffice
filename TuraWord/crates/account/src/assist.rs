@@ -56,6 +56,9 @@ pub const CHATGPT: &str = "chatgpt";
 pub const MODE_CHATGPT: &str = "chatgpt_signin";
 /// The `modes` value of API keys saved on the website.
 pub const MODE_API_KEY: &str = "api_key";
+/// The `modes` value of working on the open document from Claude Desktop (the person's own Claude
+/// plan, through the app's MCP server; `turaword-cli mcp --claude-desktop`).
+pub const MODE_CLAUDE_DESKTOP: &str = "claude_desktop";
 
 /// The person's agreement to the data notice, as the server keeps it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -123,14 +126,21 @@ impl Status {
         self.enabled && self.modes.iter().any(|m| m == MODE_CHATGPT)
     }
 
+    /// Claude Desktop may work on the open document (the administrator allows `claude_desktop`).
+    pub fn claude_desktop_allowed(&self) -> bool {
+        self.enabled && self.modes.iter().any(|m| m == MODE_CLAUDE_DESKTOP)
+    }
+
     /// The server can ask a provider itself (API keys): it lists the providers it can use now.
     pub fn api_key_allowed(&self) -> bool {
         self.enabled && !self.usable().is_empty()
     }
 
-    /// The person agreed to the current notice.
+    /// The person agreed to the current notice: the server says so, and the version agreed to is the
+    /// notice's version now (`notice_version`), so a new notice asks again even before the server's
+    /// own `given` catches up.
     pub fn consented(&self) -> bool {
-        self.consent.given
+        self.consent.given && (self.notice_version == 0 || self.consent.version.is_none_or(|v| v == self.notice_version))
     }
 
     /// The notice's paragraphs.

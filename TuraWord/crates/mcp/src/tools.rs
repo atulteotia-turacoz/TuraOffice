@@ -143,6 +143,27 @@ pub fn tool_definitions() -> Value {
         ),
         tool("get_text", "Document text", "Body text with tracked deletions omitted.", with_doc(obj(json!({}), &[])), true),
         tool(
+            "get_selection",
+            "Selected text",
+            "The selected text (empty when only the caret is placed), where the selection is, and its formatting.",
+            with_doc(obj(json!({}), &[])),
+            true
+        ),
+        tool(
+            "replace_selection",
+            "Replace selection",
+            "Replace the selected text with `text` (or insert it at the caret when nothing is selected), as one undo step. Under Track Changes the replacement is tracked.",
+            with_doc(obj(json!({"text": s("The new text")}), &["text"])),
+            false
+        ),
+        tool(
+            "add_comment",
+            "Add comment",
+            "Add a comment with `text` on the selected text (on the word at the caret when nothing is selected), under the session's author name.",
+            with_doc(obj(json!({"text": s("The comment")}), &["text"])),
+            false
+        ),
+        tool(
             "inspect_document",
             "Inspect document",
             "Structure: blocks with text, styles, formatting runs, lists, tables, sections, parts (headers, footers, notes: their text and fields; a field with perPage true, such as PAGE, NUMPAGES or STYLEREF, shows its own value on each page, so its stored result is not what every page shows: render_page shows it; fieldsTruncated means a part has more than the 200 fields listed; a range field's result, such as a TOC's, is cut at 2000 characters, with resultTruncated), selection, pages.",
@@ -330,6 +351,9 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, a: &Value) -> ToolResult {
             doc,
         )),
         "get_text" => wrap(exec(b, "document.text", json!({}), doc)),
+        "get_selection" => wrap(exec(b, "document.selection", json!({}), doc)),
+        "replace_selection" => wrap(exec(b, "text.insert", json!({"text": st("text").unwrap_or(""), "raw": true}), doc)),
+        "add_comment" => wrap(exec(b, "review.newComment", json!({"text": st("text").unwrap_or("")}), doc)),
         "inspect_document" => wrap(b.call("document.inspect", addressed(json!({}), doc))),
         "parity" => wrap(b.call("ui.parity", json!({}))),
         // Pictures travel inside the reply (`png`), headless or through the app: no file with a

@@ -189,6 +189,8 @@ impl WordApp {
             zotero: _,
             dictation: _,
             assistant: _,
+            #[cfg(not(target_arch = "wasm32"))]
+                claude: _,
             ctx: _,
             read_aloud_error: _,
             saves_in_flight: _,
@@ -266,6 +268,7 @@ impl WordApp {
             status_count: _,
             scroll_speed: _,
             touchpad_scroll_speed: _,
+            claude_desktop: _,
             nav_pane: _,
             author: _,
             language: _,

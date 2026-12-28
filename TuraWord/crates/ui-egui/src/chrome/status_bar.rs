@@ -107,6 +107,8 @@ fn readouts(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
     }
     missing_fonts(app, ui);
     coauthoring(app, ui);
+    #[cfg(not(target_arch = "wasm32"))]
+    claude_desktop(app, ui);
     if app.session.prefs.overtype && item(ui, tl!("Overtype").to_string(), Some(tl!("Click to switch back to inserting").to_string())).clicked() {
         let _ = app.run("text.overtype", json!({"value": false}));
     }
@@ -204,6 +206,36 @@ fn coauthoring(app: &mut WordApp, ui: &mut Ui) {
         MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": "coauthor"})))
             .label(tl!("Co-author on a Server…").to_string())
             .show(ui);
+    });
+}
+
+/// Use with Claude Desktop, while the window serves Claude Desktop: connected, working (a request in the last few
+/// seconds) or stopped, in words. Its menu has Stop or Allow again, and opens the AI assistant pane.
+#[cfg(not(target_arch = "wasm32"))]
+fn claude_desktop(app: &mut WordApp, ui: &mut Ui) {
+    if app.claude.port().is_none() {
+        return;
+    }
+    let (label, tip) = if app.claude.stopped {
+        (tl!("Claude Desktop stopped"), tl!("TuraWord refuses Claude Desktop's requests until you allow them again"))
+    } else if app.claude.working() {
+        (tl!("Claude Desktop is working…"), tl!("Claude Desktop is reading or changing this document"))
+    } else {
+        (tl!("Claude Desktop connected"), tl!("Claude Desktop can work on this document; choose Stop to refuse its requests"))
+    };
+    let out = item(ui, label.to_string(), Some(tip.to_string()));
+    let stopped = app.claude.stopped;
+    Menu::new(tl!("Claude Desktop").to_string()).opened_by(&out.response, Trigger::Click).show(ui, |ui, _| {
+        if stopped {
+            MenuItem::command(CommandRef::with_params("ui.claudeDesktop", json!({"action": "allow"})))
+                .label(tl!("Allow Claude Desktop again").to_string())
+                .show(ui);
+        } else {
+            MenuItem::command(CommandRef::with_params("ui.claudeDesktop", json!({"action": "stop"})))
+                .label(tl!("Stop Claude Desktop").to_string())
+                .show(ui);
+        }
+        MenuItem::command(CommandRef::with_params("ui.assist", json!({"action": "open"}))).label(tl!("AI Assistant Pane").to_string()).show(ui);
     });
 }
 

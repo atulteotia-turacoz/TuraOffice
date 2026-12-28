@@ -263,6 +263,9 @@ impl<'a> Exempt<'a> {
             names.extend(row.tags.iter().cloned());
             names.insert(tag);
         }
+        // Use with Claude Desktop (the AI pane): Claude Desktop's configuration entry, JSON for its file, not wording.
+        #[cfg(not(target_arch = "wasm32"))]
+        names.insert(app.claude.snippet());
         for m in crate::credits::MODELS {
             names.extend([m.company, m.model, m.version].map(str::to_string));
         }

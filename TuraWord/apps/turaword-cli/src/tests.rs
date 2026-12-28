@@ -365,6 +365,20 @@ fn mcp_connect_is_refused_without_a_value_too() {
     }
 }
 
+/// `--claude-desktop` is an agent entry point too: it needs both roots (rule 11), and it refuses `--author`, which
+/// the open window would not use.
+#[test]
+fn mcp_for_claude_desktop_needs_the_roots_and_takes_no_author() {
+    let scratch = Scratch::new("claude-desktop");
+    let dir = scratch.0.to_string_lossy().into_owned();
+    let e = run(&args(&["mcp", "--claude-desktop"])).unwrap_err().to_string();
+    assert!(e.contains("--automation-read-root"), "{e}");
+    let line = args(&["mcp", "--claude-desktop", "--author", "Claude", "--automation-read-root", &dir, "--automation-write-root", &dir]);
+    let e = run(&line).unwrap_err().to_string();
+    assert!(e.contains("--author") && e.contains("--claude-desktop"), "{e}");
+    assert!(validate_options("mcp", &args(&["--claude-desktop"]), MCP_OPTIONS).is_ok());
+}
+
 #[test]
 fn render_rejects_missing_or_invalid_page_and_scale() {
     // Missing operands

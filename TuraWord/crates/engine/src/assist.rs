@@ -403,7 +403,8 @@ pub fn providers(s: &Session) -> Vec<String> {
 
 /// `state` for scripts and the pane: `starting`; an error's code (`not_signed_in`, `offline`…);
 /// `assist_disabled` (turned off by the administrator); `consent_required` (the notice must be
-/// agreed to first); `chatgpt_desktop_only` (only ChatGPT sign-in is allowed, and this is the
+/// agreed to first); `claude_desktop_only` (the administrator allows only Claude Desktop, which the pane's
+/// Use with Claude Desktop connects); `chatgpt_desktop_only` (only ChatGPT sign-in is allowed, and this is the
 /// browser); `mode_not_allowed` (no way of asking is allowed); `no_key` (API keys only, none
 /// saved); `chatgpt_sign_in` (ChatGPT picked, not signed in, or without plan usage); `ready`.
 pub fn state_code(s: &Session) -> &'static str {
@@ -424,6 +425,7 @@ pub fn state_code(s: &Session) -> &'static str {
         Some(_) => "ready",
         None if st.chatgpt_allowed() => "chatgpt_desktop_only",
         None if st.modes.iter().any(|m| m == turaword_account::assist::MODE_API_KEY) => "no_key",
+        None if st.claude_desktop_allowed() => "claude_desktop_only",
         None => "mode_not_allowed",
     }
 }

@@ -61,6 +61,10 @@ USAGE:
                                               templates…) only inside the read root and write them
                                               (save, export, merge output…) only inside the write
                                               root, links followed; the same folder may be both.
+                                              --claude-desktop: every call goes to the open
+                                              TuraWord window while Use with Claude Desktop is on
+                                              (never a headless session); the window checks
+                                              sign-in, the administrator's switches and consent.
                                               --connect HOST:PORT (bridge to the running app) is
                                               refused until the app confines its control channel
                                               (#3695, #5819).
@@ -386,7 +390,14 @@ const MCP_CONNECT_REFUSED: &str = "mcp: --connect is refused for now: the deskto
      channel to automation roots yet (atulteotia-turacoz/turaword#3695, #5819). Use the headless server: turaword-cli mcp \
      --automation-read-root DIR --automation-write-root DIR";
 
-const MCP_OPTIONS: &[OptionSpec] = &[OptionSpec { name: "--connect", takes_value: true }, OptionSpec { name: "--author", takes_value: true }];
+const MCP_OPTIONS: &[OptionSpec] = &[
+    OptionSpec { name: "--connect", takes_value: true },
+    OptionSpec { name: "--author", takes_value: true },
+    OptionSpec { name: "--claude-desktop", takes_value: false },
+];
+
+/// Why `mcp --claude-desktop` won't take `--author`: the open window's author names the edits.
+const MCP_CLAUDE_AUTHOR: &str = "mcp: --author has no effect with --claude-desktop: the open window records edits under its own author name";
 const ZOTERO_OPTIONS: &[OptionSpec] = &[
     OptionSpec { name: "--cmd", takes_value: true },
     OptionSpec { name: "--save", takes_value: true },
@@ -763,11 +774,21 @@ fn run<S: AsRef<OsStr>>(args: &[S]) -> Result<(), Failure> {
             let Some(roots) = roots.filter(|r| r.read_root().is_some() && r.write_root().is_some()) else {
                 return Err(MCP_NEEDS_ROOTS.into());
             };
+            let claude_desktop = rest.iter().any(|a| a == "--claude-desktop");
+            if claude_desktop && arg_value(&rest, "--author").is_some() {
+                return Err(MCP_CLAUDE_AUTHOR.into());
+            }
             // Every thread of this process, not only the server's: nothing reaches past the roots.
             turaword_engine::file_access::confine_process(roots.clone());
             let show = |root: Option<&std::path::Path>| root.map_or_else(|| "none".to_string(), |r| r.display().to_string());
             eprintln!("turaword-cli: files confined: read root {}, write root {}", show(roots.read_root()), show(roots.write_root()));
-            let backend: Box<dyn turaword_mcp::Backend> = Box::new(headless_mcp(roots, arg_value(&rest, "--author").as_deref())?);
+            // Use with Claude Desktop: the open window only, never a session without one. The window confines what its
+            // agent requests open and save to its Claude folder, the same folder Connect gives as both roots.
+            let backend: Box<dyn turaword_mcp::Backend> = if claude_desktop {
+                Box::new(turaword_mcp::Window::for_this_user())
+            } else {
+                Box::new(headless_mcp(roots, arg_value(&rest, "--author").as_deref())?)
+            };
             let mut server = turaword_mcp::Server::new(backend);
             let stdin = std::io::stdin();
             // A client that closes our stdout has hung up: `serve` returns BrokenPipe and we end cleanly.

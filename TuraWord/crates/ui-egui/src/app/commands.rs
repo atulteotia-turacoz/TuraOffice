@@ -953,6 +953,12 @@ impl WordApp {
             // The Dictate pane's buttons: open or close the pane, listen, stop or toggle the microphone, download the speech
             // model (after the person agreed in the pane) or cancel it, pick the language or the model, or read the state.
             "ui.dictate" => return Some(crate::dictation::command(self, p)),
+            // The AI assistant pane's Use with Claude Desktop: the entry in Claude Desktop's file (Connect and
+            // Disconnect need `confirm: true`; without it they only show what would change), Stop and Allow again.
+            #[cfg(not(target_arch = "wasm32"))]
+            "ui.claudeDesktop" => return Some(crate::claude_desktop::command(self, p)),
+            #[cfg(target_arch = "wasm32")]
+            "ui.claudeDesktop" => return Some(Err("Claude Desktop works with the TuraWord desktop app only.".into())),
             "ui.openRecipientList" => {
                 self.pick_recipient_list();
                 // Pending while the host's picker is still open; a service that answers at once has loaded the list.

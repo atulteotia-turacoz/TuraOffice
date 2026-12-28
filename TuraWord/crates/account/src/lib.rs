@@ -32,6 +32,8 @@ pub mod access;
 pub mod assist;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chatgpt;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claude_desktop;
 pub mod documents;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;

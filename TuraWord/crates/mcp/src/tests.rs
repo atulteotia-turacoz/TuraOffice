@@ -470,3 +470,24 @@ fn invalid_utf8_does_not_change_arguments_or_stop_later_requests() {
     assert_eq!(replies[1]["result"]["isError"], false);
     assert_eq!(tool(&mut s, "get_text", json!({}))["text"], "good", "malformed text must never reach the backend");
 }
+
+/// The writer's tools: read the selection, replace it (one undo step) and comment on it.
+#[test]
+fn writer_reads_replaces_and_comments_on_the_selection() {
+    let mut s = Server::new(Box::new(Headless::default()));
+    tool(&mut s, "new_document", json!({}));
+    tool(&mut s, "type_text", json!({"text": "The patients were randomised."}));
+    tool(&mut s, "select_text", json!({"text": "randomised"}));
+    let sel = tool(&mut s, "get_selection", json!({}));
+    assert_eq!(sel["text"], "randomised");
+    tool(&mut s, "replace_selection", json!({"text": "randomly assigned"}));
+    let text = tool(&mut s, "get_text", json!({}));
+    assert!(text["text"].as_str().unwrap().contains("were randomly assigned."), "{text}");
+    tool(&mut s, "execute", json!({"command": "edit.undo"}));
+    let text = tool(&mut s, "get_text", json!({}));
+    assert!(text["text"].as_str().unwrap().contains("were randomised."), "one undo restores the selection's text: {text}");
+    tool(&mut s, "select_text", json!({"text": "patients"}));
+    tool(&mut s, "add_comment", json!({"text": "Say how many."}));
+    let doc = tool(&mut s, "inspect_document", json!({}));
+    assert!(doc.to_string().contains("Say how many."), "the comment is in the document");
+}

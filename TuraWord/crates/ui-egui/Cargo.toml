@@ -59,7 +59,8 @@ zbus = "=5.19.0"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # The native file dialogs (rfd) and the self-updater (ureq, ring) do not build for wasm32.
-craft = { workspace = true, features = ["dialogs", "update", "platform-screen"] }
+# `automation-agents`: the link Use with Claude Desktop serves (`claude_desktop.rs`).
+craft = { workspace = true, features = ["dialogs", "update", "platform-screen", "automation-agents"] }
 
 # Live dictation from the microphone (cpal: CoreAudio through objc2 on macOS, WASAPI on Windows). Not yet on
 # Linux and the BSDs, where cpal needs the ALSA headers (libasound2-dev) in the build environment.
