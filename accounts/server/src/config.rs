@@ -40,6 +40,11 @@ pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR
 TURAOFFICE_MAX_DOCUMENT_MB (200 by default) is the largest shared document accepted, in MB.
 TURAOFFICE_LANGUAGETOOL_URL is the organisation's LanguageTool server for grammar checks, plain
 HTTP on this machine (http://127.0.0.1:8010); without it grammar checking is off.
+The AI writing assistant (docs/ai-assistant.md): TURAOFFICE_ASSIST is off, own-keys (the default:
+people's own API keys only) or all (also the organisation's keys); TURAOFFICE_SECRET_KEY (32
+characters or more) encrypts the keys people save; TURAOFFICE_ANTHROPIC_API_KEY and
+TURAOFFICE_OPENAI_API_KEY are the organisation's keys; TURAOFFICE_CLAUDE_MODEL (claude-opus-5-6),
+TURAOFFICE_CLAUDE_EFFORT (medium) and TURAOFFICE_OPENAI_MODEL (gpt-6.3-astra) choose the models.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
 without an invite may use. Each setting is also read under its old TuraWord name
 (TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
@@ -66,6 +71,8 @@ change the database and exit; passwords are read from standard input, never from
                                       none)
   user role --email E --role R        set the role: user, admin or superadmin
   user delete --email E               delete an account and its sessions
+  user assist --email E --enabled yes|no
+                                      turn the AI assistant on or off for an account
 
 TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 
@@ -128,6 +135,8 @@ pub struct Config {
     pub max_document: u64,
     /// The LanguageTool server grammar checks go to, when there is one.
     pub languagetool: Option<String>,
+    /// The AI writing assistant's settings.
+    pub assist: crate::assist::Settings,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -145,6 +154,7 @@ impl std::fmt::Debug for Config {
             .field("documents", &self.documents)
             .field("max_document", &self.max_document)
             .field("languagetool", &self.languagetool)
+            .field("assist", &self.assist)
             .field("command", &self.command)
             .finish()
     }
@@ -260,12 +270,26 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     };
     let max_document = max_document_mb * 1024 * 1024;
     let languagetool = get("TURAOFFICE_LANGUAGETOOL_URL").map(|u| parse_languagetool(&u)).transpose()?;
+    let assist = crate::assist::Settings::from_lookup(&get)?;
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
         ));
     }
-    Ok(Config { database_url, listen, allow_public_http, signup, default_apps, downloads, web, documents, max_document, languagetool, command })
+    Ok(Config {
+        database_url,
+        listen,
+        allow_public_http,
+        signup,
+        default_apps,
+        downloads,
+        web,
+        documents,
+        max_document,
+        languagetool,
+        assist,
+        command,
+    })
 }
 
 #[cfg(unix)]

@@ -11,6 +11,7 @@
 //! It speaks plain HTTP and is meant to listen on loopback behind a reverse proxy that does TLS.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod assist;
 pub mod blobs;
 pub mod cli;
 pub mod config;
@@ -44,7 +45,8 @@ pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
-    APPS, Account, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite, NewUser, Role, Store, StoreError, User, all_apps, normalize_apps,
+    APPS, ASSIST_PROVIDERS, Account, AssistKey, AssistRecord, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite, NewUser, Role, Store,
+    StoreError, User, all_apps, normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.
@@ -109,6 +111,8 @@ pub struct App<S: Store> {
     pub languagetool: Option<Arc<grammar::LanguageTool>>,
     /// Grammar checks per account.
     pub(crate) grammar_checks: Limiter,
+    /// The AI writing assistant: its settings and per-account limit.
+    pub assist: assist::Assist,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -129,6 +133,7 @@ impl<S: Store> App<S> {
             share_misses: Limiter::new(20, Duration::from_secs(15 * 60)),
             languagetool: None,
             grammar_checks: Limiter::new(grammar::CHECKS_PER_WINDOW, grammar::CHECK_WINDOW),
+            assist: assist::Assist::new(assist::Settings::default()),
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -174,6 +179,12 @@ impl<S: Store> App<S> {
     /// The LanguageTool server grammar checks go to (`http://127.0.0.1:8010`); none answers 503.
     pub fn with_languagetool(mut self, url: Option<&str>) -> App<S> {
         self.languagetool = url.map(|u| Arc::new(grammar::LanguageTool::new(u)));
+        self
+    }
+
+    /// The AI writing assistant's settings (`TURAOFFICE_ASSIST` and the rest).
+    pub fn with_assist(mut self, settings: assist::Settings) -> App<S> {
+        self.assist = assist::Assist::new(settings);
         self
     }
 
@@ -915,6 +926,7 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
         .merge(documents::routes::<S>())
         .merge(grammar::routes::<S>())
+        .merge(assist::routes::<S>())
         .merge(site::routes::<S>())
         .merge(site_docs::routes::<S>())
         .merge(web::routes::<S>())

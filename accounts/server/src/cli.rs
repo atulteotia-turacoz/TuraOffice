@@ -204,6 +204,17 @@ async fn roles_and_access<S: Store>(
                     if apps.is_empty() { "no app".to_string() } else { apps.iter().map(|a| crate::app_name(a)).collect::<Vec<_>>().join(", ") };
                 writeln!(out, "{} may use {list}.", a.user.email).map_err(out_err)
             }
+            ("user", "assist") => {
+                only(rest, &["--email", "--enabled"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let enabled = match flag(rest, "--enabled")? {
+                    Some("yes") => true,
+                    Some("no") => false,
+                    _ => return Err("--enabled is required: yes or no".to_string()),
+                };
+                store.set_assist_disabled(a.user.id, !enabled).await.map_err(store_error)?;
+                writeln!(out, "The AI assistant is {} for {}.", if enabled { "on" } else { "off" }, a.user.email).map_err(out_err)
+            }
             ("user", "delete") => {
                 only(rest, &["--email"], 0)?;
                 let a = account_by_email(store, rest).await?;
@@ -214,7 +225,7 @@ async fn roles_and_access<S: Store>(
         }
     };
     match (group, action) {
-        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "delete") => Some(done.await),
+        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "assist" | "delete") => Some(done.await),
         _ => None,
     }
 }

@@ -165,6 +165,13 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_DOCUMENTS_DIR` | The shared documents' versions, `/var/lib/turaoffice/documents` (owner `turaoffice`, mode 700; the service may write only there) |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted, default `200` (CloudPanel's nginx block allows 210 MB on `/v1/documents`) |
 | `TURAOFFICE_LANGUAGETOOL_URL` | Grammar checks: the LanguageTool server, `http://127.0.0.1:8010` (`install.sh --languagetool` adds it). Not set: grammar checking is off |
+| `TURAOFFICE_ASSIST` | The AI writing assistant ([ai-assistant.md](ai-assistant.md)): `own-keys` (default: only people's own Claude/OpenAI API keys), `all` (also the organisation's keys below for people without one) or `off` |
+| `TURAOFFICE_SECRET_KEY` | Encrypts the API keys people save on the website (at least 32 characters). `install.sh` makes one (`openssl rand -base64 48`) when it is missing and never prints it. Not set: nobody can save a key. Keep it with the backups: if it changes, the saved keys can't be read and people must save them again |
+| `TURAOFFICE_ANTHROPIC_API_KEY` | Optional. The organisation's Anthropic key, used only with `TURAOFFICE_ASSIST=all` |
+| `TURAOFFICE_OPENAI_API_KEY` | Optional. The organisation's OpenAI key, used only with `TURAOFFICE_ASSIST=all` |
+| `TURAOFFICE_CLAUDE_MODEL` | Default `claude-opus-5-6` |
+| `TURAOFFICE_CLAUDE_EFFORT` | Claude's effort: `low`, `medium` (default), `high`, `xhigh` or `max` |
+| `TURAOFFICE_OPENAI_MODEL` | Default `gpt-6.3-astra` |
 
 The old `TURAWORD_*` names are still read when the new one is missing. After a change:
 `sudo systemctl restart turaoffice-server`. All settings: [account-server.md](account-server.md).
@@ -360,7 +367,7 @@ Then in a browser:
 | System security updates | `sudo apt-get update && sudo apt-get upgrade` (consider `unattended-upgrades`) |
 | A new app version | Publish its release (section 4); the server picks it up within the hour |
 | A new server version | `cd ~/TuraOffice && git pull`, then `sudo accounts/deploy/install.sh … --build` with the same options (settings and database are kept; new migrations run at start) |
-| Backups | Nightly `pg_dump` of the database to `/var/backups/turaoffice/turaoffice-YYYYMMDD-HHMMSS.dump` and, right after it, a tar of the shared documents' files to `turaoffice-documents-YYYYMMDD-HHMMSS.tar`, both kept 14 days; `sudo turaoffice-backup` runs one now. Copy them off the machine. Installers and browser versions can always be published again |
+| Backups | Keep a copy of `/etc/turaoffice/server.env` too (its `TURAOFFICE_SECRET_KEY` opens the saved AI keys). Nightly `pg_dump` of the database to `/var/backups/turaoffice/turaoffice-YYYYMMDD-HHMMSS.dump` and, right after it, a tar of the shared documents' files to `turaoffice-documents-YYYYMMDD-HHMMSS.tar`, both kept 14 days; `sudo turaoffice-backup` runs one now. Copy them off the machine. Installers and browser versions can always be published again |
 | Restore | `sudo systemctl stop turaoffice-server`, then `sudo runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=ROLE -d TuraWord /var/backups/turaoffice/turaoffice-….dump` (ROLE and the database: those in the database URL, `turaoffice` and `TuraWord` on a new install); for the shared documents, the archive of the same night: `sudo rm -rf /var/lib/turaoffice/documents && sudo tar -xf /var/backups/turaoffice/turaoffice-documents-….tar -C /var/lib/turaoffice && sudo chown -R turaoffice:turaoffice /var/lib/turaoffice/documents`; then start it again |
 | Logs | `journalctl -u turaoffice-server`, `journalctl -u turaoffice-update`, nginx's logs in CloudPanel or `/var/log/caddy/turaoffice-access.log` |
 | Sign-up mode | `TURAOFFICE_SIGNUP` in `/etc/turaoffice/server.env`, then restart the service |
@@ -369,7 +376,8 @@ Then in a browser:
 
 TuraWord 0.21.0, TuraPPT 0.21.0 and TuraExcel 0.22.0 need a newer server: shared documents
 (migration 5), TuraExcel workbooks as shared documents (migration 6), grammar checks, and the
-TuraExcel card. On the CloudPanel server, in this order:
+TuraExcel card. The same server also brings the AI writing assistant (migration 7, the
+`assist_keys` table; [ai-assistant.md](ai-assistant.md)) for the app versions that use it. On the CloudPanel server, in this order:
 
 1. Get the new code and rebuild the server; `--languagetool` also installs the grammar server
    (leave it out to skip grammar checks). Use the same other options as the first install.
@@ -381,8 +389,13 @@ TuraExcel card. On the CloudPanel server, in this order:
    ```
 
    This creates `/var/lib/turaoffice/documents` (the shared documents' files, mode 700),
-   restarts `turaoffice-server` (migrations 5 and 6 run at start) and adds the new settings to
-   `/etc/turaoffice/server.env`. Check it: `systemctl status turaoffice-server languagetool`.
+   restarts `turaoffice-server` (migrations 5, 6 and 7 run at start) and adds the new settings to
+   `/etc/turaoffice/server.env`, among them `TURAOFFICE_ASSIST=own-keys` and a newly generated
+   `TURAOFFICE_SECRET_KEY` (only when the file has none; it is never printed). Copy
+   `/etc/turaoffice/server.env` somewhere safe with the backups: the secret key in it is needed to
+   read the API keys people save. To offer the organisation's own key to everyone, add
+   `TURAOFFICE_ASSIST=all` and `TURAOFFICE_ANTHROPIC_API_KEY=…` (and/or
+   `TURAOFFICE_OPENAI_API_KEY=…`) to that file and `sudo systemctl restart turaoffice-server`. Check it: `systemctl status turaoffice-server languagetool`.
 2. Replace the site's nginx block in CloudPanel (**Sites › turaoffice.turacoz.com › Vhost**)
    with the newly printed `/etc/turaoffice/nginx-cloudpanel.conf`. It adds a `/v1/documents`
    block that accepts uploads up to 210 MB; without it shared documents over 1 MB are refused.
@@ -404,7 +417,10 @@ TuraExcel card. On the CloudPanel server, in this order:
 
 5. Purge Cloudflare's cache for `turaoffice.turacoz.com`.
 6. Check: sign in, the three cards list installers, `/app/turaexcel/` opens, File › Share
-   uploads a document, and a grammar mistake gets underlined in TuraWord.
+   uploads a document, and a grammar mistake gets underlined in TuraWord. For the AI assistant:
+   **Your account › AI assistant** shows the key forms (not the "isn't set up" notice), and
+   `journalctl -u turaoffice-server | grep "AI assistant"` shows the mode at start. The existing
+   nginx block already allows what `/v1/assist` needs (bodies under 1 MB, 300 s to answer).
 
 `install.sh --languagetool` had not yet been run on a Linux server when this was written; if it
 fails, the rest still works without grammar checks.

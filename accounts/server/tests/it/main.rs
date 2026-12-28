@@ -3,6 +3,7 @@
 //! against PostgreSQL when `TURAOFFICE_TEST_DATABASE_URL` (or the old `TURAWORD_TEST_DATABASE_URL`)
 //! is set, in a schema of its own that is dropped afterwards.
 
+mod assist;
 mod documents;
 mod grammar;
 mod roles_site;
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use turaoffice_server::pg::PgStore;
 use turaoffice_server::{
-    Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_in_background,
+    Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_configured, start_in_background,
 };
 use turaword_account::{Api, Error, HttpApi, SignupMode, Token};
 
@@ -183,6 +184,13 @@ async fn command_line_apps<S: Store>(store: &S) {
     assert!(store.find_account("third@example.com").await.unwrap().unwrap().user.apps.is_empty());
     let list = run(store, "user list").await.unwrap();
     assert!(list.contains("superadmin") && list.contains("third@example.com"), "{list}");
+    // The AI assistant, off and on for one account.
+    run(store, "user assist --email third@example.com --enabled no").await.unwrap();
+    assert!(store.find_account("third@example.com").await.unwrap().unwrap().assist_disabled);
+    assert!(store.assist_of(store.find_account("third@example.com").await.unwrap().unwrap().user.id).await.unwrap().disabled);
+    run(store, "user assist --email third@example.com --enabled yes").await.unwrap();
+    assert!(!store.find_account("third@example.com").await.unwrap().unwrap().assist_disabled);
+    assert!(run(store, "user assist --email third@example.com --enabled maybe").await.is_err());
     run(store, "user delete --email third@example.com").await.unwrap();
     assert!(store.find_account("third@example.com").await.unwrap().is_none());
 }
@@ -384,6 +392,21 @@ fn postgres_store_when_a_test_database_is_given() {
         outcome = std::panic::catch_unwind(|| documents::shared_documents(&base));
         drop(server);
     }
+    if outcome.is_ok() {
+        let (u7, s7) = (url.clone(), format!("{schema}_assist"));
+        let fake = assist::Fake::start();
+        let settings = assist::settings(&fake);
+        let server = start_configured(
+            move || async move { seed(PgStore::open(&u7, Some(&s7)).await?).await },
+            roomy(),
+            Signup::Open,
+            move |app| app.with_assist(settings),
+        )
+        .unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| assist::keys_scenario(&base, &fake));
+        drop(server);
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -398,7 +421,9 @@ fn postgres_store_when_a_test_database_is_given() {
     // Clean up in a runtime of its own: the schema and everything in it.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        for s in [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), format!("{schema}_docs"), cli_schema] {
+        for s in
+            [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), format!("{schema}_docs"), format!("{schema}_assist"), cli_schema]
+        {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();
             store.drop_schema().await.unwrap();
         }

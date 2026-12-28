@@ -36,6 +36,13 @@ base64 = { workspace = true }
 ureq = { version = "3", default-features = false }
 # Dates in the command line's lists.
 chrono = { workspace = true }
+# The AI writing assistant (docs/ai-assistant.md): Anthropic's official Rust SDK for Claude
+# (Apache-2.0), reqwest with rustls for OpenAI's HTTPS API (MIT OR Apache-2.0; already in the lock
+# through the SDK), and ChaCha20-Poly1305 from RustCrypto to keep each person's API keys encrypted
+# in the database (Apache-2.0 OR MIT).
+anthropic = { version = "0.5", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+chacha20poly1305 = "0.10"
 
 [dev-dependencies]
 # TuraWord's own account client (from TuraWord/, a separate workspace) drives the server in the integration tests.

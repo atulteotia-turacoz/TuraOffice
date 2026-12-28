@@ -10,8 +10,8 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Account, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite, NewUser, NewVersion, Person, Role, Saved, Store,
-    StoreError, User,
+    Account, AssistKey, AssistRecord, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite, NewUser, NewVersion,
+    Person, Role, Saved, Store, StoreError, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -22,6 +22,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (4, include_str!("../migrations/0004_turaexcel.sql")),
     (5, include_str!("../migrations/0005_documents.sql")),
     (6, include_str!("../migrations/0006_turaexcel_documents.sql")),
+    (7, include_str!("../migrations/0007_assist.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -126,7 +127,7 @@ pub async fn migrate(client: &mut Client) -> Result<Vec<i32>, tokio_postgres::Er
 const USER_COLS: &str = "id, email, display_name, role, apps";
 /// The columns [`account`] reads, from `users`.
 const ACCOUNT_COLS: &str = "id, email, display_name, role, apps, disabled_at IS NOT NULL, extract(epoch FROM created_at)::bigint, \
-     extract(epoch FROM last_login_at)::bigint";
+     extract(epoch FROM last_login_at)::bigint, assist_disabled";
 /// The columns [`invite`] reads, from `invites`.
 const INVITE_COLS: &str = "id, label, created_by, extract(epoch FROM created_at)::bigint, extract(epoch FROM expires_at)::bigint, \
      max_uses, uses, revoked_at IS NOT NULL, (expires_at IS NOT NULL AND expires_at <= now()), apps";
@@ -140,7 +141,7 @@ fn user(row: &tokio_postgres::Row) -> User {
 }
 
 fn account(row: &tokio_postgres::Row) -> Account {
-    Account { user: user(row), disabled: row.get(5), created_at: row.get(6), last_login_at: row.get(7) }
+    Account { user: user(row), disabled: row.get(5), created_at: row.get(6), last_login_at: row.get(7), assist_disabled: row.get(8) }
 }
 
 fn invite(row: &tokio_postgres::Row) -> Invite {
@@ -703,6 +704,56 @@ impl Store for PgStore {
         let c = self.client().await?;
         let rows = c.query("SELECT id FROM documents", &[]).await.map_err(unavailable)?;
         Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
+    async fn assist_of(&self, user_id: i64) -> Result<AssistRecord, StoreError> {
+        let c = self.client().await?;
+        let Some(row) = c.query_opt("SELECT assist_provider, assist_disabled FROM users WHERE id = $1", &[&user_id]).await.map_err(unavailable)?
+        else {
+            return Ok(AssistRecord::default());
+        };
+        let rows = c
+            .query("SELECT provider, sealed, last4 FROM assist_keys WHERE user_id = $1 ORDER BY provider", &[&user_id])
+            .await
+            .map_err(unavailable)?;
+        let keys = rows.iter().map(|r| AssistKey { provider: r.get(0), sealed: r.get(1), last4: r.get(2) }).collect();
+        Ok(AssistRecord { keys, preferred: row.get(0), disabled: row.get(1) })
+    }
+
+    async fn set_assist_key(&self, user_id: i64, provider: &str, sealed: &[u8], last4: &str) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO assist_keys (user_id, provider, sealed, last4) SELECT id, $2, $3, $4 FROM users WHERE id = $1 \
+             ON CONFLICT (user_id, provider) DO UPDATE SET sealed = EXCLUDED.sealed, last4 = EXCLUDED.last4, updated_at = now()",
+            &[&user_id, &provider, &sealed, &last4],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn remove_assist_key(&self, user_id: i64, provider: &str) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute("DELETE FROM assist_keys WHERE user_id = $1 AND provider = $2", &[&user_id, &provider]).await.map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn set_assist_preferred(&self, user_id: i64, provider: Option<&str>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute("UPDATE users SET assist_provider = $2, updated_at = now() WHERE id = $1", &[&user_id, &provider]).await.map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn set_assist_disabled(&self, user_id: i64, disabled: bool) -> Result<Option<Account>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                &format!("UPDATE users SET assist_disabled = $2, updated_at = now() WHERE id = $1 RETURNING {ACCOUNT_COLS}"),
+                &[&user_id, &disabled],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.as_ref().map(account))
     }
 }
 

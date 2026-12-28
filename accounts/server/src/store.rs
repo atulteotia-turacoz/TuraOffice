@@ -144,6 +144,30 @@ pub struct Account {
     pub created_at: i64,
     /// The last sign-in, seconds since 1970 (UTC).
     pub last_login_at: Option<i64>,
+    /// An administrator turned the AI writing assistant off for this account.
+    pub assist_disabled: bool,
+}
+
+/// The AI providers a person may keep an API key for: (id, name).
+pub const ASSIST_PROVIDERS: &[(&str, &str)] = &[("claude", "Claude (Anthropic)"), ("openai", "ChatGPT (OpenAI)")];
+
+/// One saved API key, still sealed ([`crate::assist::secret`]); only `last4` is readable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssistKey {
+    /// `claude` or `openai`.
+    pub provider: String,
+    pub sealed: Vec<u8>,
+    pub last4: String,
+}
+
+/// A person's AI assistant settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AssistRecord {
+    pub keys: Vec<AssistKey>,
+    /// The provider they prefer, when they chose one.
+    pub preferred: Option<String>,
+    /// An administrator turned the assistant off for the account.
+    pub disabled: bool,
 }
 
 /// An invite as administrators see it. The code itself is never stored.
@@ -446,6 +470,16 @@ pub trait Store: Send + Sync + 'static {
     fn unshare_document(&self, id: &str, user_id: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// The id of every document (to find stored files nothing refers to any more).
     fn document_ids(&self) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send;
+    /// The AI assistant settings of `user_id` (empty when there is no such account).
+    fn assist_of(&self, user_id: i64) -> impl Future<Output = Result<AssistRecord, StoreError>> + Send;
+    /// Saves (or replaces) `user_id`'s sealed key for `provider`.
+    fn set_assist_key(&self, user_id: i64, provider: &str, sealed: &[u8], last4: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Removes `user_id`'s key for `provider` (none is fine).
+    fn remove_assist_key(&self, user_id: i64, provider: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Sets the provider `user_id` prefers (`None`: no preference).
+    fn set_assist_preferred(&self, user_id: i64, provider: Option<&str>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Turns the AI assistant off (or on again) for an account; `None` when there is none.
+    fn set_assist_disabled(&self, user_id: i64, disabled: bool) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -518,6 +552,8 @@ impl MemDoc {
 struct MemUser {
     account: Account,
     hash: String,
+    assist_keys: Vec<AssistKey>,
+    assist_preferred: Option<String>,
 }
 
 struct MemInvite {
@@ -668,8 +704,8 @@ impl Store for MemoryStore {
         };
         m.next_id += 1;
         let user = User { id: m.next_id, email: new.email, display_name: new.display_name, role: new.role, apps };
-        let account = Account { user: user.clone(), disabled: false, created_at: unix_now(), last_login_at: None };
-        m.users.push(MemUser { account, hash: new.password_hash });
+        let account = Account { user: user.clone(), disabled: false, created_at: unix_now(), last_login_at: None, assist_disabled: false };
+        m.users.push(MemUser { account, hash: new.password_hash, assist_keys: Vec::new(), assist_preferred: None });
         Ok(user)
     }
 
@@ -1032,5 +1068,42 @@ impl Store for MemoryStore {
 
     async fn document_ids(&self) -> Result<Vec<String>, StoreError> {
         Ok(self.lock().docs.iter().map(|d| d.id.clone()).collect())
+    }
+
+    async fn assist_of(&self, user_id: i64) -> Result<AssistRecord, StoreError> {
+        Ok(self.lock().users.iter().find(|u| u.account.user.id == user_id).map_or_else(AssistRecord::default, |u| {
+            let mut keys = u.assist_keys.clone();
+            keys.sort_by(|a, b| a.provider.cmp(&b.provider));
+            AssistRecord { keys, preferred: u.assist_preferred.clone(), disabled: u.account.assist_disabled }
+        }))
+    }
+
+    async fn set_assist_key(&self, user_id: i64, provider: &str, sealed: &[u8], last4: &str) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            u.assist_keys.retain(|k| k.provider != provider);
+            u.assist_keys.push(AssistKey { provider: provider.to_string(), sealed: sealed.to_vec(), last4: last4.to_string() });
+        }
+        Ok(())
+    }
+
+    async fn remove_assist_key(&self, user_id: i64, provider: &str) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            u.assist_keys.retain(|k| k.provider != provider);
+        }
+        Ok(())
+    }
+
+    async fn set_assist_preferred(&self, user_id: i64, provider: Option<&str>) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            u.assist_preferred = provider.map(str::to_string);
+        }
+        Ok(())
+    }
+
+    async fn set_assist_disabled(&self, user_id: i64, disabled: bool) -> Result<Option<Account>, StoreError> {
+        Ok(self.lock().users.iter_mut().find(|u| u.account.user.id == user_id).map(|u| {
+            u.account.assist_disabled = disabled;
+            u.account.clone()
+        }))
     }
 }

@@ -219,6 +219,15 @@ grep -q '^TURAOFFICE_DOWNLOADS_DIR=' "$env_file" || echo "TURAOFFICE_DOWNLOADS_D
 grep -q '^TURAOFFICE_WEB_DIR=' "$env_file" || echo "TURAOFFICE_WEB_DIR=$data/web" >> "$env_file"
 grep -q '^TURAOFFICE_DOCUMENTS_DIR=' "$env_file" || echo "TURAOFFICE_DOCUMENTS_DIR=$data/documents" >> "$env_file"
 grep -q '^TURAOFFICE_MAX_DOCUMENT_MB=' "$env_file" || echo "TURAOFFICE_MAX_DOCUMENT_MB=200" >> "$env_file"
+# The AI writing assistant (docs/ai-assistant.md): people's own API keys only, by default. The secret
+# key encrypts the keys they save; it is made here once and never printed (keep it: without it the
+# saved keys can't be read and people have to save them again).
+grep -q '^TURAOFFICE_ASSIST=' "$env_file" || echo "TURAOFFICE_ASSIST=own-keys" >> "$env_file"
+if ! grep -q '^TURAOFFICE_SECRET_KEY=' "$env_file"; then
+    secret_key="$(openssl rand -base64 48 | tr -d '\n')"
+    echo "TURAOFFICE_SECRET_KEY=$secret_key" >> "$env_file"
+    unset secret_key
+fi
 chown root:turaoffice "$env_file"
 chmod 640 "$env_file"
 if [ ! -f "$env_dir/update.env" ]; then

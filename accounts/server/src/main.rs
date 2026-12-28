@@ -96,6 +96,16 @@ fn main() -> ExitCode {
             Some(url) => log::info!("grammar checks go to LanguageTool at {url}"),
             None => log::info!("grammar checks are off (TURAOFFICE_LANGUAGETOOL_URL is not set)"),
         }
+        let a = &cfg.assist;
+        log::info!(
+            "AI assistant: {} (personal keys {}; organisation keys: Claude {}, OpenAI {}; models {} / {})",
+            a.mode.name(),
+            if a.secret.is_some() { "can be saved" } else { "can't be saved: TURAOFFICE_SECRET_KEY is not set" },
+            if a.claude_org_key.is_some() { "set" } else { "not set" },
+            if a.openai_org_key.is_some() { "set" } else { "not set" },
+            a.claude_model,
+            a.openai_model
+        );
         log::info!("listening on http://{} (database connected; sign-up: {})", cfg.listen, cfg.signup.name());
         let app = App::new(store, Limits::default())
             .with_signup(cfg.signup)
@@ -104,7 +114,8 @@ fn main() -> ExitCode {
             .with_web(Some(cfg.web.clone()))
             .with_blobs(blobs)
             .with_max_document(cfg.max_document)
-            .with_languagetool(cfg.languagetool.as_deref());
+            .with_languagetool(cfg.languagetool.as_deref())
+            .with_assist(cfg.assist.clone());
         match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

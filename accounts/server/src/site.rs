@@ -598,6 +598,11 @@ fn done_text(key: &str) -> Option<&'static str> {
         "reset" => "The password is set and the account is signed out everywhere.",
         "deleted" => "The account is deleted.",
         "revoked" => "The invite is revoked.",
+        "assist_key" => "Your API key is saved. It is stored encrypted and is never shown again.",
+        "assist_removed" => "The API key is removed.",
+        "assist_preferred" => "Your preferred AI provider is saved.",
+        "assist_on" => "The AI assistant is turned on for the account.",
+        "assist_off" => "The AI assistant is turned off for the account.",
         _ => return None,
     })
 }
@@ -614,7 +619,15 @@ pub(crate) async fn posted<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fiel
     Ok(v)
 }
 
-fn account_page_body(v: &Visitor, message: Option<String>) -> String {
+/// The account page with `message`, its AI assistant section read from the store.
+pub(crate) async fn account_html<S: Store>(app: &App<S>, v: &Visitor, status: StatusCode, message: Option<String>) -> Response {
+    match crate::assist::account_section(app, v).await {
+        Ok(assist) => html(status, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(v, message, &assist))),
+        Err(r) => *r,
+    }
+}
+
+fn account_page_body(v: &Visitor, message: Option<String>, assist: &str) -> String {
     let u = &v.user;
     let mut apps = String::new();
     for (id, _) in APPS {
@@ -641,7 +654,7 @@ fn account_page_body(v: &Visitor, message: Option<String>) -> String {
          <form method=\"post\" action=\"/account/password\" class=\"stack\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
          <label for=\"old\">Current password</label><input id=\"old\" name=\"old\" type=\"password\" autocomplete=\"current-password\" required>\
          <label for=\"new\">New password</label><input id=\"new\" name=\"new\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\">\
-         <button class=\"button\" type=\"submit\">Change password</button></form></section>",
+         <button class=\"button\" type=\"submit\">Change password</button></form>{assist}</section>",
         message.unwrap_or_default(),
         esc(&u.display_name),
         esc(&u.email),
@@ -657,7 +670,7 @@ async fn account_page<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderM
         Err(r) => return *r,
     };
     let message = q.done.as_deref().and_then(done_text).map(|t| notice("ok", t));
-    html(StatusCode::OK, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, message)))
+    account_html(&app, &v, StatusCode::OK, message).await
 }
 
 async fn account_name<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
@@ -667,9 +680,7 @@ async fn account_name<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderM
     };
     let name = match validate::display_name(field(&f, "display_name")) {
         Ok(n) => n,
-        Err(m) => {
-            return html(StatusCode::BAD_REQUEST, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, Some(notice("error", m)))));
-        }
+        Err(m) => return account_html(&app, &v, StatusCode::BAD_REQUEST, Some(notice("error", m))).await,
     };
     match app.store.set_display_name(v.user.id, &name).await {
         Ok(_) => redirect("/account?done=name"),
@@ -682,11 +693,9 @@ async fn account_password<S: Store>(State(app): State<Arc<App<S>>>, headers: Hea
         Ok(v) => v,
         Err(r) => return *r,
     };
-    let fail =
-        |status: StatusCode, m: &str| html(status, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(&v, Some(notice("error", m)))));
     let new = field(&f, "new").to_string();
     if let Err(m) = validate::password(&new) {
-        return fail(StatusCode::BAD_REQUEST, m);
+        return account_html(&app, &v, StatusCode::BAD_REQUEST, Some(notice("error", m))).await;
     }
     let stored = match app.store.password_hash(v.user.id).await {
         Ok(Some(h)) => h,
@@ -696,10 +705,10 @@ async fn account_password<S: Store>(State(app): State<Arc<App<S>>>, headers: Hea
     let old = field(&f, "old").to_string();
     let ok = tokio::task::spawn_blocking(move || crypto::verify_password(&old, &stored)).await.unwrap_or(false);
     if !ok {
-        return fail(StatusCode::FORBIDDEN, "The current password is wrong.");
+        return account_html(&app, &v, StatusCode::FORBIDDEN, Some(notice("error", "The current password is wrong."))).await;
     }
     let Ok(h) = hash(new).await else {
-        return fail(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong. Try again.");
+        return account_html(&app, &v, StatusCode::INTERNAL_SERVER_ERROR, Some(notice("error", "Something went wrong. Try again."))).await;
     };
     match app.store.set_password(v.user.id, &h, Some(v.token_hash)).await {
         Ok(_) => redirect("/account?done=password"),
@@ -740,6 +749,21 @@ fn user_row(me: &User, a: &Account, csrf: &str) -> String {
     } else {
         app_checkboxes(&format!("u{id}"), &u.apps, true)
     };
+    let ai = if me.may_manage(u) {
+        let (to, label) = if a.assist_disabled { ("yes", "Turn AI on") } else { ("no", "Turn AI off") };
+        format!(
+            "<form method=\"post\" action=\"/admin/users/{id}/assist\" class=\"inline\">{hidden}<input type=\"hidden\" name=\"enabled\" value=\"{to}\">\
+             <span class=\"tag {}\">AI {}</span><button class=\"button small\" type=\"submit\" aria-label=\"{label} for {}\">{label}</button></form>",
+            if a.assist_disabled { "no" } else { "yes" },
+            if a.assist_disabled { "off" } else { "on" },
+            esc(&u.email)
+        )
+    } else if a.assist_disabled {
+        "<span class=\"tag no\">AI off</span>".to_string()
+    } else {
+        String::new()
+    };
+    let apps = format!("{apps}<br>{ai}");
     let role = if me.is_superadmin() && u.id != me.id {
         let mut opts = String::new();
         for r in Role::ALL {
@@ -938,6 +962,7 @@ async fn admin_user_action<S: Store>(
         "enable" => set_disabled_action(&app, &v, id, false).await,
         "password" => set_password_action(&app, &v, id, &f).await,
         "delete" => delete_action(&app, &v, id, &f).await,
+        "assist" => set_assist_action(&app, &v, id, &f).await,
         _ => crate::not_found().await,
     }
 }
@@ -976,6 +1001,24 @@ async fn set_role_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Field
         }
         Ok(None) => admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
         Err(e) => store_refusal(app, v, e).await,
+    }
+}
+
+async fn set_assist_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    let enabled = match field(f, "enabled") {
+        "yes" => true,
+        "no" => false,
+        _ => return admin_error(app, v, StatusCode::BAD_REQUEST, "Choose on or off.").await,
+    };
+    if let Err(r) = target(app, v, id).await {
+        return *r;
+    }
+    match app.store.set_assist_disabled(id, !enabled).await {
+        Ok(_) => {
+            log::info!("account {id}: AI assistant {} by account {}", if enabled { "on" } else { "off" }, v.user.id);
+            redirect(if enabled { "/admin?done=assist_on" } else { "/admin?done=assist_off" })
+        }
+        Err(e) => unavailable(e),
     }
 }
 
