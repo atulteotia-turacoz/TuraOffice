@@ -44,6 +44,8 @@ turaword-proof = { package = "craft-proof", path = "libs/craft-libs/crates/proof
 craft-font-store = { path = "libs/craft-libs/crates/font-store", version = "=0.1.0" }
 craft-font-catalog = { path = "libs/craft-libs/crates/font-catalog", version = "=0.1.0" }
 craft-ssip = { path = "libs/craft-libs/crates/ssip", version = "=0.1.0" }
+# Audio decoding for Transcribe Recording: the native decoders only (no symphonia, which is MPL-2.0).
+craft-audio = { path = "libs/craft-libs/crates/audio", version = "=0.1.0", default-features = false }
 turaword-engine = { path = "crates/engine" }
 turaword-mcp = { path = "crates/mcp" }
 turaword-addins = { path = "crates/addins" }

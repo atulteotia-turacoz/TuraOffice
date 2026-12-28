@@ -11,6 +11,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bpe;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod decode;
 pub mod mel;
 pub mod models;
 pub mod resample;
@@ -132,5 +134,127 @@ impl Recognizer for Builtin {
 
     fn name(&self) -> String {
         format!("TuraWord ({})", self.model.name)
+    }
+}
+
+/// One window of a long recording and what was said in it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Segment {
+    /// Where it starts and ends in the recording, seconds.
+    pub start: f64,
+    pub end: f64,
+    /// The words, trimmed; empty when nothing was said.
+    pub text: String,
+}
+
+/// Why a long transcription stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LongError {
+    /// The caller said stop.
+    Cancelled,
+    /// The recogniser failed.
+    Failed(String),
+}
+
+/// The longest window handed to the recogniser at once, seconds (under Whisper's 30).
+pub const WINDOW_SECONDS: f32 = 28.0;
+
+/// Transcribes a whole recording (16 kHz mono) window by window ([`vad::windows`]). `progress(done, total)` is
+/// called before each window and after the last, and transcription stops when it gives `false`. Gives the windows
+/// in order and the language heard first.
+pub fn transcribe_long(
+    recognizer: &dyn Recognizer,
+    samples: &[f32],
+    language: Option<&str>,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<(Vec<Segment>, String), LongError> {
+    let rate = mel::SAMPLE_RATE;
+    let windows = vad::windows(samples, rate, WINDOW_SECONDS);
+    let total = windows.len();
+    let mut out = Vec::with_capacity(total);
+    let mut heard = String::new();
+    for (done, w) in windows.into_iter().enumerate() {
+        if !progress(done, total) {
+            return Err(LongError::Cancelled);
+        }
+        let t = recognizer.transcribe(&samples[w.clone()], language).map_err(LongError::Failed)?;
+        if heard.is_empty() {
+            heard = t.language;
+        }
+        out.push(Segment { start: w.start as f64 / f64::from(rate), end: w.end as f64 / f64::from(rate), text: t.text.trim().to_string() });
+    }
+    if !progress(total, total) {
+        return Err(LongError::Cancelled);
+    }
+    Ok((out, heard))
+}
+
+/// `seconds` as `[h:mm:ss]`.
+pub fn timestamp(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    format!("[{}:{:02}:{:02}]", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// The transcript as text: one paragraph per window that holds words, each starting with its time when
+/// `timestamps` is on.
+pub fn format_transcript(segments: &[Segment], timestamps: bool) -> String {
+    segments
+        .iter()
+        .filter(|s| !s.text.is_empty())
+        .map(|s| if timestamps { format!("{} {}", timestamp(s.start), s.text) } else { s.text.clone() })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod long_tests {
+    use super::*;
+
+    /// Says how long each window is, so the test can check that every sample was heard once.
+    struct Counter;
+
+    impl Recognizer for Counter {
+        fn transcribe(&self, samples: &[f32], _: Option<&str>) -> Result<Transcript, String> {
+            Ok(Transcript { text: format!("{} ", samples.len()), language: "en".into(), seconds: 0.0 })
+        }
+        fn name(&self) -> String {
+            "counter".into()
+        }
+    }
+
+    #[test]
+    fn a_long_recording_is_heard_whole_with_progress_and_can_be_cancelled() {
+        let samples = vec![0.01f32; 16_000 * 70];
+        let mut calls = Vec::new();
+        let (segs, lang) = transcribe_long(&Counter, &samples, None, &mut |d, t| {
+            calls.push((d, t));
+            true
+        })
+        .unwrap();
+        assert_eq!(lang, "en");
+        assert!(segs.len() >= 3);
+        let heard: usize = segs.iter().map(|s| s.text.parse::<usize>().unwrap()).sum();
+        assert_eq!(heard, samples.len(), "every sample once");
+        assert!(segs.windows(2).all(|p| p[0].end <= p[1].start + 1e-9 && p[0].start < p[1].start));
+        assert_eq!(calls.last(), Some(&(segs.len(), segs.len())));
+        assert!(calls.windows(2).all(|p| p[0].0 < p[1].0), "progress only goes forward");
+
+        let mut n = 0;
+        let r = transcribe_long(&Counter, &samples, None, &mut |_, _| {
+            n += 1;
+            n < 2
+        });
+        assert_eq!(r, Err(LongError::Cancelled));
+    }
+
+    #[test]
+    fn timestamps_head_each_window_with_words() {
+        let segs = vec![
+            Segment { start: 0.0, end: 28.0, text: "Hello all.".into() },
+            Segment { start: 28.0, end: 56.0, text: String::new() },
+            Segment { start: 3725.0, end: 3740.0, text: "Bye.".into() },
+        ];
+        assert_eq!(format_transcript(&segs, true), "[0:00:00] Hello all.\n[1:02:05] Bye.");
+        assert_eq!(format_transcript(&segs, false), "Hello all.\nBye.");
     }
 }

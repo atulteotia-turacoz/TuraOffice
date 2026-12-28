@@ -1447,6 +1447,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio"
+version = "0.1.0"
+dependencies = [
+ "craft-media",
+ "craft-xml",
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-automation"
 version = "0.1.0"
 dependencies = [
@@ -1926,6 +1936,13 @@ name = "craft-mcp-server"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "craft-media"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9129,6 +9146,7 @@ dependencies = [
  "candle-nn",
  "candle-transformers",
  "cpal",
+ "craft-audio",
  "craft-font-store",
  "serde",
  "serde_json",

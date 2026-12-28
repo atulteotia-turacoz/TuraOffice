@@ -25,5 +25,12 @@ craft-font-store = { workspace = true }
 candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"
+# Recordings to transcribe: WAV, AIFF, MP3, AAC/ALAC in M4A, Opus in Ogg/WebM natively, FLAC and Ogg Vorbis
+# through craft-audio's own decoders (MIT OR Apache-2.0, our craft-libs).
+craft-audio = { workspace = true, features = ["decode-native", "flac-decode", "vorbis-decode"] }
 # Microphone input (Apache-2.0). On Apple platforms it goes through coreaudio-rs and objc2, with no bindgen.
 cpal = { version = "0.18", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Small encoded recordings made in the tests.
+craft-audio = { workspace = true, features = ["decode-native", "flac-decode", "vorbis-decode", "flac-encode", "pcm-encode", "vorbis-encode", "mp3-encode"] }

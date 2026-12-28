@@ -176,6 +176,32 @@ pub fn split_recording(samples: &[f32], rate: u32, max_seconds: f32) -> Vec<Vec<
     chunks
 }
 
+/// Cuts a whole recording into consecutive windows of at most `max_seconds`, with nothing left out and nothing
+/// dropped (a meeting's silences keep their place, so each window's time in the recording is known). Each cut is
+/// made at the quietest tenth of a second in the window's last few seconds, so it seldom falls inside a word.
+pub fn windows(samples: &[f32], rate: u32, max_seconds: f32) -> Vec<std::ops::Range<usize>> {
+    let rate = rate.max(1) as usize;
+    let max = ((max_seconds.max(1.0) * rate as f32) as usize).max(1);
+    let frame = (rate / 10).max(1);
+    let search = (4 * rate).min(max / 2);
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < samples.len() {
+        if samples.len() - start <= max {
+            out.push(start..samples.len());
+            break;
+        }
+        let end = start + max;
+        let from = end - search;
+        let energy = |a: usize| samples[a..(a + frame).min(end)].iter().map(|v| v * v).sum::<f32>();
+        let quietest = (from..end.saturating_sub(frame)).step_by(frame).min_by(|a, b| energy(*a).total_cmp(&energy(*b)));
+        let cut = quietest.map_or(end, |a| (a + frame / 2).clamp(start + 1, end));
+        out.push(start..cut);
+        start = cut;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +279,23 @@ mod tests {
         assert!(c.push(&voice(1.0)).is_empty());
         assert!(c.hearing());
         assert!(c.finish().is_some());
+    }
+
+    /// Windows cover the whole recording in order, none longer than the cap, and a cut lands in a pause.
+    #[test]
+    fn windows_cover_everything_and_cut_at_pauses() {
+        let mut audio = voice(26.0);
+        audio.extend(hush(0.5));
+        audio.extend(voice(40.0));
+        let w = windows(&audio, RATE, 30.0);
+        assert!(w.len() >= 3);
+        assert_eq!(w[0].start, 0);
+        assert_eq!(w.last().map(|r| r.end), Some(audio.len()));
+        assert!(w.windows(2).all(|p| p[0].end == p[1].start), "no gaps, no overlaps");
+        assert!(w.iter().all(|r| seconds(&audio[r.clone()]) <= 30.0));
+        let pause = (26.0 * RATE as f32) as usize..(26.5 * RATE as f32) as usize;
+        assert!(pause.contains(&w[0].end), "the first cut is in the pause: {}", w[0].end);
+        assert!(windows(&[], RATE, 30.0).is_empty());
     }
 
     #[test]

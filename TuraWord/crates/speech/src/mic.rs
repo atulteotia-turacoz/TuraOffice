@@ -247,3 +247,153 @@ where
         )
         .map_err(|e| format!("the microphone couldn't be opened: {e}"))
 }
+
+/// What happened while recording a meeting.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RecordEvent {
+    /// The microphone is open and the file is being written.
+    Recording { device: String },
+    /// The microphone gives only silence (on macOS, what a refused permission looks like).
+    NoSound,
+    /// Something failed; recording has stopped.
+    Error(String),
+    /// Recording stopped; the file is complete.
+    Saved { path: std::path::PathBuf, seconds: f64 },
+}
+
+/// A recording in progress. Dropping it stops recording (the file is still finished).
+pub struct Recorder {
+    stop: Arc<AtomicBool>,
+    events: Receiver<RecordEvent>,
+    seconds: Arc<Mutex<f64>>,
+}
+
+impl Recorder {
+    /// Asks it to stop; the file is finished and [`RecordEvent::Saved`] follows.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`Recorder::stop`] was called.
+    pub fn stopping(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// How long the recording is so far.
+    pub fn seconds(&self) -> f64 {
+        *self.seconds.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The events so far.
+    pub fn events(&self) -> Vec<RecordEvent> {
+        self.events.try_iter().collect()
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Records the default input device to a 16-bit mono WAV file at `path` (at the device's rate) until stopped.
+pub fn record(path: std::path::PathBuf, wake: Wake) -> Result<Recorder, String> {
+    let file = std::fs::File::create(&path).map_err(|e| format!("the recording can't be saved: {e}"))?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let seconds = Arc::new(Mutex::new(0.0));
+    let (events_tx, events) = mpsc::channel();
+    let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
+    let (opened_tx, opened_rx) = mpsc::channel::<Result<(String, u32), String>>();
+    let say = {
+        let tx = Sender::clone(&events_tx);
+        let wake = wake.clone();
+        move |e: RecordEvent| {
+            let _ = tx.send(e);
+            wake();
+        }
+    };
+    // Errors from the stream's callback while recording.
+    let stream_errors = {
+        let say = say.clone();
+        move |e: Event| {
+            if let Event::Error(m) = e {
+                say(RecordEvent::Error(m));
+            }
+        }
+    };
+    {
+        let stop = stop.clone();
+        std::thread::Builder::new()
+            .name("turaword-recorder-input".into())
+            .spawn(move || {
+                let stream = match open(audio_tx, stream_errors) {
+                    Ok((stream, name, rate)) => {
+                        let _ = opened_tx.send(Ok((name, rate)));
+                        stream
+                    }
+                    Err(e) => {
+                        let _ = opened_tx.send(Err(e));
+                        return;
+                    }
+                };
+                while !stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                drop(stream);
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    let (device, rate) = match opened_rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(opened)) => opened,
+        Ok(Err(e)) => return Err(e),
+        Err(_) => {
+            stop.store(true, Ordering::SeqCst);
+            return Err("the microphone didn't open".into());
+        }
+    };
+    let mut writer = crate::decode::WavWriter::new(std::io::BufWriter::new(file), rate).map_err(|e| format!("the recording can't be saved: {e}"))?;
+    say(RecordEvent::Recording { device });
+    {
+        let stop = stop.clone();
+        let shown = seconds.clone();
+        std::thread::Builder::new()
+            .name("turaword-recorder".into())
+            .spawn(move || {
+                let started = Instant::now();
+                let (mut any_sound, mut said_no_sound) = (false, false);
+                loop {
+                    match audio_rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(block) => {
+                            any_sound |= block.iter().any(|s| *s != 0.0);
+                            if let Err(e) = writer.push(&block) {
+                                say(RecordEvent::Error(format!("the recording can't be saved: {e}")));
+                                stop.store(true, Ordering::SeqCst);
+                            }
+                            *shown.lock().unwrap_or_else(PoisonError::into_inner) = writer.seconds();
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                    if !any_sound && !said_no_sound && started.elapsed() > NO_SOUND_AFTER {
+                        said_no_sound = true;
+                        say(RecordEvent::NoSound);
+                    }
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                }
+                // What is still on its way from the device goes in too.
+                while let Ok(block) = audio_rx.try_recv() {
+                    let _ = writer.push(&block);
+                }
+                let seconds = writer.seconds();
+                match writer.finish() {
+                    Ok(_) => say(RecordEvent::Saved { path, seconds }),
+                    Err(e) => say(RecordEvent::Error(format!("the recording can't be saved: {e}"))),
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    drop(events_tx);
+    Ok(Recorder { stop, events, seconds })
+}

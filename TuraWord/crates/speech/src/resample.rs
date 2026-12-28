@@ -50,6 +50,82 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
     out
 }
 
+/// [`resample`] a piece at a time, for a recording too long to hold at its own rate: what it gives is what
+/// [`resample`] gives for the whole input, sample for sample. Input is converted in segments that start on a
+/// whole number of output samples (a multiple of `from / gcd(from, to)` input samples), each with enough of its
+/// neighbours on both sides that the filter sees what it would see in the whole input.
+pub struct Stream {
+    from: u32,
+    to: u32,
+    /// Input samples per segment, and the context kept on each side (both multiples of the unit).
+    segment: usize,
+    pad: usize,
+    /// Unconverted input, starting `left` samples before the next segment.
+    buf: Vec<f32>,
+    left: usize,
+    /// Input samples taken and output samples given so far.
+    taken: u64,
+    given: u64,
+}
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+impl Stream {
+    /// A converter from `from` Hz to `to` Hz.
+    pub fn new(from: u32, to: u32) -> Self {
+        let (from, to) = (from.max(1), to.max(1));
+        let unit = (from / gcd(from, to)) as usize;
+        let cutoff = (f64::from(to) / f64::from(from)).min(1.0) * 0.94;
+        let half = (ZEROS / cutoff).ceil() as usize + 2;
+        let pad = half.div_ceil(unit) * unit;
+        let segment = (from as usize * 10).div_ceil(unit).max(1) * unit;
+        Self { from, to, segment, pad, buf: Vec::new(), left: 0, taken: 0, given: 0 }
+    }
+
+    /// Output samples for input samples `0..n` of a whole input.
+    fn out_at(&self, n: u64) -> u64 {
+        n * u64::from(self.to) / u64::from(self.from)
+    }
+
+    /// Takes `input`; gives what can be converted already.
+    pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
+        if self.from == self.to {
+            return input.to_vec();
+        }
+        self.buf.extend_from_slice(input);
+        self.taken += input.len() as u64;
+        let mut out = Vec::new();
+        while self.buf.len() >= self.left + self.segment + self.pad {
+            let piece = resample(&self.buf[..self.left + self.segment + self.pad], self.from, self.to);
+            let start = self.out_at(self.left as u64) as usize;
+            let end = self.out_at((self.left + self.segment) as u64) as usize;
+            let part = piece.get(start..end.min(piece.len())).unwrap_or_default();
+            self.given += part.len() as u64;
+            out.extend_from_slice(part);
+            self.buf.drain(..self.left + self.segment - self.pad);
+            self.left = self.pad;
+        }
+        out
+    }
+
+    /// Converts what is left at the end of the input.
+    pub fn finish(&mut self) -> Vec<f32> {
+        if self.from == self.to || self.buf.is_empty() {
+            return Vec::new();
+        }
+        let total = ((self.taken as f64) * f64::from(self.to) / f64::from(self.from)).round() as u64;
+        let piece = resample(&self.buf, self.from, self.to);
+        let start = self.out_at(self.left as u64) as usize;
+        let want = total.saturating_sub(self.given) as usize;
+        let part: Vec<f32> = piece.iter().skip(start).take(want).copied().collect();
+        self.given += part.len() as u64;
+        self.buf.clear();
+        part
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +158,21 @@ mod tests {
         }
         assert_eq!(resample(&[0.1, 0.2], 16_000, 16_000), vec![0.1, 0.2]);
         assert!(resample(&[], 48_000, 16_000).is_empty());
+    }
+
+    /// The streaming converter gives what the whole-input one gives, however the input is cut into blocks.
+    #[test]
+    fn streaming_matches_the_whole_input() {
+        for (from, to) in [(48_000, 16_000), (44_100, 16_000), (8_000, 16_000), (22_050, 16_000)] {
+            let x = tone(440.0, from, 25.3);
+            let whole = resample(&x, from, to);
+            let mut s = Stream::new(from, to);
+            let mut streamed: Vec<f32> = x.chunks(4_093).flat_map(|b| s.push(b)).collect();
+            streamed.extend(s.finish());
+            assert_eq!(streamed.len(), whole.len(), "{from}→{to}");
+            let worst = streamed.iter().zip(&whole).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(worst < 1e-4, "{from}→{to}: {worst}");
+        }
     }
 
     /// Going down, a tone the new rate can carry passes, and one above its Nyquist frequency is filtered out
