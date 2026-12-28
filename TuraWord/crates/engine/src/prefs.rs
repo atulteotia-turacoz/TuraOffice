@@ -87,9 +87,18 @@ pub struct Prefs {
     /// Check grammar and style with the organisation's server (File › Options › Proofing). `None`:
     /// on, the default, wherever the server offers it and the organisation's policy allows it.
     pub grammar_server: Option<bool>,
-    /// The person has read the AI assistant's data notice (text sent goes to the chosen provider) and
-    /// agreed to it; it is shown before the first request until then.
+    /// The person agreed to the AI assistant's data notice in an older version, which kept the answer
+    /// here. The TuraOffice server now keeps each person's consent (`assist.consent`); this is no
+    /// longer read for anything and stays only so older preference files load unchanged.
     pub assist_notice: bool,
+    /// The AI assistant's provider picked in its pane: `chatgpt` (the person's own ChatGPT plan),
+    /// `claude` or `openai` (API keys on the account page). Empty: ChatGPT where it is allowed (the
+    /// desktop app), else the server's preferred key.
+    pub assist_provider: String,
+    /// The ChatGPT model picked (a slug from the account's list). Empty: the first one listed.
+    pub assist_model: String,
+    /// The one-time "You're using your ChatGPT plan" message was shown and dismissed.
+    pub assist_chatgpt_welcomed: bool,
 }
 
 /// What Paste keeps of what it pastes (Home › Paste › Set Default Paste).
@@ -144,6 +153,9 @@ impl Default for Prefs {
             own_user_name: false,
             grammar_server: None,
             assist_notice: false,
+            assist_provider: String::new(),
+            assist_model: String::new(),
+            assist_chatgpt_welcomed: false,
         }
     }
 }

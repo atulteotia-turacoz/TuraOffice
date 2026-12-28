@@ -16,6 +16,12 @@ Cargo workspace: build or test it from `libs/craft-libs`. TuraWord names its cra
 - Licence: MIT OR Apache-2.0, `LICENSE-MIT`, `LICENSE-APACHE` and `NOTICE` in that folder. The crates in
   `craft-libs/vendor` keep their own licences and notices.
 
+## craft-chatgpt-signin/
+
+Our own crate (MIT OR Apache-2.0): Sign in with ChatGPT with plan usage and the Responses API calls made from
+the person's computer (`docs/ai-assistant.md`). Identical copies live in `TuraPPT/third_party/` and
+`TuraExcel/third_party/`; change all three together (its `README.md`).
+
 ## craft-fonts/
 
 The bundled fonts, found through `CRAFT_FONTS_DIR` (set in `.cargo/config.toml`). Each font sits in

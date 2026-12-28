@@ -1,28 +1,38 @@
-//! The AI assistant: requests to Claude or ChatGPT through the TuraOffice server, with the person's own
-//! key saved on the website ([`turaword_account::assist`]). Text is sent only when a command asks, never
-//! as you type.
+//! The AI assistant: requests to ChatGPT or Claude, checked by the TuraOffice server
+//! ([`turaword_account::assist`]). Text is sent only when a command asks, never as you type, and never
+//! before the person agreed to the server's data notice (`assist.consent`): the server keeps that
+//! consent per person and refuses requests (428 `consent_required`) until then.
 //!
-//! The session keeps the server's status, the one request running, the last reply and the conversation
-//! (for follow-up questions). Requests travel like grammar checks: the signed-in account's token on the
-//! desktop, the website's cookie in the browser. The window sets a notifier ([`set_notify`]): requests
-//! then run on a thread of their own (asynchronously in the browser) and `assist.run` returns at once;
-//! the window calls [`poll`] each frame. The CLI, MCP and tests set none: requests finish before the
-//! command returns. Cancel forgets the request running; its reply is dropped when it comes (the
-//! provider may still finish it).
+//! Two ways, as the administrator allows (`modes`):
+//! - ChatGPT with the person's own sign-in (desktop): `assist.signIn` opens the system browser
+//!   ("Continue with ChatGPT"); each request is first checked and built by the server
+//!   (`POST /v1/assist/prepare`) and then sent from this computer to OpenAI with the person's own
+//!   token ([`turaword_account::chatgpt`]). The sign-in stays on this computer.
+//! - API keys saved on the account page (`claude`, `openai`): the server asks the provider.
 //!
-//! Before the first request the server's data notice must be agreed to (`assist.acceptNotice`, or
-//! `"acceptNotice": true` on the request): medical text goes to the chosen provider.
+//! The session keeps the server's status, the ChatGPT account and models, the one request running,
+//! the last reply and the conversation (for follow-up questions). The window sets a notifier
+//! ([`set_notify`]): requests then run on a thread of their own (asynchronously in the browser) and
+//! commands return at once; the window calls [`poll`] each frame. The CLI, MCP and tests set none:
+//! requests finish before the command returns. Cancel stops reading ChatGPT's answer and closes the
+//! connection; an API-key request's reply is dropped when it comes (the provider may still finish it).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use turaword_account::assist::{Ask, AssistClient, AssistError, Reply, Status, Turn};
+use turaword_account::assist::{Ask, AssistClient, AssistError, CHATGPT, Reply, Status, Turn};
 use turaword_account::documents::Transport;
 
 use crate::server_docs::{Notify, TransportFactory};
 use crate::{CmdError, CmdResult, Selection, Session, p};
 
 pub mod mom;
+pub mod plan;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use plan::set_plan;
+pub use plan::{ChatGptAccount, ModelChoice};
 
 /// The most characters of text before the caret sent with Continue writing.
 const CONTINUE_CONTEXT: usize = 6000;
@@ -41,6 +51,8 @@ struct Job {
     id: u64,
     ask: Ask,
     purpose: Purpose,
+    /// Set by Cancel: ChatGPT's stream stops at its next piece.
+    cancel: Arc<AtomicBool>,
 }
 
 /// A request's end.
@@ -51,9 +63,12 @@ pub struct Outcome {
     pub reply: Result<Reply, AssistError>,
 }
 
-enum Arrival {
+pub(crate) enum Arrival {
     Status(Result<Status, AssistError>),
+    Consent(Result<Status, AssistError>),
     Reply(u64, Result<Reply, AssistError>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Plan(plan::Arrival),
 }
 
 /// The session's side of the assistant.
@@ -64,16 +79,22 @@ pub struct Hub {
     inbox: Arc<Mutex<Vec<Arrival>>>,
     status: Option<Result<Status, AssistError>>,
     asking_status: bool,
+    /// The last consent request's failure, for the pane.
+    consent_error: Option<AssistError>,
+    consent_busy: bool,
     job: Option<Job>,
     next_id: u64,
     last: Option<Outcome>,
     /// Meeting minutes whose reply came and are waiting for `assist.mom {"fromResult": true}`.
     minutes_ready: bool,
     history: Vec<Turn>,
+    /// ChatGPT: the sign-in, the account and its models.
+    pub(crate) plan: plan::PlanHub,
 }
 
 /// Makes requests go through `factory` (`None`: HTTP with the signed-in account on the desktop,
-/// `fetch` in the browser).
+/// `fetch` in the browser). With a factory set (tests), ChatGPT is only used when a plan is set too
+/// ([`set_plan`]); the real sign-in on this computer is never touched.
 pub fn set_transport(s: &mut Session, factory: Option<TransportFactory>) {
     s.assist_hub.factory = factory;
 }
@@ -89,8 +110,14 @@ pub fn has_notify(s: &Session) -> bool {
     s.assist_hub.notify.is_some()
 }
 
-fn finishes_now(s: &Session) -> bool {
+pub(crate) fn finishes_now(s: &Session) -> bool {
     cfg!(not(target_arch = "wasm32")) && s.assist_hub.notify.is_none()
+}
+
+/// Whether a real server stands behind the session (no test factory).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn real_server(s: &Session) -> bool {
+    s.assist_hub.factory.is_none()
 }
 
 fn transport(s: &Session) -> Result<Box<dyn Transport>, AssistError> {
@@ -110,17 +137,28 @@ fn transport(s: &Session) -> Result<Box<dyn Transport>, AssistError> {
     Ok(Box::new(turaword_account::documents::FetchTransport::from_page()))
 }
 
-enum Work {
+pub(crate) enum Work {
     Status,
+    Consent(bool, i64),
     Run(u64, Ask),
+    /// Prepared by the server, sent to OpenAI from here.
+    #[cfg(not(target_arch = "wasm32"))]
+    Chatgpt(u64, Ask, plan::Route),
 }
 
-async fn work(transport: Box<dyn Transport>, w: Work, inbox: Arc<Mutex<Vec<Arrival>>>, notify: Option<Notify>) {
+async fn work(transport: Box<dyn Transport>, w: Work) -> Arrival {
     let c = AssistClient::new(transport.as_ref());
-    let arrival = match w {
+    match w {
         Work::Status => Arrival::Status(c.status().await),
+        Work::Consent(accept, version) => Arrival::Consent(c.consent(accept, version).await),
         Work::Run(id, ask) => Arrival::Reply(id, c.run(&ask).await),
-    };
+        #[cfg(not(target_arch = "wasm32"))]
+        Work::Chatgpt(id, ask, route) => Arrival::Reply(id, plan::ask(&c, &ask, &route).await),
+    }
+}
+
+/// Puts `arrival` in the inbox and wakes the window.
+pub(crate) fn deliver(inbox: &Mutex<Vec<Arrival>>, notify: Option<&Notify>, arrival: Arrival) {
     inbox.lock().unwrap_or_else(PoisonError::into_inner).push(arrival);
     if let Some(n) = notify {
         n();
@@ -132,20 +170,43 @@ fn start(s: &mut Session, w: Work) -> Result<(), AssistError> {
     let transport = transport(s)?;
     let inbox = s.assist_hub.inbox.clone();
     let notify = s.assist_hub.notify.clone();
+    let run = move || async move {
+        let a = work(transport, w).await;
+        deliver(&inbox, notify.as_ref(), a);
+    };
     #[cfg(not(target_arch = "wasm32"))]
-    match notify {
-        Some(notify) => {
-            std::thread::Builder::new()
-                .name("ai-assistant".into())
-                .spawn(move || turaword_account::documents::block_on(work(transport, w, inbox, Some(notify))))
-                .map_err(|_| AssistError::Offline)?;
-        }
-        None => turaword_account::documents::block_on(work(transport, w, inbox, None)),
+    if s.assist_hub.notify.is_some() {
+        std::thread::Builder::new()
+            .name("ai-assistant".into())
+            .spawn(move || turaword_account::documents::block_on(run()))
+            .map_err(|_| AssistError::Offline)?;
+    } else {
+        turaword_account::documents::block_on(run());
     }
     #[cfg(target_arch = "wasm32")]
-    turaword_account::documents::spawn(work(transport, w, inbox, notify));
+    turaword_account::documents::spawn(run());
     poll(s);
     Ok(())
+}
+
+/// Runs `f` on a thread of its own when a notifier is set, else now; its arrival is applied by [`poll`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_blocking(s: &mut Session, f: impl FnOnce() -> Arrival + Send + 'static) {
+    let inbox = s.assist_hub.inbox.clone();
+    let notify = s.assist_hub.notify.clone();
+    if notify.is_some() {
+        let spawned = std::thread::Builder::new().name("ai-assistant-chatgpt".into()).spawn({
+            let inbox = inbox.clone();
+            let notify = notify.clone();
+            move || deliver(&inbox, notify.as_ref(), f())
+        });
+        if spawned.is_err() {
+            deliver(&inbox, None, Arrival::Plan(plan::Arrival::Failed(AssistError::Offline)));
+        }
+    } else {
+        deliver(&inbox, None, f());
+    }
+    poll(s);
 }
 
 /// Applies the answers that arrived. Returns whether any did.
@@ -158,33 +219,62 @@ pub fn poll(s: &mut Session) -> bool {
                 s.assist_hub.asking_status = false;
                 s.assist_hub.status = Some(st);
             }
-            Arrival::Reply(id, reply) => {
-                let hub = &mut s.assist_hub;
-                // A cancelled or replaced request's reply is dropped.
-                let Some(job) = hub.job.take_if(|j| j.id == id) else { continue };
-                match &reply {
-                    Ok(r) => {
-                        if job.purpose == Purpose::Pane {
-                            hub.history.push(Turn { role: "user".into(), content: said(&job.ask) });
-                            hub.history.push(Turn { role: "assistant".into(), content: r.text.clone() });
-                            let extra = hub.history.len().saturating_sub(MAX_TURNS);
-                            hub.history.drain(..extra);
-                        }
-                        hub.minutes_ready = matches!(job.purpose, Purpose::Minutes(_));
-                    }
-                    Err(e) => {
-                        // The server's word on the account changed: ask for the status again next time.
-                        if matches!(e, AssistError::NoKey | AssistError::Disabled | AssistError::NotSignedIn) {
-                            hub.status = Some(Err(e.clone()));
-                        }
-                        hub.minutes_ready = false;
-                    }
-                }
-                hub.last = Some(Outcome { ask: job.ask, purpose: job.purpose, reply });
-            }
+            Arrival::Consent(r) => consent_arrived(s, r),
+            Arrival::Reply(id, reply) => reply_arrived(s, id, reply),
+            #[cfg(not(target_arch = "wasm32"))]
+            Arrival::Plan(a) => plan::arrived(s, a),
         }
     }
     any
+}
+
+fn consent_arrived(s: &mut Session, r: Result<Status, AssistError>) {
+    let hub = &mut s.assist_hub;
+    hub.consent_busy = false;
+    match r {
+        Ok(st) => {
+            hub.consent_error = None;
+            hub.status = Some(Ok(st));
+        }
+        // The notice changed since it was shown (409): fetch the new one to show.
+        Err(AssistError::ConsentRequired) => {
+            hub.consent_error = Some(AssistError::ConsentRequired);
+            refresh(s);
+        }
+        Err(e) => hub.consent_error = Some(e),
+    }
+}
+
+fn reply_arrived(s: &mut Session, id: u64, reply: Result<Reply, AssistError>) {
+    let hub = &mut s.assist_hub;
+    // A cancelled or replaced request's reply is dropped.
+    let Some(job) = hub.job.take_if(|j| j.id == id) else { return };
+    match &reply {
+        Ok(r) => {
+            if job.purpose == Purpose::Pane {
+                hub.history.push(Turn { role: "user".into(), content: said(&job.ask) });
+                hub.history.push(Turn { role: "assistant".into(), content: r.text.clone() });
+                let extra = hub.history.len().saturating_sub(MAX_TURNS);
+                hub.history.drain(..extra);
+            }
+            hub.minutes_ready = matches!(job.purpose, Purpose::Minutes(_));
+        }
+        Err(e) => {
+            hub.minutes_ready = false;
+            match e {
+                // The server's word on the account changed.
+                AssistError::NoKey | AssistError::Disabled(_) | AssistError::NotSignedIn => hub.status = Some(Err(e.clone())),
+                AssistError::ConsentRequired => {
+                    if let Some(Ok(st)) = &mut hub.status {
+                        st.consent.given = false;
+                    }
+                }
+                AssistError::Plan { code, .. } => plan::after_failure(&mut hub.plan, code),
+                _ => {}
+            }
+        }
+    }
+    hub.last = Some(Outcome { ask: job.ask, purpose: job.purpose, reply });
 }
 
 /// What the person asked, as the conversation shows it.
@@ -249,13 +339,25 @@ pub fn minutes_ready(s: &Session) -> bool {
     s.assist_hub.minutes_ready
 }
 
-/// Whether the assistant can be asked: the server said it is on and has a provider for the account.
+/// Whether the assistant can be asked now ([`state_code`] is `ready`).
 pub fn available(s: &Session) -> bool {
-    matches!(status(s), Some(Ok(st)) if st.enabled && !st.usable().is_empty())
+    state_code(s) == "ready"
 }
 
-/// Asks the server for its status (again). In the window the answer comes later.
+/// Whether the person agreed to the server's current notice.
+pub fn consented(s: &Session) -> bool {
+    matches!(status(s), Some(Ok(st)) if st.consented())
+}
+
+/// The last consent request's failure, and whether one is being sent.
+pub fn consent_state(s: &Session) -> (Option<&AssistError>, bool) {
+    (s.assist_hub.consent_error.as_ref(), s.assist_hub.consent_busy)
+}
+
+/// Asks the server for its status (again), and looks at the ChatGPT sign-in on this computer. In
+/// the window the answer comes later.
 pub fn refresh(s: &mut Session) {
+    plan::refresh_account(s);
     if s.assist_hub.asking_status {
         return;
     }
@@ -266,15 +368,63 @@ pub fn refresh(s: &mut Session) {
     }
 }
 
-/// `state` for scripts and the pane: `starting`, `ready`, `off` (the server has it turned off), or an
-/// error's code (`no_key`, `not_signed_in`, `offline`…).
+/// The provider requests go to: the one picked (`assist.setProvider`) while the server allows it,
+/// else ChatGPT where it can be used (allowed, and the desktop app), else the server's preferred
+/// API key (`None`). `chatgpt` even when not signed in yet: the pane then offers the sign-in.
+pub fn provider(s: &Session) -> Option<String> {
+    let Some(Ok(st)) = status(s) else { return None };
+    let chatgpt = st.chatgpt_allowed() && plan::usable_here(s);
+    let picked = s.prefs.assist_provider.as_str();
+    match picked {
+        CHATGPT if chatgpt => return Some(CHATGPT.into()),
+        p if !p.is_empty() && st.api_key_allowed() && st.usable().iter().any(|u| u == p) => return Some(p.into()),
+        _ => {}
+    }
+    if chatgpt {
+        Some(CHATGPT.into())
+    } else {
+        st.usable().first().map(|_| st.preferred.clone().filter(|p| st.usable().contains(p)).unwrap_or_else(|| st.usable()[0].clone()))
+    }
+}
+
+/// The providers the pane offers, in order: `chatgpt` when the server allows ChatGPT sign-in (also in
+/// the browser, where it is shown unavailable), then the API-key providers the server can use.
+pub fn providers(s: &Session) -> Vec<String> {
+    let Some(Ok(st)) = status(s) else { return Vec::new() };
+    let mut out = Vec::new();
+    if st.chatgpt_allowed() {
+        out.push(CHATGPT.to_string());
+    }
+    if st.api_key_allowed() {
+        out.extend(st.usable());
+    }
+    out
+}
+
+/// `state` for scripts and the pane: `starting`; an error's code (`not_signed_in`, `offline`…);
+/// `assist_disabled` (turned off by the administrator); `consent_required` (the notice must be
+/// agreed to first); `chatgpt_desktop_only` (only ChatGPT sign-in is allowed, and this is the
+/// browser); `mode_not_allowed` (no way of asking is allowed); `no_key` (API keys only, none
+/// saved); `chatgpt_sign_in` (ChatGPT picked, not signed in, or without plan usage); `ready`.
 pub fn state_code(s: &Session) -> &'static str {
-    match status(s) {
-        None => "starting",
-        Some(Err(e)) => e.code(),
-        Some(Ok(st)) if !st.enabled => "assist_disabled",
-        Some(Ok(st)) if st.usable().is_empty() => "no_key",
-        Some(Ok(_)) => "ready",
+    let st = match status(s) {
+        None => return "starting",
+        Some(Err(e)) => return e.code(),
+        Some(Ok(st)) => st,
+    };
+    if !st.enabled {
+        return "assist_disabled";
+    }
+    if !st.consented() {
+        return "consent_required";
+    }
+    match provider(s).as_deref() {
+        Some(CHATGPT) if plan::ready(s) => "ready",
+        Some(CHATGPT) => "chatgpt_sign_in",
+        Some(_) => "ready",
+        None if st.chatgpt_allowed() => "chatgpt_desktop_only",
+        None if st.modes.iter().any(|m| m == turaword_account::assist::MODE_API_KEY) => "no_key",
+        None => "mode_not_allowed",
     }
 }
 
@@ -285,12 +435,17 @@ fn reply_json(r: &Result<Reply, AssistError>) -> Value {
     }
 }
 
+fn server_json(st: &Status) -> Value {
+    json!({"enabled": st.enabled, "disabledReason": st.disabled_reason, "modes": st.modes, "providers": st.usable(),
+        "preferred": st.preferred, "ownKeys": {"claude": st.own_keys.claude, "openai": st.own_keys.openai}, "orgKey": st.org_key,
+        "notice": st.notice, "noticeVersion": st.notice_version,
+        "consent": {"given": st.consent.given, "version": st.consent.version, "at": st.consent.at}})
+}
+
 /// Everything the pane shows, for scripts (`assist.status`).
 pub fn status_json(s: &Session) -> Value {
     let st = match status(s) {
-        Some(Ok(st)) => {
-            json!({"enabled": st.enabled, "providers": st.usable(), "preferred": st.preferred, "ownKeys": {"claude": st.own_keys.claude, "openai": st.own_keys.openai}, "orgKey": st.org_key, "notice": st.notice})
-        }
+        Some(Ok(st)) => server_json(st),
         _ => Value::Null,
     };
     let message = match status(s) {
@@ -301,11 +456,23 @@ pub fn status_json(s: &Session) -> Value {
         "state": state_code(s),
         "message": message,
         "server": st,
-        "noticeAccepted": s.prefs.assist_notice,
+        "consented": consented(s),
+        "consentError": s.assist_hub.consent_error.as_ref().map(|e| json!({"error": e.code(), "message": e.to_string()})),
+        "provider": provider(s),
+        "providers": providers(s),
+        "chatgpt": plan::status_json(s),
         "running": running_action(s),
         "result": last(s).map(|o| json!({"action": o.ask.action, "reply": reply_json(&o.reply), "minutes": matches!(o.purpose, Purpose::Minutes(_))})),
         "history": history(s).iter().map(|t| json!({"role": t.role, "content": t.content})).collect::<Vec<_>>(),
     })
+}
+
+/// The status, asked for now in the CLI when it hasn't come yet.
+fn ensure_status(s: &mut Session) {
+    poll(s);
+    if status(s).is_none() {
+        refresh(s);
+    }
 }
 
 /// `assist.status`: how the assistant stands; `"refresh": true` asks the server again.
@@ -317,10 +484,36 @@ pub(crate) fn status_cmd(s: &mut Session, v: &Value) -> CmdResult {
     Ok(status_json(s))
 }
 
-/// `assist.acceptNotice`: the person agreed to the data notice (`"value": false` takes it back).
+/// `assist.consent {"accept": bool}`: agrees to the server's current notice (the version shown), or
+/// withdraws. The server keeps the answer for the person; nothing is sent to an AI provider before
+/// they agree. In the window the answer comes later.
+pub(crate) fn consent(s: &mut Session, v: &Value) -> CmdResult {
+    ensure_status(s);
+    let accept = p::bool(v, "accept").or_else(|| p::bool(v, "value")).unwrap_or(true);
+    let version = match status(s) {
+        Some(Ok(st)) => st.notice_version,
+        Some(Err(e)) => return Err(CmdError::Failed(e.to_string())),
+        None => return Err(CmdError::Failed("the TuraOffice server hasn't answered yet: try again".into())),
+    };
+    s.assist_hub.consent_busy = true;
+    s.assist_hub.consent_error = None;
+    if let Err(e) = start(s, Work::Consent(accept, version)) {
+        s.assist_hub.consent_busy = false;
+        return Err(CmdError::Failed(e.to_string()));
+    }
+    if !finishes_now(s) {
+        return Ok(json!({"started": true}));
+    }
+    if let Some(e) = &s.assist_hub.consent_error {
+        return Err(CmdError::Failed(e.to_string()));
+    }
+    Ok(json!({"consented": consented(s), "noticeVersion": version}))
+}
+
+/// `assist.acceptNotice`: the former name of `assist.consent` (`"value": false` withdraws).
 pub(crate) fn accept_notice(s: &mut Session, v: &Value) -> CmdResult {
-    s.prefs.assist_notice = p::bool(v, "value").unwrap_or(true);
-    Ok(json!({"noticeAccepted": s.prefs.assist_notice}))
+    let accept = p::bool(v, "value").unwrap_or(true);
+    consent(s, &json!({"accept": accept}))
 }
 
 /// The text before the caret in its story, at most [`CONTINUE_CONTEXT`] characters.
@@ -365,27 +558,56 @@ fn ask_from(s: &Session, v: &Value) -> Result<Ask, CmdError> {
     Ok(ask)
 }
 
-fn notice_check(s: &mut Session, v: &Value) -> Result<(), CmdError> {
-    if p::bool(v, "acceptNotice") == Some(true) {
-        s.prefs.assist_notice = true;
+/// Nothing is sent before the person agreed to the server's notice. `"acceptNotice": true` agrees
+/// first (the CLI and scripts; the pane asks).
+fn consent_check(s: &mut Session, v: &Value) -> Result<(), CmdError> {
+    ensure_status(s);
+    // The last answer was a failure (no key, signed out…): ask again rather than repeat it.
+    if matches!(status(s), Some(Err(_))) && finishes_now(s) {
+        refresh(s);
     }
-    if s.prefs.assist_notice {
-        return Ok(());
+    if p::bool(v, "acceptNotice") == Some(true) && !consented(s) && finishes_now(s) {
+        consent(s, &json!({"accept": true}))?;
     }
-    let notice = match status(s) {
-        Some(Ok(st)) if !st.notice.is_empty() => st.notice.clone(),
-        _ => "Text you send goes to the AI provider you choose.".into(),
-    };
-    Err(CmdError::Disabled(format!("{notice} Agree first: assist.acceptNotice, or pass \"acceptNotice\": true")))
+    match status(s) {
+        Some(Ok(st)) if !st.enabled => Err(CmdError::Disabled(AssistError::Disabled(String::new()).to_string())),
+        Some(Ok(st)) if st.consented() => Ok(()),
+        Some(Ok(st)) => Err(CmdError::Disabled(format!(
+            "{} Nothing is sent until you agree: assist.consent {{\"accept\": true}} (notice version {}), or pass \"acceptNotice\": true",
+            st.notice.split("\n\n").next().unwrap_or_default(),
+            st.notice_version
+        ))),
+        Some(Err(e)) => Err(CmdError::Failed(e.to_string())),
+        None => Err(CmdError::Disabled("checking the AI assistant on the TuraOffice server: try again in a moment".into())),
+    }
 }
 
-/// Sends `ask`; in the CLI the reply is applied before this returns.
-fn send(s: &mut Session, ask: Ask, purpose: Purpose) -> Result<u64, CmdError> {
+/// Sends `ask` the way its provider needs (prepared by the server and sent to ChatGPT from here,
+/// or asked by the server with an API key); in the CLI the reply is applied before this returns.
+fn send(s: &mut Session, mut ask: Ask, purpose: Purpose) -> Result<u64, CmdError> {
+    if ask.provider.is_none() {
+        ask.provider = provider(s);
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let chatgpt = ask.provider.as_deref() == Some(CHATGPT);
+    #[cfg(not(target_arch = "wasm32"))]
+    let route = if chatgpt { Some(plan::route(s, cancel.clone())?) } else { None };
+    #[cfg(target_arch = "wasm32")]
+    if chatgpt {
+        return Err(CmdError::Disabled(plan::DESKTOP_ONLY.into()));
+    }
     s.assist_hub.next_id += 1;
     let id = s.assist_hub.next_id;
-    s.assist_hub.job = Some(Job { id, ask: ask.clone(), purpose });
+    s.assist_hub.job = Some(Job { id, ask: ask.clone(), purpose, cancel });
     s.assist_hub.minutes_ready = false;
-    if let Err(e) = start(s, Work::Run(id, ask)) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let w = match route {
+        Some(r) => Work::Chatgpt(id, ask, r),
+        None => Work::Run(id, ask),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let w = Work::Run(id, ask);
+    if let Err(e) = start(s, w) {
         s.assist_hub.job = None;
         return Err(CmdError::Failed(e.to_string()));
     }
@@ -396,7 +618,7 @@ fn send(s: &mut Session, ask: Ask, purpose: Purpose) -> Result<u64, CmdError> {
 /// reply in the pane.
 pub(crate) fn run(s: &mut Session, v: &Value) -> CmdResult {
     poll(s);
-    notice_check(s, v)?;
+    consent_check(s, v)?;
     let ask = ask_from(s, v)?;
     let id = send(s, ask, Purpose::Pane)?;
     if !finishes_now(s) {
@@ -409,9 +631,14 @@ pub(crate) fn run(s: &mut Session, v: &Value) -> CmdResult {
     Ok(out)
 }
 
-/// `assist.cancel`: forgets the request running.
+/// `assist.cancel`: stops the request running. ChatGPT's answer stops being read and its connection
+/// is closed; an API-key request's reply is dropped when it comes.
 pub(crate) fn cancel(s: &mut Session, _: &Value) -> CmdResult {
-    let was = s.assist_hub.job.take().is_some();
+    let job = s.assist_hub.job.take();
+    if let Some(j) = &job {
+        j.cancel.store(true, Ordering::Relaxed);
+    }
+    let was = job.is_some();
     s.assist_hub.minutes_ready = false;
     Ok(json!({"cancelled": was}))
 }
@@ -478,13 +705,16 @@ pub(crate) fn minutes(s: &mut Session, v: &Value) -> CmdResult {
         return mom::write(s, &opts, Some(reply));
     }
     let wanted = p::bool(v, "useAi");
-    let ready = available(s) && s.prefs.assist_notice;
+    if wanted != Some(false) {
+        ensure_status(s);
+    }
+    let ready = available(s);
     if wanted == Some(false) || (wanted.is_none() && !ready) || opts.transcript.trim().is_empty() {
         let mut out = mom::write(s, &opts, None)?;
         out["ai"] = json!(false);
         return Ok(out);
     }
-    notice_check(s, v)?;
+    consent_check(s, v)?;
     let ask = Ask {
         action: "mom".into(),
         instruction: Some(mom::INSTRUCTION.into()),

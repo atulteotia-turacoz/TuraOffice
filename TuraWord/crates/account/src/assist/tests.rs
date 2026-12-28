@@ -14,7 +14,7 @@ fn ask(action: &str, text: &str) -> Ask {
 
 #[test]
 fn a_request_posts_the_app_action_text_and_history_and_waits_long() {
-    let fake = FakeAssist::new().reply("improve", "Better text.");
+    let fake = FakeAssist::new().consented().reply("improve", "Better text.");
     let mut a = ask("improve", "bad text");
     a.history = vec![Turn { role: "user".into(), content: "hi".into() }];
     a.provider = Some("claude".into());
@@ -34,7 +34,9 @@ fn the_servers_error_codes_become_errors_the_window_can_explain() {
     let fake = FakeAssist::new();
     for (status, code, expected) in [
         (412, "no_key", AssistError::NoKey),
-        (403, "assist_disabled", AssistError::Disabled),
+        (403, "assist_disabled", AssistError::Disabled("refused".into())),
+        (428, "consent_required", AssistError::ConsentRequired),
+        (403, "mode_not_allowed", AssistError::ModeNotAllowed("refused".into())),
         (400, "bad_request", AssistError::Rejected("refused".into())),
         (401, "", AssistError::NotSignedIn),
         (413, "", AssistError::TooLarge),
@@ -53,7 +55,7 @@ fn the_servers_error_codes_become_errors_the_window_can_explain() {
 
 #[test]
 fn bad_requests_are_refused_before_anything_is_sent() {
-    let fake = FakeAssist::new();
+    let fake = FakeAssist::new().consented();
     let c = AssistClient::new(&fake);
     assert!(matches!(block_on(c.run(&ask("dance", "x"))), Err(AssistError::Rejected(_))));
     let mut a = ask("translate", "x");
@@ -75,4 +77,72 @@ fn the_status_lists_only_providers_the_client_knows() {
     assert!(!st.notice.is_empty());
     let unexpected = Response::json(200, &json!([1, 2]));
     assert!(super::failure(&Response { status: 418, ..unexpected }).code() == "server");
+}
+
+#[test]
+fn the_status_carries_modes_consent_and_the_notice_paragraphs() {
+    let fake = FakeAssist::new();
+    let st = block_on(AssistClient::new(&fake).status()).unwrap();
+    assert!(st.chatgpt_allowed() && st.api_key_allowed());
+    assert!(!st.consented());
+    assert_eq!(st.notice_version, 1);
+    assert_eq!(st.notice_paragraphs().len(), 2, "paragraphs are split at blank lines");
+    fake.set_enabled(false);
+    let off = block_on(AssistClient::new(&fake).status()).unwrap();
+    assert!(!off.chatgpt_allowed() && !off.api_key_allowed());
+    assert_eq!(off.disabled_reason.as_deref(), Some("organisation"));
+}
+
+#[test]
+fn consent_is_recorded_for_the_version_shown_and_can_be_withdrawn() {
+    let fake = FakeAssist::new();
+    let c = AssistClient::new(&fake);
+    let st = block_on(c.consent(true, 1)).unwrap();
+    assert!(st.consented());
+    assert_eq!(st.consent.version, Some(1));
+    assert!(st.consent.at.is_some(), "when, in Unix seconds");
+    assert!(!block_on(c.consent(false, 1)).unwrap().consented());
+    // The notice changed after it was shown (409 notice_changed): agree to the new one first.
+    fake.set_notice_version(2);
+    assert_eq!(block_on(c.consent(true, 1)), Err(AssistError::ConsentRequired));
+    assert_eq!(fake.consent(), None);
+}
+
+#[test]
+fn prepare_is_refused_until_consent_and_returns_the_prompt_without_the_provider() {
+    let fake = FakeAssist::new();
+    let c = AssistClient::new(&fake);
+    let mut a = ask("improve", "draft");
+    a.provider = Some("chatgpt".into());
+    a.history = vec![Turn { role: "user".into(), content: "earlier".into() }, Turn { role: "assistant".into(), content: "answer".into() }];
+    assert_eq!(block_on(c.prepare(&a)), Err(AssistError::ConsentRequired));
+    assert!(fake.prepared().is_empty(), "nothing passes before consent");
+    block_on(c.consent(true, 1)).unwrap();
+    let p = block_on(c.prepare(&a)).unwrap();
+    assert!(p.instructions.contains("improve"));
+    assert!(p.input.contains("draft"));
+    assert_eq!(p.history.len(), 2);
+    assert_eq!(p.history[1].role, "assistant");
+    assert!(p.max_chars > 0);
+    assert!(fake.prepared()[0].get("provider").is_none(), "the server only builds the prompt");
+}
+
+#[test]
+fn prepare_follows_the_administrators_switches() {
+    let fake = FakeAssist::new().consented().with_modes(&["api_key"]);
+    let c = AssistClient::new(&fake);
+    assert!(matches!(block_on(c.prepare(&ask("summarize", "x"))), Err(AssistError::ModeNotAllowed(m)) if !m.is_empty()));
+    fake.set_enabled(false);
+    let e = block_on(c.prepare(&ask("summarize", "x"))).unwrap_err();
+    assert_eq!(e.code(), "assist_disabled");
+    assert!(e.to_string().starts_with("The AI assistant is turned off by your administrator."), "{e}");
+}
+
+#[test]
+fn chatgpt_failures_keep_their_codes() {
+    let e: AssistError = craft_chatgpt_signin::Error::UsageLimit.into();
+    assert_eq!(e.code(), "subscription_sharing_usage_limit_exceeded");
+    assert!(e.to_string().contains("Usage limit reached"));
+    let other = AssistError::Plan { code: "something_new".into(), message: "m".into() };
+    assert_eq!(other.code(), "chatgpt_error");
 }

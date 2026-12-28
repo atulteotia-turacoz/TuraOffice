@@ -11,7 +11,7 @@ workspace = true
 [features]
 default = []
 # An in-memory account server and token vault for tests in other crates.
-test-support = []
+test-support = ["craft-chatgpt-signin/fake"]
 
 [dependencies]
 serde = { workspace = true }
@@ -28,6 +28,13 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # uses them (the `v1` default picks the store per platform; no OpenSSL).
 keyring = "4.2"
 keyring-core = "1"
+# Sign in with ChatGPT (plan usage) and the Responses API from this computer; our own crate, kept
+# identical in each TuraOffice app (libs/craft-chatgpt-signin/README.md).
+craft-chatgpt-signin = { path = "../../libs/craft-chatgpt-signin" }
+# Opens the system browser for ChatGPT sign-in (already in the build through eframe's companions).
+open = "5"
+# The settings folder the ChatGPT sign-in file lives in.
+turaword-control-key = { workspace = true }
 
 # Shared documents in the browser: the page's `fetch`, same-origin, with the session cookie.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -568,6 +568,9 @@ fn main() -> eframe::Result {
     // folder) and every start-up warning are recorded.
     let logger = logs::install(LogNames::new("turaword"));
     crash::install("TuraWord", env!("CARGO_PKG_VERSION"), None);
+    // The desktop app is the one place the real "Continue with ChatGPT" may run (system browser, sign-in kept in the
+    // settings folder); the CLI, the MCP server and tests never turn it on.
+    turaword_engine::assist::plan::allow_real_sign_in();
     #[cfg(target_os = "linux")]
     if let Some(e) = start_over_failed {
         log::error!("couldn't start again without another program's AppImage variables, so the self-update is off in this window: {e}");

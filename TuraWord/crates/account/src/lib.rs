@@ -11,7 +11,10 @@
 //!   ([`KeychainVault`]) or memory ([`MemoryVault`]). The token, whose account it is and when the
 //!   server last confirmed it ([`SessionRecord`]) are never written to a file or a log;
 //! * [`access`]: the desktop app's sign-in rule (sign-in required, 7 days offline);
-//! * [`documents`]: shared documents on the server (desktop over HTTP, browser over `fetch`).
+//! * [`documents`]: shared documents on the server (desktop over HTTP, browser over `fetch`);
+//! * [`assist`]: the AI assistant through the server (consent, prepare, API-key requests), and
+//!   `chatgpt` (desktop): signing in with one's own ChatGPT account and sending prepared requests
+//!   from this computer.
 //!
 //! In the browser the account calls answer [`Error::Unavailable`] (the website signs people in);
 //! the documents API goes through the page's `fetch` there.
@@ -27,6 +30,8 @@ use zeroize::Zeroizing;
 
 pub mod access;
 pub mod assist;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chatgpt;
 pub mod documents;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
