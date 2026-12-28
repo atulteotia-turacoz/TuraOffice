@@ -1245,6 +1245,18 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=d525cf04982a102cd219b437c96f4823b831d436#d525cf04982a102cd219b437c96f4823b831d436"
 
 [[package]]
+name = "craft-chatgpt-signin"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "percent-encoding",
+ "ring",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "craft-cloud-ui"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=d525cf04982a102cd219b437c96f4823b831d436#d525cf04982a102cd219b437c96f4823b831d436"
@@ -6915,9 +6927,11 @@ dependencies = [
 name = "turaexcel-account"
 version = "0.22.0"
 dependencies = [
+ "craft-chatgpt-signin",
  "js-sys",
  "keyring",
  "keyring-core",
+ "open",
  "serde",
  "serde_json",
  "ureq",

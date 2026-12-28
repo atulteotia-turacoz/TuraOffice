@@ -1,7 +1,17 @@
-//! The AI assistant behind the TuraOffice server: `GET /v1/assist` says whether it is on and
-//! which providers the account has a key for, `POST /v1/assist` sends one request (an action, an
-//! instruction and the text it is about) to the provider the person picked, with the key they saved
-//! on the TuraOffice website. The apps never see, store or send a provider key.
+//! The AI assistant behind the TuraOffice server (`GET /v1/assist`, `POST /v1/assist/consent`,
+//! `POST /v1/assist/prepare`, `POST /v1/assist`).
+//!
+//! Two ways to get answers, as the organisation's administrator allows (`modes`):
+//!
+//! - `chatgpt_signin` (desktop only): the person signs in with their own ChatGPT account
+//!   ([`crate::chatgpt`]). For each request the server checks it and builds the prompt
+//!   (`POST /v1/assist/prepare`); the app then sends it from this computer to OpenAI with the
+//!   person's own token. The server never sees the token or the answer.
+//! - `api_key`: the server sends the request to the provider with the key the person saved on the
+//!   TuraOffice website (`POST /v1/assist`). The apps never see, store or send a provider key.
+//!
+//! Nothing is sent before the person agreed to the server's notice (`consent`); the server refuses
+//! every request with `428 consent_required` until then.
 //!
 //! The calls go through the same [`Transport`] as shared workbooks: the signed-in account's bearer
 //! token on the desktop ([`crate::HttpDocs`]), the website's session cookie and CSRF token in the
@@ -45,8 +55,21 @@ pub const ACTIONS: [&str; 14] = [
     "explain",
 ];
 
-/// A provider the server can send requests to: its id and the name the picker shows.
-pub const PROVIDERS: [(&str, &str); 2] = [("claude", "Claude"), ("openai", "ChatGPT (OpenAI)")];
+/// The way of using the assistant with one's own ChatGPT sign-in (desktop only).
+pub const MODE_CHATGPT: &str = "chatgpt_signin";
+/// The way of using the assistant with an API key saved on the website.
+pub const MODE_API_KEY: &str = "api_key";
+
+/// The provider id of one's own ChatGPT plan (signed in on this computer).
+pub const CHATGPT: &str = "chatgpt";
+
+/// A provider the picker offers: its id and the name it shows. `chatgpt` is one's own ChatGPT
+/// plan; the others go through the server with an API key saved on the website.
+pub const PROVIDERS: [(&str, &str); 3] = [
+    (CHATGPT, "ChatGPT (your ChatGPT plan)"),
+    ("claude", "Claude (API key on your account page)"),
+    ("openai", "OpenAI (API key on your account page)"),
+];
 
 /// The name the provider picker shows for provider `id` (the id itself when unknown).
 pub fn provider_label(id: &str) -> &str {
@@ -62,12 +85,32 @@ pub struct OwnKeys {
     pub openai: bool,
 }
 
+/// The person's consent to the server's notice.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Consent {
+    /// Given for the current notice version.
+    #[serde(default)]
+    pub given: bool,
+    /// The notice version last agreed to, if any.
+    #[serde(default)]
+    pub version: Option<i64>,
+    /// When, in Unix seconds.
+    #[serde(default)]
+    pub at: Option<i64>,
+}
+
 /// `GET /v1/assist`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistStatus {
-    /// The organisation turned the assistant on.
+    /// The assistant can be used by this account (server, organisation and account switches).
     #[serde(default)]
     pub enabled: bool,
+    /// Why not: `server`, `organisation`, `account` or `no_apps`.
+    #[serde(default)]
+    pub disabled_reason: Option<String>,
+    /// The ways the administrator allows ([`MODE_CHATGPT`], [`MODE_API_KEY`]); empty when off.
+    #[serde(default)]
+    pub modes: Vec<String>,
     /// The providers the server can use.
     #[serde(default)]
     pub providers: Vec<String>,
@@ -79,15 +122,23 @@ pub struct AssistStatus {
     /// The organisation saved a key every account may use.
     #[serde(default)]
     pub org_key: bool,
-    /// A short notice about where the data goes, from the server.
+    /// The person's consent to the current notice.
+    #[serde(default)]
+    pub consent: Consent,
+    /// The version of [`AssistStatus::notice`]; consent is for one version.
+    #[serde(default)]
+    pub notice_version: i64,
+    /// What the person agrees to before anything is sent (paragraphs separated by blank lines).
     #[serde(default)]
     pub notice: String,
 }
 
 impl AssistStatus {
     /// Whether a request to `provider` has a key to use: the account's own or the organisation's.
+    /// One's own ChatGPT plan needs none.
     pub fn has_key(&self, provider: &str) -> bool {
-        self.org_key
+        provider == CHATGPT
+            || self.org_key
             || match provider {
                 "claude" => self.own_keys.claude,
                 "openai" => self.own_keys.openai,
@@ -95,16 +146,55 @@ impl AssistStatus {
             }
     }
 
-    /// The provider to use when the person picked none: the preferred one, else the first with a
-    /// key, else the first listed.
-    pub fn default_provider(&self) -> Option<&str> {
-        let listed = |p: &&String| self.providers.is_empty() || self.providers.contains(p);
-        self.preferred
-            .as_ref()
-            .filter(listed)
-            .or_else(|| self.providers.iter().find(|p| self.has_key(p)))
-            .or_else(|| self.providers.first())
-            .map(String::as_str)
+    /// The administrator allows signing in with one's own ChatGPT account.
+    pub fn chatgpt_allowed(&self) -> bool {
+        self.enabled && self.modes.iter().any(|m| m == MODE_CHATGPT)
+    }
+
+    /// The server can send requests itself: API keys are allowed, or it lists a provider (an
+    /// organisation key).
+    pub fn api_key_allowed(&self) -> bool {
+        self.enabled && (self.modes.iter().any(|m| m == MODE_API_KEY) || !self.providers.is_empty())
+    }
+
+    /// The providers behind the server's API keys the picker offers: those the server lists, else
+    /// Claude when API keys are allowed (so the picker can say where to add a key).
+    pub fn api_providers(&self) -> Vec<String> {
+        if !self.api_key_allowed() {
+            return Vec::new();
+        }
+        if self.providers.is_empty() { vec!["claude".into()] } else { self.providers.clone() }
+    }
+
+    /// Every provider the picker offers: one's own ChatGPT plan first when it is allowed and
+    /// `chatgpt_here` (the desktop app), then the API-key providers.
+    pub fn choices(&self, chatgpt_here: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.chatgpt_allowed() && chatgpt_here {
+            out.push(CHATGPT.to_string());
+        }
+        out.extend(self.api_providers());
+        out
+    }
+
+    /// The provider to use when the person picked none: one's own ChatGPT plan when it is offered,
+    /// else the preferred API-key provider, else the first with a key, else the first listed.
+    pub fn default_provider(&self, chatgpt_here: bool) -> Option<String> {
+        if self.chatgpt_allowed() && chatgpt_here {
+            return Some(CHATGPT.into());
+        }
+        let api = self.api_providers();
+        self.preferred.clone().filter(|p| api.contains(p)).or_else(|| api.iter().find(|p| self.has_key(p)).cloned()).or_else(|| api.first().cloned())
+    }
+
+    /// The person agreed to the current notice.
+    pub fn consented(&self) -> bool {
+        self.consent.given
+    }
+
+    /// The notice as paragraphs.
+    pub fn notice_paragraphs(&self) -> Vec<&str> {
+        self.notice.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect()
     }
 }
 
@@ -137,7 +227,8 @@ pub struct AssistRequest {
     pub text: String,
     /// The conversation so far, oldest first.
     pub history: Vec<Turn>,
-    /// `claude` or `openai`; `None` lets the server choose.
+    /// `claude` or `openai` (an API key on the server); `None` lets the server choose. Not sent
+    /// for one's own ChatGPT plan (`POST /v1/assist/prepare`).
     pub provider: Option<String>,
     /// A BCP-47 language tag for the answer.
     pub language: Option<String>,
@@ -158,7 +249,7 @@ impl AssistRequest {
         if !history.is_empty() {
             v["history"] = json!(history);
         }
-        if let Some(p) = self.provider.as_deref().filter(|p| !p.is_empty()) {
+        if let Some(p) = self.provider.as_deref().filter(|p| !p.is_empty() && *p != CHATGPT) {
             v["provider"] = json!(p);
         }
         if let Some(l) = self.language.as_deref().filter(|l| check_language(l)) {
@@ -207,6 +298,56 @@ pub struct AssistReply {
     pub truncated: bool,
 }
 
+/// `POST /v1/assist/prepare`: the checked prompt the app sends to OpenAI itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prepared {
+    /// The instructions (OpenAI's `instructions` field; never a system message).
+    #[serde(default)]
+    pub instructions: String,
+    /// The new user message (the data inside `<document_text>` and the person's instruction).
+    #[serde(default)]
+    pub input: String,
+    /// The earlier turns, oldest first.
+    #[serde(default)]
+    pub history: Vec<Turn>,
+    #[serde(default)]
+    pub notice_version: i64,
+    /// The most text the server takes, in UTF-8 bytes.
+    #[serde(default)]
+    pub max_chars: usize,
+}
+
+/// A failure of one's own ChatGPT plan (sign-in, refresh or the request to OpenAI), as the
+/// sign-in crate reported it (`craft_chatgpt_signin::Error`). Kept as text so the browser build,
+/// which has no ChatGPT sign-in, has the same error type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanError {
+    /// The sign-in crate's code (`subscription_sharing_usage_limit_exceeded`, `invalid_grant`…).
+    pub code: String,
+    /// Its English message (a translation key).
+    pub message: String,
+    /// The person must continue with ChatGPT (again) first.
+    pub needs_sign_in: bool,
+}
+
+impl PlanError {
+    /// ChatGPT sign-in isn't possible in this build (the browser).
+    pub fn desktop_only() -> PlanError {
+        PlanError {
+            code: "chatgpt_desktop_only".into(),
+            message: "Signing in with ChatGPT works only in the TuraExcel desktop app: OpenAI requires partner approval for web apps.".into(),
+            needs_sign_in: false,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<craft_chatgpt_signin::Error> for PlanError {
+    fn from(e: craft_chatgpt_signin::Error) -> PlanError {
+        PlanError { code: e.code().into(), message: e.to_string(), needs_sign_in: e.needs_sign_in() }
+    }
+}
+
 /// Why the assistant didn't answer. The messages are English keys the UI translates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AssistError {
@@ -216,8 +357,17 @@ pub enum AssistError {
     SignedOut,
     /// The account may not use the apps (`403` without `assist_disabled`).
     NoAccess,
-    /// The organisation turned the assistant off (`403 assist_disabled`).
-    Disabled,
+    /// The administrator turned the assistant off (`403 assist_disabled`); the server's message.
+    Disabled(String),
+    /// The administrator doesn't allow this way of using it (`403 mode_not_allowed`); the server's
+    /// message.
+    ModeNotAllowed(String),
+    /// The person hasn't agreed to the current notice (`428 consent_required`).
+    ConsentRequired,
+    /// The notice changed since it was shown (`409 notice_changed` on consent).
+    NoticeChanged,
+    /// One's own ChatGPT plan failed.
+    Plan(PlanError),
     /// The account saved no key for the provider (`412 no_key`).
     NoKey,
     /// The request is larger than the server takes (`413`, or checked before sending).
@@ -238,7 +388,13 @@ impl std::fmt::Display for AssistError {
             AssistError::Offline => f.write_str("The AI assistant can't reach the TuraOffice server. Check your connection and try again."),
             AssistError::SignedOut => f.write_str("Sign in to TuraOffice to use the AI assistant."),
             AssistError::NoAccess => f.write_str("This account can't use the AI assistant."),
-            AssistError::Disabled => f.write_str("The AI assistant is turned off for your organisation."),
+            AssistError::Disabled(m) if m.is_empty() => f.write_str(DISABLED),
+            AssistError::Disabled(m) => write!(f, "{DISABLED} {m}"),
+            AssistError::ModeNotAllowed(m) if m.is_empty() => f.write_str("Your administrator doesn't allow this way of using the AI assistant."),
+            AssistError::ModeNotAllowed(m) => f.write_str(m),
+            AssistError::ConsentRequired => f.write_str("Read the AI assistant's notice and agree to it before using the assistant."),
+            AssistError::NoticeChanged => f.write_str("The AI assistant's notice has changed. Read it and agree again."),
+            AssistError::Plan(p) => f.write_str(&p.message),
             AssistError::NoKey => f.write_str(
                 "No AI key is saved for your account. Add your Claude or OpenAI key on the TuraOffice website, in the AI assistant section of your account page.",
             ),
@@ -252,14 +408,29 @@ impl std::fmt::Display for AssistError {
 impl std::error::Error for AssistError {}
 
 impl AssistError {
-    /// A short name for automation: `offline`, `signedOut`, `noAccess`, `assistDisabled`, `noKey`,
-    /// `tooLarge`, `rateLimited`, `providerError`, `rejected` or `server`.
+    /// A short name for automation: `offline`, `signedOut`, `noAccess`, `assistDisabled`,
+    /// `modeNotAllowed`, `consentRequired`, `noticeChanged`, `noKey`, `tooLarge`, `rateLimited`,
+    /// `providerError`, `rejected`, `server`, and for one's own ChatGPT plan `usageLimit`,
+    /// `notEligible`, `routeNotSupported`, `chatgptSignIn` (continue with ChatGPT again),
+    /// `cancelled`, `desktopOnly` or `chatgptError`.
     pub fn kind(&self) -> &'static str {
         match self {
             AssistError::Offline => "offline",
             AssistError::SignedOut => "signedOut",
             AssistError::NoAccess => "noAccess",
-            AssistError::Disabled => "assistDisabled",
+            AssistError::Disabled(_) => "assistDisabled",
+            AssistError::ModeNotAllowed(_) => "modeNotAllowed",
+            AssistError::ConsentRequired => "consentRequired",
+            AssistError::NoticeChanged => "noticeChanged",
+            AssistError::Plan(p) => match p.code.as_str() {
+                "subscription_sharing_usage_limit_exceeded" => "usageLimit",
+                "subscription_sharing_user_not_eligible" => "notEligible",
+                "subscription_sharing_route_not_supported" => "routeNotSupported",
+                "cancelled" => "cancelled",
+                "chatgpt_desktop_only" => "desktopOnly",
+                _ if p.needs_sign_in => "chatgptSignIn",
+                _ => "chatgptError",
+            },
             AssistError::NoKey => "noKey",
             AssistError::TooLarge => "tooLarge",
             AssistError::RateLimited => "rateLimited",
@@ -290,6 +461,8 @@ pub fn check_language(tag: &str) -> bool {
 }
 
 const UNEXPECTED: &str = "The TuraOffice server answered something unexpected.";
+/// What the person reads when the administrator turned the assistant off.
+pub const DISABLED: &str = "The AI assistant is turned off by your administrator.";
 
 /// The error an answer means, or `None` for a success.
 fn error_of(status: u16, v: &Value) -> Option<AssistError> {
@@ -298,7 +471,10 @@ fn error_of(status: u16, v: &Value) -> Option<AssistError> {
     Some(match status {
         200..=299 => return None,
         401 => AssistError::SignedOut,
-        403 if code == "assist_disabled" => AssistError::Disabled,
+        403 if code == "assist_disabled" => AssistError::Disabled(message().unwrap_or_default()),
+        403 if code == "mode_not_allowed" => AssistError::ModeNotAllowed(message().unwrap_or_default()),
+        428 => AssistError::ConsentRequired,
+        409 if code == "notice_changed" => AssistError::NoticeChanged,
         403 if code == "forbidden" => {
             AssistError::Rejected(message().unwrap_or_else(|| "The TuraOffice website refused the request. Reload the page and try again.".into()))
         }
@@ -310,6 +486,21 @@ fn error_of(status: u16, v: &Value) -> Option<AssistError> {
         400..=499 => AssistError::Rejected(message().unwrap_or_else(|| "The TuraOffice server refused the AI request.".into())),
         _ => AssistError::Server(message().unwrap_or_else(|| format!("The TuraOffice server answered with status {status}."))),
     })
+}
+
+/// `request`'s body, after the checks made before anything is sent: a known action, at most
+/// [`MAX_TEXT_BYTES`] of text and [`MAX_BODY_BYTES`] of body.
+fn checked_body(request: &AssistRequest) -> Result<Value, AssistError> {
+    if !ACTIONS.contains(&request.action.as_str()) {
+        return Err(AssistError::Rejected(format!("Unknown AI action `{}`.", request.action)));
+    }
+    let body = request.body();
+    let history: usize = body["history"].as_array().map_or(0, |h| h.iter().map(|t| t["content"].as_str().map_or(0, str::len)).sum());
+    let text = request.text.len() + request.instruction.as_deref().map_or(0, str::len) + history;
+    if text > MAX_TEXT_BYTES || body.to_string().len() > MAX_BODY_BYTES {
+        return Err(AssistError::TooLarge);
+    }
+    Ok(body)
 }
 
 /// The assistant API over a [`Transport`].
@@ -338,18 +529,26 @@ impl Assist {
         serde_json::from_value(v).map_err(|_| AssistError::Server(UNEXPECTED.into()))
     }
 
+    /// `POST /v1/assist/consent`: agree to notice `version` (the one shown), or withdraw. The new
+    /// status; [`AssistError::NoticeChanged`] when the notice changed since it was shown.
+    pub async fn consent(&self, accept: bool, version: i64) -> Result<AssistStatus, AssistError> {
+        let body = if accept { json!({"accept": true, "version": version}) } else { json!({"accept": false}) };
+        let v = self.value(Request::new(Method::Post, "/v1/assist/consent").json(&body)).await?;
+        serde_json::from_value(v).map_err(|_| AssistError::Server(UNEXPECTED.into()))
+    }
+
+    /// `POST /v1/assist/prepare`: the server's checks and the prompt, for sending to OpenAI with
+    /// one's own ChatGPT sign-in. Refused before sending like [`Assist::run`].
+    pub async fn prepare(&self, request: &AssistRequest) -> Result<Prepared, AssistError> {
+        let body = checked_body(request)?;
+        let v = self.value(Request::new(Method::Post, "/v1/assist/prepare").json(&body)).await?;
+        serde_json::from_value(v).map_err(|_| AssistError::Server(UNEXPECTED.into()))
+    }
+
     /// `POST /v1/assist`. An unknown action or a body over [`MAX_BODY_BYTES`] is refused before
     /// anything is sent.
     pub async fn run(&self, request: &AssistRequest) -> Result<AssistReply, AssistError> {
-        if !ACTIONS.contains(&request.action.as_str()) {
-            return Err(AssistError::Rejected(format!("Unknown AI action `{}`.", request.action)));
-        }
-        let body = request.body();
-        let history: usize = body["history"].as_array().map_or(0, |h| h.iter().map(|t| t["content"].as_str().map_or(0, str::len)).sum());
-        let text = request.text.len() + request.instruction.as_deref().map_or(0, str::len) + history;
-        if text > MAX_TEXT_BYTES || body.to_string().len() > MAX_BODY_BYTES {
-            return Err(AssistError::TooLarge);
-        }
+        let body = checked_body(request)?;
         let mut r = Request::new(Method::Post, "/v1/assist").json(&body);
         // A provider can take minutes: the assistant's own timeout.
         r.slow = true;
@@ -398,14 +597,30 @@ mod tests {
         let assist = Assist::new(Arc::new(fake.clone()));
         let s = block_on(assist.status()).unwrap();
         assert!(s.enabled);
-        assert_eq!(s.providers, ["claude", "openai"]);
-        assert!(s.has_key("claude") && !s.has_key("openai"));
-        assert_eq!(s.default_provider(), Some("claude"));
-        assert!(!s.notice.is_empty());
+        assert_eq!(s.providers, ["claude"]);
+        assert!(s.has_key("claude") && !s.has_key("openai") && s.has_key("chatgpt"));
+        // One's own ChatGPT plan comes first where it can be used (the desktop app).
+        assert_eq!(s.default_provider(true).as_deref(), Some("chatgpt"));
+        assert_eq!(s.choices(true), ["chatgpt", "claude"]);
+        assert_eq!(s.default_provider(false).as_deref(), Some("claude"));
+        assert_eq!(s.choices(false), ["claude"]);
+        assert_eq!(s.notice_paragraphs().len(), 2);
+        assert!(s.consented());
+        assert_eq!(s.notice_version, 1);
         fake.set_keys(false, true);
         let s = block_on(assist.status()).unwrap();
-        assert_eq!(s.default_provider(), Some("openai"));
-        assert_eq!(provider_label("openai"), "ChatGPT (OpenAI)");
+        assert_eq!(s.default_provider(false).as_deref(), Some("openai"));
+        assert_eq!(provider_label("chatgpt"), "ChatGPT (your ChatGPT plan)");
+        assert_eq!(provider_label("claude"), "Claude (API key on your account page)");
+        // API keys allowed but none saved: Claude is offered, to say where to add a key.
+        fake.set_keys(false, false);
+        let s = block_on(assist.status()).unwrap();
+        assert_eq!(s.choices(false), ["claude"]);
+        // Only ChatGPT sign-in allowed: no API-key provider at all.
+        fake.set_modes(&[MODE_CHATGPT]);
+        let s = block_on(assist.status()).unwrap();
+        assert_eq!(s.choices(true), ["chatgpt"]);
+        assert!(s.choices(false).is_empty());
     }
 
     #[test]
@@ -417,7 +632,9 @@ mod tests {
         assert_eq!(block_on(assist.run(&req)).unwrap_err(), AssistError::NoKey);
         fake.set_keys(true, false);
         fake.set_enabled(false);
-        assert_eq!(block_on(assist.run(&req)).unwrap_err().kind(), "assistDisabled");
+        let e = block_on(assist.run(&req)).unwrap_err();
+        assert_eq!(e.kind(), "assistDisabled");
+        assert!(e.to_string().starts_with("The AI assistant is turned off by your administrator."), "{e}");
         fake.set_enabled(true);
         for (status, kind) in
             [(401, "signedOut"), (403, "noAccess"), (413, "tooLarge"), (429, "rateLimited"), (502, "providerError"), (500, "server")]
@@ -428,6 +645,80 @@ mod tests {
         fake.answer_with(None);
         fake.set_down(true);
         assert_eq!(block_on(assist.run(&req)).unwrap_err(), AssistError::Offline);
+    }
+
+    #[test]
+    fn nothing_is_answered_before_consent_and_consent_follows_the_notice_version() {
+        let fake = FakeAssist::new();
+        fake.set_consent(false);
+        let assist = Assist::new(Arc::new(fake.clone()));
+        let req = AssistRequest::new("ask", "x");
+        assert_eq!(block_on(assist.run(&req)).unwrap_err(), AssistError::ConsentRequired);
+        assert_eq!(block_on(assist.prepare(&req)).unwrap_err(), AssistError::ConsentRequired);
+        let s = block_on(assist.status()).unwrap();
+        assert!(!s.consented());
+        // An old version is refused: the notice changed since it was shown.
+        assert_eq!(block_on(assist.consent(true, 0)).unwrap_err(), AssistError::NoticeChanged);
+        let s = block_on(assist.consent(true, s.notice_version)).unwrap();
+        assert!(s.consented() && fake.consented());
+        assert_eq!(s.consent.version, Some(1));
+        assert!(s.consent.at.is_some());
+        assert_eq!(fake.bodies_to("/v1/assist/consent")[1], json!({"accept": true, "version": 1}));
+        assert!(block_on(assist.prepare(&req)).is_ok());
+        // Withdrawing stops the assistant again.
+        let s = block_on(assist.consent(false, 1)).unwrap();
+        assert!(!s.consented());
+        assert_eq!(fake.bodies_to("/v1/assist/consent")[2], json!({"accept": false}));
+        assert_eq!(block_on(assist.run(&req)).unwrap_err().kind(), "consentRequired");
+    }
+
+    #[test]
+    fn prepare_returns_the_prompt_and_never_names_a_provider() {
+        let fake = FakeAssist::new();
+        let assist = Assist::new(Arc::new(fake.clone()));
+        let mut req = AssistRequest::new("summarize", "Sheet: Sales");
+        req.instruction = Some("Summarize this data.".into());
+        req.history = vec![Turn::user("q"), Turn::assistant("a")];
+        req.provider = Some(CHATGPT.into());
+        let p = block_on(assist.prepare(&req)).unwrap();
+        assert!(p.instructions.contains("summarize"));
+        assert!(p.input.contains("<document_text>\nSheet: Sales"));
+        assert_eq!(p.history, vec![Turn::user("q"), Turn::assistant("a")]);
+        assert_eq!(p.max_chars, MAX_TEXT_BYTES);
+        let body = &fake.bodies_to("/v1/assist/prepare")[0];
+        assert!(body.get("provider").is_none(), "{body}");
+        assert!(fake.bodies().is_empty(), "the server was not asked to answer");
+    }
+
+    #[test]
+    fn an_administrator_can_turn_off_either_way() {
+        let fake = FakeAssist::new();
+        let assist = Assist::new(Arc::new(fake.clone()));
+        let req = AssistRequest::new("ask", "x");
+        fake.set_modes(&[MODE_API_KEY]);
+        let e = block_on(assist.prepare(&req)).unwrap_err();
+        assert_eq!(e, AssistError::ModeNotAllowed("Your administrator doesn't allow this.".into()));
+        assert_eq!(e.kind(), "modeNotAllowed");
+        fake.set_modes(&[MODE_CHATGPT]);
+        assert_eq!(block_on(assist.run(&req)).unwrap_err().kind(), "modeNotAllowed");
+        fake.set_enabled(false);
+        let e = block_on(assist.prepare(&req)).unwrap_err();
+        assert!(matches!(&e, AssistError::Disabled(m) if m.contains("turned the AI assistant off")), "{e:?}");
+        let s = block_on(assist.status()).unwrap();
+        assert!(s.modes.is_empty() && !s.chatgpt_allowed() && !s.api_key_allowed());
+        assert_eq!(s.disabled_reason.as_deref(), Some("organisation"));
+    }
+
+    #[test]
+    fn plan_errors_keep_their_codes() {
+        let e = AssistError::Plan(craft_chatgpt_signin::Error::UsageLimit.into());
+        assert_eq!(e.kind(), "usageLimit");
+        assert!(e.to_string().starts_with("Usage limit reached"));
+        assert_eq!(AssistError::Plan(craft_chatgpt_signin::Error::NotEligible.into()).kind(), "notEligible");
+        assert_eq!(AssistError::Plan(craft_chatgpt_signin::Error::RouteNotSupported.into()).kind(), "routeNotSupported");
+        assert_eq!(AssistError::Plan(craft_chatgpt_signin::Error::SignInAgain.into()).kind(), "chatgptSignIn");
+        assert_eq!(AssistError::Plan(craft_chatgpt_signin::Error::NoCompletion.into()).kind(), "chatgptError");
+        assert_eq!(AssistError::Plan(PlanError::desktop_only()).kind(), "desktopOnly");
     }
 
     #[test]

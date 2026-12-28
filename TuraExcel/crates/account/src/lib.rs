@@ -31,6 +31,8 @@ use zeroize::Zeroizing;
 
 pub mod access;
 pub mod assist;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chatgpt;
 pub mod docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod docs_http;

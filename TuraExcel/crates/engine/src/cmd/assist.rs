@@ -1,9 +1,11 @@
 //! Formulas › AI Assistant (`crate::assist`, `docs/ai-assistant.md`): questions about the selected
 //! data, formulas written from a description, formulas explained, summaries and trends, and text
-//! cells cleaned up, through the TuraOffice server with the person's own Claude or OpenAI key.
+//! cells cleaned up, with the person's own ChatGPT plan (signed in on this computer) or through the
+//! TuraOffice server with an API key saved on the website, after they agreed to the notice.
 //!
-//! `assist.status`, `assist.run`, `assist.cancel`, `assist.tick` and `assist.context` talk to the
-//! server or read the workbook and are not journaled (replaying one would send data again).
+//! `assist.status`, `assist.run`, `assist.cancel`, `assist.tick`, `assist.context`, the consent and
+//! the ChatGPT sign-in commands talk to the server or OpenAI, or read the workbook, and are not
+//! journaled (replaying one would send data again).
 //! `assist.insertFormula` and `assist.applyText` change cells through `cell.set`, each as one undo
 //! step, and are journaled with the text they put in, so a replay doesn't ask the assistant again.
 
@@ -18,10 +20,10 @@ use crate::{EngineError, Result, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "assist.status", "AI Assistant Status", ["Formulas", "AI Assistant"], None,
-            "{refresh?: bool (ask the server again)} → {available, unavailableReason, server: {enabled, providers: [{id: claude|openai, label, hasKey}], preferred, defaultProvider, ownKeys, orgKey, notice}|null, error: {kind, message}|null, checking, noticeAccepted, accountPage (where keys are saved), running: {id, action, sent, total, done}|null, last: outcome|null} (the TuraOffice server's AI assistant; keys are saved on the website, never in the app)",
+            "{refresh?: bool (ask the server again)} → {available, unavailableReason, server: {enabled, disabledReason: server|organisation|account|no_apps|null, modes: [chatgpt_signin|api_key], providers: [{id: chatgpt|claude|openai, label, hasKey}], preferred, defaultProvider, ownKeys, orgKey, chatgptAllowed, apiKeyAllowed, notice, noticeParagraphs, noticeVersion}|null, error: {kind, message}|null, checking, consent: {given, version, at (Unix seconds), noticeVersion}|null, consentBusy, consentError, provider (where requests go), chatgpt: {supported (this build can sign in), desktopOnly, allowed, signedIn, email, planUsage, models: [{slug, name}], model, modelsLoading, welcomePending, signingIn, signingOut, revokeUnconfirmed, error, manageUsageUrl}, accountPage (where API keys are saved), running: {id, action, sent, cells, provider}|null, last: outcome|null} (the AI assistant: one's own ChatGPT plan from this computer, or an API key on the TuraOffice website; the ChatGPT sign-in stays on this computer)",
             always, status),
         cmd!(query "assist.run", "Ask the AI Assistant", ["Formulas", "AI Assistant"], None,
-            "{action: ask|summarize|formula|explain|improve|paraphrase (or another server action), instruction?: text (the question or description), source?: selection|formula|cells|none (default: formula for explain, cells for improve/paraphrase, else selection), range?: \"A1:D20\" (default: the selection; a single cell means the sheet's used cells), sheet?, maxRows?: n (default 200, at most 2000), history?: [{role: user|assistant, content}], provider?: claude|openai, language?: BCP-47} → {id, action, ok, text, explanation, provider, model, truncated, sent: {sheet, range, rows, totalRows, cut, note}, formula?: {formula, valid, error} (action formula: checked with the formula parser), cells?: [{cell, before, after, changed, error}] (source cells: the text cells, at most 50, in one request)} (sends the data to the provider the account chose, through the TuraOffice server; in the app it runs in the background ({started, id, sent}) and assist.tick reports the outcome; errors start with [errorKind]: noKey, assistDisabled, offline, signedOut, rateLimited, tooLarge, providerError)",
+            "{action: ask|summarize|formula|explain|improve|paraphrase (or another server action), instruction?: text (the question or description), source?: selection|formula|cells|none (default: formula for explain, cells for improve/paraphrase, else selection), range?: \"A1:D20\" (default: the selection; a single cell means the sheet's used cells), sheet?, maxRows?: n (default 200, at most 2000), history?: [{role: user|assistant, content}], provider?: chatgpt|claude|openai (default: the one picked, else the ChatGPT plan when offered), language?: BCP-47} → {id, action, ok, text, explanation, provider, model, truncated, sent: {sheet, range, rows, totalRows, cut, note}, formula?: {formula, valid, error} (action formula: checked with the formula parser), cells?: [{cell, before, after, changed, error}] (source cells: the text cells, at most 50, in one request)} (nothing is sent before the person agreed to the notice (assist.consent); chatgpt: the TuraOffice server checks the request and builds the prompt, then it goes from this computer to OpenAI with the person's own ChatGPT sign-in; claude/openai: the server sends it with the API key saved on the website; in the app it runs in the background ({started, id, sent}) and assist.tick reports the outcome; errors start with [errorKind]: consentRequired, assistDisabled, modeNotAllowed, noKey, offline, signedOut, rateLimited, tooLarge, providerError, usageLimit, notEligible, routeNotSupported, chatgptSignIn, desktopOnly, chatgptError)",
             can_run, run),
         cmd!(query "assist.context", "AI Assistant Data", ["Formulas", "AI Assistant"], None,
             "{source?: selection|formula|cells, range?, sheet?, maxRows?} → {text, sent: {sheet, range, rows, totalRows, cut, note}} or {cells: [{cell, text}], total} (what assist.run would send; nothing is sent)",
@@ -32,9 +34,33 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "assist.tick", "AI Assistant Tick", [], None,
             "{} → {events: [{kind: status|done|failed, id?, ...outcome}]} (applies requests that finished in the background; the app runs it while one is on its way)",
             always, tick),
+        cmd!(query "assist.consent", "AI Assistant Consent", ["Formulas", "AI Assistant"], None,
+            "{accept?: bool (default true; false withdraws), version?: n (the notice version shown; default: the one assist.status gave)} → {consent} or {started} (records the person's consent to the server's notice on the TuraOffice server; nothing is sent to an AI provider before it. [noticeChanged]: the notice changed since it was shown: read it again)",
+            always, consent),
         cmd!(query "assist.acceptNotice", "AI Data Notice", [], None,
-            "{accepted?: bool (default true)} → {noticeAccepted} (the person read that the data they send goes to the AI provider they chose; the app asks before the first request)",
+            "{accepted?: bool (default true)} → as assist.consent (the older name)",
             always, accept_notice),
+        cmd!(query "assist.signIn", "Continue with ChatGPT", ["Formulas", "AI Assistant"], None,
+            "{newAccount?: bool (register another ChatGPT account or workspace)} → chatgpt status, or {started} in the app (opens the system browser at OpenAI's sign-in; the desktop app only, not the CLI or MCP's own sessions. The tokens stay on this computer, readable only by you)",
+            always, sign_in),
+        cmd!(query "assist.signInCancel", "Cancel ChatGPT Sign-in", [], None,
+            "{} → {cancelled} (stops waiting for the browser)",
+            always, sign_in_cancel),
+        cmd!(query "assist.signOut", "Disconnect ChatGPT", ["Formulas", "AI Assistant"], None,
+            "{} → chatgpt status, or {started} in the app (ends the session at OpenAI and clears the tokens on this computer; revokeUnconfirmed: OpenAI didn't confirm, disconnect the app in ChatGPT's settings)",
+            always, sign_out),
+        cmd!(query "assist.models", "ChatGPT Models", [], None,
+            "{refresh?: bool} → chatgpt status with models: [{slug, name}] (the models the ChatGPT account may use, in OpenAI's order)",
+            always, models),
+        cmd!(query "assist.setModel", "ChatGPT Model", [], None,
+            "{model: slug (empty: the first listed)} → {model}",
+            always, set_model),
+        cmd!(query "assist.setProvider", "AI Provider", [], None,
+            "{provider: chatgpt|claude|openai (empty: the default)} → {provider}",
+            always, set_provider),
+        cmd!(query "assist.dismissWelcome", "ChatGPT Plan Message Read", [], None,
+            "{} → {welcomeSeen} (\"You're using your ChatGPT plan\" isn't shown again)",
+            always, dismiss_welcome),
         cmd!(
             "assist.insertFormula",
             "Insert AI Formula",
@@ -187,7 +213,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(pr) = &provider
         && !turaexcel_account::assist::PROVIDERS.iter().any(|(id, _)| id == pr)
     {
-        return Err(bad(ID, "`provider` must be claude or openai"));
+        return Err(bad(ID, "`provider` must be chatgpt, claude or openai"));
     }
     let doc = s.active().map(|d| d.uid);
     let sheet = if doc.is_some() { target_sheet(s, p)? } else { 0 };
@@ -226,9 +252,40 @@ fn tick(s: &mut Session, _: &Value) -> Result<Value> {
     Ok(assist::tick(s))
 }
 
+fn consent(s: &mut Session, p: &Value) -> Result<Value> {
+    assist::consent(s, bool_param(p, "accept").unwrap_or(true), p.get("version").and_then(Value::as_i64))
+}
+
 fn accept_notice(s: &mut Session, p: &Value) -> Result<Value> {
-    s.prefs.assist_notice_accepted = bool_param(p, "accepted").unwrap_or(true);
-    Ok(json!({"noticeAccepted": s.prefs.assist_notice_accepted}))
+    assist::consent(s, bool_param(p, "accepted").unwrap_or(true), p.get("version").and_then(Value::as_i64))
+}
+
+fn sign_in(s: &mut Session, p: &Value) -> Result<Value> {
+    assist::sign_in(s, bool_param(p, "newAccount").unwrap_or(false))
+}
+
+fn sign_in_cancel(s: &mut Session, _: &Value) -> Result<Value> {
+    Ok(assist::sign_in_cancel(s))
+}
+
+fn sign_out(s: &mut Session, _: &Value) -> Result<Value> {
+    assist::sign_out(s)
+}
+
+fn models(s: &mut Session, p: &Value) -> Result<Value> {
+    assist::models(s, bool_param(p, "refresh").unwrap_or(false))
+}
+
+fn set_model(s: &mut Session, p: &Value) -> Result<Value> {
+    assist::set_model(s, str_param(p, "model").unwrap_or_default())
+}
+
+fn set_provider(s: &mut Session, p: &Value) -> Result<Value> {
+    assist::set_provider(s, str_param(p, "provider").unwrap_or_default())
+}
+
+fn dismiss_welcome(s: &mut Session, _: &Value) -> Result<Value> {
+    Ok(assist::dismiss_welcome(s))
 }
 
 fn insert_formula(s: &mut Session, p: &Value) -> Result<Value> {
@@ -295,12 +352,11 @@ mod tests {
         let v = s.execute("assist.status", json!({})).unwrap();
         assert_eq!(v["available"], true);
         assert_eq!(v["server"]["enabled"], true);
-        assert_eq!(v["server"]["providers"][0], json!({"id": "claude", "label": "Claude", "hasKey": true}));
-        assert_eq!(v["server"]["providers"][1]["label"], "ChatGPT (OpenAI)");
+        assert_eq!(v["server"]["providers"][0], json!({"id": "claude", "label": "Claude (API key on your account page)", "hasKey": true}));
+        assert_eq!(v["server"]["providers"].as_array().unwrap().len(), 1, "no ChatGPT sign-in without a plan here");
         assert_eq!(v["server"]["defaultProvider"], "claude");
-        assert_eq!(v["noticeAccepted"], false);
-        s.execute("assist.acceptNotice", json!({})).unwrap();
-        assert_eq!(s.execute("assist.status", json!({})).unwrap()["noticeAccepted"], true);
+        assert_eq!(v["consent"]["given"], true);
+        assert_eq!(v["chatgpt"]["supported"], false);
     }
 
     #[test]
@@ -481,6 +537,238 @@ mod tests {
         assert_eq!(events[0]["kind"], "done");
         assert_eq!(events[0]["id"], id);
         assert_eq!(events[0]["text"], "Fake answer (ask).");
+    }
+
+    use turaexcel_account::chatgpt::Plan;
+    use turaexcel_account::chatgpt::signin::Error as PlanErr;
+    use turaexcel_account::chatgpt::signin::fake::FakePlan;
+
+    /// A session with the fake server and a fake ChatGPT sign-in (no browser, no network).
+    fn plan_session(fake: &FakeAssist, plan: &FakePlan) -> Session {
+        let mut s = session(fake);
+        s.assist.plan.set_plan(Some(Arc::new(plan.clone())));
+        s
+    }
+
+    #[test]
+    fn with_a_chatgpt_sign_in_the_server_prepares_and_openai_answers_from_here() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().reply("Sales rose in March.");
+        let mut s = plan_session(&fake, &plan);
+        let v = s.execute("assist.status", json!({})).unwrap();
+        assert_eq!(v["provider"], "chatgpt", "one's own plan is the default where it can be used");
+        assert_eq!(v["server"]["providers"][0]["label"], "ChatGPT (your ChatGPT plan)");
+        assert_eq!(v["chatgpt"]["signedIn"], false);
+        // Not signed in: the request fails without reaching OpenAI.
+        let e = s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap_err().to_string();
+        assert!(e.contains("[chatgptSignIn]"), "{e}");
+        assert!(plan.requests().is_empty());
+        let v = s.execute("assist.signIn", json!({})).unwrap();
+        assert_eq!(v["signedIn"], true);
+        assert_eq!(v["email"], "writer@example.com");
+        assert_eq!(v["welcomePending"], true);
+        assert_eq!(v["models"][0]["slug"], "fake-flagship");
+        assert_eq!(v["model"], "fake-flagship", "the first listed model by default");
+        set(&mut s, "A1", "Month");
+        set(&mut s, "A2", "March");
+        s.execute("selection.set", json!({"range": "A1:A2"})).unwrap();
+        let history = json!([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}]);
+        let v = s.execute("assist.run", json!({"action": "ask", "instruction": "Trend?", "history": history})).unwrap();
+        assert_eq!(v["text"], "Sales rose in March.");
+        assert_eq!(v["provider"], "chatgpt");
+        assert_eq!(v["model"], "fake-flagship");
+        // The server checked and built the prompt; it was not asked to answer.
+        let prepared = fake.bodies_to("/v1/assist/prepare");
+        assert_eq!(prepared.len(), 1);
+        assert!(prepared[0].get("provider").is_none());
+        assert!(fake.bodies().is_empty());
+        let sent = &plan.requests()[0];
+        assert_eq!(sent.model, "fake-flagship");
+        assert!(sent.instructions.contains("action ask"));
+        assert!(sent.input.starts_with("Trend?\n<document_text>\nSheet: Sheet1"));
+        assert_eq!(sent.history.len(), 2);
+        assert_eq!((sent.history[1].role.as_str(), sent.history[1].content.as_str()), ("assistant", "a1"));
+        // The picked model is used next.
+        s.execute("assist.setModel", json!({"model": "fake-mini"})).unwrap();
+        s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "again"})).unwrap();
+        assert_eq!(plan.requests()[1].model, "fake-mini");
+        assert!(s.execute("assist.setModel", json!({"model": "nope"})).is_err());
+        s.execute("assist.dismissWelcome", json!({})).unwrap();
+        assert!(s.prefs.assist_welcome_seen);
+        // Signing out clears the account; the API-key provider can still be picked.
+        let v = s.execute("assist.signOut", json!({})).unwrap();
+        assert_eq!(v["signedIn"], false);
+        assert_eq!(v["revokeUnconfirmed"], false);
+        assert_eq!(plan.counts(), (1, 1));
+        s.execute("assist.setProvider", json!({"provider": "claude"})).unwrap();
+        s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "via key"})).unwrap();
+        assert_eq!(fake.bodies()[0]["provider"], "claude");
+        assert!(s.execute("assist.setProvider", json!({"provider": "gemini"})).is_err());
+    }
+
+    #[test]
+    fn nothing_reaches_openai_or_the_server_before_consent() {
+        let fake = FakeAssist::new();
+        fake.set_consent(false);
+        let plan = FakePlan::new().signed_in();
+        let mut s = plan_session(&fake, &plan);
+        let v = s.execute("assist.status", json!({})).unwrap();
+        assert_eq!(v["consent"]["given"], false);
+        assert_eq!(v["server"]["noticeParagraphs"].as_array().unwrap().len(), 2);
+        let e = s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap_err().to_string();
+        assert!(e.contains("[consentRequired]"), "{e}");
+        assert!(plan.requests().is_empty());
+        assert!(fake.bodies_to("/v1/assist/prepare").is_empty(), "the text didn't leave the app");
+        let v = s.execute("assist.consent", json!({})).unwrap();
+        assert_eq!(v["consent"], true);
+        assert!(fake.consented());
+        s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap();
+        assert_eq!(plan.requests().len(), 1);
+        // Withdrawing stops it again; the older command name still agrees.
+        s.execute("assist.consent", json!({"accept": false})).unwrap();
+        assert!(!fake.consented());
+        assert!(s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).is_err());
+        assert_eq!(plan.requests().len(), 1);
+        s.execute("assist.acceptNotice", json!({})).unwrap();
+        assert!(fake.consented());
+    }
+
+    #[test]
+    fn a_changed_notice_must_be_read_again() {
+        let fake = FakeAssist::new();
+        fake.set_consent(false);
+        let mut s = session(&fake);
+        s.execute("assist.status", json!({})).unwrap();
+        let e = s.execute("assist.consent", json!({"version": 0})).unwrap_err().to_string();
+        assert!(e.contains("[noticeChanged]"), "{e}");
+        assert!(!fake.consented());
+        // The status is asked for again, with the current notice.
+        let v = s.execute("assist.status", json!({})).unwrap();
+        assert_eq!(v["server"]["noticeVersion"], 1);
+    }
+
+    #[test]
+    fn a_server_that_learned_of_a_missing_consent_is_asked_again() {
+        let fake = FakeAssist::new();
+        let mut s = session(&fake);
+        s.execute("assist.status", json!({})).unwrap();
+        // Withdrawn on the website meanwhile: the server refuses with 428.
+        fake.set_consent(false);
+        let e = s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap_err().to_string();
+        assert!(e.contains("[consentRequired]"), "{e}");
+        assert_eq!(s.execute("assist.status", json!({})).unwrap()["consent"]["given"], false);
+    }
+
+    #[test]
+    fn the_administrator_can_turn_off_the_assistant_or_chatgpt_sign_in() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().signed_in();
+        let mut s = plan_session(&fake, &plan);
+        fake.set_modes(&["api_key"]);
+        let v = s.execute("assist.status", json!({"refresh": true})).unwrap();
+        assert_eq!(v["chatgpt"]["allowed"], false);
+        assert_eq!(v["provider"], "claude");
+        assert!(s.execute("assist.signIn", json!({})).unwrap_err().to_string().contains("[modeNotAllowed]"));
+        let e =
+            s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi", "provider": "chatgpt"})).unwrap_err().to_string();
+        assert!(e.contains("[modeNotAllowed]"), "{e}");
+        assert!(plan.requests().is_empty());
+        fake.set_modes(&["chatgpt_signin", "api_key"]);
+        fake.set_enabled(false);
+        let e =
+            s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi", "provider": "chatgpt"})).unwrap_err().to_string();
+        assert!(e.contains("[assistDisabled]") && e.contains("turned off by your administrator"), "{e}");
+        assert!(plan.requests().is_empty());
+        let v = s.execute("assist.status", json!({})).unwrap();
+        assert_eq!(v["server"]["disabledReason"], "organisation");
+    }
+
+    #[test]
+    fn chatgpt_plan_errors_keep_their_kind() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().signed_in();
+        let mut s = plan_session(&fake, &plan);
+        for (err, kind) in [
+            (PlanErr::UsageLimit, "usageLimit"),
+            (PlanErr::NotEligible, "notEligible"),
+            (PlanErr::RouteNotSupported, "routeNotSupported"),
+            (PlanErr::SignInAgain, "chatgptSignIn"),
+        ] {
+            plan.set_fail(Some(err));
+            let e = s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap_err().to_string();
+            assert!(e.contains(&format!("[{kind}]")), "{e}");
+            assert_eq!(s.execute("assist.status", json!({})).unwrap()["last"]["errorKind"], kind);
+        }
+        plan.set_fail(Some(PlanErr::UsageLimit));
+        s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap_err();
+        let last = s.execute("assist.status", json!({})).unwrap()["last"].clone();
+        assert!(last["message"].as_str().unwrap().starts_with("Usage limit reached"));
+        assert_eq!(s.execute("assist.status", json!({})).unwrap()["chatgpt"]["manageUsageUrl"], "https://chatgpt.com/settings/usage");
+    }
+
+    #[test]
+    fn a_sign_in_without_plan_usage_says_so_and_a_failed_one_reports_why() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().with_plan_usage(false);
+        let mut s = plan_session(&fake, &plan);
+        let v = s.execute("assist.signIn", json!({})).unwrap();
+        assert_eq!(v["planUsage"], false);
+        assert_eq!(v["welcomePending"], false);
+        assert!(v["error"]["message"].as_str().unwrap().contains("wasn't allowed"));
+        let plan = FakePlan::new();
+        plan.set_sign_in_error(Some(PlanErr::Denied));
+        let mut s = plan_session(&fake, &plan);
+        let e = s.execute("assist.signIn", json!({})).unwrap_err().to_string();
+        assert!(e.contains("declined"), "{e}");
+        assert_eq!(s.execute("assist.status", json!({})).unwrap()["chatgpt"]["signedIn"], false);
+    }
+
+    #[test]
+    fn in_the_background_cancel_stops_a_chatgpt_request_and_a_sign_in() {
+        let fake = FakeAssist::new();
+        let plan = FakePlan::new().signed_in();
+        let mut s = plan_session(&fake, &plan);
+        s.assist.set_background(Some(Arc::new(|| {})));
+        fake.hold(true);
+        let v = s.execute("assist.run", json!({"action": "ask", "source": "none", "instruction": "hi"})).unwrap();
+        assert_eq!(v["started"], true);
+        assert_eq!(s.execute("assist.cancel", json!({})).unwrap()["cancelled"], true);
+        fake.hold(false);
+        for _ in 0..200 {
+            if s.assist.wants_tick() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(s.execute("assist.tick", json!({})).unwrap()["events"], json!([]), "the cancelled answer is dropped");
+        // The cancel switch reached the plan: it refused to answer.
+        assert!(plan.requests().len() <= 1);
+        // A sign-in waits in the background and can be cancelled.
+        plan.sign_out().unwrap();
+        let v = s.execute("assist.signIn", json!({})).unwrap();
+        assert_eq!(v["started"], true);
+        let mut signed = false;
+        for _ in 0..200 {
+            let events = s.execute("assist.tick", json!({})).unwrap()["events"].clone();
+            if events.as_array().is_some_and(|e| e.iter().any(|x| x["kind"] == "signIn")) {
+                signed = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(signed);
+        assert_eq!(s.execute("assist.signInCancel", json!({})).unwrap()["cancelled"], false, "nothing waits any more");
+    }
+
+    #[test]
+    fn without_the_desktop_app_turning_it_on_nothing_signs_in_with_chatgpt() {
+        // No test transport and no plan: the real sign-in would open a browser. It stays off.
+        let mut s = Session::new();
+        let e = s.execute("assist.signIn", json!({})).unwrap_err().to_string();
+        assert!(e.contains("[desktopOnly]"), "{e}");
+        assert!(s.execute("assist.signOut", json!({})).is_err());
+        assert!(s.execute("assist.models", json!({})).is_err());
+        assert!(!s.assist.chatgpt_here());
     }
 
     #[test]

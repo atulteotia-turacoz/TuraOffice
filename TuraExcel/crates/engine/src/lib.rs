@@ -573,9 +573,14 @@ pub struct Prefs {
     /// (`turaexcel_account::DEFAULT_SERVER`). `TURAEXCEL_ACCOUNT_SERVER`, `TURA_ACCOUNT_SERVER` and
     /// an organization's policy override it (`account::server`).
     pub account_server: String,
-    /// The person confirmed the AI assistant's data notice (`assist.acceptNotice`): what they send
-    /// goes to the AI provider they chose.
-    pub assist_notice_accepted: bool,
+    /// The AI assistant's provider the person picked (`assist.setProvider`): `chatgpt` (their own
+    /// ChatGPT plan), `claude` or `openai` (an API key on the TuraOffice website); empty for the
+    /// default. Consent to the assistant's notice is kept on the server, not here.
+    pub assist_provider: String,
+    /// The ChatGPT model the person picked (`assist.setModel`); empty for the first one listed.
+    pub assist_model: String,
+    /// The "You're using your ChatGPT plan" message was shown after the first ChatGPT sign-in.
+    pub assist_welcome_seen: bool,
 }
 
 /// Reads a saved string leniently: one of `allowed`, else `default` (a value of another type
@@ -633,7 +638,9 @@ impl Default for Prefs {
             status_bar: StatusBarStats::default(),
             recent_functions: recent::defaults(),
             account_server: String::new(),
-            assist_notice_accepted: false,
+            assist_provider: String::new(),
+            assist_model: String::new(),
+            assist_welcome_seen: false,
         }
     }
 }

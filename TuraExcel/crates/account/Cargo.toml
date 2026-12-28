@@ -11,7 +11,7 @@ workspace = true
 [features]
 default = []
 # An in-memory account server, documents server and token vault for tests in other crates.
-test-support = []
+test-support = ["craft-chatgpt-signin/fake"]
 
 [dependencies]
 serde = { workspace = true }
@@ -26,6 +26,11 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # store per platform; no OpenSSL).
 keyring = "4.2"
 keyring-core = "1"
+# "Continue with ChatGPT": OpenAI's sign-in with ChatGPT plan usage and the Responses API, from this
+# computer (`chatgpt`). Our own crate, kept identical in each app (third_party/craft-chatgpt-signin/README.md).
+craft-chatgpt-signin = { path = "../../third_party/craft-chatgpt-signin" }
+# Opens the system browser for that sign-in.
+open = "5"
 
 # The documents API in the browser: `fetch` with the website's session cookie and CSRF token.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

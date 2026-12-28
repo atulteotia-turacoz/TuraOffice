@@ -4,8 +4,17 @@
 //! runs off the UI thread; `assist.tick` in `turaoffice::tick` applies the answer) and every change
 //! to the workbook is `assist.insertFormula` or `assist.applyText`, one undo step each.
 //!
-//! Before the first request the pane asks the person to confirm that the data goes to the AI
-//! provider they picked (`assist.acceptNotice`).
+//! Nothing works before the person agreed to the TuraOffice server's notice: the pane shows it with
+//! **I agree** and **Not now** (`assist.consent`), and offers **Withdraw consent** afterwards.
+//!
+//! The provider picker offers **ChatGPT (your ChatGPT plan)** in the desktop app when the
+//! administrator allows it, and **Claude (API key on your account page)** (and OpenAI) when API keys
+//! are allowed. With ChatGPT the pane follows OpenAI's guidelines for using a ChatGPT plan in
+//! another app: **Continue with ChatGPT** (`assist.signIn`), the connected account with
+//! **Disconnect** (`assist.signOut`), **Using ChatGPT plan** with **Manage usage** beside the request
+//! box, a one-time **You're using your ChatGPT plan** message, and **Manage usage** as the main
+//! action when the usage limit is reached. The browser version can't sign in with ChatGPT (OpenAI
+//! requires partner approval for web apps): the button is there, turned off, saying why.
 
 use egui::{RichText, Ui};
 use serde_json::{Value as Json, json};
@@ -45,7 +54,8 @@ impl Mode {
 struct State {
     mode: Mode,
     input: String,
-    provider: Option<String>,
+    /// "Not now" was chosen on the notice.
+    declined: bool,
     /// Clean up text: paraphrase instead of improve.
     paraphrase: bool,
     /// The conversation of Ask about data: (user, assistant) turns.
@@ -56,8 +66,6 @@ struct State {
     last_params: Option<Json>,
     /// The last answer (`assist.run`'s outcome) and the mode it answered.
     result: Option<(Mode, Json)>,
-    /// A request waiting for the data notice.
-    notice: Option<(Json, String)>,
     /// Clean up text: which suggestions are kept.
     keep: Vec<bool>,
     /// Run this request when the pane next draws (the context menu's Explain formula).
@@ -86,7 +94,7 @@ pub fn open(app: &mut SheetApp, ctx: &egui::Context, mode: Mode, run_now: bool) 
 /// The `assist.run` params of the pane's current mode, and the question as the chat shows it.
 fn request_of(st: &State) -> Option<(Json, String)> {
     let input = st.input.trim().to_string();
-    let mut p = match st.mode {
+    let p = match st.mode {
         Mode::Ask => {
             if input.is_empty() {
                 return None;
@@ -106,9 +114,6 @@ fn request_of(st: &State) -> Option<(Json, String)> {
         Mode::Trends => json!({"action": "ask", "instruction": "Find the trends, patterns and outliers in this data."}),
         Mode::Clean => json!({"action": if st.paraphrase { "paraphrase" } else { "improve" }}),
     };
-    if let Some(pr) = &st.provider {
-        p["provider"] = json!(pr);
-    }
     Some((p, input))
 }
 
@@ -140,19 +145,34 @@ pub(super) fn assist(app: &mut SheetApp, ui: &mut Ui) {
     }
     let server = status["server"].clone();
     if server["enabled"] == json!(false) {
-        ui.label(RichText::new(lang.tr("The AI assistant is turned off for your organisation.")).italics());
+        ui.label(RichText::new(lang.tr(turaexcel_account::assist::DISABLED)).italics());
         return;
     }
-    providers(ui, lang, &server, &mut st, &account_page);
+    if status["consent"]["given"] != json!(true) {
+        consent(app, ui, lang, &status, &mut st);
+        ui.ctx().data_mut(|m| m.insert_temp(key(), st));
+        return;
+    }
+    welcome(app, ui, lang, &status);
+    let provider = status["provider"].as_str().unwrap_or_default().to_string();
+    providers(app, ui, lang, &server, &provider, &account_page);
+    let chatgpt = provider == turaexcel_account::assist::CHATGPT;
+    // The browser version can't sign in with ChatGPT: say so where the button would be.
+    if !chatgpt && server["chatgptAllowed"] == json!(true) && status["chatgpt"]["supported"] != json!(true) {
+        chatgpt_section(app, ui, lang, &status["chatgpt"]);
+    }
+    let ready = !chatgpt || chatgpt_section(app, ui, lang, &status["chatgpt"]);
     ui.separator();
-    ui.horizontal_wrapped(|ui| {
-        for m in Mode::ALL {
-            if ui.selectable_label(st.mode == m, lang.tr(m.label())).clicked() {
-                st.mode = m;
+    if ready {
+        ui.horizontal_wrapped(|ui| {
+            for m in Mode::ALL {
+                if ui.selectable_label(st.mode == m, lang.tr(m.label())).clicked() {
+                    st.mode = m;
+                }
             }
-        }
-    });
-    ui.separator();
+        });
+        ui.separator();
+    }
     // A finished request: its answer becomes the pane's result.
     if let Some((id, params, question)) = st.waiting.clone()
         && app.session.assist.running().is_none_or(|r| r.id != id)
@@ -167,20 +187,86 @@ pub(super) fn assist(app: &mut SheetApp, ui: &mut Ui) {
             st.result = Some((st.mode, last));
         }
     }
-    if let Some(req) = st.queued.take() {
-        send(app, &mut st, &status, req);
+    if let Some(req) = st.queued.take()
+        && ready
+    {
+        send(app, &mut st, req);
     }
-    if let Some((params, question)) = st.notice.clone() {
-        notice(app, ui, lang, &server, &mut st, params, question);
-    } else {
-        mode_body(app, ui, lang, &mut st, &status);
+    if ready {
+        mode_body(app, ui, lang, &mut st, chatgpt, &status["chatgpt"]);
     }
     progress(app, ui, lang, &mut st);
-    result(app, ui, lang, &mut st, &account_page);
+    result(app, ui, lang, &mut st, &account_page, &status["chatgpt"]);
+    ui.separator();
+    if ui.small_button(lang.tr("Withdraw consent")).on_hover_text(lang.tr("The AI assistant stops working for you until you agree again.")).clicked()
+    {
+        let _ = app.run("assist.consent", json!({"accept": false}));
+    }
     ui.ctx().data_mut(|m| m.insert_temp(key(), st));
 }
 
-fn providers(ui: &mut Ui, lang: Language, server: &Json, st: &mut State, account_page: &str) {
+/// The server's notice, which the person must agree to before anything is sent.
+fn consent(app: &mut SheetApp, ui: &mut Ui, lang: Language, status: &Json, st: &mut State) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    if st.declined {
+        ui.label(RichText::new(lang.tr("The AI assistant stays off until you agree to its notice. Nothing was sent.")).italics());
+        if ui.button(lang.tr("Read the notice again")).clicked() {
+            st.declined = false;
+        }
+        return;
+    }
+    let server = &status["server"];
+    egui::Frame::NONE.fill(t.warning_fill).inner_margin(8).corner_radius(4).show(ui, |ui| {
+        ui.label(RichText::new(lang.tr("Before you use the AI assistant")).strong().color(t.warning_ink));
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for para in server["noticeParagraphs"].as_array().into_iter().flatten() {
+                ui.label(RichText::new(para.as_str().unwrap_or_default()).color(t.warning_ink));
+                ui.add_space(4.0);
+            }
+        });
+        let version = server["noticeVersion"].as_i64().unwrap_or_default().to_string();
+        ui.label(RichText::new(lang.tr_fill("Notice version {n}", &[("n", &version)])).small().color(t.warning_ink));
+        if status["consent"]["version"].is_i64() {
+            ui.label(RichText::new(lang.tr("The notice has changed since you agreed. Read it and agree again.")).color(t.warning_ink));
+        }
+        if let Some(m) = status["consentError"]["message"].as_str() {
+            ui.colored_label(t.danger, lang.tr(m));
+        }
+        let busy = status["consentBusy"] == json!(true);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new(lang.tr("I agree"))).clicked() {
+                let _ = app.run("assist.consent", json!({"accept": true, "version": server["noticeVersion"]}));
+            }
+            if ui.button(lang.tr("Not now")).clicked() {
+                st.declined = true;
+            }
+            if busy {
+                ui.spinner();
+            }
+        });
+    });
+}
+
+/// "You're using your ChatGPT plan", once after the first ChatGPT sign-in.
+fn welcome(app: &mut SheetApp, ui: &mut Ui, lang: Language, status: &Json) {
+    if status["chatgpt"]["welcomePending"] != json!(true) {
+        return;
+    }
+    let url = status["chatgpt"]["manageUsageUrl"].as_str().unwrap_or_default().to_string();
+    let r = egui::Modal::new(egui::Id::unique("turaexcel.assist.chatgpt_welcome")).show(ui.ctx(), |ui| {
+        ui.heading(lang.tr("You're using your ChatGPT plan"));
+        ui.label(lang.tr("AI requests you make in TuraExcel now use your ChatGPT plan. You can manage usage in ChatGPT settings."));
+        ui.hyperlink_to(lang.tr("Manage usage"), &url);
+        let got = ui.button(lang.tr("Got it"));
+        got.request_focus();
+        got.clicked()
+    });
+    if r.inner || r.should_close() {
+        let _ = app.run("assist.dismissWelcome", json!({}));
+    }
+}
+
+fn providers(app: &mut SheetApp, ui: &mut Ui, lang: Language, server: &Json, provider: &str, account_page: &str) {
     let list: Vec<(String, String, bool)> = server["providers"]
         .as_array()
         .map(|a| {
@@ -195,33 +281,149 @@ fn providers(ui: &mut Ui, lang: Language, server: &Json, st: &mut State, account
                 .collect()
         })
         .unwrap_or_default();
-    if st.provider.as_ref().is_none_or(|p| !list.iter().any(|(id, ..)| id == p)) {
-        st.provider = server["defaultProvider"].as_str().map(str::to_string);
+    if list.is_empty() {
+        ui.label(RichText::new(lang.tr("Your administrator allows no way of using the AI assistant here.")).italics());
+        return;
     }
     let shown = |id: &str| {
         list.iter()
             .find(|(i, ..)| i == id)
-            .map(|(_, label, has)| if *has { label.clone() } else { lang.tr_fill("{provider} (no key)", &[("provider", label)]) })
+            .map(
+                |(_, label, has)| {
+                    if *has { lang.tr(label).to_string() } else { lang.tr_fill("{provider} (no key)", &[("provider", lang.tr(label))]) }
+                },
+            )
             .unwrap_or_default()
     };
+    let mut picked = provider.to_string();
     ui.horizontal(|ui| {
-        ui.label(lang.tr("Provider"));
-        egui::ComboBox::from_id_salt("assist_provider").selected_text(st.provider.as_deref().map(shown).unwrap_or_default()).show_ui(ui, |ui| {
-            for (id, ..) in &list {
-                ui.selectable_value(&mut st.provider, Some(id.clone()), shown(id));
-            }
-        });
+        let l = ui.label(lang.tr("Provider"));
+        egui::ComboBox::from_id_salt("assist_provider")
+            .selected_text(shown(provider))
+            .show_ui(ui, |ui| {
+                for (id, ..) in &list {
+                    ui.selectable_value(&mut picked, id.clone(), shown(id));
+                }
+            })
+            .response
+            .labelled_by(l.id);
     });
-    if let Some(p) = &st.provider
-        && list.iter().any(|(id, _, has)| id == p && !has)
-    {
+    if picked != provider {
+        let _ = app.run("assist.setProvider", json!({"provider": picked}));
+    }
+    if list.iter().any(|(id, _, has)| id == provider && !has) {
         ui.label(lang.tr("No key is saved for this provider. Add yours on the TuraOffice website."));
         ui.hyperlink_to(lang.tr("Open your account page"), account_page);
     }
 }
 
+/// The ChatGPT sign-in: Continue with ChatGPT, the connected account and its model. Whether
+/// requests can be made.
+fn chatgpt_section(app: &mut SheetApp, ui: &mut Ui, lang: Language, c: &Json) -> bool {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    if c["supported"] != json!(true) {
+        let why = lang.tr("Signing in with ChatGPT works only in the TuraExcel desktop app: OpenAI requires partner approval for web apps.");
+        ui.add_enabled(false, egui::Button::new(lang.tr("Continue with ChatGPT"))).on_disabled_hover_text(why);
+        ui.label(RichText::new(why).italics());
+        return false;
+    }
+    if c["signedIn"] != json!(true) {
+        egui::Frame::NONE.fill(t.notice_info_bg).inner_margin(8).corner_radius(4).show(ui, |ui| {
+            ui.label(RichText::new(lang.tr("Use your ChatGPT plan")).strong());
+            ui.label(lang.tr(
+                "Complete AI requests in TuraExcel with the usage included in your ChatGPT plan (Go, Plus, Pro or Business). This is separate from your TuraOffice account, and your ChatGPT sign-in stays on this computer.",
+            ));
+            let waiting = c["signingIn"] == json!(true);
+            if ui.add_enabled(!waiting, egui::Button::new(lang.tr("Continue with ChatGPT"))).clicked() {
+                let _ = app.run("assist.signIn", json!({}));
+            }
+            if waiting {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spinner();
+                    ui.label(lang.tr("Waiting for the browser…"));
+                    if ui.button(lang.tr("Cancel")).clicked() {
+                        let _ = app.run("assist.signInCancel", json!({}));
+                    }
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        });
+        if c["revokeUnconfirmed"] == json!(true) {
+            ui.label(
+                lang.tr(
+                    "Signed out on this computer, but OpenAI didn't confirm the session ended. You can disconnect TuraExcel in ChatGPT's settings.",
+                ),
+            );
+        }
+        if let Some(m) = c["error"]["message"].as_str() {
+            ui.colored_label(t.danger, lang.tr(m));
+        }
+        return false;
+    }
+    let email = c["email"].as_str().unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(lang.tr_fill("Connected to ChatGPT as {email}", &[("email", email)]));
+        let out = c["signingOut"] == json!(true);
+        if ui.add_enabled(!out, egui::Button::new(lang.tr("Disconnect"))).clicked() {
+            let _ = app.run("assist.signOut", json!({}));
+        }
+    });
+    if c["planUsage"] != json!(true) {
+        ui.colored_label(t.danger, lang.tr(c["error"]["message"].as_str().unwrap_or("Using your ChatGPT plan in this app wasn't allowed.")));
+        if ui.button(lang.tr("Continue with ChatGPT")).clicked() {
+            let _ = app.run("assist.signIn", json!({}));
+        }
+        return false;
+    }
+    models(app, ui, lang, c);
+    true
+}
+
+fn models(app: &mut SheetApp, ui: &mut Ui, lang: Language, c: &Json) {
+    let list: Vec<(String, String)> = c["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| (m["slug"].as_str().unwrap_or_default().to_string(), m["name"].as_str().unwrap_or_default().to_string()))
+        .collect();
+    if list.is_empty() {
+        // Asked once; after a failure the error shows and nothing is asked again by itself.
+        if c["modelsLoading"] != json!(true) && c["error"].is_null() {
+            let _ = app.run("assist.models", json!({}));
+        }
+        return;
+    }
+    let current = c["model"].as_str().unwrap_or_default().to_string();
+    let name = |slug: &str| list.iter().find(|(s, _)| s == slug).map(|(_, n)| n.clone()).unwrap_or_else(|| slug.to_string());
+    let mut picked = current.clone();
+    ui.horizontal(|ui| {
+        let l = ui.label(lang.tr("Model"));
+        egui::ComboBox::from_id_salt("assist_model")
+            .selected_text(name(&current))
+            .show_ui(ui, |ui| {
+                for (slug, n) in &list {
+                    ui.selectable_value(&mut picked, slug.clone(), n);
+                }
+            })
+            .response
+            .labelled_by(l.id);
+    });
+    if picked != current {
+        let _ = app.run("assist.setModel", json!({"model": picked}));
+    }
+}
+
+/// "Using ChatGPT plan" with Manage usage, beside the request box.
+fn using_plan(ui: &mut Ui, lang: Language, c: &Json) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(lang.tr("Using ChatGPT plan")).small().color(t.text_dim));
+        ui.hyperlink_to(RichText::new(lang.tr("Manage usage")).small(), c["manageUsageUrl"].as_str().unwrap_or_default());
+    });
+}
+
 /// The input of the current mode and its button.
-fn mode_body(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, status: &Json) {
+fn mode_body(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, chatgpt: bool, c: &Json) {
     let busy = st.waiting.is_some();
     let selection = app.session.active().map(|d| d.selection.current().a1()).unwrap_or_default();
     match st.mode {
@@ -277,10 +479,13 @@ fn mode_body(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, st
     };
     let req = request_of(st);
     let enabled = !busy && req.is_some() && (st.mode != Mode::Explain || active_formula(app).is_some());
+    if chatgpt {
+        using_plan(ui, lang, c);
+    }
     if ui.add_enabled(enabled, egui::Button::new(lang.tr(button))).clicked()
         && let Some(req) = req
     {
-        send(app, st, status, req);
+        send(app, st, req);
     }
 }
 
@@ -300,12 +505,8 @@ fn active_formula(app: &SheetApp) -> Option<String> {
     Some(format!("={}", f.text))
 }
 
-/// Sends `req`, or first asks for the data notice.
-fn send(app: &mut SheetApp, st: &mut State, status: &Json, req: (Json, String)) {
-    if status["noticeAccepted"] != json!(true) {
-        st.notice = Some(req);
-        return;
-    }
+/// Sends `req` (the notice was agreed to: the pane shows nothing else before).
+fn send(app: &mut SheetApp, st: &mut State, req: (Json, String)) {
     let (mut params, question) = req;
     // Answers in the interface's language.
     params["language"] = json!(app.ui.language.code());
@@ -325,35 +526,13 @@ fn send(app: &mut SheetApp, st: &mut State, status: &Json, req: (Json, String)) 
             }
         },
         Err(e) => {
-            let message = e.split_once("] ").map_or(e.as_str(), |(_, m)| m).to_string();
-            st.result = Some((st.mode, json!({"ok": false, "message": message})));
+            let (kind, message) = match e.split_once("] ") {
+                Some((k, m)) => (k.trim_start_matches('[').to_string(), m.to_string()),
+                None => (String::new(), e.clone()),
+            };
+            st.result = Some((st.mode, json!({"ok": false, "message": message, "errorKind": kind})));
         }
     }
-}
-
-/// The first-use notice: the data goes to the provider.
-fn notice(app: &mut SheetApp, ui: &mut Ui, lang: Language, server: &Json, st: &mut State, params: Json, question: String) {
-    let t = crate::theme::Tokens::get(ui.ctx());
-    egui::Frame::NONE.fill(t.warning_fill).inner_margin(8).corner_radius(4).show(ui, |ui| {
-        ui.label(RichText::new(lang.tr("Before you send data to an AI provider")).strong().color(t.warning_ink));
-        ui.label(RichText::new(lang.tr(
-            "The cells or text you send go through the TuraOffice server to the AI provider you picked, with your own key. They may include medical or patient information: send only data you are allowed to share with that provider.",
-        )).color(t.warning_ink));
-        if let Some(n) = server["notice"].as_str().filter(|n| !n.trim().is_empty()) {
-            ui.label(RichText::new(n).italics().color(t.warning_ink));
-        }
-        ui.horizontal(|ui| {
-            if ui.button(lang.tr("I understand, send")).clicked() {
-                st.notice = None;
-                if app.run("assist.acceptNotice", json!({})).is_ok() {
-                    send(app, st, &json!({"noticeAccepted": true}), (params.clone(), question.clone()));
-                }
-            }
-            if ui.button(lang.tr("Cancel")).clicked() {
-                st.notice = None;
-            }
-        });
-    });
 }
 
 fn progress(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State) {
@@ -375,7 +554,7 @@ fn progress(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State) {
 }
 
 /// The last answer, with what can be done with it.
-fn result(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, account_page: &str) {
+fn result(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, account_page: &str, c: &Json) {
     let Some((mode, r)) = st.result.clone() else { return };
     if mode != st.mode || st.waiting.is_some() {
         return;
@@ -391,6 +570,22 @@ fn result(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State, accou
             Some("offline") => {
                 ui.label(lang.tr("Check your connection, then choose Retry."));
             }
+            Some("usageLimit") => {
+                // OpenAI's guidelines: Manage usage is the main action, with ChatGPT named.
+                ui.label(RichText::new(lang.tr("ChatGPT: Usage limit reached")).strong());
+                let url = c["manageUsageUrl"].as_str().unwrap_or_default().to_string();
+                if ui.add(egui::Button::new(RichText::new(lang.tr("Manage usage")).strong()).fill(t.accent_soft)).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+                return;
+            }
+            Some("chatgptSignIn") => {
+                if ui.button(lang.tr("Continue with ChatGPT")).clicked() {
+                    let _ = app.run("assist.signIn", json!({}));
+                }
+                return;
+            }
+            Some("notEligible" | "routeNotSupported" | "consentRequired" | "assistDisabled" | "modeNotAllowed" | "desktopOnly") => return,
             _ => {}
         }
         retry(app, ui, lang, st);
@@ -429,7 +624,7 @@ fn retry(app: &mut SheetApp, ui: &mut Ui, lang: Language, st: &mut State) {
     {
         let question = params["instruction"].as_str().unwrap_or_default().to_string();
         let question = if st.mode == Mode::Ask { question } else { String::new() };
-        send(app, st, &json!({"noticeAccepted": true}), (params, question));
+        send(app, st, (params, question));
     }
 }
 

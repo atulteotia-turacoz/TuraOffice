@@ -668,6 +668,9 @@ fn main() -> eframe::Result<()> {
     // Load the saved region and then the explicit override before a sample, blank workbook
     // or command-line file can perform its first recalculation.
     load_prefs(&mut app);
+    // "Continue with ChatGPT" keeps its sign-in in `chatgpt/` of the same settings folder (a
+    // nightly profile's included), readable only by this user.
+    app.session.assist.plan.use_real_sign_in(config_dir());
     if prefs_enabled() {
         app.session.set_system_region(system_grid_region());
     }
