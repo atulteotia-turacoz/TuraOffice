@@ -213,6 +213,9 @@ async fn roles_and_access<S: Store>(
                     _ => return Err("--enabled is required: yes or no".to_string()),
                 };
                 store.set_assist_disabled(a.user.id, !enabled).await.map_err(store_error)?;
+                if !enabled {
+                    store.revoke_grants_of(a.user.id).await.map_err(store_error)?;
+                }
                 writeln!(out, "The AI assistant is {} for {}.", if enabled { "on" } else { "off" }, a.user.email).map_err(out_err)
             }
             ("user", "delete") => {
@@ -324,7 +327,7 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
     }
 }
 
-/// `assist [--enabled yes|no] [--modes chatgpt_signin,api_key|none]`: shows the organisation-wide AI
+/// `assist [--enabled yes|no] [--modes chatgpt_signin,api_key,claude_connector,claude_desktop|none]`: shows the organisation-wide AI
 /// assistant switch, or changes it (a flag left out keeps its setting).
 async fn assist<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Result<(), String> {
     only(rest, &["--enabled", "--modes"], 0)?;

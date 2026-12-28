@@ -208,6 +208,31 @@ impl Blobs {
         }
     }
 
+    /// The bytes of file `blob` of document `id`, when it is at most `max` bytes (`InvalidData`
+    /// when larger).
+    pub async fn read(&self, id: &str, blob: &str, max: u64) -> io::Result<Vec<u8>> {
+        let too_large = || io::Error::new(io::ErrorKind::InvalidData, "the file is too large");
+        match self {
+            Blobs::Disk(root) => {
+                let path = Blobs::file(root, id, blob)?;
+                if tokio::fs::metadata(&path).await?.len() > max {
+                    return Err(too_large());
+                }
+                tokio::fs::read(path).await
+            }
+            Blobs::Memory(m) => {
+                if !crypto::valid_document_id(id) || !valid_blob(blob) {
+                    return Err(invalid());
+                }
+                let bytes = Blobs::mem(m).get(&format!("{id}/{blob}")).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+                if bytes.len() as u64 > max {
+                    return Err(too_large());
+                }
+                Ok(bytes.as_ref().clone())
+            }
+        }
+    }
+
     /// Removes every file of document `id`.
     pub async fn remove_document(&self, id: &str) -> io::Result<()> {
         match self {

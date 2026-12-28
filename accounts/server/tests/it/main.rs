@@ -4,6 +4,7 @@
 //! is set, in a schema of its own that is dropped afterwards.
 
 mod assist;
+mod connector;
 mod documents;
 mod grammar;
 mod roles_site;
@@ -216,20 +217,28 @@ async fn command_line_assist<S: Store>(store: &S) {
 
 /// The organisation-wide switch in the store and `assist` on the command line.
 async fn command_line_assist_switch<S: Store>(store: &S) {
-    // The organisation-wide switch: ChatGPT sign-in only by default; set and shown by `assist`.
-    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: true, chatgpt_signin: true, api_key: false });
-    assert!(run(store, "assist").await.unwrap().contains("on for everyone; allowed modes: chatgpt_signin."));
+    // The organisation-wide switch: ChatGPT sign-in and both Claude ways by default (migration 9);
+    // set and shown by `assist`.
+    let all_but_keys = AssistOrg { enabled: true, chatgpt_signin: true, api_key: false, claude_connector: true, claude_desktop: true };
+    assert_eq!(store.assist_org().await.unwrap(), all_but_keys);
+    let out = run(store, "assist").await.unwrap();
+    assert!(out.contains("on for everyone; allowed modes: chatgpt_signin,claude_connector,claude_desktop."), "{out}");
     let out = run(store, "assist --enabled no --modes chatgpt_signin,api_key").await.unwrap();
     assert!(out.contains("off for everyone; allowed modes: chatgpt_signin,api_key."), "{out}");
-    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: false, chatgpt_signin: true, api_key: true });
+    let keys = AssistOrg { enabled: false, chatgpt_signin: true, api_key: true, claude_connector: false, claude_desktop: false };
+    assert_eq!(store.assist_org().await.unwrap(), keys);
     run(store, "assist --enabled yes").await.unwrap();
-    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: true, chatgpt_signin: true, api_key: true });
+    assert_eq!(store.assist_org().await.unwrap(), AssistOrg { enabled: true, ..keys });
+    let out = run(store, "assist --modes claude_connector,claude-desktop").await.unwrap();
+    assert!(out.contains("allowed modes: claude_connector,claude_desktop."), "{out}");
     assert!(run(store, "assist --modes none").await.unwrap().contains("allowed modes: none."));
     assert!(run(store, "assist --enabled maybe").await.is_err());
     assert!(run(store, "assist --modes gemini").await.is_err());
     assert!(run(store, "assist --frobnicate").await.is_err());
-    run(store, "assist --modes chatgpt_signin").await.unwrap();
+    run(store, "assist --modes chatgpt_signin,claude_connector,claude_desktop").await.unwrap();
     assert_eq!(store.assist_org().await.unwrap(), AssistOrg::default());
+    // The hourly purge of the connector's codes, tokens, connections and registrations runs.
+    store.purge_oauth().await.unwrap();
 }
 
 async fn command_line_invites<S: Store>(store: &S) {
@@ -444,6 +453,13 @@ fn postgres_store_when_a_test_database_is_given() {
         outcome = std::panic::catch_unwind(|| assist::keys_scenario(&base, &fake));
         drop(server);
     }
+    if outcome.is_ok() {
+        let (u8, s8) = (url.clone(), format!("{schema}_mcp"));
+        let server = documents::scenario_server(move || async move { seed(PgStore::open(&u8, Some(&s8)).await?).await });
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| connector::connector_scenario(&base));
+        drop(server);
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -458,9 +474,15 @@ fn postgres_store_when_a_test_database_is_given() {
     // Clean up in a runtime of its own: the schema and everything in it.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
-        for s in
-            [schema.clone(), format!("{schema}_inv"), format!("{schema}_roles"), format!("{schema}_docs"), format!("{schema}_assist"), cli_schema]
-        {
+        for s in [
+            schema.clone(),
+            format!("{schema}_inv"),
+            format!("{schema}_roles"),
+            format!("{schema}_docs"),
+            format!("{schema}_assist"),
+            format!("{schema}_mcp"),
+            cli_schema,
+        ] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();
             store.drop_schema().await.unwrap();
         }

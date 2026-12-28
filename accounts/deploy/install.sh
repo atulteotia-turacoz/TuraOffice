@@ -223,6 +223,8 @@ grep -q '^TURAOFFICE_MAX_DOCUMENT_MB=' "$env_file" || echo "TURAOFFICE_MAX_DOCUM
 # key encrypts the keys they save; it is made here once and never printed (keep it: without it the
 # saved keys can't be read and people have to save them again).
 grep -q '^TURAOFFICE_ASSIST=' "$env_file" || echo "TURAOFFICE_ASSIST=own-keys" >> "$env_file"
+# The Claude connector's OAuth issuer and MCP address (docs/claude-connector.md).
+grep -q '^TURAOFFICE_PUBLIC_URL=' "$env_file" || echo "TURAOFFICE_PUBLIC_URL=https://$domain" >> "$env_file"
 if ! grep -q '^TURAOFFICE_SECRET_KEY=' "$env_file"; then
     secret_key="$(openssl rand -base64 48 | tr -d '\n')"
     echo "TURAOFFICE_SECRET_KEY=$secret_key" >> "$env_file"

@@ -43,9 +43,18 @@ chrono = { workspace = true }
 anthropic = { version = "0.5", default-features = false, features = ["rustls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 chacha20poly1305 = "0.10"
+# The Claude connector (docs/claude-connector.md): reading and writing .docx, .pptx and .xlsx files
+# (zip, MIT, with deflate through flate2's pure-Rust backend, MIT OR Apache-2.0; quick-xml, MIT) and URLs
+# for OAuth redirects and client metadata documents (url, MIT OR Apache-2.0; already in the lock).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+quick-xml = "0.42"
+url = "2"
 
 [dev-dependencies]
 # TuraWord's own account client (from TuraWord/, a separate workspace) drives the server in the integration tests.
 turaword-account = { path = "../../TuraWord/crates/account", features = ["test-support"] }
 # Raw requests for the role, app-access and website tests (already in the lock through the client).
 ureq = { version = "3", default-features = false }
+# Builds .docx, .pptx and .xlsx fixtures for the Claude connector's tests.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

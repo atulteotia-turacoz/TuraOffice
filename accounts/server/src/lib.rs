@@ -15,6 +15,7 @@ pub mod assist;
 pub mod blobs;
 pub mod cli;
 pub mod config;
+pub mod connector;
 pub mod crypto;
 pub mod documents;
 pub mod grammar;
@@ -45,8 +46,8 @@ pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
-    APPS, ASSIST_PROVIDERS, Account, AssistKey, AssistOrg, AssistRecord, Consent, DOC_APPS, DocRole, Document, Invite, MemoryStore, NewInvite,
-    NewUser, Role, Store, StoreError, User, all_apps, normalize_apps,
+    APPS, ASSIST_PROVIDERS, Account, AssistKey, AssistOrg, AssistRecord, Consent, DOC_APPS, DocRole, Document, Grant, Invite, MemoryStore, NewGrant,
+    NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, Refreshed, Role, Store, StoreError, User, all_apps, normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.
@@ -113,6 +114,8 @@ pub struct App<S: Store> {
     pub(crate) grammar_checks: Limiter,
     /// The AI writing assistant: its settings and per-account limit.
     pub assist: assist::Assist,
+    /// The Claude connector: its settings and limits.
+    pub connector: connector::Connector,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -134,6 +137,7 @@ impl<S: Store> App<S> {
             languagetool: None,
             grammar_checks: Limiter::new(grammar::CHECKS_PER_WINDOW, grammar::CHECK_WINDOW),
             assist: assist::Assist::new(assist::Settings::default()),
+            connector: connector::Connector::new(connector::Settings::default()),
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -185,6 +189,12 @@ impl<S: Store> App<S> {
     /// The AI writing assistant's settings (`TURAOFFICE_ASSIST` and the rest).
     pub fn with_assist(mut self, settings: assist::Settings) -> App<S> {
         self.assist = assist::Assist::new(settings);
+        self
+    }
+
+    /// The Claude connector's settings (`TURAOFFICE_PUBLIC_URL`).
+    pub fn with_connector(mut self, settings: connector::Settings) -> App<S> {
+        self.connector = connector::Connector::new(settings);
         self
     }
 
@@ -927,6 +937,7 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .merge(documents::routes::<S>())
         .merge(grammar::routes::<S>())
         .merge(assist::routes::<S>())
+        .merge(connector::routes::<S>())
         .merge(site::routes::<S>())
         .merge(site_docs::routes::<S>())
         .merge(web::routes::<S>())
@@ -951,6 +962,11 @@ pub async fn serve<S: Store>(
                 Ok(0) => {}
                 Ok(n) => log::info!("dropped {n} expired sessions"),
                 Err(e) => log::warn!("couldn't drop expired sessions: {e:?}"),
+            }
+            match purger.store.purge_oauth().await {
+                Ok(0) => {}
+                Ok(n) => log::info!("dropped {n} expired Claude connector codes, tokens and connections"),
+                Err(e) => log::warn!("couldn't drop expired Claude connector tokens: {e:?}"),
             }
             match purger.store.document_ids().await {
                 Ok(ids) => match purger.blobs.sweep(&ids.into_iter().collect()).await {

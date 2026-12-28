@@ -3,9 +3,19 @@
 # install.sh writes this to /etc/caddy/turaoffice.caddy with DOMAIN replaced. Caddy gets and renews
 # the certificate on its own (ports 80 and 443 must be reachable and DOMAIN must point here).
 DOMAIN {
-	encode zstd gzip
-	# No response timeout by default: the AI assistant (/v1/assist) may take up to 170 s.
-	reverse_proxy 127.0.0.1:8787
+	# The Claude connector (docs/claude-connector.md): MCP at /mcp, OAuth at /oauth/* and its
+	# metadata under /.well-known/. Passed on as they are: not compressed, flushed at once.
+	@connector path /mcp /oauth/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+	handle @connector {
+		reverse_proxy 127.0.0.1:8787 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		# No response timeout by default: the AI assistant (/v1/assist) may take up to 170 s.
+		reverse_proxy 127.0.0.1:8787
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff

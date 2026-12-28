@@ -11,8 +11,9 @@ Three rules, from the organisation's policy:
    agreed to the notice below. Until then every AI request is refused (`428 consent_required`).
    They can withdraw at any time.
 2. **Own credentials.** Each person connects with their own account: by signing in with their
-   ChatGPT account in the desktop apps (the default), or, if an administrator allows it, with
-   their own API key.
+   ChatGPT account in the desktop apps, by connecting their own Claude plan (Claude in the browser
+   through the TuraOffice connector, or the Claude Desktop app through the desktop apps' local
+   bridge), or, if an administrator allows it, with their own API key.
 3. **Administrators decide.** The assistant can be turned on or off for everyone and per account,
    and an administrator chooses which ways of connecting are allowed.
 
@@ -22,6 +23,8 @@ Three rules, from the organisation's policy:
 |---|---|---|
 | `chatgpt_signin` | The person signs in with their own ChatGPT account in a **desktop** app ("Continue with ChatGPT"). The app asks the server for the prompt (`POST /v1/assist/prepare`) and sends it to OpenAI itself, under the person's ChatGPT plan. | On |
 | `api_key` | The person saves their own Claude (Anthropic) or OpenAI API key on the website; the server sends the request to the provider with it (`POST /v1/assist`). | Off |
+| `claude_connector` | **Claude in the browser.** The person adds TuraOffice as a custom connector in Claude (claude.ai, the Claude apps, Claude Code) at `https://turaoffice.turacoz.com/mcp` and allows it on the TuraOffice website with their TuraOffice sign-in. Claude then lists, reads, searches and creates their documents under their own Claude plan. See [claude-connector.md](claude-connector.md). | On |
+| `claude_desktop` | **Claude Desktop app.** The desktop apps' local MCP bridge lets the Claude Desktop app on the person's computer work with the document open in TuraWord, TuraPPT or TuraExcel, under the person's own Claude plan. Before acting, the app checks `GET /v1/assist`: this mode in `modes`, and consent. The server only allows or forbids it; the text goes from the person's computer to Anthropic through Claude Desktop. | On |
 
 With `TURAOFFICE_ASSIST=all` the server can also use the organisation's own API keys for
 everyone (`POST /v1/assist`), whether or not `api_key` is allowed.
@@ -49,10 +52,17 @@ and https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-othe
 
 ### Claude
 
-Anthropic offers no sign-in that lets other apps use a claude.ai subscription ("Sign in with
-Claude" gives identity only, never plan usage). Claude can therefore be used only in `api_key`
-mode, with the person's own Anthropic API key, and only when an administrator allows API keys (or
-with the organisation's key under `TURAOFFICE_ASSIST=all`).
+Anthropic offers no sign-in that lets other apps send requests under a person's Claude
+subscription. A Claude plan is used the other way round: Claude connects to TuraOffice.
+
+- **Claude in the browser** (`claude_connector`): TuraOffice is a remote MCP server with its own
+  OAuth sign-in; the person adds it in Claude and allows it on a TuraOffice consent page that
+  shows this notice. Everything about it is in [claude-connector.md](claude-connector.md).
+- **Claude Desktop app** (`claude_desktop`): the desktop apps' local bridge (see each app's
+  `docs/ai-assistant.md`).
+- **Inside the apps' assistant pane**, Claude works only in `api_key` mode, with the person's own
+  Anthropic API key, when an administrator allows API keys (or with the organisation's key under
+  `TURAOFFICE_ASSIST=all`).
 
 **Microsoft Copilot** has no API that other programs can use, so it can't be offered.
 
@@ -60,7 +70,8 @@ with the organisation's key under `TURAOFFICE_ASSIST=all`).
 
 ### The notice
 
-Every person must agree to this notice (version 1; `notice` and `notice_version` in
+Every person must agree to this notice (version 2 since the Claude connector; version 1 had no
+Claude paragraph, and agreeing to it no longer counts; `notice` and `notice_version` in
 `GET /v1/assist`) before anything is sent. The apps and the website show it:
 
 > Before you use the AI assistant in TuraWord, TuraPPT or TuraExcel, please read this. Your
@@ -69,29 +80,39 @@ Every person must agree to this notice (version 1; `notice` and `notice_version`
 >
 > What is sent: only what you ask the assistant to work on, each time you ask: the text you
 > selected (or the transcript you chose), your instruction, and the earlier turns of that
-> conversation. Nothing is sent in the background, and nothing is sent before you agree.
+> conversation. With the Claude connector (below), also the TuraOffice documents Claude lists,
+> opens or searches while it answers you in a Claude conversation. Nothing is sent in the
+> background, and nothing is sent before you agree.
 >
 > To whom, under whose account: to the AI provider you connect. With "Continue with ChatGPT" in a
-> desktop app, the text goes from your computer straight to OpenAI and is processed under your
-> own ChatGPT plan and OpenAI's terms; your ChatGPT sign-in stays on your computer and never
-> reaches the TuraOffice server. If your administrator allows API keys, the TuraOffice server
-> sends the text to Anthropic (Claude) or OpenAI (ChatGPT) with your own API key, or with your
+> desktop app, the text goes from your computer straight to OpenAI and is processed under your own
+> ChatGPT plan and OpenAI's terms; your ChatGPT sign-in stays on your computer and never reaches
+> the TuraOffice server. If your administrator allows API keys, the TuraOffice server sends the
+> text to Anthropic (Claude) or OpenAI (ChatGPT) with your own API key, or with your
 > organisation's key where one is set up, under that account's terms. These providers are outside
 > TuraOffice.
 >
-> What TuraOffice keeps: the TuraOffice server does not store your text or the answers. It
-> records only that a request was made (your account, the app, the action, the sizes and the
-> time) and when you agreed to this notice or withdrew.
+> Claude in the browser: if your administrator allows it, you can add TuraOffice as a connector in
+> Claude (claude.ai) and allow it on the TuraOffice website with your TuraOffice sign-in. Claude
+> can then list, read and search the TuraOffice documents you own or that are shared with you, and
+> create documents in your name, whenever it decides that helps with what you ask it in a
+> conversation. What it reads goes to Anthropic and is processed under your own Claude plan and
+> Anthropic's terms. You can disconnect Claude at any time on the TuraOffice website (Your account
+> > AI assistant).
+>
+> What TuraOffice keeps: the TuraOffice server does not store your text or the answers. It records
+> only that a request was made (your account, the app, the action, the sizes and the time) and
+> when you agreed to this notice or withdrew.
 >
 > Your responsibility: medical documents can contain patient data and confidential sponsor or
-> study information. Do not send patient-identifiable information or confidential data unless
-> your organisation and the study's agreements allow it; remove or anonymise it first. AI answers
-> can be wrong or incomplete: check every answer against the source before you use it.
+> study information. Do not send patient-identifiable information or confidential data unless your
+> organisation and the study's agreements allow it; remove or anonymise it first. AI answers can
+> be wrong or incomplete: check every answer against the source before you use it.
 >
 > Your choice: using the assistant is voluntary. You can withdraw your consent at any time on the
-> TuraOffice website (Your account > AI assistant) or in the app; the assistant then stops
-> working for you until you agree again. Withdrawing does not recall text that was already sent
-> to a provider.
+> TuraOffice website (Your account > AI assistant) or in the app; the assistant then stops working
+> for you until you agree again. Withdrawing does not recall text that was already sent to a
+> provider.
 
 The text is `NOTICE` in `accounts/server/src/assist/mod.rs`. **When its meaning changes, raise
 `NOTICE_VERSION`** in the same file: everyone is then asked to agree again (their old consent
@@ -103,6 +124,11 @@ no longer counts, and their requests get `428 consent_required` until they do).
   and offers **Withdraw consent**.
 - On the website: **Your account › AI assistant** shows the notice, whether and when the person
   agreed, and **I agree** / **Withdraw consent**.
+- On the Claude connector's consent page (`/oauth/authorize`), when the person hasn't agreed to
+  the current notice: it is shown with a required "I agree" box.
+
+Withdrawing consent also disconnects every Claude client of the account (claude.ai connections);
+they must be allowed again after agreeing again.
 
 The database keeps, per account, when they agreed and to which notice version
 (`users.assist_consent_at`, `assist_consent_version`) and when they last withdrew
@@ -115,23 +141,27 @@ anything the person sent).
 ### For everyone: the Admin page or the command line
 
 **Admin › AI assistant** (superadmins can change it, administrators see it): **On / Off** for
-everyone and which modes are allowed (ChatGPT sign-in; own API keys). Stored in the database
-(`assist_settings`, migration 8), effective at once. Or on the server:
+everyone and which modes are allowed (ChatGPT sign-in; own API keys; Claude in the browser; the
+Claude Desktop app). Stored in the database (`assist_settings`, migration 8; the two Claude modes
+migration 9, both on by default), effective at once. Or on the server:
 
 ```sh
 sudo turaoffice-admin assist                                   # show
 sudo turaoffice-admin assist --enabled no                      # off for everyone
 sudo turaoffice-admin assist --enabled yes --modes chatgpt_signin
-sudo turaoffice-admin assist --modes chatgpt_signin,api_key    # also allow own API keys
+sudo turaoffice-admin assist --modes chatgpt_signin,api_key    # own API keys; no Claude modes
+sudo turaoffice-admin assist --modes chatgpt_signin,claude_connector,claude_desktop   # the default
 ```
 
-`--modes` takes `chatgpt_signin`, `api_key`, both (comma-separated) or `none`; a flag left out
-keeps its setting.
+`--modes` takes `chatgpt_signin`, `api_key`, `claude_connector`, `claude_desktop` (any of them,
+comma-separated) or `none`. The modes listed are allowed and the others not, so name every mode
+you want to keep; a flag left out keeps its setting.
 
 ### For one account
 
 The "Turn AI off" / "Turn AI on" button in the account's row on the **Admin** page, or
-`sudo turaoffice-admin user assist --email E --enabled no|yes`.
+`sudo turaoffice-admin user assist --email E --enabled no|yes`. Turning it off also disconnects
+the account's Claude clients.
 
 ### The server's hard limit
 
@@ -146,6 +176,15 @@ switch, the mode, and the person's consent.
 `https://turaoffice.turacoz.com/v1/assist/prepare` over HTTPS with the person's TuraOffice session;
 the server answers with the prompt; the app sends it to OpenAI with the person's own ChatGPT
 token; the answer comes back to the app only.
+
+**Claude in the browser:** Claude (Anthropic's servers) calls `https://turaoffice.turacoz.com/mcp`
+with the person's connector token; what the tools return (document lists, text, search passages)
+goes to Anthropic and is processed under the person's Claude plan. See
+[claude-connector.md](claude-connector.md).
+
+**Claude Desktop app:** the desktop app gives the open document's text to Claude Desktop on the
+same computer, which sends it to Anthropic under the person's Claude plan; the TuraOffice server
+only answers whether `claude_desktop` is allowed and the person has agreed.
 
 **API key mode / organisation key:** the app sends the request to `/v1/assist`; the server adds
 the instructions and the key and sends it to Anthropic (`api.anthropic.com`, through Anthropic's
@@ -226,16 +265,21 @@ session cookie with the page's form token in `X-CSRF-Token` for every `POST`.
 
 ```json
 {"enabled": true, "disabled_reason": null,
- "modes": ["chatgpt_signin"],
+ "modes": ["chatgpt_signin", "claude_connector", "claude_desktop"],
  "providers": [], "preferred": null,
  "own_keys": {"claude": false, "openai": false}, "org_key": false,
+ "claude_connector": true,
  "consent": {"given": false, "version": null, "at": null},
- "notice_version": 1, "notice": "Before you use the AI assistant …"}
+ "notice_version": 2, "notice": "Before you use the AI assistant …"}
 ```
 
 - `enabled`: on for the server, for everyone and for the account, and the account may use at
   least one app. `disabled_reason`: `null`, or `server`, `organisation`, `account` or `no_apps`.
-- `modes`: the modes allowed now (`chatgpt_signin`, `api_key`); empty when not enabled.
+- `modes`: the modes allowed now (`chatgpt_signin`, `api_key`, `claude_connector`,
+  `claude_desktop`); empty when not enabled. A desktop app's Claude Desktop bridge must find
+  `claude_desktop` here and `consent.given` true before it acts.
+- `claude_connector`: the Claude connector may be used by the account now (the same as
+  `claude_connector` in `modes`).
 - `providers`: the providers `POST /v1/assist` can use now (own key while `api_key` is allowed,
   or the organisation's under `all`). `own_keys`: which keys the person has saved. `org_key`: the
   organisation provides a key. `preferred`: the preferred provider.
@@ -247,7 +291,7 @@ session cookie with the page's form token in `X-CSRF-Token` for every `POST`.
 
 ### `POST /v1/assist/consent`
 
-`{"accept": true, "version": 1}` agrees to notice `version` (it must be the current
+`{"accept": true, "version": 2}` agrees to notice `version` (it must be the current
 `notice_version`); `{"accept": false}` withdraws. The answer is the same as `GET /v1/assist`.
 Errors: `400 bad_request` (not this shape, or `accept: true` without `version`), `401
 not_signed_in`, `403 forbidden` (browser: form token), `409 notice_changed` (`version` is not the

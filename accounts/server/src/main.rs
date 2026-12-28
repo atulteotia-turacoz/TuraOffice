@@ -115,7 +115,8 @@ fn main() -> ExitCode {
             .with_blobs(blobs)
             .with_max_document(cfg.max_document)
             .with_languagetool(cfg.languagetool.as_deref())
-            .with_assist(cfg.assist.clone());
+            .with_assist(cfg.assist.clone())
+            .with_connector(turaoffice_server::connector::Settings { public_url: cfg.public_url.clone(), allow_http_cimd: false });
         match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

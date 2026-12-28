@@ -46,6 +46,9 @@ or all (also the organisation's API keys); TURAOFFICE_SECRET_KEY (32
 characters or more) encrypts the keys people save; TURAOFFICE_ANTHROPIC_API_KEY and
 TURAOFFICE_OPENAI_API_KEY are the organisation's keys; TURAOFFICE_CLAUDE_MODEL (claude-opus-5-6),
 TURAOFFICE_CLAUDE_EFFORT (medium) and TURAOFFICE_OPENAI_MODEL (gpt-6.3-astra) choose the models.
+TURAOFFICE_PUBLIC_URL (https://turaoffice.example.com) is the site's public address: the Claude
+connector's OAuth issuer and MCP address (docs/claude-connector.md); without it each request's
+proxy headers say.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
 without an invite may use. Each setting is also read under its old TuraWord name
 (TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
@@ -74,9 +77,10 @@ change the database and exit; passwords are read from standard input, never from
   user delete --email E               delete an account and its sessions
   user assist --email E --enabled yes|no
                                       turn the AI assistant on or off for an account
-  assist [--enabled yes|no] [--modes chatgpt_signin,api_key|none]
+  assist [--enabled yes|no] [--modes chatgpt_signin,api_key,claude_connector,claude_desktop|none]
                                       show or set the AI assistant for everyone and the
-                                      ways allowed (ChatGPT sign-in, own API keys)
+                                      ways allowed (ChatGPT sign-in, own API keys, Claude in
+                                      the browser, the Claude Desktop app)
 
 TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 
@@ -141,6 +145,8 @@ pub struct Config {
     pub languagetool: Option<String>,
     /// The AI writing assistant's settings.
     pub assist: crate::assist::Settings,
+    /// The site's public address (`TURAOFFICE_PUBLIC_URL`), for the Claude connector.
+    pub public_url: Option<String>,
     /// A command and its arguments; empty to serve.
     pub command: Vec<String>,
 }
@@ -159,6 +165,7 @@ impl std::fmt::Debug for Config {
             .field("max_document", &self.max_document)
             .field("languagetool", &self.languagetool)
             .field("assist", &self.assist)
+            .field("public_url", &self.public_url)
             .field("command", &self.command)
             .finish()
     }
@@ -275,6 +282,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let max_document = max_document_mb * 1024 * 1024;
     let languagetool = get("TURAOFFICE_LANGUAGETOOL_URL").map(|u| parse_languagetool(&u)).transpose()?;
     let assist = crate::assist::Settings::from_lookup(&get)?;
+    let public_url = get("TURAOFFICE_PUBLIC_URL").map(|u| crate::connector::parse_public_url(&u)).transpose()?;
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
             "refusing to serve plain HTTP on {listen}, which is not loopback: put the server behind HTTPS (a reverse proxy) and pass --allow-public-http"
@@ -292,6 +300,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         max_document,
         languagetool,
         assist,
+        public_url,
         command,
     })
 }

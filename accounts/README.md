@@ -6,7 +6,7 @@ at `/app/<app id>/`, all for signed-in accounts only. PostgreSQL database `TuraW
 
 | Path | What it is |
 |---|---|
-| `server/` | The server (Rust: axum, tokio-postgres). `src/site.rs` the website, `src/web.rs` `/app/`, `migrations/` the schema |
+| `server/` | The server (Rust: axum, tokio-postgres). `src/site.rs` the website, `src/web.rs` `/app/`, `src/assist/` the AI assistant, `src/connector/` the Claude connector (`/mcp`, OAuth; `docs/claude-connector.md`), `migrations/` the schema |
 | `deploy/` | The Linux install kit: `install.sh` (Caddy or CloudPanel), the systemd units, `turaoffice-admin`, `turaoffice-update`, backups |
 | `run-local.sh` | Runs the server on this computer |
 

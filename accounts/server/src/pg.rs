@@ -10,8 +10,9 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLock, DocRole, DocVersion, Document, Invite, Locking, Login, NewDocument, NewInvite,
-    NewUser, NewVersion, Person, Role, Saved, Store, StoreError, User,
+    Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLock, DocRole, DocVersion, Document, Grant, Invite, Locking, Login, NewDocument,
+    NewGrant, NewInvite, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, Person, REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store,
+    StoreError, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -24,6 +25,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (6, include_str!("../migrations/0006_turaexcel_documents.sql")),
     (7, include_str!("../migrations/0007_assist.sql")),
     (8, include_str!("../migrations/0008_assist_consent.sql")),
+    (9, include_str!("../migrations/0009_claude_connector.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -253,6 +255,24 @@ fn doc_version(row: &tokio_postgres::Row) -> DocVersion {
 
 fn millis(d: Duration) -> i64 {
     i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// The columns [`grant`] reads, from `oauth_grants g`.
+const GRANT_COLS: &str = "g.id, g.user_id, g.client_id, g.client_name, g.redirect_host, g.resource, g.scope, \
+     extract(epoch FROM g.created_at)::bigint, extract(epoch FROM g.last_used_at)::bigint";
+
+fn grant(row: &tokio_postgres::Row, at: usize) -> Grant {
+    Grant {
+        id: row.get(at),
+        user_id: row.get(at + 1),
+        client_id: row.get(at + 2),
+        client_name: row.get(at + 3),
+        redirect_host: row.get(at + 4),
+        resource: row.get(at + 5),
+        scope: row.get(at + 6),
+        created_at: row.get(at + 7),
+        last_used_at: row.get(at + 8),
+    }
 }
 
 /// Clears the edit lock (an assignment list for `UPDATE documents`).
@@ -791,21 +811,265 @@ impl Store for PgStore {
 
     async fn assist_org(&self) -> Result<AssistOrg, StoreError> {
         let c = self.client().await?;
-        let row = c.query_opt("SELECT enabled, chatgpt_signin, api_key FROM assist_settings WHERE id = 1", &[]).await.map_err(unavailable)?;
-        Ok(row.map_or_else(AssistOrg::default, |r| AssistOrg { enabled: r.get(0), chatgpt_signin: r.get(1), api_key: r.get(2) }))
+        let row = c
+            .query_opt("SELECT enabled, chatgpt_signin, api_key, claude_connector, claude_desktop FROM assist_settings WHERE id = 1", &[])
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map_or_else(AssistOrg::default, |r| AssistOrg {
+            enabled: r.get(0),
+            chatgpt_signin: r.get(1),
+            api_key: r.get(2),
+            claude_connector: r.get(3),
+            claude_desktop: r.get(4),
+        }))
     }
 
     async fn set_assist_org(&self, org: AssistOrg, by: Option<i64>) -> Result<(), StoreError> {
         let c = self.client().await?;
         c.execute(
-            "INSERT INTO assist_settings (id, enabled, chatgpt_signin, api_key, updated_at, updated_by) \
-             VALUES (1, $1, $2, $3, now(), (SELECT id FROM users WHERE id = $4)) \
-             ON CONFLICT (id) DO UPDATE SET enabled = $1, chatgpt_signin = $2, api_key = $3, updated_at = now(), updated_by = excluded.updated_by",
-            &[&org.enabled, &org.chatgpt_signin, &org.api_key, &by],
+            "INSERT INTO assist_settings (id, enabled, chatgpt_signin, api_key, claude_connector, claude_desktop, updated_at, updated_by) \
+             VALUES (1, $1, $2, $3, $5, $6, now(), (SELECT id FROM users WHERE id = $4)) \
+             ON CONFLICT (id) DO UPDATE SET enabled = $1, chatgpt_signin = $2, api_key = $3, claude_connector = $5, claude_desktop = $6, updated_at = now(), \
+             updated_by = excluded.updated_by",
+            &[&org.enabled, &org.chatgpt_signin, &org.api_key, &by, &org.claude_connector, &org.claude_desktop],
         )
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn oauth_client(&self, client_id: &str) -> Result<Option<OAuthClient>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt("SELECT client_id, kind, client_name, redirect_uris FROM oauth_clients WHERE client_id = $1", &[&client_id])
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|r| OAuthClient { client_id: r.get(0), kind: r.get(1), name: r.get(2), redirect_uris: r.get(3) }))
+    }
+
+    async fn save_oauth_client(&self, client: &OAuthClient) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO oauth_clients (client_id, kind, client_name, redirect_uris) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (client_id) DO UPDATE SET kind = $2, client_name = $3, redirect_uris = $4, updated_at = now()",
+            &[&client.client_id, &client.kind, &client.name, &client.redirect_uris],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn create_oauth_code(&self, hash: TokenHash, code: &OAuthCode, ttl: Duration) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scope, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + ($8::bigint * interval '1 second'))",
+            &[&hash.as_slice(), &code.client_id, &code.user_id, &code.redirect_uri, &code.code_challenge, &code.resource, &code.scope, &secs(ttl)],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn take_oauth_code(&self, hash: TokenHash) -> Result<Option<OAuthCode>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "DELETE FROM oauth_codes WHERE code_hash = $1 \
+                 RETURNING client_id, user_id, redirect_uri, code_challenge, resource, scope, expires_at > now()",
+                &[&hash.as_slice()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.filter(|r| r.get::<_, bool>(6)).map(|r| OAuthCode {
+            client_id: r.get(0),
+            user_id: r.get(1),
+            redirect_uri: r.get(2),
+            code_challenge: r.get(3),
+            resource: r.get(4),
+            scope: r.get(5),
+        }))
+    }
+
+    async fn create_grant(&self, g: &NewGrant, t: NewTokens) -> Result<Option<Grant>, StoreError> {
+        let c = self.client().await?;
+        // One statement: the grant and both tokens exist together or not at all.
+        let row = c
+            .query_opt(
+                &format!(
+                    "WITH g AS (INSERT INTO oauth_grants (user_id, client_id, client_name, redirect_host, resource, scope, consent_version) \
+                     SELECT id, $2, $3, $4, $5, $6, $7 FROM users WHERE id = $1 AND disabled_at IS NULL RETURNING *), \
+                     t AS (INSERT INTO oauth_tokens (token_hash, grant_id, kind, expires_at) \
+                     SELECT $8::bytea, id, 'access', now() + ($9::bigint * interval '1 second') FROM g \
+                     UNION ALL SELECT $10::bytea, id, 'refresh', now() + ($11::bigint * interval '1 second') FROM g) \
+                     SELECT {GRANT_COLS} FROM g"
+                ),
+                &[
+                    &g.user_id,
+                    &g.client_id,
+                    &g.client_name,
+                    &g.redirect_host,
+                    &g.resource,
+                    &g.scope,
+                    &g.consent_version,
+                    &t.access.as_slice(),
+                    &secs(t.access_ttl),
+                    &t.refresh.as_slice(),
+                    &secs(t.refresh_ttl),
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|r| grant(&r, 0)))
+    }
+
+    async fn access_grant(&self, token: TokenHash) -> Result<Option<(User, Grant)>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                &format!(
+                    "SELECT u.id, u.email, u.display_name, u.role, u.apps, {GRANT_COLS} \
+                     FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id \
+                     WHERE t.token_hash = $1 AND t.kind = 'access' AND t.expires_at > now() AND g.revoked_at IS NULL AND u.disabled_at IS NULL"
+                ),
+                &[&token.as_slice()],
+            )
+            .await
+            .map_err(unavailable)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let g = grant(&row, 5);
+        // Noted at most once a minute.
+        c.execute(
+            "UPDATE oauth_grants SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+            &[&g.id],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(Some((user(&row), g)))
+    }
+
+    async fn refresh_grant(&self, token: TokenHash, t: NewTokens) -> Result<Refreshed, StoreError> {
+        let c = self.client().await?;
+        // One statement: the old token is marked used (its row lock makes a second use at the same
+        // moment find it used) and the new tokens are added to its grant.
+        let row = c
+            .query_opt(
+                &format!(
+                    "WITH old AS (UPDATE oauth_tokens SET used_at = now() WHERE token_hash = $1 AND kind = 'refresh' AND used_at IS NULL \
+                     AND expires_at > now() AND grant_id IN (SELECT g.id FROM oauth_grants g JOIN users u ON u.id = g.user_id \
+                     WHERE g.revoked_at IS NULL AND u.disabled_at IS NULL) RETURNING grant_id), \
+                     ins AS (INSERT INTO oauth_tokens (token_hash, grant_id, kind, expires_at) \
+                     SELECT $2::bytea, grant_id, 'access', now() + ($3::bigint * interval '1 second') FROM old \
+                     UNION ALL SELECT $4::bytea, grant_id, 'refresh', now() + ($5::bigint * interval '1 second') FROM old) \
+                     SELECT {GRANT_COLS} FROM oauth_grants g JOIN old ON old.grant_id = g.id"
+                ),
+                &[&token.as_slice(), &t.access.as_slice(), &secs(t.access_ttl), &t.refresh.as_slice(), &secs(t.refresh_ttl)],
+            )
+            .await
+            .map_err(unavailable)?;
+        if let Some(r) = row {
+            return Ok(Refreshed::Done(grant(&r, 0)));
+        }
+        let used = c
+            .query_opt(
+                "SELECT grant_id, used_at > now() - ($2::bigint * interval '1 second') FROM oauth_tokens \
+                 WHERE token_hash = $1 AND kind = 'refresh' AND used_at IS NOT NULL AND expires_at > now()",
+                &[&token.as_slice(), &secs(REFRESH_REUSE_GRACE)],
+            )
+            .await
+            .map_err(unavailable)?;
+        let Some(used) = used else {
+            return Ok(Refreshed::Invalid);
+        };
+        let (grant_id, recent): (i64, bool) = (used.get(0), used.get(1));
+        if !recent {
+            c.execute("UPDATE oauth_grants SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL", &[&grant_id]).await.map_err(unavailable)?;
+            c.execute("DELETE FROM oauth_tokens WHERE grant_id = $1", &[&grant_id]).await.map_err(unavailable)?;
+        }
+        Ok(Refreshed::Reused { recent })
+    }
+
+    async fn revoke_oauth_token(&self, token: TokenHash) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "WITH t AS (SELECT grant_id, kind FROM oauth_tokens WHERE token_hash = $1), \
+             g AS (UPDATE oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL AND id IN (SELECT grant_id FROM t WHERE kind = 'refresh') \
+             RETURNING id) \
+             DELETE FROM oauth_tokens WHERE token_hash = $1 OR grant_id IN (SELECT id FROM g)",
+            &[&token.as_slice()],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn grants_of(&self, user_id: i64) -> Result<Vec<Grant>, StoreError> {
+        let c = self.client().await?;
+        let rows = c
+            .query(&format!("SELECT {GRANT_COLS} FROM oauth_grants g WHERE g.user_id = $1 AND g.revoked_at IS NULL ORDER BY g.id DESC"), &[&user_id])
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|r| grant(r, 0)).collect())
+    }
+
+    async fn revoke_grant(&self, user_id: i64, grant_id: i64) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_one(
+                "WITH g AS (UPDATE oauth_grants SET revoked_at = now() WHERE id = $2 AND user_id = $1 AND revoked_at IS NULL RETURNING id), \
+                 d AS (DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM g)) SELECT count(*) FROM g",
+                &[&user_id, &grant_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get::<_, i64>(0) > 0)
+    }
+
+    async fn revoke_grants_of(&self, user_id: i64) -> Result<u64, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_one(
+                "WITH g AS (UPDATE oauth_grants SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL RETURNING id), \
+                 d AS (DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM g)) SELECT count(*) FROM g",
+                &[&user_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+    }
+
+    async fn purge_oauth(&self) -> Result<u64, StoreError> {
+        let c = self.client().await?;
+        let codes = c.execute("DELETE FROM oauth_codes WHERE expires_at <= now()", &[]).await.map_err(unavailable)?;
+        let tokens = c
+            .execute(
+                "DELETE FROM oauth_tokens WHERE expires_at <= now() OR grant_id IN (SELECT id FROM oauth_grants WHERE revoked_at IS NOT NULL)",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        // Connections revoked a month ago, or lapsed (every token expired), and registrations
+        // never used within a day.
+        let grants = c
+            .execute(
+                "DELETE FROM oauth_grants g WHERE (g.revoked_at IS NOT NULL AND g.revoked_at < now() - interval '30 days') \
+                 OR (g.revoked_at IS NULL AND g.created_at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id))",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        let clients = c
+            .execute(
+                "DELETE FROM oauth_clients c WHERE c.created_at < now() - interval '1 day' \
+                 AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.client_id) \
+                 AND NOT EXISTS (SELECT 1 FROM oauth_codes o WHERE o.client_id = c.client_id)",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(codes + tokens + grants + clients)
     }
 }
 

@@ -1,10 +1,11 @@
 # TuraOffice behind CloudPanel's nginx (install.sh --cloudpanel writes this, with DOMAIN replaced, to
 # /etc/turaoffice/nginx-cloudpanel.conf). In CloudPanel make DOMAIN a "Reverse Proxy" site with the
 # reverse proxy URL http://127.0.0.1:8787 and its Let's Encrypt certificate; then in
-# Sites > DOMAIN > Vhost replace the site's `location / { ... }` block with the two blocks below and
+# Sites > DOMAIN > Vhost replace the site's `location / { ... }` block with the blocks below and
 # remove any `location ~* ^.+\.(css|js|...)` static-file block, so /style.css, /downloads/ and the
 # /app/ files reach the server too (nothing for this site is served from htdocs). Save; CloudPanel
-# reloads nginx.
+# reloads nginx. CloudPanel's own `location ~ /.well-known` block (for Let's Encrypt) may stay: the
+# `^~` and `=` blocks below win over it for the Claude connector's metadata.
 
   location / {
     proxy_pass http://127.0.0.1:8787;
@@ -45,4 +46,53 @@
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
     client_max_body_size 210m;
+  }
+
+  # The Claude connector (docs/claude-connector.md): MCP at /mcp, OAuth at /oauth/ and the OAuth
+  # metadata under /.well-known/, which must reach the server rather than htdocs. Unbuffered and
+  # uncompressed; a tool call may take up to 240 s on Claude's side.
+  location = /mcp {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    gzip off;
+    proxy_read_timeout 300s;
+    client_max_body_size 1m;
+  }
+
+  location ^~ /oauth/ {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_buffering off;
+    client_max_body_size 64k;
+  }
+
+  location ^~ /.well-known/oauth-protected-resource {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+  }
+
+  location = /.well-known/oauth-authorization-server {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
   }

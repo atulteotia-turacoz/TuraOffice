@@ -102,7 +102,10 @@ installs no web server and writes the nginx block to paste into CloudPanel inste
    The block forwards `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` (the server needs them:
    the session cookie is marked `Secure` behind HTTPS, and forms posted from another site are
    refused), streams large installers instead of buffering them, and compresses JavaScript and
-   WebAssembly.
+   WebAssembly. Its last four blocks send the Claude connector's paths to the server unbuffered:
+   `/mcp`, `/oauth/…`, `/.well-known/oauth-protected-resource…` and
+   `/.well-known/oauth-authorization-server`. CloudPanel's own `location ~ /.well-known` block
+   (Let's Encrypt) may stay; the `=` and `^~` blocks win over it for these paths.
 
 PostgreSQL is installed from the distribution beside CloudPanel's MySQL; the two don't interact.
 
@@ -114,7 +117,8 @@ sudo ./install.sh --domain turaoffice.turacoz.com --admin-email you@turacoz.com 
 ```
 
 This also installs Caddy and the site `/etc/caddy/turaoffice.caddy`; Caddy gets and renews the
-certificate by itself.
+certificate by itself. The site passes the Claude connector's paths (`/mcp`, `/oauth/*`,
+`/.well-known/oauth-*`) to the server without compression and flushes them at once.
 
 ### A machine that runs the old TuraWord kit
 
@@ -172,6 +176,7 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_CLAUDE_MODEL` | Default `claude-opus-5-6` |
 | `TURAOFFICE_CLAUDE_EFFORT` | Claude's effort: `low`, `medium` (default), `high`, `xhigh` or `max` |
 | `TURAOFFICE_OPENAI_MODEL` | Default `gpt-6.3-astra` |
+| `TURAOFFICE_PUBLIC_URL` | The site's public address, `https://turaoffice.turacoz.com` (no path). The Claude connector's OAuth issuer and MCP address ([claude-connector.md](claude-connector.md)); `install.sh` adds it from `--domain`. Not set: each request's `X-Forwarded-Host`/`X-Forwarded-Proto` decide |
 
 The old `TURAWORD_*` names are still read when the new one is missing. After a change:
 `sudo systemctl restart turaoffice-server`. All settings: [account-server.md](account-server.md).
@@ -377,11 +382,41 @@ Then in a browser:
 |---|---|
 | System security updates | `sudo apt-get update && sudo apt-get upgrade` (consider `unattended-upgrades`) |
 | A new app version | Publish its release (section 4); the server picks it up within the hour |
-| A new server version | `cd ~/TuraOffice && git pull`, then `sudo accounts/deploy/install.sh … --build` with the same options (settings and database are kept; new migrations run at start) |
+| A new server version | `cd ~/TuraOffice && git pull`, then `sudo accounts/deploy/install.sh … --build` with the same options (settings and database are kept; new migrations run at start; paste the newly printed nginx block when it changed) |
 | Backups | Keep a copy of `/etc/turaoffice/server.env` too (its `TURAOFFICE_SECRET_KEY` opens the saved AI keys). Nightly `pg_dump` of the database to `/var/backups/turaoffice/turaoffice-YYYYMMDD-HHMMSS.dump` and, right after it, a tar of the shared documents' files to `turaoffice-documents-YYYYMMDD-HHMMSS.tar`, both kept 14 days; `sudo turaoffice-backup` runs one now. Copy them off the machine. Installers and browser versions can always be published again |
 | Restore | `sudo systemctl stop turaoffice-server`, then `sudo runuser -u postgres -- pg_restore --clean --if-exists --no-owner --role=ROLE -d TuraWord /var/backups/turaoffice/turaoffice-….dump` (ROLE and the database: those in the database URL, `turaoffice` and `TuraWord` on a new install); for the shared documents, the archive of the same night: `sudo rm -rf /var/lib/turaoffice/documents && sudo tar -xf /var/backups/turaoffice/turaoffice-documents-….tar -C /var/lib/turaoffice && sudo chown -R turaoffice:turaoffice /var/lib/turaoffice/documents`; then start it again |
 | Logs | `journalctl -u turaoffice-server`, `journalctl -u turaoffice-update`, nginx's logs in CloudPanel or `/var/log/caddy/turaoffice-access.log` |
 | Sign-up mode | `TURAOFFICE_SIGNUP` in `/etc/turaoffice/server.env`, then restart the service |
+
+### Upgrading the live server for the Claude connector (migration 9)
+
+The server with the Claude connector ([claude-connector.md](claude-connector.md)) adds migration 9:
+two modes in `assist_settings`, `claude_connector` (Claude in the browser) and `claude_desktop`
+(the desktop apps' bridge to the Claude Desktop app), both **on**, and the tables
+`oauth_clients`, `oauth_codes`, `oauth_grants` and `oauth_tokens`. It also raises the AI notice to
+version 2 (a paragraph about Claude), so **everyone is asked to agree again** before the
+assistant works for them. On the CloudPanel server:
+
+1. `cd ~/TuraOffice && git pull`, then run `install.sh` with the same options as before (it adds
+   `TURAOFFICE_PUBLIC_URL=https://turaoffice.turacoz.com` to `/etc/turaoffice/server.env` when
+   missing, and the restart runs migration 9).
+2. Replace the site's Vhost block in CloudPanel with the newly printed
+   `/etc/turaoffice/nginx-cloudpanel.conf` (it adds the `/mcp`, `/oauth/` and `/.well-known/oauth-…`
+   blocks). Without them `/.well-known/…` goes to `htdocs` and Claude can't find the sign-in.
+3. Purge Cloudflare's cache, and make sure Cloudflare doesn't challenge or cache `/mcp`,
+   `/oauth/*` or `/.well-known/oauth-*` (Claude's servers call them without a browser).
+4. Check from any machine:
+
+   ```sh
+   curl -s https://turaoffice.turacoz.com/.well-known/oauth-protected-resource/mcp
+   curl -s https://turaoffice.turacoz.com/.well-known/oauth-authorization-server
+   curl -si -X POST https://turaoffice.turacoz.com/mcp | grep -i www-authenticate
+   ```
+
+   The first says `"resource":"https://turaoffice.turacoz.com/mcp"`, the second names
+   `/oauth/authorize`, and the third shows `Bearer resource_metadata="…"`. Then add the connector in
+   Claude as [claude-connector.md](claude-connector.md) says. To keep Claude out until you are
+   ready: `sudo turaoffice-admin assist --modes chatgpt_signin` (and `claude_desktop` if wanted).
 
 ### Upgrading the live server to the December 2026 releases
 

@@ -65,7 +65,7 @@ pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6.3-astra";
 
 /// The version of [`NOTICE`]. Raise it whenever the notice's meaning changes: everyone is then
 /// asked to agree again before the assistant works for them.
-pub const NOTICE_VERSION: i32 = 1;
+pub const NOTICE_VERSION: i32 = 2;
 
 /// What a person agrees to before their text goes to an AI provider (plain text, paragraphs
 /// separated by blank lines). `GET /v1/assist` returns it; the apps and the website show it.
@@ -73,14 +73,21 @@ pub const NOTICE: &str = "Before you use the AI assistant in TuraWord, TuraPPT o
 allows medical document text to go to an AI provider only with your explicit consent.
 
 What is sent: only what you ask the assistant to work on, each time you ask: the text you selected (or the transcript \
-you chose), your instruction, and the earlier turns of that conversation. Nothing is sent in the background, and \
-nothing is sent before you agree.
+you chose), your instruction, and the earlier turns of that conversation. With the Claude connector (below), also the \
+TuraOffice documents Claude lists, opens or searches while it answers you in a Claude conversation. Nothing is sent in \
+the background, and nothing is sent before you agree.
 
 To whom, under whose account: to the AI provider you connect. With \"Continue with ChatGPT\" in a desktop app, the text \
 goes from your computer straight to OpenAI and is processed under your own ChatGPT plan and OpenAI's terms; your \
 ChatGPT sign-in stays on your computer and never reaches the TuraOffice server. If your administrator allows API keys, \
 the TuraOffice server sends the text to Anthropic (Claude) or OpenAI (ChatGPT) with your own API key, or with your \
 organisation's key where one is set up, under that account's terms. These providers are outside TuraOffice.
+
+Claude in the browser: if your administrator allows it, you can add TuraOffice as a connector in Claude (claude.ai) and \
+allow it on the TuraOffice website with your TuraOffice sign-in. Claude can then list, read and search the TuraOffice \
+documents you own or that are shared with you, and create documents in your name, whenever it decides that helps with \
+what you ask it in a conversation. What it reads goes to Anthropic and is processed under your own Claude plan and \
+Anthropic's terms. You can disconnect Claude at any time on the TuraOffice website (Your account > AI assistant).
 
 What TuraOffice keeps: the TuraOffice server does not store your text or the answers. It records only that a request \
 was made (your account, the app, the action, the sizes and the time) and when you agreed to this notice or withdrew.
@@ -98,8 +105,19 @@ Withdrawing does not recall text that was already sent to a provider.";
 pub const MODE_CHATGPT: &str = "chatgpt_signin";
 /// One's own API keys saved on the website (`POST /v1/assist`).
 pub const MODE_API_KEY: &str = "api_key";
+/// Claude in the browser (claude.ai) reading and writing one's documents through the TuraOffice
+/// connector (`/mcp`, [`crate::connector`]).
+pub const MODE_CLAUDE_CONNECTOR: &str = "claude_connector";
+/// The desktop apps' local MCP bridge to the Claude Desktop app: the app checks `GET /v1/assist`
+/// (this mode in `modes`, and consent) before it acts for Claude Desktop.
+pub const MODE_CLAUDE_DESKTOP: &str = "claude_desktop";
 /// The ways of using the assistant an administrator can allow, with their names.
-pub const MODES: [(&str, &str); 2] = [(MODE_CHATGPT, "ChatGPT sign-in in the desktop apps"), (MODE_API_KEY, "Own API keys (Claude or OpenAI)")];
+pub const MODES: [(&str, &str); 4] = [
+    (MODE_CHATGPT, "ChatGPT sign-in in the desktop apps"),
+    (MODE_API_KEY, "Own API keys (Claude or OpenAI)"),
+    (MODE_CLAUDE_CONNECTOR, "Claude in the browser (claude.ai connector)"),
+    (MODE_CLAUDE_DESKTOP, "Claude Desktop app (local bridge in the desktop apps)"),
+];
 
 /// The server's hard limit on the assistant (`TURAOFFICE_ASSIST`); within it, the organisation's
 /// switch in the database decides.
@@ -257,7 +275,7 @@ fn known_provider(s: &str) -> Option<&'static str> {
 
 /// Why the assistant can't be used by an account, if it can't.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Off {
+pub(crate) enum Off {
     /// `TURAOFFICE_ASSIST=off`.
     Server,
     /// The organisation-wide switch.
@@ -269,7 +287,7 @@ enum Off {
 }
 
 impl Off {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Off::Server => "server",
             Off::Organisation => "organisation",
@@ -278,7 +296,7 @@ impl Off {
         }
     }
 
-    fn message(self) -> &'static str {
+    pub(crate) fn message(self) -> &'static str {
         match self {
             Off::Server => "The AI assistant is turned off on this TuraOffice server.",
             Off::Organisation => "The AI assistant is turned off for everyone in your organisation. Ask your TuraOffice administrator.",
@@ -289,8 +307,8 @@ impl Off {
 }
 
 /// What one account may use.
-struct View {
-    off: Option<Off>,
+pub(crate) struct View {
+    pub(crate) off: Option<Off>,
     /// The ways allowed ([`MODES`]), none when the assistant is off.
     modes: Vec<&'static str>,
     /// The providers `POST /v1/assist` can use now.
@@ -299,7 +317,9 @@ struct View {
     own: [bool; 2],
     org_key: bool,
     /// Consent to the current notice.
-    consented: bool,
+    pub(crate) consented: bool,
+    /// The Claude connector is allowed for the account (the assistant on and the mode allowed).
+    pub(crate) connector: bool,
 }
 
 impl View {
@@ -313,7 +333,7 @@ impl View {
     }
 }
 
-fn view(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> View {
+pub(crate) fn view(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> View {
     let off = if settings.mode == Mode::Off {
         Some(Off::Server)
     } else if !org.enabled {
@@ -333,6 +353,12 @@ fn view(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> 
         if org.api_key {
             modes.push(MODE_API_KEY);
         }
+        if org.claude_connector {
+            modes.push(MODE_CLAUDE_CONNECTOR);
+        }
+        if org.claude_desktop {
+            modes.push(MODE_CLAUDE_DESKTOP);
+        }
     }
     let has_own = |p: &str| rec.keys.iter().any(|k| k.provider == p);
     let mut providers = Vec::new();
@@ -345,7 +371,8 @@ fn view(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistRecord) -> 
     }
     let org_key = settings.org_key("claude").is_some() || settings.org_key("openai").is_some();
     let consented = rec.consent.is_some_and(|c| c.version == NOTICE_VERSION);
-    View { off, modes, providers, preferred: rec.preferred.clone(), own: [has_own("claude"), has_own("openai")], org_key, consented }
+    let connector = off.is_none() && org.claude_connector;
+    View { off, modes, providers, preferred: rec.preferred.clone(), own: [has_own("claude"), has_own("openai")], org_key, consented, connector }
 }
 
 /// An error answer: `{"error": code, "code": code, "message": …}`.
@@ -365,7 +392,7 @@ async fn caller<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap) ->
 }
 
 /// The person's assistant settings and the organisation's switch.
-async fn records<S: Store>(app: &App<S>, me: &User) -> Result<(AssistRecord, AssistOrg), crate::Early> {
+pub(crate) async fn records<S: Store>(app: &App<S>, me: &User) -> Result<(AssistRecord, AssistOrg), crate::Early> {
     let rec = app.store.assist_of(me.id).await.map_err(|e| Box::new(crate::store_error(e)))?;
     let org = app.store.assist_org().await.map_err(|e| Box::new(crate::store_error(e)))?;
     Ok((rec, org))
@@ -382,6 +409,7 @@ fn status_json(settings: &Settings, org: &AssistOrg, me: &User, rec: &AssistReco
         "preferred": v.preferred,
         "own_keys": { "claude": v.own[0], "openai": v.own[1] },
         "org_key": v.org_key,
+        "claude_connector": v.connector,
         "consent": {
             "given": v.consented,
             "version": rec.consent.map(|c| c.version),
@@ -451,11 +479,14 @@ async fn consent<S: Store>(
 }
 
 /// Records a consent or a withdrawal, and logs it (that is all the log says).
-async fn record_consent<S: Store>(app: &App<S>, user_id: i64, version: Option<i32>) -> Result<(), crate::store::StoreError> {
+pub(crate) async fn record_consent<S: Store>(app: &App<S>, user_id: i64, version: Option<i32>) -> Result<(), crate::store::StoreError> {
     app.store.set_assist_consent(user_id, version).await?;
     match version {
         Some(v) => log::info!("assist: account {user_id} agreed to notice version {v}"),
-        None => log::info!("assist: account {user_id} withdrew consent"),
+        None => {
+            log::info!("assist: account {user_id} withdrew consent");
+            crate::connector::disconnect_all(app, user_id, "consent withdrawn").await;
+        }
     }
     Ok(())
 }
@@ -789,7 +820,7 @@ pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
 // The website: the "AI assistant" section of the account page and its forms.
 
 /// [`NOTICE`] as HTML paragraphs.
-fn notice_html() -> String {
+pub(crate) fn notice_html() -> String {
     let mut s = String::from("<div class=\"notice-text\">");
     for p in NOTICE.split("\n\n") {
         let _ = write!(s, "<p>{}</p>", esc(&p.replace('\n', " ")));
@@ -863,9 +894,10 @@ pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Resu
         s.push_str("<p class=\"hint\">ChatGPT sign-in is turned off by your administrator.</p>");
     }
     s.push_str(
-        "<p class=\"hint\">Claude offers no sign-in that lets other apps use a Claude subscription; Claude can be used only with an \
-         Anthropic API key, where your administrator allows API keys.</p>",
+        "<p class=\"hint\">In the desktop apps, Claude can be used only with an Anthropic API key, where your administrator allows API \
+         keys. With a Claude subscription, use Claude in the browser instead: see Claude in the browser below.</p>",
     );
+    s.push_str(&crate::connector::account_section(app, v, &view, org.claude_connector).await?);
     if view.org_key && view.enabled() {
         s.push_str(
             "<p>Your organisation provides an API key for people who have none of their own; your own key is used first when you add one.</p>",
@@ -875,7 +907,7 @@ pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Resu
     if !org.api_key && !saved_any {
         return Ok(s);
     }
-    s.push_str("<p><strong>Your own API keys.</strong> A key is stored encrypted, is never shown again (only its last four characters) and is used only for your own requests. A claude.ai or ChatGPT chat subscription is not an API key: create a key in the Anthropic Console (platform.claude.com) or on platform.openai.com.</p>");
+    s.push_str("<h3>Your own API keys</h3><p>A key is stored encrypted, is never shown again (only its last four characters) and is used only for your own requests. A claude.ai or ChatGPT chat subscription is not an API key: create a key in the Anthropic Console (platform.claude.com) or on platform.openai.com.</p>");
     if !org.api_key {
         s.push_str(&site::notice("error", "Using your own API keys is turned off by your administrator. You can still remove the keys you saved."));
     } else if settings.secret.is_none() {
@@ -988,23 +1020,30 @@ pub fn org_allows(org: &AssistOrg, mode: &str) -> bool {
     match mode {
         MODE_CHATGPT => org.chatgpt_signin,
         MODE_API_KEY => org.api_key,
+        MODE_CLAUDE_CONNECTOR => org.claude_connector,
+        MODE_CLAUDE_DESKTOP => org.claude_desktop,
         _ => false,
     }
 }
 
-/// Reads a list of modes (`chatgpt_signin,api_key`, or `none`) into `org`.
+/// Reads a list of modes (`chatgpt_signin,api_key,claude_connector,claude_desktop`, or `none`) into `org`: the
+/// modes listed are allowed, the others not.
 pub fn set_modes(org: &mut AssistOrg, list: &[&str]) -> Result<(), String> {
-    let (mut chatgpt, mut api_key) = (false, false);
+    let (mut chatgpt, mut api_key, mut connector, mut desktop) = (false, false, false, false);
     for m in list.iter().flat_map(|m| m.split(',')).map(str::trim).filter(|m| !m.is_empty()) {
         match m.to_ascii_lowercase().replace('-', "_").as_str() {
             MODE_CHATGPT => chatgpt = true,
             MODE_API_KEY => api_key = true,
+            MODE_CLAUDE_CONNECTOR => connector = true,
+            MODE_CLAUDE_DESKTOP => desktop = true,
             "none" => {}
-            other => return Err(format!("`{other}` is not a mode: use chatgpt_signin, api_key or none")),
+            other => return Err(format!("`{other}` is not a mode: use chatgpt_signin, api_key, claude_connector, claude_desktop or none")),
         }
     }
     org.chatgpt_signin = chatgpt;
     org.api_key = api_key;
+    org.claude_connector = connector;
+    org.claude_desktop = desktop;
     Ok(())
 }
 
@@ -1234,11 +1273,12 @@ mod tests {
         let settings = Settings::default();
         let me = user();
         let mut rec = AssistRecord::default();
-        // By default: ChatGPT sign-in only.
+        // By default: ChatGPT sign-in and both Claude ways, no API keys.
         let v = view(&settings, &AssistOrg::default(), &me, &rec);
-        assert_eq!((v.modes.clone(), v.consented), (vec![MODE_CHATGPT], false));
-        let both = AssistOrg { api_key: true, ..AssistOrg::default() };
+        assert_eq!((v.modes.clone(), v.consented, v.connector), (vec![MODE_CHATGPT, MODE_CLAUDE_CONNECTOR, MODE_CLAUDE_DESKTOP], false, true));
+        let both = AssistOrg { api_key: true, claude_connector: false, claude_desktop: false, ..AssistOrg::default() };
         assert_eq!(view(&settings, &both, &me, &rec).modes, vec![MODE_CHATGPT, MODE_API_KEY]);
+        assert!(!view(&settings, &both, &me, &rec).connector);
         // Consent counts for the current notice only.
         rec.consent = Some(crate::store::Consent { version: NOTICE_VERSION - 1, at: 1 });
         assert!(!view(&settings, &both, &me, &rec).consented);
@@ -1254,8 +1294,10 @@ mod tests {
         assert_eq!((org.chatgpt_signin, org.api_key), (false, true));
         set_modes(&mut org, &["chatgpt_signin, api-key"]).unwrap();
         assert_eq!((org.chatgpt_signin, org.api_key), (true, true));
+        set_modes(&mut org, &["claude_desktop"]).unwrap();
+        assert_eq!((org.chatgpt_signin, org.claude_connector, org.claude_desktop), (false, false, true));
         set_modes(&mut org, &["none"]).unwrap();
-        assert_eq!((org.chatgpt_signin, org.api_key), (false, false));
+        assert_eq!((org.chatgpt_signin, org.api_key, org.claude_desktop), (false, false, false));
         assert!(set_modes(&mut org, &["gemini"]).is_err());
     }
 

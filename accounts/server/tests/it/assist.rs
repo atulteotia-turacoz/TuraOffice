@@ -358,7 +358,7 @@ fn consent_scenario(base: &str, ada: &mut Browser, auth: &str, fake: &Fake) {
     let v = status(base, auth).json();
     assert_eq!(v["consent"], json!({"given": false, "version": null, "at": null}));
     assert_eq!(v["notice_version"], assist::NOTICE_VERSION);
-    assert_eq!(v["modes"], json!(["chatgpt_signin"]));
+    assert_eq!(v["modes"], json!(["chatgpt_signin", "claude_connector", "claude_desktop"]));
     let body = json!({"app": "turaword", "action": "improve", "text": "The patient recieved 5 mg."});
     let r = prepare(base, auth, body.clone());
     assert_eq!((r.status, code(&r)), (428, "consent_required".to_string()));

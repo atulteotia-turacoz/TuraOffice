@@ -606,6 +606,7 @@ fn done_text(key: &str) -> Option<&'static str> {
         "assist_consent" => "Thank you: your consent is recorded. You can withdraw it here at any time.",
         "assist_withdrawn" => "Your consent is withdrawn. The AI assistant won't send anything for you until you agree again.",
         "assist_org" => "The AI assistant settings for everyone are saved.",
+        "connector_disconnected" => "Claude is disconnected from your account. Also remove the connector in Claude.",
         _ => return None,
     })
 }
@@ -1024,6 +1025,9 @@ async fn set_assist_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fie
     }
     match app.store.set_assist_disabled(id, !enabled).await {
         Ok(_) => {
+            if !enabled {
+                crate::connector::disconnect_all(app, id, "AI turned off for the account").await;
+            }
             log::info!("account {id}: AI assistant {} by account {}", if enabled { "on" } else { "off" }, v.user.id);
             redirect(if enabled { "/admin?done=assist_on" } else { "/admin?done=assist_off" })
         }

@@ -168,13 +168,98 @@ pub struct AssistOrg {
     pub chatgpt_signin: bool,
     /// People may use their own API keys saved on the website.
     pub api_key: bool,
+    /// People may connect Claude in the browser (claude.ai) to their documents
+    /// (`docs/claude-connector.md`).
+    pub claude_connector: bool,
+    /// The desktop apps may offer their documents to the Claude Desktop app through their local MCP
+    /// bridge (the apps check this, and consent, before acting).
+    pub claude_desktop: bool,
 }
 
 impl Default for AssistOrg {
     fn default() -> Self {
-        AssistOrg { enabled: true, chatgpt_signin: true, api_key: false }
+        AssistOrg { enabled: true, chatgpt_signin: true, api_key: false, claude_connector: true, claude_desktop: true }
     }
 }
+
+/// An OAuth client of the Claude connector: registered with Dynamic Client Registration (`dcr`) or
+/// described by its Client ID Metadata Document (`cimd`, whose URL is the client id). Public: it
+/// has no secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OAuthClient {
+    pub client_id: String,
+    /// `dcr` or `cimd`.
+    pub kind: String,
+    /// The name it gives itself (not verified).
+    pub name: String,
+    pub redirect_uris: Vec<String>,
+}
+
+/// An authorisation code waiting to be exchanged for tokens (the code itself is kept hashed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OAuthCode {
+    pub client_id: String,
+    pub user_id: i64,
+    pub redirect_uri: String,
+    /// The PKCE S256 challenge.
+    pub code_challenge: String,
+    /// The MCP server the tokens are for (RFC 8707).
+    pub resource: String,
+    pub scope: String,
+}
+
+/// A connection to make when someone allows a Claude client on the consent page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewGrant {
+    pub user_id: i64,
+    pub client_id: String,
+    pub client_name: String,
+    /// The host the client's redirect went to (`claude.ai`), shown on the account page.
+    pub redirect_host: String,
+    pub resource: String,
+    pub scope: String,
+    /// The AI notice version the person had agreed to.
+    pub consent_version: i32,
+}
+
+/// A connection of a Claude client to an account, while it is not revoked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grant {
+    pub id: i64,
+    pub user_id: i64,
+    pub client_id: String,
+    pub client_name: String,
+    pub redirect_host: String,
+    pub resource: String,
+    pub scope: String,
+    /// Seconds since 1970 (UTC).
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+/// New tokens for a grant: (access token hash, its lifetime, refresh token hash, its lifetime).
+#[derive(Clone, Copy, Debug)]
+pub struct NewTokens {
+    pub access: TokenHash,
+    pub access_ttl: Duration,
+    pub refresh: TokenHash,
+    pub refresh_ttl: Duration,
+}
+
+/// What using a refresh token came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refreshed {
+    /// Rotated: the new tokens belong to this grant.
+    Done(Grant),
+    /// It was used before. `recent`: within [`REFRESH_REUSE_GRACE`] (a client retrying), so the
+    /// grant stays; otherwise the grant has been revoked (the token may have been stolen).
+    Reused { recent: bool },
+    /// Unknown, expired, of a revoked grant or of a disabled account.
+    Invalid,
+}
+
+/// How long after a refresh token was rotated using it again is taken for a retry, not a theft.
+pub const REFRESH_REUSE_GRACE: Duration = Duration::from_secs(60);
 
 /// The AI providers a person may keep an API key for: (id, name).
 pub const ASSIST_PROVIDERS: &[(&str, &str)] = &[("claude", "Claude (Anthropic)"), ("openai", "ChatGPT (OpenAI)")];
@@ -517,6 +602,33 @@ pub trait Store: Send + Sync + 'static {
     fn assist_org(&self) -> impl Future<Output = Result<AssistOrg, StoreError>> + Send;
     /// Sets the organisation-wide switch; `by` is the administrator (`None`: the command line).
     fn set_assist_org(&self, org: AssistOrg, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The OAuth client with this id.
+    fn oauth_client(&self, client_id: &str) -> impl Future<Output = Result<Option<OAuthClient>, StoreError>> + Send;
+    /// Saves an OAuth client (a metadata document fetched again replaces the one kept).
+    fn save_oauth_client(&self, client: &OAuthClient) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Keeps an authorisation code (by its hash) for `ttl`.
+    fn create_oauth_code(&self, hash: TokenHash, code: &OAuthCode, ttl: Duration) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Takes an unexpired authorisation code: it is gone afterwards, so it works once.
+    fn take_oauth_code(&self, hash: TokenHash) -> impl Future<Output = Result<Option<OAuthCode>, StoreError>> + Send;
+    /// Makes a grant with its first access and refresh tokens; `None` when the account is gone or
+    /// disabled.
+    fn create_grant(&self, grant: &NewGrant, tokens: NewTokens) -> impl Future<Output = Result<Option<Grant>, StoreError>> + Send;
+    /// The account and grant of an unexpired access token, while the grant stands and the account
+    /// is enabled; notes the grant was used.
+    fn access_grant(&self, token: TokenHash) -> impl Future<Output = Result<Option<(User, Grant)>, StoreError>> + Send;
+    /// Rotates a refresh token: in one step it is marked used and `tokens` are added to its grant.
+    fn refresh_grant(&self, token: TokenHash, tokens: NewTokens) -> impl Future<Output = Result<Refreshed, StoreError>> + Send;
+    /// Revokes a token: an access token alone, a refresh token with its whole grant.
+    fn revoke_oauth_token(&self, token: TokenHash) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The grants of an account that stand, newest first.
+    fn grants_of(&self, user_id: i64) -> impl Future<Output = Result<Vec<Grant>, StoreError>> + Send;
+    /// Revokes one grant of an account; `false` when it has no such grant standing.
+    fn revoke_grant(&self, user_id: i64, grant_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Revokes every grant of an account; returns how many.
+    fn revoke_grants_of(&self, user_id: i64) -> impl Future<Output = Result<u64, StoreError>> + Send;
+    /// Drops expired codes and tokens, the tokens of revoked grants, lapsed grants (no token left),
+    /// grants revoked a month ago and registrations unused for a day; returns how many.
+    fn purge_oauth(&self) -> impl Future<Output = Result<u64, StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -607,6 +719,49 @@ struct Mem {
     docs: Vec<MemDoc>,
     touch: u64,
     assist_org: AssistOrg,
+    oauth: MemOAuth,
+}
+
+struct MemGrant {
+    grant: Grant,
+    revoked: bool,
+}
+
+struct MemToken {
+    grant_id: i64,
+    refresh: bool,
+    expires: Instant,
+    used: Option<Instant>,
+}
+
+#[derive(Default)]
+struct MemOAuth {
+    clients: HashMap<String, OAuthClient>,
+    codes: HashMap<TokenHash, (OAuthCode, Instant)>,
+    grants: Vec<MemGrant>,
+    tokens: HashMap<TokenHash, MemToken>,
+    next_grant: i64,
+}
+
+impl MemOAuth {
+    fn standing(&self, grant_id: i64) -> Option<&Grant> {
+        self.grants.iter().find(|g| g.grant.id == grant_id && !g.revoked).map(|g| &g.grant)
+    }
+
+    fn add_tokens(&mut self, grant_id: i64, t: NewTokens, now: Instant) {
+        self.tokens.insert(t.access, MemToken { grant_id, refresh: false, expires: now + t.access_ttl, used: None });
+        self.tokens.insert(t.refresh, MemToken { grant_id, refresh: true, expires: now + t.refresh_ttl, used: None });
+    }
+
+    fn revoke(&mut self, grant_id: i64) -> bool {
+        let mut done = false;
+        for g in self.grants.iter_mut().filter(|g| g.grant.id == grant_id && !g.revoked) {
+            g.revoked = true;
+            done = true;
+        }
+        self.tokens.retain(|_, t| t.grant_id != grant_id);
+        done
+    }
 }
 
 impl Mem {
@@ -919,6 +1074,10 @@ impl Store for MemoryStore {
         m.users.retain(|u| u.account.user.id != user_id);
         m.sessions.retain(|_, (id, _)| *id != user_id);
         m.forget_documents_of(user_id);
+        let gone: Vec<i64> = m.oauth.grants.iter().filter(|g| g.grant.user_id == user_id).map(|g| g.grant.id).collect();
+        m.oauth.grants.retain(|g| g.grant.user_id != user_id);
+        m.oauth.tokens.retain(|_, t| !gone.contains(&t.grant_id));
+        m.oauth.codes.retain(|_, (c, _)| c.user_id != user_id);
         Ok(m.users.len() < before)
     }
 
@@ -1166,5 +1325,142 @@ impl Store for MemoryStore {
     async fn set_assist_org(&self, org: AssistOrg, _by: Option<i64>) -> Result<(), StoreError> {
         self.lock().assist_org = org;
         Ok(())
+    }
+
+    async fn oauth_client(&self, client_id: &str) -> Result<Option<OAuthClient>, StoreError> {
+        Ok(self.lock().oauth.clients.get(client_id).cloned())
+    }
+
+    async fn save_oauth_client(&self, client: &OAuthClient) -> Result<(), StoreError> {
+        self.lock().oauth.clients.insert(client.client_id.clone(), client.clone());
+        Ok(())
+    }
+
+    async fn create_oauth_code(&self, hash: TokenHash, code: &OAuthCode, ttl: Duration) -> Result<(), StoreError> {
+        self.lock().oauth.codes.insert(hash, (code.clone(), Instant::now() + ttl));
+        Ok(())
+    }
+
+    async fn take_oauth_code(&self, hash: TokenHash) -> Result<Option<OAuthCode>, StoreError> {
+        let mut m = self.lock();
+        Ok(m.oauth.codes.remove(&hash).filter(|(_, expires)| *expires > Instant::now()).map(|(c, _)| c))
+    }
+
+    async fn create_grant(&self, grant: &NewGrant, tokens: NewTokens) -> Result<Option<Grant>, StoreError> {
+        let mut m = self.lock();
+        if !m.users.iter().any(|u| u.account.user.id == grant.user_id && !u.account.disabled) {
+            return Ok(None);
+        }
+        m.oauth.next_grant += 1;
+        let g = Grant {
+            id: m.oauth.next_grant,
+            user_id: grant.user_id,
+            client_id: grant.client_id.clone(),
+            client_name: grant.client_name.clone(),
+            redirect_host: grant.redirect_host.clone(),
+            resource: grant.resource.clone(),
+            scope: grant.scope.clone(),
+            created_at: unix_now(),
+            last_used_at: None,
+        };
+        m.oauth.grants.push(MemGrant { grant: g.clone(), revoked: false });
+        m.oauth.add_tokens(g.id, tokens, Instant::now());
+        Ok(Some(g))
+    }
+
+    async fn access_grant(&self, token: TokenHash) -> Result<Option<(User, Grant)>, StoreError> {
+        let mut m = self.lock();
+        let now = Instant::now();
+        let Some(grant_id) = m.oauth.tokens.get(&token).filter(|t| !t.refresh && t.expires > now).map(|t| t.grant_id) else {
+            return Ok(None);
+        };
+        let Some(g) = m.oauth.standing(grant_id).cloned() else {
+            return Ok(None);
+        };
+        let Some(user) = m.users.iter().find(|u| u.account.user.id == g.user_id && !u.account.disabled).map(|u| u.account.user.clone()) else {
+            return Ok(None);
+        };
+        let at = unix_now();
+        if let Some(mg) = m.oauth.grants.iter_mut().find(|x| x.grant.id == grant_id) {
+            mg.grant.last_used_at = Some(at);
+        }
+        Ok(Some((user, Grant { last_used_at: Some(at), ..g })))
+    }
+
+    async fn refresh_grant(&self, token: TokenHash, tokens: NewTokens) -> Result<Refreshed, StoreError> {
+        let mut m = self.lock();
+        let now = Instant::now();
+        let Some((grant_id, used)) = m.oauth.tokens.get(&token).filter(|t| t.refresh && t.expires > now).map(|t| (t.grant_id, t.used)) else {
+            return Ok(Refreshed::Invalid);
+        };
+        if let Some(at) = used {
+            let recent = now.duration_since(at) < REFRESH_REUSE_GRACE;
+            if !recent {
+                m.oauth.revoke(grant_id);
+            }
+            return Ok(Refreshed::Reused { recent });
+        }
+        let Some(g) = m.oauth.standing(grant_id).cloned() else {
+            return Ok(Refreshed::Invalid);
+        };
+        if !m.users.iter().any(|u| u.account.user.id == g.user_id && !u.account.disabled) {
+            return Ok(Refreshed::Invalid);
+        }
+        if let Some(t) = m.oauth.tokens.get_mut(&token) {
+            t.used = Some(now);
+        }
+        m.oauth.add_tokens(grant_id, tokens, now);
+        Ok(Refreshed::Done(g))
+    }
+
+    async fn revoke_oauth_token(&self, token: TokenHash) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        match m.oauth.tokens.get(&token).map(|t| (t.grant_id, t.refresh)) {
+            Some((grant_id, true)) => {
+                m.oauth.revoke(grant_id);
+            }
+            Some((_, false)) => {
+                m.oauth.tokens.remove(&token);
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    async fn grants_of(&self, user_id: i64) -> Result<Vec<Grant>, StoreError> {
+        let m = self.lock();
+        Ok(m.oauth.grants.iter().rev().filter(|g| g.grant.user_id == user_id && !g.revoked).map(|g| g.grant.clone()).collect())
+    }
+
+    async fn revoke_grant(&self, user_id: i64, grant_id: i64) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        if !m.oauth.grants.iter().any(|g| g.grant.id == grant_id && g.grant.user_id == user_id && !g.revoked) {
+            return Ok(false);
+        }
+        Ok(m.oauth.revoke(grant_id))
+    }
+
+    async fn revoke_grants_of(&self, user_id: i64) -> Result<u64, StoreError> {
+        let mut m = self.lock();
+        let ids: Vec<i64> = m.oauth.grants.iter().filter(|g| g.grant.user_id == user_id && !g.revoked).map(|g| g.grant.id).collect();
+        for id in &ids {
+            m.oauth.revoke(*id);
+        }
+        Ok(ids.len() as u64)
+    }
+
+    async fn purge_oauth(&self) -> Result<u64, StoreError> {
+        let mut m = self.lock();
+        let now = Instant::now();
+        let o = &mut m.oauth;
+        let before = o.codes.len() + o.tokens.len() + o.grants.len();
+        o.codes.retain(|_, (_, e)| *e > now);
+        let revoked: Vec<i64> = o.grants.iter().filter(|g| g.revoked).map(|g| g.grant.id).collect();
+        o.tokens.retain(|_, t| t.expires > now && !revoked.contains(&t.grant_id));
+        // Connections with no token left have lapsed (revoked ones are kept, as PostgreSQL keeps
+        // them for a month).
+        let live: std::collections::HashSet<i64> = o.tokens.values().map(|t| t.grant_id).collect();
+        o.grants.retain(|g| g.revoked || live.contains(&g.grant.id));
+        Ok((before - o.codes.len() - o.tokens.len() - o.grants.len()) as u64)
     }
 }
