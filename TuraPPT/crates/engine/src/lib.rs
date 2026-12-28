@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod assist;
+pub mod cite;
 pub mod cloud;
 pub mod cmd;
 pub mod compare;
@@ -24,9 +26,11 @@ pub mod io;
 pub mod keys;
 pub mod links;
 pub mod media_refs;
+pub mod minutes;
 pub mod recovery;
 pub mod sample;
 pub mod sounds;
+pub mod speech;
 pub mod spell;
 pub mod templates;
 pub mod thesaurus;
@@ -393,6 +397,15 @@ pub struct Prefs {
     /// (Preferences › Proofing; policy key `grammarServer`). Checks run only while the server says
     /// it is set up ([`grammar`]).
     pub grammar_server: bool,
+    /// The person confirmed the AI assistant's data notice (text goes to the provider they chose,
+    /// with their own key): asked once before the first request.
+    pub assist_notice_accepted: bool,
+    /// The AI provider picked in the assistant pane (`claude` or `openai`); empty: the one the
+    /// person chose on the TuraOffice website.
+    pub assist_provider: String,
+    /// The citation provider shown in Insert › Citations: `zotero` (the default) or `endnote`
+    /// (`cite.provider`; TuraWord's `ui.citations.provider`).
+    pub citation_provider: String,
 }
 
 impl Default for Prefs {
@@ -421,6 +434,9 @@ impl Default for Prefs {
             units: turappt_geom::Unit::Inches,
             account_server: String::new(),
             grammar_server: true,
+            assist_notice_accepted: false,
+            assist_provider: String::new(),
+            citation_provider: "zotero".into(),
         }
     }
 }
@@ -437,6 +453,9 @@ impl Prefs {
             if self.grid_spacing.is_finite() && self.grid_spacing > 0.0 { self.grid_spacing.clamp(0.5, 1000.0) } else { d.grid_spacing };
         self.duplicate_offset = within(self.duplicate_offset, -1000.0, 1000.0, d.duplicate_offset);
         self.undo_limit = self.undo_limit.min(MAX_UNDO_LIMIT);
+        if !self.assist_provider.is_empty() && !turappt_account::assist::known_provider(&self.assist_provider) {
+            self.assist_provider.clear();
+        }
         self.recovery_minutes = within(self.recovery_minutes, 0.1, 24.0 * 60.0, d.recovery_minutes);
         // The placeholder earlier versions signed comments with (or no name at all) is not a
         // person: until an account or the person names someone, comments carry the computer's
@@ -608,6 +627,12 @@ pub struct Session {
     pub cloud: cloud::Cloud,
     /// Grammar checks through the TuraOffice server ([`grammar`]).
     pub grammar: grammar::Grammar,
+    /// Transcribing recordings with the built-in recogniser ([`speech`]).
+    pub speech: speech::Speech,
+    /// The AI assistant through the TuraOffice server ([`assist`]).
+    pub assist: assist::Assist,
+    /// Citations: the EndNote library and the Zotero connection ([`cite`]).
+    pub cite: cite::Cite,
 }
 
 impl Default for Session {
@@ -646,6 +671,9 @@ impl Session {
             text_edit_session: None,
             cloud: cloud::Cloud::default(),
             grammar: grammar::Grammar::default(),
+            speech: speech::Speech::default(),
+            assist: assist::Assist::default(),
+            cite: cite::Cite::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);

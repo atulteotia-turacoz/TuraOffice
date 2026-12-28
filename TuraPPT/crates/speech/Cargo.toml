@@ -1,0 +1,25 @@
+[package]
+name = "turappt-speech"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT's built-in speech recogniser for meeting recordings: Whisper run in Rust (candle), the log-mel front end, the BPE decoder, resampling, pause detection, audio file decoding to 16 kHz, background transcription and the model store"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Audio files (WAV, MP3, AAC/M4A, FLAC, Ogg Vorbis/Opus…) to PCM.
+turappt-media = { workspace = true }
+# Streaming decode of long recordings (MPL-2.0, used unmodified; the same version and formats turappt-media uses).
+symphonia = { version = "0.5.5", default-features = false, features = ["aac", "adpcm", "alac", "flac", "mp1", "mp2", "mp3", "pcm", "vorbis", "wav", "aiff", "caf", "ogg", "mkv", "isomp4"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Downloads through the suite's one HTTP client (ureq + rustls), and its sha256 helper.
+craft-font-store = { path = "../../third_party/craft-font-store" }
+# Whisper in pure Rust, on the CPU (candle: MIT OR Apache-2.0).
+candle-core = "0.11"
+candle-nn = "0.11"
+candle-transformers = "0.11"

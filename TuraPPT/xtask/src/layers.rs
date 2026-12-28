@@ -40,7 +40,13 @@ pub const TABLE: &[(&str, Class)] = &[
     // `media` (probe, decode, playback mixer) at L2. Containers, the Opus decoder and the video
     // decoders come from craft-libs (craft-media, craft-audio, craft-video).
     ("media", Class::Layer(2)),
+    // The meeting-recording recogniser (Whisper through candle): decodes audio with `media`.
+    ("speech", Class::Layer(3)),
     ("color", Class::Layer(0)),
+    // The reference library (records, imports, citation styles), from TuraWord; only craft-xml.
+    ("reflib", Class::Layer(0)),
+    // Zotero desktop's local API client (loopback HTTP) over `reflib`; the engine runs `cite.*` over it.
+    ("zotero", Class::Layer(1)),
     ("model", Class::Layer(1)),
     ("fonts", Class::Layer(1)),
     ("text", Class::Layer(2)),

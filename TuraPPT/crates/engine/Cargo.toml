@@ -25,6 +25,11 @@ turappt-ppt = { workspace = true }
 turappt-media = { workspace = true }
 # Sign-in through the Tura account server (`account.*`; unavailable in the browser).
 turappt-account = { workspace = true }
+# Citations: reference records, imports and styles; Zotero's local API (`cite.*`).
+turappt-reflib = { workspace = true }
+turappt-zotero = { workspace = true }
+# Transcribe Recording: audio decoding and the Whisper recogniser (`speech.*`; no recogniser in the browser).
+turappt-speech = { workspace = true }
 zeroize = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -38,9 +43,10 @@ unicode-properties = { workspace = true }
 [features]
 default = []
 # Per-thread account state (`account::isolate_this_thread`) for the window's tests.
-test-support = ["turappt-account/test-support"]
+test-support = ["turappt-account/test-support", "turappt-zotero/test-support"]
 
 [dev-dependencies]
+turappt-zotero = { workspace = true, features = ["test-support"] }
 turappt-account = { workspace = true, features = ["test-support"] }
 turappt-anim = { workspace = true }
 memory-stats = "1.2.0"

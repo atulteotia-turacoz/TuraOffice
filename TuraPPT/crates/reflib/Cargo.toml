@@ -1,0 +1,15 @@
+[package]
+name = "turappt-reflib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT reference library (from TuraWord's reflib): records, EndNote XML / RIS / MEDLINE / BibTeX import, EndNote's citation field codes, citation and bibliography styles"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-xml = { workspace = true }
+base64 = "0.23"
+serde = { workspace = true }
+serde_json = { workspace = true }

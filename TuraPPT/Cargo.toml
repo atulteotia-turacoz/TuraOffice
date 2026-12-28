@@ -45,6 +45,9 @@ turappt-mcp = { path = "crates/mcp" }
 turappt-ui-egui = { path = "crates/ui-egui" }
 turappt-media = { path = "crates/media" }
 turappt-account = { path = "crates/account" }
+turappt-speech = { path = "crates/speech" }
+turappt-reflib = { path = "crates/reflib" }
+turappt-zotero = { path = "crates/zotero" }
 
 # foundation
 kurbo = { version = "0.13", features = ["serde"] }

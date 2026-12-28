@@ -15,6 +15,8 @@
 //!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
 //! * [`grammar`]: grammar and style checks through the organisation's LanguageTool behind the
 //!   TuraOffice server, over the same transports.
+//! * [`assist`]: the AI assistant (Claude or ChatGPT with the key the user saved on the
+//!   TuraOffice website), over the same transports.
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.
@@ -30,6 +32,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::Zeroizing;
 
 pub mod access;
+pub mod assist;
 pub mod docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod docs_http;
@@ -37,6 +40,8 @@ mod docs_http;
 mod docs_web;
 #[cfg(feature = "test-support")]
 pub mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_assist;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_docs;
 #[cfg(any(test, feature = "test-support"))]

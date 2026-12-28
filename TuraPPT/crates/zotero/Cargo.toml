@@ -1,0 +1,22 @@
+[package]
+name = "turappt-zotero"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TuraPPT's Zotero client: search the running Zotero desktop app through its local API on this computer and turn its items into reference records"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# An in-memory Zotero for tests in other crates.
+test-support = []
+
+[dependencies]
+turappt-reflib = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The suite's HTTP client (ureq), as the account crate uses it; plain HTTP to 127.0.0.1 only.
+ureq = { version = "3", default-features = false, features = ["rustls"] }

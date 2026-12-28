@@ -4,7 +4,9 @@ pub mod account;
 pub mod animation;
 pub mod arrange;
 pub mod artistic;
+pub mod assist;
 pub mod background;
+pub mod cite;
 pub mod compress;
 pub mod design;
 pub mod edit;
@@ -29,6 +31,7 @@ pub mod shape;
 pub mod share;
 pub mod slide;
 pub mod smartart;
+pub mod speech;
 pub mod table;
 pub mod text;
 pub mod three_d;
@@ -170,6 +173,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(account::specs());
         v.extend(share::specs());
         v.extend(grammar::specs());
+        v.extend(assist::specs());
+        v.extend(cite::specs());
         v.extend(print::specs());
         v.extend(edit::specs());
         v.extend(slide::specs());
@@ -198,6 +203,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(artistic::specs());
         v.extend(zoom::specs());
         v.extend(compress::specs());
+        v.extend(speech::specs());
         v
     })
 }
