@@ -318,6 +318,8 @@ impl Session {
             server_hub: _,
             // Answers are keyed by paragraph text, so one cache serves every document.
             grammar_hub: _,
+            // The assistant's conversation is the window's, whichever document is shown.
+            assist_hub: _,
             #[cfg(not(target_arch = "wasm32"))]
                 recovery: _,
         } = self;

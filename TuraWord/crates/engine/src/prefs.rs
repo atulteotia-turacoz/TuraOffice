@@ -87,6 +87,9 @@ pub struct Prefs {
     /// Check grammar and style with the organisation's server (File › Options › Proofing). `None`:
     /// on, the default, wherever the server offers it and the organisation's policy allows it.
     pub grammar_server: Option<bool>,
+    /// The person has read the AI assistant's data notice (text sent goes to the chosen provider) and
+    /// agreed to it; it is shown before the first request until then.
+    pub assist_notice: bool,
 }
 
 /// What Paste keeps of what it pastes (Home › Paste › Set Default Paste).
@@ -140,6 +143,7 @@ impl Default for Prefs {
             account_server: String::new(),
             own_user_name: false,
             grammar_server: None,
+            assist_notice: false,
         }
     }
 }

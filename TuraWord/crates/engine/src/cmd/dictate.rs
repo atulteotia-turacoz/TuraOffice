@@ -29,6 +29,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("tools.dictate", "Dictate", "Home › Voice", dictate).params(
             r#"{"audio"?: base64 WAV (16-bit PCM, mono or stereo, at most 32 MB), "path"?: a .wav file, "engine"?: "builtin"|"addin" (default: builtin when its speech model is downloaded, else a speech add-in), "language"?: tag or "auto" (default: the editing language when the recogniser knows it, else detected), "addin"?: id, "text"?: string (a transcript to insert as given)}  (the recording is transcribed and typed at the caret, one Undo step; with none of audio, path and text the window opens the Dictate pane, or stops listening when it is listening to the microphone) → {"text", "engine", "addin", "language", "seconds"}"#,
         ),
+        CommandSpec::new("tools.transcribe", "Transcribe Recording", "Home › Voice", transcribe_recording).params(
+            r#"{"path"?: an audio file (wav, mp3, m4a/aac, ogg/opus, flac, webm (Opus), aiff; at most 1 GB and three hours), "language"?: tag or "auto" (default: the editing language when the recogniser knows it, else detected), "timestamps"?: bool (each paragraph starts with its [h:mm:ss]), "insert"?: bool (default true: at the caret, one Undo step), "text"?: string (a transcript to insert as given)}  (the built-in recogniser transcribes the whole recording in windows of under 30 s; desktop only) → {"text", "seconds", "language", "windows"}"#,
+        ),
         CommandSpec::new("tools.speechModel", "Speech Model", "Home › Voice › Dictate", speech_model).params(
             r#"{"action": "status"|"download"|"remove", "model"?: "base"|"tiny"|"small" (default base), "accept"?: true (required to download: you agree to fetch the model, its size and licence as status lists them)}  (the built-in recogniser's Whisper model, kept in the settings folder under speech/<model>/ and checked by SHA-256; download blocks until it is done) → {"models": [{"id", "name", "state", "size", "memory", "source", "licence"}], "installed"}"#,
         ),
@@ -272,6 +275,74 @@ fn dictate(s: &mut Session, v: &Value) -> CmdResult {
     let text = transcribe(h.as_ref(), &addin, &wav, &language).map_err(CmdError::Failed)?;
     let typed = insert(s, &text)?;
     Ok(json!({"text": typed, "engine": "addin", "addin": addin.id, "language": language, "seconds": wav.seconds}))
+}
+
+/// Decodes the recording `bytes` (`ext`: its file extension) and has `r` transcribe all of it; `progress(done,
+/// total)` is told before each window and stops it by giving `false`. Gives the transcript as text, the language
+/// heard, the seconds and the number of windows.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn transcribe_file(
+    r: &dyn Recognizer,
+    bytes: &[u8],
+    ext: Option<&str>,
+    language: Option<&str>,
+    timestamps: bool,
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+) -> Result<Value, turaword_speech::LongError> {
+    let audio = turaword_speech::decode::decode(bytes, ext).map_err(turaword_speech::LongError::Failed)?;
+    let (segments, heard) = turaword_speech::transcribe_long(r, &audio.samples, language, progress)?;
+    let text = turaword_speech::format_transcript(&segments, timestamps);
+    if text.trim().is_empty() {
+        return Err(turaword_speech::LongError::Failed("no speech was heard in the recording".into()));
+    }
+    if text.len() > MAX_TEXT {
+        return Err(turaword_speech::LongError::Failed("the transcript is longer than 1 MB".into()));
+    }
+    Ok(json!({"text": text, "language": heard, "seconds": audio.seconds, "windows": segments.len()}))
+}
+
+/// Puts a transcript in at the caret as paragraphs, one Undo step.
+fn insert_transcript(s: &mut Session, text: &str) -> Result<(), CmdError> {
+    super::paste::insert_text(s, text)?;
+    let words = text.split_whitespace().count();
+    s.status = format!("Transcribed {words} words");
+    Ok(())
+}
+
+/// `tools.transcribe`.
+fn transcribe_recording(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(text) = p::str(v, "text") {
+        if text.len() > MAX_TEXT {
+            return Err(CmdError::Params("`text`: at most 1 MB".into()));
+        }
+        if text.trim().is_empty() {
+            return Err(CmdError::Params("`text` is empty".into()));
+        }
+        insert_transcript(s, text.trim())?;
+        return Ok(json!({"text": text.trim()}));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (s, v);
+        Err(CmdError::Disabled(turaword_speech::unavailable()))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = p::str(v, "path").ok_or_else(|| CmdError::Params("`path`: the recording to transcribe".into()))?;
+        let r = builtin().ok_or_else(|| CmdError::Disabled(turaword_speech::unavailable()))?;
+        let bytes = crate::io::read_file_capped(path, turaword_speech::decode::MAX_FILE, "recording").map_err(CmdError::Failed)?;
+        let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+        let language = builtin_language(s, v)?;
+        let timestamps = p::bool(v, "timestamps").unwrap_or(false);
+        let out = transcribe_file(r.as_ref(), &bytes, ext.as_deref(), language, timestamps, &mut |_, _| true).map_err(|e| match e {
+            turaword_speech::LongError::Failed(m) => CmdError::Failed(m),
+            turaword_speech::LongError::Cancelled => CmdError::Failed("cancelled".into()),
+        })?;
+        if p::bool(v, "insert").unwrap_or(true) {
+            insert_transcript(s, out["text"].as_str().unwrap_or_default())?;
+        }
+        Ok(out)
+    }
 }
 
 /// `why` there is no add-in, with what to do instead where the built-in recogniser could do it.

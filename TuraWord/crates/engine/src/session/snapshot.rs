@@ -150,6 +150,7 @@ impl Session {
             server: _,
             server_hub: _,
             grammar_hub: _,
+            assist_hub: _,
             ime_body_epoch,
             // The IME revision and its caret token are process-global evidence, not document
             // state: a rollback must not reuse a revision.

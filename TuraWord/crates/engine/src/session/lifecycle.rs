@@ -194,6 +194,7 @@ impl Session {
             server,
             server_hub: Default::default(),
             grammar_hub: Default::default(),
+            assist_hub: Default::default(),
         }
     }
 }

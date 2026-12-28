@@ -4,6 +4,7 @@ pub mod accessibility;
 pub mod account;
 pub mod addins;
 pub mod asian_layout;
+pub mod assist;
 pub mod block_authors;
 pub mod canvas;
 pub mod caret;
@@ -111,6 +112,7 @@ pub fn registry() -> Registry {
     v.extend(addins::specs());
     v.extend(ink_math::specs());
     v.extend(dictate::specs());
+    v.extend(assist::specs());
     v.extend(block_authors::specs());
     v.extend(share::specs());
     v.extend(server_docs::specs());

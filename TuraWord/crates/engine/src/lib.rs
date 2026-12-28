@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod addins;
+pub mod assist;
 pub mod catalog;
 pub mod cmd;
 pub mod coauthor;

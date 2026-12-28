@@ -304,6 +304,9 @@ pub struct Session {
     /// Grammar checking with the organisation's server: answers by paragraph text, requests
     /// running, why it stopped ([`crate::grammar_server`]).
     pub(crate) grammar_hub: crate::grammar_server::Hub,
+    /// The AI assistant through the TuraOffice server: its status, the request running, the last
+    /// reply and the conversation ([`crate::assist`]).
+    pub(crate) assist_hub: crate::assist::Hub,
 }
 
 impl Session {
