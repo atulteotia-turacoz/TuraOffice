@@ -1,4 +1,4 @@
-//! Right-hand task panes: Comments, Show Changes, Watch Window, Selection Pane, Format Chart.
+//! Right-hand task panes: Comments, Show Changes, AI Assistant, Watch Window, Selection Pane, Format Chart.
 
 use egui::{Color32, Ui, vec2};
 use serde_json::{Value as Json, json};
@@ -8,6 +8,7 @@ use turaexcel_engine::model::{ObjKind, ObjRef};
 use crate::SheetApp;
 use crate::theme::{self, Tokens};
 
+pub mod assist;
 mod axis_more;
 mod changes;
 mod comments;
@@ -31,12 +32,13 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
             let title = match pane.as_str() {
                 "comments" => "Comments",
                 "changes" => "Changes",
+                "assist" => "AI Assistant",
                 "watch" => "Watch Window",
                 "selection" => "Selection",
                 "formatChart" => "Format Chart Area",
                 _ => "",
             };
-            ui.label(egui::RichText::new(title).font(theme::ui_bold(15.0)));
+            ui.label(egui::RichText::new(crate::i18n::current(ui.ctx()).tr(title)).font(theme::ui_bold(15.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::widgets::icon_button(ui, crate::icons::Icon::Close, t.text_dim, "Close", vec2(22.0, 22.0)).clicked() {
                     if pane == "comments" {
@@ -50,6 +52,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| match pane.as_str() {
             "comments" => comments::comments(app, ui),
             "changes" => changes::changes(app, ui),
+            "assist" => assist::assist(app, ui),
             "watch" => watch(app, ui),
             "selection" => selection(app, ui),
             "formatChart" => format_chart(app, ui),

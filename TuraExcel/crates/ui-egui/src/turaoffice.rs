@@ -16,6 +16,8 @@
 //!   happen, with the ways out (Open again, Save a copy on the server, Save to this computer).
 //!   File › Share, File › Open › TuraOffice and File › Info › Version history draw from here.
 //!
+//! - **AI assistant**: `assist.tick` applies answers that arrived off the UI thread.
+//!
 //! Every change runs a command through [`SheetApp::run`], so the CLI and MCP can do the same.
 
 use std::sync::Arc;
@@ -197,11 +199,14 @@ pub fn tick(app: &mut SheetApp, ctx: &egui::Context) {
         account::set_background(Some(Arc::new(move || repaint.request_repaint())));
         let wake = ctx.clone();
         app.session.cloud.set_background(Some(Arc::new(move || wake.request_repaint())));
+        let wake = ctx.clone();
+        app.session.assist.set_background(Some(Arc::new(move || wake.request_repaint())));
     }
     account_tick(app);
     sync_author(app);
     gate_tick(app);
     cloud_tick(app, ctx);
+    assist_tick(app, ctx);
     if account::busy() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -357,6 +362,17 @@ fn cloud_tick(app: &mut SheetApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0).max(1)));
     }
     if app.session.cloud.busy(None) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
+}
+
+/// Applies AI assistant answers that arrived off the UI thread (the AI Assistant pane shows them
+/// from `assist.status`).
+fn assist_tick(app: &mut SheetApp, ctx: &egui::Context) {
+    if app.session.assist.wants_tick() {
+        let _ = app.session.run("assist.tick", json!({}));
+    }
+    if app.session.assist.busy() {
         ctx.request_repaint_after(std::time::Duration::from_millis(250));
     }
 }

@@ -188,6 +188,9 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
                 ("New Comment", "ui:newComment"),
                 ("New Note", "ui:newNote"),
                 ("-", ""),
+                ("AI: Explain Formula", "ui:aiExplain"),
+                ("AI: Ask About Selection", "ui:aiAsk"),
+                ("-", ""),
                 ("Format Cells…", "ui:formatCells"),
                 ("Pick From Drop-down List…", "ui:pickList"),
                 ("Define Name…", "ui:defineName"),
@@ -249,6 +252,8 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
                             }
                         }
                         "ui:pickList" => app.open_dialog("pickList", json!({})),
+                        "ui:aiExplain" => crate::panes::assist::open(app, ui.ctx(), crate::panes::assist::Mode::Explain, true),
+                        "ui:aiAsk" => crate::panes::assist::open(app, ui.ctx(), crate::panes::assist::Mode::Ask, false),
                         "ui:pivotGroup" => pivot_group_selection(app),
                         "ui:pivotUngroup" => {
                             if let Some(info) = pivot_item_at_cursor(app) {

@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod analysis;
+pub mod assist;
 pub mod controls;
 pub mod data;
 pub mod draw;
@@ -197,6 +198,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(quick_analysis::specs());
         v.extend(account::specs());
         v.extend(share::specs());
+        v.extend(assist::specs());
         v
     })
 }

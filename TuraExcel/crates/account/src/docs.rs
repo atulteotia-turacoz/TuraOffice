@@ -318,6 +318,9 @@ pub struct Request {
     pub body: Option<Vec<u8>>,
     /// The body or the answer may be a whole workbook (longer time, larger answer).
     pub large: bool,
+    /// The answer may take minutes (an AI assistant request): the longer timeout of
+    /// [`crate::assist::TIMEOUT`].
+    pub slow: bool,
 }
 
 impl std::fmt::Debug for Request {
@@ -334,7 +337,7 @@ impl std::fmt::Debug for Request {
 
 impl Request {
     pub(crate) fn new(method: Method, path: impl Into<String>) -> Request {
-        Request { method, path: path.into(), headers: Vec::new(), body: None, large: false }
+        Request { method, path: path.into(), headers: Vec::new(), body: None, large: false, slow: false }
     }
 
     pub(crate) fn header(mut self, name: &'static str, value: impl Into<String>) -> Request {

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod assist;
 pub mod catalog;
 pub mod cf;
 pub mod chart_data;
@@ -572,6 +573,9 @@ pub struct Prefs {
     /// (`turaexcel_account::DEFAULT_SERVER`). `TURAEXCEL_ACCOUNT_SERVER`, `TURA_ACCOUNT_SERVER` and
     /// an organization's policy override it (`account::server`).
     pub account_server: String,
+    /// The person confirmed the AI assistant's data notice (`assist.acceptNotice`): what they send
+    /// goes to the AI provider they chose.
+    pub assist_notice_accepted: bool,
 }
 
 /// Reads a saved string leniently: one of `allowed`, else `default` (a value of another type
@@ -629,6 +633,7 @@ impl Default for Prefs {
             status_bar: StatusBarStats::default(),
             recent_functions: recent::defaults(),
             account_server: String::new(),
+            assist_notice_accepted: false,
         }
     }
 }
@@ -743,6 +748,8 @@ pub struct Session {
     pub text_width: Option<TextWidth>,
     /// Workbooks kept on the TuraOffice server (`share.*` commands; [`cloud`]).
     pub cloud: cloud::Cloud,
+    /// The AI assistant behind the TuraOffice server (`assist.*` commands; [`assist`]).
+    pub assist: assist::Assist,
 }
 
 /// The region a tag names (`pt-BR`, case and `_` insensitive); an error listing the valid tags

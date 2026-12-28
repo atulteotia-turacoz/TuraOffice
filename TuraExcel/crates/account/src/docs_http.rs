@@ -21,6 +21,7 @@ pub struct HttpDocs {
     token: Token,
     agent: ureq::Agent,
     large: ureq::Agent,
+    slow: ureq::Agent,
 }
 
 fn agent(base: &str, timeout: Duration) -> ureq::Agent {
@@ -41,7 +42,13 @@ fn agent(base: &str, timeout: Duration) -> ureq::Agent {
 
 impl HttpDocs {
     pub fn new(base: &str, token: Token) -> HttpDocs {
-        HttpDocs { base: base.trim_end_matches('/').to_string(), token, agent: agent(base, TIMEOUT), large: agent(base, LARGE_TIMEOUT) }
+        HttpDocs {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            agent: agent(base, TIMEOUT),
+            large: agent(base, LARGE_TIMEOUT),
+            slow: agent(base, crate::assist::TIMEOUT),
+        }
     }
 
     fn send_now(&self, request: Request) -> Result<Response, Error> {
@@ -56,7 +63,13 @@ impl HttpDocs {
         for (k, v) in &request.headers {
             builder = builder.header(*k, v.as_str());
         }
-        let agent = if request.large { &self.large } else { &self.agent };
+        let agent = if request.large {
+            &self.large
+        } else if request.slow {
+            &self.slow
+        } else {
+            &self.agent
+        };
         let invalid = |e: ureq::http::Error| Error::Invalid(e.to_string());
         let result = match request.body {
             Some(body) => agent.run(builder.body(body).map_err(invalid)?),

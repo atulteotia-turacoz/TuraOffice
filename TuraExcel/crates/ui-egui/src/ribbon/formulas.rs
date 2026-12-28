@@ -239,6 +239,32 @@ pub(super) fn formulas(app: &mut SheetApp, ui: &mut Ui) {
             act(app, "formulas.calculateSheet", json!({}));
         }
     });
+    sep(ui);
+    // AI Assistant: the TuraOffice server's assistant with the person's own Claude or OpenAI key.
+    let shown = app.grid.pane.as_deref() == Some("assist");
+    let r = big_button(ui, Icon::Comment, "AI\nAssistant", "AI Assistant", false);
+    if shown {
+        ui.painter().rect_stroke(r.rect, 5.0, egui::Stroke::new(2.0, Tokens::get(ui.ctx()).accent), egui::StrokeKind::Inside);
+    }
+    if r.clicked() {
+        if shown {
+            app.grid.pane = None;
+        } else {
+            crate::panes::assist::open(app, ui.ctx(), crate::panes::assist::Mode::Ask, false);
+        }
+    }
+    ui.vertical(|ui| {
+        use crate::panes::assist::{Mode, open};
+        if small_button(ui, Icon::Function, "Write a Formula", "AI: write a formula from a description", false).clicked() {
+            open(app, ui.ctx(), Mode::Formula, false);
+        }
+        if small_button(ui, Icon::Fx, "Explain Formula", "AI: explain the active cell's formula", false).clicked() {
+            open(app, ui.ctx(), Mode::Explain, false);
+        }
+        if small_button(ui, Icon::Spell, "Clean Up Text", "AI: improve the selected text cells", false).clicked() {
+            open(app, ui.ctx(), Mode::Clean, false);
+        }
+    });
 }
 
 #[cfg(test)]

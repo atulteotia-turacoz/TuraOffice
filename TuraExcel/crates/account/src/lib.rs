@@ -13,6 +13,8 @@
 //!
 //! * [`docs`]: workbooks kept on the TuraOffice server (upload, open, save with the edit lock,
 //!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
+//! * [`assist`]: the AI assistant behind the TuraOffice server (the person's own Claude or OpenAI
+//!   key, saved on the website), over the same transports.
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.
@@ -28,6 +30,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::Zeroizing;
 
 pub mod access;
+pub mod assist;
 pub mod docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod docs_http;
@@ -35,6 +38,8 @@ mod docs_http;
 mod docs_web;
 #[cfg(feature = "test-support")]
 pub mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_assist;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_docs;
 #[cfg(not(target_arch = "wasm32"))]
