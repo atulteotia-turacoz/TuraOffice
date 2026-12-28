@@ -539,6 +539,32 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .label(tl!("Dictate").to_string())
             .arrangement(Arrangement::Stacked)
             .show(ui);
+        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            let transcribe = if cfg!(target_arch = "wasm32") {
+                tl!("Transcribing recordings needs the desktop app: the browser version has no speech recogniser.")
+            } else {
+                tl!("Transcribe a recording (WAV, MP3, M4A, Ogg, FLAC, WebM) into the document, on this computer.")
+            };
+            Button::command(CommandRef::new("ui.transcribeRecording"))
+                .icon(IconId::new("dictate"))
+                .label(tl!("Transcribe Recording…").to_string())
+                .tooltip(transcribe.to_string())
+                .show(ui);
+            if crate::dictation::MICROPHONE {
+                let recording = app.dictation.recording_meeting();
+                let label = if recording { tl!("Stop Recording") } else { tl!("Record Meeting") };
+                Button::command(CommandRef::with_params("ui.recordMeeting", json!({"action": "toggle"})))
+                    .icon(IconId::new("dictate"))
+                    .label(label.to_string())
+                    .tooltip(tl!("Record the meeting from the microphone to a WAV file in Documents › TuraWord Recordings, then transcribe it.").to_string())
+                    .show(ui);
+            }
+            Button::command(CommandRef::with_params("ui.assist", json!({"action": "minutes"})))
+                .icon(crate::icons::spec("editor"))
+                .label(tl!("Minutes of Meeting").to_string())
+                .tooltip(tl!("Minutes of meeting from the selected transcript: filled in by the AI assistant when it is set up, else a template with the transcript under Discussion.").to_string())
+                .show(ui);
+        });
     });
     row.group(ribbon_group("editor", "Editor", "editor", None), |ui| {
         Button::command(CommandRef::new("review.spelling"))

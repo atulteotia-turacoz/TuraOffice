@@ -237,7 +237,10 @@ impl WordApp {
                         self.say_imported(&r);
                         r
                     }
-                    AfterPick::Dictation => crate::dictation::start(self, &bytes),
+                    AfterPick::Dictation => {
+                        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+                        crate::dictation::start(self, &bytes, ext.as_deref())
+                    }
                     AfterPick::PageFill { tile } => self.run("design.pageFill", json!({"picture": data, "tile": tile})),
                     AfterPick::Model3d => {
                         let format = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());

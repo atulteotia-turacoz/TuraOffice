@@ -931,13 +931,25 @@ impl WordApp {
                 let _ = self.ask_file(request, file_dialogs::AfterPick::TextFromFile);
                 json!({"pending": self.file_dialog_open()})
             }
-            // Home › Voice › Dictate's Transcribe an Audio File…: pick a WAV recording; a speech add-in transcribes it
-            // on a thread of its own and the words go in at the caret. Opens system UI, like `ui.openFileDialog`.
-            "ui.dictateFile" => {
-                let request = PickRequest::open("audio").filter(tl!("WAV audio"), &["wav"]);
+            // Home › Voice › Transcribe Recording… (and the Dictate pane's Transcribe an Audio File…): pick a
+            // recording; the built-in recogniser transcribes all of it on a thread of its own (a speech add-in takes
+            // WAV files), with progress and Cancel in the Dictate pane, and the words go in at the caret. Opens system
+            // UI, like `ui.openFileDialog`.
+            "ui.dictateFile" | "ui.transcribeRecording" => {
+                if cfg!(target_arch = "wasm32") && id == "ui.transcribeRecording" {
+                    return Some(Err(turaword_speech::unavailable()));
+                }
+                if id == "ui.transcribeRecording" {
+                    crate::dictation::open_pane(self);
+                }
+                let request = PickRequest::open("audio").filter(tl!("Audio recordings"), &crate::dictation::extensions());
                 let _ = self.ask_file(request, file_dialogs::AfterPick::Dictation);
                 json!({"pending": self.file_dialog_open() || self.dictation.running()})
             }
+            // Home › Voice › Record Meeting: the microphone to a WAV file in Documents, then Transcribe.
+            "ui.recordMeeting" => return Some(crate::dictation::record_command(self, p)),
+            // Review › AI assistant: the pane, its quick actions, Retry and Minutes of Meeting.
+            "ui.assist" => return Some(crate::assist_ui::setting(self, p).unwrap_or_else(|| crate::assist_ui::command(self, p))),
             // The Dictate pane's buttons: open or close the pane, listen, stop or toggle the microphone, download the speech
             // model (after the person agreed in the pane) or cancel it, pick the language or the model, or read the state.
             "ui.dictate" => return Some(crate::dictation::command(self, p)),

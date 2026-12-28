@@ -9,6 +9,7 @@
 
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
+use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Progress, Text};
 use craft::ui::layout_components::Row;
@@ -221,20 +222,50 @@ fn model_section(app: &WordApp, ui: &mut Ui, ids: &Ids, asks: &mut Vec<Ask>) {
     });
 }
 
-/// Transcribe an Audio File…, by the built-in recogniser or else a speech add-in; Get Add-ins… when there is none.
+/// Transcribe an Audio File…, by the built-in recogniser (any format it reads, with progress and Cancel) or else a
+/// speech add-in (WAV); Get Add-ins… when there is none. Then Minutes of Meeting from the transcript, and the
+/// meeting recorder.
 fn recording_section(app: &WordApp, ui: &mut Ui, ready: bool, asks: &mut Vec<Ask>) {
     let busy = app.dictation.running();
     let addin = || addins::host().and_then(|h| addins::pick(h.as_ref(), SPEECH, None).ok()).map(|a| a.name);
     let by = if ready { Some(tl!("TuraWord's speech model").to_string()) } else { addin() };
     Section::fixed(tl!("Recording")).show(ui, |ui, _| {
+        if cfg!(target_arch = "wasm32") {
+            Text::new(Label::from(tl!("Transcribing recordings needs the desktop app: the browser version has no speech recogniser.").to_string())).show(ui);
+            return;
+        }
         if Button::new(Label::from(tl!("Transcribe an audio file…").to_string())).enabled(!busy && by.is_some()).show(ui).clicked() {
             asks.push(Ask::Run("ui.dictateFile", json!({})));
         }
-        Text::new(Label::from(tl!("A WAV file, 16-bit PCM, mono or stereo, at most 32 MB. The words go in at the caret.").to_string())).show(ui);
+        let formats = if ready {
+            tl!("WAV, MP3, M4A (AAC), Ogg (Opus or Vorbis), FLAC or WebM, up to three hours. The whole recording is transcribed and goes in at the caret.")
+        } else {
+            tl!("A WAV file, 16-bit PCM, mono or stereo, at most 32 MB. The words go in at the caret.")
+        };
+        Text::new(Label::from(formats.to_string())).show(ui);
+        let mut stamps = app.dictation.timestamps;
+        Checkbox::new(Bind::bound(&mut stamps)).label(tl!("Start each paragraph with its time in the recording")).enabled(ready && !busy).show(ui);
+        if stamps != app.dictation.timestamps {
+            asks.push(Ask::Run("ui.dictate", json!({"action": "timestamps", "value": stamps})));
+        }
+        if let Some(t) = &app.dictation.transcription {
+            let (done, total) = *t.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let said = if total == 0 {
+                tl!("Reading the recording…").to_string()
+            } else {
+                crate::i18n::fmt(tl!("Transcribing… part {done} of {total}"), &[("done", &(done + 1).min(total).to_string()), ("total", &total.to_string())])
+            };
+            Text::new(Label::from(said)).show(ui);
+            Progress::new(t.fraction()).show(ui);
+            if Button::new(Label::from(tl!("Cancel Transcription").to_string())).show(ui).clicked() {
+                asks.push(Ask::Run("ui.dictate", json!({"action": "cancelTranscription"})));
+            }
+        }
         match &by {
-            Some(by) if busy => {
+            Some(by) if busy && app.dictation.transcription.is_none() => {
                 Text::new(Label::from(crate::i18n::fmt(tl!("{addin} is transcribing the recording…"), &[("addin", by)]))).show(ui);
             }
+            Some(_) if busy => {}
             Some(by) => {
                 Text::new(Label::from(crate::i18n::fmt(tl!("Speech is transcribed by {addin}."), &[("addin", by)]))).show(ui);
             }
@@ -244,6 +275,42 @@ fn recording_section(app: &WordApp, ui: &mut Ui, ready: bool, asks: &mut Vec<Ask
                     asks.push(Ask::GetAddins);
                 }
             }
+        }
+        if let Some(transcript) = &app.dictation.transcript
+            && Button::new(Label::from(tl!("Minutes of Meeting from the Transcript").to_string())).enabled(!busy).show(ui).clicked()
+        {
+            asks.push(Ask::Run("ui.assist", json!({"action": "minutes", "transcript": transcript})));
+        }
+    });
+    meeting_section(app, ui, ready, asks);
+}
+
+/// Record Meeting: the microphone to a WAV file, then Transcribe.
+fn meeting_section(app: &WordApp, ui: &mut Ui, ready: bool, asks: &mut Vec<Ask>) {
+    if !crate::dictation::MICROPHONE || cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let d = &app.dictation;
+    Section::fixed(tl!("Meeting recorder")).show(ui, |ui, _| {
+        if d.recording_meeting() {
+            let minutes = format!("{}:{:02}", (d.recorded_seconds() / 60.0) as u64, d.recorded_seconds() as u64 % 60);
+            Notice::new(Tone::Accent, Label::from(crate::i18n::fmt(tl!("● Recording the meeting… {time}"), &[("time", &minutes)])))
+                .layout(NoticeLayout::Inline)
+                .show(ui);
+            if Button::new(Label::from(tl!("Stop Recording").to_string())).show(ui).clicked() {
+                asks.push(Ask::Run("ui.recordMeeting", json!({"action": "stop"})));
+            }
+            return;
+        }
+        if Button::new(Label::from(tl!("Record Meeting").to_string())).enabled(!d.listening()).show(ui).clicked() {
+            asks.push(Ask::Run("ui.recordMeeting", json!({"action": "start"})));
+        }
+        Text::new(Label::from(tl!("Saved as a WAV file in Documents › TuraWord Recordings. Ask everyone's consent before recording.").to_string()))
+            .show(ui);
+        if d.recording.is_some()
+            && Button::new(Label::from(tl!("Transcribe the Recording").to_string())).enabled(ready && !d.running()).show(ui).clicked()
+        {
+            asks.push(Ask::Run("ui.dictate", json!({"action": "transcribeSaved"})));
         }
     });
 }

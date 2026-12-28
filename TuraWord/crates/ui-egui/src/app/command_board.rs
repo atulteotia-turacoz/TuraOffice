@@ -31,6 +31,9 @@ fn gate(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
         None if id == "ui.endnote.exportTraveling" => (!turaword_engine::cmd::endnote::citation_fields(&app.session.doc).is_empty(), None),
         None if id == "ui.linkTextBox" => (command_enabled(app, "shape.link"), None),
         None if id == "ui.crop" => (crate::crop::can_toggle(app), None),
+        // The browser has no speech recogniser; recording needs live microphone input.
+        None if id == "ui.transcribeRecording" => (!cfg!(target_arch = "wasm32") && !app.dictation.running(), None),
+        None if id == "ui.recordMeeting" => (crate::dictation::MICROPHONE && !cfg!(target_arch = "wasm32"), None),
         None => (id.starts_with("ui."), None),
     }
 }
@@ -44,6 +47,8 @@ pub(crate) fn command_enabled(app: &WordApp, id: &str) -> bool {
 /// entry without a chord and a command state, so bound controls resolve them like any command.
 const GATED_UI_COMMANDS: &[(&str, &str)] = &[
     ("ui.crop", "Crop"),
+    ("ui.transcribeRecording", "Transcribe Recording"),
+    ("ui.recordMeeting", "Record Meeting"),
     ("ui.linkTextBox", "Link Text Box"),
     ("ui.citations.provider", "Citation Provider"),
     ("ui.endnote.library", "Reference Library"),

@@ -54,6 +54,8 @@ pub enum Pane {
     Comments,
     /// Home › Voice › Dictate: beside the page, so the words typed at the caret stay in sight.
     Dictate,
+    /// Review › AI assistant.
+    Assistant,
 }
 
 impl Pane {
@@ -72,6 +74,7 @@ impl Pane {
             Self::Proofing => "Proofing",
             Self::Comments => "Comments",
             Self::Dictate => "Dictate",
+            Self::Assistant => "AI Assistant",
         }
     }
 
@@ -92,6 +95,7 @@ impl Pane {
             Self::Proofing => (PaneEdge::End, 400.0),
             Self::Comments => (PaneEdge::End, 290.0),
             Self::Dictate => (PaneEdge::End, 300.0),
+            Self::Assistant => (PaneEdge::End, 320.0),
         }
     }
 
@@ -127,10 +131,11 @@ impl Pane {
             Self::Proofing => "proofing",
             Self::Comments => "comments",
             Self::Dictate => "dictate",
+            Self::Assistant => "assistant",
         }
     }
 
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::SmartArtText,
         Self::Navigation,
         Self::Clipboard,
@@ -144,6 +149,7 @@ impl Pane {
         Self::Proofing,
         Self::Comments,
         Self::Dictate,
+        Self::Assistant,
     ];
 
     fn from_key(key: &str) -> Option<Self> {
@@ -163,7 +169,7 @@ impl Pane {
             Self::FormatShape => Some("view.formatShapePane"),
             Self::Selection => Some("view.selectionPane"),
             Self::Comments => Some("view.commentsPane"),
-            Self::RestrictEditing | Self::Proofing | Self::Dictate => None,
+            Self::RestrictEditing | Self::Proofing | Self::Dictate | Self::Assistant => None,
         }
     }
 }
@@ -184,6 +190,7 @@ fn pane_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
         Pane::Proofing => crate::proofing_pane::show(app, ui),
         Pane::Comments => comments(app, ui),
         Pane::Dictate => crate::dictate_pane::show(app, ui),
+        Pane::Assistant => crate::assist_ui::show(app, ui),
     }
 }
 

@@ -41,6 +41,7 @@ pub mod chrome;
 mod server_ui;
 // PLAN: the `colors` module line stays because `more_colors` (ribbon-w11, rb.A4) names `colors::Target`; the sheet's removal list assumed the dialog went with it.
 pub mod addin_proofing;
+pub(crate) mod assist_ui;
 pub mod colors;
 pub mod content_controls;
 pub mod control;
@@ -544,6 +545,8 @@ pub struct WordApp {
     pub zotero: zotero::ZoteroLink,
     /// Dictate: a recording the speech add-in is transcribing.
     pub(crate) dictation: dictation::Dictation,
+    /// The AI assistant pane's own state ([`assist_ui`]).
+    pub(crate) assistant: assist_ui::AssistPane,
     /// The egui context, once the first frame has run (background work wakes the UI with it).
     pub(crate) ctx: Option<egui::Context>,
     /// Whether the current command was entered by an input method's own transaction. The engine

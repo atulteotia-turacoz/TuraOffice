@@ -31,6 +31,25 @@ pub(super) fn review(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 .show(ui);
         });
     });
+    row.group(RibbonGroup::new("review.assistant", tl!("AI assistant").to_string(), crate::icons::spec("editor")), |ui| {
+        Button::command(CommandRef::with_params("ui.assist", json!({"action": "toggle"})))
+            .label(tl!("AI\nAssistant").to_string())
+            .icon(crate::icons::spec("editor"))
+            .tooltip(tl!("Ask Claude or ChatGPT about the selection, with the key saved on your TuraOffice account.").to_string())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        let face = Button::new(tl!("Rewrite").to_string()).icon(crate::icons::spec("editor")).arrangement(Arrangement::Stacked);
+        menu_button(ui, face, tl!("Rewrite").to_string(), None, |ui, _| {
+            for (label, op) in
+                [("Improve Writing", "improve"), ("Paraphrase", "paraphrase"), ("Summarize", "summarize"), ("Continue Writing", "continue")]
+            {
+                MenuItem::command(CommandRef::with_params("ui.assist", json!({"action": "quick", "op": op}))).label(tl!(label).to_string()).show(ui);
+            }
+            MenuItem::command(CommandRef::with_params("ui.assist", json!({"action": "minutes"})))
+                .label(tl!("Minutes of Meeting").to_string())
+                .show(ui);
+        });
+    });
     row.group(RibbonGroup::new("review.speech", tl!("Speech").to_string(), crate::icons::spec("readAloud")), |ui| {
         Button::command(CommandRef::new("review.readAloud"))
             .label(tl!("Read\nAloud").to_string())

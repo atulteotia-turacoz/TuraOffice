@@ -193,6 +193,13 @@ fn rows(app: &mut WordApp, ui: &mut Ui) {
     }
     item(ui, "Link…", "ui.dialog", json!({"name": "link"}));
     item(ui, "New Comment", "review.newComment", json!({}));
+    if !app.session.sel.is_collapsed() {
+        rule(ui);
+        // The AI assistant on the selection; the pane opens with the reply (or its data notice first).
+        for (label, op) in [("AI: Improve", "improve"), ("AI: Paraphrase", "paraphrase"), ("AI: Summarize", "summarize")] {
+            item(ui, label, "ui.assist", json!({"action": "quick", "op": op}));
+        }
+    }
     if !turaword_engine::cmd::fields::selected(&app.session).is_empty() {
         rule(ui);
         item(ui, "Update Field", "references.updateFields", json!({}));

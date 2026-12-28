@@ -11,11 +11,14 @@
 //! The Dictate pane ([`crate::dictate_pane`]) is a task pane beside the page, so what is typed stays in sight. Every
 //! button of it runs `ui.dictate` ([`command`]), so the control channel can do what the pane does.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use turaword_engine::addins::{self, SPEECH};
-use turaword_engine::cmd::dictate::{MAX_WAV, builtin, builtin_language, read_wav, transcribe, transcribe_builtin};
+#[cfg(not(target_arch = "wasm32"))]
+use turaword_engine::cmd::dictate::builtin_language;
+use turaword_engine::cmd::dictate::{MAX_WAV, builtin, read_wav, transcribe};
 
 use crate::WordApp;
 use crate::dialogs::addins::Job;
@@ -40,6 +43,25 @@ impl Download {
         if total == 0 { 0.0 } else { (done as f64 / total as f64) as f32 }
     }
 }
+
+/// A recording being transcribed window by window, with its progress and a way to stop it.
+pub(crate) struct Transcription {
+    job: Job<Value>,
+    /// Windows done and in all.
+    pub(crate) progress: Arc<Mutex<(usize, usize)>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Transcription {
+    /// How far it has got, 0..1.
+    pub(crate) fn fraction(&self) -> f32 {
+        let (done, total) = *self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+        if total == 0 { 0.0 } else { done as f32 / total as f32 }
+    }
+}
+
+/// What a cancelled transcription answers.
+const CANCELLED: &str = "cancelled";
 
 /// Dictation's state in the window.
 pub(crate) struct Dictation {
@@ -68,6 +90,17 @@ pub(crate) struct Dictation {
     pub(crate) pending: usize,
     #[cfg(any(target_os = "macos", windows))]
     listener: Option<turaword_speech::mic::Listener>,
+    /// A whole recording being transcribed (Transcribe Recording…).
+    pub(crate) transcription: Option<Transcription>,
+    /// Each paragraph of a transcript starts with its time in the recording.
+    pub(crate) timestamps: bool,
+    /// The last transcript put in the document, for Minutes of Meeting.
+    pub(crate) transcript: Option<String>,
+    /// A meeting being recorded from the microphone.
+    #[cfg(any(target_os = "macos", windows))]
+    recorder: Option<turaword_speech::mic::Recorder>,
+    /// The last recording saved, offered to transcribe.
+    pub(crate) recording: Option<String>,
 }
 
 impl Default for Dictation {
@@ -87,6 +120,12 @@ impl Default for Dictation {
             pending: 0,
             #[cfg(any(target_os = "macos", windows))]
             listener: None,
+            transcription: None,
+            timestamps: false,
+            transcript: None,
+            #[cfg(any(target_os = "macos", windows))]
+            recorder: None,
+            recording: None,
         }
     }
 }
@@ -94,7 +133,31 @@ impl Default for Dictation {
 impl Dictation {
     /// Whether a recording is being transcribed.
     pub(crate) fn running(&self) -> bool {
-        self.job.running()
+        self.job.running() || self.transcription.is_some()
+    }
+
+    /// Whether a meeting is being recorded.
+    pub(crate) fn recording_meeting(&self) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.recorder.as_ref().is_some_and(|r| !r.stopping())
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            false
+        }
+    }
+
+    /// How long the meeting being recorded is so far, seconds.
+    pub(crate) fn recorded_seconds(&self) -> f64 {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.recorder.as_ref().map_or(0.0, |r| r.seconds())
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            0.0
+        }
     }
 
     /// Whether the microphone is open.
@@ -123,6 +186,7 @@ impl Dictation {
 }
 
 /// The language the built-in recogniser is asked for, from the pane's choice: `None` to detect it.
+#[cfg(not(target_arch = "wasm32"))]
 fn picked_language(app: &WordApp) -> Option<&'static str> {
     match app.dictation.language.as_str() {
         "auto" => None,
@@ -149,35 +213,92 @@ pub(crate) fn model_state(model: &turaword_speech::ModelInfo) -> (&'static str, 
     }
 }
 
-/// Reads the WAV file at `path` and starts transcribing it.
+/// Reads the recording at `path` and starts transcribing it.
 pub(crate) fn start_path(app: &mut WordApp, path: &str) -> Result<Value, String> {
-    let too_big = std::fs::metadata(path).map_err(|e| e.to_string())?.len() > MAX_WAV as u64;
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let wav = ext.as_deref() == Some("wav");
+    let cap = if builtin().is_some() { max_file() } else { MAX_WAV as u64 };
+    let too_big = std::fs::metadata(path).map_err(|e| e.to_string())?.len() > cap;
     if too_big {
-        let e = tl!("The recording is larger than 32 MB: split it into shorter recordings.").to_string();
+        let e = if wav && builtin().is_none() {
+            tl!("The recording is larger than 32 MB: split it into shorter recordings.").to_string()
+        } else {
+            tl!("The recording is larger than 1 GB: split it into shorter recordings.").to_string()
+        };
         app.status(e.clone());
         return Err(e);
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    start(app, &bytes)
+    start(app, &bytes, ext.as_deref())
 }
 
-/// Checks the recording `bytes` and has the built-in recogniser, or else the first speech add-in, transcribe it on
-/// a thread of its own.
-pub(crate) fn start(app: &mut WordApp, bytes: &[u8]) -> Result<Value, String> {
+fn max_file() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        turaword_speech::decode::MAX_FILE
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        MAX_WAV as u64
+    }
+}
+
+/// The file extensions Transcribe Recording… offers.
+pub(crate) fn extensions() -> Vec<&'static str> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        turaword_speech::decode::EXTENSIONS.to_vec()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        vec!["wav"]
+    }
+}
+
+/// Has the built-in recogniser transcribe the whole recording `bytes` on a thread of its own, window by window,
+/// with progress and Cancel.
+#[cfg(not(target_arch = "wasm32"))]
+fn start_long(app: &mut WordApp, r: Arc<dyn turaword_speech::Recognizer>, bytes: Vec<u8>, ext: Option<String>) -> String {
+    let language = picked_language(app);
+    let timestamps = app.dictation.timestamps;
+    let name = r.name();
+    let progress = Arc::new(Mutex::new((0usize, 0usize)));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ctx = app.ctx.clone().unwrap_or_default();
+    let (to, stop, wake) = (progress.clone(), cancel.clone(), ctx.clone());
+    let job = Job::start(&ctx, move || {
+        let mut tell = |done: usize, total: usize| {
+            *to.lock().unwrap_or_else(PoisonError::into_inner) = (done, total);
+            wake.request_repaint();
+            !stop.load(Ordering::SeqCst)
+        };
+        turaword_engine::cmd::dictate::transcribe_file(r.as_ref(), &bytes, ext.as_deref(), language, timestamps, &mut tell).map_err(|e| match e {
+            turaword_speech::LongError::Cancelled => CANCELLED.to_string(),
+            turaword_speech::LongError::Failed(m) => m,
+        })
+    });
+    app.dictation.transcription = Some(Transcription { job, progress, cancel });
+    app.dictation.document = app.session.document_id();
+    app.dictation.message = None;
+    name
+}
+
+/// Checks the recording `bytes` and has the built-in recogniser transcribe it (any format it reads, the whole
+/// recording), or else the first speech add-in (WAV only), on a thread of its own.
+pub(crate) fn start(app: &mut WordApp, bytes: &[u8], ext: Option<&str>) -> Result<Value, String> {
     let started = (|| {
         if app.dictation.running() {
             return Err(tl!("A recording is already being transcribed.").to_string());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(r) = builtin() {
+            return Ok(start_long(app, r, bytes.to_vec(), ext.map(str::to_string)));
+        }
+        if ext.is_some_and(|e| e != "wav") {
+            return Err(tl!("Download the speech model first: speech add-ins take WAV recordings only.").to_string());
+        }
         let wav = read_wav(bytes)?;
         let ctx = app.ctx.clone().unwrap_or_default();
-        if let Some(r) = builtin() {
-            let language = picked_language(app);
-            let name = r.name();
-            let job = Job::start(&ctx, move || transcribe_builtin(r.as_ref(), &wav, language).map(|t| t.text));
-            app.dictation.job = job;
-            app.dictation.document = app.session.document_id();
-            return Ok(name);
-        }
         let host = addins::host().ok_or_else(|| tl!("Download the speech model first, or install a speech add-in.").to_string())?;
         let addin =
             addins::pick(host.as_ref(), SPEECH, None).map_err(|_| tl!("Download the speech model first, or install a speech add-in.").to_string())?;
@@ -199,6 +320,116 @@ pub(crate) fn start(app: &mut WordApp, bytes: &[u8]) -> Result<Value, String> {
         }
     }
 }
+
+/// Where a meeting recording is saved: Documents › TuraWord Recordings › Meeting <date> <time>.wav.
+#[cfg(any(target_os = "macos", windows))]
+fn recording_path() -> Result<std::path::PathBuf, String> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok_or("no home folder")?;
+    let dir = std::path::PathBuf::from(home).join("Documents").join("TuraWord Recordings");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S");
+    Ok(dir.join(format!("Meeting {stamp}.wav")))
+}
+
+/// `ui.recordMeeting {"action": "start"|"stop"|"toggle"|"status"}`: records the microphone to a WAV file in the
+/// Documents folder; when it stops, the Dictate pane offers to transcribe it.
+pub(crate) fn record_command(app: &mut WordApp, p: &Value) -> Result<Value, String> {
+    let action = p.get("action").and_then(Value::as_str).unwrap_or("toggle");
+    let action = match action {
+        "toggle" if app.dictation.recording_meeting() => "stop",
+        "toggle" => "start",
+        other => other,
+    };
+    match action {
+        "status" => Ok(
+            json!({"recording": app.dictation.recording_meeting(), "seconds": app.dictation.recorded_seconds(), "saved": app.dictation.recording, "microphone": MICROPHONE}),
+        ),
+        "stop" => {
+            #[cfg(any(target_os = "macos", windows))]
+            if let Some(r) = &app.dictation.recorder {
+                r.stop();
+            }
+            Ok(json!({"recording": false}))
+        }
+        "start" => start_recording(app),
+        other => Err(format!("unknown action `{other}`")),
+    }
+}
+
+fn start_recording(app: &mut WordApp) -> Result<Value, String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        if app.dictation.recording_meeting() {
+            return Ok(json!({"recording": true}));
+        }
+        if app.dictation.listening() {
+            return Err(tl!("Stop dictating before recording a meeting.").to_string());
+        }
+        let path = recording_path()?;
+        let ctx = app.ctx.clone().unwrap_or_default();
+        let wake: turaword_speech::mic::Wake = Arc::new(move || ctx.request_repaint());
+        match turaword_speech::mic::record(path.clone(), wake) {
+            Ok(r) => {
+                app.dictation.recorder = Some(r);
+                app.dictation.message = None;
+                open_pane(app);
+                Ok(json!({"recording": true, "path": path}))
+            }
+            Err(e) => {
+                let e = crate::i18n::fmt(tl!("The microphone couldn't be used: {why}"), &[("why", &e)]);
+                app.dictation.message = Some(e.clone());
+                app.status(e.clone());
+                Err(e)
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let e = tl!("Recording from the microphone isn't in this build of TuraWord yet. Record with another program, then use Transcribe Recording.")
+            .to_string();
+        app.dictation.message = Some(e.clone());
+        app.status(e.clone());
+        Err(e)
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn poll_recorder(app: &mut WordApp) {
+    use turaword_speech::mic::RecordEvent;
+    let Some(events) = app.dictation.recorder.as_ref().map(|r| r.events()) else { return };
+    for event in events {
+        match event {
+            RecordEvent::Recording { device } => {
+                let s = crate::i18n::fmt(tl!("Recording the meeting… ({device})"), &[("device", &device)]);
+                app.status_long(s);
+                say(app, tl!("Recording").to_string());
+            }
+            RecordEvent::NoSound => {
+                let e = tl!("TuraWord hears only silence from the microphone. Allow it in System Settings › Privacy & Security › Microphone, or check the input device.").to_string();
+                app.dictation.message = Some(e.clone());
+                app.status_long(e);
+            }
+            RecordEvent::Error(e) => {
+                let e = crate::i18n::t(&e).to_string();
+                app.dictation.message = Some(e.clone());
+                app.status(e);
+            }
+            RecordEvent::Saved { path, seconds } => {
+                app.dictation.recorder = None;
+                let path = path.to_string_lossy().into_owned();
+                let minutes = format!("{:.0}", (seconds / 60.0).ceil());
+                let said = crate::i18n::fmt(tl!("Recording saved ({minutes} min): {path}"), &[("minutes", &minutes), ("path", &path)]);
+                app.dictation.recording = Some(path);
+                app.dictation.message = Some(said.clone());
+                app.status_long(said.clone());
+                say(app, said);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn poll_recorder(_: &mut WordApp) {}
 
 /// Starts downloading the picked model (the person has agreed to it).
 fn download(app: &mut WordApp) -> Result<Value, String> {
@@ -365,6 +596,20 @@ pub(crate) fn command(app: &mut WordApp, p: &Value) -> Result<Value, String> {
             Ok(status(app))
         }
         "status" => Ok(status(app)),
+        "cancelTranscription" => {
+            if let Some(t) = &app.dictation.transcription {
+                t.cancel.store(true, Ordering::SeqCst);
+            }
+            Ok(status(app))
+        }
+        "timestamps" => {
+            app.dictation.timestamps = p.get("value").and_then(Value::as_bool).unwrap_or(!app.dictation.timestamps);
+            Ok(status(app))
+        }
+        "transcribeSaved" => {
+            let path = app.dictation.recording.clone().ok_or("no meeting recording has been saved")?;
+            start_path(app, &path)
+        }
         other => Err(format!("unknown action `{other}`")),
     }
 }
@@ -376,6 +621,8 @@ fn status(app: &WordApp) -> Value {
         "microphone": MICROPHONE, "language": d.language, "model": d.model, "pane": d.pane, "lastPhrase": d.last,
         "modelState": turaword_speech::model(d.model).map(|m| model_state(m).0),
         "downloading": d.download.as_ref().map(|x| x.fraction()), "message": d.message, "transcribing": d.running(),
+        "progress": d.transcription.as_ref().map(Transcription::fraction), "timestamps": d.timestamps, "transcript": d.transcript.is_some(),
+        "recordingMeeting": d.recording_meeting(), "recording": d.recording,
     })
 }
 
@@ -396,9 +643,11 @@ pub(crate) fn poll(app: &mut WordApp) {
         say(app, said);
     }
     poll_listener(app);
+    poll_recorder(app);
     if app.dictation.document != app.session.document_id() {
         return;
     }
+    poll_transcription(app);
     match app.dictation.job.take() {
         Some(Ok(text)) => match app.run("tools.dictate", json!({"text": text})) {
             Ok(_) => app.dictation.last = Some(text),
@@ -407,6 +656,29 @@ pub(crate) fn poll(app: &mut WordApp) {
         Some(Err(e)) => app.status(crate::i18n::t(&e).to_string()),
         None => {}
     }
+}
+
+/// A whole recording's transcript goes in at the caret when it is done.
+fn poll_transcription(app: &mut WordApp) {
+    let Some(out) = app.dictation.transcription.as_mut().and_then(|t| t.job.take()) else { return };
+    app.dictation.transcription = None;
+    let said = match out {
+        Ok(v) => {
+            let text = v["text"].as_str().unwrap_or_default().to_string();
+            match app.run("tools.transcribe", json!({"text": text})) {
+                Ok(_) => {
+                    app.dictation.transcript = Some(text);
+                    tl!("The transcript is in the document. Minutes of Meeting can make minutes from it.").to_string()
+                }
+                Err(e) => e,
+            }
+        }
+        Err(e) if e == CANCELLED => tl!("Transcription cancelled.").to_string(),
+        Err(e) => crate::i18n::fmt(tl!("The recording wasn't transcribed: {why}"), &[("why", crate::i18n::t(&e))]),
+    };
+    app.dictation.message = Some(said.clone());
+    app.status_long(said.clone());
+    say(app, said);
 }
 
 fn say(app: &mut WordApp, text: String) {

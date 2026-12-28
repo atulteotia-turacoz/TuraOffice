@@ -136,6 +136,7 @@ impl WordApp {
             autosave: true,
             zotero: zotero::ZoteroLink::default(),
             dictation: Default::default(),
+            assistant: Default::default(),
             ctx: None,
             ime_origin: false,
             user_origin: false,
@@ -367,6 +368,7 @@ impl WordApp {
         crate::sign_in_gate::tick(self, ctx);
         crate::addin_proofing::tick(self, ctx);
         crate::grammar_ui::tick(self, ctx);
+        crate::assist_ui::tick(self, ctx);
         crate::endnote::tick(self, ctx);
         coauthor_tick(self, ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the
