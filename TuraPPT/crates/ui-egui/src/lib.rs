@@ -258,6 +258,12 @@ pub struct SlideApp {
     pub grammar: canvas::grammar_marks::GrammarMarks,
     /// The word looked up in the Thesaurus pane.
     pub thesaurus_query: String,
+    /// The AI assistant pane's state (`panels::assistant`).
+    pub assist_ui: panels::assistant::AssistUi,
+    /// The Citations pane's state (`panels::citations`).
+    pub cite_ui: panels::citations::CiteUi,
+    /// The Meeting Minutes pane's state (`panels::minutes`).
+    pub minutes_ui: panels::minutes::MinutesUi,
     /// The running slide show.
     pub show: Option<show::Show>,
     anim_preview: Option<AnimPreview>,
@@ -323,6 +329,8 @@ pub struct SlideApp {
 mod account_tests;
 #[cfg(test)]
 mod animpane_tests;
+#[cfg(test)]
+mod assist_tests;
 #[cfg(test)]
 mod browsetheme_tests;
 #[cfg(test)]

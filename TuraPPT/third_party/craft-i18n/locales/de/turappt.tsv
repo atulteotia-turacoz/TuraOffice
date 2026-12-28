@@ -1203,3 +1203,85 @@
 	Connect to the internet to sign in to TuraPPT.	Stellen Sie eine Internetverbindung her, um sich bei TuraPPT anzumelden.
 	Connect to the internet to sign in to TuraPPT. The last check was more than 7 days ago.	Stellen Sie eine Internetverbindung her, um sich bei TuraPPT anzumelden. Die letzte Prüfung liegt mehr als 7 Tage zurück.
 	Signing out closes your presentations (you are asked to save changes first) and returns to the sign-in page.	Beim Abmelden werden Ihre Präsentationen geschlossen (Sie werden zuerst gefragt, ob Änderungen gespeichert werden sollen), und die Anmeldeseite erscheint wieder.
+# AI assistant, citations and meeting minutes (December 2026).
+	AI Assistant	KI-Assistent
+	AI assistant	KI-Assistent
+	AI Improve	KI: Verbessern
+	AI Paraphrase	KI: Umformulieren
+	AI Summarize	KI: Zusammenfassen
+	AI provider	KI-Anbieter
+	Add slide	Folie hinzufügen
+	Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant) to use the AI assistant. TuraPPT never stores keys.	Hinterlegen Sie Ihren Claude- oder OpenAI-Schlüssel auf der TuraOffice-Website (Konto › KI-Assistent), um den KI-Assistenten zu nutzen. TuraPPT speichert nie Schlüssel.
+	Answer	Antwort
+	As chosen on the website	Wie auf der Website gewählt
+	Ask	Fragen
+	Ask a question, or describe a slide to draft	Stellen Sie eine Frage oder beschreiben Sie eine Folie für einen Entwurf
+	Assistant	Assistent
+	Before you use the AI assistant	Bevor Sie den KI-Assistenten verwenden
+	Bibliography	Literaturverzeichnis
+	Chinese (Simplified)	Chinesisch (vereinfacht)
+	Choose the language to translate into.	Wählen Sie die Zielsprache der Übersetzung.
+	Citation style	Zitierstil
+	Citations	Zitate
+	Click in the text of a slide where the citation goes, then click a reference.	Klicken Sie in den Folientext, wo das Zitat stehen soll, und dann auf eine Quelle.
+	Conversation	Unterhaltung
+	Date (optional)	Datum (optional)
+	Detect the language	Sprache erkennen
+	Download speech model	Sprachmodell herunterladen
+	Downloading the speech model…	Sprachmodell wird heruntergeladen…
+	Draft slide from prompt	Folie aus Beschreibung entwerfen
+	English	Englisch
+	Fluent	Flüssig
+	Formal	Förmlich
+	Import References…	Quellen importieren…
+	Improve	Verbessern
+	Insert Citation	Zitat einfügen
+	Insert citation	Zitat einfügen
+	Language of the recording	Sprache der Aufnahme
+	Make slides	Folien erstellen
+	Meeting	Besprechung
+	Meeting Minutes	Besprechungsprotokoll
+	Meeting title (optional)	Titel der Besprechung (optional)
+	Minutes of Meeting	Besprechungsprotokoll
+	Minutes of meeting (AI)	Besprechungsprotokoll (KI)
+	Minutes template with transcript	Protokollvorlage mit Transkript
+	New chat	Neuer Chat
+	No references match.	Keine passenden Quellen.
+	Paraphrase	Umformulieren
+	Paraphrase modes	Umformulierungsarten
+	Polish	Polnisch
+	Portuguese (Brazil)	Portugiesisch (Brasilien)
+	Provider	Anbieter
+	Put in speaker notes	In Notizen einfügen
+	Retry	Wiederholen
+	Search your EndNote library	EndNote-Bibliothek durchsuchen
+	Search your Zotero library	Zotero-Bibliothek durchsuchen
+	Select some text for the AI assistant first.	Markieren Sie zuerst Text für den KI-Assistenten.
+	Selected text	Markierter Text
+	Shorten	Kürzen
+	Sign in to TuraOffice to use the AI assistant.	Melden Sie sich bei TuraOffice an, um den KI-Assistenten zu nutzen.
+	Simple	Einfach
+	Speaker notes from slide	Notizen aus der Folie
+	Summarize	Zusammenfassen
+	Summarize presentation	Präsentation zusammenfassen
+	Summarize slide	Folie zusammenfassen
+	The AI assistant can't reach the TuraOffice server. Check your connection and try again.	Der KI-Assistent erreicht den TuraOffice-Server nicht. Prüfen Sie die Verbindung und versuchen Sie es erneut.
+	The AI assistant is turned off for your account. Ask your administrator.	Der KI-Assistent ist für Ihr Konto ausgeschaltet. Wenden Sie sich an Ihre Administration.
+	The AI assistant is working…	Der KI-Assistent arbeitet…
+	The AI provider didn't answer. Try again later.	Der KI-Anbieter hat nicht geantwortet. Versuchen Sie es später erneut.
+	The text is too long for the AI assistant. Select less text and try again.	Der Text ist für den KI-Assistenten zu lang. Markieren Sie weniger Text und versuchen Sie es erneut.
+	The text you choose is sent through the TuraOffice server to the AI provider you picked (Claude or OpenAI), with the key you saved on the TuraOffice website. Check your organisation's rules before sending confidential or patient data.	Der gewählte Text wird über den TuraOffice-Server an den gewählten KI-Anbieter (Claude oder OpenAI) gesendet, mit dem Schlüssel, den Sie auf der TuraOffice-Website hinterlegt haben. Prüfen Sie die Regeln Ihrer Organisation, bevor Sie vertrauliche oder Patientendaten senden.
+	Too many AI requests. Wait a minute and try again.	Zu viele KI-Anfragen. Warten Sie eine Minute und versuchen Sie es erneut.
+	Transcribe a recording and make minutes-of-meeting slides	Aufnahme transkribieren und Protokollfolien erstellen
+	Transcribe recording…	Aufnahme transkribieren…
+	Transcribing…	Wird transkribiert…
+	Transcript or meeting notes	Transkript oder Besprechungsnotizen
+	Transcription isn't available in the browser: use the desktop app.	Transkription ist im Browser nicht verfügbar: Verwenden Sie die Desktop-App.
+	Transcription isn't available in the browser: use the desktop app. Paste a transcript below, or select text on a slide, to make minutes with the AI assistant.	Transkription ist im Browser nicht verfügbar: Verwenden Sie die Desktop-App. Fügen Sie unten ein Transkript ein oder markieren Sie Text auf einer Folie, um mit dem KI-Assistenten ein Protokoll zu erstellen.
+	Transcription runs on this computer with a speech model that isn't installed yet. Downloading it fetches {size} ({licence} licence); recordings never leave the computer.	Die Transkription läuft auf diesem Computer mit einem Sprachmodell, das noch nicht installiert ist. Der Download lädt {size} ({licence}-Lizenz); Aufnahmen verlassen den Computer nie.
+	Translate into	Übersetzen in
+	Translate the selected text with the AI assistant	Markierten Text mit dem KI-Assistenten übersetzen
+	Type what the slide is about in the box above	Geben Sie oben ein, worum es auf der Folie geht
+	Unlink Citations	Zitatverknüpfung aufheben
+	You	Sie
+	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	Ihre EndNote-Bibliothek ist leer: Importieren Sie Quellen (EndNote XML, RIS, PubMed oder BibTeX).

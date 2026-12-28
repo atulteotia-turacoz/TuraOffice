@@ -194,6 +194,13 @@ impl SlideApp {
             }
             "view.zoomDialog" => self.open_dialog("zoom", p.clone()),
             "view.fit" => self.ui.zoom = None,
+            "app.assist" => {
+                if p.as_object().is_some_and(|o| o.contains_key("action") || o.contains_key("task")) {
+                    crate::panels::assistant::start(self, p.clone());
+                } else {
+                    self.ui.pane = Some("assistant".into());
+                }
+            }
             "review.thesaurusPane" => {
                 let word = match p.get("word").and_then(Value::as_str) {
                     Some(w) => w.to_string(),

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 craft-nightly = { workspace = true }
 turappt-engine = { workspace = true }
+turappt-speech = { workspace = true }
 turappt-ui-egui = { workspace = true }
 turappt-media = { workspace = true }
 craft = { workspace = true, features = ["ui-app", "window", "gpu-startup", "quit", "dialogs", "platform", "platform-clipboard-system", "automation", "settings", "font-catalog"] }

@@ -1175,3 +1175,85 @@
 	Shaded Plot Area	Área de trazado sombreada
 	Dark Gradient	Degradado oscuro
 	Tinted Background	Fondo tintado
+# AI assistant, citations and meeting minutes (December 2026).
+	AI Assistant	Asistente de IA
+	AI assistant	Asistente de IA
+	AI Improve	IA: Mejorar
+	AI Paraphrase	IA: Parafrasear
+	AI Summarize	IA: Resumir
+	AI provider	Proveedor de IA
+	Add slide	Agregar diapositiva
+	Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant) to use the AI assistant. TuraPPT never stores keys.	Agregue su clave de Claude u OpenAI en el sitio web de TuraOffice (Cuenta › Asistente de IA) para usar el asistente de IA. TuraPPT nunca guarda claves.
+	Answer	Respuesta
+	As chosen on the website	Según lo elegido en el sitio web
+	Ask	Preguntar
+	Ask a question, or describe a slide to draft	Haga una pregunta o describa una diapositiva para redactarla
+	Assistant	Asistente
+	Before you use the AI assistant	Antes de usar el asistente de IA
+	Bibliography	Bibliografía
+	Chinese (Simplified)	Chino (simplificado)
+	Choose the language to translate into.	Elija el idioma al que traducir.
+	Citation style	Estilo de cita
+	Citations	Citas
+	Click in the text of a slide where the citation goes, then click a reference.	Haga clic en el texto de la diapositiva donde va la cita y luego en una referencia.
+	Conversation	Conversación
+	Date (optional)	Fecha (opcional)
+	Detect the language	Detectar el idioma
+	Download speech model	Descargar el modelo de voz
+	Downloading the speech model…	Descargando el modelo de voz…
+	Draft slide from prompt	Redactar diapositiva a partir de la indicación
+	English	Inglés
+	Fluent	Fluido
+	Formal	Formal
+	Import References…	Importar referencias…
+	Improve	Mejorar
+	Insert Citation	Insertar cita
+	Insert citation	Insertar cita
+	Language of the recording	Idioma de la grabación
+	Make slides	Crear diapositivas
+	Meeting	Reunión
+	Meeting Minutes	Acta de la reunión
+	Meeting title (optional)	Título de la reunión (opcional)
+	Minutes of Meeting	Acta de reunión
+	Minutes of meeting (AI)	Acta de reunión (IA)
+	Minutes template with transcript	Plantilla de acta con transcripción
+	New chat	Nueva conversación
+	No references match.	Ninguna referencia coincide.
+	Paraphrase	Parafrasear
+	Paraphrase modes	Modos de paráfrasis
+	Polish	Polaco
+	Portuguese (Brazil)	Portugués (Brasil)
+	Provider	Proveedor
+	Put in speaker notes	Poner en las notas del orador
+	Retry	Reintentar
+	Search your EndNote library	Buscar en su biblioteca de EndNote
+	Search your Zotero library	Buscar en su biblioteca de Zotero
+	Select some text for the AI assistant first.	Primero seleccione texto para el asistente de IA.
+	Selected text	Texto seleccionado
+	Shorten	Acortar
+	Sign in to TuraOffice to use the AI assistant.	Inicie sesión en TuraOffice para usar el asistente de IA.
+	Simple	Sencillo
+	Speaker notes from slide	Notas del orador desde la diapositiva
+	Summarize	Resumir
+	Summarize presentation	Resumir la presentación
+	Summarize slide	Resumir la diapositiva
+	The AI assistant can't reach the TuraOffice server. Check your connection and try again.	El asistente de IA no puede conectar con el servidor de TuraOffice. Compruebe la conexión e inténtelo de nuevo.
+	The AI assistant is turned off for your account. Ask your administrator.	El asistente de IA está desactivado para su cuenta. Consulte a su administrador.
+	The AI assistant is working…	El asistente de IA está trabajando…
+	The AI provider didn't answer. Try again later.	El proveedor de IA no respondió. Inténtelo más tarde.
+	The text is too long for the AI assistant. Select less text and try again.	El texto es demasiado largo para el asistente de IA. Seleccione menos texto e inténtelo de nuevo.
+	The text you choose is sent through the TuraOffice server to the AI provider you picked (Claude or OpenAI), with the key you saved on the TuraOffice website. Check your organisation's rules before sending confidential or patient data.	El texto que elija se envía a través del servidor de TuraOffice al proveedor de IA elegido (Claude u OpenAI), con la clave que guardó en el sitio web de TuraOffice. Consulte las normas de su organización antes de enviar datos confidenciales o de pacientes.
+	Too many AI requests. Wait a minute and try again.	Demasiadas solicitudes de IA. Espere un minuto e inténtelo de nuevo.
+	Transcribe a recording and make minutes-of-meeting slides	Transcribir una grabación y crear diapositivas del acta
+	Transcribe recording…	Transcribir grabación…
+	Transcribing…	Transcribiendo…
+	Transcript or meeting notes	Transcripción o notas de la reunión
+	Transcription isn't available in the browser: use the desktop app.	La transcripción no está disponible en el navegador: use la aplicación de escritorio.
+	Transcription isn't available in the browser: use the desktop app. Paste a transcript below, or select text on a slide, to make minutes with the AI assistant.	La transcripción no está disponible en el navegador: use la aplicación de escritorio. Pegue una transcripción abajo o seleccione texto en una diapositiva para crear el acta con el asistente de IA.
+	Transcription runs on this computer with a speech model that isn't installed yet. Downloading it fetches {size} ({licence} licence); recordings never leave the computer.	La transcripción se ejecuta en este equipo con un modelo de voz que aún no está instalado. La descarga ocupa {size} (licencia {licence}); las grabaciones nunca salen del equipo.
+	Translate into	Traducir a
+	Translate the selected text with the AI assistant	Traducir el texto seleccionado con el asistente de IA
+	Type what the slide is about in the box above	Escriba arriba de qué trata la diapositiva
+	Unlink Citations	Desvincular citas
+	You	Usted
+	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	Su biblioteca de EndNote está vacía: importe referencias (EndNote XML, RIS, PubMed o BibTeX).

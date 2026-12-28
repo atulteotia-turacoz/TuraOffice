@@ -1176,3 +1176,85 @@
 	Shaded Plot Area	Área de plotagem sombreada
 	Dark Gradient	Gradiente escuro
 	Tinted Background	Plano de fundo tingido
+# AI assistant, citations and meeting minutes (December 2026).
+	AI Assistant	Assistente de IA
+	AI assistant	Assistente de IA
+	AI Improve	IA: Melhorar
+	AI Paraphrase	IA: Parafrasear
+	AI Summarize	IA: Resumir
+	AI provider	Provedor de IA
+	Add slide	Adicionar slide
+	Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant) to use the AI assistant. TuraPPT never stores keys.	Adicione sua chave do Claude ou da OpenAI no site do TuraOffice (Conta › Assistente de IA) para usar o assistente de IA. O TuraPPT nunca guarda chaves.
+	Answer	Resposta
+	As chosen on the website	Conforme escolhido no site
+	Ask	Perguntar
+	Ask a question, or describe a slide to draft	Faça uma pergunta ou descreva um slide para rascunhar
+	Assistant	Assistente
+	Before you use the AI assistant	Antes de usar o assistente de IA
+	Bibliography	Bibliografia
+	Chinese (Simplified)	Chinês (simplificado)
+	Choose the language to translate into.	Escolha o idioma para traduzir.
+	Citation style	Estilo de citação
+	Citations	Citações
+	Click in the text of a slide where the citation goes, then click a reference.	Clique no texto do slide onde a citação vai e depois em uma referência.
+	Conversation	Conversa
+	Date (optional)	Data (opcional)
+	Detect the language	Detectar o idioma
+	Download speech model	Baixar o modelo de fala
+	Downloading the speech model…	Baixando o modelo de fala…
+	Draft slide from prompt	Rascunhar slide a partir do pedido
+	English	Inglês
+	Fluent	Fluente
+	Formal	Formal
+	Import References…	Importar referências…
+	Improve	Melhorar
+	Insert Citation	Inserir citação
+	Insert citation	Inserir citação
+	Language of the recording	Idioma da gravação
+	Make slides	Criar slides
+	Meeting	Reunião
+	Meeting Minutes	Ata da reunião
+	Meeting title (optional)	Título da reunião (opcional)
+	Minutes of Meeting	Ata de reunião
+	Minutes of meeting (AI)	Ata de reunião (IA)
+	Minutes template with transcript	Modelo de ata com transcrição
+	New chat	Nova conversa
+	No references match.	Nenhuma referência corresponde.
+	Paraphrase	Parafrasear
+	Paraphrase modes	Modos de paráfrase
+	Polish	Polonês
+	Portuguese (Brazil)	Português (Brasil)
+	Provider	Provedor
+	Put in speaker notes	Colocar nas anotações
+	Retry	Tentar novamente
+	Search your EndNote library	Pesquisar na sua biblioteca do EndNote
+	Search your Zotero library	Pesquisar na sua biblioteca do Zotero
+	Select some text for the AI assistant first.	Selecione primeiro um texto para o assistente de IA.
+	Selected text	Texto selecionado
+	Shorten	Encurtar
+	Sign in to TuraOffice to use the AI assistant.	Entre no TuraOffice para usar o assistente de IA.
+	Simple	Simples
+	Speaker notes from slide	Anotações a partir do slide
+	Summarize	Resumir
+	Summarize presentation	Resumir a apresentação
+	Summarize slide	Resumir o slide
+	The AI assistant can't reach the TuraOffice server. Check your connection and try again.	O assistente de IA não consegue acessar o servidor do TuraOffice. Verifique a conexão e tente novamente.
+	The AI assistant is turned off for your account. Ask your administrator.	O assistente de IA está desativado para sua conta. Fale com o administrador.
+	The AI assistant is working…	O assistente de IA está trabalhando…
+	The AI provider didn't answer. Try again later.	O provedor de IA não respondeu. Tente mais tarde.
+	The text is too long for the AI assistant. Select less text and try again.	O texto é longo demais para o assistente de IA. Selecione menos texto e tente novamente.
+	The text you choose is sent through the TuraOffice server to the AI provider you picked (Claude or OpenAI), with the key you saved on the TuraOffice website. Check your organisation's rules before sending confidential or patient data.	O texto escolhido é enviado pelo servidor do TuraOffice ao provedor de IA escolhido (Claude ou OpenAI), com a chave que você salvou no site do TuraOffice. Verifique as regras da sua organização antes de enviar dados confidenciais ou de pacientes.
+	Too many AI requests. Wait a minute and try again.	Pedidos de IA demais. Aguarde um minuto e tente novamente.
+	Transcribe a recording and make minutes-of-meeting slides	Transcrever uma gravação e criar slides da ata
+	Transcribe recording…	Transcrever gravação…
+	Transcribing…	Transcrevendo…
+	Transcript or meeting notes	Transcrição ou notas da reunião
+	Transcription isn't available in the browser: use the desktop app.	A transcrição não está disponível no navegador: use o aplicativo para desktop.
+	Transcription isn't available in the browser: use the desktop app. Paste a transcript below, or select text on a slide, to make minutes with the AI assistant.	A transcrição não está disponível no navegador: use o aplicativo para desktop. Cole uma transcrição abaixo, ou selecione texto em um slide, para criar a ata com o assistente de IA.
+	Transcription runs on this computer with a speech model that isn't installed yet. Downloading it fetches {size} ({licence} licence); recordings never leave the computer.	A transcrição roda neste computador com um modelo de fala que ainda não está instalado. O download tem {size} (licença {licence}); as gravações nunca saem do computador.
+	Translate into	Traduzir para
+	Translate the selected text with the AI assistant	Traduzir o texto selecionado com o assistente de IA
+	Type what the slide is about in the box above	Digite acima o assunto do slide
+	Unlink Citations	Desvincular citações
+	You	Você
+	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	Sua biblioteca do EndNote está vazia: importe referências (EndNote XML, RIS, PubMed ou BibTeX).

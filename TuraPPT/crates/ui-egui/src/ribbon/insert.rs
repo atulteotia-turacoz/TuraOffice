@@ -7,6 +7,7 @@ use craft::pages::ui::TableSizePicker;
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu};
 use craft::ui::contract::{Bind, BodyCx, Entry, MemoKey, MemoProps, Props as _, Show as _, ShowContainer as _, TooltipSpec, Trigger};
 use craft::ui::display::Divider;
+use craft::ui::layout_components::Stack;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::pickers::{IconPicker, IconPickerGroup, IconPickerGroups, IconPickerItem, IconPickerSearch};
 use craft::ui::popover::Popover;
@@ -202,6 +203,25 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     row.group(RibbonGroup::new("media", tl!("Media"), Icon::Video.id().into()), |ui| {
         Button::command("app.insertVideoDialog").label(tl!("Video")).icon(Icon::Video.id()).arrangement(Arrangement::Stacked).show(ui);
         Button::command("app.insertAudioDialog").label(tl!("Audio")).icon(Icon::Audio.id()).arrangement(Arrangement::Stacked).show(ui);
+    });
+    row.group(RibbonGroup::new("citations", tl!("Citations"), Icon::Link.id().into()), |ui| {
+        Button::command(CommandRef::with_params("view.pane", json!({"pane": "citations"})))
+            .label(tl!("Insert Citation"))
+            .icon(Icon::Link.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Stack::new().show(ui, |ui, _| {
+            Button::command("cite.refresh").label(tl!("Refresh")).icon(Icon::ResetSlide.id()).show(ui);
+            Button::command("cite.bibliography").label(tl!("Bibliography")).icon(Icon::Numbering.id()).show(ui);
+        });
+    });
+    row.group(RibbonGroup::new("meeting", tl!("Meeting"), Icon::Audio.id().into()), |ui| {
+        Button::command(CommandRef::with_params("view.pane", json!({"pane": "minutes"})))
+            .label(tl!("Minutes of Meeting"))
+            .icon(Icon::Table.id())
+            .arrangement(Arrangement::Stacked)
+            .tooltip(TooltipSpec::new(tl!("Transcribe a recording and make minutes-of-meeting slides")))
+            .show(ui);
     });
 }
 

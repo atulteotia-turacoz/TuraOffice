@@ -177,6 +177,9 @@ fn text_items(app: &mut SlideApp, ui: &mut Ui) {
     for (label, id) in [("Paragraph…", "format.paragraphDialog"), ("Bullets", "format.bullets"), ("Numbering", "format.numbering")] {
         MenuItem::command(id).label(tl!(label)).show(ui);
     }
+    if app.session.active().is_some_and(|st| st.selection.text.as_ref().is_some_and(turappt_engine::TextSel::is_range)) {
+        ai_items(ui);
+    }
     if MenuItem::new(tl!("Link…")).show(ui).ran {
         app.open_dialog("hyperlink", json!({}));
     }
@@ -252,4 +255,18 @@ fn slide_items(app: &mut SlideApp, ui: &mut Ui) {
     if MenuItem::new(tl!("New Comment")).show(ui).ran {
         app.open_dialog("comment", json!({}));
     }
+}
+
+/// The AI assistant on the selected text: Improve, Paraphrase (with its modes) and Summarize; the
+/// answer shows in the AI Assistant pane with Replace and Insert.
+fn ai_items(ui: &mut Ui) {
+    Divider::horizontal().show(ui);
+    MenuItem::command(CommandRef::with_params("app.assist", json!({"action": "improve"}))).label(tl!("AI Improve")).show(ui);
+    Menu::submenu_row(ui, tl!("AI Paraphrase"), |ui, _| {
+        for (action, label) in crate::panels::assistant::PARAPHRASE {
+            MenuItem::command(CommandRef::with_params("app.assist", json!({"action": action}))).label(tl!(label)).show(ui);
+        }
+    });
+    MenuItem::command(CommandRef::with_params("app.assist", json!({"action": "summarize"}))).label(tl!("AI Summarize")).show(ui);
+    Divider::horizontal().show(ui);
 }

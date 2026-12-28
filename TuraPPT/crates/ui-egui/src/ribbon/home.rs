@@ -499,4 +499,7 @@ pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
     });
+    row.group(RibbonGroup::new("home.assistant", Word::plain(tl!("AI assistant")), Icon::DesignIdeas.id().into()), |ui| {
+        super::review::ai_group(app, ui);
+    });
 }

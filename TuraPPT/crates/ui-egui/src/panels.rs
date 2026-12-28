@@ -13,12 +13,15 @@ use crate::ribbon::cref_param;
 use crate::state::ViewMode;
 
 pub mod animation;
+pub(crate) mod assistant;
 mod background;
+pub(crate) mod citations;
 pub(crate) mod color_row;
 pub(crate) mod comments;
 mod designer;
 mod effect_presets;
 pub mod format_shape;
+pub(crate) mod minutes;
 mod preset_grid;
 // PLAN: plan error: panels-w13 must supply panels/revisions.rs and revisions(app, ui).
 mod revisions;
@@ -46,6 +49,9 @@ craft::ui::words! {
         designer: plain = "Design Ideas";
         smartart: plain = "Text Pane";
         thesaurus: plain = "Thesaurus";
+        assistant: plain = "AI Assistant";
+        citations: plain = "Citations";
+        minutes: plain = "Meeting Minutes";
         revisions: plain = "Revisions";
         pane: plain = "Pane";
         slides: plain = "Slides";
@@ -89,6 +95,9 @@ impl Content<'_, '_> {
                 "designer" => &words.designer,
                 "smartart" => &words.smartart,
                 "thesaurus" => &words.thesaurus,
+                "assistant" => &words.assistant,
+                "citations" => &words.citations,
+                "minutes" => &words.minutes,
                 "revisions" => &words.revisions,
                 _ => &words.pane,
             },
@@ -162,6 +171,9 @@ impl PaneContent<Pane> for Content<'_, '_> {
                 "designer" => designer(&mut app, ui),
                 "smartart" => smartart(&mut app, ui),
                 "thesaurus" => thesaurus(&mut app, ui),
+                "assistant" => assistant::assistant(&mut app, ui),
+                "citations" => citations::citations(&mut app, ui),
+                "minutes" => minutes::minutes(&mut app, ui),
                 "revisions" => revisions(&mut app, ui),
                 _ => {}
             },

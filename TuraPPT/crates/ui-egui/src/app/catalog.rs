@@ -36,7 +36,16 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "view.zoom", label: "Set Zoom", params: "{percent}" },
     UiCommand { id: "view.zoomDialog", label: "Zoom…", params: "{}" },
     UiCommand { id: "view.fit", label: "Fit to Window", params: "{}" },
-    UiCommand { id: "view.pane", label: "Task Pane", params: "{pane: format|animation|selection|comments|designer|background|smartart|null}" },
+    UiCommand {
+        id: "view.pane",
+        label: "Task Pane",
+        params: "{pane: format|animation|selection|comments|designer|background|smartart|thesaurus|assistant|citations|minutes|null}",
+    },
+    UiCommand {
+        id: "app.assist",
+        label: "AI Assistant",
+        params: "{action?, task?, instruction?, language?, followUp?} (as assist.run): opens the AI Assistant pane and runs the request (after the one-time data notice); {} only opens the pane",
+    },
     UiCommand { id: "review.thesaurusPane", label: "Thesaurus", params: "{word?}: open the Thesaurus pane on the selected word" },
     UiCommand { id: "view.tab", label: "Ribbon Tab", params: "{tab}" },
     UiCommand { id: "view.collapseRibbon", label: "Collapse the Ribbon", params: "{}" },

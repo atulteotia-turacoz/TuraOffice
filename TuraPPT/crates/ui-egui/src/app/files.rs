@@ -101,6 +101,7 @@ fn open_request(purpose: &str) -> PickRequest {
         "audio" => request
             .filter("Audio", &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"]),
         "video" => request.filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
+        "references" => request.filter("References", &["xml", "ris", "nbib", "txt", "bib"]),
         "theme" => request.filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).filter("Office Theme", &["thmx"]),
         _ => request
             .filter("Presentations", &["turappt", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
@@ -666,7 +667,12 @@ impl SlideApp {
             return;
         }
         params["name"] = json!(name);
-        params["data"] = json!(turappt_engine::cmd::base64_encode(bytes));
+        params["data"] = if cmd == "cite.import" {
+            // Reference files are text (EndNote XML, RIS, MEDLINE, BibTeX).
+            json!(String::from_utf8_lossy(bytes))
+        } else {
+            json!(turappt_engine::cmd::base64_encode(bytes))
+        };
         if picture {
             params["picture"] = params["data"].clone();
         }

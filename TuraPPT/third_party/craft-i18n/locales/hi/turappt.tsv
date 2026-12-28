@@ -1181,3 +1181,85 @@
 	Shaded Plot Area	छायांकित प्लॉट क्षेत्र
 	Dark Gradient	गहरा ग्रेडिएंट
 	Tinted Background	रंगीन पृष्ठभूमि
+# AI assistant, citations and meeting minutes (December 2026).
+	AI Assistant	एआई सहायक
+	AI assistant	एआई सहायक
+	AI Improve	एआई: सुधारें
+	AI Paraphrase	एआई: दूसरे शब्दों में लिखें
+	AI Summarize	एआई: सारांश
+	AI provider	एआई प्रदाता
+	Add slide	स्लाइड जोड़ें
+	Add your Claude or OpenAI key on the TuraOffice website (Account › AI assistant) to use the AI assistant. TuraPPT never stores keys.	एआई सहायक का उपयोग करने के लिए TuraOffice वेबसाइट (खाता › एआई सहायक) पर अपनी Claude या OpenAI कुंजी जोड़ें। TuraPPT कभी कुंजियाँ नहीं रखता।
+	Answer	उत्तर
+	As chosen on the website	वेबसाइट पर चुने अनुसार
+	Ask	पूछें
+	Ask a question, or describe a slide to draft	प्रश्न पूछें, या मसौदे के लिए स्लाइड का वर्णन करें
+	Assistant	सहायक
+	Before you use the AI assistant	एआई सहायक का उपयोग करने से पहले
+	Bibliography	संदर्भ सूची
+	Chinese (Simplified)	चीनी (सरलीकृत)
+	Choose the language to translate into.	अनुवाद की भाषा चुनें।
+	Citation style	उद्धरण शैली
+	Citations	उद्धरण
+	Click in the text of a slide where the citation goes, then click a reference.	स्लाइड के पाठ में जहाँ उद्धरण जाना है वहाँ क्लिक करें, फिर किसी संदर्भ पर क्लिक करें।
+	Conversation	बातचीत
+	Date (optional)	तारीख (वैकल्पिक)
+	Detect the language	भाषा पहचानें
+	Download speech model	वाक् मॉडल डाउनलोड करें
+	Downloading the speech model…	वाक् मॉडल डाउनलोड हो रहा है…
+	Draft slide from prompt	विवरण से स्लाइड का मसौदा
+	English	अंग्रेज़ी
+	Fluent	सहज
+	Formal	औपचारिक
+	Import References…	संदर्भ आयात करें…
+	Improve	सुधारें
+	Insert Citation	उद्धरण डालें
+	Insert citation	उद्धरण डालें
+	Language of the recording	रिकॉर्डिंग की भाषा
+	Make slides	स्लाइड बनाएँ
+	Meeting	बैठक
+	Meeting Minutes	बैठक का कार्यवृत्त
+	Meeting title (optional)	बैठक का शीर्षक (वैकल्पिक)
+	Minutes of Meeting	बैठक कार्यवृत्त
+	Minutes of meeting (AI)	बैठक कार्यवृत्त (एआई)
+	Minutes template with transcript	प्रतिलेख के साथ कार्यवृत्त टेम्पलेट
+	New chat	नई बातचीत
+	No references match.	कोई संदर्भ मेल नहीं खाता।
+	Paraphrase	दूसरे शब्दों में
+	Paraphrase modes	पुनर्लेखन के तरीके
+	Polish	पोलिश
+	Portuguese (Brazil)	पुर्तगाली (ब्राज़ील)
+	Provider	प्रदाता
+	Put in speaker notes	वक्ता नोट्स में डालें
+	Retry	फिर से प्रयास करें
+	Search your EndNote library	अपनी EndNote लाइब्रेरी में खोजें
+	Search your Zotero library	अपनी Zotero लाइब्रेरी में खोजें
+	Select some text for the AI assistant first.	पहले एआई सहायक के लिए कुछ पाठ चुनें।
+	Selected text	चयनित पाठ
+	Shorten	छोटा करें
+	Sign in to TuraOffice to use the AI assistant.	एआई सहायक का उपयोग करने के लिए TuraOffice में साइन इन करें।
+	Simple	सरल
+	Speaker notes from slide	स्लाइड से वक्ता नोट्स
+	Summarize	सारांश
+	Summarize presentation	प्रस्तुति का सारांश
+	Summarize slide	स्लाइड का सारांश
+	The AI assistant can't reach the TuraOffice server. Check your connection and try again.	एआई सहायक TuraOffice सर्वर तक नहीं पहुँच पा रहा है। अपना कनेक्शन जाँचें और फिर से प्रयास करें।
+	The AI assistant is turned off for your account. Ask your administrator.	आपके खाते के लिए एआई सहायक बंद है। अपने व्यवस्थापक से पूछें।
+	The AI assistant is working…	एआई सहायक काम कर रहा है…
+	The AI provider didn't answer. Try again later.	एआई प्रदाता ने उत्तर नहीं दिया। बाद में फिर से प्रयास करें।
+	The text is too long for the AI assistant. Select less text and try again.	पाठ एआई सहायक के लिए बहुत लंबा है। कम पाठ चुनें और फिर से प्रयास करें।
+	The text you choose is sent through the TuraOffice server to the AI provider you picked (Claude or OpenAI), with the key you saved on the TuraOffice website. Check your organisation's rules before sending confidential or patient data.	आपके चुना गया पाठ TuraOffice सर्वर के माध्यम से आपके चुने एआई प्रदाता (Claude या OpenAI) को, TuraOffice वेबसाइट पर सहेजी आपकी कुंजी के साथ, भेजा जाता है। गोपनीय या रोगी डेटा भेजने से पहले अपने संगठन के नियम जाँचें।
+	Too many AI requests. Wait a minute and try again.	बहुत अधिक एआई अनुरोध। एक मिनट रुकें और फिर से प्रयास करें।
+	Transcribe a recording and make minutes-of-meeting slides	रिकॉर्डिंग का प्रतिलेखन करें और कार्यवृत्त स्लाइड बनाएँ
+	Transcribe recording…	रिकॉर्डिंग का प्रतिलेखन…
+	Transcribing…	प्रतिलेखन हो रहा है…
+	Transcript or meeting notes	प्रतिलेख या बैठक नोट्स
+	Transcription isn't available in the browser: use the desktop app.	ब्राउज़र में प्रतिलेखन उपलब्ध नहीं है: डेस्कटॉप ऐप का उपयोग करें।
+	Transcription isn't available in the browser: use the desktop app. Paste a transcript below, or select text on a slide, to make minutes with the AI assistant.	ब्राउज़र में प्रतिलेखन उपलब्ध नहीं है: डेस्कटॉप ऐप का उपयोग करें। एआई सहायक से कार्यवृत्त बनाने के लिए नीचे प्रतिलेख चिपकाएँ, या किसी स्लाइड पर पाठ चुनें।
+	Transcription runs on this computer with a speech model that isn't installed yet. Downloading it fetches {size} ({licence} licence); recordings never leave the computer.	प्रतिलेखन इसी कंप्यूटर पर एक वाक् मॉडल से होता है जो अभी स्थापित नहीं है। डाउनलोड {size} ({licence} लाइसेंस) का है; रिकॉर्डिंग कभी कंप्यूटर से बाहर नहीं जातीं।
+	Translate into	इसमें अनुवाद करें
+	Translate the selected text with the AI assistant	चयनित पाठ का एआई सहायक से अनुवाद करें
+	Type what the slide is about in the box above	ऊपर के बॉक्स में लिखें कि स्लाइड किस बारे में है
+	Unlink Citations	उद्धरण अलग करें
+	You	आप
+	Your EndNote library is empty: import references (EndNote XML, RIS, PubMed or BibTeX).	आपकी EndNote लाइब्रेरी खाली है: संदर्भ आयात करें (EndNote XML, RIS, PubMed या BibTeX)।

@@ -488,6 +488,11 @@ fn main() -> eframe::Result {
                 }
             }
             let mut app = SlideApp::new(ctx, platform)?;
+            // The EndNote-style reference library and the speech models live in this run's settings folder.
+            if let Location::Dir(dir) = &settings_location {
+                app.session.cite.set_store(Some(dir.join("references.json")));
+                turappt_speech::store::set_settings_dir(Some(dir.clone()));
+            }
             // TuraPPT works only for a signed-in account that may use it (or offline for seven days
             // after the server last said so): docs/accounts.md. Not switchable off in this binary.
             app.require_sign_in();

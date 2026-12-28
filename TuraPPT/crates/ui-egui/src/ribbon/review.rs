@@ -1,8 +1,9 @@
 use super::{Icon, SlideApp, json};
+use craft::i18n::Word;
 use craft::keymap::CommandRef;
 use craft::menu::ribbon::{RibbonGroup, RibbonRow};
-use craft::ui::buttons::{Arrangement, Button, ToggleButton};
-use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, TooltipSpec};
+use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu, ToggleButton};
+use craft::ui::contract::{Entry, Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands;
 
@@ -16,6 +17,8 @@ pub(crate) fn review(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
         Button::command("review.thesaurusPane").icon(Icon::Thesaurus.id()).label(tl!("Thesaurus")).arrangement(Arrangement::Stacked).show(ui);
     });
+    // Next to the spelling and grammar checks: the assistant's rewrites of the selected text.
+    row.group(RibbonGroup::new("review.assistant", tl!("AI assistant"), Icon::DesignIdeas.id().into()), |ui| ai_group(app, ui));
     row.group(RibbonGroup::new("review.accessibility", "Accessibility", Icon::Accessibility.id().into()), |ui| {
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "accessibility"})))
             .icon(Icon::Accessibility.id())
@@ -24,11 +27,11 @@ pub(crate) fn review(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
     });
     row.group(RibbonGroup::new("review.language", "Language", Icon::Language.id().into()), |ui| {
-        Button::new(tl!("Translate"))
+        Button::command(CommandRef::with_params("app.assist", json!({"action": "translate"})))
             .icon(Icon::Translate.id())
+            .label(tl!("Translate"))
             .arrangement(Arrangement::Stacked)
-            .enabled(false)
-            .tooltip(TooltipSpec::new(tl!("Translate")).disabled_text(tl!("Translation needs a language model (not bundled)")))
+            .tooltip(TooltipSpec::new(tl!("Translate the selected text with the AI assistant")))
             .show(ui);
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "language"})))
             .icon(Icon::Language.id())
@@ -71,6 +74,29 @@ pub(crate) fn review(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .icon(Icon::ShowComments.id())
             .label(crate::i18n::t_flat("Show Comments"))
             .arrangement(Arrangement::Stacked)
+            .show(ui);
+    });
+}
+
+/// The AI assistant's group: the pane, Improve, Paraphrase (with its modes) and Summarize on the
+/// selected text. Each opens the AI Assistant pane with the answer to Replace or Insert.
+pub(crate) fn ai_group(app: &mut SlideApp, ui: &mut egui::Ui) {
+    Button::command("app.assist").icon(Icon::DesignIdeas.id()).label(tl!("Assistant")).arrangement(Arrangement::Stacked).show(ui);
+    Stack::new().show(ui, |ui, _| {
+        Button::command(CommandRef::with_params("app.assist", json!({"action": "improve"}))).icon(Icon::Spelling.id()).label(tl!("Improve")).show(ui);
+        let entries: Vec<Entry<&str>> =
+            crate::panels::assistant::PARAPHRASE.iter().map(|(action, label)| Entry::new(*action, Word::plain(tl!(label)))).collect();
+        let picked = SplitButton::command(CommandRef::with_params("app.assist", json!({"action": "paraphrase"})), SplitMenu::Entries(&entries))
+            .icon(Icon::ChangeCase.id())
+            .label(tl!("Paraphrase"))
+            .arrow_label(tl!("Paraphrase modes"))
+            .show(ui);
+        if let Some(action) = picked.chosen {
+            let _ = app.run("app.assist", json!({"action": action}));
+        }
+        Button::command(CommandRef::with_params("app.assist", json!({"action": "summarize"})))
+            .icon(Icon::Notes.id())
+            .label(tl!("Summarize"))
             .show(ui);
     });
 }

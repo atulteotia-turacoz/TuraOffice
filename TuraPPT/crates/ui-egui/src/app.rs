@@ -187,6 +187,9 @@ impl SlideApp {
             squiggles,
             grammar: Default::default(),
             thesaurus_query: String::new(),
+            assist_ui: Default::default(),
+            cite_ui: Default::default(),
+            minutes_ui: Default::default(),
             show: None,
             anim_preview: None,
             reuse_target: None,
@@ -519,6 +522,8 @@ impl SlideApp {
         crate::account_ui::tick(self, &ctx);
         crate::cloud_ui::tick(self, &ctx);
         crate::canvas::grammar_marks::tick(self, &ctx);
+        crate::panels::assistant::tick(self, &ctx);
+        crate::panels::minutes::tick(self, &ctx);
         crate::account_ui::sync_author(self);
         crate::gate::tick(self);
         if self.gate_closed() {
