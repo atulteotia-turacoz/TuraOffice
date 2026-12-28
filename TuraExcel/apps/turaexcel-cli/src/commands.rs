@@ -401,7 +401,7 @@ fn functions(a: &FunctionsArgs, io: &mut Io) -> Result<(), CliError> {
 }
 
 /// The stderr line for `mcp --connect`: the flag works for one more release.
-const CONNECT_DEPRECATED: &str = "turaexcel-cli: --connect is deprecated and will be removed in a later release; plain `turaexcel-cli mcp` finds the open TuraExcel window while AI agents are on in the launcher › Settings › AI agents";
+const CONNECT_DEPRECATED: &str = "turaexcel-cli: --connect is deprecated and will be removed in a later release; plain `turaexcel-cli mcp` finds the open TuraExcel window while it listens for agents (Use with Claude Desktop in its AI assistant pane)";
 
 /// The session a headless `mcp` serves: `--in` (read through the roots when they are given), `--sample`, or a blank one.
 fn mcp_session(io: &mut Io, a: &McpArgs) -> Result<Session, CliError> {
@@ -414,15 +414,26 @@ fn mcp_session(io: &mut Io, a: &McpArgs) -> Result<Session, CliError> {
 
 /// `mcp`: the open TuraExcel window while the person lets agents use it, found through its connection file on every
 /// tool call, otherwise a headless session (`turaexcel_mcp::agents`). `--headless` (or `--in`/`--sample`, which name a
-/// headless workbook) always runs headless. `--connect PORT|HOST:PORT` drives an app started with `turaexcel --control
-/// PORT` (deprecated). JSON-RPC on stdin/stdout; logs on stderr.
+/// headless workbook) always runs headless. `--claude-desktop` (the entry "Use with Claude Desktop" writes) only ever
+/// uses the open window. `--connect PORT|HOST:PORT` drives an app started with `turaexcel --control PORT` (deprecated).
+/// JSON-RPC on stdin/stdout; logs on stderr.
 fn mcp(a: &McpArgs, io: &mut Io) -> Result<(), CliError> {
     use turaexcel_engine::file_access::{AutomationRoots, confine_process};
     use turaexcel_mcp::agents::{APP_EXE, LiveBackend, LiveConfig, control_window, settings_dir};
-    use turaexcel_mcp::{Backend, Headless, Server};
+    use turaexcel_mcp::{Backend, Headless};
     // The roots are checked before anything is opened or connected to.
     let roots = AutomationRoots::new(a.read_root.as_deref(), a.write_root.as_deref()).map_err(CliError::engine)?;
     let headless_only = a.headless || a.input.is_some() || a.sample.is_some() || a.region.is_some();
+    if a.claude_desktop {
+        // Claude Desktop works only on the open window, which confines its file access to the
+        // Claude folder; this process opens and saves nothing outside the roots it was given, and
+        // nothing runs without a window.
+        if !confine_process(roots.unwrap_or_else(AutomationRoots::none)) {
+            return Err(CliError::engine("automation roots were already configured for this process"));
+        }
+        let dir = settings_dir().ok_or_else(|| CliError::engine(turaexcel_mcp::agents::NOT_OPEN))?;
+        return serve(Box::new(turaexcel_mcp::agents::ClaudeDesktopBackend::new(dir)), io);
+    }
     let backend: Box<dyn Backend> = match (&a.connect, settings_dir()) {
         (Some(c), _) => {
             errln!(io, "{CONNECT_DEPRECATED}");
@@ -462,6 +473,12 @@ fn mcp(a: &McpArgs, io: &mut Io) -> Result<(), CliError> {
             Box::new(Headless::with_session(session).with_automation_roots(Some(roots)))
         }
     };
+    serve(backend, io)
+}
+
+/// Serves `backend` over MCP on stdin and the CLI's writer.
+fn serve(backend: Box<dyn turaexcel_mcp::Backend>, io: &mut Io) -> Result<(), CliError> {
+    use turaexcel_mcp::Server;
     errln!(io, "turaexcel-cli: MCP server on stdio ({})", backend.describe());
     // Replies go to the writer supplied to `run` (the CLI binary passes process stdout).
     let stdin = std::io::stdin();

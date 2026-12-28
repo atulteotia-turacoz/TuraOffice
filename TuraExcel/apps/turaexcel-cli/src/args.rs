@@ -281,6 +281,13 @@ pub(crate) struct McpArgs {
     /// Serve a headless session even while the open TuraExcel window is available
     #[arg(long)]
     pub(crate) headless: bool,
+    /// For Claude Desktop: only the open TuraExcel window (never a session without one); needs both automation roots
+    #[arg(
+        long = "claude-desktop",
+        conflicts_with_all = ["connect", "headless", "when_closed", "input", "sample", "region"],
+        requires_all = ["read_root", "write_root"]
+    )]
+    pub(crate) claude_desktop: bool,
     /// What a tool call does while TuraExcel is closed: launch (open it and wait), headless or error
     #[arg(long = "when-closed", value_name = "CHOICE", value_parser = when_closed, conflicts_with_all = ["headless", "input", "sample"])]
     pub(crate) when_closed: Option<WhenAppClosed>,
@@ -444,5 +451,28 @@ mod tests {
         ] {
             assert!(mcp(&flags).is_none(), "{flags:?}");
         }
+    }
+
+    /// `--claude-desktop` needs both roots and can't be combined with anything that would give a
+    /// session without the open window.
+    #[test]
+    fn claude_desktop_needs_both_roots_and_no_headless_option() {
+        let roots = ["--automation-read-root", "/c", "--automation-write-root", "/c"];
+        let with = |extra: &[&str]| mcp(&[&["--claude-desktop"][..], &roots[..], extra].concat());
+        assert!(with(&[]).is_some_and(|m| m.claude_desktop));
+        for extra in [
+            &["--headless"][..],
+            &["--in", "book.xlsx"],
+            &["--sample", "sales"],
+            &["--connect", "7979"],
+            &["--when-closed", "headless"],
+            &["--region", "en-GB"],
+        ] {
+            assert!(with(extra).is_none(), "{extra:?}");
+        }
+        assert!(mcp(&["--claude-desktop"]).is_none());
+        assert!(mcp(&["--claude-desktop", "--automation-read-root", "/c"]).is_none());
+        assert!(mcp(&["--claude-desktop", "--automation-write-root", "/c"]).is_none());
+        assert!(mcp(&[]).is_some_and(|m| !m.claude_desktop));
     }
 }

@@ -54,6 +54,8 @@ impl SheetApp {
             #[cfg(not(target_arch = "wasm32"))]
             agents: None,
             #[cfg(not(target_arch = "wasm32"))]
+            claude: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             agent_input: None,
             #[cfg(not(target_arch = "wasm32"))]
             agent_changed: Default::default(),

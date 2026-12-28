@@ -1,16 +1,20 @@
-//! Agents in the open window: the launcher's switch lets agents into this window.
+//! Agents in the open window: while the person has connected Claude Desktop in this window
+//! ("Use with Claude Desktop", [`crate::claude_desktop`]), the window serves its control channel on
+//! loopback for `turaexcel-cli mcp --claude-desktop`.
 //!
-//! The switch, the control server, its token and the connection file `turaexcel-cli mcp` finds
-//! the window by are the framework's (`craft_automation::agents::AgentSwitch` and `AgentLink`).
-//! TuraExcel supplies its agent settings (saved by the app, `options.agents`), runs the requests
-//! that arrive with its own control methods (`control::poll`), and confines their file commands to
-//! the agent folders: the folders set on the Agents page of File › Options, or
-//! `Documents/ArtCraft/Agents/TuraExcel` for an empty one.
+//! The control server, its token and the connection file `turaexcel-cli mcp` finds the window by
+//! are the framework's (`craft_automation::agents::AgentLink`). Whether the link runs is
+//! TuraExcel's own choice ([`Agents::set_allowed`]): no launcher's app list is read. TuraExcel
+//! supplies its agent settings (saved by the app, `options.agents`), runs the requests that arrive
+//! with its own control methods (`control::poll_agents`, after the TuraOffice gate in
+//! [`crate::claude_desktop::gate`]), and confines their file commands to the Claude folder
+//! (`Documents/TuraOffice/Claude/TuraExcel`), or, without one, to the agent folders of the saved
+//! settings.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use craft_automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, AgentSwitch, LinkProblem};
+use craft_automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, LinkProblem};
 use craft_automation::control::{ControlChannel, ControlRequest};
 use craft_ui::runtime::windows::WindowHost;
 use turaexcel_engine::file_access::AutomationRoots;
@@ -33,7 +37,12 @@ pub type SaveFn = Box<dyn Fn(&AgentSettings) -> Result<(), String>>;
 /// The agents link of the open window.
 pub struct Agents {
     link: AgentLink,
-    switch: AgentSwitch,
+    /// The link may run: Claude Desktop is connected in this window.
+    allowed: bool,
+    /// Started with `--control`: that channel serves the whole run and isn't gated.
+    launched: bool,
+    /// The folder Claude Desktop's requests may open from and save to.
+    claude_folder: Option<PathBuf>,
     settings: AgentSettings,
     save: SaveFn,
     channel: Option<ControlChannel>,
@@ -44,12 +53,15 @@ pub struct Agents {
 
 impl Agents {
     /// The link for the window, keeping its token and connection file in `settings_dir`, naming
-    /// `app` (the version string) in the connection file, following `switch` with the saved
-    /// `settings`; `save` stores the settings when the Agents page changes them.
-    pub fn new(settings_dir: Option<PathBuf>, app: String, switch: AgentSwitch, settings: AgentSettings, save: SaveFn) -> Self {
+    /// `app` (the version string) in the connection file, running while `allowed` (see
+    /// [`Self::set_allowed`]) with the saved `settings`; `save` stores the settings when the Agents
+    /// page changes them.
+    pub fn new(settings_dir: Option<PathBuf>, app: String, allowed: bool, settings: AgentSettings, save: SaveFn) -> Self {
         Self {
             link: AgentLink::new(settings_dir, app),
-            switch,
+            allowed,
+            launched: false,
+            claude_folder: None,
             settings,
             save,
             channel: None,
@@ -59,7 +71,7 @@ impl Agents {
     }
 
     /// The window was started with `--control`: `server` (the framework's control server, bound to
-    /// that port) serves the whole run, the switch and the settings change nothing, and the Agents
+    /// that port) serves the whole run, Claude Desktop and the settings change nothing, and the Agents
     /// page says the launch options manage it. Its requests are confined like an agent's: to
     /// `folders` when the launch named them (`--automation-read-root`, `--automation-write-root`),
     /// otherwise to the agent folders.
@@ -70,8 +82,9 @@ impl Agents {
         folders: Option<craft_control::agents::AgentFolders>,
     ) -> Self {
         self.link = AgentLink::from_launch(server);
+        self.launched = true;
         self.channel = Some(ControlChannel::new(requests));
-        let folders = folders.unwrap_or_else(|| self.settings.folders_with(self.default_folder.as_deref()));
+        let folders = folders.unwrap_or_else(|| self.folders());
         self.open_roots(&folders);
         self
     }
@@ -94,6 +107,42 @@ impl Agents {
         self
     }
 
+    /// `folder` is the folder Claude Desktop's requests may use (both ways); it replaces the agent
+    /// folders of the settings.
+    pub fn with_claude_folder(mut self, folder: Option<PathBuf>) -> Self {
+        self.claude_folder = folder;
+        self
+    }
+
+    /// The folder Claude Desktop's requests may use, if any.
+    pub fn claude_folder(&self) -> Option<&std::path::Path> {
+        self.claude_folder.as_deref()
+    }
+
+    /// Whether the window was started with `--control` (its requests aren't gated).
+    pub fn launched(&self) -> bool {
+        self.launched
+    }
+
+    /// Lets the link run (Claude Desktop connected) or stops it; applied at the next
+    /// [`Self::sync`].
+    pub fn set_allowed(&mut self, allowed: bool) {
+        self.allowed = allowed;
+    }
+
+    /// The folders agent requests use: the Claude folder, else the settings' agent folders.
+    fn folders(&self) -> craft_control::agents::AgentFolders {
+        match &self.claude_folder {
+            Some(folder) => {
+                let mut f = craft_control::agents::AgentFolders::default();
+                f.read = Some(folder.clone());
+                f.write = Some(folder.clone());
+                f
+            }
+            None => self.settings.folders_with(self.default_folder.as_deref()),
+        }
+    }
+
     /// The saved agent settings.
     pub fn settings(&self) -> &AgentSettings {
         &self.settings
@@ -104,15 +153,9 @@ impl Agents {
         self.link.status()
     }
 
-    /// The suite's `AI-MCP` flag: the launcher's switch decides, and the Agents page shows.
-    pub fn mcp_flag(&self) -> bool {
-        self.switch.mcp_flag()
-    }
-
-    /// Whether the launcher's switch lets agents use TuraExcel now.
+    /// Whether agents may use TuraExcel now: Claude Desktop is connected in this window.
     pub fn allowed(&self) -> bool {
-        // TuraExcel had no agent consent of its own before the switch.
-        self.switch.allows(false)
+        self.allowed
     }
 
     /// Saves `settings` and applies them on the next [`Self::sync`].
@@ -122,7 +165,7 @@ impl Agents {
         Ok(())
     }
 
-    /// Brings the link in line with the switch and the settings: the control server starts, moves
+    /// Brings the link in line with [`Self::allowed`] and the settings: the control server starts, moves
     /// or stops, and the agent folders are opened again when they changed.
     pub fn sync(&mut self, host: &WindowHost) {
         let allowed = self.allowed();
@@ -140,7 +183,12 @@ impl Agents {
             self.roots = AutomationRoots::none();
             return;
         }
-        let folders = self.settings.folders_with(self.default_folder.as_deref());
+        let folders = self.folders();
+        if let Some(folder) = &self.claude_folder
+            && let Err(e) = std::fs::create_dir_all(folder)
+        {
+            self.link.note(LinkProblem::App(format!("couldn't create {} ({e})", folder.display())));
+        }
         self.open_roots(&folders);
     }
 

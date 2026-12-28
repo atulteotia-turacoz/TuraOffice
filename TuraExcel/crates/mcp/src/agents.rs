@@ -1,16 +1,19 @@
-//! Agents in the open window: TuraExcel's side of the launcher's switch.
+//! Agents in the open window: the CLI's side of "Use with Claude Desktop".
 //!
-//! While the launcher's *Settings › AI agents* switch names TuraExcel (behind the suite's `AI-MCP`
-//! flag), the desktop app serves its control channel on loopback and publishes where in its
-//! settings folder (`craft_automation::agents::AgentLink`). Plain `turaexcel-cli mcp` reads that
-//! file on every tool call ([`LiveBackend`], over the shared `craft_control::agents::Live`), so an
-//! MCP client's configuration holds no port and no token, and the app may start, quit or move to
-//! another port while the client stays connected. Adding TuraExcel to MCP clients is the
-//! launcher's job (one entry for every Craft app); TuraExcel writes no client configuration.
+//! While the person has connected Claude Desktop in the window (the AI assistant pane writes
+//! TuraExcel's entry in Claude Desktop's configuration file), the desktop app serves its control
+//! channel on loopback and publishes where in its settings folder
+//! (`craft_automation::agents::AgentLink`). `turaexcel-cli mcp --claude-desktop`, the command that
+//! entry runs, reads that file on every tool call ([`ClaudeDesktopBackend`]) and never falls back
+//! to a session without a window. The window checks every request against the TuraOffice gate
+//! (signed in, assistant on, the `claude_desktop` mode allowed, the data notice agreed to, not
+//! stopped) before it runs it. Plain `turaexcel-cli mcp` ([`LiveBackend`], over the shared
+//! `craft_control::agents::Live`) also reaches that window while it listens, and otherwise runs
+//! headless with the command's folders.
 //!
-//! What is TuraExcel's here: its launcher id, its agent settings file ([`SETTINGS_FILE`]), its
-//! window client ([`Window`], which authenticates the app before it proves it holds the token)
-//! and its headless session ([`Headless`] with the agent folders as automation roots).
+//! What is TuraExcel's here: its agent settings file ([`SETTINGS_FILE`]), its window client
+//! ([`Window`], which authenticates the app before it proves it holds the token) and its headless
+//! session ([`Headless`] with the agent folders as automation roots).
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -26,8 +29,6 @@ use turaexcel_engine::file_access::AutomationRoots;
 use crate::backend::Backend;
 use crate::headless::Headless;
 
-/// The id the launcher's app list names TuraExcel by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "turaexcel";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/TuraExcel`).
 pub const APP_NAME: &str = "TuraExcel";
 /// The desktop app's file name beside the CLI (without `.exe`).
@@ -99,11 +100,51 @@ pub fn write_settings(dir: &Path, settings: &AgentSettings) -> std::io::Result<(
     })
 }
 
-/// Whether the person lets agents use TuraExcel now: with the suite's `AI-MCP` flag, the
-/// launcher's switch. TuraExcel had no agent consent of its own before the switch, so without the
-/// flag agents get a headless session, as `mcp` always gave them.
+/// Whether plain `turaexcel-cli mcp` may treat the app's agent folders as its own while the window
+/// isn't listening: never. Only the window decides whether agents may use it (Claude Desktop
+/// connected, then the TuraOffice gate for each request); no launcher's app list is read. Without
+/// a listening window plain `mcp` runs headless with the command's folders, as it always did.
 pub fn allowed_now() -> bool {
-    shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
+    false
+}
+
+/// What `mcp --claude-desktop` answers while no TuraExcel window listens for Claude Desktop.
+pub const NOT_OPEN: &str = "TuraExcel isn't open (or isn't connected to Claude Desktop): open TuraExcel, sign in, and turn on Use with Claude Desktop in the AI assistant pane.";
+
+/// `turaexcel-cli mcp --claude-desktop`: every tool call goes to the open window that listens for
+/// Claude Desktop, found through its connection file in the settings folder on each call. There is
+/// never a session without a window: with no window the call answers [`NOT_OPEN`]. The window runs
+/// the TuraOffice gate and confines file access to the Claude folder.
+pub struct ClaudeDesktopBackend {
+    config_dir: PathBuf,
+}
+
+impl ClaudeDesktopBackend {
+    /// Looks for the window's connection file in `config_dir` (the app's settings folder).
+    pub fn new(config_dir: PathBuf) -> Self {
+        Self { config_dir }
+    }
+
+    fn window(&self) -> Result<Window, String> {
+        match shared::find_window(&self.config_dir, APP_NAME)? {
+            Some(w) => Ok(Window::new(w.port, w.token)),
+            None => Err(NOT_OPEN.into()),
+        }
+    }
+}
+
+impl Backend for ClaudeDesktopBackend {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.window()?.call(method, params)
+    }
+
+    fn has_ui(&self) -> bool {
+        true
+    }
+
+    fn describe(&self) -> String {
+        "the open TuraExcel window, for Claude Desktop (no session without a window)".into()
+    }
 }
 
 /// The automation roots for `folders`: what a session with these folders may open and save. A
@@ -351,7 +392,7 @@ pub struct LiveConfig {
 }
 
 impl LiveConfig {
-    /// The settings in `config_dir`, the launcher's switch, the default agent folder.
+    /// The settings in `config_dir`, [`allowed_now`], the default agent folder.
     pub fn new(config_dir: PathBuf) -> Self {
         Self {
             config_dir,
@@ -425,7 +466,7 @@ impl Backend for LiveBackend {
     }
 
     fn describe(&self) -> String {
-        "the open TuraExcel window while AI agents may use it (the launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open TuraExcel window while it listens for agents (Use with Claude Desktop), otherwise a session without a window".into()
     }
 }
 

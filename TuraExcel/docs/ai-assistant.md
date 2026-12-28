@@ -9,8 +9,8 @@ Each person connects their own AI account, after agreeing to the TuraOffice serv
   person's ChatGPT plan (Go, Plus, Pro or Business; on Business a workspace admin must allow it).
   The TuraOffice server checks each request (consent, the administrator's switches, limits) and
   builds the prompt (`POST /v1/assist/prepare`); the app then sends it from this computer to OpenAI
-  with the person's own sign-in. Claude offers no comparable sign-in to use a Claude plan in
-  another app, so ChatGPT is the only sign-in.
+  with the person's own sign-in. Claude offers no comparable sign-in to use a Claude plan inside
+  another app; people with a Claude plan use **Claude Desktop** instead (below).
 - **Claude (API key on your account page)** and **OpenAI (API key on your account page)**, desktop
   and browser: through the TuraOffice server with the key the person saved on the TuraOffice
   website (their account page, AI assistant section). The app never sees, stores or sends a
@@ -103,6 +103,66 @@ alone. Follow-up questions send at most the last 40 messages, trimmed to alterna
 to an answer as the server requires. The answer is asked for in the interface's language. A formula hidden by sheet
 protection is not sent for Explain formula.
 
+## Claude Desktop
+
+People with a Claude plan can let **Claude Desktop** (Anthropic's desktop app, signed in with their
+own Claude account) read and change the workbook open in TuraExcel, through TuraExcel's MCP server.
+The conversation and the model are Claude Desktop's, under the person's Claude plan; TuraExcel
+answers its tool calls.
+
+**Requirements**
+
+- Claude Desktop installed and signed in with the person's own Claude plan, on the same computer.
+- The TuraExcel desktop app (not the browser version), signed in to TuraOffice.
+- The administrator allows the `claude_desktop` mode (Admin › AI assistant, or
+  `turaoffice-admin assist --modes …`), and the assistant is on for the person.
+- The person agreed to the current data notice in the AI assistant pane.
+
+**Connect and disconnect.** At the end of the AI assistant pane, **Use with Claude Desktop** shows
+whether TuraExcel is connected (Connected / Not connected / Claude Desktop not found / Restart
+Claude Desktop to apply). **Connect to Claude Desktop** first shows exactly what changes: the path of
+Claude Desktop's configuration file (macOS `~/Library/Application Support/Claude/`, Windows
+`%APPDATA%\Claude\`, Linux `~/.config/Claude/`, file `claude_desktop_config.json`, as Anthropic's
+"Connect to local MCP servers" guide on modelcontextprotocol.io describes), the entry it adds under
+`mcpServers`:
+
+```json
+{"mcpServers": {"turaexcel": {
+  "command": "/Applications/TuraExcel.app/Contents/MacOS/turaexcel-cli",
+  "args": ["mcp", "--claude-desktop",
+           "--automation-read-root", "/Users/you/Documents/TuraOffice/Claude/TuraExcel",
+           "--automation-write-root", "/Users/you/Documents/TuraOffice/Claude/TuraExcel"]}}}
+```
+
+and that every other server and setting stays as it is. **Confirm and connect** saves the old file
+as `claude_desktop_config.json.bak`, then replaces the file in one step. A file that isn't valid JSON
+is refused and left untouched. **Disconnect** removes only the `turaexcel` entry. Restart Claude
+Desktop after either. **Set it up by hand** shows the same entry with **Copy**. The commands are
+`ui.claudeDesktop.status`, `ui.claudeDesktop.connect {"confirm": true}` and
+`ui.claudeDesktop.disconnect {"confirm": true}` (without `confirm` they only describe the change; an
+agent can't run them).
+
+**Consent and the administrator's rules.** While connected, the window checks every request from
+Claude Desktop: signed in, the assistant on, the `claude_desktop` mode allowed, the current notice
+agreed to. Otherwise the tool call fails with what to do, and nothing changes. The server's answer
+is asked again at most every 60 seconds; withdrawing consent in the pane stops Claude Desktop at
+once. The status bar shows **Claude Desktop connected** (or **Claude Desktop is working…** while
+requests arrive) with **Stop**, which refuses every further request for this session until **Allow
+again**.
+
+**What goes to Claude.** Only what Claude Desktop asks TuraExcel for through its tools, when you ask
+Claude to work on the workbook: cell values, formulas and the selection it reads, and the results of
+the commands it runs. It goes from TuraExcel to Claude Desktop on this computer and from there to
+Anthropic under your Claude plan and Anthropic's terms; the TuraOffice server sees none of it. The
+notice's rules apply: don't let Claude read patient-identifiable or confidential data your
+organisation doesn't allow to leave.
+
+**Files.** Claude Desktop can open and save files only in `Documents/TuraOffice/Claude/TuraExcel`;
+saving the open workbook elsewhere stays the person's job.
+
+**Claude in the browser** (claude.ai) can't reach an app on this computer. It uses the TuraOffice
+server's connector instead: see `docs/claude-connector.md` at the repository root.
+
 ## Commands (CLI and MCP)
 
 | Command | Does |
@@ -152,3 +212,7 @@ repository root.
 - The interface text is English in every language for now (the translation catalogues fall back
   to English).
 - Tested against the in-memory server only; not yet run against the live server's endpoints.
+- **Claude Desktop has not been run for real here**: the configuration file is tested in temporary
+  folders and the link against the framework's control server; no test starts Claude Desktop or
+  reads its real configuration. The server's `claude_desktop` mode must be listed by the TuraOffice
+  server for the gate to let Claude Desktop in.

@@ -187,6 +187,21 @@ fn base_tool_definitions() -> Vec<Value> {
             true,
         ),
         tool(
+            "read_selection",
+            "Read selection",
+            "Read what is selected in the active sheet: {selection, activeCell, ranges: [{range, values}]}, the values as \
+             read_range gives them (one entry per selected area). formulas:true returns formula text, formatted:true the \
+             displayed text.",
+            obj(
+                json!({
+                    "formulas": boolean("Return formulas instead of computed values for formula cells"),
+                    "formatted": boolean("Return display text with number formats applied"),
+                }),
+                &[],
+            ),
+            true,
+        ),
+        tool(
             "write_range",
             "Write range",
             "Write a 2-D array of values starting at the top-left cell of `range` (rows of cells). Numbers, booleans, null (clears) \
@@ -389,7 +404,7 @@ fn base_tool_definitions() -> Vec<Value> {
         tool(
             "screenshot",
             "Screenshot",
-            "Save a PNG screenshot of the TuraExcel window to `path` (inside the agent folders: see agent_folders). Needs the open              window: AI agents on in the launcher › Settings › AI agents.",
+            "Save a PNG screenshot of the TuraExcel window to `path` (inside the agent folders: see agent_folders). Needs the open              window: Use with Claude Desktop turned on in its AI assistant pane.",
             obj(json!({"path": string("Output PNG path")}), &["path"]),
             true,
         ),
@@ -626,6 +641,22 @@ fn screenshot(b: &mut dyn Backend, a: &Args) -> Result<Value, String> {
     b.call("ui.screenshot", json!({"path": req_str(a, "path")?}))
 }
 
+/// `read_selection`: the selection from `document.inspect`, then `sheet.read` of each selected area.
+fn read_selection(b: &mut dyn Backend, a: &Args) -> Result<Value, String> {
+    let info = b.call("document.inspect", json!({}))?;
+    let selection = info.get("selection").and_then(Value::as_str).ok_or("the workbook has no selection")?.to_string();
+    let mut ranges = Vec::new();
+    for range in selection.split(',').map(str::trim).filter(|r| !r.is_empty()) {
+        let mut params = pick(a, &["formulas", "formatted"]);
+        if let Some(o) = params.as_object_mut() {
+            o.insert("range".into(), json!(range));
+        }
+        let read = b.call("sheet.read", params)?;
+        ranges.push(json!({"range": range, "values": read.get("values").cloned().unwrap_or(read)}));
+    }
+    Ok(json!({"selection": selection, "activeCell": info.get("activeCell"), "ranges": ranges}))
+}
+
 fn dispatch(b: &mut dyn Backend, name: &str, a: &Args) -> Result<Value, String> {
     match name {
         "execute_command" => {
@@ -641,6 +672,7 @@ fn dispatch(b: &mut dyn Backend, name: &str, a: &Args) -> Result<Value, String> 
         "list_windows" => exec(b, "window.list", json!({})),
         "inspect_workbook" => b.call("document.inspect", json!({})),
         "read_range" => b.call("sheet.read", pick(a, &["range", "sheet", "formulas", "formatted"])),
+        "read_selection" => read_selection(b, a),
         "write_range" => exec(b, "range.setValues", pick(a, &["range", "values", "parse"])),
         "set_cell" => exec(b, "cell.set", pick(a, &["cell", "input"])),
         "get_cell" => exec(b, "cell.get", pick(a, &["cell"])),

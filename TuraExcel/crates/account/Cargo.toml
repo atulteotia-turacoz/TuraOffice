@@ -32,6 +32,10 @@ craft-chatgpt-signin = { path = "../../third_party/craft-chatgpt-signin" }
 # Opens the system browser for that sign-in.
 open = "5"
 
+[dev-dependencies]
+# Temporary folders for the Claude Desktop configuration tests.
+tempfile = "3.27"
+
 # The documents API in the browser: `fetch` with the website's session cookie and CSRF token.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

@@ -279,3 +279,26 @@ fn remote_backend_does_not_retry_a_refused_handshake() {
     assert!(message.contains("could not connect to the TuraExcel window"), "{message}");
     assert!(!message.contains("handshake failed") && !message.contains("Check the workbook"), "{message}");
 }
+
+/// `mcp --claude-desktop` reaches the window that listens for Claude Desktop, and with no window
+/// (none published, or one a crashed run left) it answers what to do: never a session without a
+/// window.
+#[test]
+fn claude_desktop_uses_only_the_open_window() {
+    use crate::agents::{ClaudeDesktopBackend, NOT_OPEN};
+    let dir = temp("claude-none");
+    let mut claude = ClaudeDesktopBackend::new(dir.clone());
+    for method in ["ping", "engine.commands", crate::agents::FOLDERS_METHOD] {
+        assert_eq!(claude.call(method, json!({})).unwrap_err(), NOT_OPEN, "{method}");
+    }
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    write_connection(&dir, &Connection::new(port, dir.join(TOKEN_FILE), "TuraExcel test")).unwrap();
+    assert_eq!(claude.call("ping", json!({})).unwrap_err(), NOT_OPEN, "a stale connection file is no window");
+
+    let dir = temp("claude-open");
+    let (_server, requests) = window(&dir);
+    serve(requests);
+    let mut claude = ClaudeDesktopBackend::new(dir);
+    assert_eq!(claude.call("ping", json!({})).unwrap(), json!("window ping"));
+    assert!(claude.has_ui());
+}

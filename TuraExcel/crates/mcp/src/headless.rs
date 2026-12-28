@@ -11,7 +11,7 @@ use turaexcel_engine::{
 use crate::backend::Backend;
 
 /// Error for methods that need a window.
-pub(crate) const NO_UI: &str = "no window in this session: open TuraExcel with AI agents on (the launcher › Settings › AI agents) and run `turaexcel-cli mcp` without --headless";
+pub(crate) const NO_UI: &str = "no window in this session: open TuraExcel with Use with Claude Desktop turned on (AI assistant pane) and run `turaexcel-cli mcp --claude-desktop`";
 
 /// Headless backend: a [`Session`] with one blank workbook to start with.
 pub struct Headless {

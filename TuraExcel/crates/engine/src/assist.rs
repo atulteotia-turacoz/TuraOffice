@@ -677,7 +677,7 @@ fn status_json(s: &Session, unavailable: Option<String>, here: bool) -> Value {
     let consent = a
         .status
         .as_ref()
-        .map(|st| json!({"given": st.consent.given, "version": st.consent.version, "at": st.consent.at, "noticeVersion": st.notice_version}));
+        .map(|st| json!({"given": st.consented(), "version": st.consent.version, "at": st.consent.at, "noticeVersion": st.notice_version}));
     json!({
         "available": unavailable.is_none(), "unavailableReason": unavailable,
         "server": server,

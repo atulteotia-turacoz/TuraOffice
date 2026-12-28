@@ -15,6 +15,8 @@
 //!   versions, sharing), over HTTP on the desktop and `fetch` in the browser.
 //! * [`assist`]: the AI assistant behind the TuraOffice server (the person's own Claude or OpenAI
 //!   key, saved on the website), over the same transports.
+//! * [`claude_desktop`]: TuraExcel's entry in Claude Desktop's configuration file ("Use with Claude
+//!   Desktop").
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.
@@ -33,6 +35,8 @@ pub mod access;
 pub mod assist;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chatgpt;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claude_desktop;
 pub mod docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod docs_http;

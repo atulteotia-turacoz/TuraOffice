@@ -241,6 +241,10 @@ impl SheetApp {
 
     /// UI-only commands (dialogs, view toggles that aren't saved in the file).
     fn run_ui_command(&mut self, id: &str, p: &Json) -> Option<Result<Json, String>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if id.starts_with("ui.claudeDesktop.") {
+            return crate::claude_desktop::command(self, id, p);
+        }
         let r = match id {
             "ui.window.minimize" => {
                 self.viewport_commands.push(egui::ViewportCommand::Minimized(true));
@@ -640,8 +644,8 @@ impl SheetApp {
 }
 
 impl SheetApp {
-    /// `options.agents`: the agent settings of File › Options, the agents link's status and the
-    /// launcher's switch. `{controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves
+    /// `options.agents`: the agent settings of File › Options, the agents link's status and
+    /// whether it may run (Claude Desktop connected). `{controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves
     /// those settings first. Agents can't change them: their requests run confined to the agent
     /// folders, and widening those is the person's choice.
     fn agents_option(&mut self, p: &Json) -> Result<Json, String> {
@@ -670,7 +674,7 @@ impl SheetApp {
                 let next = serde_json::from_value(next).map_err(|e| format!("bad agent setting: {e}"))?;
                 agents.set(next)?;
             }
-            Ok(json!({"settings": agents.settings(), "status": agents.status(), "allowed": agents.allowed(), "mcpFlag": agents.mcp_flag()}))
+            Ok(json!({"settings": agents.settings(), "status": agents.status(), "allowed": agents.allowed()}))
         }
     }
 }

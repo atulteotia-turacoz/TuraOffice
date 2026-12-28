@@ -1259,7 +1259,7 @@ fn python_mode_does_not_start_on_a_draft_typed_inside_a_spill() {
 #[cfg(not(target_arch = "wasm32"))]
 mod agents_support {
     use super::*;
-    use craft_control::agents::{AgentSettings, AgentSwitch, read_connection};
+    use craft_control::agents::{AgentSettings, read_connection};
 
     pub(super) fn temp(label: &str) -> std::path::PathBuf {
         #[allow(clippy::disallowed_methods)] // native-only fixture
@@ -1269,18 +1269,35 @@ mod agents_support {
         dir
     }
 
-    pub(super) fn agents(dir: &std::path::Path, launcher: bool, folder: &std::path::Path) -> crate::agents::Agents {
+    pub(super) fn agents(dir: &std::path::Path, allowed: bool, folder: &std::path::Path) -> crate::agents::Agents {
         let mut settings = AgentSettings::default();
         settings.read_root = folder.display().to_string();
         settings.write_root = folder.display().to_string();
-        crate::agents::Agents::new(
-            Some(dir.to_path_buf()),
-            "TuraExcel test".into(),
-            AgentSwitch::fixed(true, launcher),
-            settings,
-            Box::new(|_| Ok(())),
-        )
-        .with_default_folder(None)
+        crate::agents::Agents::new(Some(dir.to_path_buf()), "TuraExcel test".into(), allowed, settings, Box::new(|_| Ok(())))
+            .with_default_folder(None)
+    }
+
+    /// The in-memory TuraOffice server answering with `modes` and, with `consent`, the notice agreed to.
+    pub(super) fn server(app: &mut SheetApp, modes: &[&str], consent: bool) -> turaexcel_account::fake_assist::FakeAssist {
+        use turaexcel_account::docs::Transport;
+        let fake = turaexcel_account::fake_assist::FakeAssist::new();
+        fake.set_modes(modes);
+        if !consent {
+            fake.set_consent(false);
+        }
+        let f = fake.clone();
+        app.session.assist.set_transport(Some(std::sync::Arc::new(move || std::sync::Arc::new(f.clone()) as std::sync::Arc<dyn Transport>)));
+        let _ = turaexcel_engine::assist::status(&mut app.session, true);
+        fake
+    }
+
+    /// Agents in `app` as Claude Desktop connected (`allowed`) leaves them, with a server that lets
+    /// Claude Desktop in.
+    pub(super) fn connect_agents(app: &mut SheetApp, dir: &std::path::Path, allowed: bool, folder: &std::path::Path) {
+        use turaexcel_account::assist::{MODE_CHATGPT, MODE_CLAUDE_DESKTOP};
+        server(app, &[MODE_CHATGPT, MODE_CLAUDE_DESKTOP], true);
+        app.agents = Some(agents(dir, allowed, folder));
+        app.claude.connected = allowed;
     }
 
     /// Runs `calls` from another thread over the window's agent connection while this thread runs
@@ -1312,20 +1329,71 @@ mod agents {
     use super::*;
     use craft_control::agents::read_connection;
 
+    /// Every request Claude Desktop sends passes the TuraOffice gate: the server must allow the
+    /// `claude_desktop` mode, the notice must be agreed to, and Stop refuses until Allow again.
     #[test]
-    fn agents_link_follows_the_switch() {
-        let dir = temp("switch");
+    fn claude_desktop_requests_pass_the_turaoffice_gate() {
+        use turaexcel_account::assist::{MODE_CHATGPT, MODE_CLAUDE_DESKTOP};
+        let dir = temp("gate");
         let mut app = test_app();
-        app.agents = Some(agents(&dir, false, &dir));
+        connect_agents(&mut app, &dir, true, &dir);
         let ctx = egui::Context::default();
         poll_agents(&mut app, &ctx);
-        assert!(read_connection(&dir).unwrap().is_none(), "the switch is off: nothing may be published");
+        let set = |v: &str| vec![("engine.execute", json!({"command": "cell.set", "params": {"cell": "A1", "input": v}}))];
+        let a1 = |app: &mut SheetApp| app.run("cell.get", json!({"cell": "A1"})).unwrap()["value"].clone();
+        assert!(agent_calls(&mut app, &ctx, &dir, set("1"))[0].is_ok());
+        assert!(app.claude.working(), "the indicator shows the request");
+        assert_eq!(a1(&mut app), json!(1.0));
+
+        app.run("ui.claudeDesktop.stop", json!({})).unwrap();
+        let e = agent_calls(&mut app, &ctx, &dir, set("2")).remove(0).unwrap_err();
+        assert!(e.contains("stopped"), "{e}");
+        // An agent can't let itself in again.
+        let e = agent_calls(&mut app, &ctx, &dir, vec![("engine.execute", json!({"command": "ui.claudeDesktop.allow"}))]).remove(0).unwrap_err();
+        assert!(e.contains("stopped"), "{e}");
+        app.run("ui.claudeDesktop.allow", json!({})).unwrap();
+
+        server(&mut app, &[MODE_CHATGPT], true);
+        let e = agent_calls(&mut app, &ctx, &dir, set("3")).remove(0).unwrap_err();
+        assert!(e.contains("does not allow Claude Desktop"), "{e}");
+        server(&mut app, &[MODE_CHATGPT, MODE_CLAUDE_DESKTOP], false);
+        let e = agent_calls(&mut app, &ctx, &dir, set("4")).remove(0).unwrap_err();
+        assert!(e.contains("Agree to the AI data notice"), "{e}");
+        assert_eq!(a1(&mut app), json!(1.0), "no refused request changed the workbook");
+
+        // Everything allows it again; an agent still can't change the connection.
+        server(&mut app, &[MODE_CLAUDE_DESKTOP], true);
+        let replies = agent_calls(
+            &mut app,
+            &ctx,
+            &dir,
+            vec![set("5").remove(0), ("engine.execute", json!({"command": "ui.claudeDesktop.disconnect", "params": {"confirm": true}}))],
+        );
+        assert!(replies[0].is_ok(), "{:?}", replies[0]);
+        assert!(replies[1].as_ref().unwrap_err().contains("person's choice"), "{:?}", replies[1]);
+    }
+
+    #[test]
+    fn agents_link_follows_claude_desktop() {
+        let dir = temp("switch");
+        let mut app = test_app();
+        connect_agents(&mut app, &dir, false, &dir);
+        let ctx = egui::Context::default();
+        poll_agents(&mut app, &ctx);
+        assert!(read_connection(&dir).unwrap().is_none(), "Claude Desktop isn't connected: nothing may be published");
         assert!(app.agents.as_ref().unwrap().status().port.is_none());
 
-        app.agents = Some(agents(&dir, true, &dir));
+        connect_agents(&mut app, &dir, true, &dir);
         poll_agents(&mut app, &ctx);
-        let port = app.agents.as_ref().unwrap().status().port.expect("the switch is on: agents can connect");
+        let port = app.agents.as_ref().unwrap().status().port.expect("Claude Desktop is connected: agents can connect");
         assert_eq!(read_connection(&dir).unwrap().map(|c| c.port), Some(port));
+        // Disconnecting stops the link at the next frame.
+        app.claude.connected = false;
+        poll_agents(&mut app, &ctx);
+        assert!(read_connection(&dir).unwrap().is_none() && app.agents.as_ref().unwrap().status().port.is_none());
+        app.claude.connected = true;
+        poll_agents(&mut app, &ctx);
+        assert!(read_connection(&dir).unwrap().is_some());
         app.agents = None;
         assert!(read_connection(&dir).unwrap().is_none(), "closing the link removes its connection file");
     }
@@ -1338,7 +1406,7 @@ mod agents {
         std::fs::write(folder.join("in.csv"), "inside,7\n").unwrap();
         std::fs::write(dir.join("private.csv"), "outside,91\n").unwrap();
         let mut app = test_app();
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         poll_agents(&mut app, &ctx);
         let outside = dir.join("private.csv").display().to_string();
@@ -1392,7 +1460,7 @@ mod agent_autosave {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         poll_agents(&mut app, &ctx);
         let replies =
@@ -1450,7 +1518,7 @@ mod agent_writes {
             app.run("file.saveAs", json!({"path": outside})).unwrap();
             let saved = std::fs::read(&outside).unwrap();
             app.ui.autosave = true;
-            app.agents = Some(agents(&dir, true, &folder));
+            connect_agents(&mut app, &dir, true, &folder);
             let ctx = egui::Context::default();
             poll_agents(&mut app, &ctx);
             agent_calls(&mut app, &ctx, &dir, vec![("ui.text", json!({"text": "x"}))]);
@@ -1473,7 +1541,7 @@ mod agent_writes {
 mod launch_control {
     use super::agents_support::*;
     use super::*;
-    use craft_control::agents::{AgentFolders, AgentSwitch};
+    use craft_control::agents::AgentFolders;
 
     /// `--control` runs the framework's server for the whole run, and its requests stay in the
     /// folders the launch named, as an agent's do.
@@ -1492,11 +1560,10 @@ mod launch_control {
         folders.read = Some(folder.clone());
         folders.write = Some(folder.clone());
         let mut app = test_app();
-        // The switch is off: `--control` doesn't depend on it.
-        let agents =
-            crate::agents::Agents::new(None, "TuraExcel test".into(), AgentSwitch::fixed(true, false), Default::default(), Box::new(|_| Ok(())))
-                .with_default_folder(None)
-                .launched_with_control(server, requests, Some(folders));
+        // Claude Desktop isn't connected and nobody is signed in: `--control` depends on neither.
+        let agents = crate::agents::Agents::new(None, "TuraExcel test".into(), false, Default::default(), Box::new(|_| Ok(())))
+            .with_default_folder(None)
+            .launched_with_control(server, requests, Some(folders));
         assert!(agents.status().launch_flags);
         app.agents = Some(agents);
         let ctx = egui::Context::default();
@@ -1543,7 +1610,7 @@ mod agent_input_frames {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         for _ in 0..3 {
             frame(&mut app, &ctx);
@@ -1592,7 +1659,7 @@ mod agent_input_frames {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         for _ in 0..3 {
             frame(&mut app, &ctx);
@@ -1634,7 +1701,7 @@ mod agent_input_frames {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         for _ in 0..3 {
             frame(&mut app, &ctx);
@@ -1671,7 +1738,7 @@ mod agent_input_frames {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         frame(&mut app, &ctx);
         app.begin_edit(Some("mine".into()), false);
@@ -1696,7 +1763,7 @@ mod agent_input_frames {
         app.run("file.saveAs", json!({"path": outside})).unwrap();
         let saved = std::fs::read(&outside).unwrap();
         app.ui.autosave = true;
-        app.agents = Some(agents(&dir, true, &folder));
+        connect_agents(&mut app, &dir, true, &folder);
         let ctx = egui::Context::default();
         frame(&mut app, &ctx);
         app.begin_edit(Some("mine".into()), false);

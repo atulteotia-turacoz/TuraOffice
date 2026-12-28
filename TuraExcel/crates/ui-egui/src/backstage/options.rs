@@ -75,16 +75,17 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     }
 }
 
-/// The Agents section: the shared Agents page over the saved agent settings, with the suite's
-/// `AI-MCP` flag (the launcher's switch decides; the page has no switch of its own).
-/// A change runs `options.agents`, which saves it where `turaexcel-cli mcp` reads it.
+/// The Agents section: the shared Agents page over the saved agent settings, shown while Claude
+/// Desktop is connected and TuraExcel has no Claude folder of its own (which otherwise decides
+/// where agent requests may open and save). A change runs `options.agents`, which saves it where
+/// `turaexcel-cli mcp` reads it.
 #[cfg(not(target_arch = "wasm32"))]
 fn agents_options(app: &mut SheetApp, ui: &mut Ui, lang: Language) {
     use craft_automation::agents::AgentSettings;
     use craft_automation::ui::agents::AgentsPage;
     use craft_ui::patterns::preferences::SettingsDraft;
     const PAGE: &str = "integrations";
-    let Some(agents) = app.agents.as_ref().filter(|a| a.mcp_flag()) else { return };
+    let Some(agents) = app.agents.as_ref().filter(|a| a.allowed() && a.claude_folder().is_none()) else { return };
     let (settings, status) = (agents.settings().clone(), agents.status().clone());
     ui.add_space(18.0);
     section(ui, lang, "Agents");

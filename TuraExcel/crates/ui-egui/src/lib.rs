@@ -28,6 +28,8 @@ mod cell_pictures;
 pub mod channel;
 mod chartcache;
 pub mod chartview;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claude_desktop;
 pub mod code_editor;
 mod combo_menu;
 pub mod control;
@@ -306,10 +308,13 @@ pub struct SheetApp {
     /// passes click as requests that run at the next `before_input`, so this carries the input's origin to it.
     pub(crate) links_from_synthetic: bool,
     pub control_rx: Option<std::sync::mpsc::Receiver<ControlRequest>>,
-    /// Agents in this window through the launcher's switch; `None` without a settings
+    /// Agents in this window while Claude Desktop is connected; `None` without a settings
     /// folder, in a nightly and in tests.
     #[cfg(not(target_arch = "wasm32"))]
     pub agents: Option<agents::Agents>,
+    /// "Use with Claude Desktop": its configuration entry, the gate's Stop and the indicator.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub claude: claude_desktop::ClaudeDesktop,
     /// The agent folders while input an agent queued (`ui.key`, `ui.click`, …) is still being
     /// applied: the app's passes run confined to them until that input is gone
     /// (`control::poll_agents`).

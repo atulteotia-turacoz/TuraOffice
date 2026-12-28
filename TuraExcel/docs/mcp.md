@@ -8,54 +8,67 @@ Where tool calls go:
 
 | Mode | Command | What it drives |
 |---|---|---|
-| Live (default) | `turaexcel-cli mcp` | The open TuraExcel window while AI agents may use it (below), otherwise a session without a window. |
+| Claude Desktop | `turaexcel-cli mcp --claude-desktop --automation-read-root DIR --automation-write-root DIR` | Only the open TuraExcel window, while Claude Desktop is connected in it (below); never a session without a window. This is the entry "Use with Claude Desktop" writes. |
+| Live (default) | `turaexcel-cli mcp` | The open TuraExcel window while it listens for agents (below), otherwise a session without a window. |
 | Headless | `turaexcel-cli mcp --headless [--in book.xlsx \| --sample budget]` | An in-process engine session, no window. `--in` and `--sample` always run headless. |
 | Remote (deprecated) | `turaexcel-cli mcp --connect 7979` | A running app started with `turaexcel --control 7979`, reached with the same challenge handshake (see [`control-protocol.md`](control-protocol.md)). Prints a deprecation line on stderr; it will be removed in a later release. |
 
 ## Agents in the open window
 
-One switch serves every Craft app: **the launcher › Settings › AI agents › Let AI agents use
-Craft apps** (with the suite's `AI-MCP` flag on). The launcher adds one `ArtCraft` entry to the MCP
-clients it knows; TuraExcel itself writes no client configuration.
+The open window lets agents in only while the person has connected **Claude Desktop** in it
+(**Use with Claude Desktop** in the AI assistant pane; see [`ai-assistant.md`](ai-assistant.md)).
+TuraExcel reads no launcher's app list and no suite flag: earlier builds waited for an external
+launcher's switch, which TuraOffice doesn't ship, so the window never listened. Connecting writes
+TuraExcel's entry in Claude Desktop's configuration file; disconnecting removes it, and the window
+stops listening at the next frame.
 
-While the switch names TuraExcel, the open window serves its control channel on loopback and
-publishes `agent-connection.json` in its settings folder (`%APPDATA%\TuraExcel`,
+While connected, the open window serves its control channel on loopback and publishes
+`agent-connection.json` in its settings folder (`%APPDATA%\TuraExcel`,
 `~/Library/Application Support/TuraExcel`, `~/.config/turaexcel`): the port, the process id and the
-token file (`agent-control.token`, readable by its owner only). Plain `turaexcel-cli mcp` reads that file
-before every tool call, so the client's configuration holds no port and no token, and the app may
-start, quit or move to another port while the client stays connected. The client authenticates the
-window first (`auth.challenge`): the window proves it holds the token before the client sends its
-own proof, and the token never crosses the wire. When the switch turns off, the window stops
-listening and removes the file at once, without a restart; a file a crashed run left is removed
-at the next start.
+token file (`agent-control.token`, readable by its owner only). `turaexcel-cli mcp --claude-desktop`
+(and plain `turaexcel-cli mcp`) reads that file before every tool call, so the client's
+configuration holds no port and no token, and the app may start, quit or move to another port
+while the client stays connected. The client authenticates the window first (`auth.challenge`): the
+window proves it holds the token before the client sends its own proof, and the token never crosses
+the wire. A file a crashed run left is removed at the next start.
 
-**File › Options › Agents** shows where the link stands, the control port (0 picks a free one),
-the folders agents may open from and save to, and what `turaexcel-cli mcp` does while TuraExcel is
-closed: start it and wait (the default), use a session without a window with the agent folders, or
-report that TuraExcel isn't running. `--when-closed launch|headless|error` overrides that choice for
-one MCP session. A session that went headless stays headless, so workbooks don't move under the
-agent. The settings are kept in `agents.json` in the settings folder; agents can't change them
-(`options.agents` refuses an agent request).
+**The TuraOffice gate.** Before the window runs any request that arrived over this link, it checks
+that the person is signed in to TuraOffice, that `GET /v1/assist` says the assistant is on for them
+and lists the `claude_desktop` mode, that they agreed to the current data notice, and that they
+haven't pressed **Stop** on the status bar in this session. Otherwise the tool call fails with a
+message saying what to do (sign in, ask the administrator, agree in the AI assistant pane, or choose
+Allow again). The server's answer is asked again at most every 60 seconds while connected; agreeing
+or withdrawing in the window applies at once. `--control` requests are not gated.
 
-Agent requests are confined to the agent folders, in the window as in a headless session: the
-folders set on the Agents page, or `Documents/ArtCraft/Agents/TuraExcel` (created when used) for an
-empty one. Opening or saving outside them, and a screenshot outside the write folder, is refused
+**`--claude-desktop`.** With no window listening, every tool call answers "TuraExcel isn't open (or
+isn't connected to Claude Desktop): …"; it never starts the app and never serves a session without a
+window. It needs both automation roots (the Claude folder); the CLI process is confined to them.
+Plain `turaexcel-cli mcp` without a listening window serves a session without a window with only
+the folders given to the command, as it always did (`--when-closed` has no effect any more, since
+the window decides whether agents may use it).
+
+Agent requests are confined to the Claude folder `Documents/TuraOffice/Claude/TuraExcel` (created
+when Claude Desktop is connected), both for opening and for saving; without a home folder, to the
+folders of the saved agent settings. Opening or saving outside them, and a screenshot outside the write folder, is refused
 with the reason. Input an agent sends (`ui.key`, `ui.click`, `ui.text`, …) is applied in later
 frames; until it has all been applied, those frames run with the agent folders too, so a Ctrl+S or
 an edit on the Agents page sent by an agent can't save outside them or widen them. What the person
 does in the window is otherwise not confined. With agents let in but no usable folder (the default
 agent folder can't be made), nothing may be opened or saved. The `agent_folders` tool tells the
-agent which folders those are, as the window really opened them. With the switch off, `turaexcel-cli mcp` serves a session
-without a window with only the folders given to the command (see below), as it always did.
+agent which folders those are, as the window really opened them. While Claude Desktop isn't connected, `turaexcel-cli mcp` serves a
+session without a window with only the folders given to the command (see below), as it always did.
 
 `--control PORT` runs the same server for the whole run (scripts, tests), confined the same way (to
 the agent folders, or to `--automation-read-root` / `--automation-write-root` on the desktop app);
-the Agents page then says the launch options manage the connection.
+the Agents page then says the launch options manage the connection. File › Options › Agents shows
+the saved agent settings only while Claude Desktop is connected and there is no Claude folder.
 
 ## MCP clients
 
-With the launcher, turn on its AI agents switch: it registers the suite once. Without it,
-add `turaexcel-cli mcp` as a stdio server in the client's MCP settings:
+For Claude Desktop, use **Connect to Claude Desktop** in the AI assistant pane: it writes the entry
+below for you (with the installed CLI's absolute path and the Claude folder) and shows it for
+pasting by hand. For other clients, add `turaexcel-cli mcp` as a stdio server in the client's MCP
+settings:
 
 ```json
 {
@@ -80,6 +93,7 @@ file open.
 | `list_windows` | — | Open windows: window id, workbook (`doc`) id, title ("Book1", or "Book1:2" for a workbook's second window), unsaved changes, active, hidden. |
 | `inspect_workbook` | — | Sheets, used ranges, tables, charts, names, selection, history. |
 | `read_range` | `range?`, `sheet?`, `formulas?`, `formatted?` | Rows of values (default: the used range). |
+| `read_selection` | `formulas?`, `formatted?` | What is selected: `{selection, activeCell, ranges: [{range, values}]}`, one entry per selected area. |
 | `write_range` | `range`, `values` (2-D), `parse?` | `range.setValues`; strings starting with `=` are formulas, other strings are read like typed input unless `parse: false` stores them as text. `converted` in the result lists the strings read as a number, date, time, boolean or error. |
 | `set_cell` / `get_cell` | `cell`, `input` / `cell` | Enter one cell / read value, formula, display text, style. |
 | `evaluate_formula` | `formula`, `cell?` | Evaluates without changing the sheet. A formula that couldn't be entered in a cell (it doesn't parse, or a function gets the wrong number of arguments) is an error saying why. |

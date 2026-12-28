@@ -8,8 +8,8 @@
 //! This choice is independent of interface language and does not change canonical command input.
 //!
 //! `--control <port>` (or `TURAEXCEL_CONTROL_PORT`) serves the framework's loopback control server
-//! for the whole run (`craft_automation::server`, the one agents reach through the
-//! launcher's switch): `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`,
+//! for the whole run (`craft_automation::server`, the one Claude Desktop reaches over the
+//! agent link): `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`,
 //! after the challenge handshake with the token in `agent-control.token` in the settings folder
 //! (or `--control-token` / `TURAEXCEL_CONTROL_TOKEN`, 64 hex characters). Its file commands are
 //! confined to the agent folders, or to the automation roots given. See `turaexcel_ui_egui::control`
@@ -129,20 +129,18 @@ fn config_dir() -> Option<std::path::PathBuf> {
     app_dirs::config_dir()
 }
 
-/// Agents in the open window (`turaexcel_ui_egui::agents`): while the launcher's switch
-/// names TuraExcel, the window serves agents on loopback and publishes the connection in its
-/// settings folder, where `turaexcel-cli mcp` finds it. A connection file a crashed run left is
-/// removed first. `settings` false (`TURAEXCEL_NO_PREFS`) reads and saves no agent settings.
-fn agents_for(ctx: &egui::Context, settings: bool) -> turaexcel_ui_egui::agents::Agents {
-    use turaexcel_mcp::agents::{LAUNCHER_APP_ID, read_settings, write_settings};
+/// Agents in the open window (`turaexcel_ui_egui::agents`): while Claude Desktop is connected
+/// ("Use with Claude Desktop" in the AI assistant pane), the window serves agents on loopback and
+/// publishes the connection in its settings folder, where `turaexcel-cli mcp --claude-desktop`
+/// finds it; their file access is limited to the Claude folder. A connection file a crashed run
+/// left is removed first. `settings` false (`TURAEXCEL_NO_PREFS`) reads and saves no agent
+/// settings.
+fn agents_for(settings: bool) -> turaexcel_ui_egui::agents::Agents {
+    use turaexcel_mcp::agents::{read_settings, write_settings};
     let dir = config_dir().filter(|_| settings);
     if let Some(dir) = &dir {
         craft_control::agents::remove_stale_connection(dir);
     }
-    let switch = craft_control::agents::AgentSwitch::watch(LAUNCHER_APP_ID, {
-        let ctx = ctx.clone();
-        move || ctx.request_repaint()
-    });
     let save_dir = dir.clone();
     let save: turaexcel_ui_egui::agents::SaveFn = Box::new(move |s| match &save_dir {
         Some(d) => write_settings(d, s).map_err(|e| format!("couldn't save the agent settings in {}: {e}", d.display())),
@@ -150,7 +148,19 @@ fn agents_for(ctx: &egui::Context, settings: bool) -> turaexcel_ui_egui::agents:
     });
     let saved = dir.as_deref().map(read_settings).unwrap_or_default();
     let version = format!("TuraExcel {}", env!("TURAEXCEL_BUILT_VERSION"));
-    turaexcel_ui_egui::agents::Agents::new(dir, version, switch, saved, save)
+    // The link starts once the window has read Claude Desktop's configuration (`claude_desktop::tick`).
+    turaexcel_ui_egui::agents::Agents::new(dir, version, false, saved, save).with_claude_folder(turaexcel_account::claude_desktop::agent_folder())
+}
+
+/// "Use with Claude Desktop": Claude Desktop's configuration file, the `turaexcel-cli` beside
+/// this app and the Claude folder. Only this function looks for the real file.
+fn claude_desktop_for(app: &mut SheetApp) {
+    use turaexcel_account::claude_desktop::{agent_folder, config_path, installed_cli};
+    app.claude.config_path = config_path();
+    app.claude.cli = installed_cli();
+    app.claude.folder = agent_folder();
+    // Reading the file sets whether Claude Desktop is connected, so the link starts with the window.
+    let _ = app.claude.status();
 }
 
 /// The `--control` server bound before the window opens.
@@ -796,9 +806,10 @@ fn main() -> eframe::Result<()> {
                     let host = craft_ui::runtime::windows::WindowHost::of(&cc.egui_ctx);
                     let (requests, server) = craft_automation::server::serve(control.listener, control.token, host)?;
                     eprintln!("turaexcel: control server listening on {}", server.addr);
-                    app.agents = Some(agents_for(&cc.egui_ctx, prefs_enabled()).launched_with_control(server, requests, control.folders));
+                    app.agents = Some(agents_for(prefs_enabled()).launched_with_control(server, requests, control.folders));
                 } else if !nightly && prefs_enabled() && config_dir().is_some() {
-                    app.agents = Some(agents_for(&cc.egui_ctx, true));
+                    app.agents = Some(agents_for(true));
+                    claude_desktop_for(&mut app);
                 }
                 let windows = DocWindows::new(&mut app, window_builder.clone(), DocWindows::platform_quits_with_last_window());
                 Ok(Box::new(App {

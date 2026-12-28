@@ -59,6 +59,9 @@ pub const ACTIONS: [&str; 14] = [
 pub const MODE_CHATGPT: &str = "chatgpt_signin";
 /// The way of using the assistant with an API key saved on the website.
 pub const MODE_API_KEY: &str = "api_key";
+/// The way of using the open window from Claude Desktop (the person's own Claude plan) through
+/// `turaexcel-cli mcp --claude-desktop`.
+pub const MODE_CLAUDE_DESKTOP: &str = "claude_desktop";
 
 /// The provider id of one's own ChatGPT plan (signed in on this computer).
 pub const CHATGPT: &str = "chatgpt";
@@ -108,7 +111,8 @@ pub struct AssistStatus {
     /// Why not: `server`, `organisation`, `account` or `no_apps`.
     #[serde(default)]
     pub disabled_reason: Option<String>,
-    /// The ways the administrator allows ([`MODE_CHATGPT`], [`MODE_API_KEY`]); empty when off.
+    /// The ways the administrator allows ([`MODE_CHATGPT`], [`MODE_API_KEY`],
+    /// [`MODE_CLAUDE_DESKTOP`], and `claude_connector` for Claude in the browser); empty when off.
     #[serde(default)]
     pub modes: Vec<String>,
     /// The providers the server can use.
@@ -187,9 +191,15 @@ impl AssistStatus {
         self.preferred.clone().filter(|p| api.contains(p)).or_else(|| api.iter().find(|p| self.has_key(p)).cloned()).or_else(|| api.first().cloned())
     }
 
-    /// The person agreed to the current notice.
+    /// The administrator allows Claude Desktop to work on the open window.
+    pub fn claude_desktop_allowed(&self) -> bool {
+        self.enabled && self.modes.iter().any(|m| m == MODE_CLAUDE_DESKTOP)
+    }
+
+    /// The person agreed to the current notice: the server says so, and the version agreed to (when
+    /// it says which) is not older than the notice's, so a raised notice version asks again.
     pub fn consented(&self) -> bool {
-        self.consent.given
+        self.consent.given && self.consent.version.is_none_or(|v| v >= self.notice_version)
     }
 
     /// The notice as paragraphs.

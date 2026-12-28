@@ -29,9 +29,11 @@ struct State {
     enabled: bool,
     modes: Vec<String>,
     consent: Option<i64>,
+    /// The current notice version ([`NOTICE_VERSION`] unless a test raised it).
+    notice: i64,
 }
 
-/// The fake's notice version.
+/// The fake's notice version at the start (a test can raise it: [`FakeAssist::set_notice_version`]).
 pub const NOTICE_VERSION: i64 = 1;
 /// The fake's notice: two paragraphs.
 pub const NOTICE: &str = "Text you send goes to the AI provider you connect.\n\nYou can withdraw your consent at any time.";
@@ -60,6 +62,7 @@ impl FakeAssist {
             keys: (true, false),
             modes: vec![crate::assist::MODE_CHATGPT.into(), crate::assist::MODE_API_KEY.into()],
             consent: Some(NOTICE_VERSION),
+            notice: NOTICE_VERSION,
             ..State::default()
         };
         FakeAssist { state: Arc::new(Mutex::new(state)), down: Arc::default(), hold: Arc::default() }
@@ -91,12 +94,19 @@ impl FakeAssist {
 
     /// Whether the person agreed to the current notice.
     pub fn set_consent(&self, given: bool) {
-        self.lock().consent = given.then_some(NOTICE_VERSION);
+        let mut s = self.lock();
+        s.consent = given.then_some(s.notice);
+    }
+
+    /// The notice changed to version `v`: consent to an earlier version no longer counts.
+    pub fn set_notice_version(&self, v: i64) {
+        self.lock().notice = v;
     }
 
     /// The person agreed to the current notice.
     pub fn consented(&self) -> bool {
-        self.lock().consent == Some(NOTICE_VERSION)
+        let s = self.lock();
+        s.consent == Some(s.notice)
     }
 
     /// The bodies of the requests to `path` so far.
@@ -156,13 +166,13 @@ impl FakeAssist {
         match (request.method, request.path.as_str()) {
             (Method::Get, "/v1/assist") => Response::json(200, &status_json(&s)),
             (Method::Post, "/v1/assist/consent") => match (body["accept"].as_bool(), body["version"].as_i64()) {
-                (Some(true), Some(NOTICE_VERSION)) => {
-                    s.consent = Some(NOTICE_VERSION);
+                (Some(true), Some(v)) if v == s.notice => {
+                    s.consent = Some(v);
                     Response::json(200, &status_json(&s))
                 }
                 (Some(true), Some(_)) => Response::json(
                     409,
-                    &json!({"error": "notice_changed", "code": "notice_changed", "notice_version": NOTICE_VERSION, "message": "The notice has changed."}),
+                    &json!({"error": "notice_changed", "code": "notice_changed", "notice_version": s.notice, "message": "The notice has changed."}),
                 ),
                 (Some(false), _) => {
                     s.consent = None;
@@ -185,7 +195,7 @@ impl FakeAssist {
                     &json!({"instructions": format!("You help with spreadsheets (action {action})."),
                         "input": format!("{instruction}\n<document_text>\n{text}\n</document_text>"),
                         "history": body["history"].as_array().cloned().unwrap_or_default(),
-                        "notice_version": NOTICE_VERSION, "max_chars": MAX_TEXT_BYTES}),
+                        "notice_version": s.notice, "max_chars": MAX_TEXT_BYTES}),
                 )
             }
             (Method::Post, "/v1/assist") => {
@@ -236,8 +246,8 @@ fn status_json(s: &State) -> Value {
     json!({"enabled": s.enabled, "disabled_reason": if s.enabled { Value::Null } else { json!("organisation") },
         "modes": modes, "providers": providers, "preferred": null,
         "own_keys": {"claude": claude, "openai": openai}, "org_key": false,
-        "consent": {"given": s.consent == Some(NOTICE_VERSION), "version": s.consent, "at": s.consent.map(|_| 1_798_000_000)},
-        "notice_version": NOTICE_VERSION, "notice": NOTICE})
+        "consent": {"given": s.consent == Some(s.notice), "version": s.consent, "at": s.consent.map(|_| 1_798_000_000)},
+        "notice_version": s.notice, "notice": NOTICE})
 }
 
 /// The refusals every AI request gets, in the server's order: off, the way not allowed, no consent.
@@ -254,10 +264,10 @@ fn gate(s: &State, mode: &str) -> Option<Response> {
             &json!({"error": "mode_not_allowed", "code": "mode_not_allowed", "message": "Your administrator doesn't allow this."}),
         ));
     }
-    if s.consent != Some(NOTICE_VERSION) {
+    if s.consent != Some(s.notice) {
         return Some(Response::json(
             428,
-            &json!({"error": "consent_required", "code": "consent_required", "notice_version": NOTICE_VERSION, "message": "Agree first."}),
+            &json!({"error": "consent_required", "code": "consent_required", "notice_version": s.notice, "message": "Agree first."}),
         ));
     }
     None

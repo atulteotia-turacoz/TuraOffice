@@ -15,6 +15,8 @@
 //! box, a one-time **You're using your ChatGPT plan** message, and **Manage usage** as the main
 //! action when the usage limit is reached. The browser version can't sign in with ChatGPT (OpenAI
 //! requires partner approval for web apps): the button is there, turned off, saying why.
+//!
+//! In the desktop app the pane ends with **Use with Claude Desktop** (`crate::claude_desktop`).
 
 use egui::{RichText, Ui};
 use serde_json::{Value as Json, json};
@@ -117,8 +119,15 @@ fn request_of(st: &State) -> Option<(Json, String)> {
     Some((p, input))
 }
 
-/// Draws the pane.
+/// Draws the pane, with "Use with Claude Desktop" at its end in the desktop app.
 pub(super) fn assist(app: &mut SheetApp, ui: &mut Ui) {
+    assist_body(app, ui);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::claude_desktop::section(app, ui, crate::i18n::current(ui.ctx()));
+}
+
+/// The assistant itself.
+fn assist_body(app: &mut SheetApp, ui: &mut Ui) {
     let lang = crate::i18n::current(ui.ctx());
     let t = crate::theme::Tokens::get(ui.ctx());
     let mut st: State = ui.ctx().data(|m| m.get_temp(key())).unwrap_or_default();

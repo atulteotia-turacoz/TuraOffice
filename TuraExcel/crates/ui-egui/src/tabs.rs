@@ -494,6 +494,8 @@ pub fn status_bar(app: &mut SheetApp, ui: &mut Ui) {
                     text(ui, egui::RichText::new(app.ui.language.tr(label)).font(theme::ui_font(12.5)).color(t.text_dim));
                 }
                 crate::macro_ui::status(app, ui);
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::claude_desktop::indicator(app, ui);
                 if let Some(d) = app.session.active() {
                     if d.wb.vba_project.is_some() {
                         ui.add_space(12.0);

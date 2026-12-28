@@ -317,7 +317,7 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
                 (
                     "options.agents",
                     "Agents",
-                    "{controlPort?: int, readRoot?: string, writeRoot?: string, whenAppClosed?: launch|headless|error} saves those settings → {settings, status, allowed, mcpFlag}",
+                    "{controlPort?: int, readRoot?: string, writeRoot?: string, whenAppClosed?: launch|headless|error} saves those settings → {settings, status, allowed}",
                 ),
                 ("view.interfaceScale", "Interface Size", "{percent: 75–200 | \"auto\"} (100 = auto; clamped)"),
                 ("ui.window.minimize", "Minimize Window", ""),
@@ -346,6 +346,10 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
                 ("app.language.english", "Interface Language: English", ""),
                 ("app.language.japanese", "Interface Language: Japanese", ""),
             ] {
+                v.push(json!({"id": id, "label": label, "params": params, "enabled": true, "ui": true}));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            for (id, label, params) in crate::claude_desktop::COMMANDS {
                 v.push(json!({"id": id, "label": label, "params": params, "enabled": true, "ui": true}));
             }
             ok(Json::Array(filter_commands(v, s("search"))))
@@ -604,12 +608,14 @@ pub fn poll(app: &mut SheetApp, ctx: &egui::Context) {
     }
 }
 
-/// Runs the requests agents sent through the launcher's switch (`crate::agents`): the same
+/// Runs the requests agents sent over the agent link (`crate::agents`, Claude Desktop): the same
 /// methods as the `--control` channel, with file commands confined to the agent folders. A
-/// screenshot is written only inside the write folder.
+/// screenshot is written only inside the write folder. Each request from Claude Desktop passes
+/// the TuraOffice gate first ([`crate::claude_desktop::gate`]); `--control` requests don't.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn poll_agents(app: &mut SheetApp, ctx: &egui::Context) {
     use turaexcel_engine::file_access;
+    crate::claude_desktop::tick(app, ctx);
     let Some(agents) = app.agents.as_mut() else { return };
     agents.sync(&craft_ui::runtime::windows::WindowHost::of(ctx));
     // What the agent's queued input changed in the frames since the last look is the agent's too,
@@ -640,6 +646,14 @@ pub fn poll_agents(app: &mut SheetApp, ctx: &egui::Context) {
         app.agent_seen_draft = None;
     }
     while let Some((req, roots)) = app.agents.as_mut().and_then(crate::agents::Agents::next_request) {
+        if !app.agents.as_ref().is_some_and(crate::agents::Agents::launched) {
+            if let Err(refused) = crate::claude_desktop::check(app) {
+                let _ = req.reply.send(json!({"ok": false, "error": refused}));
+                continue;
+            }
+            app.claude.last_call = Some(crate::claude_desktop::now());
+            ctx.request_repaint_after(crate::claude_desktop::ACTIVE);
+        }
         if req.method == crate::agents::FOLDERS_METHOD {
             let _ = req.reply.send(json!({"ok": true, "result": crate::agents::folders_answer(&roots)}));
             continue;
