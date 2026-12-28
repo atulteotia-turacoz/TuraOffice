@@ -26,9 +26,12 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 pub mod access;
+pub mod assist;
 pub mod documents;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_assist;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_documents;
 #[cfg(any(test, feature = "test-support"))]

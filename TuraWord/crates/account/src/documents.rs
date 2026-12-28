@@ -274,11 +274,20 @@ pub struct Request {
     pub body: Body,
     /// The answer is a document's bytes rather than JSON (a larger size and time allowance).
     pub download: bool,
+    /// The answer can take minutes to come (an AI assistant's reply): the longer time allowance,
+    /// with the JSON size limit.
+    pub slow: bool,
 }
 
 impl Request {
     pub(crate) fn new(method: Method, path: String) -> Request {
-        Request { method, path, headers: Vec::new(), body: Body::None, download: false }
+        Request { method, path, headers: Vec::new(), body: Body::None, download: false, slow: false }
+    }
+
+    /// Marks the request as one whose answer can take minutes ([`Request::slow`]).
+    pub(crate) fn slow(mut self) -> Request {
+        self.slow = true;
+        self
     }
 
     pub(crate) fn header(mut self, name: &str, value: impl Into<String>) -> Request {
@@ -661,6 +670,8 @@ mod http {
 
     /// How long a document's upload or download may take.
     const TRANSFER_TIMEOUT: Duration = Duration::from_secs(600);
+    /// How long a slow answer (an AI assistant's reply; the server gives up after 170 s) may take.
+    const SLOW_TIMEOUT: Duration = Duration::from_secs(180);
 
     /// The documents API over HTTP(S), with the signed-in account's bearer token.
     pub struct HttpTransport {
@@ -668,6 +679,7 @@ mod http {
         token: Option<Token>,
         small: ureq::Agent,
         large: ureq::Agent,
+        slow: ureq::Agent,
     }
 
     fn agent(base: &str, global: Duration) -> ureq::Agent {
@@ -690,13 +702,19 @@ mod http {
         /// session `token` is.
         pub fn new(base: &str, token: Option<Token>) -> HttpTransport {
             let base = base.trim_end_matches('/').to_string();
-            HttpTransport { small: agent(&base, TIMEOUT), large: agent(&base, TRANSFER_TIMEOUT), base, token }
+            HttpTransport { small: agent(&base, TIMEOUT), large: agent(&base, TRANSFER_TIMEOUT), slow: agent(&base, SLOW_TIMEOUT), base, token }
         }
 
         fn call(&self, request: &Request) -> Result<Response, DocError> {
             let url = format!("{}{}", self.base, request.path);
             let large = request.download || matches!(request.body, Body::Bytes(_));
-            let agent = if large { &self.large } else { &self.small };
+            let agent = if large {
+                &self.large
+            } else if request.slow {
+                &self.slow
+            } else {
+                &self.small
+            };
             let auth = self.token.as_ref().map(|t| format!("Bearer {}", t.expose()));
             let result = match request.method {
                 Method::Get | Method::Delete => {
