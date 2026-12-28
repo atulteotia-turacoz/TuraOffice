@@ -4,9 +4,10 @@
 //! JSON-RPC 2.0, hand-written (no async runtime). The server exposes TuraPPT as a set of MCP
 //! tools and resources and forwards everything to a [`Backend`]:
 //!
-//! - `agents::LiveBackend` (plain `turappt-cli mcp`) sends each call to the open window while the
-//!   ArtCraft Launcher's switch lets agents use TuraPPT, through the connection file the window
-//!   publishes (`agents::Window`), and otherwise to a [`Headless`] session.
+//! - `agents::LiveBackend` (plain `turappt-cli mcp`) sends each call to the open window while it
+//!   accepts agents (Use with Claude Desktop), through the connection file the window publishes
+//!   (`agents::Window`), and otherwise to a [`Headless`] session; `--claude-desktop` uses the
+//!   window only.
 //! - `Remote` authenticates with a running desktop app's per-launch token through the framework's
 //!   JSON-lines control client (`turappt-cli mcp --connect`, deprecated). Start the app with
 //!   `turappt --control 7979 --control-token-file PATH` and pass that file to the client with

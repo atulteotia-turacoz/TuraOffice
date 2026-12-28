@@ -20,7 +20,10 @@ impl SlideApp {
     /// The agents link's requests run with the agent folders in force ([`crate::agents`]).
     pub(crate) fn drain_control(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
-        crate::agents::sync(self, ctx);
+        {
+            crate::claude_desktop::tick(self, ctx);
+            crate::agents::sync(self, ctx);
+        }
         let Some(mut channel) = self.control.take() else { return };
         let host = WindowHost::of(ctx);
         if host.injected_idle() {
@@ -29,7 +32,10 @@ impl SlideApp {
         let roots = self.control_roots.clone();
         while host.injected_idle() {
             let Some(request) = channel.next_request() else { break };
-            let reply = file_access::confine(roots.as_ref(), || control::handle(self, ctx, &request));
+            let reply = match self.agent_gate() {
+                Err(refusal) => craft::automation::control::Reply::from_result(Err(refusal)),
+                Ok(()) => file_access::confine(roots.as_ref(), || control::handle(self, ctx, &request)),
+            };
             // The keys and clicks it queued fire their commands in later passes: they stay held to the folders.
             if let Some(roots) = &roots
                 && !host.injected_idle()
@@ -43,6 +49,16 @@ impl SlideApp {
         let finished = channel.captures.drain(craft::ui::runtime::motion::now(), document);
         control::finish_captures(self, &mut channel, finished);
         self.control = Some(channel);
+    }
+
+    /// The TuraOffice gate for a request from the agents link ([`crate::claude_desktop::gate`]);
+    /// the launch options' channel (`--control`) isn't the link's and isn't checked.
+    fn agent_gate(&mut self) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.agents.as_ref().is_some_and(|a| a.is_link()) {
+            return crate::claude_desktop::check(self);
+        }
+        Ok(())
     }
 
     /// The folders in force for this pass: the agent folders while input an agent queued is still
@@ -71,9 +87,9 @@ impl SlideApp {
         }
     }
 
-    /// Lets agents into this window while the ArtCraft Launcher's switch names TuraPPT
-    /// ([`crate::agents`]): their requests, the input they queue and the files the window opens and
-    /// saves for them stay inside the agent folders.
+    /// Lets agents into this window while Use with Claude Desktop is on ([`crate::agents`]): their
+    /// requests pass the TuraOffice gate, and they, the input they queue and the files the window
+    /// opens and saves for them stay inside the agent folders.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_agents(&mut self, agents: crate::agents::Agents) {
         self.agents = Some(Box::new(agents));

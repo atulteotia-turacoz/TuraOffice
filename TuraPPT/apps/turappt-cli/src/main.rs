@@ -743,23 +743,44 @@ fn app(args: &[String]) -> Result<(), String> {
 
 /// The stderr line `mcp --connect` prints: the flag works for one more release.
 #[cfg(not(target_arch = "wasm32"))]
-const CONNECT_DEPRECATED: &str = "turappt-cli: --connect is deprecated and will be removed in a later release; plain `turappt-cli mcp` finds the open TuraPPT window while AI agents are on in ArtCraft Launcher › Settings › AI agents";
+const CONNECT_DEPRECATED: &str = "turappt-cli: --connect is deprecated and will be removed in a later release; plain `turappt-cli mcp` finds the open TuraPPT window while Use with Claude Desktop is on in its AI assistant pane";
 
 /// Plain `mcp`'s window lookup: the agent settings in the app's settings folder `dir`, the
 /// closed-app choice (`--when-closed` overrides the saved one) and the desktop app beside this CLI
 /// to start.
 #[cfg(not(target_arch = "wasm32"))]
-fn live_backend(dir: std::path::PathBuf, when_closed: Option<craft::automation::agents::WhenAppClosed>) -> turappt_mcp::agents::LiveBackend {
+fn live_backend(
+    dir: std::path::PathBuf,
+    when_closed: Option<craft::automation::agents::WhenAppClosed>,
+    claude_desktop: bool,
+) -> turappt_mcp::agents::LiveBackend {
     let mut cfg = turappt_mcp::agents::LiveConfig::new(dir, agent_settings::read_settings);
     cfg.when_closed = when_closed;
+    cfg.claude_desktop = claude_desktop;
     cfg.launch = std::env::current_exe().ok().and_then(|cli| craft::automation::agents::launcher(&cli, turappt_mcp::agents::APP_EXE));
     turappt_mcp::agents::LiveBackend::new(cfg)
 }
 
-/// `mcp`: the open TuraPPT window while the person lets agents use it (the ArtCraft Launcher's
-/// switch), found through its connection file on every tool call, otherwise a headless session
-/// (`turappt_mcp::agents`). `--headless`, `--sample` and the automation roots always run headless.
-/// `--connect PORT` drives an app started with `turappt --control PORT` (deprecated).
+/// What `--claude-desktop` can't be given with, and the roots it needs: the entry TuraPPT writes in
+/// Claude Desktop's configuration names the folder Claude may use as both roots.
+fn check_claude_desktop(connect: bool, headless: bool, sample: bool, when_closed: bool, read_roots: usize, write_roots: usize) -> Result<(), String> {
+    if connect || headless || sample || when_closed {
+        return Err("--claude-desktop works only on the open TuraPPT window: drop --connect, --headless, --sample and --when-closed".into());
+    }
+    if read_roots == 0 || write_roots == 0 {
+        return Err(
+            "--claude-desktop needs --automation-read-root DIR and --automation-write-root DIR (TuraPPT's Connect to Claude Desktop writes them)"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// `mcp`: the open TuraPPT window while it accepts agents (Use with Claude Desktop), found through
+/// its connection file on every tool call, otherwise a headless session (`turappt_mcp::agents`).
+/// `--claude-desktop` uses the open window only. `--headless`, `--sample` and the automation
+/// roots alone always run headless. `--connect PORT` drives an app started with `turappt --control
+/// PORT` (deprecated).
 fn mcp(args: &[String]) -> Result<(), String> {
     use turappt_engine::file_access::{self, AutomationRoots};
     use turappt_mcp::{Backend, Headless, Server};
@@ -768,6 +789,7 @@ fn mcp(args: &[String]) -> Result<(), String> {
     let mut connect: Option<String> = None;
     let mut sample = false;
     let mut headless = false;
+    let mut claude_desktop = false;
     let mut when_closed: Option<String> = None;
     #[cfg(not(target_arch = "wasm32"))]
     let mut tokens = ControlOptions::default();
@@ -786,6 +808,7 @@ fn mcp(args: &[String]) -> Result<(), String> {
             "--connect" => connect = Some(it.next().ok_or("--connect needs a port or host:port")?),
             "--sample" => sample = true,
             "--headless" => headless = true,
+            "--claude-desktop" => claude_desktop = true,
             "--when-closed" => when_closed = Some(it.next().ok_or("--when-closed needs launch, headless or error")?),
             flag if flag.starts_with("--when-closed=") => when_closed = flag.strip_prefix("--when-closed=").map(str::to_owned),
             "--help" | "-h" => {
@@ -795,7 +818,27 @@ fn mcp(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown mcp option `{other}`")),
         }
     }
+    if claude_desktop {
+        check_claude_desktop(connect.is_some(), headless, sample, when_closed.is_some(), roots_args.read_roots.len(), roots_args.write_roots.len())?;
+    }
     let roots = AutomationRoots::new(&roots_args.read_roots, &roots_args.write_roots)?;
+    // Claude Desktop's server: the open window only; the window keeps the agent's files to its
+    // folder, and this process to the roots as well.
+    #[cfg(not(target_arch = "wasm32"))]
+    if claude_desktop {
+        if let Some(roots) = roots {
+            file_access::confine_process(roots);
+        }
+        let dir = platform_dir::platform_dir(|key| std::env::var_os(key))
+            .ok_or("--claude-desktop: no settings folder (no home folder), so the open window can't be found")?;
+        let mut server = Server::new(Box::new(live_backend(dir, None, true)));
+        let stdin = std::io::stdin();
+        return server.serve(stdin.lock(), std::io::stdout()).map_err(|e| e.to_string());
+    }
+    #[cfg(target_arch = "wasm32")]
+    if claude_desktop {
+        return Err("--claude-desktop needs a native build of turappt-cli".into());
+    }
     if roots.is_some() && connect.is_some() {
         return Err("--automation-read-root and --automation-write-root confine the in-process server; a running app is not confined by them, \
 so drop --connect (or use --connect without the roots)"
@@ -828,7 +871,7 @@ so drop --connect (or use --connect without the roots)"
     if connect.is_none() && !headless && !sample && roots.is_none() {
         let dir = platform_dir::platform_dir(|key| std::env::var_os(key));
         if let Some(dir) = dir {
-            let mut server = Server::new(Box::new(live_backend(dir, when_closed)));
+            let mut server = Server::new(Box::new(live_backend(dir, when_closed, false)));
             let stdin = std::io::stdin();
             return server.serve(stdin.lock(), std::io::stdout()).map_err(|e| e.to_string());
         }
@@ -911,6 +954,25 @@ mod tests {
         assert!(run(&args(&["--help"])).is_ok());
         assert!(describe(Some("--help")).is_ok());
         assert!(mcp(&args(&["-h"])).is_ok());
+    }
+
+    // Claude Desktop's server never runs without the window and needs both roots; these refusals
+    // come before anything is served.
+    #[test]
+    fn mcp_claude_desktop_refuses_headless_options_and_needs_both_roots() {
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        for bad in [
+            vec!["--claude-desktop"],
+            vec!["--claude-desktop", "--automation-read-root", dir.as_str()],
+            vec!["--claude-desktop", "--headless", "--automation-read-root", dir.as_str(), "--automation-write-root", dir.as_str()],
+            vec!["--claude-desktop", "--sample", "--automation-read-root", dir.as_str(), "--automation-write-root", dir.as_str()],
+            vec!["--claude-desktop", "--when-closed", "headless", "--automation-read-root", dir.as_str(), "--automation-write-root", dir.as_str()],
+            vec!["--claude-desktop", "--connect", "7990", "--automation-read-root", dir.as_str(), "--automation-write-root", dir.as_str()],
+        ] {
+            let e = mcp(&args(&bad)).unwrap_err();
+            assert!(e.contains("--claude-desktop"), "{bad:?}: {e}");
+        }
+        assert!(check_claude_desktop(false, false, false, false, 1, 1).is_ok());
     }
 
     #[test]

@@ -14,8 +14,9 @@ allows on the TuraOffice server:
   or sends a provider key: the request goes to the TuraOffice server (`POST /v1/assist`), which
   calls the provider.
 
-Claude (Anthropic) offers no sign-in that uses a person's Claude plan in other apps, so Claude is
-only available with an API key.
+Claude (Anthropic) offers no sign-in that uses a person's Claude plan inside other apps, so in
+this pane Claude is only available with an API key. With a Claude plan, use **Claude Desktop**
+instead: it works on the open presentation itself (below).
 
 ### Consent first
 
@@ -52,6 +53,74 @@ assistant is turned off by your administrator." with the reason.
   (sign in again), and signed in without allowing plan usage.
 - **Untested here**: the real sign-in against OpenAI was never run while building this (tests use
   an in-memory ChatGPT). Try it on a desktop build with a real account before relying on it.
+
+## Claude Desktop
+
+Writers with a Claude subscription can let **Claude Desktop**, signed in with their own Claude
+account, read and edit the presentation open in TuraPPT, through TuraPPT's MCP server
+(`turappt-cli mcp --claude-desktop`, see [mcp.md](mcp.md)). The requests go under the person's
+own Claude plan and Anthropic's terms; TuraPPT never sees Claude credentials.
+
+**Requirements**
+
+- Claude Desktop installed (macOS, Windows or Linux) and signed in with the person's Claude plan.
+- TuraPPT desktop app, signed in to TuraOffice, open with the presentation.
+- The administrator allows it: the assistant on (for everyone and for the account) and the mode
+  `claude_desktop` allowed (Admin › AI assistant, or `turaoffice-admin assist --modes ...`).
+- The person agreed to the AI data notice (the same consent as the pane: **I agree** in the AI
+  assistant pane, recorded on the TuraOffice server).
+
+**Connect and disconnect.** The AI assistant pane has a section **Use with Claude Desktop**.
+**Connect to Claude Desktop** first shows exactly what will change: the configuration file
+(`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/.config/Claude/claude_desktop_config.json`
+on Linux) and the entry it adds under `mcpServers`:
+
+```json
+{"turappt": {"command": "<the turappt-cli beside the app>",
+  "args": ["mcp", "--claude-desktop", "--automation-read-root", "<folder>", "--automation-write-root", "<folder>"]}}
+```
+
+**Confirm** writes it: every other server and setting in the file is kept, the old file is
+copied to `claude_desktop_config.json.bak`, and the new one replaces it in one step. A file that
+isn't valid JSON is refused and left alone. Restart Claude Desktop to apply. **Disconnect** removes
+only TuraPPT's entry (also after a confirmation). The same JSON is shown with **Copy** for adding it
+by hand (Claude Desktop › Settings › Developer › Edit Config). Without Claude's folder the pane says
+"Claude Desktop not found". Commands: `ui.claudeDesktop.status`, `ui.claudeDesktop.connect
+{"confirm": true}`, `ui.claudeDesktop.disconnect {"confirm": true}`; without `confirm` they only
+show what would change, and an agent can't run them.
+
+**What is checked.** While the entry is there, the open window accepts Claude Desktop on
+`127.0.0.1` (the agents link; Preferences › AI Integrations shows the port, and Allow Agent Control
+there turns it off). Every request is checked before it runs, and refused with a message saying
+what to do when: the person isn't signed in to TuraOffice; the assistant is off for the account;
+the administrator doesn't allow `claude_desktop`; the person hasn't agreed to the current notice;
+or Claude Desktop was stopped. TuraPPT asks the server again at most every 60 seconds while the
+link is on; agreeing or withdrawing in the app applies at once. With TuraPPT closed, Claude
+Desktop's calls fail with "TuraPPT isn't open…"; they never run without the window.
+
+**While it works.** The status bar shows "Claude Desktop connected", "Claude Desktop is working…"
+while requests come, and **Stop**, which refuses Claude Desktop's requests for the rest of the
+session until **Allow again** (`ui.claudeDesktop.stop {"stop": false}`; Claude can't allow itself
+again).
+
+**What goes to Claude.** Whatever Claude Desktop asks TuraPPT for: the text of the selection,
+slides and speaker notes, the deck's structure, slide images it renders. It goes from your
+computer to Anthropic under your Claude plan. The TuraOffice server receives none of it (it only
+answers whether you may use the assistant). Remove patient-identifiable or confidential data
+first, as the notice says. Edits go through TuraPPT's commands, so **Undo** reverts them. Files
+Claude opens or saves stay in `Documents/TuraOffice/Claude/TuraPPT` (or the agent folders set in
+Preferences › AI Integrations); saving the presentation to its own place elsewhere is yours to do.
+
+**Tools for writers** (besides the general ones in [mcp.md](mcp.md)): `read_text` (the selection,
+the slide's text and notes), `replace_selection`, `insert_text`, `set_text` (a shape's text),
+`set_speaker_notes`, `inspect_slide`, `render_slide`.
+
+**Claude on the web** (claude.ai in a browser) can't reach apps on your computer. It uses the
+TuraOffice server's connector instead: see [docs/claude-connector.md](../../docs/claude-connector.md).
+
+**Untested here:** a real Claude Desktop was never run against TuraPPT while building this; the
+tests use a stand-in configuration file, a stand-in server and the link's real loopback channel.
 
 ## Where it is
 

@@ -447,3 +447,22 @@ mod chatgpt {
         assert!(fake.bodies_to("/v1/assist/prepare").is_empty());
     }
 }
+
+// `assist.context` reads the selection and the slide's text and notes, changes nothing and asks
+// no server: what Claude Desktop reads before it edits.
+#[test]
+fn context_reads_the_selection_and_the_slide_without_changing_anything() {
+    let fake = FakeAssist::new();
+    let mut s = session(&fake);
+    editing(&mut s, "Primary endpoint met", ((0, 0), (0, 7)));
+    s.execute("slide.notes", &json!({"text": "Mention the p-value."})).unwrap();
+    let depth = undo_depth(&s);
+    let c = s.execute("assist.context", &json!({})).unwrap();
+    assert_eq!(c["selection"], "Primary");
+    assert!(c["slideText"].as_str().unwrap().contains("Primary endpoint met"), "{c}");
+    assert_eq!(c["notes"], "Mention the p-value.");
+    assert_eq!((c["slide"].as_u64(), c["slides"].as_u64()), (Some(0), Some(1)));
+    assert_eq!(undo_depth(&s), depth, "a query adds no undo step");
+    assert!(fake.requests().is_empty(), "nothing is sent");
+    assert!(s.execute("assist.context", &json!({"slide": 9})).is_err());
+}

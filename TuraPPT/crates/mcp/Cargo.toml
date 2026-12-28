@@ -16,7 +16,9 @@ turappt-render = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 
-# Plain `mcp` finds the open window through the ArtCraft Launcher's switch and the connection file, with the
-# shared live client (`automation-agents`) and the default agent folder (`control-agents`): `src/agents.rs`.
+# Plain `mcp` finds the open window through the connection file the app publishes while Use with Claude
+# Desktop is on, with the shared live client (`automation-agents`, `control-agents`); the agent folder is
+# the account crate's (`turappt_account::claude_desktop::folder`): `src/agents.rs`.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft = { workspace = true, features = ["automation", "automation-agents", "control-agents"] }
+turappt-account = { workspace = true }

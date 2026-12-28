@@ -116,26 +116,30 @@ fn write_agent_settings(dir: &std::path::Path, settings: &craft::automation::age
     })
 }
 
-/// Agents in the open window (`turappt_ui_egui::agents`): while the ArtCraft Launcher's switch
-/// names TuraPPT, the window serves agents on loopback and publishes the connection in its
-/// settings folder `dir`, where `turappt-cli mcp` finds it. A connection file a crashed run left
-/// is removed first. With `--control` (`launched`, the server it started, or `None` when it
-/// couldn't listen) that channel serves the whole run and the link stays off.
-fn agents_link(ctx: &egui::Context, dir: std::path::PathBuf, control: bool, launched: Option<&Listening>) -> turappt_ui_egui::agents::Agents {
-    use craft::automation::agents::{AgentSwitch, remove_stale_connection};
-    use turappt_ui_egui::agents::{Agents, LAUNCHER_APP_ID, SaveFn};
+/// Agents in the open window (`turappt_ui_egui::agents`): while Use with Claude Desktop is on (the
+/// app's entry is in Claude Desktop's configuration), the window serves agents on loopback and
+/// publishes the connection in its settings folder `dir`, where `turappt-cli mcp` finds it. A
+/// connection file a crashed run left is removed first. With `--control` (`launched`, the server it
+/// started, or `None` when it couldn't listen) that channel serves the whole run and the link stays
+/// off.
+fn agents_link(dir: std::path::PathBuf, control: bool, launched: Option<&Listening>) -> turappt_ui_egui::agents::Agents {
+    use craft::automation::agents::remove_stale_connection;
+    use turappt_ui_egui::agents::{Agents, SaveFn};
     remove_stale_connection(&dir);
-    let switch = AgentSwitch::watch(LAUNCHER_APP_ID, {
-        let ctx = ctx.clone();
-        move || ctx.request_repaint()
-    });
     let save_dir = dir.clone();
     let save: SaveFn = Box::new(move |settings| {
         write_agent_settings(&save_dir, settings).map_err(|e| format!("couldn't save the agent settings in {}: {e}", save_dir.display()))
     });
     let version = format!("TuraPPT {}", turappt_ui_egui::flavor::version());
-    let agents = Agents::new(Some(dir.clone()), version, switch, agent_settings::read_settings(&dir), save);
+    // Off until the window has read Claude Desktop's configuration (`claude_desktop::tick`).
+    let agents = Agents::new(Some(dir.clone()), version, false, agent_settings::read_settings(&dir), save);
     if control { agents.launched_with_control(launched.map(|l| l.addr.port())) } else { agents }
+}
+
+/// `turappt-cli` beside this executable (inside the app bundle on macOS), where the installers put it.
+fn cli_beside_app() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join(format!("turappt-cli{}", std::env::consts::EXE_SUFFIX)))
 }
 
 fn decode_png(bytes: &[u8]) -> Option<ClipboardImage> {
@@ -508,7 +512,14 @@ fn main() -> eframe::Result {
                 && app.policy().agents
                 && let Location::Dir(dir) = &settings_location
             {
-                app.with_agents(agents_link(ctx, dir.clone(), control.port.is_some(), listening.as_ref()));
+                app.with_agents(agents_link(dir.clone(), control.port.is_some(), listening.as_ref()));
+                // Use with Claude Desktop: Claude Desktop's own configuration file, the CLI beside the
+                // app and the folder Claude may use (docs/ai-assistant.md, "Claude Desktop").
+                app.with_claude_desktop(
+                    turappt_account::claude_desktop::config_path(),
+                    cli_beside_app(),
+                    turappt_account::claude_desktop::folder(turappt_ui_egui::agents::APP_NAME),
+                );
             }
             if !nightly && app.policy().update_checks {
                 // Nightly is managed by ArtCraft Launcher: no self-update prompt or stable feed.

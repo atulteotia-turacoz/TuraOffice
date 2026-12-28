@@ -409,3 +409,28 @@ fn stdio_cancel_and_batch_transcript() {
     assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
     assert_eq!(replies[3], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
 }
+
+/// The writer's tools: read the selection and the slide, replace and insert text, set the
+/// speaker notes, each one undo step; with no arguments they change nothing.
+#[test]
+fn writer_tools_read_and_edit_text_with_undo() {
+    let mut s = Server::new(Box::new(Headless::new()));
+    tool(&mut s, "new_presentation", json!({}));
+    let title = tool(&mut s, "inspect_slide", json!({}))["shapes"][0]["id"].as_u64().unwrap();
+    tool(&mut s, "set_text", json!({"id": title, "text": "Draft title"}));
+    tool(&mut s, "select", json!({"ids": [title]}));
+    assert_eq!(tool(&mut s, "read_text", json!({}))["selection"], "Draft title");
+    tool(&mut s, "replace_selection", json!({"text": "Study results"}));
+    tool(&mut s, "set_speaker_notes", json!({"text": "Say the numbers slowly.", "slide": 0}));
+    let read = tool(&mut s, "read_text", json!({"slide": 0}));
+    assert!(read["slideText"].as_str().unwrap().contains("Study results"), "{read}");
+    assert_eq!(read["notes"], "Say the numbers slowly.");
+    tool(&mut s, "run_command", json!({"command": "edit.undo"}));
+    assert_eq!(tool(&mut s, "read_text", json!({}))["notes"], "", "notes were one undo step");
+    tool(&mut s, "insert_text", json!({"text": "n = 120"}));
+    assert!(tool(&mut s, "read_text", json!({}))["slideText"].as_str().unwrap().contains("n = 120"));
+    for name in ["replace_selection", "insert_text", "set_speaker_notes"] {
+        let r = call(&mut s, 11, "tools/call", json!({"name": name, "arguments": {}}));
+        assert_eq!(r["result"]["isError"], true, "{name} without text: {r}");
+    }
+}

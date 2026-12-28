@@ -1,17 +1,20 @@
-//! Agents in the open window: the CLI's side of the ArtCraft Launcher's switch.
+//! Agents in the open window: the CLI's side of the window's agents link.
 //!
-//! While the launcher's *Settings › AI agents* switch names TuraPPT (behind the suite's `AI-MCP`
-//! flag), the desktop app serves its control channel on loopback and publishes where in its
-//! settings folder (`craft::automation::agents::AgentLink`, `turappt_ui_egui::agents`). Plain
+//! While the person has turned on *Use with Claude Desktop* in TuraPPT's AI assistant pane, the
+//! desktop app serves its control channel on loopback and publishes where in its settings folder
+//! (`craft::automation::agents::AgentLink`, `turappt_ui_egui::agents`); every request it gets there
+//! passes the TuraOffice gate first (signed in, the assistant on, the administrator's
+//! `claude_desktop` mode, consent to the data notice: `turappt_ui_egui::claude_desktop`).
 //! `turappt-cli mcp` reads that file on every tool call ([`LiveBackend`], over the shared
 //! `craft::automation::agents::Live`), so an MCP client's configuration holds no port and no token,
-//! and the app may start, quit or move to another port while the client stays connected. Adding
-//! TuraPPT to MCP clients is the launcher's job (one entry for every Craft app); TuraPPT
-//! writes no client configuration.
+//! and the app may start, quit or move to another port while the client stays connected. The entry
+//! in Claude Desktop's configuration is written by the app itself (`turappt_account::claude_desktop`)
+//! and runs `turappt-cli mcp --claude-desktop` ([`LiveConfig::claude_desktop`]): the open window only,
+//! never a session without one.
 //!
-//! What is TuraPPT's here: its launcher id, its window client ([`Window`], which makes the app
-//! prove it holds the token before the client proves it holds it too) and its headless session
-//! ([`Headless`] with the agent folders as automation roots).
+//! What is TuraPPT's here: its window client ([`Window`], which makes the app prove it holds the
+//! token before the client proves it holds it too) and its headless session ([`Headless`] with the
+//! agent folders as automation roots).
 
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -31,19 +34,22 @@ use turappt_engine::file_access::AutomationRoots;
 use crate::backend::Backend;
 use crate::headless::Headless;
 
-/// The id the ArtCraft Launcher's app list names TuraPPT by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "turappt";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/TuraPPT`).
+/// The app's id: its server name in Claude Desktop's configuration.
+pub const APP_ID: &str = "turappt";
+/// The app's name in messages and its agent folder (`Documents/TuraOffice/Claude/TuraPPT`).
 pub const APP_NAME: &str = "TuraPPT";
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "turappt";
 pub use crate::headless::{FOLDERS_METHOD, NEEDS_WINDOW};
 
-/// Whether the person lets agents use TuraPPT now: with the suite's `AI-MCP` flag, the
-/// launcher's switch. TuraPPT had no agent consent of its own before the switch, so without the
-/// flag agents get a session without a window.
-pub fn allowed_now() -> bool {
-    shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
+/// What `mcp --claude-desktop` answers while no window accepts agents.
+pub const CLAUDE_DESKTOP_CLOSED: &str =
+    "TuraPPT isn't open (or isn't connected to Claude Desktop): open TuraPPT, sign in, and turn on Use with Claude Desktop in the AI assistant pane.";
+
+/// Plain `mcp` without a window: agents get a session without one, with the command's folders only.
+/// The open window is reached only while it listens, which the person turns on in the app.
+fn closed_app_not_for_agents() -> bool {
+    false
 }
 
 /// The automation roots for `folders`: what a session with these folders may open and save. A kind
@@ -198,8 +204,12 @@ pub struct LiveConfig {
     /// Starts the app; `None` when this install can't.
     pub launch: Option<shared::LaunchFn>,
     pub launch_timeout: Duration,
-    /// Whether agents may use the app now ([`allowed_now`]); tests replace it.
+    /// Whether agents may use the app while no window accepts them (the closed-app choice, the
+    /// agent folders): never for plain `mcp`; tests replace it.
     pub allowed: fn() -> bool,
+    /// `mcp --claude-desktop`: every call goes to the open window, never to a session without one;
+    /// without a window the call fails with [`CLAUDE_DESKTOP_CLOSED`].
+    pub claude_desktop: bool,
     /// The default agent folder for an empty folder setting; tests replace it.
     pub default_folder: Option<PathBuf>,
     /// Makes each new headless session.
@@ -207,8 +217,8 @@ pub struct LiveConfig {
 }
 
 impl LiveConfig {
-    /// The settings in `config_dir` as `read_settings` reads them, the launcher's switch, the
-    /// default agent folder, and a headless session with a new presentation.
+    /// The settings in `config_dir` as `read_settings` reads them, the agent folder, and a headless
+    /// session with a new presentation.
     pub fn new(config_dir: PathBuf, read_settings: fn(&Path) -> AgentSettings) -> Self {
         Self {
             config_dir,
@@ -216,18 +226,20 @@ impl LiveConfig {
             when_closed: None,
             launch: None,
             launch_timeout: shared::LAUNCH_TIMEOUT,
-            allowed: allowed_now,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            allowed: closed_app_not_for_agents,
+            claude_desktop: false,
+            default_folder: turappt_account::claude_desktop::folder(APP_NAME),
             headless: Box::new(|roots| Headless::with_document().with_automation_roots(roots)),
         }
     }
 }
 
-/// Plain `turappt-cli mcp`: every call goes to the open window while the person lets agents use
-/// it, otherwise to a headless session; a closed app follows the closed-app choice. The lookup is
-/// the shared `craft::automation::agents::Live`; a session that went headless stays headless.
+/// Plain `turappt-cli mcp`: every call goes to the open window while it accepts agents, otherwise
+/// to a headless session. The lookup is the shared `craft::automation::agents::Live`; a session
+/// that went headless stays headless. With `--claude-desktop` only the window is used.
 pub struct LiveBackend {
     live: shared::Live<SharedWindow, SharedHeadless>,
+    claude_desktop: bool,
     config_dir: PathBuf,
     read_settings: fn(&Path) -> AgentSettings,
     default_folder: Option<PathBuf>,
@@ -235,7 +247,23 @@ pub struct LiveBackend {
 
 impl LiveBackend {
     pub fn new(cfg: LiveConfig) -> Self {
-        let LiveConfig { config_dir, read_settings, when_closed, launch, launch_timeout, allowed, default_folder, headless } = cfg;
+        let LiveConfig {
+            config_dir,
+            read_settings,
+            mut when_closed,
+            mut launch,
+            launch_timeout,
+            mut allowed,
+            claude_desktop,
+            default_folder,
+            headless,
+        } = cfg;
+        if claude_desktop {
+            // The window or an error: allowed with the error choice never makes a headless session.
+            allowed = || true;
+            when_closed = Some(WhenAppClosed::Error);
+            launch = None;
+        }
         let consent = move |dir: &Path| Consent::new(allowed(), read_settings(dir));
         let connect = |w: &shared::Window| -> Result<SharedWindow, String> {
             let mut window = Window::new(w.port, w.token.clone());
@@ -260,7 +288,7 @@ impl LiveBackend {
         shared_cfg.launch = launch;
         shared_cfg.launch_timeout = launch_timeout;
         shared_cfg.default_folder = default_folder.clone();
-        Self { live: shared::Live::new(shared_cfg), config_dir, read_settings, default_folder }
+        Self { live: shared::Live::new(shared_cfg), claude_desktop, config_dir, read_settings, default_folder }
     }
 
     /// The folders the open window lets agents use, as the window opens them.
@@ -271,9 +299,12 @@ impl LiveBackend {
 
 impl Backend for LiveBackend {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        match self.live.resolve()? {
+        let route = self.live.resolve().map_err(|e| if self.claude_desktop { format!("{CLAUDE_DESKTOP_CLOSED} ({e})") } else { e })?;
+        match route {
             Route::Window(_) if method == FOLDERS_METHOD => Ok(self.window_folders()),
             Route::Window(w) => w.lock().unwrap_or_else(PoisonError::into_inner).call(method, params),
+            // Never reached: the error choice makes none. Refused all the same.
+            Route::Headless(_) if self.claude_desktop => Err(CLAUDE_DESKTOP_CLOSED.into()),
             Route::Headless(h) => h.borrow_mut().call(method, params),
         }
     }
@@ -283,7 +314,11 @@ impl Backend for LiveBackend {
     }
 
     fn describe(&self) -> String {
-        "the open TuraPPT window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        if self.claude_desktop {
+            "the open TuraPPT window (Use with Claude Desktop)".into()
+        } else {
+            "the open TuraPPT window while it accepts agents (Use with Claude Desktop), otherwise a session without a window".into()
+        }
     }
 }
 

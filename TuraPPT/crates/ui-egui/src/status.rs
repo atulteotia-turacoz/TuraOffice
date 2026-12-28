@@ -141,6 +141,9 @@ fn free_stretches(ui: &Ui, own: &[egui::Id]) -> Vec<egui::Rect> {
 }
 
 fn controls(app: &mut SlideApp, ui: &mut Ui, env: &Env, words: &StatusWords, document: Size) {
+    // Claude Desktop's connection, while the link is on: before the view controls.
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::claude_desktop::indicator(app, ui);
     // PLAN: plan error: ribbon-w3 must publish checked view.notes and view.pane {pane: comments, toggle: true} states
     ToggleButton::command("view.notes").label(words.notes.clone()).icon(Icon::NotesSmall.id()).show(ui);
     ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))

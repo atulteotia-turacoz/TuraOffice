@@ -19,6 +19,8 @@
 //!   switches, the prompt), over the same transports. The person's own ChatGPT sign-in is the
 //!   engine's (`turappt_engine::chatgpt`): this crate depends on no other workspace crate.
 //!
+//! * [`claude_desktop`]: the app's entry in Claude Desktop's configuration file (desktop only).
+//!
 //! In the browser there is no HTTP client for the account calls: every one answers
 //! [`Error::Unavailable`]. The documents API works there, with the website's session.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -34,6 +36,8 @@ use zeroize::Zeroizing;
 
 pub mod access;
 pub mod assist;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claude_desktop;
 pub mod docs;
 #[cfg(not(target_arch = "wasm32"))]
 mod docs_http;

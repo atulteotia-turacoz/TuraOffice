@@ -91,6 +91,26 @@ pub static UI_COMMANDS: &[UiCommand] = &[
         label: "Organization Policy",
         params: "{} → {active, source, organization, settings, disable, updateChecks, agents, logo, templatesFolder, templates, problems}",
     },
+    UiCommand {
+        id: "ui.claudeDesktop.status",
+        label: "Claude Desktop Status",
+        params: "{} → {state: connected|outdated|notConnected|noClaude|unreadable|unavailable, configPath, cli, folder, entry, snippet, restartNeeded, linkOn, port, stopped, gate: {ok, message?}, confirming, error}",
+    },
+    UiCommand {
+        id: "ui.claudeDesktop.connect",
+        label: "Connect to Claude Desktop",
+        params: "{confirm?: bool} → without confirm: {confirmNeeded, path, entry, backup, folder} and the AI assistant pane asks; with confirm: {connected, path, backup, restartNeeded} (adds TuraPPT's entry to Claude Desktop's configuration; refused from agents)",
+    },
+    UiCommand {
+        id: "ui.claudeDesktop.disconnect",
+        label: "Disconnect Claude Desktop",
+        params: "{confirm?: bool} → without confirm: {confirmNeeded, path, backup}; with confirm: {disconnected, changed, restartNeeded} (removes only TuraPPT's entry; refused from agents)",
+    },
+    UiCommand {
+        id: "ui.claudeDesktop.stop",
+        label: "Stop Claude Desktop",
+        params: "{stop?: bool (default true; false allows it again, refused from agents)} → {stopped}",
+    },
     UiCommand { id: "app.openRecent", label: "Open Recent", params: "{path}: open a file from the recent list" },
     UiCommand { id: "app.forgetRecent", label: "Remove from Recent", params: "{path} → {recent: [paths]}" },
     UiCommand { id: "app.insertPictureDialog", label: "Picture from File…", params: "{}" },

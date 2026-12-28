@@ -9,37 +9,40 @@ parse error.
 
 ## Agents in the open window
 
-One switch serves every Craft app: *ArtCraft Launcher › Settings › AI agents*. With the suite's
-`AI-MCP` flag on, TuraPPT lets agents into its open window while that switch names it; the
-launcher also adds one `ArtCraft` entry to the MCP clients it supports, so TuraPPT writes no client
-configuration of its own.
+TuraPPT lets agents into its open window only while the person has turned on **Use with Claude
+Desktop** in the AI assistant pane ([ai-assistant.md](ai-assistant.md#claude-desktop)), which adds
+TuraPPT's entry to Claude Desktop's configuration. TuraPPT writes that entry itself.
 
 - **The window** (`crates/ui-egui/src/agents.rs`, over the framework's `AgentLink`): while the
-  switch allows it, TuraPPT serves its [control protocol](control-protocol.md) on `127.0.0.1`,
-  with a token in its settings folder, and publishes the port in `agent-connection.json` there. It
-  stops and removes the file when the switch turns off; a file a crashed run left is removed at the
-  next start. Port 0 (any free port) is the default; a taken port is tried again every few seconds.
-- **The client**: plain `turappt-cli mcp` reads that file on every tool call (the framework's
-  `Live`), checks that the process it names is still running, and makes the window prove it holds
-  the token before it proves it holds it too (`auth.challenge`), so the token never crosses the
-  wire. A window opened after the session started is found too, unless a call already ran without
-  a window: a session that went headless stays headless, so its documents don't move under the
-  agent.
-- **While TuraPPT is closed**, the choice in *Preferences › AI Integrations* applies: open
-  TuraPPT and wait for it, work without a window, or answer with an error. `--when-closed
-  launch|headless|error` overrides it for one session.
+  entry is there, TuraPPT serves its [control protocol](control-protocol.md) on `127.0.0.1`, with a
+  token in its settings folder, and publishes the port in `agent-connection.json` there. It stops
+  and removes the file on Disconnect; a file a crashed run left is removed at the next start. Port
+  0 (any free port) is the default.
+- **The gate** (`crates/ui-egui/src/claude_desktop.rs`): every request that arrives over the link
+  is checked before it runs: signed in to TuraOffice, the AI assistant on for the account, the
+  administrator's `claude_desktop` mode, consent to the current data notice, and not stopped with
+  **Stop** in the status bar. A refusal is the tool's error, in words that say what to do. The
+  server is asked again at most every 60 s while the link is on.
+- **The client**: `turappt-cli mcp` reads that file on every tool call (the framework's `Live`),
+  checks that the process it names is still running, and makes the window prove it holds the token
+  before it proves it holds it too (`auth.challenge`), so the token never crosses the wire.
+  `--claude-desktop` (the entry's mode) uses the window only: with TuraPPT closed every call
+  answers "TuraPPT isn't open (or isn't connected to Claude Desktop)…", never a session without a
+  window. Plain `mcp` without a window runs headless, as before, and a session that went headless
+  stays headless.
 - **Folders**: an agent's requests in the window open and save files only in the agent folders set
-  in *Preferences › AI Integrations* (`Documents/ArtCraft/Agents/TuraPPT` when none is set). That
+  in *Preferences › AI Integrations* (`Documents/TuraOffice/Claude/TuraPPT` when none is set). That
   covers the engine's commands, the window's own reads and writes (`app.open`, `ui.render` and
   screenshots with a `path`, Save to a presentation's own path) and the commands the keys and
-  clicks an agent queues fire later. The `agent_folders` tool names the folders; a headless session
-  without automation roots answers `unrestricted: true`. Agents can't change the agent settings
-  (`app.agents` refuses them from a confined request).
-- With the switch off, or without the `AI-MCP` flag, nothing listens and plain `mcp` runs headless.
-  A window started with `--control` serves that channel for the whole run instead, and Preferences
-  says the launch options manage it. A nightly and a run with `TURAPPT_NO_PREFS` let no agents in.
+  clicks an agent queues fire later. The `agent_folders` tool names the folders. Agents can't
+  change the agent settings (`app.agents` refuses them from a confined request), connect or
+  disconnect Claude Desktop, or undo Stop.
+- *Allow Agent Control* off in Preferences keeps the window closed to agents. A window started
+  with `--control` serves that channel for the whole run instead (not gated: the operator started
+  it), and Preferences says the launch options manage it. A nightly and a run with
+  `TURAPPT_NO_PREFS` let no agents in.
 
-The settings live in `agents.json` in the settings folder (`%APPDATA%\TuraPPT`,
+The agent settings live in `agents.json` in the settings folder (`%APPDATA%\TuraPPT`,
 `~/Library/Application Support/TuraPPT`, `~/.config/turappt`), written by the app and read by
 the CLI.
 
@@ -135,6 +138,9 @@ files it was given rather than guarding against other software on the computer.
 | `select`, `pointer`, `select_tool`, `key`, `type_text` | The same selection, mouse and keyboard paths as the UI |
 | `screenshot` | The whole window, UI included (open window) |
 | `call_app` | Any [control protocol](control-protocol.md) method (open window) |
+| `read_text` | The selected text and the current (or given) slide's text and speaker notes |
+| `replace_selection`, `insert_text` | Replace the selected text, or add a paragraph after it (one undo step each) |
+| `set_speaker_notes` | A slide's speaker notes |
 | `agent_folders` | Where the app opens and saves files for agents (`read_folder`, `write_folder`) |
 
 A tool refuses an argument that is not in its schema (`insert_chart: unknown argument "data" (expected: categories, h, series, title, type, w, x, y)`). Keys inside `run_command`'s `params` are that command's parameters.

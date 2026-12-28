@@ -55,6 +55,15 @@ pub fn specs() -> Vec<CommandSpec> {
             poll
         ),
         cmd!(noundo "assist.cancel", "Cancel AI Request", [], None, "{} → {cancelled} (its answer is dropped when it comes)", always, cancel),
+        cmd!(
+            query "assist.context",
+            "Selected and Slide Text",
+            [],
+            None,
+            "{slide?: index (default the current slide)} → {slide, slides, selection: text or null, slideText, notes} (the selected text, else the selected shapes' text; the slide's title, text boxes and speaker notes; nothing is changed or sent)",
+            has_doc,
+            context
+        ),
         cmd!(query "assist.chat", "AI Chat", [], None, "{} → [{role: user|assistant, content}]", always, chat),
         cmd!(noundo "assist.clearChat", "New AI Chat", [], None, "{} → {cleared}", always, clear_chat),
         cmd!(
@@ -206,6 +215,21 @@ fn poll(s: &mut Session, _: &Value) -> Result<Value> {
 fn cancel(s: &mut Session, _: &Value) -> Result<Value> {
     s.assist.take_inbox();
     Ok(json!({"cancelled": s.assist.cancel()}))
+}
+
+/// `assist.context`: what an assistant outside the app reads before it edits: the selection's text
+/// and one slide's text and notes.
+fn context(s: &mut Session, p: &Value) -> Result<Value> {
+    let st = s.doc()?;
+    let i = usize_param(p, "slide").unwrap_or(st.selection.slide);
+    let slide = st.doc.slides.get(i).ok_or_else(|| bad("assist.context", format!("no slide {i}")))?;
+    Ok(json!({
+        "slide": i,
+        "slides": st.doc.slides.len(),
+        "selection": selected_text(st),
+        "slideText": slide_text(st, i).unwrap_or_default(),
+        "notes": slide.notes_text(),
+    }))
 }
 
 fn chat(s: &mut Session, _: &Value) -> Result<Value> {

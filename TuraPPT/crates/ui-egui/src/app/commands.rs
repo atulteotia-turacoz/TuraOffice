@@ -353,6 +353,18 @@ impl SlideApp {
             }
             "app.openDialog" => self.pick_and_open(),
             "app.policy" => return Ok(self.policy.describe()),
+            #[cfg(not(target_arch = "wasm32"))]
+            "ui.claudeDesktop.status" => return Ok(crate::claude_desktop::status_json(self)),
+            #[cfg(not(target_arch = "wasm32"))]
+            "ui.claudeDesktop.connect" => return crate::claude_desktop::connect(self, p),
+            #[cfg(not(target_arch = "wasm32"))]
+            "ui.claudeDesktop.disconnect" => return crate::claude_desktop::disconnect(self, p),
+            #[cfg(not(target_arch = "wasm32"))]
+            "ui.claudeDesktop.stop" => return crate::claude_desktop::stop(self, p),
+            #[cfg(target_arch = "wasm32")]
+            "ui.claudeDesktop.status" | "ui.claudeDesktop.connect" | "ui.claudeDesktop.disconnect" | "ui.claudeDesktop.stop" => {
+                return Err("Claude Desktop works with the desktop app of TuraPPT, not in the browser".into());
+            }
             "app.openRecent" => {
                 let path = p.get("path").and_then(Value::as_str).ok_or("missing `path`")?;
                 if !self.ui.recent.iter().any(|recent| recent == path) {

@@ -15,6 +15,8 @@ craft-nightly = { workspace = true }
 turappt-engine = { workspace = true }
 turappt-speech = { workspace = true }
 turappt-ui-egui = { workspace = true }
+# Claude Desktop's configuration file and the folder Claude may use (Use with Claude Desktop).
+turappt-account = { workspace = true }
 turappt-media = { workspace = true }
 craft = { workspace = true, features = ["ui-app", "window", "gpu-startup", "quit", "dialogs", "platform", "platform-clipboard-system", "automation", "settings", "font-catalog"] }
 # `clipboard` is the OS clipboard (Ctrl+C/X/V with other apps). Without it egui simulates one inside

@@ -66,7 +66,7 @@ const FOLDERS_DESCRIPTION: &str = craft::control::agents::FOLDERS_TOOL_DESCRIPTI
 #[cfg(target_arch = "wasm32")]
 const FOLDERS_DESCRIPTION: &str = "Where this session opens and saves files for agents (read_folder, write_folder; null for none).";
 
-const APP_ONLY: &str = " Needs the open TuraPPT window (AI agents on in ArtCraft Launcher › Settings › AI agents).";
+const APP_ONLY: &str = " Needs the open TuraPPT window (Use with Claude Desktop turned on in its AI assistant pane).";
 
 pub fn tool_definitions() -> Vec<Value> {
     vec![
@@ -279,6 +279,34 @@ pub fn tool_definitions() -> Vec<Value> {
             false,
         ),
         tool(
+            "read_text",
+            "Read selection and slide text",
+            "The selected text (else the selected shapes' text, or null), and the title, text and speaker notes of the current slide or of `slide`. Read this before editing. Changes nothing.",
+            obj(json!({"slide": int("Slide index from 0 (default the current slide)")}), &[]),
+            true,
+        ),
+        tool(
+            "replace_selection",
+            "Replace selected text",
+            "Replace the selected text (or the whole text of the shape being edited or selected) with `text`. One undo step.",
+            obj(json!({"text": string("The new text")}), &["text"]),
+            false,
+        ),
+        tool(
+            "insert_text",
+            "Insert text",
+            "Insert `text` as a new paragraph after the selection's paragraph, else append it to the selected shape, else add a text box. One undo step.",
+            obj(json!({"text": string("The text to insert")}), &["text"]),
+            false,
+        ),
+        tool(
+            "set_speaker_notes",
+            "Set speaker notes",
+            "Replace the speaker notes of the current slide or of `slide` with `text` (formatting of untouched parts is kept). One undo step.",
+            obj(json!({"text": string("The notes"), "slide": int("Slide index from 0 (default the current slide)")}), &["text"]),
+            false,
+        ),
+        tool(
             "type_text",
             "Type text",
             "Type text into the text being edited (or into the selected shape).",
@@ -484,6 +512,19 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, a: &Value) -> ToolResult {
             let mut p = a.get("mods").cloned().filter(Value::is_object).unwrap_or(json!({}));
             p["key"] = a.get("key").cloned().unwrap_or_default();
             wrap(b.call("engine.key", p))
+        }
+        "read_text" => wrap(exec(b, "assist.context", a)),
+        "replace_selection" => wrap(exec(b, "assist.replace", a)),
+        "insert_text" => wrap(exec(b, "assist.insert", a)),
+        "set_speaker_notes" => {
+            let Some(text) = a.get("text").and_then(Value::as_str) else {
+                return ToolResult::error("set_speaker_notes: missing `text`");
+            };
+            let mut p = json!({"text": text});
+            if let Some(i) = a.get("slide") {
+                p["index"] = i.clone();
+            }
+            wrap(exec(b, "slide.notes", p))
         }
         "type_text" => wrap(b.call("engine.text", a)),
         "screenshot" => {

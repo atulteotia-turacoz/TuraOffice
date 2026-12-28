@@ -195,6 +195,16 @@ fn choice(app: &SlideApp) -> Option<String> {
 }
 
 pub(super) fn assistant(app: &mut SlideApp, ui: &mut Ui) {
+    body(app, ui);
+    // Use with Claude Desktop shows whatever state the assistant is in: its own gate says why not.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Divider::horizontal().show(ui);
+        crate::claude_desktop::section(app, ui);
+    }
+}
+
+fn body(app: &mut SlideApp, ui: &mut Ui) {
     if !status_lines(app, ui) {
         return;
     }

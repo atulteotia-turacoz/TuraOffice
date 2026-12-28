@@ -193,3 +193,41 @@ fn an_agent_session_without_any_folder_may_use_no_files() {
     let e = b.call("engine.execute", json!({"command": "file.open", "params": {"path": outside.to_string_lossy()}})).unwrap_err();
     assert!(e.contains("not granted"), "{e}");
 }
+
+/// `mcp --claude-desktop` in front of the settings folder `dir`, with the agents not let in and a
+/// closed-app choice of a session without a window: neither may make it go headless.
+fn claude_live(dir: &TempFolder) -> LiveBackend {
+    let mut cfg = LiveConfig::new(dir.0.clone(), settings_headless);
+    cfg.claude_desktop = true;
+    cfg.default_folder = Some(dir.file("Agents"));
+    LiveBackend::new(cfg)
+}
+
+// Claude Desktop's server never works without the window: no window, or a stale connection file,
+// is an error that says what to do, and nothing headless is made.
+#[test]
+fn claude_desktop_mode_never_runs_headless() {
+    let dir = TempFolder::new("claude-closed");
+    let mut b = claude_live(&dir);
+    assert!(!b.has_ui());
+    for method in ["document.inspect", FOLDERS_METHOD] {
+        let e = b.call(method, json!({})).unwrap_err();
+        assert!(e.contains("Use with Claude Desktop"), "{method}: {e}");
+    }
+    publish(&dir.0, closed_port());
+    let e = b.call("document.inspect", json!({})).unwrap_err();
+    assert!(e.contains("isn't open"), "{e}");
+    assert!(!dir.file("Agents").exists(), "no agent folder for a session that never ran");
+    assert!(b.describe().contains("Claude Desktop"));
+}
+
+// With the window listening, Claude Desktop's calls go to it.
+#[test]
+fn claude_desktop_mode_reaches_the_open_window() {
+    let dir = TempFolder::new("claude-window");
+    let (port, served) = fake_window(TOKEN);
+    publish(&dir.0, port);
+    let mut b = claude_live(&dir);
+    assert_eq!(b.call("document.inspect", json!({})).unwrap()["window"], true);
+    assert!(served.load(Ordering::SeqCst) >= 1);
+}

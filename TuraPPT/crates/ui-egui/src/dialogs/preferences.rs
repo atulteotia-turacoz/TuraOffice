@@ -259,13 +259,14 @@ struct AgentsPart {
     /// Applied and not yet saved by [`pump`].
     applied: Option<craft::automation::agents::AgentSettings>,
     status: craft::automation::agents::AgentLinkStatus,
-    mcp_flag: bool,
+    /// Use with Claude Desktop is on.
+    claude: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AgentsPart {
-    fn new(settings: craft::automation::agents::AgentSettings, status: craft::automation::agents::AgentLinkStatus, mcp_flag: bool) -> Self {
-        let mut part = Self { draft: Default::default(), saved: settings.clone(), opening: settings, applied: None, status, mcp_flag };
+    fn new(settings: craft::automation::agents::AgentSettings, status: craft::automation::agents::AgentLinkStatus, claude: bool) -> Self {
+        let mut part = Self { draft: Default::default(), saved: settings.clone(), opening: settings, applied: None, status, claude };
         part.reset();
         part
     }
@@ -280,19 +281,18 @@ impl AgentsPart {
         self.draft.get(crate::agents::PAGE).unwrap_or_else(|| self.saved.clone())
     }
 
-    /// The page: with the suite's `AI-MCP` flag, the framework's Agents page over the draft (the
-    /// ArtCraft Launcher's switch decides; the page has none of its own); without it, a line that
-    /// says so, as TuraPPT had no agent settings before the switch. Returns whether the draft changed.
+    /// The page: where Claude Desktop stands (it is connected in the AI assistant pane), then the
+    /// framework's Allow Agent Control and Control Port over the draft. Returns whether the draft
+    /// changed.
     fn show(&mut self, ui: &mut Ui) -> bool {
-        if !self.mcp_flag {
-            craft::ui::display::Text::new(tl!(
-                "Agents use TuraPPT without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
-            ))
-            .shade(craft::ui::display::Shade::Muted)
-            .show(ui);
-            return false;
-        }
-        craft::automation::ui::agents::AgentsPage::new(crate::agents::PAGE, &mut self.draft, &self.status).mcp_flag(true).show(ui).changed
+        let line = match (self.claude, self.status.port) {
+            (true, Some(port)) => tl!("Claude Desktop reaches the open window on port {port}. Every request is checked first: signed in, the AI assistant on, Claude Desktop allowed by your administrator, and the data notice agreed to.")
+                .replace("{port}", &port.to_string()),
+            (true, None) => tl!("Claude Desktop is connected, but the window isn't accepting it now.").to_string(),
+            (false, _) => tl!("Agents reach the open window only while Use with Claude Desktop is on in the AI assistant pane; otherwise they use TuraPPT without a window.").to_string(),
+        };
+        craft::ui::display::Text::new(line).shade(craft::ui::display::Shade::Muted).show(ui);
+        craft::automation::ui::agents::AgentsPage::new(crate::agents::PAGE, &mut self.draft, &self.status).show(ui).changed
     }
 }
 
@@ -389,7 +389,7 @@ impl PreferencesModel for PreferencesDialog {
         let mut pages = vec![page];
         #[cfg(not(target_arch = "wasm32"))]
         if self.agents.is_some() {
-            let keywords = "agents AI MCP ArtCraft Launcher control port folders";
+            let keywords = "agents AI MCP Claude Desktop control port folders";
             pages.push(PageSpec::custom(crate::agents::PAGE, crate::agents::PAGE_TITLE).keywords(keywords).resettable(false));
         }
         pages
@@ -619,7 +619,7 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _pa
             autocorrect: None,
             actions: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
-            agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
+            agents: crate::agents::page_state(app).map(|(settings, status, claude)| AgentsPart::new(settings, status, claude)),
             locked: app.policy.settings.keys().cloned().collect(),
             locked_help: crate::i18n::fmt(tl!("Set by {owner}"), &[("owner", &app.policy.owner())]),
         });
@@ -696,13 +696,13 @@ fn pump_agents(app: &mut SlideApp, host: &mut DialogHost) {
     if let Some(applied) = agents.applied.take() {
         save_agents(app, &applied);
     }
-    if let Some((settings, status, mcp_flag)) = crate::agents::page_state(app) {
+    if let Some((settings, status, claude)) = crate::agents::page_state(app) {
         if settings != agents.saved {
             agents.saved = settings;
             agents.reset();
         }
         agents.status = status;
-        agents.mcp_flag = mcp_flag;
+        agents.claude = claude;
     }
 }
 
@@ -727,7 +727,7 @@ fn save_agents(app: &mut SlideApp, settings: &craft::automation::agents::AgentSe
 mod agents_ok_tests {
     use std::sync::{Arc, Mutex};
 
-    use craft::automation::agents::{AgentSettings, AgentSwitch, WhenAppClosed};
+    use craft::automation::agents::{AgentSettings, WhenAppClosed};
     use craft::ui::runtime::env::WindowKey;
     use craft::ui::shell::WindowDialogs;
     use serde_json::json;
@@ -747,14 +747,8 @@ mod agents_ok_tests {
             into.lock().unwrap().push(settings.clone());
             Ok(())
         });
-        let agents = crate::agents::Agents::new(
-            Some(base.join("settings")),
-            "TuraPPT test".into(),
-            AgentSwitch::fixed(true, false),
-            AgentSettings::default(),
-            save,
-        )
-        .with_default_folder(None);
+        let agents = crate::agents::Agents::new(Some(base.join("settings")), "TuraPPT test".into(), false, AgentSettings::default(), save)
+            .with_default_folder(None);
         h.state_mut().with_agents(agents);
         h.run_steps(2);
         h.state_mut().open_dialog("preferences", json!({}));

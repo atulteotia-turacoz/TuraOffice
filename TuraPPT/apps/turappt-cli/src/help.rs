@@ -141,19 +141,22 @@ Start the app with --control-token-file PATH to have it create or read that file
     },
     Subcommand {
         name: "mcp",
-        usage: "mcp [--headless] [--when-closed launch|headless|error] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...",
+        usage: "mcp [--headless | --claude-desktop] [--when-closed launch|headless|error] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...",
         summary: "serve the commands to an agent over MCP on stdio",
         details: "Runs a Model Context Protocol server on stdin and stdout. Every tool call goes to the open TuraPPT
-window while AI agents may use it (ArtCraft Launcher > Settings > AI agents), found through the
-connection file the window publishes in its settings folder: no port or token to configure, and a
-window opened after the session started is found too. Otherwise the call runs on a presentation
-without a window, and the session stays there, so its documents don't move under the agent: a
-window opened after a call ran without one is not used by that session. While agents may use TuraPPT but it is closed, the choice in Preferences > AI
-Integrations applies (open TuraPPT, work without a window in the agent folders, or an error);
---when-closed overrides it. Files the open window opens and saves for agents stay in the agent
-folders set there (Documents/ArtCraft/Agents/TuraPPT when none is set); the agent_folders tool
-names them. --headless always works without a window. --sample opens the sample presentation
-without a window.
+window while it accepts agents (Use with Claude Desktop turned on in its AI assistant pane), found
+through the connection file the window publishes in its settings folder: no port or token to
+configure. The window checks every call first: signed in to TuraOffice, the AI assistant on, Claude
+Desktop allowed by the administrator, and the data notice agreed to. Otherwise the call runs on a
+presentation without a window, and the session stays there, so its documents don't move under the
+agent. Files the open window opens and saves for agents stay in the agent folders set in
+Preferences > AI Integrations (Documents/TuraOffice/Claude/TuraPPT when none is set); the
+agent_folders tool names them. --headless always works without a window. --sample opens the sample
+presentation without a window.
+
+--claude-desktop is what TuraPPT's Connect to Claude Desktop writes in Claude Desktop's
+configuration: the open window only, never a presentation without a window; while TuraPPT is closed
+or not connected, every call answers with an error saying so. It needs both automation roots.
 
 --connect PORT (or host:port; deprecated, removed in a later release) drives the TuraPPT app
 started with --control PORT. It requires the app's per-launch token: --control-token-file PATH

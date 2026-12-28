@@ -147,6 +147,8 @@ impl SlideApp {
             agent_input: None,
             #[cfg(not(target_arch = "wasm32"))]
             agents: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            claude: Default::default(),
             autosave: None,
             notices,
             palette_open: false,

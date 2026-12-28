@@ -8805,6 +8805,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "thiserror 2.0.21",
+ "turappt-account",
  "turappt-engine",
  "turappt-media",
  "turappt-speech",
@@ -8818,6 +8819,7 @@ dependencies = [
 name = "turappt-account"
 version = "0.21.0"
 dependencies = [
+ "dirs",
  "js-sys",
  "keyring",
  "keyring-core",
@@ -8937,6 +8939,7 @@ dependencies = [
  "craft-mcp-server",
  "log",
  "serde_json",
+ "turappt-account",
  "turappt-engine",
  "turappt-render",
 ]

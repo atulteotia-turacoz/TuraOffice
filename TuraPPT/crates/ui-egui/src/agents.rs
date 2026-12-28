@@ -1,17 +1,19 @@
-//! Agents in the open window: while the ArtCraft Launcher's *Settings › AI agents* switch names
-//! TuraPPT, the window serves its control channel to agents on loopback.
+//! Agents in the open window: while the person has turned on *Use with Claude Desktop* in the AI
+//! assistant pane ([`crate::claude_desktop`]), the window serves its control channel to agents on
+//! loopback. Every request passes the TuraOffice gate before it runs (signed in, the assistant on,
+//! the administrator's `claude_desktop` mode, consent; [`crate::claude_desktop::gate`]).
 //!
-//! The switch, the control server, its token and the connection file `turappt-cli mcp` finds the
-//! window by are the framework's (`craft::automation::agents::AgentSwitch` and `AgentLink`).
-//! TuraPPT supplies its agent settings (saved by `app.agents`), answers the requests with its own
-//! control methods ([`crate::control`]) and confines every file they open or save to the agent
-//! folders: those set in Preferences › AI Integrations, or `Documents/ArtCraft/Agents/TuraPPT`
-//! for an empty one. Without a folder of a kind, that kind of access is refused.
+//! The control server, its token and the connection file `turappt-cli mcp` finds the window by are
+//! the framework's (`craft::automation::agents::AgentLink`). TuraPPT supplies its agent settings
+//! (saved by `app.agents`), answers the requests with its own control methods ([`crate::control`])
+//! and confines every file they open or save to the agent folders: those set in Preferences › AI
+//! Integrations, or `Documents/TuraOffice/Claude/TuraPPT` for an empty one. Without a folder of a
+//! kind, that kind of access is refused.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use craft::automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, AgentSwitch, LinkProblem};
+use craft::automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, LinkProblem};
 use craft::automation::control::ControlChannel;
 use craft::ui::runtime::windows::WindowHost;
 use serde_json::{Value, json};
@@ -19,9 +21,9 @@ use turappt_engine::file_access::{self, AutomationRoots};
 
 use crate::SlideApp;
 
-/// The id the ArtCraft Launcher's app list names TuraPPT by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "turappt";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/TuraPPT`).
+/// The app's id: its server name in Claude Desktop's configuration.
+pub const APP_ID: &str = "turappt";
+/// The app's name in messages and its agent folder (`Documents/TuraOffice/Claude/TuraPPT`).
 pub const APP_NAME: &str = "TuraPPT";
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
@@ -37,7 +39,8 @@ pub struct Agents {
     link: Option<AgentLink>,
     /// The status shown while the launch options manage the control channel.
     launch: AgentLinkStatus,
-    switch: AgentSwitch,
+    /// Use with Claude Desktop is on: the link listens.
+    claude: bool,
     settings: AgentSettings,
     save: SaveFn,
     default_folder: Option<PathBuf>,
@@ -45,16 +48,17 @@ pub struct Agents {
 
 impl Agents {
     /// The link for the window, keeping its token and connection file in `settings_dir` and naming
-    /// `app` (the version string) in the connection file, following `switch` with the saved
-    /// `settings`; `save` stores the settings when `app.agents` changes them.
-    pub fn new(settings_dir: Option<PathBuf>, app: String, switch: AgentSwitch, settings: AgentSettings, save: SaveFn) -> Self {
+    /// `app` (the version string) in the connection file, listening while `claude` (Use with Claude
+    /// Desktop is on), with the saved `settings`; `save` stores the settings when `app.agents`
+    /// changes them.
+    pub fn new(settings_dir: Option<PathBuf>, app: String, claude: bool, settings: AgentSettings, save: SaveFn) -> Self {
         Self {
             link: Some(AgentLink::new(settings_dir, app)),
             launch: AgentLinkStatus::default(),
-            switch,
+            claude,
             settings,
             save,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            default_folder: turappt_account::claude_desktop::folder(APP_NAME),
         }
     }
 
@@ -84,15 +88,24 @@ impl Agents {
         self.link.as_ref().map_or(&self.launch, AgentLink::status)
     }
 
-    /// The suite's `AI-MCP` flag: the launcher's switch decides, and Preferences shows its state.
-    pub fn mcp_flag(&self) -> bool {
-        self.switch.mcp_flag()
+    /// Whether the link may listen: Use with Claude Desktop is on.
+    pub fn allowed(&self) -> bool {
+        self.claude
     }
 
-    /// Whether the launcher's switch lets agents use TuraPPT now.
-    pub fn allowed(&self) -> bool {
-        // TuraPPT had no agent consent of its own before the switch.
-        self.switch.allows(false)
+    /// Use with Claude Desktop turned on or off: the link starts or stops on the next pass.
+    pub fn set_claude(&mut self, on: bool) {
+        self.claude = on;
+    }
+
+    /// Whether the window's channel is the link's (not the launch options').
+    pub fn is_link(&self) -> bool {
+        self.link.is_some()
+    }
+
+    /// The agent folders, as requests run with them.
+    pub fn folders(&self) -> craft::control::agents::AgentFolders {
+        self.settings.folders_with(self.default_folder.as_deref())
     }
 
     /// Saves `settings`; the link applies them on the next pass.
@@ -112,8 +125,8 @@ fn roots_for(settings: &AgentSettings, default: Option<&Path>) -> Result<Arc<Aut
     Ok(AutomationRoots::new(&read, &write)?.unwrap_or_else(AutomationRoots::none))
 }
 
-/// Once a frame, before the control requests are drained: brings the link in line with the
-/// launcher's switch and the saved settings. The control server starts, moves or stops; while it
+/// Once a frame, before the control requests are drained: brings the link in line with Use with
+/// Claude Desktop and the saved settings. The control server starts, moves or stops; while it
 /// runs, its requests are the app's control channel and run inside the agent folders
 /// ([`SlideApp::drain_control`]).
 pub(crate) fn sync(app: &mut SlideApp, ctx: &egui::Context) {
@@ -144,8 +157,8 @@ pub(crate) fn sync(app: &mut SlideApp, ctx: &egui::Context) {
 /// The keys `app.agents` takes.
 const KEYS: [&str; 4] = ["controlPort", "readRoot", "writeRoot", "whenAppClosed"];
 
-/// `app.agents`: the agent settings of Preferences › AI Integrations, the link's status and the
-/// launcher's switch. `{controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves those
+/// `app.agents`: the agent settings of Preferences › AI Integrations, the link's status and whether
+/// Use with Claude Desktop is on. `{controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves those
 /// settings first. Agents can't change them: their requests run confined to the agent folders, and
 /// widening those is the person's choice.
 pub(crate) fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
@@ -169,15 +182,15 @@ pub(crate) fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
         }
         agents.set(next)?;
     }
-    Ok(json!({"settings": agents.settings(), "status": agents.status(), "allowed": agents.allowed(), "mcpFlag": agents.mcp_flag()}))
+    Ok(json!({"settings": agents.settings(), "status": agents.status(), "allowed": agents.allowed(), "claudeDesktop": agents.allowed()}))
 }
 
-/// What Preferences' Agents page needs: the saved settings, the link's status and the suite's
-/// `AI-MCP` flag; `None` when the window lets no agents in.
+/// What Preferences' Agents page needs: the saved settings, the link's status and whether Use with
+/// Claude Desktop is on; `None` when the window lets no agents in.
 pub(crate) fn page_state(app: &SlideApp) -> Option<(AgentSettings, AgentLinkStatus, bool)> {
     let agents = app.agents.as_ref()?;
-    Some((agents.settings().clone(), agents.status().clone(), agents.mcp_flag()))
+    Some((agents.settings().clone(), agents.status().clone(), agents.allowed()))
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

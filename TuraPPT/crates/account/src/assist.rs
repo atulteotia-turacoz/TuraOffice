@@ -61,6 +61,9 @@ pub const CHATGPT: &str = "chatgpt";
 pub const MODE_CHATGPT: &str = "chatgpt_signin";
 /// The mode for API keys saved on the website.
 pub const MODE_API_KEY: &str = "api_key";
+/// The mode that lets Claude Desktop, signed in with the person's own Claude plan, work on the
+/// open document through the app's MCP server (`turappt-cli mcp --claude-desktop`).
+pub const MODE_CLAUDE_DESKTOP: &str = "claude_desktop";
 /// Where people review and manage their ChatGPT plan usage.
 pub const MANAGE_USAGE_URL: &str = "https://chatgpt.com/settings/usage";
 /// The ChatGPT usage-limit code.
@@ -147,6 +150,11 @@ impl AssistStatus {
     /// Whether signing in with ChatGPT is allowed.
     pub fn chatgpt_allowed(&self) -> bool {
         self.modes.iter().any(|m| m == MODE_CHATGPT)
+    }
+
+    /// Whether Claude Desktop may work on the open document ([`MODE_CLAUDE_DESKTOP`]).
+    pub fn claude_desktop_allowed(&self) -> bool {
+        self.modes.iter().any(|m| m == MODE_CLAUDE_DESKTOP)
     }
 
     /// The API-key providers the server can call now (in its order).

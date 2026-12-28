@@ -24,11 +24,14 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     ..craft::update::app::App::new("turappt", "TuraPPT", "Presentations and slide shows", "atulteotia-turacoz/TuraOffice")
 };
 
-/// Agents in the open window through the launcher's agent switch (desktop).
+/// Agents in the open window while Use with Claude Desktop is on (desktop).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
 pub mod backstage;
 pub mod canvas;
+/// Use with Claude Desktop: the entry in its configuration, the TuraOffice gate, Stop (desktop).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod claude_desktop;
 pub mod confined_files;
 pub mod control;
 pub mod dialogs;
@@ -185,9 +188,12 @@ pub struct SlideApp {
     /// The agent folders kept in force while input an agent queued is still to be handled: the
     /// commands its keys and clicks fire run in later passes ([`SlideApp::agent_scope`]).
     agent_input: Option<app::AgentInput>,
-    /// The agents link while the ArtCraft Launcher's switch may let agents in ([`SlideApp::with_agents`]).
+    /// The agents link, listening while Use with Claude Desktop is on ([`SlideApp::with_agents`]).
     #[cfg(not(target_arch = "wasm32"))]
     agents: Option<Box<agents::Agents>>,
+    /// Use with Claude Desktop ([`SlideApp::with_claude_desktop`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) claude: claude_desktop::ClaudeDesktop,
     autosave: Option<craft::platform::autosave::Autosave>,
     notices: craft::ui::notices::NoticeCenter,
     palette_open: bool,

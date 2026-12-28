@@ -23,7 +23,7 @@ impl Default for Headless {
 /// The method the `agent_folders` tool calls: the folders this session's file commands may use.
 pub const FOLDERS_METHOD: &str = "agent.folders";
 /// What a tool that needs the window says in a session without one.
-pub const NEEDS_WINDOW: &str = "it needs the open TuraPPT window: open TuraPPT with AI agents on (ArtCraft Launcher › Settings › AI agents) \
+pub const NEEDS_WINDOW: &str = "it needs the open TuraPPT window: open TuraPPT, turn on Use with Claude Desktop in its AI assistant pane, \
 and run `turappt-cli mcp` without --headless";
 
 /// The `agent_folders` answer of a headless session confined to `roots` (`None`: not confined):
