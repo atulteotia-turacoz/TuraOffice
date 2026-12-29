@@ -234,6 +234,10 @@ pub(super) fn cell_set(s: &mut Session, p: &Json) -> Result<Json> {
         cx.touch(sheet, at);
         Ok(Json::Null)
     })?;
+    // A number or date that doesn't fit widens its column, as in Excel (BUG-02).
+    if !array {
+        crate::cmd::format::widen_for_entry(s, sheet, at)?;
+    }
     let v = s.doc()?.wb.sheet(sheet).map(|sh| sh.value(at)).unwrap_or_default();
     Ok(lost.report(json!({"cell": at.a1(), "value": v.display()})))
 }

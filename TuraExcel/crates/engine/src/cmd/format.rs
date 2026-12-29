@@ -942,7 +942,63 @@ fn set_fmt(s: &mut Session, p: &Json, code: &str) -> Result<Json> {
 fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
     let sheet = target_sheet(s, p)?;
     let ranges = target_ranges(s, p)?;
-    let measure = s.text_width.clone();
+    widen_columns(s, sheet, &ranges, false)
+}
+
+/// After a value is entered in cell `at` (typed, or a formula's result: a date, `=TODAY()`, a SUM
+/// of 400,020,000), its column widens to show it, as Excel widens a column nobody sized by hand when
+/// an entry doesn't fit: a formatted number or date as it is formatted, and a General number when
+/// the width would otherwise round it to scientific notation or ####, to the General text it shows
+/// in a wide column (at most 11 characters). A General number that only loses decimals (`3.141593`)
+/// keeps the width. A width set by hand stays (the cell shows ####); see [`widen_for_numbers`] for
+/// the cells that never widen.
+pub(crate) fn widen_for_entry(s: &mut Session, sheet: usize, at: CellRef) -> Result<Json> {
+    // A protected sheet keeps its column widths: the entry shows ####, as a width set by hand does.
+    if s.doc()?.wb.sheet(sheet).is_none_or(turaexcel_model::Sheet::is_protected) {
+        return Ok(Json::Null);
+    }
+    widen_columns(s, sheet, &[RangeRef::cell(at)], true)
+}
+
+/// The width a number in cell `c` needs for its column to show it, or `None` when it needs no
+/// widening for it (see [`widen_for_numbers`] and, with `general`, [`widen_for_entry`]).
+fn width_needed(
+    wb: &turaexcel_model::Workbook,
+    sh: &turaexcel_model::Sheet,
+    c: CellRef,
+    general: bool,
+    measure: &dyn Fn(&str, &Style) -> f32,
+) -> Option<f32> {
+    let Some(turaexcel_core::Value::Number(n)) = sh.value_ref(c) else { return None };
+    let st = wb.styles.get(sh.style_id(c));
+    if st.align.shrink || st.align.h == HAlign::Fill {
+        return None;
+    }
+    let pad = 6.0 + st.align.indent as f32 * 9.0;
+    let text = if st.num_fmt.as_str() == "General" {
+        if !general {
+            return None;
+        }
+        let full = turaexcel_numfmt::format_general_fit_in(*n, 11, wb.region)?;
+        let zero = measure("0", st);
+        let shown = turaexcel_numfmt::format_general_fit_in(
+            *n,
+            crate::number_fit::general_chars(&st.font, zero, sh.col_width(c.col) - pad + 6.0, 1.0),
+            wb.region,
+        );
+        // Rounded to fewer decimals it still shows the number; scientific notation or #### doesn't.
+        if shown.as_ref().is_some_and(|t| *t == full || !t.contains(['E', 'e'])) {
+            return None;
+        }
+        full
+    } else {
+        crate::display::cell_text(wb, sh, c)
+    };
+    Some(measure(&text, st) + pad)
+}
+
+fn widen_columns(s: &mut Session, sheet: usize, ranges: &[RangeRef], general: bool) -> Result<Json> {
+    let measure_with = s.text_width.clone();
     edit(s, |cx| {
         let Some(sh) = cx.wb.sheet(sheet) else { return Ok(Json::Null) };
         let Some(used) = sh.used_range() else { return Ok(Json::Null) };
@@ -972,7 +1028,15 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
         };
         let mut need: std::collections::BTreeMap<u32, f32> = std::collections::BTreeMap::new();
         // Measured as AutoFit Column Width measures (the UI's font when it supplies one).
-        let mut measured: std::collections::HashMap<(StyleId, String), f32> = Default::default();
+        let measured: std::cell::RefCell<std::collections::HashMap<(String, String, u32, bool), f32>> = Default::default();
+        let measure = |t: &str, st: &Style| {
+            let mut m = measured.borrow_mut();
+            let exact = m.len() < EXACT_TEXT_WIDTHS;
+            *m.entry((t.to_string(), st.font.name.clone(), st.font.size.to_bits(), st.font.bold)).or_insert_with(|| match &measure_with {
+                Some(f) => f(t, &st.font, exact),
+                None => approx_text_width(t, st.font.size, st.font.bold),
+            })
+        };
         // The stored cells looked at are capped, not the area: a sparse target as tall as the sheet
         // still widens for the numbers it holds. Spilled values count as the grid shows them.
         let mut budget = MAX_WIDEN_CELLS;
@@ -983,30 +1047,19 @@ fn widen_for_numbers(s: &mut Session, p: &Json) -> Result<Json> {
                     break;
                 }
                 budget -= 1;
-                if !matches!(sh.value_ref(c), Some(turaexcel_core::Value::Number(_)))
-                    || sh.is_col_hidden(c.col)
-                    || sh.cols.get(&c.col).is_some_and(|i| i.custom)
-                    || in_merge(c)
-                {
+                if sh.is_col_hidden(c.col) || sh.cols.get(&c.col).is_some_and(|i| i.custom) || in_merge(c) {
                     continue;
                 }
-                let id = sh.style_id(c);
-                let st = cx.wb.styles.get(id);
-                if st.num_fmt.as_str() == "General" || st.align.shrink || st.align.h == HAlign::Fill {
-                    continue;
+                if let Some(w) = width_needed(&cx.wb, sh, c, general, &measure) {
+                    let e = need.entry(c.col).or_insert(0.0);
+                    *e = e.max(w);
                 }
-                let text = crate::display::cell_text(&cx.wb, sh, c);
-                let exact = measured.len() < EXACT_TEXT_WIDTHS;
-                let w = *measured.entry((id, text)).or_insert_with_key(|(_, t)| match &measure {
-                    Some(m) => m(t, &st.font, exact),
-                    None => approx_text_width(t, st.font.size, st.font.bold),
-                });
-                let w = w + 6.0 + st.align.indent as f32 * 9.0;
-                let e = need.entry(c.col).or_insert(0.0);
-                *e = e.max(w);
             }
         }
         let widen: Vec<(u32, f32)> = need.into_iter().filter(|&(c, w)| w > sh.col_width(c)).collect();
+        if widen.is_empty() {
+            return Ok(Json::Null);
+        }
         let sh = cx.sheet_mut(sheet)?;
         for (c, w) in widen {
             sh.cols.entry(c).or_default().set_size(Some(w.ceil().min(1785.0)));
@@ -1189,6 +1242,46 @@ mod tests {
         s.execute("home.increaseDecimal", json!({"range": "A1"})).unwrap();
         s.execute("home.increaseDecimal", json!({"range": "A1"})).unwrap();
         assert!(col(&s, 0).0 > fitted, "after AutoFit, with Wrap Text, A widens again");
+    }
+
+    /// BUG-02: an entered date, a date formula and a large General number widen a column nobody
+    /// sized by hand, as in Excel, instead of showing #### or 4E+08. A number that only loses
+    /// decimals, text, and a column sized by hand keep their width; Undo takes the entry and the
+    /// width back together.
+    #[test]
+    fn entered_numbers_and_dates_widen_columns_not_sized_by_hand() {
+        let (mut s, default) = book();
+        s.set_region("en-IN").unwrap();
+        let enter = |s: &mut crate::Session, cell: &str, input: &str| {
+            s.execute("cell.set", json!({"cell": cell, "input": input})).unwrap();
+        };
+        // 25 December 2026 (typed `25/12/2026` in en-IN, which the editor hands over canonically).
+        enter(&mut s, "A1", "12/25/2026");
+        let sh = s.active().unwrap().wb.active().unwrap();
+        assert_eq!(crate::display::cell_text(&s.active().unwrap().wb, sh, CellRef::parse("A1").unwrap()), "25/12/2026");
+        let date_w = approx_text_width("25/12/2026", 11.0, false) + 6.0;
+        assert!(col(&s, 0).0 >= date_w && col(&s, 0).0 > default, "A widens for the date: {:?}", col(&s, 0));
+        assert!(!col(&s, 0).1, "a widened column is still automatic");
+        enter(&mut s, "B1", "=TODAY()");
+        assert!(col(&s, 1).0 >= date_w, "B widens for TODAY()'s date: {:?}", col(&s, 1));
+        // A SUM of 400,020,000 in General shows all its digits, not 4E+08.
+        enter(&mut s, "C1", "200010000");
+        enter(&mut s, "D1", "=C1*2");
+        assert!(col(&s, 3).0 >= approx_text_width("400020000", 11.0, false) + 6.0, "D widens for 400020000: {:?}", col(&s, 3));
+        // Rounded to fewer decimals, π still shows; text overflows instead.
+        enter(&mut s, "E1", "=PI()");
+        enter(&mut s, "F1", "A long piece of text");
+        assert_eq!((col(&s, 4).0, col(&s, 5).0), (default, default));
+        // A width set by hand stays: the cell shows ####.
+        s.execute("home.columnWidth", json!({"cols": "G:G", "width": 30})).unwrap();
+        enter(&mut s, "G1", "12/25/2026");
+        assert_eq!(col(&s, 6), (30.0, true));
+        // Undo takes back the entry and the width in one step.
+        enter(&mut s, "H1", "12/25/2026");
+        assert!(col(&s, 7).0 > default);
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(col(&s, 7).0, default);
+        assert_eq!(s.active().unwrap().wb.active().unwrap().value(CellRef::parse("H1").unwrap()), turaexcel_core::Value::Empty);
     }
 
     fn book() -> (crate::Session, f32) {
