@@ -276,6 +276,50 @@ fn closing_the_last_window_of_an_unsaved_workbook_asks_and_the_app_quits_after()
     assert!(desk.app.allow_close);
 }
 
+/// Ctrl+W (⌘W) pressed in the root window.
+fn close_workbook_key(desk: &mut Desk) -> Vec<(ViewportId, ViewportCommand)> {
+    let modifiers = egui::Modifiers { ctrl: !cfg!(target_os = "macos"), command: true, mac_cmd: cfg!(target_os = "macos"), ..egui::Modifiers::NONE };
+    EVENTS.with(|e| {
+        let mut e = e.borrow_mut();
+        e.push(egui::Event::Key { key: egui::Key::W, physical_key: Some(egui::Key::W), pressed: true, repeat: false, modifiers });
+        e.push(egui::Event::Key { key: egui::Key::W, physical_key: Some(egui::Key::W), pressed: false, repeat: false, modifiers });
+    });
+    let mut sent = desk.frame_with(|_, _| {});
+    sent.extend(desk.frames(2));
+    sent
+}
+
+#[test]
+fn closing_the_only_workbook_with_ctrl_w_keeps_the_app_open_on_file_home() {
+    // Excel: Ctrl+W closes the workbook, not the app; only the window's close button quits.
+    let mut desk = Desk::new(true);
+    let first = desk.app.session.documents()[0].uid;
+    let sent = close_workbook_key(&mut desk);
+    assert!(!sent_to(&sent, ViewportId::ROOT, &ViewportCommand::Close), "Ctrl+W must not quit the app: {sent:?}");
+    assert!(!desk.app.allow_close);
+    assert_eq!(desk.app.session.documents().len(), 1, "a blank workbook takes the closed one's place");
+    assert_ne!(desk.app.session.documents()[0].uid, first, "the workbook itself closed");
+    assert_eq!(desk.app.backstage.as_ref().map(|b| b.page.id()), Some("home"), "File › Home shows");
+    assert!(desk.windows.root_window().is_some(), "a window is still showing");
+
+    // An unsaved workbook asks first; Don't Save closes it and the app still stays.
+    desk.app.backstage = None;
+    desk.app.run("cell.set", json!({"cell": "A1", "input": "42"})).unwrap();
+    desk.frames(2);
+    close_workbook_key(&mut desk);
+    assert_eq!(desk.app.dialog.as_ref().map(|d| d.name()), Some("saveChanges"));
+    let sent = desk.answer(SaveAnswer::DontSave);
+    assert!(!sent_to(&sent, ViewportId::ROOT, &ViewportCommand::Close), "{sent:?}");
+    assert_eq!(desk.app.session.documents().len(), 1);
+    assert!(!desk.app.session.documents()[0].is_dirty());
+    assert_eq!(desk.app.backstage.as_ref().map(|b| b.page.id()), Some("home"));
+
+    // The window's close button still quits with the last workbook.
+    let w = desk.window_of(0);
+    let sent = desk.close(w);
+    assert!(sent_to(&sent, ViewportId::ROOT, &ViewportCommand::Close), "the close button quits: {sent:?}");
+}
+
 #[test]
 fn without_quitting_on_the_last_window_the_app_hides_and_new_shows_it_again() {
     let mut desk = Desk::new(false);

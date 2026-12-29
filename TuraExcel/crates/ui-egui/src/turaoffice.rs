@@ -390,7 +390,7 @@ fn event(app: &mut SheetApp, ctx: &egui::Context, e: &Value) {
                 app.turaoffice.close_after_save = None;
                 if let Some(i) = app.session.documents().iter().position(|d| d.uid == waiting && !d.is_dirty()) {
                     app.session.set_active(i);
-                    app.run_or_alert("file.close", json!({"force": true, "document": true}));
+                    app.close_answered(quit);
                     if quit {
                         app.continue_quit(ctx);
                     }

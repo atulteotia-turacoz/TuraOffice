@@ -66,9 +66,9 @@ impl SheetApp {
     /// can't be entered.
     pub fn answer_save_changes(&mut self, answer: SaveAnswer, quitting: bool, ctx: &egui::Context) -> bool {
         match answer {
-            SaveAnswer::Cancel => {}
+            SaveAnswer::Cancel => self.window_close_asked = None,
             SaveAnswer::DontSave => {
-                self.run_or_alert("file.close", json!({"force": true, "document": true}));
+                self.close_answered(quitting);
                 if quitting {
                     self.continue_quit(ctx);
                 }
@@ -85,6 +85,14 @@ impl SheetApp {
         true
     }
 
+    /// Closes the active workbook once its Save Changes question is answered. On the way to
+    /// quitting no blank workbook takes the last one's place.
+    pub(crate) fn close_answered(&mut self, quitting: bool) {
+        self.quitting = quitting;
+        self.run_or_alert("file.close", json!({"force": true, "document": true}));
+        self.quitting = false;
+    }
+
     fn close_if_saved(&mut self, quitting: bool, ctx: &egui::Context) {
         // A TuraOffice workbook's Save runs in the background: it closes (and quitting goes on)
         // once the server has the new version (`turaoffice`), and stays open if the Save fails.
@@ -93,7 +101,7 @@ impl SheetApp {
             return;
         }
         if self.session.active().is_some_and(|x| !x.is_dirty()) {
-            self.run_or_alert("file.close", json!({"force": true, "document": true}));
+            self.close_answered(quitting);
             if quitting {
                 self.continue_quit(ctx);
             }

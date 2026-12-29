@@ -26,6 +26,28 @@ impl SheetApp {
         r
     }
 
+    /// File › Close (Ctrl+W, Ctrl+F4) closes the workbook, not the app: as in Excel, closing the
+    /// last workbook leaves the app open, here on a blank workbook showing File › Home. The
+    /// window's own close button (and quitting) still ends the app with its last workbook.
+    fn after_close(&mut self, id: &str, uid: u64, r: &Json) {
+        let asked = r.get("dirty").and_then(Json::as_bool) == Some(true);
+        if asked {
+            // Answering this question closes the workbook the way it was asked for.
+            self.window_close_asked = (id == "window.close").then_some(uid);
+            return;
+        }
+        if id != "file.close" || r.get("closed").and_then(Json::as_bool) != Some(true) {
+            return;
+        }
+        let by_window = self.window_close_asked.take() == Some(uid);
+        if by_window || self.quitting || self.allow_close || !self.session.documents().is_empty() {
+            return;
+        }
+        self.session.new_workbook();
+        self.follow_active_window();
+        self.open_backstage(backstage::Page::Home);
+    }
+
     pub(super) fn run_command(&mut self, id: &str, params: Json) -> Result<Json, String> {
         let switches_window = id.starts_with("window.")
             || matches!(id, "view.newWindow" | "view.hideWindow" | "view.unhideWindow")
@@ -68,6 +90,7 @@ impl SheetApp {
             return r;
         }
         let before = self.session.active_window();
+        let closing = matches!(id, "file.close" | "window.close").then(|| self.session.active().map(|d| d.uid)).flatten();
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
         let mut params = params;
         if id == "view.zoomToSelection"
@@ -92,6 +115,9 @@ impl SheetApp {
         // Requests the command made (a dialog, a draft) belong to the window it left active.
         self.follow_active_window();
         self.after_engine();
+        if let (Some(uid), Ok(r)) = (closing, &r) {
+            self.after_close(id, uid, r);
+        }
         if id == "formulas.autoSum"
             && let Some(ed) = self.editor.as_mut()
             && ed.text.starts_with('=')

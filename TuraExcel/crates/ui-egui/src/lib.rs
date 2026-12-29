@@ -405,6 +405,11 @@ pub struct SheetApp {
     /// Every unsaved workbook has been answered for quitting (or `app.quit` asked): the next
     /// window close goes through.
     pub allow_close: bool,
+    /// The workbook whose Save Changes question came from its window's close button: closing it
+    /// closes that window, so the app may quit, where File › Close (Ctrl+W) keeps the app open.
+    pub(crate) window_close_asked: Option<u64>,
+    /// A workbook is being closed on the way to quitting: no blank workbook replaces it.
+    pub(crate) quitting: bool,
     /// Linux/BSD: the window has no system frame; the title bar draws minimize, maximize and
     /// close, and the window resizes from its edges (`ribbon::window_frame`).
     pub window_controls: bool,
