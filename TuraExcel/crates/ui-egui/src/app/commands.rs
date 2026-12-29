@@ -216,6 +216,11 @@ impl SheetApp {
         if id == "insert.recommendedCharts" && params.get("type").is_none() {
             return self.open_dialog("recommendedCharts", json!({}));
         }
+        // Symbol with no character named (key tip, command search) opens the Symbol dialog to pick
+        // one; programmatic callers of `run` get the engine's error.
+        if id == "insert.symbol" && ["char", "code"].iter().all(|k| params.get(*k).is_none_or(Json::is_null)) {
+            return self.open_dialog("symbol", json!({}));
+        }
         // Switch Windows with no window named (key tip, command search) opens the View tab's
         // list to choose from; programmatic callers of `run` get the list back.
         if id == "view.switchWindows" && ["window", "doc"].iter().all(|k| params.get(*k).is_none_or(Json::is_null)) {

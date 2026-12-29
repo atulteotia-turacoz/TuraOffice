@@ -137,6 +137,7 @@ mod shrink_to_fit;
 mod sort_dialog_columns;
 mod status_bar_menu;
 mod support;
+mod symbol_dialog;
 mod symbol_glyphs;
 mod system_theme;
 mod tab_split;

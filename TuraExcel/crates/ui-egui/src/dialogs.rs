@@ -877,6 +877,8 @@ impl Dialog {
                 d
             }
             "equation" => return crate::equation::open_editor(app, &params),
+            // Insert › Symbol: opened on the subset of a character named in `char`, if any.
+            "symbol" => crate::symbol_picker::open(&params),
             "goalSeek" => Dialog::custom("goalSeek", "Goal Seek", json!({"set": active, "to": "0", "changing": ""})),
             "forecastSheet" => Dialog::form(
                 "forecastSheet",

@@ -71,6 +71,7 @@ pub mod ribbon;
 pub mod save_types;
 pub mod selection_glide;
 mod sparkcache;
+pub(crate) mod symbol_picker;
 pub mod tabs;
 pub mod text_box;
 mod text_direction;

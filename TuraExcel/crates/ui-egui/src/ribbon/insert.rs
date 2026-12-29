@@ -243,17 +243,21 @@ pub(super) fn insert(app: &mut SheetApp, ui: &mut Ui) {
     let forced = invoke(app, "insert.symbol");
     egui::Popup::menu(&sym).open_memory(popup_command(forced, sym.clicked())).show(|ui| {
         ui.set_width(260.0);
+        ui.label(app.ui.language.tr("Recently used symbols:"));
         ui.horizontal_wrapped(|ui| {
-            for ch in [
-                "€", "£", "¥", "©", "®", "™", "±", "≠", "≤", "≥", "÷", "×", "∞", "µ", "α", "β", "π", "Σ", "Ω", "°", "•", "…", "→", "←", "↑", "↓",
-                "✓", "★", "½", "¼",
-            ] {
+            for c in crate::symbol_picker::recent(ui.ctx()) {
                 // No bundled face has ✓: the button paints a code-drawn check instead of a tofu box.
-                if crate::widgets::glyph_button(ui, ch.chars().next().unwrap_or('?'), &format!("Insert {ch}")).clicked() {
-                    act(app, "insert.symbol", json!({"char": ch}));
+                if crate::widgets::glyph_button(ui, c, &format!("Insert {c}")).clicked() {
+                    crate::symbol_picker::remember(ui.ctx(), c);
+                    act(app, "insert.symbol", json!({"char": c.to_string()}));
                 }
             }
         });
+        ui.separator();
+        if ui.add(egui::Button::new(app.ui.language.tr("More Symbols...")).frame(false).min_size(vec2(250.0, 22.0))).clicked() {
+            app.open_dialog("symbol", json!({}));
+            ui.close();
+        }
     });
 }
 

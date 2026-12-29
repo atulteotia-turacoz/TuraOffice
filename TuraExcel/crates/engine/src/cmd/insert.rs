@@ -231,7 +231,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Symbol",
             ["Insert", "Symbols"],
             None,
-            "{char: \"€\"} (inserted at the end of the active cell's text)",
+            "{char: \"€\"} | {code: \"20AC\" (Unicode, hexadecimal) | 8364} (inserted at the end of the active cell's text; a control character is refused)",
             has_doc,
             insert_symbol
         ),
@@ -290,12 +290,53 @@ fn size_cap(current: f32) -> f64 {
     MAX_OBJECT_SIZE.max(f64::from(current))
 }
 
+/// The character `insert.symbol` names: `char` (one character), or `code`, a Unicode code point as
+/// hexadecimal text (`"00A9"`, `"U+00A9"`) or a number.
+fn symbol_param(p: &Json) -> Result<char> {
+    let bad_symbol = |why: &str| bad("insert.symbol", why);
+    let ch = match (p.get("char"), p.get("code")) {
+        (Some(Json::String(c)), _) if !c.is_empty() => {
+            let mut chars = c.chars();
+            let first = chars.next().unwrap_or_default();
+            // A character with combining marks or a variation selector is one symbol.
+            if chars.any(|c| !is_mark(c)) {
+                return Err(bad_symbol("`char` must be one character"));
+            }
+            return Ok(first).and_then(|c| if c.is_control() { Err(bad_symbol("`char` is a control character")) } else { Ok(c) });
+        }
+        (_, Some(Json::String(code))) => {
+            let hex = code.trim().trim_start_matches("U+").trim_start_matches("u+").trim_start_matches("0x");
+            u32::from_str_radix(hex, 16).map_err(|_| bad_symbol("`code` must be a hexadecimal Unicode code point"))?
+        }
+        (_, Some(Json::Number(n))) => {
+            n.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad_symbol("`code` must be a Unicode code point"))?
+        }
+        _ => return Err(bad_symbol("give `char` (a character) or `code` (its Unicode code point)")),
+    };
+    let c = char::from_u32(ch).ok_or_else(|| bad_symbol("`code` is not a Unicode character"))?;
+    if c.is_control() {
+        return Err(bad_symbol("`code` is a control character"));
+    }
+    Ok(c)
+}
+
+/// Whether `c` joins the character before it (a combining mark, a variation selector, a joiner).
+fn is_mark(c: char) -> bool {
+    matches!(c as u32, 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0x200D | 0xE0100..=0xE01EF)
+}
+
 fn insert_symbol(s: &mut Session, p: &Json) -> Result<Json> {
-    let ch = str_param(p, "char").unwrap_or("").to_string();
+    let c = symbol_param(p)?;
+    // The whole `char` (with its marks) when one was given.
+    let text = match p.get("char").and_then(Json::as_str) {
+        Some(t) if t.starts_with(c) => t.to_string(),
+        _ => c.to_string(),
+    };
     let d = s.doc()?;
     let at = d.selection.active;
     let cur = d.wb.active().and_then(|sh| sh.cell(at)).map(|c| c.input_text()).unwrap_or_default();
-    s.execute("cell.set", json!({"cell": at.a1(), "input": format!("{cur}{ch}")}))
+    s.execute("cell.set", json!({"cell": at.a1(), "input": format!("{cur}{text}")}))?;
+    Ok(json!({"cell": at.a1(), "char": text, "code": format!("{:04X}", c as u32)}))
 }
 
 #[cfg(test)]
@@ -918,5 +959,38 @@ mod tests {
             _ => Vec::new(),
         };
         assert_eq!(stops, vec![(CfValueKind::Formula("$B$1".into()), Color::Rgb(0xABCABC)), (CfValueKind::Max, Color::Rgb(0xDEFDEF))]);
+    }
+
+    #[test]
+    fn insert_symbol_takes_a_character_or_its_code_and_refuses_nothing_or_control_characters() {
+        // PEND-07: the Symbol dialog's character code reaches the engine, so CLI and MCP can use it.
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "Price "})).unwrap();
+        let out = s.execute("insert.symbol", json!({"char": "€"})).unwrap();
+        assert_eq!(out["code"], "20AC");
+        s.execute("insert.symbol", json!({"code": "00A9"})).unwrap();
+        s.execute("insert.symbol", json!({"code": "U+2014"})).unwrap();
+        s.execute("insert.symbol", json!({"code": 8482})).unwrap();
+        // A letter with a combining accent is one symbol.
+        s.execute("insert.symbol", json!({"char": "e\u{301}"})).unwrap();
+        let text = s.doc().unwrap().wb.active().unwrap().cell(CellRef::new(0, 0)).unwrap().input_text();
+        assert_eq!(text, "Price €©—™e\u{301}");
+        // Nothing named used to set the cell to its own text again (re-reading it); now it is an error.
+        s.execute("cell.set", json!({"cell": "A2", "input": "'007"})).unwrap();
+        s.execute("selection.set", json!({"range": "A2"})).unwrap();
+        for bad_params in [
+            json!({}),
+            json!({"char": ""}),
+            json!({"code": "0007"}),
+            json!({"char": "\u{7}"}),
+            json!({"code": "zz"}),
+            json!({"char": "ab"}),
+            json!({"code": "D800"}),
+        ] {
+            assert!(s.execute("insert.symbol", bad_params.clone()).is_err(), "{bad_params}");
+        }
+        let kept = s.doc().unwrap().wb.active().unwrap().cell(CellRef::new(1, 0)).unwrap().value.clone();
+        assert_eq!(kept, turaexcel_core::Value::Text("007".into()), "the text stays text");
     }
 }

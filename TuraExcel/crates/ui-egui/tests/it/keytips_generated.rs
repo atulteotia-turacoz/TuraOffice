@@ -1396,14 +1396,14 @@ fn keytip_nt_() {
 fn keytip_nu_() {
     let mut h = harness(blank());
     sequence(&mut h, "NU", false);
-    assert!(h.state().session.journal.iter().any(|(id, _)| id == "insert.symbol"), "NU must journal insert.symbol");
+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("symbol"), "NU must open the symbol dialog");
 }
 
 #[test]
 fn keytip_nzs_() {
     let mut h = harness(blank());
     sequence(&mut h, "NZS", false);
-    assert!(h.state().session.journal.iter().any(|(id, _)| id == "insert.symbol"), "NZS must journal insert.symbol");
+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("symbol"), "NZS must open the symbol dialog");
 }
 
 #[test]
