@@ -303,3 +303,18 @@ fn formula_arrow_pointing_restarts_from_the_edited_cell_after_typing() {
     h.run_steps(1);
     assert_eq!(h.state().editor.as_ref().unwrap().text, "=B2+B3");
 }
+
+#[test]
+fn shift_click_extends_the_selection_from_the_active_cell() {
+    // VER-01: click B2, Shift+click D4 selects B2:D4 with B2 still active, as in Excel.
+    let mut h = harness("J10");
+    click_with_modifiers(&mut h, "B2", Modifiers::NONE);
+    click_with_modifiers(&mut h, "D4", Modifiers::SHIFT);
+    assert_selection(&h, "B2", "D4");
+    assert_eq!(h.state().session.active().unwrap().selection.active, CellRef::parse("B2").unwrap());
+    // Shift+click again re-extends from the same anchor.
+    click_with_modifiers(&mut h, "A1", Modifiers::SHIFT);
+    assert_selection(&h, "B2", "A1");
+    click_with_modifiers(&mut h, "E6", Modifiers::NONE);
+    assert_selection(&h, "E6", "E6");
+}
