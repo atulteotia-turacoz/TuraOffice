@@ -306,6 +306,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
         return Err(EngineError::Other("Select data for the chart first.".into()));
     }
     scatter_x_from_first(kind, &mut series);
+    super::chart_arrange::arrange_new(kind, &sub, &mut series, p.get("series"))?;
     let id = d.wb.next_object_id();
     let at = cell_param_on(s, p, "at", sheet)?.unwrap_or_else(|| CellRef::new(bounds.start.row, bounds.end.col + 2));
     let title = str_param(p, "title").map(str::to_string).or_else(|| {
@@ -315,7 +316,6 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
             Some("Chart Title".into())
         }
     });
-    super::chart_arrange::arrange_new(kind, &sub, &mut series, p.get("series"))?;
     let chart = Chart {
         id,
         kind,
@@ -437,15 +437,6 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
             _ => Err(bad("quartiles", "expected exclusive or inclusive")),
         })
         .transpose()?;
-    edit(s, |cx| {
-        let sh = cx.sheet_mut(si)?;
-        let Some(c) = sh.charts.get_mut(ci) else { return Ok(Json::Null) };
-        if let Some(t) = str_param(p, "type") {
-            let kind = chart_kind(t, str_param(p, "subtype").unwrap_or(""));
-            // A new type (other than a combo) applies to every series, as choosing it did before
-            // series kept their own: their markers or lines from a file go with the old type.
-            if kind != c.kind && kind != ChartKind::Combo {
-                for series in &mut c.series {
     // A type's series arrangement (combo presets, a stock variant's series), checked before the edit.
     let arranged = match (str_param(p, "type"), s.doc()?.wb.sheet(si).and_then(|sh| sh.charts.get(ci))) {
         (Some(t), Some(c)) => {
@@ -456,10 +447,24 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
         }
         _ => None,
     };
+    edit(s, |cx| {
+        let sh = cx.sheet_mut(si)?;
+        let Some(c) = sh.charts.get_mut(ci) else { return Ok(Json::Null) };
+        if let Some(t) = str_param(p, "type") {
+            let kind = chart_kind(t, str_param(p, "subtype").unwrap_or(""));
+            // A new type (other than a combo) applies to every series, as choosing it did before
+            // series kept their own: their markers or lines from a file go with the old type.
+            if kind != c.kind && kind != ChartKind::Combo {
+                for series in &mut c.series {
                     series.kind = None;
                 }
             }
             c.kind = kind;
+            if kind == ChartKind::Combo
+                && let Some(series) = arranged.clone()
+            {
+                c.series = series;
+            }
             if !c.supports_data_table() {
                 c.data_table = None;
             }
@@ -468,11 +473,6 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
         if let Some(method) = quartiles {
             for series in &mut c.series {
                 series.quartiles = method;
-            }
-            if kind == ChartKind::Combo
-                && let Some(series) = arranged.clone()
-            {
-                c.series = series;
             }
         }
         if let Some(t) = p.get("title") {
