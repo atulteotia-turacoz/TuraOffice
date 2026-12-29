@@ -196,3 +196,37 @@ fn filtered_merges_paint_the_anchor_label_over_visible_rows() {
     assert_eq!(sh.value(CellRef::parse("A2").unwrap()), Value::from("Alpha"));
     assert_eq!(sh.value(CellRef::parse("A5").unwrap()), Value::from("Beta"));
 }
+
+/// VER-04 / TC-30: Wrap Text on a merged, centred cell wraps its text across the merged width (not
+/// one clipped line). As in Excel the merged row keeps its height (merged cells never auto-fit a
+/// row, see `autofit_skips_merged_cells`); with the row made taller every line shows.
+#[test]
+fn wrap_text_on_a_merged_centred_cell_wraps_across_the_merge() {
+    const SENTENCE: &str = "Quarterly revenue grew in every region, led by strong demand for the new product line";
+    let mut session = Session::new();
+    session.new_workbook();
+    session.execute("cell.set", json!({"cell": "A12", "input": SENTENCE})).unwrap();
+    session.execute("home.mergeCenter", json!({"range": "A12:C12"})).unwrap();
+    session.execute("home.wrapText", json!({"range": "A12:C12", "on": true})).unwrap();
+    session.execute("home.rowHeight", json!({"rows": "12:12", "height": 90})).unwrap();
+    let h = crate::support::stepped_harness(session);
+    let app = h.state();
+    let sheet = app.session.active().unwrap().wb.active().unwrap();
+    let geo = Geo::new(sheet, app.grid.rect.unwrap(), app.view().scroll);
+    let area = geo.range_rect(sheet, RangeRef::parse("A12:C12").unwrap());
+    let (text, clip) = h
+        .output()
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text == SENTENCE => Some((t.clone(), s.clip_rect)),
+            _ => None,
+        })
+        .expect("the sentence is painted");
+    assert!(text.galley.rows.len() > 1, "wrapped onto several lines, not one");
+    let painted = text.galley.rect.translate(text.pos.to_vec2());
+    assert!(painted.left() >= area.left() - 0.5 && painted.right() <= area.right() + 0.5, "inside the merged width: {painted:?} in {area:?}");
+    assert!(painted.width() > geo.cell_rect(sheet, CellRef::parse("A12").unwrap()).width(), "wrapped at the merge's width, not column A's");
+    assert!(painted.top() >= area.top() - 0.5 && painted.bottom() <= area.bottom() + 0.5, "every line shows: {painted:?} in {area:?}");
+    assert!(clip.left() >= area.left() - 0.5 && clip.right() <= area.right() + 0.5, "clipped to the merge: {clip:?}");
+}
