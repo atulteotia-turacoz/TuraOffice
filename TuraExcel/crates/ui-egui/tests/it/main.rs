@@ -129,6 +129,7 @@ mod sheet_navigator;
 mod sheet_tab_rename;
 mod sheet_tabs;
 mod show_changes;
+mod show_formulas;
 mod show_objects;
 mod shrink_to_fit;
 mod sort_dialog_columns;

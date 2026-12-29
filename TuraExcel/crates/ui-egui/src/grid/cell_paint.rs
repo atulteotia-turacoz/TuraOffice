@@ -54,6 +54,19 @@ pub(super) fn look(wb: &Workbook, si: usize, sh: &Sheet, c: CellRef, cf: &mut Cf
     (Look { style, fill, text_color }, cfl)
 }
 
+/// Whether the cell shows its formula's text (Formulas › Show Formulas): then that text is drawn as
+/// text, left aligned, overflowing and clipped like text, never as `####`.
+pub(super) fn shows_formula(wb: &Workbook, sh: &Sheet, c: CellRef) -> bool {
+    sh.show_formulas
+        && (sh.cell(c).is_some_and(|x| x.formula.is_some()) || sh.data_table_at(c).is_some() && !turaexcel_engine::display::formula_hidden(wb, sh, c))
+}
+
+/// The value a cell is laid out as: its formula's text when it shows that (see [`shows_formula`]),
+/// so the text is aligned, overflows and clips as text; otherwise the value itself.
+pub(super) fn value_as_shown(wb: &Workbook, sh: &Sheet, c: CellRef, v: Value, text: &str) -> Value {
+    if shows_formula(wb, sh, c) { Value::text(text) } else { v }
+}
+
 /// Text for a value with General narrowing to the available width.
 pub(super) fn display_text(
     wb: &Workbook,

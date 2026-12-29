@@ -543,6 +543,9 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
     if sh.show_formulas && sh.cell(c).is_some_and(|cell| cell.formula.is_some()) {
         text = crate::formula_locale::display(&text, crate::i18n::current(p.ctx()).formula_locale(), wb, si);
     }
+    // A formula shown as such is text, whatever its result: General alignment puts it at the left,
+    // it overflows into empty neighbours, and a long one is clipped rather than drawn as ####.
+    let v = super::cell_paint::value_as_shown(wb, sh, c, v, &text);
     if text.is_empty() {
         return;
     }
