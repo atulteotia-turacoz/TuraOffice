@@ -37,6 +37,7 @@ mod passthrough_tests;
 mod phonetic_tests;
 mod pivot_model_tests;
 mod pivot_tests;
+mod preset_shapes;
 mod rich_text;
 mod richdata_tests;
 mod roundtrip;

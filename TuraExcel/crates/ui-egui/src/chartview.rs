@@ -397,6 +397,14 @@ fn paint_shape(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, sp: &turae
             crate::equation::paint_shape(p, r, sp, wb, geo.z);
             label = false;
         }
+        ShapeKind::Preset(preset) => {
+            let geo = preset.geometry(r.width(), r.height());
+            if preset.is_line() {
+                crate::preset_paint::paint(p, r, &geo, Color32::TRANSPARENT, Stroke::new(line_width.unwrap_or(2.0), line), 10.0);
+            } else {
+                crate::preset_paint::paint(p, r, &geo, fill, outline, 10.0);
+            }
+        }
         ShapeKind::Line | ShapeKind::Arrow => {
             p.line_segment([r.left_top(), r.right_bottom()], Stroke::new(line_width.unwrap_or(2.0), line));
             if sp.kind == ShapeKind::Arrow {

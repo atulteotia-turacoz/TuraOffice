@@ -888,6 +888,32 @@ impl Page {
         self.op(&s);
     }
 
+    /// Closed outlines filled together by the even-odd rule (a ring inside another is a hole),
+    /// and/or each stroked (round joins).
+    pub fn rings(&mut self, rings: &[Vec<[f32; 2]>], fill: Option<Rgb>, stroke: Option<(Rgb, f32)>) {
+        let rings: Vec<&Vec<[f32; 2]>> = rings.iter().filter(|r| r.len() >= 2 && r.iter().all(|p| finite(p))).collect();
+        if rings.is_empty() || (fill.is_none() && stroke.is_none()) || self.full() {
+            return;
+        }
+        let mut s = String::new();
+        if let Some(f) = fill {
+            self.set_fill(&mut s, f);
+        }
+        if let Some((c, w)) = stroke {
+            self.set_stroke(&mut s, c, w, "", JOIN_ROUND);
+        }
+        for ring in rings {
+            self.path(&mut s, ring, true);
+            s.push(' ');
+        }
+        s.push_str(match (fill.is_some(), stroke.is_some()) {
+            (true, true) => "B*",
+            (true, false) => "f*",
+            _ => "S",
+        });
+        self.op(&s);
+    }
+
     /// A circle approximated by four cubic Béziers.
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, fill: Option<Rgb>, stroke: Option<(Rgb, f32)>) {
         if !extent(r) || !finite(&[cx, cy]) || (fill.is_none() && stroke.is_none()) || self.full() {

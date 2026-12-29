@@ -606,7 +606,7 @@ impl Shape {
     /// Whether a shape without a line colour has an outline all the same, in the usual colour: not
     /// one whose file says what it has.
     pub fn implied_line(&self) -> bool {
-        self.file.is_none() || matches!(self.kind, ShapeKind::Line | ShapeKind::Arrow) || self.format.line_width_pt.is_some()
+        self.file.is_none() || self.kind.is_line() || self.format.line_width_pt.is_some()
     }
 
     /// The colours to draw the shape with: those it was given, else those it had in the file. Ink

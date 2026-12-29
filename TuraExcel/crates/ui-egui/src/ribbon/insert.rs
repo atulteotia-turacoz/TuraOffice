@@ -30,18 +30,9 @@ pub(super) fn insert(app: &mut SheetApp, ui: &mut Ui) {
     let shapes = big_button(ui, Icon::Shapes, "Shapes", "Shapes", true);
     anchor_keytip(app, ui, &shapes, &["insert.shape"]);
     egui::Popup::menu(&shapes).show(|ui| {
-        for (label, kind) in [
-            ("Rectangle", "rectangle"),
-            ("Rounded Rectangle", "roundedRectangle"),
-            ("Oval", "ellipse"),
-            ("Triangle", "triangle"),
-            ("Line", "line"),
-            ("Arrow", "arrow"),
-            ("Text Box", "textBox"),
-        ] {
-            if ui.button(label).clicked() {
-                act(app, "insert.shape", json!({"kind": kind}));
-            }
+        if let Some(kind) = super::shape_gallery::show(ui) {
+            act(app, "insert.shape", json!({"kind": kind}));
+            ui.close();
         }
     });
     let icn = big_button(ui, Icon::Theme, "Icons", "Insert an icon", true);

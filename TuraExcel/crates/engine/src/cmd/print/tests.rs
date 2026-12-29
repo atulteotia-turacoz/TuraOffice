@@ -2937,3 +2937,20 @@ fn picture_codes_are_found_and_taken_out_but_not_escaped_ones() {
     assert!(expand_header_footer("&L&G&CText", &HfContext::default())[0].picture);
     assert!(!expand_header_footer("&L&&G", &HfContext::default())[0].picture);
 }
+
+#[test]
+fn preset_shapes_print_with_their_own_outline() {
+    // PEND-07: a ring prints as one even-odd path (its hole open), a cube with its shaded faces,
+    // a connector with its arrowheads; before the preset shapes every new shape printed as a box.
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "x"})).unwrap();
+    s.execute("insert.shape", json!({"kind": "donut", "at": "B2", "fill": "336699", "line": "112233"})).unwrap();
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    assert!(contains(&pdf, " B*"), "the ring is filled by the even-odd rule");
+    let mut s = self::s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "x"})).unwrap();
+    s.execute("insert.shape", json!({"kind": "cube", "at": "B2", "fill": "336699", "line": "112233"})).unwrap();
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    // #336699 lightened by a fifth (the top face) and darkened by a fifth (the side).
+    assert!(contains(&pdf, "0.36 0.522 0.678 rg") || contains(&pdf, "0.361 0.522 0.678 rg"), "{}", String::from_utf8_lossy(&pdf));
+}

@@ -1347,6 +1347,21 @@ pub enum ShapeKind {
     /// An equation: `Shape::text` holds its LaTeX source, `Shape::line` its ink colour
     /// (`Color::Auto` for the sheet's text colour) and `Shape::math` its cached layout.
     Equation,
+    /// One of the preset shapes of Insert › Shapes (flowchart, stars, callouts, connectors…):
+    /// saved under its DrawingML preset name and drawn from [`crate::PresetShape::geometry`].
+    Preset(crate::PresetShape),
+}
+
+impl ShapeKind {
+    /// Whether the shape is a line (straight, elbow or curved, with or without arrowheads): drawn
+    /// along its box rather than filling it.
+    pub fn is_line(self) -> bool {
+        match self {
+            ShapeKind::Line | ShapeKind::Arrow => true,
+            ShapeKind::Preset(p) => p.is_line(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

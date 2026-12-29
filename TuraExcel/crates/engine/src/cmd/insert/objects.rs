@@ -128,15 +128,28 @@ fn validate_cell_picture(data: &[u8]) -> Result<&'static str> {
     Ok(mime)
 }
 
-pub(super) fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
-    let kind = match str_param(p, "kind").unwrap_or("rectangle") {
-        "roundedRectangle" => ShapeKind::RoundedRectangle,
+/// The shape `insert.shape` names: one of the first shapes by its own name, or a preset shape by its
+/// DrawingML name (`star5`, `flowChartDecision`, `wedgeRectCallout`) or connector name (`elbowArrow`).
+pub(crate) fn shape_kind(name: &str) -> Option<ShapeKind> {
+    Some(match name {
+        "rectangle" | "rect" => ShapeKind::Rectangle,
+        "roundedRectangle" | "roundRect" => ShapeKind::RoundedRectangle,
         "ellipse" | "oval" => ShapeKind::Ellipse,
         "triangle" => ShapeKind::Triangle,
         "line" => ShapeKind::Line,
         "arrow" => ShapeKind::Arrow,
         "textBox" => ShapeKind::TextBox,
-        _ => ShapeKind::Rectangle,
+        _ => ShapeKind::Preset(turaexcel_model::PresetShape::from_name(name)?),
+    })
+}
+
+pub(super) fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
+    let name = str_param(p, "kind").unwrap_or("rectangle");
+    let kind = shape_kind(name).ok_or_else(|| bad("insert.shape", format!("unknown shape `{name}`; see `kind` in the command's parameters")))?;
+    let (default_w, default_h) = match kind {
+        ShapeKind::Preset(preset) => preset.default_size(),
+        ShapeKind::Line => (144.0, 0.0),
+        _ => (144.0, 96.0),
     };
     let d = s.doc()?;
     let id = d.wb.next_object_id();
@@ -158,8 +171,8 @@ pub(super) fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
             cell: at,
             dx: 0.0,
             dy: 0.0,
-            width: f64_param(p, "width").unwrap_or(144.0) as f32,
-            height: f64_param(p, "height").unwrap_or(if kind == ShapeKind::Line { 0.0 } else { 96.0 }) as f32,
+            width: f64_param(p, "width").map_or(default_w, |v| v as f32),
+            height: f64_param(p, "height").map_or(default_h, |v| v as f32),
             mode: anchor_mode_param(p).unwrap_or_default(),
             file: Default::default(),
         },

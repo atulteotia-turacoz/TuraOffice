@@ -272,6 +272,37 @@ fn draw_equation(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: 
     pg.restore();
 }
 
+/// A preset shape's drawing, its points placed on the page by `at`: each piece filled (shaded) by
+/// the even-odd rule and outlined, then the arrowheads, `head` long, in the line colour.
+fn draw_geometry(
+    pg: &mut Page,
+    geo: &turaexcel_model::preset::Geometry,
+    fill: Option<[u8; 3]>,
+    line: Option<([u8; 3], f32)>,
+    at: &dyn Fn([f32; 2]) -> [f32; 2],
+    head: f32,
+) {
+    for part in &geo.parts {
+        let rings: Vec<Vec<[f32; 2]>> = part.rings.iter().map(|r| r.iter().map(|p| at(*p)).collect()).collect();
+        let fill = fill.filter(|_| part.fill && part.closed).map(|c| turaexcel_model::preset::shade_rgb(c, part.shade));
+        let line = line.filter(|_| part.stroke);
+        if part.closed {
+            pg.rings(&rings, fill, line);
+        } else if let Some((c, w)) = line {
+            for ring in &rings {
+                pg.polyline(ring, w, c, &[]);
+            }
+        }
+    }
+    if let Some((c, w)) = line {
+        for (tip, from) in &geo.heads {
+            let len = head.max(w * 3.0);
+            let tri = turaexcel_model::preset::arrowhead(at(*tip), at(*from), len);
+            pg.polygon(&tri, Some(c), None);
+        }
+    }
+}
+
 fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Block, (x, y, w, h): (f32, f32, f32, f32)) {
     let colors = shp.colors(&wb.theme);
     let seen = |c: Option<turaexcel_model::Rgba>| c.filter(|[.., a]| *a > 0).map(blend);
@@ -310,6 +341,19 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Bl
                 let al = 8.0 * b.k;
                 let p = |da: f32| turn([x + w - al * (ang + da).cos(), y + h - al * (ang + da).sin()]);
                 pg.polygon(&[turn([x + w, y + h]), p(0.4), p(-0.4)], Some(c), None);
+            }
+        }
+        ShapeKind::Preset(preset) => {
+            let geo = preset.geometry(w, h);
+            let at = |[px, py]: [f32; 2]| turn([x + px, y + py]);
+            if preset.is_line() {
+                if shp.format.no_line {
+                    return;
+                }
+                let c = line.map(|l| l.0).or(fill).unwrap_or([0, 0, 0]);
+                draw_geometry(pg, &geo, None, Some((c, line_width.unwrap_or(b.k).max(0.3))), &at, 8.0 * b.k);
+            } else {
+                draw_geometry(pg, &geo, fill, line, &at, 8.0 * b.k);
             }
         }
         _ => {

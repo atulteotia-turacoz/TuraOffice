@@ -163,7 +163,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shapes",
             ["Insert", "Illustrations"],
             None,
-            "{kind: rectangle|roundedRectangle|ellipse|triangle|line|arrow|textBox, at?, width?, height?, text?, fill?, line?}",
+            "{kind: rectangle|roundedRectangle|ellipse|triangle|line|arrow|textBox | a preset shape by its DrawingML name (star5, flowChartDecision, wedgeRectCallout, rightArrow, can, cube, heart…) | elbow|elbowArrow|elbowDoubleArrow|curved|curvedArrow|curvedDoubleArrow|doubleArrow, at?, width?, height?, text?, fill?, line?}",
             has_doc,
             insert_shape
         ),

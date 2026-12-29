@@ -564,3 +564,32 @@ fn a_new_chart_goes_beside_the_whole_data_block_not_over_it() {
     let alone = id_of(&s.execute("insert.chart", json!({"range": "K10:L11", "type": "column"})).unwrap(), "chart");
     assert_eq!(sheet(&s, 0).charts.iter().find(|c| c.id == alone).unwrap().anchor.cell, at("N10"));
 }
+
+#[test]
+fn insert_shape_takes_preset_names_and_refuses_unknown_ones() {
+    // PEND-07: Insert › Shapes offers the preset shapes; CLI and MCP name them the same way.
+    use turaexcel_model::{PresetShape, ShapeKind};
+    let mut s = s();
+    for (name, kind) in [
+        ("flowChartDecision", ShapeKind::Preset(PresetShape::FlowChartDecision)),
+        ("star5", ShapeKind::Preset(PresetShape::Star5)),
+        ("wedgeRoundRectCallout", ShapeKind::Preset(PresetShape::WedgeRoundRectCallout)),
+        ("elbowDoubleArrow", ShapeKind::Preset(PresetShape::ElbowDoubleArrow)),
+        ("rightArrow", ShapeKind::Preset(PresetShape::RightArrow)),
+        ("oval", ShapeKind::Ellipse),
+        ("arrow", ShapeKind::Arrow),
+    ] {
+        let id = id_of(&s.execute("insert.shape", json!({"kind": name, "at": "C3"})).unwrap(), "shape");
+        let shape = sheet(&s, 0).shapes.iter().find(|x| x.id == id).unwrap();
+        assert_eq!(shape.kind, kind, "{name}");
+    }
+    // A shape drawn for a tall box stands up when no size is given.
+    let id = id_of(&s.execute("insert.shape", json!({"kind": "curvedRightArrow"})).unwrap(), "shape");
+    let shape = sheet(&s, 0).shapes.iter().find(|x| x.id == id).unwrap();
+    assert!(shape.anchor.height > shape.anchor.width);
+    // An unknown name was inserted as a rectangle; now it is an error and nothing is added.
+    let before = sheet(&s, 0).shapes.len();
+    let err = s.execute("insert.shape", json!({"kind": "dragon"})).unwrap_err();
+    assert!(err.to_string().contains("dragon"), "{err}");
+    assert_eq!(sheet(&s, 0).shapes.len(), before);
+}

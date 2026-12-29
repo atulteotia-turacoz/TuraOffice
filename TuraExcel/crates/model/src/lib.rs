@@ -16,6 +16,7 @@ pub mod named_styles;
 pub mod paper;
 pub mod password;
 pub mod preserved;
+pub mod preset;
 pub mod python;
 pub mod rich;
 pub mod sheet;
@@ -38,6 +39,7 @@ pub use preserved::{
     DroppedPart, LostLink, OptionOrder, Preserved, PreservedChart, PreservedChartSource, PreservedGroup, PreservedLine, PreservedOption,
     PreservedOptions, PreservedPart, PreservedRef, PreservedRel, PreservedSheet, PreservedXml,
 };
+pub use preset::{PresetShape, ShapeGroup};
 pub use python::{PyCode, PyOutput};
 pub use rich::{EditedRuns, RichText, TextRun};
 pub use sheet::{DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT, LineIndex, Sheet, SheetUid, SheetViewMode, SheetViewZooms, Visibility, points_to_chars};

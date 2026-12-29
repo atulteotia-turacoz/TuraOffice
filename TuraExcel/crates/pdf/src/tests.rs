@@ -1504,3 +1504,23 @@ fn fonts_that_forbid_embedding_are_passed_over() {
         assert_eq!(arabic::embeddable_bits(bits), allowed, "{bits:#06x}");
     }
 }
+
+#[test]
+fn rings_fill_by_the_even_odd_rule_in_one_path() -> Result<(), Box<dyn Error>> {
+    let mut d = PdfDoc::new();
+    let p = d.add_page(200.0, 200.0);
+    let outer = vec![[10.0, 10.0], [90.0, 10.0], [90.0, 90.0], [10.0, 90.0]];
+    let hole = vec![[30.0, 30.0], [70.0, 30.0], [70.0, 70.0], [30.0, 70.0]];
+    p.rings(&[outer.clone(), hole], Some([0, 0, 255]), None);
+    p.rings(&[outer], Some([0, 0, 255]), Some(([0, 0, 0], 1.0)));
+    // Nothing to draw: no op, no failure.
+    p.rings(&[], Some([0, 0, 255]), None);
+    p.rings(&[vec![[f32::NAN, 0.0], [1.0, 1.0]]], Some([0, 0, 255]), None);
+    let pdf = d.finish()?;
+    check_xref(&pdf)?;
+    // Both rings in one path, filled even-odd, so the hole stays open.
+    assert!(find(&pdf, b"h 30 170 m").is_some(), "the hole is a second subpath of the same path");
+    assert!(find(&pdf, b" f*").is_some());
+    assert!(find(&pdf, b" B*").is_some());
+    Ok(())
+}

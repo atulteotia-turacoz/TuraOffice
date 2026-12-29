@@ -12,8 +12,8 @@ use std::fmt::Write as _;
 use craft_xlsx::{Anchor as CraftAnchor, Drawing as CraftDrawing, Item as CraftItem, Marker as CraftMarker, Placement as CraftPlacement};
 use turaexcel_core::{CellRef, MAX_COLS, MAX_ROWS};
 use turaexcel_model::{
-    Anchor, AnchorMode, Color, FileCorner, FileFrame, FileSpot, FormControl, Image, Look, LookRead, LostLink, ObjectLink, Shape, ShapeFormat,
-    ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Slicer, Theme,
+    Anchor, AnchorMode, Color, FileCorner, FileFrame, FileSpot, FormControl, Image, Look, LookRead, LostLink, ObjectLink, PresetShape, Shape,
+    ShapeFormat, ShapeKind, ShapeTextAlign, ShapeTextAnchor, Sheet, Slicer, Theme,
 };
 
 use crate::IoError;
@@ -392,7 +392,9 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
     let prst = sp.child("prstGeom").and_then(|g| g.attr("prst")).unwrap_or("rect");
     let tx_box = obj.path(&["nvSpPr", "cNvSpPr"]).is_some_and(|c| c.flag("txBox", false));
     let ln = sp.child("ln");
-    let arrow = ln.is_some_and(|l| l.child("tailEnd").or_else(|| l.child("headEnd")).is_some_and(|t| t.attr("type").is_some_and(|v| v != "none")));
+    let end = |name: &str| ln.is_some_and(|l| l.child(name).is_some_and(|t| t.attr("type").is_some_and(|v| v != "none")));
+    let (head, tail) = (end("headEnd"), end("tailEnd"));
+    let arrow = head || tail;
     // WordArt: our marker, a text body with the non-warping text warp `textNoShape`, on a rectangle
     // that is a text box (as the writer saves it) or has no fill and no outline of its own (as
     // WordArt usually comes). `textNoShape` is the standard "no warp" value, so on an ordinary
@@ -401,16 +403,19 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
     let word_art = prst == "rect"
         && (tx_box || (sp.child("noFill").is_some() && ln.is_none_or(|l| l.child("solidFill").is_none())))
         && obj.path(&["txBody", "bodyPr", "prstTxWarp"]).is_some_and(|w| w.attr("prst") == Some("textNoShape"));
+    let preset = PresetShape::from_file(prst, head, tail).map(ShapeKind::Preset);
     let kind = match prst {
         _ if word_art => ShapeKind::WordArt,
         _ if tx_box => ShapeKind::TextBox,
         "roundRect" => ShapeKind::RoundedRectangle,
         "ellipse" => ShapeKind::Ellipse,
         "triangle" => ShapeKind::Triangle,
-        "line" | "straightConnector1" if arrow => ShapeKind::Arrow,
-        "line" | "straightConnector1" => ShapeKind::Line,
-        "rightArrow" => ShapeKind::Arrow,
-        // A connector with corners or curves is drawn as a straight one.
+        "line" | "straightConnector1" if arrow && !(head && tail) => ShapeKind::Arrow,
+        "line" | "straightConnector1" if !arrow => ShapeKind::Line,
+        // The other preset shapes TuraExcel draws (block arrows, flowchart, stars, callouts, elbow
+        // and curved connectors…). The file's geometry XML, adjustments included, is kept.
+        _ if preset.is_some() => preset.unwrap_or_default(),
+        // A connector of a kind TuraExcel doesn't draw is drawn as a straight one.
         _ if obj.name == "cxnSp" && arrow => ShapeKind::Arrow,
         _ if obj.name == "cxnSp" => ShapeKind::Line,
         _ => ShapeKind::Rectangle,
@@ -1069,6 +1074,7 @@ fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
         // Equations are written by `write_equation`; this arm keeps the match whole.
         ShapeKind::TextBox | ShapeKind::WordArt | ShapeKind::Equation => ("rect", true),
         ShapeKind::Icon | ShapeKind::Ink => ("rect", false),
+        ShapeKind::Preset(preset) => (preset.prst(), false),
     };
     let _ = write!(
         s,
@@ -1084,22 +1090,31 @@ fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
     }
     let line_c = srgb(&sh.line, theme);
     let line_width = sh.format.stroke_width_pt();
+    // Arrowheads at the start and the end of a line.
+    let heads = match sh.kind {
+        ShapeKind::Arrow => (false, true),
+        ShapeKind::Preset(preset) => preset.arrowheads(),
+        _ => (false, false),
+    };
     if sh.format.no_line {
         s.push_str("<a:ln><a:noFill/></a:ln>");
-    } else if line_c.is_some() || line_width.is_some() || sh.kind == ShapeKind::Arrow {
+    } else if line_c.is_some() || line_width.is_some() || sh.kind == ShapeKind::Arrow || heads != (false, false) {
         // The grid paints a line or arrow with no stored width 2 px thick (1.5 pt), so that is the
         // width saved for it; it then looks the same after reopening.
-        let default_width = if matches!(sh.kind, ShapeKind::Line | ShapeKind::Arrow) { 1.5 } else { 0.75 };
+        let default_width = if sh.kind.is_line() { 1.5 } else { 0.75 };
         let width = craft_drawingml::pt_to_emu(line_width.unwrap_or(default_width));
         let _ = write!(s, "<a:ln w=\"{width}\">");
         match line_c {
             Some(c) => {
                 let _ = write!(s, "<a:solidFill>{c}</a:solidFill>");
             }
-            None if sh.kind == ShapeKind::Arrow => s.push_str("<a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill>"),
+            None if sh.kind == ShapeKind::Arrow || heads != (false, false) => s.push_str("<a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill>"),
             None => {}
         }
-        if sh.kind == ShapeKind::Arrow {
+        if heads.0 {
+            s.push_str("<a:headEnd type=\"triangle\"/>");
+        }
+        if heads.1 {
             s.push_str("<a:tailEnd type=\"triangle\"/>");
         }
         s.push_str("</a:ln>");
