@@ -1420,7 +1420,7 @@ impl Dialog {
                     Text { key: "xTitle", label: "Horizontal axis title:" },
                     Text { key: "yTitle", label: "Vertical axis title:" },
                 ],
-                json!({"chart": p("chart")}),
+                chart_title_values(app, p("chart")),
             ),
             "insertPicture" => {
                 let placement = params.get("placement").and_then(Json::as_str).unwrap_or("overCells");
@@ -1464,6 +1464,29 @@ impl Dialog {
         ref_edit::record_home(app, &mut d);
         Some(d)
     }
+}
+
+/// The Chart Title dialog starts with the chart's titles as shown: its own title, or the series
+/// name a one-series chart shows when it has none, and the axis titles (Excel fills the box with
+/// the current title).
+fn chart_title_values(app: &SheetApp, chart: Json) -> Json {
+    let found = app.session.active().and_then(|d| {
+        let sheet = d.wb.active_sheet();
+        let id = chart.as_u64()?;
+        let c = d.wb.active()?.charts.iter().find(|c| u64::from(c.id) == id)?;
+        Some((sheet, c.clone(), d.wb.clone()))
+    });
+    let Some((sheet, c, wb)) = found else { return json!({"chart": chart}) };
+    let title = c.title.clone().or_else(|| {
+        let data = turaexcel_chart::resolve(&wb, sheet, &c);
+        data.series.first().filter(|_| data.series.len() == 1).map(|s| s.name.clone())
+    });
+    json!({
+        "chart": chart,
+        "title": title.unwrap_or_default(),
+        "xTitle": c.x_title.clone().unwrap_or_default(),
+        "yTitle": c.y_title.clone().unwrap_or_default(),
+    })
 }
 
 #[cfg(test)]
@@ -1513,6 +1536,25 @@ mod tests {
         let want = it.tr("Goal Seeking found a solution: {value}").replace("{value}", "5.0");
         assert_eq!(app.toast.map(|t| t.0), Some(want.clone()));
         assert!(!want.starts_with("Goal Seeking"));
+    }
+
+    #[test]
+    fn chart_title_dialog_starts_with_the_titles_the_chart_shows() {
+        let mut session = turaexcel_engine::Session::default();
+        session.new_workbook();
+        session.execute("range.setValues", json!({"range": "A1:B4", "values": [["Item", "Qty"], ["Pen", 3], ["Ink", 5], ["Pad", 2]]})).unwrap();
+        let chart = session.execute("insert.chart", json!({"range": "A1:B4", "type": "column"})).unwrap()["chart"].clone();
+        let mut app = SheetApp::new(session, Default::default());
+        // A one-series chart with no title of its own shows the series name: the box starts with it.
+        let d = Dialog::open(&mut app, "chartTitle", json!({"chart": chart})).unwrap();
+        assert_eq!(d.values.get("title"), Some(&json!("Qty")));
+        app.run("chart.set", json!({"chart": chart, "title": "Stock", "xTitle": "Item", "yTitle": "Count"})).unwrap();
+        let d = Dialog::open(&mut app, "chartTitle", json!({"chart": chart})).unwrap();
+        assert_eq!(d.values.get("title"), Some(&json!("Stock")));
+        assert_eq!(d.values.get("xTitle"), Some(&json!("Item")));
+        assert_eq!(d.values.get("yTitle"), Some(&json!("Count")));
+        // OK without changes keeps them.
+        assert_eq!(build_params(&d)["title"], "Stock");
     }
 
     #[test]
