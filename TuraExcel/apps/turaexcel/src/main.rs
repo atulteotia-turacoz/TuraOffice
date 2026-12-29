@@ -872,6 +872,26 @@ mod region_tests {
         assert_eq!(parse_input_in("1,234", DateSystem::D1900, &region).value, Value::Number(1.234));
     }
 
+    /// PEND-02: Windows in India reports `LocaleName` `en-IN` (or `hi-IN`) with its own marks; the
+    /// grid region is English (India): day-first dates, the rupee and Indian grouping. macOS's
+    /// `en_US@rg=inzzzz` (region India, English language) is the same.
+    #[test]
+    fn an_indian_system_region_is_english_india() {
+        use turaexcel_engine::core::region::{DateOrder, Grouping};
+        for tag in ["en-IN", "hi-IN", "en_US@rg=inzzzz", "ta_IN.UTF-8"] {
+            let mut os = craft_i18n::Region::from_tag(tag);
+            for os_marks in [false, true] {
+                if os_marks {
+                    os.decimal = Some('.');
+                    os.grouping = Some(Some(','));
+                }
+                let region = grid_region(&os, os_marks);
+                assert_eq!((region.date_order, region.grouping, region.currency), (DateOrder::Dmy, Grouping::Indian, "₹"), "{tag} {os_marks}");
+                assert_eq!(region.short_date, "dd/mm/yyyy");
+            }
+        }
+    }
+
     #[test]
     fn locale_only_hosts_keep_the_table_and_treat_c_as_no_preference() {
         use turaexcel_engine::core::region::Grouping;

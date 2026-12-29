@@ -33,11 +33,7 @@ pub(super) fn format_cells(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
                 for name in
                     ["General", "Number", "Currency", "Accounting", "Short Date", "Long Date", "Time", "Percentage", "Fraction", "Scientific", "Text"]
                 {
-                    let c = if name == "Accounting" {
-                        turaexcel_engine::cmd::format::preferred_accounting_format(&app.session.prefs)
-                    } else {
-                        turaexcel_engine::cmd::format::format_code_for(name).to_string()
-                    };
+                    let c = turaexcel_engine::cmd::format::preset_format_code(name, &app.session.prefs, app.session.region());
                     // Any accounting-style code counts as Accounting, as in the ribbon's Number Format
                     // box, so a cell formatted before the default currency changed stays highlighted.
                     let selected = code == c
@@ -54,29 +50,9 @@ pub(super) fn format_cells(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
                 cols[1].add_space(8.0);
                 let label = cols[1].label(lang.tr("Type (custom format code):"));
                 number_format_edited |= cols[1].text_edit_singleline(&mut code).labelled_by(label.id).changed();
-                for c in [
-                    "0",
-                    "0.00",
-                    "#,##0",
-                    "#,##0.00",
-                    "#,##0;[Red]-#,##0",
-                    "#,##,##0",
-                    "#,##,##0.00",
-                    "\"₹\"#,##,##0.00",
-                    "0%",
-                    "0.00%",
-                    "0.00E+00",
-                    "# ?/?",
-                    "m/d/yyyy",
-                    "d-mmm-yy",
-                    "mmmm d, yyyy",
-                    "h:mm AM/PM",
-                    "h:mm:ss",
-                    "[h]:mm:ss",
-                    "@",
-                ] {
-                    if cols[1].small_button(c).clicked() {
-                        code = c.to_string();
+                for (c, label) in code_presets(app.session.region(), &app.session.prefs) {
+                    if cols[1].small_button(label).clicked() {
+                        code = c;
                         number_format_edited = true;
                     }
                 }
@@ -262,4 +238,56 @@ fn dialog_style_patch(mut style: serde_json::Value) -> serde_json::Value {
         }
     }
     style
+}
+
+/// The format codes Format Cells offers as buttons, each with the label it shows, for the regional
+/// format: its currency, and dates in its order with its short date first. Built-in format 14
+/// (`m/d/yyyy`) is the system short date, so it is applied as that code (Excel shows it in each
+/// reader's own short date) and labelled as the region writes it (`dd/mm/yyyy` in en-IN).
+pub(crate) fn code_presets(region: &turaexcel_engine::core::Region, prefs: &turaexcel_engine::Prefs) -> Vec<(String, String)> {
+    use turaexcel_engine::core::region::{DateOrder, Grouping};
+    let mut codes: Vec<String> = ["0", "0.00", "#,##0", "#,##0.00", "#,##0;[Red]-#,##0"].map(String::from).to_vec();
+    if region.grouping == Grouping::Indian {
+        codes.extend(["#,##,##0", "#,##,##0.00"].map(String::from));
+    }
+    codes.push(turaexcel_engine::cmd::format::preferred_currency_format(prefs, region));
+    codes.extend(["0%", "0.00%", "0.00E+00", "# ?/?"].map(String::from));
+    let long = match region.date_order {
+        DateOrder::Mdy => "mmmm d, yyyy",
+        DateOrder::Dmy => "d mmmm yyyy",
+        DateOrder::Ymd => "yyyy-mm-dd",
+    };
+    codes.extend(["m/d/yyyy", "d-mmm-yy", long].map(String::from));
+    codes.extend(["h:mm AM/PM", "h:mm:ss", "[h]:mm:ss", "@"].map(String::from));
+    codes
+        .into_iter()
+        .map(|c| {
+            let label = if c == "m/d/yyyy" { region.short_date.to_string() } else { c.clone() };
+            (c, label)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_presets;
+    use turaexcel_engine::core::region::{EN_US, find};
+
+    /// PEND-02: the presets follow the regional format, not the test machine's: en-IN offers its
+    /// short date (applied as built-in format 14) and day-first long date, rupees and Indian
+    /// grouping; en-US keeps month-first dates and dollars.
+    #[test]
+    fn format_code_presets_follow_the_region() {
+        let prefs = turaexcel_engine::Prefs::default();
+        let india = code_presets(find("en-IN").unwrap(), &prefs);
+        let dates: Vec<_> = india.iter().filter(|(c, _)| c.contains("yy")).collect();
+        assert_eq!(dates.first().map(|(c, l)| (c.as_str(), l.as_str())), Some(("m/d/yyyy", "dd/mm/yyyy")));
+        assert!(india.iter().any(|(c, _)| c == "d mmmm yyyy") && !india.iter().any(|(c, _)| c == "mmmm d, yyyy"));
+        assert!(india.iter().any(|(c, _)| c == "\"₹\"#,##0.00") && !india.iter().any(|(c, _)| c.contains('$')));
+        assert!(india.iter().any(|(c, _)| c == "#,##,##0"));
+        let us = code_presets(&EN_US, &prefs);
+        assert!(us.iter().any(|(c, l)| c == "m/d/yyyy" && l == "m/d/yyyy"));
+        assert!(us.iter().any(|(c, _)| c == "mmmm d, yyyy") && us.iter().any(|(c, _)| c == "\"$\"#,##0.00"));
+        assert!(!us.iter().any(|(c, _)| c == "#,##,##0"));
+    }
 }

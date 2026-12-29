@@ -236,7 +236,7 @@ fn accounting(s: &mut Session, p: &Json) -> Result<Json> {
             }
             accounting_format(symbol)
         }
-        None => preferred_accounting_format(&s.prefs),
+        None => preferred_accounting_format(&s.prefs, s.region()),
     };
     set_fmt(s, p, &code)
 }
@@ -251,20 +251,51 @@ fn accounting_format_suffix(symbol: &str) -> String {
     format!(r#"_-* #,##0.00\ "{symbol}"_-;\-* #,##0.00\ "{symbol}"_-;_-* "-"??\ "{symbol}"_-;_-@_-"#)
 }
 
-/// The format used by the Accounting button and Number Format dropdown.
-pub fn preferred_accounting_format(prefs: &crate::Prefs) -> String {
-    let (symbol, auto_suffix) = match prefs.default_accounting_currency.as_str() {
+/// The default currency's symbol, and whether it goes after the number: the currency chosen in
+/// Options, or with `auto` the region's (as Excel takes the system's: `₹` in en-IN, `€` after the
+/// number in de-DE), placed as Options › Currency position says.
+pub fn preferred_currency(prefs: &crate::Prefs, region: &turaexcel_core::Region) -> (&'static str, bool) {
+    let (symbol, auto_suffix) = match prefs.accounting_currency() {
         "EUR" => ("€", true),
         "GBP" => ("£", false),
         "CHF" => ("CHF", false),
-        _ => ("$", false),
+        "USD" => ("$", false),
+        "INR" => ("₹", false),
+        _ => (region.currency, !region.currency_first()),
     };
     let suffix = match prefs.accounting_symbol_position.as_str() {
         "before" => false,
         "after" => true,
         _ => auto_suffix,
     };
+    (symbol, suffix)
+}
+
+/// The format used by the Accounting button and Number Format dropdown.
+pub fn preferred_accounting_format(prefs: &crate::Prefs, region: &turaexcel_core::Region) -> String {
+    let (symbol, suffix) = preferred_currency(prefs, region);
     if suffix { accounting_format_suffix(symbol) } else { accounting_format(symbol) }
+}
+
+/// The Currency format (Number Format box, Format Cells): the region's own currency format when the
+/// default currency follows the region and nothing moves the symbol, else the default currency
+/// before or after a two-decimal amount.
+pub fn preferred_currency_format(prefs: &crate::Prefs, region: &turaexcel_core::Region) -> String {
+    let (symbol, suffix) = preferred_currency(prefs, region);
+    if prefs.accounting_currency() == "auto" && suffix != region.currency_first() {
+        return region.currency_format.to_string();
+    }
+    if suffix { format!("#,##0.00\\ \"{symbol}\"") } else { format!("\"{symbol}\"#,##0.00") }
+}
+
+/// The format code a named preset applies (Number Format box, Format Cells' categories), with
+/// Currency and Accounting in the default currency.
+pub fn preset_format_code(name: &str, prefs: &crate::Prefs, region: &turaexcel_core::Region) -> String {
+    match name {
+        "Accounting" => preferred_accounting_format(prefs, region),
+        "Currency" => preferred_currency_format(prefs, region),
+        other => format_code_for(other).to_string(),
+    }
 }
 
 fn with(p: &Json, key: &str, v: Json) -> Json {
@@ -887,10 +918,7 @@ pub fn format_code_for(name: &str) -> &str {
 fn number_format(s: &mut Session, p: &Json) -> Result<Json> {
     let code = str_param(p, "code")
         .map(str::to_string)
-        .or_else(|| {
-            str_param(p, "format")
-                .map(|format| if format == "Accounting" { preferred_accounting_format(&s.prefs) } else { format_code_for(format).to_string() })
-        })
+        .or_else(|| str_param(p, "format").map(|format| preset_format_code(format, &s.prefs, s.region())))
         .ok_or_else(|| bad("home.numberFormat", "missing `format` or `code`"))?;
     set_fmt(s, p, &code)
 }

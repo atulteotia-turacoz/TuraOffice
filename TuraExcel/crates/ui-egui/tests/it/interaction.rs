@@ -1597,7 +1597,7 @@ fn accounting_currency_option_validates_and_persists() {
     h.state_mut().run("cell.set", json!({"cell": "A1", "input": "1234.5"})).unwrap();
     h.state_mut().run("file.options", json!({})).unwrap();
     h.run_steps(3);
-    assert_eq!(h.state().session.prefs.default_accounting_currency, "USD");
+    assert_eq!(h.state().session.prefs.accounting_currency(), "auto", "the region's currency until one is chosen");
 
     // Default currency box: EUR.
     h.get_by_role_and_label(Role::ComboBox, "Default currency").click();

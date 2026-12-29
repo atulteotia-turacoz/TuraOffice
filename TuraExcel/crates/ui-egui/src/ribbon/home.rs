@@ -714,11 +714,7 @@ fn number_combo(app: &mut SheetApp, ui: &mut Ui, st: &Style) {
     let items: Vec<(&str, String)> = names
         .iter()
         .map(|n| {
-            let code = if *n == "Accounting" {
-                turaexcel_engine::cmd::format::preferred_accounting_format(&app.session.prefs)
-            } else {
-                turaexcel_engine::cmd::format::format_code_for(n).to_string()
-            };
+            let code = turaexcel_engine::cmd::format::preset_format_code(n, &app.session.prefs, app.session.region());
             let preview = app.session.active().map(|d| turaexcel_engine::display::format(&sample, &code, &d.wb).text).unwrap_or_default();
             (*n, format!("{:<12}   {preview}", lang.tr(n)))
         })

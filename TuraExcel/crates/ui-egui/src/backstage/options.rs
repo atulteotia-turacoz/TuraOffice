@@ -151,19 +151,24 @@ fn general_options(app: &mut SheetApp, ui: &mut Ui, lang: Language) {
         }
         ui.end_row();
 
-        let currency = app.session.prefs.default_accounting_currency.clone();
+        let currency = app.session.prefs.accounting_currency().to_string();
         let label = ui.label(lang.tr("Default currency"));
+        // Automatic follows the regional format, as Excel takes the system's currency.
+        let automatic = format!("{} ({})", lang.tr("Automatic"), app.session.region().currency);
+        let name_of = |code: &str| match code {
+            "USD" => "USD ($)".to_string(),
+            "EUR" => "EUR (€)".to_string(),
+            "GBP" => "GBP (£)".to_string(),
+            "CHF" => "CHF".to_string(),
+            "INR" => "INR (₹)".to_string(),
+            _ => automatic.clone(),
+        };
         egui::ComboBox::from_id_salt("backstage_default_accounting_currency")
             .width(160.0)
-            .selected_text(match currency.as_str() {
-                "EUR" => "EUR (€)",
-                "GBP" => "GBP (£)",
-                "CHF" => "CHF",
-                _ => "USD ($)",
-            })
+            .selected_text(name_of(&currency))
             .show_ui(ui, |ui| {
-                for (code, name) in [("USD", "USD ($)"), ("EUR", "EUR (€)"), ("GBP", "GBP (£)"), ("CHF", "CHF")] {
-                    if ui.selectable_label(currency.as_str() == code, name).clicked() {
+                for code in turaexcel_engine::ACCOUNTING_CURRENCIES {
+                    if ui.selectable_label(currency.as_str() == code, name_of(code)).clicked() {
                         app.run_or_alert("options.defaultAccounting", json!({"currency": code}));
                     }
                 }

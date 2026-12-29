@@ -4015,15 +4015,22 @@ fn accounting_default_currency_uses_preference_and_position() {
     let damaged: crate::Prefs =
         serde_json::from_str(r#"{"userName":"Kept","defaultAccountingCurrency":5,"accountingSymbolPosition":"JPY"}"#).unwrap();
     assert_eq!(damaged.user_name, "Kept");
-    assert_eq!(damaged.default_accounting_currency, "USD");
+    assert_eq!(damaged.accounting_currency(), "auto");
     assert_eq!(damaged.accounting_symbol_position, "auto");
-    let unknown: crate::Prefs = serde_json::from_str(r#"{"defaultAccountingCurrency":"JPY"}"#).unwrap();
-    assert_eq!(unknown.default_accounting_currency, "USD");
+    let unknown: crate::Prefs = serde_json::from_str(r#"{"accountingCurrency":"JPY"}"#).unwrap();
+    assert_eq!(unknown.accounting_currency(), "auto");
 
-    // Old preferences keep the historical USD default.
+    // Without a choice the currency follows the region (PEND-02). Older builds saved
+    // `defaultAccountingCurrency: "USD"` for everyone, so that is no choice; another currency there was.
     let old: crate::Prefs = serde_json::from_str(r#"{"userName":"Old"}"#).unwrap();
-    assert_eq!(old.default_accounting_currency, "USD");
+    assert_eq!(old.accounting_currency(), "auto");
     assert_eq!(old.accounting_symbol_position, "auto");
+    let old_default: crate::Prefs = serde_json::from_str(r#"{"defaultAccountingCurrency":"USD"}"#).unwrap();
+    assert_eq!(old_default.accounting_currency(), "auto");
+    let old_choice: crate::Prefs = serde_json::from_str(r#"{"defaultAccountingCurrency":"GBP"}"#).unwrap();
+    assert_eq!(old_choice.accounting_currency(), "GBP");
+    let chosen: crate::Prefs = serde_json::from_str(r#"{"defaultAccountingCurrency":"GBP","accountingCurrency":"USD"}"#).unwrap();
+    assert_eq!(chosen.accounting_currency(), "USD", "a choice made in this build wins");
 
     s.prefs.default_accounting_currency = "EUR".into();
     s.execute("home.accounting", json!({"range": "A1"})).unwrap();
@@ -4050,8 +4057,39 @@ fn accounting_default_currency_uses_preference_and_position() {
 
     let saved = serde_json::to_string(&s.prefs).unwrap();
     let restored: crate::Prefs = serde_json::from_str(&saved).unwrap();
-    assert_eq!(restored.default_accounting_currency, "EUR");
+    assert_eq!(restored.accounting_currency(), "EUR");
     assert_eq!(restored.accounting_symbol_position, "before");
+}
+
+/// PEND-02: with no currency chosen, Accounting and Currency use the regional format's currency,
+/// as Excel uses the system's: rupees in en-IN (with Indian digit grouping), dollars in en-US.
+#[test]
+fn default_currency_follows_the_region_until_one_is_chosen() {
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "1234567.5"})).unwrap();
+    let text = |s: &Session| {
+        let d = s.doc().unwrap();
+        crate::display::cell_text(&d.wb, d.wb.active().unwrap(), CellRef::parse("A1").unwrap())
+    };
+    s.execute("home.accounting", json!({"range": "A1"})).unwrap();
+    assert!(text(&s).contains("$") && text(&s).contains("1,234,567.50"), "{:?}", text(&s));
+    s.set_region("en-IN").unwrap();
+    assert_eq!(s.execute("options.defaultAccounting", json!({})).unwrap(), json!({"currency": "auto", "position": "auto", "symbol": "₹"}));
+    s.execute("home.accounting", json!({"range": "A1"})).unwrap();
+    assert!(text(&s).contains("₹") && text(&s).contains("12,34,567.50"), "{:?}", text(&s));
+    s.execute("home.numberFormat", json!({"range": "A1", "format": "Currency"})).unwrap();
+    assert_eq!(text(&s), "₹12,34,567.50");
+    // Euro regions put the symbol after the amount.
+    s.set_region("de-DE").unwrap();
+    s.execute("home.numberFormat", json!({"range": "A1", "format": "Currency"})).unwrap();
+    assert!(text(&s).ends_with('€'), "{:?}", text(&s));
+    // A chosen currency stays, whatever the region.
+    s.set_region("en-IN").unwrap();
+    s.execute("options.defaultAccounting", json!({"currency": "USD"})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "A1", "format": "Currency"})).unwrap();
+    assert_eq!(text(&s), "$12,34,567.50");
+    s.execute("home.accounting", json!({"range": "A1"})).unwrap();
+    assert!(text(&s).contains('$'), "{:?}", text(&s));
 }
 
 #[test]

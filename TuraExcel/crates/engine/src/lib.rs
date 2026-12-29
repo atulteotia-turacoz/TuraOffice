@@ -545,9 +545,17 @@ pub struct Prefs {
     /// Zoom percentage for sheets in a newly created blank workbook.
     /// This application preference is not applied to workbooks opened from files.
     pub default_zoom: u16,
-    /// ISO currency code used by Home > Accounting when no symbol is given.
-    #[serde(deserialize_with = "lenient_accounting_currency")]
+    /// ISO currency code used by Home > Accounting and the Currency format when no symbol is
+    /// given, or `auto` for the region's currency (Excel takes the system's). Use
+    /// [`Prefs::accounting_currency`], which also honours a choice saved by older builds.
+    /// Stored as `accountingCurrency`: builds before `auto` existed wrote
+    /// `defaultAccountingCurrency: "USD"` for everyone, which would pin every region to dollars.
+    #[serde(rename = "accountingCurrency", deserialize_with = "lenient_accounting_currency")]
     pub default_accounting_currency: String,
+    /// A currency other than USD that an older build saved as `defaultAccountingCurrency` (a real
+    /// choice: USD was everyone's default there). Read only; empty when there is none.
+    #[serde(rename = "defaultAccountingCurrency", skip_serializing, deserialize_with = "lenient_legacy_accounting_currency")]
+    pub legacy_accounting_currency: String,
     /// "auto", "before" or "after" the number.
     #[serde(deserialize_with = "lenient_accounting_position")]
     pub accounting_symbol_position: String,
@@ -591,8 +599,26 @@ fn lenient_choice<'de, D: serde::Deserializer<'de>>(d: D, allowed: &[&str], defa
     Ok(raw.as_str().filter(|v| allowed.contains(v)).unwrap_or(default).to_string())
 }
 
+/// The currencies Options › Default currency offers, `auto` (the region's) first.
+pub const ACCOUNTING_CURRENCIES: [&str; 6] = ["auto", "USD", "EUR", "GBP", "CHF", "INR"];
+
 fn lenient_accounting_currency<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
-    lenient_choice(d, &["USD", "EUR", "GBP", "CHF"], "USD")
+    lenient_choice(d, &ACCOUNTING_CURRENCIES, "auto")
+}
+
+fn lenient_legacy_accounting_currency<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    lenient_choice(d, &["EUR", "GBP", "CHF"], "")
+}
+
+impl Prefs {
+    /// The default currency in effect: the one chosen in Options (`USD`, `EUR`…), else one an
+    /// older build saved, else `auto` (the region's currency).
+    pub fn accounting_currency(&self) -> &str {
+        match self.default_accounting_currency.as_str() {
+            "auto" if !self.legacy_accounting_currency.is_empty() => &self.legacy_accounting_currency,
+            chosen => chosen,
+        }
+    }
 }
 
 fn lenient_accounting_position<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
@@ -628,7 +654,8 @@ impl Default for Prefs {
             default_font: turaexcel_model::DEFAULT_FONT.into(),
             default_font_size: turaexcel_model::DEFAULT_FONT_SIZE,
             default_zoom: 100,
-            default_accounting_currency: "USD".into(),
+            default_accounting_currency: "auto".into(),
+            legacy_accounting_currency: String::new(),
             accounting_symbol_position: "auto".into(),
             sheets_in_new_workbook: 1,
             r1c1: false,

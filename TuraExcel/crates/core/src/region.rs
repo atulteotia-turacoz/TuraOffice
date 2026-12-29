@@ -714,6 +714,11 @@ pub fn lookup(tag: &str) -> &'static Region {
         "cs" => "cs-CZ",
         "ja" => "ja-JP",
         "ko" => "ko-KR",
+        // India's own languages (Windows' `hi-IN`, `ta-IN`…, glibc's `mr_IN`) write numbers and
+        // dates as English (India) does: `dd/mm/yyyy`, the rupee and Indian digit grouping.
+        "hi" | "mr" | "gu" | "kn" | "ml" | "te" | "ta" | "or" | "as" | "kok" | "mai" | "sa" if country.is_empty() || country == "IN" => "en-IN",
+        // Another language of India's regions (`bn-IN`, `ur-IN`, `pa-IN`) too.
+        _ if country == "IN" => "en-IN",
         _ => "en-US",
     };
     find(tag).unwrap_or(&EN_US)
@@ -846,6 +851,12 @@ mod tests {
             ("C", "en-US"),
             ("", "en-US"),
             ("xx-YY", "en-US"),
+            // Windows' and glibc's tags for India in its own languages.
+            ("hi-IN", "en-IN"),
+            ("ta_IN.UTF-8", "en-IN"),
+            ("bn-IN", "en-IN"),
+            ("mr", "en-IN"),
+            ("ta-LK", "en-US"),
         ];
         for (tag, expected) in cases {
             assert_eq!(lookup(tag).tag, expected, "{tag}");
