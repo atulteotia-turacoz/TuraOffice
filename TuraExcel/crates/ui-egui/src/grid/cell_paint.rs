@@ -67,6 +67,31 @@ pub(super) fn value_as_shown(wb: &Workbook, sh: &Sheet, c: CellRef, v: Value, te
     if shows_formula(wb, sh, c) { Value::text(text) } else { v }
 }
 
+/// Whether a font or border colour is the automatic one: Automatic, or the theme's Text 1 untinted,
+/// which files write for the default font. The dark grid draws it light; any other colour is drawn
+/// as set.
+pub(super) fn is_automatic_ink(c: Color) -> bool {
+    matches!(c, Color::Auto | Color::Theme(1, 0))
+}
+
+/// The colour automatic text and lines take on the on-screen sheet: black in the light theme; in
+/// the dark theme the grid's light text, or black or white against an explicit fill so it reads on
+/// it. Display only: the file, printing and PDF keep black.
+pub(super) fn automatic_ink(t: &theme::Tokens, fill: Option<Color32>) -> Option<Color32> {
+    t.dark.then(|| fill.map_or(t.cell_text, ink_on))
+}
+
+/// A cell's look as the on-screen sheet shows it in the current theme (see [`automatic_ink`]).
+/// Explicit fills and font colours stay as set.
+pub(super) fn on_screen(mut lk: Look, t: &theme::Tokens) -> Look {
+    if let Some(ink) = automatic_ink(t, lk.fill)
+        && is_automatic_ink(lk.style.font.color)
+    {
+        lk.text_color = ink;
+    }
+    lk
+}
+
 /// Text for a value with General narrowing to the available width.
 pub(super) fn display_text(
     wb: &Workbook,
@@ -224,6 +249,8 @@ pub(super) struct RunLook<'a> {
     pub(super) slant: bool,
     /// A conditional format colours the whole cell, over the runs' own colours.
     pub(super) one_color: bool,
+    /// What a run's automatic colour is drawn in on the dark grid ([`automatic_ink`]).
+    pub(super) auto_ink: Option<Color32>,
 }
 
 /// Size of raised and lowered text next to the text around it.
@@ -248,7 +275,10 @@ pub(super) fn rich_job(
         let text = if one_line { run.text.replace(['\n', '\r'], "") } else { run.text.clone() };
         let own = run.font.as_ref();
         let f = own.unwrap_or(look.cell);
-        let color = own.filter(|_| !look.one_color).map_or(look.color, |f| col32(f.color, look.wb, Color32::BLACK));
+        let color = own.filter(|_| !look.one_color).map_or(look.color, |f| match look.auto_ink {
+            Some(ink) if is_automatic_ink(f.color) => ink,
+            _ => col32(f.color, look.wb, Color32::BLACK),
+        });
         let mut format = egui::TextFormat { font_id: font.clone(), color, italics: look.slant, ..Default::default() };
         if let Some(f) = own {
             let size = if f.size.is_finite() { f.size.clamp(1.0, 409.0) * scale } else { font.size };

@@ -101,7 +101,7 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
             let (rect, _) = ui.allocate_exact_size(vec2(w * scale, h * scale), Sense::hover());
             let p = ui.painter();
             p.rect_filled(rect.translate(vec2(2.0, 3.0)), 2.0, t.shadow);
-            p.rect_filled(rect, 2.0, t.grid_bg);
+            p.rect_filled(rect, 2.0, t.print_bg);
             p.rect_stroke(rect, 2.0, Stroke::new(1.0, t.ribbon_border), StrokeKind::Inside);
             if let Some(d) = app.session.active() {
                 paint_page(p, rect, w, page, &d.wb, &t);
@@ -233,7 +233,7 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &tur
                 let clip = Rect::from_min_size(pos2(x, y), vec2(span, h)).intersect(body);
                 let (anchor, at) =
                     if numeric { (Align2::RIGHT_CENTER, pos2(x + w - 1.0, y + h / 2.0)) } else { (Align2::LEFT_CENTER, pos2(x + 1.0, y + h / 2.0)) };
-                p.with_clip_rect(clip).text(at, anchor, text, font.clone(), t.cell_text);
+                p.with_clip_rect(clip).text(at, anchor, text, font.clone(), t.print_text);
             }
             x += w;
         }

@@ -554,3 +554,54 @@ fn kept_sheet_geometry_and_cf_statistics_follow_every_change() {
     assert!(!Arc::ptr_eq(&kept(&app).0, &ri));
     check_cf(&mut app);
 }
+
+/// PEND-05: the dark grid draws automatic text light (black or white on an explicit fill so it
+/// reads), and keeps explicit font colours; the light theme is unchanged.
+#[test]
+fn the_dark_grid_draws_automatic_text_light_and_keeps_explicit_colours() {
+    use super::cell_paint::{automatic_ink, is_automatic_ink, on_screen};
+    let mut session = turaexcel_engine::Session::new();
+    session.new_workbook();
+    session.execute("range.setValues", json!({"range": "A1", "values": [["auto", "red", "on yellow", "theme text"]]})).unwrap();
+    session.execute("home.fontColor", json!({"range": "B1", "color": "#FF0000"})).unwrap();
+    session.execute("home.fillColor", json!({"range": "C1", "color": "#FFFF00"})).unwrap();
+    let mut wb = (*session.active().unwrap().wb).clone();
+    // Files write the default font's colour as the theme's Text 1.
+    let text1 = wb.styles.derive(turaexcel_engine::model::StyleId::DEFAULT, |s| s.font.color = Color::Theme(1, 0));
+    if let Some(sh) = wb.sheet_mut(0) {
+        sh.set_cell(CellRef::new(0, 3), turaexcel_engine::model::Cell::styled(Value::text("theme text"), text1));
+    }
+    let sh = wb.sheet(0).unwrap();
+    let (dark, light) = (crate::theme::Tokens::dark(), crate::theme::Tokens::light());
+    let ink = |col: u32, t: &crate::theme::Tokens| on_screen(look(&wb, 0, sh, CellRef::new(0, col), &mut CfCache::new()).0, t).text_color;
+    assert_eq!(ink(0, &dark), dark.cell_text);
+    assert_ne!(dark.cell_text, Color32::BLACK);
+    assert_eq!(ink(1, &dark), Color32::from_rgb(0xFF, 0, 0), "an explicit colour stays");
+    assert_eq!(ink(2, &dark), Color32::BLACK, "automatic text on a light fill reads in black");
+    assert!(is_automatic_ink(sh.cell(CellRef::new(0, 3)).map(|c| wb.styles.get(c.style).font.color).unwrap_or_default()));
+    assert_eq!(ink(3, &dark), dark.cell_text, "Text 1, the default font colour files write, is automatic");
+    for col in 0..4 {
+        assert_eq!(ink(col, &light), look(&wb, 0, sh, CellRef::new(0, col), &mut CfCache::new()).0.text_color, "light theme unchanged");
+    }
+    assert_eq!(automatic_ink(&light, None), None);
+}
+
+/// PEND-05: on the dark grid a chart's white areas take the grid colour and its dark text turns
+/// light; series colours stay. The light theme paints the chart's own primitives.
+#[test]
+fn charts_on_the_dark_grid_swap_their_greys_only() {
+    use turaexcel_chart::Prim;
+    let prims = vec![
+        Prim::Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0, fill: Some([255, 255, 255, 255]), stroke: None, radius: 0.0 },
+        Prim::Rect { x: 0.0, y: 0.0, w: 2.0, h: 5.0, fill: Some([0x44, 0x72, 0xC4, 255]), stroke: None, radius: 0.0 },
+        Prim::Line { pts: vec![[0.0, 0.0], [1.0, 1.0]], color: [0x40, 0x40, 0x40, 255], width: 1.0, dash: false },
+    ];
+    let dark = crate::theme::Tokens::dark();
+    let shown = crate::chartview::for_sheet(&prims, &dark);
+    let Prim::Rect { fill: Some(bg), .. } = &shown[0] else { panic!("a rect") };
+    assert_eq!(*bg, [dark.grid_bg.r(), dark.grid_bg.g(), dark.grid_bg.b(), 255]);
+    assert_eq!(shown[1], prims[1], "a series colour stays");
+    let Prim::Line { color, .. } = &shown[2] else { panic!("a line") };
+    assert!(color[0] > 0xA0, "dark grey text and lines turn light: {color:?}");
+    assert!(matches!(crate::chartview::for_sheet(&prims, &crate::theme::Tokens::light()), std::borrow::Cow::Borrowed(_)));
+}

@@ -1,8 +1,8 @@
 use super::active_row::paint_active_row;
 use super::cell_paint::{
-    Look, MergedArea, NumberRoom, RunLook, Squeezed, cell_job, cell_text_y, center_across_end, col32, display_text, fitted_number,
-    galley_baseline_bounds, look, merged_edges, paint_border, paint_cell_galley, paint_cf_icon, paint_worksheet_edge, painted_halign, rich_job,
-    rotated_text_pos, shrink_font, squeezed_galley, wrapped_cell_text_y,
+    Look, MergedArea, NumberRoom, RunLook, Squeezed, automatic_ink, cell_job, cell_text_y, center_across_end, col32, display_text, fitted_number,
+    galley_baseline_bounds, is_automatic_ink, look, merged_edges, on_screen, paint_border, paint_cell_galley, paint_cf_icon, paint_worksheet_edge,
+    painted_halign, rich_job, rotated_text_pos, shrink_font, squeezed_galley, wrapped_cell_text_y,
 };
 use super::geo::Geo;
 use super::tables::{filter_button_rect, paint_filter_button};
@@ -266,10 +266,11 @@ fn paint_backgrounds(q: &mut QuadrantPaint<'_>, cells: &[CellRef], merges: &[Ran
             None => (geo.cell_rect(sh, c), c),
         };
         let (lk, cfl) = look(wb, si, sh, anchor, cf);
+        let lk = on_screen(lk, q.tokens);
         if let Some(f) = lk.fill {
             p.rect_filled(rect.expand(0.0), 0.0, f);
         } else if merge.is_some() {
-            p.rect_filled(rect.shrink(0.5), 0.0, Color32::WHITE);
+            p.rect_filled(rect.shrink(0.5), 0.0, q.tokens.grid_bg);
         }
         looks.push((anchor, rect, lk, cfl));
     }
@@ -295,6 +296,7 @@ fn outside_text_cells(q: &mut QuadrantPaint<'_>, merges: &[RangeRef]) -> Vec<(Ce
         for n in [left, right].into_iter().flatten() {
             if geo.same_col_pane(n.col, c0) && sh.col_width(n.col) > 0.0 && in_merge(n).is_none() {
                 let (lk, cfl) = look(wb, si, sh, n, cf);
+                let lk = on_screen(lk, q.tokens);
                 outside.push((n, geo.cell_rect(sh, n), lk, cfl));
             }
         }
@@ -568,7 +570,7 @@ fn paint_cell(q: &mut QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<
         .and_then(turaexcel_engine::model::Cell::rich_text)
         .filter(|_| fill_char.is_none() && matches!(&v, Value::Text(t) if t.as_ref() == text.as_str()));
     let one_color = cfl.as_ref().and_then(|l| l.style.as_ref()).is_some_and(turaexcel_engine::model::Style::names_color);
-    let run_look = RunLook { wb, cell: &st.font, color, slant, one_color };
+    let run_look = RunLook { wb, cell: &st.font, color, slant, one_color, auto_ink: automatic_ink(q.tokens, lk.fill) };
     let job_for = |text: String, font: &FontId, one_line: bool, wrap: f32| match rich {
         Some(rich) => rich_job(rich, &run_look, font, one_line, wrap),
         None => cell_job(text, font.clone(), color, wrap, slant),
@@ -842,7 +844,9 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
     let z = geo.z;
     let (r0, r1) = q.rows;
     let (c0, c1) = q.cols;
-    // Borders (over fills and text).
+    // Borders (over fills and text). Automatic lines are light on the dark grid.
+    let auto_line = automatic_ink(t, None).unwrap_or(Color32::BLACK);
+    let line_ink = |c| if is_automatic_ink(c) && t.dark { auto_line } else { col32(c, wb, Color32::BLACK) };
     for (c, rect, lk, _) in looks {
         let b = &lk.style.borders;
         let merge = merges.iter().find(|m| m.start == *c);
@@ -862,14 +866,13 @@ fn paint_borders(q: &mut QuadrantPaint<'_>, looks: &[(CellRef, Rect, Look, Optio
             if line.is_none() {
                 continue;
             }
-            let col = col32(line.color, wb, Color32::BLACK);
-            paint_worksheet_edge(p, pts, line.style, col);
+            paint_worksheet_edge(p, pts, line.style, line_ink(line.color));
         }
         if !b.diag_down.is_none() {
-            paint_border(p, [rect.left_top(), rect.right_bottom()], b.diag_down.style, col32(b.diag_down.color, wb, Color32::BLACK));
+            paint_border(p, [rect.left_top(), rect.right_bottom()], b.diag_down.style, line_ink(b.diag_down.color));
         }
         if !b.diag_up.is_none() {
-            paint_border(p, [rect.left_bottom(), rect.right_top()], b.diag_up.style, col32(b.diag_up.color, wb, Color32::BLACK));
+            paint_border(p, [rect.left_bottom(), rect.right_top()], b.diag_up.style, line_ink(b.diag_up.color));
         }
         // Comment / note indicator.
         if let Some(cm) = sh.comments.get(c) {

@@ -45,7 +45,46 @@ pub fn paint_chart(p: &Painter, rect: Rect, wb: &Workbook, sheet: usize, chart: 
     let m = EguiMeasure { painter: p, z };
     let labels = ChartLabels { cumulative: crate::i18n::current(p.ctx()).tr("Cumulative %") };
     let prims = turaexcel_chart::render_with_labels(chart, &data, w, h, &m, &labels);
+    let prims = for_sheet(&prims, &Tokens::get(p.ctx()));
     paint_prims(&p.with_clip_rect(rect.intersect(p.clip_rect())), origin, &prims, z);
+}
+
+/// A chart's primitives as the on-screen sheet shows them. On the dark grid the chart's neutral
+/// colours swap ends: its white chart and plot areas take the grid's dark colour, and its black and
+/// grey text, axes and gridlines turn light, while series colours stay as they are. Display only:
+/// the saved chart, printing and PDF keep its own colours.
+pub(crate) fn for_sheet<'a>(prims: &'a [Prim], t: &Tokens) -> std::borrow::Cow<'a, [Prim]> {
+    if !t.dark {
+        return std::borrow::Cow::Borrowed(prims);
+    }
+    let (bg, ink) = (t.grid_bg, t.cell_text);
+    let swap = |c: [u8; 4]| -> [u8; 4] {
+        let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        // Only greys (white, black and the greys between): coloured marks keep their colour.
+        if hi - lo > 24 {
+            return c;
+        }
+        let v = (u16::from(c[0]) + u16::from(c[1]) + u16::from(c[2])) as f32 / (3.0 * 255.0);
+        let mix = |light: u8, dark: u8| (f32::from(dark) + (f32::from(light) - f32::from(dark)) * (1.0 - v)).round() as u8;
+        [mix(ink.r(), bg.r()), mix(ink.g(), bg.g()), mix(ink.b(), bg.b()), c[3]]
+    };
+    let stroke = |s: &Option<([u8; 4], f32)>| s.map(|(c, w)| (swap(c), w));
+    let out = prims
+        .iter()
+        .map(|prim| match prim.clone() {
+            Prim::Rect { x, y, w, h, fill, stroke: st, radius } => Prim::Rect { x, y, w, h, fill: fill.map(swap), stroke: stroke(&st), radius },
+            Prim::Line { pts, color, width, dash } => Prim::Line { pts, color: swap(color), width, dash },
+            Prim::Polygon { pts, fill, stroke: st } => Prim::Polygon { pts, fill: swap(fill), stroke: stroke(&st) },
+            Prim::Wedge { cx, cy, r_outer, r_inner, a0, a1, fill, stroke: st } => {
+                Prim::Wedge { cx, cy, r_outer, r_inner, a0, a1, fill: swap(fill), stroke: stroke(&st) }
+            }
+            Prim::Circle { cx, cy, r, fill, stroke: st } => Prim::Circle { cx, cy, r, fill: fill.map(swap), stroke: stroke(&st) },
+            Prim::Text { x, y, text, size, color, bold, align, valign, rotation } => {
+                Prim::Text { x, y, text, size, color: swap(color), bold, align, valign, rotation }
+            }
+        })
+        .collect();
+    std::borrow::Cow::Owned(out)
 }
 
 /// Paints chart primitives at `origin`, scaled by `z`.
@@ -437,6 +476,7 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
                 p.rect_filled(r, 0.0, Tokens::get(p.ctx()).grid_bg);
                 if let Some(ch) = sh.charts.get(i) {
                     let prims = chart_prims(app, p, geo.z, wb, si, i, ch);
+                    let prims = for_sheet(&prims, &Tokens::get(p.ctx()));
                     paint_prims(&p.with_clip_rect(r.intersect(p.clip_rect())), r.min, &prims, geo.z);
                 }
             }

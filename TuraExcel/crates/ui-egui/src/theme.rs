@@ -9,8 +9,10 @@
 //! into craft-fonts' OFL LXGW Chinese face, so a host without a Han system face still draws Chinese
 //! interface text; no font file is stored in this repo.
 //!
-//! Chrome colours belong in [`Tokens`], each with a light and a dark value; colours
-//! drawn on the sheet keep their light value in both themes, because the sheet stays white. The
+//! Chrome colours belong in [`Tokens`], each with a light and a dark value. The sheet follows the
+//! theme too (a dark grid, as spreadsheets show cells in dark mode): colours drawn on it have a
+//! dark value that reads on the dark grid. Printing, PDF and the print preview stay on white paper
+//! ([`Tokens::print_bg`], [`Tokens::print_text`]). The
 //! foreground/background pairs are listed in `contrast_tests`, which holds them to WCAG 2 (4.5:1
 //! for text, 3:1 for glyphs) in both themes: a new token goes there too.
 
@@ -57,11 +59,16 @@ pub struct Tokens {
     pub hover: Color32,
     pub pressed: Color32,
     pub separator: Color32,
+    /// The sheet's cells, and colours that stand for it (dark in the dark theme).
     pub grid_bg: Color32,
+    /// The printed page in the print preview: white in both themes, as paper is.
+    pub print_bg: Color32,
+    /// Automatic text on the printed page in the print preview: black in both themes.
+    pub print_text: Color32,
     /// Behind the pages in Page Layout view.
     pub desk: Color32,
     pub gridline: Color32,
-    /// Normal view's dashed page breaks. The grid is white in both themes, so this stays dark.
+    /// Normal view's dashed page breaks, which stand out from the grid in both themes.
     pub page_break: Color32,
     pub header_bg: Color32,
     pub header_text: Color32,
@@ -166,16 +173,19 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
-/// Reference colours on the white sheet, the same in both themes (the sheet does not follow the
-/// theme). The light theme's formula bar is white too, so it uses them as well.
+/// Reference colours on the white sheet of the light theme. The light theme's formula bar is white
+/// too, so it uses them as well; the dark grid uses the dark formula bar's.
 const SHEET_REF_COLORS: [Color32; 8] =
     [rgb(0x2E6FD8), rgb(0xD03C3C), rgb(0x7A4FC9), rgb(0x23803D), rgb(0xB5531A), rgb(0x16798A), rgb(0xB83B8E), rgb(0x77681A)];
-/// Macro overlays on the sheet, the same in both themes (the sheet stays white).
+/// Reference colours on dark surfaces: the dark formula bar and the dark grid.
+const DARK_REF_COLORS: [Color32; 8] =
+    [rgb(0x6FA3F5), rgb(0xF27C7C), rgb(0xB394EE), rgb(0x6CCB85), rgb(0xF0A061), rgb(0x5CC9DA), rgb(0xE77FC4), rgb(0xD4C25A)];
+/// Macro overlays on the light theme's white sheet (the dark grid has lighter ones).
 const SHEET_MACRO_INPUT: Color32 = rgb(0x2E6FD8);
 const SHEET_MACRO_FOOTPRINT: Color32 = rgb(0x23803D);
 const SHEET_MACRO_CONFLICT: Color32 = rgb(0xC42B1C);
 const SHEET_MACRO_TARGET: Color32 = rgb(0x6B3FC0);
-/// Trace arrows on the sheet, the same in both themes.
+/// Trace arrows on the light theme's white sheet.
 const SHEET_TRACE_ARROW: Color32 = rgb(0x1F5FC9);
 const SHEET_TRACE_ERROR: Color32 = rgb(0xD13438);
 
@@ -230,10 +240,12 @@ impl Tokens {
             hover: pick(dark, Color32::from_rgb(0xEB, 0xEB, 0xEB), Color32::from_rgb(0x42, 0x42, 0x42)),
             pressed: pick(dark, Color32::from_rgb(0xDD, 0xDD, 0xDD), Color32::from_rgb(0x4D, 0x4D, 0x4D)),
             separator: pick(dark, Color32::from_rgb(0xE0, 0xE0, 0xE0), Color32::from_rgb(0x48, 0x48, 0x48)),
-            grid_bg: Color32::WHITE,
+            grid_bg: pick(dark, Color32::WHITE, rgb(0x262626)),
+            print_bg: Color32::WHITE,
+            print_text: Color32::BLACK,
             desk: pick(dark, Color32::from_rgb(0xDE, 0xDE, 0xDE), Color32::from_rgb(0x3A, 0x3A, 0x3A)),
-            gridline: Color32::from_rgb(0xE1, 0xE1, 0xE1),
-            page_break: Color32::from_rgb(0x61, 0x61, 0x61),
+            gridline: pick(dark, Color32::from_rgb(0xE1, 0xE1, 0xE1), rgb(0x3E3E3E)),
+            page_break: pick(dark, Color32::from_rgb(0x61, 0x61, 0x61), rgb(0xA0A0A0)),
             header_bg: pick(dark, Color32::from_rgb(0xF8, 0xF8, 0xF8), Color32::from_rgb(0x30, 0x30, 0x30)),
             header_text: pick(dark, Color32::from_rgb(0x42, 0x42, 0x42), Color32::from_rgb(0xCC, 0xCC, 0xCC)),
             header_line: pick(dark, Color32::from_rgb(0xD6, 0xD6, 0xD6), Color32::from_rgb(0x45, 0x45, 0x45)),
@@ -242,13 +254,13 @@ impl Tokens {
             header_all_bg: pick(dark, Color32::from_rgb(0xC8, 0xE6, 0xD3), Color32::from_rgb(0x2E, 0x55, 0x3E)),
             sel_fill: pick(dark, Color32::from_rgba_unmultiplied(0x10, 0x7C, 0x41, 0x1C), Color32::from_rgba_unmultiplied(0x10, 0x7C, 0x41, 0x24)),
             active_row: pick(dark, Color32::from_rgba_unmultiplied(0x10, 0x7C, 0x41, 0x2C), Color32::from_rgba_unmultiplied(0x6F, 0xD3, 0x9A, 0x30)),
-            sel_border: Color32::from_rgb(0x10, 0x7C, 0x41),
+            sel_border: pick(dark, Color32::from_rgb(0x10, 0x7C, 0x41), rgb(0x5CC587)),
             input_bg: pick(dark, Color32::WHITE, Color32::from_rgb(0x1F, 0x1F, 0x1F)),
             input_border: pick(dark, Color32::from_rgb(0xD1, 0xD1, 0xD1), Color32::from_rgb(0x50, 0x50, 0x50)),
             tab_bar: pick(dark, Color32::from_rgb(0xF3, 0xF3, 0xF3), Color32::from_rgb(0x29, 0x29, 0x29)),
             tab_active: pick(dark, Color32::WHITE, Color32::from_rgb(0x3A, 0x3A, 0x3A)),
             status_bar: pick(dark, Color32::from_rgb(0xF3, 0xF3, 0xF3), Color32::from_rgb(0x29, 0x29, 0x29)),
-            cell_text: Color32::BLACK,
+            cell_text: pick(dark, Color32::BLACK, rgb(0xE6E6E6)),
             menu_bg: pick(dark, Color32::WHITE, Color32::from_rgb(0x30, 0x30, 0x30)),
             shadow: pick(dark, Color32::from_black_alpha(40), Color32::from_black_alpha(90)),
             danger: pick(dark, Color32::from_rgb(0xC4, 0x2B, 0x1C), Color32::from_rgb(0xFF, 0x95, 0x85)),
@@ -266,36 +278,32 @@ impl Tokens {
                 [rgb(0x6EA8F7), rgb(0x5CC587), rgb(0xF0965A), rgb(0xF07B6E), rgb(0xB394EE), rgb(0x4CC7CF), rgb(0xF2C14E), rgb(0xA9B6C4)],
             ),
             paper: pick(dark, Color32::WHITE, rgb(0x454545)),
-            ref_colors: pick(
-                dark,
-                SHEET_REF_COLORS,
-                [rgb(0x6FA3F5), rgb(0xF27C7C), rgb(0xB394EE), rgb(0x6CCB85), rgb(0xF0A061), rgb(0x5CC9DA), rgb(0xE77FC4), rgb(0xD4C25A)],
-            ),
-            sheet_ref_colors: SHEET_REF_COLORS,
+            ref_colors: pick(dark, SHEET_REF_COLORS, DARK_REF_COLORS),
+            sheet_ref_colors: pick(dark, SHEET_REF_COLORS, DARK_REF_COLORS),
             syntax: pick(dark, LIGHT_SYNTAX, DARK_SYNTAX),
             warning: rgb(0xF2C32E),
             on_warning: rgb(0x1F1F1F),
             sheet_control_bg: SHEET_CONTROL_BG,
             sheet_control_border: SHEET_CONTROL_BORDER,
             sheet_control_text: SHEET_CONTROL_TEXT,
-            sheet_track: SHEET_TRACK,
-            sheet_thumb: SHEET_THUMB,
+            sheet_track: pick(dark, SHEET_TRACK, rgb(0x4A4A4A)),
+            sheet_thumb: pick(dark, SHEET_THUMB, rgb(0xB0B0B0)),
             sheet_control_hover: SHEET_CONTROL_HOVER,
             sheet_control_pressed: SHEET_CONTROL_PRESSED,
-            sheet_fill: SHEET_FILL,
-            sheet_focus: SHEET_FOCUS,
+            sheet_fill: pick(dark, SHEET_FILL, rgb(0x5CC587)),
+            sheet_focus: pick(dark, SHEET_FOCUS, rgb(0x5CC587)),
             recording: pick(dark, rgb(0xC42B1C), rgb(0xF1705F)),
             breakpoint: pick(dark, rgb(0xD13438), rgb(0xF1707A)),
-            sheet_macro_input: SHEET_MACRO_INPUT,
-            sheet_macro_footprint: SHEET_MACRO_FOOTPRINT,
-            sheet_macro_conflict: SHEET_MACRO_CONFLICT,
-            sheet_macro_target: SHEET_MACRO_TARGET,
+            sheet_macro_input: pick(dark, SHEET_MACRO_INPUT, rgb(0x6FA3F5)),
+            sheet_macro_footprint: pick(dark, SHEET_MACRO_FOOTPRINT, rgb(0x5CC587)),
+            sheet_macro_conflict: pick(dark, SHEET_MACRO_CONFLICT, rgb(0xFF8A80)),
+            sheet_macro_target: pick(dark, SHEET_MACRO_TARGET, rgb(0xB394EE)),
             badge_py: pick(dark, SHEET_PY_TAG, rgb(0x5CBF94)),
             on_badge: pick(dark, Color32::WHITE, rgb(0x0B1F17)),
-            sheet_py_tag: SHEET_PY_TAG,
-            on_sheet_py_tag: Color32::WHITE,
-            sheet_trace_arrow: SHEET_TRACE_ARROW,
-            sheet_trace_error: SHEET_TRACE_ERROR,
+            sheet_py_tag: pick(dark, SHEET_PY_TAG, rgb(0x4CC38A)),
+            on_sheet_py_tag: pick(dark, Color32::WHITE, rgb(0x0F2A1A)),
+            sheet_trace_arrow: pick(dark, SHEET_TRACE_ARROW, rgb(0x6FA3F5)),
+            sheet_trace_error: pick(dark, SHEET_TRACE_ERROR, rgb(0xFF7B7B)),
         }
     }
 
@@ -437,6 +445,8 @@ mod contrast_tests {
         }
         // On the sheet.
         add("cell text", t.cell_text, t.grid_bg, TEXT);
+        add("gridlines on the sheet", t.gridline, t.grid_bg, 1.2);
+        add("text on the print preview's paper", t.print_text, t.print_bg, TEXT);
         for (i, c) in t.sheet_ref_colors.iter().enumerate() {
             add(&format!("sheet reference {i}"), *c, t.grid_bg, TEXT);
         }
@@ -501,23 +511,25 @@ mod contrast_tests {
     }
 
     #[test]
-    fn sheet_tokens_follow_the_sheet_not_the_theme() {
+    fn sheet_tokens_follow_the_sheet() {
         let (l, d) = (Tokens::light(), Tokens::dark());
-        assert_eq!(l.grid_bg, d.grid_bg);
-        assert_eq!(l.sheet_ref_colors, d.sheet_ref_colors);
+        // The light theme's sheet is white, with the colours made for it.
+        assert_eq!(l.grid_bg, Color32::WHITE);
+        assert_eq!(l.sheet_ref_colors, SHEET_REF_COLORS);
+        assert_eq!((l.sheet_trace_arrow, l.sheet_trace_error), (SHEET_TRACE_ARROW, SHEET_TRACE_ERROR));
+        assert_eq!((l.sheet_macro_input, l.sheet_fill, l.sheet_focus), (SHEET_MACRO_INPUT, SHEET_FILL, SHEET_FOCUS));
+        // The dark theme's grid is dark (PEND-05), and what is drawn on it has values of its own.
+        assert!(luminance(d.grid_bg) < 0.05 && luminance(d.cell_text) > 0.7, "a dark grid with light text");
+        assert_ne!(l.sheet_ref_colors, d.sheet_ref_colors);
+        assert_ne!((l.sheet_trace_arrow, l.sheet_trace_error), (d.sheet_trace_arrow, d.sheet_trace_error));
+        // Paper stays white in both themes: the print preview shows what prints.
+        assert_eq!((l.print_bg, l.print_text), (d.print_bg, d.print_text));
+        assert_eq!((d.print_bg, d.print_text), (Color32::WHITE, Color32::BLACK));
+        // Form controls on the sheet are light objects in both themes.
         assert_eq!(
-            (l.sheet_control_bg, l.sheet_control_border, l.sheet_control_text, l.sheet_track),
-            (d.sheet_control_bg, d.sheet_control_border, d.sheet_control_text, d.sheet_track)
+            (l.sheet_control_bg, l.sheet_control_border, l.sheet_control_text, l.sheet_control_hover, l.sheet_control_pressed),
+            (d.sheet_control_bg, d.sheet_control_border, d.sheet_control_text, d.sheet_control_hover, d.sheet_control_pressed)
         );
-        assert_eq!(
-            (l.sheet_thumb, l.sheet_control_hover, l.sheet_control_pressed, l.sheet_fill, l.sheet_focus),
-            (d.sheet_thumb, d.sheet_control_hover, d.sheet_control_pressed, d.sheet_fill, d.sheet_focus)
-        );
-        assert_eq!(
-            (l.sheet_macro_input, l.sheet_macro_footprint, l.sheet_macro_conflict, l.sheet_macro_target),
-            (d.sheet_macro_input, d.sheet_macro_footprint, d.sheet_macro_conflict, d.sheet_macro_target)
-        );
-        assert_eq!((l.sheet_trace_arrow, l.sheet_trace_error), (d.sheet_trace_arrow, d.sheet_trace_error));
         for c in Cat::ALL {
             assert_ne!(l.cat(c), d.cat(c), "{c:?} has a dark-mode value of its own");
         }

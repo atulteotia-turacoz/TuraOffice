@@ -192,3 +192,37 @@ fn title_bar_switch_and_file_menu_choose_the_theme() {
     system_theme(&mut h, Some(Theme::Dark));
     assert_appearance(&h, true);
 }
+
+/// PEND-05: in the dark theme the grid goes dark too: the sheet behind the cells takes the dark grid
+/// colour, automatic text is drawn light and an explicit font colour is kept. The workbook is
+/// untouched (display only).
+#[test]
+fn the_dark_theme_darkens_the_grid_but_not_the_workbook() {
+    let mut h = harness(UiState::default());
+    h.state_mut().run("range.setValues", json!({"range": "A1", "values": [["Plain words", "Red words"]]})).unwrap();
+    h.state_mut().run("home.fontColor", json!({"range": "B1", "color": "#C00000"})).unwrap();
+    let before = h.state().session.active().unwrap().wb.clone();
+    set_mode(&mut h, "dark");
+    h.run_steps(2);
+    let dark = Tokens::dark();
+    // The cell's own text on the grid (the formula bar shows the active cell's too, in the theme's
+    // text colour).
+    let text_color = |h: &egui_kittest::Harness<'static, SheetApp>, text: &str| {
+        let grid = h.state().grid.rect.unwrap();
+        h.output().shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.job.text == text && grid.contains(t.pos) => t.galley.job.sections.first().map(|s| s.format.color),
+            _ => None,
+        })
+    };
+    assert_eq!(text_color(&h, "Plain words"), Some(dark.cell_text));
+    assert_eq!(text_color(&h, "Red words"), Some(egui::Color32::from_rgb(0xC0, 0, 0)));
+    let grid = h.state().grid.rect.unwrap();
+    let sheet_fill = h.output().shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => r.fill == dark.grid_bg && r.rect.contains_rect(grid.shrink(2.0)),
+        _ => false,
+    });
+    assert!(sheet_fill, "the sheet behind the cells is the dark grid colour");
+    assert!(std::sync::Arc::ptr_eq(&before, &h.state().session.active().unwrap().wb), "the workbook is not changed");
+    set_mode(&mut h, "light");
+    assert_eq!(text_color(&h, "Plain words"), Some(egui::Color32::BLACK));
+}

@@ -35,7 +35,7 @@ pub(crate) fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     // Laid out at the size it has on screen: text keeps its size and the plot takes the space.
     chart.anchor.width = area.width();
     chart.anchor.height = area.height();
-    p.rect_filled(area, 0.0, egui::Color32::WHITE);
+    p.rect_filled(area, 0.0, t.grid_bg);
     crate::chartview::paint_chart(&p, area, &wb, si, &chart);
     p.rect_stroke(area, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Outside);
     if resp.double_clicked() {
