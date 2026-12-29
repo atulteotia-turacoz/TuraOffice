@@ -314,7 +314,10 @@ fn toggle_selection_mode(app: &mut SheetApp, shift: bool) {
 
 /// This frame's input events, without those the focused form control took.
 fn grid_events(app: &mut SheetApp, ctx: &egui::Context, sh: &Sheet) -> Vec<egui::Event> {
-    let events = ctx.input(|i| i.events.clone());
+    let mut events = ctx.input(|i| i.events.clone());
+    if app.grid.escape_closes_popup {
+        events.retain(|ev| !matches!(ev, egui::Event::Key { key: egui::Key::Escape, .. }));
+    }
     events.into_iter().filter(|ev| !form_control_event(app, sh, ev)).collect()
 }
 

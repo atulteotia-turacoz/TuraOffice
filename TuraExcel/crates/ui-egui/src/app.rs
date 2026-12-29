@@ -238,6 +238,8 @@ impl SheetApp {
         // shown); any other window's request was dropped before it.
         self.ui.keytip_invoke = self.ui.keytip_invoke_next.take();
         text_box::before_ui(self, &ctx);
+        // An Escape that closes a menu is that menu's alone (the menu closes as it draws).
+        self.grid.escape_closes_popup = egui::Popup::is_any_open(&ctx) && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         // Another window came forward without going through a command (which settles drafts
         // first): the draft goes into its own window instead of floating over this one. If its
         // workbook refuses it, its window comes back to the front with the draft open.

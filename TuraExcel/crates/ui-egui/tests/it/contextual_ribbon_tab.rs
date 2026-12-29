@@ -120,3 +120,29 @@ fn a_second_window_does_not_reset_the_first_windows_table_design_tab() {
     assert_eq!(d.selection.active.a1(), "A2", "the first window still selects a cell in the table");
     assert!(d.wb.active().unwrap().table_at(d.selection.active).is_some(), "the table is still there");
 }
+
+#[test]
+fn escape_closing_a_chart_design_menu_keeps_the_chart_selected() {
+    // Excel: Esc closes the open dropdown only; the chart stays selected and Chart Design stays.
+    use egui_kittest::kittest::Queryable as _;
+    let mut session = Session::new();
+    session.new_workbook();
+    session.execute("range.setValues", json!({"range": "A1", "values": [["Item", "Qty"], ["a", 1], ["b", 2]]})).unwrap();
+    let mut h = harness(session);
+    h.state_mut().run("insert.chart", json!({"range": "A1:B3", "type": "column"})).unwrap();
+    h.state_mut().ui.ribbon_tab = "Chart Design".into();
+    h.run_steps(3);
+    assert!(h.state().selected_chart().is_some());
+    h.get_by_label("Change Chart Type").click();
+    h.run_steps(2);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the menu opened");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closes the menu");
+    assert!(h.state().selected_chart().is_some(), "the chart stays selected");
+    assert_eq!(h.state().ui.ribbon_tab, "Chart Design");
+    // A second Esc, with no menu open, deselects the chart as before.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().selected_chart().is_none());
+}

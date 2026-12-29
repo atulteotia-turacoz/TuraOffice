@@ -379,6 +379,9 @@ pub struct GridState {
     pub(crate) ribbon_rect: Option<egui::Rect>,
     pub renaming_tab: Option<usize>,
     pub rename_text: String,
+    /// This frame's Escape closes an open menu (a ribbon dropdown): it does nothing more, so a
+    /// selected chart stays selected and its tab stays showing (Excel).
+    pub(crate) escape_closes_popup: bool,
     pub list_picker: Option<CellRef>,
     /// The open dropdown's entries, read once for the workbook, sheet and cell they came from, so
     /// an open list doesn't read its source again every frame.
