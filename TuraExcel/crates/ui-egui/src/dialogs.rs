@@ -1316,9 +1316,9 @@ impl Dialog {
                 json!({"kind": "blanks"}),
             ),
             "sort" => sort_dialog::open(app, &params)?,
-            "nameManager" => Dialog::custom("nameManager", "Name Manager", json!({})),
             "customAutoFilter" => autofilter::open_custom(&params),
             "top10AutoFilter" => autofilter::open_top10(&params),
+            "nameManager" => Dialog::custom("nameManager", "Name Manager", json!({})),
             "createFromSelection" => names::open_create_from_selection(app)?,
             "pasteName" => {
                 // F3 opens it only when the workbook has names to paste, as in Excel.

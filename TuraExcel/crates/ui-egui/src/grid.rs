@@ -503,10 +503,10 @@ impl GridState {
     /// Drops pending filter popup edits when switching columns or closing the popup.
     pub(crate) fn clear_filter_menu_state(&mut self) {
         self.filter_checks = None;
+        self.filter_info = None;
         self.filter_search.clear();
         self.filter_buttons.clear();
         self.filter_narrow_search = false;
-        self.filter_info = None;
         self.filter_edited_search = None;
     }
 
@@ -517,9 +517,6 @@ impl GridState {
     }
 }
 
-/// Ctrl+wheel zoom for one (doc uid, sheet). egui eases a notch in over several frames and
-/// fine-grained wheels send parts of one, so the turning is counted in notches, and each whole
-/// notch steps [`WHEEL_ZOOM_LADDER`]. With animations on the zoom then glides to that step.
 /// The column facts the filter dropdown needs for its condition and colour entries.
 #[derive(Clone, Debug, Default)]
 pub struct FilterMenuInfo {
@@ -536,6 +533,9 @@ pub struct FilterMenuInfo {
     pub range: Option<turaexcel_engine::core::RangeRef>,
 }
 
+/// Ctrl+wheel zoom for one (doc uid, sheet). egui eases a notch in over several frames and
+/// fine-grained wheels send parts of one, so the turning is counted in notches, and each whole
+/// notch steps [`WHEEL_ZOOM_LADDER`]. With animations on the zoom then glides to that step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelZoom {
     pub place: (u64, usize),
