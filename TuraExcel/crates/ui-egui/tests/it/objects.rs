@@ -197,6 +197,11 @@ fn a_control_over_a_slicer_tile_keeps_the_generic_path_on_a_selecting_click() {
     // The tile itself, clear of the control, still toggles.
     let free = layout.tiles[1].center();
     h.state_mut().selected_object = None;
+    // The two clicks on the control were a double-click, which opens Format Control (a modal
+    // dialog that holds the sheet still): close it first, then give the sheet a frame without it.
+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name.as_str()), Some("formatControl"));
+    h.state_mut().dialog = None;
+    h.run_steps(1);
     click(&mut h, free);
     assert!(filter(&h).is_some(), "a click on an uncovered tile toggles it");
 }
@@ -608,6 +613,8 @@ fn a_click_on_a_linked_shape_or_picture_follows_its_link() {
     h.state_mut().dialog = None;
     h.state_mut().selected_object = None;
     // A plain click follows the shape's link to its place in the workbook.
+    // A frame without the (modal) link dialog before the next click, as a person's click comes.
+    h.run_steps(1);
     let p = grab_point(&h, &objs, objs.shape);
     click(&mut h, p);
     assert_eq!(h.state().session.active().unwrap().selection.active, at("Z40"), "the link's place is selected");

@@ -69,3 +69,40 @@ fn go_to_format_cells_and_sort_can_be_dragged_too() {
         assert_eq!(after.min - before.min, vec2(-100.0, 60.0), "{name} went from {before:?} to {after:?}");
     }
 }
+
+#[test]
+fn a_dialog_taller_than_a_small_window_stays_inside_it_and_scrolls() {
+    // BUG-07: on a 1456 × 819 screen the Forecast Sheet dialog's title bar was above the window.
+    for size in [vec2(1456.0, 819.0), vec2(900.0, 420.0)] {
+        let mut h = crate::common::harness_with(crate::common::builder().with_size(size), crate::common::app(crate::support::blank_session()), 4);
+        h.state_mut().open_dialog("forecastSheet", json!({}));
+        h.run_steps(6);
+        let r = dialog_rect(&h, "forecastSheet");
+        let screen = h.ctx.content_rect();
+        assert!(screen.contains_rect(r), "{size:?}: the dialog {r:?} must fit in the window {screen:?}");
+        // The OK button can still be reached.
+        use egui_kittest::kittest::Queryable as _;
+        assert!(h.query_by_label("   OK   ").is_some());
+    }
+}
+
+#[test]
+fn a_modal_dialog_keeps_the_ribbon_behind_it_from_acting() {
+    // With the Chart Title dialog open, ribbon buttons behind it still acted.
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness();
+    h.state_mut().open_dialog("goTo", json!({}));
+    h.run_steps(3);
+    assert!(h.state().dialog.is_some());
+    h.get_by_label("Conditional Formatting").click();
+    h.run_steps(3);
+    assert!(!egui::Popup::is_any_open(&h.ctx), "a ribbon menu behind a modal dialog must not open");
+    assert!(h.state().dialog.is_some(), "the dialog stays open");
+    // Find and Replace stays modeless, as in Excel.
+    h.state_mut().dialog = None;
+    h.state_mut().open_dialog("find", json!({}));
+    h.run_steps(3);
+    h.get_by_label("Conditional Formatting").click();
+    h.run_steps(3);
+    assert!(egui::Popup::is_any_open(&h.ctx), "the ribbon works beside Find and Replace");
+}

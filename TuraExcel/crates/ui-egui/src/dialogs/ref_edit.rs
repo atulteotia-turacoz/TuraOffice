@@ -69,7 +69,7 @@ struct Home {
 
 /// Whether the dialog has reference boxes: Goal Seek, Solver, Data Analysis, and any form with a
 /// [`Field::Ref`].
-fn has_reference_boxes(d: &Dialog) -> bool {
+pub(super) fn has_reference_boxes(d: &Dialog) -> bool {
     matches!(d.name.as_str(), "goalSeek" | "solver" | "analysisToolPak") || d.fields.iter().any(|f| matches!(f, Field::Ref { .. }))
 }
 

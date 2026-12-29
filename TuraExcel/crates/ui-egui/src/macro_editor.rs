@@ -926,6 +926,8 @@ pub fn window(app: &mut SheetApp, ctx: &egui::Context, d: &mut Dialog, open: &mu
         // Never larger than the app's window, so a narrow one keeps every control on screen.
         .default_size(vec2(840.0, 560.0).min(fit))
         .min_size(vec2(660.0, 380.0).min(fit))
+        .max_size(fit)
+        .constrain_to(crate::dialogs::fit_rect(ctx))
         // To the right, so the data the overlays mark (usually top left) stays in view.
         .default_pos(pos2((screen.right() - 860.0).max(screen.left() + 20.0), screen.top() + 190.0))
         .open(&mut win_open)

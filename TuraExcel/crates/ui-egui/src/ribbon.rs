@@ -56,7 +56,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
     if CONTEXTUAL_TABS.contains(&app.ui.ribbon_tab.as_str()) && !contextual_tabs(app).contains(&app.ui.ribbon_tab.as_str()) {
         app.ui.ribbon_tab = "Home".to_string();
     }
-    egui::Panel::top("ribbon")
+    let shown = egui::Panel::top("ribbon")
         .exact_size(h)
         .frame(egui::Frame::NONE.fill(t.window).inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 6 }))
         .show(ui, |ui| {
@@ -164,6 +164,7 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                 scroll_arrows(ui, &t, tab.as_str(), scroll);
             });
         });
+    app.grid.ribbon_rect = Some(shown.response.rect);
 }
 
 /// How much of the active tab's groups the ribbon card shows, recorded each frame for the scroll

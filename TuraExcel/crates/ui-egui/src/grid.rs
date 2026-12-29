@@ -375,6 +375,8 @@ pub struct GridState {
     pub last_fill: String,
     pub last_font_color: String,
     pub trace: Option<Trace>,
+    /// Where the ribbon was drawn last: a dialog that picks cells from the sheet still blocks it.
+    pub(crate) ribbon_rect: Option<egui::Rect>,
     pub renaming_tab: Option<usize>,
     pub rename_text: String,
     pub list_picker: Option<CellRef>,

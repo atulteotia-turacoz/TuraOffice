@@ -189,6 +189,49 @@ fn command_error(app: &mut SheetApp, d: &mut Dialog, e: String) {
     }
 }
 
+/// Room a dialog's title bar and frame take from the window's height.
+const DIALOG_CHROME: f32 = 56.0;
+
+/// Where dialogs may be: the app's window less a small margin.
+pub(crate) fn fit_rect(ctx: &egui::Context) -> egui::Rect {
+    let content = ctx.content_rect();
+    let margin = 4.0_f32.min(content.width() / 4.0).min(content.height() / 4.0);
+    content.shrink(margin)
+}
+
+/// Dialogs that leave the workbook usable while they are open, as in Excel: Find and Replace.
+/// Every other dialog is modal.
+fn modeless(name: &str) -> bool {
+    matches!(name, "find")
+}
+
+/// A modal dialog holds the rest of the window still, as Excel's do: the ribbon, the formula bar,
+/// the sheet tabs and the status bar take no clicks while it is open. A dialog with reference
+/// boxes leaves the cells open, since selecting on the grid is how a range is picked.
+fn modal_backdrop(app: &SheetApp, ctx: &egui::Context, d: &Dialog, window_id: egui::Id) {
+    if modeless(&d.name) {
+        return;
+    }
+    let all = ctx.content_rect();
+    // A dialog that picks references (and the quick formatting rules, which preview on the cells
+    // picked) leaves the sheet, its tabs and the Name Box usable, as Excel's do, and blocks only
+    // the ribbon.
+    let picks = super::ref_edit::has_reference_boxes(d) || d.picks_references() || d.name == "cfQuick";
+    let parts = match (picks, app.grid.ribbon_rect) {
+        (true, Some(r)) => vec![r.intersect(all)],
+        (true, None) => vec![],
+        (false, _) => vec![all],
+    };
+    for (i, part) in parts.into_iter().enumerate().filter(|(_, r)| r.is_positive()) {
+        // Above the panels (the background layer), below every window and menu.
+        let id = window_id.with("modal_backdrop").with(i);
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Background, id));
+        egui::Area::new(id).order(egui::Order::Background).fixed_pos(part.min).constrain(false).show(ctx, |ui| {
+            ui.allocate_rect(egui::Rect::from_min_size(part.min, part.size()), egui::Sense::click_and_drag());
+        });
+    }
+}
+
 /// Takes and draws the active dialog, dispatches its body by name, consumes picture-inbox results, runs OK/confirm commands, handles Esc/close and restores the back-dialog stack.
 pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else { return };
@@ -248,8 +291,19 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         _ => window,
     };
     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);
+    // Every dialog stays inside the app's window, title bar included; a body taller than the
+    // window scrolls (a small window, a large interface scale).
+    let fit = fit_rect(ctx);
+    let window = window.constrain_to(fit);
+    let body_height = (fit.height() - DIALOG_CHROME).max(80.0);
+    // Scrolls once its body was taller than that (Sort sizes its own table to the window).
+    let height_id = window_id.with("body_height");
+    let scrolls = d.name != "sort" && ctx.data(|m| m.get_temp::<f32>(height_id)).is_some_and(|h| h > body_height);
+    let window = if scrolls { window.max_height(fit.height()) } else { window };
     let (window, collapsed) = place_window(app, ctx, &mut d, window, window_id);
+    modal_backdrop(app, ctx, &d, window_id);
     let shown = window.show(ctx, |ui| {
+        let body = |ui: &mut egui::Ui| {
             if let Some(key) = &collapsed {
                 let title = d.title.clone();
                 ref_edit(app, ui, &mut d, key, RefLabel::Named(&title), (width - 40.0).min(380.0));
@@ -266,6 +320,8 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                 "goTo" => go_to(app, ui, &mut d, &mut confirm),
                 "zoom" => zoom(ui, &mut d, &mut confirm, &mut open),
                 "sort" => sort(app, ui, &mut d, &mut confirm),
+                "customAutoFilter" => super::autofilter::custom_form(ui, &mut d, &mut confirm, &mut open),
+                "top10AutoFilter" => super::autofilter::top10_form(ui, &mut d, &mut confirm, &mut open),
                 "nameManager" => name_manager(app, ui, &mut d, &mut open),
                 "pasteName" => paste_name(app, ui, &mut d, &mut confirm, &mut open),
                 "manageRules" => manage_rules(app, ui),
@@ -322,8 +378,6 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                             app.message = Some((d.title.clone(), "Choose a PNG or JPEG no larger than 16 MB.".into()));
                         } else {
                             d.values.remove("path");
-                "customAutoFilter" => super::autofilter::custom_form(ui, &mut d, &mut confirm, &mut open),
-                "top10AutoFilter" => super::autofilter::top10_form(ui, &mut d, &mut confirm, &mut open),
                             d.values.insert("alt".into(), json!(name));
                             d.values.insert("base64".into(), json!(turaexcel_engine::io::base64_encode(&bytes)));
                         }
@@ -477,7 +531,19 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                 }
                 _ => form(app, ui, &mut d, &mut confirm, &mut open),
             }
-        });
+        };
+        let height = if scrolls {
+            let out = egui::ScrollArea::vertical().max_height(body_height).min_scrolled_height(body_height).auto_shrink([false, true]).show(ui, body);
+            out.content_size.y
+        } else {
+            ui.scope(body).response.rect.height()
+        };
+        // The invisible first (sizing) frame lays the body out at no set width: its height would
+        // flip the next frame into scrolling and back, and each flip moves the keyboard focus.
+        if !ui.is_sizing_pass() {
+            ui.ctx().data_mut(|m| m.insert_temp(height_id, height));
+        }
+    });
     window_shown(ctx, &mut d, collapsed.is_some(), shown.map(|r| r.response.rect));
     // Hyperlinks inside dialogs (About ▸ Contributors) open through the host's `open_url`, since
     // the native shell has no browser integration of its own.
