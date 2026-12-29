@@ -338,6 +338,15 @@ pub fn committed_text(ui: &mut Ui, id: egui::Id, current: &str, width: Option<f3
 pub const RECENT_COLORS: usize = 10;
 
 /// `#RRGGBB` for a colour.
+/// Selects the whole text of the text box `id`, so typing replaces it (Excel selects a field's
+/// text when it takes the keyboard: the Name Box, a sheet tab being renamed).
+pub fn select_all_text(ctx: &egui::Context, id: egui::Id) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(usize::MAX / 2));
+    state.cursor.set_char_range(Some(all));
+    state.store(ctx, id);
+}
+
 pub fn hex_of(rgb: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
 }

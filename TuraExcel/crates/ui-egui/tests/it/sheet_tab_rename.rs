@@ -58,3 +58,16 @@ fn clicking_a_cell_saves_the_sheet_name_and_closes_the_field() {
     assert_eq!(h.state().grid.renaming_tab, None, "clicking elsewhere must close the rename field");
     assert_eq!(sheet_name(&h), "Ledger");
 }
+
+#[test]
+fn rename_selects_the_current_name_so_typing_replaces_it() {
+    // Excel selects the old name when Rename starts: typing replaces it rather than appending.
+    let mut h = harness();
+    start_rename(&mut h, "Sheet1");
+    h.input_mut().events.push(Event::Text("Renamed".into()));
+    h.run_steps(2);
+    h.input_mut().events.push(Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.input_mut().events.push(Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+    h.run_steps(3);
+    assert_eq!(sheet_name(&h), "Renamed", "typing must replace the selected name, not append to it");
+}

@@ -337,6 +337,10 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                                         if rename_needs_focus(ed.has_focus(), ed.lost_focus()) {
                                             ed.request_focus();
                                         }
+                                        // The current name starts selected, so typing replaces it (Excel).
+                                        if ed.gained_focus() {
+                                            crate::widgets::select_all_text(ui.ctx(), ed.id);
+                                        }
                                         if ed.lost_focus() {
                                             if !crate::framework::escape_pressed(ui.ctx()) && text != name {
                                                 app.run_or_alert("sheet.rename", json!({"sheet": i, "name": text}));
