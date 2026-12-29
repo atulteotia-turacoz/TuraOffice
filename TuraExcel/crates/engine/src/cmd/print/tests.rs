@@ -2954,3 +2954,16 @@ fn preset_shapes_print_with_their_own_outline() {
     // #336699 lightened by a fifth (the top face) and darkened by a fifth (the side).
     assert!(contains(&pdf, "0.36 0.522 0.678 rg") || contains(&pdf, "0.361 0.522 0.678 rg"), "{}", String::from_utf8_lossy(&pdf));
 }
+
+#[test]
+fn icons_print_as_their_drawing() {
+    // PEND-07: an icon printed as a filled box; now it prints its own pieces, filled, unstroked.
+    let mut s = s();
+    s.execute("cell.set", json!({"cell": "A1", "input": "x"})).unwrap();
+    s.execute("insert.icons", json!({"name": "target", "at": "B2", "color": "2E75B6"})).unwrap();
+    let (pdf, _) = pdf_of(&mut s, json!({}));
+    let text = String::from_utf8_lossy(&pdf);
+    // The target is three pieces (two rings and a dot), each one even-odd fill.
+    assert!(text.matches(" f*").count() >= 3, "{text}");
+    assert!(!text.contains(" B*"), "no outline");
+}

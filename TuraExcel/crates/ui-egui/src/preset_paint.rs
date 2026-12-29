@@ -51,6 +51,27 @@ pub(crate) fn paint(p: &Painter, r: Rect, geo: &Geometry, fill: Color32, outline
     }
 }
 
+/// Paints pieces (each filled by the even-odd rule, painted one over another) in `color`: an
+/// icon of the icon set, already placed in screen points.
+pub(crate) fn paint_pieces(p: &Painter, pieces: &[turaexcel_engine::model::icon_set::Piece], color: Color32) {
+    if color == Color32::TRANSPARENT {
+        return;
+    }
+    let mut mesh = Mesh::default();
+    for piece in pieces {
+        for tri in fill_triangles(piece) {
+            let base = mesh.vertices.len() as u32;
+            for pt in tri {
+                mesh.colored_vertex(pos2(pt[0], pt[1]), color);
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
+        }
+    }
+    if !mesh.is_empty() {
+        p.add(mesh);
+    }
+}
+
 /// A gallery thumbnail of `preset` in `r`: drawn in a box of the shape's usual proportions,
 /// centred.
 pub(crate) fn thumbnail(p: &Painter, r: Rect, preset: PresetShape, fill: Color32, line: Color32) {

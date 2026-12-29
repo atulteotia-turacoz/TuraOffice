@@ -11,6 +11,7 @@ pub mod custom_properties;
 pub mod data_table;
 pub mod drawn;
 pub mod features;
+pub mod icon_set;
 pub mod macros;
 pub mod named_styles;
 pub mod paper;

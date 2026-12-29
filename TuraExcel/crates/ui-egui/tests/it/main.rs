@@ -74,6 +74,7 @@ mod hf_picture;
 mod host_chrome;
 mod hyperlink_ctrl_click;
 mod hyperlink_dialog;
+mod icon_gallery;
 mod ime_composition;
 mod in_cell_editor_size;
 mod in_cell_editor_wrap;

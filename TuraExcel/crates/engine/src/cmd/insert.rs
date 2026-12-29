@@ -172,7 +172,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Icons",
             ["Insert", "Illustrations"],
             None,
-            "{name: chart|table|sum|filter|lock|comment|picture|book|folder|search|calc|check|… , at?, size?: 48, color?: hex}",
+            "{name: an icon of TuraExcel's icon set (heart, rocket, chart, lightbulb, mail, globe…), at?, size?: 48, color?: hex} | {search: \"money\"} (lists the icons whose names or keywords match, changing nothing)",
             has_doc,
             insert_icon
         ),

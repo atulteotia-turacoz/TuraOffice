@@ -416,7 +416,15 @@ pub(super) fn manage_cf(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 pub(super) fn insert_icon(s: &mut Session, p: &Json) -> Result<Json> {
-    let name = str_param(p, "name").unwrap_or("check").to_string();
+    // `search` with no name lists the icons it finds (names, categories), changing nothing.
+    if let (None, Some(query)) = (str_param(p, "name"), str_param(p, "search")) {
+        let found: Vec<Json> = turaexcel_model::icon_set::search(query).map(|i| json!({"name": i.name, "category": i.category.label()})).collect();
+        return Ok(json!({"icons": found}));
+    }
+    let asked = str_param(p, "name").unwrap_or("check");
+    let icon = turaexcel_model::icon_set::icon(asked)
+        .ok_or_else(|| bad("insert.icons", format!("no icon is called `{asked}`; `insert.icons {{\"search\": \"…\"}}` lists the names")))?;
+    let name = icon.name.to_string();
     let size = f64_param(p, "size").unwrap_or(48.0).clamp(8.0, 1000.0) as f32;
     let d = s.doc()?;
     let id = d.wb.next_object_id();

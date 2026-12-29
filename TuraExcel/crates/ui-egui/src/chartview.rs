@@ -387,9 +387,16 @@ fn paint_shape(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, sp: &turae
             label = false;
         }
         ShapeKind::Icon => {
-            if let Some(icon) = crate::icons::from_name(&sp.text) {
-                let t = Tokens::get(p.ctx());
-                crate::icons::paint_on_sheet(p, r, icon, if fill == Color32::TRANSPARENT { t.cell_text } else { fill });
+            let t = Tokens::get(p.ctx());
+            let color = if fill == Color32::TRANSPARENT { t.cell_text } else { fill };
+            if let Some(icon) = turaexcel_engine::model::icon_set::icon(&sp.text) {
+                crate::preset_paint::paint_pieces(
+                    p,
+                    &turaexcel_engine::model::icon_set::placed(icon, r.left(), r.top(), r.width(), r.height()),
+                    color,
+                );
+            } else if let Some(icon) = crate::icons::from_name(&sp.text) {
+                crate::icons::paint_on_sheet(p, r, icon, color);
             }
             label = false;
         }

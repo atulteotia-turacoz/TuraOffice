@@ -384,10 +384,34 @@ fn twin_of(obj: &El) -> Option<u64> {
     Some(crate::controls::shape_number(spid).unwrap_or(0))
 }
 
+/// A shape's turn, in degrees clockwise in `[0, 360)`.
+fn rotation_of(sp: &El) -> f32 {
+    sp.child("xfrm")
+        .and_then(|x| x.attr("rot"))
+        .and_then(|r| r.parse::<f64>().ok())
+        .filter(|r| r.is_finite())
+        .map_or(0.0, |r| ((r / 60000.0).rem_euclid(360.0)) as f32)
+}
+
 fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<Shape> {
     let sp = obj.child("spPr")?;
     if let Some(shape) = ink::read(obj, anchor) {
         return Some(shape);
+    }
+    if let Some(icon) = icon_of(obj) {
+        return Some(Shape {
+            id: 0,
+            kind: ShapeKind::Icon,
+            anchor,
+            fill: sp.child("solidFill").and_then(dml_color).unwrap_or_default(),
+            line: Color::Auto,
+            text: icon.name.to_string(),
+            format: Default::default(),
+            rotation: rotation_of(sp),
+            link: None,
+            math: Default::default(),
+            file: Default::default(),
+        });
     }
     let prst = sp.child("prstGeom").and_then(|g| g.attr("prst")).unwrap_or("rect");
     let tx_box = obj.path(&["nvSpPr", "cNvSpPr"]).is_some_and(|c| c.flag("txBox", false));
@@ -463,12 +487,7 @@ fn read_shape(obj: &El, anchor: Anchor, theme: Option<&OutlineTheme>) -> Option<
     format.no_fill = sp.child("noFill").is_some();
     format.no_line = outline.no_line;
     format.line_width_pt = outline.width_pt;
-    let rotation = sp
-        .child("xfrm")
-        .and_then(|x| x.attr("rot"))
-        .and_then(|r| r.parse::<f64>().ok())
-        .filter(|r| r.is_finite())
-        .map_or(0.0, |r| ((r / 60000.0).rem_euclid(360.0)) as f32);
+    let rotation = rotation_of(sp);
     Some(Shape {
         id: 0,
         kind,
@@ -1064,7 +1083,55 @@ fn control_twin(sheet: &Sheet, c: &FormControl, number: u64) -> Option<String> {
     Some(look::in_choice(&anchor, &[a14, ("Requires".to_string(), "a14".to_string())]))
 }
 
+/// The name a saved icon goes by (`cNvPr name`): the reader knows an icon of the set by it.
+const ICON_NAME_PREFIX: &str = "Icon: ";
+
+/// The icon of TuraExcel's icon set a shape read from a file is: custom geometry under the name
+/// [`write_icon`] gives it.
+fn icon_of(obj: &El) -> Option<&'static turaexcel_model::icon_set::IconDef> {
+    obj.path(&["spPr", "custGeom"])?;
+    let name = obj.path(&["nvSpPr", "cNvPr"])?.attr("name")?.strip_prefix(ICON_NAME_PREFIX)?;
+    turaexcel_model::icon_set::icon(name)
+}
+
+/// An icon as a shape with custom geometry (`a:custGeom`), one path per filled piece, holes wound
+/// against their outlines, so any reader draws the picture; filled in the icon's colour, with no
+/// outline and no text.
+fn write_icon(s: &mut String, sh: &Shape, icon: &turaexcel_model::icon_set::IconDef, id: usize, theme: &Theme) {
+    use turaexcel_model::icon_set::{GRID, wound};
+    const UNITS: f32 = 100.0;
+    let side = (GRID * UNITS) as i64;
+    let _ = write!(
+        s,
+        "<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name=\"{ICON_NAME_PREFIX}{}\" descr=\"{}\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>{}",
+        esc_attr(icon.name),
+        esc_attr(icon.name),
+        xfrm_rot(&sh.anchor, "a:xfrm", sh.rotation)
+    );
+    s.push_str("<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"l\" t=\"t\" r=\"r\" b=\"b\"/><a:pathLst>");
+    for piece in icon.pieces() {
+        let _ = write!(s, "<a:path w=\"{side}\" h=\"{side}\">");
+        for ring in wound(&piece).iter().filter(|r| r.len() >= 3) {
+            for (i, [x, y]) in ring.iter().enumerate() {
+                let (x, y) = (((x * UNITS).round() as i64).clamp(0, side), ((y * UNITS).round() as i64).clamp(0, side));
+                let tag = if i == 0 { "moveTo" } else { "lnTo" };
+                let _ = write!(s, "<a:{tag}><a:pt x=\"{x}\" y=\"{y}\"/></a:{tag}>");
+            }
+            s.push_str("<a:close/>");
+        }
+        s.push_str("</a:path>");
+    }
+    s.push_str("</a:pathLst></a:custGeom>");
+    let color = srgb(&sh.fill, theme).unwrap_or_else(|| "<a:srgbClr val=\"000000\"/>".to_string());
+    let _ = write!(s, "<a:solidFill>{color}</a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:sp>");
+}
+
 fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
+    if sh.kind == ShapeKind::Icon
+        && let Some(icon) = turaexcel_model::icon_set::icon(&sh.text)
+    {
+        return write_icon(s, sh, icon, id, theme);
+    }
     let (prst, tx) = match sh.kind {
         ShapeKind::Rectangle => ("rect", false),
         ShapeKind::RoundedRectangle => ("roundRect", false),
@@ -1121,7 +1188,8 @@ fn write_plain_shape(s: &mut String, sh: &Shape, id: usize, theme: &Theme) {
     }
     s.push_str("</xdr:spPr>");
     // A WordArt with no text still writes its body, which carries the WordArt marker.
-    if !sh.text.is_empty() || sh.kind == ShapeKind::WordArt {
+    // An icon's text is its name, not words to show.
+    if (!sh.text.is_empty() && sh.kind != ShapeKind::Icon) || sh.kind == ShapeKind::WordArt {
         s.push_str(&text_body(sh, theme));
     }
     s.push_str("</xdr:sp>");

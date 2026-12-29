@@ -343,6 +343,17 @@ fn draw_shape(pg: &mut Page, wb: &Workbook, shp: &turaexcel_model::Shape, b: &Bl
                 pg.polygon(&[turn([x + w, y + h]), p(0.4), p(-0.4)], Some(c), None);
             }
         }
+        ShapeKind::Icon => {
+            // An icon is its own drawing, in its fill colour, with no box or outline.
+            if let Some(icon) = turaexcel_model::icon_set::icon(&shp.text) {
+                let color = fill.unwrap_or([0, 0, 0]);
+                for piece in turaexcel_model::icon_set::placed(icon, x, y, w, h) {
+                    let piece: Vec<Vec<[f32; 2]>> = piece.into_iter().map(|r| r.into_iter().map(turn).collect()).collect();
+                    pg.rings(&piece, Some(color), None);
+                }
+            }
+            return;
+        }
         ShapeKind::Preset(preset) => {
             let geo = preset.geometry(w, h);
             let at = |[px, py]: [f32; 2]| turn([x + px, y + py]);

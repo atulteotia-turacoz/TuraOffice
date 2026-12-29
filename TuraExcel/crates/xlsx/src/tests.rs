@@ -23,6 +23,7 @@ mod extlist;
 mod fixtures;
 mod google_sheets_dummy;
 mod hf_pictures_tests;
+mod icon_shapes;
 mod ink_roundtrip;
 mod limits;
 mod literal_category_roundtrip;

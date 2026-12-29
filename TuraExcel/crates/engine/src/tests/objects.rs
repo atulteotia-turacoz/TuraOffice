@@ -593,3 +593,20 @@ fn insert_shape_takes_preset_names_and_refuses_unknown_ones() {
     assert!(err.to_string().contains("dragon"), "{err}");
     assert_eq!(sheet(&s, 0).shapes.len(), before);
 }
+
+#[test]
+fn insert_icons_takes_names_of_the_set_lists_by_search_and_refuses_unknown_names() {
+    // PEND-07: the icon set is searchable from CLI and MCP as from the gallery.
+    use turaexcel_model::ShapeKind;
+    let mut s = s();
+    let found = s.execute("insert.icons", json!({"search": "money"})).unwrap();
+    let names: Vec<&str> = found["icons"].as_array().unwrap().iter().filter_map(|i| i["name"].as_str()).collect();
+    assert!(names.contains(&"wallet") && names.contains(&"coins"), "{names:?}");
+    assert!(sheet(&s, 0).shapes.is_empty(), "a search inserts nothing");
+    let id = id_of(&s.execute("insert.icons", json!({"name": "Rocket", "at": "B2"})).unwrap(), "shape");
+    let shape = sheet(&s, 0).shapes.iter().find(|x| x.id == id).unwrap();
+    assert_eq!((shape.kind, shape.text.as_str()), (ShapeKind::Icon, "rocket"));
+    // An unknown name was inserted as an empty box; now it is an error.
+    assert!(s.execute("insert.icons", json!({"name": "dragon"})).is_err());
+    assert_eq!(sheet(&s, 0).shapes.len(), 1);
+}

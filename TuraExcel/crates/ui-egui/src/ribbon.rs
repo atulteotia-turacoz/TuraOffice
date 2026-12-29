@@ -19,6 +19,7 @@ mod data;
 mod formulas;
 mod galleries;
 mod home;
+mod icon_gallery;
 mod insert;
 mod page_layout;
 mod review;
