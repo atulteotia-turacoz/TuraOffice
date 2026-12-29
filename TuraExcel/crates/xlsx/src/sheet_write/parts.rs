@@ -62,6 +62,18 @@ fn filter_operator(op: &str) -> &'static str {
     }
 }
 
+/// A custom condition in the file's terms: the text conditions (`contains`, `beginsWith`…) that
+/// older versions stored by name are written as the wildcard patterns Excel uses.
+fn custom_filter_pattern<'a>(op: &'a str, v: &str) -> (&'a str, String) {
+    match op.trim() {
+        "beginsWith" => ("=", format!("{v}*")),
+        "endsWith" => ("=", format!("*{v}")),
+        "contains" => ("=", format!("*{v}*")),
+        "notContains" => ("<>", format!("*{v}*")),
+        _ => (op, v.to_string()),
+    }
+}
+
 const GC_FILTER_EXT_URI: &str = "{D7C4E9A1-2943-4B8E-9A11-6F8B2C4D5E01}";
 const GC_FILTER_NS: &str = "https://gridcraft.app/ns/spreadsheetml/2026/filter";
 
@@ -83,9 +95,11 @@ pub(super) fn autofilter_xml(range: RangeRef, criteria: &[(u32, FilterCriterion)
                 s.push_str("</filters>");
             }
             FilterCriterion::Custom { a, b, and } => {
-                let _ = write!(s, "<customFilters{}>", if *and { " and=\"1\"" } else { "" });
+                // A single condition has no join; Excel writes `and` only for two joined by And.
+                let _ = write!(s, "<customFilters{}>", if *and && b.is_some() { " and=\"1\"" } else { "" });
                 for (op, v) in std::iter::once(a).chain(b.iter()) {
-                    let _ = write!(s, "<customFilter{} val=\"{}\"/>", filter_operator(op), esc_attr(v));
+                    let (op, v) = custom_filter_pattern(op, v);
+                    let _ = write!(s, "<customFilter{} val=\"{}\"/>", filter_operator(op), esc_attr(&v));
                 }
                 s.push_str("</customFilters>");
             }
@@ -95,6 +109,16 @@ pub(super) fn autofilter_xml(range: RangeRef, criteria: &[(u32, FilterCriterion)
             }
             FilterCriterion::AboveAverage(above) => {
                 let _ = write!(s, "<dynamicFilter type=\"{}\"/>", if *above { "aboveAverage" } else { "belowAverage" });
+            }
+            FilterCriterion::Dynamic { kind, val, max } => {
+                let _ = write!(s, "<dynamicFilter type=\"{}\"", esc_attr(kind));
+                if let Some(v) = val {
+                    let _ = write!(s, " val=\"{}\"", turaexcel_core::number_to_text(*v));
+                }
+                if let Some(v) = max {
+                    let _ = write!(s, " maxVal=\"{}\"", turaexcel_core::number_to_text(*v));
+                }
+                s.push_str("/>");
             }
             FilterCriterion::FillColor(c) => {
                 let st = Style { fill: turaexcel_model::Fill::solid(*c), ..Default::default() };

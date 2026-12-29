@@ -25,13 +25,14 @@ mod tools;
 mod validation;
 
 pub use filter::{
-    FilterChoice, filter_by_cell_params, filter_choices, filter_choices_params, filter_choices_selection, filter_selection, filter_values,
+    DYNAMIC_DATE_FILTERS, FilterChoice, cell_fill_color, cell_font_color, filter_by_cell_params, filter_choices, filter_choices_params,
+    filter_choices_selection, filter_colors, filter_column_kind, filter_selection, filter_values,
 };
 pub(crate) use filter::{
     apply_criteria_range, apply_filter, grow_autofilter, migrate_loaded_autofilters, reapply_after_sort, refilter_rows, rows_hidden_by_filters,
     slicer_identity_token, slicer_tile_text, sort_changes_filter,
 };
-use filter::{clear_filter, filter_by, reapply, toggle_filter};
+use filter::{clear_filter, filter_by, filter_info, reapply, toggle_filter};
 use grouping::{detail, group, outline_settings, show_levels, subtotal};
 pub(crate) use rules::{Spread, coalesce, rules_calculate, spread_rules};
 pub use sort::sort_context;
@@ -58,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sort…",
             ["Data", "Sort & Filter"],
             None,
-            "{range?, header?: bool, keys: [{column: \"B\", order: asc|desc, by?: values|cellColor|fontColor, customList?: [..]}], orientation?: rows|columns, matchCase?}",
+            "{range?, header?: bool, keys: [{column: \"B\", order: asc|desc, by?: values|cellColor|fontColor, color?: \"#RRGGBB\"|\"none\" (that colour on top, or on bottom with desc), customList?: [..]}], orientation?: rows|columns, matchCase?}",
             has_doc,
             sort
         ),
@@ -76,9 +77,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Filter Column",
             [],
             None,
-            "{column: \"B\" (or 0-based offset), values?: [..], blanks?: bool, custom?: {op: \">\", value: \"10\", op2?, value2?, and?}, top?: {count, bottom?, percent?}, aboveAverage?: bool, clear?: bool}",
+            "{column: \"B\" (or 0-based offset), values?: [..], blanks?: bool, custom?: {op: = | <> | > | >= | < | <= | beginsWith | notBeginsWith | endsWith | notEndsWith | contains | notContains, value: \"10\" (? and * wildcards), op2?, value2?, and?: bool (default true; false = or), date?: bool (values are dates)}, top?: {count (1-500), bottom?, percent?}, aboveAverage?: bool, dynamic?: today|tomorrow|yesterday|thisWeek|lastWeek|nextWeek|thisMonth|lastMonth|nextMonth|thisQuarter|lastQuarter|nextQuarter|thisYear|lastYear|nextYear|yearToDate|Q1..Q4|M1..M12|aboveAverage|belowAverage, fillColor?: \"#RRGGBB\"|\"none\", fontColor?: \"#RRGGBB\"|\"auto\", clear?: bool}",
             has_doc,
             filter_by
+        ),
+        cmd!(
+            "data.filterInfo",
+            "Filter Column Info",
+            [],
+            None,
+            "{column: \"B\"} → the column's kind (number|text|date, which decides its condition filters), its current criterion, and the cell and font colours it holds",
+            has_doc,
+            filter_info
         ),
         cmd!("data.clearFilter", "Clear", ["Data", "Sort & Filter"], None, "{}", has_doc, clear_filter),
         cmd!("data.reapply", "Reapply", ["Data", "Sort & Filter"], None, "{}", has_doc, reapply),

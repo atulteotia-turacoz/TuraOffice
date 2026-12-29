@@ -1811,6 +1811,17 @@ pub enum FilterCriterion {
         count: u32,
     },
     AboveAverage(bool),
+    /// A date filter relative to today or to a period of the year (`dynamicFilter`): `kind` is the
+    /// file format's type (`today`, `thisMonth`, `yearToDate`, `Q1`, `M3`…). `val` and `max` are
+    /// the serial bounds the filter covered when last applied (`val`/`maxVal`), written for other
+    /// readers; the filter itself is re-evaluated against today's date.
+    Dynamic {
+        kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        val: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<f64>,
+    },
     FillColor(Color),
     FontColor(Color),
     /// Rows whose cell shows icon `id` (0-based; `None` = no icon) of conditional-format icon set

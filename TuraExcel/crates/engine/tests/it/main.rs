@@ -1,5 +1,6 @@
 //! The crate's integration tests, one module per file, built as one test binary.
 
+mod autofilter_conditions;
 mod autofit_filter_buttons;
 mod cascading_filter_values;
 mod cf_formula_validate;

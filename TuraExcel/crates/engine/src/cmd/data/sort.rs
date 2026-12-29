@@ -9,6 +9,9 @@ struct SortKey {
     desc: bool,
     by: String,
     list: Option<Vec<String>>,
+    /// With `by` a colour: the colour that goes on top (`desc`: on bottom), as Sort by Colour does.
+    /// Without it the colours sort by their RGB value.
+    color: Option<turaexcel_model::Color>,
 }
 
 /// The sheet and range a sort works on: the sheet `sheet` or a `Sheet!` prefix on `range` names,
@@ -49,7 +52,7 @@ pub(super) fn quick_sort(s: &mut Session, p: &Json, asc: bool) -> Result<Json> {
     let d = s.doc()?;
     let sh = d.wb.sheet(sheet).ok_or(EngineError::NoDocument)?;
     let header = guess_header(&d.wb, sh, r);
-    do_sort(s, sheet, r, header, vec![SortKey { col, desc: !asc, by: "values".into(), list: None }], false, false)
+    do_sort(s, sheet, r, header, vec![SortKey { col, desc: !asc, by: "values".into(), list: None, color: None }], false, false)
 }
 
 pub(super) fn sort(s: &mut Session, p: &Json) -> Result<Json> {
@@ -80,6 +83,10 @@ pub(super) fn sort(s: &mut Session, p: &Json) -> Result<Json> {
             desc: k.get("order").and_then(Json::as_str) == Some("desc"),
             by: k.get("by").and_then(Json::as_str).unwrap_or("values").to_string(),
             list: k.get("customList").and_then(Json::as_array).map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()),
+            color: match k.get("color") {
+                Some(v) => Some(crate::cmd::format::color_param(Some(v)).ok_or_else(|| bad("data.sort", "invalid sort key `color`"))?),
+                None => None,
+            },
         });
     }
     if keys.is_empty() {
@@ -116,14 +123,25 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
         let line = |i: u32, k: u32| if by_cols { CellRef::new(k, body.start.col + i) } else { CellRef::new(body.start.row + i, k) };
         let theme = cx.wb.theme.clone();
         let styles = &cx.wb.styles;
+        let wb = &cx.wb;
         let key_val = |i: u32, k: &SortKey| -> (Value, u32) {
             let c = line(i, k.col);
             let v = sh.value(c);
-            let color = match k.by.as_str() {
-                "cellColor" => {
+            let color = match (k.by.as_str(), k.color) {
+                // Sort by Colour: the chosen colour first (a descending key puts it last), the rest
+                // keep their order.
+                ("cellColor", Some(want)) => {
+                    let want = want.resolve(&theme);
+                    u32::from(super::filter::cell_fill_color(wb, sh, c).resolve(&theme) != want)
+                }
+                ("fontColor", Some(want)) => {
+                    let want = want.resolve(&theme);
+                    u32::from(super::filter::cell_font_color(wb, sh, c).resolve(&theme) != want)
+                }
+                ("cellColor", None) => {
                     styles.get(sh.style_id(c)).fill.fg.resolve(&theme).map(|[r, g, b]| u32::from_be_bytes([0, r, g, b])).unwrap_or(u32::MAX)
                 }
-                "fontColor" => {
+                ("fontColor", None) => {
                     styles.get(sh.style_id(c)).font.color.resolve(&theme).map(|[r, g, b]| u32::from_be_bytes([0, r, g, b])).unwrap_or(u32::MAX)
                 }
                 _ => 0,
@@ -160,8 +178,8 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
                 } else {
                     plain()
                 };
-                // Blanks always sort last, whatever the order.
-                let o = if k.desc && !(va.is_empty() || vb.is_empty()) { o.reverse() } else { o };
+                // Blanks always sort last, whatever the order (a colour key sorts blanks by colour).
+                let o = if k.desc && (k.color.is_some() || !(va.is_empty() || vb.is_empty())) { o.reverse() } else { o };
                 if o != Ordering::Equal {
                     return o;
                 }

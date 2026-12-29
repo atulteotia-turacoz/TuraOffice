@@ -38,7 +38,9 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
     let on_button = ui.ctx().memory(|m| m.focused()).is_some_and(|f| app.grid.filter_buttons.contains(&f));
     let enter = !on_button && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     let mut close = false;
-    let area = egui::Area::new(egui::Id::unique("filter_menu")).fixed_pos(at + vec2(-180.0, 10.0)).order(egui::Order::Foreground);
+    // A menu, so its Sort by Colour, Filter by Colour and condition entries open as submenus on hover.
+    let area =
+        egui::Area::new(egui::Id::unique("filter_menu")).kind(egui::UiKind::Menu).fixed_pos(at + vec2(-180.0, 10.0)).order(egui::Order::Foreground);
     let response = area.show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_width(230.0);
@@ -52,8 +54,16 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
                 let _ = app.run("data.sortDescending", json!({"column": col_to_letters(col)}));
                 close = true;
             }
+            let info = match app.grid.filter_info.clone() {
+                Some(info) => info,
+                None => {
+                    let info = super::filter_conditions::menu_info(&wb, si, col);
+                    app.grid.filter_info = Some(info.clone());
+                    info
+                }
+            };
+            super::filter_conditions::entries(app, ui, &info, col, &mut close);
             ui.separator();
-            ui.label(egui::RichText::new("Filter").strong());
             let mut checks = match app.grid.filter_checks.clone() {
                 Some(checks) => checks,
                 None => {

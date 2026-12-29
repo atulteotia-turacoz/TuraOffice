@@ -218,7 +218,10 @@ pub fn read_autofilter(cx: &mut Ctx<'_>, e: &El) -> Option<AutoFilter> {
         } else if let Some(cf) = fc.child("customFilters") {
             let mut it = cf.kids("customFilter").map(|c| (filter_op(c.attr("operator")).to_string(), c.attr("val").unwrap_or("").to_string()));
             let Some(a) = it.next() else { continue };
-            FilterCriterion::Custom { a, b: it.next(), and: cf.flag("and", false) }
+            let b = it.next();
+            // A single condition joins nothing; it reads as And, the default a new filter gets.
+            let and = cf.flag("and", false) || b.is_none();
+            FilterCriterion::Custom { a, b, and }
         } else if let Some(t) = fc.child("top10") {
             FilterCriterion::Top10 {
                 bottom: !t.flag("top", true),
@@ -229,10 +232,10 @@ pub fn read_autofilter(cx: &mut Ctx<'_>, e: &El) -> Option<AutoFilter> {
             match d.attr("type") {
                 Some("aboveAverage") => FilterCriterion::AboveAverage(true),
                 Some("belowAverage") => FilterCriterion::AboveAverage(false),
-                _ => {
-                    cx.warn("date filters in AutoFilters are not supported");
-                    continue;
+                Some(kind) if kind != "null" => {
+                    FilterCriterion::Dynamic { kind: kind.to_string(), val: d.attr_f64("val"), max: d.attr_f64("maxVal") }
                 }
+                _ => continue,
             }
         } else if let Some(c) = fc.child("colorFilter") {
             let Some(dxf) = c.attr_u32("dxfId").and_then(|i| cx.dxfs.get(i as usize)) else { continue };

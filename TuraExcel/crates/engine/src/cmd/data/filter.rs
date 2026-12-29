@@ -3,7 +3,10 @@ use super::{
     AutoFilter, CellRef, EngineError, FilterCriterion, Json, Ordering, RangeRef, Result, Session, Sheet, Value, Workbook, bad, bool_param, col_param,
     data_target, edit, json,
 };
+use crate::cmd::format::color_param;
+use crate::cmd::str_param;
 use std::collections::HashMap;
+use turaexcel_model::Color;
 
 // ---------------------------------------------------------------- filter
 
@@ -189,19 +192,35 @@ pub(super) fn filter_by(s: &mut Session, p: &Json) -> Result<Json> {
         values.retain(|v| !v.trim().is_empty());
         Some(FilterCriterion::Values { values, blanks, identities })
     } else if let Some(c) = p.get("custom") {
-        let a =
-            (c.get("op").and_then(Json::as_str).unwrap_or("=").to_string(), c.get("value").map(crate::cmd::edit::json_to_input).unwrap_or_default());
-        let b =
-            c.get("op2").and_then(Json::as_str).map(|o| (o.to_string(), c.get("value2").map(crate::cmd::edit::json_to_input).unwrap_or_default()));
-        Some(FilterCriterion::Custom { a, b, and: c.get("and").and_then(Json::as_bool).unwrap_or(true) })
+        let dates = c.get("date").and_then(Json::as_bool).unwrap_or(false);
+        let wb = &s.doc()?.wb;
+        let value = |key: &str| {
+            let v = c.get(key).map(crate::cmd::edit::json_to_input).unwrap_or_default();
+            if dates { date_operand(wb, &v).ok_or_else(|| bad("data.filterBy", format!("`{v}` is not a date"))) } else { Ok(v) }
+        };
+        let a = custom_condition(c.get("op").and_then(Json::as_str).unwrap_or("="), value("value")?)?;
+        let b = match c.get("op2").and_then(Json::as_str).filter(|o| !o.is_empty()) {
+            Some(o) => Some(custom_condition(o, value("value2")?)?),
+            None => None,
+        };
+        let and = c.get("and").and_then(Json::as_bool).unwrap_or(true);
+        Some(if dates { whole_day_conditions(a, b, and) } else { FilterCriterion::Custom { a, b, and } })
+    } else if let Some(kind) = str_param(p, "dynamic") {
+        Some(dynamic_criterion(&s.doc()?.wb, kind)?)
+    } else if let Some(v) = p.get("fillColor") {
+        Some(FilterCriterion::FillColor(color_param(Some(v)).ok_or_else(|| bad("data.filterBy", "invalid `fillColor`"))?))
+    } else if let Some(v) = p.get("fontColor") {
+        Some(FilterCriterion::FontColor(color_param(Some(v)).ok_or_else(|| bad("data.filterBy", "invalid `fontColor`"))?))
     } else if let Some(t) = p.get("top") {
         Some(FilterCriterion::Top10 {
             bottom: t.get("bottom").and_then(Json::as_bool).unwrap_or(false),
             percent: t.get("percent").and_then(Json::as_bool).unwrap_or(false),
-            count: t.get("count").and_then(Json::as_u64).unwrap_or(10) as u32,
+            count: t.get("count").and_then(Json::as_u64).unwrap_or(10).clamp(1, 500) as u32,
         })
+    } else if let Some(above) = bool_param(p, "aboveAverage") {
+        Some(FilterCriterion::AboveAverage(above))
     } else {
-        bool_param(p, "aboveAverage").map(FilterCriterion::AboveAverage)
+        return Err(bad("data.filterBy", "give one of `values`, `custom`, `top`, `aboveAverage`, `dynamic`, `fillColor`, `fontColor` or `clear`"));
     };
     edit(s, |cx| {
         let sh = cx.sheet_mut(sheet)?;
@@ -217,6 +236,247 @@ pub(super) fn filter_by(s: &mut Session, p: &Json) -> Result<Json> {
     })?;
     let hidden = s.doc()?.wb.sheet(sheet).map(|sh| sh.rows.values().filter(|r| r.hidden).count()).unwrap_or(0);
     Ok(json!({"hiddenRows": hidden}))
+}
+
+/// `data.filterInfo`: what the dropdown of a filter column offers.
+pub(super) fn filter_info(s: &mut Session, p: &Json) -> Result<Json> {
+    let d = s.doc()?;
+    let sheet = d.wb.active_sheet();
+    let sh = d.wb.sheet(sheet).ok_or(EngineError::NoDocument)?;
+    let af = sh.autofilter.as_ref().ok_or_else(|| bad("data.filterInfo", "the sheet has no filter"))?;
+    let col = col_param(p.get("column"), af.range.start.col).ok_or_else(|| bad("data.filterInfo", "missing `column`"))?;
+    if col < af.range.start.col || col > af.range.end.col {
+        return Err(bad("data.filterInfo", "column outside the filter range"));
+    }
+    let off = col - af.range.start.col;
+    let criterion = af.criteria.iter().find(|(o, _)| *o == off).map(|(_, c)| serde_json::to_value(c).unwrap_or(Json::Null));
+    let (fills, fonts) = filter_colors(&d.wb, sheet, col);
+    let hex = |c: &Color| match c {
+        Color::Rgb(v) => format!("#{v:06X}"),
+        _ => "none".to_string(),
+    };
+    let header = sh.value(CellRef::new(af.range.start.row, col)).display();
+    Ok(json!({
+        "column": turaexcel_core::col_to_letters(col),
+        "header": header,
+        "kind": filter_column_kind(&d.wb, sheet, col),
+        "criterion": criterion,
+        "fillColors": fills.iter().map(hex).collect::<Vec<_>>(),
+        "fontColors": fonts.iter().map(hex).collect::<Vec<_>>(),
+    }))
+}
+
+/// A custom AutoFilter condition as stored in the file: a comparison (`=`, `<>`, `>`, `>=`, `<`, `<=`)
+/// and its operand. The text conditions are wildcard patterns, as Excel writes them: begins with
+/// `abc` is `= abc*`, does not contain `abc` is `<> *abc*`. The file format's operator names
+/// (`greaterThan`, `notEqual`…) are accepted too.
+fn custom_condition(op: &str, v: String) -> Result<(String, String)> {
+    let (op, v) = match op.trim() {
+        "=" | "equal" | "equals" => ("=", v),
+        "<>" | "notEqual" | "doesNotEqual" => ("<>", v),
+        ">" | "greaterThan" => (">", v),
+        ">=" | "greaterThanOrEqual" => (">=", v),
+        "<" | "lessThan" => ("<", v),
+        "<=" | "lessThanOrEqual" => ("<=", v),
+        "beginsWith" => ("=", format!("{v}*")),
+        "notBeginsWith" | "doesNotBeginWith" => ("<>", format!("{v}*")),
+        "endsWith" => ("=", format!("*{v}")),
+        "notEndsWith" | "doesNotEndWith" => ("<>", format!("*{v}")),
+        "contains" => ("=", format!("*{v}*")),
+        "notContains" | "doesNotContain" => ("<>", format!("*{v}*")),
+        other => return Err(bad("data.filterBy", format!("unknown custom filter operator `{other}`"))),
+    };
+    Ok((op.to_string(), v))
+}
+
+/// Date conditions compare whole days, as Excel's date filters do: a date with a time of day
+/// equals its day, and is not after it. A lone equals or does-not-equal becomes the day's span.
+fn whole_day_conditions(a: (String, String), b: Option<(String, String)>, and: bool) -> FilterCriterion {
+    let next = |v: &str| v.parse::<f64>().map(|d| turaexcel_core::number_to_text(d + 1.0)).unwrap_or_else(|_| v.to_string());
+    let day = |(op, v): (String, String)| match op.as_str() {
+        ">" => (">=".to_string(), next(&v)),
+        "<=" => ("<".to_string(), next(&v)),
+        _ => (op, v),
+    };
+    match (a, b) {
+        ((op, v), None) if op == "=" => FilterCriterion::Custom { a: (">=".into(), v.clone()), b: Some(("<".into(), next(&v))), and: true },
+        ((op, v), None) if op == "<>" => FilterCriterion::Custom { a: ("<".into(), v.clone()), b: Some((">=".into(), next(&v))), and: false },
+        (a, b) => FilterCriterion::Custom { a: day(a), b: b.map(day), and },
+    }
+}
+
+/// A typed date (in the workbook's region) or a serial, as the whole-day serial text a date
+/// condition stores.
+fn date_operand(wb: &Workbook, v: &str) -> Option<String> {
+    let n = match turaexcel_core::parse::parse_input_in(v.trim(), wb.date_system, wb.region).value {
+        Value::Number(n) => n,
+        _ => return None,
+    };
+    Some(turaexcel_core::number_to_text(n.floor()))
+}
+
+/// The date filters relative to today or to a period of the year (`dynamicFilter` types).
+pub const DYNAMIC_DATE_FILTERS: &[&str] = &[
+    "tomorrow",
+    "today",
+    "yesterday",
+    "nextWeek",
+    "thisWeek",
+    "lastWeek",
+    "nextMonth",
+    "thisMonth",
+    "lastMonth",
+    "nextQuarter",
+    "thisQuarter",
+    "lastQuarter",
+    "nextYear",
+    "thisYear",
+    "lastYear",
+    "yearToDate",
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4",
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M7",
+    "M8",
+    "M9",
+    "M10",
+    "M11",
+    "M12",
+];
+
+/// A `dynamic` filter parameter as a criterion, with the serial bounds it covers today.
+fn dynamic_criterion(wb: &Workbook, kind: &str) -> Result<FilterCriterion> {
+    match kind {
+        "aboveAverage" => return Ok(FilterCriterion::AboveAverage(true)),
+        "belowAverage" => return Ok(FilterCriterion::AboveAverage(false)),
+        _ => {}
+    }
+    let Some(kind) = DYNAMIC_DATE_FILTERS.iter().find(|k| k.eq_ignore_ascii_case(kind)) else {
+        return Err(bad("data.filterBy", format!("unknown dynamic filter `{kind}`")));
+    };
+    let (val, max) = dynamic_bounds(wb.date_system, turaexcel_calc::now_serial(), kind);
+    Ok(FilterCriterion::Dynamic { kind: (*kind).to_string(), val, max })
+}
+
+/// The serial range `[val, max)` a relative date filter covers on `today`, as Excel writes it in
+/// `val`/`maxVal`. The period filters (`Q1`, `M3`) cover every year and have none.
+pub(crate) fn dynamic_bounds(sys: turaexcel_core::date::DateSystem, today: f64, kind: &str) -> (Option<f64>, Option<f64>) {
+    use turaexcel_core::date::{datetime_from_serial, serial_from_ymd};
+    let today = today.floor();
+    let Some(dt) = datetime_from_serial(sys, today) else { return (None, None) };
+    let (y, m) = (i64::from(dt.year), i64::from(dt.month));
+    let ymd = |y: i64, m: i64| {
+        // Month arithmetic past either end of the year carries into the year.
+        let (y, m) = (y + (m - 1).div_euclid(12), (m - 1).rem_euclid(12) + 1);
+        serial_from_ymd(sys, y, m, 1)
+    };
+    let weekday = (today as i64 - 1 + if sys == turaexcel_core::date::DateSystem::D1904 { 6 } else { 0 }).rem_euclid(7) as f64;
+    let week = today - weekday;
+    let q = (m - 1) / 3 * 3 + 1;
+    let span = |a: Option<f64>, b: Option<f64>| (a, b);
+    match kind {
+        "tomorrow" => (Some(today + 1.0), Some(today + 2.0)),
+        "today" => (Some(today), Some(today + 1.0)),
+        "yesterday" => (Some(today - 1.0), Some(today)),
+        "nextWeek" => (Some(week + 7.0), Some(week + 14.0)),
+        "thisWeek" => (Some(week), Some(week + 7.0)),
+        "lastWeek" => (Some(week - 7.0), Some(week)),
+        "nextMonth" => span(ymd(y, m + 1), ymd(y, m + 2)),
+        "thisMonth" => span(ymd(y, m), ymd(y, m + 1)),
+        "lastMonth" => span(ymd(y, m - 1), ymd(y, m)),
+        "nextQuarter" => span(ymd(y, q + 3), ymd(y, q + 6)),
+        "thisQuarter" => span(ymd(y, q), ymd(y, q + 3)),
+        "lastQuarter" => span(ymd(y, q - 3), ymd(y, q)),
+        "nextYear" => span(ymd(y + 1, 1), ymd(y + 2, 1)),
+        "thisYear" => span(ymd(y, 1), ymd(y + 1, 1)),
+        "lastYear" => span(ymd(y - 1, 1), ymd(y, 1)),
+        "yearToDate" => span(ymd(y, 1), Some(today + 1.0)),
+        _ => (None, None),
+    }
+}
+
+/// What a column of a filter holds, which decides the condition filters its dropdown offers:
+/// `date` when most of its values are dates, `number` when most are numbers, else `text`.
+pub fn filter_column_kind(wb: &Workbook, sheet: usize, col: u32) -> &'static str {
+    let Some(sh) = wb.sheet(sheet) else { return "text" };
+    let Some(range) = filter_range_at(sh, col) else { return "text" };
+    let (mut dates, mut numbers, mut texts) = (0usize, 0usize, 0usize);
+    for row in range.start.row.saturating_add(1)..=range.end.row.min(range.start.row.saturating_add(10_000)) {
+        let c = CellRef::new(row, col);
+        match sh.value_ref(c) {
+            Some(Value::Number(_)) => {
+                if crate::display::number_format(wb.styles.get(sh.style_id(c)).num_fmt.as_str()).is_date() {
+                    dates += 1
+                } else {
+                    numbers += 1
+                }
+            }
+            Some(v) if !filter_dropdown_blank(v) => texts += 1,
+            _ => {}
+        }
+    }
+    if dates > 0 && dates >= numbers && dates >= texts {
+        "date"
+    } else if numbers > 0 && numbers + dates > texts {
+        "number"
+    } else {
+        "text"
+    }
+}
+
+/// The filter range over `col`: the sheet's AutoFilter, else a filtered table's.
+fn filter_range_at(sh: &Sheet, col: u32) -> Option<RangeRef> {
+    sh.autofilter.as_ref().map(|af| af.range).filter(|r| r.start.col <= col && col <= r.end.col)
+}
+
+/// The fill colour a cell shows for Filter by Colour and Sort by Colour (automatic when it has no
+/// fill), resolved through the theme so a theme colour and its RGB value match.
+pub fn cell_fill_color(wb: &Workbook, sh: &Sheet, c: CellRef) -> Color {
+    let st = wb.styles.get(sh.style_id(c));
+    let fill = if st.fill.pattern == turaexcel_model::PatternType::None { Color::Auto } else { st.fill.fg };
+    resolve_color(wb, fill)
+}
+
+/// The font colour of a cell for Filter by Colour and Sort by Colour (automatic when unset).
+pub fn cell_font_color(wb: &Workbook, sh: &Sheet, c: CellRef) -> Color {
+    resolve_color(wb, wb.styles.get(sh.style_id(c)).font.color)
+}
+
+fn resolve_color(wb: &Workbook, c: Color) -> Color {
+    c.resolve(&wb.theme).map_or(Color::Auto, |[r, g, b]| Color::rgb(r, g, b))
+}
+
+/// The distinct cell colours and font colours in the data rows of a filter column, in order of
+/// first appearance (automatic, for no fill or the default font colour, included when present).
+/// Rows other columns' criteria hide are left out, as Excel lists only visible rows' colours.
+pub fn filter_colors(wb: &Workbook, sheet: usize, col: u32) -> (Vec<Color>, Vec<Color>) {
+    let (mut fills, mut fonts) = (Vec::new(), Vec::new());
+    let Some(sh) = wb.sheet(sheet) else { return (fills, fonts) };
+    let Some(af) = &sh.autofilter else { return (fills, fonts) };
+    if col < af.range.start.col || col > af.range.end.col {
+        return (fills, fonts);
+    }
+    let off = col - af.range.start.col;
+    let prepared = PreparedFilter::new(wb, sh, af.range, &af.criteria);
+    for row in prepared.range.start.row.saturating_add(1)..=prepared.range.end.row.min(prepared.range.start.row.saturating_add(100_000)) {
+        if !prepared.row_matches_other_columns(wb, sh, row, off) {
+            continue;
+        }
+        let c = CellRef::new(row, col);
+        for (list, color) in [(&mut fills, cell_fill_color(wb, sh, c)), (&mut fonts, cell_font_color(wb, sh, c))] {
+            if !list.contains(&color) && list.len() < 64 {
+                list.push(color);
+            }
+        }
+    }
+    (fills, fonts)
 }
 
 /// Character-wise Unicode lowercase key matching `turaexcel_core::compare_text`'s final tie-breaker
@@ -492,6 +752,8 @@ struct PreparedFilter<'a> {
     criterion_blanks: Vec<bool>,
     criterion_values: HashMap<usize, ValueKeys>,
     col_stats: HashMap<usize, (Option<f64>, f64)>,
+    /// Today's serial, for the date filters relative to today.
+    today: f64,
 }
 
 impl<'a> PreparedFilter<'a> {
@@ -538,7 +800,7 @@ impl<'a> PreparedFilter<'a> {
                 col_stats.insert(i, (thr, avg));
             }
         }
-        Self { range, criteria, criterion_blanks, criterion_values, col_stats }
+        Self { range, criteria, criterion_blanks, criterion_values, col_stats, today: turaexcel_calc::now_serial() }
     }
 
     fn preformatted(&self, i: usize, row: u32) -> Option<&str> {
@@ -638,8 +900,15 @@ impl<'a> PreparedFilter<'a> {
                 }
                 _ => false,
             },
-            FilterCriterion::FillColor(col) => wb.styles.get(sh.style_id(c)).fill.fg == *col,
-            FilterCriterion::FontColor(col) => wb.styles.get(sh.style_id(c)).font.color == *col,
+            FilterCriterion::Dynamic { kind, .. } => match (&v, turaexcel_model::PivotFilterOp::parse(kind)) {
+                // Only dates pass a date filter; text and blanks never do.
+                (Value::Number(n), Some(op)) => crate::pivot::date_op_passes(wb.date_system, self.today, *n, op, None, None),
+                (_, Some(_)) => false,
+                // A type this version does not know filters nothing.
+                (_, None) => true,
+            },
+            FilterCriterion::FillColor(col) => cell_fill_color(wb, sh, c) == resolve_color(wb, *col),
+            FilterCriterion::FontColor(col) => cell_font_color(wb, sh, c) == resolve_color(wb, *col),
             // Icon criteria are retained from files but cannot be evaluated yet.
             FilterCriterion::Icon { .. } => !icon_uses_hidden || !sh.is_row_hidden(row),
         }
@@ -824,7 +1093,14 @@ fn filter_targets(sh: &Sheet) -> Vec<(RangeRef, Vec<(u32, FilterCriterion)>)> {
 /// Whether a criterion reads cell values, so a formula it reads can change its result. Colour
 /// criteria read styles, which a sort moves only by moving the cells themselves.
 fn criterion_reads_values(crit: &FilterCriterion) -> bool {
-    matches!(crit, FilterCriterion::Values { .. } | FilterCriterion::Custom { .. } | FilterCriterion::Top10 { .. } | FilterCriterion::AboveAverage(_))
+    matches!(
+        crit,
+        FilterCriterion::Values { .. }
+            | FilterCriterion::Custom { .. }
+            | FilterCriterion::Top10 { .. }
+            | FilterCriterion::AboveAverage(_)
+            | FilterCriterion::Dynamic { .. }
+    )
 }
 
 /// Whether the formulas in `start` read `body`, directly or through a chain of same-sheet

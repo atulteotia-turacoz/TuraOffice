@@ -78,6 +78,8 @@ pub(crate) fn build_params(d: &Dialog) -> Json {
             }
         }
         "goToSpecial" => v = go_to_special_params(d),
+        "customAutoFilter" => v = super::autofilter::custom_params(d),
+        "top10AutoFilter" => v = super::autofilter::top10_params(d),
         "fromClipboard" => {
             let delimiter = match d.values.get("separator").and_then(Json::as_str) {
                 Some("semicolon") => ";",
@@ -320,6 +322,8 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                             app.message = Some((d.title.clone(), "Choose a PNG or JPEG no larger than 16 MB.".into()));
                         } else {
                             d.values.remove("path");
+                "customAutoFilter" => super::autofilter::custom_form(ui, &mut d, &mut confirm, &mut open),
+                "top10AutoFilter" => super::autofilter::top10_form(ui, &mut d, &mut confirm, &mut open),
                             d.values.insert("alt".into(), json!(name));
                             d.values.insert("base64".into(), json!(turaexcel_engine::io::base64_encode(&bytes)));
                         }

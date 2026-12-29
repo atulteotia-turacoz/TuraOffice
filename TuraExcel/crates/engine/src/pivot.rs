@@ -23,6 +23,7 @@ mod calc_items;
 mod charts;
 mod compute;
 mod filters;
+pub(crate) use filters::date_op_passes;
 mod items;
 mod output;
 

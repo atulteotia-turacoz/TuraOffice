@@ -132,31 +132,33 @@ fn cmp_text(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// (year, month, day) of a serial's date part.
-fn ymd(input: &FilterInput<'_>, serial: f64) -> Option<(i32, u32, u32)> {
-    let dt = datetime_from_serial(input.wb.date_system, serial.floor())?;
-    Some((dt.year, dt.month, dt.day))
-}
-
 /// Tests a record's value with a date filter. A value that isn't a date (text, blank) is hidden by
 /// every date filter, as in Excel; dates compare by day, the time of day ignored. Weeks start on
 /// Sunday.
 fn date_passes(input: &FilterInput<'_>, v: &Value, filter: &PivotItemFilter) -> bool {
     let Value::Number(n) = v else { return false };
-    let day = n.floor();
     let num = |s: &str| s.trim().parse::<f64>().ok().map(f64::floor);
     let a = num(&filter.value1);
     let b = filter.value2.as_deref().and_then(num);
-    let today = input.today.floor();
-    let Some((y, m, _)) = ymd(input, day) else { return false };
-    let Some((ty, tm, _)) = ymd(input, today) else { return false };
+    date_op_passes(input.wb.date_system, input.today, *n, filter.op, a, b)
+}
+
+/// Whether the date serial `n` passes the date filter `op` (`a` and `b` its day operands, whole
+/// serials), with `today` the current serial. The time of day is ignored; weeks start on Sunday.
+/// Shared by PivotTable date filters and AutoFilter date filters.
+pub(crate) fn date_op_passes(sys: turaexcel_core::date::DateSystem, today: f64, n: f64, op: PivotFilterOp, a: Option<f64>, b: Option<f64>) -> bool {
+    let day = n.floor();
+    let today = today.floor();
+    let ymd = |serial: f64| datetime_from_serial(sys, serial).map(|dt| (dt.year, dt.month));
+    let Some((y, m)) = ymd(day) else { return false };
+    let Some((ty, tm)) = ymd(today) else { return false };
     let quarter = |m: u32| (m - 1) / 3;
     let month_index = |y: i32, m: u32| i64::from(y) * 12 + i64::from(m) - 1;
     let months_from_now = month_index(y, m) - month_index(ty, tm);
     let quarters_from_now = (i64::from(y) * 4 + i64::from(quarter(m))) - (i64::from(ty) * 4 + i64::from(quarter(tm)));
     // Serial 1 (1900-01-01) counts as a Sunday; in the 1904 system serial 0 (1904-01-01) is a Friday.
     let weekday = |d: f64| -> i64 {
-        let offset = if input.wb.date_system == turaexcel_core::date::DateSystem::D1904 { 6 } else { 0 };
+        let offset = if sys == turaexcel_core::date::DateSystem::D1904 { 6 } else { 0 };
         (d as i64 - 1 + offset).rem_euclid(7)
     };
     let week_start = |d: f64| d - weekday(d) as f64;
@@ -165,7 +167,7 @@ fn date_passes(input: &FilterInput<'_>, v: &Value, filter: &PivotItemFilter) -> 
         let (lo, hi) = if lo > hi { (hi, lo) } else { (lo, hi) };
         day >= lo && day <= hi
     };
-    match filter.op {
+    match op {
         PivotFilterOp::DateEqual => a.is_some_and(|a| day == a),
         PivotFilterOp::DateNotEqual => a.is_some_and(|a| day != a),
         PivotFilterOp::DateOlderThan => a.is_some_and(|a| day < a),

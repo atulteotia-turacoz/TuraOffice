@@ -31,6 +31,7 @@ pub use active_row::active_row_band;
 mod cell_paint;
 mod cursor;
 pub(crate) mod editor;
+mod filter_conditions;
 mod geo;
 mod interact;
 mod keyboard;
@@ -340,6 +341,9 @@ pub struct GridState {
     /// Pending popup edits travel with this window and are dropped when its menu or window closes.
     pub filter_checks: Option<Vec<turaexcel_engine::cmd::data::FilterChoice>>,
     pub filter_search: String,
+    /// What the open filter dropdown offers besides its checklist (condition filters, colours),
+    /// read once when it opens.
+    pub filter_info: Option<FilterMenuInfo>,
     pub filter_buttons: Vec<egui::Id>,
     /// Whether a non-empty search narrows an unfiltered column to its matching values on Apply.
     /// False once the column already has a criterion or the user edits checkboxes across searches.
@@ -497,6 +501,7 @@ impl GridState {
         self.filter_search.clear();
         self.filter_buttons.clear();
         self.filter_narrow_search = false;
+        self.filter_info = None;
         self.filter_edited_search = None;
     }
 
@@ -510,6 +515,22 @@ impl GridState {
 /// Ctrl+wheel zoom for one (doc uid, sheet). egui eases a notch in over several frames and
 /// fine-grained wheels send parts of one, so the turning is counted in notches, and each whole
 /// notch steps [`WHEEL_ZOOM_LADDER`]. With animations on the zoom then glides to that step.
+/// The column facts the filter dropdown needs for its condition and colour entries.
+#[derive(Clone, Debug, Default)]
+pub struct FilterMenuInfo {
+    /// `number`, `text` or `date`: which condition submenu the column gets.
+    pub kind: &'static str,
+    /// The header cell's text, for "Clear Filter From".
+    pub header: String,
+    /// The distinct cell and font colours of the column's visible rows.
+    pub fills: Vec<turaexcel_engine::model::Color>,
+    pub fonts: Vec<turaexcel_engine::model::Color>,
+    /// The column's current criterion.
+    pub criterion: Option<turaexcel_engine::model::FilterCriterion>,
+    /// The filter range, which Sort by Colour sorts.
+    pub range: Option<turaexcel_engine::core::RangeRef>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelZoom {
     pub place: (u64, usize),

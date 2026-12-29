@@ -354,15 +354,20 @@ fn base_tool_definitions() -> Vec<Value> {
             "filter",
             "Filter",
             "Filter rows by a column (turns on AutoFilter on the current region, or `range`, when needed). Give `values` (keep rows whose \
-             cell text is one of them), `custom` ({op:\">\", value:\"10\", op2?, value2?, and?}), `top` ({count, bottom?, percent?}), or \
+             cell text is one of them), `custom` ({op:\">\", value:\"10\", op2?, value2?, and?, date?}), `top` ({count, bottom?, percent?}), \
+             `aboveAverage`, `dynamic` (a date period such as thisMonth), `fillColor` or `fontColor` (filter by colour), or \
              clear:true to remove this column's filter.",
             obj(
                 json!({
                     "column": string("Column letter, e.g. \"C\""),
                     "range": string("Data range to filter (default: the current region of the selection)"),
                     "values": {"type": "array", "items": {"type": ["string", "number", "boolean"]}, "description": "Values to keep"},
-                    "custom": {"type": "object", "description": "Custom criteria: {op: \"=\"|\"<>\"|\">\"|\">=\"|\"<\"|\"<=\"|\"beginsWith\"|\"contains\"…, value, op2?, value2?, and?: bool}"},
+                    "custom": {"type": "object", "description": "Custom criteria: {op: \"=\"|\"<>\"|\">\"|\">=\"|\"<\"|\"<=\"|\"beginsWith\"|\"notBeginsWith\"|\"endsWith\"|\"notEndsWith\"|\"contains\"|\"notContains\", value (? and * wildcards), op2?, value2?, and?: bool (false = or), date?: bool (values are dates)}"},
                     "top": {"type": "object", "description": "Top/bottom N: {count, bottom?: bool, percent?: bool}"},
+                    "aboveAverage": boolean("Keep values above (true) or below (false) the column's average"),
+                    "dynamic": string("A date period: today, yesterday, tomorrow, thisWeek, lastWeek, nextWeek, thisMonth, lastMonth, nextMonth, thisQuarter, lastQuarter, nextQuarter, thisYear, lastYear, nextYear, yearToDate, Q1..Q4, M1..M12"),
+                    "fillColor": string("Keep cells with this fill colour (\"#RRGGBB\", or \"none\" for no fill)"),
+                    "fontColor": string("Keep cells with this font colour (\"#RRGGBB\", or \"auto\")"),
                     "blanks": boolean("Also keep blank cells"),
                     "clear": boolean("Clear this column's filter"),
                 }),
@@ -621,7 +626,7 @@ fn filter(b: &mut dyn Backend, a: &Args) -> Result<Value, String> {
     if let Some(r) = a.get("range").and_then(Value::as_str) {
         exec(b, "selection.set", json!({"range": r}))?;
     }
-    exec(b, "data.filterBy", pick(a, &["column", "values", "custom", "top", "blanks", "clear"]))
+    exec(b, "data.filterBy", pick(a, &["column", "values", "custom", "top", "aboveAverage", "dynamic", "fillColor", "fontColor", "blanks", "clear"]))
 }
 
 fn save_workbook(b: &mut dyn Backend, a: &Args) -> Result<Value, String> {
