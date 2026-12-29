@@ -29,6 +29,7 @@ mod insert_function;
 mod names;
 mod paste;
 mod ref_edit;
+mod review_panels;
 mod show;
 mod sort_dialog;
 mod spelling;

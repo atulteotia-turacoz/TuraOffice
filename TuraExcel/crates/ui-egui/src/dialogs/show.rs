@@ -269,6 +269,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         "macros" => 480.0,
         "recommendedCharts" => 600.0,
         "analysisToolPak" => 420.0,
+        "accessibility" | "statistics" => 460.0,
         "solver" => 460.0,
         "assignAction" => 440.0,
         "zoom" => 220.0,
@@ -356,7 +357,9 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                 }
                 "macros" => crate::macro_ui::macros_dialog(app, ui, &mut d, &mut open),
                 "recordMacro" => crate::macro_ui::record_dialog(app, ui, &mut d, &mut open),
-                "statistics" | "accessibility" | "errorChecking" | "evaluateFormula" | "comments" => {
+                "statistics" => super::review_panels::statistics(ui, &d),
+                "accessibility" => super::review_panels::accessibility(app, ui, &mut d),
+                "errorChecking" | "evaluateFormula" | "comments" => {
                     let r = if d.name == "comments" {
                         app.session.active().and_then(|doc| doc.wb.active().map(|s| json!(s.comments.iter().map(|(c, m)| json!({"cell": c.a1(), "author": m.author, "text": m.text})).collect::<Vec<_>>())))
                     } else {

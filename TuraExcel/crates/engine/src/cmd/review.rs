@@ -5,6 +5,8 @@ use serde_json::{Value as Json, json};
 use turaexcel_core::CellRef;
 use turaexcel_model::{EditRange, PasswordHash, SheetProtection, Visibility, password_hash};
 
+mod accessibility;
+
 use super::{CommandSpec, DocState, EngineError, Result, Session, bad, bool_param, cmd, edit, has_doc, str_param, target_ranges, target_sheet};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -28,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             protect_workbook
         ),
-        cmd!(query "review.workbookStatistics", "Workbook Statistics", ["Review", "Proofing"], None, "{}", has_doc, stats),
+        cmd!(query "review.workbookStatistics", "Workbook Statistics", ["Review", "Proofing"], None, "{} → {sheet: {name, endOfSheet, cellsWithData, tables, pivotTables, formulas, charts, images, formControls, objects, comments, notes}, workbook: {sheets, names, cellsWithData, …}}", has_doc, stats),
         // Not journaled: the params can hold a password.
         CommandSpec {
             id: "review.allowEditRanges",
@@ -370,33 +372,39 @@ fn protect_workbook(s: &mut Session, p: &Json) -> Result<Json> {
     })
 }
 
+/// Workbook Statistics: counts for the active sheet and for the whole workbook, as Excel lists them.
 fn stats(s: &mut Session, _: &Json) -> Result<Json> {
     let d = s.doc()?;
     let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
-    let formulas = sh.cells.iter().filter(|(_, c)| c.formula.is_some()).count();
-    Ok(json!({
-        "sheet": {"name": sh.name, "endOfSheet": sh.used_range().map(|r| r.end.a1()), "cellsWithData": sh.cells.iter().filter(|(_, c)| !c.value.is_empty()).count(), "tables": sh.tables.len(), "formulas": formulas, "charts": sh.charts.len(), "comments": sh.comments.len()},
-        "workbook": {"sheets": d.wb.sheets.len(), "cellsWithData": d.wb.sheets.iter().map(|s| s.cells.len()).sum::<usize>(), "tables": d.wb.sheets.iter().map(|s| s.tables.len()).sum::<usize>(), "charts": d.wb.sheets.iter().map(|s| s.charts.len()).sum::<usize>(), "names": d.wb.names.len()}
-    }))
+    let counts = |sh: &turaexcel_model::Sheet| {
+        let notes = sh.comments.values().filter(|c| !c.threaded).count();
+        json!({
+            "cellsWithData": sh.cells.iter().filter(|(_, c)| !c.value.is_empty()).count(),
+            "tables": sh.tables.len(),
+            "pivotTables": sh.pivots.len(),
+            "formulas": sh.cells.iter().filter(|(_, c)| c.formula.is_some()).count(),
+            "charts": sh.charts.len(),
+            "images": sh.images.len(),
+            "formControls": sh.controls.len(),
+            "objects": sh.shapes.len(),
+            "comments": sh.comments.len() - notes,
+            "notes": notes,
+        })
+    };
+    let mut sheet = counts(sh);
+    sheet["name"] = json!(sh.name);
+    sheet["endOfSheet"] = json!(sh.used_range().map(|r| r.end.a1()));
+    let mut workbook = json!({});
+    for key in ["cellsWithData", "tables", "pivotTables", "formulas", "charts", "images", "formControls", "objects", "comments", "notes"] {
+        workbook[key] = json!(d.wb.sheets.iter().map(|s| counts(s)[key].as_u64().unwrap_or(0)).sum::<u64>());
+    }
+    workbook["sheets"] = json!(d.wb.sheets.len());
+    workbook["names"] = json!(d.wb.names.len());
+    Ok(json!({"sheet": sheet, "workbook": workbook}))
 }
 
 fn accessibility(s: &mut Session, _: &Json) -> Result<Json> {
-    let d = s.doc()?;
-    let mut issues = Vec::new();
-    for sh in &d.wb.sheets {
-        for im in &sh.images {
-            if im.alt.is_empty() {
-                issues.push(json!({"sheet": sh.name, "issue": "Missing alternative text", "object": format!("Picture {}", im.id)}));
-            }
-        }
-        if !sh.merges.is_empty() {
-            issues.push(json!({"sheet": sh.name, "issue": "Merged cells", "count": sh.merges.len()}));
-        }
-        if sh.name.starts_with("Sheet") {
-            issues.push(json!({"sheet": sh.name, "issue": "Default sheet name"}));
-        }
-    }
-    Ok(Json::Array(issues))
+    Ok(accessibility::check(&s.doc()?.wb))
 }
 
 #[cfg(test)]
@@ -418,6 +426,48 @@ mod tests {
     fn at(s: &Session) -> (usize, String) {
         let d = s.doc().unwrap();
         (d.wb.active_sheet(), d.selection.active.a1())
+    }
+
+    #[test]
+    fn accessibility_sorts_issues_with_their_places_and_advice() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("range.setValues", json!({"range": "A1", "values": [["Title", ""], ["a", 1], ["b", 2]]})).unwrap();
+        s.execute("home.mergeCenter", json!({"range": "A1:B1"})).unwrap();
+        s.execute("range.setValues", json!({"range": "D1", "values": [["x", "y"], [1, 2], [3, 4]]})).unwrap();
+        s.execute("insert.table", json!({"range": "D1:E3", "header": true})).unwrap();
+        // A table without a header row only comes from a file (Insert › Table always adds one).
+        std::sync::Arc::make_mut(&mut s.active_mut().unwrap().wb).sheet_mut(0).unwrap().tables[0].header_row = false;
+        s.execute("cell.set", json!({"cell": "G1", "input": "faint"})).unwrap();
+        s.execute("home.fontColor", json!({"range": "G1", "color": "#DDDDDD"})).unwrap();
+        s.execute("home.insertSheet", json!({"name": "Summary"})).unwrap();
+        let issues = s.execute("review.checkAccessibility", json!({})).unwrap();
+        let list = issues.as_array().unwrap();
+        let find = |name: &str| list.iter().find(|i| i["issue"] == name).unwrap_or_else(|| panic!("no {name}: {issues}"));
+        assert_eq!(find("No header row")["severity"], "error");
+        assert!(find("No header row")["range"].as_str().is_some_and(|r| r.starts_with("D")));
+        assert_eq!(find("Merged cells")["range"], "A1:B1");
+        assert_eq!(find("Merged cells")["severity"], "warning");
+        assert_eq!(find("Default sheet name")["sheet"], "Sheet1");
+        assert_eq!(find("Hard-to-read text contrast")["range"], "G1");
+        for i in list {
+            assert!(!i["why"].as_str().unwrap().is_empty() && !i["how"].as_str().unwrap().is_empty(), "{i}");
+        }
+        // Errors come first, and an empty sheet with a default name isn't listed.
+        assert_eq!(list[0]["severity"], "error");
+        assert!(!list.iter().any(|i| i["issue"] == "Default sheet name" && i["sheet"] != "Sheet1"));
+    }
+
+    #[test]
+    fn workbook_statistics_count_the_sheet_and_the_workbook() {
+        let mut s = book();
+        s.execute("cell.set", json!({"cell": "A1", "input": "=1+1"})).unwrap();
+        let r = s.execute("review.workbookStatistics", json!({})).unwrap();
+        assert_eq!(r["sheet"]["formulas"], 1);
+        assert_eq!(r["sheet"]["comments"], 2);
+        assert_eq!(r["sheet"]["notes"], 1);
+        assert_eq!(r["workbook"]["comments"], 3);
+        assert_eq!(r["workbook"]["sheets"], 2);
     }
 
     #[test]
