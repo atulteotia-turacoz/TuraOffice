@@ -6,6 +6,8 @@ type OpenUrl = Box<dyn Fn(&str)>;
 type CopyHtml = Box<dyn FnMut(&str, &str) -> Result<(), String>>;
 type Download = Box<dyn Fn(&str, &[u8])>;
 type PrintPdf = Box<dyn Fn(&[u8])>;
+/// Opens a file the app wrote with the system's default app, or (`true`) shows it in its folder.
+type OpenFile = Box<dyn Fn(&str, bool)>;
 
 /// Host services the platform shell provides (file pickers, opening URLs).
 #[derive(Default)]
@@ -49,6 +51,8 @@ pub struct Services {
     /// Web: hand PDF bytes to the browser's print flow directly (no download,
     /// no intermediate file) — opens the system print dialog on that PDF.
     pub print: Option<PrintPdf>,
+    /// Desktop: open an exported file, or show it in its folder (the export notice's buttons).
+    pub open_file: Option<OpenFile>,
 }
 
 /// Shared queue of files read asynchronously (browser file picker, drag and drop).

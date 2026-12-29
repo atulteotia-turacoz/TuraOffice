@@ -286,6 +286,9 @@ pub struct SheetApp {
     /// The message was raised by typing: the keys typed just after don't dismiss it.
     pub(crate) message_guard: bool,
     pub toast: Option<(String, f64)>,
+    /// The file an export just wrote and when: a short notice names it, with Open File and Show
+    /// in Folder where the host can do those.
+    pub exported: Option<(String, f64)>,
     /// Dismissible info bar under the ribbon (open-time notices).
     pub notice: Option<Notice>,
     pub services: Services,

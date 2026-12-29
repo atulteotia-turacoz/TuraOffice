@@ -41,6 +41,7 @@ impl SheetApp {
             message: None,
             message_guard: false,
             toast: None,
+            exported: None,
             notice: None,
             services,
             printing: Default::default(),
@@ -309,6 +310,7 @@ impl SheetApp {
             widgets::message_box(self, &ctx);
         }
         widgets::toast(self, &ctx);
+        widgets::export_notice(self, &ctx);
         // Last, so its resize cursors win over the widgets under the window edges.
         ribbon::window_frame(self, &ctx);
         // The update flow and the framework dialogs run once per frame, in the root window.

@@ -320,6 +320,7 @@ fn services() -> Services {
             dialog.save_file().and_then(|p| p.to_str().map(str::to_string))
         })),
         open_url: Some(Box::new(|url: &str| open_with_system(url))),
+        open_file: Some(Box::new(open_file_with_system)),
         printers: Some(print::discover()),
         print_native: Some(print::submit()),
         ..Default::default()
@@ -344,6 +345,29 @@ fn open_with_system(target: &str) {
     };
     if let Err(e) = std::process::Command::new(&program).arg(&arg).spawn() {
         log::warn!("{} {arg}: {e}", program.display());
+    }
+}
+
+/// Opens a file TuraExcel wrote with its default app, or shows it in its folder.
+fn open_file_with_system(path: &str, in_folder: bool) {
+    let env = |key: &str| std::env::var(key).ok();
+    let (system_root, windir) = (env("SystemRoot"), env("windir"));
+    let Some((program, args)) = opener::file_command(opener::Os::current(), path, in_folder, system_root.as_deref(), windir.as_deref()) else {
+        log::warn!("refused to open {path:?}: not an absolute file path");
+        return;
+    };
+    let mut command = std::process::Command::new(&program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        for a in &args {
+            command.raw_arg(a);
+        }
+    }
+    #[cfg(not(windows))]
+    command.args(&args);
+    if let Err(e) = command.spawn() {
+        log::warn!("{}: {e}", program.display());
     }
 }
 

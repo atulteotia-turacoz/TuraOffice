@@ -147,6 +147,13 @@ impl SheetApp {
         {
             self.deliver_pdf(r);
         }
+        // An export that wrote a file says so, with the file's name (Excel names the file too).
+        if matches!(id, "file.exportPdf" | "file.exportCsv" | "file.exportText" | "file.exportHtml")
+            && let Ok(r) = &r
+            && let Some(path) = r.get("path").and_then(Json::as_str)
+        {
+            self.exported = Some((path.to_string(), now_ms()));
+        }
         // The scan stopped at its cell allowance: say that some cells were not checked.
         if id == "data.circleInvalid"
             && let Ok(r) = &r

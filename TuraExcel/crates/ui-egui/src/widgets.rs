@@ -701,6 +701,56 @@ pub fn toast(app: &mut SheetApp, ctx: &egui::Context) {
     ctx.request_repaint_after(std::time::Duration::from_millis(200));
 }
 
+/// How long the export notice stays, in milliseconds.
+const EXPORT_NOTICE_MS: f64 = 10_000.0;
+
+/// The notice after an export wrote a file: its name, and Open File and Show in Folder where the
+/// host can do those. It doesn't take the keyboard or hold up work, and goes after a few seconds.
+pub fn export_notice(app: &mut SheetApp, ctx: &egui::Context) {
+    let Some((path, at)) = app.exported.clone() else { return };
+    if crate::now_ms() - at > EXPORT_NOTICE_MS {
+        app.exported = None;
+        return;
+    }
+    let Some(rect) = app.grid.rect else { return };
+    let lang = app.ui.language;
+    let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+    let text = lang.tr("Exported to {name}").replace("{name}", &name);
+    let mut action = None;
+    let mut close = false;
+    egui::Area::new(egui::Id::unique("export_notice"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(pos2(rect.right() - 16.0, rect.bottom() - 16.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_max_width(420.0);
+                ui.horizontal(|ui| {
+                    let label = ui.label(&text).on_hover_text(&path);
+                    ui.ctx().accesskit_node_builder(label.id, |node| node.set_live(egui::accesskit::Live::Polite));
+                    if app.services.open_file.is_some() {
+                        if ui.button(lang.tr("Open File")).clicked() {
+                            action = Some(false);
+                        }
+                        if ui.button(lang.tr("Show in Folder")).clicked() {
+                            action = Some(true);
+                        }
+                    }
+                    let t = Tokens::get(ui.ctx());
+                    close = icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(18.0, 18.0)).clicked();
+                });
+            });
+        });
+    if let (Some(in_folder), Some(open)) = (action, &app.services.open_file) {
+        open(&path, in_folder);
+        close = true;
+    }
+    if close {
+        app.exported = None;
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(500));
+}
+
 /// The info bar under the ribbon (Excel's message-bar slot). Shows an open-time notice with an
 /// optional action button and a dismiss ✕. Returns nothing; dismissing clears `app.notice`.
 pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {

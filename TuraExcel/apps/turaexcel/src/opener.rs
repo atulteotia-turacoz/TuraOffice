@@ -93,9 +93,66 @@ pub fn opener_command(os: Os, target: &str, system_root: Option<&str>, windir: O
     })
 }
 
+/// The program and its arguments that open the file at `path` (a file TuraExcel wrote, by
+/// absolute path) with its default app, or show it selected in its folder (`in_folder`). On
+/// Windows the arguments are written raw (`Command::raw_arg`), quoted for Explorer: a path holds
+/// no `"` there. `None` for a path that isn't absolute, could be read as an option, or (Windows)
+/// holds a quote.
+pub fn file_command(os: Os, path: &str, in_folder: bool, system_root: Option<&str>, windir: Option<&str>) -> Option<(PathBuf, Vec<String>)> {
+    if path.is_empty() || path.starts_with('-') || path.contains('\n') {
+        return None;
+    }
+    match os {
+        Os::Mac => {
+            if !path.starts_with('/') {
+                return None;
+            }
+            let mut args = if in_folder { vec!["-R".to_string()] } else { Vec::new() };
+            args.push(path.to_string());
+            Some((PathBuf::from("/usr/bin/open"), args))
+        }
+        Os::Windows => {
+            if !is_local_drive_path(path) && !path.starts_with("\\\\") {
+                return None;
+            }
+            if path.contains('"') {
+                return None;
+            }
+            let exe = PathBuf::from(format!("{}\\explorer.exe", windows_dir(system_root, windir)));
+            let arg = if in_folder { format!("/select,\"{path}\"") } else { format!("\"{path}\"") };
+            Some((exe, vec![arg]))
+        }
+        Os::Other => {
+            if !path.starts_with('/') {
+                return None;
+            }
+            // `xdg-open` has no way to select a file: its folder opens.
+            let target = if in_folder { std::path::Path::new(path).parent().map(|p| p.to_string_lossy().into_owned())? } else { path.to_string() };
+            Some((PathBuf::from("xdg-open"), vec![target]))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_files_open_or_show_in_their_folder_by_absolute_path_only() {
+        let mac = file_command(Os::Mac, "/Users/a/Book1.pdf", true, None, None).unwrap_or_default();
+        assert_eq!(mac, (PathBuf::from("/usr/bin/open"), vec!["-R".to_string(), "/Users/a/Book1.pdf".to_string()]));
+        let open = file_command(Os::Mac, "/Users/a/Book1.pdf", false, None, None).unwrap_or_default();
+        assert_eq!(open.1, vec!["/Users/a/Book1.pdf".to_string()]);
+        let win = file_command(Os::Windows, "C:\\Users\\a b\\x,y.pdf", true, Some("C:\\Windows"), None).unwrap_or_default();
+        assert_eq!(win, (PathBuf::from("C:\\Windows\\explorer.exe"), vec!["/select,\"C:\\Users\\a b\\x,y.pdf\"".to_string()]));
+        let linux = file_command(Os::Other, "/home/a/out.csv", true, None, None).unwrap_or_default();
+        assert_eq!(linux.1, vec!["/home/a".to_string()]);
+        for bad in ["", "-x.pdf", "relative.pdf", "C:relative.pdf"] {
+            assert!(file_command(Os::Mac, bad, false, None, None).is_none(), "{bad:?}");
+            assert!(file_command(Os::Windows, bad, false, None, None).is_none(), "{bad:?}");
+            assert!(file_command(Os::Other, bad, false, None, None).is_none(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn windows_opener_is_explorer_in_the_windows_directory() {

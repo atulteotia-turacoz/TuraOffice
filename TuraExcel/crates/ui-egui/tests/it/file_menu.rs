@@ -1553,3 +1553,39 @@ fn get_data_keeps_the_import_options_when_the_picker_supplies_the_file() {
     assert_eq!(sheet.value(CellRef::new(1, 1)), Value::Number(36.0), "the delimiter option survives the picker");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn each_export_writes_its_file_with_content_and_names_it_in_a_notice() {
+    // TC-75/TC-76: Export returned to the sheet with no word that it had written anything.
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let dir = std::env::temp_dir().join(format!("turaexcel-exports-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let opened: Rc<RefCell<Vec<(String, bool)>>> = Rc::default();
+    let seen = opened.clone();
+    let services = Services {
+        open_file: Some(Box::new(move |path: &str, folder: bool| seen.borrow_mut().push((path.to_string(), folder)))),
+        ..Default::default()
+    };
+    let mut h = harness(services);
+    h.state_mut().run("range.setValues", serde_json::json!({"range": "A1", "values": [["Item", "Qty"], ["Pen", 3]]})).unwrap();
+    for (id, file, check) in [
+        ("file.exportPdf", "Book.pdf", &(|b: &[u8]| b.starts_with(b"%PDF")) as &dyn Fn(&[u8]) -> bool),
+        ("file.exportCsv", "Book.csv", &|b: &[u8]| String::from_utf8_lossy(b).contains("Pen,3")),
+        ("file.exportText", "Book.txt", &|b: &[u8]| String::from_utf8_lossy(b).contains("Pen\t3")),
+        ("file.exportHtml", "Book.html", &|b: &[u8]| String::from_utf8_lossy(b).contains("Pen")),
+    ] {
+        let path = dir.join(file).to_string_lossy().into_owned();
+        h.state_mut().run(id, serde_json::json!({"path": &path})).unwrap();
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{id} wrote no file: {e}"));
+        assert!(check(&bytes), "{id} wrote {} bytes without the data", bytes.len());
+        h.run_steps(2);
+        assert_eq!(h.state().exported.as_ref().map(|(p, _)| p.as_str()), Some(path.as_str()), "{id} says what it wrote");
+        let text = format!("Exported to {file}");
+        assert!(h.query_by_label(&text).is_some(), "the notice names {file}");
+    }
+    click(&mut h, "Show in Folder");
+    assert_eq!(opened.borrow().last().map(|(p, f)| (p.ends_with("Book.html"), *f)), Some((true, true)));
+    assert!(h.state().exported.is_none(), "the notice goes once used");
+    let _ = std::fs::remove_dir_all(&dir);
+}
