@@ -87,6 +87,8 @@ pub struct HistoryEntry {
     pub selection: Selection,
     /// Estimate of storage this snapshot retains beyond the next workbook version.
     pub retained_bytes: usize,
+    /// When the step was made, in seconds since 1970 (0 when the clock can't be read).
+    pub at: i64,
 }
 
 /// An undo group opened with [`Session::group_begin`]. Hand it back to [`Session::group_end`]
@@ -385,7 +387,8 @@ fn push_history_with_budget(
 /// command to collapse its steps (see [`Session::trim_history`]).
 fn push_entry(history: &mut Vec<HistoryEntry>, label: String, wb: Arc<Workbook>, next: &Workbook, selection: Selection) {
     let retained_bytes = history_retained_bytes(&wb, next);
-    history.push(HistoryEntry { label, wb, selection, retained_bytes });
+    let at = cloud::system_now();
+    history.push(HistoryEntry { label, wb, selection, retained_bytes, at });
 }
 
 /// Drops the oldest steps past [`UNDO_LIMIT`] or `byte_budget`, always keeping the latest one

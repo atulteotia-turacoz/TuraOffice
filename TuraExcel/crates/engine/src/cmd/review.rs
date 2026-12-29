@@ -31,6 +31,9 @@ pub fn specs() -> Vec<CommandSpec> {
             protect_workbook
         ),
         cmd!(query "review.workbookStatistics", "Workbook Statistics", ["Review", "Proofing"], None, "{} → {sheet: {name, endOfSheet, cellsWithData, tables, pivotTables, formulas, charts, images, formControls, objects, comments, notes}, workbook: {sheets, names, cellsWithData, …}}", has_doc, stats),
+        cmd!(query "review.localChanges", "Changes This Session", [], None,
+            "{sheet?: name, range?: \"A1:D20\"} → {steps: [{step, label, author, at, changes: [{sheet, cell, old, new}], more, sheetsAdded, sheetsRemoved}], note} (the cell changes made to the active workbook since it was opened in this session, newest first, from its undo history: undone steps aren't listed, the oldest drop off past 100 steps, and nothing is kept in the file; only steps that changed cells or sheets are listed)",
+            has_doc, local_changes),
         // Not journaled: the params can hold a password.
         CommandSpec {
             id: "review.allowEditRanges",
@@ -403,6 +406,38 @@ fn stats(s: &mut Session, _: &Json) -> Result<Json> {
     Ok(json!({"sheet": sheet, "workbook": workbook}))
 }
 
+/// What `review.localChanges` says about where its list comes from.
+pub const LOCAL_CHANGES_NOTE: &str =
+    "Changes made since this workbook was opened, newest first. Undone changes aren't listed, and the list isn't saved with the file.";
+
+/// The cell changes of the active workbook's undo history, newest first.
+fn local_changes(s: &mut Session, p: &Json) -> Result<Json> {
+    let range = match str_param(p, "range") {
+        Some(r) => Some(turaexcel_core::RangeRef::parse(r).ok_or_else(|| bad("review.localChanges", format!("'{r}' is not a range")))?),
+        None => None,
+    };
+    let sheet = str_param(p, "sheet");
+    let author = s.prefs.user_name.clone();
+    let d = s.doc()?;
+    let keep =
+        |c: &crate::cloud::changes::CellChange| sheet.is_none_or(|n| c.sheet.eq_ignore_ascii_case(n)) && range.is_none_or(|r| r.contains(c.cell));
+    let mut steps = Vec::new();
+    for (i, entry) in d.undo.iter().enumerate().rev() {
+        let after = d.undo.get(i + 1).map_or(&d.wb, |e| &e.wb);
+        let (cells, more, added, removed) = crate::cloud::changes::between_steps(&entry.wb, after);
+        let cells: Vec<Json> =
+            cells.iter().filter(|c| keep(c)).map(|c| json!({"sheet": c.sheet, "cell": c.cell.a1(), "old": c.old, "new": c.new})).collect();
+        if cells.is_empty() && more == 0 && added.is_empty() && removed.is_empty() {
+            continue;
+        }
+        steps.push(json!({
+            "step": i + 1, "label": entry.label, "author": author, "at": entry.at,
+            "changes": cells, "more": more, "sheetsAdded": added, "sheetsRemoved": removed,
+        }));
+    }
+    Ok(json!({"steps": steps, "note": LOCAL_CHANGES_NOTE}))
+}
+
 fn accessibility(s: &mut Session, _: &Json) -> Result<Json> {
     Ok(accessibility::check(&s.doc()?.wb))
 }
@@ -426,6 +461,34 @@ mod tests {
     fn at(s: &Session) -> (usize, String) {
         let d = s.doc().unwrap();
         (d.wb.active_sheet(), d.selection.active.a1())
+    }
+
+    #[test]
+    fn local_changes_list_each_steps_cells_newest_first_without_undone_ones() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("account.author", json!({"name": "Ann"})).unwrap();
+        s.execute("cell.set", json!({"cell": "A1", "input": "1"})).unwrap();
+        s.execute("home.bold", json!({"range": "A1"})).unwrap();
+        s.execute("cell.set", json!({"cell": "A1", "input": "2"})).unwrap();
+        s.execute("cell.set", json!({"cell": "B5", "input": "=A1*2"})).unwrap();
+        s.execute("edit.undo", json!({})).unwrap();
+        let r = s.execute("review.localChanges", json!({})).unwrap();
+        let steps = r["steps"].as_array().unwrap();
+        let cells: Vec<(String, String, String)> = steps
+            .iter()
+            .flat_map(|st| st["changes"].as_array().unwrap().iter())
+            .map(|c| (c["cell"].as_str().unwrap().into(), c["old"].as_str().unwrap().into(), c["new"].as_str().unwrap().into()))
+            .collect();
+        // Bold changed no cell content, and the undone B5 is gone.
+        assert_eq!(cells, vec![("A1".into(), "1".into(), "2".into()), ("A1".into(), String::new(), "1".into())]);
+        assert_eq!(steps[0]["author"], "Ann");
+        assert!(steps[0]["at"].as_i64().unwrap() > 1_600_000_000, "when the step was made");
+        assert!(r["note"].as_str().unwrap().contains("since this workbook was opened"));
+        // Filters narrow it like the server list.
+        let none = s.execute("review.localChanges", json!({"range": "C1:D9"})).unwrap();
+        assert!(none["steps"].as_array().unwrap().is_empty());
+        assert!(s.execute("review.localChanges", json!({"range": "nope"})).is_err());
     }
 
     #[test]

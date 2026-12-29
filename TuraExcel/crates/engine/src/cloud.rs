@@ -473,7 +473,7 @@ impl Cloud {
 }
 
 /// Seconds since 1970 UTC by the system clock.
-fn system_now() -> i64 {
+pub(crate) fn system_now() -> i64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
         std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))

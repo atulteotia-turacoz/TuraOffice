@@ -59,6 +59,42 @@ pub fn between(old: &Workbook, new: &Workbook) -> (Vec<CellChange>, usize, Vec<S
     (cells, more, added, removed)
 }
 
+/// Like [`between`], for two steps of one session's history: sheets the step didn't touch (the
+/// same `Arc`) are skipped and a cell is formatted only when its content changed, so comparing
+/// every step of a large workbook stays quick.
+pub fn between_steps(old: &Workbook, new: &Workbook) -> (Vec<CellChange>, usize, Vec<String>, Vec<String>) {
+    let mut cells = Vec::new();
+    let mut more = 0;
+    let named = |wb: &Workbook, name: &str| wb.sheets.iter().find(|s| s.name.eq_ignore_ascii_case(name)).cloned();
+    for sh in &new.sheets {
+        let before = named(old, &sh.name);
+        if before.as_ref().is_some_and(|b| std::sync::Arc::ptr_eq(b, sh)) {
+            continue;
+        }
+        let mut at: Vec<CellRef> =
+            sh.cells.iter().filter(|(c, cell)| before.as_ref().and_then(|b| b.cell(*c)) != Some(*cell)).map(|(c, _)| c).collect();
+        if let Some(b) = &before {
+            at.extend(b.cells.iter().map(|(c, _)| c).filter(|c| sh.cell(*c).is_none()));
+        }
+        at.sort_by_key(|c| (c.row, c.col));
+        for c in at {
+            let was = before.as_deref().map(|b| shown(old, b, c)).unwrap_or_default();
+            let now = shown(new, sh, c);
+            if was == now {
+                continue;
+            }
+            if cells.len() < MAX_CELLS {
+                cells.push(CellChange { sheet: sh.name.clone(), cell: c, old: was, new: now });
+            } else {
+                more += 1;
+            }
+        }
+    }
+    let added = new.sheets.iter().filter(|s| named(old, &s.name).is_none()).map(|s| s.name.clone()).collect();
+    let removed = old.sheets.iter().filter(|s| named(new, &s.name).is_none()).map(|s| s.name.clone()).collect();
+    (cells, more, added, removed)
+}
+
 /// The cells of `after` that differ from `before` (none: an added sheet, compared with blanks).
 fn sheet_changes(old: &Workbook, before: Option<&Sheet>, new: &Workbook, after: &Sheet) -> Vec<CellChange> {
     let mut at: Vec<CellRef> = after.cells.iter().map(|(c, _)| c).collect();

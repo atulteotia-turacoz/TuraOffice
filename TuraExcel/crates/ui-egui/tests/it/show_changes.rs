@@ -50,9 +50,27 @@ fn the_pane_lists_each_versions_changes_and_a_click_selects_the_cell() {
 }
 
 #[test]
-fn a_workbook_not_on_the_server_says_how_to_share_it() {
+fn a_local_workbook_lists_the_changes_made_since_it_was_opened() {
+    // PEND-06: an unshared workbook said only that Show Changes needs the server.
     let mut h = crate::support::blank_harness(3);
+    h.state_mut().run("account.author", json!({"name": "Grace Hopper"})).ok();
+    h.state_mut().run("cell.set", json!({"cell": "B2", "input": "5"})).unwrap();
+    h.state_mut().run("cell.set", json!({"cell": "B2", "input": "7"})).unwrap();
+    h.state_mut().run("cell.set", json!({"cell": "C3", "input": "=B2*2"})).unwrap();
+    h.state_mut().run("home.bold", json!({"range": "A1"})).ok();
     h.state_mut().grid.pane = Some("changes".into());
     crate::support::frames(&mut h, 3);
-    assert!(h.query_by_label_contains("Share this workbook first").is_some());
+    assert!(h.query_by_label_contains("since this workbook was opened").is_some(), "the pane says where the list comes from");
+    assert!(h.query_by_label_contains("Sheet1!B2: (blank) → 5").is_some());
+    assert!(h.query_by_label_contains("Sheet1!B2: 5 → 7").is_some());
+    assert!(h.query_all_by_label_contains("Grace Hopper").next().is_some(), "who made the change");
+    h.get_by_label_contains("Sheet1!C3: (blank) → =B2*2").click();
+    crate::support::frames(&mut h, 3);
+    assert_eq!(h.state().session.active().unwrap().selection.active, CellRef::parse("C3").unwrap());
+    // Undone changes aren't listed (the first undo takes back the bold, the second C3).
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    crate::support::frames(&mut h, 3);
+    assert!(h.query_by_label_contains("Sheet1!C3").is_none(), "an undone change is gone from the list");
+    assert!(h.query_by_label_contains("Sheet1!B2: 5 → 7").is_some());
 }
