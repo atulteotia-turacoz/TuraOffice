@@ -17,6 +17,7 @@ use crate::theme;
 mod about;
 mod analysis;
 pub(crate) mod autofilter;
+pub(crate) use charts::ALL_CHARTS;
 mod charts;
 mod command_search;
 mod cond_format_rules;

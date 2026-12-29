@@ -187,7 +187,9 @@ const MAX_CHART_CELLS: u64 = 1_000_000;
 /// `insert.chart`. Our own heuristic from the shape of the block (series count, points per
 /// series, text categories, negative values), not a copy of Excel's ranking: two numeric columns
 /// without labels → scatter; one short series → column, pie, bar; long series → line; several
-/// series → clustered and stacked columns and bars, line.
+/// series → clustered and stacked columns and bars, line; columns headed open/high/low/close →
+/// stock; one unlabelled list → histogram and box and whisker; three unlabelled columns → bubble;
+/// labelled series → combo, on a secondary axis when their sizes differ tenfold.
 pub fn recommend_charts(s: &Session, p: &Json) -> Result<Vec<(&'static str, &'static str, &'static str)>> {
     let areas = chart_areas(s, p)?;
     if areas.iter().fold(0_u64, |count, area| count.saturating_add(area.count())) > MAX_CHART_CELLS {
@@ -242,6 +244,42 @@ pub fn recommend_charts(s: &Session, p: &Json) -> Result<Vec<(&'static str, &'st
     } else {
         out.extend([COLUMN, BAR, STACKED_COLUMN, LINE_MARKERS, STACKED_BAR]);
     }
+    const COMBO: (&str, &str, &str) = ("combo", "", "Combo: Columns and Lines");
+    const COMBO_SECONDARY: (&str, &str, &str) = ("combo", "secondary", "Combo: Columns, Lines on a Secondary Axis");
+    const HISTOGRAM: (&str, &str, &str) = ("histogram", "", "Histogram");
+    const BOX_WHISKER: (&str, &str, &str) = ("boxWhisker", "", "Box and Whisker");
+    const BUBBLE: (&str, &str, &str) = ("bubble", "", "Bubble");
+    const STOCK_HLC: (&str, &str, &str) = ("stock", "hlc", "Stock: High, Low, Close");
+    const STOCK_OHLC: (&str, &str, &str) = ("stock", "ohlc", "Stock: Open, High, Low, Close");
+    // Columns headed open, high, low, close (or high, low, close) are prices: a stock chart first.
+    let names: Vec<String> = series
+        .iter()
+        .map(|x| {
+            x.name.as_ref().map(|n| turaexcel_calc::evaluate(&d.wb, sheet, CellRef::new(0, 0), n).display().trim().to_lowercase()).unwrap_or_default()
+        })
+        .collect();
+    if names == ["open", "high", "low", "close"] {
+        out.insert(0, STOCK_OHLC);
+    } else if names == ["high", "low", "close"] {
+        out.insert(0, STOCK_HLC);
+    }
+    if series.len() == 1 && !labelled && points >= 5 {
+        // One list of numbers without labels: how its values are spread.
+        out.extend([HISTOGRAM, BOX_WHISKER]);
+    } else if series.len() == 3 && !labelled && !by_rows {
+        out.push(BUBBLE);
+    }
+    if series.len() >= 2 && labelled {
+        // Series of very different sizes read best with the smaller ones on their own axis.
+        let peak = |rr: &RangeRef| rr.iter().filter_map(|c| sh.value(c).as_f64()).fold(0.0_f64, |m, n| m.max(n.abs()));
+        let peaks: Vec<f64> = ranges.iter().map(peak).filter(|p| *p > 0.0).collect();
+        let spread = peaks.iter().copied().fold(0.0_f64, f64::max) / peaks.iter().copied().fold(f64::INFINITY, f64::min);
+        if spread >= 10.0 {
+            out.insert(1.min(out.len()), COMBO_SECONDARY);
+        } else {
+            out.push(COMBO);
+        }
+    }
     Ok(out)
 }
 
@@ -277,6 +315,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
             Some("Chart Title".into())
         }
     });
+    super::chart_arrange::arrange_new(kind, &sub, &mut series, p.get("series"))?;
     let chart = Chart {
         id,
         kind,
@@ -407,6 +446,16 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
             // series kept their own: their markers or lines from a file go with the old type.
             if kind != c.kind && kind != ChartKind::Combo {
                 for series in &mut c.series {
+    // A type's series arrangement (combo presets, a stock variant's series), checked before the edit.
+    let arranged = match (str_param(p, "type"), s.doc()?.wb.sheet(si).and_then(|sh| sh.charts.get(ci))) {
+        (Some(t), Some(c)) => {
+            let sub = str_param(p, "subtype");
+            let mut series = c.series.clone();
+            super::chart_arrange::arrange_existing(chart_kind(t, sub.unwrap_or("")), sub, &mut series, p.get("series"))?;
+            Some(series)
+        }
+        _ => None,
+    };
                     series.kind = None;
                 }
             }
@@ -419,6 +468,11 @@ pub(super) fn chart_set(s: &mut Session, p: &Json) -> Result<Json> {
         if let Some(method) = quartiles {
             for series in &mut c.series {
                 series.quartiles = method;
+            }
+            if kind == ChartKind::Combo
+                && let Some(series) = arranged.clone()
+            {
+                c.series = series;
             }
         }
         if let Some(t) = p.get("title") {

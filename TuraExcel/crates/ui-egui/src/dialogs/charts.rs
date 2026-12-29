@@ -1,8 +1,9 @@
 use super::show::ok_cancel;
 use super::{Color32, Dialog, Icon, Json, Sense, SheetApp, Stroke, StrokeKind, icons, json, vec2};
 
-/// Every chart type the All Charts tab offers: `(type, subtype, label)` for `insert.chart`.
-const ALL_CHARTS: [(&str, &str, &str); 24] = [
+/// Every chart type the All Charts tab and Change Chart Type offer: `(type, subtype, label)` for
+/// `insert.chart` and `chart.set`.
+pub(crate) const ALL_CHARTS: [(&str, &str, &str); 32] = [
     ("column", "", "Clustered Column"),
     ("column", "stacked", "Stacked Column"),
     ("column", "stacked100", "100% Stacked Column"),
@@ -21,12 +22,20 @@ const ALL_CHARTS: [(&str, &str, &str); 24] = [
     ("area", "stacked100", "100% Stacked Area"),
     ("scatter", "", "Scatter"),
     ("scatter", "lines", "Scatter with Lines"),
+    ("bubble", "", "Bubble"),
     ("radar", "", "Radar"),
+    ("stock", "hlc", "Stock: High, Low, Close"),
+    ("stock", "ohlc", "Stock: Open, High, Low, Close"),
     ("histogram", "", "Histogram"),
     ("pareto", "", "Pareto"),
+    ("boxWhisker", "", "Box and Whisker"),
     ("waterfall", "", "Waterfall"),
     ("funnel", "", "Funnel"),
-    ("combo", "", "Combo"),
+    ("treemap", "", "Treemap"),
+    ("sunburst", "", "Sunburst"),
+    ("combo", "", "Combo: Columns and Lines"),
+    ("combo", "secondary", "Combo: Columns, Lines on a Secondary Axis"),
+    ("combo", "stackedArea", "Combo: Stacked Areas and a Column"),
 ];
 
 /// The chart types listed on the dialog's current tab.
@@ -48,12 +57,88 @@ pub(super) fn select_chart(d: &mut Dialog, i: usize) {
     d.list_index = i;
     d.values.insert("type".into(), json!(t));
     d.values.insert("subtype".into(), json!(sub));
+    // A new type starts from its own series settings.
+    d.values.remove("series");
+}
+
+/// The `insert.chart` parameters of the dialog's choice, with a combo's per-series types.
+fn insert_params(d: &Dialog) -> Json {
+    let mut p =
+        json!({"type": d.values.get("type").cloned().unwrap_or(Json::Null), "subtype": d.values.get("subtype").cloned().unwrap_or(Json::Null)});
+    if let Some(series) = d.values.get("series").filter(|_| p["type"] == "combo") {
+        p["series"] = series.clone();
+    }
+    p
+}
+
+/// The chart types a combo's series can take: `(type, subtype, label)`.
+const COMBO_SERIES_TYPES: [(&str, &str, &str); 6] = [
+    ("column", "", "Clustered Column"),
+    ("column", "stacked", "Stacked Column"),
+    ("line", "", "Line"),
+    ("line", "markers", "Line with Markers"),
+    ("area", "", "Area"),
+    ("area", "stacked", "Stacked Area"),
+];
+
+fn combo_series_type(k: turaexcel_engine::model::ChartKind) -> usize {
+    use turaexcel_engine::model::ChartKind as K;
+    match k {
+        K::ColumnStacked | K::ColumnStacked100 => 1,
+        K::Line | K::LineStacked | K::LineStacked100 => 2,
+        K::LineMarkers | K::LineStacked100Markers => 3,
+        K::Area => 4,
+        K::AreaStacked | K::AreaStacked100 => 5,
+        _ => 0,
+    }
+}
+
+/// A combo chart's series: each one's chart type and whether it is drawn on the secondary axis.
+/// An edit stores every series' settings in the dialog's `series` value, which OK passes on.
+fn combo_series_editor(
+    ui: &mut egui::Ui,
+    d: &mut Dialog,
+    wb: &turaexcel_engine::model::Workbook,
+    sheet: usize,
+    chart: &turaexcel_engine::model::Chart,
+) {
+    let lang = crate::i18n::current(ui.ctx());
+    let names = turaexcel_chart::resolve(wb, sheet, chart).series.into_iter().map(|s| s.name).collect::<Vec<_>>();
+    let mut rows: Vec<(usize, bool)> =
+        (0..chart.series.len()).map(|i| (combo_series_type(chart.series_kind(i)), chart.series[i].secondary)).collect();
+    let mut changed = false;
+    ui.add_space(6.0);
+    ui.strong(lang.tr("Chart type and axis for each series:"));
+    egui::Grid::new("combo_series").num_columns(3).show(ui, |ui| {
+        for (i, (kind, secondary)) in rows.iter_mut().enumerate() {
+            ui.label(names.get(i).cloned().unwrap_or_else(|| format!("{} {}", lang.tr("Series"), i + 1)));
+            egui::ComboBox::from_id_salt(("combo_series_type", i)).selected_text(lang.tr(COMBO_SERIES_TYPES[*kind].2)).width(150.0).show_ui(
+                ui,
+                |ui| {
+                    for (j, (_, _, label)) in COMBO_SERIES_TYPES.iter().enumerate() {
+                        if ui.selectable_label(*kind == j, lang.tr(label)).clicked() && *kind != j {
+                            *kind = j;
+                            changed = true;
+                        }
+                    }
+                },
+            );
+            changed |= ui.checkbox(secondary, lang.tr("Secondary axis")).changed();
+            ui.end_row();
+        }
+    });
+    if changed {
+        let series: Vec<Json> =
+            rows.iter().map(|(k, sec)| json!({"type": COMBO_SERIES_TYPES[*k].0, "subtype": COMBO_SERIES_TYPES[*k].1, "secondary": sec})).collect();
+        d.values.insert("series".into(), Json::Array(series));
+    }
 }
 
 fn chart_icon(t: &str) -> Icon {
     match t {
-        "column" | "bar" | "histogram" | "pareto" | "waterfall" | "funnel" | "combo" => Icon::ChartBar,
-        "line" | "area" | "radar" => Icon::ChartLine,
+        "column" | "bar" | "histogram" | "pareto" | "waterfall" | "funnel" | "combo" | "boxWhisker" => Icon::ChartBar,
+        "line" | "area" | "radar" | "stock" => Icon::ChartLine,
+        "sunburst" => Icon::ChartPie,
         "pie" | "doughnut" => Icon::ChartPie,
         "scatter" | "bubble" => Icon::ChartScatter,
         _ => Icon::Chart,
@@ -81,7 +166,7 @@ pub(super) fn recommended_charts(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut 
                         .horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                             icons::paint(ui.painter(), r.shrink(2.0), chart_icon(kind), t.text);
-                            ui.selectable_label(i == d.list_index, label.as_str())
+                            ui.selectable_label(i == d.list_index, crate::i18n::current(ui.ctx()).tr(label))
                         })
                         .inner;
                     if resp.clicked() {
@@ -97,23 +182,32 @@ pub(super) fn recommended_charts(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut 
         ui.add_space(12.0);
         ui.vertical(|ui| {
             let label = choices.get(d.list_index).map(|c| c.2.clone()).unwrap_or_default();
-            ui.strong(label);
+            ui.strong(crate::i18n::current(ui.ctx()).tr(&label));
             let (rect, _) = ui.allocate_exact_size(vec2(360.0, 216.0), Sense::hover());
             ui.painter().rect_filled(rect, 2.0, Color32::WHITE);
             ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.separator), StrokeKind::Inside);
-            let params = json!({"type": d.values.get("type").cloned().unwrap_or(Json::Null), "subtype": d.values.get("subtype").cloned().unwrap_or(Json::Null)});
-            if let Some(doc) = app.session.active()
-                && let Ok((sheet, chart)) = turaexcel_engine::cmd::insert::build_chart(&app.session, &params)
-            {
-                crate::chartview::paint_chart(ui.painter(), rect, &doc.wb, sheet, &chart);
+            let params = insert_params(d);
+            if let Some(doc) = app.session.active() {
+                match turaexcel_engine::cmd::insert::build_chart(&app.session, &params) {
+                    Ok((sheet, chart)) => {
+                        crate::chartview::paint_chart(ui.painter(), rect, &doc.wb, sheet, &chart);
+                        if chart.kind == turaexcel_engine::model::ChartKind::Combo {
+                            let wb = doc.wb.clone();
+                            combo_series_editor(ui, d, &wb, sheet, &chart);
+                        }
+                    }
+                    // Why this type can't show the selection (a stock chart needs its columns).
+                    Err(e) => {
+                        ui.label(egui::RichText::new(crate::clean_error(&e.to_string())).color(t.danger));
+                    }
+                }
             }
         });
     });
     ok_cancel(ui, confirm, open);
     if *confirm {
         *confirm = false;
-        let params =
-            json!({"type": d.values.get("type").cloned().unwrap_or(Json::Null), "subtype": d.values.get("subtype").cloned().unwrap_or(Json::Null)});
+        let params = insert_params(d);
         match app.run("insert.chart", params) {
             Ok(r) => {
                 // The new chart is selected, as after inserting any object.
@@ -185,6 +279,52 @@ pub(super) fn select_data(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog,
         match app.run("chart.selectData", Json::Object(params)) {
             Ok(_) => *open = false,
             Err(e) => app.message = Some((d.title.clone(), crate::clean_error(&e))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod all_charts_tests {
+    use super::ALL_CHARTS;
+    use turaexcel_engine::cmd::insert::chart_kind;
+    use turaexcel_engine::model::ChartKind;
+
+    #[test]
+    fn all_charts_and_change_chart_type_offer_every_chart_type() {
+        use ChartKind::*;
+        let offered: Vec<ChartKind> = ALL_CHARTS.iter().map(|(t, s, _)| chart_kind(t, s)).collect();
+        for k in [
+            ColumnClustered,
+            ColumnStacked,
+            ColumnStacked100,
+            BarClustered,
+            BarStacked,
+            BarStacked100,
+            Line,
+            LineMarkers,
+            LineStacked,
+            LineStacked100,
+            LineStacked100Markers,
+            Pie,
+            Doughnut,
+            Area,
+            AreaStacked,
+            AreaStacked100,
+            Scatter,
+            ScatterLines,
+            Bubble,
+            Radar,
+            Histogram,
+            Pareto,
+            Waterfall,
+            Funnel,
+            Treemap,
+            Sunburst,
+            BoxWhisker,
+            Stock,
+            Combo,
+        ] {
+            assert!(offered.contains(&k), "{k:?} is offered");
         }
     }
 }

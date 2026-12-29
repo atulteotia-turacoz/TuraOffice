@@ -25,6 +25,7 @@ mod chart_data_table;
 mod chart_resize;
 mod chart_sheet_tab;
 mod chart_source_layering;
+mod chart_types_dialog;
 mod claude_desktop;
 mod clipboard;
 mod column_fit;

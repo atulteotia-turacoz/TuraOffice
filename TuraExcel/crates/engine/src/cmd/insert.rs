@@ -18,6 +18,7 @@ use super::{
 use crate::selection::current_region;
 mod axis_options;
 mod chart;
+mod chart_arrange;
 pub(crate) mod chart_sheet;
 mod cond_format;
 pub(super) mod links;
@@ -88,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Chart",
             ["Insert", "Charts"],
             None,
-            "{range?, type?: column|bar|line|pie|doughnut|area|scatter|bubble|radar|combo|histogram|pareto|waterfall|funnel|treemap|sunburst|boxWhisker|stock, subtype?: clustered|stacked|stacked100|markers|stacked100Markers, title?, at?: \"H2\", width?, height?}",
+            "{range?, type?: column|bar|line|pie|doughnut|area|scatter|bubble|radar|combo|histogram|pareto|waterfall|funnel|treemap|sunburst|boxWhisker|stock, subtype?: clustered|stacked|stacked100|markers|stacked100Markers (column, bar, line, area) | lines (scatter) | hlc|ohlc (stock: high-low-close, open-high-low-close; the first 3 or 4 series in that order) | secondary|stackedArea (combo: lines on a secondary axis; stacked areas and a column), series?: [{type, subtype?, secondary?: bool}] (combo: each series' type and axis), title?, at?: \"H2\", width?, height?}. A bubble chart takes X values, then each Y column followed by its sizes",
             has_doc,
             insert_chart
         ),
@@ -124,7 +125,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Properties",
             ["Chart Design"],
             None,
-            "{chart?: id, type?, subtype?, title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit?, xLogBase?, xAxisReverse? (scatter and bubble), logBase?: 2..1000 | null, axisReverse?, categoryReverse?: bool, horizontalAxisCrosses?, verticalAxisCrosses?: auto | max | number, minorUnit?, xMinorUnit?: number | null (automatic), displayUnits?: none|hundreds|thousands|tenThousands|hundredThousands|millions|tenMillions|hundredMillions|billions|trillions|number, showDisplayUnitsLabel?, minorGridlines?: bool, majorTickMark?, minorTickMark?, categoryMajorTickMark?, categoryMinorTickMark?: none|inside|outside|cross, categoryType?: automatic|text|date, baseUnit?: days|months|years|null, dateMajorUnit?, dateMinorUnit?: number | null, dateMajorUnitScale?, dateMinorUnitScale?: days|months|years, upDownBars?: bool | gap width 0..500, dropLines?, highLowLines?: bool (line charts), at?, width?, height?, dx?, dy?}",
+            "{chart?: id, type?, subtype? (as insert.chart), series?: [{type, subtype?, secondary?}] (combo), title?, legend?: none|bottom|top|left|right, dataLabels?, gridlines?, dataTable?: bool, dataTableKeys?: bool, dataTableHorizontalBorder?: bool, dataTableVerticalBorder?: bool, dataTableOutline?: bool (data tables: column/bar/line/area and compatible combo charts), quartiles?: exclusive|inclusive, style?, holeSize?, firstSliceAngle?, xTitle?, yTitle?, axisMin?, axisMax?, majorUnit?: number | null (automatic), axisFormat?: code | null (the cells'), xAxisMin?, xAxisMax?, xMajorUnit?, xLogBase?, xAxisReverse? (scatter and bubble), logBase?: 2..1000 | null, axisReverse?, categoryReverse?: bool, horizontalAxisCrosses?, verticalAxisCrosses?: auto | max | number, minorUnit?, xMinorUnit?: number | null (automatic), displayUnits?: none|hundreds|thousands|tenThousands|hundredThousands|millions|tenMillions|hundredMillions|billions|trillions|number, showDisplayUnitsLabel?, minorGridlines?: bool, majorTickMark?, minorTickMark?, categoryMajorTickMark?, categoryMinorTickMark?: none|inside|outside|cross, categoryType?: automatic|text|date, baseUnit?: days|months|years|null, dateMajorUnit?, dateMinorUnit?: number | null, dateMajorUnitScale?, dateMinorUnitScale?: days|months|years, upDownBars?: bool | gap width 0..500, dropLines?, highLowLines?: bool (line charts), at?, width?, height?, dx?, dy?}",
             has_doc,
             chart_set
         ),

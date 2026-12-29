@@ -11,6 +11,7 @@ mod chart_frames;
 mod chart_line_stacked100;
 mod chart_scatter_series_x;
 mod chart_sheets;
+mod chart_types_more;
 mod chart_workbook_names;
 mod command_sequence_fuzz;
 mod control_look;
