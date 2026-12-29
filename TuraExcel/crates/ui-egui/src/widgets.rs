@@ -625,6 +625,9 @@ pub fn message_box(app: &mut SheetApp, ctx: &egui::Context) {
         });
         (enter, escape)
     });
+    // A warning raised by typing (a locked cell) isn't dismissed by the keys typed right after
+    // the one that raised it: typing "99" and Enter quickly would close it unseen.
+    let (enter, escape) = if app.message_guard && recently_shown(ctx) { (false, false) } else { (enter, escape) };
     let mut close = enter || escape || crate::framework::take_window_cancel(ctx);
     egui::Modal::new(egui::Id::unique("message_box")).show(ctx, |ui| {
         ui.set_width(380.0);
@@ -647,12 +650,24 @@ pub fn message_box(app: &mut SheetApp, ctx: &egui::Context) {
     });
     if close {
         app.message = None;
+        app.message_guard = false;
+        ctx.data_mut(|d| d.remove::<f64>(egui::Id::unique("message_guard_since")));
         // Back to the entry the message was about (a validation alert, a formula error), so it can
         // be fixed from the keyboard without clicking the cell again.
         if let Some(ed) = &mut app.editor {
             ed.request_focus = true;
         }
     }
+}
+
+/// How long a guarded message ignores Enter and Escape after it appears, in seconds.
+const MESSAGE_GUARD: f64 = 0.2;
+
+/// Whether the guarded message appeared less than [`MESSAGE_GUARD`] ago (by the frames' clock).
+fn recently_shown(ctx: &egui::Context) -> bool {
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(egui::Id::unique("message_guard_since"), || now));
+    now - since < MESSAGE_GUARD
 }
 
 /// Shows a translated toast for 2.5 seconds and clears it after the deadline.

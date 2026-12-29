@@ -6,6 +6,19 @@ pub(crate) const DRAFT_SHEET_GONE: &str = "The sheet of the cell being edited wa
 /// Why a draft of Python code that sheet protection hid while it was open is dropped.
 pub(crate) const DRAFT_CODE_HIDDEN: &str = "Sheet protection now hides the code of the cell being edited, so the entry was discarded.";
 
+/// The engine's refusal for a locked cell on a protected sheet.
+const PROTECTED: &str = "The cell or chart you're trying to change is on a protected sheet.";
+
+/// Excel's warning for a locked cell also says how to make the change: the engine's refusal with
+/// that added (a range that needs its password already says what to do).
+fn with_unprotect_hint(message: String) -> String {
+    if message == PROTECTED {
+        format!("{PROTECTED} To change it, unprotect the sheet (Review › Unprotect Sheet); you may be asked for a password.")
+    } else {
+        message
+    }
+}
+
 impl SheetApp {
     /// Starts editing the active cell. `text` replaces the content (typing) or pre-fills it.
     pub fn begin_edit(&mut self, text: Option<String>, from_formula_bar: bool) {
@@ -27,7 +40,8 @@ impl SheetApp {
         // refuses `cell.set` anyway): refuse before a draft exists, rather than leaving one that
         // can never be committed and blocks Save (#2945).
         if let Some(m) = self.session.locked_cell_message(d.wb.active_sheet(), at) {
-            self.message = Some(("TuraExcel".into(), m));
+            self.message = Some(("TuraExcel".into(), with_unprotect_hint(m)));
+            self.message_guard = true;
             return;
         }
         // A picture has no editable scalar text. Selecting it, F2, or clicking
@@ -350,7 +364,8 @@ impl SheetApp {
         // A locked cell on a protected sheet is refused before a draft exists, as `begin_edit`
         // refuses it (#2945).
         if let Some(m) = self.session.locked_cell_message(d.wb.active_sheet(), at) {
-            self.message = Some(("TuraExcel".into(), m));
+            self.message = Some(("TuraExcel".into(), with_unprotect_hint(m)));
+            self.message_guard = true;
             return;
         }
         let py = sh.cell(at).and_then(|c| c.py.as_deref());
