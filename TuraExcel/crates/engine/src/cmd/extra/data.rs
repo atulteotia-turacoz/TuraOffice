@@ -227,6 +227,14 @@ fn too_many_cells() -> EngineError {
 }
 
 pub(super) fn from_csv(s: &mut Session, p: &Json) -> Result<Json> {
+    // Text (the clipboard, Paste Data) is written as people write dates in the region, as typed
+    // input is read: a column whose dates read both ways reads day first where the region writes
+    // the day first. A file keeps the month-first reading TuraExcel's own CSV files are saved in.
+    let day_first = str_param(p, "text").is_some() && s.doc()?.wb.region.date_order == turaexcel_core::region::DateOrder::Dmy;
+    read_csv_into(s, p, day_first)
+}
+
+fn read_csv_into(s: &mut Session, p: &Json, ambiguous_day_first: bool) -> Result<Json> {
     let bytes = if let Some(t) = str_param(p, "text") {
         t.as_bytes().to_vec()
     } else if let Some(path) = str_param(p, "path") {
@@ -252,6 +260,7 @@ pub(super) fn from_csv(s: &mut Session, p: &Json) -> Result<Json> {
         delimiter: delimiter.unwrap_or(0),
         date_system: s.doc()?.wb.date_system,
         max_used_cells: Some(MAX_IMPORT_CELLS),
+        ambiguous_day_first,
         ..Default::default()
     };
     // The cell limit is enforced while parsing, before an oversized file is stored.
@@ -436,8 +445,9 @@ pub(super) fn from_table_range(s: &mut Session, p: &Json) -> Result<Json> {
     let d = s.doc()?;
     let sh = d.wb.active().ok_or(EngineError::NoDocument)?;
     let r = if r.is_single() { crate::selection::current_region(sh, r.start) } else { r };
-    let text = crate::display::range_text(&d.wb, d.wb.active_sheet(), r);
-    from_csv(s, &json!({"text": text, "delimiter": "\t", "sheet": format!("{} (2)", sh.name).chars().take(31).collect::<String>()}))
+    // en-US text, read back month first: the range's own values, whatever the region.
+    let text = crate::display::range_text_in(&d.wb, d.wb.active_sheet(), r, &turaexcel_core::region::EN_US);
+    read_csv_into(s, &json!({"text": text, "delimiter": "\t", "sheet": format!("{} (2)", sh.name).chars().take(31).collect::<String>()}), false)
 }
 
 pub(super) fn queries(s: &mut Session, _: &Json) -> Result<Json> {

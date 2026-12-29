@@ -8163,8 +8163,8 @@ fn a_label_past_the_dropdown_cap_still_blocks_the_canonical_spelling() {
     assert!(crate::cmd::data::filter_values(wb, 0, 0).contains(&("1,234".to_string(), false)));
 }
 
-/// The clipboard's text is read back by `edit.paste`, which reads en-US: a number copied from a
-/// region pastes back as the same number, not as the region's grouped text read the en-US way.
+/// The clipboard's text is the cells as the region shows them, and `edit.paste` reads it in the
+/// region: a number copied in a region pastes back as the same number in that region.
 #[test]
 fn copied_numbers_paste_back_as_the_same_numbers_in_a_region() {
     let mut s = s();
@@ -8173,10 +8173,50 @@ fn copied_numbers_paste_back_as_the_same_numbers_in_a_region() {
     s.execute("home.numberFormat", json!({"range": "A1", "code": "#,##0.00"})).unwrap();
     assert_eq!(crate::display::cell_text(&s.doc().unwrap().wb, s.doc().unwrap().wb.active().unwrap(), CellRef::parse("A1").unwrap()), "1.234,50");
     let text = s.execute("edit.copy", json!({"range": "A1"})).unwrap()["text"].as_str().unwrap().to_string();
-    // Another session has no internal clipboard, so the paste goes through the text.
+    assert_eq!(text, "1.234,50\n", "copied as shown, as Excel copies");
+    // Another session (on the same computer, so in the same region) has no internal clipboard, so
+    // the paste goes through the text.
     let mut other = self::s();
+    std::sync::Arc::make_mut(&mut other.doc_mut().unwrap().wb).region = turaexcel_core::region::find("de-DE").unwrap();
     other.execute("edit.paste", json!({"text": text, "at": "B2"})).unwrap();
     assert_eq!(v(&other, "B2").as_f64(), Some(1234.5), "{text:?}");
+}
+
+/// BUG-01: dates pasted from another program are read in the region, as the same text typed there
+/// is: in en-IN `01/12/2026` is 1 December and `15/12/2026` a date, not text.
+#[test]
+fn pasted_dates_are_read_in_the_region_like_typed_ones() {
+    let mut s = s();
+    std::sync::Arc::make_mut(&mut s.doc_mut().unwrap().wb).region = turaexcel_core::region::find("en-IN").unwrap();
+    let serial = |y, m, d| turaexcel_core::date::serial_from_ymd(turaexcel_core::DateSystem::D1900, y, m, d).unwrap();
+    s.execute("edit.paste", json!({"text": "01/12/2026\t15/12/2026\t28/12/2026\r\n12/15/2026\t1.5\t1,23,456\r\n", "at": "A1"})).unwrap();
+    assert_eq!(v(&s, "A1").as_f64(), Some(serial(2026, 12, 1)));
+    assert_eq!(v(&s, "B1").as_f64(), Some(serial(2026, 12, 15)));
+    assert_eq!(v(&s, "C1").as_f64(), Some(serial(2026, 12, 28)));
+    // Month-first text is no date in this region; it stays text, with no apostrophe added.
+    assert_eq!(v(&s, "A2"), Value::text("12/15/2026"));
+    let d = s.doc().unwrap();
+    assert!(!d.wb.styles.get(d.wb.active().unwrap().style_id(CellRef::parse("A2").unwrap())).quote_prefix);
+    assert_eq!(v(&s, "B2").as_f64(), Some(1.5));
+    assert_eq!(v(&s, "C2").as_f64(), Some(123456.0), "Indian digit grouping");
+    s.execute("cell.set", json!({"cell": "D1", "input": "=B1-A1"})).unwrap();
+    assert_eq!(v(&s, "D1").as_f64(), Some(14.0));
+    // Shown in the region's short date, and copied as shown: pasted again it is the same date.
+    let text = s.execute("edit.copy", json!({"range": "A1"})).unwrap()["text"].as_str().unwrap().to_string();
+    assert_eq!(text, "01/12/2026\n");
+    let mut other = self::s();
+    std::sync::Arc::make_mut(&mut other.doc_mut().unwrap().wb).region = turaexcel_core::region::find("en-IN").unwrap();
+    other.execute("edit.paste", json!({"text": text, "at": "A1"})).unwrap();
+    assert_eq!(v(&other, "A1").as_f64(), Some(serial(2026, 12, 1)));
+    // A Text-formatted cell keeps what was pasted (from another program) as it is.
+    s.execute("edit.clearClipboard", json!({})).unwrap();
+    s.execute("home.numberFormat", json!({"range": "E1", "code": "@"})).unwrap();
+    s.execute("edit.paste", json!({"text": "01/12/2026", "at": "E1"})).unwrap();
+    assert_eq!(v(&s, "E1"), Value::text("01/12/2026"));
+    // Paste Data (and From Clipboard) read the text the same way.
+    s.execute("data.fromTextCsv", json!({"text": "01/12/2026\t03/04/2026\n", "delimiter": "\t", "at": "A5"})).unwrap();
+    assert_eq!(v(&s, "A5").as_f64(), Some(serial(2026, 12, 1)));
+    assert_eq!(v(&s, "B5").as_f64(), Some(serial(2026, 4, 3)));
 }
 
 /// "Set precision as displayed" (formulas.calculationOptions `precisionAsDisplayed`). Behaviour

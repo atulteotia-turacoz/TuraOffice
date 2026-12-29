@@ -97,8 +97,11 @@ enum DateRule {
     MonthFirst,
     /// A value reads only day first (`31/05/2026`), none reads only month first.
     DayFirst,
-    /// Every date is ambiguous (`03/04/2026`): keep the input parser's month-first reading.
+    /// Every date is ambiguous (`03/04/2026`): month first, as the input parser reads them, or day
+    /// first where the options say the region writes the day first.
     Ambiguous,
+    /// Every date is ambiguous, and the region writes the day first.
+    AmbiguousDayFirst,
     /// Values read only day first and values read only month first: the dates stay text.
     Conflict,
 }
@@ -137,7 +140,7 @@ impl NumericDate {
     /// The field under the column's rule: a date when that reading is valid, else text.
     fn read(&self, field: &str, rule: DateRule) -> Parsed {
         let serial = match rule {
-            DateRule::DayFirst => self.day_first,
+            DateRule::DayFirst | DateRule::AmbiguousDayFirst => self.day_first,
             DateRule::MonthFirst | DateRule::Ambiguous => self.month_first,
             DateRule::Conflict | DateRule::NoDates => None,
         };
@@ -251,7 +254,7 @@ fn sample_records(text: &str, delim: char, quote: char) -> Vec<Vec<String>> {
 }
 
 /// The date rule for each column, from the sample.
-fn infer_date_rules(rows: &[Vec<String>], sys: DateSystem) -> Vec<(DateRule, DateEvidence)> {
+fn infer_date_rules(rows: &[Vec<String>], sys: DateSystem, ambiguous_day_first: bool) -> Vec<(DateRule, DateEvidence)> {
     let width = rows.iter().map(Vec::len).max().unwrap_or(0).min(MAX_COLS as usize);
     let mut columns = vec![DateEvidence::default(); width];
     for row in rows {
@@ -276,11 +279,18 @@ fn infer_date_rules(rows: &[Vec<String>], sys: DateSystem) -> Vec<(DateRule, Dat
             }
         }
     }
-    columns.into_iter().map(|c| (DateRule::of(c.day_first, c.month_first, c.ambiguous), c)).collect()
+    columns
+        .into_iter()
+        .map(|c| match DateRule::of(c.day_first, c.month_first, c.ambiguous) {
+            DateRule::Ambiguous if ambiguous_day_first => (DateRule::AmbiguousDayFirst, c),
+            rule => (rule, c),
+        })
+        .collect()
 }
 
 /// Warns when the sample could not choose a date order: an all-ambiguous column keeps the
-/// month-first reading, and a column with both kinds keeps its dates as text.
+/// month-first reading (a region that writes the day first reads it day first, which is no guess),
+/// and a column with both kinds keeps its dates as text.
 fn date_warnings(columns: &[(DateRule, DateEvidence)], report: &mut ReadReport) {
     for (col, (rule, evidence)) in columns.iter().enumerate() {
         match rule {
@@ -295,7 +305,8 @@ fn date_warnings(columns: &[(DateRule, DateEvidence)], report: &mut ReadReport) 
                 evidence.day_first_example.as_deref().unwrap_or("a day-first date"),
                 evidence.month_first_example.as_deref().unwrap_or("a month-first date")
             )),
-            DateRule::NoDates | DateRule::MonthFirst | DateRule::DayFirst => {}
+            // Day first is the region's own order, as typed dates read: nothing was guessed.
+            DateRule::NoDates | DateRule::MonthFirst | DateRule::DayFirst | DateRule::AmbiguousDayFirst => {}
         }
     }
 }
@@ -342,7 +353,8 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
         }
     };
     let (delim, quote) = stand_ins(body, delim, quote)?;
-    let date_columns = if opts.parse_values { infer_date_rules(&sample_records(body, delim, quote), opts.date_system) } else { vec![] };
+    let date_columns =
+        if opts.parse_values { infer_date_rules(&sample_records(body, delim, quote), opts.date_system, opts.ambiguous_day_first) } else { vec![] };
     let mut report = ReadReport::default();
     date_warnings(&date_columns, &mut report);
     let mut sheet = Sheet::new("Sheet1");

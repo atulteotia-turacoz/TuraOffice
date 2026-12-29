@@ -221,10 +221,15 @@ fn with_fill_space(f: Formatted) -> String {
     }
 }
 
-/// Tab-separated text of a range, as the system clipboard gets it. Always en-US, whatever the
-/// workbook's region: `edit.paste` and Get Data from a range read it back the en-US way, so a
-/// regional `1.234,50` would come back as text.
+/// Tab-separated text of a range, as the system clipboard gets it: as the cells show in the
+/// workbook's region, as Excel copies them, because `edit.paste` reads clipboard text in the
+/// region as typed input is read (a date shown `01/12/2026` in en-IN pastes back as 1 December).
 pub fn range_text(wb: &Workbook, sheet: usize, r: RangeRef) -> String {
+    range_text_in(wb, sheet, r, wb.region)
+}
+
+/// [`range_text`] in the given region's conventions.
+pub fn range_text_in(wb: &Workbook, sheet: usize, r: RangeRef, region: &Region) -> String {
     let Some(sh) = wb.sheet(sheet) else { return String::new() };
     let mut out = String::new();
     let r = clipboard_range(r);
@@ -238,7 +243,7 @@ pub fn range_text(wb: &Workbook, sheet: usize, r: RangeRef) -> String {
                 out.push('\t');
             }
             first = false;
-            let t = cell_text_in(wb, sh, CellRef::new(row, col), &turaexcel_core::region::EN_US);
+            let t = cell_text_in(wb, sh, CellRef::new(row, col), region);
             // Like Excel, only text with a tab or line break is quoted (its quotes doubled);
             // `say "hi"` is copied as it is (#2225).
             if t.contains(['\t', '\n', '\r']) {

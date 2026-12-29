@@ -317,11 +317,21 @@ pub struct CsvOptions {
     /// Refuse (with [`IoError::TooLarge`], while reading) a file whose used range, from its first to
     /// its last non-empty cell, would pass this many cells; `None` for no limit.
     pub max_used_cells: Option<u64>,
+    /// Read a column whose dates all read both ways (`03/04/2026`) day first, as text pasted in a
+    /// region that writes the day first (en-GB, en-IN) means them; otherwise month first.
+    pub ambiguous_day_first: bool,
 }
 
 impl Default for CsvOptions {
     fn default() -> Self {
-        CsvOptions { delimiter: b',', quote: b'"', date_system: DateSystem::D1900, parse_values: true, max_used_cells: None }
+        CsvOptions {
+            delimiter: b',',
+            quote: b'"',
+            date_system: DateSystem::D1900,
+            parse_values: true,
+            max_used_cells: None,
+            ambiguous_day_first: false,
+        }
     }
 }
 

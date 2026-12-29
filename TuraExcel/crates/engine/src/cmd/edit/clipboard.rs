@@ -459,7 +459,7 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
         for (ri, row) in rows.iter().enumerate() {
             for (ci, v) in row.iter().enumerate() {
                 let Some(c) = at.offset(ri as i64, ci as i64) else { continue };
-                let mut cell = input_to_cell(v, sheet, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(v.as_str()))));
+                let mut cell = pasted_cell(v, sheet, c, &mut cx.wb);
                 let existing = cx.wb.sheet(sheet).and_then(|sh| sh.hyperlinks.get(&c));
                 let was_auto_pasted = existing.is_some_and(|link| link.auto_pasted);
                 let may_auto_link = existing.is_none() || was_auto_pasted;
@@ -495,6 +495,26 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
         Ok(())
     })?;
     Ok(json!({"rows": h, "cols": w}))
+}
+
+/// What a pasted field puts in cell `at`. The clipboard holds text as people write it, so it is read
+/// in the workbook's region as typed input is (`01/12/2026` is 1 December in en-IN), not the
+/// en-US way. Text the region reads as text stays plain text, without the apostrophe a typed entry
+/// would need to keep the en-US reader from making a number of it.
+fn pasted_cell(field: &str, sheet: usize, at: CellRef, wb: &mut turaexcel_model::Workbook) -> Option<Cell> {
+    let style = wb.sheet(sheet).map(|sh| sh.style_id(at)).unwrap_or_default();
+    let as_text = |style| Some(Cell::styled(turaexcel_core::cap_value(Value::text(field)), style));
+    let canonical = if wb.styles.get(style).num_fmt.as_str() == "@" {
+        None
+    } else {
+        turaexcel_core::parse::canonical_typed_input(field, wb.date_system, wb.region)
+    };
+    let input = match canonical {
+        Some(c) if c.starts_with('\'') && !field.starts_with('\'') => return as_text(style),
+        Some(c) => c,
+        None => field.to_string(),
+    };
+    input_to_cell(&input, sheet, at, wb).unwrap_or_else(|_| Some(Cell::value(Value::text(field))))
 }
 
 /// A pasted cell that came out as text ("Rp10,000.00" isn't en-US input) becomes the number the

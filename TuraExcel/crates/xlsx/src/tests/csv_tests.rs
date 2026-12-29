@@ -622,3 +622,16 @@ fn sep_line_without_a_free_stand_in_is_refused() {
     let opts = CsvOptions { delimiter: 0, parse_values: false, ..Default::default() };
     assert!(matches!(read_csv(text.as_bytes(), &opts), Err(IoError::Format(_))));
 }
+
+/// Text pasted in a region that writes the day first (en-IN, en-GB): an all-ambiguous column reads
+/// day first, as the same dates typed there do, and a day-first-only column is unchanged.
+#[test]
+fn an_all_ambiguous_date_column_reads_day_first_where_the_region_does() {
+    let opts = CsvOptions { ambiguous_day_first: true, ..Default::default() };
+    let (wb, report) = read_csv_with_report(b"When\n01/12/2026\n03/04/2026\n", &opts).unwrap();
+    assert_eq!(v(&wb, 1, 0), date(2026, 12, 1));
+    assert_eq!(v(&wb, 2, 0), date(2026, 4, 3));
+    assert!(report.warnings.is_empty(), "the region's own order is no guess: {:?}", report.warnings);
+    let (wb, _) = read_csv_with_report(b"01/12/2026\t15/12/2026\n", &CsvOptions { delimiter: b'\t', ..opts }).unwrap();
+    assert_eq!((v(&wb, 0, 0), v(&wb, 0, 1)), (date(2026, 12, 1), date(2026, 12, 15)));
+}
