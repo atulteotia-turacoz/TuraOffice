@@ -288,6 +288,24 @@ fn name_box_enter_goes_to_the_typed_cell_not_the_one_below() {
 }
 
 #[test]
+fn clicking_the_name_box_selects_its_reference_so_typing_replaces_it() {
+    // Excel selects the Name Box's text when it is clicked; typing appended to "C5" before.
+    let mut h = harness(blank());
+    h.state_mut().session.run("selection.set", json!({"cell": "C5"})).unwrap();
+    h.run_steps(2);
+    h.get_by_label("Name Box").click();
+    h.run_steps(2);
+    h.input_mut().events.push(Event::Text("A1:A20".into()));
+    h.run_steps(2);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().message.is_none(), "no invalid-name message: {:?}", h.state().message);
+    let sel = &h.state().session.active().unwrap().selection;
+    assert_eq!(sel.active, CellRef::new(0, 0));
+    assert_eq!(sel.ranges.last().map(|r| r.a1()), Some("A1:A20".to_string()));
+}
+
+#[test]
 fn name_box_shows_a_name_defined_on_a_sheet_with_an_apostrophe() {
     // #1458: the quotes of `'Bob''s'!$A$1:$B$2` were taken off without reading `''` as `'`.
     let mut h = harness(blank());

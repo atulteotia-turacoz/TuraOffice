@@ -562,6 +562,8 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
         .accessible_name(accessible_name);
     if resp.gained_focus() {
         app.name_box = Some(shown.clone());
+        // The reference starts selected, so typing replaces it (Excel), however the box got focus.
+        crate::widgets::select_all_text(ui.ctx(), id);
     }
     if resp.changed() {
         app.name_box = Some(text.clone());
