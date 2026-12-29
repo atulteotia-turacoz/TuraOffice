@@ -546,3 +546,21 @@ fn align_refuses_ids_that_are_not_an_array() {
     s.execute("arrange.group", json!({"kind": "shape"})).unwrap();
     assert_eq!((anchor_of(&s, shape), anchor_of(&s, equation)), before, "nothing moved");
 }
+
+#[test]
+fn a_new_chart_goes_beside_the_whole_data_block_not_over_it() {
+    // A chart of the first two columns of a six-column block went at D1, over columns D:F.
+    let mut s = s();
+    s.execute(
+        "range.setValues",
+        json!({"range": "A1", "values": [["Item", "Qty", "Price", "Total", "Region", "Note"], ["Pen", 3, 2, 6, "N", "x"], ["Ink", 5, 4, 20, "S", "y"], ["Pad", 2, 1, 2, "E", "z"]]}),
+    )
+    .unwrap();
+    let chart = id_of(&s.execute("insert.chart", json!({"range": "A1:B4", "type": "column"})).unwrap(), "chart");
+    let anchor = sheet(&s, 0).charts.iter().find(|c| c.id == chart).unwrap().anchor.cell;
+    assert_eq!(anchor, at("H1"), "one blank column after the block's last column (F)");
+    // A source standing alone still goes one column past itself.
+    s.execute("range.setValues", json!({"range": "K10", "values": [["a", 1], ["b", 2]]})).unwrap();
+    let alone = id_of(&s.execute("insert.chart", json!({"range": "K10:L11", "type": "column"})).unwrap(), "chart");
+    assert_eq!(sheet(&s, 0).charts.iter().find(|c| c.id == alone).unwrap().anchor.cell, at("N10"));
+}

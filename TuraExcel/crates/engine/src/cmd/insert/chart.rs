@@ -283,6 +283,15 @@ pub fn recommend_charts(s: &Session, p: &Json) -> Result<Vec<(&'static str, &'st
     Ok(out)
 }
 
+/// Where a new chart goes when no place is given: beside its data, one blank column to the right
+/// of the whole data block the source is part of (a source taken from the first columns of a
+/// wider table doesn't put the chart over the table's other columns), level with its top.
+fn beside_data(sh: &Sheet, bounds: RangeRef) -> CellRef {
+    let region = crate::selection::current_region(sh, bounds.start);
+    let right = bounds.end.col.max(region.end.col);
+    CellRef::new(bounds.start.row, right.saturating_add(2).min(MAX_COLS - 1))
+}
+
 /// The chart `insert.chart` would insert for these params, without inserting it: the sheet it
 /// goes on and the chart (previews in the Recommended Charts dialog).
 pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
@@ -308,7 +317,7 @@ pub fn build_chart(s: &Session, p: &Json) -> Result<(usize, Chart)> {
     scatter_x_from_first(kind, &mut series);
     super::chart_arrange::arrange_new(kind, &sub, &mut series, p.get("series"))?;
     let id = d.wb.next_object_id();
-    let at = cell_param_on(s, p, "at", sheet)?.unwrap_or_else(|| CellRef::new(bounds.start.row, bounds.end.col + 2));
+    let at = cell_param_on(s, p, "at", sheet)?.unwrap_or_else(|| beside_data(sh, bounds));
     let title = str_param(p, "title").map(str::to_string).or_else(|| {
         if series.len() == 1 {
             series[0].name.as_ref().map(|n| turaexcel_calc::evaluate(&d.wb, sheet, at, n).display())
