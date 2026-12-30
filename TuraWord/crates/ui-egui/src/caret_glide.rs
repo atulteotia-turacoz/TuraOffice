@@ -38,6 +38,10 @@ use crate::WordApp;
 pub const GLIDE_SECS: f64 = 0.10;
 /// The caret is on for this long, then off for this long (seconds).
 pub const BLINK_SECS: f64 = 0.53;
+/// After this long without a key, click or command the caret stops blinking and stays lit, so a window left open asks
+/// for no frames (a blink fade is several frames, about thirteen a second while it blinks: on a laptop that kept the
+/// processor and the GPU awake for as long as the app was open). The next key or click starts the blink again.
+pub const BLINK_REST_SECS: f64 = 10.0;
 
 /// Moves shorter than this (screen points) aren't worth a glide.
 const MIN_MOVE: f32 = 0.5;
@@ -336,6 +340,11 @@ pub fn blink(since: f64, fade: f64) -> f32 {
     let (into, turning_on) = if phase < BLINK_SECS { (phase, true) } else { (phase - BLINK_SECS, false) };
     let done = if fade > 0.0 { (into / fade).clamp(0.0, 1.0) as f32 } else { 1.0 };
     if turning_on { done } else { 1.0 - done }
+}
+
+/// The caret has blinked for [`BLINK_REST_SECS`] since the last restart: it stays lit and asks for no frames.
+pub(crate) fn blink_resting(since: f64) -> bool {
+    since.is_finite() && since >= BLINK_REST_SECS
 }
 
 /// The blink is part-way through a fade: keep repainting.

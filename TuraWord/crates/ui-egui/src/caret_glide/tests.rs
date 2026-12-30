@@ -436,3 +436,16 @@ fn the_canvas_caret_glides_after_a_key() {
     crate::test_harness::frames(&mut h, 1);
     assert!(drawn(&h).is_some());
 }
+
+/// Heat after launch (#review): a caret left alone stops blinking (each blink's fade is several frames) and stays lit;
+/// before that it blinks as before.
+#[test]
+fn a_caret_left_alone_stops_blinking_lit() {
+    assert!(!blink_resting(0.0) && !blink_resting(BLINK_REST_SECS - 0.01));
+    assert!(blink_resting(BLINK_REST_SECS) && blink_resting(3600.0));
+    assert!(!blink_resting(f64::NAN) && !blink_resting(f64::INFINITY));
+    const { assert!(BLINK_REST_SECS > 10.0 * BLINK_SECS, "it blinks a while first") };
+    // Resting reads as the start of a blink: lit, and not part-way through a fade.
+    assert_eq!(blink(0.0, 0.1), 1.0);
+    assert!(!blink_fading(0.0, 0.1));
+}

@@ -33,6 +33,8 @@ struct State {
     checked: Vec<(String, String)>,
     /// `GET /v1/grammar` answers so far.
     status_asked: usize,
+    /// Every request that reached the server, answered or refused.
+    requests: usize,
 }
 
 /// A shared in-memory grammar server: clones see the same state.
@@ -115,8 +117,14 @@ impl FakeGrammar {
         self.state().status_asked
     }
 
+    /// How many requests reached the server, refused ones included.
+    pub fn requests(&self) -> usize {
+        self.state().requests
+    }
+
     fn answer(&self, r: &Request) -> Result<Response, DocError> {
         let mut s = self.state();
+        s.requests += 1;
         if s.offline {
             return Err(DocError::Offline("the fake server is out of reach".into()));
         }

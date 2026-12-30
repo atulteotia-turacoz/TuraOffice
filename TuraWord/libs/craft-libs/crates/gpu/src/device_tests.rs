@@ -248,3 +248,15 @@ fn sysfs_display_cards() {
     }
     assert_eq!(display_cards_in(d.path()).len(), drm::MAX_ENTRIES, "the folder is read up to its entry bound");
 }
+
+/// Heat after launch (#review): an office app draws on the power-saving GPU, so a laptop with two GPUs keeps its
+/// discrete one asleep; `WGPU_POWER_PREF` still picks another.
+#[test]
+fn the_power_saving_gpu_is_asked_for_unless_the_user_says_otherwise() {
+    use crate::device::power_preference;
+    assert_eq!(power_preference(None), PowerPreference::LowPower);
+    assert_eq!(power_preference(Some("")), PowerPreference::LowPower);
+    assert_eq!(power_preference(Some("low")), PowerPreference::LowPower);
+    assert_eq!(power_preference(Some("High")), PowerPreference::HighPerformance);
+    assert_eq!(power_preference(Some("none")), PowerPreference::None);
+}

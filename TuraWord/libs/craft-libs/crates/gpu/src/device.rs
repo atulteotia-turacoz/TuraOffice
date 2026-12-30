@@ -12,9 +12,24 @@ pub(crate) mod macos;
 #[cfg(any(windows, test))]
 pub(crate) mod windows;
 
+/// The GPU an office app draws on: the power-saving one (the integrated GPU of a laptop that has two) unless
+/// `WGPU_POWER_PREF` asks otherwise (`high`, `low` or `none`, as wgpu reads it). egui-wgpu asks for the
+/// high-performance GPU by default, which on a laptop with two GPUs wakes the discrete one for the whole time the app
+/// is open: it heats the machine and drains the battery for pages a power-saving GPU draws as well. A computer with
+/// one GPU gets that one either way.
+pub fn power_preference(env: Option<&str>) -> egui_wgpu::wgpu::PowerPreference {
+    use egui_wgpu::wgpu::PowerPreference;
+    match env.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("high") => PowerPreference::HighPerformance,
+        Some("none") => PowerPreference::None,
+        _ => PowerPreference::LowPower,
+    }
+}
+
 /// Sets the GPU start-up choices of the running platform on `setup`: the backends, the power preference, the DX12
 /// shader compiler and, on Linux, the DRM device to render on. Call it before eframe creates the wgpu instance.
 pub fn configure(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
+    setup.power_preference = power_preference(std::env::var("WGPU_POWER_PREF").ok().as_deref());
     #[cfg(windows)]
     windows::configure(setup);
     #[cfg(target_os = "macos")]

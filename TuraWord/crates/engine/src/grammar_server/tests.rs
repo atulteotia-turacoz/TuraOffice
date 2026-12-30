@@ -185,6 +185,25 @@ fn failures_hide_the_matches_and_say_why() {
     assert_eq!(s.run("review.grammarServer", &json!({})).unwrap()["state"], "offline");
 }
 
+/// Idle CPU (#review): a server that refuses the status request with an unexpected answer (404: no grammar service
+/// there) is not asked again every frame; checking rests, as after any failure, and asks again only after the rest.
+#[test]
+fn a_server_without_the_grammar_service_is_not_asked_again_every_frame() {
+    let server = fake();
+    server.fail_with(Some(404));
+    let mut s = session("A teh B", &server);
+    // A window at 60 frames a second for 20 seconds.
+    for frame in 0..1200 {
+        tick(&mut s, f64::from(frame) / 60.0);
+    }
+    assert_eq!(server.requests(), 1, "asked once, then rested");
+    assert!(tick(&mut s, 20.0).is_some_and(|wait| wait >= 1.0), "the window is told to wait, not to come back next frame");
+    for frame in 0..120 {
+        tick(&mut s, 400.0 + f64::from(frame) / 60.0);
+    }
+    assert!((2..=3).contains(&server.requests()), "asked again after the rest: {}", server.requests());
+}
+
 /// Nothing is sent while the document keeps changing; once it rests the caret's paragraph and the
 /// rest go, never more than a few waiting at once.
 #[test]
