@@ -14,7 +14,7 @@ use crate::{Result, Selection, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "design.ideas", "Design Ideas", [], None, "{slide?} → [{id, label}] ideas for the slide", has_slide, ideas_cmd),
-        cmd!("design.applyIdea", "Apply Design Idea", ["Home", "Designer"], None, "{id, slide?}", has_slide, apply_cmd),
+        cmd!("design.applyIdea", "Apply Design Idea", ["Home", "Design Ideas"], None, "{id, slide?}", has_slide, apply_cmd),
     ]
 }
 

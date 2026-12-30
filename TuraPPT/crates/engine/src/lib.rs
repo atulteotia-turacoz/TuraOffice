@@ -24,6 +24,7 @@ pub mod fonts;
 pub mod gif_export;
 pub mod grammar;
 pub mod guard;
+pub mod icon_set;
 pub mod icons;
 pub mod inkshape;
 pub mod io;

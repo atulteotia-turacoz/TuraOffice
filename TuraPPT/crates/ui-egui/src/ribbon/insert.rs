@@ -227,17 +227,31 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 
 fn icons_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
     static GLYPHS: OnceLock<Vec<IconGlyph>> = OnceLock::new();
-    let glyphs = GLYPHS.get_or_init(|| turappt_engine::icons::icons().iter().map(|icon| IconGlyph { name: icon.name }).collect());
+    static SET_KEYS: OnceLock<Vec<String>> = OnceLock::new();
+    let glyphs = GLYPHS.get_or_init(|| turappt_engine::icons::icons().iter().map(|icon| IconGlyph { name: icon.name, filled: false }).collect());
+    // The filled set's keys carry its prefix: a few of its names are also stroke icons' labels.
+    let set_keys = SET_KEYS.get_or_init(|| turappt_engine::icon_set::ICONS.iter().map(|icon| format!("{SET_PREFIX}{}", icon.name)).collect());
     let mut groups: Vec<IconPickerGroup<&'static str>> = Vec::new();
-    for (icon, glyph) in turappt_engine::icons::icons().iter().zip(glyphs) {
-        let at = match groups.iter().position(|group| group.name == icon.category) {
+    let mut push = |category: &str, item: IconPickerItem<&'static str>| {
+        let at = match groups.iter().position(|group| group.name == category) {
             Some(at) => at,
             None => {
-                groups.push(IconPickerGroup::new(icon.category, Vec::new()));
+                groups.push(IconPickerGroup::new(category.to_string(), Vec::new()));
                 groups.len() - 1
             }
         };
-        groups[at].items.push(IconPickerItem::new(icon.name, icon.label).keywords(vec![icon.label.to_lowercase()]).icon(IconSpec::glyph(glyph)));
+        groups[at].items.push(item);
+    };
+    for (icon, glyph) in turappt_engine::icons::icons().iter().zip(glyphs) {
+        push(icon.category, IconPickerItem::new(icon.name, icon.label).keywords(vec![icon.label.to_lowercase()]).icon(IconSpec::glyph(glyph)));
+    }
+    static SET_GLYPHS: OnceLock<Vec<IconGlyph>> = OnceLock::new();
+    let set_glyphs =
+        SET_GLYPHS.get_or_init(|| turappt_engine::icon_set::ICONS.iter().map(|icon| IconGlyph { name: icon.name, filled: true }).collect());
+    for ((icon, glyph), key) in turappt_engine::icon_set::ICONS.iter().zip(set_glyphs).zip(set_keys) {
+        let mut words: Vec<String> = icon.keywords.split_whitespace().map(str::to_string).collect();
+        words.push(icon.name.to_string());
+        push(tl!(icon.category.label()), IconPickerItem::new(key.as_str(), tl!(icon.name)).keywords(words).icon(IconSpec::glyph(glyph)));
     }
     // The library scrolls its own rows under the search field, showing as many rows as production's 420-point list.
     if let Some(name) = IconPicker::new(tl!("Icons"), Bind::given(None), &groups)
@@ -249,23 +263,36 @@ fn icons_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
         .show(ui)
         .picked
     {
-        let _ = app.run("insert.icon", json!({"name": name}));
+        let params = match name.strip_prefix(SET_PREFIX) {
+            Some(set_name) => json!({"name": set_name, "set": "tura"}),
+            None => json!({"name": name}),
+        };
+        let _ = app.run("insert.icon", params);
         cx.request_close();
     }
 }
 
+/// The picker key prefix of an icon of the filled set.
+const SET_PREFIX: &str = "tura:";
+
 struct IconGlyph {
     name: &'static str,
+    /// An icon of the filled set (`turappt_engine::icon_set`), not a stroke icon.
+    filled: bool,
 }
 
 impl MemoProps for IconGlyph {
     fn key(&self, key: &mut MemoKey) {
-        key.feed_hash(&self.name);
+        key.feed_hash(&(self.name, self.filled));
     }
 }
 
 impl Glyph for IconGlyph {
     fn paint(&self, painter: &egui::Painter, _tokens: &UiTokens, rect: Rect, color: Color32, _mirrored: bool) {
+        if self.filled {
+            paint_filled(painter, rect, self.name, color);
+            return;
+        }
         let Some(icon) = turappt_engine::icons::find(self.name) else { return };
         let Some(outline) = turappt_engine::icons::outline(self.name) else { return };
         let mut path = outline.clone();
@@ -307,4 +334,23 @@ pub(super) fn chart_menu_types() -> Vec<Option<turappt_model::chart::ChartType>>
     v.push(None);
     v.extend(ChartType::OFFICE_2016.iter().copied().filter(|k| !ChartType::MAIN.contains(k)).map(Some));
     v
+}
+
+/// Paints the filled-set icon `name` into `rect`: each piece's triangles by the even-odd rule.
+fn paint_filled(painter: &egui::Painter, rect: Rect, name: &str, color: Color32) {
+    let Some(icon) = turappt_engine::icon_set::icon(name) else { return };
+    let pieces = turappt_engine::icon_set::placed(icon, rect.min.x, rect.min.y, rect.width(), rect.height());
+    let mut mesh = egui::epaint::Mesh::default();
+    for piece in &pieces {
+        for tri in turappt_engine::icon_set::fill_triangles(piece) {
+            let base = mesh.vertices.len() as u32;
+            for [x, y] in tri {
+                mesh.colored_vertex(pos2(x, y), color);
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
+        }
+    }
+    if !mesh.is_empty() {
+        painter.add(mesh);
+    }
 }

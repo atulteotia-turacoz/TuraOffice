@@ -568,3 +568,33 @@ fn a_starter_template_has_its_themes_design() {
     let doc = &s.doc().unwrap().doc;
     assert!(doc.masters[0].shapes.iter().any(|sh| sh.ph.is_none()), "the Harbor master's bar");
 }
+
+/// Testers found the design choices limited. There are at least 30 built-in themes, each its own
+/// colours and fonts, every one but the plain default with a background or decoration of its own,
+/// and each survives a .pptx round trip so PowerPoint shows the same design.
+#[test]
+fn every_built_in_theme_has_a_design_that_survives_pptx() {
+    let themes = turappt_model::theme::builtin_themes();
+    assert!(themes.len() >= 30, "{} themes", themes.len());
+    let mut names: Vec<_> = themes.iter().map(|t| t.name.to_lowercase()).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), themes.len(), "theme names are unique");
+    let mut looks: Vec<_> = themes.iter().map(|t| (t.colors.colors, t.fonts.major.latin.clone(), t.fonts.minor.latin.clone())).collect();
+    looks.dedup();
+    assert_eq!(looks.len(), themes.len(), "no two themes look the same");
+    for theme in themes.iter().skip(1) {
+        let design = turappt_model::theme_design::theme_design(&theme.name);
+        assert!(design.is_some_and(|d| !d.master.is_empty() || !d.title.is_empty()), "{} has no design", theme.name);
+        let mut s = Session::with_new();
+        s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Agenda"})).unwrap();
+        s.execute("design.theme", &json!({"name": theme.name})).unwrap();
+        let back = turappt_pptx::import(&turappt_pptx::export(&s.doc().unwrap().doc).unwrap()).unwrap();
+        let m = &back.masters[0];
+        assert_eq!(m.theme.name, theme.name);
+        assert_eq!(m.theme.colors.colors, theme.colors.colors, "{}", theme.name);
+        assert_eq!(m.theme.fonts.major.latin, theme.fonts.major.latin, "{}", theme.name);
+        let decorated = m.shapes.iter().chain(m.layouts.iter().flat_map(|l| l.shapes.iter())).filter(|sh| sh.ph.is_none()).count();
+        assert!(decorated > 0, "{}: the design's shapes were lost in the .pptx", theme.name);
+    }
+}

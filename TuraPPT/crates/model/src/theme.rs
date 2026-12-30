@@ -254,6 +254,210 @@ pub fn builtin_themes() -> Vec<Theme> {
             "Roboto",
             "Roboto",
         ),
+        t(
+            "Clinical",
+            scheme(
+                "Clinical",
+                ["1B2733", "FFFFFF", "0D4F73", "EAF3F8", "0077B6", "00A6A6", "5BC0EB", "F4A259", "8E7DBE", "E05263", "0077B6", "5F6CAF"],
+            ),
+            "Roboto",
+            "Open Sans",
+        ),
+        t(
+            "Pulse",
+            scheme("Pulse", ["231F20", "FFFFFF", "8C1C13", "FBEFEF", "C1121F", "F28F3B", "588B8B", "FFD5C2", "2E4057", "8D99AE", "C1121F", "6D597A"]),
+            "Montserrat",
+            "Open Sans",
+        ),
+        t(
+            "Helix",
+            scheme("Helix", ["10243E", "FFFFFF", "1D3557", "EEF4FA", "457B9D", "2A9D8F", "E9C46A", "F4A261", "E76F51", "8AB17D", "457B9D", "6D6875"]),
+            "Poppins",
+            "Inter",
+        ),
+        t(
+            "Vital",
+            scheme("Vital", ["13291F", "FFFFFF", "1B4332", "EEF7F1", "2D6A4F", "52B788", "95D5B2", "F4A261", "E76F51", "264653", "2D6A4F", "6C584C"]),
+            "Figtree",
+            "Figtree",
+        ),
+        t(
+            "Cohort",
+            scheme(
+                "Cohort",
+                ["1F2430", "FFFFFF", "2F3E46", "EEF1F3", "354F52", "52796F", "84A98C", "CAD2C5", "E07A5F", "3D405B", "354F52", "81667A"],
+            ),
+            "Merriweather",
+            "Lato",
+        ),
+        t(
+            "Lumen",
+            scheme("Lumen", ["1A1A2E", "FFFFFF", "16213E", "F1F3F9", "0F4C75", "3282B8", "BBE1FA", "F9A826", "EE6C4D", "6A4C93", "3282B8", "6A4C93"]),
+            "Inter",
+            "Inter",
+        ),
+        t(
+            "Apex",
+            scheme("Apex", ["111111", "FFFFFF", "222831", "F2F2F2", "FF5722", "393E46", "00ADB5", "FFC107", "8BC34A", "9C27B0", "00ADB5", "9C27B0"]),
+            "Montserrat",
+            "Roboto",
+        ),
+        t(
+            "Sage",
+            scheme("Sage", ["2B2D2F", "FBFAF7", "4A5D4E", "EEF0E9", "6B8F71", "A3B18A", "DDA15E", "BC6C25", "7F5539", "588157", "6B8F71", "7F5539"]),
+            "Playfair Display",
+            "Lato",
+        ),
+        t(
+            "Tidal",
+            scheme("Tidal", ["0B2027", "FFFFFF", "0E3B43", "E8F4F5", "40798C", "70A9A1", "CFD7C7", "F6AE2D", "F26419", "33658A", "40798C", "86BBD8"]),
+            "Nunito Sans",
+            "Nunito Sans",
+        ),
+        t(
+            "Aurora",
+            scheme(
+                "Aurora",
+                ["FFFFFF", "0F1724", "EAF0FF", "1B2436", "5EEAD4", "A78BFA", "F472B6", "FBBF24", "60A5FA", "34D399", "5EEAD4", "A78BFA"],
+            ),
+            "Poppins",
+            "Inter",
+        ),
+        t(
+            "Granite",
+            scheme(
+                "Granite",
+                ["212529", "FFFFFF", "343A40", "F1F3F5", "495057", "868E96", "1C7ED6", "F59F00", "37B24D", "E03131", "1C7ED6", "7048E8"],
+            ),
+            "Roboto",
+            "Roboto",
+        ),
+        t(
+            "Saffron",
+            scheme(
+                "Saffron",
+                ["2D1E0F", "FFFDF7", "7A4100", "FFF4DE", "E09F3E", "9E2A2B", "540B0E", "335C67", "FFF3B0", "6A994E", "9E2A2B", "335C67"],
+            ),
+            "Playfair Display",
+            "Open Sans",
+        ),
+        t(
+            "Indigo",
+            scheme(
+                "Indigo",
+                ["14142B", "FFFFFF", "272757", "EEEEFB", "3F37C9", "4361EE", "4CC9F0", "F72585", "7209B7", "FFB703", "4361EE", "7209B7"],
+            ),
+            "Inter",
+            "Inter",
+        ),
+        t(
+            "Orchid",
+            scheme(
+                "Orchid",
+                ["2A1B2E", "FFFFFF", "5B2A5E", "F8EEF8", "9D4EDD", "C77DFF", "E0AAFF", "F15BB5", "00BBF9", "FEE440", "9D4EDD", "F15BB5"],
+            ),
+            "Poppins",
+            "Nunito Sans",
+        ),
+        t(
+            "Citrus",
+            scheme(
+                "Citrus",
+                ["1E2B12", "FFFFFF", "3A5A40", "F3F9E9", "80B918", "FFBA08", "F48C06", "2B9348", "007F5F", "D00000", "2B9348", "F48C06"],
+            ),
+            "Figtree",
+            "Lato",
+        ),
+        t(
+            "Glacier",
+            scheme(
+                "Glacier",
+                ["102A43", "FFFFFF", "243B53", "F0F4F8", "2680C2", "47A3F3", "9FB3C8", "F0B429", "DE911D", "3EBD93", "2680C2", "627D98"],
+            ),
+            "Lato",
+            "Lato",
+        ),
+        t(
+            "Terracotta",
+            scheme(
+                "Terracotta",
+                ["2E1F1A", "FFFBF8", "6B2D1F", "F8ECE6", "C8553D", "F28F3B", "FFD5C2", "588B8B", "2D3047", "93B7BE", "C8553D", "588B8B"],
+            ),
+            "Merriweather",
+            "Open Sans",
+        ),
+        t(
+            "Mint",
+            scheme("Mint", ["123524", "FFFFFF", "1E5F4A", "EAF8F1", "3EB489", "20A4F3", "FFB400", "FF6F59", "6A4C93", "A0C4FF", "20A4F3", "6A4C93"]),
+            "Nunito Sans",
+            "Nunito Sans",
+        ),
+        t(
+            "Midnight",
+            scheme(
+                "Midnight",
+                ["F5F7FA", "0B132B", "E6ECF5", "1C2541", "5BC0BE", "3A86FF", "FFBE0B", "FB5607", "FF006E", "8338EC", "5BC0BE", "8338EC"],
+            ),
+            "Montserrat",
+            "Open Sans",
+        ),
+        t(
+            "Scholar",
+            scheme(
+                "Scholar",
+                ["1C1C1C", "FFFEFA", "3B3024", "F5EFE6", "7B2D26", "A4753B", "3E6259", "5C6F91", "9B8F7F", "2F4858", "7B2D26", "5C6F91"],
+            ),
+            "Caladea",
+            "Carlito",
+        ),
+        t(
+            "Summit",
+            scheme(
+                "Summit",
+                ["1F2933", "FFFFFF", "3E4C59", "F5F7FA", "0B6E4F", "08A045", "6BBF59", "DDB771", "E3655B", "2C7DA0", "0B6E4F", "2C7DA0"],
+            ),
+            "Montserrat",
+            "Lato",
+        ),
+        t(
+            "Prism",
+            scheme("Prism", ["202124", "FFFFFF", "3C4043", "F1F3F4", "1A73E8", "D93025", "F9AB00", "188038", "A142F4", "12B5CB", "1A73E8", "A142F4"]),
+            "Roboto",
+            "Roboto",
+        ),
+        t(
+            "Cobalt",
+            scheme(
+                "Cobalt",
+                ["0A1931", "FFFFFF", "150E56", "EEF1FA", "1E56A0", "163172", "D6E4F0", "F6C90E", "EF476F", "06D6A0", "1E56A0", "7B2869"],
+            ),
+            "Inter",
+            "Open Sans",
+        ),
+        t(
+            "Dune",
+            scheme("Dune", ["3D2C1E", "FFFDF9", "6F4E37", "F6EEE3", "C08552", "8C5E58", "DAB49D", "5E6472", "A3B18A", "D4A373", "8C5E58", "5E6472"]),
+            "Playfair Display",
+            "Nunito Sans",
+        ),
+        t(
+            "Medical Blue",
+            scheme(
+                "Medical Blue",
+                ["14213D", "FFFFFF", "1D3461", "EDF2FA", "1F7A8C", "2A6F97", "61A5C2", "F2A541", "D1495B", "00798C", "1F7A8C", "2A6F97"],
+            ),
+            "Open Sans",
+            "Open Sans",
+        ),
+        t(
+            "Evidence",
+            scheme(
+                "Evidence",
+                ["212121", "FFFFFF", "263238", "ECEFF1", "00897B", "3949AB", "FB8C00", "8E24AA", "43A047", "E53935", "3949AB", "8E24AA"],
+            ),
+            "Roboto",
+            "Roboto",
+        ),
     ]
 }
 

@@ -135,6 +135,384 @@ static DESIGNS: &[(&str, ThemeDesign)] = &[
             section: &[d("rect", [12.0, 135.0, 6.0, 345.0], Accent2, OPAQUE)],
         },
     ),
+    (
+        "Clinical",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 960.0, 8.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 960.0, 56.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [0.0, 56.0, 960.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 128.0, 120.0, 6.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Pulse",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [0.0, 520.0, 960.0, 20.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [0.0, 516.0, 960.0, 4.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[
+                d("rect", [0.0, 430.0, 960.0, 110.0], SchemeSlot::Accent1, 90000),
+                d("rect", [0.0, 424.0, 960.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 500.0, 960.0, 40.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Helix",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("ellipse", [900.0, 480.0, 40.0, 40.0], SchemeSlot::Accent2, 40000)],
+            title_bg: None,
+            title: &[
+                d("ellipse", [600.0, 120.0, 340.0, 340.0], SchemeSlot::Accent1, 25000),
+                d("ellipse", [720.0, 30.0, 200.0, 200.0], SchemeSlot::Accent2, 30000),
+                d("ellipse", [40.0, 400.0, 120.0, 120.0], SchemeSlot::Accent3, 30000),
+            ],
+            title_hides_master: true,
+            section: &[d("ellipse", [760.0, 340.0, 180.0, 180.0], SchemeSlot::Accent1, 30000)],
+        },
+    ),
+    (
+        "Vital",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 18.0, 540.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 96.0, 540.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [96.0, 0.0, 8.0, 540.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 135.0, 18.0, 345.0], SchemeSlot::Accent2, OPAQUE)],
+        },
+    ),
+    (
+        "Cohort",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [60.0, 137.0, 840.0, 1.5], SchemeSlot::Tx1, 60000)],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[d("rect", [120.0, 279.0, 720.0, 2.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 358.0, 200.0, 3.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Lumen",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [920.0, 0.0, 40.0, 40.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 110.0, 110.0], SchemeSlot::Accent1, 85000),
+                d("rect", [850.0, 430.0, 110.0, 110.0], SchemeSlot::Accent2, 85000),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 0.0, 110.0, 110.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Apex",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 512.0, 960.0, 28.0], SchemeSlot::Tx2, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 420.0, 960.0, 120.0], SchemeSlot::Tx2, OPAQUE),
+                d("rect", [0.0, 414.0, 960.0, 6.0], SchemeSlot::Accent1, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 490.0, 960.0, 50.0], SchemeSlot::Tx2, OPAQUE)],
+        },
+    ),
+    (
+        "Sage",
+        ThemeDesign {
+            master_bg: Some(BgDesign { from: SchemeSlot::Bg1, to: Some(SchemeSlot::Bg2) }),
+            master: &[d("rect", [60.0, 505.0, 120.0, 3.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: Some(BgDesign { from: SchemeSlot::Bg2, to: Some(SchemeSlot::Bg1) }),
+            title: &[d("rect", [120.0, 280.0, 160.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 358.0, 160.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Tidal",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("ellipse", [840.0, 420.0, 100.0, 100.0], SchemeSlot::Accent1, 20000)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 440.0, 960.0, 100.0], SchemeSlot::Accent1, 90000),
+                d("ellipse", [700.0, 20.0, 240.0, 240.0], SchemeSlot::Accent2, 25000),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 486.0, 960.0, 54.0], SchemeSlot::Accent1, 85000)],
+        },
+    ),
+    (
+        "Aurora",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 960.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("ellipse", [560.0, 120.0, 400.0, 400.0], SchemeSlot::Accent2, 20000),
+                d("ellipse", [700.0, 20.0, 200.0, 200.0], SchemeSlot::Accent1, 25000),
+            ],
+            title_hides_master: true,
+            section: &[d("ellipse", [700.0, 280.0, 240.0, 240.0], SchemeSlot::Accent1, 20000)],
+        },
+    ),
+    (
+        "Granite",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [20.0, 20.0, 920.0, 2.0], SchemeSlot::Accent1, 70000),
+                d("rect", [20.0, 518.0, 920.0, 2.0], SchemeSlot::Accent1, 70000),
+                d("rect", [20.0, 20.0, 2.0, 500.0], SchemeSlot::Accent1, 70000),
+                d("rect", [938.0, 20.0, 2.0, 500.0], SchemeSlot::Accent1, 70000),
+            ],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[d("rect", [120.0, 277.0, 180.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: false,
+            section: &[d("rect", [65.0, 358.0, 140.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Saffron",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 960.0, 8.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 960.0, 56.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [0.0, 56.0, 960.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 128.0, 120.0, 6.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Indigo",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 18.0, 540.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 96.0, 540.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [96.0, 0.0, 8.0, 540.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 135.0, 18.0, 345.0], SchemeSlot::Accent2, OPAQUE)],
+        },
+    ),
+    (
+        "Orchid",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [920.0, 0.0, 40.0, 40.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 110.0, 110.0], SchemeSlot::Accent1, 85000),
+                d("rect", [850.0, 430.0, 110.0, 110.0], SchemeSlot::Accent2, 85000),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 0.0, 110.0, 110.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Citrus",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 512.0, 960.0, 28.0], SchemeSlot::Tx2, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 420.0, 960.0, 120.0], SchemeSlot::Tx2, OPAQUE),
+                d("rect", [0.0, 414.0, 960.0, 6.0], SchemeSlot::Accent1, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 490.0, 960.0, 50.0], SchemeSlot::Tx2, OPAQUE)],
+        },
+    ),
+    (
+        "Glacier",
+        ThemeDesign {
+            master_bg: Some(BgDesign { from: SchemeSlot::Bg1, to: Some(SchemeSlot::Bg2) }),
+            master: &[d("rect", [60.0, 505.0, 120.0, 3.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: Some(BgDesign { from: SchemeSlot::Bg2, to: Some(SchemeSlot::Bg1) }),
+            title: &[d("rect", [120.0, 280.0, 160.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 358.0, 160.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Terracotta",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("ellipse", [840.0, 420.0, 100.0, 100.0], SchemeSlot::Accent1, 20000)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 440.0, 960.0, 100.0], SchemeSlot::Accent1, 90000),
+                d("ellipse", [700.0, 20.0, 240.0, 240.0], SchemeSlot::Accent2, 25000),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 486.0, 960.0, 54.0], SchemeSlot::Accent1, 85000)],
+        },
+    ),
+    (
+        "Mint",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("ellipse", [900.0, 480.0, 40.0, 40.0], SchemeSlot::Accent2, 40000)],
+            title_bg: None,
+            title: &[
+                d("ellipse", [600.0, 120.0, 340.0, 340.0], SchemeSlot::Accent1, 25000),
+                d("ellipse", [720.0, 30.0, 200.0, 200.0], SchemeSlot::Accent2, 30000),
+                d("ellipse", [40.0, 400.0, 120.0, 120.0], SchemeSlot::Accent3, 30000),
+            ],
+            title_hides_master: true,
+            section: &[d("ellipse", [760.0, 340.0, 180.0, 180.0], SchemeSlot::Accent1, 30000)],
+        },
+    ),
+    (
+        "Midnight",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 960.0, 6.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[d("rect", [0.0, 410.0, 960.0, 8.0], SchemeSlot::Accent1, OPAQUE), d("rect", [0.0, 418.0, 960.0, 122.0], SchemeSlot::Tx2, 12000)],
+            title_hides_master: true,
+            section: &[d("rect", [40.0, 150.0, 8.0, 210.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Scholar",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [60.0, 137.0, 840.0, 1.5], SchemeSlot::Tx1, 60000)],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[d("rect", [120.0, 279.0, 720.0, 2.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 358.0, 200.0, 3.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Summit",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [0.0, 520.0, 960.0, 20.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [0.0, 516.0, 960.0, 4.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[
+                d("rect", [0.0, 430.0, 960.0, 110.0], SchemeSlot::Accent1, 90000),
+                d("rect", [0.0, 424.0, 960.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 500.0, 960.0, 40.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Prism",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [0.0, 0.0, 240.0, 6.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [240.0, 0.0, 240.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+                d("rect", [480.0, 0.0, 240.0, 6.0], SchemeSlot::Accent3, OPAQUE),
+                d("rect", [720.0, 0.0, 240.0, 6.0], SchemeSlot::Accent4, OPAQUE),
+            ],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 524.0, 240.0, 16.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [240.0, 524.0, 240.0, 16.0], SchemeSlot::Accent2, OPAQUE),
+                d("rect", [480.0, 524.0, 240.0, 16.0], SchemeSlot::Accent3, OPAQUE),
+                d("rect", [720.0, 524.0, 240.0, 16.0], SchemeSlot::Accent4, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[
+                d("rect", [65.0, 358.0, 60.0, 5.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [125.0, 358.0, 60.0, 5.0], SchemeSlot::Accent2, OPAQUE),
+                d("rect", [185.0, 358.0, 60.0, 5.0], SchemeSlot::Accent3, OPAQUE),
+                d("rect", [245.0, 358.0, 60.0, 5.0], SchemeSlot::Accent4, OPAQUE),
+            ],
+        },
+    ),
+    (
+        "Cobalt",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 960.0, 8.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 960.0, 56.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [0.0, 56.0, 960.0, 6.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [65.0, 128.0, 120.0, 6.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Dune",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [20.0, 20.0, 920.0, 2.0], SchemeSlot::Accent1, 70000),
+                d("rect", [20.0, 518.0, 920.0, 2.0], SchemeSlot::Accent1, 70000),
+                d("rect", [20.0, 20.0, 2.0, 500.0], SchemeSlot::Accent1, 70000),
+                d("rect", [938.0, 20.0, 2.0, 500.0], SchemeSlot::Accent1, 70000),
+            ],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[d("rect", [120.0, 277.0, 180.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+            title_hides_master: false,
+            section: &[d("rect", [65.0, 358.0, 140.0, 4.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Medical Blue",
+        ThemeDesign {
+            master_bg: None,
+            master: &[
+                d("rect", [0.0, 0.0, 960.0, 8.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [916.0, 24.0, 8.0, 24.0], SchemeSlot::Accent2, OPAQUE),
+                d("rect", [908.0, 32.0, 24.0, 8.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_bg: solid(SchemeSlot::Bg2),
+            title: &[
+                d("rect", [0.0, 0.0, 16.0, 540.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [800.0, 180.0, 40.0, 120.0], SchemeSlot::Accent1, 30000),
+                d("rect", [760.0, 220.0, 120.0, 40.0], SchemeSlot::Accent1, 30000),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 135.0, 16.0, 345.0], SchemeSlot::Accent1, OPAQUE)],
+        },
+    ),
+    (
+        "Evidence",
+        ThemeDesign {
+            master_bg: None,
+            master: &[d("rect", [0.0, 0.0, 18.0, 540.0], SchemeSlot::Accent1, OPAQUE)],
+            title_bg: None,
+            title: &[
+                d("rect", [0.0, 0.0, 96.0, 540.0], SchemeSlot::Accent1, OPAQUE),
+                d("rect", [96.0, 0.0, 8.0, 540.0], SchemeSlot::Accent2, OPAQUE),
+            ],
+            title_hides_master: true,
+            section: &[d("rect", [0.0, 135.0, 18.0, 345.0], SchemeSlot::Accent2, OPAQUE)],
+        },
+    ),
 ];
 
 /// The decoration of the built-in theme `name`, if it has one (TuraPPT, the default theme, is

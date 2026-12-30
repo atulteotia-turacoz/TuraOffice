@@ -402,7 +402,7 @@ pub(crate) fn model(recent: &[String], documents: &[(String, bool)], layouts: &[
             pane("selection", "Selection Pane"),
             pane("animation", "Animation Pane"),
             pane("comments", "Comments"),
-            pane("designer", "Designer"),
+            pane("designer", "Design Ideas"),
             item("review.thesaurusPane", "Thesaurus"),
             Node::Separator,
             item("view.zoomDialog", "Zoom…"),

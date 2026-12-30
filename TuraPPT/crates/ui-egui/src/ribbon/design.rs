@@ -6,6 +6,7 @@ use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::contract::{
     Bind, BodyCx, CollectionEvent, PopupKind, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, Trigger,
 };
+use craft::ui::display::Divider;
 use craft::ui::fonts::FontRef;
 use craft::ui::list::{ThumbAspect, ThumbSize};
 use craft::ui::menu::{Menu, MenuItem};
@@ -124,7 +125,12 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     row.group(RibbonGroup::new("theme-options", "Customize", Icon::Colors.id().into()), |ui| {
         ui.horizontal(|ui| {
             let button = Button::new(tl!("Colors")).icon(Icon::Colors.id()).arrangement(Arrangement::Stacked).popup(PopupKind::Menu).show(ui);
+            // With 39 palettes the list scrolls: the customize item comes first so it is never below the fold.
             Menu::new(tl!("Colors")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+                if MenuItem::new(tl!("Customize Colors…")).show(ui).ran {
+                    let _ = app.run("design.colors", json!({}));
+                }
+                Divider::horizontal().show(ui);
                 for (i, cs) in turappt_model::theme::builtin_color_schemes().into_iter().enumerate() {
                     let colors = cs.colors;
                     let sample = FacePaint::new(i as u64, move |cx, r| {
@@ -140,19 +146,17 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                         let _ = app.run("design.colors", json!({"name": cs.name}));
                     }
                 }
-                if MenuItem::new(tl!("Customize Colors…")).show(ui).ran {
-                    let _ = app.run("design.colors", json!({}));
-                }
             });
             let button = Button::new(tl!("Fonts")).icon(Icon::Fonts.id()).arrangement(Arrangement::Stacked).popup(PopupKind::Menu).show(ui);
             Menu::new(tl!("Fonts")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+                if MenuItem::new(tl!("Customize Fonts…")).show(ui).ran {
+                    let _ = app.run("design.fonts", json!({}));
+                }
+                Divider::horizontal().show(ui);
                 for fs in turappt_model::theme::builtin_font_schemes() {
                     if MenuItem::new(fs.name.clone()).detail(format!("{} / {}", fs.major.latin, fs.minor.latin)).show(ui).ran {
                         let _ = app.run("design.fonts", json!({"name": fs.name}));
                     }
-                }
-                if MenuItem::new(tl!("Customize Fonts…")).show(ui).ran {
-                    let _ = app.run("design.fonts", json!({}));
                 }
             });
             let button = Button::new(tl!("Effects")).icon(Icon::ShapeEffects.id()).arrangement(Arrangement::Stacked).popup(PopupKind::Menu).show(ui);

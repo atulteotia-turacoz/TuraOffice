@@ -52,11 +52,11 @@ pub fn specs() -> Vec<CommandSpec> {
             "Icons",
             ["Insert", "Illustrations"],
             None,
-            "{name: star|arrow-right|… (see insert.icons), rect?: [x,y,w,h]}",
+            "{name: star|arrow-right|syringe|… (see insert.icons), set?: line|tura, rect?: [x,y,w,h]} — `line` is the stroke set, `tura` the filled set (healthcare among its categories); without `set` the stroke set is tried first",
             has_slide,
             insert_icon
         ),
-        cmd!(query "insert.icons", "Icon Gallery", [], None, "{} → [{name, label, category}]", always, list_icons),
+        cmd!(query "insert.icons", "Icon Gallery", [], None, "{search?} → [{name, label, category, set, keywords}]", always, list_icons),
         cmd!(query "shape.presets", "Shape Gallery", [], None, "{} → [{name, label, category}]", always, presets),
         cmd!("insert.textBox", "Text Box", ["Insert", "Text"], None, "{rect?: [x,y,w,h], text?: string}", has_slide, text_box),
         cmd!(
@@ -333,14 +333,70 @@ fn presets(_s: &mut Session, _p: &Value) -> Result<Value> {
     ))
 }
 
-fn list_icons(_s: &mut Session, _p: &Value) -> Result<Value> {
-    Ok(Value::Array(crate::icons::icons().iter().map(|i| json!({"name": i.name, "label": i.label, "category": i.category})).collect()))
+fn list_icons(_s: &mut Session, p: &Value) -> Result<Value> {
+    let query = str_param(p, "search").unwrap_or("").trim().to_lowercase();
+    let line_hit = |i: &crate::icons::Icon| {
+        query.split_whitespace().all(|q| i.name.contains(q) || i.label.to_lowercase().contains(q) || i.category.to_lowercase().contains(q))
+    };
+    let line = crate::icons::icons()
+        .iter()
+        .filter(|i| line_hit(i))
+        .map(|i| json!({"name": i.name, "label": i.label, "category": i.category, "set": "line", "keywords": ""}));
+    let tura = crate::icon_set::search(&query)
+        .map(|i| json!({"name": i.name, "label": capitalised(i.name), "category": i.category.label(), "set": "tura", "keywords": i.keywords}));
+    Ok(Value::Array(line.chain(tura).collect()))
 }
 
-/// A Lucide stroke icon: custom geometry, no fill, round line scaled from the 24-unit design.
+fn capitalised(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// An icon of the filled set: one custom-geometry path per piece, each filled in the text colour
+/// with holes wound against their outline, no line.
+fn insert_set_icon(s: &mut Session, p: &Value, icon: &'static crate::icon_set::IconDef) -> Result<Value> {
+    let rect = rect_param(p, "rect").unwrap_or_else(|| default_rect(s, 72.0, 72.0));
+    if rect.w < 1.0 || rect.h < 1.0 {
+        return Err(bad("insert.icon", "rect needs a positive width and height"));
+    }
+    let paths = crate::icon_set::custom_paths(icon);
+    if paths.is_empty() {
+        return Err(bad("insert.icon", format!("could not build icon `{}`", icon.name)));
+    }
+    let (tag, value) = crate::icons::INSERTED_ICON_TAG;
+    let shape = Shape {
+        name: capitalised(icon.name),
+        xfrm: Some(rect),
+        geom: Geom::Custom { paths },
+        fill: Some(Fill::solid(ColorRef::scheme(SchemeSlot::Tx1))),
+        line: Some(Line { fill: Some(Fill::None), ..Default::default() }),
+        tags: vec![(tag.into(), value.into())],
+        ..Default::default()
+    };
+    let id = add_shape(s, "insert.icon", shape, true)?;
+    Ok(json!({"id": id}))
+}
+
+/// A Lucide stroke icon: custom geometry, no fill, round line scaled from the 24-unit design; or,
+/// with `set: tura` or a name only that set has, an icon of the filled set.
 fn insert_icon(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").ok_or_else(|| bad("insert.icon", "missing `name`"))?;
-    let icon = crate::icons::find(name).ok_or_else(|| bad("insert.icon", format!("unknown icon `{name}`")))?;
+    let set = str_param(p, "set").unwrap_or("");
+    let line = match set {
+        "" | "line" => crate::icons::find(name),
+        "tura" => None,
+        other => return Err(bad("insert.icon", format!("`set` is `line` or `tura`, not `{other}`"))),
+    };
+    let icon = match line {
+        Some(icon) => icon,
+        None => {
+            let found = if set == "line" { None } else { crate::icon_set::icon(name) };
+            return match found {
+                Some(icon) => insert_set_icon(s, p, icon),
+                None => Err(bad("insert.icon", format!("unknown icon `{name}`"))),
+            };
+        }
+    };
     let d = crate::icons::path_data(icon.name).ok_or_else(|| bad("insert.icon", format!("could not build icon `{}`", icon.name)))?;
     let rect = rect_param(p, "rect").unwrap_or_else(|| default_rect(s, 72.0, 72.0));
     if rect.w < 1.0 || rect.h < 1.0 {
