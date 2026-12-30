@@ -49,6 +49,15 @@ impl ThumbRequest {
         ThumbRequest { side, pixels_per_point, region: None }
     }
 
+    /// The request for a picture shown one texel per device pixel, `points` long on its longest side at
+    /// `pixels_per_point`: the side is the pixels rounded to a whole one, without [`for_cell`](Self::for_cell)'s 16-pixel
+    /// step, whose few extra pixels are squeezed back on screen and blur a page's text.
+    pub fn exact(points: f32, pixels_per_point: f32) -> ThumbRequest {
+        let pixels = points * pixels_per_point;
+        let side = if pixels.is_finite() { pixels.round().max(1.0) as u32 } else { 1 };
+        ThumbRequest { side: side.min(MAX_TEXTURE), pixels_per_point, region: None }
+    }
+
     /// The request for the part `region` of the frame (fractions of the frame, 0 to 1).
     #[must_use]
     pub fn region(self, region: Rect) -> ThumbRequest {
@@ -194,7 +203,15 @@ pub struct ThumbPaint {
     pub tint: DataColor,
     /// What a picture that is not ready, or failed, shows: a glyph or a caption (default `Glyph`).
     pub states: StateLook,
+    /// A picture rendered for its box's device pixels is drawn one texel per pixel from the box's corner (default off):
+    /// a page, whose text blurs when its picture is stretched by even a pixel. Only within [`EXACT_SLACK`] pixels of the
+    /// box; a picture of another size (a stand-in while the new one renders) is fitted as usual.
+    pub pixel_exact: bool,
 }
+
+/// How many device pixels a [`ThumbPaint::pixel_exact`] picture may differ from its box per axis and still be drawn at
+/// its own size: a page's picture is rounded to whole pixels on each side, its box on the screen too.
+pub const EXACT_SLACK: f32 = 2.0;
 
 /// What a thumbnail that is not ready, or failed, shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -209,11 +226,25 @@ pub enum StateLook {
 
 impl Default for ThumbPaint {
     fn default() -> Self {
-        Self { fit: ThumbFit::Contain, checker: true, paper: None, tint: DataColor::new(super::UNTINTED), states: StateLook::Glyph }
+        Self {
+            fit: ThumbFit::Contain,
+            checker: true,
+            paper: None,
+            tint: DataColor::new(super::UNTINTED),
+            states: StateLook::Glyph,
+            pixel_exact: false,
+        }
     }
 }
 
 impl ThumbPaint {
+    /// Draws a picture rendered at its box's device pixels one texel per pixel ([`ThumbPaint::pixel_exact`]).
+    #[must_use]
+    pub fn pixel_exact(mut self) -> Self {
+        self.pixel_exact = true;
+        self
+    }
+
     /// Sets how the picture fits its box.
     #[must_use]
     pub fn fit(mut self, fit: ThumbFit) -> Self {
@@ -518,9 +549,12 @@ fn thumb_size(frame: PixelSize, longest_side: u32) -> PixelSize {
 fn paint_picture(cx: &ContentPainterCx<'_>, cell: Rect, texture: &CachedTexture, paint: &ThumbPaint) {
     let size = texture.size_vec2();
     let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    let (target, fit) = match paint.fit {
-        ThumbFit::Contain => (fit_rect(cell, size).round_to_pixels(cx.pixels_per_point()), full),
-        ThumbFit::Cover => (cell, cover_uv(cell, size)),
+    let ppp = cx.pixels_per_point();
+    let exact = if paint.pixel_exact { exact_rect(cell, size, ppp) } else { None };
+    let (target, fit) = match (exact, paint.fit) {
+        (Some(exact), _) => (exact, full),
+        (None, ThumbFit::Contain) => (fit_rect(cell, size).round_to_pixels(ppp), full),
+        (None, ThumbFit::Cover) => (cell, cover_uv(cell, size)),
     };
     if let Some(paper) = paint.paper {
         cx.painter.rect_filled(target, 0.0, paper.0);
@@ -528,6 +562,17 @@ fn paint_picture(cx: &ContentPainterCx<'_>, cell: Rect, texture: &CachedTexture,
         cx.checker(target);
     }
     textures::paint(&cx.painter, texture.id, target, within(texture.uv(), fit), paint.tint.0, egui::CornerRadius::ZERO);
+}
+
+/// Where a picture of `picture` device pixels is drawn one texel per pixel in `cell` (whose corner is on a pixel): from
+/// the cell's corner at the picture's own size, when that is within [`EXACT_SLACK`] pixels of the cell's on both axes.
+pub fn exact_rect(cell: Rect, picture: Vec2, pixels_per_point: f32) -> Option<Rect> {
+    if !(pixels_per_point > 0.0 && pixels_per_point.is_finite() && picture.x > 0.0 && picture.y > 0.0) {
+        return None;
+    }
+    let cell_px = cell.size() * pixels_per_point;
+    let close = (cell_px.x - picture.x).abs() <= EXACT_SLACK && (cell_px.y - picture.y).abs() <= EXACT_SLACK;
+    close.then(|| Rect::from_min_size(cell.min, picture / pixels_per_point))
 }
 
 /// The part `fit` (fractions of `outer`, 0 to 1) of the uv rect `outer`.

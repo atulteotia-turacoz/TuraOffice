@@ -10,6 +10,33 @@
 #[path = "src/build_channel.rs"]
 mod build_channel;
 
+/// The application manifest: per-monitor (v2) DPI awareness before any window or dialog opens, so Windows never
+/// draws the app as a bitmap scaled up from 96 DPI (blurry text at 125 %, 150 % or 175 %, and on a second monitor of
+/// another scale); long paths; the common controls version 6 (themed file and message dialogs); and the Windows
+/// versions the app is built for. winit also asks for per-monitor v2 at start, but only once its event loop exists.
+const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
+  <assemblyIdentity type="win32" name="TuraWord" version="1.0.0.0"/>
+  <asmv3:application>
+    <asmv3:windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </asmv3:windowsSettings>
+  </asmv3:application>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+</assembly>
+"#;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=TURAWORD_BUILD_CHANNEL");
@@ -54,6 +81,7 @@ fn main() {
         .set("LegalCopyright", "Copyright (c) the TuraWord authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "turaword.exe")
         .set("InternalName", "turaword");
+    res.set_manifest(MANIFEST);
     if nightly {
         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);

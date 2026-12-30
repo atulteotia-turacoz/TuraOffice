@@ -114,3 +114,45 @@ impl PageSource for WordPages {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use craft::ui::primitives::textures::{ThumbRequest, exact_rect};
+    use egui::emath::GuiRounding as _;
+
+    /// Display quality at Windows' scales (#review): a page's picture is rendered for the exact device pixels of its box
+    /// and drawn one texel per pixel from a whole pixel, so no page is resampled. Here the page's box as the page view
+    /// places it (corners rounded to device pixels), the request the view makes for it, and the picture size
+    /// `render_page` makes from that request at the scale `WordPages::render` picks.
+    #[test]
+    fn page_pictures_are_drawn_one_texel_per_device_pixel() {
+        for ppp in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+            for (pw, ph) in [(612.0f32, 792.0f32), (595.0, 842.0), (842.0, 595.0)] {
+                for zoom in [0.5f32, 0.83, 1.0, 1.37, 2.0] {
+                    let (w, h) = (pw * zoom * super::super::PX_PER_PT, ph * zoom * super::super::PX_PER_PT);
+                    for x0 in [10.0f32, 10.3, 117.77] {
+                        let rect = egui::Rect::from_min_size(egui::pos2(x0, 40.4), egui::vec2(w, h)).round_to_pixels(ppp);
+                        let request = ThumbRequest::exact(w.max(h), ppp);
+                        if w.max(h) * ppp > request.side as f32 + 1.0 {
+                            // Past the largest texture the picture is drawn larger than it was rendered, as before.
+                            continue;
+                        }
+                        let scale = request.side as f32 / pw.max(ph);
+                        let picture = egui::vec2((pw * scale).ceil(), (ph * scale).ceil());
+                        let at = exact_rect(rect, picture, ppp).unwrap_or_else(|| panic!("{ppp} {pw}x{ph} {zoom}: {picture:?} in {rect:?}"));
+                        let texels = at.size() * ppp;
+                        assert!((texels - picture).length() < 1e-2, "one texel per pixel: {texels:?} for {picture:?}");
+                        let corner = at.min * ppp;
+                        assert!(
+                            (corner.x - corner.x.round()).abs() < 1e-3 && (corner.y - corner.y.round()).abs() < 1e-3,
+                            "on a whole pixel: {corner:?}"
+                        );
+                    }
+                }
+            }
+        }
+        // A picture of another size (a stand-in while the new one renders) is fitted, not drawn at its own size.
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 500.0));
+        assert!(exact_rect(rect, egui::vec2(256.0, 320.0), 1.25).is_none());
+    }
+}

@@ -888,6 +888,9 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         .filter(|(_, id)| !crate::app::command_board::command_enabled(app, id))
         .fold(EditSet::NONE, |set, (command, _)| set.with(command));
     let out = PageView::new(tl!("Document"), &source, &mut state, paper)
+        // Each page's picture on whole device pixels, drawn one texel per pixel: at 125 % or 150 % display scale a page
+        // between pixels is resampled, and its text looks soft.
+        .pixel_aligned_pages()
         .options(options)
         // Hide White Space cuts each page to its text area: without the bodies the pages show whole.
         .bodies(&bodies)

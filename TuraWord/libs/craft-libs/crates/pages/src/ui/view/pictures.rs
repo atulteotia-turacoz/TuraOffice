@@ -218,7 +218,7 @@ impl Component for PagePictures<'_> {
         let (thumbs, details) = page_stores(&ctx, self.owner, picture_options(&ctx));
         details.hold(self.hold_detail);
         let ppp = painter.pixels_per_point();
-        let paint = ThumbPaint::default().paper(self.paper).states(StateLook::Captioned);
+        let paint = ThumbPaint::default().paper(self.paper).states(StateLook::Captioned).pixel_exact();
         for placed in self.pages {
             let (top, bottom) = placed.band;
             let band = Rect::from_min_max(pos2(placed.rect.min.x, placed.rect.min.y + top), pos2(placed.rect.max.x, placed.rect.min.y + bottom))
@@ -283,7 +283,7 @@ impl Detail {
         let (w, h) = (size.width as f32, size.height as f32);
         let part = Rect::from_min_max(pos2(r.x0 as f32 / w, r.y0 as f32 / h), pos2(r.x1 as f32 / w, r.y1 as f32 / h));
         let longest = r.width().max(r.height()).unsigned_abs().div_ceil(plan.factor);
-        let request = ThumbRequest::for_cell(longest as f32 / ppp, ppp).region(part);
+        let request = ThumbRequest::exact(longest as f32 / ppp, ppp).region(part);
         let at = |f: egui::Pos2| pos2(page.min.x + f.x * page.width(), page.min.y + f.y * page.height());
         Some(Detail { request, rect: Rect::from_min_max(at(part.min), at(part.max)) })
     }
