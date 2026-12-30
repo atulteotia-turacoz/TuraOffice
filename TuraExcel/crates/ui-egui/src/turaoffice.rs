@@ -25,7 +25,7 @@ use std::sync::Arc;
 use egui::{Color32, RichText, Ui, vec2};
 use serde_json::{Value, json};
 use turaexcel_account::Access;
-use turaexcel_account::docs::{DocRole, Document};
+use turaexcel_account::docs::{DocRole, Document, LinkScope};
 use turaexcel_engine::account;
 use turaexcel_engine::cloud::{Problem, ReadOnly};
 use zeroize::Zeroizing;
@@ -110,6 +110,15 @@ pub struct TuraOffice {
     pub(crate) close_after_save: Option<(u64, bool)>,
     /// The browser version's blank workbook while `?doc=` downloads.
     start_doc: Option<u64>,
+    /// File › Share's link settings being changed (`None`: as on the server).
+    pub(crate) link_scope: Option<LinkScope>,
+    pub(crate) link_editor: Option<bool>,
+    /// Days the link works (0: no end).
+    pub(crate) link_days: u16,
+    /// When Copy link was last pressed (egui time), for "Link copied".
+    copied_at: Option<f64>,
+    /// File › Open › TuraOffice's "Open a link" field.
+    pub(crate) paste_link: String,
 }
 
 impl SheetApp {
@@ -358,6 +367,9 @@ fn cloud_tick(app: &mut SheetApp, ctx: &egui::Context) {
             event(app, ctx, &e);
         }
     }
+    if let Some(secs) = app.session.cloud.next_watch_in() {
+        ctx.request_repaint_after(std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0).max(1)));
+    }
     if let Some(secs) = app.session.cloud.next_renewal_in() {
         ctx.request_repaint_after(std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0).max(1)));
     }
@@ -412,6 +424,9 @@ fn event(app: &mut SheetApp, ctx: &egui::Context, e: &Value) {
         }
         "uploaded" => app.status_toast("The workbook is on TuraOffice. Save keeps it there."),
         "restored" => app.status_toast("The version is restored as the newest one."),
+        "shared" if e["op"] == "link" => app.status_toast("The link settings are saved."),
+        "shared" if e["op"] == "stop" => app.status_toast("The workbook is no longer shared."),
+        "newer" => app.status_toast("A newer version of the workbook was saved. Open again to see it."),
         "failed" => {
             let text = app.ui.language.tr(&message).to_string();
             app.toast = Some((text, crate::now_ms()));
@@ -720,7 +735,8 @@ fn error_of(st: &Value, ops: &[&str]) -> Option<String> {
 }
 
 fn waiting(app: &SheetApp, ui: &mut Ui, st: &Value) {
-    if st["busy"].as_array().is_some_and(|b| !b.is_empty()) {
+    // The quiet look for a newer version isn't something to wait for.
+    if st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x != "watch")) {
         ui.label(app.ui.language.tr("Waiting for the TuraOffice server…"));
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -807,10 +823,15 @@ fn people_panel(app: &mut SheetApp, ui: &mut Ui, st: &Value) {
         ui.label(&link);
         if ui.add_enabled(!link.is_empty(), egui::Button::new(lang.tr("Copy link"))).clicked() {
             ui.ctx().copy_text(link.clone());
+            app.turaoffice.copied_at = Some(ui.input(|i| i.time));
             app.status_toast("Copied the link");
         }
     });
-    muted(ui, lang.tr("People you share it with open it from this link or from File › Open › TuraOffice."));
+    copied_note(app, ui);
+    muted(ui, &link_words(app, &server["sharing"]));
+    if owner {
+        link_settings(app, ui, st);
+    }
     if app.turaoffice.asked_people.as_deref() != Some(id.as_str()) {
         app.turaoffice.asked_people = Some(id.clone());
         if st["people"].is_null() {
@@ -824,10 +845,17 @@ fn people_panel(app: &mut SheetApp, ui: &mut Ui, st: &Value) {
         let name = p["name"].as_str().filter(|n| !n.is_empty()).or(p["email"].as_str()).unwrap_or_default();
         let email = p["email"].as_str().unwrap_or_default();
         let role = p["role"].as_str().unwrap_or("viewer");
+        let via_link = p["via_link"] == true;
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{name} ({email})"));
-            ui.label(RichText::new(lang.tr(role_label(role))).color(t.text_dim));
+            let shown = if via_link {
+                lang.tr_fill("{role} (opened the link)", &[("role", lang.tr(role_label(role)))])
+            } else {
+                lang.tr(role_label(role)).to_string()
+            };
+            ui.label(RichText::new(shown).color(t.text_dim));
             if owner
+                && !via_link
                 && role != "owner"
                 && ui.button(lang.tr("Remove")).on_hover_text(lang.tr_fill("Stop sharing with {name}", &[("name", name)])).clicked()
             {
@@ -843,11 +871,99 @@ fn people_panel(app: &mut SheetApp, ui: &mut Ui, st: &Value) {
     }
     if owner {
         add_person(app, ui, st);
+        let shared = people.len() > 1 || server["sharing"]["scope"] != "people";
+        let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "stop"));
+        if ui
+            .add_enabled(shared && !busy, egui::Button::new(lang.tr("Stop sharing")))
+            .on_hover_text(lang.tr("Only you keep the workbook: everyone else loses it and the link opens it for nobody."))
+            .clicked()
+        {
+            let _ = app.run("share.stop", json!({}));
+        }
     } else {
         muted(ui, lang.tr("Only the owner can add or remove people."));
     }
-    if let Some(e) = error_of(st, &["people", "add", "remove"]) {
+    if let Some(e) = error_of(st, &["people", "add", "remove", "link", "stop"]) {
         error_line(ui, &t, lang.tr(&e));
+    }
+}
+
+/// How long "Link copied" shows after Copy link, in seconds.
+const COPIED_SECS: f64 = 6.0;
+
+/// For a few seconds after Copy link, a line saying so (a toast is easy to miss).
+fn copied_note(app: &mut SheetApp, ui: &mut Ui) {
+    let Some(at) = app.turaoffice.copied_at else { return };
+    let now = ui.input(|i| i.time);
+    if now - at < COPIED_SECS {
+        let t = Tokens::get(ui.ctx());
+        ui.label(RichText::new(app.ui.language.tr("Link copied. Paste it in an email or a chat message.")).color(t.accent_dark));
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS - (now - at)));
+    } else {
+        app.turaoffice.copied_at = None;
+    }
+}
+
+/// What the link gives, in words.
+fn link_words(app: &SheetApp, sharing: &Value) -> String {
+    let lang = app.ui.language;
+    let editor = sharing["role"] == "editor";
+    let who = match (sharing["scope"].as_str().unwrap_or("people"), editor) {
+        ("org", true) => "Everyone in your organisation with the link can edit.",
+        ("org", false) => "Everyone in your organisation with the link can view.",
+        ("anyone", true) => "Anyone with the link can view; people in your organisation can edit.",
+        ("anyone", false) => "Anyone with the link can view.",
+        _ => return lang.tr("Only the people listed below can open this workbook. The link works for them alone.").to_string(),
+    };
+    match sharing["expiresAt"].as_i64() {
+        Some(at) => lang.tr_fill("{who} The link works until {time}.", &[("who", lang.tr(who)), ("time", &when(at))]),
+        None => lang.tr(who).to_string(),
+    }
+}
+
+/// The owner's link settings: who the link works for, View or Edit, how long; Apply.
+fn link_settings(app: &mut SheetApp, ui: &mut Ui, st: &Value) {
+    let lang = app.ui.language;
+    let sharing = &st["server"]["sharing"];
+    let current_scope = sharing["scope"].as_str().and_then(LinkScope::parse).unwrap_or_default();
+    let current_editor = sharing["role"] == "editor";
+    let mut scope = app.turaoffice.link_scope.unwrap_or(current_scope);
+    let mut editor = app.turaoffice.link_editor.unwrap_or(current_editor);
+    let anyone = st["anyoneLinks"] == true || current_scope == LinkScope::Anyone;
+    ui.label(lang.tr("Who the link works for"));
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(&mut scope, LinkScope::People, lang.tr("Only people I choose"));
+        ui.radio_value(&mut scope, LinkScope::Org, lang.tr("Everyone in my organisation with the link"));
+        if anyone {
+            ui.radio_value(&mut scope, LinkScope::Anyone, lang.tr("Anyone with the link (no sign-in; view and download only)"));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(&mut editor, true, lang.tr("Can edit"));
+        ui.radio_value(&mut editor, false, lang.tr("Can view"));
+        ui.separator();
+        ui.radio_value(&mut app.turaoffice.link_days, 0, lang.tr("With no end"));
+        ui.radio_value(&mut app.turaoffice.link_days, 7, lang.tr("For 7 days"));
+        ui.radio_value(&mut app.turaoffice.link_days, 30, lang.tr("For 30 days"));
+    });
+    if scope != current_scope {
+        app.turaoffice.link_scope = Some(scope);
+    }
+    if editor != current_editor {
+        app.turaoffice.link_editor = Some(editor);
+    }
+    let changed = scope != current_scope || editor != current_editor || app.turaoffice.link_days != 0;
+    let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "link"));
+    if ui.add_enabled(changed && !busy, egui::Button::new(lang.tr("Apply link settings"))).clicked() {
+        let mut params = json!({"scope": scope.name(), "role": if editor { "editor" } else { "viewer" }});
+        if app.turaoffice.link_days > 0 {
+            params["expiresInDays"] = json!(app.turaoffice.link_days);
+        }
+        if app.run("share.link", params).is_ok() {
+            app.turaoffice.link_scope = None;
+            app.turaoffice.link_editor = None;
+            app.turaoffice.link_days = 0;
+        }
     }
 }
 
@@ -897,6 +1013,7 @@ pub fn open_list(app: &mut SheetApp, ui: &mut Ui) {
     if ui.button(lang.tr("Refresh")).clicked() {
         let _ = app.run("share.list", json!({}));
     }
+    open_link(app, ui, &st);
     waiting(app, ui, &st);
     if let Some(e) = error_of(&st, &["list", "open"]) {
         error_line(ui, &t, lang.tr(&e));
@@ -921,6 +1038,29 @@ pub fn open_list(app: &mut SheetApp, ui: &mut Ui) {
         && let Err(e) = app.run("share.open", json!({"id": id}))
     {
         app.message = Some(("TuraExcel".into(), crate::clean_error(&e)));
+    }
+}
+
+/// Open a link someone sent: paste it, Open link.
+fn open_link(app: &mut SheetApp, ui: &mut Ui, st: &Value) {
+    let lang = app.ui.language;
+    let mut submitted = false;
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label(lang.tr("Open a link someone sent you"));
+        let r =
+            ui.add(egui::TextEdit::singleline(&mut app.turaoffice.paste_link).hint_text("https://…/d/…").desired_width(360.0)).labelled_by(label.id);
+        submitted |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "open"));
+        let ready = !app.turaoffice.paste_link.trim().is_empty() && !busy;
+        submitted |= ui.add_enabled(ready, egui::Button::new(lang.tr("Open link"))).clicked();
+        submitted &= ready;
+    });
+    if submitted {
+        let link = app.turaoffice.paste_link.trim().to_string();
+        match app.run("share.openLink", json!({"link": link})) {
+            Ok(_) => app.turaoffice.paste_link.clear(),
+            Err(e) => app.message = Some(("TuraExcel".into(), crate::clean_error(&e))),
+        }
     }
 }
 
@@ -1043,6 +1183,16 @@ pub fn bar(app: &mut SheetApp, ui: &mut Ui) {
             _ => lang.tr(r.message()).to_string(),
         };
         lines.push((text, t.warning_ink));
+    }
+    if let Some((version, by)) = &sd.newer {
+        let who = by.as_ref().map_or_else(|| lang.tr("Someone").to_string(), |p| p.shown().to_string());
+        lines.push((
+            lang.tr_fill(
+                "{name} saved a newer version (version {version}). Open again to see it.",
+                &[("name", &who), ("version", &version.to_string())],
+            ),
+            t.text,
+        ));
     }
     if let Some(p) = &problem
         && !(read_only.is_some() && *p == Problem::LockLost)
