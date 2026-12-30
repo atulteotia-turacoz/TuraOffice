@@ -1,9 +1,10 @@
 # Shared documents on the TuraOffice server
 
 A TuraWord document, TuraPPT presentation or TuraExcel workbook can live on the TuraOffice server
-instead of only on one computer. Its owner shares it with other TuraOffice accounts by email, each
-as a viewer or an editor; they open it from the desktop apps or the browser versions. Only one person edits at a
-time (an edit lock), every save is kept as a version, and an earlier version can be restored.
+instead of only on one computer. Its owner shares it with a link, with named TuraOffice accounts
+(by email), or both, each as a viewer or an editor; people open it from the desktop apps or the
+browser versions. Only one person edits at a time (an edit lock), every save is kept as a version,
+and an earlier version can be restored.
 
 This file is the contract between the server (`accounts/`) and the apps (`TuraWord/`, `TuraPPT/`,
 `TuraExcel/`). Change it first when the API changes.
@@ -21,6 +22,25 @@ This file is the contract between the server (`accounts/`) and the apps (`TuraWo
   one file per version, written to a temporary file and renamed); metadata lives in PostgreSQL.
 - **Shares**: a document's other accounts and their role, `viewer` or `editor`. The owner is
   always an editor. Only accounts that may use the document's app can be added.
+- **Link** (`/d/<id>`, migration 10): what it gives besides the named people.
+  - `scope`: `people` (only the people it is shared with by name; the link is no use to anyone
+    else), `org` (every account on this server that may use the document's app and has the link),
+    or `anyone` (also people without an account: a page with the name and a Download, view only;
+    signed-in people get the same as `org`). `anyone` needs the organisation setting
+    `anyone_links`, off by default; while it is off, such a link works like `org`.
+  - `role`: what people who come through the link may do, `viewer` or `editor`. Someone named
+    keeps their own role whatever the link says.
+  - `expires_at`: optional end (Unix seconds, at most a year ahead). After it the link gives
+    nothing; the named people keep their access.
+  - New documents get `org` + `editor` unless the upload asks otherwise; documents uploaded
+    before migration 10 keep `people`.
+  - People who open the link are recorded (`via_link`), so the document shows in their "Shared
+    with me" and in Manage access while the link works. Setting the scope back to `people`
+    forgets them.
+- **Organisation settings** (one row, `org_settings`): `anyone_links` (default off) and
+  `online_resources` (default on: the apps may offer pictures, icons and diagrams from the
+  internet). Set by a superadmin on the Admin page or with `turaoffice-admin settings
+  [--anyone-links yes|no] [--online-resources yes|no]`.
 - **Edit lock**: at most one per document: holder, a random lock token, expiry. A lock lasts 120
   seconds and the app renews it every 30 seconds while the document is open for editing. An
   expired lock counts as free.
@@ -32,7 +52,7 @@ This file is the contract between the server (`accounts/`) and the apps (`TuraWo
 | See it in the list, read content and versions | yes | yes | yes |
 | Take the edit lock, save, restore a version | yes | yes | no |
 | Rename | yes | yes | no |
-| Share, change roles, remove people, delete | yes | no | no |
+| Share, change roles, remove people, change the link, stop sharing, delete | yes | no | no |
 
 Superadmins get no special access to other people's documents. A disabled account loses access.
 Someone who may not use the app (`apps`) cannot open its documents.
@@ -54,12 +74,20 @@ seconds. A document in an answer is:
  "owner": {"name": "…", "email": "…"}, "role": "owner|editor|viewer",
  "created_at": 0, "updated_at": 0, "updated_by": {"name": "…", "email": "…"},
  "lock": null | {"name": "…", "email": "…", "expires_at": 0, "mine": true},
- "link": "https://…/d/<id>"}
+ "link": "https://…/d/<id>",
+ "sharing": {"scope": "people|org|anyone", "role": "viewer|editor", "expires_at": null | 0}}
+```
+
+`link` starts with `TURAOFFICE_PUBLIC_URL` when it is set (so a link made through an internal
+address or `127.0.0.1` still works for everyone); otherwise with the address the request came to
+(`X-Forwarded-Host`, `X-Forwarded-Proto`).
+
+```
 ```
 
 | Method and path | Body / headers | Answer |
 |---|---|---|
-| `POST /v1/documents?app=&name=` | raw bytes (`application/octet-stream`), at most `TURAOFFICE_MAX_DOCUMENT_MB` (default 200) | 201 `{document}` (version 1, author the caller); 400 bad app/name/empty; 403 no access to the app; 413 too big |
+| `POST /v1/documents?app=&name=[&link=people\|org\|anyone][&link_role=viewer\|editor]` | raw bytes (`application/octet-stream`), at most `TURAOFFICE_MAX_DOCUMENT_MB` (default 200) | 201 `{document}` (version 1, author the caller; link `org`/`editor` by default); 400 bad app/name/empty/link; 403 no access to the app, or `code: "anyone_off"` |
 | `GET /v1/documents?app=` | | 200 `{owned: [document], shared: [document]}`, newest first; `app` optional filter |
 | `GET /v1/documents/{id}` | | 200 `{document}`; 404 when it doesn't exist or the caller has no access (never 403, so ids can't be probed) |
 | `GET /v1/documents/{id}/content?version=` | | 200 bytes, headers `X-Document-Version`, `Content-Disposition: attachment; filename=…`, `Cache-Control: no-store`; default the current version |
@@ -71,9 +99,13 @@ seconds. A document in an answer is:
 | `POST /v1/documents/{id}/versions/{n}/restore` | `X-Lock-Token` optional | 200 `{document}`: a new version with version n's bytes; 423 when someone else holds the lock |
 | `PATCH /v1/documents/{id}` | `{name}` | 200 `{document}`; the extension must stay the same |
 | `DELETE /v1/documents/{id}` | | 204, owner only |
-| `GET /v1/documents/{id}/shares` | | 200 `{people: [{user_id, name, email, role}]}` (the owner first, role `owner`) |
+| `GET /v1/documents/{id}/shares` | | 200 `{people: [{user_id, name, email, role, via_link}], anyone_links}` (the owner first, role `owner`; then the named people; then those who came through the link, with the link's role); `anyone_links`: whether "Anyone with the link" may be chosen |
 | `POST /v1/documents/{id}/shares` | `{email, role}` | 200 `{people}`; 404 `code: "no_account"` no such account; 409 `code: "no_app_access"` that account may not use the app; changing an existing person's role is the same call |
 | `DELETE /v1/documents/{id}/shares/{user_id}` | | 200 `{people}` |
+| `DELETE /v1/documents/{id}/shares` | | 200 `{people}`: Stop sharing (owner): everyone but the owner loses access, the link scope becomes `people`, someone else's edit lock ends |
+| `PUT /v1/documents/{id}/link` | `{scope, role, expires_at?}` | 200 `{document}` (owner); 400 bad scope/role/end; 403 `code: "anyone_off"` |
+| `POST /v1/documents/{id}/join` | | 200 `{document}`: opens the link (the apps' "Open a link"; recorded when it came through the link); 403 `code: "no_app_access"` when the link works but the account may not use the app; 404 otherwise |
+| `GET /v1/org` | | 200 `{anyone_links, online_resources}` (also under `org` in `GET /v1/assist`) |
 
 Only these routes accept large bodies; the 16 KiB limit stays for the rest. Downloads stream from
 disk. Uploads are written to a temporary file while they arrive, then checked and renamed.
@@ -85,9 +117,14 @@ disk. Uploads are written to a temporary file while they arrive, then checked an
   Versions, Share (owner). Plain HTML forms with the CSRF token, like the rest of the site.
 - `/documents/{id}`: details, versions (download each, restore for editors), people (owner adds by
   email with a role, changes roles, removes), rename, delete (owner, with a confirm step).
-- `/d/{id}`: the link people send. Signed in with access: redirect to
-  `/app/<app>/?doc=<id>`. Not signed in: the sign-in page, then back. No access: the same "not
-  found" page as an unknown id.
+- `/documents/{id}` for the owner also has **Link settings** (who the link works for, Can edit /
+  Can view, an optional end date), **Stop sharing**, and shows who came through the link.
+- `/d/{id}`: the link people send. Signed in with access (named, or through the link): recorded
+  and redirected to `/app/<app>/?doc=<id>`. Not signed in: the sign-in page, then back; for an
+  `anyone` link (when allowed) a page with the name, Download (`/d/{id}/download`) and Sign in.
+  Link works but the account may not use the app: 403 page saying so. No access: 404 page saying
+  to ask the sender to share it.
+- Admin page (superadmins): **Sharing and online resources** (`anyone_links`, `online_resources`).
 - The start page links to `/documents`.
 
 ## The apps
@@ -121,7 +158,10 @@ All three apps work the same way (TuraWord with `.docx`, TuraPPT with `.pptx`, T
 - All requests are made off the UI thread (desktop) or asynchronously (browser); the UI shows
   progress and never freezes.
 
-## Not in this first release
+## Not in this release
 
-Several people editing at the same moment (live co-editing), comments on the website, sharing
-with people outside TuraOffice, OneDrive/SharePoint, deleting old versions automatically.
+Several people typing in the same document at the same moment (live co-editing) through the
+TuraOffice server: TuraWord has a separate co-authoring server (`TuraWord/docs/coauthoring-server.md`)
+that is not connected to shared documents yet; TuraPPT and TuraExcel have none. Invitation emails
+(the server sends no mail: people are told the link by the owner), comments on the website,
+editing by people without an account, OneDrive/SharePoint, deleting old versions automatically.

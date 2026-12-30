@@ -606,6 +606,7 @@ fn done_text(key: &str) -> Option<&'static str> {
         "assist_consent" => "Thank you: your consent is recorded. You can withdraw it here at any time.",
         "assist_withdrawn" => "Your consent is withdrawn. The AI assistant won't send anything for you until you agree again.",
         "assist_org" => "The AI assistant settings for everyone are saved.",
+        "org_settings" => "The sharing and online resources settings are saved.",
         "connector_disconnected" => "Claude is disconnected from your account. Also remove the connector in Claude.",
         _ => return None,
     })
@@ -848,6 +849,7 @@ fn invite_row(i: &Invite, csrf: &str) -> String {
 
 async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>) -> Result<String, Early> {
     let ai = crate::assist::admin_section(app, v).await?;
+    let ai = format!("{ai}{}", crate::site_docs::admin_section(app, v).await?);
     let accounts = app.store.list_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
     let invites = app.store.list_invites().await.map_err(|e| Box::new(unavailable(e)))?;
     let mut counts = BTreeMap::new();

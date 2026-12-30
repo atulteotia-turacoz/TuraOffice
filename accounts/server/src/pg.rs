@@ -10,9 +10,9 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLock, DocRole, DocVersion, Document, Grant, Invite, Locking, Login, NewDocument,
-    NewGrant, NewInvite, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, Person, REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store,
-    StoreError, User,
+    Access, Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLink, DocLock, DocRole, DocVersion, Document, Grant, Invite, LinkScope, Locking,
+    Login, NewDocument, NewGrant, NewInvite, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, OrgSettings, Person, REFRESH_REUSE_GRACE,
+    Refreshed, Role, Saved, Store, StoreError, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -26,6 +26,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (7, include_str!("../migrations/0007_assist.sql")),
     (8, include_str!("../migrations/0008_assist_consent.sql")),
     (9, include_str!("../migrations/0009_claude_connector.sql")),
+    (10, include_str!("../migrations/0010_link_sharing.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -188,20 +189,40 @@ fn unique_violation(e: &tokio_postgres::Error) -> bool {
     e.code() == Some(&SqlState::UNIQUE_VIOLATION)
 }
 
-/// A document as the account in parameter `user` (`$1` or `$2`) sees it, when it is theirs or
-/// shared with them; [`document`] reads the row.
-fn doc_select(user: &str) -> String {
+/// Whether document `d`'s link gives access now.
+const LINK_OPEN: &str = "(d.link_scope <> 'people' AND (d.link_expires_at IS NULL OR d.link_expires_at > now()))";
+
+/// A document as the account in parameter `user` (`$1` or `$2`) sees it; [`document`] reads the
+/// row. `listed`: only those in the account's lists (theirs, shared with them by name, or whose
+/// link they opened while it works); otherwise also every document whose link works, with the
+/// link's role.
+fn doc_select(user: &str, listed: bool) -> String {
+    let filter = if listed {
+        format!("d.owner_id = {user} OR (s.user_id IS NOT NULL AND (NOT s.via_link OR {LINK_OPEN}))")
+    } else {
+        format!("d.owner_id = {user} OR (s.user_id IS NOT NULL AND NOT s.via_link) OR {LINK_OPEN}")
+    };
     format!(
         "SELECT d.id, d.app, d.name, d.version, d.size, o.id, o.display_name, o.email, \
-         CASE WHEN d.owner_id = {user} THEN 'owner' ELSE s.role END, \
+         CASE WHEN d.owner_id = {user} THEN 'owner' WHEN s.user_id IS NOT NULL AND NOT s.via_link THEN s.role ELSE d.link_role END, \
          extract(epoch FROM d.created_at)::bigint, extract(epoch FROM d.updated_at)::bigint, \
-         ub.id, ub.display_name, ub.email, lu.id, lu.display_name, lu.email, d.lock_token, extract(epoch FROM d.lock_expires_at)::bigint \
+         ub.id, ub.display_name, ub.email, lu.id, lu.display_name, lu.email, d.lock_token, extract(epoch FROM d.lock_expires_at)::bigint, \
+         d.link_scope, d.link_role, extract(epoch FROM d.link_expires_at)::bigint \
          FROM documents d JOIN users o ON o.id = d.owner_id \
          LEFT JOIN document_shares s ON s.document_id = d.id AND s.user_id = {user} \
          LEFT JOIN users ub ON ub.id = d.updated_by \
          LEFT JOIN users lu ON lu.id = d.lock_user AND d.lock_expires_at > now() \
-         WHERE (d.owner_id = {user} OR s.user_id IS NOT NULL)"
+         WHERE ({filter})"
     )
+}
+
+fn doc_role(s: &str) -> Option<DocRole> {
+    match s {
+        "owner" => Some(DocRole::Owner),
+        "editor" => Some(DocRole::Editor),
+        "viewer" => Some(DocRole::Viewer),
+        _ => None,
+    }
 }
 
 /// A person from three columns (id, name, email) starting at `at`, when the id isn't NULL.
@@ -212,11 +233,13 @@ fn person(row: &tokio_postgres::Row, at: usize) -> Option<Person> {
 
 fn document(row: &tokio_postgres::Row) -> Option<Document> {
     let role: Option<String> = row.get(8);
-    let role = match role.as_deref() {
-        Some("owner") => DocRole::Owner,
-        Some("editor") => DocRole::Editor,
-        Some("viewer") => DocRole::Viewer,
-        _ => return None,
+    let role = doc_role(role.as_deref()?)?;
+    let scope: String = row.get(19);
+    let link_role: String = row.get(20);
+    let link = DocLink {
+        scope: LinkScope::parse(&scope).unwrap_or_default(),
+        role: doc_role(&link_role).filter(|r| *r != DocRole::Owner).unwrap_or(DocRole::Viewer),
+        expires_at: row.get(21),
     };
     let lock = match (person(row, 14), row.get::<_, Option<String>>(17), row.get::<_, Option<i64>>(18)) {
         (Some(holder), Some(token), Some(expires_at)) => Some(DocLock { holder, token, expires_at }),
@@ -234,6 +257,7 @@ fn document(row: &tokio_postgres::Row) -> Option<Document> {
         updated_at: row.get(10),
         updated_by: person(row, 11),
         lock,
+        link,
     })
 }
 
@@ -523,9 +547,21 @@ impl Store for PgStore {
         let c = self.client().await?;
         // One statement: the document and its first version exist together or not at all.
         c.execute(
-            "WITH d AS (INSERT INTO documents (id, app, name, owner_id, size, updated_by) VALUES ($1, $2, $3, $4, $5, $4) RETURNING id) \
+            "WITH d AS (INSERT INTO documents (id, app, name, owner_id, size, updated_by, link_scope, link_role, link_expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $4, $8, $9, to_timestamp($10::bigint)) RETURNING id) \
              INSERT INTO document_versions (document_id, version, size, sha256, blob, author_id) SELECT id, 1, $5, $6, $7, $4 FROM d",
-            &[&new.id, &new.app, &new.name, &new.owner_id, &new.first.size, &new.first.sha256.as_slice(), &new.first.blob],
+            &[
+                &new.id,
+                &new.app,
+                &new.name,
+                &new.owner_id,
+                &new.first.size,
+                &new.first.sha256.as_slice(),
+                &new.first.blob,
+                &new.link.scope.name(),
+                &new.link.role.name(),
+                &new.link.expires_at,
+            ],
         )
         .await
         .map(|_| ())
@@ -534,13 +570,13 @@ impl Store for PgStore {
 
     async fn documents_of(&self, user_id: i64) -> Result<Vec<Document>, StoreError> {
         let c = self.client().await?;
-        let rows = c.query(&format!("{} ORDER BY d.updated_at DESC, d.id", doc_select("$1")), &[&user_id]).await.map_err(unavailable)?;
+        let rows = c.query(&format!("{} ORDER BY d.updated_at DESC, d.id", doc_select("$1", true)), &[&user_id]).await.map_err(unavailable)?;
         Ok(rows.iter().filter_map(document).collect())
     }
 
     async fn document(&self, id: &str, user_id: i64) -> Result<Option<Document>, StoreError> {
         let c = self.client().await?;
-        let row = c.query_opt(&format!("{} AND d.id = $1", doc_select("$2")), &[&id, &user_id]).await.map_err(unavailable)?;
+        let row = c.query_opt(&format!("{} AND d.id = $1", doc_select("$2", false)), &[&id, &user_id]).await.map_err(unavailable)?;
         Ok(row.as_ref().and_then(document))
     }
 
@@ -673,14 +709,18 @@ impl Store for PgStore {
         Ok(c.execute("DELETE FROM documents WHERE id = $1", &[&id]).await.map_err(unavailable)? > 0)
     }
 
-    async fn document_people(&self, id: &str) -> Result<Vec<(Person, DocRole)>, StoreError> {
+    async fn document_people(&self, id: &str) -> Result<Vec<Access>, StoreError> {
         let c = self.client().await?;
         let rows = c
             .query(
-                "SELECT u.id, u.display_name, u.email, 'owner', 0 FROM documents d JOIN users u ON u.id = d.owner_id WHERE d.id = $1 \
-                 UNION ALL \
-                 SELECT u.id, u.display_name, u.email, s.role, 1 FROM document_shares s JOIN users u ON u.id = s.user_id WHERE s.document_id = $1 \
-                 ORDER BY 5, 3",
+                &format!(
+                    "SELECT u.id, u.display_name, u.email, 'owner', 0 FROM documents d JOIN users u ON u.id = d.owner_id WHERE d.id = $1 \
+                     UNION ALL \
+                     SELECT u.id, u.display_name, u.email, CASE WHEN s.via_link THEN d.link_role ELSE s.role END, CASE WHEN s.via_link THEN 2 ELSE 1 END \
+                     FROM document_shares s JOIN users u ON u.id = s.user_id JOIN documents d ON d.id = s.document_id \
+                     WHERE s.document_id = $1 AND (NOT s.via_link OR {LINK_OPEN}) \
+                     ORDER BY 5, 3"
+                ),
                 &[&id],
             )
             .await
@@ -689,14 +729,60 @@ impl Store for PgStore {
             .iter()
             .filter_map(|r| {
                 let role: String = r.get(3);
-                let role = match role.as_str() {
-                    "owner" => DocRole::Owner,
-                    "editor" => DocRole::Editor,
-                    _ => DocRole::Viewer,
-                };
-                person(r, 0).map(|p| (p, role))
+                let order: i32 = r.get(4);
+                let role = doc_role(&role).unwrap_or(DocRole::Viewer);
+                person(r, 0).map(|person| Access { person, role, via_link: order == 2 })
             })
             .collect())
+    }
+
+    async fn set_document_link(&self, id: &str, link: DocLink) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let found = c
+            .query_opt(
+                "UPDATE documents SET link_scope = $2, link_role = $3, link_expires_at = to_timestamp($4::bigint) WHERE id = $1 RETURNING id",
+                &[&id, &link.scope.name(), &link.role.name(), &link.expires_at],
+            )
+            .await
+            .map_err(unavailable)?
+            .is_some();
+        if found && link.scope == LinkScope::People {
+            c.execute("DELETE FROM document_shares WHERE document_id = $1 AND via_link", &[&id]).await.map_err(unavailable)?;
+        }
+        Ok(found)
+    }
+
+    async fn join_document(&self, id: &str, user_id: i64) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        let r = c
+            .execute(
+                "INSERT INTO document_shares (document_id, user_id, role, via_link) \
+                 SELECT id, $2, 'viewer', true FROM documents WHERE id = $1 AND owner_id <> $2 \
+                 ON CONFLICT (document_id, user_id) DO NOTHING",
+                &[&id, &user_id],
+            )
+            .await;
+        match r {
+            Ok(_) => Ok(()),
+            Err(e) if e.code() == Some(&SqlState::FOREIGN_KEY_VIOLATION) => Ok(()),
+            Err(e) => Err(unavailable(e)),
+        }
+    }
+
+    async fn stop_sharing(&self, id: &str) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "WITH s AS (DELETE FROM document_shares WHERE document_id = $1) \
+             UPDATE documents SET link_scope = 'people', \
+             lock_user = CASE WHEN lock_user = owner_id THEN lock_user END, \
+             lock_token = CASE WHEN lock_user = owner_id THEN lock_token END, \
+             lock_expires_at = CASE WHEN lock_user = owner_id THEN lock_expires_at END \
+             WHERE id = $1",
+            &[&id],
+        )
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
     }
 
     async fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> Result<(), StoreError> {
@@ -705,7 +791,7 @@ impl Store for PgStore {
             .execute(
                 &format!(
                     "WITH s AS (INSERT INTO document_shares (document_id, user_id, role) VALUES ($1, $2, $3) \
-                     ON CONFLICT (document_id, user_id) DO UPDATE SET role = excluded.role RETURNING role) \
+                     ON CONFLICT (document_id, user_id) DO UPDATE SET role = excluded.role, via_link = false RETURNING role) \
                      UPDATE documents SET {NO_LOCK} WHERE id = $1 AND lock_user = $2 AND $3 <> 'editor'"
                 ),
                 &[&id, &user_id, &role.name()],
@@ -832,6 +918,25 @@ impl Store for PgStore {
              ON CONFLICT (id) DO UPDATE SET enabled = $1, chatgpt_signin = $2, api_key = $3, claude_connector = $5, claude_desktop = $6, updated_at = now(), \
              updated_by = excluded.updated_by",
             &[&org.enabled, &org.chatgpt_signin, &org.api_key, &by, &org.claude_connector, &org.claude_desktop],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn org_settings(&self) -> Result<OrgSettings, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt("SELECT anyone_links, online_resources FROM org_settings WHERE id = 1", &[]).await.map_err(unavailable)?;
+        Ok(row.map_or_else(OrgSettings::default, |r| OrgSettings { anyone_links: r.get(0), online_resources: r.get(1) }))
+    }
+
+    async fn set_org_settings(&self, settings: OrgSettings, by: Option<i64>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO org_settings (id, anyone_links, online_resources, updated_at, updated_by) \
+             VALUES (1, $1, $2, now(), (SELECT id FROM users WHERE id = $3)) \
+             ON CONFLICT (id) DO UPDATE SET anyone_links = $1, online_resources = $2, updated_at = now(), updated_by = excluded.updated_by",
+            &[&settings.anyone_links, &settings.online_resources, &by],
         )
         .await
         .map_err(unavailable)?;

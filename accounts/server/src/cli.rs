@@ -241,6 +241,11 @@ pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>
     {
         return assist(store, rest, out).await;
     }
+    if let [first, rest @ ..] = args
+        && first == "settings"
+    {
+        return settings(store, rest, out).await;
+    }
     let (group, action, rest) = match args {
         [g, a, rest @ ..] => (g.as_str(), a.as_str(), rest),
         _ => return Err(format!("expected a command\n\n{}", crate::config::USAGE)),
@@ -354,6 +359,35 @@ async fn assist<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Re
         if allowed.is_empty() { "none".to_string() } else { allowed.join(",") }
     )
     .map_err(out_err)
+}
+
+/// `settings [--anyone-links yes|no] [--online-resources yes|no]`: shows the organisation-wide
+/// sharing and online resources settings, or changes them (a flag left out keeps its setting).
+async fn settings<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Result<(), String> {
+    only(rest, &["--anyone-links", "--online-resources"], 0)?;
+    let mut org = store.org_settings().await.map_err(store_error)?;
+    let yes_no = |name: &str, v: Option<&str>| -> Result<Option<bool>, String> {
+        match v {
+            Some("yes") => Ok(Some(true)),
+            Some("no") => Ok(Some(false)),
+            Some(other) => Err(format!("{name} must be yes or no, not `{other}`")),
+            None => Ok(None),
+        }
+    };
+    let anyone = yes_no("--anyone-links", flag(rest, "--anyone-links")?)?;
+    let online = yes_no("--online-resources", flag(rest, "--online-resources")?)?;
+    if let Some(b) = anyone {
+        org.anyone_links = b;
+    }
+    if let Some(b) = online {
+        org.online_resources = b;
+    }
+    if anyone.is_some() || online.is_some() {
+        store.set_org_settings(org, None).await.map_err(store_error)?;
+    }
+    let word = |b: bool| if b { "allowed" } else { "not allowed" };
+    writeln!(out, "Links for anyone (no sign-in): {}; online resources in the apps: {}.", word(org.anyone_links), word(org.online_resources))
+        .map_err(out_err)
 }
 
 /// Reads a password from standard input: on a terminal without echo (asking twice when

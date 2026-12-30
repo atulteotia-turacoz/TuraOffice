@@ -81,6 +81,10 @@ change the database and exit; passwords are read from standard input, never from
                                       show or set the AI assistant for everyone and the
                                       ways allowed (ChatGPT sign-in, own API keys, Claude in
                                       the browser, the Claude Desktop app)
+  settings [--anyone-links yes|no] [--online-resources yes|no]
+                                      show or set whether document links may work without
+                                      signing in, and whether the apps may offer online
+                                      pictures, icons and diagrams
 
 TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 

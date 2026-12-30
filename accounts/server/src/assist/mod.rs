@@ -426,7 +426,15 @@ async fn status<S: Store>(State(app): State<Arc<App<S>>>, method: Method, header
         Err(r) => return *r,
     };
     match records(&app, &me).await {
-        Ok((rec, org)) => Json(status_json(&app.assist.settings, &org, &me, &rec)).into_response(),
+        Ok((rec, org)) => {
+            let mut v = status_json(&app.assist.settings, &org, &me, &rec);
+            // The organisation's other settings the apps follow, also at `GET /v1/org`.
+            match app.store.org_settings().await {
+                Ok(o) => v["org"] = documents::org_json(&o),
+                Err(e) => return crate::store_error(e),
+            }
+            Json(v).into_response()
+        }
         Err(r) => *r,
     }
 }

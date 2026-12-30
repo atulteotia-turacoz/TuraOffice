@@ -22,7 +22,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::blobs::Blobs;
-use crate::store::{DOC_APPS, DocRole, DocVersion, Document, Locking, NewDocument, NewVersion, Person, Saved, Store, User, doc_extension};
+use crate::store::{
+    DOC_APPS, DocLink, DocRole, DocVersion, Document, LinkScope, Locking, NewDocument, NewVersion, Person, Saved, Store, User, doc_extension,
+};
 use crate::{App, Early, SESSION_TTL, app_name, bad_json, crypto, error, site, store_error};
 
 /// How long an edit lock lasts; the apps renew it every 30 seconds.
@@ -117,6 +119,12 @@ pub fn public_base(headers: &HeaderMap) -> String {
     format!("{}://{host}", if https { "https" } else { "http" })
 }
 
+/// The address links start with: `TURAOFFICE_PUBLIC_URL` when it is set (so a link made through an
+/// internal address still works for everyone), else the proxy's headers ([`public_base`]).
+pub fn base_url<S: Store>(app: &App<S>, headers: &HeaderMap) -> String {
+    app.connector.base(headers).unwrap_or_default()
+}
+
 /// The link to a document people send: `/d/<id>`.
 pub fn link_path(id: &str) -> String {
     format!("/d/{id}")
@@ -146,7 +154,13 @@ pub fn document_json(d: &Document, me: i64, base: &str) -> Value {
             "mine": l.holder.id == me,
         })),
         "link": format!("{base}{}", link_path(&d.id)),
+        "sharing": link_json(&d.link),
     })
+}
+
+/// What a document's link gives, as the API shows it.
+pub fn link_json(l: &DocLink) -> Value {
+    json!({ "scope": l.scope.name(), "role": l.role.name(), "expires_at": l.expires_at })
 }
 
 fn version_json(v: &DocVersion) -> Value {
@@ -371,11 +385,123 @@ pub(crate) async fn delete<S: Store>(app: &App<S>, me: &User, d: &Document) -> R
     Ok(())
 }
 
-/// The people panel: the owner first, then everyone it is shared with.
+/// The people panel: the owner first, then everyone it is shared with by name, then those who
+/// came through the link; and whether "Anyone with the link" may be chosen.
 async fn people_json<S: Store>(app: &App<S>, id: &str) -> Result<Value, Early> {
     let people = app.store.document_people(id).await.map_err(|e| early(store_error(e)))?;
-    let list: Vec<Value> = people.iter().map(|(p, r)| json!({ "user_id": p.id, "name": p.name, "email": p.email, "role": r.name() })).collect();
-    Ok(json!({ "people": list }))
+    let org = app.store.org_settings().await.map_err(|e| early(store_error(e)))?;
+    let list: Vec<Value> = people
+        .iter()
+        .map(|a| json!({ "user_id": a.person.id, "name": a.person.name, "email": a.person.email, "role": a.role.name(), "via_link": a.via_link }))
+        .collect();
+    Ok(json!({ "people": list, "anyone_links": org.anyone_links }))
+}
+
+/// Seconds since 1970, now.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The longest a link may be set to last: a year.
+pub const MAX_LINK_DAYS: i64 = 366;
+
+/// Checks what an owner asks the link to give: a known scope, viewer or editor, an end in the
+/// future (at most [`MAX_LINK_DAYS`] ahead), and "anyone" only when the organisation allows it.
+pub(crate) fn link_request(scope: &str, role: &str, expires_at: Option<i64>, anyone_allowed: bool) -> Result<DocLink, Refusal> {
+    let Some(scope) = LinkScope::parse(scope) else {
+        return Err(Refusal::new(StatusCode::BAD_REQUEST, "The link's scope must be people, org or anyone."));
+    };
+    let Some(role) = DocRole::parse_share(role) else {
+        return Err(Refusal::new(StatusCode::BAD_REQUEST, "The link's role must be viewer or editor."));
+    };
+    if scope == LinkScope::Anyone && !anyone_allowed {
+        return Err(Refusal::coded(
+            StatusCode::FORBIDDEN,
+            "Links that work without signing in are turned off for this organisation. Ask a superadmin.",
+            "anyone_off",
+        ));
+    }
+    let now = unix_now();
+    if let Some(t) = expires_at {
+        if t <= now {
+            return Err(Refusal::new(StatusCode::BAD_REQUEST, "The link's end must be in the future."));
+        }
+        if t > now + MAX_LINK_DAYS * 86_400 {
+            return Err(Refusal::new(StatusCode::BAD_REQUEST, "A link can last a year at most."));
+        }
+    }
+    Ok(DocLink { scope, role, expires_at })
+}
+
+/// Sets what document `d`'s link gives (the owner).
+pub(crate) async fn set_link<S: Store>(app: &App<S>, me: &User, d: &Document, link: DocLink) -> Result<(), Refusal> {
+    if d.role != DocRole::Owner {
+        return Err(Refusal::new(StatusCode::FORBIDDEN, OWNER_ONLY));
+    }
+    match app.store.set_document_link(&d.id, link).await {
+        Ok(true) => {
+            log::info!("document {} link set to {} ({}) by account {}", d.id, link.scope.name(), link.role.name(), me.id);
+            Ok(())
+        }
+        Ok(false) => Err(Refusal::new(StatusCode::NOT_FOUND, NOT_FOUND)),
+        Err(e) => Err(Refusal::store(e)),
+    }
+}
+
+/// Stops sharing document `d` with everyone (the owner).
+pub(crate) async fn stop_sharing<S: Store>(app: &App<S>, me: &User, d: &Document) -> Result<(), Refusal> {
+    if d.role != DocRole::Owner {
+        return Err(Refusal::new(StatusCode::FORBIDDEN, OWNER_ONLY));
+    }
+    app.store.stop_sharing(&d.id).await.map_err(Refusal::store)?;
+    log::info!("document {} no longer shared, by account {}", d.id, me.id);
+    Ok(())
+}
+
+/// Nobody's account id: documents seen as nobody show only what their link gives.
+const NOBODY: i64 = 0;
+
+/// Document `id` when its link works for anyone without signing in: the link says so, it hasn't
+/// ended, and the organisation allows such links. Seen as nobody (a viewer).
+pub(crate) async fn anyone_document<S: Store>(app: &App<S>, id: &str) -> Option<Document> {
+    if !crypto::valid_document_id(id) {
+        return None;
+    }
+    let allowed = app.store.org_settings().await.ok()?.anyone_links;
+    let mut d = app.store.document(id, NOBODY).await.ok()??;
+    if !allowed || d.link.scope != LinkScope::Anyone || !d.link.open_at(unix_now()) {
+        return None;
+    }
+    d.role = DocRole::Viewer;
+    Some(d)
+}
+
+/// What opening a document's link came to for a signed-in account.
+pub(crate) enum Joined {
+    /// They may open it (recorded when they came through the link).
+    Open(Box<Document>),
+    /// The link would open it, but the account may not use the document's app.
+    NoAppAccess(String),
+    /// No such document, or nothing gives them access.
+    NotFound,
+}
+
+/// Opens document `id`'s link for `me`: their access as it is, or the link's, recorded so the
+/// document shows in their "Shared with me" list.
+pub(crate) async fn join<S: Store>(app: &App<S>, me: &User, id: &str) -> Result<Joined, crate::StoreError> {
+    if !crypto::valid_document_id(id) {
+        return Ok(Joined::NotFound);
+    }
+    let Some(d) = app.store.document(id, me.id).await? else {
+        return Ok(Joined::NotFound);
+    };
+    if !me.may_use(&d.app) {
+        return Ok(Joined::NoAppAccess(d.app));
+    }
+    if d.role != DocRole::Owner && d.link.open_at(unix_now()) {
+        app.store.join_document(id, me.id).await?;
+    }
+    Ok(Joined::Open(Box::new(d)))
 }
 
 /// Receives an upload into a new file of document `id`: 413 past the limit, 400 when empty.
@@ -433,6 +559,12 @@ struct CreateQuery {
     app: String,
     #[serde(default)]
     name: String,
+    /// What the link gives from the start (`people`, `org`, `anyone`); default `org`.
+    #[serde(default)]
+    link: Option<String>,
+    /// `viewer` or `editor`; default `editor`.
+    #[serde(default)]
+    link_role: Option<String>,
 }
 
 async fn create<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap, Query(q): Query<CreateQuery>, body: Body) -> Response {
@@ -451,16 +583,24 @@ async fn create_inner<S: Store>(app: &App<S>, method: &Method, headers: &HeaderM
         return Err(early(coded(StatusCode::FORBIDDEN, &m, crate::NO_APP_ACCESS_CODE)));
     }
     let name = document_name(&q.name, &q.app).map_err(|m| early(error(StatusCode::BAD_REQUEST, m)))?;
+    let default = DocLink::for_new_document();
+    let link = if q.link.is_some() || q.link_role.is_some() {
+        let org = app.store.org_settings().await.map_err(|e| early(store_error(e)))?;
+        link_request(q.link.as_deref().unwrap_or(default.scope.name()), q.link_role.as_deref().unwrap_or(default.role.name()), None, org.anyone_links)
+            .map_err(|r| early(r.response()))?
+    } else {
+        default
+    };
     let id = crypto::new_document_id().map_err(|e| early(crate::internal(e)))?;
     let up = receive(app, &id, headers, body).await?;
     let first = keep(app, up, 1).await?;
-    let new = NewDocument { id: id.clone(), app: q.app.clone(), name, owner_id: me.id, first };
+    let new = NewDocument { id: id.clone(), app: q.app.clone(), name, owner_id: me.id, first, link };
     if let Err(e) = app.store.create_document(new).await {
         let _ = app.blobs.remove_document(&id).await;
         return Err(early(store_error(e)));
     }
     log::info!("document {id} ({}) created by account {}", q.app, me.id);
-    let doc = fresh(app, &me, &id, &public_base(headers)).await?;
+    let doc = fresh(app, &me, &id, &base_url(app, headers)).await?;
     Ok(early((StatusCode::CREATED, Json(json!({ "document": doc }))).into_response()))
 }
 
@@ -485,7 +625,7 @@ async fn list<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers:
         Ok(d) => d,
         Err(e) => return store_error(e),
     };
-    let base = public_base(&headers);
+    let base = base_url(&app, &headers);
     let (mut owned, mut shared) = (Vec::new(), Vec::new());
     for d in docs.iter().filter(|d| me.may_use(&d.app) && filter.is_none_or(|a| a == d.app)) {
         let j = document_json(d, me.id, &base);
@@ -500,7 +640,7 @@ async fn get_one<S: Store>(State(app): State<Arc<App<S>>>, method: Method, heade
         Err(r) => return *r,
     };
     match visible(&app, &me, &id).await {
-        Ok(d) => Json(json!({ "document": document_json(&d, me.id, &public_base(&headers)) })).into_response(),
+        Ok(d) => Json(json!({ "document": document_json(&d, me.id, &base_url(&app, &headers)) })).into_response(),
         Err(r) => *r,
     }
 }
@@ -590,7 +730,7 @@ async fn put_inner<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap,
         return Err(early(error(StatusCode::BAD_REQUEST, "If-Match must give the version the save started from.")));
     };
     let token = lock_header(headers);
-    let url = public_base(headers);
+    let url = base_url(app, headers);
     if let Some(r) = save_refusal(&d, me.id, &token, base, &url) {
         return Err(early(r));
     }
@@ -636,7 +776,7 @@ async fn take_lock<S: Store>(State(app): State<Arc<App<S>>>, method: Method, hea
         Ok(t) => t,
         Err(e) => return crate::internal(e),
     };
-    let url = public_base(&headers);
+    let url = base_url(&app, &headers);
     match app.store.lock_document(&id, me.id, &token, app.lock_ttl).await {
         Ok(Locking::Held(token)) => match fresh(&app, &me, &id, &url).await {
             Ok(doc) => Json(json!({ "lock_token": token, "expires_in": app.lock_ttl.as_secs(), "document": doc })).into_response(),
@@ -665,7 +805,7 @@ async fn renew_lock<S: Store>(State(app): State<Arc<App<S>>>, method: Method, he
     let token = lock_header(&headers);
     match app.store.renew_lock(&id, me.id, &token, app.lock_ttl).await {
         Ok(true) => Json(json!({ "expires_in": app.lock_ttl.as_secs() })).into_response(),
-        Ok(false) => match fresh(&app, &me, &id, &public_base(&headers)).await {
+        Ok(false) => match fresh(&app, &me, &id, &base_url(&app, &headers)).await {
             Ok(doc) => coded_doc(StatusCode::LOCKED, NO_LOCK, "no_lock", doc),
             Err(r) => *r,
         },
@@ -718,7 +858,7 @@ async fn restore_version<S: Store>(
     let Some(n) = n.parse::<i32>().ok().filter(|n| *n >= 1) else {
         return error(StatusCode::NOT_FOUND, "There is no such version.");
     };
-    let url = public_base(&headers);
+    let url = base_url(&app, &headers);
     match restore(&app, &me, &d, n).await {
         Ok(_) => match fresh(&app, &me, &id, &url).await {
             Ok(doc) => Json(json!({ "document": doc })).into_response(),
@@ -759,7 +899,7 @@ async fn patch_document<S: Store>(
     if let Err(r) = rename(&app, &d, &req.name).await {
         return r.response();
     }
-    match fresh(&app, &me, &id, &public_base(&headers)).await {
+    match fresh(&app, &me, &id, &base_url(&app, &headers)).await {
         Ok(doc) => Json(json!({ "document": doc })).into_response(),
         Err(r) => *r,
     }
@@ -854,6 +994,103 @@ async fn remove_person<S: Store>(
     }
 }
 
+#[derive(Deserialize)]
+struct LinkReq {
+    scope: String,
+    role: String,
+    #[serde(default)]
+    expires_at: Option<i64>,
+}
+
+/// `PUT /v1/documents/{id}/link`: what the link gives (the owner).
+async fn put_link<S: Store>(
+    State(app): State<Arc<App<S>>>,
+    method: Method,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Result<Json<LinkReq>, JsonRejection>,
+) -> Response {
+    let me = match caller(&app, &method, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    let d = match visible(&app, &me, &id).await.and_then(|d| need_owner(&d).map(|()| d)) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
+    let Json(req) = match body {
+        Ok(b) => b,
+        Err(r) => return bad_json(r),
+    };
+    let org = match app.store.org_settings().await {
+        Ok(o) => o,
+        Err(e) => return store_error(e),
+    };
+    let link = match link_request(&req.scope, &req.role, req.expires_at, org.anyone_links) {
+        Ok(l) => l,
+        Err(r) => return r.response(),
+    };
+    if let Err(r) = set_link(&app, &me, &d, link).await {
+        return r.response();
+    }
+    match fresh(&app, &me, &id, &base_url(&app, &headers)).await {
+        Ok(doc) => Json(json!({ "document": doc })).into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// `POST /v1/documents/{id}/join`: opens a document's link (the desktop apps' "Open a link").
+async fn post_join<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let me = match caller(&app, &method, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    match join(&app, &me, &id).await {
+        Ok(Joined::Open(d)) => Json(json!({ "document": document_json(&d, me.id, &base_url(&app, &headers)) })).into_response(),
+        Ok(Joined::NoAppAccess(a)) => {
+            let m = format!("This document was shared with a link, but your account can't use {}. Ask an administrator for access.", app_name(&a));
+            coded(StatusCode::FORBIDDEN, &m, crate::NO_APP_ACCESS_CODE)
+        }
+        Ok(Joined::NotFound) => not_found(),
+        Err(e) => store_error(e),
+    }
+}
+
+/// `DELETE /v1/documents/{id}/shares`: stop sharing (the owner).
+async fn delete_shares<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let me = match caller(&app, &method, &headers).await {
+        Ok(u) => u,
+        Err(r) => return *r,
+    };
+    let d = match visible(&app, &me, &id).await.and_then(|d| need_owner(&d).map(|()| d)) {
+        Ok(d) => d,
+        Err(r) => return *r,
+    };
+    if let Err(r) = stop_sharing(&app, &me, &d).await {
+        return r.response();
+    }
+    match people_json(&app, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// `GET /v1/org`: the organisation-wide settings the apps follow.
+async fn get_org<S: Store>(State(app): State<Arc<App<S>>>, method: Method, headers: HeaderMap) -> Response {
+    if let Err(r) = caller(&app, &method, &headers).await {
+        return *r;
+    }
+    match app.store.org_settings().await {
+        Ok(o) => Json(org_json(&o)).into_response(),
+        Err(e) => store_error(e),
+    }
+}
+
+/// The organisation-wide settings as the apps read them.
+pub fn org_json(o: &crate::store::OrgSettings) -> Value {
+    json!({ "anyone_links": o.anyone_links, "online_resources": o.online_resources })
+}
+
 /// The shared documents' API routes. The two content routes read their bodies themselves, up to
 /// `TURAOFFICE_MAX_DOCUMENT_MB`; every other route keeps the 16 KiB limit.
 pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
@@ -865,7 +1102,10 @@ pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
         .route("/v1/documents/{id}/lock/renew", post(renew_lock::<S>))
         .route("/v1/documents/{id}/versions", get(versions::<S>))
         .route("/v1/documents/{id}/versions/{n}/restore", post(restore_version::<S>))
-        .route("/v1/documents/{id}/shares", get(list_people::<S>).post(add_person::<S>))
+        .route("/v1/documents/{id}/shares", get(list_people::<S>).post(add_person::<S>).delete(delete_shares::<S>))
+        .route("/v1/documents/{id}/link", axum::routing::put(put_link::<S>))
+        .route("/v1/documents/{id}/join", post(post_join::<S>))
+        .route("/v1/org", get(get_org::<S>))
         .route("/v1/documents/{id}/shares/{user_id}", axum::routing::delete(remove_person::<S>))
 }
 

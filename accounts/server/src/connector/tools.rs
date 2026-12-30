@@ -262,9 +262,14 @@ async fn list_documents<S: Store>(app: &App<S>, c: &Caller, args: &Value) -> Res
     Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
 }
 
-/// A document the caller can open, or the one answer for every other case.
+/// A document the caller can open and has in their lists (theirs, shared with them by name, or
+/// whose link they opened themselves): Claude never reaches a document only because it was told
+/// an id whose link works. The one answer for every other case.
 async fn open_doc<S: Store>(app: &App<S>, c: &Caller, id: &str) -> Result<Document, String> {
-    documents::visible(app, &c.user, id).await.map_err(|_| format!("There is no document {id} that you can open."))
+    let none = || format!("There is no document {id} that you can open.");
+    let d = documents::visible(app, &c.user, id).await.map_err(|_| none())?;
+    let listed = app.store.documents_of(c.user.id).await.map_err(|_| none())?.iter().any(|l| l.id == d.id);
+    if listed { Ok(d) } else { Err(none()) }
 }
 
 /// The current version's text.
@@ -483,7 +488,8 @@ async fn create_document<S: Store>(app: &App<S>, c: &Caller, args: &Value, meta:
     })?;
     meta.doc = Some(id.clone());
     let first = store_bytes(app, &id, 1, &bytes).await?;
-    let new = NewDocument { id: id.clone(), app: kind.to_string(), name: name.clone(), owner_id: c.user.id, first };
+    let new =
+        NewDocument { id: id.clone(), app: kind.to_string(), name: name.clone(), owner_id: c.user.id, first, link: crate::store::DocLink::default() };
     if let Err(e) = app.store.create_document(new).await {
         let _ = app.blobs.remove_document(&id).await;
         log::error!("connector: database: {e:?}");

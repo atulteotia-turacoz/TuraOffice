@@ -7,6 +7,7 @@ mod assist;
 mod connector;
 mod documents;
 mod grammar;
+mod links;
 mod roles_site;
 mod web_apps;
 
@@ -14,8 +15,8 @@ use std::time::Duration;
 
 use turaoffice_server::pg::PgStore;
 use turaoffice_server::{
-    AssistOrg, Limits, MemoryStore, NewInvite, NewUser, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto, start_configured,
-    start_in_background,
+    AssistOrg, Limits, MemoryStore, NewInvite, NewUser, OrgSettings, Role, Running, Signup, Store, StoreError, all_apps, cli, crypto,
+    start_configured, start_in_background,
 };
 use turaword_account::{Api, Error, HttpApi, SignupMode, Token};
 
@@ -140,6 +141,23 @@ async fn command_line<S: Store>(store: &S) {
     command_line_apps(store).await;
     command_line_invites(store).await;
     command_line_accounts(store).await;
+    command_line_settings(store).await;
+}
+
+/// The organisation's sharing and online resources settings (migration 10) on the command line.
+async fn command_line_settings<S: Store>(store: &S) {
+    assert_eq!(store.org_settings().await.unwrap(), OrgSettings { anyone_links: false, online_resources: true });
+    let out = run(store, "settings").await.unwrap();
+    assert!(out.contains("Links for anyone (no sign-in): not allowed; online resources in the apps: allowed."), "{out}");
+    let out = run(store, "settings --anyone-links yes --online-resources no").await.unwrap();
+    assert!(out.contains("Links for anyone (no sign-in): allowed; online resources in the apps: not allowed."), "{out}");
+    assert_eq!(store.org_settings().await.unwrap(), OrgSettings { anyone_links: true, online_resources: false });
+    run(store, "settings --online-resources yes").await.unwrap();
+    assert_eq!(store.org_settings().await.unwrap(), OrgSettings { anyone_links: true, online_resources: true });
+    assert!(run(store, "settings --anyone-links maybe").await.is_err());
+    assert!(run(store, "settings --frobnicate").await.is_err());
+    run(store, "settings --anyone-links no").await.unwrap();
+    assert_eq!(store.org_settings().await.unwrap(), OrgSettings::default());
 }
 
 /// Runs a command line (words split at spaces); every password asked is "typed password".
@@ -439,6 +457,13 @@ fn postgres_store_when_a_test_database_is_given() {
         drop(server);
     }
     if outcome.is_ok() {
+        let (u9, s9) = (url.clone(), format!("{schema}_links"));
+        let server = documents::scenario_server(move || async move { seed(PgStore::open(&u9, Some(&s9)).await?).await });
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| links::link_sharing(&base));
+        drop(server);
+    }
+    if outcome.is_ok() {
         let (u7, s7) = (url.clone(), format!("{schema}_assist"));
         let fake = assist::Fake::start();
         let settings = assist::settings(&fake);
@@ -479,6 +504,7 @@ fn postgres_store_when_a_test_database_is_given() {
             format!("{schema}_inv"),
             format!("{schema}_roles"),
             format!("{schema}_docs"),
+            format!("{schema}_links"),
             format!("{schema}_assist"),
             format!("{schema}_mcp"),
             cli_schema,

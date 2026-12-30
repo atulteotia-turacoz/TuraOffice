@@ -335,6 +335,18 @@ sudo turaoffice-admin assist --enabled yes --modes chatgpt_signin,api_key   # al
 sudo turaoffice-admin user assist --email someone@turacoz.com --enabled no  # off for one account
 ```
 
+Sharing ([shared-documents.md](shared-documents.md)): a document's link works for everyone in
+the organisation by default; links that work **without signing in** ("Anyone with the link", view
+and download only) are off until a superadmin allows them under **Admin › Sharing and online
+resources** or on the server. The same place decides whether the apps may offer pictures, icons and
+diagrams from the internet (on by default):
+
+```sh
+sudo turaoffice-admin settings                                   # show them
+sudo turaoffice-admin settings --anyone-links yes                # allow links for anyone
+sudo turaoffice-admin settings --online-resources no             # no online resources in the apps
+```
+
 An account sees a card for every app: **Open in the browser** and the installers for apps it may
 use, and "Your account can't use … Ask an administrator" for the others. An app with nothing
 published yet says "No installer is on this server yet", and its `/app/<app id>/` page says the
@@ -417,6 +429,27 @@ assistant works for them. On the CloudPanel server:
    `/oauth/authorize`, and the third shows `Bearer resource_metadata="…"`. Then add the connector in
    Claude as [claude-connector.md](claude-connector.md) says. To keep Claude out until you are
    ready: `sudo turaoffice-admin assist --modes chatgpt_signin` (and `claude_desktop` if wanted).
+
+### Upgrading the live server for sharing by link (migration 10)
+
+The server with sharing by link adds migration 10: `documents.link_scope`, `link_role` and
+`link_expires_at`, `document_shares.via_link`, and the one-row table `org_settings`. Documents that
+already exist keep working as before (only the people they are shared with by name can open
+them); documents shared from now on open for everyone in the organisation who has the link, as
+editors, unless the owner changes it. No new proxy paths are needed: `/d/<id>`, `/d/<id>/download`,
+`/documents/<id>/link`, `/documents/<id>/stop`, `/admin/settings` and `/v1/org` go through the
+`location /` block, and `/v1/documents/<id>/link`, `/join` and `DELETE /v1/documents/<id>/shares`
+through the `location /v1/documents` block. On the CloudPanel server:
+
+1. `cd ~/TuraOffice && git pull`, then run `install.sh` with the same options as before (the
+   restart runs migration 10).
+2. Check that `/etc/turaoffice/server.env` has `TURAOFFICE_PUBLIC_URL=https://turaoffice.turacoz.com`.
+   Links people copy start with it; without it they start with whatever address the request came
+   to, which is wrong when an app talks to the server by an internal address.
+3. Purge Cloudflare's cache. Make sure no Cloudflare rule caches or challenges `/d/*` (the link
+   must reach the server, which sends people to sign in and then to the document).
+4. Check: sign in, share a document from an app (File › Share), copy the link and open it in
+   another browser signed in as a colleague: it opens in the browser version of the app.
 
 ### Upgrading the live server to the December 2026 releases
 
@@ -506,6 +539,9 @@ Co-author on a Server… using `wss://coauthor.turacoz.com/v1/docs`.
 | The page has no styling, or `/app/…` files are 404 in CloudPanel | A static-file `location` block in the vhost serves them from `htdocs`. Remove it (section 2) |
 | Signing in on the website loops back to Sign in | The proxy doesn't send `X-Forwarded-Proto: https` (the cookie is `Secure`) or rewrites `Host`; use the block from `install.sh` |
 | "That form has expired" on every form | `Host` / `X-Forwarded-Host` doesn't match the address in the browser |
+| A shared link says "There is no such document, or it isn't shared with you" | The document's link works only for the people it is shared with by name (documents shared before migration 10 do). The owner chooses "Everyone in my organisation with the link" in File › Share or on the website's document page |
+| A shared link starts with `http://127.0.0.1` or another internal address | `TURAOFFICE_PUBLIC_URL` is missing from `server.env`; add it and restart |
+| A colleague's link says their account can't use TuraWord/TuraPPT/TuraExcel | Give their account the app (Admin › Accounts, or `turaoffice-admin user apps`) |
 | "TuraPPT is not published yet" | No browser zip has been published for it: section 4 |
 | `turaoffice-update: … has no release on … yet` | No `turappt-v…`/`turaword-v…`/`turaexcel-v…` release, or a private repository without `GITHUB_TOKEN` |
 | `a file does not match SHA256SUMS.txt` | The download or copy is damaged, or the sums are old. Nothing was published |

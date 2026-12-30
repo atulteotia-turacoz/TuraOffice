@@ -72,27 +72,32 @@ impl Client {
         Client { base: base.to_string(), auth: format!("Bearer {token}") }
     }
 
-    fn req(&self, method: &str, path: &str, extra: &[(&str, &str)], body: Option<Vec<u8>>) -> Res {
+    pub(super) fn req(&self, method: &str, path: &str, extra: &[(&str, &str)], body: Option<Vec<u8>>) -> Res {
         let mut h = vec![("Authorization", self.auth.as_str())];
         h.extend_from_slice(extra);
         call(method, &format!("{}{path}", self.base), &h, body)
     }
 
-    fn get(&self, path: &str) -> Res {
+    pub(super) fn get(&self, path: &str) -> Res {
         self.req("GET", path, &[], None)
     }
 
-    fn json(&self, method: &str, path: &str, body: Value) -> Res {
+    pub(super) fn json(&self, method: &str, path: &str, body: Value) -> Res {
         self.req(method, path, &[("Content-Type", "application/json")], Some(body.to_string().into_bytes()))
     }
 
-    fn upload(&self, app: &str, name: &str, bytes: &[u8]) -> Res {
+    pub(super) fn upload(&self, app: &str, name: &str, bytes: &[u8]) -> Res {
+        self.upload_with(app, name, bytes, "")
+    }
+
+    /// An upload with more of the query (`&link=people`).
+    pub(super) fn upload_with(&self, app: &str, name: &str, bytes: &[u8], more: &str) -> Res {
         let encoded: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
-        let path = format!("/v1/documents?app={app}&name={encoded}");
+        let path = format!("/v1/documents?app={app}&name={encoded}{more}");
         self.req("POST", &path, &[("Content-Type", "application/octet-stream")], Some(bytes.to_vec()))
     }
 
-    fn lock(&self, id: &str) -> Res {
+    pub(super) fn lock(&self, id: &str) -> Res {
         self.req("POST", &format!("/v1/documents/{id}/lock"), &[], None)
     }
 
@@ -103,7 +108,7 @@ impl Client {
 }
 
 /// A new account with open sign-up, signed in: its client and id.
-fn account(base: &str, email: &str, name: &str) -> (Client, i64) {
+pub(super) fn account(base: &str, email: &str, name: &str) -> (Client, i64) {
     let a = agent();
     let (s, v) =
         json_call(&a, "POST", &format!("{base}/v1/register"), None, Some(json!({"email": email, "password": "long enough", "display_name": name})));
@@ -113,7 +118,7 @@ fn account(base: &str, email: &str, name: &str) -> (Client, i64) {
     (Client::new(base, &token_of(&v)), v["user"]["id"].as_i64().unwrap())
 }
 
-fn root(base: &str) -> Client {
+pub(super) fn root(base: &str) -> Client {
     let (s, v) = login(&agent(), base, ROOT, ROOT_PASSWORD, None);
     assert_eq!(s, 200, "{v}");
     Client::new(base, &token_of(&v))
@@ -182,7 +187,8 @@ pub(super) fn shared_documents(base: &str) {
 /// and download: (the id, the bytes).
 fn upload_and_download(ada: &Client) -> (String, Vec<u8>) {
     let v1 = doc_bytes(1, 100_000);
-    let r = ada.upload("turaword", "Quarterly report", &v1);
+    // Shared with named people only: the permission table below is theirs.
+    let r = ada.upload_with("turaword", "Quarterly report", &v1, "&link=people");
     assert_eq!(r.status, 201, "{}", r.json());
     let doc = r.json()["document"].clone();
     let id = doc["id"].as_str().unwrap().to_string();
@@ -417,7 +423,7 @@ fn accounts_without_access_find_nothing() {
     let root = root(&base);
     let (ada, _) = account(&base, "ada@example.com", "Ada");
     let (bob, bob_id) = account(&base, "bob@example.com", "Bob");
-    let id = ada.upload("turappt", "Deck", b"PK deck").json()["document"]["id"].as_str().unwrap().to_string();
+    let id = ada.upload_with("turappt", "Deck", b"PK deck", "&link=people").json()["document"]["id"].as_str().unwrap().to_string();
     assert_eq!(ada.get(&format!("/v1/documents/{id}")).json()["document"]["name"], "Deck.pptx");
     ada.json("POST", &format!("/v1/documents/{id}/shares"), json!({"email": "bob@example.com", "role": "editor"}));
     assert_eq!(bob.get(&format!("/v1/documents/{id}")).status, 200);
@@ -518,7 +524,7 @@ fn links_and_the_documents_pages() {
     let (ada_api, _) = account(&base, "ada@example.com", "Ada");
     let (_, bob_id) = account(&base, "bob@example.com", "Bob");
     account(&base, "dan@example.com", "Dan");
-    let id = ada_api.upload("turaword", "Plan <b>", b"PK plan").json()["document"]["id"].as_str().unwrap().to_string();
+    let id = ada_api.upload_with("turaword", "Plan <b>", b"PK plan", "&link=people").json()["document"]["id"].as_str().unwrap().to_string();
     let link = format!("/d/{id}");
 
     // Signed out: to the sign-in page, which comes back to the link.

@@ -382,6 +382,88 @@ impl DocRole {
     }
 }
 
+/// Who a document's link (`/d/<id>`) opens it for, besides the people it is shared with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LinkScope {
+    /// Only the people it is shared with by name (the link is no use to anyone else).
+    #[default]
+    People,
+    /// Every account on this server that may use the document's app and has the link.
+    Org,
+    /// Also people without an account (view and download only), when a superadmin allows such
+    /// links ([`OrgSettings::anyone_links`]); otherwise it works like [`LinkScope::Org`].
+    Anyone,
+}
+
+impl LinkScope {
+    /// `people`, `org` or `anyone`, as the database and the API say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LinkScope::People => "people",
+            LinkScope::Org => "org",
+            LinkScope::Anyone => "anyone",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<LinkScope> {
+        [LinkScope::People, LinkScope::Org, LinkScope::Anyone].into_iter().find(|l| l.name() == s.trim().to_ascii_lowercase())
+    }
+}
+
+/// What a document's link gives: to whom, as what, until when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocLink {
+    pub scope: LinkScope,
+    /// [`DocRole::Viewer`] or [`DocRole::Editor`].
+    pub role: DocRole,
+    /// Seconds since 1970 (UTC) after which the link no longer works; `None`: no end.
+    pub expires_at: Option<i64>,
+}
+
+impl Default for DocLink {
+    fn default() -> Self {
+        DocLink { scope: LinkScope::People, role: DocRole::Viewer, expires_at: None }
+    }
+}
+
+impl DocLink {
+    /// What a new document's link gives: everyone in the organisation with the link may edit
+    /// (the edit lock still lets only one person edit at a time).
+    pub fn for_new_document() -> DocLink {
+        DocLink { scope: LinkScope::Org, role: DocRole::Editor, expires_at: None }
+    }
+
+    /// Whether the link gives access to more than the named people at time `now` (Unix seconds).
+    pub fn open_at(&self, now: i64) -> bool {
+        self.scope != LinkScope::People && self.expires_at.is_none_or(|t| t > now)
+    }
+}
+
+/// Organisation-wide sharing and content settings (the Admin page, `turaoffice-admin settings`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrgSettings {
+    /// Owners may make links that work without signing in ("Anyone with the link"). Off by default.
+    pub anyone_links: bool,
+    /// The apps may offer online resources (pictures, icons, diagrams from the internet). On by
+    /// default.
+    pub online_resources: bool,
+}
+
+impl Default for OrgSettings {
+    fn default() -> Self {
+        OrgSettings { anyone_links: false, online_resources: true }
+    }
+}
+
+/// Someone with access to a document, as Manage access lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub person: Person,
+    pub role: DocRole,
+    /// They opened the link rather than being added by name (their role is the link's).
+    pub via_link: bool,
+}
+
 /// An account as a document shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
@@ -419,6 +501,8 @@ pub struct Document {
     pub updated_by: Option<Person>,
     /// The edit lock, when someone holds one that has not expired.
     pub lock: Option<DocLock>,
+    /// What the document's link gives.
+    pub link: DocLink,
 }
 
 /// One saved version of a document.
@@ -450,6 +534,8 @@ pub struct NewDocument {
     pub name: String,
     pub owner_id: i64,
     pub first: NewVersion,
+    /// What its link gives from the start.
+    pub link: DocLink,
 }
 
 /// What a save or a restore came to.
@@ -541,10 +627,11 @@ pub trait Store: Send + Sync + 'static {
     fn delete_user(&self, user_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
     /// Makes a shared document with its first version, owned by `new.owner_id`.
     fn create_document(&self, new: NewDocument) -> impl Future<Output = Result<(), StoreError>> + Send;
-    /// The documents `user_id` owns or that are shared with them, most recently changed first.
+    /// The documents `user_id` owns, that are shared with them, or whose link they opened while
+    /// that link still works; most recently changed first.
     fn documents_of(&self, user_id: i64) -> impl Future<Output = Result<Vec<Document>, StoreError>> + Send;
-    /// The document as `user_id` sees it; `None` when it doesn't exist or isn't theirs or shared
-    /// with them.
+    /// The document as `user_id` sees it; `None` when it doesn't exist, isn't theirs, isn't shared
+    /// with them and its link gives nothing (someone the link opens it for gets the link's role).
     fn document(&self, id: &str, user_id: i64) -> impl Future<Output = Result<Option<Document>, StoreError>> + Send;
     /// One version of a document (the current one for `None`).
     fn document_version(&self, id: &str, version: Option<i32>) -> impl Future<Output = Result<Option<DocVersion>, StoreError>> + Send;
@@ -577,7 +664,16 @@ pub trait Store: Send + Sync + 'static {
     /// Deletes a document with its versions and shares; `false` when it was already gone.
     fn delete_document(&self, id: &str) -> impl Future<Output = Result<bool, StoreError>> + Send;
     /// The owner (first, as [`DocRole::Owner`]) and the people a document is shared with.
-    fn document_people(&self, id: &str) -> impl Future<Output = Result<Vec<(Person, DocRole)>, StoreError>> + Send;
+    fn document_people(&self, id: &str) -> impl Future<Output = Result<Vec<Access>, StoreError>> + Send;
+    /// Changes what document `id`'s link gives. Back to [`LinkScope::People`], the people who
+    /// came through the link lose their access; `false` when there is no such document.
+    fn set_document_link(&self, id: &str, link: DocLink) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Records that account `user_id` opened document `id`'s link, so it is listed for them and in
+    /// Manage access while the link works (nothing changes for the owner or someone added by name).
+    fn join_document(&self, id: &str, user_id: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Stops sharing document `id`: everyone but the owner loses access and the link gives nothing
+    /// more; an edit lock someone else holds ends.
+    fn stop_sharing(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// Shares a document with `user_id` as `role`, or changes their role. Taking editing away
     /// releases their edit lock.
     fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> impl Future<Output = Result<(), StoreError>> + Send;
@@ -602,6 +698,10 @@ pub trait Store: Send + Sync + 'static {
     fn assist_org(&self) -> impl Future<Output = Result<AssistOrg, StoreError>> + Send;
     /// Sets the organisation-wide switch; `by` is the administrator (`None`: the command line).
     fn set_assist_org(&self, org: AssistOrg, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The organisation-wide sharing and content settings.
+    fn org_settings(&self) -> impl Future<Output = Result<OrgSettings, StoreError>> + Send;
+    /// Sets them; `by` is the administrator (`None`: the command line).
+    fn set_org_settings(&self, settings: OrgSettings, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// The OAuth client with this id.
     fn oauth_client(&self, client_id: &str) -> impl Future<Output = Result<Option<OAuthClient>, StoreError>> + Send;
     /// Saves an OAuth client (a metadata document fetched again replaces the one kept).
@@ -674,7 +774,10 @@ struct MemDoc {
     touched: u64,
     lock: Option<MemLock>,
     versions: Vec<MemVersion>,
-    shares: Vec<(i64, DocRole)>,
+    /// (account, role, came through the link): the role of someone who came through the link is
+    /// the link's.
+    shares: Vec<(i64, DocRole, bool)>,
+    link: DocLink,
 }
 
 impl MemDoc {
@@ -682,7 +785,17 @@ impl MemDoc {
         if self.owner == user_id {
             return Some(DocRole::Owner);
         }
-        self.shares.iter().find(|(u, _)| *u == user_id).map(|(_, r)| *r)
+        match self.shares.iter().find(|(u, _, _)| *u == user_id) {
+            Some((_, r, false)) => Some(*r),
+            _ if self.link.open_at(unix_now()) => Some(self.link.role),
+            _ => None,
+        }
+    }
+
+    /// Whether the document is in `user_id`'s lists: theirs, shared with them by name, or its link
+    /// opened by them while it works.
+    fn listed_for(&self, user_id: i64) -> bool {
+        self.owner == user_id || self.shares.iter().any(|(u, _, via_link)| *u == user_id && (!via_link || self.link.open_at(unix_now())))
     }
 
     /// Adds the next version; returns its number.
@@ -719,6 +832,7 @@ struct Mem {
     docs: Vec<MemDoc>,
     touch: u64,
     assist_org: AssistOrg,
+    org: OrgSettings,
     oauth: MemOAuth,
 }
 
@@ -810,6 +924,7 @@ impl Mem {
             updated_at: d.updated_at,
             updated_by: d.updated_by.and_then(|u| self.person(u)),
             lock,
+            link: d.link,
         })
     }
 
@@ -828,7 +943,7 @@ impl Mem {
     fn forget_documents_of(&mut self, id: i64) {
         self.docs.retain(|d| d.owner != id);
         for d in &mut self.docs {
-            d.shares.retain(|(u, _)| *u != id);
+            d.shares.retain(|(u, _, _)| *u != id);
             if d.lock.as_ref().is_some_and(|l| l.user == id) {
                 d.lock = None;
             }
@@ -1108,13 +1223,14 @@ impl Store for MemoryStore {
             lock: None,
             versions: vec![first],
             shares: Vec::new(),
+            link: new.link,
         });
         Ok(())
     }
 
     async fn documents_of(&self, user_id: i64) -> Result<Vec<Document>, StoreError> {
         let m = self.lock();
-        let mut docs: Vec<&MemDoc> = m.docs.iter().filter(|d| d.role_of(user_id).is_some()).collect();
+        let mut docs: Vec<&MemDoc> = m.docs.iter().filter(|d| d.listed_for(user_id)).collect();
         docs.sort_by_key(|d| std::cmp::Reverse((d.updated_at, d.touched)));
         Ok(docs.into_iter().filter_map(|d| m.view(d, user_id)).collect())
     }
@@ -1233,24 +1349,67 @@ impl Store for MemoryStore {
         Ok(m.docs.len() < before)
     }
 
-    async fn document_people(&self, id: &str) -> Result<Vec<(Person, DocRole)>, StoreError> {
+    async fn document_people(&self, id: &str) -> Result<Vec<Access>, StoreError> {
         let m = self.lock();
         let Some(d) = m.docs.iter().find(|d| d.id == id) else {
             return Ok(Vec::new());
         };
-        let mut out: Vec<(Person, DocRole)> = m.person(d.owner).map(|p| (p, DocRole::Owner)).into_iter().collect();
-        let mut shared: Vec<(Person, DocRole)> = d.shares.iter().filter_map(|(u, r)| m.person(*u).map(|p| (p, *r))).collect();
-        shared.sort_by(|a, b| a.0.email.cmp(&b.0.email));
+        let mut out: Vec<Access> = m.person(d.owner).map(|person| Access { person, role: DocRole::Owner, via_link: false }).into_iter().collect();
+        let open = d.link.open_at(unix_now());
+        let mut shared: Vec<Access> = d
+            .shares
+            .iter()
+            .filter(|(_, _, via_link)| !via_link || open)
+            .filter_map(|(u, r, via_link)| {
+                m.person(*u).map(|person| Access { person, role: if *via_link { d.link.role } else { *r }, via_link: *via_link })
+            })
+            .collect();
+        shared.sort_by(|a, b| (a.via_link, &a.person.email).cmp(&(b.via_link, &b.person.email)));
         out.extend(shared);
         Ok(out)
+    }
+
+    async fn set_document_link(&self, id: &str, link: DocLink) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let Some(d) = m.docs.iter_mut().find(|d| d.id == id) else {
+            return Ok(false);
+        };
+        d.link = link;
+        if link.scope == LinkScope::People {
+            d.shares.retain(|(_, _, via_link)| !via_link);
+        }
+        Ok(true)
+    }
+
+    async fn join_document(&self, id: &str, user_id: i64) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        if let Some(d) = m.docs.iter_mut().find(|d| d.id == id)
+            && d.owner != user_id
+            && !d.shares.iter().any(|(u, _, _)| *u == user_id)
+        {
+            d.shares.push((user_id, DocRole::Viewer, true));
+        }
+        Ok(())
+    }
+
+    async fn stop_sharing(&self, id: &str) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        if let Some(d) = m.docs.iter_mut().find(|d| d.id == id) {
+            d.shares.clear();
+            d.link.scope = LinkScope::People;
+            if d.lock.as_ref().is_some_and(|l| l.user != d.owner) {
+                d.lock = None;
+            }
+        }
+        Ok(())
     }
 
     async fn share_document(&self, id: &str, user_id: i64, role: DocRole) -> Result<(), StoreError> {
         let mut m = self.lock();
         if let Some(d) = m.docs.iter_mut().find(|d| d.id == id) {
-            match d.shares.iter_mut().find(|(u, _)| *u == user_id) {
-                Some(s) => s.1 = role,
-                None => d.shares.push((user_id, role)),
+            match d.shares.iter_mut().find(|(u, _, _)| *u == user_id) {
+                Some(s) => *s = (user_id, role, false),
+                None => d.shares.push((user_id, role, false)),
             }
             if !role.may_edit() && d.lock.as_ref().is_some_and(|l| l.user == user_id) {
                 d.lock = None;
@@ -1262,7 +1421,7 @@ impl Store for MemoryStore {
     async fn unshare_document(&self, id: &str, user_id: i64) -> Result<(), StoreError> {
         let mut m = self.lock();
         if let Some(d) = m.docs.iter_mut().find(|d| d.id == id) {
-            d.shares.retain(|(u, _)| *u != user_id);
+            d.shares.retain(|(u, _, _)| *u != user_id);
             if d.lock.as_ref().is_some_and(|l| l.user == user_id) {
                 d.lock = None;
             }
@@ -1324,6 +1483,15 @@ impl Store for MemoryStore {
 
     async fn set_assist_org(&self, org: AssistOrg, _by: Option<i64>) -> Result<(), StoreError> {
         self.lock().assist_org = org;
+        Ok(())
+    }
+
+    async fn org_settings(&self) -> Result<OrgSettings, StoreError> {
+        Ok(self.lock().org)
+    }
+
+    async fn set_org_settings(&self, settings: OrgSettings, _by: Option<i64>) -> Result<(), StoreError> {
+        self.lock().org = settings;
         Ok(())
     }
 
