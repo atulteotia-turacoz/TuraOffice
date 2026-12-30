@@ -315,6 +315,10 @@ impl Grammar {
                         self.status = Some(st);
                         self.fail(GrammarError::Unavailable);
                     }
+                    // A refusal of the status request itself (a server without the grammar
+                    // service answers 404) is no per-text refusal: without a pause the next frame
+                    // would ask again at once, and the window would spin a core asking.
+                    Err(GrammarError::Rejected(_) | GrammarError::TooLong) => self.fail(GrammarError::Unavailable),
                     Err(e) => self.fail(e),
                 }
                 self.scanned = None;
@@ -703,6 +707,32 @@ mod tests {
         assert_eq!(server_language("hi-IN", &langs), "auto");
         assert_eq!(server_language("auto", &langs), "auto");
         assert_eq!(server_language("en-IN", &[]), "en-IN", "before the server listed its languages");
+    }
+
+    /// A server whose status request is refused (404: no grammar service there) pauses checking
+    /// like an unavailable one; before, every tick asked again, a request per frame.
+    #[test]
+    fn a_server_without_the_grammar_service_is_not_asked_again_every_frame() {
+        use serde_json::json;
+        use turappt_account::fake_grammar::FakeGrammar;
+        let fake = FakeGrammar::new();
+        fake.answer_with(Some(404));
+        let mut s = Session::with_new();
+        let f = fake.clone();
+        s.grammar.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+        let now = Arc::new(Mutex::new(1_000.0_f64));
+        let clock = now.clone();
+        s.grammar.set_clock(Some(Arc::new(move || *clock.lock().unwrap())));
+        for _ in 0..50 {
+            s.execute("grammar.tick", &json!({})).unwrap();
+            *now.lock().unwrap() += 16.0;
+        }
+        assert_eq!(fake.requests().len(), 1, "asked once, then paused");
+        assert!(s.grammar.failure().is_some());
+        // After the pause it asks once more.
+        *now.lock().unwrap() += PAUSE_UNAVAILABLE_MS;
+        s.execute("grammar.tick", &json!({})).unwrap();
+        assert_eq!(fake.requests().len(), 2);
     }
 
     /// A box the server refuses (a language its list named, then refused) is left unchecked and the
