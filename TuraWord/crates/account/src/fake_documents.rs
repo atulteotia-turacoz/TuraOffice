@@ -57,6 +57,8 @@ pub struct FakeDocuments {
     down: Arc<AtomicBool>,
     /// Requests answered so far.
     requests: Arc<AtomicUsize>,
+    /// Requests refused while the server was down.
+    refused: Arc<AtomicUsize>,
 }
 
 /// The fake server as one caller reaches it.
@@ -95,6 +97,7 @@ impl FakeDocuments {
             state: Arc::new(Mutex::new(State { now: 1_800_000_000, ..State::default() })),
             down: Arc::new(AtomicBool::new(false)),
             requests: Arc::new(AtomicUsize::new(0)),
+            refused: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -121,6 +124,11 @@ impl FakeDocuments {
     /// Requests answered so far.
     pub fn requests(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
+    }
+
+    /// Requests refused so far because the server was down ([`FakeDocuments::set_down`]).
+    pub fn refused(&self) -> usize {
+        self.refused.load(Ordering::SeqCst)
     }
 
     /// How many versions document `id` has.
@@ -226,6 +234,7 @@ impl FakeDocuments {
 
     fn answer(&self, token: Option<&Token>, r: &Request) -> Result<Response, crate::documents::DocError> {
         if self.down.load(Ordering::SeqCst) || self.api.is_down() {
+            self.refused.fetch_add(1, Ordering::SeqCst);
             return Err(crate::documents::DocError::Offline("connection refused".into()));
         }
         self.requests.fetch_add(1, Ordering::SeqCst);

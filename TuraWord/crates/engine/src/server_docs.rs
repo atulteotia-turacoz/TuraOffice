@@ -34,6 +34,10 @@ pub const EXTENSION: &str = "docx";
 /// seconds.
 pub const WATCH_SECONDS: u64 = 30;
 
+/// How long after a failed lock renewal (no network, a server error) the next one is tried, so a
+/// failing server is not asked again on every frame while the lock still lasts.
+pub const RENEW_RETRY_SECONDS: u64 = 10;
+
 /// Called when an answer arrives (the window repaints).
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 /// Makes the transport requests go through (tests give the in-memory server).
@@ -118,6 +122,9 @@ pub struct ServerLink {
     /// When the lock was last taken or renewed (Unix seconds).
     renewed_at: u64,
     renewing: bool,
+    /// When a renewal was last sent (Unix seconds, the clock [`tick`] is given); after one that
+    /// failed, the next waits [`RENEW_RETRY_SECONDS`] from it.
+    renew_tried_at: u64,
     saving: bool,
     pub read_only: Option<ReadOnly>,
     pub problem: Option<Problem>,
@@ -138,6 +145,7 @@ impl ServerLink {
             lock: None,
             renewed_at: 0,
             renewing: false,
+            renew_tried_at: 0,
             saving: false,
             read_only: None,
             problem: None,
@@ -945,8 +953,9 @@ pub fn tick(s: &mut Session, now: u64) {
         if age > LOCK_SECONDS {
             l.lose_lock();
             lost = true;
-        } else if age >= RENEW_SECONDS && !l.renewing {
+        } else if age >= RENEW_SECONDS && !l.renewing && now.saturating_sub(l.renew_tried_at) >= RENEW_RETRY_SECONDS {
             l.renewing = true;
+            l.renew_tried_at = now;
             due.push((doc, l.id.clone(), token));
         }
     }

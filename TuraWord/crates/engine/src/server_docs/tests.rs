@@ -179,6 +179,25 @@ fn the_lock_is_renewed_and_a_document_that_cant_renew_turns_read_only() {
 }
 
 #[test]
+fn a_renewal_that_fails_is_not_tried_again_every_frame() {
+    let (api, docs) = accounts();
+    let (mut s, _id) = shared_doc(&api, &docs, "Text");
+    docs.set_down(true);
+    let due = crate::cmd::now_unix() + super::RENEW_SECONDS + 1;
+    let before = docs.refused();
+    tick(&mut s, due);
+    let after_first = docs.refused();
+    assert!(after_first > before, "the due renewal was tried");
+    // A minute of frames at 60 a second, shorter than the retry wait: no more requests.
+    for frame in 0..60 {
+        tick(&mut s, due + frame * (super::RENEW_RETRY_SECONDS - 1) / 60);
+    }
+    assert_eq!(docs.refused(), after_first, "a failed renewal waits before the next");
+    tick(&mut s, crate::cmd::now_unix() + super::RENEW_SECONDS + super::RENEW_RETRY_SECONDS + 1);
+    assert!(docs.refused() > after_first, "it is tried again after the wait");
+}
+
+#[test]
 fn versions_can_be_listed_opened_read_only_and_restored() {
     let (api, docs) = accounts();
     let (mut s, id) = shared_doc(&api, &docs, "One");
