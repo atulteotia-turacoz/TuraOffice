@@ -33,6 +33,16 @@ pub(crate) struct Runtime {
     /// 0 viewer, 1 editor.
     pub(crate) role: u8,
     pub(crate) name: String,
+    /// The owner's link settings being changed (`None`: as on the server).
+    pub(crate) link_scope: Option<turaword_account::documents::LinkScope>,
+    /// 0 view, 1 edit.
+    pub(crate) link_role: Option<u8>,
+    /// Days the link works (0: no end).
+    pub(crate) link_days: u16,
+    /// When Copy link was last pressed (egui time), for "Link copied".
+    pub(crate) copied_at: Option<f64>,
+    /// File › Open › TuraOffice's "Open a link" field.
+    pub(crate) paste_link: String,
     /// The error and notice last said, so each is said once.
     said: Option<String>,
 }
@@ -78,6 +88,8 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
 enum Bar {
     /// Read-only, with Open again (not for an earlier version).
     ReadOnly { message: String, reopen: bool },
+    /// Someone saved a newer version of this read-only document: Open again shows it.
+    Newer(String),
     /// Not saved over the server's version: a copy here or on the server.
     Copy(String),
     /// The network lost a save: Save again.
@@ -89,6 +101,18 @@ fn bar_of(app: &WordApp) -> Option<Bar> {
         return None;
     }
     let link = server_docs::link(&app.session)?;
+    if let Some((version, by)) = &link.newer
+        && link.problem.is_none()
+    {
+        let who = if by.is_empty() { tl!("Someone").to_string() } else { by.clone() };
+        return Some(Bar::Newer(
+            crate::i18n::fmt(
+                tl!("{name} saved a newer version (version {version}). Open again to see it."),
+                &[("name", &who), ("version", &version.to_string())],
+            )
+            .to_string(),
+        ));
+    }
     match (&link.read_only, &link.problem) {
         (Some(ReadOnly::LockLost), _) | (_, Some(Problem::Conflict(_) | Problem::LockLost)) => Some(Bar::Copy(match &link.problem {
             Some(Problem::Conflict(_)) => {
@@ -120,6 +144,7 @@ pub(crate) fn bar(ui: &mut Ui, _cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let Some(bar) = bar_of(app) else { return };
     let (tone, message, actions): (Tone, String, Vec<&str>) = match &bar {
         Bar::ReadOnly { message, reopen } => (Tone::Info, message.clone(), if *reopen { vec!["Open again"] } else { vec![] }),
+        Bar::Newer(message) => (Tone::Info, message.clone(), vec!["Open again"]),
         Bar::Copy(message) => (Tone::Warn, message.clone(), vec!["Save a copy on the server", "Save to this computer"]),
         Bar::Offline => (Tone::Warn, tl!("Saving to the TuraOffice server failed. Your changes are kept.").to_string(), vec!["Save again"]),
     };

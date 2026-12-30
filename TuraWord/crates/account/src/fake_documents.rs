@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::documents::{Body, LOCK_SECONDS, Method, Reply, Request, Response, Role, Transport};
+use crate::documents::{Body, LOCK_SECONDS, LinkScope, Method, Reply, Request, Response, Role, Transport};
 use crate::fake::FakeApi;
 use crate::{Api as _, Token, User};
 
@@ -30,6 +30,16 @@ struct Doc {
     shares: Vec<(i64, Role)>,
     /// (holder, token, expires at)
     lock: Option<(i64, String, i64)>,
+    /// What the link gives: scope, role, end.
+    link: (LinkScope, Role, Option<i64>),
+    /// Who opened the link (listed while it works).
+    joined: Vec<i64>,
+}
+
+impl Doc {
+    fn link_open(&self, now: i64) -> bool {
+        self.link.0 != LinkScope::People && self.link.2.is_none_or(|t| t > now)
+    }
 }
 
 #[derive(Default)]
@@ -98,6 +108,11 @@ impl FakeDocuments {
         self.down.store(down, Ordering::SeqCst);
     }
 
+    /// Sets the server's clock (seconds since 1970), for tests whose client reads the system clock.
+    pub fn set_now(&self, now: i64) {
+        self.lock().now = now;
+    }
+
     /// Moves the server's clock on (locks expire).
     pub fn advance(&self, seconds: i64) {
         self.lock().now += seconds;
@@ -153,11 +168,15 @@ impl FakeDocuments {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn role_of(d: &Doc, user: i64) -> Option<Role> {
+    fn role_of(d: &Doc, user: i64, now: i64) -> Option<Role> {
         if d.owner == user {
             return Some(Role::Owner);
         }
-        d.shares.iter().find(|(u, _)| *u == user).map(|(_, r)| *r)
+        match d.shares.iter().find(|(u, _)| *u == user) {
+            Some((_, r)) => Some(*r),
+            None if d.link_open(now) => Some(d.link.1),
+            None => None,
+        }
     }
 
     fn doc_json(&self, d: &Doc, me: i64, now: i64) -> Value {
@@ -172,25 +191,37 @@ impl FakeDocuments {
             "id": d.id, "app": d.app, "name": d.name, "version": d.versions.len(),
             "size": last.map_or(0, |v| v.bytes.len()),
             "owner": person(owner.as_ref()),
-            "role": Self::role_of(d, me).map_or("viewer", Role::name),
+            "role": Self::role_of(d, me, now).map_or("viewer", Role::name),
             "created_at": d.created, "updated_at": last.map_or(d.created, |v| v.at),
             "updated_by": person(by.as_ref()),
             "lock": lock,
             "link": format!("https://turaoffice.example/d/{}", d.id),
+            "sharing": {"scope": d.link.0.name(), "role": d.link.1.name(), "expires_at": d.link.2},
         })
     }
 
-    fn people_json(&self, d: &Doc) -> Value {
-        let mut people = vec![(d.owner, Role::Owner)];
-        people.extend(d.shares.iter().copied());
-        Value::Array(
-            people
-                .into_iter()
-                .filter_map(|(id, role)| {
-                    self.api.user_by_id(id).map(|u| json!({"user_id": u.id, "name": u.display_name, "email": u.email, "role": role.name()}))
-                })
-                .collect(),
-        )
+    fn people_json(&self, d: &Doc, now: i64) -> Value {
+        let mut people = vec![(d.owner, Role::Owner, false)];
+        people.extend(d.shares.iter().map(|(u, r)| (*u, *r, false)));
+        if d.link_open(now) {
+            people.extend(d.joined.iter().filter(|u| !d.shares.iter().any(|(s, _)| s == *u)).map(|u| (*u, d.link.1, true)));
+        }
+        let list: Vec<Value> = people
+            .into_iter()
+            .filter_map(|(id, role, via_link)| {
+                self.api
+                    .user_by_id(id)
+                    .map(|u| json!({"user_id": u.id, "name": u.display_name, "email": u.email, "role": role.name(), "via_link": via_link}))
+            })
+            .collect();
+        json!({"people": list, "anyone_links": false})
+    }
+
+    /// Who the link of document `id` gives access to, as the owner would set it.
+    pub fn set_link(&self, id: &str, scope: LinkScope, role: Role) {
+        if let Some(d) = self.lock().docs.iter_mut().find(|d| d.id == id) {
+            d.link = (scope, role, None);
+        }
     }
 
     fn answer(&self, token: Option<&Token>, r: &Request) -> Result<Response, crate::documents::DocError> {
@@ -241,6 +272,11 @@ impl FakeDocuments {
             versions: vec![Saved { bytes: bytes.clone(), author: me.id, at: now }],
             shares: Vec::new(),
             lock: None,
+            link: match r.query("link").as_deref() {
+                Some("people") => (LinkScope::People, Role::Viewer, None),
+                _ => (LinkScope::Org, Role::Editor, None),
+            },
+            joined: Vec::new(),
         });
         let v = s.docs.last().map(|d| self.doc_json(d, me.id, now)).unwrap_or_default();
         Response::json(201, &json!({"document": v}))
@@ -254,7 +290,13 @@ impl FakeDocuments {
                 .docs
                 .iter()
                 .filter(|d| app.as_deref().is_none_or(|a| a == d.app) && me.may_use(&d.app))
-                .filter(|d| if owned { d.owner == me.id } else { d.shares.iter().any(|(u, _)| *u == me.id) })
+                .filter(|d| {
+                    if owned {
+                        d.owner == me.id
+                    } else {
+                        d.shares.iter().any(|(u, _)| *u == me.id) || (d.joined.contains(&me.id) && d.link_open(s.now))
+                    }
+                })
                 .collect();
             v.reverse();
             Value::Array(v.into_iter().map(|d| self.doc_json(d, me.id, s.now)).collect())
@@ -265,10 +307,16 @@ impl FakeDocuments {
     fn on_document(&self, me: &User, m: Method, id: &str, rest: &[&str], r: &Request) -> Response {
         let mut s = self.lock();
         let now = s.now;
-        let Some(at) = s.docs.iter().position(|d| d.id == id && Self::role_of(d, me.id).is_some() && me.may_use(&d.app)) else {
+        let Some(at) = s.docs.iter().position(|d| d.id == id && Self::role_of(d, me.id, now).is_some()) else {
             return error(404, "Not found.");
         };
-        let role = Self::role_of(&s.docs[at], me.id).unwrap_or(Role::Viewer);
+        if !me.may_use(&s.docs[at].app) {
+            if m == Method::Post && rest == ["join"] {
+                return coded(403, "no_app_access", "Your account can't use this app.", None);
+            }
+            return error(404, "Not found.");
+        }
+        let role = Self::role_of(&s.docs[at], me.id, now).unwrap_or(Role::Viewer);
         let lock_token = r.header_value("X-Lock-Token").map(str::to_string);
         let held_by_other = |d: &Doc| d.lock.as_ref().is_some_and(|(h, _, exp)| *h != me.id && *exp > now);
         let holds = |d: &Doc| d.lock.as_ref().is_some_and(|(h, t, exp)| *h == me.id && *exp > now && Some(t) == lock_token.as_ref());
@@ -365,7 +413,7 @@ impl FakeDocuments {
                 s.docs[at].versions.push(Saved { bytes, author: me.id, at: now });
                 Response::json(200, &json!({"document": self.doc_json(&s.docs[at], me.id, now)}))
             }
-            (Method::Get, ["shares"]) => Response::json(200, &json!({"people": self.people_json(&s.docs[at])})),
+            (Method::Get, ["shares"]) => Response::json(200, &self.people_json(&s.docs[at], now)),
             (Method::Post, ["shares"]) => {
                 if role != Role::Owner {
                     return error(403, "Only the owner can share.");
@@ -386,7 +434,7 @@ impl FakeDocuments {
                         None => d.shares.push((user.id, new_role)),
                     }
                 }
-                Response::json(200, &json!({"people": self.people_json(&s.docs[at])}))
+                Response::json(200, &self.people_json(&s.docs[at], now))
             }
             (Method::Delete, ["shares", uid]) => {
                 if role != Role::Owner {
@@ -394,7 +442,46 @@ impl FakeDocuments {
                 }
                 let uid: i64 = uid.parse().unwrap_or(-1);
                 s.docs[at].shares.retain(|(u, _)| *u != uid);
-                Response::json(200, &json!({"people": self.people_json(&s.docs[at])}))
+                Response::json(200, &self.people_json(&s.docs[at], now))
+            }
+            (Method::Post, ["join"]) => {
+                let d = &mut s.docs[at];
+                if d.owner != me.id && !d.joined.contains(&me.id) && d.link_open(now) {
+                    d.joined.push(me.id);
+                }
+                Response::json(200, &json!({"document": self.doc_json(&s.docs[at], me.id, now)}))
+            }
+            (Method::Put, ["link"]) => {
+                if role != Role::Owner {
+                    return error(403, "Only the owner can change the link.");
+                }
+                let Body::Json(v) = &r.body else { return error(400, "Bad request.") };
+                let scope = v.get("scope").and_then(Value::as_str).and_then(LinkScope::parse);
+                let link_role = v.get("role").and_then(Value::as_str).and_then(Role::parse).filter(|r| *r != Role::Owner);
+                let (Some(scope), Some(link_role)) = (scope, link_role) else { return error(400, "Bad link.") };
+                if scope == LinkScope::Anyone {
+                    return coded(403, "anyone_off", "Links for anyone are turned off for this organisation.", None);
+                }
+                let expires = v.get("expires_at").and_then(Value::as_i64);
+                if expires.is_some_and(|t| t <= now) {
+                    return error(400, "The link's end must be in the future.");
+                }
+                let d = &mut s.docs[at];
+                d.link = (scope, link_role, expires);
+                if scope == LinkScope::People {
+                    d.joined.clear();
+                }
+                Response::json(200, &json!({"document": self.doc_json(&s.docs[at], me.id, now)}))
+            }
+            (Method::Delete, ["shares"]) => {
+                if role != Role::Owner {
+                    return error(403, "Only the owner can share.");
+                }
+                let d = &mut s.docs[at];
+                d.shares.clear();
+                d.joined.clear();
+                d.link.0 = LinkScope::People;
+                Response::json(200, &self.people_json(&s.docs[at], now))
             }
             (Method::Patch, []) => {
                 if !role.may_edit() {

@@ -118,6 +118,9 @@ fn sharing_gives_the_other_account_the_role_it_was_given() {
     let (a, b) = (Client::new(&ta, "turaword"), Client::new(&tb, "turaword"));
     let d = block_on(a.create("Plan.docx", b"v1".to_vec())).unwrap();
     assert_eq!((d.role, d.version), (Role::Owner, 1));
+    // A new document's link works for everyone in the organisation; this one is for named people.
+    assert_eq!(d.sharing.scope, super::LinkScope::Org);
+    block_on(a.set_link(&d.id, super::LinkScope::People, Role::Viewer, None)).unwrap();
     // Before sharing Bob can't see it: not found, not forbidden.
     assert_eq!(block_on(b.get(&d.id)), Err(DocError::NotFound));
     let people = block_on(a.share(&d.id, "BOB@example.com", Role::Viewer)).unwrap();
@@ -201,4 +204,59 @@ fn the_release_sent_as_a_tab_closes_carries_the_lock_and_csrf_tokens() {
     let t = Recorder::new(vec![Response::json(200, &json!({}))]);
     block_on(Client::new(&t, "turaword").release("a b/c", &Token::new("lock-tok"))).unwrap();
     assert_eq!(t.seen()[0], r);
+}
+
+#[test]
+fn links_people_paste_give_the_document_id() {
+    use super::id_from_link;
+    let id = "AbC-_0123456789abcdefgh";
+    for t in [
+        id.to_string(),
+        format!("https://turaoffice.turacoz.com/d/{id}"),
+        format!("  https://turaoffice.turacoz.com/d/{id}?x=1 "),
+        format!("https://turaoffice.turacoz.com/app/turaword/?doc={id}"),
+        format!("https://turaoffice.turacoz.com/app/turaword/?doc={id}&y=2"),
+        format!("https://turaoffice.turacoz.com/d/{id}/download"),
+    ] {
+        assert_eq!(id_from_link(&t).as_deref(), Some(id), "{t}");
+    }
+    for bad in ["", "https://example.com/somewhere/else", "https://x/d/", "a b", "https://x/d/../etc"] {
+        assert_eq!(id_from_link(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn the_link_settings_requests_and_answers() {
+    use super::{LinkScope, Sharing};
+    let doc = json!({"document": {"id": "abc", "app": "turaword", "name": "R.docx", "version": 1, "role": "owner",
+        "sharing": {"scope": "org", "role": "editor", "expires_at": 99}}});
+    let t = Recorder::new(vec![
+        Response::json(200, &doc),
+        Response::json(200, &doc),
+        Response::json(
+            200,
+            &json!({"people": [{"user_id": 1, "name": "Ada", "email": "a@x", "role": "owner"},
+            {"user_id": 2, "name": "Bob", "email": "b@x", "role": "editor", "via_link": true}], "anyone_links": true}),
+        ),
+        Response::json(200, &json!({"people": [{"user_id": 1, "name": "Ada", "email": "a@x", "role": "owner"}], "anyone_links": false})),
+    ]);
+    let c = Client::new(&t, "turaword");
+    let d = block_on(c.set_link("abc", LinkScope::Org, Role::Editor, Some(99))).unwrap();
+    assert_eq!(d.sharing, Sharing { scope: LinkScope::Org, role: Role::Editor, expires_at: Some(99) });
+    block_on(c.join("abc")).unwrap();
+    let a = block_on(c.access("abc")).unwrap();
+    assert!(a.anyone_links && a.people[1].via_link && !a.people[0].via_link);
+    assert_eq!(block_on(c.stop_sharing("abc")).unwrap().people.len(), 1);
+    assert!(block_on(c.set_link("abc", LinkScope::Org, Role::Owner, None)).is_err(), "never sent");
+    let seen = t.seen();
+    assert_eq!((seen[0].method, seen[0].route()), (Method::Put, "/v1/documents/abc/link"));
+    assert!(matches!(&seen[0].body, Body::Json(v) if v == &json!({"scope": "org", "role": "editor", "expires_at": 99})));
+    assert_eq!((seen[1].method, seen[1].route()), (Method::Post, "/v1/documents/abc/join"));
+    assert_eq!((seen[2].method, seen[2].route()), (Method::Get, "/v1/documents/abc/shares"));
+    assert_eq!((seen[3].method, seen[3].route()), (Method::Delete, "/v1/documents/abc/shares"));
+    assert_eq!(seen.len(), 4);
+    // A server from before link sharing sends no `sharing`: only named people.
+    let old: super::Document =
+        serde_json::from_value(json!({"id": "a", "app": "turaword", "name": "A.docx", "version": 1, "role": "viewer"})).unwrap();
+    assert_eq!(old.sharing.scope, LinkScope::People);
 }

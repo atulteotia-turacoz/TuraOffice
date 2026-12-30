@@ -253,3 +253,66 @@ fn the_locks_a_closing_tab_lets_go_are_the_ones_held() {
     assert!((200..300).contains(&answer.status), "{answer:?}");
     assert_eq!(docs.lock_holder(&id), None, "the lock went");
 }
+
+#[test]
+fn a_link_opens_for_everyone_in_the_organisation_until_the_owner_narrows_it() {
+    let (api, docs) = accounts();
+    let (mut ada, id) = shared_doc(&api, &docs, "Linked text");
+    let st = ada.run("file.serverStatus", &json!({})).unwrap();
+    assert_eq!(st["sharing"]["scope"], "org", "a new document's link works for the organisation");
+    let link = st["link"].as_str().unwrap().to_string();
+    assert!(link.ends_with(&format!("/d/{id}")), "{link}");
+
+    // Bob isn't named: the link he was sent opens it (read-only while Ada holds the edit lock),
+    // and it shows under "Shared with me"; Ada sees him among the people with access.
+    let mut bob = session_as(&api, &docs, BOB);
+    let st = bob.run("file.openLink", &json!({"link": format!("  {link}  ")})).unwrap();
+    assert_eq!((st["onServer"].as_bool(), st["readOnly"]["reason"].as_str()), (Some(true), Some("editedBy")), "{st}");
+    assert!(text(&bob).contains("Linked text"));
+    let lists = bob.run("file.serverDocuments", &json!({})).unwrap();
+    assert_eq!(lists["shared"][0]["id"].as_str(), Some(id.as_str()));
+    let st = ada.run("file.sharePeople", &json!({})).unwrap();
+    assert_eq!((st["people"][1]["email"].as_str(), st["people"][1]["viaLink"].as_bool()), (Some(BOB), Some(true)), "{st}");
+
+    // Only people I choose: the link no longer opens it for Bob.
+    let st = ada.run("file.shareLink", &json!({"scope": "people", "role": "viewer"})).unwrap();
+    assert_eq!(st["sharing"]["scope"], "people", "{st}");
+    let mut carl = session_as(&api, &docs, BOB);
+    assert!(carl.run("file.openLink", &json!({"link": link})).is_err());
+    // Not a link at all, and "anyone" while the organisation doesn't allow it.
+    assert!(carl.run("file.openLink", &json!({"link": "https://example.com/somewhere/else"})).is_err());
+    assert!(ada.run("file.shareLink", &json!({"scope": "anyone"})).is_err());
+    assert!(ada.run("file.shareLink", &json!({"scope": "org", "expiresInDays": 0})).is_err());
+    // Back to the organisation for a week (the client counts the week from its own clock, so the
+    // server's is set to it); then Stop sharing.
+    docs.set_now(i64::try_from(crate::cmd::now_unix()).unwrap());
+    let st = ada.run("file.shareLink", &json!({"scope": "org", "role": "editor", "expiresInDays": 7})).unwrap();
+    assert!(st["sharing"]["expiresAt"].as_i64().is_some(), "{st}");
+    let st = ada.run("file.shareStop", &json!({})).unwrap();
+    assert_eq!(st["sharing"]["scope"], "people", "{st}");
+    assert!(session_as(&api, &docs, BOB).run("file.openLink", &json!({"link": link})).is_err());
+    // Only the owner changes the link.
+    assert!(bob.run("file.shareLink", &json!({"scope": "org"})).is_err());
+}
+
+#[test]
+fn someone_viewing_is_told_when_a_newer_version_is_saved_and_open_again_shows_it() {
+    let (api, docs) = accounts();
+    let (mut ada, id) = shared_doc(&api, &docs, "Version one");
+    ada.run("file.shareAdd", &json!({"email": BOB, "role": "viewer"})).unwrap();
+    let mut bob = session_as(&api, &docs, BOB);
+    bob.run("file.openFromServer", &json!({"id": id})).unwrap();
+    let now = crate::cmd::now_unix();
+    tick(&mut bob, now + super::WATCH_SECONDS + 1);
+    assert!(bob.run("file.serverStatus", &json!({})).unwrap()["newer"].is_null(), "nothing newer yet");
+    // Ada saves version 2; Bob's next look says so, naming her, and nothing of his is lost.
+    type_text(&mut ada, " and two");
+    ada.run("file.save", &json!({})).unwrap();
+    tick(&mut bob, now + 2 * super::WATCH_SECONDS + 2);
+    let st = bob.run("file.serverStatus", &json!({})).unwrap();
+    assert_eq!((st["newer"]["version"].as_u64(), st["newer"]["by"].as_str()), (Some(2), Some("Ada Lovelace")), "{st}");
+    let st = bob.run("file.reopenFromServer", &json!({})).unwrap();
+    assert!(st["newer"].is_null());
+    assert_eq!(st["version"].as_u64(), Some(2));
+    assert!(text(&bob).contains("and two"));
+}

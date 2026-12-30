@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 use turaword_account::Token;
 use turaword_account::documents::{
-    Client, Content, DocError, Document, LOCK_SECONDS, Lists, Lock, RENEW_SECONDS, Role, SharePerson, Transport, Version,
+    Access, Client, Content, DocError, Document, LOCK_SECONDS, LinkScope, Lists, Lock, RENEW_SECONDS, Role, SharePerson, Sharing, Transport, Version,
 };
 
 use crate::{CmdError, Session};
@@ -30,6 +30,9 @@ use crate::{CmdError, Session};
 pub const APP: &str = turaword_account::APP_ID;
 /// The format TuraWord keeps on the server.
 pub const EXTENSION: &str = "docx";
+/// How often a server document open read-only asks whether someone saved a newer version, in
+/// seconds.
+pub const WATCH_SECONDS: u64 = 30;
 
 /// Called when an answer arrives (the window repaints).
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
@@ -102,6 +105,14 @@ pub struct ServerLink {
     pub role: Role,
     /// The link people send (`https://…/d/<id>`).
     pub link: String,
+    /// What the link gives.
+    pub sharing: Sharing,
+    /// A newer version someone saved on the server since this one was opened (shown read-only
+    /// documents only): its number and who saved it.
+    pub newer: Option<(u64, String)>,
+    /// When the server was last asked about a newer version (Unix seconds).
+    watched_at: u64,
+    watching: bool,
     /// The edit lock this app holds.
     lock: Option<Token>,
     /// When the lock was last taken or renewed (Unix seconds).
@@ -120,6 +131,10 @@ impl ServerLink {
             version: doc.version,
             role: doc.role,
             link: doc.link.clone(),
+            sharing: doc.sharing,
+            newer: None,
+            watched_at: crate::cmd::now_unix(),
+            watching: false,
             lock: None,
             renewed_at: 0,
             renewing: false,
@@ -160,6 +175,8 @@ pub struct Hub {
     lists: Option<Lists>,
     /// (document id on the server, people)
     people: Option<(String, Vec<SharePerson>)>,
+    /// The organisation allows links that work for anyone (from the last people answer).
+    anyone_links: bool,
     versions: Option<(String, Vec<Version>)>,
     /// How the last request failed, until the next one starts.
     error: Option<String>,
@@ -224,6 +241,25 @@ enum Op {
         id: String,
         user_id: i64,
     },
+    /// Sets what the link gives.
+    SetLink {
+        id: String,
+        scope: LinkScope,
+        role: Role,
+        expires_at: Option<i64>,
+    },
+    /// Stops sharing: only the owner keeps access.
+    StopSharing {
+        id: String,
+    },
+    /// Opens a link someone sent: joins it, then opens the document like [`Op::Open`].
+    Join {
+        id: String,
+    },
+    /// Asks whether someone saved a newer version of a document open read-only.
+    Watch {
+        id: String,
+    },
     Versions {
         id: String,
     },
@@ -250,6 +286,10 @@ enum Outcome {
     Renewed,
     Released,
     People { id: String, people: Vec<SharePerson> },
+    Access { id: String, access: Access },
+    Stopped { id: String, access: Access },
+    Linked { doc: Box<Document> },
+    Watched { doc: Box<Document> },
     Versions { id: String, list: Vec<Version> },
     Restored { doc: Box<Document>, content: Content },
 }
@@ -299,7 +339,18 @@ async fn perform(c: &Client<'_>, op: Op) -> Result<Outcome, DocError> {
         }
         Op::Renew { id, lock } => c.renew(&id, &lock).await.map(|_| Outcome::Renewed),
         Op::Release { id, lock } => c.release(&id, &lock).await.map(|()| Outcome::Released),
-        Op::People { id } => c.people(&id).await.map(|people| Outcome::People { id, people }),
+        Op::People { id } => c.access(&id).await.map(|access| Outcome::Access { id, access }),
+        Op::SetLink { id, scope, role, expires_at } => {
+            c.set_link(&id, scope, role, expires_at).await.map(|doc| Outcome::Linked { doc: Box::new(doc) })
+        }
+        Op::StopSharing { id } => c.stop_sharing(&id).await.map(|access| Outcome::Stopped { id, access }),
+        Op::Join { id } => {
+            let doc = c.join(&id).await?;
+            let content = c.content(&id, None).await?;
+            let editing = take_lock(c, &doc).await?;
+            Ok(Outcome::Opened { doc: Box::new(doc), content, editing, version: None })
+        }
+        Op::Watch { id } => c.get(&id).await.map(|doc| Outcome::Watched { doc: Box::new(doc) }),
         Op::Share { id, email, role } => c.share(&id, &email, role).await.map(|people| Outcome::People { id, people }),
         Op::Unshare { id, user_id } => c.unshare(&id, user_id).await.map(|people| Outcome::People { id, people }),
         Op::Versions { id } => c.versions(&id).await.map(|list| Outcome::Versions { id, list }),
@@ -500,6 +551,39 @@ fn apply(s: &mut Session, a: Arrival) {
         }),
         Ok(Outcome::Released) => {}
         Ok(Outcome::People { id, people }) => s.server_hub.people = Some((id, people)),
+        Ok(Outcome::Access { id, access }) => {
+            s.server_hub.anyone_links = access.anyone_links;
+            s.server_hub.people = Some((id, access.people));
+        }
+        Ok(Outcome::Stopped { id, access }) => {
+            for (_, link) in s.server_links_mut() {
+                if let Some(l) = link.as_mut().filter(|l| l.id == id) {
+                    l.sharing.scope = LinkScope::People;
+                }
+            }
+            s.server_hub.people = Some((id, access.people));
+            s.server_hub.notice = Some("The document is no longer shared. Only you can open it.".into());
+        }
+        Ok(Outcome::Linked { doc }) => {
+            for (_, link) in s.server_links_mut() {
+                if let Some(l) = link.as_mut().filter(|l| l.id == doc.id) {
+                    l.sharing = doc.sharing;
+                }
+            }
+            s.server_hub.notice = Some("The link settings are saved.".into());
+            // Who came through the link may have changed.
+            let _ = start(s, "people", None, Op::People { id: doc.id.clone() }, true);
+        }
+        Ok(Outcome::Watched { doc }) => on_document(s, target, |s| {
+            if let Some(l) = s.server.as_mut() {
+                l.watching = false;
+                l.watched_at = crate::cmd::now_unix();
+                if doc.version > l.version {
+                    let by = doc.updated_by.as_ref().map(|p| if p.name.is_empty() { p.email.clone() } else { p.name.clone() }).unwrap_or_default();
+                    l.newer = Some((doc.version, by));
+                }
+            }
+        }),
         Ok(Outcome::Versions { id, list }) => s.server_hub.versions = Some((id, list)),
         Ok(Outcome::Restored { doc, content }) => on_document(s, target, |s| {
             let kept = s.server.take();
@@ -553,6 +637,12 @@ fn failed(s: &mut Session, name: &'static str, target: Option<u64>, e: DocError)
             }
         }),
         "release" => {}
+        "watch" => on_document(s, target, |s| {
+            if let Some(l) = s.server.as_mut() {
+                l.watching = false;
+                l.watched_at = crate::cmd::now_unix();
+            }
+        }),
         _ => s.server_hub.error = Some(e.to_string()),
     }
     log::info!("server documents: {name} failed: {e}");
@@ -731,6 +821,38 @@ pub(crate) fn share_with(s: &mut Session, email: &str, role: Role) -> Result<Val
     finished(s)
 }
 
+/// Sets what the active server document's link gives (the owner): `scope`, `role`, and an end
+/// `expires_in_days` from now (`None`: no end).
+pub(crate) fn set_link(s: &mut Session, scope: LinkScope, role: Role, expires_in_days: Option<u64>) -> Result<Value, CmdError> {
+    let id = active_id(s)?;
+    if s.server.as_ref().is_some_and(|l| l.role != Role::Owner) {
+        return Err(CmdError::Failed("Only the document's owner can change the link.".into()));
+    }
+    let expires_at = expires_in_days.map(|d| i64::try_from(crate::cmd::now_unix().saturating_add(d.saturating_mul(86_400))).unwrap_or(i64::MAX));
+    start(s, "link", None, Op::SetLink { id, scope, role, expires_at }, false)?;
+    finished(s)
+}
+
+/// Stops sharing the active server document (the owner).
+pub(crate) fn stop_sharing(s: &mut Session) -> Result<Value, CmdError> {
+    let id = active_id(s)?;
+    start(s, "stop", None, Op::StopSharing { id }, false)?;
+    finished(s)
+}
+
+/// Opens a link someone sent (`https://…/d/<id>`, or the id): the document opens here when the
+/// link or a share lets this account open it.
+pub(crate) fn open_link(s: &mut Session, link: &str) -> Result<Value, CmdError> {
+    let id = turaword_account::documents::id_from_link(link)
+        .ok_or_else(|| CmdError::Params("That isn't a TuraOffice document link. Paste the whole link, like https://…/d/….".into()))?;
+    if let Some(open) = find_open(s, &id) {
+        s.activate(open)?;
+        return Ok(json!({"alreadyOpen": true, "id": open}));
+    }
+    start(s, "open", None, Op::Join { id }, false)?;
+    finished(s)
+}
+
 pub(crate) fn unshare(s: &mut Session, user_id: i64) -> Result<Value, CmdError> {
     let id = active_id(s)?;
     start(s, "unshare", None, Op::Unshare { id, user_id }, false)?;
@@ -828,6 +950,25 @@ pub fn tick(s: &mut Session, now: u64) {
             due.push((doc, l.id.clone(), token));
         }
     }
+    let mut watch = Vec::new();
+    for (doc, link) in s.server_links_mut() {
+        let Some(l) = link.as_mut() else { continue };
+        let shown_read_only = matches!(l.read_only, Some(ReadOnly::Viewer | ReadOnly::EditedBy(_)));
+        if shown_read_only && l.newer.is_none() && !l.watching && now.saturating_sub(l.watched_at) >= WATCH_SECONDS {
+            l.watching = true;
+            watch.push((doc, l.id.clone()));
+        }
+    }
+    for (doc, id) in watch {
+        if start(s, "watch", Some(doc), Op::Watch { id }, true).is_err() {
+            on_document(s, Some(doc), |s| {
+                if let Some(l) = s.server.as_mut() {
+                    l.watching = false;
+                    l.watched_at = now;
+                }
+            });
+        }
+    }
     if lost {
         s.server_hub.error =
             Some("The edit lock couldn't be renewed, so the document is read-only now. Your changes are kept: save them as a copy.".into());
@@ -850,9 +991,17 @@ pub fn held_locks(s: &mut Session) -> Vec<(String, Token)> {
     s.server_links_mut().into_iter().filter_map(|(_, l)| l.as_ref().and_then(|l| l.lock.clone().map(|t| (l.id.clone(), t)))).collect()
 }
 
-/// Whether any open document holds an edit lock (the window wakes up to renew it).
+/// Whether any open document holds an edit lock, or is open read-only and watched for a newer
+/// version (the window wakes up to renew or ask).
 pub fn holds_locks(s: &mut Session) -> bool {
-    s.server_links_mut().into_iter().any(|(_, l)| l.as_ref().is_some_and(|l| l.lock.is_some()))
+    s.server_links_mut().into_iter().any(|(_, l)| {
+        l.as_ref().is_some_and(|l| l.lock.is_some() || (matches!(l.read_only, Some(ReadOnly::Viewer | ReadOnly::EditedBy(_))) && l.newer.is_none()))
+    })
+}
+
+/// Whether the organisation allows links that work for anyone (as the last people answer said).
+pub fn anyone_links(s: &Session) -> bool {
+    s.server_hub.anyone_links
 }
 
 fn person_json(p: &turaword_account::documents::Person) -> Value {
@@ -866,7 +1015,12 @@ pub fn document_json(d: &Document) -> Value {
         "owner": person_json(&d.owner), "updatedAt": d.updated_at, "updatedBy": d.updated_by.as_ref().map(person_json),
         "editing": d.lock.as_ref().map(|l| json!({"name": l.name, "email": l.email, "mine": l.mine})),
         "link": d.link,
+        "sharing": sharing_json(&d.sharing),
     })
+}
+
+fn sharing_json(sh: &Sharing) -> Value {
+    json!({"scope": sh.scope.name(), "role": sh.role.name(), "expiresAt": sh.expires_at})
 }
 
 /// File › Open › TuraOffice's lists as last fetched.
@@ -925,8 +1079,11 @@ pub fn status(s: &Session) -> Value {
         }
         v
     });
-    let people = people_of(s)
-        .map(|p| Value::Array(p.iter().map(|p| json!({"userId": p.user_id, "name": p.name, "email": p.email, "role": p.role.name()})).collect()));
+    let people = people_of(s).map(|p| {
+        Value::Array(
+            p.iter().map(|p| json!({"userId": p.user_id, "name": p.name, "email": p.email, "role": p.role.name(), "viaLink": p.via_link})).collect(),
+        )
+    });
     let versions = versions_of(s).map(|v| {
         Value::Array(
             v.iter().map(|v| json!({"version": v.version, "size": v.size, "author": person_json(&v.author), "createdAt": v.created_at})).collect(),
@@ -940,6 +1097,9 @@ pub fn status(s: &Session) -> Value {
         "version": link.map(|l| l.version),
         "role": link.map(|l| l.role.name()),
         "link": link.map(|l| l.link.clone()),
+        "sharing": link.map(|l| sharing_json(&l.sharing)),
+        "anyoneLinks": hub.anyone_links,
+        "newer": link.and_then(|l| l.newer.as_ref()).map(|(v, by)| json!({"version": v, "by": by})),
         "editing": link.is_some_and(ServerLink::editing),
         "saving": link.is_some_and(|l| l.saving),
         "readOnly": read_only,

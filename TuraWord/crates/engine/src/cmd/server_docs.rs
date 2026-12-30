@@ -4,7 +4,7 @@
 //! the command answers with what it found, or fails with the server's reason.
 
 use serde_json::Value;
-use turaword_account::documents::Role;
+use turaword_account::documents::{LinkScope, Role};
 
 use crate::server_docs;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -12,7 +12,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 /// The params doc of a command that answers with the status.
 macro_rules! status {
     ($rest:literal) => {
-        concat!($rest, " → ", r#"{"available", "onServer", "id", "name", "version", "role": "owner"|"editor"|"viewer", "link", "editing" (holds the edit lock), "saving", "readOnly": null | {"reason": "viewer"|"editedBy"|"lockLost"|"oldVersion", "message", "name"?, "version"?}, "problem": null | "conflict"|"lockLost"|"offline", "dirty", "people": null | [{"userId", "name", "email", "role"}], "versions": null | [{"version", "size", "author": {"name", "email"}, "createdAt"}], "busy": [request], "error", "notice"}"#)
+        concat!($rest, " → ", r#"{"available", "onServer", "id", "name", "version", "role": "owner"|"editor"|"viewer", "link", "sharing": null | {"scope": "people"|"org"|"anyone", "role": "viewer"|"editor", "expiresAt"}, "anyoneLinks" (the organisation allows "anyone" links), "newer": null | {"version", "by"} (someone saved a newer version: Open again shows it), "editing" (holds the edit lock), "saving", "readOnly": null | {"reason": "viewer"|"editedBy"|"lockLost"|"oldVersion", "message", "name"?, "version"?}, "problem": null | "conflict"|"lockLost"|"offline", "dirty", "people": null | [{"userId", "name", "email", "role", "viaLink"}], "versions": null | [{"version", "size", "author": {"name", "email"}, "createdAt"}], "busy": [request], "error", "notice"}"#)
     };
 }
 
@@ -39,6 +39,15 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(status!(r#"{"email": a TuraOffice account's email, "role": "viewer"|"editor"} — the owner only; giving someone already listed another role changes it"#))
             .pure(),
         CommandSpec::new("file.shareRemove", "Stop Sharing", "File › Share", share_remove).params(status!(r#"{"userId": n (from people)} — the owner only"#)).pure(),
+        CommandSpec::new("file.shareLink", "Link Settings", "File › Share", share_link)
+            .params(status!(r#"{"scope": "people" (only people added by name) | "org" (everyone in the organisation with the link) | "anyone" (also without signing in, view only; when the organisation allows it), "role"?: "viewer"|"editor" (default "editor"), "expiresInDays"?: n (default: no end)} — the owner only"#))
+            .pure(),
+        CommandSpec::new("file.shareStop", "Stop Sharing with Everyone", "File › Share", |s, _| server_docs::stop_sharing(s))
+            .params(status!("{} — the owner only: everyone else loses access and the link gives nothing"))
+            .pure(),
+        CommandSpec::new("file.openLink", "Open a Link", "File › Open", |s, v| server_docs::open_link(s, p::req_str(v, "link")?))
+            .params(status!(r#"{"link": a TuraOffice document link (https://…/d/…) or id} — opens it here when the link or a share lets this account open it"#))
+            .pure(),
         CommandSpec::new("file.serverVersions", "Version History", "File › Info", |s, _| server_docs::versions(s)).params(status!("{}")).pure(),
         CommandSpec::new("file.openServerVersion", "Open Version", "File › Info › Version History", |s, v| {
             server_docs::open_version(s, p::u64(v, "version").ok_or_else(|| CmdError::Params("`version` (a version number) is required".into()))?)
@@ -74,4 +83,18 @@ fn share_add(s: &mut Session, v: &Value) -> CmdResult {
 fn share_remove(s: &mut Session, v: &Value) -> CmdResult {
     let id = v.get("userId").and_then(Value::as_i64).ok_or_else(|| CmdError::Params("`userId` (from file.sharePeople) is required".into()))?;
     server_docs::unshare(s, id)
+}
+
+fn share_link(s: &mut Session, v: &Value) -> CmdResult {
+    let scope = LinkScope::parse(p::req_str(v, "scope")?).ok_or_else(|| CmdError::Params("`scope` is \"people\", \"org\" or \"anyone\"".into()))?;
+    let role = match p::str(v, "role").unwrap_or("editor") {
+        "viewer" => Role::Viewer,
+        "editor" => Role::Editor,
+        _ => return Err(CmdError::Params("`role` is \"viewer\" or \"editor\"".into())),
+    };
+    let days = match v.get("expiresInDays") {
+        None | Some(Value::Null) => None,
+        Some(d) => Some(d.as_u64().filter(|d| (1..=366).contains(d)).ok_or_else(|| CmdError::Params("`expiresInDays` is 1 to 366".into()))?),
+    };
+    server_docs::set_link(s, scope, role, days)
 }

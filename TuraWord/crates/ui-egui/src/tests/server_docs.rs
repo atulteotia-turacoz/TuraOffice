@@ -120,3 +120,65 @@ fn a_shared_link_opens_from_the_start_screen() {
     assert!(a.session.doc.plain_text(turaword_doc::StoryRef::Body).contains("Linked words"));
     assert_eq!(turaword_engine::server_docs::status(&a.session)["editing"], true, "an editor takes the lock");
 }
+
+/// The owner sees what the link gives, Copy link says so on the page, the link settings narrow it
+/// to named people, and Stop sharing removes everyone.
+#[test]
+fn the_share_panel_changes_the_link_and_stops_sharing() {
+    let (api, docs) = server();
+    let mut a = app_as(&api, &docs, ADA, "Ada Lovelace");
+    a.run("text.insert", json!({"text": "Quarterly plan"})).unwrap();
+    a.run("ui.backstage", json!({"value": true, "page": "share"})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 1600.0)).build_eframe(|_| a);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Save to TuraOffice and share").click();
+    assert!(step_until(&mut h, |h| h.query_by_role_and_label(Role::Button, "Copy link").is_some()));
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("Everyone in your organisation with the link can edit.").is_some()));
+    h.get_by_role_and_label(Role::Button, "Copy link").click();
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("Link copied.").is_some()), "Copy link says so on the page");
+    // Bob opens the link: Ada sees that he came through it.
+    let id = turaword_engine::server_docs::link(&h.state().session).expect("uploaded").id.clone();
+    {
+        let token = api.login(BOB, "correct horse").unwrap().0;
+        let t = docs.transport(Some(token));
+        turaword_account::documents::block_on(turaword_account::documents::Client::new(&t, "turaword").join(&id)).unwrap();
+    }
+    h.state_mut().run("file.sharePeople", json!({})).unwrap();
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("(opened the link)").is_some()));
+    // Only people I choose, then Apply.
+    h.get_by_role_and_label(Role::RadioButton, "Only people I choose").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Apply link settings").click();
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("Only the people listed below can open this document.").is_some()));
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("(opened the link)").is_none()), "narrowing the link forgets who came through it");
+    // Stop sharing.
+    h.state_mut().server_rt.email = BOB.into();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::Button, "Add person").click();
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("Bob Builder (bob@example.com)").is_some()));
+    h.get_by_role_and_label(Role::Button, "Stop sharing").click();
+    assert!(step_until(&mut h, |h| h.query_by_label_contains("Bob Builder (bob@example.com)").is_none()), "everyone else is gone");
+}
+
+/// File › Open › TuraOffice opens a pasted link.
+#[test]
+fn the_open_page_opens_a_pasted_link() {
+    let (api, docs) = server();
+    let id = {
+        let token = api.login(ADA, "correct horse").unwrap().0;
+        let t = docs.transport(Some(token));
+        let c = turaword_account::documents::Client::new(&t, "turaword");
+        let mut s = Session::new(turaword_doc::Document::new());
+        s.run("text.insert", &json!({"text": "Linked words"})).unwrap();
+        let bytes = turaword_engine::io::save_bytes("Notes.docx", &s.doc).unwrap();
+        turaword_account::documents::block_on(c.create("Notes.docx", bytes)).unwrap().id
+    };
+    let mut a = app_as(&api, &docs, BOB, "Bob Builder");
+    a.run("ui.backstage", json!({"value": true, "page": "open"})).unwrap();
+    let mut h = harness(a);
+    assert!(step_until(&mut h, |h| h.query_by_role_and_label(Role::Button, "Open link").is_some()), "the field to paste a link");
+    h.state_mut().server_rt.paste_link = format!("https://turaoffice.example/d/{id}");
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::Button, "Open link").click();
+    assert!(step_until(&mut h, |h| turaword_engine::server_docs::link(&h.state().session).is_some_and(|l| l.id == id)), "the linked document opens");
+}

@@ -14,7 +14,7 @@ use craft::ui::primitives::HAlign;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::json;
-use turaword_account::documents::{Document, Role};
+use turaword_account::documents::{Document, LinkScope, Role};
 use turaword_engine::server_docs;
 
 use super::{error_line, label, subheading};
@@ -70,14 +70,11 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
         &[("name", &link.name), ("version", &link.version.to_string())],
     ))
     .show(ui);
-    let _ = Row::new().gap(Gap::Tight).show(ui, |ui, _| {
-        let _ = Text::new(link.link.clone()).show(ui);
-        if clicked(&Button::new(label("Copy link")).id_salt("share-copy-link").show(ui)) {
-            ui.ctx().copy_text(link.link.clone());
-            let ctx = ui.ctx().clone();
-            crate::announce::say(app, tl!("Link copied").to_string(), &ctx);
-        }
-    });
+    copy_link(ui, app, &link.link);
+    let _ = Text::new(link_words(&link.sharing)).show(ui);
+    if link.role == Role::Owner {
+        link_settings(ui, app, &link.sharing);
+    }
     if app.server_rt.asked_people.as_deref() != Some(link.id.as_str()) {
         app.server_rt.asked_people = Some(link.id.clone());
         let _ = app.run("file.sharePeople", json!({}));
@@ -89,8 +86,14 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
         let _ = Row::new().gap(Gap::Section).show(ui, |ui, _| {
             let who = if p.name.is_empty() { p.email.clone() } else { format!("{} ({})", p.name, p.email) };
             let _ = Text::new(who).show(ui);
-            let _ = Text::new(role_name(p.role).to_string()).show(ui);
+            let role = if p.via_link {
+                crate::i18n::fmt(tl!("{role} (opened the link)"), &[("role", role_name(p.role))]).to_string()
+            } else {
+                role_name(p.role).to_string()
+            };
+            let _ = Text::new(role).show(ui);
             if owner
+                && !p.via_link
                 && p.role != Role::Owner
                 && clicked(
                     &Button::new(Label::from(
@@ -107,10 +110,116 @@ pub(super) fn share(ui: &mut Ui, app: &mut WordApp) {
     }
     if owner {
         add_person(ui, app);
+        let stop = Button::new(label("Stop sharing"))
+            .id_salt("share-stop")
+            .enabled(!server_docs::busy(&app.session, "stop") && (people.len() > 1 || link.sharing.scope != LinkScope::People))
+            .show(ui);
+        if clicked(&stop) {
+            let _ = app.run("file.shareStop", json!({}));
+        }
     } else {
         let _ = Text::new(label("Only the owner can share this document with more people.")).show(ui);
     }
-    progress_and_error(ui, app, &["people", "share", "unshare"]);
+    progress_and_error(ui, app, &["people", "share", "unshare", "link", "stop"]);
+}
+
+/// How long "Link copied" shows after Copy link, in seconds.
+const COPIED_SECONDS: f64 = 6.0;
+
+/// The link, Copy link, and for a while after it a line saying it was copied.
+fn copy_link(ui: &mut Ui, app: &mut WordApp, link: &str) {
+    let _ = Row::new().gap(Gap::Tight).show(ui, |ui, _| {
+        let _ = Text::new(link.to_string()).show(ui);
+        if clicked(&Button::new(label("Copy link")).id_salt("share-copy-link").show(ui)) {
+            ui.ctx().copy_text(link.to_string());
+            app.server_rt.copied_at = Some(ui.input(|i| i.time));
+            let ctx = ui.ctx().clone();
+            crate::announce::say(app, tl!("Link copied").to_string(), &ctx);
+        }
+    });
+    let now = ui.input(|i| i.time);
+    if let Some(at) = app.server_rt.copied_at {
+        if now - at < COPIED_SECONDS {
+            let _ = Text::new(label("Link copied. Paste it in an email or a chat message.")).show(ui);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECONDS - (now - at)));
+        } else {
+            app.server_rt.copied_at = None;
+        }
+    }
+}
+
+/// What the link gives, in words.
+fn link_words(sh: &turaword_account::documents::Sharing) -> String {
+    let who = match (sh.scope, sh.role.may_edit()) {
+        (LinkScope::People, _) => return tl!("Only the people listed below can open this document. The link works for them alone.").to_string(),
+        (LinkScope::Org, true) => tl!("Everyone in your organisation with the link can edit."),
+        (LinkScope::Org, false) => tl!("Everyone in your organisation with the link can view."),
+        (LinkScope::Anyone, true) => tl!("Anyone with the link can view; people in your organisation can edit."),
+        (LinkScope::Anyone, false) => tl!("Anyone with the link can view."),
+    };
+    match sh.expires_at {
+        Some(t) => {
+            crate::i18n::fmt(tl!("{who} The link works until {time}."), &[("who", who), ("time", &crate::local_time::unix_time(t))]).to_string()
+        }
+        None => who.to_string(),
+    }
+}
+
+/// The owner's link settings: who the link works for, View or Edit, and how long; Apply.
+fn link_settings(ui: &mut Ui, app: &mut WordApp, current: &turaword_account::documents::Sharing) {
+    let rt = &mut app.server_rt;
+    let scope = rt.link_scope.unwrap_or(current.scope);
+    let anyone = server_docs::anyone_links(&app.session) || current.scope == LinkScope::Anyone;
+    let picked = RadioGroup::new(tl!("Who the link works for"), Bind::given(Mixed::Same(scope))).show(ui, |ui, _| {
+        let _ = Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Radio::new(LinkScope::People).label(tl!("Only people I choose")).show(ui);
+            Radio::new(LinkScope::Org).label(tl!("Everyone in my organisation with the link")).show(ui);
+            if anyone {
+                Radio::new(LinkScope::Anyone).label(tl!("Anyone with the link (no sign-in; view and download only)")).show(ui);
+            }
+        });
+    });
+    if let Some(v) = picked.output.events.committed().copied() {
+        app.server_rt.link_scope = Some(v);
+    }
+    let role = app.server_rt.link_role.unwrap_or(u8::from(current.role.may_edit()));
+    let picked = RadioGroup::new(tl!("People with the link can"), Bind::given(Mixed::Same(role))).show(ui, |ui, _| {
+        let _ = Row::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Radio::new(1u8).label(tl!("Can edit")).show(ui);
+            Radio::new(0u8).label(tl!("Can view")).show(ui);
+        });
+    });
+    if let Some(v) = picked.output.events.committed().copied() {
+        app.server_rt.link_role = Some(v);
+    }
+    let days = app.server_rt.link_days;
+    let picked = RadioGroup::new(tl!("The link works"), Bind::given(Mixed::Same(days))).show(ui, |ui, _| {
+        let _ = Row::new().gap(Gap::Tight).show(ui, |ui, _| {
+            Radio::new(0u16).label(tl!("With no end")).show(ui);
+            Radio::new(7u16).label(tl!("For 7 days")).show(ui);
+            Radio::new(30u16).label(tl!("For 30 days")).show(ui);
+        });
+    });
+    if let Some(v) = picked.output.events.committed().copied() {
+        app.server_rt.link_days = v;
+    }
+    let changed = app.server_rt.link_scope.is_some() || app.server_rt.link_role.is_some() || app.server_rt.link_days != 0;
+    let apply =
+        Button::new(label("Apply link settings")).id_salt("share-link-apply").enabled(changed && !server_docs::busy(&app.session, "link")).show(ui);
+    if clicked(&apply) {
+        let rt = &app.server_rt;
+        let scope = rt.link_scope.unwrap_or(current.scope);
+        let role = if rt.link_role.unwrap_or(u8::from(current.role.may_edit())) == 1 { "editor" } else { "viewer" };
+        let mut params = json!({"scope": scope.name(), "role": role});
+        if rt.link_days > 0 {
+            params["expiresInDays"] = json!(rt.link_days);
+        }
+        if app.run("file.shareLink", params).is_ok() && server_docs::error(&app.session).is_none() {
+            app.server_rt.link_scope = None;
+            app.server_rt.link_role = None;
+            app.server_rt.link_days = 0;
+        }
+    }
 }
 
 use craft::ui::runtime::env::Label;
@@ -214,6 +323,7 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
     if clicked(&Button::new(label("Refresh")).id_salt("server-refresh").enabled(!server_docs::busy(&app.session, "list")).show(ui)) {
         let _ = app.run("file.serverDocuments", json!({}));
     }
+    open_link(ui, app);
     progress_and_error(ui, app, &["list", "open"]);
     let Some(lists) = server_docs::lists(&app.session).cloned() else { return };
     let _ = Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
@@ -232,6 +342,38 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
             document_row(ui, app, d);
         }
     });
+}
+
+/// Open a link someone sent: paste it, Open.
+fn open_link(ui: &mut Ui, app: &mut WordApp) {
+    let mut submit = false;
+    let _ = Field::new(label("Open a link someone sent you:")).show(ui, |ui, _| {
+        submit |= TextField::new(label("Open a link someone sent you:"), Bind::bound(&mut app.server_rt.paste_link))
+            .id_salt("server-open-link")
+            .show(ui)
+            .submitted;
+    });
+    let ready = !app.server_rt.paste_link.trim().is_empty() && !server_docs::busy(&app.session, "open");
+    submit |= clicked(&Button::new(label("Open link")).id_salt("server-open-link-go").enabled(ready).show(ui));
+    if submit && ready {
+        let link = app.server_rt.paste_link.trim().to_string();
+        app.server_rt.opening = true;
+        app.backstage_state.open_error = None;
+        match app.run("file.openLink", json!({"link": link})) {
+            Ok(_) => {
+                app.server_rt.paste_link.clear();
+                if !server_docs::busy(&app.session, "open") && server_docs::error(&app.session).is_none() && app.server_rt.opening {
+                    app.server_rt.opening = false;
+                    app.ui.backstage = false;
+                    app.canvas.focus_page_after_pass();
+                }
+            }
+            Err(e) => {
+                app.server_rt.opening = false;
+                app.status_long(e);
+            }
+        }
+    }
 }
 
 /// File › Info › Version history, for a server document.
