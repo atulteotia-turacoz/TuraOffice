@@ -892,9 +892,8 @@ fn library_stamp(enl: &str) -> Option<u64> {
     let mut newest = None;
     for (db, wal) in turaword_reflib::enl::library_files(std::path::Path::new(enl)) {
         for f in [db, wal] {
-            let Ok(meta) = std::fs::metadata(&f) else { continue };
-            let at = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(1, |d| d.as_nanos() as u64);
-            newest = Some(newest.map_or(at, |n: u64| n.max(at)) ^ meta.len());
+            let Some((at, len)) = crate::io::file_stamp(&f) else { continue };
+            newest = Some(newest.map_or(at, |n: u64| n.max(at)) ^ len);
         }
     }
     newest

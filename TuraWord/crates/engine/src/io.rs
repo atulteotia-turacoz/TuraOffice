@@ -125,6 +125,17 @@ pub fn is_empty_file(_path: &std::path::Path) -> bool {
     false
 }
 
+/// When the file at `path` last changed (nanoseconds since the epoch, 1 when the system can't
+/// say) and its length, for noticing that a file another program writes has changed. `None` when
+/// it isn't there or is outside the readable roots.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
+    crate::file_access::check_read(&path.to_string_lossy()).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let at = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(1, |d| d.as_nanos() as u64);
+    Some((at, meta.len()))
+}
+
 /// The canonical form of `path` (symbolic links and `.`/`..` resolved), for telling whether two
 /// spellings name one file; `None` when it can't be resolved or is outside the readable roots.
 #[cfg(not(target_arch = "wasm32"))]
