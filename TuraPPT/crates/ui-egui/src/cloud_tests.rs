@@ -227,3 +227,60 @@ fn every_page_includes_share() {
     assert_eq!(h.state().backstage.as_ref().map(|b| b.page), Some(crate::backstage::Page::Share));
     assert!(h.get_by_role_and_label(Role::Button, "Upload and share").accesskit_node().label().is_some());
 }
+
+#[test]
+fn file_share_says_what_the_link_gives_changes_it_and_stops_sharing() {
+    use turappt_account::docs::LinkScope;
+    let server = server();
+    let mut h = window(&server, ADA, Arc::new(ScriptedFiles::new()));
+    page(&mut h, "share");
+    h.get_by_role_and_label(Role::Button, "Upload and share").click();
+    h.run_steps(4);
+    let id = server.ids().pop().expect("uploaded");
+    assert!(page_has(&h, "Everyone in your organisation with the link can edit."));
+    // Copy link says so on the page, not only in the status bar.
+    h.get_by_role_and_label(Role::Button, "Copy link").click();
+    h.run_steps(3);
+    assert!(page_has(&h, "Link copied"));
+    // Grace opens the link: Ada sees her, marked as having come through it.
+    let mut grace = turappt_engine::Session::with_new();
+    let client = server.client(GRACE);
+    grace.cloud.set_transport(Some(Arc::new(move || Arc::new(client.clone()) as Arc<dyn Transport>)));
+    grace.execute("share.openLink", &json!({"link": format!("https://turaoffice.example/d/{id}")})).unwrap();
+    h.state_mut().run("share.people", json!({})).unwrap();
+    h.run_steps(3);
+    assert!(page_has(&h, "(opened the link)"));
+    // Only people I choose, through the panel's own Apply.
+    h.state_mut().cloud.link_scope = Some(LinkScope::People);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Apply link settings").click();
+    h.run_steps(4);
+    assert!(page_has(&h, "Only the people listed below can open this presentation."));
+    assert!(!page_has(&h, "(opened the link)"), "narrowing the link forgets who came through it");
+    // Stop sharing removes the people added by name too.
+    server.share(&id, GRACE, DocRole::Viewer);
+    h.state_mut().run("share.people", json!({})).unwrap();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Stop sharing").click();
+    h.run_steps(4);
+    assert!(server.shares(&id).is_empty());
+}
+
+#[test]
+fn file_open_opens_a_pasted_link() {
+    let server = server();
+    let theirs = server.put(GRACE, "Theirs.pptx", pptx());
+    server.set_link(&theirs, turappt_account::docs::LinkScope::Org, DocRole::Viewer);
+    let mut h = window(&server, ADA, Arc::new(ScriptedFiles::new()));
+    page(&mut h, "open");
+    h.get_by_label("TuraOffice").click();
+    h.run_steps(4);
+    type_into(&mut h, "Open a link someone sent you", &format!("https://turaoffice.example/d/{theirs}"));
+    h.get_by_role_and_label(Role::Button, "Open link").click();
+    h.run_steps(6);
+    let uid = h.state().session.active().unwrap().uid;
+    let sd = h.state().session.cloud.doc(uid).expect("opened from the link");
+    assert_eq!(sd.document.id, theirs);
+    assert_eq!(sd.read_only, Some(turappt_engine::cloud::ReadOnly::Viewer));
+    assert!(server.requests().iter().any(|(who, _, path)| who == ADA && path.ends_with("/join")));
+}

@@ -36,6 +36,15 @@ pub(crate) struct CloudUi {
     pub(crate) asked_list: bool,
     /// File › Open shows the TuraOffice place.
     pub(crate) open_turaoffice: bool,
+    /// File › Share's link settings being changed (`None`: as on the server).
+    pub(crate) link_scope: Option<turappt_account::docs::LinkScope>,
+    pub(crate) link_editor: Option<bool>,
+    /// Days the link works (0: no end).
+    pub(crate) link_days: u16,
+    /// When Copy link was last pressed (egui time), for "Link copied".
+    pub(crate) copied_at: Option<f64>,
+    /// File › Open › TuraOffice's "Open a link" field.
+    pub(crate) paste_link: String,
 }
 
 /// Once per frame: requests run off the UI thread, finished ones are applied, and the window
@@ -52,6 +61,9 @@ pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
         for e in v["events"].as_array().cloned().unwrap_or_default() {
             event(app, &e);
         }
+    }
+    if let Some(secs) = app.session.cloud.next_watch_in() {
+        ctx.request_repaint_after(std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0).max(1)));
     }
     if let Some(secs) = app.session.cloud.next_renewal_in() {
         ctx.request_repaint_after(std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0).max(1)));
@@ -87,6 +99,9 @@ fn event(app: &mut SlideApp, e: &Value) {
         "uploaded" => app.set_status(tl!("The presentation is on TuraOffice. Save keeps it there.")),
         "restored" => app.set_status(tl!("The version is restored as the newest one.")),
         "failed" => app.set_status(tl!(&message).to_string()),
+        "shared" if e["op"] == "link" => app.set_status(tl!("The link settings are saved.")),
+        "shared" if e["op"] == "stop" => app.set_status(tl!("The presentation is no longer shared.")),
+        "newer" => app.set_status(tl!("A newer version of the presentation was saved. Open again to see it.")),
         _ => {}
     }
 }
@@ -162,6 +177,16 @@ pub(crate) fn bar(app: &mut SlideApp, ui: &mut egui::Ui) {
             _ => tl!(r.message()).to_string(),
         };
         lines.push((text, Tone::Warn));
+    }
+    if let Some((version, by)) = &sd.newer {
+        let who = by.as_ref().map_or_else(|| tl!("Someone").to_string(), |p| p.shown().to_string());
+        lines.push((
+            crate::i18n::fmt(
+                tl!("{name} saved a newer version (version {version}). Open again to see it."),
+                &[("name", &who), ("version", &version.to_string())],
+            ),
+            Tone::Info,
+        ));
     }
     if let Some(p) = &problem
         && !(read_only.is_some() && *p == turappt_engine::cloud::Problem::LockLost)

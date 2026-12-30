@@ -15,7 +15,7 @@ use craft::ui::runtime::commands::{ClipItem, ClipboardHandle};
 use craft::ui::style::{TypeRole, Variant};
 use craft::ui::text::TextField;
 use serde_json::{Value, json};
-use turappt_account::docs::{DocRole, Document};
+use turappt_account::docs::{DocRole, Document, LinkScope};
 
 use super::{SlideApp, Ui};
 
@@ -57,7 +57,8 @@ fn error_of(st: &Value, ops: &[&str]) -> Option<String> {
 }
 
 fn waiting(ui: &mut Ui, st: &Value) {
-    if st["busy"].as_array().is_some_and(|b| !b.is_empty()) {
+    // The quiet look for a newer version isn't something to wait for.
+    if st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x != "watch")) {
         Text::new(tl!("Waiting for the TuraOffice server…")).show(ui);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -128,12 +129,19 @@ fn people_panel(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
         Text::new(link.clone()).show(ui);
         if Button::new(tl!("Copy link")).id_salt("share-copy-link").enabled(!link.is_empty()).show(ui).clicked() {
             match ClipboardHandle::of(ui.ctx()).offer(&[ClipItem::Text(link.as_str().into())]) {
-                Ok(_) => app.set_status(tl!("Copied the link")),
+                Ok(_) => {
+                    app.cloud.copied_at = Some(ui.input(|i| i.time));
+                    app.set_status(tl!("Copied the link"));
+                }
                 Err(reason) => app.set_status(reason.to_string()),
             }
         }
     });
-    muted(ui, tl!("People you share it with open it from this link or from File › Open › TuraOffice.").to_string());
+    copied_note(app, ui);
+    muted(ui, link_words(&server["sharing"]));
+    if owner {
+        link_settings(app, ui, st);
+    }
     if app.cloud.asked_people.as_deref() != Some(id.as_str()) {
         app.cloud.asked_people = Some(id.clone());
         if st["people"].is_null() {
@@ -147,10 +155,17 @@ fn people_panel(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
         let name = p["name"].as_str().filter(|n| !n.is_empty()).or(p["email"].as_str()).unwrap_or_default();
         let email = p["email"].as_str().unwrap_or_default();
         let role = p["role"].as_str().unwrap_or("viewer");
+        let via_link = p["via_link"] == true;
         Row::new().gap(Gap::Tight).wrap(true).show(ui, |ui, _| {
             Text::new(format!("{name} ({email})")).show(ui);
-            Text::new(role_label(role)).shade(Shade::Muted).show(ui);
+            let shown = if via_link {
+                crate::i18n::fmt(tl!("{role} (opened the link)"), &[("role", role_label(role))])
+            } else {
+                role_label(role).to_string()
+            };
+            Text::new(shown).shade(Shade::Muted).show(ui);
             if owner
+                && !via_link
                 && role != "owner"
                 && Button::new(tl!("Remove"))
                     .id_salt(("share-remove", email))
@@ -172,9 +187,95 @@ fn people_panel(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
         muted(ui, tl!("Only the owner can add or remove people.").to_string());
     } else {
         add_person(app, ui, st);
+        let shared = people.len() > 1 || server["sharing"]["scope"] != "people";
+        let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "stop"));
+        if Button::new(tl!("Stop sharing"))
+            .id_salt("share-stop")
+            .tooltip(tl!("Only you keep the presentation: everyone else loses it and the link opens it for nobody."))
+            .enabled(shared && !busy)
+            .show(ui)
+            .clicked()
+        {
+            let _ = app.run("share.stop", json!({}));
+        }
     }
-    if let Some(e) = error_of(st, &["people", "add", "remove"]) {
+    if let Some(e) = error_of(st, &["people", "add", "remove", "link", "stop"]) {
         error_line(ui, &e);
+    }
+}
+
+/// How long "Link copied" shows after Copy link, in seconds.
+const COPIED_SECS: f64 = 6.0;
+
+/// For a few seconds after Copy link, a line saying so (the status bar is easy to miss).
+fn copied_note(app: &mut SlideApp, ui: &mut Ui) {
+    let Some(at) = app.cloud.copied_at else { return };
+    let now = ui.input(|i| i.time);
+    if now - at < COPIED_SECS {
+        Text::new(tl!("Link copied. Paste it in an email or a chat message.")).tone(Tone::Good).show(ui);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_SECS - (now - at)));
+    } else {
+        app.cloud.copied_at = None;
+    }
+}
+
+/// What the link gives, in words.
+fn link_words(sharing: &Value) -> String {
+    let editor = sharing["role"] == "editor";
+    let who = match (sharing["scope"].as_str().unwrap_or("people"), editor) {
+        ("org", true) => tl!("Everyone in your organisation with the link can edit."),
+        ("org", false) => tl!("Everyone in your organisation with the link can view."),
+        ("anyone", true) => tl!("Anyone with the link can view; people in your organisation can edit."),
+        ("anyone", false) => tl!("Anyone with the link can view."),
+        _ => return tl!("Only the people listed below can open this presentation. The link works for them alone.").to_string(),
+    };
+    match sharing["expiresAt"].as_i64() {
+        Some(t) => crate::i18n::fmt(tl!("{who} The link works until {time}."), &[("who", who), ("time", &when(t))]),
+        None => who.to_string(),
+    }
+}
+
+/// The owner's link settings: who the link works for, View or Edit, how long; Apply.
+fn link_settings(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
+    let sharing = &st["server"]["sharing"];
+    let current_scope = sharing["scope"].as_str().and_then(LinkScope::parse).unwrap_or_default();
+    let current_editor = sharing["role"] == "editor";
+    let scope = app.cloud.link_scope.unwrap_or(current_scope);
+    let mut scopes = vec![
+        Entry::new(LinkScope::People, tl!("Only people I choose")),
+        Entry::new(LinkScope::Org, tl!("Everyone in my organisation with the link")),
+    ];
+    if st["anyoneLinks"] == true || current_scope == LinkScope::Anyone {
+        scopes.push(Entry::new(LinkScope::Anyone, tl!("Anyone with the link (no sign-in; view and download only)")));
+    }
+    let editor = app.cloud.link_editor.unwrap_or(current_editor);
+    let roles = [Entry::new(true, tl!("Can edit")), Entry::new(false, tl!("Can view"))];
+    let days = [Entry::new(0u16, tl!("With no end")), Entry::new(7u16, tl!("For 7 days")), Entry::new(30u16, tl!("For 30 days"))];
+    Row::new().gap(Gap::Tight).wrap(true).show(ui, |ui, _| {
+        if let Some(v) = Select::new(tl!("Who the link works for"), Bind::given(scope), &scopes).id_salt("share-link-scope").show(ui).value() {
+            app.cloud.link_scope = Some(*v);
+        }
+        if let Some(v) = Select::new(tl!("People with the link"), Bind::given(editor), &roles).id_salt("share-link-role").show(ui).value() {
+            app.cloud.link_editor = Some(*v);
+        }
+        if let Some(v) = Select::new(tl!("The link works"), Bind::given(app.cloud.link_days), &days).id_salt("share-link-days").show(ui).value() {
+            app.cloud.link_days = *v;
+        }
+    });
+    let changed = app.cloud.link_scope.is_some_and(|s| s != current_scope)
+        || app.cloud.link_editor.is_some_and(|e| e != current_editor)
+        || app.cloud.link_days != 0;
+    let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "link"));
+    if Button::new(tl!("Apply link settings")).id_salt("share-link-apply").enabled(changed && !busy).show(ui).clicked() {
+        let mut params = json!({"scope": scope.name(), "role": if editor { "editor" } else { "viewer" }});
+        if app.cloud.link_days > 0 {
+            params["expiresInDays"] = json!(app.cloud.link_days);
+        }
+        if app.run("share.link", params).is_ok() {
+            app.cloud.link_scope = None;
+            app.cloud.link_editor = None;
+            app.cloud.link_days = 0;
+        }
     }
 }
 
@@ -222,6 +323,7 @@ pub(super) fn open_list(app: &mut SlideApp, ui: &mut Ui) {
             let _ = app.run("share.list", json!({}));
         }
     });
+    open_link(app, ui, &st);
     waiting(ui, &st);
     if let Some(e) = error_of(&st, &["list", "open"]) {
         error_line(ui, &e);
@@ -244,6 +346,30 @@ pub(super) fn open_list(app: &mut SlideApp, ui: &mut Ui) {
     }
     if let Some(id) = open {
         let _ = app.run("share.open", json!({"id": id}));
+    }
+}
+
+/// Open a link someone sent: paste it, Open link.
+fn open_link(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
+    let mut submitted = false;
+    Row::new().gap(Gap::Tight).wrap(true).show(ui, |ui, _| {
+        Field::new(tl!("Open a link someone sent you")).id_salt("open-link").show(ui, |ui, _| {
+            submitted |= TextField::new(tl!("Open a link someone sent you"), Bind::bound(&mut app.cloud.paste_link))
+                .placeholder("https://…/d/…")
+                .show(ui)
+                .submitted;
+        });
+        let busy = st["busy"].as_array().is_some_and(|b| b.iter().any(|x| x == "open"));
+        let ready = !app.cloud.paste_link.trim().is_empty() && !busy;
+        submitted |= Button::new(tl!("Open link")).id_salt("open-link-go").enabled(ready).show(ui).clicked();
+        submitted &= ready;
+    });
+    if submitted {
+        let link = app.cloud.paste_link.trim().to_string();
+        match app.run("share.openLink", json!({"link": link})) {
+            Ok(_) => app.cloud.paste_link.clear(),
+            Err(e) => app.set_status(e),
+        }
     }
 }
 
