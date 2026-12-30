@@ -1,14 +1,18 @@
 //! The documents API in memory, for tests in this crate, the engine and the window (feature
 //! `test-support`). It follows `docs/shared-documents.md`: owners, editors and viewers, one edit
 //! lock per document that lasts [`LOCK_SECS`], `If-Match` on save, a version per save, and 404 for
-//! a document the caller may not see. Its clock only moves when a test moves it.
+//! a document the caller may not see. A document's link works for everyone with the app by default
+//! (as on the server, "Everyone in my organisation with the link", as editors); the owner may
+//! narrow it to named people, give viewing only, or end it on a date. "Anyone with the link" is
+//! refused, as on a server whose organisation hasn't allowed it. Its clock only moves when a test
+//! moves it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::docs::{DocRole, LOCK_SECS, Method, Pending, Request, Response, Transport};
+use crate::docs::{DocRole, LOCK_SECS, LinkScope, Method, Pending, Request, Response, Transport};
 use crate::{APP, Error};
 
 struct Account {
@@ -35,7 +39,14 @@ struct Doc {
     shares: Vec<(i64, DocRole)>,
     /// (holder, token, expires at)
     lock: Option<(i64, String, i64)>,
+    /// What the link gives: (scope, role, end).
+    link: (LinkScope, DocRole, Option<i64>),
+    /// Accounts that came through the link (not named in `shares`).
+    joined: Vec<i64>,
 }
+
+/// What a new upload's link gives unless the request says otherwise.
+const NEW_LINK: (LinkScope, DocRole, Option<i64>) = (LinkScope::Org, DocRole::Editor, None);
 
 #[derive(Default)]
 struct State {
@@ -140,7 +151,19 @@ impl FakeDocsServer {
         d.shares.iter().filter_map(|(a, r)| Some((s.accounts.iter().find(|x| x.id == *a)?.email.clone(), *r))).collect()
     }
 
-    /// Stores a document directly, as `owner_email` saving it elsewhere would; its id.
+    /// Sets what document `id`'s link gives, as its owner would (no end).
+    pub fn set_link(&self, id: &str, scope: LinkScope, role: DocRole) {
+        let mut s = self.lock();
+        if let Some(d) = s.docs.iter_mut().find(|d| d.id == id) {
+            d.link = (scope, role, None);
+            if scope == LinkScope::People {
+                d.joined.clear();
+            }
+        }
+    }
+
+    /// Stores a document directly, as `owner_email` saving it elsewhere would; its id. Its link
+    /// works only for the people it is shared with by name.
     pub fn put(&self, owner_email: &str, name: &str, bytes: Vec<u8>) -> String {
         let client = self.client(owner_email);
         let mut s = self.lock();
@@ -154,6 +177,8 @@ impl FakeDocsServer {
             versions: vec![Version { bytes, author: client.account, at }],
             shares: Vec::new(),
             lock: None,
+            link: (LinkScope::People, DocRole::Viewer, None),
+            joined: Vec::new(),
         });
         id
     }
@@ -235,7 +260,18 @@ impl State {
         if d.owner == who {
             return Some(DocRole::Owner);
         }
-        d.shares.iter().find(|(a, _)| *a == who).map(|(_, r)| *r)
+        let named = d.shares.iter().find(|(a, _)| *a == who).map(|(_, r)| *r);
+        named.or_else(|| (self.link_open(d) && self.account(who).is_some_and(|a| a.app)).then_some(d.link.1))
+    }
+
+    /// The link opens the document for people with the app (not only named people, not ended).
+    fn link_open(&self, d: &Doc) -> bool {
+        d.link.0 != LinkScope::People && d.link.2.is_none_or(|end| self.now < end)
+    }
+
+    /// In the account's lists: owned, shared by name, or come through a link that still works.
+    fn listed(&self, d: &Doc, who: i64) -> bool {
+        d.owner == who || d.shares.iter().any(|(a, _)| *a == who) || (d.joined.contains(&who) && self.link_open(d))
     }
 
     fn live_lock<'a>(&self, d: &'a Doc) -> Option<&'a (i64, String, i64)> {
@@ -255,6 +291,7 @@ impl State {
             "created_at": d.created_at, "updated_at": last.map_or(d.created_at, |v| v.at),
             "updated_by": last.map(|v| self.person(v.author)), "lock": lock,
             "link": format!("https://turaoffice.example/d/{}", d.id),
+            "sharing": {"scope": d.link.0.name(), "role": d.link.1.name(), "expires_at": d.link.2},
         })
     }
 
@@ -265,9 +302,15 @@ impl State {
         }];
         for (a, r) in &d.shares {
             let p = self.person(*a);
-            people.push(json!({"user_id": a, "name": p["name"], "email": p["email"], "role": r.name()}));
+            people.push(json!({"user_id": a, "name": p["name"], "email": p["email"], "role": r.name(), "via_link": false}));
         }
-        json!({"people": people})
+        if self.link_open(d) {
+            for a in d.joined.iter().filter(|a| !d.shares.iter().any(|(s, _)| s == *a)) {
+                let p = self.person(*a);
+                people.push(json!({"user_id": a, "name": p["name"], "email": p["email"], "role": d.link.1.name(), "via_link": true}));
+            }
+        }
+        json!({"people": people, "anyone_links": false})
     }
 }
 
@@ -316,6 +359,12 @@ impl FakeDocs {
                 }
                 let Some(name) = param(query, "name").filter(|n| !n.is_empty()) else { return error(400, "A name is needed.", None) };
                 let Some(bytes) = r.body.clone().filter(|b| !b.is_empty()) else { return error(400, "The document is empty.", None) };
+                let scope = param(query, "link").map_or(Some(NEW_LINK.0), |v| LinkScope::parse(&v));
+                let link_role = param(query, "link_role").map_or(Some(NEW_LINK.1), |v| DocRole::parse(&v).filter(|r| *r != DocRole::Owner));
+                let (Some(scope), Some(link_role)) = (scope, link_role) else { return error(400, "Unknown link settings.", None) };
+                if scope == LinkScope::Anyone {
+                    return error(403, "Links for anyone are off in this organisation.", Some("anyone_off"));
+                }
                 let id = next_id(&mut s);
                 let at = s.now;
                 s.docs.push(Doc {
@@ -326,18 +375,23 @@ impl FakeDocs {
                     versions: vec![Version { bytes, author: who, at }],
                     shares: Vec::new(),
                     lock: None,
+                    link: (scope, link_role, None),
+                    joined: Vec::new(),
                 });
                 let v = s.docs.last().map(|d| s.document(d, who)).unwrap_or_default();
                 Response::json(201, &json!({"document": v}))
             }
             (Method::Get, ["v1", "documents"]) => {
                 let owned: Vec<Value> = s.docs.iter().rev().filter(|d| d.owner == who).map(|d| s.document(d, who)).collect();
-                let shared: Vec<Value> =
-                    s.docs.iter().rev().filter(|d| d.owner != who && s.role(d, who).is_some()).map(|d| s.document(d, who)).collect();
+                let shared: Vec<Value> = s.docs.iter().rev().filter(|d| d.owner != who && s.listed(d, who)).map(|d| s.document(d, who)).collect();
                 Response::json(200, &json!({"owned": owned, "shared": shared}))
             }
             (method, ["v1", "documents", id, rest @ ..]) => {
                 let Some(at) = s.docs.iter().position(|d| d.id == *id) else { return error(404, "Not found.", None) };
+                // The link would open it, but the account may not use the app.
+                if rest == ["join"] && s.link_open(&s.docs[at]) && !s.account(who).is_some_and(|a| a.app) {
+                    return error(403, "Your account can't use TuraPPT. Ask an administrator.", Some("no_app_access"));
+                }
                 let Some(role) = s.role(&s.docs[at], who) else { return error(404, "Not found.", None) };
                 let token = r.header_value("X-Lock-Token").map(str::to_string);
                 route(&mut s, &Call { at, who, role, method, rest, query, r, body: &body, token })
@@ -501,6 +555,46 @@ fn route(s: &mut State, c: &Call<'_>) -> Response {
             s.docs[at].shares.retain(|(a, _)| *a != user);
             Response::json(200, &s.people(&s.docs[at]))
         }
+        (Method::Post, ["join"]) => {
+            let d = &mut s.docs[at];
+            if d.owner != who && !d.shares.iter().any(|(a, _)| *a == who) && !d.joined.contains(&who) {
+                d.joined.push(who);
+            }
+            Response::json(200, &json!({"document": doc_value(s)}))
+        }
+        (Method::Put, ["link"]) => {
+            if role != DocRole::Owner {
+                return error(403, "Only the owner can change the link.", None);
+            }
+            let scope = body.get("scope").and_then(Value::as_str).and_then(LinkScope::parse);
+            let link_role = body.get("role").and_then(Value::as_str).and_then(DocRole::parse).filter(|r| *r != DocRole::Owner);
+            let end = body.get("expires_at").and_then(Value::as_i64);
+            let (Some(scope), Some(link_role)) = (scope, link_role) else { return error(400, "Unknown link settings.", None) };
+            if scope == LinkScope::Anyone {
+                return error(403, "Links for anyone are off in this organisation.", Some("anyone_off"));
+            }
+            if end.is_some_and(|e| e <= now) {
+                return error(400, "The link's end must be in the future.", None);
+            }
+            s.docs[at].link = (scope, link_role, end);
+            if scope == LinkScope::People {
+                s.docs[at].joined.clear();
+            }
+            Response::json(200, &json!({"document": doc_value(s)}))
+        }
+        (Method::Delete, ["shares"]) => {
+            if role != DocRole::Owner {
+                return error(403, "Only the owner can stop sharing this document.", None);
+            }
+            let d = &mut s.docs[at];
+            d.shares.clear();
+            d.joined.clear();
+            d.link = (LinkScope::People, DocRole::Viewer, None);
+            if d.lock.as_ref().is_some_and(|(h, _, _)| *h != d.owner) {
+                d.lock = None;
+            }
+            Response::json(200, &s.people(&s.docs[at]))
+        }
         (Method::Delete, []) => {
             if role != DocRole::Owner {
                 return error(403, "Only the owner can delete this document.", None);
@@ -546,6 +640,9 @@ mod tests {
     fn upload_share_open_and_save_with_the_lock() {
         let (server, ada, grace) = setup();
         let d = block_on(ada.upload("Plan", b"v1".to_vec())).unwrap();
+        // Only people I choose: not the organisation-wide link a new upload gets.
+        assert_eq!(d.sharing.scope, LinkScope::Org);
+        block_on(ada.set_link(&d.id, LinkScope::People, DocRole::Viewer, None)).unwrap();
         assert_eq!((d.name.as_str(), d.version, d.role), ("Plan.pptx", 1, DocRole::Owner));
         // Not shared yet: Grace can't see it at all.
         assert_eq!(block_on(grace.get(&d.id)).unwrap_err(), DocError::NotFound);
@@ -592,6 +689,7 @@ mod tests {
         let (server, ada, grace) = setup();
         server.add_account_without_app("Word Only", "word@example.com");
         let d = block_on(ada.upload("Plan", b"v1".to_vec())).unwrap();
+        server.set_link(&d.id, LinkScope::People, DocRole::Viewer);
         block_on(ada.share(&d.id, "grace@example.com", DocRole::Viewer)).unwrap();
         assert_eq!(block_on(grace.get(&d.id)).unwrap().role, DocRole::Viewer);
         assert!(matches!(block_on(grace.lock(&d.id)).unwrap_err(), DocError::Forbidden(_)));
@@ -616,6 +714,41 @@ mod tests {
         assert_eq!(restored.version, 3);
         assert_eq!(server.bytes(&d.id, 3).unwrap(), b"v1");
         assert_eq!(server.last_header("X-Lock-Token").as_deref(), Some(lock.token.expose()));
+    }
+
+    #[test]
+    fn the_link_opens_it_for_the_organisation_until_the_owner_narrows_or_stops_it() {
+        let (server, ada, grace) = setup();
+        server.add_account_without_app("Word Only", "word@example.com");
+        let word = Docs::new(Arc::new(server.client("word@example.com")));
+        let d = block_on(ada.upload("Plan", b"v1".to_vec())).unwrap();
+        assert_eq!(block_on(grace.list()).unwrap().shared.len(), 0, "not listed before she opens the link");
+        let joined = block_on(grace.join(&d.id)).unwrap();
+        assert_eq!(joined.role, DocRole::Editor);
+        assert_eq!(block_on(grace.list()).unwrap().shared[0].id, d.id);
+        assert_eq!(block_on(word.join(&d.id)).unwrap_err(), DocError::Account(Error::NoAppAccess));
+        let access = block_on(ada.access(&d.id)).unwrap();
+        assert!(!access.anyone_links && access.people[1].via_link && access.people[1].email == "grace@example.com");
+        // Can view, ending in an hour; then the hour passes.
+        let end = server.now() + 3600;
+        let d2 = block_on(ada.set_link(&d.id, LinkScope::Org, DocRole::Viewer, Some(end))).unwrap();
+        assert_eq!((d2.sharing.role, d2.sharing.expires_at), (DocRole::Viewer, Some(end)));
+        assert_eq!(block_on(grace.get(&d.id)).unwrap().role, DocRole::Viewer);
+        assert!(matches!(block_on(grace.lock(&d.id)).unwrap_err(), DocError::Forbidden(_)));
+        server.advance(3601);
+        assert_eq!(block_on(grace.get(&d.id)).unwrap_err(), DocError::NotFound);
+        assert!(block_on(grace.list()).unwrap().shared.is_empty());
+        // Refused: anyone (off), an end in the past, a non-owner.
+        assert!(matches!(block_on(ada.set_link(&d.id, LinkScope::Anyone, DocRole::Viewer, None)).unwrap_err(), DocError::Forbidden(_)));
+        assert!(matches!(block_on(ada.set_link(&d.id, LinkScope::Org, DocRole::Viewer, Some(1))).unwrap_err(), DocError::Rejected(_)));
+        block_on(ada.set_link(&d.id, LinkScope::Org, DocRole::Editor, None)).unwrap();
+        assert!(matches!(block_on(grace.set_link(&d.id, LinkScope::People, DocRole::Viewer, None)).unwrap_err(), DocError::Forbidden(_)));
+        // Stop sharing: Grace loses it and her edit lock ends.
+        block_on(grace.lock(&d.id)).unwrap();
+        let access = block_on(ada.stop_sharing(&d.id)).unwrap();
+        assert_eq!(access.people.len(), 1);
+        assert_eq!(server.lock_holder(&d.id), None);
+        assert_eq!(block_on(grace.join(&d.id)).unwrap_err(), DocError::NotFound);
     }
 
     #[test]

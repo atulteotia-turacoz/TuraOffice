@@ -406,3 +406,75 @@ fn leaving_sends_a_release_for_every_lock_held() {
     g.execute("share.open", &json!({"id": id})).unwrap();
     assert!(g.cloud.leave_requests().is_empty());
 }
+
+#[test]
+fn a_shared_link_opens_for_the_organisation_until_the_owner_narrows_or_stops_it() {
+    let server = server();
+    server.add_account_without_app("Word Only", "word@example.com");
+    let mut ada = session_of(&server, ADA);
+    let id = upload(&mut ada);
+    let st = status(&mut ada);
+    assert_eq!(st["server"]["sharing"]["scope"], "org", "a shared presentation's link works for the organisation");
+    let link = st["server"]["link"].as_str().unwrap().to_string();
+    assert!(link.ends_with(&format!("/d/{id}")), "{link}");
+    // Grace isn't named: the link opens it, read-only while Ada holds the edit lock, and it is
+    // listed under Shared with me; Ada sees that she came through the link.
+    let mut grace = session_of(&server, GRACE);
+    let r = grace.execute("share.openLink", &json!({"link": format!("  {link} ")})).unwrap();
+    assert_eq!(r["server"]["readOnly"]["kind"], "editedBy", "{r}");
+    assert_eq!(grace.execute("share.list", &json!({})).unwrap()["shared"][0]["id"], id);
+    let people = ada.execute("share.people", &json!({})).unwrap();
+    assert_eq!((people["people"][1]["email"].as_str(), people["people"][1]["via_link"].as_bool()), (Some(GRACE), Some(true)), "{people}");
+    assert_eq!(people["anyoneLinks"], false);
+    // Someone without the app is told why, not "not found".
+    let e = session_of(&server, "word@example.com").execute("share.openLink", &json!({"link": link})).unwrap_err();
+    assert!(e.to_string().contains("can't use"), "{e}");
+    // Not a link; anyone while the organisation doesn't allow it; days out of range; not the owner.
+    assert!(grace.execute("share.openLink", &json!({"link": "https://example.com/elsewhere"})).is_err());
+    assert!(ada.execute("share.link", &json!({"scope": "anyone"})).is_err());
+    assert!(ada.execute("share.link", &json!({"scope": "org", "expiresInDays": 0})).is_err());
+    assert!(ada.execute("share.link", &json!({"scope": "galaxy"})).is_err());
+    assert!(grace.execute("share.link", &json!({"scope": "people"})).is_err());
+    // Can view for a week.
+    let r = ada.execute("share.link", &json!({"scope": "org", "role": "viewer", "expiresInDays": 7})).unwrap();
+    assert_eq!(r["sharing"]["role"], "viewer");
+    assert_eq!(r["sharing"]["expiresAt"], server.now() + 7 * 86_400);
+    assert_eq!(status(&mut ada)["server"]["sharing"]["role"], "viewer");
+    // Only people I choose: the link stops opening it for Grace.
+    ada.execute("share.link", &json!({"scope": "people", "role": "viewer"})).unwrap();
+    assert!(session_of(&server, GRACE).execute("share.openLink", &json!({"link": link})).is_err());
+    // Stop sharing: named people go too.
+    ada.execute("share.link", &json!({"scope": "org"})).unwrap();
+    ada.execute("share.add", &json!({"email": GRACE, "role": "viewer"})).unwrap();
+    let r = ada.execute("share.stop", &json!({})).unwrap();
+    assert_eq!(r["people"].as_array().unwrap().len(), 1);
+    assert_eq!(status(&mut ada)["server"]["sharing"]["scope"], "people");
+    assert!(server.shares(&id).is_empty());
+    assert!(session_of(&server, GRACE).execute("share.openLink", &json!({"link": id})).is_err());
+}
+
+#[test]
+fn someone_viewing_is_told_when_a_newer_version_is_saved_and_open_again_shows_it() {
+    let server = server();
+    let bytes = crate::cmd::file::save_bytes(&Session::with_new().active().unwrap().doc, "pptx").unwrap();
+    let id = server.put(GRACE, "Theirs.pptx", bytes.clone());
+    server.share(&id, ADA, DocRole::Viewer);
+    let mut s = session_of(&server, ADA);
+    s.execute("share.open", &json!({"id": id})).unwrap();
+    server.advance(crate::cloud::WATCH_SECS + 1);
+    assert!(s.cloud.wants_tick(), "a look is due");
+    tick_events(&mut s);
+    assert!(status(&mut s)["server"]["newer"].is_null(), "nothing newer yet");
+    // Grace saves version 2: the next look says so, naming her; nothing is replaced on its own.
+    server.save_elsewhere(&id, GRACE, bytes);
+    server.advance(crate::cloud::WATCH_SECS + 1);
+    let events = tick_events(&mut s);
+    assert!(events.iter().any(|e| e["kind"] == "newer" && e["version"] == 2 && e["by"] == "Grace Hopper"), "{events:?}");
+    let st = status(&mut s);
+    assert_eq!((st["server"]["newer"]["version"].as_i64(), st["server"]["base"].as_i64()), (Some(2), Some(1)));
+    // Open again shows it.
+    s.execute("share.reopen", &json!({})).unwrap();
+    let st = status(&mut s);
+    assert!(st["server"]["newer"].is_null());
+    assert_eq!(st["server"]["base"], 2);
+}
