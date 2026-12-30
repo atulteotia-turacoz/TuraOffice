@@ -137,6 +137,29 @@ impl<'a> Picture<'a> {
         )
     }
 
+    /// [`rendered`](Self::rendered), asking the source for a picture of exactly the drawn rect's pixels
+    /// ([`ThumbRequest::exact`]) rather than the next multiple of 16, so a slide's text is not blurred by the
+    /// picture being shrunk as it is drawn.
+    pub fn rendered_exact<K: crate::primitives::TextureKey>(
+        label: impl Into<Label>,
+        key: K,
+        thumbnails: &'a Thumbnails<K>,
+        source: &'a dyn ThumbSource<K>,
+    ) -> Self {
+        Picture::from_source(
+            label,
+            Source::Rendered {
+                paint: Box::new(move |ctx, painter, rect, checker| {
+                    let ppp = ctx.pixels_per_point();
+                    let rect = egui::emath::GuiRounding::round_to_pixels(rect, ppp);
+                    let request = ThumbRequest::exact(rect.width().max(rect.height()), ppp);
+                    let state = thumbnails.state(ctx, source, &key, &request, Priority::VISIBLE);
+                    thumbnails.paint(painter, rect, &state, &ThumbPaint::default().checker(checker));
+                }),
+            },
+        )
+    }
+
     /// A picture of the SVG asset `svg`, rasterised through `craft-svg` at the picture's drawn size; a malformed or
     /// oversized SVG draws nothing. `label` names it for a screen reader; an empty one leaves it decorative.
     pub fn svg(label: impl Into<Label>, svg: &'static [u8]) -> Self {

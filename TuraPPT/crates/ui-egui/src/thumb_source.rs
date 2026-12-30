@@ -7,6 +7,7 @@ use craft::ui::primitives::{
 };
 use craft::ui::runtime::env::Label;
 use egui::Rect;
+use egui::emath::GuiRounding as _;
 use std::any::Any;
 use std::sync::Arc;
 use turappt_model::{Master, Presentation, Slide, SlideId};
@@ -123,15 +124,22 @@ pub(crate) fn thumbnails(ctx: &egui::Context) -> Thumbnails<ThumbKey> {
 
 /// Shows a deck thumbnail picture.
 pub(crate) fn picture<'a>(label: impl Into<Label>, key: ThumbKey, thumbs: &'a Thumbnails<ThumbKey>, source: &'a DeckThumbs) -> Picture<'a> {
-    Picture::rendered(label, key, thumbs, source)
+    Picture::rendered_exact(label, key, thumbs, source)
         .aspect(ThumbAspect::from_ratio((source.doc.slide_size.width / source.doc.slide_size.height) as f32))
         .checker(false)
+}
+
+/// The request for a slide picture drawn in `rect`: exactly its pixels on the whole-pixel grid, so the picture is
+/// not shrunk (and its text blurred) as it is drawn.
+pub(crate) fn request_for(rect: Rect, ppp: f32) -> ThumbRequest {
+    let rect = rect.round_to_pixels(ppp);
+    ThumbRequest::exact(rect.width().max(rect.height()), ppp)
 }
 
 /// Paints a deck thumbnail in a content picture.
 pub(crate) fn paint(cx: &ContentPainterCx<'_>, rect: Rect, key: ThumbKey, thumbs: &Thumbnails<ThumbKey>, source: &DeckThumbs) {
     let ctx = cx.painter.ctx();
-    let request = ThumbRequest::for_cell(rect.width().max(rect.height()), cx.pixels_per_point());
+    let request = request_for(rect, cx.pixels_per_point());
     let state = thumbs.state(ctx, source, &key, &request, Priority::VISIBLE);
     thumbs.paint(cx, rect, &state, &ThumbPaint::default().checker(false));
 }

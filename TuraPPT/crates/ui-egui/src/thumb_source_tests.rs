@@ -50,3 +50,18 @@ fn a_thumbnail_is_rendered_again_only_when_its_slide_or_master_changes() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn a_slide_thumbnail_asks_for_exactly_the_pixels_it_is_drawn_at() {
+    // Windows at 125 %: a 180 × 101.25-point cell is 225 pixels wide. Rounding up to 16 asked for 240
+    // and shrank that picture into 225 pixels as it was drawn, which blurred its text.
+    let cell = egui::Rect::from_min_size(egui::pos2(12.0, 40.0), egui::vec2(180.0, 101.25));
+    assert_eq!(crate::thumb_source::request_for(cell, 1.25).side, 225);
+    assert_eq!(crate::thumb_source::request_for(cell, 1.5).side, 270);
+    assert_eq!(crate::thumb_source::request_for(cell, 1.75).side, 315);
+    assert_eq!(crate::thumb_source::request_for(cell, 2.0).side, 360);
+    // Off the pixel grid, the side is the rounded rect's: the one `Thumbnails::paint` draws into.
+    let odd = egui::Rect::from_min_size(egui::pos2(0.3, 0.0), egui::vec2(100.3, 50.0));
+    let drawn = egui::emath::GuiRounding::round_to_pixels(odd, 1.25);
+    assert_eq!(crate::thumb_source::request_for(odd, 1.25).side, (drawn.width() * 1.25).round() as u32);
+}

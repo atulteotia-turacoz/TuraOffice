@@ -351,10 +351,15 @@ pub fn decode_for(bytes: &Arc<Vec<u8>>, want: f64, adj: &PictureAdjust) -> Optio
         return None;
     };
     let (w, h) = img.dimensions();
-    if w.max(h) > target.max(16) && w.max(h) > 4096.min(target * 2) {
+    // Any picture larger than its bucket is filtered down to it here, once per bucket, so the
+    // renderer's bicubic sampler never shrinks it by more than half: shrunk further, a bicubic
+    // sampler skips source pixels and fine detail (text in a screenshot, hatching, thin lines)
+    // breaks into jagged, grainy edges, which testers reported as poor picture quality. A
+    // 1000-pixel picture shown 300 pixels wide used to be drawn from all 1000 pixels.
+    if w.max(h) > target.max(16) {
         let k = target as f64 / w.max(h) as f64;
         let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
-        img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
+        img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::CatmullRom);
     }
     apply_adjust(&mut img, adj);
     let (w, h) = img.dimensions();
@@ -663,6 +668,22 @@ mod tests {
         let huge = Arc::new(vec![0u8; BAD_BUDGET + 1]);
         c.mark_bad(Arc::as_ptr(&huge) as usize, &huge);
         assert_eq!(Arc::strong_count(&huge), 1);
+    }
+
+    #[test]
+    fn a_large_picture_shown_small_is_filtered_down_to_its_bucket() {
+        // 1000 × 1000 of one-pixel black and white columns, shown 300 pixels wide.
+        let img = image::GrayImage::from_fn(1000, 1000, |x, _| image::Luma([if x % 2 == 0 { 0 } else { 255 }]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).expect("encode");
+        let stripes = Arc::new(out.into_inner());
+        let pm = decode_for(&stripes, 300.0, &PictureAdjust::default()).expect("decodes");
+        // The 512 bucket: the renderer then shrinks it by less than half.
+        assert_eq!((pm.width(), pm.height()), (512, 512));
+        // Filtered, not picked: the columns average to grey instead of aliasing into bands.
+        let row: Vec<u8> = (0..512).map(|x| pm.data()[x].r).collect();
+        let (lo, hi) = (row.iter().copied().min().unwrap_or(0), row.iter().copied().max().unwrap_or(0));
+        assert!(lo > 60 && hi < 195, "a grey row, not stripes: {lo}..{hi}");
     }
 
     #[test]

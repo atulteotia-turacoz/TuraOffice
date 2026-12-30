@@ -49,6 +49,17 @@ impl ThumbRequest {
         ThumbRequest { side, pixels_per_point, region: None }
     }
 
+    /// The request for a picture drawn `points` wide on a screen of `pixels_per_point` at exactly its pixel size:
+    /// the side is the cell's pixels rounded, at least 1 and at most `MAX_TEXTURE`. [`for_cell`](Self::for_cell)
+    /// rounds up to 16 so that neighbouring cells share a picture, and the picture is then shrunk by up to 15 pixels
+    /// as it is drawn, which blurs text in a slide thumbnail (at 125 % a 180-point cell is 225 pixels and drew a
+    /// 240-pixel picture). A picture whose text must stay crisp asks for this one.
+    pub fn exact(points: f32, pixels_per_point: f32) -> ThumbRequest {
+        let pixels = points * pixels_per_point;
+        let side = if pixels.is_finite() { pixels.round().clamp(1.0, MAX_TEXTURE as f32) as u32 } else { 1 };
+        ThumbRequest { side, pixels_per_point, region: None }
+    }
+
     /// The request for the part `region` of the frame (fractions of the frame, 0 to 1).
     #[must_use]
     pub fn region(self, region: Rect) -> ThumbRequest {

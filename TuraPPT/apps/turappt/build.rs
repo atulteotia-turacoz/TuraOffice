@@ -1,5 +1,6 @@
 //! Windows only: embed the app icon and version info (VERSIONINFO) into `turappt.exe`, so it
-//! shows in Explorer, the taskbar, the Start menu and Alt-Tab.
+//! shows in Explorer, the taskbar, the Start menu and Alt-Tab, and the application manifest
+//! (`turappt.exe.manifest`: per-monitor v2 DPI awareness, long paths, common controls 6).
 //!
 //! On every other target this does nothing. A missing resource compiler is a warning, so a
 //! cross-compile from macOS or Linux still links, unless `TURAPPT_REQUIRE_WINRES=1` turns it
@@ -29,6 +30,7 @@ fn main() {
         }
     };
     println!("cargo:rerun-if-changed=../../assets/app-icon/turappt.ico");
+    println!("cargo:rerun-if-changed=turappt.exe.manifest");
     println!("cargo:rerun-if-changed=../../assets/app-icon/turappt-nightly.ico");
     println!("cargo:rerun-if-env-changed=TURAPPT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=TURAPPT_VERSION");
@@ -55,7 +57,11 @@ fn main() {
         .set("CompanyName", "Learning Machines LLC")
         .set("LegalCopyright", "Copyright (c) the TuraPPT authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "turappt.exe")
-        .set("InternalName", "turappt");
+        .set("InternalName", "turappt")
+        // Per-monitor (v2) DPI awareness from the first instruction, so Windows never stretches a
+        // bitmap of the window on a 125 %, 150 % or 175 % display (blurred text and slides), even if
+        // something touches the screen before winit asks for it; long paths; common controls 6.
+        .set_manifest_file("turappt.exe.manifest");
     if nightly {
         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);

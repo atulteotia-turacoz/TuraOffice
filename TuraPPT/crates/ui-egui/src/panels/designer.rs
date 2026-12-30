@@ -61,7 +61,7 @@ impl ThumbSource<String> for IdeaThumbs {
 }
 
 fn paint(cx: &ContentPainterCx<'_>, rect: Rect, key: &String, thumbs: &Thumbnails<String>, source: &IdeaThumbs) {
-    let request = ThumbRequest::for_cell(rect.width().max(rect.height()), cx.painter.ctx().pixels_per_point());
+    let request = crate::thumb_source::request_for(rect, cx.painter.ctx().pixels_per_point());
     let state = thumbs.state(cx.painter.ctx(), source, key, &request, Priority::VISIBLE);
     thumbs.paint(cx, rect, &state, &ThumbPaint::default().checker(false).states(StateLook::Captioned));
 }

@@ -732,6 +732,19 @@ mod tests {
         assert!(script.contains("ExtractIconEx"), "package.ps1 does not count the exe's icons");
         assert!(script.contains("has no embedded icon"), "package.ps1 does not reject an iconless exe");
     }
+
+    /// Testers on Windows saw blurred text and slides. The exe's manifest declares per-monitor v2
+    /// DPI awareness, so Windows never scales a bitmap of the window, and build.rs embeds it.
+    #[test]
+    fn the_windows_exe_declares_per_monitor_v2_dpi_awareness() {
+        let manifest = include_str!("../turappt.exe.manifest");
+        assert!(manifest.contains("<dpiAwareness xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">PerMonitorV2"));
+        assert!(manifest.contains(">true/pm</dpiAware>"), "Windows before 1607 reads only dpiAware");
+        assert!(manifest.contains("<longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">true</longPathAware>"));
+        assert!(manifest.contains("Microsoft.Windows.Common-Controls"));
+        let build = include_str!("../build.rs");
+        assert!(build.contains(".set_manifest_file(\"turappt.exe.manifest\")"), "build.rs does not embed the manifest");
+    }
 }
 
 #[cfg(test)]
