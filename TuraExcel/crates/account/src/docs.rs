@@ -109,6 +109,93 @@ impl DocLock {
     }
 }
 
+/// Who a document's link (`https://…/d/<id>`) opens it for, besides the people it is shared with
+/// by name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkScope {
+    /// Only the people it is shared with by name.
+    #[default]
+    People,
+    /// Everyone in the organisation (every TuraOffice account that may use the app) with the link.
+    Org,
+    /// Also people without an account (view and download only), when the organisation allows it.
+    Anyone,
+}
+
+impl LinkScope {
+    /// `people`, `org` or `anyone`, as the server says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LinkScope::People => "people",
+            LinkScope::Org => "org",
+            LinkScope::Anyone => "anyone",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<LinkScope> {
+        [LinkScope::People, LinkScope::Org, LinkScope::Anyone].into_iter().find(|l| l.name() == s.trim())
+    }
+}
+
+/// A scope this client doesn't know counts as the narrowest: only named people.
+impl<'de> Deserialize<'de> for LinkScope {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<LinkScope, D::Error> {
+        let s: Option<String> = Option::deserialize(d)?;
+        Ok(s.as_deref().and_then(LinkScope::parse).unwrap_or_default())
+    }
+}
+
+fn viewer() -> DocRole {
+    DocRole::Viewer
+}
+
+/// What a document's link gives: to whom, as what, until when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sharing {
+    #[serde(default)]
+    pub scope: LinkScope,
+    /// What people who come through the link may do: viewer or editor.
+    #[serde(default = "viewer")]
+    pub role: DocRole,
+    /// Seconds since 1970 after which the link gives nothing; `None`: no end.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+impl Default for Sharing {
+    fn default() -> Self {
+        Sharing { scope: LinkScope::People, role: DocRole::Viewer, expires_at: None }
+    }
+}
+
+/// The people with access to a document, and whether the organisation allows links for anyone.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Access {
+    #[serde(default)]
+    pub people: Vec<SharePerson>,
+    #[serde(default)]
+    pub anyone_links: bool,
+}
+
+/// The document id in what someone pasted: a link (`https://…/d/<id>`, `…/app/<app>/?doc=<id>`)
+/// or the id itself. `None` when there is none.
+pub fn id_from_link(text: &str) -> Option<String> {
+    let t = text.trim();
+    let ok = |id: &str| check_id(id).is_ok();
+    if ok(t) {
+        return Some(t.to_string());
+    }
+    let cut = |s: &str| s.split(['?', '#', '&', '/']).next().unwrap_or("").to_string();
+    for marker in ["/d/", "doc="] {
+        if let Some(i) = t.find(marker) {
+            let id = cut(&t[i + marker.len()..]);
+            return ok(&id).then_some(id);
+        }
+    }
+    None
+}
+
 /// A document as the server describes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Document {
@@ -134,6 +221,9 @@ pub struct Document {
     /// The link people send (`https://…/d/<id>`).
     #[serde(default)]
     pub link: String,
+    /// What the link gives (servers before link sharing send none: only named people).
+    #[serde(default)]
+    pub sharing: Sharing,
 }
 
 impl Document {
@@ -175,6 +265,9 @@ pub struct SharePerson {
     #[serde(default)]
     pub email: String,
     pub role: DocRole,
+    /// They opened the link rather than being added by name (their role is the link's).
+    #[serde(default)]
+    pub via_link: bool,
 }
 
 /// The edit lock the server granted.
@@ -657,6 +750,37 @@ impl Docs {
         parse(&self.value(Request::new(Method::Post, format!("/v1/documents/{id}/shares")).json(&body)).await?["people"])
     }
 
+    /// `GET /v1/documents/{id}/shares`: the people with access and whether "Anyone with the link"
+    /// may be chosen.
+    pub async fn access(&self, id: &str) -> Result<Access, DocError> {
+        check_id(id)?;
+        parse(&self.value(Request::new(Method::Get, format!("/v1/documents/{id}/shares"))).await?)
+    }
+
+    /// `PUT /v1/documents/{id}/link` (the owner): what the link gives, as whom, until when.
+    pub async fn set_link(&self, id: &str, scope: LinkScope, role: DocRole, expires_at: Option<i64>) -> Result<Document, DocError> {
+        check_id(id)?;
+        if role == DocRole::Owner {
+            return Err(DocError::Invalid("A link gives viewing or editing.".into()));
+        }
+        let body = json!({"scope": scope.name(), "role": role.name(), "expires_at": expires_at});
+        document_in(&self.value(Request::new(Method::Put, format!("/v1/documents/{id}/link")).json(&body)).await?)
+    }
+
+    /// `POST /v1/documents/{id}/join`: opens the link; the document when the account may open it
+    /// (recorded, so it shows under "Shared with me").
+    pub async fn join(&self, id: &str) -> Result<Document, DocError> {
+        check_id(id)?;
+        document_in(&self.value(Request::new(Method::Post, format!("/v1/documents/{id}/join"))).await?)
+    }
+
+    /// `DELETE /v1/documents/{id}/shares` (the owner): stop sharing; only the owner keeps access and
+    /// the link gives nothing.
+    pub async fn stop_sharing(&self, id: &str) -> Result<Access, DocError> {
+        check_id(id)?;
+        parse(&self.value(Request::new(Method::Delete, format!("/v1/documents/{id}/shares"))).await?)
+    }
+
     /// `DELETE /v1/documents/{id}/shares/{user_id}`.
     pub async fn unshare(&self, id: &str, user_id: i64) -> Result<Vec<SharePerson>, DocError> {
         check_id(id)?;
@@ -714,6 +838,36 @@ mod tests {
         assert!(matches!(error_of(502, &Value::Null), Some(DocError::Account(Error::Server(_)))));
         assert!(DocError::Account(Error::Timeout).is_offline());
         assert_eq!(DocError::Account(Error::Unreachable("x".into())).kind(), "offline");
+    }
+
+    #[test]
+    fn links_people_paste_give_the_document_id() {
+        let id = "AbC-_0123456789abcdefgh";
+        for t in [
+            id.to_string(),
+            format!("https://turaoffice.turacoz.com/d/{id}"),
+            format!("  https://turaoffice.turacoz.com/d/{id}?x=1 "),
+            format!("https://turaoffice.turacoz.com/app/{APP}/?doc={id}&y=2"),
+            format!("https://turaoffice.turacoz.com/d/{id}/download"),
+        ] {
+            assert_eq!(id_from_link(&t).as_deref(), Some(id), "{t}");
+        }
+        for bad in ["", "https://example.com/somewhere/else", "https://x/d/", "a b", "https://x/d/../etc"] {
+            assert_eq!(id_from_link(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_server_before_link_sharing_means_named_people_only() {
+        let d: Document = serde_json::from_value(json!({"id": "a", "name": "A", "version": 1, "role": "owner"})).unwrap();
+        assert_eq!(d.sharing, Sharing::default());
+        let d: Document = serde_json::from_value(
+            json!({"id": "a", "name": "A", "version": 1, "role": "owner", "sharing": {"scope": "galaxy", "role": "editor", "expires_at": 5}}),
+        )
+        .unwrap();
+        assert_eq!(d.sharing, Sharing { scope: LinkScope::People, role: DocRole::Editor, expires_at: Some(5) });
+        let p: SharePerson = serde_json::from_value(json!({"user_id": 2, "role": "editor", "via_link": true})).unwrap();
+        assert!(p.via_link);
     }
 
     #[test]

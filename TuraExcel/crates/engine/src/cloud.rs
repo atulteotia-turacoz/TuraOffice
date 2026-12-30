@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 use turaexcel_account::Token;
 use turaexcel_account::docs::{
-    self, DocError, DocList, DocRole, DocVersion, Docs, Document, LOCK_SECS, LockGrant, Person, RENEW_SECS, SharePerson, Transport,
+    self, Access, DocError, DocList, DocRole, DocVersion, Docs, Document, LOCK_SECS, LinkScope, LockGrant, Person, RENEW_SECS, SharePerson, Transport,
 };
 use turaexcel_model::Workbook;
 
@@ -31,6 +31,12 @@ use crate::{DocState, EngineError, Result, Session};
 pub use turaexcel_account::docs::{check_name, default_name};
 
 pub mod changes;
+
+/// How often a read-only server document (a viewer's, or one someone else is editing) asks
+/// whether a newer version was saved, in seconds.
+pub const WATCH_SECS: i64 = 30;
+/// The longest a link may work for, in days (as the server allows).
+pub const MAX_LINK_DAYS: i64 = 366;
 
 /// The most events kept between two `share.tick`s.
 const MAX_EVENTS: usize = 100;
@@ -153,6 +159,11 @@ pub struct ServerDoc {
     renewing: bool,
     /// A Save is on its way.
     pub saving: bool,
+    /// While read-only: a newer version someone saved since these contents (its number and who
+    /// saved it). Open again shows it.
+    pub newer: Option<(i64, Option<Person>)>,
+    watch_at: i64,
+    watching: bool,
 }
 
 impl ServerDoc {
@@ -168,7 +179,15 @@ impl ServerDoc {
             renew_at: now + RENEW_SECS,
             renewing: false,
             saving: false,
+            newer: None,
+            watch_at: now + WATCH_SECS,
+            watching: false,
         }
+    }
+
+    /// Read-only because of someone else (a viewer, or while they edit): watched for newer versions.
+    fn watched(&self) -> bool {
+        matches!(self.read_only, Some(ReadOnly::Viewer | ReadOnly::EditedBy(_)))
     }
 
     /// The account holds the edit lock.
@@ -192,6 +211,8 @@ impl ServerDoc {
             "holdsLock": self.lock.is_some(), "readOnly": self.read_only.as_ref().map(ReadOnly::json),
             "problem": self.problem.as_ref().map(|p| json!({"kind": p.kind(), "message": p.text(), "needsCopy": p.needs_copy()})),
             "saving": self.saving,
+            "sharing": {"scope": d.sharing.scope.name(), "role": d.sharing.role.name(), "expiresAt": d.sharing.expires_at},
+            "newer": self.newer.as_ref().map(|(v, by)| json!({"version": v, "by": by.as_ref().map(|p| p.shown().to_string())})),
         })
     }
 }
@@ -199,18 +220,76 @@ impl ServerDoc {
 /// A request to the server, with what it needs. `Changes` downloads the newest versions with
 /// their contents, for Show Changes.
 enum Job {
-    Upload { uid: u64, name: String, bytes: Vec<u8>, snapshot: Arc<Workbook>, replaces: Option<(String, Option<Token>)> },
-    Save { uid: u64, id: String, bytes: Vec<u8>, base: i64, lock: Token, snapshot: Arc<Workbook> },
-    Open { id: String, version: Option<i64>, into: Option<u64> },
+    Upload {
+        uid: u64,
+        name: String,
+        bytes: Vec<u8>,
+        snapshot: Arc<Workbook>,
+        replaces: Option<(String, Option<Token>)>,
+    },
+    Save {
+        uid: u64,
+        id: String,
+        bytes: Vec<u8>,
+        base: i64,
+        lock: Token,
+        snapshot: Arc<Workbook>,
+    },
+    /// `join`: opened from a link (recorded on the server, so it shows under "Shared with me").
+    Open {
+        id: String,
+        version: Option<i64>,
+        into: Option<u64>,
+        join: bool,
+    },
+    SetLink {
+        id: String,
+        scope: LinkScope,
+        role: DocRole,
+        expires_at: Option<i64>,
+    },
+    StopSharing {
+        id: String,
+    },
+    Watch {
+        uid: u64,
+        id: String,
+    },
     List,
-    People { id: String },
-    Share { id: String, email: String, role: DocRole },
-    Unshare { id: String, user: i64 },
-    Versions { id: String },
-    Changes { id: String, name: String },
-    Restore { uid: u64, id: String, n: i64, lock: Option<Token> },
-    Renew { uid: u64, id: String, lock: Token },
-    Release { id: String, lock: Token },
+    People {
+        id: String,
+    },
+    Share {
+        id: String,
+        email: String,
+        role: DocRole,
+    },
+    Unshare {
+        id: String,
+        user: i64,
+    },
+    Versions {
+        id: String,
+    },
+    Changes {
+        id: String,
+        name: String,
+    },
+    Restore {
+        uid: u64,
+        id: String,
+        n: i64,
+        lock: Option<Token>,
+    },
+    Renew {
+        uid: u64,
+        id: String,
+        lock: Token,
+    },
+    Release {
+        id: String,
+        lock: Token,
+    },
 }
 
 impl Job {
@@ -223,6 +302,9 @@ impl Job {
             Job::Open { into: Some(_), .. } => "reopen",
             Job::List => "list",
             Job::People { .. } => "people",
+            Job::SetLink { .. } => "link",
+            Job::StopSharing { .. } => "stop",
+            Job::Watch { .. } => "watch",
             Job::Share { .. } => "add",
             Job::Unshare { .. } => "remove",
             Job::Versions { .. } => "versions",
@@ -253,16 +335,59 @@ type ChangesResult = std::result::Result<Vec<(DocVersion, Vec<u8>)>, DocError>;
 
 /// What a request found.
 enum Done {
-    Uploaded { uid: u64, snapshot: Arc<Workbook>, copy: bool, result: UploadResult },
-    Saved { uid: u64, snapshot: Arc<Workbook>, result: std::result::Result<Document, DocError> },
-    Opened { id: String, into: Option<u64>, result: std::result::Result<Opened, DocError> },
+    Uploaded {
+        uid: u64,
+        snapshot: Arc<Workbook>,
+        copy: bool,
+        result: UploadResult,
+    },
+    Saved {
+        uid: u64,
+        snapshot: Arc<Workbook>,
+        result: std::result::Result<Document, DocError>,
+    },
+    Opened {
+        id: String,
+        into: Option<u64>,
+        result: std::result::Result<Opened, DocError>,
+    },
     Listed(std::result::Result<DocList, DocError>),
-    People { id: String, op: &'static str, result: std::result::Result<Vec<SharePerson>, DocError> },
-    Versions { id: String, result: std::result::Result<Vec<DocVersion>, DocError> },
-    Changes { id: String, name: String, result: ChangesResult },
-    Restored { uid: u64, result: RestoreResult },
-    Renewed { uid: u64, result: std::result::Result<i64, DocError> },
+    People {
+        id: String,
+        op: &'static str,
+        result: std::result::Result<Vec<SharePerson>, DocError>,
+    },
+    Versions {
+        id: String,
+        result: std::result::Result<Vec<DocVersion>, DocError>,
+    },
+    Changes {
+        id: String,
+        name: String,
+        result: ChangesResult,
+    },
+    Restored {
+        uid: u64,
+        result: RestoreResult,
+    },
+    Renewed {
+        uid: u64,
+        result: std::result::Result<i64, DocError>,
+    },
     Released,
+    /// The people with access (and whether links for anyone may be chosen): `people` or `stop`.
+    Access {
+        id: String,
+        op: &'static str,
+        result: std::result::Result<Access, DocError>,
+    },
+    Linked {
+        result: std::result::Result<Document, DocError>,
+    },
+    Watched {
+        uid: u64,
+        result: std::result::Result<Document, DocError>,
+    },
 }
 
 async fn perform(docs: Docs, job: Job) -> Done {
@@ -282,9 +407,9 @@ async fn perform(docs: Docs, job: Job) -> Done {
             Done::Uploaded { uid, snapshot, copy: replaces.is_some(), result }
         }
         Job::Save { uid, id, bytes, base, lock, snapshot } => Done::Saved { uid, snapshot, result: docs.save(&id, bytes, base, &lock).await },
-        Job::Open { id, version, into } => {
+        Job::Open { id, version, into, join } => {
             let result = async {
-                let document = docs.get(&id).await?;
+                let document = if join { docs.join(&id).await? } else { docs.get(&id).await? };
                 let mut content = docs.content(&id, version).await?;
                 let (lock, read_only) = match version {
                     Some(n) => (None, Some(ReadOnly::OldVersion(n))),
@@ -315,9 +440,15 @@ async fn perform(docs: Docs, job: Job) -> Done {
         }
         Job::List => Done::Listed(docs.list().await),
         Job::People { id } => {
-            let result = docs.people(&id).await;
-            Done::People { id, op: "people", result }
+            let result = docs.access(&id).await;
+            Done::Access { id, op: "people", result }
         }
+        Job::SetLink { id, scope, role, expires_at } => Done::Linked { result: docs.set_link(&id, scope, role, expires_at).await },
+        Job::StopSharing { id } => {
+            let result = docs.stop_sharing(&id).await;
+            Done::Access { id, op: "stop", result }
+        }
+        Job::Watch { uid, id } => Done::Watched { uid, result: docs.get(&id).await },
         Job::Share { id, email, role } => {
             let result = docs.share(&id, &email, role).await;
             Done::People { id, op: "add", result }
@@ -372,6 +503,8 @@ pub struct Cloud {
     docs: HashMap<u64, ServerDoc>,
     list: Option<DocList>,
     people: HashMap<String, Vec<SharePerson>>,
+    /// Whether the organisation lets links work for anyone, as the server last said.
+    anyone_links: bool,
     versions: HashMap<String, Vec<DocVersion>>,
     /// What each version changed (Show Changes), newest first, by document id.
     changes: HashMap<String, Vec<changes::VersionChanges>>,
@@ -436,6 +569,11 @@ impl Cloud {
         self.changes.get(id).map(Vec::as_slice)
     }
 
+    /// Whether the organisation lets "Anyone with the link" be chosen, as the server last said.
+    pub fn anyone_links(&self) -> bool {
+        self.anyone_links
+    }
+
     /// Whether request `name` (or any, for `None`) is running.
     pub fn busy(&self, name: Option<&str>) -> bool {
         name.map_or(!self.busy.is_empty(), |n| self.busy.contains(&n))
@@ -453,7 +591,10 @@ impl Cloud {
             return true;
         }
         let now = self.now();
-        self.docs.values().any(|d| d.lock.is_some() && ((!d.renewing && now >= d.renew_at) || now - d.confirmed >= LOCK_SECS))
+        self.docs.values().any(|d| {
+            (d.lock.is_some() && ((!d.renewing && now >= d.renew_at) || now - d.confirmed >= LOCK_SECS))
+                || (d.watched() && !d.watching && now >= d.watch_at)
+        })
     }
 
     /// The requests that give back every edit lock the session holds (`DELETE …/lock` with the
@@ -463,6 +604,12 @@ impl Cloud {
         let mut held: Vec<&ServerDoc> = self.docs.values().filter(|d| d.lock.is_some()).collect();
         held.sort_by(|a, b| a.document.id.cmp(&b.document.id));
         held.into_iter().filter_map(|d| docs::release_request(&d.document.id, d.lock.as_ref()?).ok()).collect()
+    }
+
+    /// Seconds until the next look for a newer version of a read-only server document is due.
+    pub fn next_watch_in(&self) -> Option<i64> {
+        let now = self.now();
+        self.docs.values().filter(|d| d.watched()).map(|d| (d.watch_at - now).max(0)).min()
     }
 
     /// Seconds until the next lock renewal is due, while the session holds a lock.
@@ -868,6 +1015,59 @@ fn apply(s: &mut Session, done: Done) -> Result<Value> {
             settle(s, "release");
             Ok(Value::Null)
         }
+        Done::Access { id, op, result } => {
+            settle(s, op);
+            match result {
+                Ok(access) => {
+                    let v = json!({"people": access.people, "anyoneLinks": access.anyone_links});
+                    s.cloud.anyone_links = access.anyone_links;
+                    s.cloud.people.insert(id.clone(), access.people);
+                    if op == "stop" {
+                        for d in s.cloud.docs.values_mut().filter(|d| d.document.id == id) {
+                            d.document.sharing = docs::Sharing::default();
+                        }
+                        event(s, "shared", None, json!({"op": op}));
+                    }
+                    Ok(v)
+                }
+                Err(e) => fail(s, op, e),
+            }
+        }
+        Done::Linked { result } => {
+            settle(s, "link");
+            match result {
+                Ok(document) => {
+                    let id = document.id.clone();
+                    let sharing = document.sharing;
+                    for d in s.cloud.docs.values_mut().filter(|d| d.document.id == id) {
+                        d.document.sharing = sharing;
+                    }
+                    event(s, "shared", None, json!({"op": "link"}));
+                    // Who opened the link may have changed (back to named people forgets them).
+                    let _ = start(s, Job::People { id });
+                    Ok(json!({"sharing": {"scope": sharing.scope.name(), "role": sharing.role.name(), "expiresAt": sharing.expires_at}}))
+                }
+                Err(e) => fail(s, "link", e),
+            }
+        }
+        Done::Watched { uid, result } => {
+            settle(s, "watch");
+            let Some(sd) = s.cloud.docs.get_mut(&uid) else { return Ok(Value::Null) };
+            sd.watching = false;
+            sd.watch_at = now + WATCH_SECS;
+            // A failed look is tried again at the next one; it changes nothing here.
+            let Ok(document) = result else { return Ok(Value::Null) };
+            if !sd.watched() || document.version <= sd.base || sd.newer.as_ref().is_some_and(|(v, _)| *v >= document.version) {
+                return Ok(Value::Null);
+            }
+            let version = document.version;
+            let by = document.updated_by.clone();
+            sd.newer = Some((version, by.clone()));
+            sd.document.version = version;
+            sd.document.updated_by = by.clone();
+            event(s, "newer", Some(uid), json!({"version": version, "by": by.as_ref().map(|p| p.shown().to_string())}));
+            Ok(json!({"newer": version}))
+        }
     }
 }
 
@@ -962,7 +1162,50 @@ pub(crate) fn open(s: &mut Session, id: &str, version: Option<i64>) -> Result<Va
         s.set_active(i);
         return Ok(json!({"document": i, "alreadyOpen": true}));
     }
-    start(s, Job::Open { id: id.to_string(), version, into: None })
+    start(s, Job::Open { id: id.to_string(), version, into: None, join: false })
+}
+
+/// Opens the document behind a link someone sent (`share.openLink`): `…/d/<id>`, `…?doc=<id>` or
+/// the id itself. The server records that the account came through the link.
+pub(crate) fn open_link(s: &mut Session, link: &str) -> Result<Value> {
+    let id =
+        docs::id_from_link(link).ok_or_else(|| EngineError::Other("That isn't a TuraOffice link. Paste the whole link someone sent you.".into()))?;
+    if let Some((&uid, _)) = s.cloud.docs.iter().find(|(_, d)| d.document.id == id && !matches!(d.read_only, Some(ReadOnly::OldVersion(_))))
+        && let Some(i) = index_of(s, uid)
+    {
+        s.set_active(i);
+        return Ok(json!({"document": i, "alreadyOpen": true}));
+    }
+    start(s, Job::Open { id, version: None, into: None, join: true })
+}
+
+/// What the link of workbook `uid` gives (`share.link`, the owner): `scope`, `role`, and for how
+/// many days from now (`None`: no end).
+pub(crate) fn set_link(s: &mut Session, uid: u64, scope: LinkScope, role: DocRole, days: Option<i64>) -> Result<Value> {
+    let sd = server_doc(s, uid)?;
+    if sd.document.role != DocRole::Owner {
+        return Err(EngineError::Other("only the workbook's owner can change what its link gives".into()));
+    }
+    if role == DocRole::Owner {
+        return Err(EngineError::Other("a link gives viewing or editing".into()));
+    }
+    if days.is_some_and(|d| !(1..=MAX_LINK_DAYS).contains(&d)) {
+        return Err(EngineError::Other(format!("a link works for 1 to {MAX_LINK_DAYS} days")));
+    }
+    let id = sd.document.id.clone();
+    let expires_at = days.map(|d| s.cloud.now() + d * 86_400);
+    start(s, Job::SetLink { id, scope, role, expires_at })
+}
+
+/// Stops sharing workbook `uid` (`share.stop`, the owner): only the owner keeps access, the link
+/// gives nothing and anyone else's edit lock ends.
+pub(crate) fn stop_sharing(s: &mut Session, uid: u64) -> Result<Value> {
+    let sd = server_doc(s, uid)?;
+    if sd.document.role != DocRole::Owner {
+        return Err(EngineError::Other("only the workbook's owner can stop sharing it".into()));
+    }
+    let id = sd.document.id.clone();
+    start(s, Job::StopSharing { id })
 }
 
 /// Downloads workbook `uid` again and tries the lock (`share.reopen`, the bar's Open again).
@@ -984,7 +1227,7 @@ pub(crate) fn reopen(s: &mut Session, uid: u64, discard: bool) -> Result<Value> 
     if let Some(lock) = lock {
         let _ = start(s, Job::Release { id: id.clone(), lock });
     }
-    start(s, Job::Open { id, version: None, into: Some(uid) })
+    start(s, Job::Open { id, version: None, into: Some(uid), join: false })
 }
 
 /// Fetches the account's documents (`share.list`).
@@ -1041,7 +1284,7 @@ fn compared(s: &mut Session, id: String, name: &str, found: Vec<(DocVersion, Vec
 /// Opens version `n` of workbook `uid` to view, beside it (`share.versions.open`).
 pub(crate) fn open_version(s: &mut Session, uid: u64, n: i64) -> Result<Value> {
     let id = server_doc(s, uid)?.document.id.clone();
-    start(s, Job::Open { id, version: Some(n), into: None })
+    start(s, Job::Open { id, version: Some(n), into: None, join: false })
 }
 
 /// Restores version `n` of workbook `uid` as a new version and shows it (`share.restore`).
@@ -1126,7 +1369,29 @@ pub(crate) fn tick(s: &mut Session) -> Result<Value> {
             d.renewing = false;
         }
     }
+    watch(s, now);
     Ok(json!({"events": std::mem::take(&mut s.cloud.events)}))
+}
+
+/// Asks, every [`WATCH_SECS`], whether someone saved a newer version of a read-only server
+/// document; when they did, `newer` says so and the bar offers Open again. Nothing is replaced on
+/// its own, so nothing anyone typed is lost.
+fn watch(s: &mut Session, now: i64) {
+    let mut due = Vec::new();
+    for (&uid, d) in &mut s.cloud.docs {
+        if d.watched() && !d.watching && now >= d.watch_at {
+            d.watching = true;
+            d.watch_at = now + WATCH_SECS;
+            due.push((uid, d.document.id.clone()));
+        }
+    }
+    for (uid, id) in due {
+        if start(s, Job::Watch { uid, id }).is_err()
+            && let Some(d) = s.cloud.docs.get_mut(&uid)
+        {
+            d.watching = false;
+        }
+    }
 }
 
 /// `share.status`: the server document behind workbook `uid` (if any) and what the server
@@ -1144,6 +1409,7 @@ pub(crate) fn status(s: &Session, uid: Option<u64>) -> Value {
         "errorKind": c.error.as_ref().map(|(_, e)| e.kind()),
         "server": doc.map(ServerDoc::json),
         "people": id.and_then(|i| c.people.get(i)),
+        "anyoneLinks": c.anyone_links,
         "versions": id.and_then(|i| c.versions.get(i)),
         "list": c.list.as_ref().map(list_json),
     })
