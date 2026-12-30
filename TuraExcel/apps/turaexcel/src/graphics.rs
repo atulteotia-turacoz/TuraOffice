@@ -16,8 +16,24 @@
 use eframe::{
     NativeOptions,
     egui_wgpu::WgpuSetup,
-    wgpu::{Backends, DeviceType, Dx12Compiler, InstanceFlags},
+    wgpu::{Backends, DeviceType, Dx12Compiler, InstanceFlags, PowerPreference},
 };
+
+/// The GPU a spreadsheet asks for: the power-saving (integrated) one, unless `WGPU_POWER_PREF`
+/// says otherwise. eframe asks for the high-performance GPU by default, which on a laptop with
+/// two GPUs wakes the discrete one for as long as TuraExcel runs: heat, fan noise and battery
+/// drain that testers noticed right after launching the Tura apps. Drawing cells, text and charts
+/// is well within any integrated GPU.
+pub fn power_preference(env_choice: Option<PowerPreference>) -> PowerPreference {
+    env_choice.unwrap_or(PowerPreference::LowPower)
+}
+
+/// Applies [`power_preference`] to the wgpu instance eframe creates.
+pub fn configure_power(options: &mut NativeOptions) {
+    if let WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
+        create.power_preference = power_preference(PowerPreference::from_env());
+    }
+}
 
 /// wgpu compiles its indirect-call validation compute shaders inside `request_device`. On Intel
 /// Macs (Iris 5100 in a Mac mini 2014) Metal's compiler aborts on them ("Compiler encountered an
@@ -173,6 +189,20 @@ mod tests {
             panic!("default native options must create a wgpu instance");
         };
         create.instance_descriptor.flags
+    }
+
+    #[test]
+    fn the_power_saving_gpu_is_asked_for_unless_the_environment_says_otherwise() {
+        assert_eq!(power_preference(None), PowerPreference::LowPower);
+        assert_eq!(power_preference(Some(PowerPreference::HighPerformance)), PowerPreference::HighPerformance);
+        let mut options = NativeOptions::default();
+        configure_power(&mut options);
+        let WgpuSetup::CreateNew(create) = &options.wgpu_options.wgpu_setup else {
+            panic!("default native options must create a wgpu instance");
+        };
+        if std::env::var_os("WGPU_POWER_PREF").is_none() {
+            assert_eq!(create.power_preference, PowerPreference::LowPower, "eframe's default is the high-performance GPU");
+        }
     }
 
     #[test]

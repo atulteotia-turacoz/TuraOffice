@@ -265,10 +265,15 @@ fn vertical_scroll_track(available: Rect, grid: Rect, rtl: bool) -> (f32, f32) {
 }
 
 fn update_clipboard_repaint(app: &mut SheetApp, ui: &egui::Ui, now: f64) {
-    if app.session.clipboard.is_some() {
+    if let Some(clip) = &app.session.clipboard {
         // By the clock, not per frame: a gliding outline repaints more often than the ants step.
         app.grid.marching_phase = crate::selection_glide::ants_phase(now);
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+        let shown = app.session.active().is_some_and(|d| d.uid == clip.doc_uid && d.wb.active_sheet() == clip.sheet);
+        // Focus coming back is an event, which repaints and starts the ants again.
+        let focused = ui.ctx().input(|i| i.viewport().focused.unwrap_or(true));
+        if let Some(wait) = crate::selection_glide::ants_wake(shown, focused) {
+            ui.ctx().request_repaint_after(wait);
+        }
     }
 }
 

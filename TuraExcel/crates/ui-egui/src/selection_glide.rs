@@ -142,6 +142,14 @@ pub fn ants_phase(now: f64) -> f32 {
     if phase.is_finite() { phase } else { 0.0 }
 }
 
+/// How often the window wakes to move the marching ants, or `None` when it needn't: only while
+/// the copied range is on the sheet shown and the window has the focus. A copied range used to
+/// repaint the whole window every 60 ms for as long as the copy lasted, behind other windows and
+/// on other sheets too, which kept the processor and GPU busy on an idle laptop.
+pub fn ants_wake(copied_range_shown: bool, focused: bool) -> Option<std::time::Duration> {
+    (copied_range_shown && focused).then(|| std::time::Duration::from_millis(60))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +376,13 @@ mod tests {
             }
         }
         assert_eq!((ease_out(-3.0), ease_out(0.0), ease_out(1.0), ease_out(7.0)), (0.0, 0.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn the_ants_wake_the_window_only_where_they_are_seen() {
+        assert_eq!(ants_wake(true, true), Some(std::time::Duration::from_millis(60)));
+        assert_eq!(ants_wake(true, false), None, "a window behind others stays asleep");
+        assert_eq!(ants_wake(false, true), None, "the copy is on another sheet or workbook");
     }
 
     #[test]

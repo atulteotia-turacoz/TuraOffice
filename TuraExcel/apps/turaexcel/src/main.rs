@@ -860,6 +860,13 @@ fn main() -> eframe::Result<()> {
     let window_builder = viewport.clone();
     let viewport = viewport.with_maximized(window_fit::opens_maximized(saved.as_ref(), cfg!(target_os = "macos")));
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    // The power-saving GPU, not the discrete one (graphics.rs).
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let options = {
+        let mut options = options;
+        graphics::configure_power(&mut options);
+        options
+    };
     #[cfg(target_os = "macos")]
     let mut options = options;
     // Intel Macs: Metal's compiler aborts on wgpu's indirect-validation shaders (see graphics.rs).
