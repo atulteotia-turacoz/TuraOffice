@@ -16,6 +16,8 @@ fn rest_for_tip(h: &mut H) {
 
 mod markup;
 mod overlays;
+mod status_line;
+mod window_rig;
 
 /// A double-click in the body while editing a header closes the header and ends the gesture.
 #[test]

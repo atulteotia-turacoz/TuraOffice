@@ -102,6 +102,7 @@ fn readouts(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
         Text::new(label.to_string()).show(ui);
     }
     language(app, ui);
+    proofing(app, ui);
     if app.session.doc.settings.track_changes {
         Text::new(tl!("Track Changes: On").to_string()).show(ui);
     }
@@ -169,6 +170,35 @@ fn language(app: &mut WordApp, ui: &mut Ui) {
     use craft::ui::runtime::overlay::CloseReason;
     if matches!(menu.closed, Some(CloseReason::Outside | CloseReason::Escape)) {
         app.canvas.focus_page_after_menu(ui.ctx(), out.response.id);
+    }
+}
+
+/// Whether the laid-out document shows any spelling or grammar mark: the marks the layout draws, so nothing is checked
+/// again for the status bar.
+pub(crate) fn has_proofing_marks(layout: &turaword_layout::DocLayout) -> bool {
+    layout
+        .pages
+        .iter()
+        .flat_map(|p| p.items.iter())
+        .any(|item| matches!(item, turaword_layout::Placed::Lines { para, .. } if !para.issues.is_empty()))
+}
+
+/// The proofing status, as Word's status bar shows it: whether the document has spelling or grammar marks, in words
+/// (not colour or an icon alone). A click goes to the next mark (Review › Spelling & Grammar). Nothing while checking
+/// as you type is off.
+fn proofing(app: &mut WordApp, ui: &mut Ui) {
+    if !app.session.view.proofing {
+        return;
+    }
+    let found = has_proofing_marks(&app.session.layout());
+    let (text, tip) = if found {
+        (tl!("Proofing errors found"), tl!("Proofing errors were found. Click to go to the next one."))
+    } else {
+        (tl!("No proofing errors"), tl!("No spelling or grammar errors were found"))
+    };
+    let out = Button::new(text.to_string()).icon(crate::icons::spec("spelling")).variant(Variant::GHOST).tooltip(tip.to_string()).show(ui);
+    if out.clicked() {
+        let _ = app.run("review.spelling", json!({}));
     }
 }
 
