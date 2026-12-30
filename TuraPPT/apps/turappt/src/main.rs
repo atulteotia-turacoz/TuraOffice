@@ -30,6 +30,7 @@ mod nightly_session;
 mod platform_dir;
 mod process_identity;
 mod profile_root;
+mod window_fit;
 
 use std::sync::{Arc, OnceLock};
 
@@ -397,12 +398,15 @@ fn main() -> eframe::Result {
     let spec = AppSpec::new(
         turappt_ui_egui::os_window::app_id(),
         turappt_ui_egui::os_window::name_for(turappt_ui_egui::os_window::identity()),
-        Defaults::new([1440.0, 900.0], [900.0, 560.0]),
+        Defaults::new([1280.0, 720.0], [900.0, 560.0]),
     )
     .shell_info(ShellInfo::default().backend(backend))
     .frame(decision.clone());
     let mut options = native_options(&spec);
-    options.viewport = options.viewport.with_drag_and_drop(true);
+    // The first launch fills the work area, as PowerPoint does (window_fit).
+    let saved = spec.placement.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(craft::window::restore::MAIN);
+    options.viewport =
+        options.viewport.with_drag_and_drop(true).with_maximized(window_fit::opens_maximized(saved.as_ref(), cfg!(target_os = "macos")));
     if let Some(icon) = app_icon() {
         options.viewport = options.viewport.with_icon(icon);
     }
