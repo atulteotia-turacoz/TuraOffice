@@ -14,6 +14,7 @@ fn rest_for_tip(h: &mut H) {
     steps(h, frames);
 }
 
+mod context_menus;
 mod markup;
 mod overlays;
 mod split_view;

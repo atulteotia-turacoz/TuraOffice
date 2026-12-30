@@ -48,3 +48,8 @@ pub(super) fn click(h: &mut H, at: egui::Pos2, button: PointerButton) {
         h.app_frame();
     }
 }
+
+pub(super) fn menu_role(role: egui::accesskit::Role) -> bool {
+    use egui::accesskit::Role;
+    matches!(role, Role::MenuItem | Role::MenuItemRadio | Role::MenuItemCheckBox)
+}
