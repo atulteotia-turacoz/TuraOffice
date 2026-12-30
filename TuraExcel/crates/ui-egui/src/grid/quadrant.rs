@@ -206,7 +206,7 @@ fn paint_gridlines(q: &QuadrantPaint<'_>) {
     let (c0, c1) = q.cols;
     // Gridlines.
     if sh.show_gridlines {
-        let stroke = Stroke::new(1.0, t.gridline);
+        let stroke = Stroke::new(super::cell_paint::device_width(1.0, p.ctx().pixels_per_point()), t.gridline);
         let top = geo.y(sh, r0);
         let bottom = geo.y_end(sh, r1);
         let left = geo.x(sh, c0);

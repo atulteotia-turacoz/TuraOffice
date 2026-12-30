@@ -479,8 +479,10 @@ pub(crate) fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Arc<Wor
                 }
             }
             ObjAt::Image(i) => {
-                if let Some(tex) = sh.images.get(i).and_then(|im| crate::floating_pictures::texture(p.ctx(), doc, im, r)) {
-                    p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                // On whole physical pixels, so the picture's pixels are not smeared over two.
+                let px = crate::floating_pictures::on_pixels(r, p.ctx().pixels_per_point());
+                if let Some(tex) = sh.images.get(i).and_then(|im| crate::floating_pictures::texture(p.ctx(), doc, im, px)) {
+                    p.image(tex.id(), px, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 } else {
                     p.rect_filled(r, 0.0, Tokens::get(p.ctx()).sheet_track);
                 }

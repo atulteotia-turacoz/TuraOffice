@@ -402,15 +402,27 @@ pub(super) fn paint_worksheet_edge(p: &Painter, pts: [Pos2; 2], style: BorderSty
     }
 }
 
+/// A line `points` wide as a whole number of physical pixels (at least one), in points.
+///
+/// At 150 % a 1-point line is 1.5 pixels wide; egui centres it on a pixel edge, so it lands as two
+/// half-covered pixels: grey, soft gridlines and borders that testers on Windows laptops at 125 %,
+/// 150 % and 175 % saw as blur. A whole number of pixels lands on whole pixels and stays crisp.
+pub(crate) fn device_width(points: f32, pixels_per_point: f32) -> f32 {
+    let ppp = if pixels_per_point.is_finite() && pixels_per_point > 0.0 { pixels_per_point } else { 1.0 };
+    // 1.5 pixels round down to one, as the hairline a 100 % display shows.
+    (points * ppp - 0.05).round().max(1.0) / ppp
+}
+
 fn paint_double_border(p: &Painter, [a, b]: [Pos2; 2], offset: f32, col: Color32) {
     let horiz = (a.y - b.y).abs() < 0.5;
     let off = if horiz { vec2(0.0, offset) } else { vec2(offset, 0.0) };
-    p.line_segment([a - off, b - off], Stroke::new(1.0, col));
-    p.line_segment([a + off, b + off], Stroke::new(1.0, col));
+    let stroke = Stroke::new(device_width(1.0, p.ctx().pixels_per_point()), col);
+    p.line_segment([a - off, b - off], stroke);
+    p.line_segment([a + off, b + off], stroke);
 }
 
 pub(crate) fn paint_border(p: &Painter, pts: [Pos2; 2], style: BorderStyle, col: Color32) {
-    let w = style.width();
+    let w = device_width(style.width(), p.ctx().pixels_per_point());
     let (a, b) = (pts[0], pts[1]);
     match style {
         BorderStyle::Double => paint_double_border(p, pts, 1.5, col),

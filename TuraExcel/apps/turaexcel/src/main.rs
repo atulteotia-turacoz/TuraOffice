@@ -1152,6 +1152,21 @@ mod packaging_tests {
             assert!(FileKind::from_path(&format!("book.{ext}")).is_some(), "TuraExcel doesn't open .{ext}");
         }
     }
+
+    /// Testers on Windows saw a blurred window at 125–175 %. The exe's manifest declares
+    /// per-monitor v2 DPI awareness, so Windows never scales a bitmap of the window, and build.rs
+    /// embeds it with the icon.
+    #[test]
+    fn the_windows_exe_declares_per_monitor_v2_dpi_awareness() {
+        let manifest = include_str!("../turaexcel.exe.manifest");
+        assert!(manifest.contains("<dpiAwareness xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">PerMonitorV2"));
+        assert!(manifest.contains(">true/pm</dpiAware>"), "Windows before 1607 reads only dpiAware");
+        assert!(manifest.contains("<longPathAware xmlns=\"http://schemas.microsoft.com/SMI/2016/WindowsSettings\">true</longPathAware>"));
+        assert!(manifest.contains("Microsoft.Windows.Common-Controls"));
+        assert!(manifest.contains("name=\"Turacoz.TuraExcel\""));
+        let build = include_str!("../build.rs");
+        assert!(build.contains(".set_manifest_file(\"turaexcel.exe.manifest\")"), "build.rs does not embed the manifest");
+    }
 }
 
 #[cfg(test)]

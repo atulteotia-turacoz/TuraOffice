@@ -605,3 +605,20 @@ fn charts_on_the_dark_grid_swap_their_greys_only() {
     assert!(color[0] > 0xA0, "dark grey text and lines turn light: {color:?}");
     assert!(matches!(crate::chartview::for_sheet(&prims, &crate::theme::Tokens::light()), std::borrow::Cow::Borrowed(_)));
 }
+
+/// Gridlines and cell borders were 1 point wide: 1.5 pixels at 150 %, which egui puts on a pixel
+/// edge as two half-covered pixels (soft grey lines on Windows laptops at 125–175 %). They are now
+/// a whole number of physical pixels at every display scale.
+#[test]
+fn gridlines_and_borders_are_whole_device_pixels_at_fractional_scales() {
+    use super::cell_paint::device_width;
+    for (ppp, thin, medium, thick) in [(1.0, 1.0, 2.0, 3.0), (1.25, 1.0, 2.0, 4.0), (1.5, 1.0, 3.0, 4.0), (1.75, 2.0, 3.0, 5.0), (2.0, 2.0, 4.0, 6.0)]
+    {
+        for (points, pixels) in [(1.0, thin), (2.0, medium), (3.0, thick)] {
+            let px = device_width(points, ppp) * ppp;
+            assert!((px - pixels).abs() < 1e-4, "{points} pt at {ppp}: {px} px, want {pixels}");
+        }
+    }
+    assert!((device_width(1.0, 0.5) * 0.5 - 1.0).abs() < 1e-4, "never under one pixel");
+    assert_eq!(device_width(1.0, f32::NAN), 1.0);
+}

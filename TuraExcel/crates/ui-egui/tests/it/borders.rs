@@ -63,10 +63,13 @@ fn worksheet_double_edges_keep_a_tight_gap_without_changing_thin_or_diagonal_str
                 .collect::<Vec<_>>()
         };
 
+        // A 1-point line is drawn a whole number of physical pixels wide (one, up to 175 %), so it
+        // stays crisp at fractional display scales.
+        let hairline = (pixels_per_point - 0.05_f32).round().max(1.0) / pixels_per_point;
         let mut horizontal = Vec::new();
         let mut vertical = Vec::new();
         for ([a, b], width) in segments(Color32::from_rgb(0xC8, 0x1E, 0x1E)) {
-            assert_eq!(width, 1.0);
+            assert_eq!(width, hairline);
             if a.y == b.y {
                 horizontal.push(a.y);
             } else {
@@ -82,11 +85,11 @@ fn worksheet_double_edges_keep_a_tight_gap_without_changing_thin_or_diagonal_str
 
         let thin = segments(Color32::from_rgb(0x15, 0x63, 0x2A));
         assert_eq!(thin.len(), 1);
-        assert_eq!(thin[0].1, 1.0);
+        assert_eq!(thin[0].1, hairline);
 
         let diagonal = segments(Color32::from_rgb(0x52, 0x3A, 0xAB));
         assert_eq!(diagonal.len(), 2);
-        assert!(diagonal.iter().all(|([a, b], width)| a.x != b.x && a.y != b.y && *width == 1.0));
+        assert!(diagonal.iter().all(|([a, b], width)| a.x != b.x && a.y != b.y && *width == hairline));
         let (first, second) = (diagonal[0].0[0], diagonal[1].0[0]);
         assert!(((first.x - second.x).abs() - 3.0).abs() < 0.001);
         assert_eq!(first.y, second.y);

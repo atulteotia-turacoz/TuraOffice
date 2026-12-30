@@ -1,5 +1,6 @@
 //! Windows only: embed the app icon and version info (VERSIONINFO) into `turaexcel.exe`, so it
-//! shows in Explorer, the taskbar, the Start menu and Alt-Tab.
+//! shows in Explorer, the taskbar, the Start menu and Alt-Tab, and the application manifest
+//! (`turaexcel.exe.manifest`: per-monitor v2 DPI awareness, long paths, common controls 6).
 //!
 //! On every other target this does nothing but the channel work. A missing resource compiler is a
 //! warning, so a cross-compile from macOS or Linux still links, unless `TURAEXCEL_REQUIRE_WINRES=1`
@@ -32,6 +33,7 @@ fn main() {
     };
     println!("cargo:rerun-if-changed=../../assets/app-icon/turaexcel.ico");
     println!("cargo:rerun-if-changed=../../assets/app-icon/turaexcel-nightly.ico");
+    println!("cargo:rerun-if-changed=turaexcel.exe.manifest");
     println!("cargo:rerun-if-env-changed=TURAEXCEL_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=TURAEXCEL_VERSION");
     let built_version = if nightly {
@@ -57,7 +59,12 @@ fn main() {
         .set("CompanyName", "Turacoz")
         .set("LegalCopyright", "Copyright (c) the TuraExcel and GridCraft authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "turaexcel.exe")
-        .set("InternalName", "turaexcel");
+        .set("InternalName", "turaexcel")
+        // Per-monitor (v2) DPI awareness from the first instruction, so Windows never stretches a
+        // bitmap of the window on a 125 %, 150 % or 175 % display (blurred grid, text and
+        // pictures), even if something touches the screen before winit asks for it; long paths;
+        // common controls 6.
+        .set_manifest_file("turaexcel.exe.manifest");
     if nightly {
         // The Launcher compares the PE ProductVersion with the exact feed identity.
         res.set("ProductVersion", &built_version);

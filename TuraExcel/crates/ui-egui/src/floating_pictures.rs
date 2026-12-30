@@ -15,7 +15,7 @@ const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 64_000_000;
 const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 /// A texture is never wider or taller than this (nor than the GPU allows).
-const MAX_TEXTURE_SIDE: u32 = 4096;
+pub(crate) const MAX_TEXTURE_SIDE: u32 = 4096;
 /// The smallest texture side, so a picture drawn small and zoomed in a little isn't decoded again.
 const MIN_TEXTURE_SIDE: u32 = 64;
 /// Pictures drawn in the last frame stay whatever this says, so none turns into a placeholder;
@@ -111,7 +111,7 @@ impl Cache {
 /// The texture side for a picture drawn `want` pixels long: the next power of two or three
 /// quarters of one (…, 768, 1024, 1536, 2048), so zooming in decodes it again only at every
 /// half or third larger, within the smallest and largest sides allowed.
-fn texture_side(want: u32, gpu_max: usize) -> u32 {
+pub(crate) fn texture_side(want: u32, gpu_max: usize) -> u32 {
     let max = MAX_TEXTURE_SIDE.min(u32::try_from(gpu_max).unwrap_or(u32::MAX)).max(1);
     let want = want.max(MIN_TEXTURE_SIDE);
     let Some(p) = want.checked_next_power_of_two() else { return max };
@@ -147,6 +147,16 @@ fn cache(ctx: &egui::Context) -> Arc<Mutex<Cache>> {
     // Context-local, like cell pictures: texture handles never leak between offscreen, native
     // and browser contexts.
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Arc<Mutex<Cache>>>(egui::Id::unique("turaexcel.floating_pictures")).clone())
+}
+
+/// `rect` moved and sized to whole physical pixels (`pixels_per_point` of them per point), where a
+/// picture is drawn: drawn across pixel edges, each of its pixels is smeared over two.
+pub(crate) fn on_pixels(rect: egui::Rect, pixels_per_point: f32) -> egui::Rect {
+    if !(pixels_per_point.is_finite() && pixels_per_point > 0.0) || !rect.is_finite() {
+        return rect;
+    }
+    let snap = |v: f32| (v * pixels_per_point).round() / pixels_per_point;
+    egui::Rect::from_min_max(egui::pos2(snap(rect.min.x), snap(rect.min.y)), egui::pos2(snap(rect.max.x), snap(rect.max.y)))
 }
 
 /// Drops the textures of workbooks that are no longer open. Called every frame the grid paints.
@@ -289,5 +299,15 @@ mod tests {
             }
         }
         !crc
+    }
+
+    #[test]
+    fn pictures_are_drawn_on_whole_pixels() {
+        let r = on_pixels(egui::Rect::from_min_max(egui::pos2(10.3, 20.5), egui::pos2(110.9, 70.2)), 1.5);
+        for v in [r.min.x, r.min.y, r.max.x, r.max.y] {
+            assert!(((v * 1.5) - (v * 1.5).round()).abs() < 1e-4, "{v} is not on a pixel at 150 %");
+        }
+        let same = egui::Rect::from_min_max(egui::pos2(1.0, 2.0), egui::pos2(3.0, 4.0));
+        assert_eq!(on_pixels(same, f32::NAN), same);
     }
 }
