@@ -571,6 +571,13 @@ impl WordApp {
         if req.get("toggle").and_then(Value::as_str) == Some("interfaceTheme") {
             self.ui.theme = if self.ui_is_dark() { theme::Appearance::Light } else { theme::Appearance::Dark };
         }
+        // View › Split: two panes of the document in this window, or one again.
+        if req.get("toggle").and_then(Value::as_str) == Some("split") {
+            let on = crate::canvas::split::toggle(self, req.get("value").and_then(Value::as_bool));
+            self.status(
+                if on { tl!("Split: drag the bar to size the panes; double-click it to remove the split") } else { tl!("Split removed") }.to_string(),
+            );
+        }
         if let Some(what) = req.get("open").and_then(Value::as_str) {
             match what {
                 "openFile" => self.open_dialog(),

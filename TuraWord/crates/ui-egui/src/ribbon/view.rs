@@ -143,8 +143,10 @@ pub(super) fn view(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .icon(IconId::new("arrangeAll"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
+        // Split, or Remove Split while the window shows two panes.
+        let split = crate::canvas::split::is_on(app);
         Button::command(CommandRef::new("view.split"))
-            .label(tl!("Split").to_string())
+            .label(if split { tl!("Remove\nSplit") } else { tl!("Split") }.to_string())
             .icon(IconId::new("turaword.split"))
             .arrangement(Arrangement::Stacked)
             .show(ui);

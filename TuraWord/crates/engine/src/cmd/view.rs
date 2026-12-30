@@ -161,10 +161,16 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.previousWindow", "Previous Window", "View › Window", |s, _| cycle_documents(s, false))
             .key(super::non_mac("Mod+Shift+F6"))
             .pure(),
-        CommandSpec::new("view.split", "Split", "View › Window", |s, _| {
-            s.push_ui_request(json!({"toggle": "split"}));
+        // Two panes of the document in one window; the window does it (its result says whether it is on).
+        CommandSpec::new("view.split", "Split", "View › Window", |s, v| {
+            let mut req = json!({"toggle": "split"});
+            if let Some(on) = p::bool(v, "value") {
+                req["value"] = json!(on);
+            }
+            s.push_ui_request(req);
             sel_result(s)
         })
+        .params(r#"{"value"?: bool (on or off; default: the other way)} — the window shows two panes (Remove Split when on)"#)
         .key("Mod+Alt+S")
         .pure(),
         // View › Window across TuraWord windows (#322): the desktop app's native windows

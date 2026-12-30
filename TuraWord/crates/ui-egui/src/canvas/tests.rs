@@ -16,6 +16,7 @@ fn rest_for_tip(h: &mut H) {
 
 mod markup;
 mod overlays;
+mod split_view;
 mod status_line;
 mod window_rig;
 

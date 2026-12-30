@@ -51,6 +51,7 @@ mod reading_metrics;
 mod revision_tip;
 pub(crate) mod rulers;
 mod source;
+pub(crate) mod split;
 mod story;
 
 pub use balloons::{deselect_balloon, select_balloon};
@@ -103,6 +104,13 @@ pub struct CanvasState {
     /// The page view's state: zoom, fit, offset and current page. The session's view settings are copied in at the
     /// start of each pass and the zoom the framework changed is written back after it.
     pub(crate) view: PageViewState,
+    /// View › Split: the second pane, while the window shows two ([`split`]).
+    pub(crate) split: Option<split::SplitPanes>,
+    /// The split is on while its panes draw (their state is out of `split` meanwhile).
+    pub(crate) split_alive: bool,
+    /// The pane being drawn is the split's inactive one: it leaves the menus, the mini toolbar, the balloons and the
+    /// rulers to the active pane.
+    pub(crate) passive_pane: bool,
     /// Read Mode's column state.
     pub(crate) reading: ReadingState,
     /// What the last pass showed.
@@ -422,6 +430,9 @@ impl Default for CanvasState {
     fn default() -> Self {
         CanvasState {
             view: PageViewState::default(),
+            split: None,
+            split_alive: false,
+            passive_pane: false,
             reading: ReadingState::default(),
             shown: ShownPages::default(),
             focus_pending: true,
@@ -819,6 +830,12 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     let layout = prepare_layout(app, full, &metrics, side, ui.ctx());
     if app.session.view.read_mode {
         show_reading(app, ui, &layout, full, &metrics);
+    } else if let Some(panes) = app.canvas.split.take() {
+        // Two panes of the same layout, each its own page view (View › Split).
+        split::show(app, ui, panes, |app, ui, _passive| {
+            let rect = ui.available_rect_before_wrap();
+            show_pages(app, ui, &layout, rect);
+        });
     } else {
         show_pages(app, ui, &layout, full);
     }
@@ -963,7 +980,9 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                 };
                 app.canvas.mini_anchor = crate::mini_toolbar::visible_anchor(anchor_rects, body.view.rect, crate::mini_toolbar::starts_rtl(app));
                 // The bar is its own floating layer: shown after the host, it keeps its buttons' presses (S-L410).
-                crate::mini_toolbar::show(app, ui, body);
+                if !app.canvas.passive_pane {
+                    crate::mini_toolbar::show(app, ui, body);
+                }
             }
         });
     let caret = caret_after.or(caret);
@@ -1083,6 +1102,17 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         && start.button == craft::behavior::PointerButton::Primary
     {
         app.canvas.mini_dismissed = None;
+    }
+    if app.canvas.passive_pane {
+        // The split's other pane: a menu it asks for opens once it is the active pane (the next pass).
+        let ask = tool_response.as_ref().and_then(|r| r.context).map(|request| match request.source {
+            ContextSource::Key => ContextAsk::AtCaret,
+            _ => ContextAsk::AtPointer(request.at),
+        });
+        if let Some(ask) = ask {
+            app.canvas.context_request = Some(ask);
+        }
+        return;
     }
     balloons::balloons(app, ui, &out, layout);
     rulers::page_rulers(app, ui, &out, layout);
