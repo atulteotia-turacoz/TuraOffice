@@ -270,3 +270,45 @@ fn typing_after_an_author_date_citation_is_outside_it() {
     assert_eq!(citation_fields(&s.doc).len(), 2, "{}", para(&s, 0));
     assert_eq!(para(&s, 0), "A(Rivera & Mei, 2019; Okafor, 2020) B(Okafor, 2020)");
 }
+
+/// A library file is opened directly and kept linked: its references come in once, citing one
+/// works, and when the library changes a refresh replaces exactly the references it gave. The
+/// library's files are only read. (The fixture databases are reflib's, made up.)
+#[test]
+fn a_linked_library_is_read_directly_and_followed() {
+    let dir = std::env::temp_dir().join(format!("turaword-enl-{}", std::process::id()));
+    let data = dir.join("My Refs.Data").join("sdb");
+    std::fs::create_dir_all(&data).unwrap();
+    let enl = dir.join("My Refs.enl");
+    std::fs::write(&enl, b"library").unwrap();
+    let db = data.join("sdb.eni");
+    std::fs::write(&db, include_bytes!("../../../../reflib/fixtures/library.eni")).unwrap();
+    let mut s = Session::new(Document::new());
+    s.run("endnote.import", &json!({"text": ENXML, "format": "xml"})).unwrap();
+    let path = enl.to_str().unwrap();
+    // Picked through Import, the library file is linked.
+    let r = s.run("endnote.import", &json!({"path": path})).unwrap();
+    assert_eq!((r["read"].as_u64(), r["added"].as_u64()), (Some(43), Some(43)), "{r}");
+    assert_eq!(s.run("endnote.library", &json!({})).unwrap()["linked"].as_str(), Some(path));
+    let hit = s.run("endnote.library", &json!({"query": "rivera sleep"})).unwrap();
+    let id = hit["records"][0]["id"].as_u64().unwrap();
+    s.run("endnote.insertCitation", &json!({"ids": [id]})).unwrap();
+    assert!(body(&s).contains('1') || body(&s).contains("Rivera"), "{}", body(&s));
+    // Unchanged: nothing is read again.
+    assert_eq!(s.run("endnote.refreshLibrary", &json!({})).unwrap()["refreshed"], false);
+    // The library changes in EndNote: the refresh replaces its references and keeps the imported one.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&db, include_bytes!("../../../../reflib/fixtures/wal.eni")).unwrap();
+    let r = s.run("endnote.refreshLibrary", &json!({})).unwrap();
+    assert_eq!((r["refreshed"].as_bool(), r["replaced"].as_u64(), r["added"].as_u64()), (Some(true), Some(43), Some(1)), "{r}");
+    let total = s.run("endnote.library", &json!({})).unwrap()["total"].as_u64();
+    assert_eq!(total, Some(2), "the XML import stays, the library's one reference replaced its 43");
+    // The citation still carries its reference (the document's own copy).
+    assert!(!traveling_library(&s.doc).is_empty());
+    assert_eq!(std::fs::read(&enl).unwrap(), b"library", "the library file is never written");
+    let r = s.run("endnote.unlinkLibrary", &json!({"remove": true})).unwrap();
+    assert_eq!(r["removed"].as_u64(), Some(1));
+    assert!(s.run("endnote.linkLibrary", &json!({"path": dir.join("none.enl").to_str().unwrap()})).is_err());
+    assert!(s.run("endnote.linkLibrary", &json!({"path": db.to_str().unwrap()})).is_err(), "only .enl files");
+    let _ = std::fs::remove_dir_all(&dir);
+}

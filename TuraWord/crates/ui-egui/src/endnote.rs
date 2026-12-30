@@ -1,5 +1,6 @@
 //! The EndNote provider's interface commands (Citations tab with EndNote picked as the provider):
 //! `ui.endnote.importLibrary` asks for a reference file and imports it into the user's library,
+//! `ui.endnote.openLibrary` opens an EndNote library file (`.enl`) directly and keeps it linked,
 //! `ui.endnote.exportTraveling` saves the references the document carries as EndNote XML, and
 //! `ui.endnote.library` opens the library search. The work is done by the `endnote.*` engine
 //! commands, which agents run directly.
@@ -15,6 +16,7 @@ pub(crate) fn command(app: &mut WordApp, id: &str, _params: &Value) -> Option<Re
     let name = id.strip_prefix("ui.endnote.")?;
     Some(match name {
         "library" => {
+            refresh(app);
             let _ = crate::dialogs::open(app, "endnoteInsertCitation", &Value::Null);
             Ok(json!({"pending": "endnoteInsertCitation"}))
         }
@@ -23,6 +25,11 @@ pub(crate) fn command(app: &mut WordApp, id: &str, _params: &Value) -> Option<Re
             for (label, exts) in open_filters("references") {
                 req = req.filter(tl!(label), exts);
             }
+            asked(app.ask_file(req, AfterPick::References))
+        }
+        // An EndNote library file (.enl, with its .Data folder): read directly and kept linked.
+        "openLibrary" => {
+            let req = PickRequest::open("references").filter(tl!("EndNote library"), &[turaword_reflib::enl::EXTENSION]);
             asked(app.ask_file(req, AfterPick::References))
         }
         "exportTraveling" => export(app),
@@ -53,6 +60,45 @@ fn asked(a: Asked) -> Result<Value, String> {
     }
 }
 
+/// Reads the linked library again when its files changed, and says so on the status bar.
+fn refresh(app: &mut WordApp) {
+    match app.session.run("endnote.refreshLibrary", &json!({})) {
+        Ok(r) if r["refreshed"] == true => {
+            let n = r["total"].as_u64().unwrap_or(0).to_string();
+            app.status(crate::i18n::fmt(tl!("Reference library read again: {n} references"), &[("n", &n)]));
+        }
+        Ok(r) if r["missing"] == true => {
+            let path = r["path"].as_str().unwrap_or_default().to_string();
+            app.status(crate::i18n::fmt(tl!("The linked library {path} isn't there; its references are kept"), &[("path", &path)]));
+        }
+        Ok(_) => {}
+        Err(e) => app.status(e.to_string()),
+    }
+}
+
+/// How often a linked library's files are looked at while the app is in use, in seconds. Only
+/// their dates are read, and only in frames that run anyway: an idle window is not woken for it.
+#[cfg(not(target_arch = "wasm32"))]
+const LINK_CHECK: f64 = 5.0;
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Keeps a linked library in step: in a frame at least [`LINK_CHECK`] after the last look.
+fn follow_link(app: &mut WordApp, ctx: &egui::Context, now: f64) {
+    if app.session.reflib.linked.is_none() || app.file_dialog_open() {
+        return;
+    }
+    let id = egui::Id::unique("turaword-endnote-link-check");
+    let last = ctx.data(|d| d.get_temp::<f64>(id));
+    if last.is_some_and(|t| now - t < LINK_CHECK) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, now));
+    // The first frame only notes the time: a start doesn't read the library before the window shows.
+    if last.is_some() {
+        refresh(app);
+    }
+}
+
 /// How long the document must rest before instant formatting formats typed citations.
 const INSTANT_DELAY: f64 = 1.5;
 
@@ -70,6 +116,8 @@ struct Instant {
 /// citations that matched nothing are not tried again until they change.
 pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
+    #[cfg(not(target_arch = "wasm32"))]
+    follow_link(app, ctx, now);
     instant_step(app, ctx, now);
 }
 

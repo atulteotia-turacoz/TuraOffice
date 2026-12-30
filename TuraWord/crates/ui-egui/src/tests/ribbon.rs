@@ -160,7 +160,7 @@ fn citations_provider_menu_marks_the_chosen_provider() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Provider").click();
     h.run_steps(3);
     let marked = |h: &egui_kittest::Harness<'_, crate::WordApp>, name: &str| {
-        // "Export to EndNote" on the tab also has the name; the menu item is the one without "Export".
+        // The menu item is the one without "Export".
         let items: Vec<_> =
             h.query_all(By::new().label_contains(name)).filter(|n| !n.accesskit_node().label().unwrap_or_default().contains("Export")).collect();
         assert_eq!(items.len(), 1, "one {name} item");
@@ -169,7 +169,7 @@ fn citations_provider_menu_marks_the_chosen_provider() {
         })
     };
     assert_eq!(marked(&h, "Zotero"), Some(false));
-    assert_eq!(marked(&h, "EndNote"), Some(true), "the chosen one is marked");
+    assert_eq!(marked(&h, "EndNote library files"), Some(true), "the chosen one is marked");
 }
 
 /// A size picked on Insert › Table's grid, with the pointer or the keys, hands the keyboard to the new table, so

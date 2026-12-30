@@ -529,6 +529,7 @@ fn library(s: &mut Session, v: &Value) -> CmdResult {
     }
     Ok(json!({
         "total": s.reflib.records.len(),
+        "linked": s.reflib.linked.as_ref().map(|l| l.path.clone()),
         "matches": hits.len(),
         "records": hits.iter().take(limit).map(|r| json_record(r)).collect::<Vec<_>>(),
         "document": traveling,
@@ -542,6 +543,8 @@ fn import(s: &mut Session, v: &Value) -> CmdResult {
     };
     let bytes = match (p::str(v, "path"), p::str(v, "text")) {
         (_, Some(t)) => t.as_bytes().to_vec(),
+        // A library file picked to import is opened and linked instead: its references are read directly.
+        (Some(path), None) if path.to_ascii_lowercase().ends_with(".enl") => return link_library(s, v),
         (Some(path), None) => {
             let fmt = format.or_else(|| path.rsplit_once('.').and_then(|(_, e)| Format::from_name(e)));
             let b = crate::io::read_file_capped(path, turaword_reflib::import::MAX_FILE as u64, "reference file").map_err(CmdError::Failed)?;
@@ -882,6 +885,107 @@ fn has_citations(s: &Session) -> Option<&'static str> {
     if citation_fields(&s.doc).is_empty() { Some("The document has no EndNote citations") } else { None }
 }
 
+/// The modification stamp of library `enl`'s files: the newest of the database files that exist
+/// (nanoseconds since the epoch, folded together); `None` when none can be read.
+#[cfg(not(target_arch = "wasm32"))]
+fn library_stamp(enl: &str) -> Option<u64> {
+    let mut newest = None;
+    for (db, wal) in turaword_reflib::enl::library_files(std::path::Path::new(enl)) {
+        for f in [db, wal] {
+            let Ok(meta) = std::fs::metadata(&f) else { continue };
+            let at = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(1, |d| d.as_nanos() as u64);
+            newest = Some(newest.map_or(at, |n: u64| n.max(at)) ^ meta.len());
+        }
+    }
+    newest
+}
+
+/// The references of library `enl` and its files' stamp: the first of its database files that reads.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_library(enl: &str) -> Result<(Vec<Record>, u64), CmdError> {
+    crate::file_access::check_read(enl).map_err(CmdError::Failed)?;
+    let stamp = library_stamp(enl).ok_or_else(|| CmdError::Failed(format!("{enl}: the library file isn't there")))?;
+    let mut why = String::from("its database wasn't found");
+    for (db, wal) in turaword_reflib::enl::library_files(std::path::Path::new(enl)) {
+        let Some(db) = db.to_str() else { continue };
+        let Ok(main) = crate::io::read_file_capped(db, turaword_reflib::import::MAX_FILE as u64 * 4, "library") else { continue };
+        let log = wal.to_str().and_then(|w| crate::io::read_file_capped(w, turaword_reflib::import::MAX_FILE as u64, "library log").ok());
+        match turaword_reflib::enl::read_refs(&main, log.as_deref()) {
+            Ok(records) => return Ok((records, stamp)),
+            Err(e) => why = e,
+        }
+    }
+    Err(CmdError::Failed(format!("{enl}: {why}")))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_library(_: &str) -> Result<(Vec<Record>, u64), CmdError> {
+    Err(CmdError::Disabled("library files are read by the desktop app; import an XML or RIS export here".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn library_stamp(_: &str) -> Option<u64> {
+    None
+}
+
+/// Puts the records of the linked library at `path` into the user's library in place of the ones
+/// it gave before.
+fn take_linked(s: &mut Session, path: &str, records: Vec<Record>, stamp: u64) -> Value {
+    let lib = Arc::make_mut(&mut s.reflib);
+    let old = lib.linked.take().filter(|l| l.path == path).map(|l| l.numbers).unwrap_or_default();
+    let removed = lib.remove(&old);
+    let before: std::collections::HashSet<u32> = lib.records.iter().map(|r| r.rec_number).collect();
+    let read = records.len();
+    let added = lib.add(records);
+    let numbers = lib.records.iter().map(|r| r.rec_number).filter(|n| !before.contains(n)).collect();
+    lib.linked = Some(turaword_reflib::Linked { path: path.to_string(), stamp, numbers });
+    json!({"path": path, "read": read, "added": added.added, "skipped": added.skipped, "replaced": removed, "total": lib.records.len()})
+}
+
+/// `endnote.linkLibrary`: read a library file directly and keep it linked.
+fn link_library(s: &mut Session, v: &Value) -> CmdResult {
+    let path = p::str(v, "path").ok_or_else(|| CmdError::Params("give `path`, the library's .enl file".into()))?.to_string();
+    if !path.to_ascii_lowercase().ends_with(".enl") {
+        return Err(CmdError::Params("`path` is a library file (.enl); for XML, RIS, PubMed or BibTeX exports use endnote.import".into()));
+    }
+    let (records, stamp) = read_library(&path)?;
+    if records.is_empty() {
+        return Err(CmdError::Failed(format!("{path}: the library holds no references")));
+    }
+    Ok(take_linked(s, &path, records, stamp))
+}
+
+/// `endnote.refreshLibrary`: read the linked library again when its files changed (or always,
+/// with `force`).
+fn refresh_library(s: &mut Session, v: &Value) -> CmdResult {
+    let Some(linked) = s.reflib.linked.clone() else { return Ok(json!({"linked": false})) };
+    let now = library_stamp(&linked.path);
+    if now.is_none() {
+        return Ok(json!({"linked": true, "path": linked.path, "missing": true, "refreshed": false}));
+    }
+    if now == Some(linked.stamp) && p::bool(v, "force") != Some(true) {
+        return Ok(json!({"linked": true, "path": linked.path, "refreshed": false}));
+    }
+    let (records, stamp) = read_library(&linked.path)?;
+    let mut out = take_linked(s, &linked.path, records, stamp);
+    out["linked"] = json!(true);
+    out["refreshed"] = json!(true);
+    Ok(out)
+}
+
+/// `endnote.unlinkLibrary`: stop following the linked library; its references stay unless `remove`.
+fn unlink_library(s: &mut Session, v: &Value) -> CmdResult {
+    let lib = Arc::make_mut(&mut s.reflib);
+    let Some(linked) = lib.linked.take() else { return Ok(json!({"linked": false})) };
+    let removed = if p::bool(v, "remove") == Some(true) { lib.remove(&linked.numbers) } else { 0 };
+    Ok(json!({"unlinked": linked.path, "removed": removed, "total": lib.records.len()}))
+}
+
+/// Whether a library file is linked, which, and when it was read.
+pub fn linked_library(s: &Session) -> Option<&turaword_reflib::Linked> {
+    s.reflib.linked.as_ref()
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     const AT: &str = "References › Citations › EndNote";
     vec![
@@ -890,6 +994,15 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("endnote.import", "Import References", AT, import)
             .params(r#"{"path"?: file, "text"?: its contents, "format"?: "auto|xml (EndNote XML)|ris|nbib (PubMed/MEDLINE)|bib (BibTeX)"} → {"format", "added", "skipped" (already in the library), "total"}; into the user's library, not the document"#)
+            .pure(),
+        CommandSpec::new("endnote.linkLibrary", "Open Reference Library", AT, link_library)
+            .params(r#"{"path": an EndNote library file (.enl, with its .Data folder beside it)} → {"path", "read", "added", "skipped", "replaced", "total"}; read only, the library file is never changed; kept linked and read again when it changes (endnote.refreshLibrary)"#)
+            .pure(),
+        CommandSpec::new("endnote.refreshLibrary", "Refresh Reference Library", AT, refresh_library)
+            .params(r#"{"force"?: bool} → {"linked", "path", "refreshed", "missing"?: the file is gone, …endnote.linkLibrary's counts when read}"#)
+            .pure(),
+        CommandSpec::new("endnote.unlinkLibrary", "Unlink Reference Library", AT, unlink_library)
+            .params(r#"{"remove"?: bool (also take its references out of the library)}"#)
             .pure(),
         CommandSpec::new("endnote.libraryRemove", "Remove References", AT, library_remove).params(r#"{"ids": [record numbers]} or {"all": true}"#).pure(),
         CommandSpec::new("endnote.insertCitation", "Insert Citation", AT, insert_citation)

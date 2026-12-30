@@ -203,8 +203,9 @@ pub(super) fn zotero(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                     .label(crate::tl!("Zotero"))
                     .radio_mark(!endnote)
                     .show(ui);
+                // Our own citing, from a library file (EndNote's .enl), exports or the document's references.
                 MenuItem::command(CommandRef::with_params("ui.citations.provider", json!({"value": "endnote"})))
-                    .label(crate::tl!("EndNote"))
+                    .label(crate::tl!("Reference Library (EndNote library files)"))
                     .radio_mark(endnote)
                     .show(ui);
             },
@@ -298,14 +299,26 @@ fn endnote_groups(row: &mut RibbonRow<'_>, app: &mut WordApp) {
         });
     });
     row.group(RibbonGroup::new("EndNote Tools", crate::tl!("Tools"), IconId::new("export").into()), |ui| {
+        let linked = turaword_engine::cmd::endnote::linked_library(&app.session).map(|l| l.path.clone());
+        let tip = match &linked {
+            Some(path) => crate::i18n::fmt(crate::tl!("Linked to {path}; it is read again when it changes"), &[("path", path)]),
+            None => crate::tl!("Open an EndNote library file (.enl) and keep its references in step").to_string(),
+        };
+        Button::command(CommandRef::with_params("ui.endnote.openLibrary", json!({})))
+            .label(crate::tl!("Open\nLibrary"))
+            .icon(crate::icons::spec("sources"))
+            .tooltip(tip)
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
         Button::command(CommandRef::with_params("ui.endnote.importLibrary", json!({})))
             .label(crate::tl!("Import\nReferences"))
             .icon(crate::icons::spec("sources"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
         Button::command(CommandRef::with_params("ui.endnote.exportTraveling", json!({})))
-            .label(crate::tl!("Export to\nEndNote"))
+            .label(crate::tl!("Export\nReferences"))
             .icon(crate::icons::spec("export"))
+            .tooltip(crate::tl!("Save the references this document cites as an EndNote XML file"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
     });

@@ -31,7 +31,11 @@ pub fn open_filters(purpose: &str) -> &'static [(&'static str, &'static [&'stati
         "model3d" => &[("3D models", &turaword_engine::cmd::model3d::EXTENSIONS)],
         "font" => &[("Fonts", turaword_fonts::FONT_FILE_EXTS)],
         "sources" => &[("Word sources", &["xml"]), ("All files", &["*"])],
-        "references" => &[("Reference files", turaword_reflib::import::EXTENSIONS), ("All files", &["*"])],
+        "references" => &[
+            ("Reference files", turaword_reflib::import::EXTENSIONS),
+            ("EndNote library", &[turaword_reflib::enl::EXTENSION]),
+            ("All files", &["*"]),
+        ],
         "recipients" => &[("Recipient lists", turaword_engine::cmd::mailings::RECIPIENT_EXTENSIONS), ("All files", &["*"])],
         _ => &[("Documents", DOCUMENTS), ("Word document", &["docx"]), ("All files", &["*"])],
     }

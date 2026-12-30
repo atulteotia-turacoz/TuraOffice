@@ -10,9 +10,11 @@
 //! field lengths are bounded, and nothing panics.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod enl;
 pub mod enxml;
 pub mod field;
 pub mod import;
+pub mod sqlite;
 pub mod style;
 pub mod temp;
 mod text;
@@ -181,6 +183,20 @@ impl Record {
 #[serde(default, rename_all = "camelCase")]
 pub struct Library {
     pub records: Vec<Record>,
+    /// The library file the references are read from and kept in step with, when one is linked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked: Option<Linked>,
+}
+
+/// A library file read directly ([`enl`]) and kept in step: where it is, when the files were last
+/// read, and which records came from it (replaced when it is read again).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Linked {
+    pub path: String,
+    /// The files' modification stamp when they were read (an opaque number; 0 when unknown).
+    pub stamp: u64,
+    pub numbers: Vec<u32>,
 }
 
 /// What [`Library::add`] did with a batch.

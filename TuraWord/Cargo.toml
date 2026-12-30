@@ -116,6 +116,7 @@ craft-sheet = { path = "libs/craft-libs/crates/sheet", version = "=0.1.0" }
 craft-ods = { path = "libs/craft-libs/crates/ods", version = "=0.1.0" }
 craft-xls = { path = "libs/craft-libs/crates/xls", version = "=0.1.0" }
 craft-xlsx = { path = "libs/craft-libs/crates/xlsx", version = "=0.1.0" }
+craft-sqlite = { path = "libs/craft-libs/crates/sqlite", version = "=0.1.0" }
 craft-xml = { path = "libs/craft-libs/crates/xml", version = "=0.1.0" }
 craft-zip = { path = "libs/craft-libs/crates/zip", version = "=0.1.0" }
 # zlib streams (compressed metafile pictures in `.doc` drawings); already in the lock as a dependency of other crates.

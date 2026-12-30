@@ -275,3 +275,67 @@ fn citations_in_text() {
     assert_eq!(citation(van, &[hidden]), "");
     assert_eq!(citation(find("Harvard").unwrap(), &[cref(&b, 1)]), "(Mei, Lee and Park 2020)");
 }
+
+/// An EndNote library's database read directly: the table spans interior pages, a long abstract
+/// runs onto overflow pages, the trash is left out, lists split by line, and the type, DOI and
+/// journal abbreviation map to the record. `fixtures/make-libraries.sql` builds the files.
+#[test]
+fn an_endnote_library_database_reads_whole() {
+    let db = include_bytes!("../fixtures/library.eni");
+    let refs = crate::enl::read_refs(db, None).unwrap();
+    assert_eq!(refs.len(), 43, "44 references, one in the trash");
+    assert!(refs.iter().all(|r| r.title != "A reference in the trash"));
+    let a = &refs[0];
+    assert_eq!(a.rec_number, 1);
+    assert_eq!(a.authors, ["Rivera, Alex B.", "Mei, Chris"]);
+    assert_eq!((a.ref_type.as_str(), a.journal.as_str(), a.journal_abbr.as_str()), ("Journal Article", "Journal of Sleep Research", "J Sleep Res"));
+    assert_eq!(
+        (a.year.as_str(), a.volume.as_str(), a.issue.as_str(), a.pages.as_str(), a.doi.as_str()),
+        ("2019", "28", "3", "112-119", "10.1000/jsr.1")
+    );
+    assert_eq!(a.keywords, ["sleep", "memory"]);
+    assert_eq!(a.urls.len(), 2);
+    let book = refs.iter().find(|r| r.title == "Clinical Trials").unwrap();
+    assert_eq!((book.ref_type.as_str(), book.publisher.as_str(), book.place.as_str()), ("Book", "Example Press", "Boston"));
+    let long = refs.iter().find(|r| r.title == "A long abstract").unwrap();
+    assert!(
+        long.abstract_text.starts_with("Begin.") && long.abstract_text.ends_with("End.") && long.abstract_text.len() > 5000,
+        "overflow pages followed"
+    );
+    assert_eq!(refs.last().unwrap().rec_number, 44);
+    // The records go into a library and are searchable like imported ones.
+    let mut lib = Library::default();
+    assert_eq!(lib.add(refs).added, 43);
+    assert_eq!(lib.search("rivera sleep").len(), 1);
+}
+
+/// A library open in EndNote may keep its latest changes in the write-ahead log beside the
+/// database: the committed log is read too, and a log that doesn't belong is ignored.
+#[test]
+fn an_endnote_library_reads_its_write_ahead_log() {
+    let (db, wal) = (include_bytes!("../fixtures/wal.eni"), include_bytes!("../fixtures/wal.eni-wal"));
+    let titles = |wal: Option<&[u8]>| crate::enl::read_refs(db, wal).unwrap().into_iter().map(|r| r.title).collect::<Vec<_>>();
+    assert_eq!(titles(Some(wal)), ["In the main file", "Only in the log"]);
+    assert_eq!(titles(None), ["In the main file"]);
+    assert_eq!(titles(Some(&[7u8; 100])), ["In the main file"], "a foreign log is left out");
+    // Anything else is refused with a message, never a panic.
+    assert!(crate::enl::read_refs(b"not a database", None).is_err());
+    let mut cut = db.to_vec();
+    cut.truncate(700);
+    assert!(crate::enl::read_refs(&cut, None).is_err());
+    for n in [100, 512, 1000, 1500] {
+        let mut broken = include_bytes!("../fixtures/library.eni").to_vec();
+        for b in broken.iter_mut().skip(n).take(64) {
+            *b = 0xA5;
+        }
+        let _ = crate::enl::read_refs(&broken, None);
+    }
+}
+
+#[test]
+fn a_picked_library_names_its_data_folder() {
+    let files = crate::enl::library_files(std::path::Path::new("/x/My Refs.enl"));
+    assert_eq!(files[0].0, std::path::Path::new("/x/My Refs.Data/sdb/sdb.eni"));
+    assert_eq!(files[0].1, std::path::Path::new("/x/My Refs.Data/sdb/sdb.eni-wal"));
+    assert_eq!(files[1].0, std::path::Path::new("/x/My Refs.enl"));
+}

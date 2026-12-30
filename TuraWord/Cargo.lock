@@ -2254,6 +2254,10 @@ name = "craft-sheet"
 version = "0.1.0"
 
 [[package]]
+name = "craft-sqlite"
+version = "0.1.0"
+
+[[package]]
 name = "craft-ssip"
 version = "0.1.0"
 
@@ -9157,6 +9161,7 @@ name = "turaword-reflib"
 version = "0.21.0"
 dependencies = [
  "base64 0.23.1",
+ "craft-sqlite",
  "craft-xml",
  "serde",
  "serde_json",
