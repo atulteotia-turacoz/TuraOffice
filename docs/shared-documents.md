@@ -135,8 +135,18 @@ All three apps work the same way (TuraWord with `.docx`, TuraPPT with `.pptx`, T
 - **File › Share**: when the document is not on the server yet, ask for its name (default: the
   file's name with the app's extension) and upload it (`POST /v1/documents`), which also makes it
   the document's file from now on (Save goes to the server, see below). Then show the people
-  panel: the link with a Copy button, the list of people with their roles, and a field to add an
-  email as viewer or editor. Errors from the server are shown in words.
+  panel: the link with a Copy link button (the page says "Link copied" for a few seconds), what
+  the link gives in words, the list of people with their roles ("(opened the link)" beside those
+  who came through it), and a field to add an email as viewer or editor. The owner also gets the
+  link settings ("Only people I choose", "Everyone in my organisation with the link", and
+  "Anyone with the link" when the organisation allows it; Can edit or Can view; with no end, for
+  7 days or for 30 days; Apply: `PUT …/link`) and Stop sharing (`DELETE …/shares`). Errors from
+  the server are shown in words. A shared document's link works for the organisation as editors
+  until the owner changes it.
+- **File › Open › TuraOffice › Open a link someone sent you**: paste a link (`…/d/<id>`,
+  `…?doc=<id>` or the id) and Open link (`POST …/join`, then as Open below). It then shows under
+  "Shared with me". A link that doesn't open the document for this account says so; an account
+  that can't use the app is told to ask an administrator.
 - **File › Open › TuraOffice**: lists "My documents" and "Shared with me" from
   `GET /v1/documents?app=`. Opening downloads the current version; an editor takes the lock. When
   someone else holds it, or the person is a viewer, the document opens read-only with a bar saying
@@ -146,11 +156,19 @@ All three apps work the same way (TuraWord with `.docx`, TuraPPT with `.pptx`, T
   lost lock): never overwrite; offer "Save as a copy on the server" or "Save to this computer".
   423 `no_lock`: say the edit lock was lost and offer the same. Network failure: keep the changes,
   say saving to the server failed, and retry on the next Save; AutoSave/recovery keeps working.
+- **Newer versions**: a document open read-only because the person is a viewer or someone else
+  is editing asks the server every 30 seconds whether a newer version was saved; when one was,
+  the bar says "{name} saved a newer version (version N). Open again to see it." Nothing is
+  replaced on its own.
 - **Lock**: renewed every 30 seconds while open; released on close and on quit. If renewal fails
   for longer than the lock lasts, the document turns read-only with a message, keeping unsaved
   changes for Save as a copy.
 - **File › Info › Version history** (server documents): the list of versions with author and time;
   Open a version (read-only, as a new window/tab) and Restore (editors).
+- **Commands** (CLI, MCP, the control channel): TuraWord `file.shareLink` {scope, role?,
+  expiresInDays?}, `file.shareStop`, `file.openLink` {link}; TuraPPT and TuraExcel `share.link`,
+  `share.stop`, `share.openLink` with the same parameters. The status commands report `sharing`,
+  `anyoneLinks`, `newer` and each person's `via_link`/`viaLink`.
 - **The browser version** opens `?doc=<id>` on start (from the `/d/<id>` link), uses the cookie
   and the CSRF meta, and the same panels.
 - **Desktop**: requests use the signed-in account's bearer token and the account server address
@@ -165,3 +183,6 @@ TuraOffice server: TuraWord has a separate co-authoring server (`TuraWord/docs/c
 that is not connected to shared documents yet; TuraPPT and TuraExcel have none. Invitation emails
 (the server sends no mail: people are told the link by the owner), comments on the website,
 editing by people without an account, OneDrive/SharePoint, deleting old versions automatically.
+There is no "Open in the desktop app" from a link yet (no `turaword://`, `turappt://` or
+`turaexcel://` address is registered): a link opens the browser version, and in a desktop app
+it is pasted into File › Open › TuraOffice › Open a link someone sent you.
