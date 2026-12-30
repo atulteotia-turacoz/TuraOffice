@@ -55,6 +55,9 @@ pub(crate) struct PrefDraft {
     /// Check grammar and style with the organisation's server (`Prefs::grammar_server`; policy
     /// key `grammarServer`).
     grammar_server: bool,
+    /// Search openly licensed pictures and icons online (`Prefs::online_resources`; policy key
+    /// `onlineResources`).
+    online_resources: bool,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -119,6 +122,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         language: app.ui.language.clone(),
         account_server: prefs.account_server.clone(),
         grammar_server: prefs.grammar_server,
+        online_resources: prefs.online_resources,
     }
 }
 
@@ -160,6 +164,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         ac_ordinals,
         ac_lists,
         grammar_server,
+        online_resources,
     );
     if prefs.author != draft.author {
         // Initials go with the name they were made for: a name set without initials of its own
@@ -377,8 +382,12 @@ impl PreferencesModel for PreferencesDialog {
                 .keywords("grammar style LanguageTool proofing spelling");
         grammar.help = Some(tl!("Text is checked on your organisation's TuraOffice server only. Spelling works without it."));
         let proofing = GroupSpec::new(Some(tl!("Proofing")), vec![grammar]);
+        let mut online = RowSpec::new("onlineResources", tl!("Search online pictures and icons"), RowKind::Bool(d.online_resources))
+            .keywords("online pictures icons openverse wikimedia iconify internet images");
+        online.help = Some(tl!("Search words go to Openverse, Wikimedia Commons or Iconify. Turn off to keep every search on this computer."));
+        let online = GroupSpec::new(Some(tl!("Online resources")), vec![online]);
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
-        page.groups = vec![general, editing, proofing, account];
+        page.groups = vec![general, editing, proofing, online, account];
         for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
             if self.is_locked(row.key) {
                 row.enabled = false;

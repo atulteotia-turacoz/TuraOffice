@@ -496,6 +496,8 @@ fn main() -> eframe::Result {
                 }
             }
             let mut app = SlideApp::new(ctx, platform)?;
+            // Insert › Online Pictures and Icons search through the suite's HTTP client.
+            app.session.online.fetch = Some(Arc::new(turappt_account::online::UreqFetch::default()));
             // The EndNote-style reference library and the speech models live in this run's settings folder.
             if let Location::Dir(dir) = &settings_location {
                 app.session.cite.set_store(Some(dir.join("references.json")));

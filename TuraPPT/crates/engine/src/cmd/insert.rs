@@ -431,6 +431,11 @@ fn insert_icon(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"id": id}))
 }
 
+/// `insert.picture` for other commands (an online picture goes in the same way).
+pub(crate) fn picture_cmd(s: &mut Session, p: &Value) -> Result<Value> {
+    picture(s, p)
+}
+
 pub(crate) fn new_text_box(rect: Xfrm, text: &str) -> Shape {
     let mut body = TextBody::from_text(text);
     body.body.wrap = Some(true);

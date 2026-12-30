@@ -270,6 +270,8 @@ pub struct SlideApp {
     pub cite_ui: panels::citations::CiteUi,
     /// The Meeting Minutes pane's state (`panels::minutes`).
     pub minutes_ui: panels::minutes::MinutesUi,
+    /// The Online Pictures and Icons pane.
+    pub online_ui: panels::online::OnlineUi,
     /// The running slide show.
     pub show: Option<show::Show>,
     anim_preview: Option<AnimPreview>,

@@ -45,6 +45,7 @@ pub const LOCKABLE: &[(&str, &str)] = &[
     ("acOrdinals", "true or false"),
     ("acLists", "true or false"),
     ("grammarServer", "true or false"),
+    ("onlineResources", "true or false"),
 ];
 
 /// The file extensions a templates folder lists.

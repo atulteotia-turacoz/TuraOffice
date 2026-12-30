@@ -22,6 +22,7 @@ mod designer;
 mod effect_presets;
 pub mod format_shape;
 pub(crate) mod minutes;
+pub(crate) mod online;
 mod preset_grid;
 // PLAN: plan error: panels-w13 must supply panels/revisions.rs and revisions(app, ui).
 mod revisions;
@@ -52,6 +53,7 @@ craft::ui::words! {
         assistant: plain = "AI Assistant";
         citations: plain = "Citations";
         minutes: plain = "Meeting Minutes";
+        online: plain = "Online Pictures and Icons";
         revisions: plain = "Revisions";
         pane: plain = "Pane";
         slides: plain = "Slides";
@@ -98,6 +100,7 @@ impl Content<'_, '_> {
                 "assistant" => &words.assistant,
                 "citations" => &words.citations,
                 "minutes" => &words.minutes,
+                "online" => &words.online,
                 "revisions" => &words.revisions,
                 _ => &words.pane,
             },
@@ -174,6 +177,7 @@ impl PaneContent<Pane> for Content<'_, '_> {
                 "assistant" => assistant::assistant(&mut app, ui),
                 "citations" => citations::citations(&mut app, ui),
                 "minutes" => minutes::minutes(&mut app, ui),
+                "online" => online::online(&mut app, ui),
                 "revisions" => revisions(&mut app, ui),
                 _ => {}
             },

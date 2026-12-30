@@ -19,6 +19,9 @@
 //!   switches, the prompt), over the same transports. The person's own ChatGPT sign-in is the
 //!   engine's (`turappt_engine::chatgpt`): this crate depends on no other workspace crate.
 //!
+//! * [`online`]: openly licensed pictures and icons from Openverse, Wikimedia Commons and Iconify
+//!   (no API key), with each result's licence and credit line.
+//!
 //! * [`claude_desktop`]: the app's entry in Claude Desktop's configuration file (desktop only).
 //!
 //! In the browser there is no HTTP client for the account calls: every one answers
@@ -56,6 +59,7 @@ pub mod grammar;
 mod http;
 #[cfg(not(target_arch = "wasm32"))]
 mod keychain;
+pub mod online;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use docs_http::HttpDocs;
@@ -152,6 +156,10 @@ pub struct User {
     /// The account is disabled (a server that says so; the account server answers 401 instead).
     #[serde(default)]
     pub disabled: bool,
+    /// The organisation's switch for online pictures and icons (Insert › Online Pictures, Online
+    /// Icons): `Some(false)` turns them off for this account; `None` when the server doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online_resources: Option<bool>,
 }
 
 impl User {

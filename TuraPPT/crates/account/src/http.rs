@@ -123,6 +123,27 @@ fn user_in(v: &Value) -> Result<User, Error> {
     }
 }
 
+/// The organisation's switch for online pictures and icons in an answer: `online_resources` (of
+/// `GET /v1/org`, or beside the user) or `org.online_resources`. `None` when it doesn't say.
+fn online_resources_in(v: &Value) -> Option<bool> {
+    v.get("online_resources").or_else(|| v.get("org").and_then(|o| o.get("online_resources"))).and_then(Value::as_bool)
+}
+
+impl HttpApi {
+    /// `user` with the organisation's online resources switch: from the user's answer when it
+    /// carries one, else from `GET /v1/org`. A server from before that setting (404) or one that
+    /// can't be asked leaves it unsaid (`None`), which keeps the person's own setting.
+    fn with_org(&self, token: &Token, answer: &Value, mut user: User) -> User {
+        if user.online_resources.is_none() {
+            user.online_resources = online_resources_in(answer).or_else(|| match self.call("GET", "/v1/org", Some(token), None) {
+                Ok((200, v)) => online_resources_in(&v),
+                _ => None,
+            });
+        }
+        user
+    }
+}
+
 impl Api for HttpApi {
     fn signup_mode(&self) -> Result<SignupMode, Error> {
         let (status, v) = self.call("GET", "/v1/signup", None, None)?;
@@ -151,7 +172,9 @@ impl Api for HttpApi {
             .and_then(Value::as_str)
             .filter(|t| !t.is_empty())
             .ok_or_else(|| Error::Server("The account server sent no session.".into()))?;
-        Ok((Token::new(token), user_in(&v)?))
+        let token = Token::new(token);
+        let user = self.with_org(&token, &v, user_in(&v)?);
+        Ok((token, user))
     }
 
     fn logout(&self, token: &Token) -> Result<(), Error> {
@@ -159,7 +182,9 @@ impl Api for HttpApi {
     }
 
     fn me(&self, token: &Token) -> Result<User, Error> {
-        user_in(&self.expect("GET", "/v1/me", Some(token), None, false)?)
+        let v = self.expect("GET", "/v1/me", Some(token), None, false)?;
+        let user = user_in(&v)?;
+        Ok(self.with_org(token, &v, user))
     }
 
     fn update(&self, token: &Token, display_name: &str) -> Result<User, Error> {
@@ -224,6 +249,53 @@ mod tests {
             Some(Error::Rejected("There must be a superadmin.".into()))
         );
         assert!(matches!(error_of(500, &Value::Null, false), Some(Error::Server(_))));
+    }
+
+    #[test]
+    fn the_organisations_online_resources_switch_is_read_where_the_server_puts_it() {
+        assert_eq!(online_resources_in(&json!({"anyone_links": false, "online_resources": false})), Some(false));
+        assert_eq!(online_resources_in(&json!({"user": {"id": 1}, "org": {"online_resources": true}})), Some(true));
+        assert_eq!(online_resources_in(&json!({"user": {"id": 1}})), None);
+        assert_eq!(online_resources_in(&json!({"online_resources": "no"})), None);
+    }
+
+    /// A `GET /v1/me` answer and then `GET /v1/org`, from a one-connection-at-a-time local server.
+    #[test]
+    fn me_takes_the_organisations_switch_from_v1_org() {
+        use std::io::{BufRead as _, BufReader, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut paths = Vec::new();
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap_or_default().to_string();
+                loop {
+                    let mut h = String::new();
+                    reader.read_line(&mut h).unwrap();
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                }
+                let body = if path == "/v1/me" {
+                    r#"{"user":{"id":7,"email":"ada@example.com","display_name":"Ada","role":"user","apps":["turappt"]}}"#
+                } else {
+                    r#"{"anyone_links":false,"online_resources":false}"#
+                };
+                let reply =
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(reply.as_bytes()).unwrap();
+                paths.push(path);
+            }
+            paths
+        });
+        let api = HttpApi::new(&format!("http://{addr}"));
+        let user = api.me(&Token::new("tok")).unwrap();
+        assert_eq!(user.online_resources, Some(false), "the organisation turned online pictures and icons off");
+        assert_eq!(server.join().unwrap(), vec!["/v1/me".to_string(), "/v1/org".to_string()]);
     }
 
     /// Nothing listens on port 9 of this computer (discard): the call fails as unreachable, at once.

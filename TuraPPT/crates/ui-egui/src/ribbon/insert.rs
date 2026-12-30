@@ -102,6 +102,12 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
         Popover::new(tl!("Icons"), Bind::kept()).overlay(|overlay| overlay.opened_by(&icons.response, Trigger::Click)).show(ui, |ui, cx| {
             icons_popup(app, ui, cx);
         });
+        for (provider, label, icon) in [("openverse", "Online Pictures", Icon::Picture), ("iconify", "Online Icons", Icon::Icons)] {
+            if Button::new(tl!(label)).icon(icon.id()).arrangement(Arrangement::Stacked).show(ui).clicked() {
+                app.online_ui.provider = provider.into();
+                let _ = app.run("view.pane", json!({"pane": "online"}));
+            }
+        }
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "smartart"})))
             .label(tl!("Diagram"))
             .icon(Icon::SmartArt.id())

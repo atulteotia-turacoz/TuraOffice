@@ -192,6 +192,7 @@ impl SlideApp {
             assist_ui: Default::default(),
             cite_ui: Default::default(),
             minutes_ui: Default::default(),
+            online_ui: Default::default(),
             show: None,
             anim_preview: None,
             reuse_target: None,
@@ -289,6 +290,9 @@ impl SlideApp {
         }
         let locked = policy.settings.get("accountServer").and_then(|v| v.as_str()).map(str::to_string);
         turappt_engine::account::lock_server(locked);
+        // Online pictures and icons: a locked `onlineResources: false` turns them off with the
+        // organisation named as the reason (the lock also keeps the preference off).
+        self.session.online.organisation = policy.settings.get("onlineResources").and_then(serde_json::Value::as_bool);
         self.policy = policy;
     }
 

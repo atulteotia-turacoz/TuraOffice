@@ -32,6 +32,7 @@ pub mod keys;
 pub mod links;
 pub mod media_refs;
 pub mod minutes;
+pub mod online;
 pub mod recovery;
 pub mod sample;
 pub mod sounds;
@@ -415,6 +416,11 @@ pub struct Prefs {
     /// The citation provider shown in Insert › Citations: `zotero` (the default) or `endnote`
     /// (`cite.provider`; TuraWord's `ui.citations.provider`).
     pub citation_provider: String,
+    /// Search openly licensed pictures and icons online (Insert › Online Pictures, Online Icons;
+    /// Preferences; policy key `onlineResources`). Search words go to the named outside service.
+    pub online_resources: bool,
+    /// The notice that search words go to an outside service was acknowledged.
+    pub online_notice_seen: bool,
 }
 
 impl Default for Prefs {
@@ -447,6 +453,8 @@ impl Default for Prefs {
             assist_model: String::new(),
             assist_chatgpt_welcomed: false,
             citation_provider: "zotero".into(),
+            online_resources: true,
+            online_notice_seen: false,
         }
     }
 }
@@ -646,6 +654,8 @@ pub struct Session {
     pub assist: assist::Assist,
     /// Citations: the EndNote library and the Zotero connection ([`cite`]).
     pub cite: cite::Cite,
+    /// Online pictures and icons: the fetcher and the organisation's switch ([`online`]).
+    pub online: online::Online,
 }
 
 impl Default for Session {
@@ -687,6 +697,7 @@ impl Session {
             speech: speech::Speech::default(),
             assist: assist::Assist::default(),
             cite: cite::Cite::default(),
+            online: online::Online::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);

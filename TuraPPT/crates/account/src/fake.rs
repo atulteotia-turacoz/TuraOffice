@@ -108,6 +108,7 @@ impl FakeApi {
             role,
             apps: apps.iter().map(|a| (*a).to_string()).collect(),
             disabled: false,
+            online_resources: None,
         };
         s.users.push(FakeUser { user, password: password.to_string(), disabled: false });
     }
@@ -211,6 +212,7 @@ impl Api for FakeApi {
             role: Role::User,
             apps: all_apps(),
             disabled: false,
+            online_resources: None,
         };
         s.users.push(FakeUser { user: user.clone(), password: password.to_string(), disabled: false });
         Ok(user)

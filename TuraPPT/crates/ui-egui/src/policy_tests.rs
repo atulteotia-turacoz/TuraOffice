@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 use turappt_engine::Session;
 
@@ -97,6 +98,27 @@ fn locked_settings_hold_whatever_changes_them() {
     h.state_mut().session.prefs.smart_quotes = true;
     h.run();
     assert!(!h.state().session.prefs.smart_quotes);
+}
+
+#[test]
+fn an_organisation_can_turn_off_online_pictures_and_icons() {
+    let mut h = with_policy(parse(r#"{"organization": "Turacoz", "settings": {"onlineResources": false}}"#));
+    h.state_mut().session.online.fetch = Some(std::sync::Arc::new(turappt_account::online::FakeFetch::default()));
+    h.state_mut().session.prefs.online_notice_seen = true;
+    assert!(!h.state().session.prefs.online_resources);
+    let status = h.state_mut().run("online.status", json!({})).unwrap();
+    assert_eq!(status["enabled"], false);
+    assert!(status["reason"].as_str().unwrap().contains("organisation"), "{status}");
+    let refused = h.state_mut().run("online.search", json!({"provider": "openverse", "query": "cells"})).unwrap_err();
+    assert!(refused.contains("organisation"), "{refused}");
+    // Preferences can't turn it back on.
+    h.state_mut().session.prefs.online_resources = true;
+    h.run();
+    assert!(!h.state().session.prefs.online_resources);
+    // The pane opens and says why instead of searching.
+    h.state_mut().run("view.pane", json!({"pane": "online"})).unwrap();
+    h.run();
+    assert!(h.query_all_by_label_contains("turned off online pictures").next().is_some());
 }
 
 #[test]

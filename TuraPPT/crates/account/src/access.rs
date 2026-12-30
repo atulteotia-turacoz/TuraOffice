@@ -46,6 +46,7 @@ impl Verified {
             role: crate::Role::User,
             apps: vec![APP.to_string()],
             disabled: false,
+            online_resources: None,
         }
     }
 }
@@ -302,6 +303,7 @@ mod tests {
             role: Role::User,
             apps: apps.iter().map(|a| (*a).to_string()).collect(),
             disabled: false,
+            online_resources: None,
         }
     }
 
