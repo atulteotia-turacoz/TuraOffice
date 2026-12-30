@@ -146,14 +146,21 @@ pub(crate) fn request(app: &mut WordApp, req: &Value) {
     }
 }
 
-/// The monitor window `key` is on.
+/// The usable part of the monitor window `key` is on ([`usable`]).
 fn monitor_of(app: &WordApp, key: u64) -> Option<Rect> {
     let ctx = app.ctx.as_ref()?;
     if !app.windows.native || !WindowHost::of(ctx).viewports_available() {
         return None;
     }
     let viewport = app.windows.viewport(ctx, key)?;
-    ctx.input_for(viewport, |i| monitor_area(i.viewport()))
+    ctx.input_for(viewport, |i| monitor_area(i.viewport())).map(usable)
+}
+
+/// The part of `monitor` windows are arranged in: without the room at its bottom edge a taskbar or Dock takes
+/// (egui doesn't report the work area), so the bottom windows' status bars and zoom controls aren't under it.
+pub(crate) fn usable(monitor: Rect) -> Rect {
+    let taskbar = craft::window::desktop::TASKBAR.min(monitor.height() / 4.0);
+    Rect::from_min_max(monitor.min, pos2(monitor.max.x, monitor.max.y - taskbar))
 }
 
 /// Move window `key`'s frame to `r`: left full screen and maximized, then its outer rect set to
@@ -251,6 +258,12 @@ mod tests {
         assert_eq!(monitor_area(&info(100.0)), Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1080.0))));
         assert_eq!(monitor_area(&info(2000.0)), Some(area));
         assert_eq!(monitor_area(&egui::ViewportInfo::default()), None);
+        // Windows are arranged above the taskbar (#review: the bottom window's status bar went under it).
+        let room = usable(area);
+        assert_eq!((room.min, room.width()), (area.min, area.width()));
+        assert!(room.max.y <= area.max.y - craft::window::desktop::TASKBAR + 0.5);
+        assert!(tile(2, room).iter().all(|r| r.max.y <= room.max.y + 0.01));
+        assert!(usable(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 100.0))).height() > 50.0, "a tiny monitor keeps most of itself");
         assert_eq!(monitor_area(&egui::ViewportInfo { monitor_size: Some(vec2(f32::NAN, 1.0)), ..Default::default() }), None);
     }
 

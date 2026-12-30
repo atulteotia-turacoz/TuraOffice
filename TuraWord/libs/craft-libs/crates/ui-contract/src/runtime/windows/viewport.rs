@@ -53,7 +53,8 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
         }
     });
     let opened = PerViewport::<Record>::with(ctx, viewport, |record| record.seen.is_some());
-    let (size, pos) = saved_geometry(ctx, open, opened).map_or((open.size, None), |(size, pos)| (Some(size), pos));
+    let (size, pos, maximized) =
+        saved_geometry(ctx, open, opened).map_or((open.size, None, false), |(size, pos, maximized)| (Some(size), pos, maximized));
     let spec = open.spec;
     let user_moves_dialog = spec.kind == WindowKind::Dialog && open.position.is_none() && !open.moved_by_app;
     let pos = if user_moves_dialog && !opened && base_shell(ctx).window_positions() {
@@ -104,6 +105,8 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
         // The builder carries the place only until the window opens: egui would send each change of it as a command.
         size: size.filter(|_| !opened),
         pos: pos.filter(|_| !opened),
+        // A window saved maximized reopens maximized, over its saved normal place (which Restore returns to).
+        maximized: maximized && !opened && open.resizable,
         chrome,
         // A tool window has no OS caption buttons; its panel's title row carries a close action.
         os_buttons: !(spec.kind == WindowKind::Tool && captions.is_none() && chrome != WindowChrome::Native),
@@ -271,8 +274,9 @@ pub(crate) fn restored_size(kind: WindowKind, saved: Vec2, limits: (Option<Vec2>
     size
 }
 
-/// Fits saved geometry to the current display layout once, before the viewport opens.
-fn saved_geometry(ctx: &Context, open: &ViewportOpen<'_>, opened: bool) -> Option<(Vec2, Option<Pos2>)> {
+/// Fits saved geometry to the current display layout once, before the viewport opens: the normal size and position,
+/// and whether the window was maximized.
+fn saved_geometry(ctx: &Context, open: &ViewportOpen<'_>, opened: bool) -> Option<(Vec2, Option<Pos2>, bool)> {
     let saved = saved_placement(ctx, open.save?)?.repaired()?;
     let positions = base_shell(ctx).window_positions();
     let placement = if opened {
@@ -288,7 +292,7 @@ fn saved_geometry(ctx: &Context, open: &ViewportOpen<'_>, opened: bool) -> Optio
         place(Some(&saved), &monitors(ctx), None, &defaults)
     };
     let pos = placement.position().filter(|_| positions).map(Pos2::from);
-    Some((placement.normal.size.into(), pos))
+    Some((placement.normal.size.into(), pos, placement.maximized))
 }
 
 /// Whether the OS asked the viewport of container `id` to close in this root frame; once.

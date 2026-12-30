@@ -67,6 +67,65 @@ mod channel_title_tests {
     }
 }
 
+/// The first window's size when no place is saved. A monitor whose usable area is smaller (a 1366 × 768 laptop, a
+/// 1920 × 1080 one at 150 %) gets the window maximized instead ([`fit_to_monitor`]).
+pub(crate) const DEFAULT_SIZE: egui::Vec2 = egui::vec2(1440.0, 920.0);
+
+/// What to do with a window, from what its first passes report (all in points): `None` until the monitor and the
+/// window's rect are known; then `Some(true)` to maximize a normal window larger than the monitor's usable area (the
+/// monitor less the taskbar), else `Some(false)`. A window already maximized, full screen or minimized is left as it
+/// is. On macOS the system keeps new windows inside the screen's visible frame itself.
+pub(crate) fn maximize_to_fit(info: &egui::ViewportInfo, mac: bool) -> Option<bool> {
+    let monitor = info.monitor_size.filter(|m| m.x > 0.0 && m.y > 0.0 && m.is_finite())?;
+    let rect = info.outer_rect.or(info.inner_rect).filter(|r| r.is_finite() && r.width() > 0.0)?;
+    if mac || [info.maximized, info.fullscreen, info.minimized].contains(&Some(true)) {
+        return Some(false);
+    }
+    Some(!craft::window::desktop::fits(rect.size(), monitor))
+}
+
+/// In a window's own pass: maximizes it when it opened larger than its monitor's usable area, so its status bar and
+/// zoom controls aren't under the taskbar or off the screen (a 1440 × 920 window on a laptop whose usable area is
+/// 1456 × 819). True once the check has been made (the monitor was known).
+fn fit_to_monitor(ctx: &egui::Context) -> bool {
+    let Some(maximize) = ctx.input(|i| maximize_to_fit(i.viewport(), cfg!(target_os = "macos"))) else { return false };
+    if maximize {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    }
+    true
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    fn info(monitor: egui::Vec2, size: egui::Vec2) -> egui::ViewportInfo {
+        egui::ViewportInfo {
+            monitor_size: Some(monitor),
+            outer_rect: Some(egui::Rect::from_min_size(egui::pos2(80.0, 60.0), size)),
+            ..Default::default()
+        }
+    }
+
+    /// The review's laptop: a usable area of 1456 × 819 points. The first window (1440 × 920) is taller than the
+    /// screen, so it opens maximized; on a larger monitor it opens at its size; nothing is done before the monitor
+    /// is known, to a window already maximized, or on macOS.
+    #[test]
+    fn a_window_larger_than_its_monitor_is_maximized() {
+        let laptop = egui::vec2(1456.0, 819.0 + craft::window::desktop::TASKBAR);
+        assert_eq!(maximize_to_fit(&info(laptop, DEFAULT_SIZE), false), Some(true));
+        assert_eq!(maximize_to_fit(&info(egui::vec2(1366.0, 768.0), DEFAULT_SIZE), false), Some(true));
+        assert_eq!(maximize_to_fit(&info(egui::vec2(1280.0, 720.0), DEFAULT_SIZE), false), Some(true), "1920 × 1080 at 150 %");
+        assert_eq!(maximize_to_fit(&info(egui::vec2(1920.0, 1080.0), DEFAULT_SIZE), false), Some(false));
+        assert_eq!(maximize_to_fit(&info(laptop, egui::vec2(1000.0, 700.0)), false), Some(false), "a saved smaller window stays");
+        assert_eq!(maximize_to_fit(&info(laptop, DEFAULT_SIZE), true), Some(false), "macOS");
+        let mut max = info(laptop, DEFAULT_SIZE);
+        max.maximized = Some(true);
+        assert_eq!(maximize_to_fit(&max, false), Some(false));
+        assert_eq!(maximize_to_fit(&egui::ViewportInfo::default(), false), None, "not known yet: asked again");
+    }
+}
+
 /// The id of the container that shows window `id`; the window host names its viewport by it.
 fn window_container_id(id: WindowId) -> egui::Id {
     egui::Id::unique(("turaword.window", id.get()))
@@ -89,12 +148,14 @@ pub(crate) struct Window {
     raise: bool,
     /// Its OS window opens cascaded from the window before it; used once, when it first shows.
     place: bool,
+    /// Its OS window has been checked against its monitor ([`fit_to_monitor`]); once.
+    fitted: bool,
 }
 
 impl Window {
     /// A window on `doc`; `place` cascades its OS window from the others when it first shows.
     fn new(doc: u64, ui: Option<Box<WindowUi>>, view: Option<WindowView>, place: bool) -> Window {
-        Window { doc, ui, requests: Vec::new(), view, raise: false, place }
+        Window { doc, ui, requests: Vec::new(), view, raise: false, place, fitted: false }
     }
 }
 
@@ -592,7 +653,7 @@ impl WordApp {
         let mut failed = Vec::new();
         for id in ids {
             let Some(w) = self.windows.list.get_mut(id) else { continue };
-            let (raise, place) = (std::mem::take(&mut w.raise), std::mem::take(&mut w.place));
+            let (raise, place, fit) = (std::mem::take(&mut w.raise), std::mem::take(&mut w.place), !w.fitted);
             let mut window = DocumentWindow::new(Self::title_in(&menu, id))
                 .id(window_container_id(id))
                 .overlay(|overlay| overlay.size_limits(SizeLimits::at_least(MIN_SIZE)));
@@ -612,16 +673,23 @@ impl WordApp {
                 window = window.first_placed(rect);
             } else if first {
                 // The first window takes the place the root window had: the saved one, else the default size.
-                let default = egui::Rect::from_min_size(egui::pos2(80.0, 60.0), egui::vec2(1440.0, 920.0));
+                let default = egui::Rect::from_min_size(egui::pos2(80.0, 60.0), DEFAULT_SIZE);
                 window = window.first_placed(default);
             }
             let mut drawn = false;
+            let mut fitted = false;
             let out = window
                 .show(ui, |ui, cx| {
                     drawn = true;
+                    if fit {
+                        fitted = fit_to_monitor(ui.ctx());
+                    }
                     self.draw_window(ui, cx, id)
                 })
                 .output;
+            if fitted && let Some(w) = self.windows.list.get_mut(id) {
+                w.fitted = true;
+            }
             if out.focus_gained {
                 self.windows.list.focus(id);
             }

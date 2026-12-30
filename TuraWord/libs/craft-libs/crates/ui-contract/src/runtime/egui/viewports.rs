@@ -23,6 +23,8 @@ pub(crate) struct Spec<'a> {
     pub size: Option<Vec2>,
     /// The outer position in desktop points.
     pub pos: Option<Pos2>,
+    /// Whether the window opens maximized (its normal place is `size` and `pos`).
+    pub maximized: bool,
     /// Who draws the frame.
     pub chrome: WindowChrome,
     /// Whether the OS draws caption buttons (the traffic lights on macOS) where it draws a title bar.
@@ -88,6 +90,9 @@ pub(crate) fn show_immediate<T>(ctx: &Context, id: ViewportId, spec: &Spec<'_>, 
     }
     if let Some(pos) = spec.pos {
         builder = builder.with_position(pos);
+    }
+    if spec.maximized {
+        builder = builder.with_maximized(true);
     }
     // A window or surface that fails to attach never runs the body: None, not a panic.
     ctx.try_show_viewport_immediate(id, builder, |ui, _| body(ui))
