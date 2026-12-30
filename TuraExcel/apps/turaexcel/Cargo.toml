@@ -20,6 +20,13 @@ serde_json = { workspace = true }
 log = { workspace = true }
 image = { workspace = true }
 chrono = { workspace = true }
+# The main window's placement (`window_fit.rs`): window.json and where a saved window may go.
+craft-window = { workspace = true }
+craft-behavior = { workspace = true }
+craft-host = { workspace = true }
+# The main window's monitors and position at start-up (`restore_position`). Already in Cargo.lock
+# through eframe; the same version.
+winit = { version = "0.30", default-features = false }
 
 [build-dependencies]
 # Icon + VERSIONINFO for turaexcel.exe; build.rs only uses it when the target is Windows.

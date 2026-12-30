@@ -35,6 +35,7 @@ mod opener;
 mod print;
 mod process_identity;
 mod profile_root;
+mod window_fit;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -57,6 +58,10 @@ struct App {
     nightly: nightly_session::Shared,
     /// Whether this window already told the user the previous session did not finish.
     nightly_notice_shown: bool,
+    /// What the main window last reported, saved in `window_store` on quitting.
+    placement: window_fit::Tracker,
+    /// `window.json` in the settings folder; `None` without saved settings.
+    window_store: Option<craft_window::restore::Store>,
 }
 
 impl eframe::App for App {
@@ -92,6 +97,8 @@ impl eframe::App for App {
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         turaexcel_ui_egui::framework::before_ui(ui.ctx(), &*frame);
+        let zoom = ui.ctx().zoom_factor();
+        ui.ctx().input(|i| self.placement.observe(i.viewport(), zoom));
         let windows = &mut self.windows;
         self.app.with_agent_input(|app| windows.show(app, ui));
     }
@@ -101,6 +108,12 @@ impl eframe::App for App {
         // wait for them to run out.
         self.app.release_edit_locks();
         save_prefs(&self.app);
+        if let (Some(store), Some(placement)) = (self.window_store.as_mut(), self.placement.placement()) {
+            store.set(craft_window::restore::MAIN, &placement);
+            if let Err(error) = store.save() {
+                log::warn!("the window placement was not saved: {error}");
+            }
+        }
         // A ready update installs once the process has exited. The macOS exit below skips
         // dropping the app, so the helper is started here. A nightly has no updater at all.
         if turaexcel_ui_egui::channel::stable_services_allowed() {
@@ -197,6 +210,55 @@ fn bind_control(port: u16, token: Option<&str>, args: &DesktopArgs) -> Result<La
 /// them, and keep no log file.
 fn prefs_enabled() -> bool {
     std::env::var_os("TURAEXCEL_NO_PREFS").is_none()
+}
+
+/// `window.json` in the settings folder, where the main window's placement is kept; `None` when
+/// settings are off (`TURAEXCEL_NO_PREFS`) or there is no settings folder.
+fn window_store() -> Option<craft_window::restore::Store> {
+    let dir = config_dir().filter(|_| prefs_enabled())?;
+    Some(craft_window::restore::Store::at(&dir.join(craft_window::restore::FILE_NAME)))
+}
+
+/// Moves a restored main window onto a connected monitor and into its usable area
+/// ([`window_fit::restore`]), once the window exists and the monitors can be listed. A maximized
+/// window is left where the system maximized it.
+fn restore_position(window: &winit::window::Window, saved: &craft_behavior::placement::Placement) {
+    use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+    if saved.maximized {
+        return;
+    }
+    // winit's X11 and macOS backends can panic when a display changes while it is listed.
+    let listed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let monitors: Vec<_> = window.available_monitors().collect();
+        let current = window.current_monitor();
+        let home = current.and_then(|c| monitors.iter().position(|m| *m == c));
+        let monitors: Vec<craft_behavior::Monitor> = monitors
+            .iter()
+            .map(|m| {
+                let (position, size) = (m.position(), m.size());
+                craft_behavior::Monitor::new(
+                    craft_behavior::MonitorKey::new(m.name().unwrap_or_default(), [size.width, size.height]),
+                    [position.x, position.y],
+                    [size.width, size.height],
+                    m.scale_factor() as f32,
+                )
+            })
+            .collect();
+        (monitors, home)
+    }));
+    let Ok((monitors, home)) = listed else { return };
+    // Wayland tells no window positions.
+    let no_position = window.outer_position().is_err();
+    let Some(placed) = window_fit::restore(Some(saved), &monitors, home, no_position) else { return };
+    match placed.outer_position(craft_host::target::Os::current()) {
+        Some(craft_behavior::placement::OuterPosition::Pixels([x, y])) => window.set_outer_position(PhysicalPosition::new(x, y)),
+        Some(craft_behavior::placement::OuterPosition::Points([x, y])) => window.set_outer_position(LogicalPosition::new(x, y)),
+        _ => {}
+    }
+    if placed.normal.size != window_fit::open_size(Some(saved)) {
+        let [w, h] = placed.normal.size;
+        let _ = window.request_inner_size(LogicalSize::new(w, h));
+    }
 }
 
 /// Where the log files live: `logs` in the settings folder, next to `ui.json` (see `logging`).
@@ -775,10 +837,15 @@ fn main() -> eframe::Result<()> {
     // Flatpak package carries its own id instead, which is what its .desktop file and portal name.
     let window_app_id =
         std::env::var("FLATPAK_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| turaexcel_ui_egui::channel::app_id().to_string());
+    // Where the main window was when the app last quit (window.json in the settings folder).
+    let window_store = window_store();
+    let saved = window_store.as_ref().and_then(|store| store.get(craft_window::restore::MAIN));
+    // Handed to the app once it is created (a second start on Windows takes it then).
+    let window_store = std::cell::Cell::new(window_store);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(turaexcel_ui_egui::channel::default_title())
-        .with_inner_size([1440.0, 900.0])
-        .with_min_inner_size([640.0, 420.0])
+        .with_inner_size(window_fit::open_size(saved.as_ref()))
+        .with_min_inner_size(window_fit::MIN_SIZE)
         .with_app_id(window_app_id)
         .with_drag_and_drop(true)
         .with_decorations(!app.window_controls);
@@ -788,7 +855,10 @@ fn main() -> eframe::Result<()> {
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }
+    // New windows (File › New Window) open as windows; the first fills the work area on its first
+    // launch, as Excel's does, or comes back maximized (window_fit).
     let window_builder = viewport.clone();
+    let viewport = viewport.with_maximized(window_fit::opens_maximized(saved.as_ref(), cfg!(target_os = "macos")));
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     #[cfg(target_os = "macos")]
     let mut options = options;
@@ -835,6 +905,9 @@ fn main() -> eframe::Result<()> {
                     app.agents = Some(agents_for(true));
                     claude_desktop_for(&mut app);
                 }
+                if let (Some(saved), Some(window)) = (saved.as_ref(), cc.winit_window()) {
+                    restore_position(window, saved);
+                }
                 let windows = DocWindows::new(&mut app, window_builder.clone(), DocWindows::platform_quits_with_last_window());
                 Ok(Box::new(App {
                     app,
@@ -845,6 +918,8 @@ fn main() -> eframe::Result<()> {
                     apple_events: apple_events.connect(&cc.egui_ctx),
                     nightly: session_watch.clone(),
                     nightly_notice_shown,
+                    placement: window_fit::Tracker::default(),
+                    window_store: window_store.take(),
                 }))
             }),
         )
