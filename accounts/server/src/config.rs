@@ -14,6 +14,12 @@ pub const DEFAULT_WEB_DIR: &str = "/var/lib/turaoffice/web";
 
 /// Where shared documents' versions are kept when nothing says otherwise.
 pub const DEFAULT_DOCUMENTS_DIR: &str = "/var/lib/turaoffice/documents";
+/// The folder of the organisation's templates inside the documents folder, when
+/// `TURAOFFICE_TEMPLATES_DIR` doesn't say otherwise: the service may already write there and the
+/// backups already archive it (the documents' hourly sweep leaves it alone: it isn't a document id).
+pub const TEMPLATES_SUBDIR: &str = "templates";
+/// The largest `TURAOFFICE_MAX_TEMPLATE_MB` accepted.
+pub const MAX_TEMPLATE_MB_LIMIT: u64 = 1024;
 
 /// The largest `TURAOFFICE_MAX_DOCUMENT_MB` accepted.
 pub const MAX_DOCUMENT_MB_LIMIT: u64 = 4096;
@@ -38,6 +44,8 @@ pub const USAGE: &str = "usage: turaoffice-server [--config FILE] [--listen ADDR
                        /var/lib/turaoffice/documents); or TURAOFFICE_DOCUMENTS_DIR
 
 TURAOFFICE_MAX_DOCUMENT_MB (200 by default) is the largest shared document accepted, in MB.
+TURAOFFICE_TEMPLATES_DIR (the documents folder's `templates` folder by default) is the folder of the
+organisation's templates; TURAOFFICE_MAX_TEMPLATE_MB (100 by default) the largest template accepted.
 TURAOFFICE_LANGUAGETOOL_URL is the organisation's LanguageTool server for grammar checks, plain
 HTTP on this machine (http://127.0.0.1:8010); without it grammar checking is off.
 The AI writing assistant (docs/ai-assistant.md): TURAOFFICE_ASSIST is the server's hard limit: off
@@ -85,6 +93,18 @@ change the database and exit; passwords are read from standard input, never from
                                       show or set whether document links may work without
                                       signing in, and whether the apps may offer online
                                       pictures, icons and diagrams
+  template list [--app A]             list the organisation's templates
+  template add --app A --file PATH --name N [--client C] [--category C] [--description D]
+               [--people EMAILS] [--thumbnail PNG]
+                                      add a template (.potx/.pptx, .dotx/.docx, .xltx/.xlsx);
+                                      with --people only those accounts see it
+  template replace ID --file PATH     replace a template's file
+  template delete ID                  delete a template
+  template manager grant|revoke --email E
+                                      let an account manage templates, or stop it
+  template managers                   list the accounts that manage templates
+  template settings [--allow-macros yes|no]
+                                      show or set whether macro-enabled templates are allowed
 
 TURAOFFICE_DATABASE_URL (required) is the PostgreSQL URL, postgres://USER:PASSWORD@HOST:5432/DATABASE.";
 
@@ -145,6 +165,10 @@ pub struct Config {
     pub documents: std::path::PathBuf,
     /// The largest shared document accepted, in bytes.
     pub max_document: u64,
+    /// The folder of the organisation's templates.
+    pub templates: std::path::PathBuf,
+    /// The largest template accepted, in bytes.
+    pub max_template: u64,
     /// The LanguageTool server grammar checks go to, when there is one.
     pub languagetool: Option<String>,
     /// The AI writing assistant's settings.
@@ -167,6 +191,8 @@ impl std::fmt::Debug for Config {
             .field("web", &self.web)
             .field("documents", &self.documents)
             .field("max_document", &self.max_document)
+            .field("templates", &self.templates)
+            .field("max_template", &self.max_template)
             .field("languagetool", &self.languagetool)
             .field("assist", &self.assist)
             .field("public_url", &self.public_url)
@@ -284,6 +310,17 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         None => crate::documents::DEFAULT_MAX_DOCUMENT_MB,
     };
     let max_document = max_document_mb * 1024 * 1024;
+    let templates = get("TURAOFFICE_TEMPLATES_DIR").map_or_else(|| documents.join(TEMPLATES_SUBDIR), std::path::PathBuf::from);
+    let max_template_mb = match get("TURAOFFICE_MAX_TEMPLATE_MB") {
+        Some(v) => v
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (1..=MAX_TEMPLATE_MB_LIMIT).contains(n))
+            .ok_or_else(|| format!("TURAOFFICE_MAX_TEMPLATE_MB must be a number of MB from 1 to {MAX_TEMPLATE_MB_LIMIT}"))?,
+        None => crate::templates::DEFAULT_MAX_TEMPLATE_MB,
+    };
+    let max_template = max_template_mb * 1024 * 1024;
     let languagetool = get("TURAOFFICE_LANGUAGETOOL_URL").map(|u| parse_languagetool(&u)).transpose()?;
     let assist = crate::assist::Settings::from_lookup(&get)?;
     let public_url = get("TURAOFFICE_PUBLIC_URL").map(|u| crate::connector::parse_public_url(&u)).transpose()?;
@@ -302,6 +339,8 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         web,
         documents,
         max_document,
+        templates,
+        max_template,
         languagetool,
         assist,
         public_url,
@@ -459,6 +498,8 @@ mod tests {
         let c = from_args(&[], &env).unwrap();
         assert_eq!(c.documents, std::path::PathBuf::from(DEFAULT_DOCUMENTS_DIR));
         assert_eq!(c.max_document, 200 * 1024 * 1024);
+        assert_eq!(c.templates, std::path::PathBuf::from(DEFAULT_DOCUMENTS_DIR).join("templates"));
+        assert_eq!(c.max_template, 100 * 1024 * 1024);
         let set = |k: &str| match k {
             "TURAOFFICE_DATABASE_URL" => Some("postgres://localhost/db".to_string()),
             "TURAOFFICE_DOCUMENTS_DIR" => Some("/srv/documents".to_string()),

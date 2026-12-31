@@ -168,6 +168,8 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_WEB_DIR` | The browser versions, `/var/lib/turaoffice/web/<app id>/` |
 | `TURAOFFICE_DOCUMENTS_DIR` | The shared documents' versions, `/var/lib/turaoffice/documents` (owner `turaoffice`, mode 700; the service may write only there) |
 | `TURAOFFICE_MAX_DOCUMENT_MB` | The largest shared document accepted, default `200` (CloudPanel's nginx block allows 210 MB on `/v1/documents`) |
+| `TURAOFFICE_TEMPLATES_DIR` | The organisation's templates ([templates.md](templates.md)), by default `templates` inside `TURAOFFICE_DOCUMENTS_DIR` (the service may write there and the backup archives it) |
+| `TURAOFFICE_MAX_TEMPLATE_MB` | The largest template accepted, default `100` (CloudPanel's nginx blocks allow 110 MB on `/v1/templates` and `/admin/templates`) |
 | `TURAOFFICE_LANGUAGETOOL_URL` | Grammar checks: the LanguageTool server, `http://127.0.0.1:8010` (`install.sh --languagetool` adds it). Not set: grammar checking is off |
 | `TURAOFFICE_ASSIST` | The AI writing assistant ([ai-assistant.md](ai-assistant.md)), the server's hard limit: `own-keys` (default: as **Admin › AI assistant** or `turaoffice-admin assist` allows), `all` (also the organisation's keys below for people without their own) or `off` (off for everyone, whatever the Admin page says) |
 | `TURAOFFICE_SECRET_KEY` | Encrypts the API keys people save on the website (at least 32 characters). `install.sh` makes one (`openssl rand -base64 48`) when it is missing and never prints it. Not set: nobody can save a key. Keep it with the backups: if it changes, the saved keys can't be read and people must save them again |
@@ -429,6 +431,25 @@ assistant works for them. On the CloudPanel server:
    `/oauth/authorize`, and the third shows `Bearer resource_metadata="…"`. Then add the connector in
    Claude as [claude-connector.md](claude-connector.md) says. To keep Claude out until you are
    ready: `sudo turaoffice-admin assist --modes chatgpt_signin` (and `claude_desktop` if wanted).
+
+### Upgrading the live server for the template library (migration 11)
+
+The template library ([templates.md](templates.md)) adds migration 11 (`templates`,
+`template_people`, `template_settings` and `users.template_manager`) and two proxy paths that take
+large uploads, `/v1/templates` (the apps) and `/admin/templates` (the website's Templates page).
+Templates are kept in `/var/lib/turaoffice/documents/templates` unless `TURAOFFICE_TEMPLATES_DIR`
+says otherwise, so the service file and the backups need no change. On the CloudPanel server:
+
+1. `cd ~/TuraOffice && git pull`, then run `install.sh` with the same options as before (the
+   restart runs migration 11).
+2. Replace the site's nginx block in CloudPanel (**Sites › turaoffice.turacoz.com › Vhost**) with
+   the newly printed `/etc/turaoffice/nginx-cloudpanel.conf`: it adds the `/v1/templates` and
+   `/admin/templates` blocks (110 MB). Without them templates over 1 MB are refused by nginx.
+3. Make the people who look after client templates template managers (**Admin › Accounts › Make
+   template manager**, or `sudo turaoffice-admin template manager grant --email …`), then add the
+   templates on **Admin › Templates** or with `sudo turaoffice-admin template add …`.
+4. Check: open **Admin › Templates**, add a small template with a thumbnail, and see it listed by a
+   colleague's account (`GET /v1/templates` or the app's File › New).
 
 ### Upgrading the live server for sharing by link (migration 10)
 

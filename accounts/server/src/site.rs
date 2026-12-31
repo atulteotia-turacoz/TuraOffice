@@ -607,6 +607,8 @@ fn done_text(key: &str) -> Option<&'static str> {
         "assist_withdrawn" => "Your consent is withdrawn. The AI assistant won't send anything for you until you agree again.",
         "assist_org" => "The AI assistant settings for everyone are saved.",
         "org_settings" => "The sharing and online resources settings are saved.",
+        "template_manager_on" => "The account may now manage the organisation's templates.",
+        "template_manager_off" => "The account no longer manages templates.",
         "connector_disconnected" => "Claude is disconnected from your account. Also remove the connector in Claude.",
         _ => return None,
     })
@@ -626,7 +628,13 @@ pub(crate) async fn posted<S: Store>(app: &App<S>, headers: &HeaderMap, f: &Fiel
 
 /// The account page with `message`, its AI assistant section read from the store.
 pub(crate) async fn account_html<S: Store>(app: &App<S>, v: &Visitor, status: StatusCode, message: Option<String>) -> Response {
-    match crate::assist::account_section(app, v).await {
+    let manager = crate::templates::manages(&app.store, &v.user).await.unwrap_or(false);
+    let link = if manager {
+        "<h2>Templates</h2><p>You manage the organisation's templates. <a href=\"/admin/templates\">Open the template library</a>.</p>"
+    } else {
+        ""
+    };
+    match crate::assist::account_section(app, v).await.map(|a| format!("{link}{a}")) {
         Ok(assist) => html(status, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(v, message, &assist))),
         Err(r) => *r,
     }
@@ -736,7 +744,7 @@ fn app_checkboxes(name_prefix: &str, chosen: &[String], disabled: bool) -> Strin
     s
 }
 
-fn user_row(me: &User, a: &Account, csrf: &str) -> String {
+fn user_row(me: &User, a: &Account, csrf: &str, template_manager: bool) -> String {
     let u = &a.user;
     let id = u.id;
     let can = me.may_manage(u) && u.id != me.id;
@@ -773,7 +781,22 @@ fn user_row(me: &User, a: &Account, csrf: &str) -> String {
         Some(c) => format!("<span class=\"hint\">AI consent: {} (to an earlier notice)</span>", esc(&when(c.at))),
         None => "<span class=\"hint\">AI consent: not given</span>".to_string(),
     };
-    let apps = format!("{apps}<br>{ai}<br>{consent}");
+    let templates = if u.is_superadmin() {
+        String::new()
+    } else if me.is_superadmin() {
+        let (to, label) = if template_manager { ("no", "Stop managing templates") } else { ("yes", "Make template manager") };
+        format!(
+            "<br><form method=\"post\" action=\"/admin/users/{id}/templates\" class=\"inline\">{hidden}<input type=\"hidden\" name=\"enabled\" value=\"{to}\">\
+             {}<button class=\"button small\" type=\"submit\" aria-label=\"{label}: {}\">{label}</button></form>",
+            if template_manager { "<span class=\"tag yes\">Template manager</span>" } else { "" },
+            esc(&u.email)
+        )
+    } else if template_manager {
+        "<br><span class=\"tag yes\">Template manager</span>".to_string()
+    } else {
+        String::new()
+    };
+    let apps = format!("{apps}<br>{ai}<br>{consent}{templates}");
     let role = if me.is_superadmin() && u.id != me.id {
         let mut opts = String::new();
         for r in Role::ALL {
@@ -852,13 +875,15 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
     let ai = format!("{ai}{}", crate::site_docs::admin_section(app, v).await?);
     let accounts = app.store.list_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
     let invites = app.store.list_invites().await.map_err(|e| Box::new(unavailable(e)))?;
+    let managers = app.store.template_managers().await.map_err(|e| Box::new(unavailable(e)))?;
+    let templates = crate::site_templates::admin_section(app, v).await?;
     let mut counts = BTreeMap::new();
     for a in &accounts {
         *counts.entry(a.user.role).or_insert(0usize) += 1;
     }
     let mut users = String::new();
     for a in &accounts {
-        users.push_str(&user_row(&v.user, a, &v.csrf));
+        users.push_str(&user_row(&v.user, a, &v.csrf, managers.contains(&a.user.id)));
     }
     let mut inv = String::new();
     for i in &invites {
@@ -878,7 +903,7 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
          <p class=\"stats\"><span>Accounts: {}</span><span>Superadmins: {}</span><span>Administrators: {}</span><span>Sign-up: {}</span></p>\
          <h2>Accounts</h2><div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Account</th><th scope=\"col\">Role</th><th scope=\"col\">Apps</th>\
          <th scope=\"col\">Status</th><th scope=\"col\">Last sign-in</th><th scope=\"col\">Actions</th></tr></thead><tbody>{users}</tbody></table></div>\
-         {ai}<h2>Invites</h2>\
+         {templates}{ai}<h2>Invites</h2>\
          <form method=\"post\" action=\"/admin/invites\" class=\"row-form\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
          <label>Uses <input name=\"uses\" type=\"number\" min=\"1\" max=\"1000\" value=\"1\"></label>\
          <label>Expires in days <input name=\"expires_days\" type=\"number\" min=\"0\" max=\"365\" value=\"7\"></label>\
@@ -975,6 +1000,7 @@ async fn admin_user_action<S: Store>(
         "password" => set_password_action(&app, &v, id, &f).await,
         "delete" => delete_action(&app, &v, id, &f).await,
         "assist" => set_assist_action(&app, &v, id, &f).await,
+        "templates" => set_template_manager_action(&app, &v, id, &f).await,
         _ => crate::not_found().await,
     }
 }
@@ -1033,6 +1059,25 @@ async fn set_assist_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fie
             log::info!("account {id}: AI assistant {} by account {}", if enabled { "on" } else { "off" }, v.user.id);
             redirect(if enabled { "/admin?done=assist_on" } else { "/admin?done=assist_off" })
         }
+        Err(e) => unavailable(e),
+    }
+}
+
+async fn set_template_manager_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    if !v.user.is_superadmin() {
+        return admin_error(app, v, StatusCode::FORBIDDEN, "Only a superadmin can choose who manages templates.").await;
+    }
+    let enabled = match field(f, "enabled") {
+        "yes" => true,
+        "no" => false,
+        _ => return admin_error(app, v, StatusCode::BAD_REQUEST, "Choose yes or no.").await,
+    };
+    match app.store.set_template_manager(id, enabled).await {
+        Ok(true) => {
+            log::info!("account {id} template manager: {enabled}, set by account {}", v.user.id);
+            redirect(if enabled { "/admin?done=template_manager_on" } else { "/admin?done=template_manager_off" })
+        }
+        Ok(false) => admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
         Err(e) => unavailable(e),
     }
 }

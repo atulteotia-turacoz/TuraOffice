@@ -555,6 +555,107 @@ pub enum Saved {
     Gone,
 }
 
+/// Who sees a template besides the people who manage templates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TemplateVisibility {
+    /// Everyone who may use the template's app.
+    #[default]
+    Org,
+    /// Only the accounts named in [`Template::people`].
+    People,
+}
+
+impl TemplateVisibility {
+    /// `org` or `people`, as the database and the API say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            TemplateVisibility::Org => "org",
+            TemplateVisibility::People => "people",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<TemplateVisibility> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "org" => Some(TemplateVisibility::Org),
+            "people" => Some(TemplateVisibility::People),
+            _ => None,
+        }
+    }
+}
+
+/// The fields of a template people fill in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TemplateFields {
+    pub name: String,
+    /// The client or brand it is for (free text; empty: none).
+    pub client: String,
+    pub category: String,
+    pub description: String,
+    pub visibility: TemplateVisibility,
+    /// The accounts a [`TemplateVisibility::People`] template is for.
+    pub people: Vec<i64>,
+}
+
+/// A stored file of a template (the template itself or its thumbnail).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredFile {
+    pub size: i64,
+    pub sha256: [u8; 32],
+    /// The name of its file in the template's folder.
+    pub blob: String,
+}
+
+/// A template in the organisation's library.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Template {
+    pub id: String,
+    pub app: String,
+    pub name: String,
+    pub client: String,
+    pub category: String,
+    pub description: String,
+    pub visibility: TemplateVisibility,
+    /// The accounts a [`TemplateVisibility::People`] template is for.
+    pub people: Vec<Person>,
+    /// The name it downloads as.
+    pub file_name: String,
+    /// From 1, one more each time the file is replaced.
+    pub version: i32,
+    pub file: StoredFile,
+    pub thumbnail: Option<StoredFile>,
+    /// Who uploaded it (`None` when that account was deleted).
+    pub created_by: Option<Person>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub updated_by: Option<Person>,
+}
+
+impl Template {
+    /// Whether account `user_id` is one of the people it is for (or it is for everyone).
+    pub fn for_user(&self, user_id: i64) -> bool {
+        self.visibility == TemplateVisibility::Org || self.people.iter().any(|p| p.id == user_id)
+    }
+}
+
+/// A template to add, with its file already stored.
+#[derive(Clone, Debug)]
+pub struct NewTemplate {
+    pub id: String,
+    pub app: String,
+    pub fields: TemplateFields,
+    pub file_name: String,
+    pub file: StoredFile,
+    /// Who uploads it (`None`: the server's command line).
+    pub created_by: Option<i64>,
+}
+
+/// The organisation-wide template settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TemplateSettings {
+    /// Macro-enabled templates (and files with a VBA project) may be uploaded. Off by default.
+    pub allow_macros: bool,
+}
+
 /// What asking for the edit lock came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Locking {
@@ -729,6 +830,46 @@ pub trait Store: Send + Sync + 'static {
     /// Drops expired codes and tokens, the tokens of revoked grants, lapsed grants (no token left),
     /// grants revoked a month ago and registrations unused for a day; returns how many.
     fn purge_oauth(&self) -> impl Future<Output = Result<u64, StoreError>> + Send;
+    /// Adds a template to the library.
+    fn create_template(&self, new: NewTemplate) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Every template of the library (each with its people), by client then name.
+    fn templates(&self) -> impl Future<Output = Result<Vec<Template>, StoreError>> + Send;
+    /// The template `id`.
+    fn template(&self, id: &str) -> impl Future<Output = Result<Option<Template>, StoreError>> + Send;
+    /// Changes a template's fields (and its people) as account `by`; `false` when it is gone.
+    fn set_template_fields(&self, id: &str, fields: &TemplateFields, by: Option<i64>) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// Replaces a template's file (one version more) as account `by`: the template as it was
+    /// before, so its old file can be removed; `None` when it is gone.
+    fn replace_template_file(
+        &self,
+        id: &str,
+        file_name: &str,
+        file: StoredFile,
+        by: Option<i64>,
+    ) -> impl Future<Output = Result<Option<Template>, StoreError>> + Send;
+    /// Sets (or removes) a template's thumbnail as account `by`: the template as it was before;
+    /// `None` when it is gone.
+    fn set_template_thumbnail(
+        &self,
+        id: &str,
+        thumbnail: Option<StoredFile>,
+        by: Option<i64>,
+    ) -> impl Future<Output = Result<Option<Template>, StoreError>> + Send;
+    /// Deletes a template; `false` when it was already gone.
+    fn delete_template(&self, id: &str) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// The id of every template (to find stored files nothing refers to any more).
+    fn template_ids(&self) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send;
+    /// Whether account `user_id` holds the template manager permission (superadmins manage
+    /// templates whatever this says).
+    fn is_template_manager(&self, user_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// The accounts that hold the template manager permission.
+    fn template_managers(&self) -> impl Future<Output = Result<Vec<i64>, StoreError>> + Send;
+    /// Gives or takes the template manager permission; `false` when there is no such account.
+    fn set_template_manager(&self, user_id: i64, on: bool) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// The organisation-wide template settings.
+    fn template_settings(&self) -> impl Future<Output = Result<TemplateSettings, StoreError>> + Send;
+    /// Sets them; `by` is the superadmin (`None`: the command line).
+    fn set_template_settings(&self, settings: TemplateSettings, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -834,6 +975,24 @@ struct Mem {
     assist_org: AssistOrg,
     org: OrgSettings,
     oauth: MemOAuth,
+    templates: Vec<MemTemplate>,
+    template_managers: std::collections::HashSet<i64>,
+    template_settings: TemplateSettings,
+}
+
+/// A template in memory: people by account id.
+struct MemTemplate {
+    id: String,
+    app: String,
+    fields: TemplateFields,
+    file_name: String,
+    version: i32,
+    file: StoredFile,
+    thumbnail: Option<StoredFile>,
+    created_by: Option<i64>,
+    created_at: i64,
+    updated_at: i64,
+    updated_by: Option<i64>,
 }
 
 struct MemGrant {
@@ -936,6 +1095,41 @@ impl Mem {
             blob: v.blob.clone(),
             author: v.author.and_then(|a| self.person(a)),
             created_at: v.created_at,
+        }
+    }
+
+    fn template_view(&self, t: &MemTemplate) -> Template {
+        Template {
+            id: t.id.clone(),
+            app: t.app.clone(),
+            name: t.fields.name.clone(),
+            client: t.fields.client.clone(),
+            category: t.fields.category.clone(),
+            description: t.fields.description.clone(),
+            visibility: t.fields.visibility,
+            people: t.fields.people.iter().filter_map(|id| self.person(*id)).collect(),
+            file_name: t.file_name.clone(),
+            version: t.version,
+            file: t.file.clone(),
+            thumbnail: t.thumbnail.clone(),
+            created_by: t.created_by.and_then(|u| self.person(u)),
+            created_at: t.created_at,
+            updated_at: t.updated_at,
+            updated_by: t.updated_by.and_then(|u| self.person(u)),
+        }
+    }
+
+    /// What deleting account `id` does to templates: they stay, without that account.
+    fn forget_templates_of(&mut self, id: i64) {
+        self.template_managers.remove(&id);
+        for t in &mut self.templates {
+            t.fields.people.retain(|p| *p != id);
+            if t.created_by == Some(id) {
+                t.created_by = None;
+            }
+            if t.updated_by == Some(id) {
+                t.updated_by = None;
+            }
         }
     }
 
@@ -1189,6 +1383,7 @@ impl Store for MemoryStore {
         m.users.retain(|u| u.account.user.id != user_id);
         m.sessions.retain(|_, (id, _)| *id != user_id);
         m.forget_documents_of(user_id);
+        m.forget_templates_of(user_id);
         let gone: Vec<i64> = m.oauth.grants.iter().filter(|g| g.grant.user_id == user_id).map(|g| g.grant.id).collect();
         m.oauth.grants.retain(|g| g.grant.user_id != user_id);
         m.oauth.tokens.retain(|_, t| !gone.contains(&t.grant_id));
@@ -1630,5 +1825,124 @@ impl Store for MemoryStore {
         let live: std::collections::HashSet<i64> = o.tokens.values().map(|t| t.grant_id).collect();
         o.grants.retain(|g| g.revoked || live.contains(&g.grant.id));
         Ok((before - o.codes.len() - o.tokens.len() - o.grants.len()) as u64)
+    }
+
+    async fn create_template(&self, new: NewTemplate) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        let now = unix_now();
+        let mut fields = new.fields;
+        let known: Vec<i64> = fields.people.iter().copied().filter(|p| m.person(*p).is_some()).collect();
+        fields.people = known;
+        m.templates.push(MemTemplate {
+            id: new.id,
+            app: new.app,
+            fields,
+            file_name: new.file_name,
+            version: 1,
+            file: new.file,
+            thumbnail: None,
+            created_by: new.created_by,
+            created_at: now,
+            updated_at: now,
+            updated_by: new.created_by,
+        });
+        Ok(())
+    }
+
+    async fn templates(&self) -> Result<Vec<Template>, StoreError> {
+        let m = self.lock();
+        let mut list: Vec<Template> = m.templates.iter().map(|t| m.template_view(t)).collect();
+        list.sort_by(|a, b| (a.client.to_lowercase(), a.name.to_lowercase(), &a.id).cmp(&(b.client.to_lowercase(), b.name.to_lowercase(), &b.id)));
+        Ok(list)
+    }
+
+    async fn template(&self, id: &str) -> Result<Option<Template>, StoreError> {
+        let m = self.lock();
+        Ok(m.templates.iter().find(|t| t.id == id).map(|t| m.template_view(t)))
+    }
+
+    async fn set_template_fields(&self, id: &str, fields: &TemplateFields, by: Option<i64>) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let mut fields = fields.clone();
+        let known: Vec<i64> = fields.people.iter().copied().filter(|p| m.person(*p).is_some()).collect();
+        fields.people = known;
+        let Some(t) = m.templates.iter_mut().find(|t| t.id == id) else {
+            return Ok(false);
+        };
+        t.fields = fields;
+        t.updated_at = unix_now();
+        t.updated_by = by;
+        Ok(true)
+    }
+
+    async fn replace_template_file(&self, id: &str, file_name: &str, file: StoredFile, by: Option<i64>) -> Result<Option<Template>, StoreError> {
+        let mut m = self.lock();
+        let Some(i) = m.templates.iter().position(|t| t.id == id) else {
+            return Ok(None);
+        };
+        let before = m.template_view(&m.templates[i]);
+        let t = &mut m.templates[i];
+        t.file_name = file_name.to_string();
+        t.file = file;
+        t.version += 1;
+        t.updated_at = unix_now();
+        t.updated_by = by;
+        Ok(Some(before))
+    }
+
+    async fn set_template_thumbnail(&self, id: &str, thumbnail: Option<StoredFile>, by: Option<i64>) -> Result<Option<Template>, StoreError> {
+        let mut m = self.lock();
+        let Some(i) = m.templates.iter().position(|t| t.id == id) else {
+            return Ok(None);
+        };
+        let before = m.template_view(&m.templates[i]);
+        let t = &mut m.templates[i];
+        t.thumbnail = thumbnail;
+        t.updated_at = unix_now();
+        t.updated_by = by;
+        Ok(Some(before))
+    }
+
+    async fn delete_template(&self, id: &str) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        let before = m.templates.len();
+        m.templates.retain(|t| t.id != id);
+        Ok(m.templates.len() < before)
+    }
+
+    async fn template_ids(&self) -> Result<Vec<String>, StoreError> {
+        Ok(self.lock().templates.iter().map(|t| t.id.clone()).collect())
+    }
+
+    async fn is_template_manager(&self, user_id: i64) -> Result<bool, StoreError> {
+        Ok(self.lock().template_managers.contains(&user_id))
+    }
+
+    async fn template_managers(&self) -> Result<Vec<i64>, StoreError> {
+        let mut list: Vec<i64> = self.lock().template_managers.iter().copied().collect();
+        list.sort_unstable();
+        Ok(list)
+    }
+
+    async fn set_template_manager(&self, user_id: i64, on: bool) -> Result<bool, StoreError> {
+        let mut m = self.lock();
+        if m.person(user_id).is_none() {
+            return Ok(false);
+        }
+        if on {
+            m.template_managers.insert(user_id);
+        } else {
+            m.template_managers.remove(&user_id);
+        }
+        Ok(true)
+    }
+
+    async fn template_settings(&self) -> Result<TemplateSettings, StoreError> {
+        Ok(self.lock().template_settings)
+    }
+
+    async fn set_template_settings(&self, settings: TemplateSettings, _by: Option<i64>) -> Result<(), StoreError> {
+        self.lock().template_settings = settings;
+        Ok(())
     }
 }

@@ -23,7 +23,9 @@ pub mod limiter;
 pub mod pg;
 pub mod site;
 pub mod site_docs;
+pub mod site_templates;
 pub mod store;
+pub mod templates;
 pub mod validate;
 pub mod web;
 
@@ -47,8 +49,8 @@ use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
     APPS, ASSIST_PROVIDERS, Access, Account, AssistKey, AssistOrg, AssistRecord, Consent, DOC_APPS, DocLink, DocRole, Document, Grant, Invite,
-    LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, OrgSettings, Refreshed, Role, Store, StoreError, User,
-    all_apps, normalize_apps,
+    LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, OrgSettings, Refreshed, Role, Store, StoreError,
+    StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User, all_apps, normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.
@@ -107,6 +109,11 @@ pub struct App<S: Store> {
     pub max_document: u64,
     /// How long an edit lock lasts without being renewed.
     pub lock_ttl: Duration,
+    /// Where the organisation's templates are kept (memory unless [`App::with_templates`] says
+    /// otherwise).
+    pub templates: Blobs,
+    /// The largest template accepted, in bytes.
+    pub max_template: u64,
     /// Emails without an account tried when sharing, per account.
     pub(crate) share_misses: Limiter,
     /// The organisation's LanguageTool server for grammar checks, when one is set up.
@@ -134,6 +141,8 @@ impl<S: Store> App<S> {
             blobs: Blobs::memory(),
             max_document: documents::DEFAULT_MAX_DOCUMENT_MB * 1024 * 1024,
             lock_ttl: documents::LOCK_TTL,
+            templates: Blobs::memory(),
+            max_template: templates::DEFAULT_MAX_TEMPLATE_MB * 1024 * 1024,
             share_misses: Limiter::new(20, Duration::from_secs(15 * 60)),
             languagetool: None,
             grammar_checks: Limiter::new(grammar::CHECKS_PER_WINDOW, grammar::CHECK_WINDOW),
@@ -178,6 +187,18 @@ impl<S: Store> App<S> {
     /// The largest document accepted, in bytes.
     pub fn with_max_document(mut self, bytes: u64) -> App<S> {
         self.max_document = bytes;
+        self
+    }
+
+    /// Where the organisation's templates are kept.
+    pub fn with_templates(mut self, blobs: Blobs) -> App<S> {
+        self.templates = blobs;
+        self
+    }
+
+    /// The largest template accepted, in bytes.
+    pub fn with_max_template(mut self, bytes: u64) -> App<S> {
+        self.max_template = bytes;
         self
     }
 
@@ -936,6 +957,8 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .route("/v1/admin/users/{id}/password", post(reset_user_password::<S>))
         .route("/v1/admin/users/{id}/delete", post(delete_user::<S>))
         .merge(documents::routes::<S>())
+        .merge(templates::routes::<S>())
+        .merge(site_templates::routes::<S>())
         .merge(grammar::routes::<S>())
         .merge(assist::routes::<S>())
         .merge(connector::routes::<S>())
@@ -975,6 +998,13 @@ pub async fn serve<S: Store>(
                     n => log::info!("removed the files of {n} documents that are gone"),
                 },
                 Err(e) => log::warn!("couldn't list the documents: {e:?}"),
+            }
+            match purger.store.template_ids().await {
+                Ok(ids) => match purger.templates.sweep(&ids.into_iter().collect()).await {
+                    0 => {}
+                    n => log::info!("removed the files of {n} templates that are gone"),
+                },
+                Err(e) => log::warn!("couldn't list the templates: {e:?}"),
             }
         }
     });

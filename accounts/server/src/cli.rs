@@ -9,7 +9,10 @@
 use std::io::Write;
 use std::time::Duration;
 
-use crate::store::{Account, Invite, NewInvite, NewUser, Role, Store, StoreError, all_apps, normalize_apps};
+use crate::store::{
+    Account, Invite, NewInvite, NewUser, Role, Store, StoreError, Template, TemplateSettings, TemplateVisibility, all_apps, normalize_apps,
+};
+use crate::templates::{Library, RawFields, email_list};
 use crate::{MAX_INVITE_DAYS, crypto, invite_settings, validate};
 
 /// Asks for a password; the argument is what the password is for. `confirm` asks twice on a
@@ -234,8 +237,25 @@ async fn roles_and_access<S: Store>(
 }
 
 /// Runs the command `args` (`["invite", "create", ...]`) against `store`, writing what it did to
-/// `out`. `Err` is the message to print.
+/// `out`. `Err` is the message to print. The template commands that store files need
+/// [`run_with`].
 pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>, out: &mut dyn Write) -> Result<(), String> {
+    run_with(store, None, args, ask, out).await
+}
+
+/// [`run`] with the template library's files, for `template add`, `replace` and `delete`.
+pub async fn run_with<S: Store>(
+    store: &S,
+    library: Option<&Library<'_, S>>,
+    args: &[String],
+    ask: &mut AskPassword<'_>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    if let [first, rest @ ..] = args
+        && first == "template"
+    {
+        return template(store, library, rest, out).await;
+    }
     if let [first, rest @ ..] = args
         && first == "assist"
     {
@@ -388,6 +408,127 @@ async fn settings<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> 
     let word = |b: bool| if b { "allowed" } else { "not allowed" };
     writeln!(out, "Links for anyone (no sign-in): {}; online resources in the apps: {}.", word(org.anyone_links), word(org.online_resources))
         .map_err(out_err)
+}
+
+fn template_line(t: &Template) -> String {
+    format!(
+        "{}  {:<9}  v{:<3}  {:<8}  {:<20}  {} | {} | {}",
+        t.id,
+        t.app,
+        t.version,
+        t.visibility.name(),
+        when(t.updated_at),
+        t.client,
+        t.name,
+        t.file_name
+    )
+}
+
+fn read_file(path: &str, what: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("can't read the {what} {path}: {e}"))
+}
+
+fn yes_no(name: &str, v: Option<&str>) -> Result<Option<bool>, String> {
+    match v {
+        Some("yes") => Ok(Some(true)),
+        Some("no") => Ok(Some(false)),
+        Some(other) => Err(format!("{name} must be yes or no, not `{other}`")),
+        None => Ok(None),
+    }
+}
+
+/// `template list|add|replace|delete|manager|managers|settings`: the organisation's template
+/// library (`docs/templates.md`).
+async fn template<S: Store>(store: &S, library: Option<&Library<'_, S>>, args: &[String], out: &mut dyn Write) -> Result<(), String> {
+    let (action, rest) = match args {
+        [a, rest @ ..] => (a.as_str(), rest),
+        _ => return Err(format!("expected a template command\n\n{}", crate::config::USAGE)),
+    };
+    let lib = || library.ok_or_else(|| "this command needs the templates folder (TURAOFFICE_TEMPLATES_DIR)".to_string());
+    let refused = |r: crate::templates::Refusal| r.message;
+    match action {
+        "list" => {
+            only(rest, &["--app"], 0)?;
+            let app = flag(rest, "--app")?;
+            let list = store.templates().await.map_err(store_error)?;
+            writeln!(out, "{:<22}  {:<9}  {:<4}  {:<8}  {:<20}  CLIENT | NAME | FILE", "ID", "APP", "VER", "FOR", "UPDATED").map_err(out_err)?;
+            for t in list.iter().filter(|t| app.is_none_or(|a| a == t.app)) {
+                writeln!(out, "{}", template_line(t)).map_err(out_err)?;
+            }
+            Ok(())
+        }
+        "add" => {
+            let flags = ["--app", "--file", "--name", "--client", "--category", "--description", "--people", "--thumbnail"];
+            only(rest, &flags, 0)?;
+            let app = flag(rest, "--app")?.ok_or("--app is required (turappt, turaword or turaexcel)")?;
+            let path = flag(rest, "--file")?.ok_or("--file is required")?;
+            let people = flag(rest, "--people")?.map(email_list).unwrap_or_default();
+            let raw = RawFields {
+                name: flag(rest, "--name")?.ok_or("--name is required")?.to_string(),
+                client: flag(rest, "--client")?.unwrap_or("").to_string(),
+                category: flag(rest, "--category")?.unwrap_or("").to_string(),
+                description: flag(rest, "--description")?.unwrap_or("").to_string(),
+                visibility: if people.is_empty() { TemplateVisibility::Org } else { TemplateVisibility::People }.name().to_string(),
+                people,
+            };
+            let bytes = read_file(path, "file")?;
+            let thumbnail = flag(rest, "--thumbnail")?.map(|p| read_file(p, "thumbnail")).transpose()?;
+            let typed = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned());
+            let lib = lib()?;
+            let t = lib.add(None, app, &raw, typed.as_deref(), &bytes).await.map_err(refused)?;
+            if let Some(png) = thumbnail {
+                lib.thumbnail(None, &t.id, Some(&png))
+                    .await
+                    .map_err(|r| format!("The template {} is added, but not its thumbnail: {}", t.id, r.message))?;
+            }
+            writeln!(out, "Added template {} ({}).", t.id, t.file_name).map_err(out_err)
+        }
+        "replace" => {
+            only(rest, &["--file"], 1)?;
+            let id = positional(rest, &["--file"]).ok_or("template replace needs the template's ID (see template list)")?;
+            let path = flag(rest, "--file")?.ok_or("--file is required")?;
+            let bytes = read_file(path, "file")?;
+            let typed = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned());
+            let t = lib()?.replace(None, &id, typed.as_deref(), &bytes).await.map_err(refused)?;
+            writeln!(out, "Template {} is now version {} ({}).", t.id, t.version, t.file_name).map_err(out_err)
+        }
+        "delete" => {
+            only(rest, &[], 1)?;
+            let id = positional(rest, &[]).ok_or("template delete needs the template's ID (see template list)")?;
+            lib()?.delete(None, &id).await.map_err(refused)?;
+            writeln!(out, "Template {id} is deleted.").map_err(out_err)
+        }
+        "manager" => {
+            let (grant, rest) = match rest {
+                [g, rest @ ..] if g == "grant" => (true, rest),
+                [r, rest @ ..] if r == "revoke" => (false, rest),
+                _ => return Err("use template manager grant --email E or template manager revoke --email E".into()),
+            };
+            only(rest, &["--email"], 0)?;
+            let a = account_by_email(store, rest).await?;
+            store.set_template_manager(a.user.id, grant).await.map_err(store_error)?;
+            let what = if grant { "may now manage templates" } else { "no longer manages templates" };
+            writeln!(out, "{} {what}.", a.user.email).map_err(out_err)
+        }
+        "managers" => {
+            only(rest, &[], 0)?;
+            let ids = store.template_managers().await.map_err(store_error)?;
+            for a in store.list_accounts().await.map_err(store_error)?.iter().filter(|a| ids.contains(&a.user.id)) {
+                writeln!(out, "{}", a.user.email).map_err(out_err)?;
+            }
+            Ok(())
+        }
+        "settings" => {
+            only(rest, &["--allow-macros"], 0)?;
+            let mut s: TemplateSettings = store.template_settings().await.map_err(store_error)?;
+            if let Some(b) = yes_no("--allow-macros", flag(rest, "--allow-macros")?)? {
+                s.allow_macros = b;
+                store.set_template_settings(s, None).await.map_err(store_error)?;
+            }
+            writeln!(out, "Macro-enabled templates: {}.", if s.allow_macros { "allowed" } else { "not allowed" }).map_err(out_err)
+        }
+        other => Err(format!("unknown command `template {other}`\n\n{}", crate::config::USAGE)),
+    }
 }
 
 /// Reads a password from standard input: on a terminal without echo (asking twice when

@@ -9,6 +9,7 @@ mod documents;
 mod grammar;
 mod links;
 mod roles_site;
+mod templates;
 mod web_apps;
 
 use std::time::Duration;
@@ -485,6 +486,23 @@ fn postgres_store_when_a_test_database_is_given() {
         outcome = std::panic::catch_unwind(|| connector::connector_scenario(&base));
         drop(server);
     }
+    if outcome.is_ok() {
+        let (u10, s10) = (url.clone(), format!("{schema}_tpl"));
+        let server = documents::scenario_server(move || async move { seed(PgStore::open(&u10, Some(&s10)).await?).await });
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| templates::template_library(&base));
+        drop(server);
+    }
+    if outcome.is_ok() {
+        let (u11, s11) = (url.clone(), format!("{schema}_tplcli"));
+        outcome = std::panic::catch_unwind(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                let store = PgStore::open(&u11, Some(&s11)).await.unwrap();
+                templates::command_line_templates(&store).await;
+            });
+        });
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -507,6 +525,8 @@ fn postgres_store_when_a_test_database_is_given() {
             format!("{schema}_links"),
             format!("{schema}_assist"),
             format!("{schema}_mcp"),
+            format!("{schema}_tpl"),
+            format!("{schema}_tplcli"),
             cli_schema,
         ] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();

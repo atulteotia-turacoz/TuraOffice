@@ -66,7 +66,22 @@ fn main() -> ExitCode {
         };
         if !cfg.command.is_empty() {
             let mut out = std::io::stdout();
-            return match turaoffice_server::cli::run(&store, &cfg.command, &mut turaoffice_server::cli::ask_password, &mut out).await {
+            // Only the template commands need the templates folder.
+            let templates = if cfg.command.first().is_some_and(|c| c == "template") {
+                match turaoffice_server::Blobs::disk(&cfg.templates).await {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        let _ = writeln!(std::io::stderr(), "{e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                None
+            };
+            let lib = templates.as_ref().map(|blobs| turaoffice_server::templates::Library { store: &store, blobs, max: cfg.max_template });
+            return match turaoffice_server::cli::run_with(&store, lib.as_ref(), &cfg.command, &mut turaoffice_server::cli::ask_password, &mut out)
+                .await
+            {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     let _ = writeln!(std::io::stderr(), "{e}");
@@ -76,6 +91,14 @@ fn main() -> ExitCode {
         }
         // Shared documents' versions: the folder must be there and writable before serving.
         let blobs = match turaoffice_server::Blobs::disk(&cfg.documents).await {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // The organisation's templates: the same.
+        let templates = match turaoffice_server::Blobs::disk(&cfg.templates).await {
             Ok(b) => b,
             Err(e) => {
                 let _ = writeln!(std::io::stderr(), "{e}");
@@ -114,6 +137,8 @@ fn main() -> ExitCode {
             .with_web(Some(cfg.web.clone()))
             .with_blobs(blobs)
             .with_max_document(cfg.max_document)
+            .with_templates(templates)
+            .with_max_template(cfg.max_template)
             .with_languagetool(cfg.languagetool.as_deref())
             .with_assist(cfg.assist.clone())
             .with_connector(turaoffice_server::connector::Settings { public_url: cfg.public_url.clone(), allow_http_cimd: false });

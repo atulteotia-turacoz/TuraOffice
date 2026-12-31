@@ -11,8 +11,8 @@ use tokio_postgres::{Client, Config, NoTls};
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
     Access, Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLink, DocLock, DocRole, DocVersion, Document, Grant, Invite, LinkScope, Locking,
-    Login, NewDocument, NewGrant, NewInvite, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, OrgSettings, Person, REFRESH_REUSE_GRACE,
-    Refreshed, Role, Saved, Store, StoreError, User,
+    Login, NewDocument, NewGrant, NewInvite, NewTemplate, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, OrgSettings, Person,
+    REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store, StoreError, StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -27,6 +27,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (8, include_str!("../migrations/0008_assist_consent.sql")),
     (9, include_str!("../migrations/0009_claude_connector.sql")),
     (10, include_str!("../migrations/0010_link_sharing.sql")),
+    (11, include_str!("../migrations/0011_templates.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -296,6 +297,52 @@ fn grant(row: &tokio_postgres::Row, at: usize) -> Grant {
         scope: row.get(at + 6),
         created_at: row.get(at + 7),
         last_used_at: row.get(at + 8),
+    }
+}
+
+/// A template with its people, from `templates t`; [`template`] reads the row.
+const TEMPLATE_SELECT: &str = "SELECT t.id, t.app, t.name, t.client, t.category, t.description, t.visibility, t.file_name, t.version, \
+     t.size, t.sha256, t.blob, t.thumb_blob, t.thumb_size, t.thumb_sha256, cb.id, cb.display_name, cb.email, \
+     extract(epoch FROM t.created_at)::bigint, extract(epoch FROM t.updated_at)::bigint, ub.id, ub.display_name, ub.email, \
+     COALESCE((SELECT array_agg(u.id ORDER BY u.email) FROM template_people p JOIN users u ON u.id = p.user_id WHERE p.template_id = t.id), '{}'), \
+     COALESCE((SELECT array_agg(u.display_name ORDER BY u.email) FROM template_people p JOIN users u ON u.id = p.user_id WHERE p.template_id = t.id), '{}'), \
+     COALESCE((SELECT array_agg(u.email ORDER BY u.email) FROM template_people p JOIN users u ON u.id = p.user_id WHERE p.template_id = t.id), '{}') \
+     FROM templates t LEFT JOIN users cb ON cb.id = t.created_by LEFT JOIN users ub ON ub.id = t.updated_by";
+
+fn sha(v: Vec<u8>) -> [u8; 32] {
+    v.try_into().unwrap_or([0; 32])
+}
+
+fn template(row: &tokio_postgres::Row) -> Template {
+    let visibility: String = row.get(6);
+    let thumb_blob: Option<String> = row.get(12);
+    let thumb_size: Option<i64> = row.get(13);
+    let thumb_sha: Option<Vec<u8>> = row.get(14);
+    let thumbnail = match (thumb_blob, thumb_size, thumb_sha) {
+        (Some(blob), Some(size), Some(s)) => Some(StoredFile { size, sha256: sha(s), blob }),
+        _ => None,
+    };
+    let ids: Vec<i64> = row.get(23);
+    let names: Vec<String> = row.get(24);
+    let emails: Vec<String> = row.get(25);
+    let people = ids.into_iter().zip(names).zip(emails).map(|((id, name), email)| Person { id, name, email }).collect();
+    Template {
+        id: row.get(0),
+        app: row.get(1),
+        name: row.get(2),
+        client: row.get(3),
+        category: row.get(4),
+        description: row.get(5),
+        visibility: TemplateVisibility::parse(&visibility).unwrap_or_default(),
+        people,
+        file_name: row.get(7),
+        version: row.get(8),
+        file: StoredFile { size: row.get(9), sha256: sha(row.get(10)), blob: row.get(11) },
+        thumbnail,
+        created_by: person(row, 15),
+        created_at: row.get(18),
+        updated_at: row.get(19),
+        updated_by: person(row, 20),
     }
 }
 
@@ -1175,6 +1222,149 @@ impl Store for PgStore {
             .await
             .map_err(unavailable)?;
         Ok(codes + tokens + grants + clients)
+    }
+
+    async fn create_template(&self, new: NewTemplate) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        let f = &new.fields;
+        // One statement: the template and its people exist together or not at all.
+        c.execute(
+            "WITH t AS (INSERT INTO templates (id, app, name, client, category, description, visibility, file_name, size, sha256, blob, \
+             created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING id) \
+             INSERT INTO template_people (template_id, user_id) SELECT t.id, u.id FROM t, users u WHERE u.id = ANY($13)",
+            &[
+                &new.id,
+                &new.app,
+                &f.name,
+                &f.client,
+                &f.category,
+                &f.description,
+                &f.visibility.name(),
+                &new.file_name,
+                &new.file.size,
+                &new.file.sha256.as_slice(),
+                &new.file.blob,
+                &new.created_by,
+                &f.people,
+            ],
+        )
+        .await
+        .map(|_| ())
+        .map_err(unavailable)
+    }
+
+    async fn templates(&self) -> Result<Vec<Template>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query(&format!("{TEMPLATE_SELECT} ORDER BY lower(t.client), lower(t.name), t.id"), &[]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(template).collect())
+    }
+
+    async fn template(&self, id: &str) -> Result<Option<Template>, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt(&format!("{TEMPLATE_SELECT} WHERE t.id = $1"), &[&id]).await.map_err(unavailable)?;
+        Ok(row.as_ref().map(template))
+    }
+
+    async fn set_template_fields(&self, id: &str, fields: &TemplateFields, by: Option<i64>) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        // The people dropped and the people added are different rows, so one statement does both.
+        let row = c
+            .query_one(
+                "WITH t AS (UPDATE templates SET name = $2, client = $3, category = $4, description = $5, visibility = $6, \
+                 updated_at = now(), updated_by = (SELECT id FROM users WHERE id = $8) WHERE id = $1 RETURNING id), \
+                 gone AS (DELETE FROM template_people WHERE template_id IN (SELECT id FROM t) AND NOT (user_id = ANY($7))), \
+                 added AS (INSERT INTO template_people (template_id, user_id) SELECT t.id, u.id FROM t, users u WHERE u.id = ANY($7) \
+                 ON CONFLICT DO NOTHING) \
+                 SELECT count(*) FROM t",
+                &[&id, &fields.name, &fields.client, &fields.category, &fields.description, &fields.visibility.name(), &fields.people, &by],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get::<_, i64>(0) > 0)
+    }
+
+    async fn replace_template_file(&self, id: &str, file_name: &str, file: StoredFile, by: Option<i64>) -> Result<Option<Template>, StoreError> {
+        let Some(before) = self.template(id).await? else {
+            return Ok(None);
+        };
+        let c = self.client().await?;
+        let n = c
+            .execute(
+                "UPDATE templates SET file_name = $2, size = $3, sha256 = $4, blob = $5, version = version + 1, updated_at = now(), \
+                 updated_by = (SELECT id FROM users WHERE id = $6) WHERE id = $1",
+                &[&id, &file_name, &file.size, &file.sha256.as_slice(), &file.blob, &by],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok((n > 0).then_some(before))
+    }
+
+    async fn set_template_thumbnail(&self, id: &str, thumbnail: Option<StoredFile>, by: Option<i64>) -> Result<Option<Template>, StoreError> {
+        let Some(before) = self.template(id).await? else {
+            return Ok(None);
+        };
+        let c = self.client().await?;
+        let (blob, size, sha256) = match &thumbnail {
+            Some(t) => (Some(t.blob.clone()), Some(t.size), Some(t.sha256.to_vec())),
+            None => (None, None, None),
+        };
+        let n = c
+            .execute(
+                "UPDATE templates SET thumb_blob = $2, thumb_size = $3, thumb_sha256 = $4, updated_at = now(), \
+                 updated_by = (SELECT id FROM users WHERE id = $5) WHERE id = $1",
+                &[&id, &blob, &size, &sha256, &by],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok((n > 0).then_some(before))
+    }
+
+    async fn delete_template(&self, id: &str) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let n = c.execute("DELETE FROM templates WHERE id = $1", &[&id]).await.map_err(unavailable)?;
+        Ok(n > 0)
+    }
+
+    async fn template_ids(&self) -> Result<Vec<String>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query("SELECT id FROM templates", &[]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
+    async fn is_template_manager(&self, user_id: i64) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt("SELECT template_manager FROM users WHERE id = $1", &[&user_id]).await.map_err(unavailable)?;
+        Ok(row.is_some_and(|r| r.get(0)))
+    }
+
+    async fn template_managers(&self) -> Result<Vec<i64>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query("SELECT id FROM users WHERE template_manager ORDER BY id", &[]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
+    async fn set_template_manager(&self, user_id: i64, on: bool) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let n = c.execute("UPDATE users SET template_manager = $2 WHERE id = $1", &[&user_id, &on]).await.map_err(unavailable)?;
+        Ok(n > 0)
+    }
+
+    async fn template_settings(&self) -> Result<TemplateSettings, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt("SELECT allow_macros FROM template_settings WHERE id = 1", &[]).await.map_err(unavailable)?;
+        Ok(row.map_or_else(TemplateSettings::default, |r| TemplateSettings { allow_macros: r.get(0) }))
+    }
+
+    async fn set_template_settings(&self, settings: TemplateSettings, by: Option<i64>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO template_settings (id, allow_macros, updated_at, updated_by) VALUES (1, $1, now(), (SELECT id FROM users WHERE id = $2)) \
+             ON CONFLICT (id) DO UPDATE SET allow_macros = $1, updated_at = now(), updated_by = excluded.updated_by",
+            &[&settings.allow_macros, &by],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }
 

@@ -144,6 +144,9 @@ command line.
 | `user list` | The accounts: number, role, status, created, email and name |
 | `user disable --email E` / `user enable --email E` | Disables an account (and ends its sessions) or enables it |
 | `user reset-password --email E` | Sets a new password and ends all of the account's sessions |
+| `template list [--app A]` / `template add --app A --file PATH --name N [--client C] [--category C] [--description D] [--people EMAILS] [--thumbnail PNG]` / `template replace ID --file PATH` / `template delete ID` | The organisation's template library ([templates.md](templates.md)) |
+| `template manager grant\|revoke --email E` / `template managers` | Who may manage templates besides the superadmins |
+| `template settings [--allow-macros yes\|no]` | Whether macro-enabled templates may be uploaded (no by default) |
 
 The server always keeps one superadmin who can sign in: demoting, disabling or deleting the last
 one is refused. A disabled account can't sign in (it is told so only after giving the right password),
@@ -196,6 +199,34 @@ may change only accounts whose role is user (403 otherwise); a superadmin any ac
 
 Rules: emails are trimmed and lowercased and unique; passwords are 8 characters or more (and at
 most 1024 bytes); display names are 1 to 100 characters without control characters.
+
+### Templates
+
+The organisation's template library ([templates.md](templates.md)). The same authentication as
+shared documents (bearer token, or the website's cookie with `X-CSRF-Token` for changes). Managers
+are superadmins and accounts with the template manager permission. A template the caller may not
+see (not their app, or for other people only) is 404. Error `code`s: `not_manager` (403),
+`bad_type` (400: not a template or document of the app, or the name's extension disagrees with the
+content), `macro_off` (400), `too_large` (413), `no_account` (400: an email in `people`),
+`no_app_access` (403).
+
+| Method and path | Who, body | Answer |
+|---|---|---|
+| `GET /v1/templates?app=&client=&q=` | anyone signed in | 200 `{templates: [T], clients: [..], can_manage, allow_macros, max_mb}` (the apps the account may use; by client, then name) |
+| `GET /v1/templates/{id}` | may see it | 200 `{template: T}` |
+| `GET /v1/templates/{id}/file` | may see it; `If-None-Match` optional | 200 the file (`ETag` = its SHA-256, `X-Template-Version`), or 304 |
+| `GET /v1/templates/{id}/thumbnail` | may see it | 200 `image/png`; 404 none |
+| `POST /v1/templates?app=&name=&file_name=&client=&category=&description=&visibility=org\|people&people=EMAILS` | manager; the file as the body | 201 `{template: T}` |
+| `PATCH /v1/templates/{id}` | manager; `{name?, client?, category?, description?, visibility?, people?: [email]}` | 200 `{template: T}` |
+| `PUT /v1/templates/{id}/file?file_name=` | manager; the new file | 200 `{template: T}`, one version more |
+| `PUT` / `DELETE /v1/templates/{id}/thumbnail` | manager; a PNG of at most 2 MB | 200 `{template: T}` |
+| `DELETE /v1/templates/{id}` | manager | 204 |
+| `GET` / `PUT /v1/admin/template-settings` | superadmin; `{allow_macros}` | 200 `{allow_macros}` |
+| `POST /v1/admin/users/{id}/template-manager` | superadmin; `{enabled}` | 200 `{user_id, template_manager}` |
+
+`T` is `{id, app, name, client, category, description, file_name, kind: "template"|"document",
+macro_enabled, version, size, sha256, thumbnail_sha256, visibility, people (managers only),
+created_by, created_at, updated_at, updated_by, file_url, thumbnail_url}`.
 
 ### Shared documents
 

@@ -91,9 +91,9 @@ impl Blobs {
         b.recursive(true);
         #[cfg(unix)]
         b.mode(0o700);
-        b.create(root).await.map_err(|e| format!("can't make the documents folder {}: {e}", root.display()))?;
+        b.create(root).await.map_err(|e| format!("can't make the folder {}: {e}", root.display()))?;
         let probe = root.join(format!("{TMP_PREFIX}probe-{}", std::process::id()));
-        tokio::fs::write(&probe, b"").await.map_err(|e| format!("can't write in the documents folder {}: {e}", root.display()))?;
+        tokio::fs::write(&probe, b"").await.map_err(|e| format!("can't write in the folder {}: {e}", root.display()))?;
         let _ = tokio::fs::remove_file(&probe).await;
         Ok(Blobs::Disk(root.to_path_buf()))
     }
