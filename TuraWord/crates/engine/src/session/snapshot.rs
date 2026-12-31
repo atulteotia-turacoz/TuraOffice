@@ -150,6 +150,7 @@ impl Session {
             server: _,
             server_hub: _,
             org_templates: _,
+            canva: _,
             grammar_hub: _,
             assist_hub: _,
             ime_body_epoch,

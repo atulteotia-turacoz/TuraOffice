@@ -194,6 +194,7 @@ impl Session {
             server,
             server_hub: Default::default(),
             org_templates: Default::default(),
+            canva: Default::default(),
             grammar_hub: Default::default(),
             assist_hub: Default::default(),
         }

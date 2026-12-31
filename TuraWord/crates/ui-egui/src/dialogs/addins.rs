@@ -104,7 +104,7 @@ fn host_or_reason() -> Result<Arc<dyn AddinHost>, String> {
 }
 
 /// Sets the selected row from a list's selection events.
-fn select_from<E>(events: impl IntoIterator<Item = CollectionEvent<usize, E>>, selected: &mut Option<usize>) {
+pub(super) fn select_from<E>(events: impl IntoIterator<Item = CollectionEvent<usize, E>>, selected: &mut Option<usize>) {
     for event in events {
         match event {
             CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } => *selected = keys.last().copied(),
@@ -117,7 +117,7 @@ fn select_from<E>(events: impl IntoIterator<Item = CollectionEvent<usize, E>>, s
     }
 }
 
-fn selection_of(selected: Option<usize>) -> Selection<usize> {
+pub(super) fn selection_of(selected: Option<usize>) -> Selection<usize> {
     selected.map_or_else(|| Selection::new(Vec::new(), None, None), Selection::single)
 }
 

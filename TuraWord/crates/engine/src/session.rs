@@ -304,6 +304,8 @@ pub struct Session {
     /// The organisation's template library: requests running, answers waiting, the last list
     /// ([`crate::cmd::org_templates`]).
     pub(crate) org_templates: crate::cmd::org_templates::Hub,
+    /// Canva through the TuraOffice server ([`crate::cmd::canva`]).
+    pub(crate) canva: crate::cmd::canva::Hub,
     /// Grammar checking with the organisation's server: answers by paragraph text, requests
     /// running, why it stopped ([`crate::grammar_server`]).
     pub(crate) grammar_hub: crate::grammar_server::Hub,

@@ -131,6 +131,7 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
         "manageStyles" => styles::open(app, name, params, parent),
         "templates" | "organizer" => dialogs_templates::open(app, name, params, parent),
         template_forms::BUILDER | template_forms::PUBLISH => template_forms::open(app, name, params, parent),
+        canva::KEY => canva::open(app, name, params, parent),
         "newTableStyle" | "modifyTableStyle" => dialogs_table_style::open(app, name, params, parent),
         "recipientList" | "newRecipientList" => mailings::open(app, name, params, parent),
         "insertMergeField" | "selectTable" | "findRecipient" | "mergeRecords" | "printRecords" | "ruleIf" | "ruleSkipIf" | "matchFields"
@@ -139,6 +140,7 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
     }
 }
 
+pub(crate) mod canva;
 pub mod dialogs_bullet;
 pub mod dialogs_chart;
 pub mod dialogs_controls;

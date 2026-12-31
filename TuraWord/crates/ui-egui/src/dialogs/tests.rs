@@ -1812,6 +1812,7 @@ fn every_dialog_name_opens_its_dialog_or_none() {
         "templates",
         "templateBuilder",
         "publishTemplate",
+        "canva",
         "about",
         "fontDownload",
         "compare",

@@ -6,6 +6,7 @@ pub mod addins;
 pub mod asian_layout;
 pub mod assist;
 pub mod block_authors;
+pub mod canva;
 pub mod canvas;
 pub mod caret;
 pub mod chart;
@@ -137,6 +138,7 @@ pub fn registry() -> Registry {
     v.extend(user_templates::specs());
     v.extend(template_builder::specs());
     v.extend(org_templates::specs());
+    v.extend(canva::specs());
     v.extend(protect::specs());
     v.extend(speech::specs());
     v.extend(controls::specs());

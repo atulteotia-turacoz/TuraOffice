@@ -318,6 +318,7 @@ impl Session {
             server_hub: _,
             // The template library is the session's.
             org_templates: _,
+            canva: _,
             // Answers are keyed by paragraph text, so one cache serves every document.
             grammar_hub: _,
             // The assistant's conversation is the window's, whichever document is shown.

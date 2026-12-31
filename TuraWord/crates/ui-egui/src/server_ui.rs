@@ -58,6 +58,17 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
     if turaword_engine::cmd::org_templates::poll(&mut app.session) {
         ctx.request_repaint();
     }
+    // Canva: answers that arrived, the addresses to open (Canva's sign-in, a design's editor), and
+    // what to say.
+    if turaword_engine::cmd::canva::poll(&mut app.session) {
+        ctx.request_repaint();
+    }
+    for url in turaword_engine::cmd::canva::take_urls(&mut app.session) {
+        ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
+    if let Some(notice) = turaword_engine::cmd::canva::take_notice(&mut app.session) {
+        app.status(tl!(&notice).to_string());
+    }
     if server_docs::poll(&mut app.session) {
         ctx.request_repaint();
         if app.server_rt.opening && !server_docs::busy(&app.session, "open") {

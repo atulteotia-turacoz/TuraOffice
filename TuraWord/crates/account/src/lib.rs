@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 pub mod access;
 pub mod assist;
+pub mod canva;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chatgpt;
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,6 +40,8 @@ pub mod documents;
 pub mod fake;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_assist;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_canva;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_documents;
 #[cfg(any(test, feature = "test-support"))]

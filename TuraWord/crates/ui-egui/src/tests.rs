@@ -14,6 +14,8 @@ mod perf;
 // They are not named `chrome`, `dialogs` or `ribbon`: inside `tests` those names must keep meaning the
 // crate's own modules (`dialogs::Dialog`, `chrome::qat_enabled`, ...), and `control.rs` still has an
 // inline `mod tests`.
+#[path = "tests/canva.rs"]
+mod canva_tests;
 #[path = "tests/chrome.rs"]
 mod chrome_tests;
 #[path = "control/tests.rs"]

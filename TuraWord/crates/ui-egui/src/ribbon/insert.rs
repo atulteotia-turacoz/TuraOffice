@@ -148,6 +148,18 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             }
         });
     });
+    // The person's own Canva account, through the TuraOffice server.
+    row.group(RibbonGroup::new("Canva", crate::tl!("Canva"), crate::icons::spec("onlinePicture")), |ui| {
+        Button::command(CommandRef::with_params("ui.dialog", json!({"name": "canva"})))
+            .label(crate::tl!("Insert from Canva"))
+            .icon(crate::icons::spec("onlinePicture"))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Button::command(CommandRef::with_params("canva.open", json!({"format": "docx"})))
+            .label(crate::tl!("Open in Canva"))
+            .icon(crate::icons::spec("onlinePicture"))
+            .show(ui);
+    });
     // Add-ins from the person's own store, or a folder or file they have.
     row.group(RibbonGroup::new("Add-ins", crate::tl!("Add-ins"), crate::icons::spec("addins")), |ui| {
         Button::command(CommandRef::with_params("addins.get", json!({"open": true})))

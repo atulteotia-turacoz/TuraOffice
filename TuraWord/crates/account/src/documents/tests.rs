@@ -260,3 +260,14 @@ fn the_link_settings_requests_and_answers() {
         serde_json::from_value(json!({"id": "a", "app": "turaword", "name": "A.docx", "version": 1, "role": "viewer"})).unwrap();
     assert_eq!(old.sharing.scope, LinkScope::People);
 }
+
+/// A file sent with its own type (a Canva import) keeps that type, once.
+#[test]
+fn bytes_with_their_own_type_keep_it() {
+    let typed = Request::new(Method::Post, "/v1/canva/imports".into()).header("Content-Type", "application/pdf").body(Body::Bytes(b"%PDF".to_vec()));
+    let types: Vec<String> =
+        super::browser_headers(&typed, None).into_iter().filter(|(k, _)| k.eq_ignore_ascii_case("Content-Type")).map(|(_, v)| v).collect();
+    assert_eq!(types, ["application/pdf"]);
+    let plain = Request::new(Method::Post, "/v1/documents".into()).body(Body::Bytes(b"x".to_vec()));
+    assert!(super::browser_headers(&plain, None).iter().any(|(k, v)| k == "Content-Type" && v == "application/octet-stream"));
+}

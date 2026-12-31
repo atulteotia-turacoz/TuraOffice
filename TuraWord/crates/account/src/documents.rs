@@ -742,6 +742,8 @@ pub fn browser_headers(request: &Request, csrf: Option<&str>) -> Vec<(String, St
     match &request.body {
         Body::None => {}
         Body::Json(_) => out.push(("Content-Type".to_string(), "application/json".to_string())),
+        // A request that names its file's type (a Canva import) keeps it.
+        Body::Bytes(_) if request.header_value("Content-Type").is_some() => {}
         Body::Bytes(_) => out.push(("Content-Type".to_string(), "application/octet-stream".to_string())),
     }
     out
@@ -862,6 +864,7 @@ mod http {
                     match &request.body {
                         Body::None => r.send_empty(),
                         Body::Json(v) => r.header("Content-Type", "application/json").send(v.to_string().as_bytes()),
+                        Body::Bytes(b) if request.header_value("Content-Type").is_some() => r.send(b.as_slice()),
                         Body::Bytes(b) => r.header("Content-Type", "application/octet-stream").send(b.as_slice()),
                     }
                 }
