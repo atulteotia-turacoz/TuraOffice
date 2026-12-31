@@ -453,6 +453,19 @@ fn apply(s: &mut State, server: &str, op: &'static str, result: Result<Outcome, 
     }
 }
 
+/// The API used when no test or host installed one: the real server.
+#[cfg(not(test))]
+fn default_api(server: &str) -> Box<dyn Api> {
+    turaword_account::http_api(server)
+}
+
+/// Unit tests never reach a real server: without a fake installed, every request is refused at once
+/// (a request to the live server made a sweep test wait on the network).
+#[cfg(test)]
+fn default_api(_server: &str) -> Box<dyn Api> {
+    Box::new(turaword_account::NoApi)
+}
+
 /// Starts `op` against `server`: on a thread in the window (returns `Ok(true)`, running), else now
 /// (`Ok(false)`, done; its failure is the `Err`). Refused while another request runs.
 pub fn start(op: Op, server: &str) -> Result<bool, String> {
@@ -463,7 +476,7 @@ pub fn start(op: Op, server: &str) -> Result<bool, String> {
         }
         let api: Box<dyn Api> = match &s.factory {
             Some(f) => f(server),
-            None => turaword_account::http_api(server),
+            None => default_api(server),
         };
         let token = s.record.clone().filter(|_| s.server.as_deref() == Some(server));
         s.busy = Some(op.name());
