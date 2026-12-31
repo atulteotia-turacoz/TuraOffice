@@ -178,7 +178,7 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_CLAUDE_MODEL` | Default `claude-opus-5-6` |
 | `TURAOFFICE_CLAUDE_EFFORT` | Claude's effort: `low`, `medium` (default), `high`, `xhigh` or `max` |
 | `TURAOFFICE_OPENAI_MODEL` | Default `gpt-6.3-astra` |
-| `TURAOFFICE_CANVA_CLIENT_ID` / `TURAOFFICE_CANVA_CLIENT_SECRET` | Canva ([canva.md](canva.md)): the integration's credentials from canva.dev, both or neither. Only in this file; never in the apps. Canva also needs `TURAOFFICE_SECRET_KEY` and `TURAOFFICE_PUBLIC_URL`, and is off until **Admin › Canva** turns it on |
+| `TURAOFFICE_CANVA_CLIENT_ID` / `TURAOFFICE_CANVA_CLIENT_SECRET` | Canva ([canva.md](canva.md)): optional override. The recommended way is for a superadmin to enter the integration's credentials on **Admin › Canva** (sealed with `TURAOFFICE_SECRET_KEY`, never shown again). When these two are set (both or neither) they win over the saved ones. Never in the apps. Canva also needs `TURAOFFICE_SECRET_KEY` and `TURAOFFICE_PUBLIC_URL`, and is off until **Admin › Canva** turns it on |
 | `TURAOFFICE_CANVA_MAX_UPLOAD_MB` | The largest file sent to Canva, default `100` (CloudPanel's nginx block allows 110 MB on `/v1/canva/`) |
 | `TURAOFFICE_PUBLIC_URL` | The site's public address, `https://turaoffice.turacoz.com` (no path). The Claude connector's OAuth issuer and MCP address ([claude-connector.md](claude-connector.md)); `install.sh` adds it from `--domain`. Not set: each request's `X-Forwarded-Host`/`X-Forwarded-Proto` decide |
 
@@ -434,9 +434,10 @@ assistant works for them. On the CloudPanel server:
    Claude as [claude-connector.md](claude-connector.md) says. To keep Claude out until you are
    ready: `sudo turaoffice-admin assist --modes chatgpt_signin` (and `claude_desktop` if wanted).
 
-### Upgrading the live server for Canva (migration 12)
+### Upgrading the live server for Canva (migrations 12 and 13)
 
-Canva ([canva.md](canva.md)) adds migration 12 (`canva_settings`, off; `canva_tokens`;
+Canva ([canva.md](canva.md)) adds migration 13 (the credentials a superadmin enters on the Admin
+page, in `canva_settings`) and migration 12 (`canva_settings`, off; `canva_tokens`;
 `users.canva_disabled` and `users.canva_consent_*`), the API under `/v1/canva/` and Canva's sign-in
 return at `/oauth/canva/callback`. Register the integration on canva.dev first (canva.md, "What
 Turacoz must do on canva.dev": the redirect URL `https://turaoffice.turacoz.com/oauth/canva/callback`
@@ -444,10 +445,9 @@ and the scopes `design:meta:read`, `design:content:read`, `design:content:write`
 server:
 
 1. `cd ~/TuraOffice && git pull`, then run `install.sh` with the same options as before.
-2. `sudo nano /etc/turaoffice/server.env` and add `TURAOFFICE_CANVA_CLIENT_ID=…` and
-   `TURAOFFICE_CANVA_CLIENT_SECRET=…` (check that `TURAOFFICE_SECRET_KEY` and
-   `TURAOFFICE_PUBLIC_URL=https://turaoffice.turacoz.com` are there), then
-   `sudo systemctl restart turaoffice-server` (migration 12 runs).
+2. Check that `/etc/turaoffice/server.env` has `TURAOFFICE_SECRET_KEY` and
+   `TURAOFFICE_PUBLIC_URL=https://turaoffice.turacoz.com`, then
+   `sudo systemctl restart turaoffice-server` (migrations 12 and 13 run).
 3. Replace the site's Vhost block in CloudPanel with the newly printed
    `/etc/turaoffice/nginx-cloudpanel.conf`: it adds the `/v1/canva/` block (110 MB uploads,
    300 s, unbuffered). `/oauth/canva/callback` is already covered by the `/oauth/` block. Caddy
@@ -456,7 +456,14 @@ server:
    `/oauth/canva/callback` (the browser arrives there straight from Canva). Cloudflare's own upload
    limit (100 MB on the Free and Pro plans) also caps `/v1/canva/imports`; keep
    `TURAOFFICE_CANVA_MAX_UPLOAD_MB` at or under it.
-5. Turn it on: **Admin › Canva › On**, or `sudo turaoffice-admin canva --enabled yes`.
+5. As a superadmin on the website, **Admin › Canva**: enter the **Client ID** and **Client secret**
+   from canva.dev and click **Save** (the secret is stored encrypted and never shown again), then
+   **Canva for everyone › On**. On the command line instead:
+   `sudo turaoffice-admin canva credentials --client-id <Client ID>` (asks for the secret; never pass
+   it as an argument) and `sudo turaoffice-admin canva --enabled yes`.
+   `TURAOFFICE_CANVA_CLIENT_ID` / `TURAOFFICE_CANVA_CLIENT_SECRET` in `server.env` still work as an
+   override and win over the saved credentials (the Admin page says "set in the server's
+   environment").
 6. Check: `curl -s https://turaoffice.turacoz.com/v1/canva -H "Authorization: Bearer <token>"` says
    `"available":true`; in TuraPPT, **Insert › Canva › Connect to Canva** opens Canva's sign-in and
    comes back connected.

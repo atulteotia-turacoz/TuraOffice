@@ -375,7 +375,7 @@ pub(super) async fn command_line_templates<S: Store>(store: &S) {
             let args: Vec<String> = args.split('|').map(str::to_string).collect();
             let mut out = Vec::new();
             let mut ask = |_: &str, _: bool| Err::<String, String>("no passwords here".into());
-            cli::run_with(store, Some(lib), &args, &mut ask, &mut out).await.map(|()| String::from_utf8(out).unwrap())
+            cli::run_with(store, Some(lib), cli::Server::default(), &args, &mut ask, &mut out).await.map(|()| String::from_utf8(out).unwrap())
         }
     };
     let out = run(format!("template|add|--app|turappt|--file|{}|--name|Example Pharma CLI|--client|Example Pharma", file.display())).await.unwrap();

@@ -15,6 +15,14 @@ use crate::store::{
 use crate::templates::{Library, RawFields, email_list};
 use crate::{MAX_INVITE_DAYS, crypto, invite_settings, validate};
 
+/// What some commands need from the server's settings: the secret that seals the Canva client
+/// secret, and whether the environment sets Canva's credentials (which then win).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Server<'a> {
+    pub secret: Option<&'a crate::assist::secret::SecretKey>,
+    pub canva_env: bool,
+}
+
 /// Asks for a password; the argument is what the password is for. `confirm` asks twice on a
 /// terminal.
 pub type AskPassword<'a> = dyn FnMut(&str, bool) -> Result<String, String> + 'a;
@@ -253,13 +261,14 @@ async fn roles_and_access<S: Store>(
 /// `out`. `Err` is the message to print. The template commands that store files need
 /// [`run_with`].
 pub async fn run<S: Store>(store: &S, args: &[String], ask: &mut AskPassword<'_>, out: &mut dyn Write) -> Result<(), String> {
-    run_with(store, None, args, ask, out).await
+    run_with(store, None, Server::default(), args, ask, out).await
 }
 
 /// [`run`] with the template library's files, for `template add`, `replace` and `delete`.
 pub async fn run_with<S: Store>(
     store: &S,
     library: Option<&Library<'_, S>>,
+    server: Server<'_>,
     args: &[String],
     ask: &mut AskPassword<'_>,
     out: &mut dyn Write,
@@ -277,6 +286,11 @@ pub async fn run_with<S: Store>(
     if let [first, rest @ ..] = args
         && first == "canva"
     {
+        if let [sub, rest @ ..] = rest
+            && sub == "credentials"
+        {
+            return canva_credentials(store, server, rest, ask, out).await;
+        }
         return canva(store, rest, out).await;
     }
     if let [first, rest @ ..] = args
@@ -413,6 +427,61 @@ async fn canva<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Res
         store.set_canva_org(org, None).await.map_err(store_error)?;
     }
     writeln!(out, "Canva is {} for everyone.", if org.enabled { "on" } else { "off" }).map_err(out_err)
+}
+
+/// `canva credentials [--client-id ID | --clear]`: shows whether Canva's credentials are saved, saves
+/// them (the client secret read from standard input or asked for without echo, never taken from the
+/// command line), or removes them. People's Canva connections are kept either way.
+async fn canva_credentials<S: Store>(
+    store: &S,
+    server: Server<'_>,
+    rest: &[String],
+    ask: &mut AskPassword<'_>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    if rest.iter().any(|a| a == "--client-secret" || a.starts_with("--client-secret=")) {
+        return Err(
+            "The client secret is never taken from the command line: leave --client-secret out and type it when asked, or pipe it on standard input."
+                .into(),
+        );
+    }
+    let clear = rest.iter().any(|a| a == "--clear");
+    let rest: Vec<String> = rest.iter().filter(|a| *a != "--clear").cloned().collect();
+    only(&rest, &["--client-id"], 0)?;
+    let id = flag(&rest, "--client-id")?;
+    if clear && id.is_some() {
+        return Err("Use either --client-id or --clear.".into());
+    }
+    if clear {
+        store.set_canva_credentials(None, None).await.map_err(store_error)?;
+        writeln!(out, "The saved Canva credentials are removed.").map_err(out_err)?;
+    } else if let Some(id) = id {
+        let id = id.trim();
+        let typed = ask(&format!("Canva client secret for {id}: "), false)?;
+        let sealed = crate::canva::seal_credentials(server.secret, id, typed.trim())?;
+        store.set_canva_credentials(Some((id, &sealed)), None).await.map_err(store_error)?;
+        writeln!(out, "The Canva credentials are saved (client ID {id}; the secret is stored encrypted).").map_err(out_err)?;
+    } else {
+        match store.canva_credentials().await.map_err(store_error)? {
+            Some(c) => writeln!(
+                out,
+                "Saved Canva credentials: client ID {}, client secret set on {}{}.",
+                c.client_id,
+                when(c.set_at),
+                c.set_by.map(|b| format!(" by {b}")).unwrap_or_default()
+            )
+            .map_err(out_err)?,
+            None => writeln!(out, "No Canva credentials are saved.").map_err(out_err)?,
+        }
+    }
+    if server.canva_env {
+        writeln!(
+            out,
+            "Note: TURAOFFICE_CANVA_CLIENT_ID and TURAOFFICE_CANVA_CLIENT_SECRET are set in the server's environment and win over saved credentials."
+        )
+        .map_err(out_err)?;
+    }
+    Ok(())
 }
 
 /// `settings [--anyone-links yes|no] [--online-resources yes|no]`: shows the organisation-wide

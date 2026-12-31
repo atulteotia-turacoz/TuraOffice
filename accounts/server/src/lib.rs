@@ -49,9 +49,10 @@ pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
-    APPS, ASSIST_PROVIDERS, Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaOrg, CanvaRecord, CanvaTokens, Consent, DOC_APPS, DocLink,
-    DocRole, Document, Grant, Invite, LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, OrgSettings,
-    Refreshed, Role, Store, StoreError, StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User, all_apps, normalize_apps,
+    APPS, ASSIST_PROVIDERS, Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaCredentials, CanvaOrg, CanvaRecord, CanvaTokens, Consent,
+    DOC_APPS, DocLink, DocRole, Document, Grant, Invite, LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode,
+    OrgSettings, Refreshed, Role, Store, StoreError, StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User, all_apps,
+    normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.

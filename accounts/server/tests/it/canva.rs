@@ -524,6 +524,149 @@ fn an_unknown_or_refused_callback_connects_nothing() {
     assert_eq!(get(&base, &auth, "/v1/canva").json()["connected"], false);
 }
 
+/// The server's set-up with `TURAOFFICE_SECRET_KEY` and Canva pointed at `fake`, but no credentials
+/// in the environment: a superadmin enters them on the Admin page.
+pub(super) fn configure_without_env<S: Store>(fake: &Fake) -> impl FnOnce(App<S>) -> App<S> + Send + 'static {
+    let settings = Settings { client_id: None, client_secret: None, ..canva_settings(fake) };
+    move |app| {
+        app.with_assist(AssistSettings { secret: Some(SecretKey::from_setting(SECRET).unwrap()), ..AssistSettings::default() }).with_canva(settings)
+    }
+}
+
+fn root_browser(base: &str) -> (Browser, String) {
+    let mut root = Browser::new(base);
+    assert_eq!(root.post("/signin", &[("email", ROOT), ("password", ROOT_PASSWORD)], None).0, 303);
+    let page = root.get("/admin").2;
+    (root, page)
+}
+
+/// Saves credentials on the Admin page as the superadmin; the redirect and the page after.
+fn save_credentials(base: &str, id: &str, secret: &str) -> (u16, String, String) {
+    let (mut root, page) = root_browser(base);
+    let csrf = Browser::csrf(&page);
+    let r = root.post("/admin/canva/credentials", &[("csrf", &csrf), ("action", "save"), ("client_id", id), ("client_secret", secret)], None);
+    let after = root.get("/admin").2;
+    assert!(!after.contains(secret) || secret.is_empty(), "the Admin page never shows the client secret");
+    (r.0, r.1, if r.0 == 303 { after } else { r.2 })
+}
+
+/// Someone who isn't a superadmin posts to the credentials form: refused, nothing changes.
+fn refused_for(base: &str, email: &str, page: &str) {
+    let mut b = Browser::new(base);
+    assert_eq!(b.post("/signin", &[("email", email), ("password", "long enough")], None).0, 303);
+    let csrf = Browser::csrf(&b.get(page).2);
+    assert!(!csrf.is_empty());
+    let (s, _, body) = b.post(
+        "/admin/canva/credentials",
+        &[("csrf", &csrf), ("action", "save"), ("client_id", "OC-EXAMPLE-INTRUDER"), ("client_secret", "cnvca-EXAMPLE-intruder")],
+        None,
+    );
+    assert_eq!(s, 403, "{body}");
+    let (s, _, _) = b.post("/admin/canva/credentials", &[("csrf", &csrf), ("action", "remove")], None);
+    assert_eq!(s, 403);
+}
+
+/// Credentials entered on the Admin page: refused to others, saved sealed, used for the sign-in and
+/// Canva's API, an empty secret keeps the saved one, removal keeps people's connections, and the
+/// secret never appears in an answer or page.
+pub(super) fn credentials_scenario(base: &str, fake: &Fake) {
+    let auth = person(base, "creds-ada@example.com");
+    let st = get(base, &auth, "/v1/canva").json();
+    assert_eq!(st["reason"], "not_configured", "{st}");
+    let (_, page) = root_browser(base);
+    assert!(page.contains("Client secret: not set"), "{page}");
+    assert!(page.contains("action=\"/admin/canva/credentials\""));
+    assert!(!page.contains("Remove credentials"), "nothing to remove yet");
+
+    // Not a superadmin: a person, then an administrator.
+    refused_for(base, "creds-ada@example.com", "/account");
+    let _bob = person(base, "creds-bob@example.com");
+    let (_, root_v) = login(&agent(), base, ROOT, ROOT_PASSWORD, None);
+    let root_token = token_of(&root_v);
+    let (_, me) = login(&agent(), base, "creds-bob@example.com", "long enough", None);
+    let bob_id = me["user"]["id"].as_i64().unwrap();
+    let (s, _) = super::roles_site::json_call(
+        &agent(),
+        "POST",
+        &format!("{base}/v1/admin/users/{bob_id}/role"),
+        Some(&root_token),
+        Some(json!({"role": "admin"})),
+    );
+    assert_eq!(s, 200);
+    refused_for(base, "creds-bob@example.com", "/admin");
+    let mut bob = Browser::new(base);
+    bob.post("/signin", &[("email", "creds-bob@example.com"), ("password", "long enough")], None);
+    let bob_page = bob.get("/admin").2;
+    assert!(bob_page.contains("Credentials: not set") && !bob_page.contains("name=\"client_secret\""), "an administrator sees the state only");
+    assert_eq!(get(base, &auth, "/v1/canva").json()["reason"], "not_configured");
+
+    // Bad values are refused; a first save needs the secret.
+    assert_eq!(save_credentials(base, "has space", CLIENT_SECRET).0, 400);
+    assert_eq!(save_credentials(base, CLIENT_ID, "").0, 400);
+    // The superadmin saves them.
+    let (s, loc, after) = save_credentials(base, CLIENT_ID, CLIENT_SECRET);
+    assert_eq!((s, loc.as_str()), (303, "/admin?done=canva_credentials#canva"));
+    assert!(after.contains("Client secret: set on ") && after.contains(" by Root Admin"), "{after}");
+    assert!(after.contains(&format!("value=\"{CLIENT_ID}\"")), "the client ID is shown back");
+    assert!(after.contains("Remove credentials"));
+    assert!(!after.contains("set in the server&#39;s environment") && !after.contains("set in the server's environment"));
+    assert!(!after.contains(CLIENT_SECRET));
+
+    // Canva now works with them: the sign-in carries the client ID, the token calls the secret.
+    switches_and_consent(base, &auth, fake);
+    connect(base, &auth, fake);
+    assert_eq!(get(base, &auth, "/v1/canva/designs").status, 200);
+
+    // An empty secret keeps the saved one.
+    let (s, _, _) = save_credentials(base, CLIENT_ID, "");
+    assert_eq!(s, 303);
+    assert_eq!(get(base, &auth, "/v1/canva/designs").status, 200);
+
+    // Removed: Canva is not set up, but the person's connection is kept and works once they are back.
+    let (mut root, page) = root_browser(base);
+    let (s, loc, _) = root.post("/admin/canva/credentials", &[("csrf", &Browser::csrf(&page)), ("action", "remove")], None);
+    assert_eq!((s, loc.as_str()), (303, "/admin?done=canva_credentials_removed#canva"));
+    assert!(root.get("/admin").2.contains("Client secret: not set"));
+    let st = get(base, &auth, "/v1/canva").json();
+    assert_eq!((st["reason"].as_str(), st["connected"].as_bool()), (Some("not_configured"), Some(true)), "{st}");
+    let r = get(base, &auth, "/v1/canva/designs");
+    assert_eq!((r.status, code(&r)), (503, "canva_not_configured".to_string()));
+    assert_eq!(save_credentials(base, CLIENT_ID, CLIENT_SECRET).0, 303);
+    assert_eq!(get(base, &auth, "/v1/canva/designs").status, 200, "the connection made before is still there");
+
+    // Nothing the server answered holds the secret.
+    for path in ["/v1/canva", "/v1/canva/designs"] {
+        assert!(!String::from_utf8_lossy(&get(base, &auth, path).body).contains(CLIENT_SECRET), "{path}");
+    }
+    let r = post(base, &auth, "/v1/canva/connect", json!({}));
+    assert!(!String::from_utf8_lossy(&r.body).contains(CLIENT_SECRET));
+    switch(base, false);
+}
+
+#[test]
+fn canva_credentials_from_the_admin_page_in_memory() {
+    let fake = Fake::start();
+    let server = super::documents::server_with(configure_without_env::<turaoffice_server::MemoryStore>(&fake));
+    credentials_scenario(&server.url(), &fake);
+}
+
+#[test]
+fn the_environment_wins_over_saved_credentials() {
+    let fake = Fake::start();
+    let server = super::documents::server_with(configure::<turaoffice_server::MemoryStore>(&fake));
+    let base = server.url();
+    let auth = person(&base, "env@example.com");
+    let (s, _, after) = save_credentials(&base, "OC-EXAMPLE-STORED", "cnvca-EXAMPLE-stored-secret");
+    assert_eq!(s, 303);
+    assert!(after.contains("set in the server's environment") || after.contains("set in the server&#39;s environment"), "{after}");
+    assert!(!after.contains("cnvca-EXAMPLE-stored-secret") && !after.contains(CLIENT_SECRET));
+    switch(&base, true);
+    assert_eq!(post(&base, &auth, "/v1/canva/consent", json!({"accept": true, "version": canva::NOTICE_VERSION})).status, 200);
+    // `connect` checks that the sign-in and the code exchange use the environment's client.
+    connect(&base, &auth, &fake);
+    assert_eq!(get(&base, &auth, "/v1/canva/designs").status, 200);
+}
+
 /// The store's Canva records, sealed tokens, and the command line.
 pub(super) async fn canva_store<S: Store>(store: &S) {
     use turaoffice_server::CanvaOrg;
@@ -541,6 +684,56 @@ pub(super) async fn canva_store<S: Store>(store: &S) {
     assert!(store.canva_disabled_accounts().await.unwrap().is_empty());
 
     canva_store_tokens(store, id).await;
+    canva_store_credentials(store, id).await;
+}
+
+/// Runs a command line with the server's settings `server`; every secret asked is `typed`.
+async fn run_cli<S: Store>(store: &S, args: &str, server: turaoffice_server::cli::Server<'_>, typed: &str) -> Result<String, String> {
+    let args: Vec<String> = args.split(' ').map(str::to_string).collect();
+    let mut out = Vec::new();
+    let mut ask = |_: &str, _: bool| Ok(typed.to_string());
+    turaoffice_server::cli::run_with(store, None, server, &args, &mut ask, &mut out).await.map(|()| String::from_utf8(out).unwrap())
+}
+
+/// Saved credentials in the store and on the command line (`canva credentials`).
+async fn canva_store_credentials<S: Store>(store: &S, root_id: i64) {
+    let key = SecretKey::from_setting(SECRET).unwrap();
+    assert!(store.canva_credentials().await.unwrap().is_none());
+    let sealed = key.seal_for("canva-client-secret", 0, "cnvca-EXAMPLE-one").unwrap();
+    store.set_canva_credentials(Some(("OC-EXAMPLE", &sealed)), Some(root_id)).await.unwrap();
+    let c = store.canva_credentials().await.unwrap().unwrap();
+    assert_eq!((c.client_id.as_str(), c.set_by.as_deref()), ("OC-EXAMPLE", Some("Root Admin")));
+    assert!(c.set_at > 1_700_000_000);
+    assert_eq!(key.open_for("canva-client-secret", 0, &c.sealed_secret).as_deref(), Some("cnvca-EXAMPLE-one"));
+    assert!(!format!("{c:?}").contains(&format!("{:?}", c.sealed_secret)), "Debug hides the sealed secret");
+
+    canva_credentials_command_line(store, &key).await;
+}
+
+/// `canva credentials` on the command line.
+async fn canva_credentials_command_line<S: Store>(store: &S, key: &SecretKey) {
+    use turaoffice_server::cli;
+    let with_key = cli::Server { secret: Some(key), canva_env: false };
+    let out = run_cli(store, "canva credentials", with_key, "").await.unwrap();
+    assert!(out.contains("client ID OC-EXAMPLE") && out.contains("by Root Admin") && !out.contains("cnvca"), "{out}");
+    // The secret is never taken from the command line.
+    let e = run_cli(store, "canva credentials --client-id OC-EXAMPLE-2 --client-secret cnvca-EXAMPLE-x", with_key, "").await.unwrap_err();
+    assert!(e.contains("never taken from the command line"), "{e}");
+    // Without TURAOFFICE_SECRET_KEY it can't be sealed.
+    let e = run_cli(store, "canva credentials --client-id OC-EXAMPLE-2", cli::Server::default(), "cnvca-EXAMPLE-two").await.unwrap_err();
+    assert!(e.contains("TURAOFFICE_SECRET_KEY"), "{e}");
+    let out = run_cli(store, "canva credentials --client-id OC-EXAMPLE-2", with_key, "cnvca-EXAMPLE-two").await.unwrap();
+    assert!(out.contains("saved") && !out.contains("cnvca"), "{out}");
+    let c = store.canva_credentials().await.unwrap().unwrap();
+    assert_eq!((c.client_id.as_str(), c.set_by), ("OC-EXAMPLE-2", None));
+    assert_eq!(key.open_for("canva-client-secret", 0, &c.sealed_secret).as_deref(), Some("cnvca-EXAMPLE-two"));
+    assert!(run_cli(store, "canva credentials --client-id OC-EXAMPLE-3", with_key, "").await.is_err(), "an empty secret is refused");
+    let env = cli::Server { secret: Some(key), canva_env: true };
+    assert!(run_cli(store, "canva credentials", env, "").await.unwrap().contains("win over saved credentials"));
+    assert!(run_cli(store, "canva credentials --clear --client-id OC-EXAMPLE", with_key, "").await.is_err());
+    assert!(run_cli(store, "canva credentials --clear", with_key, "").await.unwrap().contains("removed"));
+    assert!(store.canva_credentials().await.unwrap().is_none());
+    assert!(run_cli(store, "canva credentials", with_key, "").await.unwrap().contains("No Canva credentials"));
 }
 
 async fn canva_store_tokens<S: Store>(store: &S, id: i64) {

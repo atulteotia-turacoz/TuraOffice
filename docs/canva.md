@@ -63,27 +63,54 @@ Nothing here can be tested against the real Canva until this is done; the tests 
    `http://127.0.0.1:8787/oauth/canva/callback` (Canva's own guide uses a loopback HTTP URL in its
    example).
 4. **Credentials** (Outside Canva › Configuration › Credentials): note the **Client ID** and click
-   **Generate secret**. Canva shows the secret **once**; treat it like a password. Put both only in
-   the server's environment file (below), never in the repository, the apps, a ticket or a chat.
+   **Generate secret**. Canva shows the secret **once**; treat it like a password. Enter both only
+   on the TuraOffice Admin page (below), never in the repository, the apps, a ticket or a chat.
 5. Submit for review (public) or have the Canva team's administrators approve it (private).
 
 ## What to do on the live server
 
-Add to `/etc/turaoffice/server.env` (mode 600, owner root) and restart:
+After the update (migrations 12 and 13 run when the server restarts), a **superadmin** signs in to
+the website and opens **Admin › Canva**:
+
+1. **Canva credentials**: paste the **Client ID** and the **Client secret** from canva.dev and click
+   **Save**. This is the recommended way: no shell access is needed. The client ID is kept as it
+   is; the secret is sealed by the server (ChaCha20-Poly1305 with `TURAOFFICE_SECRET_KEY`, as
+   people's API keys and Canva tokens) before it reaches the database (`canva_settings`), and is
+   **never shown again**: the page only says "Client secret: set on 31 Dec 2026 by Name" or "not
+   set". To change the client ID alone, leave the secret empty (the saved one is kept); to replace
+   the secret, type the new one. **Remove credentials** forgets both. Changing or removing the
+   credentials ends nothing else: people's Canva connections stay (with no credentials, Canva is
+   unavailable until they are entered again, then the same connections work).
+2. **Canva for everyone**: **On**. It is **off by default**.
+
+`TURAOFFICE_SECRET_KEY` (already set by `install.sh` for the AI assistant) seals the client secret
+and the Canva tokens, and `TURAOFFICE_PUBLIC_URL` gives the redirect URL; Canva stays off without
+them. If `TURAOFFICE_SECRET_KEY` changes, the saved client secret can't be opened: enter it again.
+Also replace the CloudPanel Vhost block with the new `/etc/turaoffice/nginx-cloudpanel.conf` (it adds
+`/v1/canva/`). [deployment.md](deployment.md) has the step list.
+
+On the server's command line instead (as with every `turaoffice-admin` command, a superadmin with
+shell access):
 
 ```sh
-TURAOFFICE_CANVA_CLIENT_ID=<the Client ID from canva.dev>
-TURAOFFICE_CANVA_CLIENT_SECRET=<the secret from canva.dev>
-# Optional: the largest file sent to Canva, in MB (default 100).
-# TURAOFFICE_CANVA_MAX_UPLOAD_MB=100
+sudo turaoffice-admin canva credentials --client-id OC-EXAMPLE   # asks for the secret without echo
+printf '%s\n' "$SECRET" | sudo turaoffice-admin canva credentials --client-id OC-EXAMPLE   # or on standard input
+sudo turaoffice-admin canva credentials            # shows the client ID and when the secret was set
+sudo turaoffice-admin canva credentials --clear    # removes them
+sudo turaoffice-admin canva --enabled yes
 ```
 
-`TURAOFFICE_SECRET_KEY` (already set by `install.sh` for the AI assistant) encrypts the Canva tokens,
-and `TURAOFFICE_PUBLIC_URL` gives the redirect URL; Canva stays off without them. Then
-`sudo systemctl restart turaoffice-server` (migration 12 runs), replace the CloudPanel Vhost block with
-the new `/etc/turaoffice/nginx-cloudpanel.conf` (it adds `/v1/canva/`), and turn Canva on for everyone:
-**Admin › Canva › On**, or `sudo turaoffice-admin canva --enabled yes`. It is **off by default**.
-[deployment.md](deployment.md) has the step list.
+The secret is never taken as a command-line argument (other users of the machine could see it).
+
+**Override in the environment.** `TURAOFFICE_CANVA_CLIENT_ID` and `TURAOFFICE_CANVA_CLIENT_SECRET`
+in `/etc/turaoffice/server.env` (both or neither) still work and, when set, **win over** the saved
+credentials; the Admin page then says "set in the server's environment". Remove them from the file
+and restart to use the ones saved on the Admin page. `TURAOFFICE_CANVA_MAX_UPLOAD_MB` (default 100)
+stays an environment setting.
+
+Canva is available to a person when a client ID and secret come from either place, the server has
+`TURAOFFICE_SECRET_KEY`, Canva is on for everyone, it isn't off for their account, they may use
+TuraPPT or TuraWord, and they agreed to the notice.
 
 ## How it works
 
@@ -111,7 +138,8 @@ the new `/etc/turaoffice/nginx-cloudpanel.conf` (it adds `/v1/canva/`), and turn
 4. **Consent.** Before anything goes to Canva (the sign-in included) the person agrees once to the
    Canva notice (`canva::NOTICE`, version `canva::NOTICE_VERSION`), recorded with its version and
    time in `users.canva_consent_*`. A new version asks again.
-5. **Who may use it**: the server's settings, **Admin › Canva** (or `turaoffice-admin canva`), each
+5. **Who may use it**: the credentials (**Admin › Canva** or the environment) and
+   `TURAOFFICE_SECRET_KEY`, the switch on **Admin › Canva** (or `turaoffice-admin canva`), each
    account's switch (**Admin › Accounts › Turn Canva off**, `turaoffice-admin user canva --email E
    --enabled no`), and TuraPPT or TuraWord access. Turning Canva off blocks every call; the person's
    connection stays until they disconnect.
@@ -185,7 +213,8 @@ presentation stays open in TuraPPT.
 
 ## What the server never does
 
-It never sends the client secret or a token to an app, never logs a token, a file or a design, and
+It never sends the client secret or a token to an app or shows the secret on a page (the Admin page
+shows only when it was set and by whom), never logs the secret, a token, a file or a design, and
 never keeps the files it passes on. The log has only the account, the kind of request, sizes and
 outcomes.
 

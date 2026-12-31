@@ -515,6 +515,16 @@ fn postgres_store_when_a_test_database_is_given() {
         drop(server);
     }
     if outcome.is_ok() {
+        let (u14, s14) = (url.clone(), format!("{schema}_canvacreds"));
+        let fake = canva::Fake::start();
+        let configure = canva::configure_without_env::<PgStore>(&fake);
+        let server =
+            start_configured(move || async move { seed(PgStore::open(&u14, Some(&s14)).await?).await }, roomy(), Signup::Open, configure).unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| canva::credentials_scenario(&base, &fake));
+        drop(server);
+    }
+    if outcome.is_ok() {
         let (u13, s13) = (url.clone(), format!("{schema}_canvastore"));
         outcome = std::panic::catch_unwind(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -550,6 +560,7 @@ fn postgres_store_when_a_test_database_is_given() {
             format!("{schema}_tplcli"),
             format!("{schema}_canva"),
             format!("{schema}_canvastore"),
+            format!("{schema}_canvacreds"),
             cli_schema,
         ] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();

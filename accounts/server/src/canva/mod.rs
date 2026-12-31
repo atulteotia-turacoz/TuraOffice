@@ -4,8 +4,10 @@
 //! sealed with `TURAOFFICE_SECRET_KEY`, refreshes them, and passes the apps' requests on to Canva's
 //! Connect API.
 //!
-//! Who may use it: the server's settings (`TURAOFFICE_CANVA_CLIENT_ID`, `_CLIENT_SECRET`, and
-//! `TURAOFFICE_SECRET_KEY`), the organisation-wide switch (the Admin page, `turaoffice-admin canva`;
+//! Who may use it: the integration's credentials (entered by a superadmin on the Admin page or with
+//! `turaoffice-admin canva credentials`, the secret sealed with `TURAOFFICE_SECRET_KEY`; or
+//! `TURAOFFICE_CANVA_CLIENT_ID` and `_CLIENT_SECRET` in the server's environment, which win), the
+//! server's `TURAOFFICE_SECRET_KEY`, the organisation-wide switch (the Admin page, `turaoffice-admin canva`;
 //! off by default), each account's own switch, and the person's consent to [`NOTICE`] (version
 //! [`NOTICE_VERSION`]), which every call that reaches Canva needs.
 //!
@@ -42,7 +44,7 @@ use serde_json::{Value, json};
 
 use crate::limiter::Limiter;
 use crate::site::{self, Fields, Visitor, esc, field};
-use crate::store::{CanvaOrg, CanvaRecord, CanvaTokens, Store, User};
+use crate::store::{CanvaCredentials, CanvaOrg, CanvaRecord, CanvaTokens, Store, User};
 use crate::{App, Early, documents};
 use api::{Call, Failure};
 
@@ -106,6 +108,79 @@ pub const IMPORT_TYPES: [(&str, &str); 3] = [
     ("application/pdf", "pdf"),
 ];
 
+/// What the sealed client secret saved on the Admin page is sealed for (with account 0).
+const CLIENT_SECRET_PURPOSE: &str = "canva-client-secret";
+/// The longest client secret accepted.
+const MAX_SECRET_LEN: usize = 500;
+
+/// Whether `id` looks like a Canva client ID.
+fn valid_client_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 200 && id.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Whether `secret` looks like a Canva client secret.
+fn valid_client_secret(secret: &str) -> bool {
+    !secret.is_empty() && secret.len() <= MAX_SECRET_LEN && secret.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Where the Canva credentials in use come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// `TURAOFFICE_CANVA_CLIENT_ID` and `_CLIENT_SECRET` in the server's environment (they win).
+    Environment,
+    /// Saved by a superadmin (the Admin page or the command line).
+    Stored,
+}
+
+/// The Canva credentials in use. `Debug` hides the secret.
+#[derive(Clone)]
+pub struct Credentials {
+    pub client_id: String,
+    client_secret: String,
+    pub source: Source,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials").field("client_id", &self.client_id).field("client_secret", &"<hidden>").field("source", &self.source).finish()
+    }
+}
+
+/// The credentials in use: the environment's when set, otherwise the ones a superadmin saved (when
+/// `TURAOFFICE_SECRET_KEY` opens them). `None`: Canva isn't set up.
+pub async fn credentials<S: Store>(app: &App<S>) -> Result<Option<Credentials>, crate::store::StoreError> {
+    if let Some((id, secret)) = app.canva.settings.credentials() {
+        return Ok(Some(Credentials { client_id: id.into(), client_secret: secret.into(), source: Source::Environment }));
+    }
+    let Some(stored) = app.store.canva_credentials().await? else {
+        return Ok(None);
+    };
+    Ok(open_stored(app.assist.settings.secret.as_ref(), &stored))
+}
+
+/// The saved credentials opened with the server's secret.
+fn open_stored(secret: Option<&crate::assist::secret::SecretKey>, stored: &CanvaCredentials) -> Option<Credentials> {
+    match secret?.open_for(CLIENT_SECRET_PURPOSE, 0, &stored.sealed_secret) {
+        Some(client_secret) => Some(Credentials { client_id: stored.client_id.clone(), client_secret, source: Source::Stored }),
+        None => {
+            log::warn!("canva: the saved client secret can't be opened (has TURAOFFICE_SECRET_KEY changed?); enter it again on the Admin page");
+            None
+        }
+    }
+}
+
+/// Checks a client ID and secret and seals the secret with `secret` for the store.
+pub fn seal_credentials(secret: Option<&crate::assist::secret::SecretKey>, client_id: &str, client_secret: &str) -> Result<Vec<u8>, String> {
+    if !valid_client_id(client_id) {
+        return Err("That isn't a Canva client ID (letters, digits and punctuation, no spaces, at most 200 characters).".into());
+    }
+    if !valid_client_secret(client_secret) {
+        return Err(format!("That isn't a Canva client secret (no spaces, at most {MAX_SECRET_LEN} characters)."));
+    }
+    let secret = secret.ok_or("The client secret can't be saved: TURAOFFICE_SECRET_KEY is not set in the server's environment.")?;
+    secret.seal_for(CLIENT_SECRET_PURPOSE, 0, client_secret)
+}
+
 /// The server's Canva settings. `Debug` hides the secret.
 #[derive(Clone)]
 pub struct Settings {
@@ -158,7 +233,7 @@ impl Settings {
             _ => {}
         }
         if let Some(i) = &id
-            && (i.len() > 200 || !i.bytes().all(|b| b.is_ascii_graphic()))
+            && !valid_client_id(i)
         {
             return Err("TURAOFFICE_CANVA_CLIENT_ID is not a client ID".into());
         }
@@ -222,9 +297,8 @@ impl Canva {
         self.http.get_or_init(api::client).as_ref().map_err(crate::early_internal)
     }
 
-    fn api(&self) -> Result<api::Api<'_>, Early> {
-        let (client_id, client_secret) = self.settings.credentials().ok_or_else(|| Box::new(err(StatusCode::SERVICE_UNAVAILABLE, Off::Server)))?;
-        Ok(api::Api { http: self.http()?, api_url: &self.settings.api_url, client_id, client_secret })
+    fn api<'a>(&'a self, creds: &'a Credentials) -> Result<api::Api<'a>, Early> {
+        Ok(api::Api { http: self.http()?, api_url: &self.settings.api_url, client_id: &creds.client_id, client_secret: &creds.client_secret })
     }
 
     fn refresh_lock(&self, user_id: i64) -> Arc<tokio::sync::Mutex<()>> {
@@ -249,7 +323,7 @@ impl Canva {
 /// Why Canva can't be used by an account, if it can't.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Off {
-    /// The server has no Canva client ID and secret, or no `TURAOFFICE_SECRET_KEY`.
+    /// No Canva client ID and secret (saved or in the environment), or no `TURAOFFICE_SECRET_KEY`.
     Server,
     /// The organisation-wide switch.
     Organisation,
@@ -279,12 +353,12 @@ impl Off {
     }
 }
 
-fn configured<S: Store>(app: &App<S>) -> bool {
-    app.canva.settings.credentials().is_some() && app.assist.settings.secret.is_some()
+fn configured<S: Store>(app: &App<S>, creds: Option<&Credentials>) -> bool {
+    creds.is_some() && app.assist.settings.secret.is_some()
 }
 
-pub(crate) fn off_for<S: Store>(app: &App<S>, org: CanvaOrg, me: &User, rec: &CanvaRecord) -> Option<Off> {
-    if !configured(app) {
+pub(crate) fn off_for<S: Store>(app: &App<S>, org: CanvaOrg, creds: Option<&Credentials>, me: &User, rec: &CanvaRecord) -> Option<Off> {
+    if !configured(app, creds) {
         Some(Off::Server)
     } else if !org.enabled {
         Some(Off::Organisation)
@@ -323,6 +397,11 @@ fn store_err(e: crate::store::StoreError) -> Early {
     Box::new(crate::store_error(e))
 }
 
+/// The credentials in use, or the "not set up" answer.
+async fn need_credentials<S: Store>(app: &App<S>) -> Result<Credentials, Early> {
+    credentials(app).await.map_err(store_err)?.ok_or_else(|| Box::new(err(StatusCode::SERVICE_UNAVAILABLE, Off::Server)))
+}
+
 /// The caller, with this API's error shape for "not signed in" and a missing form token.
 async fn caller<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap) -> Result<User, Early> {
     documents::caller(app, method, headers).await.map_err(|r| match r.status() {
@@ -339,7 +418,8 @@ async fn gate<S: Store>(app: &App<S>, method: &Method, headers: &HeaderMap) -> R
     let me = caller(app, method, headers).await?;
     let rec = app.store.canva_of(me.id).await.map_err(store_err)?;
     let org = app.store.canva_org().await.map_err(store_err)?;
-    if let Some(off) = off_for(app, org, &me, &rec) {
+    let creds = credentials(app).await.map_err(store_err)?;
+    if let Some(off) = off_for(app, org, creds.as_ref(), &me, &rec) {
         let status = if off == Off::Server { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::FORBIDDEN };
         return Err(Box::new(err(status, off)));
     }
@@ -410,7 +490,8 @@ async fn access_token<S: Store>(app: &App<S>, user_id: i64, rec: &CanvaRecord, f
     let Some(refresh) = secret.open_for("canva-refresh", user_id, &t.sealed_refresh) else {
         return forget(app, user_id, "its tokens can't be opened (has TURAOFFICE_SECRET_KEY changed?)").await;
     };
-    match app.canva.api()?.refresh(&refresh).await {
+    let creds = need_credentials(app).await?;
+    match app.canva.api(&creds)?.refresh(&refresh).await {
         Ok(new) => {
             let sealed = seal(app, user_id, &new)?;
             app.store.save_canva_tokens(user_id, &sealed).await.map_err(store_err)?;
@@ -462,10 +543,11 @@ fn failure(f: Failure) -> Early {
 /// refuses the first.
 async fn call_canva<S: Store>(app: &App<S>, me: &User, rec: &CanvaRecord, call: &Call) -> Result<Value, Early> {
     let token = access_token(app, me.id, rec, false).await?;
-    match app.canva.api()?.send(&token, call).await {
+    let creds = need_credentials(app).await?;
+    match app.canva.api(&creds)?.send(&token, call).await {
         Err(Failure::Unauthorized) => {
             let token = access_token(app, me.id, rec, true).await?;
-            app.canva.api()?.send(&token, call).await.map_err(failure)
+            app.canva.api(&creds)?.send(&token, call).await.map_err(failure)
         }
         other => other.map_err(failure),
     }
@@ -475,7 +557,8 @@ async fn call_canva<S: Store>(app: &App<S>, me: &User, rec: &CanvaRecord, call: 
 async fn status_json<S: Store>(app: &App<S>, me: &User) -> Result<Value, Early> {
     let rec = app.store.canva_of(me.id).await.map_err(store_err)?;
     let org = app.store.canva_org().await.map_err(store_err)?;
-    let off = off_for(app, org, me, &rec);
+    let creds = credentials(app).await.map_err(store_err)?;
+    let off = off_for(app, org, creds.as_ref(), me, &rec);
     Ok(json!({
         "available": off.is_none(),
         "reason": off.map(Off::code),
@@ -565,7 +648,10 @@ pub(crate) async fn disconnect_account<S: Store>(app: &App<S>, user_id: i64) -> 
     let Some(t) = rec.tokens else {
         return Ok(false);
     };
-    if let (Some(secret), Ok(api)) = (app.assist.settings.secret.as_ref(), app.canva.api()) {
+    let creds = credentials(app).await.ok().flatten();
+    if let (Some(secret), Some(creds)) = (app.assist.settings.secret.as_ref(), creds.as_ref())
+        && let Ok(api) = app.canva.api(creds)
+    {
         for (purpose, sealed) in [("canva-refresh", &t.sealed_refresh), ("canva-access", &t.sealed_access)] {
             if let Some(token) = secret.open_for(purpose, user_id, sealed)
                 && let Err(f) = api.revoke(&token).await
@@ -620,7 +706,11 @@ async fn connect<S: Store>(State(app): State<Arc<App<S>>>, method: Method, heade
         }
         p.insert(state.clone(), Pending { user_id: me.id, verifier, redirect_uri: redirect_uri.clone(), started: Instant::now() });
     }
-    let client_id = app.canva.settings.client_id.as_deref().unwrap_or_default();
+    let creds = match need_credentials(&app).await {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let client_id = creds.client_id.as_str();
     let Ok(mut url) = url::Url::parse(&app.canva.settings.authorize_url) else {
         return crate::internal("canva: the authorize address is not a URL");
     };
@@ -682,10 +772,17 @@ async fn callback<S: Store>(State(app): State<Arc<App<S>>>, Query(q): Query<Call
         (Ok(r), Ok(o)) => (r, o),
         (Err(e), _) | (_, Err(e)) => return crate::store_error(e),
     };
-    if let Some(off) = off_for(&app, org, &me, &rec) {
+    let creds = match credentials(&app).await {
+        Ok(c) => c,
+        Err(e) => return crate::store_error(e),
+    };
+    if let Some(off) = off_for(&app, org, creds.as_ref(), &me, &rec) {
         return callback_page(StatusCode::FORBIDDEN, "Canva not connected", off.message());
     }
-    let api = match app.canva.api() {
+    let Some(creds) = creds else {
+        return callback_page(StatusCode::FORBIDDEN, "Canva not connected", Off::Server.message());
+    };
+    let api = match app.canva.api(&creds) {
         Ok(a) => a,
         Err(r) => return *r,
     };
@@ -1160,27 +1257,84 @@ pub fn routes<S: Store>() -> Router<Arc<App<S>>> {
         .route("/v1/canva/exports/{job}", get(export_status::<S>))
         .route("/v1/canva/exports/{job}/files/{n}", get(export_file::<S>))
         .route("/admin/canva", post(admin_action::<S>))
+        .route("/admin/canva/credentials", post(admin_credentials::<S>))
         .route("/account/canva/disconnect", post(account_disconnect::<S>))
 }
 
-/// The Canva part of the Admin page: the switch for superadmins, the state for other administrators.
+/// The Canva part of the Admin page: the credentials and the switch for superadmins, the state for
+/// other administrators. The client secret is never shown, only whether and when it was set.
 pub(crate) async fn admin_section<S: Store>(app: &App<S>, v: &Visitor) -> Result<String, Early> {
     let org = app.store.canva_org().await.map_err(|e| Box::new(site::unavailable(e)))?;
+    let stored = app.store.canva_credentials().await.map_err(|e| Box::new(site::unavailable(e)))?;
+    let env = app.canva.settings.credentials().is_some();
+    let opened = if env { None } else { stored.as_ref().and_then(|c| open_stored(app.assist.settings.secret.as_ref(), c)) };
     let mut s = String::from(
         "<h2 id=\"canva\">Canva</h2><p>Whether people may connect their own Canva accounts to TuraPPT and TuraWord (Open in Canva, \
          Insert from Canva). Each person must also agree to the Canva notice in the app, and you can turn Canva off for one account in \
          the list above.</p>",
     );
-    if !configured(app) {
+    if app.assist.settings.secret.is_none() {
         s.push_str(&site::notice(
             "error",
-            "Canva isn't set up on this server: TURAOFFICE_CANVA_CLIENT_ID, TURAOFFICE_CANVA_CLIENT_SECRET and TURAOFFICE_SECRET_KEY are needed (docs/canva.md).",
+            "Canva can't be used: TURAOFFICE_SECRET_KEY is not set in the server's environment (it seals the client secret and people's Canva connections; docs/canva.md).",
         ));
+    } else if !env && opened.is_none() {
+        let text = if stored.is_some() {
+            "The saved Canva client secret can't be opened (has TURAOFFICE_SECRET_KEY changed?). Enter the credentials again below."
+        } else {
+            "Canva isn't set up yet: enter the integration's client ID and client secret from canva.dev below (docs/canva.md)."
+        };
+        s.push_str(&site::notice("error", text));
     }
     let state = if org.enabled { "On for everyone." } else { "Off for everyone." };
+    let set_line = |c: &CanvaCredentials| {
+        let when = chrono::DateTime::from_timestamp(c.set_at, 0).map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_default();
+        match &c.set_by {
+            Some(by) => format!("set on {when} by {by}"),
+            None => format!("set on {when} from the command line"),
+        }
+    };
+    let secret_state = match &stored {
+        Some(c) => set_line(c),
+        None => "not set".to_string(),
+    };
+    if env {
+        s.push_str(
+            "<p><strong>Credentials: set in the server's environment</strong> (TURAOFFICE_CANVA_CLIENT_ID and TURAOFFICE_CANVA_CLIENT_SECRET). \
+             They win over credentials saved here; remove them from the server's settings to use the ones below.</p>",
+        );
+    }
     if !v.user.is_superadmin() {
+        if !env {
+            let _ = write!(s, "<p>Credentials: {}.</p>", esc(&secret_state));
+        }
         let _ = write!(s, "<p><strong>{state}</strong></p><p class=\"hint\">A superadmin can change this.</p>");
         return Ok(s);
+    }
+    let client_id = stored.as_ref().map(|c| c.client_id.as_str()).unwrap_or_default();
+    let _ = write!(
+        s,
+        "<form method=\"post\" action=\"/admin/canva/credentials\" class=\"row-form\" autocomplete=\"off\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <fieldset><legend>Canva credentials (from canva.dev › Your integrations)</legend>\
+         <label>Client ID <input type=\"text\" name=\"client_id\" value=\"{id}\" maxlength=\"200\" spellcheck=\"false\" autocomplete=\"off\"></label>\
+         <label>Client secret <input type=\"password\" name=\"client_secret\" value=\"\" maxlength=\"{max}\" autocomplete=\"new-password\" \
+         placeholder=\"{placeholder}\"></label>\
+         <p class=\"hint\">Client secret: {state_text}. It is stored encrypted and never shown again; leave it empty to keep the saved one. \
+         Changing the credentials keeps everyone's Canva connections.</p></fieldset>\
+         <button class=\"button primary\" type=\"submit\" name=\"action\" value=\"save\">Save</button></form>",
+        csrf = esc(&v.csrf),
+        id = esc(client_id),
+        max = MAX_SECRET_LEN,
+        placeholder = if stored.is_some() { "saved (enter a new one to replace it)" } else { "" },
+        state_text = esc(&secret_state),
+    );
+    if stored.is_some() {
+        let _ = write!(
+            s,
+            "<form method=\"post\" action=\"/admin/canva/credentials\" class=\"inline\"><input type=\"hidden\" name=\"csrf\" value=\"{}\">\
+             <button class=\"button\" type=\"submit\" name=\"action\" value=\"remove\">Remove credentials</button></form>",
+            esc(&v.csrf)
+        );
     }
     let checked = |on: bool| if on { " checked" } else { "" };
     let _ = write!(
@@ -1194,6 +1348,66 @@ pub(crate) async fn admin_section<S: Store>(app: &App<S>, v: &Visitor) -> Result
         checked(!org.enabled)
     );
     Ok(s)
+}
+
+/// `POST /admin/canva/credentials`: a superadmin saves (`action=save`) or removes (`action=remove`)
+/// the integration's credentials. An empty client secret keeps the saved one. People's Canva
+/// connections are kept either way.
+async fn admin_credentials<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderMap, Form(f): Form<Fields>) -> Response {
+    let v = match site::posted(&app, &headers, &f, "/admin").await {
+        Ok(v) => v,
+        Err(r) => return *r,
+    };
+    if !v.user.is_admin() {
+        return site::html(
+            StatusCode::FORBIDDEN,
+            site::page(
+                "Not allowed",
+                Some((&v.user, &v.csrf)),
+                "<section class=\"wrap narrow\"><h1>Not allowed</h1><p>Only a superadmin can change the Canva credentials.</p></section>",
+            ),
+        );
+    }
+    if !v.user.is_superadmin() {
+        return site::admin_error(&app, &v, StatusCode::FORBIDDEN, "Only a superadmin can change the Canva credentials.").await;
+    }
+    match field(&f, "action") {
+        "remove" => {
+            if let Err(e) = app.store.set_canva_credentials(None, Some(v.user.id)).await {
+                return site::unavailable(e);
+            }
+            log::info!("canva: saved credentials removed by account {}", v.user.id);
+            site::redirect("/admin?done=canva_credentials_removed#canva")
+        }
+        "save" => {
+            let client_id = field(&f, "client_id").trim();
+            let typed = field(&f, "client_secret").trim();
+            let sealed = if typed.is_empty() {
+                // Keep the saved secret (sealed for no particular client ID).
+                match app.store.canva_credentials().await {
+                    Ok(Some(c)) => {
+                        if !valid_client_id(client_id) {
+                            return site::admin_error(&app, &v, StatusCode::BAD_REQUEST, "That isn't a Canva client ID.").await;
+                        }
+                        c.sealed_secret
+                    }
+                    Ok(None) => return site::admin_error(&app, &v, StatusCode::BAD_REQUEST, "Enter the client secret too.").await,
+                    Err(e) => return site::unavailable(e),
+                }
+            } else {
+                match seal_credentials(app.assist.settings.secret.as_ref(), client_id, typed) {
+                    Ok(s) => s,
+                    Err(m) => return site::admin_error(&app, &v, StatusCode::BAD_REQUEST, &m).await,
+                }
+            };
+            if let Err(e) = app.store.set_canva_credentials(Some((client_id, &sealed)), Some(v.user.id)).await {
+                return site::unavailable(e);
+            }
+            log::info!("canva: credentials saved by account {}", v.user.id);
+            site::redirect("/admin?done=canva_credentials#canva")
+        }
+        _ => site::admin_error(&app, &v, StatusCode::BAD_REQUEST, "Choose Save or Remove credentials.").await,
+    }
 }
 
 /// `POST /admin/canva`: a superadmin sets the organisation-wide switch.
@@ -1221,7 +1435,8 @@ async fn admin_action<S: Store>(State(app): State<Arc<App<S>>>, headers: HeaderM
 pub(crate) async fn account_section<S: Store>(app: &App<S>, v: &Visitor) -> Result<String, Early> {
     let rec = app.store.canva_of(v.user.id).await.map_err(|e| Box::new(site::unavailable(e)))?;
     let org = app.store.canva_org().await.map_err(|e| Box::new(site::unavailable(e)))?;
-    if off_for(app, org, &v.user, &rec).is_some() && rec.tokens.is_none() {
+    let creds = credentials(app).await.map_err(|e| Box::new(site::unavailable(e)))?;
+    if off_for(app, org, creds.as_ref(), &v.user, &rec).is_some() && rec.tokens.is_none() {
         return Ok(String::new());
     }
     let mut s = String::from("<h2 id=\"canva\">Canva</h2>");
@@ -1276,6 +1491,29 @@ mod tests {
         assert!(!format!("{s:?}").contains("very-secret"));
         let bad_mb = |k: &str| (k == "TURAOFFICE_CANVA_MAX_UPLOAD_MB").then(|| "0".to_string());
         assert!(Settings::from_lookup(&bad_mb).is_err());
+    }
+
+    #[test]
+    fn saved_credentials_are_sealed_checked_and_hidden() {
+        use crate::assist::secret::SecretKey;
+        let key = SecretKey::from_setting("a server secret that is long enough for the test").unwrap();
+        let other = SecretKey::from_setting("another server secret, also long enough to use").unwrap();
+        assert!(seal_credentials(None, "OC-EXAMPLE", "cnvca-EXAMPLE").unwrap_err().contains("TURAOFFICE_SECRET_KEY"));
+        assert!(seal_credentials(Some(&key), "OC EXAMPLE", "cnvca-EXAMPLE").is_err());
+        assert!(seal_credentials(Some(&key), "", "cnvca-EXAMPLE").is_err());
+        assert!(seal_credentials(Some(&key), "OC-EXAMPLE", "").is_err());
+        assert!(seal_credentials(Some(&key), "OC-EXAMPLE", "has space").is_err());
+        assert!(seal_credentials(Some(&key), "OC-EXAMPLE", &"x".repeat(MAX_SECRET_LEN + 1)).is_err());
+        let sealed = seal_credentials(Some(&key), "OC-EXAMPLE", "cnvca-EXAMPLE-secret").unwrap();
+        assert!(!String::from_utf8_lossy(&sealed).contains("cnvca-EXAMPLE-secret"));
+        let stored = CanvaCredentials { client_id: "OC-EXAMPLE".into(), sealed_secret: sealed, set_at: 1_800_000_000, set_by: Some("Root".into()) };
+        let c = open_stored(Some(&key), &stored).unwrap();
+        assert_eq!((c.client_id.as_str(), c.client_secret.as_str(), c.source), ("OC-EXAMPLE", "cnvca-EXAMPLE-secret", Source::Stored));
+        assert!(!format!("{c:?}").contains("cnvca-EXAMPLE-secret"));
+        assert!(!format!("{stored:?}").contains(&format!("{:?}", stored.sealed_secret)));
+        // Another server secret, or none: not usable.
+        assert!(open_stored(Some(&other), &stored).is_none());
+        assert!(open_stored(None, &stored).is_none());
     }
 
     #[test]

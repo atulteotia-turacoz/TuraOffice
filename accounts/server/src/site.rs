@@ -610,6 +610,8 @@ fn done_text(key: &str) -> Option<&'static str> {
         "template_manager_on" => "The account may now manage the organisation's templates.",
         "template_manager_off" => "The account no longer manages templates.",
         "canva_org" => "The Canva setting for everyone is saved.",
+        "canva_credentials" => "The Canva credentials are saved. The client secret is stored encrypted and is never shown again.",
+        "canva_credentials_removed" => "The saved Canva credentials are removed.",
         "canva_on" => "Canva is turned on for the account.",
         "canva_off" => "Canva is turned off for the account.",
         "canva_disconnected" => "Canva is disconnected from your account.",

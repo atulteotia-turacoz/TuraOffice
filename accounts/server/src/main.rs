@@ -78,9 +78,17 @@ fn main() -> ExitCode {
             } else {
                 None
             };
+            let server = turaoffice_server::cli::Server { secret: cfg.assist.secret.as_ref(), canva_env: cfg.canva.client_id.is_some() };
             let lib = templates.as_ref().map(|blobs| turaoffice_server::templates::Library { store: &store, blobs, max: cfg.max_template });
-            return match turaoffice_server::cli::run_with(&store, lib.as_ref(), &cfg.command, &mut turaoffice_server::cli::ask_password, &mut out)
-                .await
+            return match turaoffice_server::cli::run_with(
+                &store,
+                lib.as_ref(),
+                server,
+                &cfg.command,
+                &mut turaoffice_server::cli::ask_password,
+                &mut out,
+            )
+            .await
             {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {

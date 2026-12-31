@@ -190,6 +190,31 @@ pub struct CanvaOrg {
     pub enabled: bool,
 }
 
+/// The Canva integration's credentials as a superadmin saved them on the Admin page or with
+/// `turaoffice-admin canva credentials` (migration 13): the client ID in plain text and the client
+/// secret sealed with the server's secret ([`crate::assist::secret`]). `Debug` hides the secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CanvaCredentials {
+    pub client_id: String,
+    pub sealed_secret: Vec<u8>,
+    /// When they were saved, in seconds since 1970 (UTC).
+    pub set_at: i64,
+    /// Who saved them: the account's name (or email); `None` for the command line or a deleted
+    /// account.
+    pub set_by: Option<String>,
+}
+
+impl std::fmt::Debug for CanvaCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanvaCredentials")
+            .field("client_id", &self.client_id)
+            .field("sealed_secret", &"<hidden>")
+            .field("set_at", &self.set_at)
+            .field("set_by", &self.set_by)
+            .finish()
+    }
+}
+
 /// A person's Canva tokens, sealed with the server's secret ([`crate::assist::secret`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanvaTokens {
@@ -906,6 +931,11 @@ pub trait Store: Send + Sync + 'static {
     fn canva_org(&self) -> impl Future<Output = Result<CanvaOrg, StoreError>> + Send;
     /// Sets it; `by` is the superadmin (`None`: the command line).
     fn set_canva_org(&self, org: CanvaOrg, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The Canva credentials saved by a superadmin, if any.
+    fn canva_credentials(&self) -> impl Future<Output = Result<Option<CanvaCredentials>, StoreError>> + Send;
+    /// Saves them (`sealed_secret` sealed with the server's secret), or (`None`) removes them; `by`
+    /// is the superadmin (`None`: the command line). People's Canva tokens are kept either way.
+    fn set_canva_credentials(&self, creds: Option<(&str, &[u8])>, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
     /// An account's Canva settings and tokens (the default for an unknown account).
     fn canva_of(&self, user_id: i64) -> impl Future<Output = Result<CanvaRecord, StoreError>> + Send;
     /// Turns Canva off or on for one account; `false` when there is no such account.
@@ -1028,6 +1058,7 @@ struct Mem {
     template_managers: std::collections::HashSet<i64>,
     template_settings: TemplateSettings,
     canva_org: CanvaOrg,
+    canva_credentials: Option<CanvaCredentials>,
 }
 
 /// A template in memory: people by account id.
@@ -2002,6 +2033,25 @@ impl Store for MemoryStore {
 
     async fn set_canva_org(&self, org: CanvaOrg, _by: Option<i64>) -> Result<(), StoreError> {
         self.lock().canva_org = org;
+        Ok(())
+    }
+
+    async fn canva_credentials(&self) -> Result<Option<CanvaCredentials>, StoreError> {
+        Ok(self.lock().canva_credentials.clone())
+    }
+
+    async fn set_canva_credentials(&self, creds: Option<(&str, &[u8])>, by: Option<i64>) -> Result<(), StoreError> {
+        let mut m = self.lock();
+        let set_by = by.and_then(|id| m.users.iter().find(|u| u.account.user.id == id)).map(|u| {
+            let user = &u.account.user;
+            if user.display_name.trim().is_empty() { user.email.clone() } else { user.display_name.clone() }
+        });
+        m.canva_credentials = creds.map(|(client_id, sealed)| CanvaCredentials {
+            client_id: client_id.to_string(),
+            sealed_secret: sealed.to_vec(),
+            set_at: unix_now(),
+            set_by,
+        });
         Ok(())
     }
 

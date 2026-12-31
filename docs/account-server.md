@@ -148,6 +148,7 @@ command line.
 | `template manager grant\|revoke --email E` / `template managers` | Who may manage templates besides the superadmins |
 | `template settings [--allow-macros yes\|no]` | Whether macro-enabled templates may be uploaded (no by default) |
 | `canva [--enabled yes\|no]` | Shows or sets Canva for everyone (off by default; [canva.md](canva.md)) |
+| `canva credentials [--client-id ID \| --clear]` | Shows, saves or removes Canva's client ID and secret (the secret is asked for without echo or read from standard input, never an argument; sealed with `TURAOFFICE_SECRET_KEY`). The environment's `TURAOFFICE_CANVA_CLIENT_*` win when set |
 | `user canva --email E --enabled yes\|no` | Turns Canva on or off for one account |
 
 The server always keeps one superadmin who can sign in: demoting, disabling or deleting the last
@@ -206,8 +207,10 @@ most 1024 bytes); display names are 1 to 100 characters without control characte
 
 Connecting people's own Canva accounts and passing the apps' requests to Canva's Connect API:
 `/v1/canva`, `/v1/canva/consent`, `/v1/canva/connect`, `/oauth/canva/callback`,
-`/v1/canva/disconnect`, `/v1/canva/designs…`, `/v1/canva/imports…` and `/v1/canva/exports…`. Settings
-`TURAOFFICE_CANVA_CLIENT_ID`, `TURAOFFICE_CANVA_CLIENT_SECRET` and `TURAOFFICE_CANVA_MAX_UPLOAD_MB`.
+`/v1/canva/disconnect`, `/v1/canva/designs…`, `/v1/canva/imports…` and `/v1/canva/exports…`. The
+credentials are entered by a superadmin on **Admin › Canva** (`/admin/canva/credentials`) or with
+`canva credentials`; `TURAOFFICE_CANVA_CLIENT_ID` and `TURAOFFICE_CANVA_CLIENT_SECRET` override them.
+`TURAOFFICE_CANVA_MAX_UPLOAD_MB` sets the upload limit.
 The calls, their answers and errors are in [canva.md](canva.md).
 
 ### Templates

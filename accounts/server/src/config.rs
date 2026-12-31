@@ -57,9 +57,10 @@ TURAOFFICE_CLAUDE_EFFORT (medium) and TURAOFFICE_OPENAI_MODEL (gpt-6.3-astra) ch
 TURAOFFICE_PUBLIC_URL (https://turaoffice.example.com) is the site's public address: the Claude
 connector's OAuth issuer and MCP address (docs/claude-connector.md); without it each request's
 proxy headers say.
-Canva (docs/canva.md): TURAOFFICE_CANVA_CLIENT_ID and TURAOFFICE_CANVA_CLIENT_SECRET are the
-integration's credentials from canva.dev (both or neither; Canva also needs TURAOFFICE_SECRET_KEY
-and is off until the Admin page or `canva --enabled yes` turns it on); the redirect URL to register
+Canva (docs/canva.md): a superadmin enters the integration's credentials from canva.dev on the
+Admin page (or `canva credentials`); TURAOFFICE_CANVA_CLIENT_ID and TURAOFFICE_CANVA_CLIENT_SECRET,
+when set (both or neither), win over them. Canva also needs TURAOFFICE_SECRET_KEY and is off until
+the Admin page or `canva --enabled yes` turns it on; the redirect URL to register
 is TURAOFFICE_PUBLIC_URL + /oauth/canva/callback. TURAOFFICE_CANVA_MAX_UPLOAD_MB (100 by default)
 is the largest file sent to Canva.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
@@ -93,6 +94,9 @@ change the database and exit; passwords are read from standard input, never from
   user canva --email E --enabled yes|no
                                       turn Canva on or off for an account
   canva [--enabled yes|no]            show or set Canva for everyone
+  canva credentials [--client-id ID | --clear]
+                                      show, save or remove Canva's client ID and secret
+                                      (the secret is asked for, or read from standard input)
   assist [--enabled yes|no] [--modes chatgpt_signin,api_key,claude_connector,claude_desktop|none]
                                       show or set the AI assistant for everyone and the
                                       ways allowed (ChatGPT sign-in, own API keys, Claude in

@@ -10,10 +10,10 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaOrg, CanvaRecord, CanvaTokens, Consent, DocLink, DocLock, DocRole, DocVersion,
-    Document, Grant, Invite, LinkScope, Locking, Login, NewDocument, NewGrant, NewInvite, NewTemplate, NewTokens, NewUser, NewVersion, OAuthClient,
-    OAuthCode, OrgSettings, Person, REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store, StoreError, StoredFile, Template, TemplateFields,
-    TemplateSettings, TemplateVisibility, User,
+    Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaCredentials, CanvaOrg, CanvaRecord, CanvaTokens, Consent, DocLink, DocLock, DocRole,
+    DocVersion, Document, Grant, Invite, LinkScope, Locking, Login, NewDocument, NewGrant, NewInvite, NewTemplate, NewTokens, NewUser, NewVersion,
+    OAuthClient, OAuthCode, OrgSettings, Person, REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store, StoreError, StoredFile, Template,
+    TemplateFields, TemplateSettings, TemplateVisibility, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -30,6 +30,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (10, include_str!("../migrations/0010_link_sharing.sql")),
     (11, include_str!("../migrations/0011_templates.sql")),
     (12, include_str!("../migrations/0012_canva.sql")),
+    (13, include_str!("../migrations/0013_canva_credentials.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -1381,6 +1382,40 @@ impl Store for PgStore {
             "INSERT INTO canva_settings (id, enabled, updated_at, updated_by) VALUES (1, $1, now(), (SELECT id FROM users WHERE id = $2)) \
              ON CONFLICT (id) DO UPDATE SET enabled = $1, updated_at = now(), updated_by = excluded.updated_by",
             &[&org.enabled, &by],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn canva_credentials(&self) -> Result<Option<CanvaCredentials>, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "SELECT s.client_id, s.sealed_client_secret, extract(epoch FROM s.credentials_set_at)::bigint, \
+                 NULLIF(btrim(u.display_name), ''), u.email \
+                 FROM canva_settings s LEFT JOIN users u ON u.id = s.credentials_set_by \
+                 WHERE s.id = 1 AND s.client_id IS NOT NULL AND s.sealed_client_secret IS NOT NULL",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|r| {
+            let name: Option<String> = r.get(3);
+            let email: Option<String> = r.get(4);
+            CanvaCredentials { client_id: r.get(0), sealed_secret: r.get(1), set_at: r.get::<_, Option<i64>>(2).unwrap_or(0), set_by: name.or(email) }
+        }))
+    }
+
+    async fn set_canva_credentials(&self, creds: Option<(&str, &[u8])>, by: Option<i64>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        let (id, sealed) = creds.map_or((None, None), |(i, s)| (Some(i), Some(s)));
+        c.execute(
+            "INSERT INTO canva_settings (id, client_id, sealed_client_secret, credentials_set_at, credentials_set_by) \
+             VALUES (1, $1, $2, CASE WHEN $1::text IS NULL THEN NULL ELSE now() END, (SELECT id FROM users WHERE id = $3 AND $1::text IS NOT NULL)) \
+             ON CONFLICT (id) DO UPDATE SET client_id = excluded.client_id, sealed_client_secret = excluded.sealed_client_secret, \
+             credentials_set_at = excluded.credentials_set_at, credentials_set_by = excluded.credentials_set_by",
+            &[&id, &sealed, &by],
         )
         .await
         .map_err(unavailable)?;
