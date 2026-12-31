@@ -132,7 +132,8 @@ config works across the suite) keep the agent to the folders you give it:
   a link (#3736).
 - Every file a command writes must lie inside the **write root**: `save_document`, `file.save`,
   `file.saveAs`, `file.rename` (the file and its new name), `file.exportPdf`, `file.exportPng`, `file.printPdf`,
-  `file.saveTemplate`, and `mailings.finish` with a `path`. `font.add` and `font.remove` change the
+  `file.saveTemplate`, `file.buildTemplate` and `file.templateFromDocument` with a `path`, and
+  `mailings.finish` with a `path`. `font.add` and `font.remove` change the
   user font folder, so they are refused when it is outside the write root (#3692), and so are
   `proof.installPack` and `proof.removePack`, which change the font store's `language-packs`
   folder. A save replaces

@@ -61,6 +61,7 @@ pub mod table_formula;
 pub mod table_mouse;
 pub mod table_resize;
 pub mod table_style;
+pub mod template_builder;
 pub mod templates;
 pub mod text;
 pub mod tools;
@@ -133,6 +134,7 @@ pub fn registry() -> Registry {
     v.extend(tools::specs());
     v.extend(templates::specs());
     v.extend(user_templates::specs());
+    v.extend(template_builder::specs());
     v.extend(protect::specs());
     v.extend(speech::specs());
     v.extend(controls::specs());

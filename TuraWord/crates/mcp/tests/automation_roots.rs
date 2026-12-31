@@ -159,6 +159,8 @@ fn saves_and_exports_go_only_into_the_write_root() {
         ("file.printPdf", json!({"path": format!("{}{sep}..{sep}outside{sep}up", s(&base.join("out")))})),
         ("file.exportPng", json!({"path": s(&base.join("outside/x.png"))})),
         ("file.saveTemplate", json!({"path": s(&base.join("outside/x.dotx"))})),
+        ("file.buildTemplate", json!({"name": "Built", "path": s(&base.join("outside/built.dotx"))})),
+        ("file.templateFromDocument", json!({"path": s(&base.join("outside/made.dotx"))})),
         ("mailings.finish", json!({"path": s(&base.join("outside/merged.docx"))})),
     ] {
         let (error, text) = run(&mut server, command, params);
