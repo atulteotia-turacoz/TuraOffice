@@ -13,8 +13,21 @@ use crate::{EngineError, Session, command_specs, sample};
 
 /// Commands that touch the file system, other windows or real time; the soak drives the rest.
 fn skipped(id: &str) -> bool {
-    matches!(id, "file.close" | "file.open" | "file.save" | "file.saveAs" | "file.export" | "file.saveTemplate" | "file.openBytes" | "file.new")
-        || id.starts_with("window.")
+    // The template commands open a new presentation, as file.new does.
+    matches!(
+        id,
+        "file.close"
+            | "file.open"
+            | "file.save"
+            | "file.saveAs"
+            | "file.export"
+            | "file.saveTemplate"
+            | "file.openBytes"
+            | "file.new"
+            | "template.build"
+            | "template.fromPresentation"
+            | "templates.org.new"
+    ) || id.starts_with("window.")
         || id.starts_with("show.")
         || id.starts_with("media.")
 }

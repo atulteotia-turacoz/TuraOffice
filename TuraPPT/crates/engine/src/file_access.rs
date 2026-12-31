@@ -565,9 +565,9 @@ mod tests {
     /// Every file a command reads or writes by path goes through `io` (`read_file`,
     /// `write_file`), which check the roots. Engine code that reaches for `std::fs` itself would
     /// bypass them, so none may: every file under `src/` (commands, `lib.rs`, `guard.rs`...)
-    /// except `io.rs`, this module, `recovery.rs` (the recovery folder is set by the host
-    /// application, never by a command's path, and a headless session has none) and the test
-    /// files.
+    /// except `io.rs`, this module, `recovery.rs` and `org_templates.rs` (the recovery folder and
+    /// the template cache are set by the host application, never by a command's path, and a
+    /// headless session has none) and the test files.
     #[test]
     fn commands_do_not_touch_the_file_system_themselves() {
         fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -588,9 +588,10 @@ mod tests {
         for path in files {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             // `io` and this module are the checked gateway; `tests*.rs` are test-only modules.
-            // `recovery` and `spell` touch only the app's own folders (AutoRecover files, the
-            // system and user spelling dictionaries), never a path a command names.
-            if path.parent() == Some(src.as_path()) && matches!(name, "io.rs" | "file_access.rs" | "recovery.rs" | "spell.rs")
+            // `recovery`, `spell` and `org_templates` touch only the app's own folders (AutoRecover
+            // files, the system and user spelling dictionaries, the template cache), never a path
+            // a command names.
+            if path.parent() == Some(src.as_path()) && matches!(name, "io.rs" | "file_access.rs" | "recovery.rs" | "spell.rs" | "org_templates.rs")
                 || name.starts_with("tests")
             {
                 continue;

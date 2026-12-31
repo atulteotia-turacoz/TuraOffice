@@ -65,3 +65,31 @@ Template files live in `TURAOFFICE_TEMPLATES_DIR`, by default the `templates` fo
 `TURAOFFICE_DOCUMENTS_DIR` (`/var/lib/turaoffice/documents/templates`): the service may already write
 there and the nightly backup already archives it. Their details are in the database (migration 11:
 `templates`, `template_people`, `template_settings` and `users.template_manager`).
+
+## In TuraPPT
+
+- **File › New › Organisation templates** lists the TuraPPT templates the account may use, grouped
+  by client, with a client filter, the page's search (name, client, category, description) and the
+  thumbnails. Choosing one starts a new untitled presentation from it: the template itself is never
+  saved over. Commands: `templates.org.list`, `templates.org.new`, `templates.org.tick`.
+- **Offline copy**: the app keeps the last list, the thumbnails and every template it opened in its
+  settings folder (`Templates cache`), by id and SHA-256. A template whose SHA-256 hasn't changed
+  is not downloaded again (`If-None-Match`); without the server the list and the templates opened
+  before still work. A template the server says was removed or is no longer shared is not opened
+  from the copy.
+- **Opening a `.potx` from disk** (File › Open, `file.open`) starts a new untitled presentation based
+  on it; `file.open {editTemplate: true}` opens the template itself. **File › Save as Template**
+  (`file.saveTemplate`) writes a `.potx`.
+- **Template managers** publish the active presentation as a `.potx` with a picture of its first
+  slide as the thumbnail: File › New › Make a template › Publish to Organisation Templates
+  (`templates.org.publish`), or the template builder's "Publish" box.
+- **Template builder** (File › New › Make a template, `template.build`): name, client, the six
+  accent colours with dark and light, with a contrast check; heading and body fonts, with a check
+  that they are installed and the font that stands in when not; a logo (PNG or JPEG) with its corner
+  and whether it shows on the title slide; the title slide's background; footer text, a
+  confidentiality line, slide numbers, date; and the layouts to make. It shows a preview of the
+  title slide while the values change, then makes a real slide master, layouts and theme as a new
+  presentation (or writes a `.potx` with `path`).
+- **Make a template from this presentation** (`template.fromPresentation`): the masters (or one of
+  them), layouts and theme of the active presentation, without its slides' content, notes, comments,
+  document properties or the pictures only the slides used.

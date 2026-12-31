@@ -182,6 +182,55 @@ fn show_tiles(app: &mut SlideApp, ui: &mut Ui, label: &'static str, tiles: &[New
     }
 }
 
+/// A template of the organisation's library on File › New.
+pub(crate) struct OrgTile {
+    pub id: String,
+    pub label: String,
+    /// Category and description, as the tooltip.
+    pub detail: String,
+    pub picture: Option<egui::TextureHandle>,
+}
+
+/// The tiles of one client's templates; the id of the one chosen.
+pub(crate) fn show_org_tiles(ui: &mut Ui, client: &str, tiles: &[OrgTile]) -> Option<String> {
+    let source = keyed(tiles, |tile: &OrgTile| tile.id.clone()).with_text(|tile| Cow::Borrowed(tile.label.as_str()));
+    let label = if client.is_empty() { tl!("Other templates").to_string() } else { client.to_string() };
+    let grid = TileGrid::<String>::new(label)
+        .select(SelectMode::Single)
+        .activate(ActivateOn::Click)
+        .caption(CaptionPlace::BelowWrapped)
+        .caption_type(CaptionType::Body)
+        .zoom(GridZoom::Fixed(THEME_ZOOM))
+        .aspect(16.0 / 9.0)
+        .sizing(Sizing::FillWidth)
+        .natural_height(true);
+    let out = grid.show_items(ui, &source, &mut |key, _| {
+        let Some(tile) = tiles.iter().find(|tile| &tile.id == key) else {
+            return Tile::new("");
+        };
+        let picture = tile.picture.clone();
+        let face = Tile::new(tile.label.clone()).thumb(ThumbAspect::new(16, 9), move |cx, rect| {
+            // The thumbnail depicts the slide, independently of the interface theme.
+            let mut shapes = vec![egui::Shape::rect_filled(rect, 0.0, egui::Color32::WHITE)];
+            if let Some(tex) = &picture {
+                let [w, h] = tex.size();
+                let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+                let k = (rect.width() / w).min(rect.height() / h);
+                let fit = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                shapes.push(egui::Shape::image(tex.id(), fit, uv, egui::Color32::WHITE));
+            }
+            shapes.push(egui::Shape::rect_stroke(rect, 0.0, egui::Stroke::new(1.0, egui::Color32::from_gray(200)), egui::StrokeKind::Inside));
+            cx.data_shapes(shapes);
+        });
+        if tile.detail.is_empty() { face } else { face.tooltip(tile.detail.clone()) }
+    });
+    out.response.events.into_iter().find_map(|e| match e {
+        CollectionEvent::Activate(id) => Some(id),
+        _ => None,
+    })
+}
+
 /// File name and folder of a recent path, split as text without reading the file.
 pub fn split_path(path: &str) -> (String, String) {
     let p = std::path::Path::new(path);
@@ -301,6 +350,9 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
     let _ = TextField::search(tl!("Search for themes and templates"), Bind::bound(&mut bs.query))
         .placeholder(tl!("Search for themes and templates"))
         .show(ui);
+    let query = bs.query.clone();
+    let library = crate::org_templates_ui::section(app, ui, &query, &mut bs.org_templates);
+    crate::org_templates_ui::make_row(app, ui);
     let organization = organization_tiles(app, &bs.query, usize::MAX);
     if !organization.is_empty() {
         let _ = Text::new(organization_heading(app)).role(TypeRole::Heading).show(ui);
@@ -313,7 +365,7 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
         let _ = Text::new(tl!("Templates")).role(TypeRole::Heading).show(ui);
         show_tiles(app, ui, "Starter templates", &templates, THEME_ZOOM);
     }
-    if themes.is_empty() && templates.is_empty() && organization.is_empty() {
+    if themes.is_empty() && templates.is_empty() && organization.is_empty() && !library {
         let _ =
             Text::new(crate::i18n::fmt(tl!("No themes or templates match “{query}”."), &[("query", bs.query.trim())])).shade(Shade::Muted).show(ui);
     }

@@ -216,6 +216,7 @@ impl SlideApp {
             account: Default::default(),
             gate: Default::default(),
             cloud: Default::default(),
+            org_templates_background: false,
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             selpane: Default::default(),
@@ -527,6 +528,7 @@ impl SlideApp {
         self.media.sync_video_textures(&ctx);
         crate::account_ui::tick(self, &ctx);
         crate::cloud_ui::tick(self, &ctx);
+        crate::org_templates_ui::tick(self, &ctx);
         crate::canvas::grammar_marks::tick(self, &ctx);
         crate::panels::assistant::tick(self, &ctx);
         crate::panels::minutes::tick(self, &ctx);

@@ -24,6 +24,7 @@ pub(crate) mod print;
 mod share;
 
 pub use files::split_path;
+pub(crate) use files::{OrgTile, show_org_tiles};
 use files::{home, new_page, open_page};
 pub use info::SAVE_TYPES;
 use info::{PROPERTIES, about, commit_props, info, save_as};
@@ -257,6 +258,8 @@ pub struct Backstage {
     pub pdf_comments: bool,
     /// Export › Change File Type › PNG: leave the slide background out (#784).
     pub png_transparent: bool,
+    /// File › New's organisation templates: the client filter and the thumbnails.
+    pub(crate) org_templates: crate::org_templates_ui::OrgTemplatesView,
 }
 
 impl Backstage {
@@ -294,6 +297,7 @@ impl Backstage {
             pdf_hidden: false,
             pdf_comments: true,
             png_transparent: false,
+            org_templates: Default::default(),
         }
     }
 

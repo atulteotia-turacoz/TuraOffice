@@ -42,6 +42,7 @@ mod slide_size;
 mod spelling;
 mod symbol;
 mod tabs;
+mod template_forms;
 mod theme_colors;
 mod theme_fonts;
 mod trim;
@@ -89,6 +90,9 @@ pub(crate) struct DialogState {
     pub spelling: Option<spelling::SpellingRun>,
     /// Photo Album's outstanding file picker ticket.
     pub album_pick: Option<craft::host::PickId>,
+    /// The template builder's values the preview was last made from, and its picture.
+    pub template_fields: Option<craft::ui::patterns::form_dialogs::DialogFields>,
+    pub template_preview: Option<egui::TextureHandle>,
     /// The current match and continuation position for Find.
     pub find: find::FindProgress,
     /// The document closing transaction.
@@ -171,6 +175,15 @@ pub(crate) const FORMS: &[(&str, FormSpec)] = &[
     ("photoAlbum", FormSpec { each_pass: Some(photo_album::each_pass), ..FormSpec::new(photo_album::open, photo_album::finish, true) }),
     ("chartData", FormSpec::new(chart_data::open, chart_data::finish, true)),
     ("reuseSlides", FormSpec::new(reuse_slides::open, reuse_slides::finish, true)),
+    (
+        "templateBuilder",
+        FormSpec {
+            each_pass: Some(template_forms::builder::each_pass),
+            ..FormSpec::new(template_forms::builder::open, template_forms::builder::finish, true)
+        },
+    ),
+    ("publishTemplate", FormSpec::new(template_forms::publish::open, template_forms::publish::finish, true)),
+    ("templateFromPresentation", FormSpec::new(template_forms::from_presentation::open, template_forms::from_presentation::finish, true)),
 ];
 
 fn form(key: &str) -> Option<&'static FormSpec> {

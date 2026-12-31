@@ -140,7 +140,7 @@ impl SlideApp {
 
     /// The empty presentation the browser started with gives way to the one just opened, if it is
     /// still untitled and unchanged.
-    fn replace_start_document(&mut self) {
+    pub(crate) fn replace_start_document(&mut self) {
         let Some(blank) = self.host_start.take() else { return };
         let opened = self.session.active().map(|d| d.uid);
         if opened == Some(blank) {

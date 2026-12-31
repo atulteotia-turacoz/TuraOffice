@@ -532,6 +532,9 @@ fn main() -> eframe::Result {
                 app.enable_update_checks();
             }
 
+            // The organisation template library's offline copy (File › New › Organisation templates).
+            app.session.org_templates.set_cache_dir(app_dirs::config_dir().map(|d| d.join("Templates cache")));
+
             // AutoRecover: reopen what a previous run left unsaved (once signed in), then keep it current.
             if std::env::var_os("TURAPPT_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();

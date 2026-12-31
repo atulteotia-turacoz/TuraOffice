@@ -22,13 +22,21 @@ pub fn specs() -> Vec<CommandSpec> {
             new
         ),
         cmd!(query "file.templates", "Starter Templates", [], None, "{} → [{name, summary, theme, slides}]", always, templates),
-        cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path}", always, open),
+        cmd!(
+            noundo "file.open",
+            "Open…",
+            ["File"],
+            Some("Cmd+O"),
+            "{path, editTemplate?: bool} (a .potx opens as a new untitled presentation based on it, so a save never writes over the template; editTemplate: true opens the template itself)",
+            always,
+            open
+        ),
         cmd!(
             noundo "file.adopt",
             "Open",
             [],
             None,
-            "{path, token?} (a presentation the host read in the background and staged with Session::stage_loaded; without one, reads path like file.open)",
+            "{path, token?, editTemplate?: bool} (a presentation the host read in the background and staged with Session::stage_loaded; without one, reads path like file.open)",
             always,
             adopt
         ),
@@ -88,7 +96,7 @@ fn theme_named(name: &str) -> Option<turappt_model::Theme> {
     turappt_model::theme::builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name))
 }
 
-fn slide_size(p: &Value) -> turappt_geom::Size {
+pub(crate) fn slide_size(p: &Value) -> turappt_geom::Size {
     p.get("size")
         .and_then(Value::as_array)
         .and_then(|a| Some(turappt_geom::Size::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?)))
@@ -156,6 +164,21 @@ fn new_from_file(s: &mut Session, path: &str) -> Result<Value> {
     report_damage(s, &damaged)?;
     let from = std::path::Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(json!({"document": i, "slides": slides, "from": from}))
+}
+
+/// A new, untitled presentation from the bytes of a presentation or template (`name` is shown
+/// as where it came from): the organisation template library's "New from template".
+pub(crate) fn new_from_bytes(s: &mut Session, name: &str, bytes: &[u8]) -> Result<Value> {
+    let (doc, damaged) = open_checked(name, bytes)?;
+    let slides = doc.slides.len();
+    crate::fonts::install_embedded_fonts(&doc);
+    let missing_fonts = crate::fonts::missing_fonts(&doc);
+    let title = s.next_untitled();
+    let mut st = DocState::new(doc, None, title);
+    st.missing_fonts = missing_fonts.clone();
+    let i = s.add_document(st);
+    report_damage(s, &damaged)?;
+    Ok(json!({"document": i, "slides": slides, "from": name, "missingFonts": missing_fonts}))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -344,8 +367,26 @@ pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
 /// Add a loaded presentation as the active document: the shared end of `file.open` and
 /// `file.adopt`. A damaged file opens as an untitled repaired copy, so Save can't overwrite the
 /// original with the empty media.
-fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
+///
+/// A template (`.potx`) opens as a new untitled presentation based on it, as PowerPoint does when
+/// a template is opened from the desktop, unless `edit_template` asks for the template itself.
+fn adopt_loaded(s: &mut Session, f: LoadedFile, edit_template: bool) -> Result<Value> {
     let LoadedFile { path, doc, native, damaged } = f;
+    let template = is_template_path(&path);
+    if template && !edit_template {
+        let slides = doc.slides.len();
+        crate::fonts::install_embedded_fonts(&doc);
+        let missing_fonts = crate::fonts::missing_fonts(&doc);
+        let title = s.next_untitled();
+        let mut st = DocState::new(doc, None, title);
+        st.missing_fonts = missing_fonts.clone();
+        let i = s.add_document(st);
+        report_damage(s, &damaged)?;
+        return Ok(json!({
+            "document": i, "slides": slides, "missingFonts": missing_fonts, "fromTemplate": true,
+            "damagedMedia": damaged.media, "lostSlides": damaged.slides, "importWarnings": damaged.warnings,
+        }));
+    }
     let keep_path = native && damaged.is_empty();
     let i = add_opened(s, &path, keep_path.then(|| path.clone()), doc);
     report_damage(s, &damaged)?;
@@ -356,10 +397,27 @@ fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
     }))
 }
 
+/// `name` as a file name without an extension: characters no file system takes become `-`, and
+/// it is at most 150 characters ("Template" when nothing is left).
+pub fn safe_file_stem(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c })
+        .take(150)
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.').trim().to_string();
+    if cleaned.is_empty() { "Template".into() } else { cleaned }
+}
+
+/// Whether `path` names a PowerPoint template (`.potx`).
+pub fn is_template_path(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".potx")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.open", "missing `path`"))?;
-    adopt_loaded(s, read_presentation_file(path)?)
+    adopt_loaded(s, read_presentation_file(path)?, bool_or(p, "editTemplate", false))
 }
 
 /// `file.adopt {path, token?}`: add the presentation a host read in the background and staged
@@ -368,10 +426,11 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
 fn adopt(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.adopt", "missing `path`"))?;
     let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|f| f.path == path);
+    let edit_template = bool_or(p, "editTemplate", false);
     match staged {
-        Some(f) => adopt_loaded(s, f),
+        Some(f) => adopt_loaded(s, f, edit_template),
         #[cfg(not(target_arch = "wasm32"))]
-        None => adopt_loaded(s, read_presentation_file(path)?),
+        None => adopt_loaded(s, read_presentation_file(path)?, edit_template),
         #[cfg(target_arch = "wasm32")]
         None => Err(bad("file.adopt", format!("{path} was not loaded"))),
     }
@@ -1033,6 +1092,37 @@ mod tests {
         assert!(s.execute("file.new", &json!({"fromFile": path, "theme": "Office"})).is_err());
         assert!(s.execute("file.new", &json!({"fromFile": dir.join("missing.pptx").to_str().unwrap()})).is_err());
         assert_eq!(std::fs::read(&template).unwrap(), before, "the template is untouched");
+    }
+
+    /// Opening a .potx starts a new untitled presentation based on it; `editTemplate` opens the
+    /// template itself, which then saves back as a template.
+    #[test]
+    fn opening_a_template_starts_an_untitled_presentation() {
+        use serde_json::json;
+        let dir = scratch("open-potx");
+        let template = dir.join("Example Pharma.potx");
+        let path = template.to_str().unwrap();
+        let mut s = crate::Session::with_new();
+        s.execute("slide.new", &json!({"title": "Agenda"})).unwrap();
+        s.execute("file.saveTemplate", &json!({"path": path})).unwrap();
+        let before = std::fs::read(&template).unwrap();
+
+        let mut s = crate::Session::default();
+        let opened = s.execute("file.open", &json!({"path": path})).unwrap();
+        assert_eq!(opened["fromTemplate"], true);
+        assert_eq!(opened["slides"], 2);
+        let doc = s.active().unwrap();
+        assert_eq!(doc.path, None, "untitled: Save asks where");
+        assert!(doc.title.starts_with("Presentation"), "{}", doc.title);
+        let adopted = s.execute("file.adopt", &json!({"path": path})).unwrap();
+        assert_eq!(adopted["fromTemplate"], true);
+        assert_eq!(s.active().unwrap().path, None);
+
+        let edited = s.execute("file.open", &json!({"path": path, "editTemplate": true})).unwrap();
+        assert!(edited.get("fromTemplate").is_none());
+        assert_eq!(s.active().unwrap().path.as_deref(), Some(path));
+        assert_eq!(std::fs::read(&template).unwrap(), before, "opening never writes the template");
+        assert!(super::is_template_path("A.POTX") && !super::is_template_path("a.pptx"));
     }
 
     #[test]

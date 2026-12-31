@@ -69,6 +69,7 @@ mod cloud_ui;
 mod gate;
 mod icon_sheet;
 mod menubar;
+mod org_templates_ui;
 mod services;
 mod state;
 
@@ -315,6 +316,8 @@ pub struct SlideApp {
     /// Presentations on the TuraOffice server ([`cloud_ui`]): requests off the UI thread, File ›
     /// Share's drafts.
     pub(crate) cloud: cloud_ui::CloudUi,
+    /// The organisation template library's requests wake the window (set on the first frame).
+    pub(crate) org_templates_background: bool,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// Selection pane: folded groups and the Shift-run anchor.
@@ -366,6 +369,8 @@ mod ime_tests;
 mod inbox_tests;
 #[cfg(test)]
 mod last_color_tests;
+#[cfg(test)]
+mod org_templates_tests;
 #[cfg(test)]
 mod presenter_tests;
 #[cfg(test)]

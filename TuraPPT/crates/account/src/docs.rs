@@ -441,7 +441,7 @@ impl Request {
         r
     }
 
-    fn bytes(self, bytes: Vec<u8>) -> Request {
+    pub(crate) fn bytes(self, bytes: Vec<u8>) -> Request {
         let mut r = self.header("Content-Type", "application/octet-stream");
         r.body = Some(bytes);
         r.large = true;

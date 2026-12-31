@@ -33,6 +33,7 @@ pub mod links;
 pub mod media_refs;
 pub mod minutes;
 pub mod online;
+pub mod org_templates;
 pub mod recovery;
 pub mod sample;
 pub mod sounds;
@@ -656,6 +657,8 @@ pub struct Session {
     pub cite: cite::Cite,
     /// Online pictures and icons: the fetcher and the organisation's switch ([`online`]).
     pub online: online::Online,
+    /// The organisation's template library on the TuraOffice server ([`org_templates`]).
+    pub org_templates: org_templates::OrgTemplates,
 }
 
 impl Default for Session {
@@ -698,6 +701,7 @@ impl Session {
             assist: assist::Assist::default(),
             cite: cite::Cite::default(),
             online: online::Online::default(),
+            org_templates: org_templates::OrgTemplates::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);
