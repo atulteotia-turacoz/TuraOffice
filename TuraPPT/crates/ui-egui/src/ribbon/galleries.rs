@@ -83,32 +83,50 @@ pub(crate) struct LayoutPick<'a> {
 
 /// Shows diagram layouts by category, with a preview of the graphic's outline in each tooltip.
 pub(crate) fn smartart_gallery(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>, pick: LayoutPick<'_>) {
-    use turappt_engine::cmd::smartart::{LAYOUTS, category};
+    smartart_gallery_matching(app, ui, cx, pick, "");
+}
+
+/// The layouts `query` finds (every word starting a word of the name, category or search words,
+/// in English or in the interface language), grouped by category in gallery order, with the
+/// groups' headings.
+pub(crate) fn diagram_layouts(query: &str) -> (Vec<(&'static str, &'static str)>, Vec<(&'static str, usize, usize)>) {
+    use turappt_engine::cmd::smartart::{CATEGORIES, LAYOUTS, category, matches};
+    let query = query.trim().to_lowercase();
+    let local = |kind: &str, label: &str| {
+        let cat = CATEGORIES.iter().find(|(c, _)| *c == category(kind)).map_or("", |(_, h)| h);
+        let hay = format!("{} {}", crate::i18n::t(label), crate::i18n::t(cat)).to_lowercase();
+        query
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|q| !q.is_empty())
+            .all(|q| hay.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(q)))
+    };
+    let mut layouts = Vec::new();
+    let mut groups = Vec::new();
+    for (cat, title) in CATEGORIES {
+        let start = layouts.len();
+        layouts.extend(LAYOUTS.iter().copied().filter(|(kind, label)| category(kind) == cat && (matches(kind, &query) || local(kind, label))));
+        if layouts.len() > start {
+            groups.push((title, start, layouts.len() - start));
+        }
+    }
+    (layouts, groups)
+}
+
+/// [`smartart_gallery`] showing only the layouts `query` finds.
+pub(crate) fn smartart_gallery_matching(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>, pick: LayoutPick<'_>, query: &str) {
     let LayoutPick { cmd, extra, current, style, colors, nodes } = pick;
     let Some((doc, slide)) = app.session.active().map(|active| (active.doc.clone(), active.selection.slide)) else { return };
     let thumbs = super::diagram_thumbs::thumbnails(ui.ctx());
     let pictures = super::diagram_thumbs::DiagramThumbs::new(&doc, slide, style, colors, nodes);
-    let mut layouts = Vec::new();
-    let mut groups = Vec::new();
-    for (cat, title) in [
-        ("list", "List"),
-        ("process", "Process"),
-        ("cycle", "Cycle"),
-        ("hierarchy", "Hierarchy"),
-        ("relationship", "Relationship"),
-        ("matrix", "Matrix"),
-        ("pyramid", "Pyramid"),
-        ("picture", "Picture"),
-    ] {
-        let start = layouts.len();
-        layouts.extend(LAYOUTS.iter().copied().filter(|(kind, _)| category(kind) == cat));
-        if layouts.len() > start {
-            // Headers and tiles share one key space, and a category's id is also a layout's ("list", "process"), so a
-            // header is keyed by its title: else the current layout's selection would land on its namesake header.
-            groups.push(TileGroup::new(title, start, layouts.len() - start, crate::i18n::t(title)));
-        }
+    let (layouts, found) = diagram_layouts(query);
+    if layouts.is_empty() {
+        craft::ui::display::Text::new(tl!("No diagrams match.")).show(ui);
+        return;
     }
-    let source = craft::behavior::keyed(&layouts, |(kind, _)| *kind).with_text(|(_, label)| (*label).into());
+    // Headers and tiles share one key space, and a category's id is also a layout's ("list", "process"), so a
+    // header is keyed by its title: else the current layout's selection would land on its namesake header.
+    let groups: Vec<TileGroup<&str>> = found.iter().map(|(title, start, len)| TileGroup::new(*title, *start, *len, crate::i18n::t(title))).collect();
+    let source = craft::behavior::keyed(&layouts, |(kind, _)| *kind).with_text(|(_, label)| crate::i18n::t(label).into());
     let selected = layouts.iter().find(|(kind, _)| *kind == current).map(|(kind, _)| craft::behavior::Selection::single(*kind)).unwrap_or_default();
     let out = TileGrid::new("Diagram layouts")
         .id_salt(cmd)
@@ -122,7 +140,7 @@ pub(crate) fn smartart_gallery(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<
         .slow_click_rename(false)
         .max_rows(20)
         .show_items(ui, &source, &mut |kind, item| {
-            let label = layouts.iter().find(|(name, _)| name == kind).map_or(*kind, |(_, label)| *label);
+            let label = crate::i18n::t(layouts.iter().find(|(name, _)| name == kind).map_or(*kind, |(_, label)| *label));
             // Layout pictures are opaque drawings on the tile: no transparency grid behind them.
             let preview = Picture::rendered(label, pictures.key(kind, true), &thumbs, &pictures)
                 .aspect(ThumbAspect::new(96, 60))
@@ -136,7 +154,18 @@ pub(crate) fn smartart_gallery(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<
     if let Some(kind) = activated(&out.response.events) {
         let mut args = extra;
         args["kind"] = json!(kind);
+        if cmd == "insert.smartArt" && args.get("items").is_none() {
+            // A new diagram starts with its layout's sample outline, in the interface language.
+            let items: Vec<String> = turappt_engine::cmd::smartart::sample(kind)
+                .into_iter()
+                .map(|(level, text)| format!("{}{}", "\t".repeat(usize::from(level)), crate::i18n::t(text)))
+                .collect();
+            args["items"] = json!(items);
+        }
         let _ = app.run(cmd, args);
+        if cmd == "insert.smartArt" {
+            app.ui.pane = Some("smartart".into());
+        }
         cx.request_close();
     }
 }
@@ -567,4 +596,27 @@ fn activated<K: Clone, E>(events: &[CollectionEvent<K, E>]) -> Option<K> {
         CollectionEvent::Activate(key) => Some(key.clone()),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod diagram_gallery_tests {
+    use super::diagram_layouts;
+    use turappt_engine::cmd::smartart::{CATEGORIES, LAYOUTS};
+
+    #[test]
+    fn the_diagram_gallery_shows_every_layout_by_category_and_searches() {
+        let (all, groups) = diagram_layouts("");
+        assert_eq!(all.len(), LAYOUTS.len(), "an empty search shows every layout");
+        assert_eq!(groups.len(), CATEGORIES.len(), "every category has a heading");
+        assert_eq!(groups.iter().map(|(_, _, n)| n).sum::<usize>(), all.len());
+        let (found, groups) = diagram_layouts("Venn");
+        for kind in ["venn", "venn2", "venn3", "venn4", "linearVenn"] {
+            assert!(found.iter().any(|(k, _)| *k == kind), "{kind} in {found:?}");
+        }
+        assert!(found.len() < all.len() && groups.iter().any(|(t, _, _)| *t == "Relationship"), "{groups:?}");
+        let (found, _) = diagram_layouts("study design");
+        assert!(found.iter().any(|(k, _)| *k == "parallelStudy") && found.iter().any(|(k, _)| *k == "crossoverStudy"));
+        let (found, groups) = diagram_layouts("qqqq");
+        assert!(found.is_empty() && groups.is_empty());
+    }
 }

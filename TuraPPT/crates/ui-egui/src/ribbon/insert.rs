@@ -15,6 +15,7 @@ use craft::ui::primitives::{Glyph, IconSpec};
 use craft::ui::runtime::access::PopupKind;
 use craft::ui::runtime::commands;
 use craft::ui::style::UiTokens;
+use craft::ui::text::TextField;
 use egui::{Color32, Rect, Ui, pos2};
 use serde_json::json;
 use std::sync::OnceLock;
@@ -108,11 +109,16 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 let _ = app.run("view.pane", json!({"pane": "online"}));
             }
         }
-        Button::command(CommandRef::with_params("app.dialog", json!({"id": "smartart"})))
-            .label(tl!("Diagram"))
+        let diagram = Button::new(tl!("Diagram"))
             .icon(Icon::SmartArt.id())
             .arrangement(Arrangement::Stacked)
+            .enabled(commands::resolve(ui.ctx(), "insert.smartArt").enabled)
+            .popup(PopupKind::Dialog)
+            .tooltip(TooltipSpec::new(tl!("Insert a diagram or infographic: lists, processes, timelines, cycles, hierarchies, matrices, comparisons, statistics and clinical layouts.")))
             .show(ui);
+        Popover::new(tl!("Diagram"), Bind::kept()).overlay(|overlay| overlay.opened_by(&diagram.response, Trigger::Click)).show(ui, |ui, cx| {
+            diagram_popup(app, ui, cx);
+        });
         let chart = Button::new(tl!("Chart"))
             .icon(Icon::Chart.id())
             .arrangement(Arrangement::Stacked)
@@ -278,6 +284,19 @@ fn icons_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
             None => json!({"name": name}),
         };
         let _ = app.run("insert.icon", params);
+        cx.request_close();
+    }
+}
+
+/// Insert › Diagram: every layout by category under a search field; a pick inserts it with its
+/// sample outline and opens the Text Pane.
+fn diagram_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
+    TextField::new(tl!("Search diagrams"), Bind::bound(&mut app.ui.diagram_search)).placeholder(tl!("Search diagrams")).show(ui);
+    let query = app.ui.diagram_search.clone();
+    let pick = super::galleries::LayoutPick { cmd: "insert.smartArt", extra: json!({}), current: "", style: "", colors: "", nodes: None };
+    super::galleries::smartart_gallery_matching(app, ui, cx, pick, &query);
+    if Button::new(tl!("Diagram from items…")).show(ui).clicked() {
+        let _ = app.run("app.dialog", json!({"id": "smartart"}));
         cx.request_close();
     }
 }

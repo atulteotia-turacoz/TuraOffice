@@ -4,27 +4,27 @@ use super::paint::{accent, deco, line_shape, paint, picture_shape, text_shape};
 use super::{Align, ColorRef, ColorTransform, Diagram, DiagramNode, Fill, Geom, Line, Xfrm};
 
 #[derive(Clone, Copy)]
-struct L<'a> {
-    d: &'a Diagram,
-    area: Xfrm,
-    gs: &'a [Vec<usize>],
-    n: usize,
-    nf: f64,
+pub(super) struct L<'a> {
+    pub(super) d: &'a Diagram,
+    pub(super) area: Xfrm,
+    pub(super) gs: &'a [Vec<usize>],
+    pub(super) n: usize,
+    pub(super) nf: f64,
 }
 
 impl L<'_> {
-    fn nodes(&self, g: &[usize]) -> Vec<&DiagramNode> {
+    pub(super) fn nodes(&self, g: &[usize]) -> Vec<&DiagramNode> {
         g.iter().filter_map(|i| self.d.nodes.get(*i)).collect()
     }
 
     /// A titled shape for top-level group `i`, painted in its accent.
-    fn titled(&self, out: &mut Vec<Item>, preset: &str, x: Xfrm, i: usize, g: &[usize]) {
+    pub(super) fn titled(&self, out: &mut Vec<Item>, preset: &str, x: Xfrm, i: usize, g: &[usize]) {
         let mut sh = text_shape(preset, x, &self.nodes(g), true);
         paint(self.d, &mut sh, i, false);
         out.push((sh, g.to_vec()));
     }
 
-    fn arrow(&self, out: &mut Vec<Item>, x: Xfrm, rot: f64, i: usize) {
+    pub(super) fn arrow(&self, out: &mut Vec<Item>, x: Xfrm, rot: f64, i: usize) {
         let mut sh = deco("rightArrow", x, rot);
         paint(self.d, &mut sh, i, true);
         out.push((sh, vec![]));
@@ -70,7 +70,19 @@ pub(super) fn layout_raw(d: &Diagram, area: Xfrm) -> Vec<Item> {
         "timeline" => arm_timeline(&l, &mut out),
         "venn" => arm_venn(&l, &mut out),
         "target" => arm_target(&l, &mut out),
-        _ => {}
+        other => {
+            let _ = super::flows::dispatch(other, &l, &mut out)
+                || super::relations::dispatch(other, &l, &mut out)
+                || super::infolists::dispatch(other, &l, &mut out);
+            // Text sits in the middle of the infographic layouts' shapes unless placed otherwise.
+            for (sh, _) in &mut out {
+                if let Some(b) = &mut sh.text
+                    && b.body.anchor.is_none()
+                {
+                    b.body.anchor = Some(turappt_model::text::Anchor::Middle);
+                }
+            }
+        }
     }
     out
 }

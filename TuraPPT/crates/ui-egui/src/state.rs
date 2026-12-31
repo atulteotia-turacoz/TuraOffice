@@ -85,6 +85,8 @@ pub struct UiState {
     pub format_tab: String,
     /// The Text Pane's current SmartArt line (Add Shape, Promote and Demote act on it).
     pub smartart_row: usize,
+    /// The search words typed into Insert › Diagram's gallery.
+    pub diagram_search: String,
     pub grayscale: bool,
     /// Comment the Review Previous/Next buttons last landed on: `(slide, index)`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +125,7 @@ impl Default for UiState {
             ui_scale: 1.0,
             format_tab: "fill".into(),
             smartart_row: 0,
+            diagram_search: String::new(),
             grayscale: false,
             comment_focus: None,
             qat: qat::defaults(),

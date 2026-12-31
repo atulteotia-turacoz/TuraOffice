@@ -145,6 +145,116 @@ pub fn layout_id(kind: &str) -> &'static str {
     }
 }
 
+/// TuraPPT's own layouts, which PowerPoint has no built-in definition for, with the PowerPoint
+/// gallery category each is filed under. They are saved under [`OWN_LAYOUT_BASE`] followed by
+/// the kind, with the layout definition this module writes; PowerPoint shows the saved drawing.
+pub const OWN_LAYOUTS: &[(&str, &str)] = &[
+    ("numberedList", "list"),
+    ("iconList", "list"),
+    ("cardList", "list"),
+    ("checklist", "list"),
+    ("circleList", "list"),
+    ("agenda", "list"),
+    ("agendaTabs", "list"),
+    ("staggeredList", "list"),
+    ("pillList", "list"),
+    ("hexagonList", "list"),
+    ("bracketList", "list"),
+    ("accentBarList", "list"),
+    ("twoColumnList", "list"),
+    ("arrowProcess", "process"),
+    ("verticalChevronList", "process"),
+    ("stepDown", "process"),
+    ("numberedSteps", "process"),
+    ("circleProcess", "process"),
+    ("verticalArrowProcess", "process"),
+    ("alternatingFlow", "process"),
+    ("snakeProcess", "process"),
+    ("phasedProcess", "process"),
+    ("growthSteps", "process"),
+    ("convergingArrows", "process"),
+    ("divergingArrows", "process"),
+    ("hexagonProcess", "process"),
+    ("cascadeSteps", "process"),
+    ("verticalTimeline", "process"),
+    ("milestoneTimeline", "process"),
+    ("roadmap", "process"),
+    ("ganttPhases", "process"),
+    ("arrowTimeline", "process"),
+    ("circleTimeline", "process"),
+    ("stemTimeline", "process"),
+    ("steppedTimeline", "process"),
+    ("alternatingTimeline", "process"),
+    ("ringCycle", "cycle"),
+    ("hubCycle", "cycle"),
+    ("hexagonCycle", "cycle"),
+    ("petalCycle", "cycle"),
+    ("arcSteps", "cycle"),
+    ("hierarchyList", "hierarchy"),
+    ("circleOrgChart", "hierarchy"),
+    ("indentedTree", "hierarchy"),
+    ("bracketTree", "hierarchy"),
+    ("tableHierarchy", "hierarchy"),
+    ("venn2", "relationship"),
+    ("venn3", "relationship"),
+    ("venn4", "relationship"),
+    ("hubSpoke", "relationship"),
+    ("radialCluster", "relationship"),
+    ("divergingRadial", "relationship"),
+    ("convergingRadial", "relationship"),
+    ("concentricCircles", "relationship"),
+    ("gearRow", "relationship"),
+    ("equation", "relationship"),
+    ("swot", "matrix"),
+    ("quadrantAxes", "matrix"),
+    ("grid3x3", "matrix"),
+    ("riskGrid", "matrix"),
+    ("pyramidList", "pyramid"),
+    ("funnelList", "pyramid"),
+    ("layeredFunnel", "pyramid"),
+    ("steppedPyramid", "pyramid"),
+    ("prosCons", "relationship"),
+    ("versus", "relationship"),
+    ("beforeAfter", "relationship"),
+    ("comparisonColumns", "relationship"),
+    ("balance", "relationship"),
+    ("opposingArrows", "relationship"),
+    ("bigNumbers", "list"),
+    ("percentRings", "list"),
+    ("progressBars", "list"),
+    ("peopleChart", "list"),
+    ("statCards", "list"),
+    ("gauges", "list"),
+    ("barInfographic", "list"),
+    ("percentPie", "list"),
+    ("numberCircles", "list"),
+    ("statHighlights", "list"),
+    ("patientJourney", "process"),
+    ("journeyMap", "process"),
+    ("moaFlow", "process"),
+    ("signalCascade", "process"),
+    ("parallelStudy", "process"),
+    ("crossoverStudy", "process"),
+    ("singleArmStudy", "process"),
+    ("participantFlow", "process"),
+    ("studyTimeline", "process"),
+    ("treatmentAlgorithm", "process"),
+    ("dosingSchedule", "process"),
+    ("developmentPipeline", "process"),
+];
+
+/// The id prefix of TuraPPT's own layouts.
+pub const OWN_LAYOUT_BASE: &str = "urn:turaoffice.com/turappt/diagram/layout/";
+
+/// The layout id (`layoutDef@uniqueId`) `kind` is saved under: PowerPoint's closest built-in
+/// layout, or for TuraPPT's own layouts their own id.
+pub fn layout_uid(kind: &str) -> String {
+    match OWN_LAYOUTS.iter().find(|(k, _)| *k == kind) {
+        Some((k, _)) => format!("{OWN_LAYOUT_BASE}{k}"),
+        None => layout_id(kind).to_string(),
+    }
+}
+
 /// The layout `kind` closest to a PowerPoint layout (by its id and category).
 pub fn kind_for(layout_id: &str, category: &str) -> &'static str {
     let last = layout_id.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
@@ -152,6 +262,11 @@ pub fn kind_for(layout_id: &str, category: &str) -> &'static str {
     // Picture List) with its own layout part in the process category; PowerPoint's pList2 is a list.
     if last == "plist2" && category.eq_ignore_ascii_case("process") {
         return "pictureProcess";
+    }
+    if let Some(own) = layout_id.strip_prefix(OWN_LAYOUT_BASE)
+        && let Some((k, _)) = OWN_LAYOUTS.iter().find(|(k, _)| *k == own)
+    {
+        return k;
     }
     // Exact ids first: the layouts written here, and their closest siblings.
     for k in [
@@ -248,6 +363,9 @@ fn layout_id_of(kind: &str) -> &'static str {
 }
 
 fn category(kind: &str) -> &'static str {
+    if let Some((_, c)) = OWN_LAYOUTS.iter().find(|(k, _)| *k == kind) {
+        return c;
+    }
     match kind {
         "process"
         | "chevron"
@@ -296,7 +414,7 @@ fn text(w: &mut Writer, t: &str) {
 /// `ppt/diagrams/dataN.xml` for the outline. `drawing_rel` is the slide's relationship id of the
 /// cached drawing; `pics` the data part's relationship ids of node pictures, by node index.
 pub fn data_xml(d: &Diagram, seed: u32, drawing_rel: &str, pics: &[(usize, String)]) -> Vec<u8> {
-    let lo = if d.layout_id.is_empty() { layout_id(&d.kind).to_string() } else { d.layout_id.clone() };
+    let lo = if d.layout_id.is_empty() { layout_uid(&d.kind) } else { d.layout_id.clone() };
     let mut w = Writer::document();
     w.tag("dgm:dataModel").attr("xmlns:dgm", NS_DGM).attr("xmlns:a", crate::ns::NS_A).attr("xmlns:r", crate::ns::NS_R).open();
     w.open("dgm:ptLst", &[]);
@@ -608,7 +726,7 @@ pub fn layout_xml(kind: &str) -> Vec<u8> {
         .attr("xmlns:dgm", NS_DGM)
         .attr("xmlns:a", crate::ns::NS_A)
         .attr("xmlns:r", crate::ns::NS_R)
-        .attr("uniqueId", layout_id(kind))
+        .attr("uniqueId", layout_uid(kind))
         .open();
     w.tag("dgm:title").attr("val", "").empty();
     w.tag("dgm:desc").attr("val", "").empty();
@@ -859,6 +977,11 @@ mod tests {
         assert!(layout_id("pictureHList").ends_with("/pList2"), "Horizontal Picture List");
         // Picture Accent Process as an earlier writer wrote it (pList2, process category).
         assert_eq!(kind_for("urn:microsoft.com/office/officeart/2005/8/layout/pList2", "process"), "pictureProcess");
+        // TuraPPT's own layouts keep their own ids; an unknown kind under the prefix is not trusted.
+        assert_eq!(layout_uid("swot"), format!("{OWN_LAYOUT_BASE}swot"));
+        assert_eq!(kind_for(&layout_uid("swot"), "matrix"), "swot");
+        assert_eq!(kind_for(&format!("{OWN_LAYOUT_BASE}nothing"), "list"), "list");
+        assert_eq!(layout_uid("venn"), layout_id("venn"));
         assert_eq!(kind_for("urn:microsoft.com/office/officeart/2005/8/layout/pList2", "list"), "pictureHList");
         for k in [
             "pictureList",

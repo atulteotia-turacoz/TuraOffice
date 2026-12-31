@@ -216,7 +216,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Diagram",
             ["Insert", "Illustrations"],
             None,
-            "{kind: list|process|cycle|hierarchy|pyramid|matrix, items?: [text] (leading tabs = sub-points), nodes?: [{text, level}]} → {id}",
+            "{kind: a layout of smartArt.layouts (list, process, timeline, cycle, hierarchy, swot, venn3, bigNumbers, patientJourney, …), items?: [text] (leading tabs = sub-points), nodes?: [{text, level}]} → {id} (without items the layout's sample outline)",
             has_slide,
             smart_art
         ),

@@ -13,15 +13,20 @@ use turappt_model::text::{Align, AutoFit, Paragraph, TextBody};
 use turappt_model::{ColorRef, ColorTransform, Diagram, DiagramNode, Effects, Fill, Geom, Line, Presentation, Shape, ShapeId, ShapeKind, ShapeStyle};
 
 use super::{
-    CommandSpec, NO_ID_SPACE, NOTHING_SELECTED, bad, bool_or, cmd, current_shapes, has_doc, has_selection, shape_of, str_param, targets, xfrm_of,
+    CommandSpec, NO_ID_SPACE, NOTHING_SELECTED, always, bad, bool_or, cmd, current_shapes, has_doc, has_selection, shape_of, str_param, targets,
+    xfrm_of,
 };
 use crate::{EngineError, Result, Session};
 
 mod diagrams;
 mod edit;
+mod flows;
+mod infolists;
+mod kit;
 mod layout;
 mod nodes;
 mod paint;
+mod relations;
 
 use edit::{
     add_node, change_colors, change_layout, change_style, demote, from_text, nodes, promote, remove_node, set_nodes, set_picture, to_shapes, to_text,
@@ -37,54 +42,9 @@ pub const MAX_LEVEL: u8 = 8;
 /// Most top-level shapes a layout draws.
 const MAX_SHAPES: usize = 40;
 
-/// TuraPPT's layouts, with the names PowerPoint's gallery gives them.
-pub const LAYOUTS: [(&str, &str); 45] = [
-    ("list", "Vertical Bullet List"),
-    ("blockList", "Basic Block List"),
-    ("hBulletList", "Horizontal Bullet List"),
-    ("process", "Basic Process"),
-    ("chevron", "Basic Chevron Process"),
-    ("verticalProcess", "Vertical Process"),
-    ("stepUp", "Step Up Process"),
-    ("cycle", "Basic Cycle"),
-    ("blockCycle", "Block Cycle"),
-    ("radial", "Basic Radial"),
-    ("hierarchy", "Hierarchy"),
-    ("pyramid", "Basic Pyramid"),
-    ("invertedPyramid", "Inverted Pyramid"),
-    ("matrix", "Basic Matrix"),
-    ("titledMatrix", "Titled Matrix"),
-    ("pictureList", "Vertical Picture List"),
-    ("pictureCaption", "Picture Caption List"),
-    ("pictureProcess", "Picture Accent Process"),
-    ("pictureHList", "Horizontal Picture List"),
-    ("timeline", "Basic Timeline"),
-    ("venn", "Basic Venn"),
-    ("target", "Basic Target"),
-    ("textCycle", "Text Cycle"),
-    ("continuousCycle", "Continuous Cycle"),
-    ("horizontalHierarchy", "Horizontal Hierarchy"),
-    ("gridMatrix", "Grid Matrix"),
-    ("gear", "Gear"),
-    ("funnel", "Funnel"),
-    ("segmentedCycle", "Segmented Cycle"),
-    ("multidirectionalCycle", "Multidirectional Cycle"),
-    ("orgChart", "Organization Chart"),
-    ("halfCircleOrgChart", "Half Circle Organization Chart"),
-    ("cycleMatrix", "Cycle Matrix"),
-    ("segmentedPyramid", "Segmented Pyramid"),
-    ("pie", "Basic Pie"),
-    ("nameTitleOrgChart", "Name and Title Organization Chart"),
-    ("verticalBoxList", "Vertical Box List"),
-    ("trapezoidList", "Trapezoid List"),
-    ("tableList", "Table List"),
-    ("accentProcess", "Accent Process"),
-    ("continuousBlockProcess", "Continuous Block Process"),
-    ("bendingProcess", "Basic Bending Process"),
-    ("linearVenn", "Linear Venn"),
-    ("stackedVenn", "Stacked Venn"),
-    ("nestedTarget", "Nested Target"),
-];
+mod catalog;
+pub use catalog::{CATEGORIES, LAYOUTS, capacity, category, is_classic, keywords, matches, sample};
+
 /// SmartArt Styles.
 pub const STYLES: [(&str, &str); 9] = [
     ("flat", "Simple Fill"),
@@ -118,35 +78,13 @@ pub const COLORS: [(&str, &str); 17] = [
     ("accent6Grad", "Gradient Range - Accent 6"),
 ];
 
-/// The gallery category a layout is shown under in Convert to SmartArt and Change Layout.
-pub fn category(kind: &str) -> &'static str {
-    match kind {
-        "pictureList" | "pictureCaption" | "pictureProcess" | "pictureHList" => "picture",
-        "process"
-        | "chevron"
-        | "verticalProcess"
-        | "stepUp"
-        | "timeline"
-        | "gear"
-        | "funnel"
-        | "accentProcess"
-        | "continuousBlockProcess"
-        | "bendingProcess" => "process",
-        "cycle" | "blockCycle" | "textCycle" | "continuousCycle" | "segmentedCycle" | "multidirectionalCycle" | "pie" => "cycle",
-        "hierarchy" | "horizontalHierarchy" | "orgChart" | "halfCircleOrgChart" | "nameTitleOrgChart" => "hierarchy",
-        "radial" | "venn" | "target" | "linearVenn" | "stackedVenn" | "nestedTarget" => "relationship",
-        "matrix" | "titledMatrix" | "gridMatrix" | "cycleMatrix" => "matrix",
-        "pyramid" | "invertedPyramid" | "segmentedPyramid" => "pyramid",
-        _ => "list",
-    }
-}
-
 /// A layout's gallery picture: the graphic drawn with sample nodes (or `nodes`) in a 320 × 200 pt
 /// group at the origin, in the style and colours given, with no text in the samples.
 pub fn preview(kind: &str, style: &str, colors: &str, nodes: Option<&[DiagramNode]>) -> Shape {
     let sample = |levels: &[u8]| -> Vec<DiagramNode> { levels.iter().map(|l| DiagramNode { level: *l, ..Default::default() }).collect() };
     let nodes = match nodes {
         Some(n) if !n.is_empty() => n.to_vec(),
+        _ if !catalog::is_classic(kind) => catalog::sample(kind).into_iter().map(|(level, _)| DiagramNode { level, ..Default::default() }).collect(),
         _ => match category(kind) {
             "hierarchy" => sample(&[0, 1, 2, 2, 1]),
             "matrix" => sample(&[0, 0, 0, 0, 0]),
@@ -187,8 +125,39 @@ fn has_diagram_node(s: &Session) -> std::result::Result<(), String> {
     selected_diagram(s).and_then(|diagram| if diagram.nodes.is_empty() { Err(NOTHING_SELECTED.into()) } else { Ok(()) })
 }
 
+/// `smartArt.layouts`: the gallery's layouts, those a search or category picks.
+fn list_layouts(_: &mut Session, p: &Value) -> Result<Value> {
+    let query = str_param(p, "search").unwrap_or("");
+    let cat = str_param(p, "category").unwrap_or("");
+    Ok(Value::Array(
+        LAYOUTS
+            .iter()
+            .filter(|(kind, _)| (cat.is_empty() || category(kind) == cat) && matches(kind, query))
+            .map(|(kind, label)| {
+                let cap = capacity(kind);
+                json!({
+                    "kind": kind,
+                    "label": label,
+                    "category": category(kind),
+                    "keywords": keywords(kind),
+                    "maxItems": (cap < MAX_SHAPES).then_some(cap),
+                })
+            })
+            .collect(),
+    ))
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        cmd!(
+            query "smartArt.layouts",
+            "Diagram Layouts",
+            ["Insert", "Illustrations"],
+            None,
+            "{search?, category?: list|process|timeline|cycle|hierarchy|relationship|matrix|pyramid|comparison|statistics|clinical|picture} → [{kind, label, category, keywords, maxItems?}] (maxItems: the top-level items the layout draws)",
+            always,
+            list_layouts
+        ),
         cmd!(
             query "smartArt.nodes",
             "Text Pane",
@@ -232,7 +201,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Layout",
             ["Diagram Design", "Layouts"],
             None,
-            "{id?, kind: list|blockList|hBulletList|process|chevron|verticalProcess|stepUp|cycle|blockCycle|radial|hierarchy|pyramid|invertedPyramid|matrix|titledMatrix|pictureList|pictureCaption|pictureProcess|pictureHList|timeline|venn|target|textCycle|continuousCycle|horizontalHierarchy|gridMatrix|gear|funnel|segmentedCycle|multidirectionalCycle|orgChart|halfCircleOrgChart|cycleMatrix|segmentedPyramid|pie|nameTitleOrgChart|verticalBoxList|trapezoidList|tableList|accentProcess|continuousBlockProcess|bendingProcess|linearVenn|stackedVenn|nestedTarget} → {id, ids: the regenerated shapes}",
+            "{id?, kind: a layout of smartArt.layouts (list, process, timeline, swot, venn3, percentRings, parallelStudy, …)} → {id, ids: the regenerated shapes}",
             has_diagram,
             change_layout
         ),
@@ -426,7 +395,7 @@ mod tests {
     #[test]
     fn every_layout_shows_every_node_inside_its_area() {
         let area = Xfrm::new(50.0, 40.0, 800.0, 400.0);
-        for (kind, _) in LAYOUTS {
+        for &(kind, _) in LAYOUTS {
             for style in std::iter::once("").chain(STYLES.iter().map(|(k, _)| *k)) {
                 let d = Diagram {
                     kind: kind.into(),
@@ -438,8 +407,10 @@ mod tests {
                 let items = layout_items(&d, area);
                 let mut shown: Vec<usize> = items.iter().flat_map(|(_, m)| m.clone()).collect();
                 shown.sort_unstable();
-                // Gear draws three gears, as PowerPoint does: the fourth group isn't shown.
-                let want: Vec<usize> = (0..if kind == "gear" { 5 } else { 6 }).collect();
+                // Layouts drawing a fixed number of items leave the rest undrawn (Gear draws three
+                // gears, as PowerPoint does).
+                let groups_end = [2, 3, 5, 6];
+                let want: Vec<usize> = (0..groups_end[capacity(kind).min(4) - 1]).collect();
                 assert_eq!(shown, want, "{kind}");
                 for (sh, _) in &items {
                     let x = sh.xfrm.unwrap_or_default();
@@ -449,6 +420,105 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_gallery_has_over_a_hundred_and_twenty_layouts_in_categories() {
+        assert!(LAYOUTS.len() >= 120, "{} layouts", LAYOUTS.len());
+        let mut seen = std::collections::HashSet::new();
+        for &(kind, label) in LAYOUTS {
+            assert!(seen.insert(kind), "{kind} listed once");
+            assert!(!label.is_empty() && !label.contains("SmartArt"), "{kind}: {label}");
+            assert!(CATEGORIES.iter().any(|(c, _)| *c == category(kind)), "{kind} has a gallery category");
+            assert!(!keywords(kind).is_empty(), "{kind} has search words");
+            assert!(matches(kind, label), "{kind} is found by its name");
+        }
+        assert_eq!(LAYOUTS.iter().filter(|(k, _)| is_classic(k)).count(), 45, "PowerPoint's layouts keep their built-in ids");
+        for (cat, _) in CATEGORIES {
+            let k = LAYOUTS.iter().filter(|(kind, _)| category(kind) == cat).count();
+            assert!(k >= 4, "{cat}: {k} layouts");
+        }
+        let found = |q: &str| LAYOUTS.iter().filter(|(k, _)| matches(k, q)).map(|(k, _)| *k).collect::<Vec<_>>();
+        assert!(found("venn").contains(&"venn3") && found("venn").contains(&"venn"));
+        assert!(found("randomisation").contains(&"parallelStudy"));
+        assert!(found("clinical").contains(&"patientJourney"), "a category heading finds its layouts");
+        assert!(found("gantt").contains(&"ganttPhases"));
+        assert!(found("zzzz").is_empty());
+        for kind in ["swot", "prosCons", "studyTimeline", "participantFlow", "bigNumbers"] {
+            assert!(sample(kind).iter().any(|(_, t)| *t != "Text"), "{kind} starts with telling words");
+        }
+    }
+
+    #[test]
+    fn every_new_layout_draws_its_items_inside_its_area_for_many_items_and_one() {
+        let area = Xfrm::new(20.0, 30.0, 640.0, 360.0);
+        for &(kind, _) in LAYOUTS.iter().filter(|(k, _)| !is_classic(k)) {
+            for levels in [&[0u8, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0][..], &[0][..], &[0, 1, 2, 1, 0, 1][..]] {
+                for colors in ["", "accent3Grad", "range45"] {
+                    let d = Diagram { kind: kind.into(), nodes: mk(levels), colors: colors.into(), style: "subtle".into(), ..Default::default() };
+                    let items = layout_items(&d, area);
+                    let gs = nodes::groups(&d);
+                    let want: Vec<usize> = gs.iter().take(capacity(kind)).flatten().copied().collect();
+                    let mut shown: Vec<usize> = items.iter().flat_map(|(_, m)| m.clone()).collect();
+                    shown.sort_unstable();
+                    assert_eq!(shown, want, "{kind} {levels:?}");
+                    for (sh, _) in &items {
+                        let x = sh.xfrm.unwrap_or_default();
+                        assert!(x.w.is_finite() && x.h.is_finite() && x.w >= 0.0 && x.h >= 0.0, "{kind} {x:?}");
+                        let (cx, cy) = (x.x + x.w / 2.0, x.y + x.h / 2.0);
+                        assert!((19.0..=661.0).contains(&cx) && (29.0..=391.0).contains(&cy), "{kind} {levels:?} {x:?}");
+                    }
+                    // The same outline gives the same shapes whatever the size: typed text maps back.
+                    assert_eq!(layout_items(&d, Xfrm::new(0.0, 0.0, 100.0, 100.0)).len(), items.len(), "{kind}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn new_layouts_insert_with_their_sample_save_and_reopen() -> Result<()> {
+        let mut s = Session::with_new();
+        for &(kind, _) in LAYOUTS.iter().filter(|(k, _)| !is_classic(k)) {
+            s.execute("slide.new", &json!({"layout": "blank"}))?;
+            let id = s.execute("insert.smartArt", &json!({"kind": kind}))?["id"].clone();
+            let got = s.execute("smartArt.nodes", &json!({"id": id}))?;
+            assert_eq!(got["kind"], kind);
+            assert_eq!(got["nodes"].as_array().map(Vec::len), Some(sample(kind).len()), "{kind}");
+        }
+        let bytes = turappt_pptx::export(&s.doc()?.doc).map_err(|e| EngineError::Other(e.to_string()))?;
+        let back = turappt_pptx::import(&bytes).map_err(|e| EngineError::Other(e.to_string()))?;
+        let kinds: Vec<String> =
+            back.slides.iter().flat_map(|sl| sl.shapes.iter()).filter_map(|sh| sh.diagram.as_ref().map(|d| d.kind.clone())).collect();
+        let want: Vec<String> = LAYOUTS.iter().filter(|(k, _)| !is_classic(k)).map(|(k, _)| k.to_string()).collect();
+        assert_eq!(kinds, want, "every layout comes back as itself from .pptx");
+        Ok(())
+    }
+
+    #[test]
+    fn statistics_layouts_follow_the_figures_in_the_text() {
+        let area = Xfrm::new(0.0, 0.0, 600.0, 300.0);
+        let bar = |text: &str| {
+            let d = Diagram { kind: "progressBars".into(), nodes: nodes_from_lines([text]), ..Default::default() };
+            let items = layout_items(&d, area);
+            items
+                .iter()
+                .filter(|(s, m)| m.is_empty() && s.geom.preset_name() == Some("roundRect"))
+                .map(|(s, _)| s.xfrm.unwrap_or_default().w)
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (bar("Adherence 25%"), bar("Adherence 75%"));
+        assert_eq!(a.len(), 2);
+        assert!((a[1] / a[0] - 0.25).abs() < 0.01 && (b[1] / b[0] - 0.75).abs() < 0.01, "{a:?} {b:?}");
+        let people = |text: &str| {
+            let d = Diagram { kind: "peopleChart".into(), nodes: nodes_from_lines([text]), ..Default::default() };
+            layout_items(&d, area)
+                .iter()
+                .filter(|(s, _)| matches!(s.geom, Geom::Custom { .. }))
+                .filter(|(s, _)| s.fill == Some(Fill::solid(ColorRef::scheme(SchemeSlot::Accent1))))
+                .count()
+        };
+        assert_eq!(people("Responders 70%"), 7);
+        assert_eq!(people("Responders 10%"), 1);
     }
 
     #[test]
