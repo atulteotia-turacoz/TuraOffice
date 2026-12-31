@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run AI Assistant",
             [],
             None,
-            "{action?: ask|improve|paraphrase|shorten|expand|formal|simple|fluent|summarize|translate|continue|mom|explain, task?: draftSlide|speakerNotes|summarizeSlide|summarizeDeck|mom, text?, source?: selection|slide|deck|none, slide?, instruction?, provider?: chatgpt|claude|openai, language?, followUp?: bool} → {job, action, ok, text, provider, model, truncated} | {started: job} in the window (assist.poll gives the answer) (text defaults to the source: the selected text, else the selected shapes' text)",
+            "{action?: ask|improve|paraphrase|shorten|expand|formal|simple|fluent|summarize|translate|continue|mom|explain, task?: draftSlide|speakerNotes|summarizeSlide|summarizeDeck|mom|generateSlides|designIdeas|rewriteDiagram, text?, source?: selection|slide|deck|none, slide?, instruction?, provider?: chatgpt|claude|openai, language?, followUp?: bool} → {job, action, ok, text, provider, model, truncated} | {started: job} in the window (assist.poll gives the answer) (text defaults to the source: the selected text, else the selected shapes' text)",
             always,
             run
         ),
@@ -317,13 +317,19 @@ fn dismiss_welcome(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 /// The action, instruction and source a task stands for.
-fn task(name: &str) -> Option<(&'static str, Option<&'static str>, &'static str)> {
+/// `generateSlides`, `designIdeas` and `rewriteDiagram` list our diagram layouts and icons
+/// (`assist_design.rs`); their answers are JSON for `assist.buildSlides`,
+/// `assist.designIdeas` and `assist.rewriteDiagram`.
+fn task(name: &str) -> Option<(&'static str, String, &'static str)> {
     Some(match name {
-        "draftSlide" => ("ask", Some(DRAFT_INSTRUCTION), "none"),
-        "speakerNotes" => ("ask", Some(NOTES_INSTRUCTION), "slide"),
-        "summarizeSlide" => ("summarize", Some(SUMMARY_INSTRUCTION), "slide"),
-        "summarizeDeck" => ("summarize", Some(SUMMARY_INSTRUCTION), "deck"),
-        "mom" => ("mom", Some(minutes::INSTRUCTION), "selection"),
+        "draftSlide" => ("ask", DRAFT_INSTRUCTION.to_string(), "none"),
+        "speakerNotes" => ("ask", NOTES_INSTRUCTION.to_string(), "slide"),
+        "summarizeSlide" => ("summarize", SUMMARY_INSTRUCTION.to_string(), "slide"),
+        "summarizeDeck" => ("summarize", SUMMARY_INSTRUCTION.to_string(), "deck"),
+        "mom" => ("mom", minutes::INSTRUCTION.to_string(), "selection"),
+        "generateSlides" => ("ask", super::assist_design::generate_instruction(), "none"),
+        "designIdeas" => ("ask", super::assist_design::ideas_instruction(), "slide"),
+        "rewriteDiagram" => ("ask", super::assist_design::diagram_instruction(), "selection"),
         _ => return None,
     })
 }
@@ -356,8 +362,13 @@ fn source_text(s: &Session, source: &str, p: &Value) -> Result<String> {
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut action, mut instruction, mut source) = (str_param(p, "action").unwrap_or("ask"), None, "selection");
     if let Some(t) = str_param(p, "task") {
-        let (a, i, src) = task(t).ok_or_else(|| bad("assist.run", "the task is draftSlide, speakerNotes, summarizeSlide, summarizeDeck or mom"))?;
-        (action, instruction, source) = (a, i.map(str::to_string), src);
+        let (a, i, src) = task(t).ok_or_else(|| {
+            bad(
+                "assist.run",
+                "the task is draftSlide, speakerNotes, summarizeSlide, summarizeDeck, mom, generateSlides, designIdeas or rewriteDiagram",
+            )
+        })?;
+        (action, instruction, source) = (a, Some(i), src);
     }
     if !known_action(action) {
         return Err(bad("assist.run", format!("unknown action `{action}`")));
@@ -367,6 +378,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let source = str_param(p, "source").unwrap_or(source);
     let own = str_param(p, "instruction").map(str::trim).filter(|i| !i.is_empty());
+    if str_param(p, "task") == Some("generateSlides") && own.is_none() && str_param(p, "text").is_none_or(|t| t.trim().is_empty()) {
+        return Err(bad("assist.run", "type what the slides are about, or paste an outline, first"));
+    }
     instruction = match (instruction, own) {
         (Some(base), Some(own)) => Some(format!("{base}\n\nRequest: {own}")),
         (base, own) => base.or(own.map(str::to_string)),

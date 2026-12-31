@@ -127,7 +127,10 @@ tests use a stand-in configuration file, a stand-in server and the link's real l
 - **Home › AI assistant** and **Review › AI assistant** (next to Spelling and Thesaurus):
   Assistant (opens the pane), Improve, Paraphrase (Standard, Fluent, Formal, Simple, Shorten,
   Expand) and Summarize. **Review › Language › Translate** translates the selected text.
-- **Right-click selected text**: AI Improve, AI Paraphrase › (modes), AI Summarize.
+- **Home › Design Ideas**: Design Ideas (offline arrangements), **AI Ideas** (the assistant's
+  designs for the slide) and **Generate Slides** (opens the pane).
+- **Right-click selected text**: AI Improve, AI Paraphrase › (modes), AI Summarize, AI Rewrite as
+  Diagram.
 - **The AI Assistant pane**:
   - the data notice to agree to first, and Withdraw consent;
   - the AI provider: ChatGPT (your ChatGPT plan), Claude or OpenAI (API key on your account
@@ -139,9 +142,34 @@ tests use a stand-in configuration file, a stand-in server and the link's real l
     answer's title and bullets fill the current slide when it is empty, else a new Title and
     Content slide after it), **Speaker notes from slide**, **Summarize slide**, **Summarize
     presentation**;
+  - **Design with AI** (see below): **Generate slides from prompt**, **Design ideas for this
+    slide**, **Rewrite as diagram**;
   - progress with **Cancel** while a request runs (up to about two minutes);
   - the answer, which can be edited, with **Replace**, **Insert**, **Copy** and **Retry** (for a
     slide draft: Add slide; for notes: Put in speaker notes; for minutes: Make slides).
+
+### Design with AI
+
+The model chooses only from our own diagram layouts, styles, colours and icons: the request's
+instruction lists them, read from the diagram and icon registries when it is made, so new layouts
+and icons are offered without changing the prompts. It answers in JSON, which TuraPPT checks
+before building anything with its own commands: unknown diagram kinds are mapped to one of ours
+by their words (`SWOT` → matrix, `roadmap` → timeline) or dropped, unknown icons are found by
+search or dropped, text is capped (30 slides, 12 bullets, 6 icons a slide), and what was left out
+is shown. Each build is one undo step.
+
+- **Generate slides from prompt**: type a topic or paste an outline in the Ask box. The answer
+  plans title, section, content and diagram slides with speaker notes and icons; the pane lists
+  the planned titles and **Build slides** adds them after the current slide.
+- **Design ideas for this slide**: 3 to 6 ideas (the slide's bulleted text as one of our
+  diagrams with a style and colours, or icons beside the text); a short answer is filled up with
+  ideas computed here. **Apply** puts one on the slide; **More ideas** asks again.
+- **Rewrite as diagram**: the selected bulleted text box becomes the diagram the model chose,
+  with its items shortened; **Make diagram** applies it.
+
+The requests are the assistant's `ask` with the instruction above, so they follow the same data
+notice, consent and administrator switches as every other request; the TuraOffice server needs
+no change for them.
 
 Grammar marks (LanguageTool through the TuraOffice server) are unchanged; the AI rewrites sit
 next to them in Review and in the right-click menu of selected text.
@@ -172,7 +200,7 @@ Every change goes through engine commands, so the CLI and MCP can do what the pa
 | Command | What it does |
 |---|---|
 | `assist.status {refresh?}` | What the server said (enabled, disabledReason, modes, providers, keys, consent, notice and its version), the ChatGPT sign-in (`chatgpt`: available, signedIn, email, planUsage, models, model, welcomePending, signingIn), the running request and the last answer |
-| `assist.run {action?, task?, text?, source?, slide?, instruction?, provider?, language?, followUp?}` | Runs one request. `action` is the server's (ask, improve, paraphrase, fluent, formal, simple, shorten, expand, summarize, translate, continue, mom, explain); `task` is draftSlide, speakerNotes, summarizeSlide, summarizeDeck or mom. Without `text` the source is used: the selected text, else the selected shapes' text (`source`: selection, slide, deck, none). Headless it waits and returns `{text, provider, model, truncated}`; in the window it returns `{started}` and `assist.poll` gives the answer |
+| `assist.run {action?, task?, text?, source?, slide?, instruction?, provider?, language?, followUp?}` | Runs one request. `action` is the server's (ask, improve, paraphrase, fluent, formal, simple, shorten, expand, summarize, translate, continue, mom, explain); `task` is draftSlide, speakerNotes, summarizeSlide, summarizeDeck, mom, generateSlides (needs an instruction or `text`), designIdeas (the slide's text) or rewriteDiagram (the selected text). Without `text` the source is used: the selected text, else the selected shapes' text (`source`: selection, slide, deck, none). Headless it waits and returns `{text, provider, model, truncated}`; in the window it returns `{started}` and `assist.poll` gives the answer |
 | `assist.poll` | Takes a finished answer: `{running?, result?}` |
 | `assist.cancel` | Forgets the running request (its answer is dropped when it comes; a ChatGPT answer's stream is closed) |
 | `assist.chat`, `assist.clearChat` | The follow-up conversation |
@@ -185,6 +213,11 @@ Every change goes through engine commands, so the CLI and MCP can do what the pa
 | `assist.replace {text}` | Replaces the selected text, or the whole text of the shape being edited or selected; one undo step |
 | `assist.insert {text}` | A new paragraph after the selection's, else appended to the selected shape, else a new text box; one undo step |
 | `assist.draftSlide {text, newSlide?}` | A reply's title and bullets (markdown headings, `Title:` lines, `-`/`*`/`1.` bullets, indented sub-points) into a slide; one undo step |
+| `assist.buildSlides {text}` | A generateSlides answer as slides after the current one → `{first, slides, dropped, mapped}`; one undo step |
+| `assist.designIdeas {text, slide?}` | A designIdeas answer checked into 3 to 6 ideas (query) |
+| `assist.applyDesignIdea {idea}` | One idea on the current slide (diagram with style and colours, or icons beside the text); one undo step |
+| `assist.rewriteDiagram {text, id?}` | A rewriteDiagram answer: the text box becomes that diagram; one undo step |
+| `assist.designCatalog` | The diagram layouts, icons, styles and colours the design requests offer (query) |
 | `mom.slides {text, parse?, title?, date?}` | Minutes of meeting as slides ([meeting-minutes.md](meeting-minutes.md)) |
 | `slide.notes {text}` | Puts a speaker-notes answer in the current slide's notes |
 

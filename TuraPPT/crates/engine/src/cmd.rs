@@ -5,6 +5,7 @@ pub mod animation;
 pub mod arrange;
 pub mod artistic;
 pub mod assist;
+pub mod assist_design;
 pub mod background;
 pub mod cite;
 pub mod compress;
@@ -175,6 +176,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(share::specs());
         v.extend(grammar::specs());
         v.extend(assist::specs());
+        v.extend(assist_design::specs());
         v.extend(cite::specs());
         v.extend(print::specs());
         v.extend(edit::specs());
