@@ -149,6 +149,40 @@ an import or an export 20 a minute; polling an import or export job 120 a minute
 5 minutes and 500 a day per user. Canva recommends polling jobs with an increasing interval; the apps
 start at one second and slow down to five.
 
+## In the apps
+
+Both apps reach Canva only through the server above, as the signed-in TuraOffice account. Every
+action is an engine command, so the CLI and MCP can do what the window does.
+
+| TuraPPT command | What it does |
+|---|---|
+| `canva.status`, `canva.consent`, `canva.connect`, `canva.disconnect` | the server's status and notice; agree or withdraw; Canva's sign-in address for the browser; disconnect |
+| `canva.designs` | the person's designs, with search, thumbnails and more pages |
+| `canva.create` | an empty design, by default the slide's size at 96 pixels per inch |
+| `canva.open` | the presentation, exported as .pptx, imported as a new design; the window opens its editor |
+| `canva.fetch` | a design, exported as PNG pictures or as .pptx slides, kept until it is placed |
+| `canva.bringBack` | the design this presentation was opened as (in this session), as slides |
+| `canva.place` | puts a fetched design in: `picture` on the current slide, `append` after the last slide, or `replace` every slide; one undo step |
+| `canva.drop`, `canva.tick` | forget a fetched design; apply background answers |
+
+In the window: Insert › Canva (Insert from Canva opens the Canva pane; Open in Canva, Create a
+Design in Canva and Bring Back from Canva). The pane shows the notice, then Connect to Canva, then
+the designs; a design brought back changes nothing until the person picks Replace all slides or Add
+after the last slide.
+
+| TuraWord command | What it does |
+|---|---|
+| `canva.status`, `canva.consent`, `canva.connect`, `canva.disconnect`, `canva.designs` | as in TuraPPT |
+| `canva.insert` | a page of a design, exported as PNG, inserted at the caret as a picture (one undo step) |
+| `canva.open` | the document, saved as .docx (or PDF with `format: pdf`), imported as a new design; the window opens its editor |
+
+In the window: Insert › Canva (Insert from Canva opens the Canva dialog; Open in Canva sends the
+document as .docx).
+
+Both apps wait for Canva's jobs starting at one second between polls and slowing to five. Neither
+offers Canva in the browser version yet. Bring back from Canva remembers the design only while the
+presentation stays open in TuraPPT.
+
 ## What the server never does
 
 It never sends the client secret or a token to an app, never logs a token, a file or a design, and
@@ -160,5 +194,8 @@ outcomes.
 - Uploading pictures to Canva as assets (Canva's asset upload API, scope `asset:write`) is not
   used: "Open in Canva" imports the whole file instead.
 - Canva's brand templates (Enterprise; `brandtemplate:*` scopes) and folders are not used.
+- The browser versions of the apps don't offer Canva yet (the desktop apps do).
+- TuraWord has no "bring back" (Canva exports Word documents only as PDF or pictures); TuraPPT's
+  bring back works for the design opened in the same session.
 - Nothing here was run against the real Canva: the integration isn't registered yet. The tests use a
   local fake that follows the documentation above.
