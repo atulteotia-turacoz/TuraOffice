@@ -141,6 +141,7 @@ fn main() -> ExitCode {
             .with_max_template(cfg.max_template)
             .with_languagetool(cfg.languagetool.as_deref())
             .with_assist(cfg.assist.clone())
+            .with_canva(cfg.canva.clone())
             .with_connector(turaoffice_server::connector::Settings { public_url: cfg.public_url.clone(), allow_http_cimd: false });
         match turaoffice_server::serve(listener, Arc::new(app), shutdown()).await {
             Ok(()) => ExitCode::SUCCESS,

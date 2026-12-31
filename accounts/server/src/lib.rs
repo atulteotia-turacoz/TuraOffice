@@ -13,6 +13,7 @@
 
 pub mod assist;
 pub mod blobs;
+pub mod canva;
 pub mod cli;
 pub mod config;
 pub mod connector;
@@ -48,9 +49,9 @@ pub use config::{Config, Signup};
 use crypto::TokenHash;
 use limiter::Limiter;
 pub use store::{
-    APPS, ASSIST_PROVIDERS, Access, Account, AssistKey, AssistOrg, AssistRecord, Consent, DOC_APPS, DocLink, DocRole, Document, Grant, Invite,
-    LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, OrgSettings, Refreshed, Role, Store, StoreError,
-    StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User, all_apps, normalize_apps,
+    APPS, ASSIST_PROVIDERS, Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaOrg, CanvaRecord, CanvaTokens, Consent, DOC_APPS, DocLink,
+    DocRole, Document, Grant, Invite, LinkScope, MemoryStore, NewGrant, NewInvite, NewTokens, NewUser, OAuthClient, OAuthCode, OrgSettings,
+    Refreshed, Role, Store, StoreError, StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User, all_apps, normalize_apps,
 };
 
 /// The largest request body accepted, in bytes.
@@ -124,6 +125,8 @@ pub struct App<S: Store> {
     pub assist: assist::Assist,
     /// The Claude connector: its settings and limits.
     pub connector: connector::Connector,
+    /// Canva: its settings, the sign-ins under way and the per-account limit.
+    pub canva: canva::Canva,
     by_email: Limiter,
     by_address: Limiter,
     registrations: Limiter,
@@ -148,6 +151,7 @@ impl<S: Store> App<S> {
             grammar_checks: Limiter::new(grammar::CHECKS_PER_WINDOW, grammar::CHECK_WINDOW),
             assist: assist::Assist::new(assist::Settings::default()),
             connector: connector::Connector::new(connector::Settings::default()),
+            canva: canva::Canva::new(canva::Settings::default()),
             by_email: Limiter::new(limits.per_email.0, limits.per_email.1),
             by_address: Limiter::new(limits.per_address.0, limits.per_address.1),
             registrations: Limiter::new(limits.registrations.0, limits.registrations.1),
@@ -220,6 +224,12 @@ impl<S: Store> App<S> {
         self
     }
 
+    /// Canva's settings (`TURAOFFICE_CANVA_CLIENT_ID` and the rest).
+    pub fn with_canva(mut self, settings: canva::Settings) -> App<S> {
+        self.canva = canva::Canva::new(settings);
+        self
+    }
+
     /// How long an edit lock lasts (tests shorten it).
     pub fn with_lock_ttl(mut self, ttl: Duration) -> App<S> {
         self.lock_ttl = ttl;
@@ -250,6 +260,10 @@ fn bad_invite() -> Response {
 pub(crate) fn internal(why: impl std::fmt::Display) -> Response {
     log::error!("{why}");
     error(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the account server.")
+}
+
+pub(crate) fn early_internal(why: impl std::fmt::Display) -> Early {
+    Box::new(internal(why))
 }
 
 pub(crate) fn bad_json(r: JsonRejection) -> Response {
@@ -962,6 +976,7 @@ pub fn router<S: Store>(app: Arc<App<S>>) -> Router {
         .merge(grammar::routes::<S>())
         .merge(assist::routes::<S>())
         .merge(connector::routes::<S>())
+        .merge(canva::routes::<S>())
         .merge(site::routes::<S>())
         .merge(site_docs::routes::<S>())
         .merge(web::routes::<S>())

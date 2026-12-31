@@ -182,6 +182,38 @@ impl Default for AssistOrg {
     }
 }
 
+/// The organisation-wide Canva switch (the Admin page, `turaoffice-admin canva`; `docs/canva.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CanvaOrg {
+    /// People may connect their Canva accounts (still subject to the server's Canva settings and
+    /// each account's own switch). Off by default.
+    pub enabled: bool,
+}
+
+/// A person's Canva tokens, sealed with the server's secret ([`crate::assist::secret`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanvaTokens {
+    pub sealed_access: Vec<u8>,
+    pub sealed_refresh: Vec<u8>,
+    /// When the access token ends, in seconds since 1970 (UTC).
+    pub expires_at: i64,
+    /// The scopes Canva granted, space-separated.
+    pub scope: String,
+    /// When the account was first connected, in seconds since 1970 (kept when tokens are refreshed).
+    pub connected_at: i64,
+}
+
+/// One account's Canva settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CanvaRecord {
+    /// An administrator turned Canva off for the account.
+    pub disabled: bool,
+    /// Consent to the Canva notice.
+    pub consent: Option<Consent>,
+    /// The connected Canva account's tokens.
+    pub tokens: Option<CanvaTokens>,
+}
+
 /// An OAuth client of the Claude connector: registered with Dynamic Client Registration (`dcr`) or
 /// described by its Client ID Metadata Document (`cimd`, whose URL is the client id). Public: it
 /// has no secret.
@@ -870,6 +902,22 @@ pub trait Store: Send + Sync + 'static {
     fn template_settings(&self) -> impl Future<Output = Result<TemplateSettings, StoreError>> + Send;
     /// Sets them; `by` is the superadmin (`None`: the command line).
     fn set_template_settings(&self, settings: TemplateSettings, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// The organisation-wide Canva switch.
+    fn canva_org(&self) -> impl Future<Output = Result<CanvaOrg, StoreError>> + Send;
+    /// Sets it; `by` is the superadmin (`None`: the command line).
+    fn set_canva_org(&self, org: CanvaOrg, by: Option<i64>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// An account's Canva settings and tokens (the default for an unknown account).
+    fn canva_of(&self, user_id: i64) -> impl Future<Output = Result<CanvaRecord, StoreError>> + Send;
+    /// Turns Canva off or on for one account; `false` when there is no such account.
+    fn set_canva_disabled(&self, user_id: i64, disabled: bool) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    /// The accounts Canva is turned off for.
+    fn canva_disabled_accounts(&self) -> impl Future<Output = Result<Vec<i64>, StoreError>> + Send;
+    /// Records consent to the Canva notice `version`, or (`None`) its withdrawal.
+    fn set_canva_consent(&self, user_id: i64, version: Option<i32>) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Saves an account's Canva tokens (keeping `connected_at` when it already had some).
+    fn save_canva_tokens(&self, user_id: i64, tokens: &CanvaTokens) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Deletes an account's Canva tokens; whether there were any.
+    fn delete_canva_tokens(&self, user_id: i64) -> impl Future<Output = Result<bool, StoreError>> + Send;
 }
 
 /// Seconds since 1970 now.
@@ -957,6 +1005,7 @@ struct MemUser {
     hash: String,
     assist_keys: Vec<AssistKey>,
     assist_preferred: Option<String>,
+    canva: CanvaRecord,
 }
 
 struct MemInvite {
@@ -978,6 +1027,7 @@ struct Mem {
     templates: Vec<MemTemplate>,
     template_managers: std::collections::HashSet<i64>,
     template_settings: TemplateSettings,
+    canva_org: CanvaOrg,
 }
 
 /// A template in memory: people by account id.
@@ -1214,7 +1264,7 @@ impl Store for MemoryStore {
             assist_disabled: false,
             assist_consent: None,
         };
-        m.users.push(MemUser { account, hash: new.password_hash, assist_keys: Vec::new(), assist_preferred: None });
+        m.users.push(MemUser { account, hash: new.password_hash, assist_keys: Vec::new(), assist_preferred: None, canva: CanvaRecord::default() });
         Ok(user)
     }
 
@@ -1944,5 +1994,48 @@ impl Store for MemoryStore {
     async fn set_template_settings(&self, settings: TemplateSettings, _by: Option<i64>) -> Result<(), StoreError> {
         self.lock().template_settings = settings;
         Ok(())
+    }
+
+    async fn canva_org(&self) -> Result<CanvaOrg, StoreError> {
+        Ok(self.lock().canva_org)
+    }
+
+    async fn set_canva_org(&self, org: CanvaOrg, _by: Option<i64>) -> Result<(), StoreError> {
+        self.lock().canva_org = org;
+        Ok(())
+    }
+
+    async fn canva_of(&self, user_id: i64) -> Result<CanvaRecord, StoreError> {
+        Ok(self.lock().users.iter().find(|u| u.account.user.id == user_id).map(|u| u.canva.clone()).unwrap_or_default())
+    }
+
+    async fn set_canva_disabled(&self, user_id: i64, disabled: bool) -> Result<bool, StoreError> {
+        Ok(self.lock().users.iter_mut().find(|u| u.account.user.id == user_id).map(|u| u.canva.disabled = disabled).is_some())
+    }
+
+    async fn canva_disabled_accounts(&self) -> Result<Vec<i64>, StoreError> {
+        Ok(self.lock().users.iter().filter(|u| u.canva.disabled).map(|u| u.account.user.id).collect())
+    }
+
+    async fn set_canva_consent(&self, user_id: i64, version: Option<i32>) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            u.canva.consent = version.map(|version| Consent { version, at: unix_now() });
+        }
+        Ok(())
+    }
+
+    async fn save_canva_tokens(&self, user_id: i64, tokens: &CanvaTokens) -> Result<(), StoreError> {
+        if let Some(u) = self.lock().users.iter_mut().find(|u| u.account.user.id == user_id) {
+            let mut t = tokens.clone();
+            if let Some(old) = &u.canva.tokens {
+                t.connected_at = old.connected_at;
+            }
+            u.canva.tokens = Some(t);
+        }
+        Ok(())
+    }
+
+    async fn delete_canva_tokens(&self, user_id: i64) -> Result<bool, StoreError> {
+        Ok(self.lock().users.iter_mut().find(|u| u.account.user.id == user_id).and_then(|u| u.canva.tokens.take()).is_some())
     }
 }

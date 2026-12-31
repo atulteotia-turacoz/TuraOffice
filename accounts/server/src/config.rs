@@ -57,6 +57,11 @@ TURAOFFICE_CLAUDE_EFFORT (medium) and TURAOFFICE_OPENAI_MODEL (gpt-6.3-astra) ch
 TURAOFFICE_PUBLIC_URL (https://turaoffice.example.com) is the site's public address: the Claude
 connector's OAuth issuer and MCP address (docs/claude-connector.md); without it each request's
 proxy headers say.
+Canva (docs/canva.md): TURAOFFICE_CANVA_CLIENT_ID and TURAOFFICE_CANVA_CLIENT_SECRET are the
+integration's credentials from canva.dev (both or neither; Canva also needs TURAOFFICE_SECRET_KEY
+and is off until the Admin page or `canva --enabled yes` turns it on); the redirect URL to register
+is TURAOFFICE_PUBLIC_URL + /oauth/canva/callback. TURAOFFICE_CANVA_MAX_UPLOAD_MB (100 by default)
+is the largest file sent to Canva.
 TURAOFFICE_DEFAULT_APPS (turaword,turappt,turaexcel by default) lists the apps an account made
 without an invite may use. Each setting is also read under its old TuraWord name
 (TURAWORD_DATABASE_URL, TURAWORD_ACCOUNT_LISTEN, TURAWORD_SIGNUP, TURAWORD_DEFAULT_APPS,
@@ -85,6 +90,9 @@ change the database and exit; passwords are read from standard input, never from
   user delete --email E               delete an account and its sessions
   user assist --email E --enabled yes|no
                                       turn the AI assistant on or off for an account
+  user canva --email E --enabled yes|no
+                                      turn Canva on or off for an account
+  canva [--enabled yes|no]            show or set Canva for everyone
   assist [--enabled yes|no] [--modes chatgpt_signin,api_key,claude_connector,claude_desktop|none]
                                       show or set the AI assistant for everyone and the
                                       ways allowed (ChatGPT sign-in, own API keys, Claude in
@@ -171,6 +179,8 @@ pub struct Config {
     pub max_template: u64,
     /// The LanguageTool server grammar checks go to, when there is one.
     pub languagetool: Option<String>,
+    /// Canva's settings.
+    pub canva: crate::canva::Settings,
     /// The AI writing assistant's settings.
     pub assist: crate::assist::Settings,
     /// The site's public address (`TURAOFFICE_PUBLIC_URL`), for the Claude connector.
@@ -195,6 +205,7 @@ impl std::fmt::Debug for Config {
             .field("max_template", &self.max_template)
             .field("languagetool", &self.languagetool)
             .field("assist", &self.assist)
+            .field("canva", &self.canva)
             .field("public_url", &self.public_url)
             .field("command", &self.command)
             .finish()
@@ -323,6 +334,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
     let max_template = max_template_mb * 1024 * 1024;
     let languagetool = get("TURAOFFICE_LANGUAGETOOL_URL").map(|u| parse_languagetool(&u)).transpose()?;
     let assist = crate::assist::Settings::from_lookup(&get)?;
+    let canva = crate::canva::Settings::from_lookup(&get)?;
     let public_url = get("TURAOFFICE_PUBLIC_URL").map(|u| crate::connector::parse_public_url(&u)).transpose()?;
     if command.is_empty() && !loopback(listen.ip()) && !allow_public_http {
         return Err(format!(
@@ -343,6 +355,7 @@ pub fn from_args(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resul
         max_template,
         languagetool,
         assist,
+        canva,
         public_url,
         command,
     })

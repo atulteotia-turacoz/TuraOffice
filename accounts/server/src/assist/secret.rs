@@ -45,9 +45,29 @@ impl SecretKey {
 
     /// `plain` sealed for account `user_id` and `provider`.
     pub fn seal(&self, user_id: i64, provider: &str, plain: &str) -> Result<Vec<u8>, String> {
+        self.seal_with(&associated(user_id, provider), plain)
+    }
+
+    /// The key sealed for `user_id` and `provider`; `None` when it doesn't open (another secret,
+    /// another row, or damaged).
+    pub fn open(&self, user_id: i64, provider: &str, sealed: &[u8]) -> Option<String> {
+        self.open_with(&associated(user_id, provider), sealed)
+    }
+
+    /// `plain` (another secret than an API key, such as a Canva token) sealed for account
+    /// `user_id` and `purpose`, so it opens only for the same account and purpose.
+    pub fn seal_for(&self, purpose: &str, user_id: i64, plain: &str) -> Result<Vec<u8>, String> {
+        self.seal_with(&format!("turaoffice-{purpose}:{user_id}"), plain)
+    }
+
+    /// What [`SecretKey::seal_for`] sealed for `purpose` and `user_id`.
+    pub fn open_for(&self, purpose: &str, user_id: i64, sealed: &[u8]) -> Option<String> {
+        self.open_with(&format!("turaoffice-{purpose}:{user_id}"), sealed)
+    }
+
+    fn seal_with(&self, aad: &str, plain: &str) -> Result<Vec<u8>, String> {
         let mut nonce = [0u8; NONCE_BYTES];
         getrandom::fill(&mut nonce).map_err(|e| format!("no random numbers: {e}"))?;
-        let aad = associated(user_id, provider);
         let sealed = self
             .cipher()
             .encrypt(Nonce::from_slice(&nonce), Payload { msg: plain.as_bytes(), aad: aad.as_bytes() })
@@ -59,15 +79,12 @@ impl SecretKey {
         Ok(out)
     }
 
-    /// The key sealed for `user_id` and `provider`; `None` when it doesn't open (another secret,
-    /// another row, or damaged).
-    pub fn open(&self, user_id: i64, provider: &str, sealed: &[u8]) -> Option<String> {
+    fn open_with(&self, aad: &str, sealed: &[u8]) -> Option<String> {
         let (&version, rest) = sealed.split_first()?;
         if version != VERSION || rest.len() < NONCE_BYTES + 16 {
             return None;
         }
         let (nonce, body) = rest.split_at(NONCE_BYTES);
-        let aad = associated(user_id, provider);
         let plain = self.cipher().decrypt(Nonce::from_slice(nonce), Payload { msg: body, aad: aad.as_bytes() }).ok()?;
         String::from_utf8(plain).ok()
     }
@@ -111,6 +128,16 @@ mod tests {
         assert_eq!(k.open(7, "claude", &bad), None);
         assert_eq!(k.open(7, "claude", &[]), None);
         assert_eq!(k.open(7, "claude", &sealed[..10]), None);
+    }
+
+    #[test]
+    fn other_secrets_open_only_for_their_purpose_and_account() {
+        let k = SecretKey::from_setting(SECRET).unwrap();
+        let sealed = k.seal_for("canva-access", 7, "canva-token").unwrap();
+        assert_eq!(k.open_for("canva-access", 7, &sealed).as_deref(), Some("canva-token"));
+        assert_eq!(k.open_for("canva-refresh", 7, &sealed), None);
+        assert_eq!(k.open_for("canva-access", 8, &sealed), None);
+        assert_eq!(k.open(7, "canva-access", &sealed), None);
     }
 
     #[test]

@@ -1,0 +1,164 @@
+# Canva in TuraPPT and TuraWord
+
+People can connect their own Canva account and, from TuraPPT, open the presentation in Canva,
+insert their Canva designs, create a design the size of the slide and bring an edited design back;
+from TuraWord, insert a design as a picture and open the document in Canva. Canva is an outside
+service: the labels name it only as that ("Connect to Canva", "Open in Canva", "Insert from Canva").
+Our own AI design features (Design with AI, AI Ideas) stay as they are and don't use Canva.
+
+Everything goes through the TuraOffice server, because the Canva integration's **client secret
+must never be in a desktop app**. Canva's own documentation says the same: calls that use the
+secret must come from a backend.
+
+This page is based on Canva's Connect API documentation, read in December 2026:
+
+| Topic | Canva's page |
+|---|---|
+| Authentication (authorization code with PKCE, token refresh, scopes) | https://www.canva.dev/docs/connect/authentication/ |
+| Creating an integration (audience, credentials, scopes, redirect URLs, review) | https://www.canva.dev/docs/connect/creating-integrations/ |
+| Token endpoint | https://www.canva.dev/docs/connect/api-reference/authentication/generate-access-token/ |
+| Revoking tokens | https://www.canva.dev/docs/connect/api-reference/authentication/revoke-token/ |
+| Scopes | https://www.canva.dev/docs/connect/appendix/scopes/ |
+| Listing designs | https://www.canva.dev/docs/connect/api-reference/designs/list-designs/ |
+| Creating a design | https://www.canva.dev/docs/connect/api-reference/designs/create-design/ |
+| Design imports (file types) | https://www.canva.dev/docs/connect/api-reference/design-imports/ |
+| Creating and polling an import | https://www.canva.dev/docs/connect/api-reference/design-imports/create-design-import-job/, `.../get-design-import-job/` |
+| Creating and polling an export | https://www.canva.dev/docs/connect/api-reference/exports/create-design-export-job/, `.../get-design-export-job/` |
+| Requests, errors and polling | https://www.canva.dev/docs/connect/api-requests-responses/ |
+
+## What Turacoz must do on canva.dev
+
+Nothing here can be tested against the real Canva until this is done; the tests use a fake Canva.
+
+1. **Choose who can use the integration.** Canva's Developer Portal asks this once and it can't be
+   changed later:
+   - **"Restricted to your Canva team"** (a *private* integration): only members of the Canva team
+     that owns it can connect, and the team's own administrators review and approve it. Canva's
+     documentation says private integrations are **only available to teams on a Canva Enterprise
+     plan**.
+   - **"Anyone on Canva"** (a *public* integration): any Canva user can connect, but **Canva
+     reviews it** against its submission checklist before release, and it appears in Canva's apps
+     marketplace. Integrations that use Canva's preview APIs can't pass this review; the calls used
+     here are not preview APIs according to the reference pages above.
+   - "No Canva sign-in required" (a service integration) acts as the app itself, not as each
+     person, and doesn't fit "my own designs"; it is not used.
+
+   So: with Canva Enterprise, choose the private audience; otherwise the integration is public and
+   must pass Canva's review before people outside the developers' own team can connect.
+2. **Scopes** (Outside Canva › Configuration › Scopes). Tick exactly:
+   - `design:meta:read` (list designs, read one design, thumbnails)
+   - `design:content:read` (export a design as .pptx, .pdf, .png or .jpg)
+   - `design:content:write` (create a design; import a .pptx, .docx or .pdf)
+
+   Canva's scopes don't imply each other, and the server asks for exactly these three
+   (`canva::SCOPES`); a scope not ticked in the portal makes Canva refuse the sign-in.
+3. **Redirect URL** (Outside Canva › Redirect URLs, URL 1):
+
+   ```
+   https://turaoffice.turacoz.com/oauth/canva/callback
+   ```
+
+   It must match exactly what the server sends, which is `TURAOFFICE_PUBLIC_URL` +
+   `/oauth/canva/callback`. For a test server on a laptop, add a second URL such as
+   `http://127.0.0.1:8787/oauth/canva/callback` (Canva's own guide uses a loopback HTTP URL in its
+   example).
+4. **Credentials** (Outside Canva › Configuration › Credentials): note the **Client ID** and click
+   **Generate secret**. Canva shows the secret **once**; treat it like a password. Put both only in
+   the server's environment file (below), never in the repository, the apps, a ticket or a chat.
+5. Submit for review (public) or have the Canva team's administrators approve it (private).
+
+## What to do on the live server
+
+Add to `/etc/turaoffice/server.env` (mode 600, owner root) and restart:
+
+```sh
+TURAOFFICE_CANVA_CLIENT_ID=<the Client ID from canva.dev>
+TURAOFFICE_CANVA_CLIENT_SECRET=<the secret from canva.dev>
+# Optional: the largest file sent to Canva, in MB (default 100).
+# TURAOFFICE_CANVA_MAX_UPLOAD_MB=100
+```
+
+`TURAOFFICE_SECRET_KEY` (already set by `install.sh` for the AI assistant) encrypts the Canva tokens,
+and `TURAOFFICE_PUBLIC_URL` gives the redirect URL; Canva stays off without them. Then
+`sudo systemctl restart turaoffice-server` (migration 12 runs), replace the CloudPanel Vhost block with
+the new `/etc/turaoffice/nginx-cloudpanel.conf` (it adds `/v1/canva/`), and turn Canva on for everyone:
+**Admin › Canva › On**, or `sudo turaoffice-admin canva --enabled yes`. It is **off by default**.
+[deployment.md](deployment.md) has the step list.
+
+## How it works
+
+1. **Connect.** The app calls `POST /v1/canva/connect`. The server makes a random `state` and a PKCE
+   pair (a 64-character verifier it keeps in memory for 15 minutes, and its S256 challenge) and
+   answers Canva's sign-in address (`https://www.canva.com/api/oauth/authorize?...` with
+   `client_id`, `response_type=code`, `scope`, `code_challenge`, `code_challenge_method=S256`,
+   `state`, `redirect_uri`). The app opens it in the browser; the person signs in to Canva and
+   allows TuraOffice. Canva sends the browser to `/oauth/canva/callback?code=…&state=…`; the server
+   checks the state (once only), exchanges the code at `https://api.canva.com/rest/v1/oauth/token`
+   with the verifier and the client ID and secret in a Basic header, and saves the tokens. The app
+   polls `GET /v1/canva` until it says `connected`. A server restart during those 15 minutes
+   forgets the sign-in under way: start again.
+2. **Tokens.** Access and refresh tokens are sealed with ChaCha20-Poly1305 under a key derived from
+   `TURAOFFICE_SECRET_KEY` (as the AI assistant's API keys), bound to the account and to their
+   purpose, in the `canva_tokens` table. Canva's access tokens last a few hours (the token answer
+   says how long; its example is 4 hours). The server refreshes a token that ends within two
+   minutes, and once more when Canva refuses one (401). Canva's refresh tokens work **once**: each
+   refresh's new refresh token replaces the old, one refresh at a time per account. When Canva
+   refuses the refresh token, or the tokens can't be opened (the secret key changed), the
+   connection is forgotten and the app asks the person to connect again.
+3. **Disconnect.** `POST /v1/canva/disconnect` (the app), **Your account › Canva › Disconnect** (the
+   website), or withdrawing consent: the server revokes the refresh and access tokens at Canva's
+   `/oauth/revoke` and deletes them.
+4. **Consent.** Before anything goes to Canva (the sign-in included) the person agrees once to the
+   Canva notice (`canva::NOTICE`, version `canva::NOTICE_VERSION`), recorded with its version and
+   time in `users.canva_consent_*`. A new version asks again.
+5. **Who may use it**: the server's settings, **Admin › Canva** (or `turaoffice-admin canva`), each
+   account's switch (**Admin › Accounts › Turn Canva off**, `turaoffice-admin user canva --email E
+   --enabled no`), and TuraPPT or TuraWord access. Turning Canva off blocks every call; the person's
+   connection stays until they disconnect.
+
+## The API for the apps
+
+All calls are for signed-in accounts (`Authorization: Bearer <session token>`); errors are
+`{"error": code, "code": code, "message": …}`.
+
+| Call | What it does |
+|---|---|
+| `GET /v1/canva` | `available`, `reason` (`not_configured`, `organisation`, `account`, `no_apps`), `connected`, `connected_at`, `consent`, `notice`, `notice_version`, `max_upload_bytes`, `import_types` |
+| `POST /v1/canva/consent` | `{"accept": true, "version": N}` agrees; `{"accept": false}` withdraws and disconnects |
+| `POST /v1/canva/connect` | `{"url", "expires_in", "redirect_uri"}`: open `url` in the browser |
+| `POST /v1/canva/disconnect` | Revokes and forgets the tokens |
+| `GET /v1/canva/designs?query=&continuation=&limit=&ownership=&sort_by=` | `{"designs": [{id, title, page_count, created_at, updated_at, edit_url, view_url, thumbnail: {width, height, path}}], "continuation"}` |
+| `GET /v1/canva/designs/{id}` | One design |
+| `GET /v1/canva/designs/{id}/thumbnail` | The thumbnail image, streamed through the server (Canva's thumbnail addresses last 15 minutes) |
+| `POST /v1/canva/designs` | `{"width": px, "height": px, "title"}`: a custom design, 40 to 8000 px a side and at most 25,000,000 px² (Canva's limits) |
+| `POST /v1/canva/imports?title=…` | The body is a .pptx, .docx or .pdf (its `Content-Type`), checked by content; at most `TURAOFFICE_CANVA_MAX_UPLOAD_MB`. Sent to Canva's import with `Import-Metadata` (`title_base64`, cut to Canva's 50 characters, and `mime_type`). Answers `{"job": {id, status}}` |
+| `GET /v1/canva/imports/{job}` | `{"job": {id, status: in_progress|success|failed, designs: [...], error}}` (a large file can become more than one design) |
+| `POST /v1/canva/exports` | `{"design_id", "format": "pptx"|"pdf"|"png"|"jpg", "pages": [1, 2], "width", "height", "quality"}` |
+| `GET /v1/canva/exports/{job}` | `{"job": {id, status, count, files: ["/v1/canva/exports/{job}/files/0", …], urls, error}}`. `urls` are Canva's own download addresses (valid 24 hours); `files` stream the same through the server |
+| `GET /v1/canva/exports/{job}/files/{n}` | File `n`, streamed (at most 500 MB) |
+
+Errors to expect: 401 `not_signed_in`; 403 `canva_disabled` (with `reason`); 503
+`canva_not_configured`; 428 `consent_required`; 409 `notice_changed`; 412 `not_connected` (connect
+again); 429 `rate_limited` (this server: 120 Canva calls a minute per account, polling included) or
+`canva_rate_limited` (Canva's, with its `Retry-After` when sent); 404 `not_found`; 413 `too_large`;
+502 `canva_error` (with Canva's `canva_status` and `canva_code`, such as an export's
+`license_required` for premium content) or `canva_unreachable`.
+
+Canva's documented limits, per user of the integration: list designs 100 a minute; create a design,
+an import or an export 20 a minute; polling an import or export job 120 a minute; exports also 75 per
+5 minutes and 500 a day per user. Canva recommends polling jobs with an increasing interval; the apps
+start at one second and slow down to five.
+
+## What the server never does
+
+It never sends the client secret or a token to an app, never logs a token, a file or a design, and
+never keeps the files it passes on. The log has only the account, the kind of request, sizes and
+outcomes.
+
+## Not done yet
+
+- Uploading pictures to Canva as assets (Canva's asset upload API, scope `asset:write`) is not
+  used: "Open in Canva" imports the whole file instead.
+- Canva's brand templates (Enterprise; `brandtemplate:*` scopes) and folders are not used.
+- Nothing here was run against the real Canva: the integration isn't registered yet. The tests use a
+  local fake that follows the documentation above.

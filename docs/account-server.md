@@ -147,6 +147,8 @@ command line.
 | `template list [--app A]` / `template add --app A --file PATH --name N [--client C] [--category C] [--description D] [--people EMAILS] [--thumbnail PNG]` / `template replace ID --file PATH` / `template delete ID` | The organisation's template library ([templates.md](templates.md)) |
 | `template manager grant\|revoke --email E` / `template managers` | Who may manage templates besides the superadmins |
 | `template settings [--allow-macros yes\|no]` | Whether macro-enabled templates may be uploaded (no by default) |
+| `canva [--enabled yes\|no]` | Shows or sets Canva for everyone (off by default; [canva.md](canva.md)) |
+| `user canva --email E --enabled yes\|no` | Turns Canva on or off for one account |
 
 The server always keeps one superadmin who can sign in: demoting, disabling or deleting the last
 one is refused. A disabled account can't sign in (it is told so only after giving the right password),
@@ -199,6 +201,14 @@ may change only accounts whose role is user (403 otherwise); a superadmin any ac
 
 Rules: emails are trimmed and lowercased and unique; passwords are 8 characters or more (and at
 most 1024 bytes); display names are 1 to 100 characters without control characters.
+
+### Canva
+
+Connecting people's own Canva accounts and passing the apps' requests to Canva's Connect API:
+`/v1/canva`, `/v1/canva/consent`, `/v1/canva/connect`, `/oauth/canva/callback`,
+`/v1/canva/disconnect`, `/v1/canva/designs…`, `/v1/canva/imports…` and `/v1/canva/exports…`. Settings
+`TURAOFFICE_CANVA_CLIENT_ID`, `TURAOFFICE_CANVA_CLIENT_SECRET` and `TURAOFFICE_CANVA_MAX_UPLOAD_MB`.
+The calls, their answers and errors are in [canva.md](canva.md).
 
 ### Templates
 

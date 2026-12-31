@@ -10,9 +10,10 @@ use tokio_postgres::{Client, Config, NoTls};
 
 use crate::crypto::{CodeHash, TokenHash};
 use crate::store::{
-    Access, Account, AssistKey, AssistOrg, AssistRecord, Consent, DocLink, DocLock, DocRole, DocVersion, Document, Grant, Invite, LinkScope, Locking,
-    Login, NewDocument, NewGrant, NewInvite, NewTemplate, NewTokens, NewUser, NewVersion, OAuthClient, OAuthCode, OrgSettings, Person,
-    REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store, StoreError, StoredFile, Template, TemplateFields, TemplateSettings, TemplateVisibility, User,
+    Access, Account, AssistKey, AssistOrg, AssistRecord, CanvaOrg, CanvaRecord, CanvaTokens, Consent, DocLink, DocLock, DocRole, DocVersion,
+    Document, Grant, Invite, LinkScope, Locking, Login, NewDocument, NewGrant, NewInvite, NewTemplate, NewTokens, NewUser, NewVersion, OAuthClient,
+    OAuthCode, OrgSettings, Person, REFRESH_REUSE_GRACE, Refreshed, Role, Saved, Store, StoreError, StoredFile, Template, TemplateFields,
+    TemplateSettings, TemplateVisibility, User,
 };
 
 /// The migrations, in order. Each runs once, inside the startup transaction.
@@ -28,6 +29,7 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
     (9, include_str!("../migrations/0009_claude_connector.sql")),
     (10, include_str!("../migrations/0010_link_sharing.sql")),
     (11, include_str!("../migrations/0011_templates.sql")),
+    (12, include_str!("../migrations/0012_canva.sql")),
 ];
 
 /// How long connecting to the database may take.
@@ -1365,6 +1367,95 @@ impl Store for PgStore {
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn canva_org(&self) -> Result<CanvaOrg, StoreError> {
+        let c = self.client().await?;
+        let row = c.query_opt("SELECT enabled FROM canva_settings WHERE id = 1", &[]).await.map_err(unavailable)?;
+        Ok(row.map_or_else(CanvaOrg::default, |r| CanvaOrg { enabled: r.get(0) }))
+    }
+
+    async fn set_canva_org(&self, org: CanvaOrg, by: Option<i64>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO canva_settings (id, enabled, updated_at, updated_by) VALUES (1, $1, now(), (SELECT id FROM users WHERE id = $2)) \
+             ON CONFLICT (id) DO UPDATE SET enabled = $1, updated_at = now(), updated_by = excluded.updated_by",
+            &[&org.enabled, &by],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn canva_of(&self, user_id: i64) -> Result<CanvaRecord, StoreError> {
+        let c = self.client().await?;
+        let row = c
+            .query_opt(
+                "SELECT u.canva_disabled, u.canva_consent_version, extract(epoch FROM u.canva_consent_at)::bigint, \
+                 t.sealed_access, t.sealed_refresh, extract(epoch FROM t.expires_at)::bigint, t.scope, extract(epoch FROM t.connected_at)::bigint \
+                 FROM users u LEFT JOIN canva_tokens t ON t.user_id = u.id WHERE u.id = $1",
+                &[&user_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        let Some(r) = row else {
+            return Ok(CanvaRecord::default());
+        };
+        let access: Option<Vec<u8>> = r.get(3);
+        let tokens = access.map(|sealed_access| CanvaTokens {
+            sealed_access,
+            sealed_refresh: r.get(4),
+            expires_at: r.get(5),
+            scope: r.get(6),
+            connected_at: r.get(7),
+        });
+        Ok(CanvaRecord { disabled: r.get(0), consent: consent(r.get(1), r.get(2)), tokens })
+    }
+
+    async fn set_canva_disabled(&self, user_id: i64, disabled: bool) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let n =
+            c.execute("UPDATE users SET canva_disabled = $2, updated_at = now() WHERE id = $1", &[&user_id, &disabled]).await.map_err(unavailable)?;
+        Ok(n > 0)
+    }
+
+    async fn canva_disabled_accounts(&self) -> Result<Vec<i64>, StoreError> {
+        let c = self.client().await?;
+        let rows = c.query("SELECT id FROM users WHERE canva_disabled ORDER BY id", &[]).await.map_err(unavailable)?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
+    }
+
+    async fn set_canva_consent(&self, user_id: i64, version: Option<i32>) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        let sql = if version.is_some() {
+            "UPDATE users SET canva_consent_version = $2, canva_consent_at = now(), updated_at = now() WHERE id = $1"
+        } else {
+            "UPDATE users SET canva_consent_version = $2, canva_consent_at = NULL, \
+             canva_consent_withdrawn_at = CASE WHEN canva_consent_at IS NULL THEN canva_consent_withdrawn_at ELSE now() END, \
+             updated_at = now() WHERE id = $1"
+        };
+        c.execute(sql, &[&user_id, &version]).await.map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn save_canva_tokens(&self, user_id: i64, t: &CanvaTokens) -> Result<(), StoreError> {
+        let c = self.client().await?;
+        c.execute(
+            "INSERT INTO canva_tokens (user_id, sealed_access, sealed_refresh, expires_at, scope) \
+             SELECT id, $2, $3, to_timestamp($4::bigint), $5 FROM users WHERE id = $1 \
+             ON CONFLICT (user_id) DO UPDATE SET sealed_access = EXCLUDED.sealed_access, sealed_refresh = EXCLUDED.sealed_refresh, \
+             expires_at = EXCLUDED.expires_at, scope = EXCLUDED.scope, updated_at = now()",
+            &[&user_id, &t.sealed_access, &t.sealed_refresh, &t.expires_at, &t.scope],
+        )
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn delete_canva_tokens(&self, user_id: i64) -> Result<bool, StoreError> {
+        let c = self.client().await?;
+        let n = c.execute("DELETE FROM canva_tokens WHERE user_id = $1", &[&user_id]).await.map_err(unavailable)?;
+        Ok(n > 0)
     }
 }
 

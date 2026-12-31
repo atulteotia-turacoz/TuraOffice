@@ -178,6 +178,8 @@ People with an old installed TuraWord keep working once it points at the new add
 | `TURAOFFICE_CLAUDE_MODEL` | Default `claude-opus-5-6` |
 | `TURAOFFICE_CLAUDE_EFFORT` | Claude's effort: `low`, `medium` (default), `high`, `xhigh` or `max` |
 | `TURAOFFICE_OPENAI_MODEL` | Default `gpt-6.3-astra` |
+| `TURAOFFICE_CANVA_CLIENT_ID` / `TURAOFFICE_CANVA_CLIENT_SECRET` | Canva ([canva.md](canva.md)): the integration's credentials from canva.dev, both or neither. Only in this file; never in the apps. Canva also needs `TURAOFFICE_SECRET_KEY` and `TURAOFFICE_PUBLIC_URL`, and is off until **Admin › Canva** turns it on |
+| `TURAOFFICE_CANVA_MAX_UPLOAD_MB` | The largest file sent to Canva, default `100` (CloudPanel's nginx block allows 110 MB on `/v1/canva/`) |
 | `TURAOFFICE_PUBLIC_URL` | The site's public address, `https://turaoffice.turacoz.com` (no path). The Claude connector's OAuth issuer and MCP address ([claude-connector.md](claude-connector.md)); `install.sh` adds it from `--domain`. Not set: each request's `X-Forwarded-Host`/`X-Forwarded-Proto` decide |
 
 The old `TURAWORD_*` names are still read when the new one is missing. After a change:
@@ -431,6 +433,33 @@ assistant works for them. On the CloudPanel server:
    `/oauth/authorize`, and the third shows `Bearer resource_metadata="…"`. Then add the connector in
    Claude as [claude-connector.md](claude-connector.md) says. To keep Claude out until you are
    ready: `sudo turaoffice-admin assist --modes chatgpt_signin` (and `claude_desktop` if wanted).
+
+### Upgrading the live server for Canva (migration 12)
+
+Canva ([canva.md](canva.md)) adds migration 12 (`canva_settings`, off; `canva_tokens`;
+`users.canva_disabled` and `users.canva_consent_*`), the API under `/v1/canva/` and Canva's sign-in
+return at `/oauth/canva/callback`. Register the integration on canva.dev first (canva.md, "What
+Turacoz must do on canva.dev": the redirect URL `https://turaoffice.turacoz.com/oauth/canva/callback`
+and the scopes `design:meta:read`, `design:content:read`, `design:content:write`). On the CloudPanel
+server:
+
+1. `cd ~/TuraOffice && git pull`, then run `install.sh` with the same options as before.
+2. `sudo nano /etc/turaoffice/server.env` and add `TURAOFFICE_CANVA_CLIENT_ID=…` and
+   `TURAOFFICE_CANVA_CLIENT_SECRET=…` (check that `TURAOFFICE_SECRET_KEY` and
+   `TURAOFFICE_PUBLIC_URL=https://turaoffice.turacoz.com` are there), then
+   `sudo systemctl restart turaoffice-server` (migration 12 runs).
+3. Replace the site's Vhost block in CloudPanel with the newly printed
+   `/etc/turaoffice/nginx-cloudpanel.conf`: it adds the `/v1/canva/` block (110 MB uploads,
+   300 s, unbuffered). `/oauth/canva/callback` is already covered by the `/oauth/` block. Caddy
+   needs no change.
+4. Cloudflare: don't cache `/v1/canva/*` or `/oauth/canva/*`, and don't put a challenge on
+   `/oauth/canva/callback` (the browser arrives there straight from Canva). Cloudflare's own upload
+   limit (100 MB on the Free and Pro plans) also caps `/v1/canva/imports`; keep
+   `TURAOFFICE_CANVA_MAX_UPLOAD_MB` at or under it.
+5. Turn it on: **Admin › Canva › On**, or `sudo turaoffice-admin canva --enabled yes`.
+6. Check: `curl -s https://turaoffice.turacoz.com/v1/canva -H "Authorization: Bearer <token>"` says
+   `"available":true`; in TuraPPT, **Insert › Canva › Connect to Canva** opens Canva's sign-in and
+   comes back connected.
 
 ### Upgrading the live server for the template library (migration 11)
 

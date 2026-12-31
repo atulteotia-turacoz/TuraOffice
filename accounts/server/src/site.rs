@@ -609,6 +609,10 @@ fn done_text(key: &str) -> Option<&'static str> {
         "org_settings" => "The sharing and online resources settings are saved.",
         "template_manager_on" => "The account may now manage the organisation's templates.",
         "template_manager_off" => "The account no longer manages templates.",
+        "canva_org" => "The Canva setting for everyone is saved.",
+        "canva_on" => "Canva is turned on for the account.",
+        "canva_off" => "Canva is turned off for the account.",
+        "canva_disconnected" => "Canva is disconnected from your account.",
         "connector_disconnected" => "Claude is disconnected from your account. Also remove the connector in Claude.",
         _ => return None,
     })
@@ -634,7 +638,11 @@ pub(crate) async fn account_html<S: Store>(app: &App<S>, v: &Visitor, status: St
     } else {
         ""
     };
-    match crate::assist::account_section(app, v).await.map(|a| format!("{link}{a}")) {
+    let canva = match crate::canva::account_section(app, v).await {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    match crate::assist::account_section(app, v).await.map(|a| format!("{link}{a}{canva}")) {
         Ok(assist) => html(status, page("Your account", Some((&v.user, &v.csrf)), &account_page_body(v, message, &assist))),
         Err(r) => *r,
     }
@@ -744,7 +752,7 @@ fn app_checkboxes(name_prefix: &str, chosen: &[String], disabled: bool) -> Strin
     s
 }
 
-fn user_row(me: &User, a: &Account, csrf: &str, template_manager: bool) -> String {
+fn user_row(me: &User, a: &Account, csrf: &str, template_manager: bool, canva_off: bool) -> String {
     let u = &a.user;
     let id = u.id;
     let can = me.may_manage(u) && u.id != me.id;
@@ -796,7 +804,21 @@ fn user_row(me: &User, a: &Account, csrf: &str, template_manager: bool) -> Strin
     } else {
         String::new()
     };
-    let apps = format!("{apps}<br>{ai}<br>{consent}{templates}");
+    let canva = if me.may_manage(u) {
+        let (to, label) = if canva_off { ("yes", "Turn Canva on") } else { ("no", "Turn Canva off") };
+        format!(
+            "<br><form method=\"post\" action=\"/admin/users/{id}/canva\" class=\"inline\">{hidden}<input type=\"hidden\" name=\"enabled\" value=\"{to}\">\
+             <span class=\"tag {}\">Canva {}</span> <button class=\"button small\" type=\"submit\" aria-label=\"{label}: {}\">{label}</button></form>",
+            if canva_off { "no" } else { "yes" },
+            if canva_off { "off" } else { "on" },
+            esc(&u.email)
+        )
+    } else if canva_off {
+        "<br><span class=\"tag no\">Canva off</span>".to_string()
+    } else {
+        String::new()
+    };
+    let apps = format!("{apps}<br>{ai}<br>{consent}{templates}{canva}");
     let role = if me.is_superadmin() && u.id != me.id {
         let mut opts = String::new();
         for r in Role::ALL {
@@ -876,6 +898,8 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
     let accounts = app.store.list_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
     let invites = app.store.list_invites().await.map_err(|e| Box::new(unavailable(e)))?;
     let managers = app.store.template_managers().await.map_err(|e| Box::new(unavailable(e)))?;
+    let canva_off = app.store.canva_disabled_accounts().await.map_err(|e| Box::new(unavailable(e)))?;
+    let canva = crate::canva::admin_section(app, v).await?;
     let templates = crate::site_templates::admin_section(app, v).await?;
     let mut counts = BTreeMap::new();
     for a in &accounts {
@@ -883,7 +907,7 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
     }
     let mut users = String::new();
     for a in &accounts {
-        users.push_str(&user_row(&v.user, a, &v.csrf, managers.contains(&a.user.id)));
+        users.push_str(&user_row(&v.user, a, &v.csrf, managers.contains(&a.user.id), canva_off.contains(&a.user.id)));
     }
     let mut inv = String::new();
     for i in &invites {
@@ -903,7 +927,7 @@ async fn admin_body<S: Store>(app: &App<S>, v: &Visitor, message: Option<String>
          <p class=\"stats\"><span>Accounts: {}</span><span>Superadmins: {}</span><span>Administrators: {}</span><span>Sign-up: {}</span></p>\
          <h2>Accounts</h2><div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Account</th><th scope=\"col\">Role</th><th scope=\"col\">Apps</th>\
          <th scope=\"col\">Status</th><th scope=\"col\">Last sign-in</th><th scope=\"col\">Actions</th></tr></thead><tbody>{users}</tbody></table></div>\
-         {templates}{ai}<h2>Invites</h2>\
+         {templates}{ai}{canva}<h2>Invites</h2>\
          <form method=\"post\" action=\"/admin/invites\" class=\"row-form\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
          <label>Uses <input name=\"uses\" type=\"number\" min=\"1\" max=\"1000\" value=\"1\"></label>\
          <label>Expires in days <input name=\"expires_days\" type=\"number\" min=\"0\" max=\"365\" value=\"7\"></label>\
@@ -1001,6 +1025,7 @@ async fn admin_user_action<S: Store>(
         "delete" => delete_action(&app, &v, id, &f).await,
         "assist" => set_assist_action(&app, &v, id, &f).await,
         "templates" => set_template_manager_action(&app, &v, id, &f).await,
+        "canva" => set_canva_action(&app, &v, id, &f).await,
         _ => crate::not_found().await,
     }
 }
@@ -1059,6 +1084,28 @@ async fn set_assist_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fie
             log::info!("account {id}: AI assistant {} by account {}", if enabled { "on" } else { "off" }, v.user.id);
             redirect(if enabled { "/admin?done=assist_on" } else { "/admin?done=assist_off" })
         }
+        Err(e) => unavailable(e),
+    }
+}
+
+async fn set_canva_action<S: Store>(app: &App<S>, v: &Visitor, id: i64, f: &Fields) -> Response {
+    let enabled = match field(f, "enabled") {
+        "yes" => true,
+        "no" => false,
+        _ => return admin_error(app, v, StatusCode::BAD_REQUEST, "Choose yes or no.").await,
+    };
+    match app.store.account(id).await {
+        Ok(Some(a)) if v.user.may_manage(&a.user) => {}
+        Ok(Some(_)) => return admin_error(app, v, StatusCode::FORBIDDEN, "You can't change this account.").await,
+        Ok(None) => return admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
+        Err(e) => return unavailable(e),
+    }
+    match app.store.set_canva_disabled(id, !enabled).await {
+        Ok(true) => {
+            log::info!("account {id}: Canva {} by account {}", if enabled { "on" } else { "off" }, v.user.id);
+            redirect(if enabled { "/admin?done=canva_on" } else { "/admin?done=canva_off" })
+        }
+        Ok(false) => admin_error(app, v, StatusCode::NOT_FOUND, "There is no such account.").await,
         Err(e) => unavailable(e),
     }
 }

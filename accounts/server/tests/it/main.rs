@@ -4,6 +4,7 @@
 //! is set, in a schema of its own that is dropped afterwards.
 
 mod assist;
+mod canva;
 mod connector;
 mod documents;
 mod grammar;
@@ -503,6 +504,26 @@ fn postgres_store_when_a_test_database_is_given() {
             });
         });
     }
+    if outcome.is_ok() {
+        let (u12, s12) = (url.clone(), format!("{schema}_canva"));
+        let fake = canva::Fake::start();
+        let configure = canva::configure::<PgStore>(&fake);
+        let server =
+            start_configured(move || async move { seed(PgStore::open(&u12, Some(&s12)).await?).await }, roomy(), Signup::Open, configure).unwrap();
+        let base = server.url();
+        outcome = std::panic::catch_unwind(|| canva::canva_scenario(&base, &fake));
+        drop(server);
+    }
+    if outcome.is_ok() {
+        let (u13, s13) = (url.clone(), format!("{schema}_canvastore"));
+        outcome = std::panic::catch_unwind(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                let store = seed(PgStore::open(&u13, Some(&s13)).await.unwrap()).await.unwrap();
+                canva::canva_store(&store).await;
+            });
+        });
+    }
     let cli_schema = format!("{schema}_cli");
     if outcome.is_ok() {
         let (u4, s4) = (url.clone(), cli_schema.clone());
@@ -527,6 +548,8 @@ fn postgres_store_when_a_test_database_is_given() {
             format!("{schema}_mcp"),
             format!("{schema}_tpl"),
             format!("{schema}_tplcli"),
+            format!("{schema}_canva"),
+            format!("{schema}_canvastore"),
             cli_schema,
         ] {
             let store = PgStore::open(&url, Some(&s)).await.unwrap();

@@ -221,6 +221,17 @@ async fn roles_and_access<S: Store>(
                 }
                 writeln!(out, "The AI assistant is {} for {}.", if enabled { "on" } else { "off" }, a.user.email).map_err(out_err)
             }
+            ("user", "canva") => {
+                only(rest, &["--email", "--enabled"], 0)?;
+                let a = account_by_email(store, rest).await?;
+                let enabled = match flag(rest, "--enabled")? {
+                    Some("yes") => true,
+                    Some("no") => false,
+                    _ => return Err("--enabled is required: yes or no".to_string()),
+                };
+                store.set_canva_disabled(a.user.id, !enabled).await.map_err(store_error)?;
+                writeln!(out, "Canva is {} for {}.", if enabled { "on" } else { "off" }, a.user.email).map_err(out_err)
+            }
             ("user", "delete") => {
                 only(rest, &["--email"], 0)?;
                 let a = account_by_email(store, rest).await?;
@@ -231,7 +242,9 @@ async fn roles_and_access<S: Store>(
         }
     };
     match (group, action) {
-        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "assist" | "delete") => Some(done.await),
+        ("superadmin" | "admin", "create" | "grant") | ("admin", "revoke") | ("user", "role" | "apps" | "assist" | "canva" | "delete") => {
+            Some(done.await)
+        }
         _ => None,
     }
 }
@@ -260,6 +273,11 @@ pub async fn run_with<S: Store>(
         && first == "assist"
     {
         return assist(store, rest, out).await;
+    }
+    if let [first, rest @ ..] = args
+        && first == "canva"
+    {
+        return canva(store, rest, out).await;
     }
     if let [first, rest @ ..] = args
         && first == "settings"
@@ -379,6 +397,22 @@ async fn assist<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Re
         if allowed.is_empty() { "none".to_string() } else { allowed.join(",") }
     )
     .map_err(out_err)
+}
+
+/// `canva [--enabled yes|no]`: shows the organisation-wide Canva switch, or changes it.
+async fn canva<S: Store>(store: &S, rest: &[String], out: &mut dyn Write) -> Result<(), String> {
+    only(rest, &["--enabled"], 0)?;
+    let mut org = store.canva_org().await.map_err(store_error)?;
+    match flag(rest, "--enabled")? {
+        Some("yes") => org.enabled = true,
+        Some("no") => org.enabled = false,
+        Some(other) => return Err(format!("--enabled must be yes or no, not `{other}`")),
+        None => {}
+    }
+    if flag(rest, "--enabled")?.is_some() {
+        store.set_canva_org(org, None).await.map_err(store_error)?;
+    }
+    writeln!(out, "Canva is {} for everyone.", if org.enabled { "on" } else { "off" }).map_err(out_err)
 }
 
 /// `settings [--anyone-links yes|no] [--online-resources yes|no]`: shows the organisation-wide
