@@ -6892,7 +6892,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -6929,7 +6929,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-account"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-chatgpt-signin",
  "js-sys",
@@ -6948,7 +6948,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-calc"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "log",
  "turaexcel-core",
@@ -6960,7 +6960,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-chart"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "serde",
  "turaexcel-calc",
@@ -6972,7 +6972,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-cli"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -6990,7 +6990,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-core"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "chrono",
  "js-sys",
@@ -7013,7 +7013,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-engine"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "cap-std",
  "craft-csv",
@@ -7049,7 +7049,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-formula"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -7059,7 +7059,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-functions"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "regex",
  "turaexcel-core",
@@ -7067,7 +7067,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-math"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "ratex-font",
  "ratex-layout",
@@ -7077,7 +7077,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-mcp"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-automation",
  "craft-control",
@@ -7091,7 +7091,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-model"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7105,14 +7105,14 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-numfmt"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "turaexcel-core",
 ]
 
 [[package]]
 name = "turaexcel-pdf"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-pdf",
  "craft-stream-codecs",
@@ -7124,7 +7124,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-sandbox"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "landlock",
  "libc",
@@ -7135,7 +7135,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-ui-egui"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-automation",
  "craft-behavior",
@@ -7171,7 +7171,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-web"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-web-api",
  "craft-web-host",
@@ -7191,7 +7191,7 @@ dependencies = [
 
 [[package]]
 name = "turaexcel-xlsx"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "craft-cfb",
  "craft-csv",
@@ -8420,7 +8420,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "serde_json",
  "turaexcel-engine",
