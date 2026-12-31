@@ -273,6 +273,8 @@ pub struct SlideApp {
     pub minutes_ui: panels::minutes::MinutesUi,
     /// The Online Pictures and Icons pane.
     pub online_ui: panels::online::OnlineUi,
+    /// The Canva pane ([`panels::canva`]).
+    pub canva_ui: panels::canva::CanvaUi,
     /// The running slide show.
     pub show: Option<show::Show>,
     anim_preview: Option<AnimPreview>,

@@ -215,8 +215,10 @@ impl CanvaState {
         self.opened.get(&uid)
     }
 
+    /// Whether `canva.tick` has something to apply or report: a request that finished in the
+    /// background, or events of requests that finished in the command itself.
     pub fn wants_tick(&self) -> bool {
-        !self.inbox.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+        !self.events.is_empty() || !self.inbox.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
     }
 
     fn event(&mut self, v: Value) {

@@ -193,6 +193,7 @@ impl SlideApp {
             cite_ui: Default::default(),
             minutes_ui: Default::default(),
             online_ui: Default::default(),
+            canva_ui: Default::default(),
             show: None,
             anim_preview: None,
             reuse_target: None,
@@ -529,6 +530,7 @@ impl SlideApp {
         crate::account_ui::tick(self, &ctx);
         crate::cloud_ui::tick(self, &ctx);
         crate::org_templates_ui::tick(self, &ctx);
+        crate::panels::canva::tick(self, &ctx);
         crate::canvas::grammar_marks::tick(self, &ctx);
         crate::panels::assistant::tick(self, &ctx);
         crate::panels::minutes::tick(self, &ctx);

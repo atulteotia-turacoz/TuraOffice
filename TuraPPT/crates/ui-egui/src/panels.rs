@@ -15,6 +15,7 @@ use crate::state::ViewMode;
 pub mod animation;
 pub(crate) mod assistant;
 mod background;
+pub(crate) mod canva;
 pub(crate) mod citations;
 pub(crate) mod color_row;
 pub(crate) mod comments;
@@ -54,6 +55,7 @@ craft::ui::words! {
         citations: plain = "Citations";
         minutes: plain = "Meeting Minutes";
         online: plain = "Online Pictures and Icons";
+        canva: plain = "Canva";
         revisions: plain = "Revisions";
         pane: plain = "Pane";
         slides: plain = "Slides";
@@ -101,6 +103,7 @@ impl Content<'_, '_> {
                 "citations" => &words.citations,
                 "minutes" => &words.minutes,
                 "online" => &words.online,
+                "canva" => &words.canva,
                 "revisions" => &words.revisions,
                 _ => &words.pane,
             },
@@ -178,6 +181,7 @@ impl PaneContent<Pane> for Content<'_, '_> {
                 "citations" => citations::citations(&mut app, ui),
                 "minutes" => minutes::minutes(&mut app, ui),
                 "online" => online::online(&mut app, ui),
+                "canva" => canva::canva(&mut app, ui),
                 "revisions" => revisions(&mut app, ui),
                 _ => {}
             },

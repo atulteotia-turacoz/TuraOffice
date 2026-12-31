@@ -227,6 +227,29 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             Button::command("cite.bibliography").label(tl!("Bibliography")).icon(Icon::Numbering.id()).show(ui);
         });
     });
+    row.group(RibbonGroup::new("canva", tl!("Canva"), Icon::Share.id().into()), |ui| {
+        if Button::new(tl!("Insert from Canva"))
+            .icon(Icon::Picture.id())
+            .arrangement(Arrangement::Stacked)
+            .tooltip(TooltipSpec::new(tl!("Connect your own Canva account, then insert your designs as pictures or slides")))
+            .show(ui)
+            .clicked()
+        {
+            let _ = app.run("view.pane", json!({"pane": "canva"}));
+        }
+        Stack::new().show(ui, |ui, _| {
+            for (label, command) in
+                [("Open in Canva", "canva.open"), ("Create a Design in Canva", "canva.create"), ("Bring Back from Canva", "canva.bringBack")]
+            {
+                if Button::new(tl!(label)).icon(Icon::Share.id()).show(ui).clicked() {
+                    let _ = app.run("view.pane", json!({"pane": "canva"}));
+                    if let Err(e) = app.run(command, json!({})) {
+                        app.set_status(e);
+                    }
+                }
+            }
+        });
+    });
     row.group(RibbonGroup::new("meeting", tl!("Meeting"), Icon::Audio.id().into()), |ui| {
         Button::command(CommandRef::with_params("view.pane", json!({"pane": "minutes"})))
             .label(tl!("Minutes of Meeting"))
