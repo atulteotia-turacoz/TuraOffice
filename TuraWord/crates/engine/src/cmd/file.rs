@@ -342,12 +342,23 @@ fn read_document(s: &Session, path: &str, v: &Value) -> Result<(Document, bool),
 /// saving it asks where to write, and a protected template's password doesn't come along.
 pub(crate) fn new_from_template(s: &mut Session, v: &Value) -> CmdResult {
     let path = p::req_str(v, "path")?;
-    let (mut doc, _) = read_document(s, path, v)?;
+    let (doc, _) = read_document(s, path, v)?;
+    open_from_template(s, doc, path, p::bool(v, "replaceBlank") == Some(true))
+}
+
+/// [`new_from_template`] with the template's bytes in hand (one from the organisation's library,
+/// [`super::org_templates`]); `path` names it, and is what the document is attached to.
+pub(crate) fn new_from_template_bytes(s: &mut Session, path: &str, bytes: &[u8]) -> CmdResult {
+    let (doc, _) = crate::io::open_bytes_in(path, bytes, None, &s.region()).map_err(CmdError::Failed)?;
+    open_from_template(s, doc, path, false)
+}
+
+fn open_from_template(s: &mut Session, mut doc: Document, path: &str, replace_blank: bool) -> CmdResult {
     doc.settings.attached_template = Some(path.to_string());
     drop_macro_project(&mut doc);
     // A new document: not created when the template was. Saving stamps its creation date.
     doc.core.created.clear();
-    if p::bool(v, "replaceBlank") == Some(true) && s.used_because().is_none() {
+    if replace_blank && s.used_because().is_none() {
         s.set_document(doc);
     } else {
         s.add_document(doc);

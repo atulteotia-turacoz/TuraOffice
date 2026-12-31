@@ -204,6 +204,11 @@ pub fn set_notify(s: &mut Session, notify: Option<Notify>) {
     s.server_hub.notify = notify;
 }
 
+/// The notifier the window set ([`set_notify`]), which the template library's requests share.
+pub(crate) fn notifier(s: &Session) -> Option<Notify> {
+    s.server_hub.notify.clone()
+}
+
 /// A request and what it needs.
 enum Op {
     List,
@@ -387,7 +392,7 @@ async fn run(
 
 /// The transport for the session: the factory's, else HTTP as the signed-in account (desktop) or
 /// the page's `fetch` (browser).
-fn transport(s: &Session) -> Result<Box<dyn Transport>, CmdError> {
+pub(crate) fn transport(s: &Session) -> Result<Box<dyn Transport>, CmdError> {
     if let Some(f) = &s.server_hub.factory {
         return Ok(f());
     }

@@ -43,11 +43,14 @@ pub mod fake_assist;
 pub mod fake_documents;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_grammar;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_templates;
 pub mod grammar;
 #[cfg(not(target_arch = "wasm32"))]
 mod http;
 #[cfg(not(target_arch = "wasm32"))]
 mod keychain;
+pub mod templates;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use http::HttpApi;

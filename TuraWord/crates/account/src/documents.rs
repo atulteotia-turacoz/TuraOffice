@@ -522,7 +522,7 @@ pub fn with_extension(name: &str, ext: &str) -> String {
 }
 
 /// The error an answer that didn't succeed means.
-fn failure(r: &Response) -> DocError {
+pub(crate) fn failure(r: &Response) -> DocError {
     let v = r.value();
     let message = v.get("error").and_then(Value::as_str).map(str::to_string);
     let code = v.get("code").and_then(Value::as_str).unwrap_or("");
@@ -549,7 +549,7 @@ fn failure(r: &Response) -> DocError {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, DocError> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, DocError> {
     serde_json::from_value(v.clone()).map_err(|_| DocError::Server("The server answered something unexpected.".into()))
 }
 

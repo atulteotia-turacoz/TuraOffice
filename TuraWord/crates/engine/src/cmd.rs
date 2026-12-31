@@ -38,6 +38,7 @@ pub(crate) mod move_text;
 pub mod moves;
 pub mod objects;
 pub mod options;
+pub mod org_templates;
 pub mod outline;
 pub mod packs;
 pub mod page;
@@ -135,6 +136,7 @@ pub fn registry() -> Registry {
     v.extend(templates::specs());
     v.extend(user_templates::specs());
     v.extend(template_builder::specs());
+    v.extend(org_templates::specs());
     v.extend(protect::specs());
     v.extend(speech::specs());
     v.extend(controls::specs());

@@ -316,6 +316,8 @@ impl Session {
             account_seen: _,
             // The server documents' requests and lists are the session's.
             server_hub: _,
+            // The template library is the session's.
+            org_templates: _,
             // Answers are keyed by paragraph text, so one cache serves every document.
             grammar_hub: _,
             // The assistant's conversation is the window's, whichever document is shown.

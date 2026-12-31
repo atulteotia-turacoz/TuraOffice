@@ -149,6 +149,7 @@ impl Session {
             // The copy on the server and the session's requests: not part of the document.
             server: _,
             server_hub: _,
+            org_templates: _,
             grammar_hub: _,
             assist_hub: _,
             ime_body_epoch,

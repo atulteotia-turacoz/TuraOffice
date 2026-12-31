@@ -921,6 +921,29 @@ fn only_case_differs(source: &std::path::Path, destination: &std::path::Path) ->
     std::fs::read_dir(dir).is_ok_and(|entries| entries.filter_map(Result::ok).all(|entry| entry.file_name() != to))
 }
 
+/// Make the folder `dir` and those above it, inside the automation write root when there is one.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_dir_all(dir: &std::path::Path) -> Result<(), String> {
+    crate::file_access::check_write(&dir.to_string_lossy())?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn create_dir_all(dir: &std::path::Path) -> Result<(), String> {
+    Err(format!("{}: no folders on the web", dir.display()))
+}
+
+/// Whether `path` is a regular file (not a folder, not a link to elsewhere).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn is_regular_file(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn is_regular_file(_path: &std::path::Path) -> bool {
+    false
+}
+
 /// Write `bytes` to the file at `path`, inside the automation write root when there is one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
