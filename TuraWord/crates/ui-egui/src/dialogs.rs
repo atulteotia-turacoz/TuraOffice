@@ -130,6 +130,7 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
         "newStyle" | "modifyStyle" => style_forms::open(app, name, params, parent),
         "manageStyles" => styles::open(app, name, params, parent),
         "templates" | "organizer" => dialogs_templates::open(app, name, params, parent),
+        template_forms::BUILDER | template_forms::PUBLISH => template_forms::open(app, name, params, parent),
         "newTableStyle" | "modifyTableStyle" => dialogs_table_style::open(app, name, params, parent),
         "recipientList" | "newRecipientList" => mailings::open(app, name, params, parent),
         "insertMergeField" | "selectTable" | "findRecipient" | "mergeRecords" | "printRecords" | "ruleIf" | "ruleSkipIf" | "matchFields"
@@ -153,5 +154,6 @@ pub mod dialogs_smart_art;
 pub mod dialogs_table_style;
 pub mod dialogs_templates;
 mod dialogs_view;
+pub(crate) mod template_forms;
 #[cfg(test)]
 mod tests;

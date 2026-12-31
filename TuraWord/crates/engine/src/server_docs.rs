@@ -392,19 +392,26 @@ async fn run(
 
 /// The transport for the session: the factory's, else HTTP as the signed-in account (desktop) or
 /// the page's `fetch` (browser).
-pub(crate) fn transport(s: &Session) -> Result<Box<dyn Transport>, CmdError> {
+fn transport(s: &Session) -> Result<Box<dyn Transport>, CmdError> {
+    transport_or(s, "Sign in to your TuraOffice account to use documents on the server.")
+}
+
+/// [`transport`], saying `signed_out` when nobody is signed in (desktop).
+pub(crate) fn transport_or(s: &Session, signed_out: &str) -> Result<Box<dyn Transport>, CmdError> {
     if let Some(f) = &s.server_hub.factory {
         return Ok(f());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let server = crate::account::server(s).map_err(CmdError::Failed)?;
-        let token = crate::account::token(&server)
-            .ok_or_else(|| CmdError::Failed("Sign in to your TuraOffice account to use documents on the server.".into()))?;
+        let token = crate::account::token(&server).ok_or_else(|| CmdError::Failed(signed_out.into()))?;
         Ok(Box::new(turaword_account::documents::HttpTransport::new(&server, Some(token))))
     }
     #[cfg(target_arch = "wasm32")]
-    Ok(Box::new(turaword_account::documents::FetchTransport::from_page()))
+    {
+        let _ = signed_out;
+        Ok(Box::new(turaword_account::documents::FetchTransport::from_page()))
+    }
 }
 
 /// Starts `op`: in the background when a notifier is set, else to its end now (its answer is

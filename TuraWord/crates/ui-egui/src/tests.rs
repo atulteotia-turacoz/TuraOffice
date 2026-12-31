@@ -20,6 +20,8 @@ mod chrome_tests;
 mod control_tests;
 #[path = "tests/dialogs.rs"]
 mod dialogs_tests;
+#[path = "tests/org_templates.rs"]
+mod org_templates_tests;
 #[path = "tests/ribbon.rs"]
 mod ribbon_tests;
 #[path = "tests/server_docs.rs"]

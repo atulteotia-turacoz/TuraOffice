@@ -26,6 +26,9 @@ pub struct Services {
     /// used while File › Options names none. File › New lists personal templates from it and Save
     /// as Word Template starts in it. `None` (web) hides personal templates.
     pub templates_dir: Option<std::path::PathBuf>,
+    /// Desktop: where the organisation's templates (the TuraOffice server's library) are kept for
+    /// offline use: the last list, thumbnails and the templates opened. `None` keeps nothing.
+    pub template_cache_dir: Option<std::path::PathBuf>,
     /// Files the system asked the app to open, and files dropped on a window, read once per frame.
     pub intake: Option<craft::platform::open::FileIntake>,
 }

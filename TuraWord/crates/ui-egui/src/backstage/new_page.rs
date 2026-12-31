@@ -1,4 +1,5 @@
-//! File › New: a search field, the built-in templates, then the personal templates of the user's
+//! File › New: a search field, the template builder, the built-in templates, the organisation's
+//! templates from the TuraOffice server's library, then the personal templates of the user's
 //! templates folder by category.
 
 use std::borrow::Cow;
@@ -7,11 +8,12 @@ use craft::behavior::keyed;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{
-    ActivateOn, Bind, Gap, Props as _, Remember as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, clicked,
+    ActivateOn, Bind, Entry, Gap, Props as _, Remember as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, clicked,
 };
-use craft::ui::layout_components::Stack;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::ThumbAspect;
 use craft::ui::notices::Notice;
+use craft::ui::pickers::Select;
 use craft::ui::primitives::ContentPainterCx;
 use craft::ui::runtime::env::Label;
 use craft::ui::shell::{Template, ThumbKey};
@@ -89,9 +91,16 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
             Some(l) => (l.folder.clone(), l.templates.clone()),
             None => (None, Vec::new()),
         };
+        make_templates(ui, app);
         let found = matching_templates(&query);
         let personal_found = matching_personal(&query, &personal);
-        if found.is_empty() && personal_found.is_empty() {
+        if cx.appeared() {
+            // Asks the library once a visit when there is no list yet (Refresh asks again).
+            app.backstage_state.org_unavailable = app.run("file.orgTemplates", json!({})).err();
+        }
+        let org = org_status(app, &query);
+        let org_found = org["templates"].as_array().is_some_and(|t| !t.is_empty());
+        if found.is_empty() && personal_found.is_empty() && !org_found && !query.trim().is_empty() {
             let _ = Notice::new(Tone::Neutral, label("No templates match your search.")).show(ui);
             return;
         }
@@ -115,6 +124,7 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
                 app.canvas.focus_page_after_pass();
             }
         }
+        organisation(ui, app, &org, &query, &ctx);
         // Personal: the user templates folder's templates; a folder per category, as in Word.
         let Some(folder) = folder else { return };
         if !query.trim().is_empty() && personal_found.is_empty() {
@@ -152,4 +162,159 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
             }
         }
     });
+}
+
+/// Template builder and Make a template from this document.
+fn make_templates(ui: &mut Ui, app: &mut WordApp) {
+    let _ = Row::new().gap(Gap::Item).show(ui, |ui, _| {
+        if clicked(
+            &Button::new(label("Template builder…"))
+                .id_salt("template-builder")
+                .tooltip(tl!("Make a Word template from your colours, fonts, logo, footer, cover page and starter content.").to_owned())
+                .show(ui),
+        ) {
+            let _ = crate::dialogs::open(app, crate::dialogs::template_forms::BUILDER, &json!({}));
+        }
+        if clicked(
+            &Button::new(label("Make a template from this document"))
+                .id_salt("template-from-document")
+                .tooltip(
+                    tl!("Opens a copy with this document's styles, headers, footers, page setup and cover page, and without its body text.")
+                        .to_owned(),
+                )
+                .show(ui),
+        ) && app.run("file.templateFromDocument", json!({})).is_ok()
+        {
+            app.ui.backstage = false;
+            app.canvas.focus_page_after_pass();
+        }
+    });
+}
+
+/// The library's templates for the client filter and the search.
+fn org_status(app: &WordApp, query: &str) -> serde_json::Value {
+    let client = app.backstage_state.org_client.clone();
+    turaword_engine::cmd::org_templates::status(&app.session, Some(client.as_str()).filter(|c| !c.is_empty()), query)
+}
+
+/// Draws a library template's thumbnail from the PNG the server sent.
+struct OrgThumbs {
+    pngs: std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>,
+}
+
+impl craft::ui::primitives::ThumbSource<ThumbKey> for OrgThumbs {
+    fn revision(&self, key: &ThumbKey, _request: &craft::ui::primitives::ThumbRequest) -> craft::ui::primitives::Revision {
+        match key {
+            ThumbKey::Template(id) => craft::ui::primitives::Revision::of(&(id, self.pngs.get(id).map_or(0, |p| p.len()))),
+            _ => craft::ui::primitives::Revision::new(0),
+        }
+    }
+
+    fn render(&self, key: &ThumbKey, _request: &craft::ui::primitives::ThumbRequest) -> craft::ui::primitives::ThumbRender {
+        let ThumbKey::Template(id) = key else { return craft::ui::primitives::ThumbRender::Blank };
+        let Some(png) = self.pngs.get(id) else { return craft::ui::primitives::ThumbRender::Blank };
+        match image::load_from_memory_with_format(png, image::ImageFormat::Png) {
+            Ok(img) => {
+                let rgba = img.to_rgba8();
+                craft::ui::primitives::ThumbRender::Ready(egui::ColorImage::from_rgba_unmultiplied(
+                    [rgba.width() as usize, rgba.height() as usize],
+                    rgba.as_raw(),
+                ))
+            }
+            Err(_) => craft::ui::primitives::ThumbRender::Blank,
+        }
+    }
+}
+
+/// Organisation: the templates an administrator or template manager put in the organisation's
+/// library, with a client filter; a click starts a new document from one.
+fn organisation(ui: &mut Ui, app: &mut WordApp, org: &serde_json::Value, query: &str, ctx: &egui::Context) {
+    use turaword_engine::cmd::org_templates;
+    let templates = org["templates"].as_array().cloned().unwrap_or_default();
+    let error = org["error"].as_str().map(str::to_string);
+    let clients: Vec<String> =
+        org["clients"].as_array().map(|c| c.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    if templates.is_empty() && clients.is_empty() && !query.trim().is_empty() {
+        return;
+    }
+    subheading(ui, "Organisation");
+    let _ = Row::new().gap(Gap::Item).show(ui, |ui, _| {
+        if !clients.is_empty() {
+            let mut entries = vec![Entry::new(String::new(), label("All clients"))];
+            entries.extend(clients.iter().map(|c| Entry::new(c.clone(), Label::from(c.clone()))));
+            let mut picked = app.backstage_state.org_client.clone();
+            let _ = Select::new(label("Client"), Bind::bound(&mut picked), &entries).show(ui);
+            app.backstage_state.org_client = picked;
+        }
+        if clicked(&Button::new(label("Refresh organisation templates")).id_salt("org-refresh").show(ui)) {
+            app.backstage_state.org_unavailable = app.run("file.orgTemplates", json!({"refresh": true})).err();
+        }
+    });
+    if org["busy"].as_bool() == Some(true) {
+        let _ = Notice::new(Tone::Neutral, label("Getting the organisation's templates…")).show(ui);
+    }
+    if let Some(notice) = org["notice"].as_str() {
+        let _ = Notice::new(Tone::Neutral, Label::from(tl!(notice).to_owned())).show(ui);
+    }
+    if let Some(e) = &error {
+        super::error_line(ui, tl!(e));
+    }
+    // Not signed in, or no server: why there is no list.
+    if let Some(why) = app.backstage_state.org_unavailable.clone() {
+        let _ = Notice::new(Tone::Neutral, Label::from(tl!(&why).to_owned())).show(ui);
+        return;
+    }
+    if templates.is_empty() {
+        if error.is_none() && org["busy"].as_bool() != Some(true) {
+            let _ = Notice::new(Tone::Neutral, label("Templates your organisation shares on the TuraOffice server show up here.")).show(ui);
+        }
+        return;
+    }
+    let pngs = templates
+        .iter()
+        .filter_map(|t| t["id"].as_str())
+        .filter_map(|id| org_templates::thumbnail(&app.session, id).map(|png| (format!("org:{id}"), png)))
+        .collect();
+    let source = OrgThumbs { pngs };
+    let store = thumbs::store(ctx);
+    let items = keyed(&templates, |t: &serde_json::Value| t["id"].as_str().unwrap_or("").to_string())
+        .with_text(|t| Cow::Owned(t["name"].as_str().unwrap_or("").to_string()));
+    let out = grid(label("Organisation templates"), PAGE_WIDE, PAGE_HIGH).id_salt("org-templates").show_items(ui, &items, &mut |id, _| {
+        let Some(t) = templates.iter().find(|t| t["id"].as_str() == Some(id.as_str())) else { return Tile::new(Label::Empty) };
+        let name = t["name"].as_str().unwrap_or("").to_string();
+        let tip = [t["client"].as_str().unwrap_or(""), t["category"].as_str().unwrap_or(""), t["description"].as_str().unwrap_or("")]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let tile = Tile::new(Label::from(name)).tooltip(tip);
+        if t["thumbnail"].as_bool() == Some(true) {
+            let (store, source) = (&store, &source);
+            let key = ThumbKey::Template(format!("org:{id}"));
+            tile.thumb(ThumbAspect::new(PAGE_WIDE, PAGE_HIGH), move |cx, rect| thumbs::paint(cx, rect, store, source, &key))
+        } else {
+            tile.thumb(ThumbAspect::new(PAGE_WIDE, PAGE_HIGH), paint_personal_card)
+        }
+    });
+    for id in activated(out.response.events) {
+        if let Ok(r) = app.run("file.newFromOrgTemplate", json!({"id": id})) {
+            if r["opened"].as_bool() == Some(true) {
+                app.ui.backstage = false;
+                app.canvas.focus_page_after_pass();
+            } else {
+                // The download is on its way: File closes when the document opens.
+                app.backstage_state.org_opening = Some(app.session.document_id());
+            }
+        }
+    }
+    // A template that arrived while File was open.
+    if let Some(before) = app.backstage_state.org_opening
+        && !org_templates::busy(&app.session, "open")
+    {
+        app.backstage_state.org_opening = None;
+        if app.session.document_id() != before {
+            app.ui.backstage = false;
+            app.canvas.focus_page_after_pass();
+        }
+    }
 }

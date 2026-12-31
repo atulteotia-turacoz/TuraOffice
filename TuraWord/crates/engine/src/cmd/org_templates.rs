@@ -224,7 +224,7 @@ async fn run(
 }
 
 fn start(s: &mut Session, name: &'static str, op: Op) -> Result<(), CmdError> {
-    let transport = crate::server_docs::transport(s)?;
+    let transport = crate::server_docs::transport_or(s, "Sign in to your TuraOffice account to see your organisation's templates.")?;
     let inbox = s.org_templates.inbox.clone();
     let notify = crate::server_docs::notifier(s);
     let have: Vec<(String, String)> = s.org_templates.thumbs.iter().map(|(id, (sha, _))| (id.clone(), sha.clone())).collect();

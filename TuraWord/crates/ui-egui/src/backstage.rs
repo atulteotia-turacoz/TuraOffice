@@ -112,6 +112,13 @@ pub(crate) struct BackstageState {
     personal: Option<PersonalListing>,
     /// The New page's search text.
     pub(crate) query: String,
+    /// The New page's client filter for the organisation's templates ("" for all).
+    pub(crate) org_client: String,
+    /// A library template is downloading for a new document: the document active when it was
+    /// asked for, so File closes once another one opens.
+    pub(crate) org_opening: Option<u64>,
+    /// Why the organisation's templates can't be asked for (not signed in), from the last ask.
+    pub(crate) org_unavailable: Option<String>,
     /// The Account page's fields.
     pub(crate) account: AccountFields,
 }

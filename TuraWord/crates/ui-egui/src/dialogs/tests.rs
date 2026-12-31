@@ -1810,6 +1810,8 @@ fn every_dialog_name_opens_its_dialog_or_none() {
         "newStyle",
         "manageStyles",
         "templates",
+        "templateBuilder",
+        "publishTemplate",
         "about",
         "fontDownload",
         "compare",

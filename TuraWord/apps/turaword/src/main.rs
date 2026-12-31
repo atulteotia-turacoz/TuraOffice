@@ -262,6 +262,7 @@ fn services(spool: Spool, intake: FileIntake, nightly: bool) -> Services {
     Services {
         print: Some(spool),
         templates_dir: turaword_control_key::settings_dir().map(|d| d.join("Templates")),
+        template_cache_dir: turaword_control_key::settings_dir().map(|d| d.join("Organisation templates")),
         make_default_app,
         intake: Some(intake),
         ..Default::default()

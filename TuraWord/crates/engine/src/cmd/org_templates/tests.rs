@@ -159,3 +159,12 @@ fn a_manager_publishes_the_active_document_as_a_template_with_a_page_picture() {
     // Bad people lists are refused before anything is sent.
     assert!(m.run("file.publishTemplate", &json!({"name": "x", "people": ["not an email"]})).is_err());
 }
+
+/// Nobody signed in: the library says so in its own words, and nothing is asked.
+#[test]
+fn signed_out_the_library_says_to_sign_in() {
+    let mut s = Session::new(crate::blank_document(&Default::default()));
+    let e = s.run("file.orgTemplates", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("Sign in") && e.contains("organisation's templates"), "{e}");
+    assert!(super::library(&s).is_none());
+}

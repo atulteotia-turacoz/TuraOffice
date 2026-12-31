@@ -53,6 +53,10 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
         app.server_rt.notify = true;
         let repaint = ctx.clone();
         server_docs::set_notify(&mut app.session, Some(Arc::new(move || repaint.request_repaint())));
+        turaword_engine::cmd::org_templates::set_cache_dir(&mut app.session, app.services.template_cache_dir.clone());
+    }
+    if turaword_engine::cmd::org_templates::poll(&mut app.session) {
+        ctx.request_repaint();
     }
     if server_docs::poll(&mut app.session) {
         ctx.request_repaint();

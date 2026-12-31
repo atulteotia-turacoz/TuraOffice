@@ -79,6 +79,17 @@ pub(super) fn save_as(ui: &mut Ui, app: &mut WordApp) {
     ) {
         let _ = app.run("ui.saveAsTemplate", json!({}));
     }
+    // Template managers: the organisation's library on the TuraOffice server.
+    if turaword_engine::cmd::org_templates::library(&app.session).is_some_and(|l| l.can_manage)
+        && clicked(
+            &Button::new(label("Publish to organisation templates…"))
+                .id_salt("save-as-publish-template")
+                .tooltip(tl!("Uploads this document as a template everyone in your organisation can start from in File › New.").to_owned())
+                .show(ui),
+        )
+    {
+        let _ = crate::dialogs::open(app, crate::dialogs::template_forms::PUBLISH, &json!({}));
+    }
 }
 
 /// Info: the document's properties beside its statistics.
