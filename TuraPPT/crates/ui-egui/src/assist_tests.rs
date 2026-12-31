@@ -301,3 +301,49 @@ mod chatgpt {
         assert!(h.query_by_label("Retry").is_some());
     }
 }
+
+#[test]
+fn design_ideas_from_the_home_tab_show_in_the_pane_and_apply() {
+    let fake = FakeAssist::new();
+    fake.reply_with("ask", r#"{"ideas": [{"label": "Steps as chevrons", "diagram": "chevron"}, {"label": "A cycle", "diagram": "cycle"}]}"#);
+    let mut s = Session::with_new();
+    let f = fake.clone();
+    s.assist.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Plan", "body": "Screening\nTreatment\nFollow-up"})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.tab = "Home".into();
+    h.run_steps(3);
+    assert!(h.query_by_label("AI Ideas").is_some(), "Home › Design Ideas offers the AI's ideas");
+    let _ = h.state_mut().run("app.assist", json!({"task": "designIdeas"}));
+    wait_for_answer(&mut h);
+    assert!(fake.bodies()[0]["text"].as_str().unwrap().contains("Treatment"), "the slide's text went");
+    assert_eq!(h.state().assist_ui.ideas.len(), 3, "two from the answer, one of ours to make three");
+    assert!(h.query_by_label_contains("Steps as chevrons").is_some());
+    h.get_all_by_label("Apply").next().unwrap().click();
+    h.run_steps(3);
+    let st = h.state().session.active().unwrap();
+    let kinds: Vec<String> = st.doc.slides[st.selection.slide].shapes.iter().filter_map(|sh| sh.diagram.as_ref().map(|d| d.kind.clone())).collect();
+    assert_eq!(kinds, vec!["chevron".to_string()]);
+}
+
+#[test]
+fn generate_slides_builds_the_planned_slides_from_the_pane() {
+    let fake = FakeAssist::new();
+    fake.reply_with("ask", r#"{"slides": [{"layout": "title", "title": "Asthma update", "subtitle": "2027"}, {"layout": "content", "title": "Inhaler technique", "bullets": ["Shake", "Breathe out"], "icons": ["inhaler"]}]}"#);
+    let mut s = Session::with_new();
+    let f = fake.clone();
+    s.assist.set_transport(Some(Arc::new(move || Arc::new(f.clone()))));
+    let slides = s.active().unwrap().doc.slides.len();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.pane = Some("assistant".into());
+    h.state_mut().assist_ui.ask = "An asthma update for nurses".into();
+    settle(&mut h);
+    h.get_by_label("Generate slides from prompt").click();
+    wait_for_answer(&mut h);
+    assert!(h.query_by_label_contains("slides planned:").is_some());
+    h.get_by_label("Build slides").click();
+    h.run_steps(3);
+    let st = h.state().session.active().unwrap();
+    assert_eq!(st.doc.slides.len(), slides + 2);
+    assert!(st.doc.slides.iter().any(|sl| sl.title() == "Inhaler technique"));
+}

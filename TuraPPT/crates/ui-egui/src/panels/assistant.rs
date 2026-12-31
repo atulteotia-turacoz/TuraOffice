@@ -3,8 +3,9 @@
 //! account page when the administrator allows it), "Continue with ChatGPT" with the connected
 //! account, its model and "Using ChatGPT plan · Manage usage", ask a question, quick actions on the
 //! selected text (Improve, Paraphrase, Summarize, Translate), slide actions (draft a slide, speaker
-//! notes, summaries), the answer with Replace / Insert / Copy / Retry, follow-up chat and progress
-//! with Cancel. Every change goes through engine commands (`assist.*`, `slide.notes`, `mom.slides`).
+//! notes, summaries), design with AI (slides from a prompt or outline, design ideas for the slide,
+//! a bulleted text box rewritten as a diagram, all from our own layouts and icons), the answer with
+//! Replace / Insert / Copy / Retry, follow-up chat and progress with Cancel. Every change goes through engine commands (`assist.*`, `slide.notes`, `mom.slides`).
 
 use std::sync::Arc;
 
@@ -34,6 +35,12 @@ pub(crate) enum Kind {
     Notes,
     /// Minutes of meeting (`mom.slides`).
     Minutes,
+    /// A plan of slides in JSON (`assist.buildSlides`).
+    Deck,
+    /// Design ideas for the current slide in JSON (`assist.designIdeas`).
+    Ideas,
+    /// A diagram for the selected text box in JSON (`assist.rewriteDiagram`).
+    Diagram,
 }
 
 impl Kind {
@@ -42,6 +49,9 @@ impl Kind {
             Some("draftSlide") => Kind::Slide,
             Some("speakerNotes") => Kind::Notes,
             Some("mom") => Kind::Minutes,
+            Some("generateSlides") => Kind::Deck,
+            Some("designIdeas") => Kind::Ideas,
+            Some("rewriteDiagram") => Kind::Diagram,
             _ => Kind::Text,
         }
     }
@@ -72,6 +82,10 @@ pub struct AssistUi {
     asked: bool,
     /// The ChatGPT models were asked for once for this sign-in.
     models_asked: bool,
+    /// The checked design ideas of the last Design ideas answer (`assist.designIdeas`).
+    pub(crate) ideas: Vec<Value>,
+    /// What the last Build slides or Apply left out, in English.
+    pub(crate) note: Option<String>,
 }
 
 /// The languages Translate offers: (BCP-47 code, English name).
@@ -130,10 +144,18 @@ fn take_answer(app: &mut SlideApp, result: &Value) {
         return;
     }
     app.assist_ui.answered = job;
+    app.assist_ui.ideas.clear();
+    app.assist_ui.note = None;
     if result["ok"].as_bool() == Some(true) {
         app.assist_ui.answer = result["text"].as_str().unwrap_or_default().to_string();
         app.assist_ui.error = None;
         app.assist_ui.error_kind = None;
+        if app.assist_ui.kind == Kind::Ideas {
+            match app.session.execute("assist.designIdeas", &json!({"text": app.assist_ui.answer})) {
+                Ok(v) => app.assist_ui.ideas = v["ideas"].as_array().cloned().unwrap_or_default(),
+                Err(e) => app.assist_ui.error = Some(e.to_string()),
+            }
+        }
     } else {
         app.assist_ui.answer.clear();
         let kind = result["error"]["kind"].as_str().unwrap_or_default().to_string();
@@ -238,6 +260,9 @@ fn body(app: &mut SlideApp, ui: &mut Ui) {
     Divider::horizontal().show(ui);
     answer(app, ui);
     chat(app, ui);
+    // Below the answer, so an answer's buttons stay where they were.
+    Divider::horizontal().show(ui);
+    design_actions(app, ui);
     Divider::horizontal().show(ui);
     withdraw(app, ui);
 }
@@ -561,6 +586,72 @@ fn slide_actions(app: &mut SlideApp, ui: &mut Ui) {
     }
 }
 
+/// AI design: slides from the prompt (or an outline typed or pasted in it), design ideas for the
+/// current slide, and the selected bulleted text box as a diagram. The model chooses among our own
+/// diagram layouts and icons; what it answers is checked and built with our commands.
+fn design_actions(app: &mut SlideApp, ui: &mut Ui) {
+    Text::new(Word::plain(tl!("Design with AI"))).show(ui);
+    let idle = !busy(app);
+    let prompt = app.assist_ui.ask.trim().to_string();
+    let has_slide = app.session.active().is_some_and(|st| !st.doc.slides.is_empty());
+    let has_text = turappt_engine::cmd::assist_design::has_text_shape(&app.session).is_ok();
+    let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+        let mut chosen = None;
+        if Button::new(Word::plain(tl!("Generate slides from prompt")))
+            .enabled(idle && !prompt.is_empty())
+            .tooltip(craft::ui::contract::TooltipSpec::new(tl!("Type a topic or paste an outline in the box above")))
+            .show(ui)
+            .clicked()
+        {
+            chosen = Some("generateSlides");
+        }
+        if Button::new(Word::plain(tl!("Design ideas for this slide"))).enabled(idle && has_slide).show(ui).clicked() {
+            chosen = Some("designIdeas");
+        }
+        if Button::new(Word::plain(tl!("Rewrite as diagram")))
+            .enabled(idle && has_text)
+            .tooltip(craft::ui::contract::TooltipSpec::new(tl!("Select a text box with bullets first")))
+            .show(ui)
+            .clicked()
+        {
+            chosen = Some("rewriteDiagram");
+        }
+        chosen
+    });
+    match row.settle(|_, v| *v).flatten() {
+        Some("generateSlides") => start(app, json!({"task": "generateSlides", "instruction": prompt})),
+        Some(task) => start(app, json!({"task": task})),
+        None => {}
+    }
+}
+
+/// The slides an answer plans, by title, for the person to look at before building them.
+fn planned_titles(answer: &str) -> Vec<String> {
+    let Some(v) = turappt_engine::cmd::assist_design::json_in(answer) else { return vec![] };
+    v["slides"].as_array().into_iter().flatten().filter_map(|s| s["title"].as_str()).map(str::to_string).collect()
+}
+
+/// Design ideas, each with Apply.
+fn ideas_list(app: &mut SlideApp, ui: &mut Ui) {
+    let ideas = app.assist_ui.ideas.clone();
+    let mut chosen = None;
+    for (k, idea) in ideas.iter().enumerate() {
+        let label = idea["label"].as_str().unwrap_or_default().to_string();
+        let mut row = Row::new().wrap(true).show(ui, |ui, _| {
+            Text::new(format!("{}. {label}", k + 1)).show(ui);
+            Button::new(Word::plain(tl!("Apply"))).show(ui).clicked()
+        });
+        if row.settle(|_, v| *v).unwrap_or_default() {
+            chosen = Some(idea.clone());
+        }
+    }
+    if let Some(idea) = chosen
+        && let Err(e) = app.run("assist.applyDesignIdea", json!({"idea": idea}))
+    {
+        app.assist_ui.note = Some(e);
+    }
+}
+
 /// Progress and Cancel while a request runs; else the answer and what can be done with it.
 fn answer(app: &mut SlideApp, ui: &mut Ui) {
     if busy(app) {
@@ -583,6 +674,27 @@ fn answer(app: &mut SlideApp, ui: &mut Ui) {
     }
     if app.assist_ui.answer.is_empty() {
         return;
+    }
+    if let Some(note) = app.assist_ui.note.clone() {
+        Text::new(error_text(&note)).shade(Shade::Muted).show(ui);
+    }
+    match app.assist_ui.kind {
+        Kind::Ideas => {
+            Text::new(Word::plain(tl!("Design ideas"))).show(ui);
+            ideas_list(app, ui);
+            answer_buttons(app, ui);
+            return;
+        }
+        Kind::Deck => {
+            let titles = planned_titles(&app.assist_ui.answer);
+            if !titles.is_empty() {
+                Text::new(format!("{} {}", titles.len(), tl!("slides planned:"))).show(ui);
+                for t in titles.iter().take(30) {
+                    Text::new(format!("• {t}")).shade(Shade::Muted).show(ui);
+                }
+            }
+        }
+        _ => {}
     }
     let label = Word::plain(tl!("Answer"));
     TextField::new(label, Bind::bound(&mut app.assist_ui.answer)).lines(8).wraps().sizing(Sizing::FillWidth).show(ui);
@@ -623,6 +735,8 @@ enum Use {
     Slide,
     Notes,
     Minutes,
+    Build,
+    Diagram,
     Copy,
     Retry,
 }
@@ -634,6 +748,9 @@ fn answer_buttons(app: &mut SlideApp, ui: &mut Ui) {
         Kind::Slide => &[(Use::Slide, "Add slide"), (Use::Copy, "Copy"), (Use::Retry, "Retry")],
         Kind::Notes => &[(Use::Notes, "Put in speaker notes"), (Use::Copy, "Copy"), (Use::Retry, "Retry")],
         Kind::Minutes => &[(Use::Minutes, "Make slides"), (Use::Copy, "Copy"), (Use::Retry, "Retry")],
+        Kind::Deck => &[(Use::Build, "Build slides"), (Use::Copy, "Copy"), (Use::Retry, "Retry")],
+        Kind::Ideas => &[(Use::Retry, "More ideas")],
+        Kind::Diagram => &[(Use::Diagram, "Make diagram"), (Use::Copy, "Copy"), (Use::Retry, "Retry")],
     };
     let mut row = Row::new().wrap(true).show(ui, |ui, _| {
         let mut chosen = None;
@@ -654,6 +771,18 @@ fn answer_buttons(app: &mut SlideApp, ui: &mut Ui) {
         Use::Minutes => {
             let (title, date) = (app.minutes_ui.title.trim().to_string(), app.minutes_ui.date.trim().to_string());
             run(app, "mom.slides", json!({"text": text, "title": title, "date": date}));
+        }
+        Use::Build => match app.run("assist.buildSlides", json!({"text": text})) {
+            Ok(v) => {
+                let dropped: Vec<&str> = v["dropped"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                app.assist_ui.note = (!dropped.is_empty()).then(|| format!("{} {}", tl!("Left out (not in our sets):"), dropped.join(", ")));
+            }
+            Err(e) => app.assist_ui.note = Some(e),
+        },
+        Use::Diagram => {
+            if let Err(e) = app.run("assist.rewriteDiagram", json!({"text": text})) {
+                app.assist_ui.note = Some(e);
+            }
         }
         Use::Copy => ui.ctx().copy_text(text),
         Use::Retry => {

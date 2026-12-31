@@ -257,8 +257,8 @@ fn slide_items(app: &mut SlideApp, ui: &mut Ui) {
     }
 }
 
-/// The AI assistant on the selected text: Improve, Paraphrase (with its modes) and Summarize; the
-/// answer shows in the AI Assistant pane with Replace and Insert.
+/// The AI assistant on the selected text: Improve, Paraphrase (with its modes), Summarize and
+/// Rewrite as Diagram; the answer shows in the AI Assistant pane with Replace and Insert.
 fn ai_items(ui: &mut Ui) {
     Divider::horizontal().show(ui);
     MenuItem::command(CommandRef::with_params("app.assist", json!({"action": "improve"}))).label(tl!("AI Improve")).show(ui);
@@ -268,5 +268,6 @@ fn ai_items(ui: &mut Ui) {
         }
     });
     MenuItem::command(CommandRef::with_params("app.assist", json!({"action": "summarize"}))).label(tl!("AI Summarize")).show(ui);
+    MenuItem::command(CommandRef::with_params("app.assist", json!({"task": "rewriteDiagram"}))).label(tl!("AI Rewrite as Diagram")).show(ui);
     Divider::horizontal().show(ui);
 }

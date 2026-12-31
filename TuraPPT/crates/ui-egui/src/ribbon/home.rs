@@ -498,6 +498,19 @@ pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .icon(Icon::DesignIdeas.id())
             .arrangement(Arrangement::Stacked)
             .show(ui);
+        // The AI assistant's ideas for the slide (our diagrams, icons and theme), in its pane.
+        Button::command(CommandRef::with_params("app.assist", json!({"task": "designIdeas"})))
+            .label(Word::plain(tl!("AI Ideas")))
+            .icon(Icon::DesignIdeas.id())
+            .tooltip(TooltipSpec::new(tl!("Ask the AI assistant for designs of this slide with our diagrams and icons")))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Button::command(CommandRef::with_params("view.pane", json!({"pane": "assistant"})))
+            .label(Word::plain(tl!("Generate Slides")))
+            .icon(Icon::DesignIdeas.id())
+            .tooltip(TooltipSpec::new(tl!("Open the AI assistant to generate slides from a prompt or an outline")))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
     });
     row.group(RibbonGroup::new("home.assistant", Word::plain(tl!("AI assistant")), Icon::DesignIdeas.id().into()), |ui| {
         super::review::ai_group(app, ui);
