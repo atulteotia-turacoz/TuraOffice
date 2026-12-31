@@ -7,6 +7,7 @@ pub mod artistic;
 pub mod assist;
 pub mod assist_design;
 pub mod background;
+pub mod canva;
 pub mod cite;
 pub mod compress;
 pub mod design;
@@ -200,6 +201,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(ideas::specs());
         v.extend(online::specs());
         v.extend(org_templates::specs());
+        v.extend(canva::specs());
         v.extend(template_builder::specs());
         v.extend(transition::specs());
         v.extend(animation::specs());

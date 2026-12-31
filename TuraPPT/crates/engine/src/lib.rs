@@ -11,6 +11,7 @@ pub mod account;
 pub mod assist;
 #[cfg_attr(target_arch = "wasm32", path = "assist_plan_web.rs")]
 pub mod assist_plan;
+pub mod canva;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chatgpt;
 pub mod cite;
@@ -659,6 +660,8 @@ pub struct Session {
     pub online: online::Online,
     /// The organisation's template library on the TuraOffice server ([`org_templates`]).
     pub org_templates: org_templates::OrgTemplates,
+    /// Canva through the TuraOffice server ([`canva`]).
+    pub canva: canva::CanvaState,
 }
 
 impl Default for Session {
@@ -702,6 +705,7 @@ impl Session {
             cite: cite::Cite::default(),
             online: online::Online::default(),
             org_templates: org_templates::OrgTemplates::default(),
+            canva: canva::CanvaState::default(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);

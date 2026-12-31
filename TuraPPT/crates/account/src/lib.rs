@@ -39,6 +39,7 @@ use zeroize::Zeroizing;
 
 pub mod access;
 pub mod assist;
+pub mod canva;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod claude_desktop;
 pub mod docs;
@@ -50,6 +51,8 @@ mod docs_web;
 pub mod fake;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_assist;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake_canva;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_docs;
 #[cfg(any(test, feature = "test-support"))]
