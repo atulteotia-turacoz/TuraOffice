@@ -306,7 +306,8 @@ impl<'a> Client<'a> {
     }
 }
 
-#[cfg(test)]
+// The tests drive the client with `block_on`, which exists only off the web.
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::documents::block_on;
