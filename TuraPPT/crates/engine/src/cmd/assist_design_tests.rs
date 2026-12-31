@@ -62,8 +62,10 @@ fn json_is_found_around_fences_and_names_are_mapped_to_ours() {
     assert!(json_in("[1, 2]").is_none());
     assert_eq!(diagram_kind("Basic Cycle"), Some("cycle"));
     assert_eq!(diagram_kind("CHEVRON"), Some("chevron"));
-    assert_eq!(diagram_kind("SWOT analysis"), Some("matrix"));
-    assert_eq!(diagram_kind("project roadmap"), Some("timeline"));
+    assert_eq!(diagram_kind("SWOT analysis"), Some("swot"), "the catalogue's own SWOT layout");
+    assert_eq!(diagram_kind("a swot grid"), Some("swot"));
+    assert_eq!(diagram_kind("project roadmap"), Some("roadmap"));
+    assert_eq!(diagram_kind("quadrant chart"), Some("matrix"));
     assert_eq!(diagram_kind("dragon"), None);
     assert_eq!(icon_name("syringe"), Some(("tura", "syringe")));
     assert_eq!(icon_name("arrow-right").map(|i| i.1), Some("arrow right"));

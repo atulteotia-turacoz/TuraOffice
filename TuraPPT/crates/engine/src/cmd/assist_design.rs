@@ -231,8 +231,10 @@ pub fn diagram_kind(raw: &str) -> Option<&'static str> {
         return Some(id);
     }
     let lower = raw.to_lowercase();
-    const WORDS: [(&str, &str); 20] = [
+    // A word's own layout comes first where the catalogue has one; the general kind after it.
+    const WORDS: [(&str, &str); 22] = [
         ("timeline", "timeline"),
+        ("roadmap", "roadmap"),
         ("roadmap", "timeline"),
         ("milestone", "timeline"),
         ("chevron", "chevron"),
@@ -245,6 +247,7 @@ pub fn diagram_kind(raw: &str) -> Option<&'static str> {
         ("org", "orgChart"),
         ("hierarch", "hierarchy"),
         ("pyramid", "pyramid"),
+        ("swot", "swot"),
         ("swot", "matrix"),
         ("quadrant", "matrix"),
         ("matrix", "matrix"),
