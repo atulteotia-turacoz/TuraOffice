@@ -82,8 +82,8 @@ fn contextual(app: &SlideApp) -> Vec<&'static str> {
         v.push("Picture Format");
     }
     if shapes.iter().any(|s| matches!(s.kind, ShapeKind::Table(_))) || st.selection.text.as_ref().is_some_and(|t| t.cell.is_some()) {
-        v.push("Table Design");
-        v.push("Layout");
+        v.push(TABLE_DESIGN_TAB);
+        v.push(TABLE_LAYOUT_TAB);
     }
     if turappt_engine::cmd::smartart::selected(st).is_some() {
         v.push(DIAGRAM_TAB_ID);
@@ -96,6 +96,10 @@ fn contextual(app: &SlideApp) -> Vec<&'static str> {
     }
     v
 }
+
+/// The table's contextual tabs: saved keys and captions.
+pub(crate) const TABLE_DESIGN_TAB: &str = "Table Design";
+pub(crate) const TABLE_LAYOUT_TAB: &str = "Table Layout";
 
 // This is an existing saved/control-channel key, not the displayed label.
 const DIAGRAM_TAB_ID: &str = "SmartArt Design";
@@ -189,6 +193,10 @@ fn qat_menu(ui: &mut Ui, request: &RibbonMenuRequest, _cx: &mut BodyCx<'_>, item
 
 /// Tab row and the ribbon card.
 pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+    // "Layout" is the key the table's layout tab had before it was named Table Layout.
+    if app.ui.tab == "Layout" {
+        app.ui.tab = TABLE_LAYOUT_TAB.into();
+    }
     let current = current_key(app);
     if let TabKey::Tab(id) = current
         && app.ui.tab != id
@@ -218,8 +226,8 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             TabKey::Tab("View") => view(app, row),
             TabKey::Tab("Shape Format") => shape_format(app, row),
             TabKey::Tab("Picture Format") => picture_format(app, row),
-            TabKey::Tab("Table Design") => table_design(app, row),
-            TabKey::Tab("Layout") => table_layout(app, row),
+            TabKey::Tab(TABLE_DESIGN_TAB) => table_design(app, row),
+            TabKey::Tab(TABLE_LAYOUT_TAB) => table_layout(app, row),
             TabKey::Tab("Chart Design") => chart_design(app, row),
             TabKey::Tab(DIAGRAM_TAB_ID) => smartart_design(app, row),
             TabKey::Tab("Playback") => playback(app, row),
@@ -228,6 +236,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             TabKey::Tab("Notes Master") => notes_master(app, row),
             TabKey::File | TabKey::Tab(_) => {}
         });
+    contextual_headers(ui, &output);
     if collapsed != app.ui.ribbon_collapsed {
         app.ui.ribbon_collapsed = collapsed;
     }
@@ -249,6 +258,37 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
 }
 
+/// The header each family of contextual tabs stands under, as the tabs' keys.
+const TAB_FAMILIES: [(&str, &[&str]); 1] = [("Table Tools", &[TABLE_DESIGN_TAB, TABLE_LAYOUT_TAB])];
+
+/// Marks each family of contextual tabs shown with its coloured header ("Table Tools" over Table
+/// Design and Table Layout): a band in the contextual colour just above the tabs with the family's
+/// name, which also names the band for assistive technology, and a wash of that colour behind them.
+fn contextual_headers(ui: &mut Ui, output: &craft::menu::ribbon::RibbonOutput<TabKey>) {
+    let Some(controls) = output.controls.as_deref() else { return };
+    let rect_of = |key: &'static str| {
+        let id = output.tab_ids.iter().find(|(k, _)| *k == TabKey::Tab(key)).map(|(_, id)| *id)?;
+        controls.elements.iter().find(|e| e.node() == id).map(|e| e.rect)
+    };
+    let color = crate::theme::Tokens::get(ui.ctx()).contextual;
+    for (name, keys) in TAB_FAMILIES {
+        let Some(span) = keys.iter().copied().filter_map(rect_of).reduce(|a, b| a.union(b)) else { continue };
+        let painter = ui.ctx().layer_painter(ui.layer_id());
+        // A light wash of the colour behind the tabs, and the header band just above them,
+        // its foot touching the tabs' top.
+        let band = egui::Rect::from_min_max(egui::pos2(span.left(), span.top() - HEADER_HEIGHT), egui::pos2(span.right(), span.top() + 1.0));
+        painter.rect_filled(span, egui::CornerRadius::ZERO, color.gamma_multiply(0.10));
+        painter.rect_filled(band, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, color);
+        let label = tl!(name);
+        painter.text(band.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(HEADER_HEIGHT - 2.0), egui::Color32::WHITE);
+        let response = ui.interact(band, ui.scope_id().with(("contextual-header", name)), egui::Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Label, true, label));
+    }
+}
+
+/// The height of a contextual header band over its tabs.
+const HEADER_HEIGHT: f32 = 12.0;
+
 /// Reads the shown root ribbon row's scroll authority, including pending jumps.
 pub(crate) fn scroll_position(app: &SlideApp, ctx: &egui::Context) -> craft::behavior::ScrollPos {
     if app.show.is_some() || app.backstage.is_some() || app.session.active().is_none() {
@@ -265,6 +305,9 @@ mod align_tests;
 
 #[cfg(test)]
 mod drawtable_tests;
+
+#[cfg(test)]
+mod table_tabs_tests;
 
 #[cfg(test)]
 mod inktoshape_tests;

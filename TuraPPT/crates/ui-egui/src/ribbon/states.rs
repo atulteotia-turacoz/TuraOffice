@@ -57,6 +57,8 @@ pub(crate) fn publish(app: &mut SlideApp, states: &mut CommandStates) {
         ("show.presenter", app.ui.presenter_view),
         ("view.ruler", app.ui.ruler),
         ("view.gridlines", app.ui.gridlines),
+        ("view.tableGridlines", app.ui.table_gridlines),
+        ("table.lockAspect", app.ui.table_lock_aspect),
         ("view.guides", app.ui.guides),
         ("view.notes", app.ui.notes),
         ("view.grayscale", app.ui.grayscale),

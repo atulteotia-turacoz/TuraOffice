@@ -151,6 +151,42 @@ pub fn specs() -> Vec<CommandSpec> {
             erase_line
         ),
         cmd!(noundo "table.selectCells", "Select Cells", [], None, "{from: [r,c], to: [r,c], id?}", has_selection, select_cells),
+        cmd!(
+            noundo "table.select",
+            "Select",
+            ["Table Layout", "Table"],
+            None,
+            "{what: cell|column|row|table, id?} selects the edited or selected cell, its column or row, or every cell of the table",
+            has_selection,
+            select_part
+        ),
+        cmd!(
+            "table.delete",
+            "Delete Table",
+            ["Table Layout", "Rows & Columns"],
+            None,
+            "{id?} deletes the whole table, even with the caret in a cell",
+            has_selection,
+            delete_table
+        ),
+        cmd!(
+            "table.textDirection",
+            "Text Direction",
+            ["Table Layout", "Alignment"],
+            None,
+            "{dir: horizontal|vertical|vertical270|stacked (or horz, vert, vert270, wordArtVert), cells?, id?}",
+            has_selection,
+            text_direction
+        ),
+        cmd!(
+            "table.size",
+            "Table Size",
+            ["Table Layout", "Table Size"],
+            None,
+            "{width?: pt, height?: pt, lockAspect?: bool (the other side follows in proportion), id?} scales every column and row",
+            has_selection,
+            table_size
+        ),
     ]
 }
 
@@ -962,3 +998,176 @@ fn erase_line(s: &mut Session, p: &Value) -> Result<Value> {
         if crate::drawtable::erase_at(t, q, tol) { Ok(()) } else { Err(bad("table.eraseLine", "no border to erase there")) }
     })
 }
+
+/// The table the command acts on: `id`, else the table whose cell is edited or selected, else the
+/// first selected shape.
+fn table_id(s: &Session, p: &Value, cmd: &str) -> Result<turappt_model::ShapeId> {
+    if let Some(id) = id_param(p, "id", cmd)? {
+        return Ok(id);
+    }
+    let st = s.doc()?;
+    st.selection
+        .text
+        .as_ref()
+        .filter(|t| t.cell.is_some())
+        .map(|t| t.shape)
+        .or(st.selection.cells.map(|c| c.0))
+        .or_else(|| st.selection.shapes.first().copied())
+        .ok_or_else(|| bad(cmd, "select a table"))
+}
+
+/// Table Layout › Select: the edited or selected cells, their columns or rows, or the whole table,
+/// as a cell range.
+fn select_part(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "table.select";
+    let what = str_param(p, "what").unwrap_or("table");
+    let id = table_id(s, p, CMD)?;
+    let st = s.doc()?;
+    let (nr, nc) = match st.shape(id).map(|x| &x.kind) {
+        Some(ShapeKind::Table(t)) => (t.n_rows(), t.n_cols()),
+        _ => return Err(bad(CMD, "not a table")),
+    };
+    if nr == 0 || nc == 0 {
+        return Err(bad(CMD, "the table has no cells"));
+    }
+    // The cells the selection covers: a range, the caret's cell, or the first cell.
+    let (a, b) = st
+        .selection
+        .cells
+        .filter(|c| c.0 == id)
+        .map(|(_, a, b)| ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))))
+        .or_else(|| st.selection.text.as_ref().filter(|t| t.shape == id).and_then(|t| t.cell).map(|c| (c, c)))
+        .unwrap_or(((0, 0), (0, 0)));
+    let (from, to) = match what {
+        "cell" => (a, b),
+        "column" | "col" => ((0, a.1), (nr - 1, b.1)),
+        "row" => ((a.0, 0), (b.0, nc - 1)),
+        "table" => ((0, 0), (nr - 1, nc - 1)),
+        other => return Err(bad(CMD, format!("`what` is cell, column, row or table, not {other:?}"))),
+    };
+    let clamp = |(r, c): (usize, usize)| (r.min(nr - 1), c.min(nc - 1));
+    let (from, to) = (clamp(from), clamp(to));
+    s.select(|_, sel| {
+        sel.cells = Some((id, from, to));
+        sel.shapes = vec![id];
+        sel.text = None;
+    })?;
+    Ok(json!({"from": [from.0, from.1], "to": [to.0, to.1]}))
+}
+
+/// Table Layout › Delete › Delete Table: the table itself goes, even while a cell's text is edited
+/// or cells are selected (where Delete would remove characters or clear the cells).
+fn delete_table(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = table_id(s, p, "table.delete")?;
+    if !matches!(s.doc()?.shape(id).map(|x| &x.kind), Some(ShapeKind::Table(_))) {
+        return Err(bad("table.delete", "not a table"));
+    }
+    s.select(|_, sel| {
+        sel.text = None;
+        sel.cells = None;
+        sel.shapes = vec![id];
+    })?;
+    s.execute("edit.delete", &json!({"ids": [id.0]}))
+}
+
+/// Table Layout › Text Direction for the selected cells (all cells when none are).
+fn text_direction(s: &mut Session, p: &Value) -> Result<Value> {
+    use turappt_model::text::TextDir;
+    const CMD: &str = "table.textDirection";
+    let dir = match str_param(p, "dir").ok_or_else(|| bad(CMD, "missing `dir`"))? {
+        "horizontal" | "horz" => TextDir::Horizontal,
+        "vertical" | "vert" | "rotate90" => TextDir::Vertical,
+        "vertical270" | "vert270" | "rotate270" => TextDir::Vertical270,
+        "stacked" | "wordArtVert" => TextDir::Stacked,
+        other => return Err(bad(CMD, format!("unknown direction {other:?}; one of horizontal, vertical, vertical270, stacked"))),
+    };
+    let targets = target_cells(s, p, CMD)?;
+    with_table(s, p, CMD, move |t| {
+        for (r, c) in targets(t)? {
+            if let Some(cell) = t.cell_mut(r, c) {
+                cell.vertical = (dir != TextDir::Horizontal).then_some(dir);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Table Layout › Table Size: the whole table to `width` × `height`, every column and row scaled.
+fn table_size(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "table.size";
+    let size = |key| -> Result<Option<f64>> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => match v.as_f64().filter(|x| x.is_finite() && *x > 0.0) {
+                Some(x) => Ok(Some(x.clamp(4.0, 20_000.0))),
+                None => Err(bad(CMD, format!("`{key}` must be a positive number of points"))),
+            },
+        }
+    };
+    let (width, height) = (size("width")?, size("height")?);
+    if width.is_none() && height.is_none() {
+        return Err(bad(CMD, "give `width`, `height` or both"));
+    }
+    let lock = bool_or(p, "lockAspect", false);
+    with_table(s, p, CMD, move |t| {
+        let (w0, h0) = (t.width().max(1e-6), t.height().max(1e-6));
+        let (mut kx, mut ky) = (width.map(|w| w / w0), height.map(|h| h / h0));
+        if lock {
+            match (kx, ky) {
+                (Some(k), None) => ky = Some(k),
+                (None, Some(k)) => kx = Some(k),
+                _ => {}
+            }
+        }
+        if let Some(k) = kx {
+            t.cols.iter_mut().for_each(|c| *c *= k);
+        }
+        if let Some(k) = ky {
+            t.rows.iter_mut().for_each(|r| r.height *= k);
+        }
+        Ok(())
+    })
+}
+
+/// The cell edges of `t` that draw no line, for Table Layout › View Gridlines: each as
+/// (row, col, side) with sides 0 left, 1 right, 2 top, 3 bottom of the visible cell. An edge
+/// shows a line when either cell beside it has a visible border there; an unset border comes from
+/// the table style, which draws lines unless the table has no style.
+pub fn borderless_edges(t: &Table) -> Vec<(usize, usize, usize)> {
+    let unstyled = t.style.is_empty() || t.style.eq_ignore_ascii_case("none");
+    let shows = |r: usize, c: usize, side: usize| -> bool {
+        let Some(cell) = t.cell(r, c).filter(|x| !x.is_covered()) else { return false };
+        match &cell.borders[side] {
+            Some(line) => match &line.fill {
+                Some(turappt_model::Fill::None) => false,
+                Some(_) => line.width.is_none_or(|w| w > 0.0),
+                None => !unstyled,
+            },
+            None => !unstyled,
+        }
+    };
+    let mut out = Vec::new();
+    for r in 0..t.n_rows() {
+        for c in 0..t.n_cols() {
+            let Some(cell) = t.cell(r, c).filter(|x| !x.is_covered()) else { continue };
+            let (r1, c1) = (r + cell.row_span.max(1) as usize, c + cell.grid_span.max(1) as usize);
+            // The neighbour across each side, by the cell's top-left corner on that side.
+            let across = [
+                c.checked_sub(1).map(|cc| (r, cc, 1)),
+                (c1 < t.n_cols()).then_some((r, c1, 0)),
+                r.checked_sub(1).map(|rr| (rr, c, 3)),
+                (r1 < t.n_rows()).then_some((r1, c, 2)),
+            ];
+            for (side, other) in across.into_iter().enumerate() {
+                if !shows(r, c, side) && !other.is_some_and(|(rr, cc, os)| shows(rr, cc, os)) {
+                    out.push((r, c, side));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "table_tests.rs"]
+mod table_tests;

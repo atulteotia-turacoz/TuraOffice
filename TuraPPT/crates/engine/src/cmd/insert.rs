@@ -473,7 +473,13 @@ fn table(s: &mut Session, p: &Value) -> Result<Value> {
     let size = s.doc()?.doc.slide_size;
     let w = size.width * 0.8;
     let rh = 40.0;
-    let rect = rect_param(p, "rect").unwrap_or(Xfrm::new(size.width * 0.1, (size.height - rh * rows as f64).max(0.0) / 2.0, w, rh * rows as f64));
+    // Into a selected empty content or table placeholder, as PowerPoint does: the table takes the
+    // placeholder's place and width (rows at the usual height) and keeps its placeholder link.
+    let target_ph = if p.get("rect").is_some() { None } else { empty_table_placeholder(s) };
+    let rect = rect_param(p, "rect").unwrap_or(match target_ph {
+        Some((_, b)) => Xfrm::new(b.x, b.y, b.w.max(24.0 * cols as f64), rh * rows as f64),
+        None => Xfrm::new(size.width * 0.1, (size.height - rh * rows as f64).max(0.0) / 2.0, w, rh * rows as f64),
+    });
     let mut t = Table::new(rows, cols, rect.w, rect.h / rows as f64);
     if let Some(data) = p.get("data").and_then(Value::as_array) {
         for (r, row) in data.iter().enumerate() {
@@ -484,8 +490,39 @@ fn table(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    if let Some((ph_id, _)) = target_ph {
+        s.edit(|doc, sel| {
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert.table", "no slide"))?;
+            let sh = list.iter_mut().find(|x| x.id == ph_id).ok_or_else(|| bad("insert.table", "the placeholder is gone"))?;
+            sh.kind = ShapeKind::Table(t);
+            sh.xfrm = Some(rect);
+            sh.text = None;
+            sh.geom = Geom::default();
+            sh.fill = None;
+            sh.line = None;
+            sel.shapes = vec![ph_id];
+            sel.text = None;
+            sel.cells = None;
+            Ok(())
+        })?;
+        return Ok(json!({"id": ph_id, "placeholder": true}));
+    }
     let id = add_shape(s, "insert.table", Shape { xfrm: Some(rect), kind: ShapeKind::Table(t), ..Default::default() }, true)?;
     Ok(json!({"id": id}))
+}
+
+/// The selected empty placeholder a new table goes into: a content or table placeholder
+/// with no text, and its box on the slide.
+fn empty_table_placeholder(s: &Session) -> Option<(turappt_model::ShapeId, Xfrm)> {
+    let d = s.active()?;
+    d.selected_shapes()
+        .into_iter()
+        .find(|x| {
+            matches!(x.kind, ShapeKind::Shape)
+                && x.ph_type().is_some_and(|k| matches!(k, turappt_model::PhType::Obj | turappt_model::PhType::Table))
+                && x.text.as_ref().is_none_or(|t| t.is_empty())
+        })
+        .map(|x| (x.id, xfrm_of(&d.doc, &d.selection, x)))
 }
 
 /// A SmartArt graphic: a group regenerated from its outline (see [`super::smartart`]). Items with

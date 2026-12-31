@@ -25,6 +25,8 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "view.notes", label: "Notes", params: "{on?: bool}" },
     UiCommand { id: "view.ruler", label: "Ruler", params: "{on?: bool}" },
     UiCommand { id: "view.gridlines", label: "Gridlines", params: "{on?: bool}" },
+    UiCommand { id: "view.tableGridlines", label: "View Gridlines", params: "{on?: bool} the table cell edges that draw no line" },
+    UiCommand { id: "table.lockAspect", label: "Lock Aspect Ratio", params: "{on?: bool} Table Size keeps the table's proportions" },
     UiCommand { id: "view.guides", label: "Guides", params: "{on?: bool}" },
     UiCommand {
         id: "view.gridOptions",

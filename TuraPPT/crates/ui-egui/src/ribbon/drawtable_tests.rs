@@ -1,5 +1,5 @@
 //! Draw Table driven like a person: Insert › Table › Draw Table, drag out a table, draw a border
-//! across it, then the Table Eraser merges the cells back.
+//! across it, then the Eraser merges the cells back.
 
 use egui::{Modifiers, PointerButton};
 use egui_kittest::Harness;
@@ -65,7 +65,7 @@ fn draw_a_table_split_it_and_erase_the_border() {
     h.state_mut().session.execute("edit.select", &json!({"ids": ids})).unwrap();
     h.state_mut().ui.tab = "Table Design".into();
     h.run_steps(3);
-    h.get_by_label("Table Eraser").click();
+    h.get_by_label("Eraser").click();
     h.run_steps(2);
     h.hover_at(at(350.0, 250.0));
     h.run_steps(1);

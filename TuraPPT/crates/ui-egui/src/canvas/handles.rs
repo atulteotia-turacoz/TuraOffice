@@ -89,6 +89,45 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
     });
 }
 
+/// Table Layout › View Gridlines: dashed lines on the cell edges of the slide's tables that draw no
+/// border, so a table without lines can still be seen and edited. They are never printed or saved.
+pub(crate) fn show_table_gridlines(app: &SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
+    if !app.ui.table_gridlines {
+        return;
+    }
+    let Some(st) = app.session.active() else { return };
+    let mut tables = Vec::new();
+    turappt_model::walk(st.shapes(), &mut |sh, _| {
+        if let turappt_model::ShapeKind::Table(t) = &sh.kind {
+            let edges = turappt_engine::cmd::table::borderless_edges(t);
+            if !edges.is_empty()
+                && let Some(frame) = turappt_engine::cmd::table::table_frame(st, sh)
+            {
+                tables.push((frame, edges));
+            }
+        }
+    });
+    if tables.is_empty() {
+        return;
+    }
+    space.paint_overlay(ui, |draw, _| {
+        let line = draw.role(|c| c.overlay.line);
+        for (frame, edges) in &tables {
+            for &(r, c, side) in edges {
+                let Some(cell) = frame.cell_rect(r, c) else { continue };
+                let (a, b) = match side {
+                    0 => (Point::new(cell.x0, cell.y0), Point::new(cell.x0, cell.y1)),
+                    1 => (Point::new(cell.x1, cell.y0), Point::new(cell.x1, cell.y1)),
+                    2 => (Point::new(cell.x0, cell.y0), Point::new(cell.x1, cell.y0)),
+                    _ => (Point::new(cell.x0, cell.y1), Point::new(cell.x1, cell.y1)),
+                };
+                let ends = [space.view.to_screen(frame.affine * a), space.view.to_screen(frame.affine * b)];
+                draw.dashed(&ends, draw.dashes(), StrokeWidth::Hairline, line);
+            }
+        }
+    });
+}
+
 fn editing_shape(st: &turappt_engine::DocState, sh: &turappt_model::Shape) -> bool {
     st.selection.text.as_ref().is_some_and(|e| e.shape == sh.id && !e.notes)
 }

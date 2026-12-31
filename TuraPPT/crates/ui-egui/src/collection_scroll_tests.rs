@@ -114,7 +114,7 @@ fn no_collection_shares_a_scrolling_body() {
     }
     // The tallest menus are the Insert tab's galleries; the Icons library is one.
     assert!(insert.iter().any(|label| label == "Icons"), "Insert ▸ Icons is opened, among {insert:?}");
-    for (shape, tabs) in shapes.iter().zip([&["Shape Format"][..], &["Picture Format"], &["Table Design", "Layout"], &["SmartArt Design"]]) {
+    for (shape, tabs) in shapes.iter().zip([&["Shape Format"][..], &["Picture Format"], &["Table Design", "Table Layout"], &["SmartArt Design"]]) {
         select(&mut h, *shape);
         for tab in tabs {
             open_tab_menus(&mut h, tab);

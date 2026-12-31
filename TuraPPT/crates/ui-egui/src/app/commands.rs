@@ -77,6 +77,8 @@ impl SlideApp {
                     let _ = self.run_ui("view.pane", &json!({"pane": "comments"}));
                 }
             }
+            // As in PowerPoint, a new table brings its Table Design tab to the front.
+            Ok(_) if id == "insert.table" => self.ui.tab = crate::ribbon::TABLE_DESIGN_TAB.into(),
             Ok(_) => {}
             Err(e) => self.set_status(e.clone()),
         }
@@ -124,6 +126,8 @@ impl SlideApp {
             "view.notes" => self.ui.notes = self.flag(p, self.ui.notes),
             "view.ruler" => self.ui.ruler = self.flag(p, self.ui.ruler),
             "view.gridlines" => self.ui.gridlines = self.flag(p, self.ui.gridlines),
+            "view.tableGridlines" => self.ui.table_gridlines = self.flag(p, self.ui.table_gridlines),
+            "table.lockAspect" => self.ui.table_lock_aspect = self.flag(p, self.ui.table_lock_aspect),
             "view.guides" => {
                 self.ui.guides = self.flag(p, self.ui.guides);
                 // A presentation without guides gets PowerPoint's two centre guides.
