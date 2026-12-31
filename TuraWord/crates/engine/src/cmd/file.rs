@@ -344,6 +344,7 @@ pub(crate) fn new_from_template(s: &mut Session, v: &Value) -> CmdResult {
     let path = p::req_str(v, "path")?;
     let (mut doc, _) = read_document(s, path, v)?;
     doc.settings.attached_template = Some(path.to_string());
+    drop_macro_project(&mut doc);
     // A new document: not created when the template was. Saving stamps its creation date.
     doc.core.created.clear();
     if p::bool(v, "replaceBlank") == Some(true) && s.used_because().is_none() {
@@ -353,6 +354,24 @@ pub(crate) fn new_from_template(s: &mut Session, v: &Value) -> CmdResult {
     }
     s.dirty = true;
     sel_result(s)
+}
+
+/// The docx reader keeps a macro project under this part name, and the parts it relates to
+/// (one `relationship\tpart\tcontent type` line each) under [`VBA_RELATED`].
+const VBA_PROJECT: &str = "word/vbaProject.bin";
+const VBA_RELATED: &str = "wordcraft:vbaProject.related";
+
+/// A document made from a macro template leaves the macros in the template, as in Word: the
+/// project and the parts it relates to are not copied into it. (Macros never run here either way.)
+pub(crate) fn drop_macro_project(doc: &mut Document) {
+    if let Some(related) = doc.passthrough.remove(VBA_RELATED) {
+        for line in String::from_utf8_lossy(&related).lines() {
+            if let Some(part) = line.split('\t').nth(1) {
+                doc.passthrough.remove(part);
+            }
+        }
+    }
+    doc.passthrough.remove(VBA_PROJECT);
 }
 
 /// Close a document with no window to ask about it (agents, headless sessions).
