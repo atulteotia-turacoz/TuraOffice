@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_slide,
             insert_icon
         ),
-        cmd!(query "insert.icons", "Icon Gallery", [], None, "{search?} → [{name, label, category, set, keywords}]", always, list_icons),
+        cmd!(query "insert.icons", "Icon Gallery", [], None, "{search?} → [{name, label, category, set, style: filled|line, keywords}]", always, list_icons),
         cmd!(query "shape.presets", "Shape Gallery", [], None, "{} → [{name, label, category}]", always, presets),
         cmd!("insert.textBox", "Text Box", ["Insert", "Text"], None, "{rect?: [x,y,w,h], text?: string}", has_slide, text_box),
         cmd!(
@@ -341,9 +341,10 @@ fn list_icons(_s: &mut Session, p: &Value) -> Result<Value> {
     let line = crate::icons::icons()
         .iter()
         .filter(|i| line_hit(i))
-        .map(|i| json!({"name": i.name, "label": i.label, "category": i.category, "set": "line", "keywords": ""}));
-    let tura = crate::icon_set::search(&query)
-        .map(|i| json!({"name": i.name, "label": capitalised(i.name), "category": i.category.label(), "set": "tura", "keywords": i.keywords}));
+        .map(|i| json!({"name": i.name, "label": i.label, "category": i.category, "set": "line", "style": "line", "keywords": ""}));
+    let tura = crate::icon_set::search(&query).map(|i| {
+        json!({"name": i.name, "label": capitalised(i.name), "category": i.category.label(), "set": "tura", "style": i.style.id(), "keywords": i.keywords})
+    });
     Ok(Value::Array(line.chain(tura).collect()))
 }
 

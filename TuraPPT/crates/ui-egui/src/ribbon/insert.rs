@@ -257,6 +257,10 @@ fn icons_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
     for ((icon, glyph), key) in turappt_engine::icon_set::ICONS.iter().zip(set_glyphs).zip(set_keys) {
         let mut words: Vec<String> = icon.keywords.split_whitespace().map(str::to_string).collect();
         words.push(icon.name.to_string());
+        words.push(icon.style.id().to_string());
+        if icon.style == turappt_engine::icon_set::IconStyle::Line {
+            words.push("outline".to_string());
+        }
         push(tl!(icon.category.label()), IconPickerItem::new(key.as_str(), tl!(icon.name)).keywords(words).icon(IconSpec::glyph(glyph)));
     }
     // The library scrolls its own rows under the search field, showing as many rows as production's 420-point list.

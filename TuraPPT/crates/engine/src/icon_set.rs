@@ -31,10 +31,35 @@ pub enum IconCategory {
     Education,
     FoodLeisure,
     Shapes,
+    Anatomy,
+    Conditions,
+    Cells,
+    Laboratory,
+    Medicines,
+    ClinicalTrials,
+    CareSettings,
+    Data,
+    Regulatory,
+    Meetings,
+    Process,
+    Geography,
+    Numbers,
 }
 
 impl IconCategory {
-    pub const ALL: [IconCategory; 13] = [
+    pub const ALL: [IconCategory; 26] = [
+        IconCategory::Anatomy,
+        IconCategory::Conditions,
+        IconCategory::Cells,
+        IconCategory::Laboratory,
+        IconCategory::Medicines,
+        IconCategory::ClinicalTrials,
+        IconCategory::CareSettings,
+        IconCategory::Healthcare,
+        IconCategory::Data,
+        IconCategory::Regulatory,
+        IconCategory::Meetings,
+        IconCategory::Process,
         IconCategory::Interface,
         IconCategory::Arrows,
         IconCategory::Business,
@@ -43,11 +68,12 @@ impl IconCategory {
         IconCategory::Technology,
         IconCategory::Nature,
         IconCategory::Places,
+        IconCategory::Geography,
         IconCategory::People,
-        IconCategory::Healthcare,
         IconCategory::Education,
         IconCategory::FoodLeisure,
         IconCategory::Shapes,
+        IconCategory::Numbers,
     ];
 
     /// The category's heading (English; the interface translates it).
@@ -66,23 +92,61 @@ impl IconCategory {
             IconCategory::Education => "Education and Science",
             IconCategory::FoodLeisure => "Food and Leisure",
             IconCategory::Shapes => "Signs and Shapes",
+            IconCategory::Anatomy => "Anatomy and Organs",
+            IconCategory::Conditions => "Diseases and Conditions",
+            IconCategory::Cells => "Cells and Molecules",
+            IconCategory::Laboratory => "Laboratory and Research",
+            IconCategory::Medicines => "Medicines and Drug Forms",
+            IconCategory::ClinicalTrials => "Clinical Trials",
+            IconCategory::CareSettings => "Care Settings and People",
+            IconCategory::Data => "Data and Statistics",
+            IconCategory::Regulatory => "Regulatory and Quality",
+            IconCategory::Meetings => "Meetings and Teams",
+            IconCategory::Process => "Process and Flow",
+            IconCategory::Geography => "Geography and Maps",
+            IconCategory::Numbers => "Numbers and Badges",
+        }
+    }
+
+    /// The category's place in the gallery.
+    pub fn order(self) -> usize {
+        IconCategory::ALL.iter().position(|c| *c == self).unwrap_or(usize::MAX)
+    }
+}
+
+/// How an icon is drawn: a solid silhouette or an outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IconStyle {
+    Filled,
+    Line,
+}
+
+impl IconStyle {
+    /// The style's name in `insert.icons` (`filled` or `line`).
+    pub fn id(self) -> &'static str {
+        match self {
+            IconStyle::Filled => "filled",
+            IconStyle::Line => "line",
         }
     }
 }
 
 /// An icon: its name (what `insert.icons` and the saved file call it), category, the words it is
-/// found by, and its drawing.
+/// found by, and its drawing. Many drawings come twice: a filled icon `name` and its outline twin
+/// `name outline`, drawn by the same code with `style` set to [`IconStyle::Line`].
+#[derive(Clone, Copy)]
 pub struct IconDef {
     pub name: &'static str,
     pub category: IconCategory,
     pub keywords: &'static str,
+    pub style: IconStyle,
     draw: fn(&mut Pen),
 }
 
 impl IconDef {
     /// The icon's pieces on the 24 × 24 grid, in painting order.
     pub fn pieces(&self) -> Vec<Piece> {
-        let mut pen = Pen { pieces: Vec::new(), w: 2.0 };
+        let mut pen = Pen { pieces: Vec::new(), w: 2.0, line: self.style == IconStyle::Line, body: None };
         (self.draw)(&mut pen);
         pen.pieces
     }
@@ -90,7 +154,8 @@ impl IconDef {
     /// Whether every word of `query` (case ignored) starts a word of the icon's name or keywords,
     /// or appears in its name.
     pub fn matches(&self, query: &str) -> bool {
-        let hay = format!("{} {} {}", self.name, self.keywords, self.category.label()).to_lowercase();
+        let style = if self.style == IconStyle::Line { "line outline" } else { "filled solid" };
+        let hay = format!("{} {} {} {style}", self.name, self.keywords, self.category.label()).to_lowercase();
         query
             .split_whitespace()
             .map(str::to_lowercase)
@@ -229,10 +294,14 @@ pub fn fill_triangles(rings: &[Vec<P>]) -> Vec<[P; 3]> {
     out
 }
 
-/// Builds an icon's pieces. Lines are `w` wide (2 unless changed) with round ends.
+/// Builds an icon's pieces. Lines are `w` wide (2 unless changed) with round ends. `line` is set
+/// while drawing an outline twin: then bodies are outlined and cut-outs drawn solid (see `more`).
 struct Pen {
     pieces: Vec<Piece>,
     w: f32,
+    line: bool,
+    /// The body piece cut-outs are added to (as holes) in the filled style.
+    body: Option<usize>,
 }
 
 fn circle_pts(cx: f32, cy: f32, rx: f32, ry: f32) -> Vec<P> {
@@ -392,10 +461,19 @@ impl Pen {
 
 macro_rules! icons {
     ($($name:literal, $cat:ident, $kw:literal, $draw:expr;)*) => {
-        /// Every icon, in gallery order.
-        pub static ICONS: &[IconDef] = &[$(IconDef { name: $name, category: IconCategory::$cat, keywords: $kw, draw: $draw },)*];
+        /// The first icons of the set (filled, no outline twins).
+        static BASE: &[IconDef] = &[$(IconDef { name: $name, category: IconCategory::$cat, keywords: $kw, style: IconStyle::Filled, draw: $draw },)*];
     };
 }
+
+mod more;
+
+/// Every icon, in gallery order: by category, then as drawn.
+pub static ICONS: std::sync::LazyLock<Vec<IconDef>> = std::sync::LazyLock::new(|| {
+    let mut all: Vec<IconDef> = BASE.iter().copied().chain(more::icons()).collect();
+    all.sort_by_key(|i| i.category.order());
+    all
+});
 
 icons! {
     // ---------------------------------------------------------------- interface
@@ -727,7 +805,7 @@ mod tests {
     fn the_set_is_large_named_once_and_draws_inside_its_grid() {
         assert!(ICONS.len() >= 200, "{} icons", ICONS.len());
         let mut names = std::collections::HashSet::new();
-        for i in ICONS {
+        for i in ICONS.iter() {
             assert!(names.insert(i.name), "{} is named once", i.name);
             assert_eq!(i.name, i.name.to_lowercase());
             let pieces = i.pieces();
@@ -801,6 +879,14 @@ mod tests {
         assert!(
             listed.as_array().unwrap().iter().any(|i| i["name"] == "syringe" && i["set"] == "tura" && i["category"] == "Healthcare and Medicine")
         );
+        let listed = s.execute("insert.icons", &json!({"search": "heart anatomy"})).unwrap();
+        let styles: Vec<(&str, &str)> = listed.as_array().unwrap().iter().filter_map(|i| Some((i["name"].as_str()?, i["style"].as_str()?))).collect();
+        assert!(styles.contains(&("heart anatomy", "filled")) && styles.contains(&("heart anatomy outline", "line")), "{styles:?}");
+        let id = s.execute("insert.icon", &json!({"name": "heart anatomy outline", "set": "tura"})).unwrap()["id"].as_u64().unwrap();
+        let back = turappt_pptx::import(&turappt_pptx::export(&s.doc().unwrap().doc).unwrap()).unwrap();
+        let saved = back.slides[0].shapes.iter().find(|sh| sh.name == "Heart anatomy outline").expect("saved by name");
+        let turappt_model::Geom::Custom { paths } = &saved.geom else { panic!("{:?}", saved.geom) };
+        assert_eq!(paths.len(), icon("heart anatomy outline").unwrap().pieces().len(), "vector paths, one per piece ({id})");
         assert!(s.execute("insert.icon", &json!({"name": "syringe", "set": "nope"})).is_err());
         assert!(s.execute("insert.icon", &json!({"name": "syringe", "set": "line"})).is_err(), "the stroke set has no syringe");
         let id = s.execute("insert.icon", &json!({"name": "first aid kit", "set": "tura", "rect": [100.0, 80.0, 96.0, 96.0]})).unwrap()["id"]
@@ -831,10 +917,99 @@ mod tests {
 
     #[test]
     fn every_icon_becomes_paths() {
-        for i in ICONS {
+        for i in ICONS.iter() {
             let paths = custom_paths(i);
             assert_eq!(paths.len(), i.pieces().len(), "{}", i.name);
             assert!(paths.iter().all(|p| p.d.starts_with("M ") && p.d.ends_with('Z')), "{}", i.name);
+        }
+    }
+
+    #[test]
+    fn eight_hundred_icons_for_medical_writing_in_both_styles() {
+        let all = crate::icons::icons().len() + ICONS.len();
+        assert!(all >= 800, "{all} icons in the gallery");
+        let count = |c: IconCategory| ICONS.iter().filter(|i| i.category == c).count();
+        for c in [
+            IconCategory::Anatomy,
+            IconCategory::Conditions,
+            IconCategory::Cells,
+            IconCategory::Laboratory,
+            IconCategory::Medicines,
+            IconCategory::ClinicalTrials,
+            IconCategory::CareSettings,
+            IconCategory::Data,
+            IconCategory::Regulatory,
+            IconCategory::Meetings,
+            IconCategory::Process,
+            IconCategory::Geography,
+        ] {
+            assert!(count(c) >= 20, "{c:?}: {}", count(c));
+        }
+        // Every outline twin has its filled icon, and the two draw differently.
+        let twins: Vec<&IconDef> = ICONS.iter().filter(|i| i.name.ends_with(" outline")).collect();
+        assert!(twins.len() >= 250, "{} outline icons", twins.len());
+        for t in twins {
+            assert_eq!(t.style, IconStyle::Line, "{}", t.name);
+            let filled = icon(t.name.trim_end_matches(" outline")).unwrap_or_else(|| panic!("{} has a filled icon", t.name));
+            assert_eq!(filled.style, IconStyle::Filled);
+            assert_eq!(filled.category, t.category);
+            assert_ne!(filled.pieces(), t.pieces(), "{} differs from its filled icon", t.name);
+        }
+        for name in [
+            "heart anatomy",
+            "lungs anatomy outline",
+            "red blood cell",
+            "antibody",
+            "round tablet",
+            "capsule pill",
+            "auto-injector",
+            "skin patch",
+            "infusion bag",
+            "randomisation",
+            "patient cohort",
+            "key opinion leader",
+            "advisory board",
+            "survival curve",
+            "forest plot",
+            "submission",
+            "world map",
+            "circled 12",
+            "squared 3 outline",
+        ] {
+            assert!(icon(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn outline_icons_are_found_by_style_words() {
+        let found: Vec<&str> = search("lungs outline").map(|i| i.name).collect();
+        assert!(found.contains(&"lungs anatomy outline") && !found.contains(&"lungs anatomy"), "{found:?}");
+        let found: Vec<&str> = search("kidney solid").map(|i| i.name).collect();
+        assert!(found.contains(&"kidneys") && !found.contains(&"kidneys outline"), "{found:?}");
+        let found: Vec<&str> = search("kol").map(|i| i.name).collect();
+        assert!(found.contains(&"key opinion leader"), "{found:?}");
+    }
+
+    #[test]
+    fn the_gallery_runs_category_by_category() {
+        let orders: Vec<usize> = ICONS.iter().map(|i| i.category.order()).collect();
+        assert!(orders.windows(2).all(|w| w[0] <= w[1]));
+        assert!(IconCategory::ALL.iter().all(|c| c.order() < IconCategory::ALL.len()));
+    }
+
+    #[test]
+    fn a_filled_icon_has_holes_where_its_outline_twin_has_solid_details() {
+        // The cross of the medical bag: a hole in the filled icon, painted in the outline icon.
+        let filled = icon("medical bag").unwrap().pieces();
+        let line = icon("medical bag outline").unwrap().pieces();
+        assert!(filled.iter().any(|piece| piece.len() >= 2), "the body carries the cross as a hole");
+        assert!(line.len() > filled.len(), "outline: band, cross and handle are pieces of their own");
+        // A slash drawn over a filled body cuts a gap that stays inside the body.
+        let eye = icon("vision loss").unwrap().pieces();
+        let body = &eye[0];
+        assert!(body.len() >= 3, "lens, pupil and the gap round the slash");
+        for [x, y] in body.iter().skip(1).flatten() {
+            assert!((-0.5..=24.5).contains(x) && (2.0..=22.0).contains(y), "gap at {x},{y}");
         }
     }
 }
